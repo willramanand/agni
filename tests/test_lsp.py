@@ -8194,6 +8194,57 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                     self.assertNotIn('Add `fn Pad.draw` stub',got)
                 self.assertEqual(client.stop(),0)
 
+    def test_is1_stub_keeps_caller_paths_and_from_names(self):
+        self.write('dep.cx','module dep; pub struct T {pub x: i32;}\n')
+        for decl,imports,bound,signature,body in [
+                ('import dep::T as V; pub interface Draw<T> {fn draw(self: &Self, v: V, local: T);}',
+                 'import dep as d;', 'h::Draw<u8>', 'fn Pad.draw(self: &Pad, v: d::T, local: u8)', ''),
+                ('import dep as origin; pub interface Draw<T> {fn draw(self: &Self, v: origin::T, local: T);}',
+                 'import dep as d;', 'h::Draw<u8>', 'fn Pad.draw(self: &Pad, v: d::T, local: u8)', ''),
+                ('pub struct x {pub n:i32;} pub interface Draw {fn draw(self: &Self, x: &i32): &i32 from x;}',
+                 '', 'h::Draw', 'fn Pad.draw(self: &Pad, x: &i32): &i32 from x', 'return x;'),
+                ('pub interface Draw<T> {fn draw(self: &Self, T: &T): &T from T;}',
+                 '', 'h::Draw<i32>', 'fn Pad.draw(self: &Pad, T: &i32): &i32 from T', 'return T;')]:
+            with self.subTest(decl=decl):
+                self.write('helper.cx','module helper; '+decl+'\n')
+                text=('module main; '+imports+' import helper as h; struct Pad impl '+bound+
+                      ' {n:u8;} fn main() {}\n')
+                main=self.write('main.cx',text)
+                client=self.client(folders=[self.root])
+                client.open(main,text)
+                self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
+                fixed=self.applied(text,self.actions(client,main,text)['Add `fn Pad.draw` stub'][0])
+                self.assertIn(signature+' {\n}',fixed)
+                # A non-void stub still needs a body. Recheck the signature with one supplied.
+                fixed=fixed.replace(signature+' {\n}',signature+' { '+body+' }')
+                self.assertEqual(self.recheck(client,main,fixed,2),[])
+                self.assertEqual(client.stop(),0)
+
+    def test_is1_stub_nested_arguments_and_owner_scope(self):
+        self.write('helper.cx','module helper; pub struct V {pub n:u8;} '
+                   'pub interface Draw<T> {fn draw(self: &Self, v: V, local: T);}\n')
+        for imports,decl,signature in [
+                ('import helper as h;', 'struct Pad impl h::Draw<Box<u8>> { n:u8; }',
+                 'fn Pad.draw(self: &Pad, v: h::V, local: Box<u8>)'),
+                ('import helper as h;', 'struct Pad<A> impl h::Draw<A> { n:A; }',
+                 'fn Pad.draw(self: &Self, v: h::V, local: A)'),
+                ('import helper::Draw as Paint; import helper::V as A;',
+                 'struct Pad<A> impl Paint<A> { n:A; }', None)]:
+            with self.subTest(decl=decl):
+                text=('module main; '+imports+' struct Box<T> { n:T; } '+decl+' fn main() {}\n')
+                main=self.write('main.cx',text)
+                client=self.client()
+                client.open(main,text)
+                self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
+                got=self.actions(client,main,text)
+                if signature:
+                    fixed=self.applied(text,got['Add `fn Pad.draw` stub'][0])
+                    self.assertIn(signature+' {\n}',fixed)
+                    self.assertEqual(self.recheck(client,main,fixed,2),[])
+                else:
+                    self.assertNotIn('Add `fn Pad.draw` stub',got)
+                self.assertEqual(client.stop(),0)
+
     def test_is1_missing_requirement_quick_fix_on_statement(self):
         # c-debt-batch6 (IS1 C3 row): a statement `u32 impl Hash;` missing a method gets the
         # same stub (old: its message has no "define `fn ..`" hint -> no action), placed after

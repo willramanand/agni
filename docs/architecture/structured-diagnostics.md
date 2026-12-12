@@ -34,7 +34,10 @@ the analyzed text against the current buffer before editing an open file.
 A missing requirement (E0412) identifies the resolved interface and module,
 the implementing type, and the member's name and kind. This lets the editor
 find a signature through an import alias and use the type arguments written
-at the conformance. A stub can still need a method body or a different
+at the conformance. The editor substitutes types in the original signature
+once. Parameter names, source clauses and newly qualified paths retain
+their bindings. If the caller cannot name an imported type, the editor
+withholds the method stub. A stub can still need a method body or a different
 associated type or constant. These subjects belong to the current analysis.
 Neither JSON version exposes them or promises an automatic migration.
 

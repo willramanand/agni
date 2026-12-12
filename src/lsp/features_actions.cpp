@@ -47,91 +47,188 @@ bool plain_identifier(const std::string& name) {
     return !name.empty() && !(name[0] >= '0' && name[0] <= '9') &&
            std::all_of(name.begin(), name.end(), identifier_char);
 }
-// A copied requirement is checked in the caller. Rebind the declaring module's
-// names before inserting caller-written generic arguments. A local declaration
-// with the same spelling is not evidence that an imported type is available.
-bool qualify_requirement(std::string& tail, const Program& program, const Unit& root,
-                         const Unit& home, const Interface& interface) {
-    const auto parameter = [&](const std::string& name) {
-        return std::ranges::any_of(interface.generics,
-                                   [&](const auto& g) { return g.name == name; });
-    };
-    const auto spelling = [&](const Unit& unit, const std::string& name) -> std::string {
-        if (&unit == &root) {
-            return name;
+// Bind a requirement's declaration in the caller. A matching short name in
+// another module does not make it the same type. Prefer an imported module so
+// that a generic parameter on the implementing type cannot shadow the name.
+std::string caller_name(const Program& program, const Unit& root, const Unit& home,
+                        const std::string& name) {
+    if (&home == &root) {
+        return name;
+    }
+    for (const auto& [alias, index] : root.imports) {
+        if (index < program.units.size() && program.units[index].get() == &home) {
+            return alias + "::" + name;
         }
-        for (const auto& [alias, index] : root.imports) {
-            if (index < program.units.size() && program.units[index].get() == &unit &&
-                !parameter(alias)) {
-                return alias + "::" + name;
+    }
+    for (const auto& [alias, symbol] : root.imported_symbols) {
+        if (symbol.unit < program.units.size() && program.units[symbol.unit].get() == &home &&
+            symbol.name == name) {
+            return alias;
+        }
+    }
+    return {};
+}
+
+std::string requirement_name(const Program& program, const Unit& root, const Unit& home,
+                             const std::string& name) {
+    if (const auto found = home.imported_symbols.find(name); found != home.imported_symbols.end()) {
+        const auto& symbol = found->second;
+        if (symbol.unit >= program.units.size()) {
+            return {};
+        }
+        return caller_name(program, root, *program.units[symbol.unit], symbol.name);
+    }
+    const auto visibility = [&](const auto& items) -> std::optional<bool> {
+        for (const auto& item : items) {
+            if (item.name == name) {
+                return item.public_symbol;
             }
         }
-        for (const auto& [alias, symbol] : root.imported_symbols) {
-            if (symbol.unit < program.units.size() && program.units[symbol.unit].get() == &unit &&
-                symbol.name == name && !parameter(alias)) {
-                return alias;
-            }
-        }
-        return {};
+        return std::nullopt;
     };
-    for (size_t i = 0; i < tail.size();) {
-        if (!identifier_char(tail[i])) {
-            ++i;
+    const auto& module = home.module;
+    auto visible = visibility(module.structures);
+    if (!visible) {
+        visible = visibility(module.enumerations);
+    }
+    if (!visible) {
+        visible = visibility(module.aliases);
+    }
+    if (!visible) {
+        visible = visibility(module.interfaces);
+    }
+    if (!visible) {
+        visible = visibility(module.constants);
+    }
+    if (!visible) {
+        return name; // language type or keyword
+    }
+    return *visible ? caller_name(program, root, home, name) : std::string{};
+}
+
+// Read each original token once. Spelling a foreign type as d::T or replacing
+// a type parameter with the caller's V must never feed another substitution.
+std::optional<std::string> requirement_signature(const Program& program, const Unit& root,
+                                                 const Unit& home, const Interface& interface,
+                                                 const ConformanceDecl& conformance,
+                                                 const Function& requirement,
+                                                 const std::string& owner) {
+    const auto& text = root.source->text;
+    const auto& source = *home.source;
+    const auto span = requirement.span;
+    if (span.start >= span.end || span.end > source.text.size() ||
+        source.text[span.end - 1] != ';') {
+        return std::nullopt;
+    }
+    Source signature{source.path, source.text.substr(span.start, span.end - span.start - 1), {}};
+    std::vector<Token> tokens;
+    try {
+        tokens = lex(signature);
+    } catch (const Stop&) {
+        return std::nullopt;
+    }
+    const size_t method = requirement.unsafe_function ? 2 : 1;
+    if (tokens.size() <= method + 1 || tokens[method].text != requirement.name ||
+        tokens[method + 1].text != "(") {
+        return std::nullopt;
+    }
+    std::string result = signature.text.substr(0, tokens[method].span.start) + owner + ".";
+    size_t copied = tokens[method].span.start;
+    const auto& arguments = conformance.interface_type.args;
+    const auto* generics = &conformance.statement_generics;
+    if (conformance.owner) {
+        const auto index = *conformance.owner;
+        generics = conformance.owner_enumeration ? &root.module.enumerations[index].generics
+                                                 : &root.module.structures[index].generics;
+    }
+    // A generic owner's bare name cannot stand in for its instantiation.
+    const std::string self = generics->empty() ? owner : "Self";
+    const auto shadowed = [&](const std::string& type) {
+        return std::ranges::find(*generics, type, &GenericParam::name) != generics->end();
+    };
+    size_t parameter = 0;
+    for (size_t i = method + 2; i + 1 < tokens.size(); ++i) {
+        const auto& token = tokens[i];
+        if (token.kind != Token::Word) {
             continue;
         }
-        const auto start = i;
-        while (i < tail.size() && identifier_char(tail[i])) {
-            ++i;
-        }
-        const auto word = tail.substr(start, i - start);
-        const auto next = tail.find_first_not_of(" \t\r\n", i);
-        if (next != std::string::npos && tail[next] == ':') {
-            if (tail.compare(next, 2, "::") == 0) {
-                // A path qualified in the foreign module can bind differently here.
-                return false;
-            }
-            continue; // parameter name
-        }
-        if (word == "Self" || parameter(word) || (start && tail[start - 1] == '.')) {
+        if (parameter < requirement.parameters.size() &&
+            requirement.parameters[parameter].span.start == span.start + token.span.start) {
+            ++parameter;
             continue;
+        }
+        const auto& word = token.text;
+        if (word == "from" && !requirement.borrow_from.empty() &&
+            tokens[i + 1].text == requirement.borrow_from) {
+            break; // the remaining tokens are binding and field names
+        }
+        if (tokens[i - 1].text == ".") {
+            continue; // the associated name in Self.T is not a parameter
         }
         std::string replacement;
-        if (const auto found = home.imported_symbols.find(word);
-            found != home.imported_symbols.end()) {
-            const auto& symbol = found->second;
-            if (symbol.unit >= program.units.size()) {
-                return false;
-            }
-            replacement = spelling(*program.units[symbol.unit], symbol.name);
-        } else {
-            bool visible = false;
-            const auto declared = [&](const auto& items) {
-                for (const auto& item : items) {
-                    if (item.name == word) {
-                        visible = item.public_symbol;
-                        return true;
-                    }
+        if (tokens[i + 1].text == "::") {
+            std::string prefix = word;
+            while (i + 2 < tokens.size() && tokens[i + 1].text == "::") {
+                i += 2;
+                if (i + 1 < tokens.size() && tokens[i + 1].text == "::") {
+                    prefix += "." + tokens[i].text;
                 }
-                return false;
-            };
-            const auto& module = home.module;
-            if (!declared(module.structures) && !declared(module.enumerations) &&
-                !declared(module.aliases) && !declared(module.interfaces) &&
-                !declared(module.constants)) {
+            }
+            if (&home == &root) {
                 continue;
             }
-            if (!visible) {
-                return false;
+            const auto* unit = exact_unit(program, home, prefix);
+            if (!unit) {
+                return std::nullopt;
             }
-            replacement = spelling(home, word);
+            replacement = caller_name(program, root, *unit, tokens[i].text);
+            if (shadowed(replacement)) {
+                return std::nullopt;
+            }
+        } else if (word == "Self") {
+            if (tokens[i + 1].text == ".") {
+                continue;
+            }
+            replacement = self;
+        } else if (auto generic = std::ranges::find(interface.generics, word, &GenericParam::name);
+                   generic != interface.generics.end()) {
+            const auto index = static_cast<size_t>(generic - interface.generics.begin());
+            if (arguments && index < arguments->size()) {
+                const auto arg = (*arguments)[index].span;
+                const auto list = conformance.interface_span;
+                if (list.start >= list.end || list.end > text.size() || arg.start <= list.start ||
+                    arg.end > list.end || arg.start >= arg.end) {
+                    return std::nullopt;
+                }
+                // A final `>>` can be one token. The parser consumes its first
+                // angle for the argument while leaving the token for the list.
+                const auto end = index + 1 == arguments->size() && text[list.end - 2] == '>'
+                                     ? list.end - 1
+                                     : arg.end;
+                replacement = text.substr(arg.start, end - arg.start);
+            } else if (generic->default_type && generic->default_type->name == "Self") {
+                replacement = self;
+            }
+        } else if (&home != &root) {
+            replacement = requirement_name(program, root, home, word);
+            if (shadowed(replacement)) {
+                return std::nullopt;
+            }
+        } else {
+            if (shadowed(word)) {
+                return std::nullopt;
+            }
+            continue;
         }
         if (replacement.empty()) {
-            return false;
+            return std::nullopt;
         }
-        tail.replace(start, i - start, replacement);
-        i = start + replacement.size();
+        result.append(signature.text, copied, token.span.start - copied);
+        result += replacement;
+        copied = tokens[i].span.end;
     }
-    return true;
+    result.append(signature.text, copied);
+    return result;
 }
 const Expr* match_at(const Expr* e, Span span);
 const Expr* match_at(const Stmt* s, Span span) {
@@ -1207,18 +1304,22 @@ Json Server::code_actions(Document& document, const Json& params) {
             const auto& name = subject->member;
             // Statement conformances (`u32 impl Hash;`) validate their target spelling so
             // compound / generic / parser-recovered targets get no stub.
-            const ConformanceDecl* matched_stmt = nullptr;
-            for (const auto& c : root->module.conformances) {
-                if (c.statement && c.span.start <= span.start && span.start < c.span.end &&
-                    c.target_span.start < c.target_span.end && c.target_span.end <= text.size()) {
-                    matched_stmt = &c;
-                }
+            const auto matched =
+                std::ranges::find_if(root->module.conformances, [&](const auto& c) {
+                    return c.span.start <= span.start && span.start < c.span.end;
+                });
+            if (matched == root->module.conformances.end()) {
+                continue;
             }
             std::string owner;
-            if (matched_stmt) {
+            if (matched->statement) {
+                if (matched->target_span.start >= matched->target_span.end ||
+                    matched->target_span.end > text.size()) {
+                    continue;
+                }
                 // c-debt-batch6/7/8: only a plain or `a::B` path target gets a stub;
                 // a compound (`[4]u8`, `&T`) or generic instance (`Holder<u8>`) target gets none.
-                auto before = matched_stmt->target_span.start;
+                auto before = matched->target_span.start;
                 while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t' ||
                                       text[before - 1] == '\r')) {
                     --before;
@@ -1227,13 +1328,13 @@ Json Server::code_actions(Document& document, const Json& params) {
                     before == 0 || text[before - 1] == '\n' || text[before - 1] == ';' ||
                     text[before - 1] == '}' ||
                     (before >= 2 && text[before - 1] == '/' && text[before - 2] == '*');
-                if (!item_start || matched_stmt->target.form != Type::Named ||
-                    (matched_stmt->target.args && !matched_stmt->target.args->empty())) {
+                if (!item_start || matched->target.form != Type::Named ||
+                    (matched->target.args && !matched->target.args->empty())) {
                     continue;
                 }
                 for (const char ch : std::string_view(text).substr(
-                         matched_stmt->target_span.start,
-                         matched_stmt->target_span.end - matched_stmt->target_span.start)) {
+                         matched->target_span.start,
+                         matched->target_span.end - matched->target_span.start)) {
                     if (identifier_char(ch) || ch == ':') {
                         owner += ch;
                     } else if (!std::isspace(static_cast<unsigned char>(ch))) {
@@ -1329,112 +1430,14 @@ Json Server::code_actions(Document& document, const Json& params) {
             if (!requirement) {
                 continue;
             }
-            const auto& their = home->source->text;
-            const auto begin = their.rfind("fn", requirement->span.start + 2);
-            const auto end = begin == std::string::npos ? begin : their.find(';', begin);
-            if (end == std::string::npos) {
+            const auto signature = requirement_signature(*analysis->program, *root, *home,
+                                                         *declared, *matched, *requirement, owner);
+            if (!signature) {
                 continue;
             }
-            auto signature = their.substr(begin, end - begin);
-            // The name right after `fn` + blanks (is1-c3 review: `find` hit `fn` itself for
-            // a requirement named `f` / `n`).
-            auto named = size_t{2};
-            while (named < signature.size() &&
-                   std::isspace(static_cast<unsigned char>(signature[named]))) {
-                ++named;
-            }
-            if (signature.compare(named, name.size(), name) != 0 ||
-                (named + name.size() < signature.size() &&
-                 identifier_char(signature[named + name.size()]))) {
-                continue;
-            }
-            // The generics substitute on the part after the name, before `owner.` goes in
-            // (is1-c3b review: a struct named `T` + `interface Into<T>` gave `fn u8.f`).
-            auto tail = signature.substr(named + name.size());
-            signature.resize(named + name.size());
-            if (home != root &&
-                !qualify_requirement(tail, *analysis->program, *root, *home, *declared)) {
-                continue;
-            }
-            // Whole-word `from` -> `to` in `in` (`from.Name` projections kept when
-            // `keep_dotted`). `types_only` skips a parameter name (word then `:` not `::`)
-            // and a member after `.`.
-            const auto substitute = [&](std::string& in, const std::string& from,
-                                        const std::string& to, bool keep_dotted, bool types_only) {
-                for (auto at = in.find(from); at != std::string::npos; at = in.find(from, at + 1)) {
-                    const auto after = at + from.size();
-                    const bool word_start = at == 0 || !identifier_char(in[at - 1]);
-                    const bool word_end = after >= in.size() || !identifier_char(in[after]);
-                    if (!word_start || !word_end ||
-                        (keep_dotted && after < in.size() && in[after] == '.')) {
-                        continue;
-                    }
-                    if (types_only) {
-                        auto next = after;
-                        while (next < in.size() &&
-                               std::isspace(static_cast<unsigned char>(in[next]))) {
-                            ++next;
-                        }
-                        const bool parameter = next < in.size() && in[next] == ':' &&
-                                               (next + 1 >= in.size() || in[next + 1] != ':');
-                        if (parameter || (at > 0 && in[at - 1] == '.')) {
-                            continue;
-                        }
-                    }
-                    in.replace(at, from.size(), to);
-                    at += to.size() - 1;
-                }
-            };
-            // Substitute interface parameters using the list item or statement's
-            // argument spellings, splitting at top-level commas.
-            std::string spelled;
-            // The item holding the diagnostic (its span starts at `unsafe` for an
-            // `unsafe I<A>` item, so match on c.span; is1-c3b review).
-            for (const auto& c : root->module.conformances) {
-                if (c.span.start <= span.start && span.start < c.span.end &&
-                    c.interface_span.start <= c.interface_span.end &&
-                    c.interface_span.end <= text.size()) {
-                    spelled = text.substr(c.interface_span.start,
-                                          c.interface_span.end - c.interface_span.start);
-                }
-            }
-            if (const auto open = spelled.find('<');
-                !declared->generics.empty() && open != std::string::npos && spelled.back() == '>') {
-                const std::string_view list = spelled;
-                std::vector<std::string> arguments;
-                size_t depth = 0, item_start = open + 1;
-                for (size_t i = item_start; i + 1 < list.size(); ++i) {
-                    if (list[i] == '<' || list[i] == '(' || list[i] == '[') {
-                        ++depth;
-                    } else if ((list[i] == '>' || list[i] == ')' || list[i] == ']') && depth) {
-                        --depth;
-                    } else if (list[i] == ',' && depth == 0) {
-                        arguments.push_back(trimmed(list.substr(item_start, i - item_start)));
-                        item_start = i + 1;
-                    }
-                }
-                arguments.push_back(trimmed(list.substr(item_start, list.size() - 1 - item_start)));
-                if (arguments.size() == declared->generics.size()) {
-                    // Placeholders first so `<A, B>` -> `<B, A>` does not chain.
-                    for (size_t i = 0; i < arguments.size(); ++i) {
-                        substitute(tail, declared->generics[i].name,
-                                   "\x01" + std::to_string(i) + "\x02", false, true);
-                    }
-                    for (size_t i = 0; i < arguments.size(); ++i) {
-                        const auto mark = "\x01" + std::to_string(i) + "\x02";
-                        for (auto at = tail.find(mark); at != std::string::npos;
-                             at = tail.find(mark, at + arguments[i].size())) {
-                            tail.replace(at, mark.size(), arguments[i]);
-                        }
-                    }
-                }
-            }
-            signature.insert(named, owner + ".");
-            signature += tail;
-            substitute(signature, "Self", owner, true, false);
             const auto at = insertion_at();
             action("Add `fn " + owner + "." + name + "` stub", source.path, text,
-                   {{Span{at, at}, "\n\n" + signature + " {\n}"}}, true);
+                   {{Span{at, at}, "\n\n" + *signature + " {\n}"}}, true);
         } else if (diagnostic.code == "E0419" && span.start < span.end && span.end <= text.size() &&
                    text[span.start] == '<' && text[span.end - 1] == '>') {
             // IS1 A8 (D727): a generic owner's params are implicit; drop the written `<..>`.
