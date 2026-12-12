@@ -57,7 +57,9 @@ std::string caller_name(const Program& program, const Unit& root, const Unit& ho
     }
     for (const auto& [alias, index] : root.imports) {
         if (index < program.units.size() && program.units[index].get() == &home) {
-            return alias + "::" + name;
+            auto qualified = alias;
+            qualified.append("::").append(name);
+            return qualified;
         }
     }
     for (const auto& [alias, symbol] : root.imported_symbols) {
@@ -1474,6 +1476,8 @@ Json Server::code_actions(Document& document, const Json& params) {
                 }
                 return at;
             };
+            auto member = owner;
+            member.append(".").append(name);
             if (subject->kind == MissingRequirement::Kind::AssocType) {
                 const bool has_type = std::ranges::any_of(
                     declared->types, [&](const AssociatedType& r) { return r.name == name; });
@@ -1481,8 +1485,8 @@ Json Server::code_actions(Document& document, const Json& params) {
                     continue;
                 }
                 const auto at = insertion_at();
-                action("Add `type " + owner + "." + name + "` stub", source.path, text,
-                       {{Span{at, at}, "\n\ntype " + owner + "." + name + " = i32;"}}, true);
+                action("Add `type " + member + "` stub", source.path, text,
+                       {{Span{at, at}, "\n\ntype " + member + " = i32;"}}, true);
                 continue;
             }
             if (subject->kind == MissingRequirement::Kind::AssocConst) {
@@ -1502,9 +1506,10 @@ Json Server::code_actions(Document& document, const Json& params) {
                     continue;
                 }
                 const auto at = insertion_at();
-                action("Add `const " + owner + "." + name + "` stub", source.path, text,
-                       {{Span{at, at}, "\n\nconst " + owner + "." + name + ": " + *stub + ";"}},
-                       true);
+                auto declaration = "\n\nconst " + member;
+                declaration.append(": ").append(*stub).append(";");
+                action("Add `const " + member + "` stub", source.path, text,
+                       {{Span{at, at}, std::move(declaration)}}, true);
                 continue;
             }
             const Function* requirement = nullptr;
@@ -1522,7 +1527,7 @@ Json Server::code_actions(Document& document, const Json& params) {
                 continue;
             }
             const auto at = insertion_at();
-            action("Add `fn " + owner + "." + name + "` stub", source.path, text,
+            action("Add `fn " + member + "` stub", source.path, text,
                    {{Span{at, at}, "\n\n" + *signature + " {\n}"}}, true);
         } else if (diagnostic.code == "E0419" && span.start < span.end && span.end <= text.size() &&
                    text[span.start] == '<' && text[span.end - 1] == '>') {
