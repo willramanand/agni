@@ -5,6 +5,11 @@ It preserves the verdict of each check. A reader should be able to tell what
 they tried, which rule applies, where a restriction began and how to proceed.
 An editor should still offer the same repair after a message is reworded.
 
+The first slice implements the optional [1.2 report](../diagnostics-1.2.schema.json)
+for `check` and `build`. It covers E0202 conflicts and E0902 provenance failures.
+The [manual](../manual/13-diagnostics.md) describes version selection. The editor
+and the single-edit lint fix format remain unchanged in this slice.
+
 ## Starting point
 
 [A7 section 3](lang-review/07-concept-inventory-docs-diagnostics.md) scored

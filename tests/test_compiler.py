@@ -4859,6 +4859,156 @@ fn main(): i32 {
     def test_conflict_messages(self):
         self.check_conflict_messages()
 
+    def structured_report(self, command, source, *extra, env=None):
+        result = self.invoke(command, source, "--format", "json", "--diagnostics-version", "1.2",
+                             *extra, env=env)
+        self.assertIn(result.returncode, (0, 1), result.stderr)
+        data = json.loads(result.stdout)
+        validate(data, json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text()))
+        self.assertEqual(data["status"] == "success", result.returncode == 0, data)
+        return data
+
+    def test_structured_borrow_diagnostics(self):
+        # Single-line ASCII sources let the expected byte and column positions be
+        # derived from the named tokens, independently of the compiler.
+        cases = [
+            ("fn f(){var x:i32=1;let r:&mut i32=&mut x;x=2; discard r;}",
+             "E0202", "proven", "borrow.access-while-exclusive", "x=2;", "&mut x",
+             "access conflicts with exclusive loan at {at}", "exclusive loan taken here",
+             "Finish using the borrowed value before this access."),
+            ("fn f(c:bool){var x=1;var y=2;var r=&y;if(c){r=&x;}x=3;discard r;}",
+             "E0202", "conservative", "borrow.possible-conflict", "x=3;", "&x",
+             "access may conflict: shared loan live on a path through {at}", "shared loan taken here",
+             "End the loan on every incoming path or keep the access in a separate branch."),
+            ("fn f(flag:bool){var x=1;var y=2;var v=&mut y;while(flag){let w=&mut x;*v=3;v=move w;}}",
+             "E0902", "conservative", "borrow.reborrow-identity", "&mut x", "&mut x",
+             "loop-carried reborrow identity requires a more precise analysis",
+             "this borrow site can run in more than one iteration",
+             "End the borrow in each iteration and borrow from the owner again in the next one."),
+        ]
+        for body, code, kind, rule, primary, loan, message, evidence, next_step in cases:
+            text = "module sample; " + body + " fn main(){}"
+            source = self.fixture(text)
+
+            def span(token):
+                start = text.index(token)
+                end = start + len(token)
+                return dict(file=str(source), start_byte=start, end_byte=end, start_line=1, end_line=1,
+                            start_column=start + 1, end_column=end + 1)
+
+            expected_origin = dict(message=evidence, span=span(loan))
+            expected = dict(code=code, severity="error", primary_span=span(primary),
+                            message=message.format(at=f"1:{text.index(loan)+1}"),
+                            related=[expected_origin], notes=[next_step], fixes=[], kind=kind, rule=rule,
+                            attempted=dict(operation="reborrow" if code == "E0902" else "exclusive-access",
+                                           place="x"),
+                            origin=[dict(role="loan", **expected_origin)])
+            for command in ("check", "build"):
+                with self.subTest(rule=rule, command=command):
+                    data = self.structured_report(command, source)
+                    self.assertEqual(data["command"], command)
+                    self.assertEqual(data["status"], "unsupported" if code == "E0902" else "error")
+                    self.assertEqual(data["diagnostics"], [expected])
+                    legacy = self.invoke(command, source, "--format", "json")
+                    explicit = self.invoke(command, source, "--format", "json", "--diagnostics-version", "1.1")
+                    self.assertEqual(legacy.stdout, explicit.stdout)
+                    projected = self.envelope(legacy)["diagnostics"][0]
+                    old = {k: expected[k] for k in ("code", "severity", "primary_span", "message", "fixes")}
+                    self.assertEqual(projected, dict(**old, related=[] if code == "E0902" else [expected_origin],
+                                                     notes=[]))
+            # Neither missing group members nor extra nested keys are valid.
+            schema = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text())
+            for key in ("kind", "rule", "attempted", "origin"):
+                malformed = dict(expected)
+                del malformed[key]
+                with self.assertRaises(AssertionError):
+                    validate(dict(data, diagnostics=[malformed]), schema)
+            with self.assertRaises(AssertionError):
+                validate(dict(data, diagnostics=[dict(expected, attempted={"operation": "x", "bogus": 1})]),
+                         schema)
+            with self.assertRaises(AssertionError):
+                validate(data, SCHEMA)
+
+    def test_structured_borrow_origins(self):
+        source = self.module_fixture({
+            "main.cx": "module main; import w; fn main(){var x=w::World{events:0,data:1};"
+                       "let r=&x.data; x.emit(); discard r;}",
+            "w.cx": "module w; pub struct World{pub events:i32;pub data:i32;}"
+                    "pub fn World.emit(self:&mut World){self.events+=1;}",
+        })
+        diagnostic, = self.structured_report("check", source)["diagnostics"]
+        self.assertEqual(diagnostic["rule"], "borrow.exclusive-while-shared")
+        self.assertEqual(diagnostic["kind"], "proven")
+        self.assertEqual(diagnostic["attempted"], {"operation": "exclusive-access", "place": "x"})
+        self.assertEqual([origin["role"] for origin in diagnostic["origin"]], ["loan", "contract"])
+        contract = diagnostic["origin"][1]
+        self.assertIn("whole receiver", contract["message"])
+        at = contract["span"]
+        self.assertEqual(Path(at["file"]), source.parent / "w.cx")
+        self.assertEqual(Path(at["file"]).read_bytes()[at["start_byte"]:at["end_byte"]], b"self")
+        self.assertEqual(diagnostic["related"], [dict(message=o["message"], span=o["span"])
+                                                for o in diagnostic["origin"]])
+        deferred = self.fixture(
+            "module main; struct Buf{n:i32;} fn Buf.read(self:&mut Buf){let t=self.n;}"
+            "fn main(){var b=Buf{n:1};defer b.read();b.n=2;}")
+        diagnostic, = self.structured_report("check", deferred)["diagnostics"]
+        origin, = diagnostic["origin"]
+        self.assertEqual(origin["role"], "loan")
+        self.assertIn("shared loan lasts until the block exits", origin["message"])
+        ambiguous = self.fixture(
+            "module main; enum E{bad,} fn f(c:bool):i32{let a:Result<i32,E>=ok(1);"
+            "let b:Result<i32,E>=ok(2);var q=&a;if(c){q=&b;}"
+            "return match *q{ok(n)=>n,err(_)=>0,};} fn main(){}")
+        diagnostic, = self.structured_report("check", ambiguous)["diagnostics"]
+        self.assertEqual((diagnostic["code"], diagnostic["kind"], diagnostic["rule"]),
+                         ("E0902", "conservative", "borrow.result-owner"))
+        self.assertEqual(diagnostic["fixes"], [])
+
+    def test_diagnostics_version(self):
+        source = self.fixture("module main; fn widen(n:u32):u64{return n as u64;} fn main(){}")
+        old = self.envelope(self.invoke("check", source, "--format", "json", "--lint"))
+        new = self.structured_report("check", source, "--lint")
+        self.assertTrue(any(d["code"] == "W0921" and d["fixes"] for d in new["diagnostics"]))
+        self.assertEqual(new, dict(old, schema_version="1.2"))
+        for suffix in [(), ("1",), ("1.3",), ("",), ("1.1", "--diagnostics-version", "1.1")]:
+            error = self.invoke("check", source, "--format", "json", "--diagnostics-version", *suffix)
+            self.assertEqual(self.envelope(error)["diagnostics"][0]["code"], "E0005")
+        early = self.structured_report("check", "--invalid-option")
+        self.assertEqual(early["diagnostics"][0]["code"], "E0005")
+        self.assertNotIn("kind", early["diagnostics"][0])
+        human = self.invoke("check", source, "--diagnostics-version", "1.2")
+        self.assertEqual(human.returncode, 1)
+        self.assertIn("E0005", human.stderr)
+        self.assertEqual(json.loads(self.invoke("capabilities", "--format", "json").stdout)
+                         ["diagnostics_versions"], ["1.1", "1.2"])
+
+    @normal_backend_and_daemon
+    def test_diagnostics_version_resident_daemon(self):
+        source = self.fixture("module main; fn main(){}")
+        cache = source.parent / "cache"
+        env = {"CLYNX_DAEMON_ID": f"diag-{os.getpid()}-{time.monotonic_ns()}",
+               "CLYNX_DAEMON": "1", "CRUX_INTERNAL_BORROW_SMALL": ""}
+        try:
+            for command in ("build", "check"):
+                for version in ("1.2", "1.1", "1.2"):
+                    args = [command, source, "--cache-root", cache]
+                    if command == "build":
+                        args.extend(("-o", source.parent / ("sample.exe" if os.name == "nt" else "sample")))
+                    if version == "1.2":
+                        data = self.structured_report(*args, env=env)
+                    else:
+                        data = self.envelope(self.invoke(*args, "--format", "json", env=env))
+                    self.assertEqual((data["schema_version"], data["status"]), (version, "success"), data)
+            source.write_text("module main; fn main(){var x=1;let r=&x;x=2;discard r;}")
+            self.assertEqual(self.structured_report("check", source, env=env)["diagnostics"][0]["kind"],
+                             "proven")
+            legacy = self.envelope(self.invoke("check", source, "--format", "json", env=env))
+            self.assertNotIn("kind", legacy["diagnostics"][0])
+            status = self.invoke("--daemon-status", "--format", "json", env=env)
+            self.assertGreaterEqual(json.loads(status.stdout)["requests_served"], 3)
+        finally:
+            self.invoke("--daemon-stop", env=env)
+
     def test_sparse_h_side_replay(self):
         # R4a+ sp6f1 (D414): under the sparse engine phase 2 asks the H query (permit unions per
         # region, no certain / may set) and a hit replays the explicit query on the same step

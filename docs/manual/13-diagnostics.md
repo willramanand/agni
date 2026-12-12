@@ -72,8 +72,19 @@ schema `docs/diagnostics.schema.json`):
 
 (wrapped here; the real output is one line, and spans also carry byte offsets.) `checks` says which stages
 ran: a stage after a failed one is `not_run`. When the parser recovered from syntax errors, `types` is `partial`
-(types were checked on what parsed; a type error there makes it `failed`) and `ownership` is `not_run`. `related` holds the `note:` lines. `fixes` is empty: the
-compiler offers no automatic fixes yet. `cruxc run` has no JSON mode; use `check` or `build`.
+(types were checked on what parsed; a type error there makes it `failed`) and `ownership` is `not_run`. `related` holds the `note:` lines.
+Some lint warnings include a single edit and a source hash in `fixes`. Use `check` or `build` for JSON reports.
+
+Add `--diagnostics-version 1.2` to either command with `--format json` to opt into
+`docs/diagnostics-1.2.schema.json`. The default remains 1.1. For project commands
+with `crux`, the version applies to the nested `compiler_report_json` only.
+Both tools list supported versions in `diagnostics_versions` under `capabilities`.
+
+In 1.2, borrow conflicts and some cases of lost reference provenance include four extra fields.
+`kind` distinguishes a proven violation from a conservative rejection. `rule` identifies the
+check. `attempted` names the operation and, when known, the place. `origin` lists supporting
+locations with a role and message. An empty list means the compiler could not identify a location.
+Read `notes` for suggested next steps. Other diagnostics can omit all four fields.
 
 ## Runtime traps
 

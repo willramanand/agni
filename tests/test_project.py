@@ -4982,6 +4982,35 @@ fn main(): i32 {
                            cwd=self.root,capture_output=True,text=True,timeout=300*SLOW)
         self.assertEqual(run.returncode,0,run.stdout[-2000:])
 
+    def test_diagnostics_version(self):
+        self.assertEqual(self.invoke('capabilities')['diagnostics_versions'],['1.1','1.2'])
+        app=self.new('diag-project')
+        main=app/'src/main.cx'
+        main.write_text('module main; fn main(){}')
+        args=['--manifest-path',str(app/'crux.toml'),'--offline']
+        def report(command,*extra,expected=0):
+            run=subprocess.run([str(TOOL),command,*args,'--format','json',*extra],cwd=self.root,
+                               capture_output=True,text=True,timeout=45*SLOW)
+            self.assertEqual(run.returncode,expected,run.stdout+run.stderr)
+            data=json.loads(run.stdout)
+            self.assertEqual(data['schema_version'],'1.0')
+            return data
+        self.invoke('build',*args)
+        for options,version in [(['--diagnostics-version','1.2'],'1.2'),([], '1.1'),
+                                (['--diagnostics-version','1.1'],'1.1')]:
+            data=report('build',*options)
+            self.assertIn('input_manifest',[phase['name'] for phase in data['phases']])
+            self.assertEqual(json.loads(data['compiler_report_json'])['schema_version'],version)
+        main.write_text('module main; fn main(){var x=1;let r=&mut x;x=2;discard r;}')
+        for options,version in [(['--diagnostics-version','1.2'],'1.2'),([], '1.1')]:
+            nested=json.loads(report('check',*options,expected=1)['compiler_report_json'])
+            self.assertEqual(nested['schema_version'],version)
+            self.assertEqual(nested['diagnostics'][0]['code'],'E0202')
+            self.assertEqual('rule' in nested['diagnostics'][0],version=='1.2')
+        for bad in (['1.3'],['1.2','--diagnostics-version','1.2']):
+            data=report('check','--diagnostics-version',*bad,expected=1)
+            self.assertEqual(data['diagnostics'][0]['code'],'PKG0001')
+
     def test_noop_build_runs_in_crux(self):
         """P1c 15 (D70): crux runs cruxc's no-op check (src/noop.hpp) in process. A hit spawns no
         compiler (phase `input_manifest`, no `compiler_build_and_link`), never maps LLVM, writes

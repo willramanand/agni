@@ -37,12 +37,30 @@ class Registry(unittest.TestCase):
         self.assertEqual({}, missing)
 
     def test_json_schema_accepts_registered_codes(self):
-        schema = json.loads((ROOT / "docs" / "diagnostics.schema.json").read_text(encoding="utf-8"))
-        pattern = schema["$defs"]["diagnostic"]["properties"]["code"]["pattern"]
+        entries = list(registry.entries((ROOT / "src" / "diagnostic_index.inc").read_text(encoding="utf-8")))
+        for filename in ("diagnostics.schema.json", "diagnostics-1.2.schema.json"):
+            schema = json.loads((ROOT / "docs" / filename).read_text(encoding="utf-8"))
+            pattern = schema["$defs"]["diagnostic"]["properties"]["code"]["pattern"]
+            for code, _, _ in entries:
+                self.assertRegex(code, pattern)
+            self.assertNotRegex("F123", pattern)
+
+    def test_structured_rules(self):
         entries = registry.entries((ROOT / "src" / "diagnostic_index.inc").read_text(encoding="utf-8"))
-        for code, _, _ in entries:
-            self.assertRegex(code, pattern)
-        self.assertNotRegex("F123", pattern)
+        registered = {code for code, _, _ in entries}
+        schema = json.loads((ROOT / "docs" / "diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
+        fields = schema["$defs"]["diagnostic"]["properties"]
+        source = (ROOT / "src" / "diagnostic_rules.hpp").read_text(encoding="utf-8")
+        rules = re.findall(r'inline constexpr Rule \w+\s*\{\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\s*\};',
+                           source)
+        self.assertEqual(len(rules), source.count("inline constexpr Rule "))
+        self.assertEqual(len(rules), len({name for _, _, name in rules}))
+        for code, kind, name in rules:
+            self.assertIn(code, registered)
+            self.assertIn(kind, fields["kind"]["enum"])
+            self.assertRegex(name, fields["rule"]["pattern"])
+        self.assertEqual({kind for code, kind, _ in rules if code == "E0202"}, {"proven", "conservative"})
+        self.assertEqual({kind for code, kind, _ in rules if code == "E0902"}, {"conservative"})
 
     def test_duplicate_malformed_missing(self):
         row = 'DIAGNOSTIC(E0123, "test message", "3")\n'

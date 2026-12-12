@@ -8,6 +8,7 @@
 #include "codegen/pool.hpp"
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
 #include "hash.hpp"
 #include "progress.hpp"
 #include "summary.hpp"
@@ -2423,6 +2424,7 @@ class BorrowChecker {
     Function& function;
     Program& program;
     const ReceiverViewLookup* receiver_views = nullptr;
+    const Expr* current_call = nullptr;
     size_t current_unit = SIZE_MAX;
     borrow_results::Body generic_results;
     bool cancellation = false;
@@ -3181,10 +3183,9 @@ class BorrowChecker {
                 carried = carried_references(state, loan.path, {}, *arg.type.element);
             }
             if (!carried) {
-                source.fail("E0902",
-                            "the loans this argument's referent carries could not be "
-                            "identified",
-                            arg.span);
+                lost_carried(arg.span,
+                             "the loans this argument's referent carries could not be identified",
+                             "pass-argument", loan.span);
             }
             for (const auto& inner : *carried) {
                 result.insert(inner);
@@ -3426,10 +3427,9 @@ class BorrowChecker {
                 carried = carried_references(state, loan.path, e.borrow_field, *type);
             }
             if (!carried) {
-                source.fail("E0902",
-                            "the loans this ref struct field carries could not be "
-                            "identified",
-                            e.span);
+                lost_carried(e.span,
+                             "the loans this ref struct field carries could not be identified",
+                             "read-field", loan.span);
             }
             for (const auto& inner : *carried) {
                 result.insert(inner);
@@ -3904,7 +3904,7 @@ class BorrowChecker {
                 continue; // a reference parameter's referent: the caller keeps its obligation
             }
             if (scrutinee_refs.size() != 1 || obligation_prefix(path.fields) != path.fields) {
-                source.fail("E0902", unidentified_referent, span);
+                lost_result(span, "match-result");
             }
             auto& pending = local_at(state, path)->pending_results;
             expand_toward(pending, path.fields, true);
@@ -4108,7 +4108,10 @@ class BorrowChecker {
             type = type->element.get();
         }
         if (type->reference() && local.value.terminal && local.value.references.empty()) {
-            source.fail("E0902", "reference liveness could not be established", span);
+            source.fail(diagnostic_rules::error(source, diagnostic_rules::reference_liveness, span,
+                                                "reference liveness could not be established",
+                                                "use-reference",
+                                                "Borrow the source again at the point of use."));
         }
     }
     // One unit per reference kept (sp3: a value can carry a reference per loan in a chain).
@@ -4634,7 +4637,7 @@ class BorrowChecker {
         return true;
     }
     void access(const Access& place, bool write, const State& state, Span span,
-                const Expr* site = nullptr) {
+                const Expr* site = nullptr, const Expr* destination = nullptr) {
         if (!state.reachable() || !region_checks) {
             return;
         }
@@ -4680,11 +4683,11 @@ class BorrowChecker {
             if (!hit) {
                 return;
             }
-            access_explicit(place, write, state, span, site);
+            access_explicit(place, write, state, span, site, destination);
             throw std::logic_error(
                 "internal error: the replay of an access conflict raised nothing");
         }
-        access_explicit(place, write, state, span, site);
+        access_explicit(place, write, state, span, site, destination);
     }
     // HX1.2 (D1000): a use of a borrow-carrying value that may reach through the loans it carries
     // accesses each loan's place (below carried_use_origin): `write` for an exclusive loan when
@@ -4729,8 +4732,55 @@ class BorrowChecker {
         const Span at = span ? *span : loans.at(static_cast<size_t>((*carried.begin()).loan)).span;
         carried_access(carried, true, state, at);
     }
+    [[noreturn]] void lost_result(Span span, const char* operation) const {
+        source.fail(diagnostic_rules::error(source, diagnostic_rules::result_owner, span,
+                                            unidentified_referent, operation,
+                                            "Handle each result before joining the branches."));
+    }
+    [[noreturn]] void lost_carried(Span span, const char* message, const char* operation,
+                                   std::optional<Span> loan = std::nullopt) const {
+        auto diagnostic = diagnostic_rules::error(
+            source, diagnostic_rules::carried_origin, span, message, operation,
+            "Bind the borrowed value to a local before using it.");
+        if (loan) {
+            diagnostic.facts->origin.push_back(
+                {"loan", source.locate(*loan), "reference taken here"});
+        }
+        source.fail(std::move(diagnostic));
+    }
+    std::string diagnostic_place(const Expr* named, Span span) const {
+        if (named && named->kind == Expr::Borrow && !named->args.empty()) {
+            named = named->args.front().get();
+        }
+        if (named && named->kind == Expr::Name && valid_identifier(named->text)) {
+            return named->text;
+        }
+        if (span.start < span.end && span.end <= source.text.size()) {
+            const auto text =
+                std::string_view(source.text).substr(span.start, span.end - span.start);
+            if (valid_identifier(text)) {
+                return std::string(text);
+            }
+        }
+        return {};
+    }
+    [[noreturn]] void lost_loop_origin(Span span, Span loan, bool returned,
+                                       const Expr* site = nullptr) const {
+        auto diagnostic = diagnostic_rules::error(
+            source,
+            returned ? diagnostic_rules::returned_origin : diagnostic_rules::reborrow_identity,
+            span,
+            returned ? "loop-carried returned-borrow origin requires a more precise analysis"
+                     : "loop-carried reborrow identity requires a more precise analysis",
+            returned ? "borrow-result" : "reborrow",
+            "End the borrow in each iteration and borrow from the owner again in the next one.");
+        diagnostic.facts->place = diagnostic_place(site, span);
+        diagnostic.facts->origin.push_back(
+            {"loan", source.locate(loan), "this borrow site can run in more than one iteration"});
+        source.fail(std::move(diagnostic));
+    }
     void access_explicit(const Access& place, bool write, const State& state, Span span,
-                         const Expr* site) {
+                         const Expr* site, const Expr* destination) {
         // Ascending loan ids, as the ordered map this replaced: the first conflict reported is
         // the same loan.
         const auto live = active(state, place.ignore_local, place.held_limit);
@@ -4744,11 +4794,9 @@ class BorrowChecker {
             if (own != identities.end() &&
                 std::any_of(own->second.begin(), own->second.end(),
                             [&](const auto& entry) { return entry.second == id; })) {
-                source.fail("E0902",
-                            "loop-carried reborrow identity requires a more precise analysis",
-                            span);
+                lost_loop_origin(span, loans.at(static_cast<size_t>(id)).span, false, site);
             }
-            conflict(state, id, certain && place.certain, span);
+            conflict(state, id, certain && place.certain, write, span, site, destination);
         }
     }
     // Only on the error path. Match the loan created for the receiver itself, not a loan
@@ -4780,21 +4828,57 @@ class BorrowChecker {
         }
         return nullptr;
     }
+    // Only the actual receiver's access can be attributed to the imported contract.
+    // A nested expression inside an argument may fail for an unrelated reason.
+    void receiver_contract(DiagnosticFacts& facts, const Expr* site) const {
+        if (!site || !current_call || !receiver_views || current_call->dyn_slot != -1 ||
+            current_call->args.empty() || current_call->args.front().get() != site) {
+            return;
+        }
+        const auto [unit, method] = receiver_views->callee(*current_call);
+        if (!method || !method->receiver || unit == current_unit || unit >= program.units.size() ||
+            method->parameters.empty() || method->exported_receiver_view.active ||
+            method->parameters.front().type.form != Type::MutableReference) {
+            return;
+        }
+        const auto* declaration = program.units[unit]->source;
+        const auto span = method->parameters.front().span;
+        if (declaration && span.start < span.end && span.end <= declaration->text.size()) {
+            facts.origin.push_back({"contract", declaration->locate(span),
+                                    "this method requires exclusive access to the whole receiver"});
+        }
+    }
     // D109: every may-conflict is E0202 (a borrow error, not "unsupported"); the message says
     // whether the loan is live on every path to the access (certain) or on some path only (a
     // loan merged at a join, or a place reached through a reference with several targets). The
     // note points at the loan. E0902 stays for lost alias identity: a conflict with the site's
     // own loop-carried loan (access `site`) and the provenance sites.
-    [[noreturn]] void conflict(const State& state, int id, bool certain, Span span) {
+    [[noreturn]] void conflict(const State& state, int id, bool certain, bool write, Span span,
+                               const Expr* site, const Expr* destination) {
         const auto& loan = loans.at(static_cast<size_t>(id));
         const auto [line, column] = source.position(loan.span.start);
         const std::string kind = loan.mut ? "exclusive" : "shared";
         const std::string at = std::to_string(line) + ":" + std::to_string(column);
-        Diagnostic diagnostic{"E0202",
-                              certain ? "access conflicts with " + kind + " loan at " + at
-                                      : "access may conflict: " + kind +
-                                            " loan live on a path through " + at,
-                              span, source.locate(span)};
+        const auto rule = !certain   ? diagnostic_rules::possible_conflict
+                          : loan.mut ? diagnostic_rules::live_exclusive
+                                     : diagnostic_rules::live_shared;
+        auto diagnostic = diagnostic_rules::error(
+            source, rule, span,
+            certain ? "access conflicts with " + kind + " loan at " + at
+                    : "access may conflict: " + kind + " loan live on a path through " + at,
+            write ? "exclusive-access" : "shared-access",
+            certain
+                ? "Finish using the borrowed value before this access."
+                : "End the loan on every incoming path or keep the access in a separate branch.");
+        auto& facts = *diagnostic.facts;
+        const auto related = [&](const char* role, Span at_span, std::string message) {
+            diagnostic.related.emplace_back(source.locate(at_span), std::move(message));
+            const auto& [location, text] = diagnostic.related.back();
+            facts.origin.push_back({role, location, text});
+        };
+        // A destination supplies display information only. Passing it as the borrow
+        // site would also change the loop-carried alias test.
+        facts.place = diagnostic_place(destination ? destination : site, span);
         std::string loan_note = kind + " loan taken here";
         if (const auto* receiver = deferred_receiver(state, id, loan)) {
             if (!loan.mut && receiver->type.form == Type::MutableReference) {
@@ -4804,26 +4888,27 @@ class BorrowChecker {
                 loan_note = "defer holds this " + kind + " receiver loan until the block exits";
             }
         }
-        diagnostic.related.push_back({source.locate(loan.span), std::move(loan_note)});
+        related("loan", loan.span, std::move(loan_note));
+        if (write) {
+            receiver_contract(facts, site);
+        }
         if (drop_use_note) {
-            diagnostic.related.push_back(
-                {source.locate(span),
-                 "the value holding this loan runs a destructor where its scope ends or it is "
-                 "overwritten, which may "
-                 "use the loan; end the other borrow first, or move the value out before"});
+            related("drop", span,
+                    "the value holding this loan runs a destructor where its scope ends or it is "
+                    "overwritten, which may "
+                    "use the loan; end the other borrow first, or move the value out before");
         }
         for (const auto& head : for_heads) {
             if (loan.span.start >= head.start && loan.span.start < head.end) {
                 // L1 slice 2: name the live borrow the loop holds and the way out.
-                diagnostic.related.push_back(
-                    {source.locate(head),
-                     "the `for` loop borrows this until the loop ends; change the sequence "
-                     "after the loop, or loop over indices (`for (i in 0..xs.len())`)"});
+                related("loop", head,
+                        "the `for` loop borrows this until the loop ends; change the sequence "
+                        "after the loop, or loop over indices (`for (i in 0..xs.len())`)");
                 break;
             }
         }
         if (auto note = iterator_note(loan.span)) {
-            diagnostic.related.push_back({source.locate(loan.span), std::move(*note)});
+            related("iterator", loan.span, std::move(*note));
         }
         source.fail(std::move(diagnostic));
     }
@@ -4871,16 +4956,17 @@ class BorrowChecker {
     Reference borrow(const Expr& point, const Access& place, bool mut, State& state,
                      bool check = true) {
         if (mut && !place.mut) {
-            source.fail("E0202", "exclusive access cannot be obtained from a shared loan",
-                        point.span);
+            source.fail(diagnostic_rules::error(
+                source, diagnostic_rules::shared_source, point.span,
+                "exclusive access cannot be obtained from a shared loan", "exclusive-access",
+                "Take a shared reference for a read-only access."));
         }
         auto& by_path = identities[&point];
         auto key = std::pair{place.path, mut};
         auto found = by_path.find(key);
         int id = found == by_path.end() ? next_loan(point.span) : found->second;
         if (place.permits.contains(id)) {
-            source.fail("E0902", "loop-carried reborrow identity requires a more precise analysis",
-                        point.span);
+            lost_loop_origin(point.span, point.span, false, &point);
         }
         if (check) {
             access(place, mut, state, point.span, &point);
@@ -5500,7 +5586,10 @@ class BorrowChecker {
                 return {};
             }
             if (result.empty()) {
-                source.fail("E0902", "dereference provenance could not be established", e.span);
+                source.fail(diagnostic_rules::error(
+                    source, diagnostic_rules::dereference_origin, e.span,
+                    "dereference provenance could not be established", "dereference",
+                    "Dereference a reference with one known source."));
             }
             // D1031: the loans a fresh referent carries, for the value read / reborrow of
             // this place (fresh_carried_at).
@@ -5559,7 +5648,10 @@ class BorrowChecker {
             return {{{local_root(e.symbol), {}}, {}, true, true}};
         }
         default:
-            source.fail("E0902", "place provenance could not be established", e.span);
+            source.fail(diagnostic_rules::error(source, diagnostic_rules::place_origin, e.span,
+                                                "place provenance could not be established",
+                                                "locate-place",
+                                                "Bind the owner to a local before borrowing it."));
         }
     }
     // `base.slice(start, end)`: the base is computed before start and end, so it must stay
@@ -6338,10 +6430,9 @@ class BorrowChecker {
                     // (its permits + parents), so they stay live while the reference is.
                     carried = carried_references(state, place.path, {}, e.args[0]->type);
                     if (!carried) {
-                        source.fail("E0902",
-                                    "the loans this ref struct carries could not be "
-                                    "identified",
-                                    e.span);
+                        lost_carried(e.span,
+                                     "the loans this ref struct carries could not be identified",
+                                     "borrow-record");
                     }
                     for (const auto& reference : *carried) {
                         place.permits.merge(reference.permits);
@@ -6474,7 +6565,7 @@ class BorrowChecker {
                         const auto* local = local_find(state, place.path);
                         if (local &&
                             !project_results(local->pending_results, place.path.fields).empty()) {
-                            source.fail("E0902", unidentified_referent, e.span);
+                            lost_result(e.span, "read-result");
                         }
                     }
                 }
@@ -6615,6 +6706,13 @@ class BorrowChecker {
             expression(*e.args[0], state, true);
             return unknown(e.type);
         case Expr::Call: {
+            struct CallScope {
+                const Expr*& active;
+                const Expr* previous;
+                ~CallScope() {
+                    active = previous;
+                }
+            } call_scope{current_call, std::exchange(current_call, &e)};
             Value result = unknown(e.type);
             bool capture = registering_defer && registering_defer->expr.get() == &e;
             const auto effect =
@@ -7006,10 +7104,11 @@ class BorrowChecker {
                             held = carried_references(state, loan_path, {}, *arg->type.element);
                         }
                         if (!held) {
-                            source.fail("E0902",
-                                        "the loans this list holds could not be identified; "
-                                        "call `get` on a list local",
-                                        arg->span);
+                            lost_carried(arg->span,
+                                         "the loans this list holds could not be identified; "
+                                         "call `get` on a list local",
+                                         "borrow-element",
+                                         loans.at(static_cast<size_t>(reference.loan)).span);
                         }
                         for (const auto& inner : *held) {
                             fresh_carried.insert(inner);
@@ -7151,10 +7250,7 @@ class BorrowChecker {
                                                  : projection;
                     if (std::find(place.path.fields.begin(), place.path.fields.end(), at_origin) !=
                         place.path.fields.end()) {
-                        source.fail(
-                            "E0902",
-                            "loop-carried returned-borrow origin requires a more precise analysis",
-                            e.span);
+                        lost_loop_origin(e.span, loan.span, true);
                     }
                     const size_t tail_origin =
                         e.fresh_loan ? fresh_origin + origin->second : at_origin;
@@ -7499,10 +7595,7 @@ class BorrowChecker {
                     add_parent(place, reference.loan);
                     if (std::find(place.path.fields.begin(), place.path.fields.end(),
                                   split_projection - origin) != place.path.fields.end()) {
-                        source.fail(
-                            "E0902",
-                            "loop-carried returned-borrow origin requires a more precise analysis",
-                            e.span);
+                        lost_loop_origin(e.span, loan.span, true);
                     }
                     place.path.fields.push_back(split_projection - origin);
                     result.references.add(borrow(e, place, referent_mut(loan), state));
@@ -7728,7 +7821,7 @@ class BorrowChecker {
             }
             if (st.op != "=") {
                 for (const auto& place : targets) {
-                    access(place, false, state, st.span);
+                    access(place, false, state, st.span, nullptr, st.place.get());
                 }
             } else if (!st.value_first) {
                 restore_place = st.place.get();
@@ -7770,7 +7863,7 @@ class BorrowChecker {
                         }
                     }
                 }
-                access(place, true, state, st.span);
+                access(place, true, state, st.span, nullptr, st.place.get());
                 if (!state.pending().empty() && place.path.root.is_local() &&
                     program.is_lang_item(LangItem::LocalExecutor, st.place->type)) {
                     update_registrations(state, place.path.root.symbol(), Local::unknown_executor);
