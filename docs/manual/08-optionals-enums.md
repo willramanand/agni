@@ -44,8 +44,38 @@ fn main(): i32 {
 }
 ```
 
-Not yet: `match` on optionals, `==` between optionals and optional constants (IMPLEMENTATION.md "Not
-implemented").
+An optional constant can hold `null`. Use `??` to supply a fallback value.
+
+```crux run expect-exit=42
+module optionals::constant;
+
+const NONE: i32? = null;
+
+fn main(): i32 { return NONE ?? 42; }
+```
+
+**Not yet (E0003)** A `match` arm cannot use `null` as a pattern. Use `if let` to test for a value.
+
+```crux expect-error=E0003
+module optionals::null_arm;
+
+fn main(): i32 {
+    let v: i32? = 42;
+    return match v { null => 0, _ => 42, };
+}
+```
+
+**Not yet (E0102)** Two optional integers cannot be compared directly with `==`.
+
+```crux expect-error=E0102
+module optionals::compare;
+
+fn main() {
+    let a: i32? = 1;
+    let b: i32? = 1;
+    let same = a == b;
+}
+```
 
 ## Enums
 
@@ -128,9 +158,36 @@ reject them (use `if let`).
 A non-copyable enum must be matched with `match move value`: the whole value is consumed and each arm owns
 the fields it binds.
 
-A block arm of a value-producing `match` yields no value, so it must leave with `return` or a panic:
-`err(e) => { discard retire(move tex); return err(e); },`. `break` / `continue` there are not yet supported
-(use a `match` statement).
+A block arm of a value-producing `match` yields no value, so it must leave with `return` or a panic.
+For example, `err(e) => { discard retire(move tex); return err(e); },`
+returns from the enclosing function. Use a `match` statement for loop exits.
+
+**Not yet (E0901)** A block arm in a `match` expression cannot exit a loop with `break`.
+
+```crux expect-error=E0901
+module enums::match_break;
+
+fn main() {
+    while (true) {
+        let x = 1;
+        let n = match x { 1 => { break; }, _ => 0, };
+    }
+}
+```
+
+**Not yet (E0901)** A block arm in a `match` expression cannot start another iteration with `continue`.
+
+```crux expect-error=E0901
+module enums::match_continue;
+
+fn main() {
+    var i = 0;
+    while (i < 1) {
+        i += 1;
+        let n = match i { 1 => { continue; }, _ => 0, };
+    }
+}
+```
 
 An enum can have methods and a [destructor](07-cleanup.md). Here `tag`
 matches through a shared reference, leaving `kind` with the caller.
@@ -304,4 +361,40 @@ be `bool` and may read or borrow the bindings but never `move` (`E0313`), and it
 or `&mut`-borrow a `&mut` value being matched (`E0202`): when it fails, the next arm still sees the whole
 value.
 
-Not yet: named constants as bounds, `|` between enum variants, slice patterns.
+**Not yet (E0003)** A range pattern needs literal bounds. A named constant cannot serve as a bound.
+
+```crux expect-error=E0003
+module enums::named_bound;
+
+const LIMIT: i32 = 10;
+
+fn main(): i32 {
+    let x = 2;
+    return match x { 1..=LIMIT => 42, _ => 0, };
+}
+```
+
+**Not yet (E0003)** The `|` separator cannot combine enum variants. Write one arm per variant.
+
+```crux expect-error=E0003
+module enums::combined_variants;
+
+enum Color { red, blue, }
+
+fn main(): i32 {
+    let x: Color = .red;
+    return match x { .red | .blue => 42, };
+}
+```
+
+**Not yet (E0003)** Slice patterns cannot bind elements in a `match` arm.
+
+```crux expect-error=E0003
+module enums::slice_pattern;
+
+fn head(xs: Slice<i32>): i32 {
+    return match xs { [x] => x, _ => 0, };
+}
+
+fn main() {}
+```

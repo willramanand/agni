@@ -223,7 +223,7 @@ fn main(): i32 {
 - A re-export is the original declaration, never a copy: `shapes::Size` and `geometry::Size` are one type,
   and go-to-definition, hover and rename land on `shapes/geometry.cx`.
 - Only `pub` items re-export (`E0111` otherwise). Importing through a facade a name it imported without
-  `pub` is `E0110`. `pub import` of a whole module is not implemented yet (`E0901`): re-export its items.
+  `pub` is `E0110`. Re-export the individual items your callers need.
 - The build cache keys an importer on the module that defines each item it imports, not on the facade, so
   editing an item it never uses does not rebuild it.
 - `std::memory` is such a facade: `Heap`, `Layout`, `Allocator` and the rest live in `std::memory::core`,
@@ -371,6 +371,52 @@ members = ["engine", "tools/packer"]
 `clynx fetch` at the root writes one lockfile there for every member; `clynx build` inside a member
 uses that lock and builds only that member and what it depends on.
 
-Not yet: module re-exports (`pub import a::b;`), glob imports, import
-cycles (`E0901`: two modules cannot import each other). `std::...` paths always resolve to the shipped
-standard library; a local `std/` tree is `E0116` (`examples/imports/` uses a local `kit/` tree).
+### Import restrictions
+
+**Not yet (E0901)** A `pub import` cannot re-export an entire module.
+
+```crux file=item.cx
+module item;
+pub fn value(): i32 { return 42; }
+```
+
+```crux file=main.cx expect-error=E0901
+module app;
+pub import item;
+fn main() {}
+```
+
+**Not yet (E0003)** Glob imports cannot select every item in a module.
+Name the items explicitly.
+
+```crux file=item.cx
+module item;
+pub fn value(): i32 { return 42; }
+```
+
+```crux file=main.cx expect-error=E0003
+module app;
+import item::*;
+fn main() {}
+```
+
+**Not yet (E0901)** Imports cannot form a cycle.
+
+```crux file=a.cx
+module a;
+import b;
+```
+
+```crux file=b.cx
+module b;
+import a;
+```
+
+```crux file=main.cx expect-error=E0901
+module app;
+import a;
+fn main() {}
+```
+
+`std::...` paths always resolve to the shipped standard library.
+A local `std/` tree gives `E0116`. See the local `kit/` tree in `examples/imports/`.
