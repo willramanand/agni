@@ -333,9 +333,10 @@ only an imported file must then expose the error at its actual source.
 Restoring the file must clear it. A repeated failing command alone gives
 no evidence of a hit. The runner checks the hashes and byte boundaries of
 reviewed edits, applies each complete choice to a separate revision and
-checks it again. Ordinary `fix` must refuse the import, consuming argument
-and match decisions. For the lint warning, preview leaves the source alone
-and applying the fix must produce the compiler's proposed bytes.
+checks it again. Ordinary `fix` must refuse the import, consuming argument,
+statement and type mismatch decisions. For the lint warning, preview leaves
+the source alone and applying the fix must produce the compiler's proposed
+bytes.
 
 The inventory lists examples by rule and direct references in producer
 files. A `GAP` identifies a rule without an example in this comparison.
@@ -348,7 +349,10 @@ Use `--code E0202 --code E0207` instead of `--full` to select codes. The
 [additional programs](../../tests/diagnostic_parity_cases.py) each include
 a change that must pass a fresh check and a resident check. The inventory
 counts the ten codes in the acceptance table separately from the split
-codes and the extra statement and unsafe checks.
+codes and the extra statement, type mismatch and unsafe checks. A change
+to the set of uncovered table or split rules fails the full comparison.
+Review the inventory and the earlier rejections when adding a rule or
+making a new source case possible.
 
 On Windows Release, the first comparison at `a45eba9c5` covered 36 named
 rules and the strict A7 replay passed all 17 diagnostics. Against the
@@ -366,7 +370,13 @@ still has command status `error`.
 On that revision, `--code E0902` passed 21 cases and the dependency edit
 with 201 resident requests. The added examples check primary tokens,
 origin roles and source tokens independently of the command comparison.
-Four of the 98 table rules still lack cross-command examples. The runner
+
+At `bd7ca773f`, the Windows Release run passed all 115 cases and the
+dependency edit. The daemon served 1,018 requests. The strict A7 replay
+again passed all 17 diagnostics. E0102 covered a borrow, a conversion
+and both result constructors after a `return` with no intervening space.
+The examples covered 111 distinct rules out of 115. This includes 94 of
+98 table rules, all ten split rules and all seven other rules. The runner
 checks these four earlier rejections separately with accepted controls.
 
 - For E0202, `&mut *x` on an input `x:&i32` fails the mutable place check

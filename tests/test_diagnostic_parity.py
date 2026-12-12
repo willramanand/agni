@@ -26,6 +26,8 @@ SCHEMAS = {"1.2": a7.SCHEMA,
 ORIGINAL = json.loads((a7.CASES / "expected.json").read_text(encoding="utf-8"))
 TABLE = {"E0202", "E0203", "E0204", "E0205", "E0207", "E0208", "E0209", "E0302", "E0863", "E0902"}
 SPLITS = {"E0100", "E0212", "E0213", "E0901"}
+EARLIER_REJECTIONS = {"borrow.exclusive-from-shared", "storage.borrowed-layout",
+                      "borrow.move-restore", "borrow.place-origin"}
 
 # Supplement A7 with paths that cannot be reached by the frozen examples.
 # Each entry gives the source after the module header, code, kind and rule.
@@ -80,6 +82,16 @@ EXTRA = {
 }
 assert not CASES.keys() & (ORIGINAL.keys() | EXTRA.keys())
 EXTRA.update({name: (case.body, case.code, case.kind, case.rule) for name, case in CASES.items()})
+
+# The outer list is a choice. The edits inside each choice must stay together.
+REVIEWED = {
+    "match": [["try ", ";"], ["discard ", ";"]],
+    "statement": [["try "], ["discard "]],
+    "move": [["move "]],
+    "variant": [[" ok(", ")"], [" err(", ")"]],
+    "conversion": [[" as i32"]],
+    "borrow": [["&"]],
+}
 
 
 def examples_by_rule():
@@ -253,10 +265,11 @@ class Runner:
             reject_change(report, lambda d: d["fixes"][0]["edits"].pop())
         lint = name == "lint"
         fixes = diagnostic["fixes"]
-        if name in ("match", "statement"):
-            assert [fix["edits"][0]["replacement"] for fix in fixes] == ["try ", "discard "], fixes
+        if name in REVIEWED:
+            assert [[e["replacement"] for e in f["edits"]] for f in fixes] == REVIEWED[name], fixes
         else:
             assert len(fixes) == 1, fixes
+            assert len(fixes[0]["edits"]) == 1, fixes
         if name == "move":
             # The same edit coordinates on the same path can belong to a new revision.
             try:
@@ -278,10 +291,11 @@ class Runner:
             for flags in (["--dry-run"], []):
                 refused = self.invoke(self.tool, "fix", *self.offline, *flags, "--format", "json", success=False)
                 assert "PKG0010" in [d["code"] for d in refused["diagnostics"]], refused
+                failures = json.loads(refused["compiler_report_json"])["diagnostics"]
+                assert diagnostic["code"] in [d["code"] for d in failures], failures
                 assert source.read_bytes() == original
         for fix in fixes:
             assert fix["applicability"] == ("machine_applicable" if lint else "requires_review"), fix
-            assert len(fix["edits"]) == (2 if name == "match" else 1), fix
             replacement = repair(source, fix)
             try:
                 if lint:
@@ -317,10 +331,10 @@ class Runner:
             assert report["checks"]["syntax"] == "failed", report
         if name == "p06":
             reject_change(report, lambda d: d["origin"][1].update(role="loan"))
-        if name in ("p14", "move", "match", "statement", "lint"):
+        if name in REVIEWED or name in ("p14", "lint"):
             self.verify_fixes(name, report)
         if name in CASES:
-            if name != "statement":
+            if name not in REVIEWED:
                 assert not diagnostics[0]["fixes"], report
             if CASES[name].code == "E0902":
                 d, = diagnostics
@@ -411,6 +425,10 @@ def main():
         return
     if not args.compiler or not args.tool:
         parser.error("pass the compiler and project driver together")
+    if args.full:
+        missing = {rule for _, code, kind, rule in declared_rules()
+                   if code in TABLE | SPLITS and (code, kind, rule) not in examples}
+        assert missing == EARLIER_REJECTIONS, ("update coverage and recheck earlier rejections", missing)
     names = [*ORIGINAL, *EXTRA] if args.full else ["p06", "match", "lint"]
     if args.code:
         by_code = {code: set() for code in args.code}
