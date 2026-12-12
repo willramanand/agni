@@ -8,33 +8,40 @@
 **12 December 2026. Phase 1 is active.** Both plans agree on 26 of 109
 rows complete. Phase 0 closed all 22. Three of the 14 Phase 1 rows are
 complete (L6.2, L2.3 and L6.5). Phase 2's L-DX.2 shipped early.
-The remote heads last verified before this batch were `d34ae592e` for
-the compiler and `c3b8bf0ce` for packages.
+Before this batch the verified remote heads were `d34ae592e` for the
+compiler and `c3b8bf0ce` for packages. The reviewed compiler changes
+through `a45eba9c5` have been integrated locally.
 
-- **LC1 open.** [Shared Copy and cleanup rules](https://github.com/willramanand/crux/commit/880ca36bdcd315609174f48ce8304ac63963d288)
-  passed independent review. All 682 Windows Release reports matched the
-  baseline. The 170 non-success results included 159 errors and 11
-  unsupported cases. Next, build the
-  [capability graph](capability-derivation.md#replacement-order),
-  solve cycles, derive generic formulas and check snapshot reuse against
-  clean builds.
-- **L3.3 open.** At [`5e467e721`](https://github.com/willramanand/crux/commit/5e467e7210b95c8d108a581497ccf705d7f0713a)
-  all 17 diagnostics passed strict A7 on Ubuntu. Editor actions now use
-  compiler facts for E0101, E0110, E0111 and E0412. Replace message matching
-  for E0301, E0830, E0601 and E0102 with compiler facts. Compare direct,
-  cached, daemon and project reports.
+- **LC1 open.** The [signature solver](capability-derivation.md#settling-signatures)
+  at `a45eba9c5` settles cycles of nominal types. It builds on the shared
+  Copy and cleanup rules at `880ca36bd`.
+  In isolation the solver matched all 682 Windows Release reports. With
+  the editor changes, all 682 verdicts still matched. One JSON 1.2 report
+  gained the intended E0830 safety information. All 28 focused reports
+  matched. Five CTests and 24 compiler, editor and project tests passed.
+  Extend the solver to instances created in bodies, structural proofs and
+  generic formulas. Serialize capabilities and compare hydrated results
+  with clean builds.
+- **L3.3 open.** At [`7280c87c8`](https://github.com/willramanand/crux/commit/7280c87c8d1b8258a00c3ab796221c827bdbe850),
+  an independent reviewer applied 27 editor fixes for E0301, E0830 and
+  E0601. All rechecked without errors, including `try` edits that preserve
+  precedence. Replace E0102 message matching with compiler facts and
+  compare direct, cached, daemon and project reports.
 - **L6.7 open.** The [Windows trial](https://github.com/willramanand/crux/commit/917ea783976d1ee7a136da77902b281577b7e335)
   met the 5% borrow-heavy budget. Repeat matched edits on a quiet host to
   resolve the 1% edit budget before seeking spec adoption.
 
-**Platform checks in progress.** On Windows Release at `134ee0b30`, the
-reactor test expected exit 44 and got 45. An unrelated wake reproduced
-the extra poll. The source of the original wake remains unknown. The
-[revised test](https://github.com/willramanand/crux/commit/b08bb5cee0b27775a721bc6c90dfd3ed15aaa237)
-checks timer deadlines and reactor service. Five targeted Windows tests
-passed. The revised fixture passed ten standalone Ubuntu runs. The full
-Ubuntu run at `5e467e721` still uses the old test. Rerun the full suites
-on an integrated revision with the fix.
+**Release checks.** Ubuntu at `5e467e721` passed 203 tests with two skips.
+The slow borrow model recorded 27 disagreements in 20,000 seeds (four
+imprecise and 23 over-strict), with no unsound acceptance. Both
+[hosted Linux Fast jobs](https://github.com/willramanand/crux/actions/runs/49033410288)
+passed at `d34ae592e`. Windows at `134ee0b30` passed 207 tests with two
+skips and one failure. The reactor test in `conformance-2` returned 45
+instead of 44. An unrelated wake reproduced the extra poll. Its original
+cause remains unknown. After the test fix at `b08bb5cee`, Windows at `4cd9dd800`
+passed all 11 targeted tests including that shard. Strict A7 passed all
+17 diagnostics on both hosts. The [full suites](language-simplification-roadmap.md#4-phase-1--foundational-simplification)
+still need to run on the integrated changes.
 
 Refresh this checkpoint after each integrated batch and verification
 outcome. Distinguish published commits from work under review. Confirm the
@@ -82,8 +89,9 @@ git -C ../clynx-packages ls-remote origin refs/heads/master
 python -I scripts/check_language_handoff.py --packages-root ../clynx-packages --self-test
 ```
 
-The checker compares IDs, phases and completion marks, checks the gate
-columns and validates decision coverage. A mismatch requires reconciliation
+The checker compares IDs, phases, completion marks and the overall row
+count in the checkpoint. It checks gate columns and decision coverage.
+A mismatch requires reconciliation
 against actual commits and tests. It cannot establish that a test passed or
 that an implementation matches its description. The publication checkbox
 before Phase 0 and long-term work after Phase 7 are outside the 109 rows.

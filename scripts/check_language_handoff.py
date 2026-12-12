@@ -73,8 +73,23 @@ def tasks(detail, packages):
     return planned
 
 
+def checkpoint_progress(handoff):
+    section = re.search(r"^## Current checkpoint[ \t]*\n(.*?)(?=^## |\Z)",
+                        handoff, re.MULTILINE | re.DOTALL)
+    require(section, "handoff missing Current checkpoint")
+    # Allow line wraps, emphasis and either 'X of Y rows' or 'X/Y tasks'.
+    ratio = re.compile(r"\b(\d+)[*`]*(?:\s+of\s+|\s*/\s*)[*`]*(\d+)[*`]*\s+(?:rows|tasks)\b", re.I)
+    counts = list(ratio.finditer(handoff, section.start(1), section.end(1)))
+    require(len(counts) == 1, "checkpoint needs one overall count of completed and total rows")
+    return counts[0]
+
+
 def check(detail, packages, ledger, handoff):
     planned = tasks(detail, packages)
+    counts = checkpoint_progress(handoff)
+    done = sum(complete for _, complete in planned.values())
+    require((int(counts[1]), int(counts[2])) == (done, len(planned)),
+            f"checkpoint reports {counts[0]}, expected {done} of {len(planned)} rows")
     for phase, body in phases(handoff, "^### ").items():
         for label in ("Start", "Goal", "Exit"):
             require(f"**{label}**" in body, f"phase {phase} missing {label}")
@@ -100,7 +115,15 @@ def self_test(detail, packages, ledger, handoff):
     parts = row.split("|")
     checkbox = next(line for line in packages.splitlines() if re.match(r"- \[.\] L4\.9 ", line))
     wrong = checkbox.replace("[x]", "[ ]") if "[x]" in checkbox else checkbox.replace("[ ]", "[x]")
+    counts = checkpoint_progress(handoff)
+
+    def stale_count(group):
+        start, end = counts.span(group)
+        return handoff[:start] + str(int(counts[group]) + 1) + handoff[end:]
+
     for label, texts in {
+        "stale completion count": (detail, packages, ledger, stale_count(1)),
+        "stale task total": (detail, packages, ledger, stale_count(2)),
         "missing row": (detail.replace(row, ""), packages, ledger, handoff),
         "duplicate row": (detail, packages.replace(checkbox, checkbox + "\n" + checkbox), ledger, handoff),
         "missing from both": (detail.replace(row, ""), packages.replace(checkbox, ""), ledger, handoff),
