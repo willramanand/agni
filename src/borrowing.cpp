@@ -2083,6 +2083,8 @@ struct Loan {
     // stands for the untracked pointee: a deref through it reaches the pointee place below it
     // (referent_path), exclusive for `&mut *p` (`anchor_mut`; `let s = &mut *p; f(s)`).
     bool anchor = false, anchor_mut = false;
+    // A returned &R anchors every shared borrow its referent carries.
+    bool shared_record = false;
 };
 // The place a dereference through `loan` (id `id`) reaches, and whether it may be taken
 // exclusively: the loan's own place, or for a raw-pointer anchor its pointee (CX-688).
@@ -3145,6 +3147,18 @@ class BorrowChecker {
             note_holder(local->value.references, path.root.symbol(), NoteSite::field);
         }
     }
+    // The callee may select any subplace of its published sources. Each borrowed
+    // field therefore retains the whole returned loan. Compute positions at the use
+    // type, as a ref enum can hold a reference to a different borrowed record.
+    std::vector<Reference> shared_fields(const Reference& reference, const Type& type) const {
+        std::vector<std::pair<Projection, Type::Form>> paths;
+        borrow_paths(type, {}, paths);
+        std::vector<Reference> result;
+        for (auto& path : paths) {
+            result.push_back({reference.loan, reference.permits, std::move(path.first)});
+        }
+        return result;
+    }
     // SA.12 (D-C314 rule 1): the loans source argument `kind` may deliver as a `T`: by value
     // its own; `&T` / `&mut T` its referent's carried loans (E0902 when unknown, as for a
     // `from p.field` result). Other shapes: every loan it carries (refused by the caller).
@@ -3157,8 +3171,10 @@ class BorrowChecker {
         for (const auto& reference : argument.references.def()) {
             const auto& loan = loans.at(static_cast<size_t>(reference.loan));
             std::optional<std::vector<Reference>> carried;
-            if (auto found = borrowed_carried.find(reference.loan);
-                found != borrowed_carried.end()) {
+            if (loan.shared_record) {
+                carried = shared_fields(reference, *arg.type.element);
+            } else if (auto found = borrowed_carried.find(reference.loan);
+                       found != borrowed_carried.end()) {
                 carried = found->second;
             } else if (loan.path.root.is_parameter()) {
                 carried = carried_references(state, loan.path, {}, *arg.type.element);
@@ -3388,6 +3404,11 @@ class BorrowChecker {
                 continue;
             }
             const auto& loan = loans.at(static_cast<size_t>(reference.loan));
+            if (loan.shared_record) {
+                // The selected field also depends on every returned source.
+                result.insert(reference);
+                continue;
+            }
             std::optional<std::vector<Reference>> carried;
             if (auto found = borrowed_carried.find(reference.loan);
                 found != borrowed_carried.end()) {
@@ -5464,6 +5485,10 @@ class BorrowChecker {
                      e.args[0]->type.form == Type::MutableReference && referent_mut(loan),
                      value_refs.size() == 1});
                 add_parent(result.back(), reference.loan);
+                if (loan.shared_record && e.type.ref_struct()) {
+                    deref_carried.emplace_back(result.back().path,
+                                               shared_fields(reference, e.type));
+                }
             }
             if (!state.reachable()) {
                 return {};
@@ -6971,8 +6996,10 @@ class BorrowChecker {
                         // The receiver's borrow remembers what the list held when it was
                         // taken (D745); the list local itself may be pruned right after.
                         std::optional<std::vector<Reference>> held;
-                        if (auto found = borrowed_carried.find(reference.loan);
-                            found != borrowed_carried.end()) {
+                        if (loans.at(static_cast<size_t>(reference.loan)).shared_record) {
+                            held = shared_fields(reference, *arg->type.element);
+                        } else if (auto found = borrowed_carried.find(reference.loan);
+                                   found != borrowed_carried.end()) {
                             held = found->second;
                         } else {
                             held = carried_references(state, loan_path, {}, *arg->type.element);
@@ -7181,6 +7208,10 @@ class BorrowChecker {
                             if (!added && slot->second != reference.loan) {
                                 slot->second = -1;
                             }
+                        }
+                        if (e.type.form == Type::SharedReference && e.type.element->ref_struct() &&
+                            !e.type.element->contains_mutable_borrow() && !e.carried_view) {
+                            loans.at(static_cast<size_t>(output.loan)).shared_record = true;
                         }
                         result.references.add(output);
                     }

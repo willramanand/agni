@@ -7314,7 +7314,7 @@ bool composite_value(const Expr& root) {
 // R4c c2 slice 4 (D570): a resolved impl target other than a struct: an enum or a primitive
 // scalar (integer, float, bool, char). Composites and parameters stay E0901.
 // R4b b7 (D745): whether a type holds a reference to reference-containing storage (`&R`,
-// R a ref struct) anywhere. Two-level loans exist for a parameter's or local's top level only.
+// R a ref struct) anywhere. Two-level loans are supported only at the top level.
 static bool references_borrowing(const Type& t) {
     if (t.pointer() || t.fn_pointer()) {
         return false;
@@ -27574,10 +27574,13 @@ class Phases {
                     }
                     const bool static_slice_result = !has_borrowed_input && f.result.slice() &&
                                                      !references_borrowing(*f.result.element);
-                    if (references_borrowing(f.result) && !sealed_carrier && !static_slice_result) {
+                    if (references_borrowing(f.result) && !sealed_carrier && !static_slice_result &&
+                        !(f.result.form == Type::SharedReference &&
+                          f.result.element->form == Type::Named && f.result.element->ref_struct() &&
+                          !is_tuple(program, *f.result.element))) {
                         unit->source->fail("E0902",
-                                           "returning a reference to a ref struct is not "
-                                           "supported yet",
+                                           "only a top-level shared reference to a ref struct "
+                                           "or ref enum can be returned",
                                            f.span);
                     }
                     closure_parameters_stay(*unit, f);
@@ -31778,9 +31781,22 @@ class Phases {
             }
             // Signatures resolved before traits were final; charge their nominal result
             // positions now (later uses are charged by resolve_type).
+            const auto check_result = [&](const Function& f) {
+                // A shared &R can anchor each field to the whole result only for shared
+                // loans. A forward declaration's field traits settle after signatures.
+                if (f.result.form == Type::SharedReference &&
+                    f.result.element->form == Type::Named && f.result.element->ref_struct() &&
+                    f.result.element->contains_mutable_borrow()) {
+                    unit.source->fail("E0902",
+                                      "a returned shared reference to a ref struct or ref "
+                                      "enum cannot carry mutable borrows yet",
+                                      f.span);
+                }
+                charge_nominal_results(program, *unit.source, f.result, f.span);
+            };
             for (auto& function : unit.module.functions) {
                 each(*unit.source, function, [&] {
-                    charge_nominal_results(program, *unit.source, function.result, function.span);
+                    check_result(function);
                     for (const auto& parameter : function.parameters) {
                         charge_nominal_results(program, *unit.source, parameter.type,
                                                parameter.span);
@@ -31792,7 +31808,7 @@ class Phases {
                     continue;
                 }
                 each(*unit.source, *fp, [&] {
-                    charge_nominal_results(program, *unit.source, fp->result, fp->span);
+                    check_result(*fp);
                     for (const auto& parameter : fp->parameters) {
                         charge_nominal_results(program, *unit.source, parameter.type,
                                                parameter.span);

@@ -307,7 +307,7 @@ fn main(): i32 {
 }
 ```
 
-References cannot be stored in struct fields or globals. A parameter may be a reference to a value that itself
+References cannot be stored in ordinary struct fields or globals. A parameter may be a reference to a value that itself
 borrows (`& &u32`, `&Slice<u8>`, `&mut &u32`): the reference carries the inner loans, and a borrow stored
 through `&mut` must carry only the loans the referent already holds (`E0204`):
 
@@ -339,6 +339,14 @@ fn main(): i32 {
     return read(rv);
 }
 ```
+
+A function can return `&R` when `R` is a named `ref struct` or `ref enum` that holds only shared borrows.
+The result and any borrowed field read through it keep all the result's sources live. For example,
+`fn keep(v: &View): &View { return v; }` can pass the caller's view back. Returning a reference to a
+local view fails with `E0204`, even if the data inside the view lives longer. An arena builder can return
+`&Expr from arena` when the arena covers every loan in the tree. Use `&*node` to share the mutable
+reference from `arena.create`. Mutable reference results to these records and nested results like
+`(&View)?` still report `E0902`.
 
 Not yet: borrowed `match` on enums (`E0902`), a reference to a ref struct nested in a local's type (`(&R)?`,
 `E0902`) and `&mut StringView` (`E0901`). Patterns the analysis cannot prove safe report `E0902` ("unsupported") rather than

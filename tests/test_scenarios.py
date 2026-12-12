@@ -55,7 +55,7 @@ SCENARIOS = {
     "s26_arenas": {
         "fail_mut_to_shared_field.cx": "E0102",  # L-DX.1
         "fail_no_mut_to_shared_coercion.cx": "E0102",  # L-DX.1
-        "fail_return_ref_to_ref_enum.cx": "E0902",  # L3.7
+        "fail_return_ref_to_ref_enum.cx": "E0102",  # L3.7 fixed, L-DX.1 still needs &*.
         "probe_reb2.cx": "",
     },
     "s27_c_interop": {},

@@ -11494,7 +11494,7 @@ fn Ticket.finish(self: Ticket) {}
     def test_ref_struct_two_level_rules(self):
         # R4b b7 (D745): a reference to a ref struct keeps the referent's loans live; `from
         # p.field` results hold that field's loans (caller) and must come from it (callee);
-        # storing a borrow through the reference, `&R` results / fields, self-reference rejected.
+        # storing a borrow through the reference, nested `&R` and self-reference rejected.
         head = ("module main;\nref struct P { a: &i32; b: &i32; }\n"
                 "ref struct M { m: &mut i32; }\n"
                 "ref struct T { s: Slice<u8>; n: usize; }\n"
@@ -11534,7 +11534,11 @@ fn Ticket.finish(self: Ticket) {}
                                          "fn main() {}", "E0204"),
             "replace through ref": ("fn P.set(self: &mut P, q: P) { *self = q; }\nfn main() {}",
                                     "E0204"),
-            "result reference": ("fn f(p: &P): &P { return p; }\nfn main() {}", "E0902"),
+            "nested result": ("fn f(p: &P): (&P)? { return p; }\nfn main() {}", "E0902"),
+            "exclusive result": ("fn f(p: &mut P): &mut P { return p; }\nfn main() {}", "E0902"),
+            "exclusive field": ("fn f(m: &M): &M { return m; }\nfn main() {}", "E0902"),
+            "nested exclusive field": ("ref struct N { m: M; } fn f(n: &N): &N { return n; }\n"
+                                       "fn main() {}", "E0902"),
             "nested param": ("fn f(p: &P?) {}\nfn main() {}", "E0902"),
             "self reference": ("ref struct N { next: &N; }\nfn main() {}", "E0207"),
             "field reference": ("ref struct Q { p: &P; }\nfn main() {}", "E0207"),
@@ -11547,6 +11551,70 @@ fn Ticket.finish(self: Ticket) {}
             with self.subTest(name=name):
                 self.reject(head + body + "\n", code,
                             status="unsupported" if code == "E0902" else "error")
+
+    def test_return_shared_ref_record(self):
+        # L3.7. The output and every projection retain all possible input loans.
+        head = ("module main;\nref struct R { v: &i32; }\n"
+                "ref enum N { node { child: &R }, }\n"
+                "fn id(x: &R): &R { return x; }\n"
+                "fn keep(n: &N): &N { return n; }\n"
+                "fn value(x: &R): &i32 from x.v { return x.v; }\n"
+                "fn use(x: &R) {}\n"
+                "fn store<ref T: Copy>(dest: &mut T, src: &T) {}\n"
+                "fn choose(b: bool, x: &R, y: &R): &R from x, y { if (b) { return x; } return y; }\n")
+        main = ("fn main(): i32 { var a: i32 = 42; var b: i32 = 1; "
+                "var r = R { v: &a }; let q = R { v: &b }; ")
+        child = ("let n = N.node { child: &r }; let t = keep(&n); "
+                 "let p = match *t { .node { child } => child.v, }; ")
+        good = head + main + child + (
+            "let s = id(id(&r)); let k = *value(s) + *p - *s.v; a = 0; return k; }\n")
+        self.native(good, exit_code=42)
+        refused = {
+            "owner replaced": ("let t = id(&r); r = q; return *t.v;", "E0202"),
+            "field alias": ("let p = id(&r).v; a = 0; return *p;", "E0202"),
+            "field source": ("let p = value(id(&r)); a = 0; return *p;", "E0202"),
+            # SA.12 treats a generic store as a possible loan transfer at every caller.
+            "generic store": ("var t = q; store(&mut t, id(&r)); a = 0; return *t.v;", "E0202"),
+            "deferred use": ("defer use(id(&r)); a = 0; return 0;", "E0202"),
+            "copied record": ("let t = *id(&r); a = 0; return *t.v;", "E0202"),
+            "enum child": (child + "a = 0; return *p;", "E0202"),
+            "second source": ("let p = choose(a == 42, &r, &q).v; b = 0; return *p;", "E0202"),
+            "joined sources": ("var p = &r; if (a == 1) { p = id(&q); } let y = p.v; "
+                               "a = 0; return *y;", "E0202"),
+            "outer escape": ("var p = &q; { let t = R { v: &a }; p = id(&t); } return *p.v;", "E0204"),
+            "inner escape": ("var p = &a; { let i: i32 = 2; let t = R { v: &i }; p = id(&t).v; } "
+                             "return *p;", "E0204"),
+        }
+        forced = dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1",
+                      CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        for env in (None, forced):
+            self.accept(good, env=env)
+            for label, (body, code) in refused.items():
+                with self.subTest(label=label, forced=bool(env)):
+                    self.reject(head + main + body + " }\n", code, env=env)
+            self.reject(head + "fn bad(a: &i32): &R { let r = R { v: a }; return &r; } fn main() {}\n",
+                        "E0204", env=env)
+            self.reject(head + "fn bad(x: &R, y: &R): &R from x { return y; } fn main() {}\n",
+                        "E0204", env=env)
+
+    def test_return_shared_ref_arena(self):
+        # s26 without the separate &mut to & coercion proposal. Keep the original
+        # scenario as an independent negative control for that conversion.
+        source = (ROOT / "tests/ergonomics/scenarios/s26_arenas/fail_return_ref_to_ref_enum.cx").read_text()
+        source = source.replace("l: two, r: three", "l: &*two, r: &*three").replace(
+            "return a.create(Expr.mul { l: sum, r: four });",
+            "let root = a.create(Expr.mul { l: &*sum, r: &*four }); return &*root;")
+        reset = source.replace("let tree_arena", "var tree_arena").replace(
+            "var total =", "tree_arena.reset(); var total =")
+        escape = source.replace("let two = a.create(Expr.num { v: 2 });",
+                                "let x = Expr.num { v: 2 }; let two = &x;")
+        for mode in ("0", "1"):
+            with self.subTest(recheck=mode), mock.patch.dict(
+                    os.environ, CRUX_INTERNAL_RECHECK_INSTANCES=mode):
+                self.accept(source)
+                self.native(source, exit_code=53)
+                self.reject(reset, "E0202")
+                self.reject(escape, "E0204")
 
     def test_ref_struct_same_loan_store_runs(self):
         # DF.2 (D128, D758): a view field re-sliced through `&mut self` keeps the loans the
