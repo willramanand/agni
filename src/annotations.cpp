@@ -16,9 +16,12 @@ constexpr std::array<std::string_view, 4> gpu_rules = {"std140", "std430", "scal
                                                        "hlsl_cbuffer"};
 // Sealed standard library declarations, in registry order.
 constexpr auto lang_items = [] {
-    std::array<std::string_view, lang_item_specs.size()> names{};
-    for (size_t i = 0; i < names.size(); ++i) {
+    std::array<std::string_view, lang_item_specs.size() + reflect_items.size()> names{};
+    for (size_t i = 0; i < lang_item_specs.size(); ++i) {
         names[i] = lang_item_specs[i].name();
+    }
+    for (size_t i = 0; i < reflect_items.size(); ++i) {
+        names[lang_item_specs.size() + i] = reflect_items[i].marker;
     }
     return names;
 }();
@@ -94,9 +97,9 @@ constexpr std::array<Entry, 25> table = {{
     {"build", "embed", Expression, Argument::EmbedPath, {}, "expressions", Expression},
     {"build", "embed_text", Expression, Argument::EmbedPath, {}, "expressions", Expression},
     {"build", "embed_dir", Expression, Argument::EmbedPath, {}, "expressions", Expression},
-    {"runtime", "lang_item", Struct | CStruct | Enum | Interface, Argument::Choice, lang_items,
-     "struct, c struct, enum and interface declarations in shipped std",
-     Struct | CStruct | Enum | Interface},
+    {"runtime", "lang_item", Struct | CStruct | Enum | Interface | Function, Argument::Choice,
+     lang_items, "struct, c struct, enum, interface and fn declarations in shipped std",
+     Struct | CStruct | Enum | Interface | Function},
     // SA.6 slice 3 (D-C296): a bodiless shipped-std `fn` whose semantics the compiler provides
     // (`std::memory` intrinsics); the checker binds calls by this marker, not by a name list.
     {"runtime",

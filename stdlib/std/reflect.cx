@@ -260,6 +260,7 @@ pub struct Fields<T> {
 }
 
 /// The shape of `T`; `T` must be a `reflect struct` (E0102 otherwise).
+@runtime::lang_item("ReflectInfo")
 pub fn info<T>(): StructInfo<T> {
     let spec = reflect_descriptor<T>().bytes();
     let name_end = entry_end(spec, 0);
@@ -272,6 +273,7 @@ pub fn info<T>(): StructInfo<T> {
 }
 
 /// The public fields of `T`; `T` must be a `reflect struct` (E0102 otherwise).
+@runtime::lang_item("ReflectFields")
 pub fn fields<T>(): Fields<T> {
     let spec = reflect_descriptor<T>().bytes();
     let name_end = entry_end(spec, 0);
@@ -280,11 +282,13 @@ pub fn fields<T>(): Fields<T> {
 }
 
 /// Returns the attached user annotation value of type `A` on `T`, or `null` if absent.
+@runtime::lang_item("ReflectTypeAnnotation")
 pub fn type_annotation<T, ref A>(): A? {
     return reflect_type_annotation<T, A>();
 }
 
 /// Returns the attached user annotation value of type `A` on variant `tag` of enum `E`, or `null` if absent.
+@runtime::lang_item("ReflectVariantAnnotation")
 pub fn variant_annotation<E, ref A>(tag: usize): A? {
     return reflect_variant_annotation<E, A>(tag);
 }
@@ -299,11 +303,13 @@ pub fn StructInfo.name(self: &Self): StringView {
 }
 
 /// Returns the attached user annotation value of type `A` on `T`, or `null` if absent.
+@runtime::lang_item("ReflectStructAnnotation")
 pub fn StructInfo.annotation<ref A>(self: &Self): A? {
     return reflect_type_annotation<T, A>();
 }
 
 /// Returns `true` if `T` carries a user annotation of type `A`.
+@runtime::lang_item("ReflectStructHas")
 pub fn StructInfo.has<ref A>(self: &Self): bool {
     return reflect_type_annotation<T, A>() != null;
 }
@@ -343,11 +349,13 @@ pub fn Fields.next(self: &mut Self): FieldInfo<T>? {
 }
 
 /// Returns the attached user annotation value of type `A` on this field, or `null` if absent.
+@runtime::lang_item("ReflectFieldAnnotation")
 pub fn FieldInfo.annotation<ref A>(self: &Self): A? {
     return reflect_field_annotation<T, A>(self.index);
 }
 
 /// Returns `true` if this field carries a user annotation of type `A`.
+@runtime::lang_item("ReflectFieldHas")
 pub fn FieldInfo.has<ref A>(self: &Self): bool {
     return reflect_field_annotation<T, A>(self.index) != null;
 }

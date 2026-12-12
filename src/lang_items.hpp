@@ -140,6 +140,31 @@ constexpr const LangItemSpec& lang_item_spec(LangItem id) {
     return lang_item_specs[static_cast<size_t>(id)];
 }
 
+// These functions have ordinary bodies. Their declaration identity controls
+// call-site validation and the static lifetime of returned annotation data.
+enum class ReflectRole : uint8_t { None, Query, Annotation, VariantAnnotation, Has };
+
+struct ReflectItemSpec {
+    std::string_view marker;
+    std::string_view name;
+    size_t arity;      // Direct generics only, excluding the receiver's owner.
+    size_t parameters; // Includes self.
+    ReflectRole role;
+};
+
+inline constexpr std::string_view reflect_module = "std.reflect";
+inline constexpr auto reflect_items = std::to_array<ReflectItemSpec>({
+    {"ReflectInfo", "info", 1, 0, ReflectRole::Query},
+    {"ReflectFields", "fields", 1, 0, ReflectRole::Query},
+    {"ReflectTypeAnnotation", "type_annotation", 2, 0, ReflectRole::Annotation},
+    {"ReflectVariantAnnotation", "variant_annotation", 2, 1, ReflectRole::VariantAnnotation},
+    {"ReflectStructAnnotation", "StructInfo.annotation", 1, 1, ReflectRole::Annotation},
+    {"ReflectStructHas", "StructInfo.has", 1, 1, ReflectRole::Has},
+    {"ReflectFieldAnnotation", "FieldInfo.annotation", 1, 1, ReflectRole::Annotation},
+    {"ReflectFieldHas", "FieldInfo.has", 1, 1, ReflectRole::Has},
+});
+static_assert(reflect_items.size() <= UINT8_MAX);
+
 static_assert([] {
     for (size_t i = 0; i < lang_item_specs.size(); ++i) {
         if (static_cast<size_t>(lang_item_specs[i].id) != i) {

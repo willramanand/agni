@@ -1668,6 +1668,41 @@ class LspTests(unittest.TestCase):
                                 for d in diagnostics), diagnostics)
         self.assertEqual(client.stop(), 0)
 
+    def test_reflect_wrapper_roles_rebind(self):
+        stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
+        path = stdlib / 'std' / 'reflect.cx'
+        client = self.client(folders=[stdlib])
+        source = path.read_text(encoding='utf-8')
+        edited = re.sub(r'@runtime::lang_item\("Reflect\w+"\)', '', source)
+        client.open(path, edited)
+        diagnostics = errors(client.diagnostics(path, 1))
+        for name in ('info', 'fields', 'type_annotation', 'variant_annotation',
+                     'StructInfo.annotation', 'StructInfo.has', 'FieldInfo.annotation', 'FieldInfo.has'):
+            self.assertTrue(any(d['code'] == 'E0801' and
+                                d['message'] == f'missing @runtime::lang_item on {name}'
+                                for d in diagnostics), diagnostics)
+        marker = '@runtime::lang_item("ReflectInfo")\n'
+        fn = marker + 'pub fn info<T>() {}\n'
+        for version, (body, reason) in enumerate([
+                (fn + fn, 'duplicate lang item'),
+                (fn.replace('<T>', '<T, U>'), "lang item 'ReflectInfo'"),
+                (fn.replace('pub fn', 'fn'), "lang item 'ReflectInfo'"),
+                (fn.replace('pub fn', 'pub(std) fn'), '@runtime::lang_item'),
+                (fn.replace('"ReflectInfo"', '"Atomic"'), 'unknown function lang item'),
+                ('pub struct FieldInfo<T, U> {}\n@runtime::lang_item("ReflectFieldHas")\n'
+                 'pub fn FieldInfo.has<ref A>(self: &Self): bool { return false; }', "lang item 'ReflectFieldHas'"),
+                ('pub struct Other<T> {}\n@runtime::lang_item("ReflectFieldHas")\n'
+                 'pub fn Other.has<ref A>(self: &Self): bool { return false; }', "lang item 'ReflectFieldHas'"),
+        ], 2):
+            with self.subTest(body=body):
+                self.change(client, path, version, 'module std::reflect;\n' + body)
+                diagnostics = errors(client.diagnostics(path, version))
+                self.assertTrue(any(d['code'] == 'E0801' and reason in d['message']
+                                    for d in diagnostics), diagnostics)
+        self.change(client, path, version + 1, source)
+        self.assertEqual(errors(client.diagnostics(path, version + 1)), [])
+        self.assertEqual(client.stop(), 0)
+
     def test_interface_lang_item_checks_marker_and_arity(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
         path = stdlib / 'std' / 'ops.cx'

@@ -610,24 +610,28 @@ static void refuse_std_internal(const Program& program, const Unit& from, const 
 }
 // A recovered source overlay and a hydrated snapshot take the same path here. A
 // declaration must match both the sealed annotation and its shipped home.
-template <typename Decl>
-static void bind_lang_item(const Unit& unit, const Decl& decl, LangItemKind kind,
-                           std::array<const Decl*, lang_item_specs.size()>& slots) {
+static const BuiltinAnnotation* lang_item_marker(const Unit& unit, const auto& decl) {
     const BuiltinAnnotation* marker = nullptr;
     for (const auto& a : decl.annotations) {
         if (a.space == "runtime" && a.name == "lang_item") {
+            if (!unit.shipped_std) {
+                unit.source->fail(
+                    "E0801", "@runtime::lang_item requires a declaration in shipped std", a.span);
+            }
+            if (marker) {
+                unit.source->fail("E0801", "duplicate @runtime::lang_item", a.span);
+            }
             marker = &a;
-            break;
         }
     }
+    return marker;
+}
+
+template <typename Decl>
+static void bind_lang_item(const Unit& unit, const Decl& decl, LangItemKind kind,
+                           std::array<const Decl*, lang_item_specs.size()>& slots) {
+    const auto* marker = lang_item_marker(unit, decl);
     if (!unit.shipped_std) {
-        if (marker) {
-            unit.source->fail(
-                "E0801",
-                "@runtime::lang_item attaches to struct, c struct, enum and interface "
-                "declarations in shipped std",
-                marker->span);
-        }
         return;
     }
     for (const auto& spec : lang_item_specs) {
@@ -665,6 +669,56 @@ static void bind_lang_item(const Unit& unit, const Decl& decl, LangItemKind kind
     }
     if (marker) {
         unit.source->fail("E0801", "unknown lang item", marker->span);
+    }
+}
+
+static void bind_reflect_item(Program& program, const Unit& unit, Function& f) {
+    f.reflect_slot = reflect_items.size();
+    const auto* marker = lang_item_marker(unit, f);
+    const bool home = unit.shipped_std && unit.module.name == reflect_module;
+    if (!home && !marker) {
+        return;
+    }
+    for (size_t i = 0; i < reflect_items.size(); ++i) {
+        const auto& spec = reflect_items[i];
+        if (!marker || marker->text != spec.marker) {
+            if (home && !marker && f.name == spec.name) {
+                unit.source->fail("E0801", "missing @runtime::lang_item on " + f.name, f.span);
+            }
+            continue;
+        }
+        // Hydrated methods already include their owner's generics. Fresh
+        // methods acquire them later in adopt_owner_generics.
+        const auto dot = spec.name.find('.');
+        const bool method = dot != std::string_view::npos;
+        const bool self = !f.parameters.empty() && f.parameters.front().name == "self";
+        // Both descriptor methods validate annotation argument 1, after
+        // the single type parameter introduced by the descriptor.
+        const bool owner =
+            !method || std::ranges::any_of(unit.module.structures, [&](const auto& s) {
+                return s.name == spec.name.substr(0, dot) && s.generics.size() == 1 &&
+                       s.public_symbol;
+            });
+        if (!home || !owner || f.name != spec.name || !f.public_symbol || f.package_only ||
+            unit.module.is_std_only(f.name) || f.builtin || f.async_function || f.generator ||
+            f.generics.size() != f.owner_generics + spec.arity ||
+            f.parameters.size() != spec.parameters || self != method ||
+            (method && f.parameters.front().type.form != Type::SharedReference)) {
+            unit.source->fail("E0801",
+                              "lang item '" + *marker->text + "' is the `fn " +
+                                  std::string(spec.name) + "` of std::reflect",
+                              marker->span);
+        }
+        auto& slot = program.reflect_declarations[i];
+        if (slot && slot != &f) {
+            unit.source->fail("E0801", "duplicate lang item '" + *marker->text + "'", marker->span);
+        }
+        slot = &f;
+        f.reflect_slot = static_cast<uint8_t>(i);
+        return;
+    }
+    if (marker) {
+        unit.source->fail("E0801", "unknown function lang item", marker->span);
     }
 }
 
@@ -12353,7 +12407,7 @@ class Checker {
             if (f.foreign_table && argument.form != Type::Parameter) {
                 link_table_check(argument, e->span, e->text);
             }
-            if (f.reflect_query && argument.form != Type::Parameter) {
+            if (program.reflect_role(f) == ReflectRole::Query && argument.form != Type::Parameter) {
                 reflect_check(argument, e->span);
             }
             // R5.6b (D959): the arena runs no destructors, so the sealed `Arena.create` /
@@ -21494,16 +21548,11 @@ class Checker {
                     e->instance_call && e->instance_call->args.size() >= 2) {
                     validate_meta_annotation_type(e->instance_call->args[1], e->span);
                 }
-                const Unit* fn_unit = nullptr;
-                if (e->instance_call &&
-                    (f.name == "variant_annotation" || f.name == "type_annotation" ||
-                     f.name == "StructInfo.annotation" || f.name == "StructInfo.has" ||
-                     f.name == "FieldInfo.annotation" || f.name == "FieldInfo.has")) {
-                    fn_unit = unit_owning(*function, &Module::functions);
-                }
-                if (fn_unit && fn_unit->shipped_std && fn_unit->module.name == "std.reflect" &&
-                    e->instance_call) {
-                    if (f.name == "variant_annotation" && e->instance_call->args.size() >= 2) {
+                const auto role = program.reflect_role(*function);
+                if (e->instance_call && e->instance_call->args.size() >= 2 &&
+                    (role == ReflectRole::Annotation || role == ReflectRole::VariantAnnotation ||
+                     role == ReflectRole::Has)) {
+                    if (role == ReflectRole::VariantAnnotation) {
                         const Type& enum_arg = e->instance_call->args[0];
                         if (!type_mentions_parameter(enum_arg) &&
                             !is_meta_enum(program, enum_arg)) {
@@ -21512,13 +21561,8 @@ class Checker {
                                        " is not an enum (expected an `enum`)",
                                    e->span);
                         }
-                        validate_meta_annotation_type(e->instance_call->args[1], e->span);
-                    } else if ((f.name == "type_annotation" || f.name == "StructInfo.annotation" ||
-                                f.name == "StructInfo.has" || f.name == "FieldInfo.annotation" ||
-                                f.name == "FieldInfo.has") &&
-                               e->instance_call->args.size() >= 2) {
-                        validate_meta_annotation_type(e->instance_call->args[1], e->span);
                     }
+                    validate_meta_annotation_type(e->instance_call->args[1], e->span);
                 }
                 // R8.3 (S1): the closure literal `thread::scope` runs is a scope body (a closure
                 // value from elsewhere is not: it may run under another scope). R8.7: the body is
@@ -26705,6 +26749,7 @@ class Phases {
         program.lang_enums.fill(nullptr);
         program.lang_interfaces.fill(nullptr);
         program.builtin_declarations.fill(nullptr);
+        program.reflect_declarations.fill(nullptr);
         for (const auto& unit : program.units) {
             struct_count += unit->module.structures.size();
             enum_count += unit->module.enumerations.size();
@@ -26736,6 +26781,11 @@ class Phases {
                 }
             }
             for (auto& function : unit->module.functions) {
+                if (!function.annotations.empty() ||
+                    (unit->shipped_std && unit->module.name == reflect_module)) {
+                    each(*unit->source, function,
+                         [&] { bind_reflect_item(program, *unit, function); });
+                }
                 if (function.builtin) {
                     each(*unit->source, function, [&] { bind_builtin(program, *unit, function); });
                 }
@@ -27714,9 +27764,6 @@ class Phases {
                                       f.generics.size() == 1 &&
                                       ((f.receiver && f.name == "Library.load_table") ||
                                        (!f.receiver && f.name == "resolve_table"));
-                    f.reflect_query = unit->shipped_std && unit->module.name == "std.reflect" &&
-                                      f.generics.size() == 1 && !f.receiver &&
-                                      (f.name == "info" || f.name == "fields");
                     f.panic_hook = false;
                     for (const auto& a : f.annotations) {
                         if (a.space == "runtime" && a.name == "panic") {
@@ -27786,10 +27833,8 @@ class Phases {
                           (f.name == "reflect_field_annotation" ||
                            f.name == "reflect_type_annotation" ||
                            f.name == "reflect_variant_annotation" || f.name == "fn_annotation")) ||
-                         (unit->shipped_std && unit->module.name == "std.reflect" &&
-                          (f.name == "type_annotation" || f.name == "variant_annotation" ||
-                           f.name == "StructInfo.annotation" ||
-                           f.name == "FieldInfo.annotation")))) {
+                         program.reflect_role(f) == ReflectRole::Annotation ||
+                         program.reflect_role(f) == ReflectRole::VariantAnnotation)) {
                         // UA.6: static meta / reflect annotations carry no borrow from `&self`.
                         f.borrow_source.reset();
                         return;

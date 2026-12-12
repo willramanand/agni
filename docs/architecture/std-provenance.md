@@ -121,6 +121,22 @@ The compiler instantiates the registered `Type`, `Field`, `Variant` and
 An incomplete editor buffer that omits a required descriptor reports E0801.
 These bindings reuse the struct and interface annotations in snapshot format 8.
 
+Eight functions in `std::reflect` have ordinary bodies and a
+`@runtime::lang_item` marker. The `reflect_items` table in `src/lang_items.hpp`
+records each declaration's name, direct generic count, parameter count and
+role. The checker verifies the owning descriptor on methods and binds a slot
+to the declaration. It checks the pointer again when a call uses the role.
+Snapshot format 10 already stores function annotations and owner generic
+counts. The checker rebuilds the slots on every check and ignores the former
+query bit in the snapshot.
+
+The `info` and `fields` roles check for a reflected struct. The
+`type_annotation` and `variant_annotation` roles and the `annotation` and
+`has` methods on both descriptors validate the annotation type. The variant
+query also checks the enum. Only the four wrappers that return annotation
+data can claim a static lifetime for that result. An ordinary function
+with the same signature needs a suitable borrowed input.
+
 ## Range values and flag sets
 
 The parser imports the registered paths for `Range` and `RangeInclusive` under
@@ -185,3 +201,17 @@ name. A module imported as `simd` owns the lookup of `simd::Simd`. The full
 path `std::simd::Simd` selects the primitive even in a scope with a local
 type named `Simd`. The types in generated intrinsic rows are independent
 of names in the caller.
+
+## Remaining module checks
+
+The [classification in section 7](structural-capabilities.md) assigns
+the remaining direct module comparisons to two later rows.
+`tests/test_lang_item_inventory.py` checks their locations and counts.
+
+| Row | Sites | Purpose |
+| --- | --- | --- |
+| LC5 | `checker.cpp` checks `std.memory.arena` four times, `std.dylib` twice, `std.thread` and `std.jobs` once each | Memory, foreign symbol and scoped execution contracts |
+| LC7 | `checker.cpp` checks `std.fmt` and `lowering/abi.cpp` checks `std.thread` | Formatting interfaces and the main thread hook |
+
+Retire these entries as the corresponding contract shapes and library
+hooks replace the module checks.

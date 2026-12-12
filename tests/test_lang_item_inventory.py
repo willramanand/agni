@@ -10,8 +10,11 @@ REGISTRY = SOURCE / 'lang_items.hpp'
 
 
 def registry():
-    return re.findall(r'\{LangItem::(\w+),\s*"(std\.[\w.]+)",\s*LangItemKind::(\w+)',
-                      REGISTRY.read_text(encoding='utf-8'))
+    text = REGISTRY.read_text(encoding='utf-8')
+    types = re.findall(r'\{LangItem::(\w+),\s*"(std\.[\w.]+)",\s*LangItemKind::(\w+)', text)
+    module = re.search(r'reflect_module = "(std\.[\w.]+)";', text)[1]
+    wrappers = re.findall(r'\{"(\w+)",\s*"([\w.]+)",\s*\d+,\s*\d+,\s*ReflectRole::\w+\}', text)
+    return types + [(marker, f'{module}.{name}', 'Fn') for marker, name in wrappers]
 
 
 def sources():
@@ -37,7 +40,7 @@ class LangItemInventory(unittest.TestCase):
             text = path.read_text(encoding='utf-8')
             for match in re.finditer(r'^\s*@runtime::lang_item\("(\w+)"\)', text, re.M):
                 module = re.search(r'^module ([\w:]+);', text, re.M)
-                declaration = re.match(r'\s*pub (ref struct|c struct|struct|enum|interface) (\w+)',
+                declaration = re.match(r'\s*pub (ref struct|c struct|struct|enum|interface|fn) ([\w.]+)',
                                        text[match.end():])
                 self.assertIsNotNone(module, path)
                 self.assertIsNotNone(declaration, path)
@@ -47,7 +50,8 @@ class LangItemInventory(unittest.TestCase):
 
     def test_no_role_by_spelling(self):
         roles, paths, _ = zip(*registry())
-        role = r'"(?:' + '|'.join(map(re.escape, roles)) + r')"'
+        wrappers = [path.removeprefix('std.reflect.') for _, path, kind in registry() if kind == 'Fn']
+        role = r'"(?:' + '|'.join(map(re.escape, [*roles, *wrappers])) + r')"'
         path = r'"(?:' + '|'.join(map(re.escape, paths)) + r')"'
         name = r'\bname(?:\.str\(\))?'
         compare = r'\s*(?:==|!=)\s*'
@@ -56,6 +60,8 @@ class LangItemInventory(unittest.TestCase):
         pattern = re.compile('|'.join([name + compare + role, role + compare + owner + name,
                                        path, bare_alias]))
         for source, text in sources():
+            # @meta::fields("all") is a separate declaration annotation.
+            text = text.replace('a.space == "meta" && a.name == "fields"', '')
             for match in pattern.finditer(text):
                 self.fail(f'{source} uses a sealed role by spelling: {match[0]}')
 
@@ -73,10 +79,21 @@ class LangItemInventory(unittest.TestCase):
         self.assertNotRegex(resolver[0], r'\bcanonical_type\(|\bType\s*\{')
 
     def test_no_role_lookup_by_module(self):
-        # Only the registry for builtin functions needs the std.meta spelling.
-        module = re.compile(r'"(std\.(?:iter|task|ops|hash|meta|flags|test|math\.linalg))"')
+        # Both spellings are used by the registry for bodiless builtins.
+        module = re.compile(r'"(std\.(?:iter|task|ops|hash|meta|reflect|flags|test|math\.linalg))"')
         found = [(source, name) for source, text in sources() for name in module.findall(text)]
-        self.assertCountEqual(found, [('builtin_roles.hpp', 'std.meta')])
+        self.assertCountEqual(found, [('builtin_roles.hpp', 'std.meta'),
+                                      ('builtin_roles.hpp', 'std.reflect')])
+
+    def test_remaining_module_checks(self):
+        # structural-capabilities.md §7. Retire each entry with the owning row.
+        contracts = ['std.memory.arena'] * 4 + ['std.dylib'] * 2 + ['std.thread', 'std.jobs']
+        lc5 = [('checker.cpp', name) for name in contracts]
+        lc7 = [('checker.cpp', 'std.fmt'), ('lowering/abi.cpp', 'std.thread')]
+        pattern = re.compile(r'\bmodule\.name\s*(?:==|!=)\s*"(std\.[\w.]+)"|'
+                             r'"(std\.[\w.]+)"\s*(?:==|!=)\s*(?:\w+(?:\.|->))*module\.name\b')
+        found = [(source, lhs or rhs) for source, text in sources() for lhs, rhs in pattern.findall(text)]
+        self.assertCountEqual(found, lc5 + lc7)
 
     def test_builtin_registry_matches_shipped_sources(self):
         text = (SOURCE / 'builtin_roles.hpp').read_text(encoding='utf-8')

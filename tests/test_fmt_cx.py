@@ -334,7 +334,8 @@ LAYOUT_SNIPPETS = {
     "ok-lang-items": (b'module m;\n@runtime::lang_item("Atomic") pub struct Atomic<T> { value: T; }\n'
                       b'@runtime::lang_item("P\\u{6f}ll") pub enum Poll<T> { ready { value: T }, pending }\n'),
     "reject-lang-item-name": b'module m;\n@runtime::lang_item("AtomicX") struct AtomicX {}\n',
-    "reject-lang-item-target": b'module m;\n@runtime::lang_item("Atomic") fn atomic() {}\n',
+    "ok-lang-item-fn": b'module m;\n@runtime::lang_item("ReflectInfo") pub fn info<T>() {}\n',
+    "reject-lang-item-target": b'module m;\n@runtime::lang_item("Atomic") const atomic: i32 = 1;\n',
     "ok-lang-item-c-struct": b'module m;\n@runtime::lang_item("Vec3A") pub c struct Vec3A { v:Simd<f32,3>; }\n',
     "reject-lang-item-c-union": b'module m;\n@runtime::lang_item("Vec3A") pub c union Vec3A { v:f32; }\n',
     "reject-enum-struct-directive": b'module m;\n@layout::align(8) enum E { a, b }\n',

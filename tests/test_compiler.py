@@ -30304,7 +30304,8 @@ test "unannotated_always_checked" {{
                                     'codegen::target_feature',  # H7.4
                                     'task::local','task::no_share',
                                     'test::tag','test::serial'})
-        self.assertEqual(rows['runtime::lang_item']['choices'], list(self.LANG_ITEM_TWINS))
+        self.assertEqual(rows['runtime::lang_item']['choices'],
+                         [*self.LANG_ITEM_TWINS, *self.REFLECT_ITEM_TWINS])
         self.assertEqual(rows['layout::gpu']['choices'],['std140','std430','scalar','hlsl_cbuffer'])
         self.assertEqual(rows['meta::annotation']['choices'],['struct','enum','field','variant','fn'])
         self.assertEqual({name for name,row in rows.items() if row['effective']},
@@ -33788,6 +33789,129 @@ fn main(): i32 {
 }
 """
         self.snapshot_cold_warm_off(root, env, program, warm_hit=1)
+
+    REFLECT_ITEM_TWINS = {
+        'ReflectInfo': 'pub fn info<T>(): StructInfo<T> { return StructInfo<T> { n: 0 }; }',
+        'ReflectFields': 'pub fn fields<T>(): Fields<T> { return Fields<T> { n: 0 }; }',
+        'ReflectTypeAnnotation': 'pub fn type_annotation<T, A>(): i32 { return 3; }',
+        'ReflectVariantAnnotation': 'pub fn variant_annotation<E, A>(tag: usize): i32 { return 4; }',
+        'ReflectStructAnnotation': 'pub fn StructInfo.annotation<A>(self: &Self): i32 { return 5; }',
+        'ReflectStructHas': 'pub fn StructInfo.has<ref A>(self: &Self): bool { return true; }',
+        'ReflectFieldAnnotation': 'pub fn FieldInfo.annotation<A>(self: &Self): i32 { return 6; }',
+        'ReflectFieldHas': 'pub fn FieldInfo.has<ref A>(self: &Self): bool { return true; }',
+    }
+
+    def test_reflect_lang_item_twins(self):
+        prefix = ('module twins; import std::reflect as r; pub struct Fields<T> { n: i32; } '
+                  'pub struct StructInfo<T> { n: i32; } pub struct FieldInfo<T> { n: i32; } ')
+        # Same names and generic arities. Ordinary callers can use non-reflect,
+        # non-enum and non-annotation type arguments even with std in scope.
+        self.accept(prefix + ' '.join(self.REFLECT_ITEM_TWINS.values()) + """
+fn main() {
+    let s = StructInfo<i32> { n: 0 };
+    let f = FieldInfo<i32> { n: 0 };
+    discard info<i32>();
+    discard fields<i32>();
+    discard type_annotation<i32, i32>();
+    discard variant_annotation<i32, i32>(0);
+    discard s.annotation<i32>();
+    discard s.has<i32>();
+    discard f.annotation<i32>();
+    discard f.has<i32>();
+}
+""")
+        for marker, fn in self.REFLECT_ITEM_TWINS.items():
+            with self.subTest(marker=marker):
+                data = self.reject(prefix + f'@runtime::lang_item("{marker}") {fn} fn main() {{}}',
+                                   'E0801')
+                self.assertIn('shipped std', data['diagnostics'][0]['message'])
+
+        self.reject(prefix + '@runtime::lang_item("ReflectInfo") ' * 2 +
+                    self.REFLECT_ITEM_TWINS['ReflectInfo'] + ' fn main() {}', 'E0803')
+        # Exact result-bearing signatures cannot claim that a returned borrow
+        # is static. Each ordinary function needs a suitable borrowed input.
+        for signature in ('type_annotation<T, ref A>()', 'variant_annotation<E, ref A>(tag: usize)',
+                          'StructInfo.annotation<ref A>(self: &Self)',
+                          'FieldInfo.annotation<ref A>(self: &Self)'):
+            with self.subTest(signature=signature):
+                self.reject(prefix + f'pub fn {signature}: A? {{ return null; }} fn main() {{}}', 'E0204')
+
+    def test_reflect_lang_item_reexports(self):
+        files = {
+            'facade.cx': """
+module facade;
+pub import std::reflect::info as describe;
+pub import std::reflect::fields as members;
+pub import std::reflect::type_annotation as on_type;
+pub import std::reflect::variant_annotation as on_case;
+@meta::annotation("struct", "field", "variant") pub struct Tag { pub points: i32; }
+""",
+            'main.cx': """
+module main;
+import facade as r;
+@r::Tag { points: 10 }
+reflect struct Row { @r::Tag { points: 20 } pub id: i32; }
+enum Kind { @r::Tag { points: 2 } first }
+fn main(): i32 {
+    let s = r::describe<Row>();
+    var fields = r::members<Row>();
+    var total: i32 = 0;
+    if (s.has<r::Tag>()) {
+        if let a = s.annotation<r::Tag>() { total += a.points; }
+    }
+    if let f = fields.next() {
+        if (f.has<r::Tag>()) {
+            if let a = f.annotation<r::Tag>() { total += a.points; }
+        }
+    }
+    if let a = r::on_type<Row, r::Tag>() { total += a.points; }
+    if let a = r::on_case<Kind, r::Tag>(0) { total += a.points; }
+    return total;
+}
+""",
+        }
+        self.import_program(files)
+
+    def test_reflect_lang_items_cold_warm_off(self):
+        root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_reflect_roles_'))
+        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
+               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        prefix = """
+module main;
+import std::reflect::info as describe;
+import std::reflect::fields as members;
+import std::reflect::type_annotation as on_type;
+import std::reflect::variant_annotation as on_case;
+import std::string::StringView;
+@meta::annotation("struct", "field", "variant") pub ref struct Tag { pub text: StringView; }
+reflect struct Row { pub id: i32; }
+enum Kind { first }
+"""
+        program = prefix + """
+fn main(): i32 {
+    let s = describe<Row>();
+    var fields = members<Row>();
+    if (s.has<Tag>() || s.annotation<Tag>() != null || on_type<Row, Tag>() != null) { return 1; }
+    if (on_case<Kind, Tag>(0) != null) { return 2; }
+    if let f = fields.next() {
+        if (f.has<Tag>() || f.annotation<Tag>() != null) { return 3; }
+        return 42;
+    }
+    return 4;
+}
+"""
+        self.snapshot_cold_warm_off(root, env, program, warm_hit=1)
+        invalid = [('describe<i32>()', 'E0102'), ('members<i32>()', 'E0102'),
+                   ('on_case<Row, Tag>(0)', 'E0102'), ('on_case<Kind, i32>(0)', 'E0801'),
+                   ('on_type<Row, i32>()', 'E0801'), ('s.has<i32>()', 'E0801'),
+                   ('s.annotation<i32>()', 'E0801'), ('f.has<i32>()', 'E0801'),
+                   ('f.annotation<i32>()', 'E0801')]
+        for mode in ('on', 'off'):
+            for call, code in invalid:
+                with self.subTest(snapshot=mode, call=call):
+                    source = (prefix + 'fn main() { let s = describe<Row>(); var fields = members<Row>(); '
+                              'if let f = fields.next() { discard ' + call + '; } }')
+                    self.reject(source, code, env={**env, 'CLYNX_STD_SNAPSHOT': mode})
 
     def test_range_and_flag_lang_item_twins(self):
         for name in ('Range', 'RangeInclusive'):

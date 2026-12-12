@@ -1035,6 +1035,11 @@ The same rule applies to the enums `MemoryOrder`, `AllocError` and `Poll`, the o
 The compiler recognizes the inferred bounds `std::meta::Record` and `std::meta::Enum` by declaration.
 It also uses sealed declarations for `Type`, `Field`, `Variant` and `Method` in `std::meta` and for
 `TypeId` and `LayoutId` in `std::reflect`.
+The same module marks eight functions with ordinary bodies. The `info` and
+`fields` declarations require a reflected struct. The `type_annotation` and
+`variant_annotation` declarations and the `annotation` and `has` methods on
+`StructInfo` and `FieldInfo` require an annotation type. The variant query
+also requires an enum. Returned annotation data has static lifetime.
 Range values and iteration over them use the registered `std::ops::Range` and
 `std::ops::RangeInclusive` templates. One-bit flag literals require the registered
 `std::flags::Flags` template.
@@ -1043,7 +1048,7 @@ parameters and `std::math::linalg::Vec3A` and `std::math::linalg::Mat3` for the
 CPU-only layout rules.
 Generic instances use the identity of their template. Imports and re-exports preserve declaration
 identity even when renamed. Using a marker outside shipped std, placing it on another declaration
-or omitting it from the designated declaration gives E0801. A local struct, enum or interface with
+or omitting it from the designated declaration gives E0801. A local struct, enum, interface or function with
 the same name follows ordinary rules.
 Order within a stack never matters. Unknown name or wrong
 attachment -> E0801, bad argument -> E0802, repeated or conflicting directive -> E0803. Directives that affect

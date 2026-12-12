@@ -2061,9 +2061,8 @@ struct Function {
     // must be a `reflect c struct` of pub C code / raw pointers at each call, also per generic
     // instance (E0872 names the bad field).
     bool foreign_table = false;
-    // L-7 slice 1: std::reflect `info<T>` / `fields<T>` (sealed by path): T must be a
-    // `reflect struct` at each call (E0102).
-    bool reflect_query = false;
+    // Checker-only index. Program verifies the declaration address before use.
+    uint8_t reflect_slot = reflect_items.size();
     // SA.12 (D-C314, replaces D775's sealed `replace`): from the signature, every `d: &mut T`
     // parameter (`T` ref) with parameters that can deliver a `T`; each call stores their loans
     // into `*d` (a caller local takes them, else the same-loan store, D758). `store_result`: a
@@ -2937,6 +2936,13 @@ struct Program {
             }
         }
         return LangItem::Count;
+    }
+    std::array<const Function*, reflect_items.size()> reflect_declarations{};
+    ReflectRole reflect_role(const Function& f) const {
+        return f.reflect_slot < reflect_declarations.size() &&
+                       reflect_declarations[f.reflect_slot] == &f
+                   ? reflect_items[f.reflect_slot].role
+                   : ReflectRole::None;
     }
     std::array<const Function*, builtin_roles.size()> builtin_declarations{};
     BuiltinFamily builtin_family(const Function& function) const {

@@ -1548,7 +1548,7 @@ struct AstWriter {
         set_bit(6, f.carried_view);
         set_bit(7, f.foreign_symbol);
         set_bit(8, f.foreign_table);
-        set_bit(9, f.reflect_query);
+        // Bit 9 retired. Reflection roles are rebound from source annotations.
         set_bit(10, f.store_result);
         set_bit(11, f.scoped_spawn);
         set_bit(12, f.scope_entry);
@@ -3566,7 +3566,7 @@ struct AstReader {
         f.carried_view = get_bit(6);
         f.foreign_symbol = get_bit(7);
         f.foreign_table = get_bit(8);
-        f.reflect_query = get_bit(9);
+        // Ignore the former query bit (9), including in older snapshots.
         f.store_result = get_bit(10);
         f.scoped_spawn = get_bit(11);
         f.scope_entry = get_bit(12);
