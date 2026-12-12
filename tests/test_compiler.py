@@ -4940,6 +4940,15 @@ fn main(): i32 {
             ("fn value():i32{return 2;} fn f(){let x:&i32=value();}", []),
             ("fn f(v:&i32):&i32{let a=2;return a;}", []),
             ("fn f(v:&i32):&i32 fails u8{let a=2;return ok(a);}", []),
+            ("fn g(x:&i32):&i32{return x;} fn f(a:&i32):&i32{let y=22;return g(y);}", []),
+            ("fn g(x:&i32):&i32{return x;} fn f(a:&i32):&i32{let y=22;return g(g(y));}", []),
+            ("fn g(a:&i32,b:&i32):&i32 from a{return a;} "
+             "fn f(p:&i32):&i32{let y=1;return g(p,y);}", ["&y"]),
+            ("fn g(a:&i32,b:&i32):&i32 from a,b{return a;} "
+             "fn f(p:&i32):&i32{let y=1;return g(p,y);}", []),
+            ("struct S {x:i32;} fn g(x:&i32):&i32{return x;} fn f(a:&S):&i32{return g(a.x);}",
+             ["&a.x"]),
+            ("fn g(x:&i32):&i32{return x;} fn f(){let y=22;let p=g(y);}", ["&y"]),
             ("struct S {x:i32;} fn f(v:S):&i32{return v.x;}", []),
             ("struct S {x:i32;} fn f(v:&S):&i32{return v.x;}", ["&v.x"]),
             ("fn f(v:&i32[2]):&i32{return v[1];}", ["&v[1]"]),
@@ -4973,6 +4982,37 @@ fn main(): i32 {
                         self.assertEqual(edit["original_sha256"], hashlib.sha256(original).hexdigest())
                         fixed = fixed[:edit["start_byte"]] + edit["replacement"].encode() + fixed[edit["end_byte"]:]
                     self.assertEqual(fixed, original[:start] + value.encode() + original[end:])
+                    source.write_bytes(fixed)
+                    self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+
+    def test_reviewed_mismatch_variant_literals(self):
+        for left, right, literal, choices in [
+            ("f32", "f64", "1e80", ["err"]),
+            ("f32", "f64", "1e999", []),
+            ("f32", "f64", "-1e999", []),
+            ("f32", "f64", "1e-999", ["ok", "err"]),
+            ("f16", "f64", "65520", ["err"]),
+            ("f16", "f64", "65519", ["ok", "err"]),
+            ("f16", "f64", "0xfff0", ["err"]),
+            ("f16", "f64", "-1e80", ["err"]),
+            ("bool", "char", "-'a'", []),
+            ("bool", "char", "'a'", ["err"]),
+            ("u8", "i8", "-b'a'", []),
+            ("u8", "i8", "b'a'", ["ok"]),
+        ]:
+            with self.subTest(left=left, right=right, literal=literal):
+                original = ("module main; enum A {t{v:"+left+"}} enum B {t{v:"+right+"}} "
+                            "fn f():A fails B{return .t{v:"+literal+"};} fn main(){}").encode()
+                source = self.fixture(original)
+                d, = self.structured_report("check", source)["diagnostics"]
+                self.assertEqual((d["code"], d["rule"]), ("E0102", "result.constructor"))
+                self.assertEqual([f["title"] for f in d["fixes"]],
+                                 [f"Wrap in '{name}(...)'" for name in choices])
+                for fix in d["fixes"]:
+                    self.assertEqual(fix["applicability"], "requires_review")
+                    fixed = original
+                    for edit in reversed(fix["edits"]):
+                        fixed = fixed[:edit["start_byte"]] + edit["replacement"].encode() + fixed[edit["end_byte"]:]
                     source.write_bytes(fixed)
                     self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
 

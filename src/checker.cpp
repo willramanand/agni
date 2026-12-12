@@ -8481,6 +8481,7 @@ class Checker {
         const Expr* value = nullptr;
         const E* slot = nullptr;          // stays valid when expand_name replaces the node
         const Function* callee = nullptr; // null on a return
+        bool returned = false;            // includes arguments that supply a returned loan
     } cast_site;
     // `scopes` index where the current body's own scopes start (below it: module constants).
     size_t scope_floor = 1;
@@ -15380,12 +15381,19 @@ class Checker {
         const auto& expected = *target;
         const bool negative = value.kind == Expr::Unary && value.text == "-";
         const auto& number = negative ? *value.args[0] : value;
+        if (number.kind == Expr::Float ||
+            (number.kind == Expr::Integer && number.literal == Expr::Literal::Number &&
+             expected.floating())) {
+            return expected.floating() && floating_value(number, expected, nullptr).has_value();
+        }
         if (number.kind == Expr::Integer) {
+            if (negative && number.literal != Expr::Literal::Number) {
+                return false;
+            }
             switch (number.literal) {
             case Expr::Literal::Number:
-                return expected.floating() ||
-                       (expected.integer() &&
-                        integer_value(number, expected, negative, nullptr).has_value());
+                return expected.integer() &&
+                       integer_value(number, expected, negative, nullptr).has_value();
             case Expr::Literal::Text:
                 return expected.string_view();
             case Expr::Literal::Char:
@@ -15395,9 +15403,6 @@ class Checker {
             default:
                 return false;
             }
-        }
-        if (number.kind == Expr::Float) {
-            return expected.floating();
         }
         if (value.kind == Expr::Boolean) {
             return expected.name == "bool";
@@ -15545,10 +15550,10 @@ class Checker {
                     : reviews.front().original_sha256;
             auto& fix = reviews.emplace_back(std::move(title), s.path, hash);
             if (!prefix.empty()) {
-                fix.edits.push_back({{span.start, span.start}, std::move(prefix)});
+                fix.edits.push_back({{span.start, span.start}, prefix});
             }
             if (!suffix.empty()) {
-                fix.edits.push_back({{span.end, span.end}, std::move(suffix)});
+                fix.edits.push_back({{span.end, span.end}, suffix});
             }
         };
         if (wrap) {
@@ -15579,7 +15584,7 @@ class Checker {
                        !e.bit_width && foreign_root(e) < 0) {
                 const bool temporary =
                     direct && cast_site.callee && !cast_site.callee->result.contains_borrow();
-                const bool leaves = cast_site.slot && !cast_site.callee && result.contains_borrow();
+                const bool leaves = cast_site.returned && result.contains_borrow();
                 if ((!leaves || return_borrow_input(e)) && (e.is_place || temporary)) {
                     if (target.form == Type::SharedReference) {
                         offer("Borrow with '&'", "&");
@@ -15823,6 +15828,17 @@ class Checker {
         return order == 0 ? 0 : order > 0 ? 1 : -1;
     }
     double floating(const Expr& e, const Type& target) {
+        return *floating_value(e, target, &s);
+    }
+    // Check a proposed variant payload with exactly the same parsing and
+    // rounding as the actual literal. A failed alternative emits no diagnostic.
+    std::optional<double> floating_value(const Expr& e, const Type& target, Source* report) const {
+        const auto invalid = [&](std::string code, std::string message) -> std::optional<double> {
+            if (report) {
+                report->fail(std::move(code), std::move(message), e.span);
+            }
+            return std::nullopt;
+        };
         if (e.text.starts_with("0x") || e.text.starts_with("0b")) {
             bool binary = e.text.starts_with("0b");
             std::string digits;
@@ -15831,7 +15847,7 @@ class Checker {
                 char c = e.text[i];
                 if (c == '_') {
                     if (!previous || i + 1 == e.text.size()) {
-                        s.fail("E0003", "numeric separators must occur between digits", e.span);
+                        return invalid("E0003", "numeric separators must occur between digits");
                     }
                     previous = false;
                     continue;
@@ -15840,13 +15856,13 @@ class Checker {
                                     : ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
                                        (c >= 'A' && c <= 'F'));
                 if (!valid) {
-                    s.fail("E0003", "invalid integer literal digit", e.span);
+                    return invalid("E0003", "invalid integer literal digit");
                 }
                 digits += c;
                 previous = true;
             }
             if (digits.empty()) {
-                s.fail("E0003", "integer literal requires digits", e.span);
+                return invalid("E0003", "integer literal requires digits");
             }
             if (binary) {
                 std::string hex;
@@ -15868,8 +15884,8 @@ class Checker {
                 auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), rounded,
                                               std::chars_format::hex);
                 if (parsed.ec != std::errc{}) {
-                    s.fail("E0501", "integer literal is outside the floating destination range",
-                           e.span);
+                    return invalid("E0501",
+                                   "integer literal is outside the floating destination range");
                 }
                 value = rounded;
             } else if (target.half()) {
@@ -15877,8 +15893,8 @@ class Checker {
                 // twice past 53 significant bits. 2^128 and above is inf in both formats.
                 size_t first = digits.find_first_not_of('0');
                 if (first != std::string::npos && digits.size() - first > 32) {
-                    s.fail("E0501", "integer literal is outside the floating destination range",
-                           e.span);
+                    return invalid("E0501",
+                                   "integer literal is outside the floating destination range");
                 }
                 Wide exact = 0;
                 for (size_t i = first == std::string::npos ? digits.size() : first;
@@ -15889,15 +15905,15 @@ class Checker {
                 }
                 value = integer_to_floating(exact, target);
                 if (std::isinf(value)) {
-                    s.fail("E0501", "integer literal is outside the floating destination range",
-                           e.span);
+                    return invalid("E0501",
+                                   "integer literal is outside the floating destination range");
                 }
             } else {
                 auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value,
                                               std::chars_format::hex);
                 if (parsed.ec != std::errc{}) {
-                    s.fail("E0501", "integer literal is outside the floating destination range",
-                           e.span);
+                    return invalid("E0501",
+                                   "integer literal is outside the floating destination range");
                 }
             }
             return value;
@@ -15907,7 +15923,7 @@ class Checker {
             if (e.text[i] == '_') {
                 if (i == 0 || i + 1 == e.text.size() || e.text[i - 1] < '0' ||
                     e.text[i - 1] > '9' || e.text[i + 1] < '0' || e.text[i + 1] > '9') {
-                    s.fail("E0003", "numeric separators must occur between digits", e.span);
+                    return invalid("E0003", "numeric separators must occur between digits");
                 }
             } else {
                 digits += e.text[i];
@@ -15918,7 +15934,7 @@ class Checker {
                                       std::chars_format::general);
         if (parsed.ptr != digits.data() + digits.size() ||
             parsed.ec == std::errc::invalid_argument) {
-            s.fail("E0003", "invalid floating literal", e.span);
+            return invalid("E0003", "invalid floating literal");
         }
         if (parsed.ec == std::errc::result_out_of_range) {
             // from_chars reports both underflow and overflow. IEEE underflow rounds to zero.
@@ -15951,7 +15967,7 @@ class Checker {
                 }
             }
             if (before - leading - 1 + exponent >= 0) {
-                s.fail("E0501", "floating literal is out of range", e.span);
+                return invalid("E0501", "floating literal is out of range");
             }
             value = 0.0;
         }
@@ -15961,7 +15977,7 @@ class Checker {
                                               std::chars_format::general);
             if (conversion.ec == std::errc::result_out_of_range) {
                 if (std::abs(value) > std::numeric_limits<float>::max()) {
-                    s.fail("E0501", "floating literal is out of range for f32", e.span);
+                    return invalid("E0501", "floating literal is out of range for f32");
                 }
                 value = round_floating(value, target);
             } else {
@@ -15983,8 +15999,8 @@ class Checker {
             }
             const double rounded = round_floating(nearest, target);
             if (std::isinf(rounded) && std::isfinite(value)) {
-                s.fail("E0501", "floating literal is out of range for " + display_type(target),
-                       e.span);
+                return invalid("E0501",
+                               "floating literal is out of range for " + display_type(target));
             }
             value = rounded;
         }
@@ -19208,7 +19224,8 @@ class Checker {
     std::unordered_map<const Expr*, Function*> operator_methods;
     // L-6 (D1045): the `Flags<E>` instance a `.a | ..` left variant literal is checked as.
     std::unordered_map<const Expr*, Type> flag_receivers;
-    void site_expression(E& e, const Type& type, const Function* callee = nullptr) {
+    void site_expression(E& e, const Type& type, const Function* callee = nullptr,
+                         size_t argument = 0) {
         struct Restore {
             ConversionSite& site;
             ConversionSite outer;
@@ -19216,7 +19233,15 @@ class Checker {
                 site = outer;
             }
         } restore{cast_site, cast_site};
-        cast_site = {e.get(), &e, callee};
+        // Follow only the declared input(s) of a returned call through nested
+        // calls. Other arguments can still borrow a local for the call.
+        const bool returned =
+            !callee ||
+            (cast_site.returned && (callee->borrow_source == argument ||
+                                    (callee->borrow_sources_more &&
+                                     std::ranges::find(*callee->borrow_sources_more, argument) !=
+                                         callee->borrow_sources_more->end())));
+        cast_site = {e.get(), &e, callee, returned};
         expression(e, type);
     }
     void check_move(Expr& move) {
@@ -22440,7 +22465,7 @@ class Checker {
             if (f.c_variadic && e->args.size() > f.parameters.size()) {
                 // H9.1a (spec 14): the fixed arguments as usual, the rest by E0870.
                 for (size_t i = 0; i < f.parameters.size(); ++i) {
-                    site_expression(e->args[i], f.parameters[i].type, &f);
+                    site_expression(e->args[i], f.parameters[i].type, &f, i);
                 }
                 for (size_t i = f.parameters.size(); i < e->args.size(); ++i) {
                     variadic_argument(e->args[i]);
@@ -22540,7 +22565,7 @@ class Checker {
                         }
                         receiver(e->args[i], f.parameters[i].type);
                     } else {
-                        site_expression(e->args[i], f.parameters[i].type, &f);
+                        site_expression(e->args[i], f.parameters[i].type, &f, i);
                     }
                 }
             }

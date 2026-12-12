@@ -89,19 +89,22 @@ The checker reports `result.constructor` for a misplaced variant and
 `type.mismatch` for failed coercion. It checks the variant's identity,
 field names and visibility before considering its payload. For payloads
 that have not yet been checked it uses literal values, in-scope bindings
-and known function results. It withholds a wrapper when the payload
-would require speculative type checking. Wrapping an existing owner
-requires a place that can move implicitly on return. A call that needs
-a separate move still requires an explicit decision.
+and known function results. Floating destinations use the checker's
+literal rounding and range checks, even for integer tokens. The checker
+withholds a wrapper when the payload would require speculative type
+checking. Wrapping an existing owner requires a place that can move
+implicitly on return. A call that needs a separate move still requires
+an explicit decision.
 
 The checker limits numeric conversions to complete primary expressions.
 A cast on an operand can change how the surrounding expression computes.
 Reference fixes use the place and mutability facts from expression
 checking. A shared temporary can serve a direct call whose result contains
 no borrow. It cannot supply a retained reference. A returned borrow needs
-a known input and dereferencing a borrowed value requires a copyable
-target. These are local checks. An independent loan conflict or an error
-in a call argument can still prevent compilation after an edit.
+a known input, including through a call that returns its argument's loan.
+Dereferencing a borrowed value requires a copyable target. These are local
+checks. A later return of a retained alias, a second mismatched operand
+or an independent loan conflict can still prevent compilation after an edit.
 
 All alternatives use the reviewed 1.2 path. The editor no longer
 selects any code action by reading diagnostic text or splitting a
