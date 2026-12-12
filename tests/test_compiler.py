@@ -5638,6 +5638,31 @@ fn main():i32{
                                 "/// See [it](#get).\npub fn f() {}\nfn main() {}")
         self.assertEqual(self.doc_check(anchored), [])
 
+    def test_doc_std_abi_imports(self):
+        # A7 section 4: the generated doc entry must select imports by target, even on a cross build.
+        from test_doc_examples_std import module_import
+
+        posix, windows = "std::sys::posix", "std::sys::windows"
+        parser, wake = "std::sys::windows::cmdline", "std::context::wake"
+        imports = "".join(module_import(m) for m in (wake, windows, parser))
+
+        def document(target, posix_import):
+            entry = self.fixture("module doc_entry;\n" + imports + posix_import + "fn main() {}\n")
+            return self.invoke("doc", entry, "--target", target, "--format", "json",
+                               "--std-root", ROOT / "stdlib/std")
+
+        for target, abi in (("windows-x64", windows), ("linux-x64", posix)):
+            with self.subTest(target=target):
+                result = document(target, module_import(posix))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                paths = {m["path"] for m in json.loads(result.stdout)["modules"]}
+                self.assertEqual(paths & {posix, windows, parser, wake}, {abi, parser, wake})
+
+        # Wake's Windows wsa_bind and the POSIX bind use the same link name with different signatures.
+        mixed = document("windows-x64", "import std::sys::posix as std_sys_posix;\n")
+        self.assertEqual((mixed.returncode, mixed.stdout), (1, ""), mixed.stderr)
+        self.assertIn(": error E0611: C symbol 'bind' is declared with a different signature", mixed.stderr)
+
     def test_doc_json(self):
         # crux-doc.md step 3: `cruxc doc --format json` schema 1.1 (1.0 + examples[]) on the two-module fixture.
         # Golden = tests/doc/links/expected.json (compared as parsed JSON).
