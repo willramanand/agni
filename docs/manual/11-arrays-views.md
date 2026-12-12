@@ -419,8 +419,7 @@ Rust would match on `None`.
 The exclusive forms take a `SliceMut`: `slice::split_first_mut<T>(view)` gives `{ first: &mut T, rest:
 SliceMut<T> }` and `slice::split_at_mut<T>(view, mid)` gives two `SliceMut` halves. Both parts can be
 written while both live (they never overlap); the array itself is blocked until neither is used
-(`E0202`). To keep one part past the struct, bind it and `move s.right` out (a field of a call result
-cannot be taken directly yet).
+(`E0202`). To keep one mutable part, bind the result and move the field out of that binding.
 
 ```crux run expect-exit=42
 module arrays::splits_mut;
@@ -446,6 +445,38 @@ fn main(): u32 {
     let s = slice::split_first<u32>(&xs);
     let halves = slice::split_at<u32>(s.rest, 2);
     return *s.first + halves.left[0] + halves.right[0] + 3;
+}
+```
+
+A shared reference is copyable, so you can read `first` directly from the
+call. A mutable view needs a named place to move from.
+
+```crux run expect-exit=42
+module arrays::split_fields;
+
+import std::slice;
+
+fn main(): u32 {
+    var xs: u32[2] = [40, 0];
+    let first = *slice::split_first<u32>(&xs).first;
+    let halves = slice::split_at_mut<u32>(&mut xs, 1);
+    let right = move halves.right;
+    right[0] = 2;
+    return first + xs[1];
+}
+```
+
+**Not yet (E0106)** A `move` cannot take a mutable view directly from a call result.
+
+```crux expect-error=E0106
+module arrays::move_call_field;
+
+import std::slice;
+
+fn main() {
+    var xs: u32[2] = [1, 2];
+    let right = move slice::split_at_mut<u32>(&mut xs, 1).right;
+    right[0] = 3;
 }
 ```
 
@@ -555,7 +586,7 @@ fn main(): i32 {
 }
 ```
 
-An explicit alignment option on `@build::embed` is unsupported (`E0901`).
+**Not yet (E0901)** `@build::embed` cannot take an explicit alignment.
 
 ```crux file=greeting.txt
 hello

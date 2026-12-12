@@ -597,8 +597,9 @@ value, so a pointer, view, enum or array on the way is E0834, like an unknown fi
 item or a statement (never inside an expression); a false or non-constant condition is E0835
 with the message. Passing the wrong number of arguments to a builtin raises `E0127`.
 For example, `static_assert(true)` lacks the message. Passing a number in place of the
-message raises `E0102`. The queries work in `const` items and in array lengths inside bodies (a
-struct field's array length cannot use them yet). Inside a generic function `size_of<T>()` is
+message raises `E0102`. The queries work in `const` items and in array lengths inside bodies.
+The examples below cover the restrictions on field and signature lengths.
+Inside a generic function `size_of<T>()` is
 a run-time value (one per instance), so it cannot feed a `static_assert` there.
 
 ```crux run expect-exit=42
@@ -870,8 +871,19 @@ named `_x` is the sharp edge: it gets no check). A nested `c struct` must have t
 the CPU and the GPU. Any mismatch is E0841, which names the
 field, the CPU value, the rule's value and a fix: `xs: f32[8]` in std140 is "array stride 4 on
 the CPU, std140 needs 16". `bool` (1 byte in Crux, 4 in GLSL / HLSL), pointers and bitfields
-are E0841 too. `hlsl_cbuffer` lands later (E0901). Pin the offsets your shader reflects with
+are E0841 too. Pin the offsets your shader reflects with
 `static_assert(memory::offset_of<..>(..) == N)`, so a shader change shows up as E0835.
+
+**Not yet (E0901)** The compiler recognizes the `hlsl_cbuffer` name but cannot check its layout.
+
+```crux expect-error=E0901
+module raw::constant_buffer;
+
+@layout::gpu("hlsl_cbuffer")
+c struct Block { v: u32; }
+```
+
+For a `std140` shader, use the matching layout rule.
 
 ```crux run expect-exit=42
 module raw::gpu;

@@ -109,8 +109,21 @@ that has them, or in `unsafe { }` (you assert CPU support); anywhere else it is 
 that meets an interface requirement cannot carry `@codegen::target_feature` (E0851): `&dyn` and
 generic calls could not be guarded, so keep it plain and dispatch inside it. The environment
 variable `CRUX_CPU_FEATURES=-avx2,-fma` removes detected features (and every feature that needs
-them), so tests can force the fallback path. Pass vectors wider than 16 bytes by slice or
-reference: a target-feature function taking one by value is E0901 for now.
+them), so tests can force the fallback path.
+
+**Not yet (E0901)** A target-feature function cannot take a vector wider
+than 16 bytes by value. Pass a slice or a reference.
+
+```crux expect-error=E0901
+module manual::wide_parameter;
+
+@codegen::target_feature("avx2")
+fn sum(v: f32x8): f32 {
+    return v.reduce_add();
+}
+```
+
+The slice form keeps the wide vector inside the function.
 
 ```crux run expect-exit=0
 module main;

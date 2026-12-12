@@ -269,7 +269,20 @@ fn main(): i32 {
 ```
 
 Changing `bias` while `steps` is still used is `E0202`; keeping a pass past the block that owns a
-captured local is `E0204`. Iterating the list with `iter` is not available yet (use `get` + `len`).
+captured local is `E0204`.
+
+**Not yet (E0100)** `ArenaList` has no `iter` method. Walk the indices with
+`len` and `get` as above.
+
+```crux expect-error=E0100
+module borrowing::arena_iterator;
+
+import std::memory::arena::ArenaList;
+
+fn walk(items: &ArenaList<i32>) {
+    let it = items.iter();
+}
+```
 
 Resetting, moving or dropping the arena while a result is still used later is `E0202`; a result kept past
 the arena's scope is `E0204`. Users cannot add functions to the list (no annotation exists for it).

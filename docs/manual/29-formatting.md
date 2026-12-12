@@ -53,7 +53,42 @@ fn main(): i32 fails io::Error {
 0.1 0.100000001 2.67 0.12 -0.00
 ```
 
-`E`, `e` and `G` (scientific and general notation, spec D611) are not built yet (`E0901`).
+**Not yet (E0901)** Scientific notation with uppercase `E` is unavailable.
+Omit the specifier for the shortest representation.
+
+```crux expect-error=E0901
+module formatting::exponent_upper;
+
+import std::io;
+
+fn main() fails io::Error {
+    try io::println($"{3.14:E}");
+}
+```
+
+**Not yet (E0901)** Lowercase `e` is also unavailable.
+
+```crux expect-error=E0901
+module formatting::exponent_lower;
+
+import std::io;
+
+fn main() fails io::Error {
+    try io::println($"{3.14:e}");
+}
+```
+
+**Not yet (E0901)** The general format specifier `G` is unavailable.
+
+```crux expect-error=E0901
+module formatting::general;
+
+import std::io;
+
+fn main() fails io::Error {
+    try io::println($"{3.14:G}");
+}
+```
 
 ## `std::fmt::Buffer`
 

@@ -118,8 +118,17 @@ arguments to ask for another conformance: `T: ops::Mul<f32>` is met by a type th
 `Mul<f32>` (a `Vec3` with only `Mul<i32>` is `E0414`). A built-in type meets it when every argument
 is the type itself (`f32` meets `Mul<f32>`), or through a statement conformance
 (`f32 impl ops::Mul<V>;` meets `T: ops::Mul<V>`).
-Bound arguments are concrete types for now; one naming a type parameter (`T: ops::Mul<T>`) is
-`E0901`.
+
+**Not yet (E0901)** An explicit bound argument cannot name a type
+parameter. Use the default `T: ops::Mul` for multiplication by `T`.
+
+```crux expect-error=E0901
+module manual::mul_parameter;
+
+import std::ops;
+
+fn scale<T: ops::Mul<T>>(x: T) {}
+```
 
 ### Chains on `T`
 
@@ -128,7 +137,19 @@ interfaces and the shifts, with or without arguments; not `Index`) means `Output
 generic body. So operator results chain: `a + b + c`, `-a * b` and, with `T: ops::Mul<f32>`,
 `v * 2.0 * 3.0` are all `T`. A type whose conformance has another `Output` (`Mul<f32>.Output = W`)
 still conforms and works outside generic code, but using it for such a `T` is `E0420` at the call
-(or the generic type) that picks it. There is no `Output = X` bound syntax yet.
+(or the generic type) that picks it.
+
+**Not yet (E0003)** A bound cannot specify an associated type with `Output = X`.
+
+```crux expect-error=E0003
+module manual::mul_output;
+
+import std::ops;
+
+fn scale<T: ops::Mul<i32, Output = i32>>(x: T) {}
+```
+
+With the default output type, the same bound covers each step of the chain.
 
 ```crux run expect-exit=42
 module manual::ops_chains;
