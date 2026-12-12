@@ -1,6 +1,6 @@
-// textDocument/semanticTokens/{full,full/delta,range} (editor-tooling-r3.md R3c.5, D220, D251):
-// resolved identifiers only, from the checker's references of this document plus the type paths
-// it resolved. Keywords, literals and comments stay with tree-sitter / TextMate.
+// textDocument/semanticTokens/{full,full/delta,range} (history.md#editor-tooling-r3 R3c.5, D220,
+// D251): resolved identifiers only, from the checker's references of this document plus the type
+// paths it resolved. Keywords, literals and comments stay with tree-sitter / TextMate.
 #include "server.hpp"
 
 namespace crux::lsp {
@@ -346,8 +346,8 @@ Json Server::semantic_tokens_full(Document& document) {
 }
 Json Server::semantic_tokens_delta(Document& document, const Json& params) {
     const auto* previous = params.string_at("previousResultId");
-    // Client ids are only compared, never trusted (editor-tooling-r3.md "Security"): an unknown
-    // or older id answers the full stream.
+    // Client ids are only compared, never trusted (history.md#editor-tooling-r3 "Security"): an
+    // unknown or older id answers the full stream.
     if (!previous || document.tokens_id.empty() || *previous != document.tokens_id) {
         return semantic_tokens_full(document);
     }

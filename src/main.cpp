@@ -521,7 +521,7 @@ static int run_compiler(int argc, char** argv) {
     auto debug_level = LoweringOptions::Debug::None;
     // H1.5: `--sanitize=` set (empty = off); slice 5d: `--fuzz-target=` (fuzzer sets only).
     std::string sanitize, fuzz_target;
-    // RF2.a1 (library-output.md): `--lib shared|static`; empty = executable.
+    // RF2.a1 (history.md#library-output): `--lib shared|static`; empty = executable.
     std::string library_kind;
     // RF2.b1: `--emit-header PATH` (with --lib): the C header of the exports.
     fs::path header_path;
@@ -923,7 +923,7 @@ static int run_compiler(int argc, char** argv) {
         }
         set_process_priority(resolve_process_priority(priority_flag));
         if (command == "doc") {
-            // `doc` = check + doc checks (always on, D309), then the doc JSON (crux-doc.md
+            // `doc` = check + doc checks (always on, D309), then the doc JSON (history.md#crux-doc
             // "Model + JSON"). `--format` names the doc output; diagnostics go to stderr as
             // human text so stdout carries only the JSON (D318).
             if (human_format || !output.empty()) {
@@ -2317,7 +2317,7 @@ static int run_compiler(int argc, char** argv) {
             const auto text = doc::doc_json(program, source_plan.get());
             source.report(false, checks, "check", target); // warnings, stderr
             if (html_format) {
-                // Site pages from the same JSON (one source of truth, crux-doc.md step 6).
+                // Site pages from the same JSON (one source of truth, history.md#crux-doc step 6).
                 doc::SourceTexts sources;
                 for (const auto& unit : program.units) {
                     if (unit->package_id == program.units[0]->package_id) {
@@ -3660,7 +3660,7 @@ static int run_compiler(int argc, char** argv) {
             };
             const fs::path linked_runtime = materialize_embedded_blob(
                 staged_runtime, "rt-" + runtime_fp + ".o", runtime_bytes, runtime_fp);
-            // Vendored C (vendored-c.md step 6 slice 2, D-C35): the used modules' `links`
+            // Vendored C (history.md#vendored-c step 6 slice 2, D-C35): the used modules' `links`
             // closure, every library before its deps, each archive once, after the objects that
             // call them and before the 128-bit helpers. No vendored module -> nothing added and
             // no file access, so the line is byte-identical to a build without vendored C.
@@ -4082,9 +4082,9 @@ static int run_compiler(int argc, char** argv) {
                     link_extra.emplace_back("-rpath=$ORIGIN");
                 }
             }
-            // RF2.a1 (library-output.md): a shared library links the captured -shared line (+ a
-            // Windows import library, a Linux soname and an export list of exactly the
-            // `export C fn`s); a static one archives the same inputs (objects, runtime, helpers).
+            // RF2.a1 (history.md#library-output): a shared library links the captured -shared line
+            // (+ a Windows import library, a Linux soname and an export list of exactly the `export
+            // C fn`s); a static one archives the same inputs (objects, runtime, helpers).
             if (library_kind == "shared" && !shared_link_available()) {
                 source.fail("E9002",
                             "shared libraries are unavailable: the compiler captured "

@@ -1,5 +1,5 @@
 #pragma once
-// Every input bound of the language server in one table (docs/LSP.md "Bounds").
+// Every input bound of the language server in one table (docs/history.md#lsp "Bounds").
 #include "common.hpp"
 
 namespace crux::lsp {
@@ -12,7 +12,7 @@ constexpr size_t max_content_changes = 1024;
 constexpr size_t max_queued_bytes = size_t{64} * 1024 * 1024;
 constexpr size_t max_remembered_cancellations = 4096;
 constexpr size_t max_cancel_id_bytes = 256;
-// Diagnostics per document before the E0002 cutoff note (editor-tooling-r3.md D204; the CLI
+// Diagnostics per document before the E0002 cutoff note (D204; the CLI
 // keeps --error-limit, default 32).
 constexpr size_t max_document_errors = 1000;
 constexpr int exit_protocol_error = 2;
@@ -21,8 +21,8 @@ constexpr int exit_protocol_error = 2;
 constexpr int64_t max_position_value = 2147483647;
 // An unknown method name is echoed in its error at most this long.
 constexpr size_t max_echoed_method_bytes = 128;
-// Response caps (editor-tooling-r3.md "Security"): longer results are cut and the client is told
-// (window/showMessage for lists, a note inside the hover).
+// Response caps (history.md#editor-tooling-r3 "Security"): longer results are cut and the client is
+// told (window/showMessage for lists, a note inside the hover).
 constexpr size_t max_document_symbols = 1000; // nodes of the outline tree, module root included
 constexpr size_t max_hover_bytes = size_t{64} * 1024;
 // Completion (D232): items per list (more -> prefix matches first, cut, isIncomplete), and the
@@ -43,10 +43,10 @@ constexpr size_t max_folding_ranges = 5000;
 constexpr size_t max_selection_positions = 256;
 constexpr size_t max_selection_levels = 64;
 constexpr size_t max_scan_items = size_t{2} * 1024 * 1024;
-// workspace/didChangeWatchedFiles (editor-tooling-r3.md "Security"): more changes in one
+// workspace/didChangeWatchedFiles (history.md#editor-tooling-r3 "Security"): more changes in one
 // notification mark every document stale instead of being matched one by one.
 constexpr size_t max_watched_changes = 10000;
-// Workspace index (editor-tooling-r3.md R3c.3, "Security"): references per response and
+// Workspace index (history.md#editor-tooling-r3 R3c.3, "Security"): references per response and
 // workspace/symbol results per response (more -> cut + window/showMessage), the workspace/symbol
 // query (longer -> InvalidParams), and workspace folders the server indexes (more -> the first
 // ones + window/showMessage). D246: the background refresh starts this long after the last

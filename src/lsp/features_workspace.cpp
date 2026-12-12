@@ -1,4 +1,4 @@
-// The workspace index on the server side (editor-tooling-r3.md R3c.3, D245-D249): folders,
+// The workspace index on the server side (history.md#editor-tooling-r3 R3c.3, D245-D249): folders,
 // freshness and the background refresh, then textDocument/references,
 // textDocument/documentHighlight and workspace/symbol.
 #include "server.hpp"

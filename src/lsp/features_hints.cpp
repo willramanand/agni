@@ -1,5 +1,5 @@
-// textDocument/inlayHint (editor-tooling-r3.md R3c.5 slice 2, D221, D252): from the document's
-// own analysis only. Three kinds, each behind its own setting (all on by default):
+// textDocument/inlayHint (history.md#editor-tooling-r3 R3c.5 slice 2, D221, D252): from the
+// document's own analysis only. Three kinds, each behind its own setting (all on by default):
 //   - binding types: `: T` after a local binding written without a type;
 //   - parameter names: `name:` before each call argument, unless the argument is that name;
 //   - borrow sources: ` from p` after a borrow-returning signature that left `from` implied.
@@ -412,8 +412,8 @@ Json Server::inlay_hints(Document& document, const Json& params) {
     };
     const auto from = *range_from, to = *range_to;
     auto hints = collect(from, to);
-    // Last-good hints per function (D375, editor-r3d.md "Last-good inlay hints"): a syntax error
-    // anywhere skips the borrow check, so `moved` / `from` hints would drop file-wide.
+    // Last-good hints per function (D375, history.md#editor-r3d "Last-good inlay hints"): a syntax
+    // error anywhere skips the borrow check, so `moved` / `from` hints would drop file-wide.
     if (analysis->program && !analysis->program->units.empty() &&
         analysis->program->units[0]->source->path == analysis->source->path) {
         const auto& functions = analysis->program->units[0]->module.functions;

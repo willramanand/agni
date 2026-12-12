@@ -112,8 +112,8 @@ std::shared_ptr<const CachedGraph> resolved_graph(const fs::path& root) {
     cache.graphs[root] = entry;
     return entry;
 }
-// Test-only hold (LSP.md): CRUX_INTERNAL_ANALYSIS_STALL="<file name>:<ms>[:<poll>]" keeps the
-// analysis of that document running for at least <ms> (it still stops at once on cancellation),
+// Test-only hold (history.md#lsp): CRUX_INTERNAL_ANALYSIS_STALL="<file name>:<ms>[:<poll>]" keeps
+// the analysis of that document running for at least <ms> (it still stops at once on cancellation),
 // so the cancellation tests need no build-speed-dependent fixture. Without <poll> the hold is at
 // the start of every analysis; with it, once per process at the <poll>th cancellation poll of the
 // first root recheck after the new root is installed (1 = its first declaration), which puts a

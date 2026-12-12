@@ -17,7 +17,7 @@ import time
 import unittest
 from urllib.parse import quote, unquote, urlparse
 
-from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n, gate-speed-t1.md ### 8)
+from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n, history.md#gate-speed-t1 ### 8)
 from host_timing import SCALE, Stopwatch
 from work_dir import work_dir
 
@@ -3045,7 +3045,7 @@ class LspTests(unittest.TestCase):
         return '\n'.join(lines)
 
     def test_doc_hover_matches_doc_json(self):
-        # crux-doc.md step 4 / D310: hover formats `///` through src/doc/; its body is the
+        # history.md#crux-doc step 4 / D310: hover formats `///` through src/doc/; its body is the
         # `cruxc doc --format json` body of the same fixture, then the tag sections.
         fixture=Path(__file__).resolve().parent/'doc'/'links'
         expected=json.loads((fixture/'expected.json').read_text())
@@ -5125,7 +5125,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_polish_tokens_and_hints_hold_while_typing(self):
         # A half-typed statement in one function keeps the tokens / hints of the other declarations
         # (per-declaration recovery; hints inside the broken function itself drop until it parses:
-        # hardening-debt.md LSP polish line).
+        # history.md#hardening-debt LSP polish line).
         text=self.POLISH+'\nfn helper(): i32 {\n    return 0;\n}\n'
         path=self.write('main.cx',text)
         client=self.client()

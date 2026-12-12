@@ -1005,8 +1005,8 @@ void fold_directive_constants(Program& program, Unit& unit,
         a.number = value;
     }
 }
-// H3.3a (layout-control.md "Bitfields", L8, L20): `@layout::bits(W)` on a struct / `c struct`
-// field of an integer type with 1 <= W <= its width (`bool`: W = 1), else E0842. Native and
+// H3.3a (history.md#layout-control "Bitfields", L8, L20): `@layout::bits(W)` on a struct / `c
+// struct` field of an integer type with 1 <= W <= its width (`bool`: W = 1), else E0842. Native and
 // packed records share the target's C rule (H3.3b, D-C58, D814); a c union member takes none
 // (E0801).
 void check_bitfield(Source& source, const Structure& structure, const Field& field) {
@@ -2360,7 +2360,7 @@ std::string declared_bound_help(const Program& program, const Function& f) {
     }
     return {};
 }
-// R5c.1 X2 (collections-r5c.md): the E0414 tail for a nominal type that lacks an interface
+// R5c.1 X2 (history.md#collections-r5c): the E0414 tail for a nominal type that lacks an interface
 // bound: how to declare it (Crux has no derive): "; add `struct P impl ops::Eq;` + `fn P.eq`".
 // Empty for generic instances, built-in types and interfaces without requirements.
 std::string missing_bound_hint(const Program& program, const Type& argument,
@@ -6000,7 +6000,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
         // PF1.b (D1036): arrays and slices of borrowed elements (`StringView[N]`,
         // `Slice<StringView>`) are values whose loans are the join of their elements' loans;
-        // the borrow checker treats the array level as transparent (r4-rhift-spec-notes.md
+        // the borrow checker treats the array level as transparent (history.md#r4-rhift-spec-notes
         // `## PF1.b`).
         if (type.length == Type::unsized) {
             return Type::array(std::move(element), Type::unsized);
@@ -8845,7 +8845,7 @@ class Checker {
         e->is_place = false;
         return true;
     }
-    // H7.8 (simd.md D-H7.11): `fast::sin(x)` through `std::math::fast`, a compiler builtin
+    // H7.8 (D-H7.11): `fast::sin(x)` through `std::math::fast`, a compiler builtin
     // over `f32` / `Simd<f32, N>` (lowering/math_fast.cpp: inline polynomial IR, plain IEEE
     // mul / add, no FMA, so a lane equals the scalar result bit for bit).
     const FastMathRole* fast_math_role(const Expr& e) {
@@ -10565,8 +10565,8 @@ class Checker {
         return simple_type_member_call(e) && e.text == "char.from_u32" && !local_root(e.text);
     }
     // D687 (H2.5, was D556 std-only): `StringView.from_utf8_unchecked(bytes)` is an ordinary
-    // unsafe operation (raw-memory.md list item 9) wherever `StringView` names the std type:
-    // imported (any alias) or, inside the shipped std, by its bare name.
+    // unsafe operation (history.md#raw-memory list item 9) wherever `StringView` names the std
+    // type: imported (any alias) or, inside the shipped std, by its bare name.
     bool retype_primitive(const Expr& e) const {
         constexpr std::string_view member = ".from_utf8_unchecked";
         if (!simple_type_member_call(e) || e.type_args || !e.text.ends_with(member) ||
@@ -12288,7 +12288,7 @@ class Checker {
     }
     // R4d d1: `&T` / `&mut T` -> `&I` / `&mut I` for a T implementing I: a Cast carrying the
     // (T, I) vtable (link_name) and its slots in requirement order (field_names; "" = a
-    // requirement not callable through `&I`, D946). Layout: notes r4-foundations.md d1.
+    // requirement not callable through `&I`, D946). Layout: notes history.md#r4-foundations d1.
     void interface_coercion(E& e, const Type& target) {
         const Interface* interface = interface_of(program, *target.element);
         const Type concrete = *e->type.element;
@@ -13692,15 +13692,15 @@ class Checker {
         }
         return nullptr;
     }
-    // H3.2a (layout-control.md "Packed", spec section 15 rule 2): a reference promises its
+    // H3.2a (history.md#layout-control "Packed", spec section 15 rule 2): a reference promises its
     // type's alignment, which a packed field place may not have.
     uint64_t natural_alignment(const Type& type) {
         std::set<std::string> open;
         const auto laid = layout_type(type, open);
         return laid ? layout_types.alignment(*laid) : 1;
     }
-    // H3.3a (layout-control.md "Bitfields", L18): a constant written to a `@layout::bits(W)`
-    // field must fit W bits (run-time values: P0004 in lowering).
+    // H3.3a (history.md#layout-control "Bitfields", L18): a constant written to a
+    // `@layout::bits(W)` field must fit W bits (run-time values: P0004 in lowering).
     void bit_constant(uint64_t width, const Type& field, const Expr& value) {
         if (width == 0 || !value.constant || !field.integer() ||
             width >= static_cast<uint64_t>(field.bits())) {
@@ -15388,8 +15388,8 @@ class Checker {
             e = std::move(cast);
             return;
         }
-        // `T*` -> `const T*` widens implicitly (raw-memory.md Types, like `&mut` -> `&`); one
-        // level only (`T**` stays distinct from `const T**`). Same `ptr` in the IR: a retype.
+        // `T*` -> `const T*` widens implicitly (history.md#raw-memory Types, like `&mut` -> `&`);
+        // one level only (`T**` stays distinct from `const T**`). Same `ptr` in the IR: a retype.
         if (e->type.form == Type::Pointer && target.form == Type::ConstPointer &&
             *e->type.element == *target.element) {
             e->type = target;
@@ -15755,7 +15755,8 @@ class Checker {
         }
         return value;
     }
-    // H4.2 (memory-model.md B, D-H4.3): `Atomic<T>` from std::atomic (an instance), or null.
+    // H4.2 (history.md#memory-model B, D-H4.3): `Atomic<T>` from std::atomic (an instance), or
+    // null.
     const Structure* atomic_structure(const Type& type) const {
         const Type* viewed = &type;
         while (viewed->reference() || viewed->form == Type::Owner) {
@@ -15831,9 +15832,9 @@ class Checker {
         }
         return name;
     }
-    // E0860: only lock-free atomics exist (spec 12 Atomics rule 2, memory-model.md B table).
-    // The type check runs where an `Atomic<T>` instance is made (`atomic_lock_free`), so the
-    // operation check only has the operation / T match left.
+    // E0860: only lock-free atomics exist (spec 12 Atomics rule 2, history.md#memory-model B
+    // table). The type check runs where an `Atomic<T>` instance is made (`atomic_lock_free`), so
+    // the operation check only has the operation / T match left.
     void atomic_width(const Type& value, const AtomicOperation& op, Span span) {
         if (value.form == Type::Parameter) {
             return; // a generic body: each instance is checked at its own calls
@@ -15974,8 +15975,8 @@ class Checker {
         }
         return {};
     }
-    // H2.2a built-in methods on `T*` / `const T*` (raw-memory.md Provenance lowering, Unsafe
-    // operations row 3; D588 for the `T*?` results).
+    // H2.2a built-in methods on `T*` / `const T*` (history.md#raw-memory Provenance lowering,
+    // Unsafe operations row 3; D588 for the `T*?` results).
     enum class PointerOperand : uint8_t { None, Count, Offset, Origin, Address, Value };
     struct PointerMethodInfo {
         bool unsafe;
@@ -16529,7 +16530,7 @@ class Checker {
         e->is_place = false;
         return true;
     }
-    // H7.1 (spec 5 SIMD and numeric hardware rule 6, simd.md D904): compiler-known bit / byte
+    // H7.1 (spec 5 SIMD and numeric hardware rule 6, D904): compiler-known bit / byte
     // methods on every integer type. `x.op(..)` and `T.from_*(v)` become Expr::PointerMethod
     // "int.<op>" (args = the integer or byte array [+ the u32 rotate count], cast_type = the
     // integer type T); a constant operand folds here, so constants and run time agree.
@@ -16651,7 +16652,7 @@ class Checker {
             return signed_back(swapped());
         }
         if (op == "to_le" || op == "from_le") {
-            return v; // little-endian targets only (simd.md Lane semantics)
+            return v; // little-endian targets only (history.md#simd Lane semantics)
         }
         if (op == "reverse_bits") {
             Bits r = 0;
@@ -16773,7 +16774,7 @@ class Checker {
         }
         return true;
     }
-    // H7.7 (simd.md D-H7.10, D920-D923): compiler-known math methods on `f32` / `f64`.
+    // H7.7 (D-H7.10, D920-D923): compiler-known math methods on `f32` / `f64`.
     // `x.op(..)` becomes Expr::PointerMethod "float.<op>" (args = the receiver + its operands,
     // cast_type = the float type). Transcendentals call the correctly-rounded crux_math_*
     // runtime members; the rest are exact IEEE operations. f16 / bf16 have none yet (debt).
@@ -16923,9 +16924,9 @@ class Checker {
         }
         e->type = vector;
     }
-    // H7.3 (spec 5 SIMD and numeric hardware rules 2-4, simd.md Lane semantics): compiler-known
-    // methods of `Simd<T, N>`. `v.op(..)` and `X.splat(x)` / `X.from_array(a)` (X a `TxN`
-    // alias) become Expr::PointerMethod "simd.<op>" (args = the receiver first, then the
+    // H7.3 (spec 5 SIMD and numeric hardware rules 2-4, history.md#simd Lane semantics):
+    // compiler-known methods of `Simd<T, N>`. `v.op(..)` and `X.splat(x)` / `X.from_array(a)` (X a
+    // `TxN` alias) become Expr::PointerMethod "simd.<op>" (args = the receiver first, then the
     // arguments; cast_type = the receiver's Simd type). No constant folding: a Simd value is
     // never a constant (lowering builds it per lane, also at O0).
     static Type simd_receiver(Type receiver) {
@@ -18338,7 +18339,7 @@ class Checker {
         e->type_args.reset();
         e->is_place = false;
     }
-    // H2.2a slice 2 + H2.2b: the compiler-provided `std::memory` functions (raw-memory.md
+    // H2.2a slice 2 + H2.2b: the compiler-provided `std::memory` functions (history.md#raw-memory
     // Unsafe operations rows 5 / 6, Provenance lowering). Rewritten to Expr::PointerMethod
     // (text = the function name, args as written); false for any other call.
     // SA.6 slice 3 (D-C296): calls bind by the `@runtime::builtin` declaration (std::memory::core
@@ -18365,7 +18366,7 @@ class Checker {
         }
         return selected->second;
     }
-    // R5.1b (r5-alloc-collections.md): the raw allocation trio. `alloc(size, align): u8*?`
+    // R5.1b (history.md#r5-alloc-collections): the raw allocation trio. `alloc(size, align): u8*?`
     // is safe (None on failure); `free(p, size, align)` / `realloc(p, old, align,
     // new): u8*?` are unsafe (p must come from this trio with the same size + align). A
     // constant align that is not a power of two is E0844; a runtime one panics P0010.
@@ -18718,7 +18719,7 @@ class Checker {
         back->args.push_back(std::move(e));
         e = std::move(back);
     }
-    // R5.8a (variadics.md D615-D617, D-C208): a call to a `params` fn. One trailing argument
+    // R5.8a (D615-D617, D-C208): a call to a `params` fn. One trailing argument
     // already a view (`Slice<T>`, or `T` unbound) or written `&arr` / `&[..]` passes through;
     // a bare `T[N]` is refused (a borrow is written, spec 4); otherwise every trailing argument
     // becomes an element of a caller temp array (`&[a, b, ..]`, typed in the Borrow case).
@@ -19017,7 +19018,7 @@ class Checker {
         check_move(*move);
         e = std::move(move);
     }
-    // R9 step 3 (docs/architecture/async.md 2.1): what an `async fn` may declare before the
+    // R9 step 3 (docs/history.md#async 2.1): what an `async fn` may declare before the
     // transform handles it; its body checks like a sync body with `result` = the declared one.
     void async_signature(const Function& f) {
         const std::string form = f.generator ? "`gen fn`" : "`async fn`";
@@ -20509,7 +20510,7 @@ class Checker {
         return (e.kind == Expr::Integer && e.literal == Expr::Literal::Text) ||
                (e.kind == Expr::Binary && e.interpolation);
     }
-    // D601 / D607 (string-format.md Typing): `+` on text and `$"..."` fold to one static
+    // D601 / D607 (history.md#string-format Typing): `+` on text and `$"..."` fold to one static
     // literal when every operand is constant text. Runtime text has no allocation-free value:
     // `+` refuses it for good (D601); interpolation waits for R5 handlers (D600, D562).
     void concatenate_text(E& e) {
@@ -20669,13 +20670,12 @@ class Checker {
         }
         return out;
     }
-    // R5.9a (string-format.md Handlers, D608 / D610 / D842): `buf.try_write($"a{x,4:X}b")` on a
-    // `std::fmt::Buffer` becomes
-    // `buf.fmt_finish(buf.fmt_begin(), buf.fmt_literal("a"), buf.fmt_unsigned(..), ..)`, a
-    // call whose `Slice<bool>` of steps all run left to right before the receiver borrow
-    // (operands_first): every hole runs once even after an overflow.
-    // SA.6 slice 2 (D-C295): std's `fmt::Handler` marker interface; null while std::fmt is not
-    // loaded (then no type is a handler).
+    // R5.9a (history.md#string-format Handlers, D608 / D610 / D842): `buf.try_write($"a{x,4:X}b")`
+    // on a `std::fmt::Buffer` becomes `buf.fmt_finish(buf.fmt_begin(), buf.fmt_literal("a"),
+    // buf.fmt_unsigned(..), ..)`, a call whose `Slice<bool>` of steps all run left to right before
+    // the receiver borrow (operands_first): every hole runs once even after an overflow. SA.6 slice
+    // 2 (D-C295): std's `fmt::Handler` marker interface; null while std::fmt is not loaded (then no
+    // type is a handler).
     const Interface* fmt_interface(std::string_view name) const {
         for (const auto& u : program.units) {
             if (u->module.name != "std.fmt") {
@@ -21409,8 +21409,9 @@ class Checker {
             expression(e->args[0]);
         }
             if (e->args[0]->type.pointer()) {
-                // Spec 15 Raw memory rule 3 / raw-memory.md op 2: `*p` as a place (read, write,
-                // projection) is unsafe; `&raw *p` (and `&raw (*p).f`) only computes an address.
+                // Spec 15 Raw memory rule 3 / history.md#raw-memory op 2: `*p` as a place (read,
+                // write, projection) is unsafe; `&raw *p` (and `&raw (*p).f`) only computes an
+                // address.
                 if (unsafe_depth == 0 && !raw_operands.contains(e.get())) {
                     s.fail("E0830",
                            "dereferencing a raw pointer requires an `unsafe { }` block (the "
@@ -22621,8 +22622,9 @@ class Checker {
                 expression(e->args[1], operand_target(b));
             }
             if (e->args[0]->type.pointer() || e->args[1]->type.pointer()) {
-                // Pointer compare = address compare (icmp on ptr, unsigned order; raw-memory.md
-                // Provenance lowering). Both sides were checked against one pointer type.
+                // Pointer compare = address compare (icmp on ptr, unsigned order;
+                // history.md#raw-memory Provenance lowering). Both sides were checked against one
+                // pointer type.
                 if (!compare) {
                     pointer_operator(e->span);
                 }
@@ -24968,8 +24970,8 @@ class Checker {
         return std::any_of(e.args.begin(), e.args.end(),
                            [&](const E& arg) { return arg && names_pending(*arg, pending, self); });
     }
-    // H4.3 (spec 12 rule 8, memory-model.md F): T must be Share and the initializer constant
-    // (E0862). Fills what lowering emits: the byte image (empty = all zero: .bss), size,
+    // H4.3 (spec 12 rule 8, history.md#memory-model F): T must be Share and the initializer
+    // constant (E0862). Fills what lowering emits: the byte image (empty = all zero: .bss), size,
     // alignment (`@layout::align` raises it) and placement (an InteriorMut inside = writable).
     void static_value(GlobalDeclaration& g) {
         // R8.5: a `thread_local static` is never shared (each thread has its own copy), but no
@@ -30198,8 +30200,8 @@ class Phases {
             unit.source->fail("E0419", message, written.span);
         }
     }
-    // H4.1 (spec 12 rule 7, memory-model.md E): whether a `///` line sits directly above the
-    // declaration whose first token is at `offset`. RF2.d.6 (D1097): a declaration's span
+    // H4.1 (spec 12 rule 7, history.md#memory-model E): whether a `///` line sits directly above
+    // the declaration whose first token is at `offset`. RF2.d.6 (D1097): a declaration's span
     // starts at its first `@` annotation, so the `///` block may sit above the annotations or
     // between them and the head (`@layout::align(8)` / `/// invariant` / `struct X impl ..`).
     static std::string_view trimmed_line(std::string_view text, size_t from, size_t to) {
@@ -32249,7 +32251,7 @@ class Phases {
             }
         }
         // H3.1c slice 1: a distinct carries a Copy representation (handles, ids, scalars);
-        // moves / drops through `from_repr` / `repr` land later (hardening-debt.md H3.1c).
+        // moves / drops through `from_repr` / `repr` land later (history.md#hardening-debt H3.1c).
         for (size_t index : units_in_index_order()) {
             auto& unit = program.units[index];
             for (auto& structure : unit->module.structures) {

@@ -2154,8 +2154,8 @@ int run_project(int argc, char** argv) {
         std::string profile;
         std::vector<std::string> requested_features;
         bool no_default_features = false, all_features = false;
-        // P2 b8 (TOOLCHAIN.md "Incremental builds"): passed to cruxc; either skips the driver's
-        // own input-manifest no-op (CRUX_NO_INCREMENTAL is inherited and read by both).
+        // P2 b8 (history.md#toolchain "Incremental builds"): passed to cruxc; either skips the
+        // driver's own input-manifest no-op (CRUX_NO_INCREMENTAL is inherited and read by both).
         bool no_incremental = false;
         bool explain_cache = false;
         // `crux test --fail-fast`: stop at the first failing unit-test run or tests/*.cx program
@@ -2901,7 +2901,8 @@ int run_project(int argc, char** argv) {
         const auto compiler = find_compiler_binary();
         // RF1.h (F-002, D-B6): a library package (entry `lib.cx`, the `clynx new --lib` layout)
         // has no `main`, so `build` checks it (no executable) instead of failing E0107.
-        // RF2.a2 (library-output.md): a `[lib]` table makes `build` link that library instead.
+        // RF2.a2 (history.md#library-output): a `[lib]` table makes `build` link that library
+        // instead.
         const auto& root_package = report.graph->packages.at(report.graph->entry);
         const std::string& lib_kind = root_package.lib_kind;
         if (!lib_kind.empty() && (report.command == "run" || report.command == "fuzz")) {

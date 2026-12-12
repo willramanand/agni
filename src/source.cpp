@@ -425,8 +425,8 @@ std::string json_string(const std::string& value) {
     }
     return out.str() + '"';
 }
-// Raw literal `"""..."""` (C# 11 rules, string-format.md F0; the lexer found the extent). No
-// escapes. Single-line: opening and closing run on one line, content between. Multi-line: the
+// Raw literal `"""..."""` (C# 11 rules, history.md#string-format F0; the lexer found the extent).
+// No escapes. Single-line: opening and closing run on one line, content between. Multi-line: the
 // opening run ends its line, the closing run starts its own line after whitespace W; every
 // content line starts with W (blank lines may be shorter), W is removed, the first and last
 // newline are not part of the value, CRLF reads as LF (D561).

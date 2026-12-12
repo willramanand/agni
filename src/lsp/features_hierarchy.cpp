@@ -1,4 +1,4 @@
-// Call hierarchy (editor-tooling-r3.md R3c.6, D254): textDocument/prepareCallHierarchy,
+// Call hierarchy (history.md#editor-tooling-r3 R3c.6, D254): textDocument/prepareCallHierarchy,
 // callHierarchy/incomingCalls and callHierarchy/outgoingCalls over the workspace index. An item
 // the client sends back is re-resolved from its uri + selectionRange against the index (its
 // `data` is never read, Security); a call is any reference site to a function or method that

@@ -1,5 +1,5 @@
-// textDocument/codeAction (editor-tooling-r3.md R3c.6, D215, D253): quick fixes computed in the
-// server from the document's own analysis (its diagnostics, syntax tree and resolution index)
+// textDocument/codeAction (history.md#editor-tooling-r3 R3c.6, D215, D253): quick fixes computed in
+// the server from the document's own analysis (its diagnostics, syntax tree and resolution index)
 // plus the workspace index; the client's `context.diagnostics` are never read (Security).
 //   - E0310 fill the missing enum match arms;
 //   - E0100 import the pub symbol, one action per workspace candidate;

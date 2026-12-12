@@ -1,6 +1,6 @@
-// textDocument/foldingRange and textDocument/selectionRange (editor-tooling-r3.md R3b.7, D236):
-// syntax only, from the tolerant text scan, so they answer on text that does not parse and never
-// wait for an analysis.
+// textDocument/foldingRange and textDocument/selectionRange (history.md#editor-tooling-r3 R3b.7,
+// D236): syntax only, from the tolerant text scan, so they answer on text that does not parse and
+// never wait for an analysis.
 #include "server.hpp"
 #include "text_scan.hpp"
 

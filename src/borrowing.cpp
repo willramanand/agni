@@ -119,7 +119,7 @@ template <class T> class Facts {
     }
 };
 
-// Borrow-check work meter (borrow-stopgap.md, D52): units = analysis facts touched by the
+// Borrow-check work meter (history.md#borrow-stopgap, D52): units = analysis facts touched by the
 // operations whose cost grows with the analysed body (State copies, joins, equality tests,
 // unknown() summaries, statement / expression visits, |head set| per liveness loop-head visit
 // (D141)). Reset per function
@@ -161,7 +161,8 @@ struct WorkBudgetExceeded : std::exception {
         return "borrow-check work budget exceeded";
     }
 };
-// Calibration (borrow-stopgap.md Notes S1, R4a.5, R4a+.7; D144, D445): F bounded by D87 (refusal
+// Calibration (history.md#borrow-stopgap Notes S1, R4a.5, R4a+.7; D144, D445): F bounded by D87
+// (refusal
 // <= 10 s Debug CPU on every over-budget shape), k = 16 x the legit corpus's max units per source
 // byte (1.97, lowering_mix, sparse engine; scripts/borrow_calibrate.py).
 constexpr uint64_t borrow_work_floor = 5'200'000;
@@ -184,7 +185,7 @@ uint64_t work_budget(uint64_t source_bytes, uint64_t scale) {
         std::max(borrow_work_floor, saturating_multiply(borrow_work_per_byte, source_bytes)));
     return saturating_multiply(base, scale);
 }
-// sp6g3b dovetail (borrow-sparse.md sp6 §6): the meter reading at which the current H / C
+// sp6g3b dovetail (history.md#borrow-sparse sp6 §6): the meter reading at which the current H / C
 // attempt stops (UINT64_MAX = no attempt running). Thrown past it, caught by `dovetail` only.
 uint64_t& dovetail_limit() {
     thread_local uint64_t units = UINT64_MAX;
@@ -195,9 +196,9 @@ struct DovetailCap : std::exception {
         return "borrow-check dovetail attempt cap";
     }
 };
-// sp7 per-site meter (borrow-sparse.md Steps sp7): units split by the site that charged them,
-// printed on the forward-work line (reset per body). A `SiteScope` names the site for the calls
-// under it (innermost wins); everything else is `other` (statements, evaluation, copies). The
+// sp7 per-site meter (history.md#borrow-sparse Steps sp7): units split by the site that charged
+// them, printed on the forward-work line (reset per body). A `SiteScope` names the site for the
+// calls under it (innermost wins); everything else is `other` (statements, evaluation, copies). The
 // split never changes the total, so budgets and the perf-gate counter stay as they were.
 enum class Site : uint8_t { other, version, edge, interval, region, count };
 std::array<uint64_t, static_cast<size_t>(Site::count)>& site_units() {
@@ -286,8 +287,9 @@ template <class H, class C> auto dovetail(H h_query, C c_query) -> decltype(h_qu
 using borrow_place::Root;
 using borrow_place::RootHash;
 
-// Interned sets (borrow-sparse.md sp2, D172): the body's pools, installed by BorrowChecker::run for
-// the analysis of one body (thread-local: bodies may be checked on several threads).
+// Interned sets (history.md#borrow-sparse sp2, D172): the body's pools, installed by
+// BorrowChecker::run for the analysis of one body (thread-local: bodies may be checked on several
+// threads).
 borrow_place::IdPool*& id_pool() {
     thread_local borrow_place::IdPool* pool = nullptr;
     return pool;
@@ -567,9 +569,9 @@ const LoanSet& no_loans() {
     return empty;
 }
 
-// sp6e2 (borrow-sparse.md sp6 §1): the body's loan regions, owned by its checker and installed
-// by BorrowChecker::run while the sparse engine runs it (thread-local like the pools). Null under
-// the dense engine: every RefSet is then eager.
+// sp6e2 (history.md#borrow-sparse sp6 §1): the body's loan regions, owned by its checker and
+// installed by BorrowChecker::run while the sparse engine runs it (thread-local like the pools).
+// Null under the dense engine: every RefSet is then eager.
 struct RegionOps {
     static void unite(LoanSet& mine, const LoanSet& theirs) {
         mine.merge(theirs);
@@ -583,8 +585,8 @@ RefRegions*& ref_regions() {
     thread_local RefRegions* table = nullptr;
     return table;
 }
-// sp6e3 (borrow-sparse.md sp6 §2): keyed joins. While `forward` joins a block's entry under the
-// sparse engine it names the block (and whether it is a loop head); join_local names the slot
+// sp6e3 (history.md#borrow-sparse sp6 §2): keyed joins. While `forward` joins a block's entry under
+// the sparse engine it names the block (and whether it is a loop head); join_local names the slot
 // (the symbol) and join_deferred a defer site's argument (a negative slot, numbered per body),
 // so RefSet::join makes the (block, slot) phi instead of a pair union: a loop head's phi gains
 // subs in place and its handle stays the same round to round.
@@ -626,8 +628,8 @@ struct JoinSlot {
 };
 
 // A value's references (sp6a, D160 region-dense). Every use goes through an accessor named after
-// its sp6 tag (borrow-sparse.md Notes `### sp6a`), so the region engine can change each kind
-// separately:
+// its sp6 tag (history.md#borrow-sparse Notes `### sp6a`), so the region engine can change each
+// kind separately:
 //   Copy / Join: copy, ==, empty, clear, join (handle operations).
 //   Def: add + def() (places, reborrows, projections, field writes: materialized).
 //   Check: check() (store, active, escape checks: materialized; phase-2 queries from sp6f).
@@ -2111,9 +2113,9 @@ struct Access {
     IdSet parents = {};
 };
 
-// Engine switch (borrow-sparse.md sp6b, D160). The sp6 region-dense engine decides by default
-// since the flip (sp6j); CRUX_INTERNAL_BORROW_DENSE=1 forces the dense path, the test-only oracle
-// (D176) `tests/borrow_diff.py --oracle` and the fuzz differential compare against.
+// Engine switch (history.md#borrow-sparse sp6b, D160). The sp6 region-dense engine decides by
+// default since the flip (sp6j); CRUX_INTERNAL_BORROW_DENSE=1 forces the dense path, the test-only
+// oracle (D176) `tests/borrow_diff.py --oracle` and the fuzz differential compare against.
 enum class Engine : uint8_t { dense, sparse };
 // D424 (sp6j): the fuzz differential picks the engine per input on its thread.
 std::optional<Engine>& engine_override() {
@@ -2553,8 +2555,8 @@ class BorrowChecker {
     // or the temporary sets change) are unchanged; same charges + bound as permit_memo.
     std::unordered_map<RefRegions::Handle, EscapeEntry>& escape_memo = tables.escape_memo;
     uint64_t scope_version = 0;
-    // Sparse engine phases (borrow-sparse.md sp6 §4, D161 D162): phase 1 = the worklist with
-    // the Check-tagged checks off (access conflicts, close / store / return / match / defer
+    // Sparse engine phases (history.md#borrow-sparse sp6 §4, D161 D162): phase 1 = the worklist
+    // with the Check-tagged checks off (access conflicts, close / store / return / match / defer
     // E0204-E0902 per reference); phase 2 = one RPO pass over the fixpoint entries, checks on.
     // Dense keeps them on throughout. phase2_runs = phase-2 block runs, validations = phase-2
     // passes whose outs differed from phase 1 (stale snapshot: phase 1 resumes; eager = 0).
@@ -5257,8 +5259,8 @@ class BorrowChecker {
         }
     }
     // Clears the references of every holder not live at record `point` and drops it from the
-    // set (borrow-sparse.md sp3, D155). A holder dies at its last read, on a branch edge, or is
-    // never live after it got references: the candidates are the point's death list (edges)
+    // set (history.md#borrow-sparse sp3, D155). A holder dies at its last read, on a branch edge,
+    // or is never live after it got references: the candidates are the point's death list (edges)
     // and state.touched() (reads and stores since the last prune), one unit each, so the live
     // holders are not scanned again. A node with no record point (none) keeps the old rule:
     // every holder is dead there.
@@ -5595,8 +5597,8 @@ class BorrowChecker {
             }
         }
     }
-    // R8.3 (S1, concurrency.md section 2): a scoped thread's closure may borrow only the scope
-    // body's inputs (what the body closure captured, which outlives the scope's join, or a
+    // R8.3 (S1, history.md#concurrency section 2): a scoped thread's closure may borrow only the
+    // scope body's inputs (what the body closure captured, which outlives the scope's join, or a
     // global); a body local or temporary dies before the join, and any other function's inputs
     // may end before it (only the closure literal `thread::scope` runs is a scope body).
     void scoped_spawn_scan(const LoanSet& checked, Span span) {
@@ -8735,8 +8737,8 @@ class BorrowChecker {
         }
     }
 
-    // Forward loan dataflow over the body's graph (r4-foundations.md R4a a4, D105): a worklist in
-    // reverse postorder. A block re-runs only when its entry changed: the join of its
+    // Forward loan dataflow over the body's graph (history.md#r4-foundations R4a a4, D105): a
+    // worklist in reverse postorder. A block re-runs only when its entry changed: the join of its
     // predecessors' outputs, accumulated at loop heads, so heads only grow and the iteration
     // ends (facts come from finite sets fixed by the function: loans are memoized per borrow site
     // and place, projections are bounded by type depth). Every other block is recomputed from
@@ -9302,7 +9304,7 @@ class BorrowChecker {
         // Only reached when analyse() returned (every error throws Stop out of run()), so the
         // fault hits exactly the bodies analyse() raised nothing on; a rejected body keeps its
         // own error. Raising it before analyse() would leave replaces_parameters unsized, and
-        // the E0210 destructor pass indexes [0] (hardening-debt.md, sp6b).
+        // the E0210 destructor pass indexes [0] (history.md#hardening-debt, sp6b).
         if (engine == Engine::sparse && sparse_fault() != Fault::off &&
             sparse_fault() != Fault::addressed && sparse_fault() != Fault::close &&
             sparse_fault() != Fault::oracle && sparse_fault() != Fault::lost) {
@@ -9315,8 +9317,8 @@ class BorrowChecker {
     }
 
   private:
-    // Test hook (r4-foundations.md a3): CRUX_INTERNAL_LIVENESS_WORK=1 prints the liveness work
-    // per function on stderr, so a test can show it stays linear in the body.
+    // Test hook (history.md#r4-foundations a3): CRUX_INTERNAL_LIVENESS_WORK=1 prints the liveness
+    // work per function on stderr, so a test can show it stays linear in the body.
     static bool liveness_work_report() {
         static const bool on = environment_value("CRUX_INTERNAL_LIVENESS_WORK").value_or("") == "1";
         return on;
@@ -9324,10 +9326,10 @@ class BorrowChecker {
     // Test hook (a5): CRUX_INTERNAL_CLOSE_CHECK=1 makes close() verify its no-loan shortcut
     // with the full E0204 scan, prune() its death-list walk with a scan of every holder, and
     // the sparse liveness its own invariants (consistency checks for tests; no verdict changes).
-    // Test hook (borrow-sparse.md sp5, D410): CRUX_INTERNAL_SPARSE_CROSSCHECK=1 runs the dense
-    // oracle pass beside a sparse body and the consistency hooks (static defs, index, permits,
-    // region invariants), all off the meter (mismatch -> E9000).
-    // Test / A-B hook (sp6i, D422): CRUX_INTERNAL_BORROW_SHARE=0 turns shared head phis off.
+    // Test hook (history.md#borrow-sparse sp5, D410): CRUX_INTERNAL_SPARSE_CROSSCHECK=1 runs the
+    // dense oracle pass beside a sparse body and the consistency hooks (static defs, index,
+    // permits, region invariants), all off the meter (mismatch -> E9000). Test / A-B hook (sp6i,
+    // D422): CRUX_INTERNAL_BORROW_SHARE=0 turns shared head phis off.
     static bool share_disabled() {
         static const bool off = environment_value("CRUX_INTERNAL_BORROW_SHARE").value_or("") == "0";
         return off;
@@ -9341,7 +9343,8 @@ class BorrowChecker {
         static const bool on = environment_value("CRUX_INTERNAL_CLOSE_CHECK").value_or("") == "1";
         return on;
     }
-    // Loop forest + intervals + death lists (borrow-sparse.md sp3, D155), charged as it builds.
+    // Loop forest + intervals + death lists (history.md#borrow-sparse sp3, D155), charged as it
+    // builds.
     void compute_liveness() {
         SiteScope site_scope(Site::edge);
         borrow_cfg::build_into(*function.body, cfg);
@@ -9676,8 +9679,8 @@ void check_body(Source& source, Function& function, Program& program, Replay& re
 } // namespace
 
 namespace {
-// Test hook (borrow-sparse.md sp1): CRUX_INTERNAL_BORROW_LOG=<dir> appends one JSON line per
-// checked body to <dir>/<pid>.jsonl, so tests/borrow_diff.py can compare two compilers body by
+// Test hook (history.md#borrow-sparse sp1): CRUX_INTERNAL_BORROW_LOG=<dir> appends one JSON line
+// per checked body to <dir>/<pid>.jsonl, so tests/borrow_diff.py can compare two compilers body by
 // body: BLAKE3 of the source text, function name + start byte, verdict, number of errors, the
 // first error (code, primary span, message, related notes), the body's work units and the engine
 // (sp6b: "dense" | "sparse", never compared). Output

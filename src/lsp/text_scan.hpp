@@ -1,5 +1,5 @@
 #pragma once
-// A tolerant lexical scan of a document's text (editor-tooling-r3.md R3b.7, D236): bracket
+// A tolerant lexical scan of a document's text (history.md#editor-tooling-r3 R3b.7, D236): bracket
 // pairs, text literals, comments and `import` statements, found without a parser so folding,
 // selection and signature help keep working on text that does not parse (mid-edit).
 #include "bounds.hpp"

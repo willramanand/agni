@@ -1,5 +1,5 @@
 #pragma once
-// The workspace index (editor-tooling-r3.md R3c.3, D245-D249): one background Program per
+// The workspace index (history.md#editor-tooling-r3 R3c.3, D245-D249): one background Program per
 // package source root under the open folders (plus one per standalone module root), each entered
 // by a synthetic module that imports every `.cx` file of that root. Its references and
 // declarations serve textDocument/references and workspace/symbol. Built on the analysis worker

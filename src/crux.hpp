@@ -80,7 +80,7 @@ struct Diagnostic {
     std::optional<Location> location;
     std::vector<std::pair<Location, std::string>> related = {};
     // Report order on this thread (Source::fail numbers each diagnostic); merges across units
-    // keep it, so the first diagnostic is the first one reported (editor-tooling-r3.md D202).
+    // keep it, so the first diagnostic is the first one reported (D202).
     uint64_t sequence = 0;
     // A machine-applicable rewrite of `span` (lint quick fixes, D-C219): the replacement text.
     std::optional<std::string> fix = {};
@@ -145,7 +145,7 @@ size_t internal_lowered_limit(const char* name, size_t ceiling);
 constexpr size_t default_error_limit = 32;
 void set_error_limit(size_t limit);
 size_t error_limit();
-// Borrow-check work budget multiplier (borrow-stopgap.md D53): each function body may spend
+// Borrow-check work budget multiplier (D53): each function body may spend
 // scale x max(F, k x body source bytes) analysis units, then stops with E0002; 0 = unlimited.
 // A user cutoff, not a cap. `--borrow-work-scale N` on cruxc and the crux build commands sets it
 // once, before checking starts; it joins the no-op input-manifest context.
@@ -160,7 +160,7 @@ struct FailureMark {
     Source* source = nullptr;
 };
 FailureMark last_failure();
-// Cooperative cancellation of one editor analysis (editor-tooling-r3.md D212). A
+// Cooperative cancellation of one editor analysis (D212). A
 // CancellationScope binds a flag to the calling thread; poll_cancellation() throws
 // AnalysisCancelled once that flag is set. Polled at declaration boundaries: every recover()
 // call (checker declarations, borrow-checked functions), each module step of the loader and the
@@ -193,7 +193,7 @@ class PollObserver {
     PollObserver(const PollObserver&) = delete;
     PollObserver& operator=(const PollObserver&) = delete;
 };
-// Per-declaration recovery (editor-tooling-r3.md D201, D204). Runs `body`; returns true when it
+// Per-declaration recovery (D201, D204). Runs `body`; returns true when it
 // completes. A Poisoned use, or an error `source` reported since entry, returns false: the
 // caller poisons the declaration and moves on. Everything else stays fatal and propagates: a
 // bare Stop (nothing reported), an error reported in another source, an E0002 limit, and the
@@ -450,7 +450,7 @@ struct BuiltinAnnotation {
     std::optional<std::string> constant = std::nullopt;
     Span constant_span = {};
 };
-// UA.1 (docs/architecture/user-annotations.md): one user annotation `@m::X [{ ... }]` attached to
+// UA.1 (docs/history.md#user-annotations): one user annotation `@m::X [{ ... }]` attached to
 // a struct, enum, field, variant, or fn declaration.
 struct Expr;
 struct UserAnnotation {
@@ -470,8 +470,8 @@ struct Trivia {
     Span span;
 };
 std::vector<Token> lex(Source& source, std::vector<Trivia>* trivia = nullptr);
-// One `{expr[,alignment][:format]}` hole of an interpolated literal (string-format.md Syntax):
-// `open` / `close` index its braces, the expression is [open + 1, split), the alignment /
+// One `{expr[,alignment][:format]}` hole of an interpolated literal (history.md#string-format
+// Syntax): `open` / `close` index its braces, the expression is [open + 1, split), the alignment /
 // format text (if any) [split, close).
 struct InterpolationHole {
     size_t open, split, close;
@@ -818,7 +818,7 @@ struct Type {
         // R4c c3 (D114, D115): a generic fn's type parameter inside its own signature / body: a
         // leaf named after the parameter, opaque (not copyable, no cleanup) until bounds say more.
         Parameter,
-        // H2.1a (raw-memory.md Types): `T*` / `const T*` raw pointers; `element` = pointee.
+        // H2.1a (history.md#raw-memory Types): `T*` / `const T*` raw pointers; `element` = pointee.
         // Copyable, no cleanup, never a borrow (raw pointers are not lifetime-tracked).
         Pointer,
         ConstPointer,
@@ -830,7 +830,7 @@ struct Type {
         // `params` = the parameter types, `element` = the result (`void` when none written).
         // `name` spells the whole signature, so equality is by name.
         FnPointer,
-        // L2.1 (core-ergonomics.md D633): parsed `(A, B, ...)` tuple type (`params` = elements);
+        // L2.1 (D633): parsed `(A, B, ...)` tuple type (`params` = elements);
         // resolve_type_shape lowers it to a canonical structural Named tuple struct.
         Tuple
     } form = Named;
@@ -1109,7 +1109,7 @@ struct Type {
     bool half() const {
         return name == "f16" || name == "bf16";
     }
-    // H7.3 (simd.md): `Simd<T, N>` (alias `TxN`), a compiler-known Named leaf spelled
+    // H7.3 (history.md#simd): `Simd<T, N>` (alias `TxN`), a compiler-known Named leaf spelled
     // "Simd<T, N>" with `element` = the lane type and `length` = N; IR `<N x T>`.
     static Type simd_of(const Type& lane, uint64_t lanes);
     bool simd() const {
@@ -1645,7 +1645,7 @@ inline constexpr std::string_view closure_bound_call = "crux_closure_bound$";
 inline constexpr std::string_view fn_pointer_vtable = "crux_vt$fnptr";
 // D116: link name of a generic fn's instance = base + `$g` + 32 hex of BLAKE3(canonical args).
 std::string instance_link_name(const std::string& base, const std::vector<Type>& args);
-// SA.12 (sa12-store-loans.md, D-C314): a `d: &mut T` parameter (`T` a `ref` type parameter)
+// SA.12 (history.md#sa12-store-loans, D-C314): a `d: &mut T` parameter (`T` a `ref` type parameter)
 // the callee may store any `T` it receives into, and the parameters that can deliver one.
 // `Value` sources are `T` (their loans), `Referent` ones `&T` / `&mut T` (their referent's
 // carried loans), `Other` ones mention `T` otherwise (no position map, D-C315). A dest whose
@@ -1705,7 +1705,8 @@ struct Expr {
         // `&raw place` / `&raw mut place` (spec 15 Raw memory rule 2): text "&raw" or
         // "&raw mut"; args = {place}. The place's address as `const T*` / `T*`, never a loan.
         RawAddress,
-        // H2.2a built-in pointer method (raw-memory.md Provenance lowering): text = the method
+        // H2.2a built-in pointer method (history.md#raw-memory Provenance lowering): text = the
+        // method
         // (`add`, `wrapping_sub`, `diff`, `addr`, `with_addr`, `expose_provenance`, `cast`, ..);
         // args = {receiver pointer, operand?}. Made by the checker from a MethodCall.
         PointerMethod
@@ -1825,11 +1826,12 @@ struct Expr {
     // R4-5 slice 3c (D1034): a call to the sealed `ArenaList.get` (Function::carried_view).
     bool carried_view = false;
     bool store_result = false;
-    // R8.3 (concurrency.md S1-S2): a call to the shipped `thread::Scope.start`
+    // R8.3 (history.md#concurrency S1-S2): a call to the shipped `thread::Scope.start`
     // (Function::scoped_spawn): its closure's loans must be the scope body's inputs and stay
     // live until the body ends.
     bool scoped_spawn = false;
-    // Binary `+` built from `$"..."` (string-format.md F0): folded or refused per D600 / D607.
+    // Binary `+` built from `$"..."` (history.md#string-format F0): folded or refused per D600 /
+    // D607.
     bool interpolation = false;
     // R5.9a: a hole the handler lowering already checked before placing it in a step call;
     // the step's own check takes it as is.
@@ -1838,8 +1840,8 @@ struct Expr {
     // The checker folded a `memory::size_of` / `align_of` / `offset_of` query here (the LSP
     // hovers its value; an offset_of becomes a plain Integer, so the kind alone cannot tell).
     bool layout_query = false;
-    // L4 (core-ergonomics.md section 4): a `@build::embed` / `@build::embed_text` literal whose
-    // file the loader has not read yet; `text` holds the written path until then.
+    // L4 (history.md#core-ergonomics section 4): a `@build::embed` / `@build::embed_text` literal
+    // whose file the loader has not read yet; `text` holds the written path until then.
     bool embed_pending = false;
     std::vector<std::string> field_names;
     std::vector<size_t> field_indices;
@@ -1893,8 +1895,9 @@ struct Stmt {
     Span span;
     InternedString name;
     CompactString op;
-    // L5 (core-ergonomics.md section 5): `outer: while (...)` names its loop; `break outer;` /
-    // `continue outer;` name their target. The checker resolves a named jump to `loop_depth`.
+    // L5 (history.md#core-ergonomics section 5): `outer: while (...)` names its loop; `break
+    // outer;` / `continue outer;` name their target. The checker resolves a named jump to
+    // `loop_depth`.
     CompactString label;
     // R4-4: `let T { a, b: x, .. } = v;` is the hidden binding `let $dN = v;` carrying the
     // written pattern, then `let a = move $dN.a; let x = move $dN.b;` and the end marker.
@@ -2018,9 +2021,10 @@ struct Parameter {
     bool mutable_binding;
     int symbol = -1;
     // H2.1b: the body takes `&raw` of this parameter (any projection), so an Indirect one may
-    // escape: lowering drops `captures(none)` (raw-memory.md Attribute audit, catalogue A23).
+    // escape: lowering drops `captures(none)` (history.md#raw-memory Attribute audit, catalogue
+    // A23).
     bool raw_address = false;
-    // R5.8a (variadics.md D615): `params name: Slice<T>`, the last parameter; a call packs its
+    // R5.8a (D615): `params name: Slice<T>`, the last parameter; a call packs its
     // trailing arguments into a caller temp array viewed as the Slice.
     bool params = false;
 };
@@ -2067,7 +2071,7 @@ struct Function {
     // DF.3b slice 8 (D770): a bound `Self.X` (X `ref`) requirement result lies in the loans the
     // `&Self` receiver's referent holds (impls are `from self.field`), like an empty field path.
     bool borrow_carried = false;
-    // H9.1a (spec 14, native-interop.md D-C65): `extern C fn f(a: A, ...)`, a C variadic
+    // H9.1a (spec 14, D-C65): `extern C fn f(a: A, ...)`, a C variadic
     // import; calls pass extra arguments checked by the promotion table (E0870).
     bool c_variadic = false;
     // H6.1: the calling convention of an `extern` / `export` / body-form fn (`c_abi` below);
@@ -2181,7 +2185,7 @@ struct Function {
     const Interface* bound_interface = nullptr;
     // R4d d1: the checker's synthetic callee of a `&I` call (Expr::dyn_interface / dyn_slot).
     const Interface* dyn_interface = nullptr;
-    // R9 step 4 (docs/architecture/async.md 2.1): an `async fn`'s operation type (the frame
+    // R9 step 4 (docs/history.md#async 2.1): an `async fn`'s operation type (the frame
     // struct a call returns) and its synthesized `poll` method (Program::async_polls); on that
     // poll fn, `async_body` = the async fn whose body it lowers as a state machine.
     Structure* async_op = nullptr;
@@ -2206,7 +2210,7 @@ struct Function {
     // never checked or borrow-checked, so lowering must not copy it into another CGU.
     bool summary_skipped = false;
     std::vector<TargetPredicate> target_conditions = {};
-    // The declaration failed to check (editor-tooling-r3.md D201): a use of it aborts the using
+    // The declaration failed to check (D201): a use of it aborts the using
     // declaration silently, so one error never cascades.
     bool poisoned = false;
     // R5c.1 (D-R5c.10): `fn Slice.m` / `fn u32.m` in a shipped std unit, a sealed method on a
@@ -2366,7 +2370,7 @@ struct Structure {
     // R4d d3 (D746): the anonymous ref struct of a capturing closure literal (fields = the
     // captures as `&T` / `&mut T`); calling a value of it calls `closure` with `&v` / `&mut v`.
     Function* closure = nullptr;
-    // R9 step 3 (docs/architecture/async.md 2.1): the anonymous operation type a call of this
+    // R9 step 3 (docs/history.md#async 2.1): the anonymous operation type a call of this
     // `async fn` returns (no fields until the async transform lays out its frame).
     const Function* async_fn = nullptr;
     // R9 step 4 (async_transform.cpp): the frame's slots: field 0 is the `$state` word; each
@@ -2438,8 +2442,8 @@ struct Structure {
     // R6a.7 slice 3 (spec 14 incomplete types): `c opaque N;` = no size, fields or value; only
     // `N*` / `const N*` (E0607 elsewhere).
     bool c_opaque = false;
-    // H4.1 (spec 12 rule 7, memory-model.md E): `impl unsafe Share` / `impl unsafe Transfer` in
-    // the declaration's list: every instance has the marker whatever its fields hold.
+    // H4.1 (spec 12 rule 7, history.md#memory-model E): `impl unsafe Share` / `impl unsafe
+    // Transfer` in the declaration's list: every instance has the marker whatever its fields hold.
     bool unsafe_share = false, unsafe_transfer = false, unsafe_reload_safe = false;
     // H4.1b (D-H4.2): the conditional statement `S<T: Transfer> impl unsafe Share;` grants the
     // marker to an instance whose argument i has the markers needs[i] names (MarkerNeed bits).
@@ -2497,7 +2501,7 @@ struct Enumeration {
     bool linear = false;
     bool poisoned = false;    // failed to check; uses abort silently (D201)
     bool placeholder = false; // failed to parse; kept by name, poisoned (R3b.2, D227)
-    // Result shapes only (Program::result_shapes; editor-tooling-r3.md D242). `import_phase`:
+    // Result shapes only (Program::result_shapes; D242). `import_phase`:
     // the earliest check phase (Program::phase_*) in which a unit other than units[0] resolved
     // it; a root-created shape with one survives a root recheck, marked `reclaim` by
     // forget_root_checking until the new root resolves it. `root_seen`: the recheck's root
@@ -3059,7 +3063,7 @@ struct Program {
     // The unit a check phase is visiting (null outside the phase loops): an instance made
     // while it is units[0] is the root's, even through another unit's alias (root_made).
     const Unit* checking_unit = nullptr;
-    // Editor root recheck (editor-tooling-r3.md D241): every check phase ran over every unit /
+    // Editor root recheck (D241): every check phase ran over every unit /
     // the borrow pass ran over every unit's functions (their parameter replacement bits are
     // final). `checking_phase`: the phase resolving types now (D242: constants run root last,
     // signatures root first, bodies root last, so phase + order say which unit resolves a
@@ -3335,7 +3339,7 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only = nullpt
 // `d::Value`, a bare dotted module `a.b` -> `a::b`. Only dotted runs whose prefix is an item (or
 // module, or alias) of `program` change; field accesses and file names stay as written.
 void spell_item_paths(const Program& program, Source& root, size_t start);
-// Editor root recheck (editor-tooling-r3.md D241). forget_root_checking drops what checking
+// Editor root recheck (D241). forget_root_checking drops what checking
 // units[0] added to the program's shared state (its nominal types, the result shapes only it
 // resolved, its result budget share, the memos) and never reads units[0]->source; it can run
 // again after an interrupted recheck. Then the caller installs the new root text and module,
@@ -3363,12 +3367,12 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                                                bool executable, uint64_t& borrow_work,
                                                double* resolve_ms_out = nullptr,
                                                double* borrow_ms_out = nullptr);
-// Returns the borrow-check work units spent, summed over function bodies (borrow-stopgap.md).
-// Adds each checked body's work units to `work` (also a body refused over its budget, D100).
-// `root_only` (editor root recheck): borrow-checks units[0] alone, the other units' results
-// staying as computed; valid only after a full pass set program.borrows_checked.
-// `facts` (borrow_facts.hpp, D260): when set, receives the move / loan facts of every body
-// checked; a failing body's facts stop at its error.
+// Returns the borrow-check work units spent, summed over function bodies
+// (history.md#borrow-stopgap). Adds each checked body's work units to `work` (also a body refused
+// over its budget, D100). `root_only` (editor root recheck): borrow-checks units[0] alone, the
+// other units' results staying as computed; valid only after a full pass set
+// program.borrows_checked. `facts` (borrow_facts.hpp, D260): when set, receives the move / loan
+// facts of every body checked; a failing body's facts stop at its error.
 struct BorrowFacts;
 void check_borrows(Program& program, uint64_t& work, bool root_only = false,
                    BorrowFacts* facts = nullptr);
@@ -3380,7 +3384,7 @@ void check_frame_cancellation(Program& program, Source& source, Function& functi
 void refuse_std_only(const Unit& unit);
 enum class ThreadMarker { Transfer, Share };
 bool thread_marker(const Program& program, const Type& type, ThreadMarker marker);
-// R9 step 4 (async_transform.cpp, docs/architecture/async.md 2.1): after the borrow check, lifts
+// R9 step 4 (async_transform.cpp, docs/history.md#async 2.1): after the borrow check, lifts
 // every `await` of an `async fn` body into its own `let $awaitN = await op;` statement and lays
 // out the operation's frame (Structure::async_slots); lowering then emits the poll state machine.
 void async_transform(Program& program, bool root_only = false);
@@ -3426,9 +3430,9 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
 std::string associated_bound_miss(const Program& program, const GenericParam& parameter,
                                   const Type& argument, const std::string& name,
                                   const Type& projected);
-// Test only (borrow-sparse.md sp6j, D424; the fuzz differential): this thread's borrow checks run
-// the dense oracle (true) or the sparse engine (false) whatever CRUX_INTERNAL_BORROW_DENSE says;
-// nullopt = the environment's choice again.
+// Test only (history.md#borrow-sparse sp6j, D424; the fuzz differential): this thread's borrow
+// checks run the dense oracle (true) or the sparse engine (false) whatever
+// CRUX_INTERNAL_BORROW_DENSE says; nullopt = the environment's choice again.
 void set_borrow_engine_for_testing(std::optional<bool> dense);
 struct LoweringOptions {
     bool trace_resources = false;
@@ -3445,8 +3449,8 @@ struct LoweringOptions {
     // error ("Cannot select"; CRUX_INTERNAL_IR_FAULT=llvm-fatal, D24). Set by the driver for the
     // one CGU the fault goes to (the entry CGU, or CRUX_INTERNAL_IR_FAULT_CGU's index).
     bool fatal_fault = false;
-    // H1.1 (debug-sanitizers.md step 1): `--debug=lines|full` builds line tables + scopes (full
-    // adds types + variables at H1.2); none = no debug call at all, IR byte-identical.
+    // H1.1 (history.md#debug-sanitizers step 1): `--debug=lines|full` builds line tables + scopes
+    // (full adds types + variables at H1.2); none = no debug call at all, IR byte-identical.
     enum class Debug { None, Lines, Full } debug = Debug::None;
     // `--remap-path-prefix=<from>=<to>`, in command order: the last matching prefix of a source
     // path is replaced in debug info and in panic source paths (GCC / Clang, D294).
@@ -3470,8 +3474,8 @@ struct LoweringOptions {
     // VG (G1b): `cruxc --bench`: `bench` declarations are lowered and `main` runs
     // `crux_bench_main`.
     bool bench = false;
-    // RF2.a1 (library-output.md, D-C380): `--lib shared` on Windows: every `export C fn` gets
-    // the `dllexport` storage class (lld-link builds the DLL export table + import library).
+    // RF2.a1 (history.md#library-output, D-C380): `--lib shared` on Windows: every `export C fn`
+    // gets the `dllexport` storage class (lld-link builds the DLL export table + import library).
     // Off = IR byte-identical.
     bool dll_export = false;
     // RF2.b2 debt (h7-rest): `--emit-header`: the entry CGU defines this exported one-byte
@@ -3586,9 +3590,9 @@ Program load_program(Source& entry, Module module, const std::filesystem::path& 
 Program load_program(Source& entry, Module module, const std::filesystem::path& root,
                      const SourcePlan* source_plan, const BuildConfig& build,
                      const SourceProvider& sources);
-// Editor workspace loads (editor-tooling-r3.md R3c.3, D245): load_program that keeps the program
-// whatever failed. Each failed import leaves only its diagnostic (D201) and the modules that did
-// load stay, so one broken module never empties a workspace index.
+// Editor workspace loads (history.md#editor-tooling-r3 R3c.3, D245): load_program that keeps the
+// program whatever failed. Each failed import leaves only its diagnostic (D201) and the modules
+// that did load stay, so one broken module never empties a workspace index.
 Program load_program_partial(Source& entry, Module module, const std::filesystem::path& root,
                              const SourcePlan* source_plan, const TargetDescription& target,
                              const SourceProvider& sources);
@@ -3623,7 +3627,7 @@ struct SymbolReference {
     std::string detail;         // rendered declaration for hover
     bool public_symbol = false; // declared `pub` (semantic tokens' `public` modifier)
 };
-// Completion probe (editor-tooling-r3.md D207): the editor re-analyzes its text with
+// Completion probe (D207): the editor re-analyzes its text with
 // `probe_identifier` at the cursor; the first lookup of that name that fails in the root unit
 // records what the checker knew there. Recording never changes checking.
 inline constexpr std::string_view probe_identifier = "__crux_probe";
@@ -3651,9 +3655,9 @@ struct ResolutionIndex {
     std::vector<SymbolReference> references;
     bool probing = false; // set by the editor before checking a probe text
     CompletionProbe probe;
-    // Body-scoped probe recheck (editor-r3d.md R3d.1, D259 / D270): set -> the root unit checks
-    // only the function body containing this byte offset; its other bodies are skipped (a probe
-    // reads none of their results). `probe_bodies_skipped` counts them.
+    // Body-scoped probe recheck (history.md#editor-r3d R3d.1, D259 / D270): set -> the root unit
+    // checks only the function body containing this byte offset; its other bodies are skipped (a
+    // probe reads none of their results). `probe_bodies_skipped` counts them.
     std::optional<size_t> probe_focus;
     size_t probe_bodies_skipped = 0;
 };

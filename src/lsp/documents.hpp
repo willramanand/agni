@@ -66,7 +66,7 @@ struct Analysis {
     std::optional<IntervalIndex> explained_spans;
     // Inlay hint lookup (D367): own-file references by end, call spans; built on first use.
     std::shared_ptr<const HintIndex> hint_index;
-    // Root recheck (editor-tooling-r3.md R3c.2, D241-D244). `incremental`: this analysis
+    // Root recheck (history.md#editor-tooling-r3 R3c.2, D241-D244). `incremental`: this analysis
     // rechecked units[0] of an earlier one's program (`units_checked` = 1) instead of loading
     // and checking every unit; `fallback`: why an offered earlier analysis was not reused.
     // `reusable`: `program` may serve the next edit's recheck. Only the worker touches these
@@ -107,7 +107,7 @@ struct Document {
     // no syntax tree (D227).
     std::optional<Json> symbols;
     // Inlay hints per function ("fn name" / "method name") while a syntax error hides the borrow
-    // facts (D375, editor-r3d.md "Last-good inlay hints").
+    // facts (D375, history.md#editor-r3d "Last-good inlay hints").
     std::unordered_map<std::string, HintMemo> hint_memo;
     // Semantic tokens (R3c.5, D251): the last stream answered and its resultId, the base of the
     // next full/delta request. One per document; an id the client sends is only compared.

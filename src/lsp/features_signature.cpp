@@ -1,5 +1,5 @@
-// textDocument/signatureHelp (editor-tooling-r3.md R3b.7, D234): a lexical scan finds the call
-// that holds the cursor and the argument it is in; the callee is resolved by the checker, from
+// textDocument/signatureHelp (history.md#editor-tooling-r3 R3b.7, D234): a lexical scan finds the
+// call that holds the cursor and the argument it is in; the callee is resolved by the checker, from
 // the document's own analysis, else from one probe analysis of the text with the call's
 // arguments cut away (the call is closed there, so mid-edit text still resolves).
 #include "doc/editor.hpp"

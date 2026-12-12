@@ -1094,7 +1094,7 @@ class CompilerTests(unittest.TestCase):
             ("fn main(){var x=1;defer inspect(&x);x=2;}","E0202","error"),
             ("fn main(){var x=1;defer edit(&mut x);let y=x;}","E0202","error"),
             # Returning a value a defer still mutably borrows is rejected, so no copy-timing rule
-            # for it is needed (docs/architecture/aggregate-memory.md step 3).
+            # for it is needed (docs/history.md#aggregate-memory step 3).
             ("struct W{a:i64;b:u8[4];} fn bump(w:&mut W){w.a+=1;} fn f():W{var x=W{a:1,b:[1,2,3,4]};defer bump(&mut x);return x;} fn main(){}","E0202","error"),
             ("fn main(){var x=1;let r=&mut x;defer edit(r);*r=2;}","E0202","error"),
             ("struct Item{value:i32;} fn main(){var x=new Item{value:1};defer inspect(&x.value);let y=move x;}","E0202","error"),
@@ -3409,7 +3409,7 @@ fn main(): i32 {
                 with self.subTest(body=body, mode=mode):
                     self.native("module tests::coverage; " + body, 42, mode=mode)
 
-    # R5.8a (variadics.md D615-D620): `params` packs trailing arguments into a caller temp array
+    # R5.8a (D615-D620): `params` packs trailing arguments into a caller temp array
     # viewed as Slice<T>; 0 / 1 / N elements, pass-through view / `&arr` / `&[..]`, a generic
     # element type and the method form, at O0 and O2.
     PARAMS_PROGRAM = (
@@ -4321,7 +4321,7 @@ fn main(): i32 {
         # old binary stopped with "did not converge within 256 iterations"). Cubic in N (N rounds
         # of N statements over N references): about a minute per compile in Debug, hence its own
         # ctest that runs beside conformance. 85.8M work units: over the default borrow work
-        # budget (borrow-stopgap.md D54; still over after R4a.5: 90.6M units), so it runs with the
+        # budget (D54; still over after R4a.5: 90.6M units), so it runs with the
         # budget lifted. A write to y once the loan reached rN is a may-conflict: E0202 (D109).
         # sp7g (D446): the sparse engine accepts the chain in 41131 units, at the default budget;
         # the rejecting tail stays lifted (its D182 dense replay is the cubic run).
@@ -4363,7 +4363,7 @@ fn main(): i32 {
                 with self.subTest(text=text[:120]): self.assertEqual(verdict(text),expected)
 
     def test_liveness_work_linear(self):
-        # borrow-sparse.md sp3 (D155): liveness is a backward search per symbol from its uses to
+        # history.md#borrow-sparse sp3 (D155): liveness is a backward search per symbol from its uses to
         # its defs; a loop head reached live with no def inside makes the whole loop one interval
         # without visiting it. Its block transfers stay linear in the body from loop depth 15 to
         # 60 (the old recursive walk re-walked every inner loop on each outer round: audit #4).
@@ -4428,7 +4428,7 @@ fn main(): i32 {
 
     def test_borrower_scans_linear(self):
         # prune visits the point's death list and the locals read or stored since the last prune
-        # (borrow-sparse.md sp3), not every holder: n unused `let b_i = &a;` then n branches. A
+        # (history.md#borrow-sparse sp3), not every holder: n unused `let b_i = &a;` then n branches. A
         # set that kept every borrower scanned n x n of them (5.1 s Debug at n = 2000, 130 s at
         # 8000; units stayed linear, so the budget accepted it). The scans are on the work meter
         # and the counter gates them. live_borrowers keeps all n live through the n branches: a
@@ -4555,7 +4555,7 @@ fn main(): i32 {
                 self.assertLessEqual(large/small,4.4)
 
     def test_partial_move_bookkeeping_bounded(self):
-        # R4a.8 security review (docs/audits/2026-11-20-r4a-borrow-security.md #1). Each access
+        # R4a.8 security review (docs/history.md#2026-11-20-r4a-borrow-security #1). Each access
         # scanned every moved field of its local, off the work meter: 2000 fields moved then read
         # took ~10 s Debug (D87 bound). Lookups now: well under a second.
         source=self.fixture("module bookkeeping; "+shapes.partial_moves(2000)+" fn main() {}","bookkeeping")
@@ -4585,7 +4585,7 @@ fn main(): i32 {
             self.assertLessEqual(large/small,4.4*math.log2(240)/math.log2(60))
 
     def test_borrow_tables_bounded(self):
-        # R4a+ sp2 security (borrow-sparse.md Notes sp2): the interned id / loan-set pools (nodes +
+        # R4a+ sp2 security (history.md#borrow-sparse Notes sp2): the interned id / loan-set pools (nodes +
         # union / difference memo entries) and the place index grow only through charged work, so
         # their size (forward-work `tables`) is at most 2 x the body's work units (a memo miss is
         # one unit and adds one entry and at most one node): under the default budget that is
@@ -4683,7 +4683,7 @@ fn main(): i32 {
 
     @unittest.skipUnless(os.environ.get("CRUX_SLOW_TESTS"),"slow: its own ctest (borrow-scaling)")
     def test_borrow_scaling_slow(self):
-        # S1 sizes (borrow-stopgap.md Notes S1), Release CPU ratio <= 6 (D106).
+        # S1 sizes (history.md#borrow-stopgap Notes S1), Release CPU ratio <= 6 (D106).
         self.borrow_scaling({"whiles":40,"seqloops":1000,"discards":15},cpu_ratio=6)
         # No CPU ratio: the whole-compile time of a 8000-arm match is dominated by resolve and
         # typecheck (500 ms -> 5.8 s for 8000 -> 32000 arms, not the borrow pass: reference_loans
@@ -4719,7 +4719,7 @@ fn main(): i32 {
         self.borrow_scaling({"nloops3":30},cpu_ratio=6,ceiling=8)
 
     def test_borrow_work_counter(self):
-        # Borrow stopgap S1 (borrow-stopgap.md): the timings counter `borrow_work` is
+        # Borrow stopgap S1 (history.md#borrow-stopgap): the timings counter `borrow_work` is
         # deterministic (the S2 budget compares it, so every host must reach the same verdict)
         # and grows linearly with straight-line code.
         def work(text,name):
@@ -4740,7 +4740,7 @@ fn main(): i32 {
         self.assertLess(double,2.2*once)
 
     def test_borrow_work_budget(self):
-        # Borrow stopgap S2 (borrow-stopgap.md, D52-D54, D87): a body whose borrow analysis passes
+        # Borrow stopgap S2 (history.md#borrow-stopgap, D52-D54, D87): a body whose borrow analysis passes
         # max(F, k x source bytes) work units is refused with E0002 naming it, within a CPU bound
         # (Debug <= 10 s, D87).
         # --borrow-work-scale N multiplies the budget, 0 lifts it (a user cutoff, not a cap).
@@ -4749,7 +4749,7 @@ fn main(): i32 {
         # 480-level nested loops chain is linear now (sp7 slices 3b-4b: 157988 units, 3% of the
         # 5.2M floor; sp6e4 4.67M), so it is an accept pin under SPARSE. Every case keeps a CPU
         # cap: D87 10 s, except DENSE=1 nested loops (7-13 s Debug to refuse): a new DENSE-only 20 s
-        # cap (the D181 15 s cap is gone, borrow-stopgap.md; no ctest runs DENSE).
+        # cap (the D181 15 s cap is gone, history.md#borrow-stopgap; no ctest runs DENSE).
         sparse=not os.environ.get("CRUX_INTERNAL_BORROW_DENSE")  # sp6j: sparse is the default
         for name,(function,text) in shapes.budget_cases().items():
             with self.subTest(case=name):
@@ -5875,7 +5875,7 @@ fn main(): i32 {
         # check raises E9000 at the first C query that meets the unlisted live holder. Without
         # the fault each program is a plain E0202. field: a ref struct field store (HX1.2, ref
         # struct fields hold references now). reinstate / join_deferred: no user shape found that
-        # reaches them with a live holder (hardening-debt.md sp6g3).
+        # reaches them with a live holder (history.md#hardening-debt sp6g3).
         env={"CRUX_INTERNAL_SPARSE_CROSSCHECK":"1"}
         cases=[
             ("store","fn f(){var x=1;let r=&mut x;x=2;*r=3;}"),
@@ -6116,7 +6116,7 @@ fn main(): i32 {
                     self.assertGreater(work["validations"],0,line)
 
     def check_conflict_messages(self, env=None):
-        # D109 (r4-foundations.md a5): every may-conflict is E0202, an error, not E0902
+        # D109 (history.md#r4-foundations a5): every may-conflict is E0202, an error, not E0902
         # "unsupported". The message says whether the loan is live on every path (certain) or
         # on some path only, names the loan's line:column and a note points at it. E0902 stays
         # for lost alias identity: one loan id stands for every iteration's loan at a site.
@@ -6362,7 +6362,7 @@ fn main():i32{
         self.assertGreaterEqual(ir.count("ptr @.panic.P0001"), 3)
 
     def test_doc_checks(self):
-        # crux-doc.md step 2: one case per doc code under `check --doc-check`; W = warning (exit 0),
+        # history.md#crux-doc step 2: one case per doc code under `check --doc-check`; W = warning (exit 0),
         # E = error (exit 1). Without the flag, doc comments cost and report nothing (D309).
         enum = "module m;\n/// E.\npub enum E {\n/// A.\na,\n/// B.\nb,\n}\n"
         cases = [
@@ -6451,7 +6451,7 @@ fn main():i32{
         found = sorted((d["code"], d["severity"]) for d in data["diagnostics"])
         self.assertEqual(found, [("W0700", "warning"), ("W0700", "warning"), ("W0707", "warning")], data)
         self.assertEqual(result.returncode, 0)
-        # E0705 span = the link path (crux-doc.md Verify, step 3).
+        # E0705 span = the link path (history.md#crux-doc Verify, step 3).
         broken = self.fixture("module m;\n/// F {@link nope label}.\nfn f() {}\nfn main() {}")
         data = self.envelope(self.invoke("check", broken, "--format", "json", "--doc-check"))
         span = data["diagnostics"][0]["primary_span"]
@@ -6560,7 +6560,7 @@ fn main():i32{
         self.assertIn(": error E0611: C symbol 'bind' is declared with a different signature", mixed.stderr)
 
     def test_doc_json(self):
-        # crux-doc.md step 3: `cruxc doc --format json` schema 1.1 (1.0 + examples[]) on the two-module fixture.
+        # history.md#crux-doc step 3: `cruxc doc --format json` schema 1.1 (1.0 + examples[]) on the two-module fixture.
         # Golden = tests/doc/links/expected.json (compared as parsed JSON).
         fixture = ROOT / "tests/doc/links"
         expected = json.loads((fixture / "expected.json").read_text())
@@ -6641,7 +6641,7 @@ fn main():i32{
                 self.reject('module tests::bad;\n'+body, code)
 
     def test_labeled_break_continue(self):
-        # L5 (core-ergonomics.md section 5, D643): `name: while` / `name: for`, `break name;` /
+        # L5 (history.md#core-ergonomics section 5, D643): `name: while` / `name: for`, `break name;` /
         # `continue name;` jump past / to the next iteration of the named loop, running the
         # cleanup of every scope they leave (destructors innermost first), at O0 and O2.
         nested = ("struct A{v:i32;} struct B{v:i32;} struct C{v:i32;} struct D{v:i32;} "
@@ -6704,7 +6704,7 @@ fn main():i32{
                             panic="P0002", mode=mode)
 
     def test_int128_security(self):
-        # R1d step 6 audit (docs/audits/2026-11-21-r1d-security.md).
+        # R1d step 6 audit (docs/history.md#2026-11-21-r1d-security).
         # (a) A 1M-digit literal is E0501 in linear time: 100k vs 1M digits, the fold never grows.
         times = {}
         for digits in (100_000, 1_000_000):
@@ -6922,7 +6922,7 @@ fn main():i32{
                             " fn main() {}", code)
 
     def test_l1_range_for_slicing_while_let(self):
-        # L1 slice 1 (core-ergonomics.md section 1): `for (x in a..b)` / `a..=b` count in the
+        # L1 slice 1 (history.md#core-ergonomics section 1): `for (x in a..b)` / `a..=b` count in the
         # bounds' type (D-C264), `for (x in xs)` binds `&T` over arrays / views, `xs[a..b]`
         # slicing (D632), `while let` (D-C221) both forms, labels and `continue` on range loops.
         program = (
@@ -8280,7 +8280,7 @@ fn main():i32{
         '}\n')
 
     def test_raw_text_run(self):
-        # R2 step 6 F0: raw `"""` literals (C# 11 rules, string-format.md Syntax).
+        # R2 step 6 F0: raw `"""` literals (C# 11 rules, history.md#string-format Syntax).
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(self.RAW_TEXT_PROGRAM, exit_code=42, mode=mode)
@@ -8373,7 +8373,7 @@ fn main():i32{
         self.assertIn("unterminated block comment", data["diagnostics"][0]["message"], data)
 
     def test_interpolated_nesting_bounded(self):
-        # R2 phase-end security review (docs/audits/2026-11-21-r2-security.md T2): hole
+        # R2 phase-end security review (docs/history.md#2026-11-21-r2-security T2): hole
         # nesting recursed in the scan without a bound (stack blowup / multi-minute rescans);
         # the stack-derived nesting limit stops it at the first lexer scan.
         for depth, tail in ((200_000, '"x"' + '}"' * 200_000), (500_000, "")):
@@ -8616,7 +8616,7 @@ fn main():i32{
         self.assertIn("unsafe", data["diagnostics"][0]["message"], data)
         self.reject(unsafe_fn + " unsafe fn outer(): i32 { return raw(); } fn main() {}", "E0830")
         self.reject(unsafe_fn + " fn main() { unsafe { } let x = raw(); }", "E0830")
-        # D687 (H2.5): the retype is a general unsafe operation (raw-memory.md list item 9):
+        # D687 (H2.5): the retype is a general unsafe operation (history.md#raw-memory list item 9):
         # any unit that imports StringView (any alias) calls it inside `unsafe { }`, else E0830.
         # Old (D556 std-only): E0110 in both.
         retype = ("fn n(t: SV): usize { return t.byte_len(); }"
@@ -13021,7 +13021,7 @@ fn Ticket.finish(self: Ticket) {}
                         self.assertIn("same-loan store", data["diagnostics"][0]["message"])
 
     def test_store_into_mut_param(self):
-        # SA.12 (sa12-store-loans.md, D-C314..D-C317): any `d: &mut T` (`T` ref) parameter with
+        # SA.12 (history.md#sa12-store-loans, D-C314..D-C317): any `d: &mut T` (`T` ref) parameter with
         # parameters that can deliver a `T` makes each call the store `*d = value`: a caller
         # local takes the loans, else the same-loan store. Old compiler: user `put` dangling
         # accepted (unsound), `swap` of borrowed T E0204 "declare `<ref T>`", local replace E0204.
@@ -13067,7 +13067,7 @@ fn Ticket.finish(self: Ticket) {}
                     self.reject(self.REPLACE_HEAD + put + body, code, env=env)
 
     def test_arena_list_ref(self):
-        # R4-5 (r4-rhift-spec-notes.md `## R4-5`, D1018-D1021): `ArenaList<ref T>` stores borrowed
+        # R4-5 (history.md#r4-rhift-spec-notes `## R4-5`, D1018-D1021): `ArenaList<ref T>` stores borrowed
         # values; the sealed `push` adds the value's loans to the local list. Old compiler: every
         # borrowed push E0204 "only `T`, `&T` and `&mut T` arguments are tracked".
         sparse = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
@@ -13143,7 +13143,7 @@ fn Ticket.finish(self: Ticket) {}
                 self.reject(head + text + "\n", code)
 
     def test_container_store(self):
-        # R4-5 slice 2 (r4-rhift-spec-notes.md `### 8. Slice 2`, D1023-D1025): `fn
+        # R4-5 slice 2 (history.md#r4-rhift-spec-notes `### 8. Slice 2`, D1023-D1025): `fn
         # G.pass<ref F>(self: &mut G, f: &mut F)` may store `f` anywhere into `*self`; the caller's
         # local takes f's loans at every borrow position, the callee may store only the source's
         # own entry loans. Old compiler: `self.passes.push(..)` E0204 (list behind a parameter),
@@ -13247,7 +13247,7 @@ fn Ticket.finish(self: Ticket) {}
                             status="unsupported" if code == "E0902" else "error")
 
     def test_arena_create_ref(self):
-        # R4-5 slice 3 (r4-rhift-spec-notes.md `### 9`, D1031-D1034): `Arena.create<ref T>`
+        # R4-5 slice 3 (history.md#r4-rhift-spec-notes `### 9`, D1031-D1034): `Arena.create<ref T>`
         # moves a borrowing value (a closure env) into the arena; its loans ride on the result
         # at the carried position, so they stay live as long as the result. Old compiler: every
         # borrowed create E0204 "declare `<ref T>`"; with only `<ref T>` (r4-5b try) the block
@@ -13436,7 +13436,7 @@ fn Ticket.finish(self: Ticket) {}
                     self.assertIn(code, [d["code"] for d in data["diagnostics"]], data)
 
     def test_borrowed_element_arrays(self):
-        # PF1.b (Ptah P-009, r4-rhift-spec-notes.md `## PF1.b`, D1036-D1039): `StringView[N]`,
+        # PF1.b (Ptah P-009, history.md#r4-rhift-spec-notes `## PF1.b`, D1036-D1039): `StringView[N]`,
         # `Slice<StringView>`, `(&T)[N]` and ref struct fields of them. The array level is
         # transparent: its loans are the join of its elements', an element read takes them all,
         # an element write is a weak update. Old compiler: every case E0901 "arrays of borrowed
@@ -15353,7 +15353,7 @@ fn main(): i32 {
         self.assertLess(counts["release"], 20, counts)
 
     def test_c_variadic_imports(self):
-        # H9.1a (spec 14, native-interop.md D-C66 / D-C78): `...` on `extern C fn` imports and
+        # H9.1a (spec 14, D-C66 / D-C78): `...` on `extern C fn` imports and
         # `extern C fn(.., ...)` pointer types; variadic arguments already C-promoted (E0870),
         # `...` anywhere else E0871 (N1-N6). Run + IR twins: ctest c-variadic-twins / -ir.
         head = ("module main;\nimport std::string::StringView;\n"
@@ -15410,7 +15410,7 @@ fn main(): i32 {
                 self.reject("module main;\n" + decl + "\nfn main() {}\n", "E0871")
 
     def test_std_dylib(self):
-        # H9.2a (spec 14, native-interop.md `### std::dylib`): `Library.symbol<F>` takes an
+        # H9.2a (spec 14, history.md#native-interop `### std::dylib`): `Library.symbol<F>` takes an
         # `extern C fn` pointer type or a raw pointer (E0872, N17); a `Symbol` borrows its
         # `Library` (N16). Load / call / close + search mitigations: ctest std-dylib.
         head = ("module main;\nimport std::dylib::Library;\nimport std::dylib::DylibError;\n"
@@ -18194,7 +18194,7 @@ fn main(): i32 {
                     "pub x: i32; pub y: i32;", "pub y: i32; pub x: i32;"))
                 self.assertEqual(build(), 10)  # incremental: main must rebuild (stale main: 20)
 
-    # D-P2.20 completeness audit (fast-builds-p2.md `### b5 surface audit`): one row per pub item
+    # D-P2.20 completeness audit (history.md#fast-builds-p2 `### b5 surface audit`): one row per pub item
     # kind an importer reads. (name, {file: text} next to main, main after `import b;`, edit).
     # Every edit changes what main may see of b (directly, or of a through b's item): the
     # incremental build must end like a clean one (exit code, or the same diagnostic codes).
@@ -19999,7 +19999,7 @@ fn main(): i32 {
         self.assertEqual([d["primary_span"]["start_line"] for d in data["diagnostics"]][:2], [4, 6], data)
 
     def test_raw_pointer_types(self):
-        # H2.1a (raw-memory.md Types): `T*` / `const T*` / `T*?` parse, resolve, copy, compare as
+        # H2.1a (history.md#raw-memory Types): `T*` / `const T*` / `T*?` parse, resolve, copy, compare as
         # addresses (icmp on ptr, unsigned order) and lower to `ptr` with no attributes (D582).
         # Old compilers refused every `T*` with E0901.
         program = ("module main; struct Node{next:Node*?; data:(const u8*)?; raw:void*?;}"
@@ -20052,7 +20052,7 @@ fn main(): i32 {
         self.assertIn("'as' requires numeric types", data["diagnostics"][0]["message"])
 
     def test_raw_pointer_address(self):
-        # H2.1b (raw-memory.md Borrow interplay, D579, D595): `&raw place` -> `const T*`,
+        # H2.1b (history.md#raw-memory Borrow interplay, D579, D595): `&raw place` -> `const T*`,
         # `&raw mut place` -> `T*`; no loan (accepted under a live `&mut`), move state checked,
         # `T*` widens to `const T*`, pointer compare runs at O0 + O2 (H2.1a debt). Old compilers
         # had no `&raw` (parse error E0003).
@@ -20121,7 +20121,7 @@ fn main(): i32 {
                     "unsupported")
 
     def test_raw_pointer_deref(self):
-        # H2.1c (raw-memory.md Unsafe operations rows 1-2, catalogue A6 / A12): `*p` on `T*` /
+        # H2.1c (history.md#raw-memory Unsafe operations rows 1-2, catalogue A6 / A12): `*p` on `T*` /
         # `const T*` is a place only inside `unsafe { }`; `&raw *p` stays safe; unsafe methods
         # in interfaces / impls. Old compilers refused `*p` on a pointer with E0102.
         program = ("module main; interface I{unsafe fn get(self:&Self):i32;} struct S impl I{v:i32;}"
@@ -20186,7 +20186,7 @@ fn main(): i32 {
                     "fn main():i32{var x:i32=42;let p=f(&raw mut x);unsafe{return *p;}}", 42)
 
     def test_raw_pointer_arithmetic(self):
-        # H2.2a (raw-memory.md Provenance lowering, catalogue A2-A5 / A7 / A20 / A22): built-in
+        # H2.2a (history.md#raw-memory Provenance lowering, catalogue A2-A5 / A7 / A20 / A22): built-in
         # pointer methods. Old compilers refused every one with E0100 (no method on a pointer).
         program = ("module main; struct Z{}"
                    "fn walk(p:const i32*,n:usize):i32{var s:i32=0;var i:usize=0;"
@@ -20318,7 +20318,7 @@ fn main(): i32 {
                     "return b.expose_provenance();} fn main(){}")
 
     def test_raw_memory_access(self):
-        # H2.2a slice 2 + H2.2b (raw-memory.md Provenance lowering, Unsafe operations rows 4-6,
+        # H2.2a slice 2 + H2.2b (history.md#raw-memory Provenance lowering, Unsafe operations rows 4-6,
         # catalogue A3 / A19 / A21): `std::memory` makers + copy family + forget, pointer
         # read / write / unaligned / volatile / drop_in_place. Old compilers: E0100 / E0110.
         program = ("module main; import std::memory;"
@@ -20425,7 +20425,7 @@ fn main(): i32 {
         self.accept("module main; fn f<linear T>(p:T*){unsafe{p.drop_in_place();}} fn main(){}")
 
     def test_raw_memory_aggregates(self):
-        # H2.2b slice 2 (D663, raw-memory.md A16): read / write / unaligned / volatile on struct,
+        # H2.2b slice 2 (D663, history.md#raw-memory A16): read / write / unaligned / volatile on struct,
         # array, enum, generic-instance and owner pointees, O0 + O2; a write builds its value
         # before storing (reads of `*p` inside it see the old bytes). Old compilers: E0901.
         program = ("module main; import std::memory as m;"
@@ -21097,7 +21097,7 @@ fn main(): i32 {
                     " fn main() {}")
 
     def test_r4_11_assoc_consts(self):
-        # Rhift R4-11 (r4-foundations.md "Rhift R4 needs", D1011/D1012): `const NAME: T;` in an
+        # Rhift R4-11 (history.md#r4-foundations "Rhift R4 needs", D1011/D1012): `const NAME: T;` in an
         # interface, `const X.NAME: T = v;` per conformance (list + statement form, generic
         # template), `T.NAME` in generic bodies folded per instance, O0 + O2. Old: E0003.
         layout = ("interface Layout { const SLOTS: u32; const SCALE: f32; fn id(self: &Self): u32; } ")
@@ -21149,7 +21149,7 @@ fn main(): i32 {
                 self.assertTrue(any(reason in m for m in messages), messages)
 
     def test_r4_10_copy_plain_bounds(self):
-        # Rhift R4-10 (r4-foundations.md "Rhift R4 needs", D1010): `T: Plain` / `T: Copy` on a
+        # Rhift R4-10 (history.md#r4-foundations "Rhift R4 needs", D1010): `T: Plain` / `T: Copy` on a
         # ref struct method (`Mapping.write<T: Plain>`) with a `@layout::gpu` c struct, O0 + O2;
         # an unmet Copy names the failing part (old: no reason tail).
         prelude = ("module main; import std::memory; "
@@ -21191,7 +21191,7 @@ fn main(): i32 {
                 self.assertTrue(any(reason in m for m in messages), messages)
 
     def test_unsafe_checks(self):
-        # H2.4a (raw-memory.md Unsafe checks, D581): --unsafe-checks=on|off, default on at O0
+        # H2.4a (history.md#raw-memory Unsafe checks, D581): --unsafe-checks=on|off, default on at O0
         # and off at O2; P0008 alignment before each raw access, zero address on pointer
         # makers into `T*` (A1, A14). Old: no check (exit 0 / 7) and E0005 on the flag.
         def run(body, *flags):
@@ -21334,7 +21334,7 @@ fn main(): i32 {
         self.assertIn("P0008: unsafe precondition violated: zero address", out.stderr)
 
     def test_unsafe_boundary_review(self):
-        # H2.6 security review (raw-memory.md `### H2.6`): raw ops reached through every body kind
+        # H2.6 security review (history.md#raw-memory `### H2.6`): raw ops reached through every body kind
         # and call shape still need `unsafe { }`; an `unsafe fn` body is not an unsafe context.
         iface = ("interface I { unsafe fn poke(self: &Self); } struct S impl I {} "
                  "unsafe fn S.poke(self: &Self) {} ")
@@ -21359,7 +21359,7 @@ fn main(): i32 {
                 self.reject("module main; import std::memory; " + body + " fn main(){}", "E0830")
 
     def test_unsafe_checks_overflow(self):
-        # H2.4b (raw-memory.md Unsafe checks, D685-D686): P0008 address overflow on add / sub /
+        # H2.4b (history.md#raw-memory Unsafe checks, D685-D686): P0008 address overflow on add / sub /
         # offset (A2), overlap on copy_nonoverlapping (A13), slice length + null data on
         # from_raw_parts (A24); wrapping_* never checked. Old: no check (exit 7).
         def run(body, *flags):
@@ -21968,7 +21968,7 @@ fn main(): i32 {
                     "fn main():i32{return 0;}", "E0206")
 
     def test_k16a_move_out_restore(self):
-        # K16a (DF.3c slice 3, generics-borrowing.md): a view moves out of `self.rest` through
+        # K16a (DF.3c slice 3, history.md#generics-borrowing): a view moves out of `self.rest` through
         # `&mut self` across statements (P1b `next` shape) and must be restored before every exit;
         # the store may carry a split of the moved-out view (call results on it), not a reborrow
         # of the field or a foreign loan. Old: E0902 (same-statement restore only).
@@ -22329,7 +22329,7 @@ fn main(): i32 {
         "/// Invariant: `p` points to immutable static data, so threads may read it.\n"
         "struct Doc impl unsafe Share, unsafe Transfer { p: const i32*; }\n")
 
-    # H7.1 (spec 5 SIMD and numeric hardware rule 6, simd.md D904): integer bit / byte methods.
+    # H7.1 (spec 5 SIMD and numeric hardware rule 6, D904): integer bit / byte methods.
     INT_BITS_EXAMPLE = (
         "module main;\n"
         "const K: u32 = 0xF0; const C: u32 = K.count_ones(); const R: u8 = (0x81 as u8).rotate_left(9);\n"
@@ -22660,7 +22660,7 @@ fn main(): i32 {
                       "import std::atomic::MemoryOrder;")
 
     def test_static_atomic_counter_modules(self):
-        # H4.3 (memory-model.md F): one global per static, defined once (the owning unit's first
+        # H4.3 (history.md#memory-model F): one global per static, defined once (the owning unit's first
         # CGU) and shared across CGUs: two modules bump one counter. O0 = a CGU per unit
         # (external hidden declaration in main's), at O2 too (D-P2.30).
         source=self.module_fixture({
@@ -22917,7 +22917,7 @@ fn main() { require(work()); }
                 self.assertNotIn("$", message)
 
     def test_thread_local_static(self):
-        # R8.5 (spec 12 rule 8, concurrency.md section 4): one copy per thread, starting from the
+        # R8.5 (spec 12 rule 8, history.md#concurrency section 4): one copy per thread, starting from the
         # constant image; T need not be Share; no cleanup (E0862); a borrow cannot cross to a
         # thread unless T is Share (S3, E0863) nor leave the function (E0204).
         program = """module main;
@@ -23056,7 +23056,7 @@ fn main(): i32 {
         self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
 
     def test_atomic_operations(self):
-        # H4.2 (spec 12 Atomics rules 2-5, memory-model.md B / C): compiler-provided Atomic<T>
+        # H4.2 (spec 12 Atomics rules 2-5, history.md#memory-model B / C): compiler-provided Atomic<T>
         # ops, plain = seq_cst, `_explicit` orders, fences; one atomic instruction each.
         program = (self.ATOMIC_PRELUDE +
                    "struct Counter { hits: Atomic<u32>; }"
@@ -23233,7 +23233,7 @@ fn main(): i32 {
                 self.native(source, 42, mode=mode)
 
     def test_atomic_aarch64_object(self):
-        # H4.2b aarch64 (memory-model.md B table): host IR retargeted (vendored LLVM is X86-only,
+        # H4.2b aarch64 (history.md#memory-model B table): host IR retargeted (vendored LLVM is X86-only,
         # so the external clang compiles it) gives ldar / stlr / an ldaxr-stlxr loop inline (no
         # outline atomics, D-H4.8) / `dmb ishld` for an acquire fence. Skipped (with the reason)
         # without the CMake-cached CRUX_CLANG or llvm-objdump.
@@ -23357,7 +23357,7 @@ fn main(): i32 {
         self.assertIn("--emit-obj", refused.stdout)
 
     def test_float_math_vectors(self):
-        # H7.7 (simd.md D-H7.10, D924): every f32 / f64 math method against the committed
+        # H7.7 (D-H7.10, D924): every f32 / f64 math method against the committed
         # reference table (scripts/gen_math_vectors.py, decimal oracle): 0 ulp everywhere (CR:
         # vendored LLVM libc; f64 hyperbolics vendored CORE-MATH since H7.7f, D930). O0 and O2.
         table = json.loads((ROOT / "tests/vectors/math.json").read_text(encoding="ascii"))
@@ -23826,7 +23826,7 @@ fn main(): i32 {
                 self.assertIn("E0860", [d["code"] for d in data["diagnostics"]], data)
 
     def test_atomic_rejections(self):
-        # E0861 table (memory-model.md B), E0860 widths, E0102 op / T mismatches.
+        # E0861 table (history.md#memory-model B), E0860 widths, E0102 op / T mismatches.
         prelude = self.ATOMIC_PRELUDE
         cases = [
             ("fn f(a: &Atomic<u32>): u32 { return a.load_explicit(.release); }", "E0861",
@@ -23865,7 +23865,7 @@ fn main(): i32 {
             with self.subTest(reject=body):
                 data = self.reject(prelude + body + " fn main() {}", code)
                 self.assertTrue(any(part in d["message"] for d in data["diagnostics"]), data)
-        # E0860 names the target (memory-model.md B table: linux-x64 needs cx16).
+        # E0860 names the target (history.md#memory-model B table: linux-x64 needs cx16).
         source = self.fixture(prelude + "fn f(a: &Atomic<i128>): i128 { return a.load(); }"
                               " fn main() {}")
         data = self.envelope(self.invoke("check", source, "--target", "linux-x64",
@@ -23930,7 +23930,7 @@ fn main(): i32 {
         self.assertIn("UniqueHandle.ptr", message)
 
     def test_share_transfer_markers(self):
-        # H4.1 (spec 12 rules 6-7, memory-model.md E): structural Share / Transfer bounds.
+        # H4.1 (spec 12 rules 6-7, history.md#memory-model E): structural Share / Transfer bounds.
         prelude = self.MARKER_PRELUDE
         accepts = [
             "let g = Good { a: 1, b: 2.0, c: true, d: [1, 2, 3, 4], e: null, f: twice, t: Tag.x };"
@@ -23997,7 +23997,7 @@ fn main(): i32 {
                     "fn main() { let v = 1; f(&v); }\n", "E0414")
 
     def test_std_share_transfer_rhift_types(self):
-        # G2 input (rhift-design.md 4.12): `Map` / `Set` are Share / Transfer when their
+        # G2 input (Rhift design section 4.12): `Map` / `Set` are Share / Transfer when their
         # entries are (DeviceCore tables); `Arena` is Transfer, never Share (Cell bump state).
         prelude = self.MARKER_PRELUDE.replace(
             "module main; ", "module main; import std::collection::Map; import std::collection::Set; "
@@ -24025,7 +24025,7 @@ fn main(): i32 {
                 self.reject(prelude + "fn main() {" + body + "}", "E0863")
 
     def test_h7m_linalg_vectors(self):
-        # H7.9 (simd.md D-C377 / D-C378): std::math::linalg against an independent float64
+        # H7.9 (D-C377 / D-C378): std::math::linalg against an independent float64
         # Python reference (Rodrigues rotation, Hamilton product, Gauss-Jordan inverse) plus
         # projection properties (near -> depth 0, far -> 1; ortho box -> NDC cube). Every f32 is
         # printed as its bits, so the comparison sees the exact value the program computed.
@@ -25204,7 +25204,7 @@ fn main(): i32 {
             self.assertEqual(run.returncode, 11, (run.returncode, run.stderr))
 
     def test_std_task_core(self):
-        # R9 step 1 (docs/architecture/async.md 2.2): Poll / Waker / Context / Operation; a
+        # R9 step 1 (docs/history.md#async 2.2): Poll / Waker / Context / Operation; a
         # hand-written counter leaf ready on its 3rd poll under block_on (busy-poll) and under a
         # counting waker (wakes, clones, releases balance).
         self.native('''module main;
@@ -25309,7 +25309,7 @@ fn main(): i32 { return run(C { n: 0 }) as i32 + 2; }'''
         self.reject(program % "i32", "E0413")
 
     def test_std_task_reactor(self):
-        # R9 step 2 (docs/architecture/async.md 2.3): the OS reactor drives a parent leaf over
+        # R9 step 2 (docs/history.md#async 2.3): the OS reactor drives a parent leaf over
         # two Sleep leaves (5 polls: 2 pending, 1 rearm, 1 spurious wake, 1 ready), a Sleep
         # with no reactor blocks in place, dropping a pending Sleep deregisters (len 0), and the
         # reactor's own waker ends a wait. The Linux backend (epoll / eventfd / timerfd) checks.
@@ -25409,7 +25409,7 @@ fn main(): i32 {
 }''', 42)
 
     def test_async_fn_check(self):
-        # R9 step 3 (docs/architecture/async.md 2.1): `async fn` calls return an operation,
+        # R9 step 3 (docs/history.md#async 2.1): `async fn` calls return an operation,
         # `await` takes an async fn call or a std::task::Operation value, `try await`
         # propagates a fallible one; R9 step 4: it builds (the op drops unpolled).
         program = '''module main;
@@ -26226,7 +26226,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
                 self.assertIn(needle, built["diagnostics"][0]["message"])
 
     def test_async_generic_backend_shapes(self):
-        # Rhift F-046 residual (crux-friction.md): the backend shape behind it, beside
+        # Rhift F-046 residual: the backend shape behind it, beside
         # test_async_generic_fn: a generic operation holding `&B.Fence` (an associated type)
         # awaited in a generic async fn, bound static calls (`B.value`) and generic-struct
         # methods across awaits, a loop of nested generic async calls, and an async method of
@@ -26277,7 +26277,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
                 self.native(method, 25, mode=mode)
 
     def test_async_state_machine(self):
-        # R9 steps 4 + 6 (docs/architecture/async.md 2.1, D1057-D1061): an async fn's body runs
+        # R9 steps 4 + 6 (docs/history.md#async 2.1, D1057-D1061): an async fn's body runs
         # as `<f>$op.poll` over a frame; locals survive suspension (a leaf pending first), `try
         # await` propagates, loops / if / match arms await, block_on drives void and valued ops,
         # and dropping the operation at any state drops exactly the live frame slots.
@@ -26584,7 +26584,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         self.assertIn("its arms may change", built["diagnostics"][0]["message"])
 
     def test_async_borrows(self):
-        # R9 step 5 (docs/architecture/async.md 2.1, D1088): an async fn takes borrows; its
+        # R9 step 5 (docs/history.md#async 2.1, D1088): an async fn takes borrows; its
         # operation is a ref struct holding every borrowed argument's loans until it is done or
         # dropped (the caller's place stays loaned: E0202), and a frame loan that dies before
         # the next `await` is fine, while one live across it is E0209 (the operation may move).
@@ -26762,7 +26762,7 @@ fn main() { var t = Task.new(); discard t.take(); }
 """, "E0301")
 
     def test_async_local_executor(self):
-        # R9 step 7 (docs/architecture/async.md, D1089): LocalExecutor over tasks in caller
+        # R9 step 7 (docs/history.md#async, D1089): LocalExecutor over tasks in caller
         # storage. A 100-frame loop that respawns async fn tasks into reused slots keeps the
         # allocation count flat (the table is allocated once); a dropped task's stale waker
         # is a no-op after a new task reuses its entry (R9-3, step 6 rest).
@@ -26900,7 +26900,7 @@ fn main() { var t = Task.new(); discard t.take(); }
             self.assertNotIn("ThreadSanitizer", run.stderr)
 
     def test_async_frame_loop_example(self):
-        # R9 step 9 (docs/architecture/async.md `## Worked examples (step 9)`): the Rhift
+        # R9 step 9 (docs/history.md#async `## Worked examples (step 9)`): the Rhift
         # FenceWait / PresentWait leaves over OS events plus Ptah timer sleeps, one async fn
         # under OsReactor.block_on, while a thread plays the GPU. Exit 0 = every wait finished
         # in order, no registration is left behind and at least one wait slept on a reactor
@@ -26911,7 +26911,7 @@ fn main() { var t = Task.new(); discard t.take(); }
                 self.native(src, 0, mode=mode)
 
     def test_gen_fn(self):
-        # R9 step 8 (docs/architecture/async.md, D652 / D1090): `gen fn f(): T` returns a
+        # R9 step 8 (docs/history.md#async, D652 / D1090): `gen fn f(): T` returns a
         # std::iter::Iterator whose `next()` runs to the next `yield v;` (Some(v)) and answers null
         # once the body ends, also when asked again (fused). Locals live across yields, a
         # noncopyable item moves out, and a generator dropped half-way drops its live locals.
@@ -27395,7 +27395,7 @@ pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
                     [("main.cx", b"fn() {}"), ("relay.cx", b"Job"), ("store.cx", b"val: T;")])
 
     def test_std_thread_scope(self):
-        # R8.3 (concurrency.md section 2, D870-D873): thread::scope joins every scoped thread
+        # R8.3 (history.md#concurrency section 2, D870-D873): thread::scope joins every scoped thread
         # after the body; Scope.start closures borrow the body's inputs (S1), their loans stay
         # live to the body's end (S2), closure + R are Transfer (S3), `&Scope` stays inside (S4).
         program = (
@@ -27560,7 +27560,7 @@ fn main(): i32 {
                 self.native(source, 42, mode=mode)
 
     def test_std_jobs_scope(self):
-        # R8.7 (concurrency.md section 7, D-B15): std::jobs pool + jobs::scope. Jobs borrow what
+        # R8.7 (history.md#concurrency section 7, D-B15): std::jobs pool + jobs::scope. Jobs borrow what
         # lives outside the scope body under the thread::scope rules (S1-S4); nested scopes on
         # the shared pool, a 0-worker pool (waiters run every job), unjoined handles, parallel
         # sum = serial; R8-5: a linear R makes the job handle linear.
@@ -27682,7 +27682,7 @@ fn main(): i32 {
                     status="unsupported")
 
     def test_std_sync(self):
-        # R8.4 (concurrency.md section 3, D-R8.4, D874-D876): futex-word Mutex / Condvar / Once /
+        # R8.4 (history.md#concurrency section 3, D-R8.4, D874-D876): futex-word Mutex / Condvar / Once /
         # Barrier. 8 x 10^6 locked increments exact; condvar ping-pong; Once with 64 racers runs
         # its initializer once; Barrier leader once per round; try_lock / timed wait / get_mut.
         program = """module main;
@@ -28070,7 +28070,7 @@ fn main(): i32 {
                     " return l.write(); }\nfn main() {}\n", "E0204")
 
     def test_std_channel(self):
-        # R8.6 (concurrency.md section 3, D-R8.6, D882): bounded MPSC channel. 4 producers x 10^6
+        # R8.6 (history.md#concurrency section 3, D-R8.6, D882): bounded MPSC channel. 4 producers x 10^6
         # values, each producer's order kept; backpressure (capacity 2, the third send waits for a
         # recv); disconnect both ways (recv drains then null, a blocked send gets its value back);
         # try_send full / try_recv empty + disconnected; queued values drop with the last end.
@@ -29431,7 +29431,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertEqual(subprocess.run([str(output)]).returncode,7)
 
     def test_timings_stage_split(self):
-        # P2 a0 (docs/architecture/fast-builds-p2.md): the stage split behind "where the floor goes".
+        # P2 a0 (docs/history.md#fast-builds-p2): the stage split behind "where the floor goes".
         # A miss times the loader parts, each checker phase, partition, lowering setup, runtime
         # staging, the exe record, publish and metadata; total_ms - the top-level stages =
         # untimed_ms (nested `<parent>.<part>` and per-CGU parts never count twice).
@@ -29587,7 +29587,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertEqual(before,after)
 
     def test_cache_security_audit(self):
-        """P1c 14c audit (docs/audits/2026-11-19-p1c-cache-security.md): the cache directory is
+        """P1c 14c audit (docs/history.md#2026-11-19-p1c-cache-security): the cache directory is
         untrusted input. Rows: foreign cache (another secret) -> 0 reused; forged executable beside
         a valid manifest -> relinked; interrupted write (CRUX_INTERNAL_CACHE_FAULT=before-manifest)
         -> next build correct; link inputs = cache root + hex names / staging only."""
@@ -32230,7 +32230,7 @@ test "unannotated_always_checked" {{
                 self.assertEqual(data['diagnostics'][0]['code'],code,data)
 
     def test_layout_align_records(self):
-        # H3.1b (layout-control.md L5, L6, L30): the size / offset bytes are pinned against
+        # H3.1b (history.md#layout-control L5, L6, L30): the size / offset bytes are pinned against
         # clang in test_layout_queries_vs_clang (Ab .. Ap). Old compilers: E0901 for every
         # `@layout::align`.
         # L5: an over-aligned local is 64-aligned at every frame depth (Windows stacks are 16-
@@ -32286,7 +32286,7 @@ test "unannotated_always_checked" {{
         ir=''.join(path.read_text() for path in (cache/'cache').glob('*/ir/*.ll'))
         self.assertIn('%crux_user_main.Fa = type {i8, [0 x <16 x i8>], i8, i8}',ir)
     def test_layout_packed_records(self):
-        # H3.2a (layout-control.md "Packed", L9-L12, D708): native `@layout::packed[(N)]` caps
+        # H3.2a (history.md#layout-control "Packed", L9-L12, D708): native `@layout::packed[(N)]` caps
         # field alignment at N (1 bare) like clang `__attribute__((packed))` / `#pragma pack(N)`;
         # packed field reads / writes carry `align <cap>`; references to an under-aligned place
         # are E0833. Old compilers: E0901 "(H3.2)" for every packed struct.
@@ -32402,7 +32402,7 @@ test "unannotated_always_checked" {{
                          'macos-arm64': 'arm64-apple-macosx'}
 
     def test_layout_c_packed_vs_clang(self):
-        # H3.2b (layout-control.md "Packed", L13): `@layout::packed[(N)]` on a `c struct`
+        # H3.2b (history.md#layout-control "Packed", L13): `@layout::packed[(N)]` on a `c struct`
         # follows clang per target: Itanium (linux / macos) `#pragma pack(N)` caps a field
         # `_Alignas` too, MSVC (clang-cl) lets `__declspec(align)` raise past the pack; a bare
         # packed keeps the raise on both. size_of / align_of / offset_of fold to clang's answers
@@ -32552,7 +32552,7 @@ test "unannotated_always_checked" {{
     ]
 
     def test_layout_bitfields_vs_clang(self):
-        # H3.3a (layout-control.md "Bitfields", L16-L20, D-C54): `@layout::bits(W)` on a
+        # H3.3a (history.md#layout-control "Bitfields", L16-L20, D-C54): `@layout::bits(W)` on a
         # `c struct` follows clang per target: Itanium (linux / macos) shares a unit across
         # declared types, MSVC opens a new unit when the declared size changes. size_of /
         # align_of / offset_of fold to clang's answers under `check --target` (6 profiles);
@@ -32677,7 +32677,7 @@ test "unannotated_always_checked" {{
     ]
 
     def test_layout_bitfields_access(self):
-        # H3.3a slice 2 (layout-control.md "Bitfields", L18 / L19): bitfield reads shift / mask
+        # H3.3a slice 2 (history.md#layout-control "Bitfields", L18 / L19): bitfield reads shift / mask
         # / sign-extend, writes read-modify-write the covering bytes, initializers start from
         # zero bytes. Byte image of each initialized C_BITS_TWINS record = clang's (memset 0,
         # then field stores; folded per byte at -O2) on the host profile, O0 + O2; writes,
@@ -32863,7 +32863,7 @@ test "unannotated_always_checked" {{
                 self.assertIn(needle,data['diagnostics'][0]['message'],data)
 
     def test_aligned_new(self):
-        # R5.1a (r5-alloc-collections.md): `new` passes the payload's align to the runtime and the
+        # R5.1a (history.md#r5-alloc-collections): `new` passes the payload's align to the runtime and the
         # drop passes size + align back (_aligned_free above 16). Old compilers: E0843.
         body = ('@layout::align(64) struct A{v:i32;} @layout::align(4096) struct B{v:u8;}'
                 ' struct P{x:i64;}'
@@ -32878,7 +32878,7 @@ test "unannotated_always_checked" {{
                 self.resources(body, 42, mode=mode)
 
     def test_raw_allocation(self):
-        # R5.1b (r5-alloc-collections.md): memory::alloc / free / realloc on the
+        # R5.1b (history.md#r5-alloc-collections): memory::alloc / free / realloc on the
         # runtime crux_rt_* trio. Old compilers: E0100 (no such memory function).
         program = ('module main; import std::memory;'
                    'fn grow(p:u8*,old:usize,align:usize,size:usize,f:u8*):u8*{'
@@ -32927,7 +32927,7 @@ test "unannotated_always_checked" {{
                      ' .invalid_layout => true, .out_of_memory => false, }, }; } ')
 
     def test_std_allocator(self):
-        # R5.2a (r5-alloc-collections.md): Layout guards (size * count overflow, isize::MAX,
+        # R5.2a (history.md#r5-alloc-collections): Layout guards (size * count overflow, isize::MAX,
         # power-of-two align incl. 0 / 3 / 2^63), Heap round trip through interface Allocator.
         program = self.ALLOC_PRELUDE + (
             'struct Big { a: u64; b: u64; c: u64; } '
@@ -33755,7 +33755,7 @@ fn main(): i32 {
                 self.assertRegex(body(caller), r"R_X86_64_PLT32\t[.\w]*secret\$wipe_block")
 
     def test_std_shared(self):
-        # R5.3a (r5-alloc-collections.md): Shared<T> / Weak<T> counts, upgrade after the last
+        # R5.3a (history.md#r5-alloc-collections): Shared<T> / Weak<T> counts, upgrade after the last
         # strong -> null, mutation through Shared<Cell<T>>.
         program = self.SHARED_PRELUDE + (
             'struct Item { v: i32; } '
@@ -33970,7 +33970,7 @@ fn main(): i32 {
         "fn tick(c: &mut i32, v: i32): i32 { *c += 1; return v; }\n")
 
     def test_fmt_buffer_interpolation(self):
-        # R5.9a (string-format.md F1, D608 / D610 / D842): `buf.try_write($"...")` lowers to one
+        # R5.9a (history.md#string-format F1, D608 / D610 / D842): `buf.try_write($"...")` lowers to one
         # Buffer step per segment / hole. Holes: int (D / X / x / B + digits), bool, char,
         # StringView, String; alignment pads (+ right, - left, never truncates). A write that
         # does not fit fails FormatOverflow, leaves the buffer as before, and still ran every
@@ -37108,7 +37108,7 @@ fn main(): i32 {
     # test_decompositions_windows, test_push) ported: (style, path, join arg, components, parent,
     # file_name, extension, file_stem, is_absolute, has_root, normalize, join). Components are
     # kind letter + bytes (P prefix, R root, C cur_dir, D parent_dir, N normal); None = null.
-    # normalize / implicit-root bytes are Crux's own rules (r6a-os-interop.md R6a.4a).
+    # normalize / implicit-root bytes are Crux's own rules (history.md#r6a-os-interop R6a.4a).
     PATH_VECTORS = [
         ("p", "", "x", [], None, None, None, None, 0, 0, ".", "x"),
         ("p", "foo", "bar", ["Nfoo"], "", "foo", None, "foo", 0, 0, "foo", "foo/bar"),
@@ -41880,7 +41880,7 @@ fn main(): i32 {
         # chunk goes back on drop. `create` on a failing allocator stops the program (P0009).
         program = self.ARENA_PRELUDE + (
             # `try` inside helpers: a `match` on a generic call's `&T fails E` result is E9000
-            # (docs/hardening-debt.md, pre-existing).
+            # (docs/history.md#hardening-debt, pre-existing).
             "fn small(arena: &Arena, v: i64): i32 fails AllocError {"
             " let x = try arena.try_create(v); *x += 1; return ok(0); }\n"
             "fn large(arena: &Arena): i32 fails AllocError {"
@@ -41992,7 +41992,7 @@ fn main(): i32 {
         self.assertEqual(writers, expected)
 
     def test_layout_gpu_rules(self):
-        # H3.4a (layout-control.md "GPU check", L22-L26): `@layout::gpu` checks the engine
+        # H3.4a (history.md#layout-control "GPU check", L22-L26): `@layout::gpu` checks the engine
         # layout against std140 / std430 / scalar, never pads. Old compilers: E0901 "(H3.4)".
         accepts = ['@layout::gpu("std430") c struct S{ @layout::vec p:f32[3]; w:f32; }',  # L22
                    '@layout::gpu("std140") c struct S{ @layout::vec p:f32[3]; w:f32; }',  # L22
@@ -42351,7 +42351,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                 self.assertIn(text, json.dumps(data))
 
     def test_simd_traps_and_rejections(self):
-        # H7.3 (simd.md Lane semantics): any failing lane traps like the scalar rule (one
+        # H7.3 (history.md#simd Lane semantics): any failing lane traps like the scalar rule (one
         # OR-reduced guard); constant lane indices / shuffle indices are compile-time errors.
         traps = [("let v = i32x4.splat(2147483647); let w = v + i32x4.splat(k);", "P0001"),
                  ("let v: i32x4 = [1, 2, 3, 4]; let w: i32x4 = [1, 0, 1, 1];"
@@ -43849,7 +43849,7 @@ fn main(): i32 {
         self.assertEqual(missing["diagnostics"][0]["code"],"E9000")
 
     def test_semantic_recovery_per_declaration(self):
-        # R3b.1 (editor-tooling-r3.md D201): every phase keeps checking after a failed
+        # R3b.1 (D201): every phase keeps checking after a failed
         # declaration and reports each one; uses of a failed declaration stay silent.
         def codes(source, *options):
             data = self.envelope(self.invoke("check", source, "--format", "json", *options))
@@ -43941,7 +43941,7 @@ fn main(): i32 {
         self.assertTrue(all(Path(d["primary_span"]["file"]).name=="dep.cx" for d in data["diagnostics"]))
 
     def test_syntax_recovery_checks_what_parsed(self):
-        # R3b.2 (editor-tooling-r3.md D203, D227): past recovered syntax errors the file still
+        # R3b.2 (D203, D227): past recovered syntax errors the file still
         # type-checks; a resynced body is skipped, a declaration that failed to parse stays as a
         # silent placeholder, and nothing is ever lowered.
         def run(command, text, *options):
@@ -44802,7 +44802,7 @@ fn main(): i32 {
         self.reject("module main;\nexport C let errno: c_int = 0;\nfn main() {}\n", "E0610")
 
     def test_abi_names(self):
-        # H6.1 (spec 15, codegen-control.md `### ABI names (H6.1)`): `extern` / `export` take
+        # H6.1 (spec 15, history.md#codegen-control `### ABI names (H6.1)`): `extern` / `export` take
         # C, sysv64, win64, efiapi, vectorcall; the body form is a safe local fn whose address
         # is an `extern <abi> fn` pointer. Run legs: tests/interop_twins/test_c_abis.py.
         program = ("module main;\nc struct P { a: i32; b: f64; }\n"
@@ -51223,7 +51223,7 @@ fn main(): i32 {
             self.assertNotIn("aws-lc", ntxt)
 
     def test_nc3_crypto_core(self):
-        # NC.3 (vortex-net-crypto.md): sha2, sha3, blake2, blake3, hmac, hkdf, ed25519, x25519,
+        # NC.3 (history.md#vortex-net-crypto): sha2, sha3, blake2, blake3, hmac, hkdf, ed25519, x25519,
         # constant_time_eq, secret rules (no Eq, redacted fmt, O2 cleanse), no libssl / .CRT$XCU.
         def u8_list(data: bytes) -> str:
             return ", ".join(str(b) for b in data)
@@ -51741,7 +51741,7 @@ fn main(): i32 {
                 self.native(program, exit_code=0, mode=mode)
 
     def test_nc4_crypto_aead_kdf_password(self):
-        # NC.4 (vortex-net-crypto.md): aead + Sealer, kdf (pbkdf2, scrypt, argon2 d/i/id),
+        # NC.4 (history.md#vortex-net-crypto): aead + Sealer, kdf (pbkdf2, scrypt, argon2 d/i/id),
         # password (PHC hash/verify, caps before alloc via Counting, 10^6 PHC fuzz), secret rules.
         def u8_const(name: str, hex_str: str) -> str:
             raw = bytes.fromhex(hex_str)
@@ -52959,7 +52959,7 @@ fn main(): i32 {
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
 
     def test_nc5_net_udp(self):
-        # NC.5 (vortex-net-crypto.md): std::net::{addr, udp}, RFC 5952 differential vectors,
+        # NC.5 (history.md#vortex-net-crypto): std::net::{addr, udp}, RFC 5952 differential vectors,
         # 10^6 parse fuzz, IPv4/IPv6/dual-stack loopback, OsReactor + drop-before-wake,
         # 64 KiB GSO/USO send_batch + GRO recv, ECN round-trip, ws2_32 link hygiene.
         vecs = json.loads((ROOT / "tests/vectors/ipv6_rfc5952.json").read_text(encoding="utf-8"))

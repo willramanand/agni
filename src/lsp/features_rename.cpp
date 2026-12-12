@@ -1,5 +1,5 @@
-// textDocument/prepareRename and textDocument/rename (editor-tooling-r3.md R3c.4, D214, D250):
-// the site set is the one textDocument/references answers (D247); a rename refuses keywords,
+// textDocument/prepareRename and textDocument/rename (history.md#editor-tooling-r3 R3c.4, D214,
+// D250): the site set is the one textDocument/references answers (D247); a rename refuses keywords,
 // non-identifiers, names already spelled in an affected scope and declarations outside the
 // workspace folders, and answers versioned documentChanges (`changes` for a client without
 // workspaceEdit.documentChanges). Builtin type names are refused as new names.
