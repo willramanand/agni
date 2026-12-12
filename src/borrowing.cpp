@@ -5094,7 +5094,17 @@ class BorrowChecker {
         auto found = by_path.find(key);
         int id = found == by_path.end() ? next_loan(point.span) : found->second;
         if (place.permits.contains(id)) {
-            lost_loop_origin(point.span, point.span, false, &point);
+            // A plain shared &*r at this same site and path only reads. Reusing its
+            // shared id adds no permission (it is already in r's permits). Keep the
+            // normal access check, ancestor permits and liveness below. Exclusive
+            // loans and referents carrying other borrows still need distinct origins.
+            const bool shared_reborrow =
+                !mut && point.kind == Expr::Borrow && point.args[0]->kind == Expr::Dereference &&
+                point.args[0]->args[0]->type.form == Type::SharedReference &&
+                !point.args[0]->type.contains_borrow();
+            if (!shared_reborrow) {
+                lost_loop_origin(point.span, point.span, false, &point);
+            }
         }
         if (check) {
             access(place, mut, state, point.span, &point);

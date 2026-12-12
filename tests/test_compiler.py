@@ -4856,6 +4856,46 @@ fn main(): i32 {
         for body,code in cases:
             self.reject("module ref_flow;"+body,code,"unsupported" if code=="E0902" else "error")
 
+    def test_loop_shared_reborrow(self):
+        # Fast borrow-model seeds 227 and 291 both revisit a shared &*r at the same
+        # place. Its loan stays live through every copy, including on the back edge.
+        head = ("module shared_loop; struct Pair { a:i32; b:i32; } "
+                "ref struct View { n:&i32; } fn take(x:own Pair) {} ")
+        pair = "var p = new Pair { a:1, b:2 }; "
+        loop = "while(c) { r = &*r; } "
+        cases = [
+            ("last use", "var x=1; var r=&x; " + loop + "discard *r; x=2;", None),
+            ("owner", pair + "var r=&*p; " + loop + "discard r.a; take(move p);", None),
+            ("field", pair + "var r=&p.a; " + loop + "p.b=3; discard *r;", None),
+            ("nested", "var x=1; var r=&x; while(d) { " + loop + "r=&*r; } discard r;", None),
+            ("alias", "var x=1; var r=&x; " + loop + "let s=r; r=&y; x=2; discard *s;", "E0202"),
+            ("parent", "var x=1; let m=&mut x; var r=&*m; " + loop + "*m=2; discard r;", "E0202"),
+            ("branch", "var x=1; var r=&x; while(c) { r=&*r; if(d) { r=&y; } } y=3; discard r;", "E0202"),
+            ("field write", pair + "var r=&p.a; " + loop + "p.a=3; discard *r;", "E0202"),
+            ("drop", pair + "var r=&*p; " + loop + "take(move p); discard r.a;", "E0202"),
+            ("escape", "var r=&y; { var x=1; r=&x; " + loop + "} discard r;", "E0204"),
+            ("carried", "var v=View{n:&y}; var r=&v; " + loop + "discard r;", "E0902"),
+            ("exclusive", "var x=1; var r=&mut x; while(c) { r=&mut *r; } *r=2;", "E0902"),
+        ]
+        for env in ({"CRUX_INTERNAL_BORROW_DENSE":"1"},
+                    {"CRUX_INTERNAL_BORROW_SMALL":"0", "CRUX_INTERNAL_SPARSE_CROSSCHECK":"1",
+                     "CRUX_INTERNAL_CLOSE_CHECK":"1"}):
+            for name, body, code in cases:
+                with self.subTest(case=name, env=env):
+                    text = head + "fn f(c:bool,d:bool) { var y=0; " + body + " } fn main() {}"
+                    if code:
+                        self.reject(text, code, "unsupported" if code == "E0902" else "error", env)
+                    else:
+                        self.accept(text, env)
+            for origin in ("a", "b"):
+                with self.subTest(origin=origin, env=env):
+                    text = (head + "fn f(c:bool,a:&i32,b:&i32):&i32 from a { var r=" + origin +
+                            "; " + loop + "return r; } fn main() {}")
+                    if origin == "a":
+                        self.accept(text, env)
+                    else:
+                        self.reject(text, "E0204", env=env)
+
     def test_conflict_messages(self):
         self.check_conflict_messages()
 
@@ -4935,6 +4975,9 @@ fn main(): i32 {
              [("loan", "&local"), ("contract", "a")], "allowed input"),
             ("fn f(){let y=1;var r=&y;{let x=2;r=&x;}let z=*r;}", "storage-escape", "retain-reference",
              None, [("loan", "&x")], "last use"),
+            # Slow seed 7864. E0902 at &*r used to mask the later illegal storage assignment.
+            ("fn f(c:bool){let y=1;var r=&y;while(c){r=&*r;}while(c){let x=2;r=&x;}}",
+             "storage-escape", "retain-reference", None, [("loan", "&x")], "last use"),
             ("fn f(a:&i32,b:i32):&i32 from b{return a;}", "invalid-input", "declare-source", "b",
              [("declaration", "b")], "borrowed parameter"),
             ("fn f(a:&i32):&i32 from a,a{return a;}", "duplicate-input", "declare-source", "a",
