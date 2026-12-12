@@ -285,9 +285,12 @@ The rules that keep it sound:
 - The closure and its result must be `Transfer`, as for `thread::start`: a `&Cell` capture or a
   `Cell` result is `E0863`.
 - `&thread::Scope` is a parameter of the body: it cannot be stored or returned past the scope.
-- `s.start` returns a plain `JoinHandle<R>`: `join` it, or drop it and let the scope wait. Over a
-  linear `R` the handle is linear (only `join` ends it). The result type must not be empty
-  (`fn(): u64`, not `fn()`), for now.
+- `s.start` returns a plain `JoinHandle<R>`. Join it or drop it and let the scope wait. Over a
+  linear `R` the handle is linear and only `join` ends it.
+- The body of `thread::scope` or `jobs::scope` can return `void`. A callback passed to
+  `s.start` must return a value because the handle stores its result. For work with no useful
+  result, use a callback such as `fn(): i32 { do_work(); return 0; }`. If it returns `void`,
+  `E0102` points to the callback argument and shows where the handle requires a value type.
 
 ```crux expect-error=E0204
 module manual::threads_scope_local;

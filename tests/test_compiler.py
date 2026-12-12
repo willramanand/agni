@@ -25595,6 +25595,88 @@ fn main() { var t = Task.new(); discard t.take(); }
                 self.native(program, 42, mode=mode)
         self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
 
+    def _assert_void_callback_site(self, diagnostic, source, argument, declaration, bound, storage,
+                                   reason="a type argument must be a value type"):
+        self.assertEqual(diagnostic["code"], "E0102")
+        self.assertEqual(diagnostic["message"],
+                         "this callback returns `void`. Return a value so the call can store its result")
+        primary = diagnostic["primary_span"]
+        self.assertEqual(Path(primary["file"]), source)
+        start = source.read_bytes().rindex(argument.encode())
+        self.assertEqual((primary["start_byte"], primary["end_byte"]), (start, start + len(argument)))
+        self.assertEqual([r["message"] for r in diagnostic["related"]], ["callable bound declared here", reason])
+        for related, token in zip(diagnostic["related"], (bound, storage)):
+            span = related["span"]
+            path = Path(span["file"])
+            self.assertEqual(path.name, declaration)
+            self.assertEqual(path.read_bytes()[span["start_byte"]:span["end_byte"]], token.encode())
+
+    def test_scoped_void_task_diagnostic(self):
+        # A8 s18. The two halves move into separate tasks. The first attempt to
+        # instantiate the handle used to report only R in the library's packet.
+        first = "fn [move left]() { shade(move left); }"
+        second = "fn [move right]() { shade(move right); }"
+        for lib in ("thread", "jobs"):
+            program = f"""module main;
+import std::{lib};
+import std::slice;
+fn shade(px: SliceMut<u32>) {{
+    for (p in px.iter_mut()) {{ *p = *p ^ 1; }}
+}}
+fn main() {{
+    var image: u32[4] = [1, 2, 3, 4];
+    let halves = slice::split_at_mut<u32>(&mut image, 2);
+    {lib}::scope(fn [move halves](s: &{lib}::Scope) {{
+        let left = move halves.left;
+        let right = move halves.right;
+        let a = s.start({first});
+        let b = s.start({second});
+        (move a).join();
+        (move b).join();
+    }});
+}}"""
+            source = self.fixture(program)
+            for forced in ("0", "1"):
+                with self.subTest(library=lib, forced=forced):
+                    result = self.invoke("check", source, "--format", "json",
+                                         env={"CRUX_INTERNAL_RECHECK_INSTANCES": forced})
+                    diagnostic, = self.envelope(result)["diagnostics"]
+                    self._assert_void_callback_site(diagnostic, source, first, lib + ".cx", "F", "R")
+            # Only the task needs a value. The enclosing scope may still return void.
+            valid = program.replace(first, "fn [move left](): i32 { shade(move left); return 0; }")
+            valid = valid.replace(second, "fn [move right](): i32 { shade(move right); return 0; }")
+            self.accept(valid)
+
+    def test_imported_void_result_diagnostic(self):
+        # The caller, callable bound and nested use own distinct spans. A second,
+        # explicitly written void argument must not inherit the failed call's context.
+        source = self.module_fixture({
+            "main.cx": """module main;
+import store;
+fn work() {
+    let worker = fn() {};
+    let item = store::save(worker);
+}
+fn main() { let bad: store::Saved<void> = 0; }
+""",
+            "store.cx": """module store;
+struct Cell<T> { data: T; }
+pub struct Saved<T> { cell: Cell<T>; }
+pub fn save<V, Job: FnOnce(): V>(job: Job): Saved<V> {
+    return Saved<V> { cell: Cell<V> { data: job() } };
+}
+""",
+        })
+        result = self.invoke("check", source, "--format", "json")
+        callback, written = self.envelope(result)["diagnostics"]
+        self._assert_void_callback_site(callback, source, "worker", "store.cx", "Job", "T")
+        self.assertEqual(written["code"], "E0102")
+        self.assertEqual(written["message"], "a type argument must be a value type")
+        self.assertEqual(written["related"], [])
+        span = written["primary_span"]
+        self.assertEqual(Path(span["file"]), source)
+        self.assertEqual(source.read_bytes()[span["start_byte"]:span["end_byte"]], b"void")
+
     def test_std_thread_scope(self):
         # R8.3 (concurrency.md section 2, D870-D873): thread::scope joins every scoped thread
         # after the body; Scope.start closures borrow the body's inputs (S1), their loans stay

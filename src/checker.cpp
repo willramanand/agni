@@ -2354,6 +2354,46 @@ struct UninitLinearArrayScope {
         allow_uninit_linear_array = saved;
     }
 };
+// A generic result can require storage several fields into another unit's template.
+// Keep the caller available only while substituting that result. A bare void result,
+// including a scope body that returns nothing, needs no such storage.
+struct VoidResultUse {
+    static inline thread_local const VoidResultUse* current = nullptr;
+    const Program& program;
+    Source& caller;
+    Span use;
+    const GenericParam* callback;
+    const Source* declaration;
+    const VoidResultUse* previous;
+
+    VoidResultUse(const Program& p, Source& source, Span span, const GenericParam* param,
+                  const Source* owner)
+        : program(p), caller(source), use(span), callback(param), declaration(owner),
+          previous(std::exchange(current, this)) {}
+    VoidResultUse(const VoidResultUse&) = delete;
+    VoidResultUse& operator=(const VoidResultUse&) = delete;
+    ~VoidResultUse() {
+        current = previous;
+    }
+
+    [[noreturn]] static void fail(const Program& p, Source& source, Span span, std::string reason) {
+        const auto* site = current;
+        if (!site || &site->program != &p) {
+            source.fail("E0102", std::move(reason), span);
+        }
+        const std::string message =
+            site->callback ? "this callback returns `void`. Return a value so the call can store "
+                             "its result"
+                           : "this call requires a value type for its result, but received `void`";
+        Diagnostic diagnostic{"E0102", message, site->use, site->caller.locate(site->use)};
+        if (site->callback && site->declaration) {
+            diagnostic.related.push_back(
+                {site->declaration->locate(site->callback->span), "callable bound declared here"});
+        }
+        diagnostic.related.push_back({source.locate(span), std::move(reason)});
+        site->caller.fail(std::move(diagnostic));
+    }
+};
 // Top-level fold entries clear the flag and restore it on exit, so a fold that reaches a bare
 // const-parameter leaf (no Unary / Binary around it) never leaks the flag into a later fold.
 struct PlaceholderScope {
@@ -4337,7 +4377,8 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                        ? written[i].type
                        : resolve_type(program, unit, written[i].type, written[i].span, locals);
         if (arg.name == "void") {
-            unit.source->fail("E0102", "a type argument must be a value type", written[i].span);
+            VoidResultUse::fail(program, *unit.source, written[i].span,
+                                "a type argument must be a value type");
         }
         if (!param.ref && !param.fn_signature && stores_borrow(arg)) {
             unit.source->fail("E0213",
@@ -12092,6 +12133,41 @@ class Checker {
     Type substitute(const Function& f, const Type& t, const Bindings& bound) {
         return substitute_generic(program, f, t, bound);
     }
+    static Span callable_argument_span(const Expr& call, const Function& f, const GenericParam& p) {
+        for (size_t j = 0; j < f.parameters.size() && j < call.args.size(); ++j) {
+            const auto& param = f.parameters[j].type;
+            const auto& type = param.reference() ? *param.element : param;
+            if (type.form == Type::Parameter && type.name == p.name) {
+                return call.args[j]->span;
+            }
+        }
+        return call.span;
+    }
+    Type substitute_call_result(const Expr& call, const Function& f, const Bindings& bound) {
+        if (std::ranges::none_of(bound, [](const auto& t) { return t && t->name == "void"; }) ||
+            !mentions_parameter(f.result)) {
+            return substitute(f, f.result, bound);
+        }
+        const GenericParam* callback = nullptr;
+        for (const auto& p : f.generics) {
+            if (!p.fn_signature || p.fn_signature->element->form != Type::Parameter) {
+                continue;
+            }
+            const auto i = parameter_index(f, *p.fn_signature->element);
+            if (i && bound[*i] && bound[*i]->name == "void") {
+                if (callback) {
+                    // Several inputs could have supplied void. Blame the call, not a guess.
+                    callback = nullptr;
+                    break;
+                }
+                callback = &p;
+            }
+        }
+        const auto* owner = callback ? unit_owning(f, &Module::functions) : nullptr;
+        const auto at = callback ? callable_argument_span(call, f, *callback) : call.span;
+        const VoidResultUse context(program, s, at, callback, owner ? owner->source : nullptr);
+        return substitute(f, f.result, bound);
+    }
     bool satisfies(const Type& type, const Interface* interface) {
         return satisfies_interface(program, type, interface);
     }
@@ -12325,15 +12401,7 @@ class Checker {
                 }
                 // The argument belongs to the caller. A separately bound literal
                 // and a requirement in another module each own their own span.
-                Span use = e->span;
-                for (size_t j = 0; j < f.parameters.size() && j < e->args.size(); ++j) {
-                    const auto& param = f.parameters[j].type;
-                    const auto& type = param.reference() ? *param.element : param;
-                    if (type.form == Type::Parameter && type.name == p.name) {
-                        use = e->args[j]->span;
-                        break;
-                    }
-                }
+                const Span use = callable_argument_span(*e, f, p);
                 Diagnostic diagnostic{code, std::move(message), use, s.locate(use)};
                 if (const auto* literal = callback->literal) {
                     const auto* owner = unit_owning(*literal, &Module::functions);
@@ -12511,7 +12579,7 @@ class Checker {
         }
         e->instance_call = std::move(call);
         record_body_effect(program, SummaryEffect::GenericCall);
-        Type made = substitute(f, f.result, bound);
+        Type made = substitute_call_result(*e, f, bound);
         // R8.1: `R fails E` with R bound here names a result shape nothing spelled yet
         // (`Result<i32, i32>`); register it so a match on the call finds its enum. Also when it
         // names the caller's own parameters (`JoinHandle<T> fails io::Error` in a generic body:
