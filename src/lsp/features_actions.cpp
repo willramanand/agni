@@ -734,11 +734,10 @@ Json Server::code_actions(Document& document, const Json& params) {
             action("Wrap statement in 'unsafe { ... }'", source.path, text,
                    unsafe_wrap_edits(text, stmt_span), true);
         } else if (diagnostic.facts && root &&
-                   (diagnostic.facts->rule == diagnostic_rules::ambiguous_function.name ||
-                    diagnostic.facts->rule == diagnostic_rules::ambiguous_closure.name)) {
+                   diagnostic.facts->rule == diagnostic_rules::ambiguous_function.name) {
             for (const auto& function : root->module.functions) {
                 if (function.span.start != span.start || function.span.end != span.end ||
-                    !function.body || function.infer_closure_result || function.partial_body ||
+                    !function.body || function.closure || function.partial_body ||
                     function.body->span.start > text.size()) {
                     continue;
                 }
@@ -752,8 +751,8 @@ Json Server::code_actions(Document& document, const Json& params) {
                 }
                 const auto at =
                     scan->code_end_before(text, function.body->span.start, function.span.start);
-                // A branch returning each of two different inputs cannot be
-                // repaired by naming just one. Keep this a reviewed choice.
+                // A candidate alone gives no evidence of a return path.
+                // Offer the complete set of direct inputs as one reviewed choice.
                 std::set<size_t> direct;
                 for (const auto& origin : diagnostic.facts->origin) {
                     if (origin.role == "direct-input") {
@@ -761,7 +760,6 @@ Json Server::code_actions(Document& document, const Json& params) {
                     }
                 }
                 std::string list;
-                bool exclusive = false;
                 size_t listed = 0;
                 for (const auto& parameter : function.parameters) {
                     if (!parameter.type.contains_borrow() || !plain_identifier(parameter.name)) {
@@ -770,15 +768,9 @@ Json Server::code_actions(Document& document, const Json& params) {
                     if (direct.contains(parameter.span.start)) {
                         list += (list.empty() ? "" : ", ") + parameter.name;
                         ++listed;
-                        exclusive = exclusive || parameter.type.contains_mutable_borrow();
-                    } else if (direct.empty() && (!function.result.contains_mutable_borrow() ||
-                                                  parameter.type.contains_mutable_borrow())) {
-                        action("Return a borrow from '" + parameter.name + "'", source.path, text,
-                               {{Span{at, at}, " from " + parameter.name}}, false);
                     }
                 }
-                if (direct.size() > 1 && listed == direct.size() &&
-                    (!function.result.contains_mutable_borrow() || exclusive)) {
+                if (!direct.empty() && listed == direct.size()) {
                     action("Return a borrow from '" + list + "'", source.path, text,
                            {{Span{at, at}, " from " + list}}, false);
                 }

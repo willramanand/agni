@@ -115,6 +115,10 @@ inline std::string_view display_message(const Diagnostic& diagnostic, bool struc
             return "multiple inputs carry borrows. Declare the source or sources of the returned "
                    "borrow with `from`";
         }
+        if (diagnostic.facts->rule == ambiguous_closure.name) {
+            return "the closure has multiple borrowed inputs and an ambiguous result. Consider "
+                   "a named function with an explicit source contract or return owned data";
+        }
         if (diagnostic.facts->rule == path_move.name) {
             return "cannot establish that the value is available on every incoming path";
         }

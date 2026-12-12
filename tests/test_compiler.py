@@ -4998,7 +4998,36 @@ fn main(): i32 {
         self.assertEqual([o["span"]["start_byte"] for o in d["origin"]],
                          [closure.index("x:"), closure.index("y:")])
         self.assertNotIn("$env", json.dumps(d))
+        self.assertNotIn("from x", json.dumps(d))
         self.assertEqual(d["fixes"], [])
+
+    def test_return_contract_guidance_requires_evidence(self):
+        signature = "fn f(a:&i32,b:&i32,flag:bool):&i32"
+        for body, names in [("=> a;", ["a"]), ("=> if flag {a}else{b};", ["a", "b"]),
+                            ("{if(flag){return &*a;}return &*b;}", ["a", "b"]),
+                            ("{if(flag){return a;}let other=b;return other;}", []),
+                            ("{if(flag){return a;}return &*unknown;}", [])]:
+            text = "module main; " + signature + " " + body + " fn main(){}"
+            d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+            self.assertEqual(d["code"], "E0212")
+            self.assertEqual([o["role"] for o in d["origin"]],
+                             ["direct-input" if p in names else "candidate" for p in ("a", "b")])
+            if names:
+                contract = "from " + ", ".join(names)
+                self.assertIn("`" + contract + "`", " ".join(d["notes"]))
+                self.accept(text.replace(signature, signature + " " + contract))
+            else:
+                self.assertNotIn("from ", " ".join(d["notes"]))
+        for body in ("=>if k==1{x}else{y}", "{if(k==1){return x;}return y;}",
+                     "{if(true){return x;}return y;}"):
+            text = ("module main; fn main2(){let k=1;let a=fn(x:&i32,y:&i32):&i32 "
+                    + body + ";} fn main(){}")
+            d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+            self.assertEqual((d["code"], d["rule"]), ("E0212", "borrow.ambiguous-closure-result"))
+            self.assertEqual([o["role"] for o in d["origin"]], ["candidate", "candidate"])
+            self.assertIn("named function", d["message"])
+            self.assertNotIn("from ", d["message"] + " ".join(d["notes"]))
+            self.assertEqual(d["fixes"], [])
 
     def test_structured_linear_obligations(self):
         head = ("module main; linear struct Txn{id:i32;} "

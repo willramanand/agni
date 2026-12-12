@@ -306,27 +306,68 @@ std::string borrowed_argument_message(const Program& program, const GenericParam
     message += ">`)";
     return message;
 }
-// The signature fails before the body has been checked. Recognize only
-// direct named returns in branches without bindings or assignments. This is
-// evidence for a source-list alternative, not an inferred public contract.
-bool direct_returns(const Stmt& st, std::set<std::string>& names) {
-    switch (st.kind) {
-    case Stmt::Block:
-        return std::ranges::all_of(
-            st.statements, [&](const S& child) { return child && direct_returns(*child, names); });
-    case Stmt::If:
-        return st.body && direct_returns(*st.body, names) &&
-               (!st.otherwise || direct_returns(*st.otherwise, names));
-    case Stmt::Return:
-        if (st.expr && st.expr->kind == Expr::Name) {
-            names.insert(st.expr->text);
-            return true;
+// The signature fails before body checking. Only suggest a contract when
+// every return can be traced to an input of the result type. An unrecognized
+// path invalidates the whole suggestion, even if earlier paths were simple.
+struct ReturnedInputs {
+    std::set<std::string> matching, names;
+    bool exclusive = false;
+
+    bool value(const Expr& e) {
+        if (e.kind == Expr::Match && e.text == "if" && e.args.size() == 1 &&
+            e.args[0]->kind == Expr::Name && e.arms.size() == 2) {
+            return std::ranges::all_of(e.arms, [&](const auto& arm) {
+                return arm && !arm->body && arm->expr && value(*arm->expr);
+            });
         }
-        return false;
-    default:
-        return false;
+        const Expr* input = &e;
+        if (e.kind == Expr::Borrow && e.text == (exclusive ? "&mut" : "&") && e.args.size() == 1 &&
+            e.args[0]->kind == Expr::Dereference && e.args[0]->args.size() == 1) {
+            input = e.args[0]->args[0].get();
+        }
+        if (input->kind != Expr::Name || !matching.contains(input->text)) {
+            return false;
+        }
+        names.insert(input->text);
+        return true;
     }
-}
+
+    enum class Flow { Unknown, Next, Returns };
+    Flow visit(const Stmt& st) {
+        switch (st.kind) {
+        case Stmt::Block: {
+            auto flow = Flow::Next;
+            for (const auto& child : st.statements) {
+                if (!child || flow != Flow::Next) {
+                    return Flow::Unknown;
+                }
+                flow = visit(*child);
+            }
+            return flow;
+        }
+        case Stmt::Binding:
+            return !st.destructure && !matching.contains(st.name.str()) && st.expr &&
+                           (st.expr->kind == Expr::Integer || st.expr->kind == Expr::Boolean)
+                       ? Flow::Next
+                       : Flow::Unknown;
+        case Stmt::If: {
+            if (!st.condition || st.condition->kind != Expr::Name || !st.body) {
+                return Flow::Unknown;
+            }
+            const auto yes = visit(*st.body);
+            const auto no = st.otherwise ? visit(*st.otherwise) : Flow::Next;
+            if (yes == Flow::Unknown || no == Flow::Unknown) {
+                return Flow::Unknown;
+            }
+            return yes == no ? yes : Flow::Next;
+        }
+        case Stmt::Return:
+            return st.expr && value(*st.expr) ? Flow::Returns : Flow::Unknown;
+        default:
+            return Flow::Unknown;
+        }
+    }
+};
 [[noreturn]] void ambiguous_result(Source& source, const Function& function, const Type& result,
                                    std::string message) {
     auto diagnostic = diagnostic_rules::error(
@@ -335,38 +376,44 @@ bool direct_returns(const Stmt& st, std::set<std::string>& names) {
                          : diagnostic_rules::ambiguous_function,
         function.span, std::move(message),
         function.closure ? "declare-closure-result" : "declare-result",
-        function.infer_closure_result
-            ? "Write the closure's result type and name its possible borrowed inputs."
-            : "Review which inputs can supply the result on every return path.");
+        function.closure ? "A named function can take captured values as explicit parameters."
+                         : "Review which inputs can supply the result on every return path.");
     auto& facts = *diagnostic.facts;
-    std::set<std::string> direct;
-    if (!function.body || !direct_returns(*function.body, direct) || direct.size() < 2) {
-        direct.clear();
+    ReturnedInputs returned;
+    if (!function.closure && function.body && !function.partial_body && result.reference()) {
+        returned.exclusive = result.form == Type::MutableReference;
+        for (const auto& p : function.parameters) {
+            if (p.type == result && valid_identifier(p.name) && p.span.start < p.span.end &&
+                p.span.end <= source.text.size()) {
+                returned.matching.insert(p.name);
+            }
+        }
+        if (returned.visit(*function.body) != ReturnedInputs::Flow::Returns) {
+            returned.names.clear();
+        }
     }
     std::string inputs;
-    size_t count = 0;
     bool exclusive = false;
     for (const auto& p : function.parameters) {
         if (!p.type.contains_borrow() || !valid_identifier(p.name) || p.span.start >= p.span.end ||
             p.span.end > source.text.size()) {
             continue;
         }
-        const bool named = direct.contains(p.name);
+        const bool named = returned.names.contains(p.name);
         facts.origin.push_back(
             {named ? "direct-input" : "candidate", source.locate(p.span),
              "'" + p.name + (named ? "' is named in a return" : "' is a borrowed input")});
-        if (direct.empty() || named) {
+        exclusive = exclusive || p.type.contains_mutable_borrow();
+        if (named) {
             inputs += (inputs.empty() ? "" : ", ") + p.name;
-            ++count;
-            exclusive = exclusive || p.type.contains_mutable_borrow();
         }
     }
     if (result.contains_mutable_borrow() && !exclusive) {
         facts.notes.push_back("A mutable result needs an exclusive input. Review the result type "
                               "and its sources together.");
-    } else if (count >= 2 && (direct.empty() || direct.size() == count)) {
-        facts.notes.push_back("If all these inputs may supply the result, `from " + inputs +
-                              "` keeps each one borrowed while the result is live.");
+    } else if (!inputs.empty()) {
+        facts.notes.push_back("Review `from " + inputs +
+                              "`. Each listed input stays borrowed while the result is live.");
     }
     source.fail(std::move(diagnostic));
 }

@@ -5497,7 +5497,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_range_filters_diagnostics(self):
         # c-debt-batch9 (R3c.6 row "range filtering"): only diagnostics touching the request
-        # range get fixes; a range on `take` gives its two actions, not `pick`'s.
+        # range get fixes. A range on `take` gives just its own returned input.
         text=('module main;\n\nfn pick(first: &i32, second: &i32): &i32 {\n    return first;\n}\n\n'
               'fn take(left: &i32, right: &i32): &i32 {\n    return left;\n}\n\n'
               'fn main(): i32 {\n    return 0;\n}\n')
@@ -5511,10 +5511,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 'context':{'diagnostics':[]}})
             return sorted(a['title'] for a in got)
         at=text.index('fn take')
-        self.assertEqual(titles(at,at+7),["Return a borrow from 'left'","Return a borrow from 'right'"])
+        self.assertEqual(titles(at,at+7),["Return a borrow from 'left'"])
         at=text.index('fn main')
         self.assertEqual(titles(at,len(text)),[])
-        self.assertEqual(len(titles(0,len(text))),4)
+        self.assertEqual(titles(0,len(text)),["Return a borrow from 'first'","Return a borrow from 'left'"])
         self.assertEqual(client.stop(),0)
 
     def test_code_action_import_candidates_capped_at_20(self):
@@ -6350,12 +6350,72 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual([(d['code'], d['message']) for d in client.diagnostics(main)['diagnostics']],
                          [("E0212", "ambiguous returned borrow; specify 'from NAME'")])
         got=self.actions(client,main,text)
-        self.assertEqual(sorted(got),["Return a borrow from 'first'","Return a borrow from 'second'"])
+        self.assertEqual(list(got),["Return a borrow from 'first'"])
         fixed=self.applied(text,got["Return a borrow from 'first'"][0])
         self.assertIn('fn pick(first: &i32, second: &i32): &i32 from first {',fixed)
         self.assertEqual(self.recheck(client,main,fixed,2),[])
         self.assertEqual(self.actions(client,main,fixed),{})
+        wrong=fixed.replace('from first','from second')
+        self.assertEqual([d['code'] for d in self.recheck(client,main,wrong,3)],['E0204'])
         self.assertEqual(client.stop(),0)
+
+    def test_return_source_edits_follow_body(self):
+        sig='pub fn f(a:&i32,b:&i32,flag:bool):&i32'
+        simple='fn f(a:&i32,b:&i32):&i32'
+        cases=[
+            (sig,'=> if flag {a}else{b};','a, b'),
+            (simple,'=> a;','a'),
+            (simple,'{return b;}','b'),
+            (sig,'{if(flag){return a;}return b;}','a, b'),
+            (sig,'{return if flag {a} else {b};}','a, b'),
+            (sig,'{if(flag){return &*a;}return &*b;}','a, b'),
+            (sig,'{let x=1;if(flag){return a;}return b;}','a, b'),
+            (sig.replace('&i32','&mut i32'),'{if(flag){return a;}return b;}','a, b'),
+            (sig,'{if(flag){return a;}let other=b;return other;}',None),
+            (sig,'{if(flag){return a;}}',None),
+            (sig,'{return a;return b;}',None),
+            (sig.replace('flag:bool','flag:i32'),'{return match flag { 0=>a, _=>b, };}',None),
+        ]
+        client=self.client()
+        main=self.write('body/main.cx','module main; fn main(){}')
+        client.open(main,main.read_text())
+        self.assertEqual(errors(client.diagnostics(main)),[])
+        for i,(signature,body,expected) in enumerate(cases):
+            with self.subTest(body=body):
+                text='module main; '+signature+' '+body+' fn main(){}'
+                d,=self.recheck(client,main,text,2+3*i)
+                self.assertEqual(d['code'],'E0212')
+                actions=self.actions(client,main,text)
+                if expected is None:
+                    self.assertEqual(actions,{})
+                    continue
+                title="Return a borrow from '"+expected+"'"
+                self.assertEqual(list(actions),[title])
+                change,=actions[title]
+                fixed=self.applied(text,change)
+                self.assertEqual(fixed,text.replace(signature,signature+' from '+expected))
+                self.assertEqual(self.recheck(client,main,fixed,3+3*i),[])
+                wrong=text.replace(signature,signature+' from '+('a' if expected=='b' else 'b'))
+                self.assertIn('E0204',[d['code'] for d in self.recheck(client,main,wrong,4+3*i)])
+        self.assertEqual(client.stop(),0)
+
+    def test_closure_result_has_no_contract_action(self):
+        bodies=['=>if k==1{x}else{y}', '{if(k==1){return x;}return y;}',
+                '{if(true){return x;}return y;}']
+        for supports in (False,True):
+            capabilities={'textDocument':{'publishDiagnostics':{'relatedInformation':supports}}}
+            client=self.client(extra={'capabilities':capabilities})
+            for i,body in enumerate(bodies):
+                text=('module main; fn main2(){let k=1;let a=fn(x:&i32,y:&i32):&i32 '
+                      +body+';} fn main(){}')
+                main=self.write(f'closure-{supports}-{i}/main.cx',text)
+                client.open(main,text)
+                d,=errors(client.diagnostics(main))
+                self.assertEqual(d['code'],'E0212')
+                self.assertIn('named function',d['message'])
+                self.assertNotIn('from ',d['message'])
+                self.assertEqual(self.actions(client,main,text),{})
+            self.assertEqual(client.stop(),0)
 
     def test_from_name_edit_and_hint_skip_comments_before_body(self):
         # c-debt-batch1 (R3c.5b / R3c.6 slice 2 rows): a comment between the result type and
