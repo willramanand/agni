@@ -4101,11 +4101,42 @@ class BorrowChecker {
         }
         return static_cast<int>(loans.size());
     }
+    // A join keeps a representative move site. Do not claim it ran on every path.
+    [[noreturn]] void path_move(Span span, Span moved, const std::string& message, bool field,
+                                bool overwrite = false) const {
+        auto diagnostic = diagnostic_rules::error(
+            source, field ? diagnostic_rules::path_field_move : diagnostic_rules::path_move, span,
+            message, overwrite ? "write-field" : "use",
+            overwrite ? "Reinitialize the whole moved field before writing one of its parts."
+                      : "The value must be available on every incoming path. Return from the "
+                        "branch that moves it or move it once after the branches join.");
+        if (span.start < span.end && span.end <= source.text.size()) {
+            const auto place =
+                std::string_view(source.text).substr(span.start, span.end - span.start);
+            auto part = place;
+            while (valid_identifier(part.substr(0, part.find('.')))) {
+                const auto dot = part.find('.');
+                if (dot == std::string_view::npos) {
+                    diagnostic.facts->place = place;
+                    break;
+                }
+                part.remove_prefix(dot + 1);
+            }
+        }
+        if (moved.end > 0) {
+            const auto& [at, note] = diagnostic.related.emplace_back(
+                source.locate(moved), field ? "field moved here" : "moved here");
+            diagnostic.facts->origin.push_back({"move", at, note});
+        }
+        source.fail(std::move(diagnostic));
+    }
     // E0201 / E0203 on a moved whole local, with a "moved here" note at its move (R3d.5).
     [[noreturn]] void fail_local_moved(const Local& local, const std::string& message,
                                        Span span) const {
-        Diagnostic diagnostic{local.status == Local::Moved ? "E0201" : "E0203", message, span,
-                              source.locate(span)};
+        if (local.status != Local::Moved) {
+            path_move(span, local.move_site.span, message, false);
+        }
+        Diagnostic diagnostic{"E0201", message, span, source.locate(span)};
         if (local.move_site.span.end > 0) {
             diagnostic.related.push_back({source.locate(local.move_site.span), "moved here"});
         }
@@ -5489,11 +5520,13 @@ class BorrowChecker {
                 (overwrite && length == path.fields.size())) {
                 continue;
             }
-            fail_moved(moved->certain ? "E0201" : "E0203",
-                       "field '" + field_name(local->type, moved->path) + "'" +
-                           (moved->certain ? " was moved" : " may have been moved") +
-                           (overwrite ? "; reinitialise the field as a whole" : ""),
-                       span, moved->span);
+            const auto message = "field '" + field_name(local->type, moved->path) + "'" +
+                                 (moved->certain ? " was moved" : " may have been moved") +
+                                 (overwrite ? "; reinitialise the field as a whole" : "");
+            if (!moved->certain) {
+                path_move(span, moved->span, message, true, overwrite);
+            }
+            fail_moved("E0201", message, span, moved->span);
         }
         if (overwrite) {
             return;

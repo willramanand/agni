@@ -14,6 +14,8 @@ inline constexpr Rule live_shared{"E0202", "proven", "borrow.exclusive-while-sha
 inline constexpr Rule live_exclusive{"E0202", "proven", "borrow.access-while-exclusive"};
 inline constexpr Rule possible_conflict{"E0202", "conservative", "borrow.possible-conflict"};
 inline constexpr Rule shared_source{"E0202", "proven", "borrow.exclusive-from-shared"};
+inline constexpr Rule path_move{"E0203", "proven", "move.incoming-path"};
+inline constexpr Rule path_field_move{"E0203", "proven", "move.field-incoming-path"};
 inline constexpr Rule consume_argument{"E0205", "proven", "move.consuming-argument"};
 inline constexpr Rule reborrow_identity{"E0902", "conservative", "borrow.reborrow-identity"};
 inline constexpr Rule returned_origin{"E0902", "conservative", "borrow.returned-origin"};

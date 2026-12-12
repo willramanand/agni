@@ -4868,6 +4868,30 @@ fn main(): i32 {
         self.assertEqual(data["status"] == "success", result.returncode == 0, data)
         return data
 
+    def test_structured_branch_move(self):
+        for place, param, rule, note in [
+            ("x", "x:own Item", "move.incoming-path", "moved here"),
+            ("p.a", "p:Pair", "move.field-incoming-path", "field moved here"),
+        ]:
+            with self.subTest(place=place):
+                body = f"fn f(c:bool,{param}){{if(c){{take(move {place});}}take(move {place});}}"
+                text = "module main; " + self.PARTIAL + body + " fn main(){}"
+                source = self.fixture(text)
+                old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+                self.assertEqual((old["code"], old["notes"], old["fixes"]), ("E0203", [], []))
+                self.assertNotIn("kind", old)
+                for command in ("check", "build"):
+                    d, = self.structured_report(command, source)["diagnostics"]
+                    self.assertEqual((d["code"], d["kind"], d["rule"]), ("E0203", "proven", rule))
+                    self.assertEqual(d["attempted"], {"operation": "use", "place": place})
+                    self.assertEqual(d["primary_span"]["start_byte"], text.rindex(place))
+                    self.assertEqual(d["related"], old["related"])
+                    self.assertEqual(d["origin"], [dict(role="move", **old["related"][0])])
+                    self.assertEqual(d["origin"][0]["message"], note)
+                    self.assertEqual(d["origin"][0]["span"]["start_byte"], text.index("move " + place))
+                    self.assertIn("every incoming path", d["notes"][0])
+                    self.assertEqual(d["fixes"], [])
+
     def test_consuming_argument_repair(self):
         for place, param in [("x", "x: own Item"), ("p.a", "p: Pair")]:
             with self.subTest(place=place):
