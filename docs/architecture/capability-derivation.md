@@ -97,8 +97,10 @@ is expected during migration. The self-test reverses a positive and a
 negative verdict, changes a message, removes a result and changes an
 input hash. Each must fail comparison.
 
-The Windows Release baseline at `1bdc8fd96` accepted 512 inputs and
-rejected 170. It covered 308 std roots, 344 test roots, two generated
+The baseline used the Windows Release compiler built from the original
+`cc33476b4` source. Only this design note had been added to the revision
+at capture. The compiler accepted 512 inputs and rejected 170. The run
+covered 308 std roots, 344 test roots, two generated
 entries importing the std modules for Windows x64 and Linux x64, and
 28 generated cases. All std checks passed. Test roots include deliberate
 errors and support files without their usual project context. The 28
