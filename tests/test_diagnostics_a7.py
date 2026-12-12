@@ -59,12 +59,14 @@ def location(span, root, *, related=False):
 
 def verify(d, expected, source):
     assert d["severity"] == "error" and d["code"] == expected["code"], d
-    # Only the reviewed p14 import has an edit validator. Reject other edits
-    # before counting their text as evidence for the explanation.
-    assert not d["fixes"] or expected.get("mechanical") is True, d
+    # Only p02 and p14 have edit validators. The ownership decision at p02
+    # always needs review, even when the edit is a single insertion.
+    assert not d["fixes"] or expected.get("mechanical") is True or expected.get("reviewed") == "discard-owner", d
     if "applicability" in expected:
         fix, = d["fixes"]
         assert fix["applicability"] == expected["applicability"], fix
+    if expected.get("reviewed") == "discard-owner":
+        discard_edit(d, source)
     assert location(d["primary_span"], source.parent)[:2] == (source.name, expected["line"]), d
     facts = " ".join([d["message"], *d["notes"], *(r["message"] for r in d["related"]),
                       *(e["replacement"] for f in d["fixes"] for e in f["edits"])])
@@ -88,6 +90,47 @@ def verify(d, expected, source):
         origins.append((item["role"], *location(item["span"], source.parent, related=True)))
     for role, name, line, token in expected.get("origin", []):
         assert any((r, f, n) == (role, name, line) and token in text for r, f, n, text in origins), d
+
+
+def discard_edit(d, source):
+    original = source.read_bytes()
+    fix, = d["fixes"]
+    edit, = fix["edits"]
+    assert fix["applicability"] == "requires_review", fix
+    assert Path(edit["file"]).resolve() == source, edit
+    assert edit["original_sha256"] == hashlib.sha256(original).hexdigest(), edit
+    at = original.index(b"discard s;") + len(b"discard ")
+    assert edit["start_byte"] == edit["end_byte"] == d["primary_span"]["start_byte"] == at, edit
+    assert edit["replacement"] == "move ", edit
+    return original[:at] + edit["replacement"].encode() + original[at:]
+
+
+def verify_discard(compiler, source, cache, d, baseline):
+    fix, = d["fixes"]
+    edit, = fix["edits"]
+    for bad in [dict(fix, applicability="machine_applicable"),
+                dict(fix, edits=[dict(edit, file=str(source.parent / "other.cx"))]),
+                dict(fix, edits=[dict(edit, original_sha256="0" * 64)]),
+                dict(fix, edits=[dict(edit, start_byte=0, end_byte=0)]),
+                dict(fix, edits=[dict(edit, replacement="&")])]:
+        try:
+            verify(dict(d, fixes=[bad]), baseline, source)
+        except AssertionError:
+            continue
+        raise AssertionError("p02 accepted an invalid discard edit")
+    original = source.read_bytes()
+    try:
+        repaired = discard_edit(d, source)
+        source.write_bytes(repaired)
+        report = run(compiler, "check", source, cache)
+        assert [item["code"] for item in report["diagnostics"]] == ["E0203"], report
+        # The second diagnostic requires a separate control-flow decision.
+        first = b"consume(move s);"
+        source.write_bytes(repaired.replace(first, first + b" return;", 1))
+        report = run(compiler, "check", source, cache)
+        assert report["status"] == "success", report
+    finally:
+        source.write_bytes(original)
 
 
 def verify_import(compiler, source, cache, fixes):
@@ -193,6 +236,8 @@ def main():
             assert len(check["diagnostics"]) == len(expected[probe]), (probe, check)
             for diagnostic, baseline in zip(check["diagnostics"], expected[probe]):
                 verify(diagnostic, baseline, source)
+                if baseline.get("reviewed") == "discard-owner":
+                    verify_discard(compiler, source, cache, diagnostic, baseline)
                 if probe == "p03":
                     reject_unsolicited_contract_edit(diagnostic, baseline, source)
                 if probe == "p04":

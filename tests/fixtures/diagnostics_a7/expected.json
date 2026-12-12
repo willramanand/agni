@@ -5,7 +5,10 @@
     "origin": [["loan", "p01_conflict.cx", 18, "w.chunks"]]
   }],
   "p02": [{
-    "code": "E0205", "kind": "proven", "line": 7, "terms": ["move"]
+    "code": "E0205", "kind": "proven", "line": 7, "terms": ["discard", "move", "lifetime"],
+    "rule": "move.discard-owner", "operation": "discard", "place": "s",
+    "origin": [["declaration", "p02_use_after_move.cx", 6, "s"]],
+    "reviewed": "discard-owner", "applicability": "requires_review"
   }, {
     "code": "E0203", "kind": "conservative", "line": 16, "terms": ["path", "move"],
     "rule": "move.incoming-path", "operation": "use", "place": "s",
@@ -22,7 +25,9 @@
     "origin": [["contract", "p04_generic_cap.cx", 6, "T"], ["field", "stdlib/std/cell.cx", 13, "inner"]]
   }],
   "p05": [{
-    "code": "E0213", "kind": "proven", "line": 13, "terms": ["wrap", "borrow", "ref T"]
+    "code": "E0213", "kind": "proven", "line": 13, "terms": ["wrap", "borrow", "ref T", "ref struct", "owned data"],
+    "rule": "generic.borrowed-call", "operation": "call",
+    "origin": [["contract", "p05_borrowed_generic.cx", 7, "T"], ["argument", "p05_borrowed_generic.cx", 13, "&x"]]
   }],
   "p06": [{
     "code": "E0202", "kind": "proven", "line": 7, "terms": ["shared", "whole receiver"],
@@ -68,7 +73,9 @@
     "mechanical": true, "applicability": "requires_review"
   }],
   "p17": [{
-    "code": "E0212", "kind": "proven", "line": 3, "terms": ["borrow", "from"]
+    "code": "E0212", "kind": "proven", "line": 3, "terms": ["borrow", "from a, b", "while the result is live"],
+    "rule": "borrow.ambiguous-result", "operation": "declare-result",
+    "origin": [["direct-input", "p17_multi_origin.cx", 3, "a"], ["direct-input", "p17_multi_origin.cx", 3, "b"]]
   }],
   "p18": [{
     "code": "E0901", "kind": "unsupported", "line": 3, "terms": ["lib::inner", "pub import"]
