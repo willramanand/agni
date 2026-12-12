@@ -3779,14 +3779,19 @@ class BorrowChecker {
             // checker's static_text_result) may only carry static-text loans.
             for (const auto& reference : value.references.check()) {
                 if (!static_text_root(loans.at(static_cast<size_t>(reference.loan)).path.root)) {
+                    const bool certain = certain_reference(value, reference);
                     diagnostic_rules::fail(
-                        source, diagnostic_rules::borrow_nonstatic_result, span,
+                        source,
+                        certain ? diagnostic_rules::borrow_nonstatic_result
+                                : diagnostic_rules::possible_return_source,
+                        span,
                         "a returned borrow with no borrowed input may only hold static "
                         "text; add a borrowed input",
                         "return",
                         "Borrow from an input that outlives the call or return static text.", {},
                         {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
-                          "the borrowed value originates here"},
+                          certain ? "the borrowed value originates here"
+                                  : "the returned value may borrow from here"},
                          {"contract", function.span, "this function has no borrowed input"}});
                 }
             }
@@ -3825,17 +3830,23 @@ class BorrowChecker {
                 !more_source_root(root)) {
                 const bool receiver_default = function.receiver && *function.borrow_source == 0 &&
                                               function.borrow_from.empty();
+                // A union of loans at a join loses correlations between branches.
+                // A candidate outside the contract need not reach this return.
+                const bool certain = certain_reference(value, reference);
                 auto diagnostic = diagnostic_rules::error(
                     source,
-                    receiver_default ? diagnostic_rules::borrow_return_receiver
-                                     : diagnostic_rules::borrow_return_input,
+                    !certain           ? diagnostic_rules::possible_return_source
+                    : receiver_default ? diagnostic_rules::borrow_return_receiver
+                                       : diagnostic_rules::borrow_return_input,
                     span, "returned reference must borrow from input '" + name + "'", "return",
-                    receiver_default ? "A method result borrows from self by default. Return a "
-                                       "view of self or declare the intended input with `from`."
-                                     : "Return a view of an allowed input or review the result's "
-                                       "source contract.");
+                    !certain ? "The compiler cannot rule out another source. Return the allowed "
+                               "input directly on each branch."
+                    : receiver_default ? "A method result borrows from self by default. Return a "
+                                         "view of self or declare the intended input with `from`."
+                                       : "Return a view of an allowed input or review the result's "
+                                         "source contract.");
                 auto& facts = *diagnostic.facts;
-                if (root.is_parameter()) {
+                if (certain && root.is_parameter()) {
                     for (const auto& input : function.parameters) {
                         if (input.symbol == root.symbol() && valid_identifier(input.name)) {
                             facts.place = input.name;
@@ -3843,8 +3854,9 @@ class BorrowChecker {
                         }
                     }
                 }
-                facts.origin.push_back(
-                    {"loan", source.locate(loan.span), "the returned value borrows from here"});
+                facts.origin.push_back({"loan", source.locate(loan.span),
+                                        certain ? "the returned value borrows from here"
+                                                : "the returned value may borrow from here"});
                 facts.origin.push_back({"contract", source.locate(parameter.span),
                                         receiver_default
                                             ? "self is the default source of the returned borrow"

@@ -20857,7 +20857,7 @@ class Checker {
                     s, diagnostic_rules::storage_boxed_ref_struct, e->span,
                     "a ref struct cannot be placed in owned storage (`new`)", "allocate",
                     "Store an owned value and borrow it locally when needed.", {},
-                    {{"declaration", e->args[0]->span, "this value carries a borrow"}});
+                    {{"expression", e->args[0]->span, "this value carries a borrow"}});
             }
             // DF.4a (D-C319): an owner drops its payload, so a linear one could only leak.
             if (e->args[0]->type.contains_linear()) {

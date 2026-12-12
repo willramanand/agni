@@ -16,8 +16,8 @@ inline constexpr Rule live_shared{"E0202", "proven", "borrow.exclusive-while-sha
 inline constexpr Rule live_exclusive{"E0202", "proven", "borrow.access-while-exclusive"};
 inline constexpr Rule possible_conflict{"E0202", "conservative", "borrow.possible-conflict"};
 inline constexpr Rule shared_source{"E0202", "proven", "borrow.exclusive-from-shared"};
-inline constexpr Rule path_move{"E0203", "proven", "move.incoming-path"};
-inline constexpr Rule path_field_move{"E0203", "proven", "move.field-incoming-path"};
+inline constexpr Rule path_move{"E0203", "conservative", "move.incoming-path"};
+inline constexpr Rule path_field_move{"E0203", "conservative", "move.field-incoming-path"};
 inline constexpr Rule consume_argument{"E0205", "proven", "move.consuming-argument"};
 inline constexpr Rule borrow_transfer_capture{"E0204", "proven", "borrow.transfer-capture"};
 inline constexpr Rule storage_owned_ref_struct{"E0207", "proven", "storage.owned-ref-struct"};
@@ -60,6 +60,8 @@ inline constexpr Rule borrow_indirect_store{"E0204", "proven", "borrow.indirect-
 inline constexpr Rule borrow_store_argument{"E0204", "conservative", "borrow.store-argument"};
 inline constexpr Rule borrow_nonstatic_result{"E0204", "proven", "borrow.nonstatic-result"};
 inline constexpr Rule borrow_return_input{"E0204", "proven", "borrow.return-input"};
+inline constexpr Rule possible_return_source{"E0204", "conservative",
+                                             "borrow.possible-return-source"};
 inline constexpr Rule borrow_split_result{"E0204", "proven", "borrow.split-result"};
 inline constexpr Rule borrow_storage_escape{"E0204", "proven", "borrow.storage-escape"};
 inline constexpr Rule borrow_temporary_receiver{"E0204", "proven", "borrow.temporary-receiver"};
@@ -74,6 +76,20 @@ inline constexpr Rule carried_origin{"E0902", "conservative", "borrow.carried-or
 inline constexpr Rule dereference_origin{"E0902", "conservative", "borrow.dereference-origin"};
 inline constexpr Rule place_origin{"E0902", "conservative", "borrow.place-origin"};
 inline constexpr Rule reference_liveness{"E0902", "conservative", "borrow.reference-liveness"};
+
+// A move at a join can be on an infeasible path. Keep the legacy wording
+// for text and 1.1, but state only the availability check in structured views.
+inline std::string_view display_message(const Diagnostic& diagnostic, bool structured) {
+    if (structured && diagnostic.facts) {
+        if (diagnostic.facts->rule == path_move.name) {
+            return "cannot establish that the value is available on every incoming path";
+        }
+        if (diagnostic.facts->rule == path_field_move.name) {
+            return "cannot establish that the field is available on every incoming path";
+        }
+    }
+    return diagnostic.message;
+}
 
 inline Diagnostic error(const Source& source, Rule rule, Span span, std::string message,
                         std::string operation, std::string note) {

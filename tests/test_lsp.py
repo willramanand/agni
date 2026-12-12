@@ -5213,6 +5213,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             (head+'struct S{x:i32;} fn S.get(self:&S,other:&i32):&i32{return other;} fn main(){}',
              'E0204',[('the returned value borrows from here','other'),
                       ('self is the default source of the returned borrow','self')]),
+            (head+'fn f(c:bool,first:&i32,other:&i32):&i32 from first{var v=first;if(c){v=other;}'
+                  'if(c){return first;}return v;} fn main(){}',
+             'E0204',[('the returned value may borrow from here','other'),
+                      ('the result may borrow from this input','first')]),
             (head+'fn main(){let n=1;let f:own Fn():i32=new fn():i32=>n;}',
              'E0207',[("this closure borrows 'n'",'fn():i32=>n')]),
             (self.OWNER_HEAD+'fn f(c:bool,x:own Item):i32{if(c){discard take(move x);}return take(move x);}\nfn main(){}',
@@ -5233,6 +5237,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 else:
                     found=self.recheck(client,main,text,version)
                 self.assertEqual([d['code'] for d in found],[code])
+                if code=='E0203':
+                    self.assertIn('available on every incoming path',found[0]['message'])
                 related=found[0]['relatedInformation']
                 self.assertEqual([r['message'] for r in related],[msg for msg,_ in expected])
                 for item,(_,token) in zip(related,expected):

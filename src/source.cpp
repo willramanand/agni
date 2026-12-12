@@ -2,6 +2,7 @@
 #include "crux.hpp"
 #include "diagnostic_related.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
 #include "hash.hpp"
 #include "process_tuning.hpp"
 #include "progress.hpp"
@@ -873,7 +874,8 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
         auto [line, col] = location.start;
         auto [endline, endcol] = location.end;
         out << (i ? "," : "") << "{\"code\":" << json_string(d.code) << ",\"severity\":\""
-            << all[i].second << "\",\"message\":" << json_string(user_text(d.message))
+            << all[i].second << "\",\"message\":"
+            << json_string(user_text(diagnostic_rules::display_message(d, structured)))
             << ",\"primary_span\":{\"file\":" << json_string(location.file)
             << ",\"start_byte\":" << d.span.start << ",\"end_byte\":" << d.span.end
             << ",\"start_line\":" << line << ",\"start_column\":" << col

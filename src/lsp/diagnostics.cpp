@@ -1,6 +1,7 @@
 // Diagnostics: compiler diagnostics as LSP publishDiagnostics.
 #include "../diagnostic_index.hpp"
 #include "../diagnostic_related.hpp"
+#include "../diagnostic_rules.hpp"
 #include "server.hpp"
 
 namespace crux::lsp {
@@ -110,7 +111,9 @@ Json Server::diagnostics(const Analysis& analysis) const {
     for (const auto& diagnostic : source.diagnostics) {
         const auto where = diagnostic.location.value_or(source.locate(diagnostic.span));
         auto item = Json::object();
-        auto message = user_text(diagnostic.message); // D237: no package identities
+        const auto summary =
+            user_text(diagnostic_rules::display_message(diagnostic, origin_locations));
+        auto message = summary; // D237: no package identities
         auto related = Json::array();
         if (where.file == source.path || path_key(where.file) == path_key(source.path)) {
             item.set("range", lines.range(diagnostic.span, utf8));
@@ -131,7 +134,7 @@ Json Server::diagnostics(const Analysis& analysis) const {
             }
             related.push(Json::object()
                              .set("location", location(analysis, where, &indices))
-                             .set("message", Json::string(user_text(diagnostic.message))));
+                             .set("message", Json::string(summary)));
         }
         for_each_related(diagnostic, origin_locations,
                          [&](const Location& at, const std::string& note) {

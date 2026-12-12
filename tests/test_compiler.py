@@ -4882,7 +4882,8 @@ fn main(): i32 {
                 self.assertNotIn("kind", old)
                 for command in ("check", "build"):
                     d, = self.structured_report(command, source)["diagnostics"]
-                    self.assertEqual((d["code"], d["kind"], d["rule"]), ("E0203", "proven", rule))
+                    self.assertEqual((d["code"], d["kind"], d["rule"]), ("E0203", "conservative", rule))
+                    self.assertIn("available on every incoming path", d["message"])
                     self.assertEqual(d["attempted"], {"operation": "use", "place": place})
                     self.assertEqual(d["primary_span"]["start_byte"], text.rindex(place))
                     self.assertEqual(d["related"], old["related"])
@@ -4891,6 +4892,36 @@ fn main(): i32 {
                     self.assertEqual(d["origin"][0]["span"]["start_byte"], text.index("move " + place))
                     self.assertIn("every incoming path", d["notes"][0])
                     self.assertEqual(d["fixes"], [])
+
+    def test_correlated_ownership_origins(self):
+        # The second test of c excludes the path that moved x or copied b.
+        # The checker joins both paths and cannot prove that correlation.
+        body = "fn f(c:bool,a:&i32,b:&i32):&i32 from a{var v=a;if(c){v=b;}if(c){return a;}return v;}"
+        text = "module main; " + body + " fn main(){}"
+        source = self.fixture(text)
+        old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+        self.assertEqual((old["message"], old["related"]), ("returned reference must borrow from input 'a'", []))
+        for command in ("check", "build"):
+            d, = self.structured_report(command, source)["diagnostics"]
+            self.assertEqual((d["code"], d["kind"], d["rule"]),
+                             ("E0204", "conservative", "borrow.possible-return-source"))
+            self.assertEqual(d["attempted"], {"operation": "return"})
+            loan, contract = d["origin"]
+            self.assertEqual((loan["role"], loan["span"]["start_byte"]), ("loan", text.index("b:&")))
+            self.assertEqual(loan["message"], "the returned value may borrow from here")
+            self.assertEqual(d["related"][0]["message"], loan["message"])
+            self.assertEqual((contract["role"], contract["span"]["start_byte"]), ("contract", text.index("a:&")))
+            self.assertEqual(d["fixes"], [])
+        for place, param, legacy in [("x", "x:own Item", "place was moved"),
+                                     ("p.a", "p:Pair", "field 'a' may have been moved")]:
+            body = f"fn f(c:bool,{param}){{if(c){{take(move {place});}}if(c){{return;}}take(move {place});}}"
+            source = self.fixture("module main; " + self.PARTIAL + body + " fn main(){}")
+            old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+            self.assertEqual(old["message"], legacy)
+            d, = self.structured_report("check", source)["diagnostics"]
+            self.assertEqual((d["code"], d["kind"]), ("E0203", "conservative"))
+            self.assertIn("available on every incoming path", d["message"])
+            self.assertEqual(d["attempted"]["place"], place)
 
     def test_structured_return_and_escape(self):
         cases = [
@@ -4936,6 +4967,8 @@ fn main(): i32 {
              [("declaration", "A{v:V}")], "ref enum"),
             (view + "fn f(o:own V){} fn main(){}", "E0207", "owned-ref-struct", "declare-owner", None,
              [], "owned value"),
+            (view + "fn main(){let n=1;let x=new V{p:&n};}", "E0207", "boxed-ref-struct", "allocate", None,
+             [("expression", "new V{p:&n}")], "owned value"),
             ("ref struct V{p:&V;} fn main(){}", "E0207", "self-reference", "declare-field", "V.p",
              [("declaration", "ref struct V{p:&V;}")], "underlying data"),
             (view + "ref struct S{v:&V;} fn main(){}", "E0207", "ref-struct-reference", "declare-field", "S.v",
