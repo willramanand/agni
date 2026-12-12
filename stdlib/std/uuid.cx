@@ -2,8 +2,9 @@
 /// (hyphenated, simple, braced, and `urn:uuid:`), formatting, ordering, hashing, and
 /// generation of random (`v4`) and monotonic timestamp-ordered (`v7`) UUIDs.
 ///
-/// Layer: os (uses `std::random::os` and `std::time::system` only in `v4()` / `v7()`; reachability
-/// ensures programs using only parsing, formatting, or `_with` / `_at` do not link OS RNG).
+/// `v4()` and `v7()` use OS randomness. `v7()` also reads the system clock.
+/// `v4_with()` and `v7_at()` take a caller-provided generator. A debug build can
+/// still link the OS random number generator even when it only uses `Uuid.nil()`.
 module std::uuid;
 
 import std::atomic::Atomic;
