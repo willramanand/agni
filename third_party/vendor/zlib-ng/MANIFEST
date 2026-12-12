@@ -1,4 +1,4 @@
-# zlib-ng pin (docs/architecture/vendored-c.md). Source = upstream GitHub release tag tarball,
+# zlib-ng pin (docs/history.md#vendored-c). Source = upstream GitHub release tag tarball,
 # fetched into the content-addressed cache by `scripts/vendor_c.py fetch zlib-ng`, never committed.
 name = zlib-ng
 version = 2.2.4

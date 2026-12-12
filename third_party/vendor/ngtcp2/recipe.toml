@@ -1,4 +1,4 @@
-# ngtcp2 1.26.0 recipe (vortex-net-crypto.md NC.6): lib/ + crypto/shared.c + crypto/boringssl/boringssl.c,
+# ngtcp2 1.26.0 recipe (docs/history.md#vortex-net-crypto NC.6): lib/ + crypto/shared.c + crypto/boringssl/boringssl.c,
 # built against the prefixed AWS-LC headers (`deps = ["aws-lc"]`). Static, no config.h.
 std = "c11"
 deps = ["aws-lc"]

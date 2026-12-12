@@ -1,4 +1,4 @@
-# nghttp2 pin (docs/architecture/vendored-c.md step 5). Source = upstream GitHub release tarball,
+# nghttp2 pin (docs/history.md#vendored-c step 5). Source = upstream GitHub release tarball,
 # fetched into the content-addressed cache by `scripts/vendor_c.py fetch nghttp2`, never committed.
 # Only lib/ is compiled (no apps, no C++ asio, no python bindings).
 name = nghttp2

@@ -1,4 +1,4 @@
-# curl pin (docs/architecture/vendored-c.md step 5). Source = upstream GitHub release tarball,
+# curl pin (docs/history.md#vendored-c step 5). Source = upstream GitHub release tarball,
 # fetched into the content-addressed cache by `scripts/vendor_c.py fetch curl`, never committed.
 # Only lib/ is compiled (no curl tool, no tests, no docs).
 name = curl

@@ -1,4 +1,4 @@
-# Pinned BLAKE3 1.8.7 (docs/architecture/vortex-net-crypto.md NC.3, matching third_party/blake3/MANIFEST).
+# Pinned BLAKE3 1.8.7 (docs/history.md#vortex-net-crypto NC.3, matching third_party/blake3/MANIFEST).
 name = blake3
 version = 1.8.7
 url = https://github.com/BLAKE3-team/BLAKE3/archive/refs/tags/1.8.7.tar.gz

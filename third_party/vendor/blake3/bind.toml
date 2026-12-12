@@ -1,4 +1,4 @@
-# Allow-list for `scripts/gen_vendor_bindings.py` (docs/architecture/vortex-net-crypto.md NC.3).
+# Allow-list for `scripts/gen_vendor_bindings.py` (docs/history.md#vortex-net-crypto NC.3).
 module = "std::sys::vendor::blake3"
 out = "stdlib/std/sys/vendor/blake3.cx"
 headers = ["blake3.h"]

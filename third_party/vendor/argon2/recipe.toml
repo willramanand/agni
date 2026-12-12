@@ -1,4 +1,4 @@
-# phc-winner-argon2 20190702 recipe (docs/architecture/vortex-net-crypto.md NC.4).
+# phc-winner-argon2 20190702 recipe (docs/history.md#vortex-net-crypto NC.4).
 std = "c11"
 extract_paths = ["LICENSE", "include", "src"]
 sources = [

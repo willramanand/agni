@@ -1,4 +1,4 @@
-# Allow-list for `scripts/gen_vendor_bindings.py` (docs/architecture/vortex-net-crypto.md NC.6).
+# Allow-list for `scripts/gen_vendor_bindings.py` (docs/history.md#vortex-net-crypto NC.6).
 module = "std::sys::vendor::ngtcp2"
 out = "stdlib/std/sys/vendor/ngtcp2.cx"
 defines = [

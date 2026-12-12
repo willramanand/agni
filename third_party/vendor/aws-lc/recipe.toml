@@ -1,4 +1,4 @@
-# AWS-LC 5.12.0 recipe (vendored-c.md step 4, slice 1): libcrypto only, C, non-FIPS, portable C path.
+# AWS-LC 5.12.0 recipe (docs/history.md#vendored-c step 4, slice 1): libcrypto only, C, non-FIPS, portable C path.
 # Sources = upstream crypto/CMakeLists.txt crypto_objects (C list) + generated-src/err_data.c +
 # crypto/fipsmodule non-FIPS module (bcm.c, fips_shared_support.c, cpucap/cpucap.c); upstream CMake,
 # Go and Perl never run. Asm (slice 3b, D-C25): upstream pre-generated perlasm output from the tarball

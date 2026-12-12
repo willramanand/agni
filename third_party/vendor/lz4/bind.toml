@@ -1,4 +1,4 @@
-# Allow-list for `scripts/gen_vendor_bindings.py` (docs/architecture/vortex-net-crypto.md NC.1).
+# Allow-list for `scripts/gen_vendor_bindings.py` (docs/history.md#vortex-net-crypto NC.1).
 module = "std::sys::vendor::lz4"
 out = "stdlib/std/sys/vendor/lz4.cx"
 headers = ["lz4.h", "lz4hc.h", "lz4frame.h"]

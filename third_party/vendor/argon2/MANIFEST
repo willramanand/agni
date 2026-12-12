@@ -1,4 +1,4 @@
-# Pinned phc-winner-argon2 20190702 (docs/architecture/vortex-net-crypto.md NC.4).
+# Pinned phc-winner-argon2 20190702 (docs/history.md#vortex-net-crypto NC.4).
 name = argon2
 version = 2019.07.02
 url = https://github.com/P-H-C/phc-winner-argon2/archive/refs/tags/20190702.tar.gz

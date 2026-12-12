@@ -1,4 +1,4 @@
-# AWS-LC pin (docs/architecture/vendored-c.md step 4). Source = upstream GitHub release tag tarball,
+# AWS-LC pin (docs/history.md#vendored-c step 4). Source = upstream GitHub release tag tarball,
 # fetched into the content-addressed cache by `scripts/vendor_c.py fetch aws-lc`, never committed.
 # Tarball ~148 MB (test vectors + third_party), ~318 MB / ~11k members unpacked.
 name = aws-lc

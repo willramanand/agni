@@ -1,4 +1,4 @@
-# ngtcp2 pin (docs/architecture/vortex-net-crypto.md NC.6). Source = upstream GitHub release tarball,
+# ngtcp2 pin (docs/history.md#vortex-net-crypto NC.6). Source = upstream GitHub release tarball,
 # fetched into the content-addressed cache by `scripts/vendor_c.py fetch ngtcp2`, never committed.
 # Compiles lib/ + crypto/shared.c + crypto/boringssl/boringssl.c against prefixed AWS-LC headers.
 name = ngtcp2

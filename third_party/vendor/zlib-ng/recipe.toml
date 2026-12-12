@@ -1,4 +1,4 @@
-# zlib-ng 2.2.4 recipe (vendored-c.md step 1). Native zng_ API (ZLIB_COMPAT off), no gzFile API
+# zlib-ng 2.2.4 recipe (docs/history.md#vendored-c step 1). Native zng_ API (ZLIB_COMPAT off), no gzFile API
 # (WITH_GZFILEOP off), portable C path only: no SIMD, no runtime CPU detection (D-C10).
 # Sources = upstream CMakeLists ZLIB_SRCS minus cpu_features.c; upstream CMake / configure never run.
 std = "c11"

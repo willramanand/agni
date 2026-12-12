@@ -1,4 +1,4 @@
-# Pinned zstd 1.5.7 (docs/architecture/vortex-net-crypto.md NC.2).
+# Pinned zstd 1.5.7 (docs/history.md#vortex-net-crypto NC.2).
 name = zstd
 version = 1.5.7
 url = https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz

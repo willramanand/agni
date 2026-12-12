@@ -27,13 +27,17 @@ ID = re.compile(rf"(?<!LD-)(?<!U\+)(?<!\\u\{{)\b({TOKEN})\b"
                 rf"(?:\s*(?:[-–—]|\.\.)\s*({TOKEN}|[1-9][0-9]*)\b)?")
 JSON_PROSE = re.compile(r'"(?:_?comment|source|method|what|reason|description)"\s*:\s*"((?:[^"\\]|\\.)*)"')
 SOURCES = {
-    ".c", ".cpp", ".cx", ".h", ".hpp", ".inc", ".def", ".rs", ".go",
+    ".c", ".cc", ".cpp", ".cx", ".h", ".hpp", ".inc", ".def", ".rs", ".go",
     ".cmake", ".py", ".ps1", ".sh", ".toml", ".js", ".ts", ".mjs", ".md",
-    ".json", ".scm",
+    ".json", ".scm", ".natvis",
 }
 
 
 def sources(root):
+    # Locally authored recipes are separate from imported dependency sources.
+    for pattern in ("*/MANIFEST", "*/recipe.toml", "*/bind.toml"):
+        for path in (root / "third_party" / "vendor").glob(pattern):
+            yield path.relative_to(root).as_posix()
     for directory, subdirs, files in os.walk(root):
         relative = Path(directory).relative_to(root)
         subdirs[:] = [

@@ -1,4 +1,4 @@
-# Allow-list for `scripts/gen_vendor_bindings.py` (docs/architecture/vortex-net-crypto.md NC.2).
+# Allow-list for `scripts/gen_vendor_bindings.py` (docs/history.md#vortex-net-crypto NC.2).
 module = "std::sys::vendor::zstd"
 out = "stdlib/std/sys/vendor/zstd.cx"
 headers = ["zstd.h", "zdict.h", "zstd_errors.h"]

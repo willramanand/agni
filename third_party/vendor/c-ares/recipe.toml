@@ -1,4 +1,4 @@
-# c-ares 1.34.5 recipe (vendored-c.md step 5): upstream src/lib/Makefile.inc CSOURCES, static
+# c-ares 1.34.5 recipe (docs/history.md#vendored-c step 5): upstream src/lib/Makefile.inc CSOURCES, static
 # (CARES_STATICLIB), library-internal (CARES_BUILDING_LIBRARY). Windows: HAVE_CONFIG_H unset ->
 # ares_setup.h takes upstream's shipped config-win32.h; shipped include/ares_build.h picks the
 # socklen type per compiler. Linux uses explicit feature definitions below.

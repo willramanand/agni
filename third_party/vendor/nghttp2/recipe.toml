@@ -1,4 +1,4 @@
-# nghttp2 1.66.0 recipe (vendored-c.md step 5): lib/ only (upstream lib/CMakeLists.txt NGHTTP2_SOURCES),
+# nghttp2 1.66.0 recipe (docs/history.md#vendored-c step 5): lib/ only (upstream lib/CMakeLists.txt NGHTTP2_SOURCES),
 # static (NGHTTP2_STATICLIB: no dllimport), no config.h (HAVE_CONFIG_H unset; the few host checks lib/
 # reads are defines below). Upstream CMake / configure never run.
 std = "c11"

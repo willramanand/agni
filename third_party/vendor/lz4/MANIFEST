@@ -1,4 +1,4 @@
-# Pinned LZ4 1.10.0 (docs/architecture/vortex-net-crypto.md NC.1).
+# Pinned LZ4 1.10.0 (docs/history.md#vortex-net-crypto NC.1).
 name = lz4
 version = 1.10.0
 url = https://github.com/lz4/lz4/archive/refs/tags/v1.10.0.tar.gz

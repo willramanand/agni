@@ -1,4 +1,4 @@
-# curl 8.14.1 recipe (vendored-c.md step 5 slice 2): libcurl only (upstream lib/Makefile.inc
+# curl 8.14.1 recipe (docs/history.md#vendored-c step 5 slice 2): libcurl only (upstream lib/Makefile.inc
 # LIB_CURLX + LIB_VAUTH + LIB_VTLS + LIB_CFILES; no vquic / vssh), static, HTTP + HTTPS only (D-C26:
 # every other protocol CURL_DISABLE_*, their files compile empty). TLS = curl's OpenSSL backend
 # against the prefixed AWS-LC headers, HTTP/2 = nghttp2, resolver = c-ares (deps: built first into

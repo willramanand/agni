@@ -78,6 +78,12 @@ class RationaleTest(unittest.TestCase):
         self.check(*(f"unresolved decision {name}" for name in
                      ("D-CI1-1", "D-R5c.10", "D-GX.85", "D-TR-1", "D-C227", "D-P2.34")))
 
+    def test_local_vendor_inputs(self):
+        self.write("third_party/vendor/library/upstream.h", "// D-C10")
+        self.check()
+        self.write("third_party/vendor/library/recipe.toml", "# D-C10")
+        self.check("recipe.toml:1: unresolved decision D-C10")
+
     def test_project_range(self):
         records = "".join(ROW.replace("D1088", name) + NOTE for name in ("D-C352", "D-C354"))
         self.write("docs/ledger.md", records)
