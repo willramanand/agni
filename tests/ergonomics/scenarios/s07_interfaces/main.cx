@@ -40,7 +40,7 @@ fn total_static<T: Shape>(xs: Slice<T>): f32 {
 fn total_dyn(xs: Slice<&Shape>): f32 {
     var t: f32 = 0.0;
     for (x in xs) {
-        t += (*x).area(); // `x: &&Shape`: no auto-deref through two levels (E0102 "Shape has no methods")
+        t += (*x).area(); // Original workaround for E0102 on `x: &&Shape`. The direct `x.area()` now works too.
     }
     return t;
 }
