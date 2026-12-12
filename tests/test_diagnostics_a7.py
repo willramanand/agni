@@ -50,6 +50,9 @@ def location(span, root):
 
 def verify(d, expected, source):
     assert d["severity"] == "error" and d["code"] == expected["code"], d
+    # Only the reviewed p14 import has an edit validator. Reject other edits
+    # before counting their text as evidence for the explanation.
+    assert not d["fixes"] or expected.get("mechanical") is True, d
     assert location(d["primary_span"], source.parent)[:2] == (source.name, expected["line"]), d
     facts = " ".join([d["message"], *d["notes"], *(r["message"] for r in d["related"]),
                       *(e["replacement"] for f in d["fixes"] for e in f["edits"])])
@@ -90,6 +93,20 @@ def verify_import(compiler, source, cache, fixes):
             assert report["status"] == "success", report
     finally:
         source.write_bytes(original)
+
+
+def reject_unsolicited_contract_edit(diagnostic, baseline, source):
+    # A schema-valid fix can still be stale, outside the source, and unsafe to apply.
+    edit = dict(file=str(source), original_sha256="0" * 64, start_byte=9999,
+                end_byte=9999, replacement=" from other")
+    fix = dict(title="Change source contract", applicability="machine_applicable", edits=[edit])
+    broken = dict(diagnostic, fixes=[fix])
+    validate(broken, SCHEMA["$defs"]["diagnostic"], SCHEMA)
+    try:
+        verify(broken, baseline, source)
+    except AssertionError:
+        return
+    raise AssertionError("p03 accepted an unsolicited automatic contract edit")
 
 
 def reviewed_scores():
@@ -139,6 +156,8 @@ def main():
             assert len(check["diagnostics"]) == len(expected[probe]), (probe, check)
             for diagnostic, baseline in zip(check["diagnostics"], expected[probe]):
                 verify(diagnostic, baseline, source)
+                if probe == "p03":
+                    reject_unsolicited_contract_edit(diagnostic, baseline, source)
                 score = scores.pop((probe, diagnostic["code"]))
                 gaps = []
                 if score < 8:
