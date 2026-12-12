@@ -3858,7 +3858,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         for path,kind in ((app,[]),(library,['--lib'])):
             subprocess.run([str(TOOL),'new',str(path),*kind],check=True,capture_output=True,timeout=60*SCALE)
         subprocess.run([str(TOOL),'add','shared','--path',str(library),'--manifest-path',
-                        str(app/'crux.toml'),'--offline'],check=True,capture_output=True,timeout=60*SCALE)
+                        str(app/('clynx.toml' if (app/'clynx.toml').is_file() else 'crux.toml')),
+                        '--offline'],check=True,capture_output=True,timeout=60*SCALE)
         files={
             library/'src/lib.cx':'module lib;\n\npub fn answer(): i32 {\n    return helper();\n}\n'
                                  'fn helper(): i32 {\n    return 42;\n}\n',
