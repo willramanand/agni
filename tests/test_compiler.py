@@ -4944,6 +4944,39 @@ fn main(): i32 {
                 source.write_bytes(fixed)
                 self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
 
+    def test_reviewed_result_precedence(self):
+        head = ("module main; enum Err {bad} fn work():i32 fails Err {return ok(1);} "
+                "fn maybe():Result<i32,Err>? {return null;} fn main(){}\r\n")
+        for params, expr, group in [
+            ("x:Result<i32,Err>?", "x??work()", True),
+            ("x:Result<i32,Err>?", "(x??work())", False),
+            ("", "(maybe()) ?? maybe() ?? work()", True),
+            ("b:i32", "maybe() ?? (if (b==0) {work()} else {work()})", True),
+            ("b:i32", "(if (b==0) {maybe()??work()} else {work()})", False),
+            ("b:i32", "match b {0 => maybe()??work(), _ => work(),}", False),
+            ("b:i32", "match b {0 => maybe(), _ => maybe(),} ?? work()", True),
+        ]:
+            with self.subTest(expr=expr):
+                prefix = head + "fn run(" + params + "):i32 fails Err { /* 😀 */ "
+                tail = " /* keep */; return ok(0);}\r\n"
+                original = (prefix + expr + tail).encode()
+                source = self.fixture(original)
+                for command in ("check", "build"):
+                    d, = self.structured_report(command, source)["diagnostics"]
+                    self.assertEqual(d["code"], "E0301")
+                    propagate, discard = d["fixes"]
+                    for fix, expected in [(propagate, "try (" + expr + ")" if group else "try " + expr),
+                                          (discard, "discard " + expr)]:
+                        self.assertEqual(fix["applicability"], "requires_review")
+                        fixed = original
+                        for edit in reversed(fix["edits"]):
+                            self.assertEqual(edit["original_sha256"], hashlib.sha256(original).hexdigest())
+                            fixed = fixed[:edit["start_byte"]] + edit["replacement"].encode() + fixed[edit["end_byte"]:]
+                        self.assertEqual(fixed, (prefix + expected + tail).encode())
+                        source.write_bytes(fixed)
+                        self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+                        source.write_bytes(original)
+
     def test_reviewed_result_guards(self):
         head = ("module main; enum Err { bad } enum Other { bad } "
                 "enum Wrap { cause wraps Err } enum Chain { nested wraps Wrap } "

@@ -55,7 +55,11 @@ as an unused binding. It offers `try` when the enclosing function accepts
 the error directly or through one `wraps` variant and the success value
 can be ignored. It withholds `discard` for a value with a linear obligation.
 Each 1.2 alternative carries the complete set of edits. A match may need
-both a prefix and a final semicolon.
+both a prefix and a final semicolon. For an unparenthesized binary
+expression or cast, the checker groups the whole operand of `try`. For
+example, `x ?? work();` becomes `try (x ?? work());`. The closing
+parenthesis goes before any trailing comment. A `discard` statement
+already consumes the entire expression.
 
 For E0830 and E0601 the checker distinguishes `unsafe.missing-block` and
 `unsafe.c-storage-access` from a forbidden pointer operator or a safe

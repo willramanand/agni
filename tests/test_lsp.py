@@ -5998,12 +5998,16 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         match='match b { 0 => work(), _ => work(), }'
         result=('module main;\r\nenum Err { bad } fn work():i32 fails Err {return ok(1);}\r\n'
                 'fn run(b:i32):i32 fails Err { /* 😀 */ '+match+' return ok(0);}\r\nfn main(){}\r\n')
+        coalesce='x??work()'
+        fallback=result.replace('b:i32','x:Result<i32,Err>?').replace(match,coalesce+' /* keep */;')
         unsafe='module main;\r\nunsafe fn danger():i32{return 1;}\r\n'
         storage='module main;\r\nextern C let flag:i32;\r\n'
         for utf8,versioned in [(False,True),(True,False)]:
             for code,text,stmt,token,choices in [
                 ('E0301',result,match,match,[("Propagate error with 'try'",'try ',';'),
                                              ('Discard the result','discard ',';')]),
+                ('E0301',fallback,coalesce,coalesce,[("Propagate error with 'try'",'try (',')'),
+                                                     ('Discard the result','discard ','')]),
                 ('E0830',unsafe+'fn main():i32{ /* 😀 */ return danger(); }\r\n',
                  'return danger();','danger();',[("Wrap statement in 'unsafe { ... }'",'unsafe { ',' }')]),
                 ('E0601',storage+'fn main():i32{ /* 😀 */ return flag; }\r\n',
@@ -6035,7 +6039,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                         start=position(text,text.index(stmt),utf8)
                         end=position(text,text.index(stmt)+len(stmt),utf8)
                         self.assertEqual(edits,[{'range':{'start':pos,'end':pos},'newText':value}
-                                                for pos,value in [(start,prefix),(end,suffix)]])
+                                                for pos,value in [(start,prefix),(end,suffix)] if value])
                         fixed=text.replace(stmt,prefix+stmt+suffix)
                         self.assertEqual(self.recheck(client,main,fixed,version),[])
                         self.assertEqual(request(point),[])

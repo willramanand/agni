@@ -23270,7 +23270,8 @@ class Checker {
         body.statements.clear();
         body.statements.push_back(std::move(step));
     }
-    [[noreturn]] void reject_ignored_result(const Stmt& st) {
+    [[noreturn]] void reject_ignored_result(const Stmt& st,
+                                            std::optional<size_t> try_group_end = {}) {
         const bool match = st.kind == Stmt::Match;
         const auto span = st.span;
         auto diagnostic = diagnostic_rules::error(
@@ -23288,10 +23289,19 @@ class Checker {
             (match || s.text[span.end - 1] == ';')) {
             const auto hash =
                 program.check_index ? program.check_index->edit_hash(s) : sha256_hex(s.text);
-            const auto offer = [&](std::string title, std::string prefix) {
+            const auto offer = [&](std::string title, std::string prefix,
+                                   std::optional<size_t> close = {}) {
+                if (close) {
+                    if (*close <= span.start || *close >= span.end) {
+                        return;
+                    }
+                    prefix += '(';
+                }
                 auto& fix = diagnostic.facts->reviews.emplace_back(std::move(title), s.path, hash);
                 fix.edits.push_back({{span.start, span.start}, std::move(prefix)});
-                if (match && s.text[span.end - 1] != ';') {
+                if (close) {
+                    fix.edits.push_back({{*close, *close}, ")"});
+                } else if (match && s.text[span.end - 1] != ';') {
                     fix.edits.push_back({{span.end, span.end}, ";"});
                 }
             };
@@ -23302,7 +23312,7 @@ class Checker {
                 !type.element->contains_linear() &&
                 (*result.error == *type.error ||
                  direct_wrap(wrapping_enum(*result.error), *type.error) >= 0)) {
-                offer("Propagate error with 'try'", "try ");
+                offer("Propagate error with 'try'", "try ", try_group_end);
             }
             if (!type.contains_linear()) {
                 offer("Discard the result", "discard ");
@@ -23431,7 +23441,15 @@ class Checker {
             }
             st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
             break;
-        case Stmt::Expression:
+        case Stmt::Expression: {
+            // A prefix binds more tightly than a binary operator or cast. Save
+            // the written operand limit before checking can lower an operator
+            // to a call. The closing parenthesis precedes trailing comments.
+            std::optional<size_t> try_group_end;
+            if (!st.expr->parenthesized &&
+                (st.expr->kind == Expr::Binary || st.expr->kind == Expr::Cast)) {
+                try_group_end = st.expr->span.end;
+            }
             assert_statement = st.expr.get();
             expression(st.expr);
             assert_statement = nullptr;
@@ -23457,13 +23475,14 @@ class Checker {
                 return true;
             }
             if (st.expr->type.contains_result()) {
-                reject_ignored_result(st);
+                reject_ignored_result(st, try_group_end);
             } else if (st.expr->type.contains_linear()) {
                 fail_unconsumed(st.expr->type, "a linear value is never consumed", st.span,
                                 st.expr.get(), "ignore");
             }
             // H2.1d: a statement call to a `never` fn ends the path, like `while (true)`.
             return st.expr->kind == Expr::Call && st.expr->terminates;
+        }
         case Stmt::Discard:
             expression(st.expr);
             // R4-4: a destructuring `let` end marker ends its value (fields moved out).
