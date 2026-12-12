@@ -1199,7 +1199,7 @@ module.exports = grammar({
       /"""""([^"]|"[^"]|""[^"]|"""[^"]|""""[^"])*"""""/,
     ))),
 
-    // `$"he{name}llo {{x}}"` (string-format.md F0): holes hold any expression, optionally
+    // `$"he{name}llo {{x}}"` (history.md#string-format F0): holes hold any expression, optionally
     // `,alignment` / `:format` (the compiler decides what it supports); `{{` / `}}` are braces.
     interpolated_string_literal: $ => seq(
       '$"',

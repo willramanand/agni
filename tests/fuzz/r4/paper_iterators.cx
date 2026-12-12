@@ -1,8 +1,8 @@
 module r4_paper::iterators;
 
-// P1 (generics-borrowing.md "Paper code"): an iterator over a Slice, a generic `count` with a
+// P1 (history.md#generics-borrowing "Paper code"): an iterator over a Slice, a generic `count` with a
 // closure filter, two items from one iterator, a sum loop.
-// Deviations from the paper (each one a docs/friction-log.md "R4d d5" entry):
+// Deviations from the paper (each one a docs/history.md#friction-log "R4d d5" entry):
 // - items are copies (`Item = T`, `T: Copy`), not `&T`: `<ref T>` / `ref type` are not built and
 //   a `Slice<T>` of an unbounded `T` is E0901;
 // - the cursor keeps an index instead of re-slicing `self.rest` (E0902 store through `&mut`);

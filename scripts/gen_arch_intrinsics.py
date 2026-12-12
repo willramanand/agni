@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/codegen/arch_intrinsics.inc: the std::arch vendor intrinsic table (H7.5, D-H7.7).
 
-Inputs (simd.md "std::arch generator inputs (H7.5)", D899): the pinned clang (23.1.1 @6dfe1677)
+Inputs (history.md#simd "std::arch generator inputs (H7.5)", D899): the pinned clang (23.1.1 @6dfe1677)
 and its own resource headers. Surface = `-ast-dump` over immintrin.h (name, C signature,
 `__target__` feature list); lowering recipe = the clang -O1 IR body of each intrinsic (every
 intrinsic's address taken, so clang keeps one optimized definition per intrinsic). A row whose

@@ -1,4 +1,4 @@
-"""ctest vendor-install (vendored-c.md step 6 slice 1, D-C32): the toolchain install tree carries
+"""ctest vendor-install (history.md#vendored-c step 6 slice 1, D-C32): the toolchain install tree carries
 staged vendored libraries as lib/crux/vendor/<lib>/{archives, ARCHIVES, DEPS, NOTICE.txt}.
 
 Usage: python -I tests/vendor/test_vendor_install.py <cmake> <build_dir> <stage_dir> <work_dir> <cache>

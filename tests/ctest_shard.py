@@ -1,4 +1,4 @@
-"""ctest sharding for unittest files (gate-speed-t1.md `### 8`).
+"""ctest sharding for unittest files (history.md#gate-speed-t1 `### 8`).
 
 CRUX_TEST_SHARD=i/n keeps the tests whose position in the id-sorted list is i mod n, so the n
 shards together run every test exactly once; unset runs them all. A test file opts in with

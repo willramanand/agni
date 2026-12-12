@@ -1,4 +1,4 @@
-"""ctest vendor-cruxc-link (vendored-c.md step 6 slice 2, D-C35): cruxc adds vendored archives to
+"""ctest vendor-cruxc-link (history.md#vendored-c step 6 slice 2, D-C35): cruxc adds vendored archives to
 the link line only for programs whose modules carry `links` metadata, writes the notices file
 beside the output, and leaves every other program's link line untouched.
 

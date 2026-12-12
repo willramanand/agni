@@ -4,7 +4,7 @@ Builds the scripts/gen_project.py project and its twins (C, C++, Rust, Go, C3) p
 x opt level, interleaved in a seeded random order per sample, optionally paired against a
 baseline `crux` (A/B). Wall ms per build (Python perf_counter around the whole build command).
 
-Scenarios (docs/architecture/fast-builds.md "Budgets"):
+Scenarios (docs/history.md#fast-builds "Budgets"):
   noop       nothing changed since the last build
   link-only  every object cached, the executable deleted
   one-body   gen_project `--edit body --salt N` (private fn body, mid-DAG module)
@@ -13,7 +13,7 @@ Scenarios (docs/architecture/fast-builds.md "Budgets"):
   test-body  vortex only: gen_project `--edit test --salt N` (one root-package test block)
   new-instance  vortex build only, opt in with `--scenarios new-instance`. A single run body
                 requests slot<u32> in addition to the original slot<u64>.
-Vortex (fast-builds-p2.md a1): `--shape vortex` builds scripts/gen_vortex.py's project (size label
+Vortex (history.md#fast-builds-p2 a1): `--shape vortex` builds scripts/gen_vortex.py's project (size label
 "vortex", twins crux + cpp only); `--command test` times `crux test` (C++: the `app_tests` target from
 cpp/tests.rsp) and expects exit 0 from the test binary. Default scenarios: the classic five, plus
 test-body for vortex. One debug-full row = `--crux-arg=--debug=full --scenarios one-body --update`.
@@ -1375,7 +1375,7 @@ def pair_ratios(results, a, b):
     return rows
 
 
-CPU_NOISE = 0.05  # documented A/A noise of a paired median CPU ratio (docs/PERFORMANCE.md "CPU-time gates", D194)
+CPU_NOISE = 0.05  # documented A/A noise of a paired median CPU ratio (docs/history.md#performance "CPU-time gates", D194)
 CPU_FLOOR_MS = 5.0  # a ratio over the limit fails only when the CPU medians differ by at least this much
 
 

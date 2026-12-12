@@ -1,6 +1,6 @@
 // Stand-in for AWS-LC's generated crypto_test_data.cc (upstream builds it with Go's
 // util/embed_test_data.go): the vendored test harness reads the same files from the extracted tree
-// instead of embedding them. Test-only, never shipped (vendored-c.md step 4 slice 2).
+// instead of embedding them. Test-only, never shipped (history.md#vendored-c step 4 slice 2).
 // compile_commands.json does not list this file (tests/vendor/test_vendor_aws_lc_upstream.py
 // compiles it), so clang-tidy (G8) parses it without the harness flags: the two guards below
 // give it what the harness passes, and an unset root fails loudly at the first open.

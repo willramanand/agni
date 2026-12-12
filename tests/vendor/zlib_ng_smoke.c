@@ -1,4 +1,4 @@
-/* Vendored zlib-ng smoke (vendored-c.md step 1): deflate + inflate round trip through the archive
+/* Vendored zlib-ng smoke (history.md#vendored-c step 1): deflate + inflate round trip through the archive
  * built by scripts/vendor_c.py. Exit 0 = bytes and length survive, adler32 matches. */
 #include <stdio.h>
 #include <string.h>

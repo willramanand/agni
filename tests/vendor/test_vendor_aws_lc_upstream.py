@@ -1,4 +1,4 @@
-"""ctest vendor-aws-lc-upstream (docs/architecture/vendored-c.md step 4, slice 2): AWS-LC's own suites.
+"""ctest vendor-aws-lc-upstream (docs/history.md#vendored-c step 4, slice 2): AWS-LC's own suites.
 
 Usage: python -I tests/vendor/test_vendor_aws_lc_upstream.py <work_dir> <cache_dir> [crypto|ssl ...]
 
@@ -22,7 +22,7 @@ REPO = HERE.parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 import vendor_c  # noqa: E402
 
-# Scoped out, with the reason (vendored-c.md Notes, step 4 slice 2). gtest negative filter patterns.
+# Scoped out, with the reason (history.md#vendored-c Notes, step 4 slice 2). gtest negative filter patterns.
 SKIP = {
     "crypto": [],
     "ssl": [],

@@ -1,4 +1,4 @@
-"""ctest library-output (RF2.a1, docs/architecture/library-output.md): `cruxc build --lib
+"""ctest library-output (RF2.a1, docs/history.md#library-output): `cruxc build --lib
 shared|static` against clang-built C hosts, O0 + O2.
 
 Usage: python -I tests/interop_twins/test_library_output.py <cruxc> <work_dir>

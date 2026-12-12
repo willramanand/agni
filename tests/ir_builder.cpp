@@ -84,7 +84,7 @@ void types() {
         threw = true;
     }
     require(threw, "a different second body throws");
-    // Layout (checked against llc on the suite corpus, fast-builds.md step 6 notes).
+    // Layout (checked against llc on the suite corpus, history.md#fast-builds step 6 notes).
     require(t.alloc_size(p) == 16 && t.alignment(p) == 8, "named struct layout");
     require(t.alloc_size(t.literal({t.i1(), p}, true)) == 24, "optional layout");
     require(t.alloc_size(result) == 24, "result layout");

@@ -1,6 +1,6 @@
 module r4_paper::iterators;
 
-// P1 (generics-borrowing.md "Paper code") as written (DF.3c): an iterator over a Slice whose
+// P1 (history.md#generics-borrowing "Paper code") as written (DF.3c): an iterator over a Slice whose
 // items borrow the viewed elements (`Item = &T`, a `ref type`), re-slicing `self.rest` through
 // `&mut self` (DF.2 same-loan store), a generic `count` with a closure filter, two live items
 // from one iterator, a sum loop. Spelling only: views slice as `xs[a..b]` (the paper's

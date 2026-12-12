@@ -36,8 +36,8 @@ const std::filesystem::path& empty_module_root() {
     std::_Exit(3);
 #endif
 }
-// Stage 5 (borrow-sparse.md sp6j, D424): one input through the borrow pass with one engine. The
-// borrow diagnostics (code, primary span start), or nothing when an earlier stage diagnosed it.
+// Stage 5 (history.md#borrow-sparse sp6j, D424): one input through the borrow pass with one engine.
+// The borrow diagnostics (code, primary span start), or nothing when an earlier stage diagnosed it.
 using BorrowOutcome = std::vector<std::pair<std::string, size_t>>;
 [[maybe_unused]] std::optional<BorrowOutcome> borrow_outcome(const std::string& text, bool dense) {
     using namespace crux;

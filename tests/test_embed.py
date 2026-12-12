@@ -1,4 +1,4 @@
-"""L4 `@build::embed` / `@build::embed_text` (core-ergonomics.md section 4, D641, D642, D-C231).
+"""L4 `@build::embed` / `@build::embed_text` (history.md#core-ergonomics section 4, D641, D642, D-C231).
 
 Usage: test_embed.py CRUXC CRUX WORK_DIR
 

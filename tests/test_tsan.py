@@ -1,4 +1,4 @@
-"""R8.2 `--sanitize=thread` checks (docs/architecture/concurrency.md section 8, Steps R8.2).
+"""R8.2 `--sanitize=thread` checks (docs/history.md#concurrency section 8, Steps R8.2).
 
   test_tsan.py CRUXC WORK
 

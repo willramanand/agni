@@ -1,4 +1,4 @@
-"""ctest vendor-aws-lc (docs/architecture/vendored-c.md step 4, slice 1): AWS-LC libcrypto.
+"""ctest vendor-aws-lc (docs/history.md#vendored-c step 4, slice 1): AWS-LC libcrypto.
 
 Usage: python -I tests/vendor/test_vendor_aws_lc.py <work_dir> <cache_dir>
 

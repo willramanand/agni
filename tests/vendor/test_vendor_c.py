@@ -1,4 +1,4 @@
-"""ctest vendor-zlib-ng (docs/architecture/vendored-c.md step 1).
+"""ctest vendor-zlib-ng (docs/history.md#vendored-c step 1).
 
 Usage: python -I tests/vendor/test_vendor_c.py <work_dir>
 

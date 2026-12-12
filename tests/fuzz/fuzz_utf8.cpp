@@ -1,4 +1,4 @@
-// UTF-8 fuzz harness (R2 phase end, docs/audits/2026-11-21-r2-security.md): src/utf8.h, which
+// UTF-8 fuzz harness (R2 phase end, docs/history.md#2026-11-21-r2-security): src/utf8.h, which
 // validates every source file, decodes char literals and backs the std::string::utf8 oracle
 // vectors, against an independent table check (Unicode Table 3-7, RFC 3629). Any input:
 //   - crux_utf8_validate agrees with the table walk (valid, error_offset, scalar_count);

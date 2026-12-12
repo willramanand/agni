@@ -1,4 +1,4 @@
-"""Borrow verdict differential between two compilers (borrow-sparse.md sp1, D171).
+"""Borrow verdict differential between two compilers (history.md#borrow-sparse sp1, D171).
 
     python -I tests/borrow_diff.py --reference <cruxc> --candidate <cruxc> --work <dir>
                                    [--tier fast|slow] [--seeds N] [--jobs J] [--only a,b]

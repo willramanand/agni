@@ -1,6 +1,6 @@
 module r4_paper::sort_by;
 
-// P3 (generics-borrowing.md "Paper code"): a generic insertion sort taking a comparator, called
+// P3 (history.md#generics-borrowing "Paper code"): a generic insertion sort taking a comparator, called
 // with a closure that borrows a weight table, over an ArrayList's elements.
 
 import std::collection::ArrayList;

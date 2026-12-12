@@ -1,4 +1,4 @@
-"""ctest bind-c (R6a.9a, r6a-os-interop.md Steps 9a, D984 / D985): `crux bind-c` over the
+"""ctest bind-c (R6a.9a, history.md#r6a-os-interop Steps 9a, D984 / D985): `crux bind-c` over the
 fixture header -> golden module (both x86_64 triples), the golden compiles and runs against a
 clang-compiled C TU (host, O0), and the refusals: a file outside the include roots, a Crux
 name collision (E0611), libclang absent (named error, other subcommands unaffected, crux

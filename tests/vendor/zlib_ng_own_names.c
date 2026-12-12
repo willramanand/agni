@@ -1,7 +1,7 @@
-/* vendored-c.md step 3 carry: a caller that includes the installed zlib-ng.h and defines globals
-   named like zlib-ng internals (`deflate_fast`, `insert_string`, `static_ltree`: all defined
-   globals of the archive) keeps its own symbols, because the public prefix header renames API
-   names only. zng_deflateInit pulls deflate.o, whose config table pulls deflate_fast.o: with
+/* history.md#vendored-c step 3 carry: a caller that includes the installed zlib-ng.h and defines
+   globals named like zlib-ng internals (`deflate_fast`, `insert_string`, `static_ltree`: all
+   defined globals of the archive) keeps its own symbols, because the public prefix header renames
+   API names only. zng_deflateInit pulls deflate.o, whose config table pulls deflate_fast.o: with
    internals renamed in callers too, this TU's `deflate_fast` would clash with it. */
 #include <stdio.h>
 #include <string.h>

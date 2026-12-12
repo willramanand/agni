@@ -1,4 +1,4 @@
-"""ctest c-struct-twins (R6a.6, r6a-os-interop.md Steps 6, spec 14): `c struct` / `c union` by value
+"""ctest c-struct-twins (R6a.6, history.md#r6a-os-interop Steps 6, spec 14): `c struct` / `c union` by value
 and `i128` / `u128` across the C boundary, both directions, against clang-compiled C at O0 and O2.
 
 Usage: python -I tests/interop_twins/test_c_structs.py <cruxc> <work_dir> [<crux-c-abi-probe>]

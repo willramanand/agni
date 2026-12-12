@@ -1,4 +1,4 @@
-"""ctest bind-c-overlay (H9.3a, native-interop.md "Binding overlays", D-C74): SAL annotations,
+"""ctest bind-c-overlay (H9.3a, docs/manual/25-native-interop.md#binding-overlays, D-C74): SAL annotations,
 vk.xml (scripts/vk_overlay.py) and hand overlay TOML -> manifest pointer contracts; N27 (SAL
 length naming no parameter -> unknown + report), N28 (vk `latexmath` length -> unknown; entity
 file refused), N29 (overlay vs header -> E0803, nothing written); one refusal per untrusted-input

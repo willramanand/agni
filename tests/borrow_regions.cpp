@@ -1,4 +1,4 @@
-// R4a+ sp6e1 (borrow-sparse.md Notes `### sp6e slices`): the per-body loan region table
+// R4a+ sp6e1 (history.md#borrow-sparse Notes `### sp6e slices`): the per-body loan region table
 // (`borrow_sparse::Regions`) on its own: base hash-consing, pair union memo, keyed phi
 // keep / replace / self-grow, materialize through cycles. Prints "ok" and exits 0, or prints
 // the failed check and exits 1.

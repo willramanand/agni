@@ -1,4 +1,4 @@
-"""GE.0 game-dev ergonomics corpus runner (docs/architecture/game-ergonomics.md).
+"""GE.0 game-dev ergonomics corpus runner (docs/history.md#game-ergonomics).
 
 Usage: test_ergonomics.py CRUXC WORK_DIR [CLANG]
 

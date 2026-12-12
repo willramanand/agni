@@ -1,6 +1,7 @@
-// Panic-trace log parser harness (H1.6b, debug-sanitizers.md "H1.6 slices"). `crux symbolize`
-// reads an untrusted log, an untrusted executable and the symbolizer's output: scan_trace,
-// rewrite_trace and executable_build_id must never crash, hang or read past their bounds.
+// Panic-trace log parser harness (H1.6b, history.md#debug-sanitizers "H1.6 slices"). `crux
+// symbolize` reads an untrusted log, an untrusted executable and the symbolizer's output:
+// scan_trace, rewrite_trace and executable_build_id must never crash, hang or read past their
+// bounds.
 //
 // Input = log bytes, then optionally the line `--crux-symbolizer--` and fake symbolizer output.
 // The whole input is also parsed as an executable image. Contract checked per input:

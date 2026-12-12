@@ -1,4 +1,4 @@
-"""ctest c-header-roundtrip (RF2.b2, docs/architecture/library-output.md "C header emit"): the
+"""ctest c-header-roundtrip (RF2.b2, docs/history.md#library-output "C header emit"): the
 header `cruxc build --lib .. --emit-header` writes, read back by `crux bind-c`, gives the
 declarations the Crux source has.
 

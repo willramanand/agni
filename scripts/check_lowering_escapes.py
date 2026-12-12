@@ -2,7 +2,7 @@
 
   check_lowering_escapes.py [SRC_LOWERING] [--report]
 
-Escapes (docs/architecture/typed-ir-builder.md):
+Escapes (docs/history.md#typed-ir-builder):
   assume    Addr::assume(...): a pointer whose pointee the IR erases by design
   constant  .constant(...): constant text the builder cannot check
   raw       untyped emission: line( / instruction( / frame_line( / frame_slot( / frame_flag(

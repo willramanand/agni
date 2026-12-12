@@ -1,4 +1,4 @@
-"""ctests vendor-nghttp2 / vendor-c-ares / vendor-curl (docs/architecture/vendored-c.md step 5).
+"""ctests vendor-nghttp2 / vendor-c-ares / vendor-curl (docs/history.md#vendored-c step 5).
 
 Usage: python -I tests/vendor/test_vendor_net.py <lib> <work_dir> <cache_dir>   (lib = nghttp2 | c-ares | curl)
 

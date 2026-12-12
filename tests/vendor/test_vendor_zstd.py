@@ -1,4 +1,4 @@
-"""ctest vendor-zstd (docs/architecture/vortex-net-crypto.md NC.2):
+"""ctest vendor-zstd (docs/history.md#vortex-net-crypto NC.2):
 fetch/build/stage/symbol-check for zstd, --sanitize refusal on stage, and C smoke + plain-name clash.
 
 Usage: python -I tests/vendor/test_vendor_zstd.py <work_dir> <cache_dir>

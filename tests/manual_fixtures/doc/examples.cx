@@ -1,4 +1,4 @@
-/// Doc-test fixture for `test_manual.py --doc-json` (crux-doc.md "`@example` doc-tests").
+/// Doc-test fixture for `test_manual.py --doc-json` (history.md#crux-doc "`@example` doc-tests").
 ///
 /// @example run expect-exit=3
 /// ```crux

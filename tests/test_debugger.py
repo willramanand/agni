@@ -1,4 +1,4 @@
-"""H1.1 debug-info checks (docs/architecture/debug-sanitizers.md step 1).
+"""H1.1 debug-info checks (docs/history.md#debug-sanitizers step 1).
 
   test_debugger.py CRUXC LLVM_BIN WORK MODE [DEBUGGER]
 

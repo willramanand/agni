@@ -1,4 +1,4 @@
-"""ctest c-variadic-twins (H9.1b, native-interop.md `### C variadic imports`, D-C65 / D-C67): Crux
+"""ctest c-variadic-twins (H9.1b, history.md#native-interop `### C variadic imports`, D-C65 / D-C67): Crux
 calls to C variadics vs the same calls in clang-compiled C.
 
 Usage: python -I tests/interop_twins/test_c_variadics.py <cruxc> <work_dir>

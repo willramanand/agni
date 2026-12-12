@@ -1,6 +1,6 @@
 module r4_paper::command_buffer;
 
-// P4 (generics-borrowing.md "Paper code"): a Rhift-style GPU command buffer that must be
+// P4 (history.md#generics-borrowing "Paper code"): a Rhift-style GPU command buffer that must be
 // finished (submitted) exactly once; recording goes through a borrowed pass and a one-shot
 // closure; `submit_both` is generic over any `<linear T: Finish>`.
 // Deviation (friction log R4d d5): `linear struct` is not built (b5), so the must-finish rule is a

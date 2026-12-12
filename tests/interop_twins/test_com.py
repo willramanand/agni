@@ -1,4 +1,4 @@
-"""ctest std-com (H9.3c, native-interop.md `### COM`, D-C72 / D-C75): `std::os::windows::com::Com<T>` against a
+"""ctest std-com (H9.3c, history.md#native-interop `### COM`, D-C72 / D-C75): `std::os::windows::com::Com<T>` against a
 clang-compiled C counter object, at O0 and O2 (--release).
 
 Usage: python -I tests/interop_twins/test_com.py <cruxc> <work_dir>

@@ -1,7 +1,8 @@
-/* AWS-LC libssl smoke (vendored-c.md step 4 slice 2): a C caller drives the C++ libssl through its
-   C API with the installed (prefixed) headers. Client TLS 1.3 context, memory BIOs, one handshake
-   step: the ClientHello (X25519 key share = virtual SSLKeyShare, C++ code) lands in the write BIO as
-   a handshake record and the client then wants to read. No network, no certificates. */
+/* AWS-LC libssl smoke (history.md#vendored-c step 4 slice 2): a C caller drives the C++ libssl
+   through its C API with the installed (prefixed) headers. Client TLS 1.3 context, memory BIOs, one
+   handshake step: the ClientHello (X25519 key share = virtual SSLKeyShare, C++ code) lands in the
+   write BIO as a handshake record and the client then wants to read. No network, no certificates.
+ */
 #include <openssl/bio.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>

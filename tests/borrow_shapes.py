@@ -1,4 +1,4 @@
-"""Borrow-checker probe shapes (borrow-sparse.md sp1).
+"""Borrow-checker probe shapes (history.md#borrow-sparse sp1).
 
 One source of truth for the programs the borrow tests, the differential harness (borrow_diff.py) and the bench
 (scripts/borrow_bench.py) feed the compiler: the D106 scaling shapes, the loan chain, the budget fixtures, and the
@@ -27,8 +27,8 @@ def loan_chain(n, tail="", wrap=0):
 
 
 def liveness_depth_cases(depth):
-    """Audit #4 shapes (r4-foundations.md a3): one reference carried through `depth` nested
-    loops, and a loan chain one link per loop level (borrow-stopgap.md "nested loops")."""
+    """Audit #4 shapes (history.md#r4-foundations a3): one reference carried through `depth` nested
+    loops, and a loan chain one link per loop level (history.md#borrow-stopgap "nested loops")."""
     nested=("module lw_nested; fn f(flag: bool) { var x: i32 = 0; var y: i32 = 0; var r: &i32 = &x;"
             +"while (flag) { discard r; r = &y; "*depth+"discard r; "+"} "*depth+"} fn main() {}")
     chain=("module lw_chain; fn f(c: bool) { var x: i32 = 0; var y: i32 = 0; "
@@ -123,7 +123,7 @@ def repoint(n):
 
 def stores(n, reject=False):
     """`g`: n references r_i = &x_i, each repointed through `memory::replace(&mut r_i, &y)` and
-    swapped with its neighbour (SA.12 store-into-`&mut` rule, sa12-store-loans.md): every r_i
+    swapped with its neighbour (SA.12 store-into-`&mut` rule, history.md#sa12-store-loans): every r_i
     ends up holding loans of x_i, x_(i+1) and y, all read at the end. `reject` writes y while
     they live (E0202). A complete module body; not in scaling_probes (bench corpus unchanged)."""
     return ("import std::memory; fn g() { var y: i32 = 0; "
@@ -135,7 +135,7 @@ def stores(n, reject=False):
 
 
 def matrix_shapes(n):
-    """HX1.3 matrix shapes at size n (hx1-hardening.md HX1.3), each an accept and a reject (one
+    """HX1.3 matrix shapes at size n (history.md#hx1-hardening HX1.3), each an accept and a reject (one
     conflicting access while everything is live): {name: complete module body}. Not in
     scaling_probes (bench corpus unchanged); borrow_diff's shapes corpus diffs them.
       ref_fields  n ref structs with a drop fn, a reborrow through each field, all written at the end
@@ -144,7 +144,7 @@ def matrix_shapes(n):
                   end (reject: a write under a live copy capture)
       splits      split_first_mut peeled n times, every item written at the end (reject: an owner
                   write under live items). Sound but E0202 today: a chained split's result loan
-                  covers the earlier items (precision row in hardening-debt.md, HX2)
+                  covers the earlier items (precision row in history.md#hardening-debt, HX2)
       views       n StringViews of one String, all read at the end (reject: a push under them)"""
     def both(head, body, tail, bad):
         return {"": head + body + tail, "-reject": head + body + bad + tail}
@@ -182,7 +182,7 @@ def gated_probes(n):
 
 
 def scaling_probes(n):
-    """D106 shapes (borrow-stopgap.md S1 table + audit #4) + the R4a+ probes at size n: {shape name: body}, each
+    """D106 shapes (history.md#borrow-stopgap S1 table + audit #4) + the R4a+ probes at size n: {shape name: body}, each
     body completed by `"module <name>; " + body` (its own `fn main() {}` included)."""
     layers=BUDGET_LAYERS
     depth=liveness_depth_cases(n)
@@ -206,10 +206,10 @@ def scaling_probes(n):
 
 def budget_cases():
     """Over-budget shapes under the a4 engine (D142: superlinear, bounded by the budget). The
-    borrow-stopgap.md Problem shapes whiles / seqloops / discards now fit (linear, gated by
-    test_borrow_scaling). R4a.5 recalibration (borrow-stopgap.md Notes R4a.5): every
+    history.md#borrow-stopgap Problem shapes whiles / seqloops / discards now fit (linear, gated by
+    test_borrow_scaling). R4a.5 recalibration (history.md#borrow-stopgap Notes R4a.5): every
     over-budget shape refuses within D87's 10 s Debug CPU, the loan chain included (~2.1 s;
-    the ~10 s seen at a4 did not reproduce). R4a+.7 (sp7g, borrow-stopgap.md Notes): under the
+    the ~10 s seen at a4 did not reproduce). R4a+.7 (sp7g, history.md#borrow-stopgap Notes): under the
     sparse engine only live borrowers still refuses (1.7 s Debug); loan chain / nested loops fit."""
     chain="var x: i32 = 0; var y: i32 = 0; "+"".join(f"var r{i}: &i32 = &x; " for i in range(481))
     for i in range(1,481):

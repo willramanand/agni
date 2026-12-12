@@ -1,4 +1,4 @@
-"""S1 slices 1-2 (docs/architecture/crux-fmt-s1.md): the Crux formatter lexer
+"""S1 slices 1-2 (docs/history.md#crux-fmt-s1): the Crux formatter lexer
 (tools/fmt-cx/lex.cx) must produce the C++ lexer's piece stream (tokens + trivia, kind + byte
 span each, End included) on every .cx file in the repo, and fail where the C++ lexer fails with
 the same code + span (corpus files C++ rejects + the SNIPPETS below).
@@ -39,7 +39,7 @@ WRITER = ROOT / "tools" / "fmt-cx" / "writer.cx"
 SKIP_DIRS = {".git", ".claude", "third_party"}
 # Worker pool size: CRUX_TEST_JOBS (ctest sets it to match the test's PROCESSORS, T2 D-T2.2), else every CPU.
 JOBS = int(os.environ.get("CRUX_TEST_JOBS") or os.cpu_count() or 4)
-# Known fmt-cx gaps (each a docs/hardening-debt.md row). UA user annotations (`@ns::Type {..}`,
+# Known fmt-cx gaps (each a docs/history.md#hardening-debt row). UA user annotations (`@ns::Type {..}`,
 # `@meta::*`, annotated fields / variants): fmt-cx refuses them (FMT0003) until the twin port.
 GAP_FILES = set()
 # D-C261: `crux fmt` runs fmt-cx when it sits beside crux; this harness compares fmt-cx against the

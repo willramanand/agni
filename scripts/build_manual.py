@@ -1,4 +1,4 @@
-"""Build the programmer's manual as a static, offline HTML site (docs/architecture/manual.md "Site build").
+"""Build the programmer's manual as a static, offline HTML site (docs/history.md#manual "Site build").
 
 docs/manual/*.md -> <out>/index.html (README.md) + <out>/NN-slug.html, one page per chapter.
 Stdlib only. Supported Markdown subset: ATX headings, paragraphs, `-` / `1.` lists (nested by indent), fenced code,

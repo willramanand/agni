@@ -1,4 +1,4 @@
-"""Smoke test for scripts/build_manual.py (manual.md "Site build"): the real manual builds to a temp dir, every
+"""Smoke test for scripts/build_manual.py (history.md#manual "Site build"): the real manual builds to a temp dir, every
 chapter page exists, no chapter link dangles; a dangling link / raw HTML in a chapter is a build error.
 Usage: test_manual_site.py [unittest args]"""
 from pathlib import Path
@@ -108,7 +108,7 @@ class SiteTests(unittest.TestCase):
         self.assertIn("error E0102", text)
 
     def test_shared_markdown_vectors(self):
-        # crux-doc.md step 5 (D307): src/doc/markdown.cpp (ctest doc-markdown) runs the same file.
+        # history.md#crux-doc step 5 (D307): src/doc/markdown.cpp (ctest doc-markdown) runs the same file.
         data = json.loads((ROOT / "tests" / "doc" / "markdown_cases.json").read_text(encoding="utf-8"))
         known = set(data["known"])
         self.assertGreaterEqual(len(data["cases"]), 40)

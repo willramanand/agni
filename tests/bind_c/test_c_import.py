@@ -1,4 +1,4 @@
-"""ctest c-import (R6a.9e, r6a-os-interop.md Steps 9e, D-C236 / D985): `crux.toml`
+"""ctest c-import (R6a.9e, history.md#r6a-os-interop Steps 9e, D-C236 / D985): `crux.toml`
 `[c-import.<name>]` drives bind-c at build time into `.crux/c-import/`, and the imported
 module resolves for check / LSP from that cache only.
 

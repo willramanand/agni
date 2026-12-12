@@ -1,4 +1,4 @@
-"""Borrow harness units (borrow-sparse.md sp1): the CRUX_INTERNAL_BORROW_LOG hook, tests/borrow_diff.py,
+"""Borrow harness units (history.md#borrow-sparse sp1): the CRUX_INTERNAL_BORROW_LOG hook, tests/borrow_diff.py,
 tests/borrow_shapes.py and scripts/borrow_bench.py.
 
 Usage: test_borrow_harness.py <cruxc> <work dir> [unittest args]
@@ -734,7 +734,7 @@ class SeamTests(unittest.TestCase):
 
 class FactsTests(unittest.TestCase):
     """R3d.5 (D260): the borrow export seam. Every engine fills borrow_facts.hpp at its move / loan
-    points; sp6 keeps these hooks (editor-r3d.md Notes `### R3d.5`)."""
+    points; sp6 keeps these hooks (history.md#editor-r3d Notes `### R3d.5`)."""
 
     PROGRAM = ("module facts;\nstruct Item {\n    value: i32;\n}\nfn take(item: own Item): i32 {\n"
                "    return item.value;\n}\nfn main(): i32 {\n    var n: i32 = 1;\n    let r = &n;\n"

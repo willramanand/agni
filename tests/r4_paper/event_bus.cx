@@ -1,6 +1,6 @@
 module r4_paper::event_bus;
 
-// P5 (generics-borrowing.md "Paper code"): a Ptah-style event bus storing owned `own FnMut`
+// P5 (history.md#generics-borrowing "Paper code"): a Ptah-style event bus storing owned `own FnMut`
 // handlers; `wrap` turns any state plus a method into a handler. Each handler keeps its own
 // state and prints what it saw.
 // Deviations (friction log R4d d5): handlers live in an ArrayList, not fixed `?[8]` slots

@@ -1,9 +1,9 @@
 """Hand cases + adversarial seeds for the reference borrow model (D108).
 
 model_cases(): (name, Program, expected model verdict) -- the model's own regression tests.
-compiler_seeds(): (id, Crux text, catalogue target) -- K1-K8 from generics-borrowing.md
+compiler_seeds(): (id, Crux text, catalogue target) -- K1-K8 from history.md#generics-borrowing
 "Adversarial catalogue", run through cruxc so today's verdicts are on record
-(r4-foundations.md Notes a2). K-seeds inside the core subset are written in the model AST and
+(history.md#r4-foundations Notes a2). K-seeds inside the core subset are written in the model AST and
 rendered; K7 / K8 fall outside it (no generic / nested reference types) and are raw text.
 """
 
@@ -198,7 +198,7 @@ RAW = {
             "fn main() { }\n", "E0202 (D763)"),
 }
 
-# R4-5c fix 1 (hardening-debt.md, HX2): a write through `**r` (`r: &mut &mut i32`) while a shared
+# R4-5c fix 1 (history.md#hardening-debt, HX2): a write through `**r` (`r: &mut &mut i32`) while a shared
 # reborrow `&*r` is live. Rust refuses (the `&&mut` view reads through `**s`); cruxc accepts, on
 # plain code (RR1, pre-existing) and through `arena.create(&mut x)` (RR2, reachable since 3a).
 # RR3 control: the shared view taken straight at the inner place (`&**r`) is E0202.
@@ -312,7 +312,7 @@ RAW["A9"] = ("module a9;\nstruct Arena { n: i32; }\n"
              "fn main() { }\n", "reject: E0204 (sealed list)")
 # HX1.3: an arena reached through a `from self` getter. The result is a reborrow of the getter's
 # loan (no fresh-loan path), so reset under it is E0202 (A10, sound) and a second create through
-# the getter is E0202 too (A10b, conservative: precision row in hardening-debt.md, HX2).
+# the getter is E0202 too (A10b, conservative: precision row in history.md#hardening-debt, HX2).
 _A10_HEAD = (ARENA_PRELUDE + "struct Holder { a: Arena; }\n"
              "fn Holder.arena(self: &Holder): &Arena from self { return &self.a; }\n"
              "fn main() { var h: Holder = { a: Arena.new(AllocRef.heap()) }; let x = h.arena().create(1); ")
@@ -321,7 +321,7 @@ RAW["A10b"] = (f"module a10b;\n{_A10_HEAD}let y = h.arena().create(2); *x += *y;
                "accept (model); E0202 today: getter result is not a fresh loan")
 # HX1.3 imprecision: a field overwrite of a drop-reading ref struct drops the old value with ALL the
 # holder's loans (the Value has no per-field loans), so a reborrow of the sibling field `h.k`, live
-# across `h.g = ..`, is E0202 (HX2 precision row in hardening-debt.md; accepted before HX1.3).
+# across `h.g = ..`, is E0202 (HX2 precision row in history.md#hardening-debt; accepted before HX1.3).
 RAW["FO1"] = ("module fo1;\nref struct G { r: &mut u32; }\ndrop fn G(self: &mut G) { *self.r = *self.r + 10; }\n"
               "ref struct K { g: G; k: &mut u32; }\n"
               "fn main() { var x: u32 = 1; var y: u32 = 1; var z: u32 = 1; "
@@ -329,7 +329,7 @@ RAW["FO1"] = ("module fo1;\nref struct G { r: &mut u32; }\ndrop fn G(self: &mut 
               "h.g = G { r: &mut y }; *p = 3; }\n",
               "accept (sound: p reborrows the sibling field); E0202 today: the drop uses all of h's loans")
 
-# HX1.3 matrices (hx1-hardening.md HX1.3): shapes outside the model AST, as raw text with the
+# HX1.3 matrices (history.md#hx1-hardening HX1.3): shapes outside the model AST, as raw text with the
 # sound verdict as target. id -> (module text, target). RS: ref struct fields + `&R` two-level
 # loans; SN: store_through on nested fields / Slice / SliceMut; MS: move_restore shapes; CL:
 # closure captures; SP: split items; SV: StringView loans.
@@ -502,7 +502,7 @@ def pm_text(sid, body):
             f"{body} }}\nfn main() {{ }}\n")
 
 
-# Today's cruxc verdict per K seed ("accept" or the sorted error codes), r4-foundations.md Notes a2.
+# Today's cruxc verdict per K seed ("accept" or the sorted error codes), history.md#r4-foundations Notes a2.
 # test_borrow_model.py fails on any change; the step that moves a seed (K4 / K5 accept at a4, K8 E0204
 # at b6, ..) updates its entry and says why in the commit.
 RECORDED = {

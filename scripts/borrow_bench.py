@@ -1,4 +1,4 @@
-"""Borrow-pass scaling table (borrow-sparse.md sp1): probe shape x size (n, 2n, 4n, 8n) -> work units, source
+"""Borrow-pass scaling table (history.md#borrow-sparse sp1): probe shape x size (n, 2n, 4n, 8n) -> work units, source
 bytes, units per byte, ratios and CPU time of `cruxc check`.
 
     python -I scripts/borrow_bench.py --cruxc <cruxc> --work <dir> [--tier fast|slow] [--shapes a,b]

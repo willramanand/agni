@@ -1,4 +1,4 @@
-"""ctest vendor-clash (docs/architecture/vendored-c.md step 3): the clash gate.
+"""ctest vendor-clash (docs/history.md#vendored-c step 3): the clash gate.
 
 Usage: python -I tests/vendor/test_vendor_clash.py <cruxc> <work_dir> <cache_dir>
 

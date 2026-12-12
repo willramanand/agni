@@ -1,4 +1,4 @@
-"""ctest c-abi-twins (H6.1, codegen-control.md `### ABI names (H6.1)`, spec 15): `extern <abi> fn`
+"""ctest c-abi-twins (H6.1, history.md#codegen-control `### ABI names (H6.1)`, spec 15): `extern <abi> fn`
 / `export <abi> fn` / the body form `extern <abi> fn f(..) {..}` and `extern <abi> fn(..)` pointers
 both ways against clang-compiled C, at O0 and O2 (--release).
 

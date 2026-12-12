@@ -1,5 +1,5 @@
 <#
-Registers the Crux nightly run (scripts/nightly.ps1; docs/architecture/gate-speed-t1.md `### Nightly`) as the Windows
+Registers the Crux nightly run (scripts/nightly.ps1; docs/history.md#gate-speed-t1 `### Nightly`) as the Windows
 Task Scheduler task "CruxNightly": daily at 02:00 local, current user (runs only while logged on, no stored password),
 also on battery, catches up a missed start, 6 h scheduler limit (nightly.ps1 caps itself at 5 h).
 Idempotent: an existing task is updated in place. -Unregister removes it (no error if absent).

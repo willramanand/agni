@@ -1,5 +1,5 @@
 <#
-Machine-wide heavy-gate slots (dev tooling, never ships; gate-speed-t1.md `### T2`, D-T2.5). Dot-sourced by
+Machine-wide heavy-gate slots (dev tooling, never ships; history.md#gate-speed-t1 `### T2`, D-T2.5). Dot-sourced by
 scripts/gates.ps1: G3 (full ctest) and full G8 (clang-tidy over every source) each hold one slot while they run,
 so lanes sharing the host take turns instead of running two core-wide suites at once (each then ran ~2x slower and
 load-sensitive tests flaked).

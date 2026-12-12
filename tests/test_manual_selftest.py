@@ -1,4 +1,4 @@
-"""Runner self-test for tests/test_manual.py (manual.md "Doc-test harness", fail-on-old).
+"""Runner self-test for tests/test_manual.py (history.md#manual "Doc-test harness", fail-on-old).
 Fixtures: tests/manual_fixtures/{pass,drift,output}. The pass / drift cases use the real cruxc; expect-output
 uses a stub compiler because cruxc has no stdout channel yet (the runtime writes only stderr).
 Usage: test_manual_selftest.py CRUXC WORK_DIR [unittest args]"""
@@ -329,7 +329,7 @@ class RunnerTests(unittest.TestCase):
 
 
 class DocJsonTests(unittest.TestCase):
-    """crux-doc.md "`@example` doc-tests": `cruxc doc --format json` examples[] run by --doc-json."""
+    """history.md#crux-doc "`@example` doc-tests": `cruxc doc --format json` examples[] run by --doc-json."""
 
     def doc_json(self, source: Path, out: Path) -> Path:
         out.parent.mkdir(parents=True, exist_ok=True)

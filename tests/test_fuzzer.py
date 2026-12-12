@@ -1,4 +1,4 @@
-"""H1.5 slice 5d: fuzzer passes + D83 shim (docs/architecture/debug-sanitizers.md Notes
+"""H1.5 slice 5d: fuzzer passes + D83 shim (docs/history.md#debug-sanitizers Notes
 `### H1.5 slices`).
 
   test_fuzzer.py CRUXC WORK

@@ -1,4 +1,4 @@
-/* Fault shim for std OS-layer tests (r6a-os-interop.md R6a.2b, R6a.4b). Linked into a test program
+/* Fault shim for std OS-layer tests (history.md#r6a-os-interop R6a.2b, R6a.4b). Linked into a test program
  * (test-only vendor fixture), after fault_install() it replaces the backend's write call (Windows:
  * the WriteFile import slot; Linux: write(2) by static interposition):
  *   - every call writes at most FAULT_CHUNK bytes (a short write), so std::io::write_all must loop;

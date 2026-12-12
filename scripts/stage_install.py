@@ -1,4 +1,4 @@
-"""Stage a `cmake --install` tree and check the shipped formatter (D-C263, crux-fmt-s1.md S1.9b).
+"""Stage a `cmake --install` tree and check the shipped formatter (D-C263, history.md#crux-fmt-s1 S1.9b).
 
 Installs BUILD_DIR into a fresh PREFIX (`cmake --install BUILD_DIR --prefix PREFIX [--config C]`),
 then checks, against the staged copies only:

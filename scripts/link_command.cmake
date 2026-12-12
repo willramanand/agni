@@ -1,4 +1,4 @@
-# Configure-time native link command (docs/architecture/fast-builds.md "Runtime + link").
+# Configure-time native link command (docs/history.md#fast-builds "Runtime + link").
 # cruxc spawns the linker directly instead of the clang driver: the driver's own `-###` line
 # for a placeholder link is captured once here, so the library list, CRT objects and search
 # paths are exactly what the driver would pass. At build time cruxc replaces the placeholder
@@ -222,7 +222,7 @@ if(WIN32 OR APPLE)
 else()
   crux_capture_sanitizer(thread CRUX_LINK_TSAN_ARGUMENTS_CXX)
 endif()
-# RF2.a1 (library-output.md): the driver's `-shared` line, whole (same linker), for `--lib shared`.
+# RF2.a1 (history.md#library-output): the driver's `-shared` line, whole (same linker), for `--lib shared`.
 # Windows: `-dll` + the DLL CRT entry; the driver's own `-implib:` is dropped (cruxc names the
 # import library). Linux: `-shared`, PIC crt objects. Empty = shared libraries unavailable.
 set(CRUX_LINK_SHARED_ARGUMENTS_CXX "")

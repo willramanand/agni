@@ -1,4 +1,4 @@
-"""Load-robust timing for tests on a shared host (gate-speed-t1.md `### G2 load flake`).
+"""Load-robust timing for tests on a shared host (history.md#gate-speed-t1 `### G2 load flake`).
 
 - `SCALE` (CRUX_TEST_TIMEOUT_SCALE, >= 1, default 1) multiplies hang guards: waits for a message or a
   child process that normally take well under a second. scripts/gates.ps1 sets it from the Windows CPU

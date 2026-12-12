@@ -1,5 +1,5 @@
-/* H9.3a SAL fixture (native-interop.md "Binding overlays"): annotations as the Windows SDK's
-   sal.h spells them, defined empty here like sal.h does outside /analyze. */
+/* H9.3a SAL fixture (docs/manual/25-native-interop.md#binding-overlays): annotations as the Windows
+   SDK's sal.h spells them, defined empty here like sal.h does outside /analyze. */
 #define _In_
 #define _In_opt_
 #define _Out_

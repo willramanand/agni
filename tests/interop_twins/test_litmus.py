@@ -1,4 +1,4 @@
-"""ctest litmus (H4.4, memory-model.md `### G. Litmus plan (H4.4)`; R8.2 slice 2 rerun on Crux threads).
+"""ctest litmus (H4.4, history.md#memory-model `### G. Litmus plan (H4.4)`; R8.2 slice 2 rerun on Crux threads).
 
 Usage: python -I tests/interop_twins/test_litmus.py <cruxc> <work_dir>
 

@@ -1,4 +1,4 @@
-"""ctest bind-c-com (H9.3b, native-interop.md `### COM`, D-C71 / D-C72 / D-C75): `crux bind-c --com`.
+"""ctest bind-c-com (H9.3b, history.md#native-interop `### COM`, D-C71 / D-C72 / D-C75): `crux bind-c --com`.
 
 Usage: python -I tests/bind_c/test_bind_com.py <crux> <cruxc> <work_dir>
 

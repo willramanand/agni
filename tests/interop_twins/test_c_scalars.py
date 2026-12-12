@@ -1,4 +1,4 @@
-"""ctest c-scalar-twins (R6a.1, r6a-os-interop.md Steps 1b, spec 14): every C scalar both ways
+"""ctest c-scalar-twins (R6a.1, history.md#r6a-os-interop Steps 1b, spec 14): every C scalar both ways
 against clang-compiled C, at O0 and O2 (--release).
 
 Usage: python -I tests/interop_twins/test_c_scalars.py <cruxc> <work_dir>

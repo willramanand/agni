@@ -1,5 +1,5 @@
 {
- "_comment": "Shared Markdown vectors (crux-doc.md step 5, D307): scripts/build_manual.py and src/doc/markdown.cpp must produce `html` (or fail with `error` = `<line>: <message>`) for every case. Run by tests/test_manual_site.py and ctest doc-markdown.",
+ "_comment": "Shared Markdown vectors (history.md#crux-doc step 5, D307): scripts/build_manual.py and src/doc/markdown.cpp must produce `html` (or fail with `error` = `<line>: <message>`) for every case. Run by tests/test_manual_site.py and ctest doc-markdown.",
  "known": [
   "README.md",
   "01-one.md"

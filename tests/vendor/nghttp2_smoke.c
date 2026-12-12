@@ -1,4 +1,4 @@
-/* nghttp2 smoke (vendored-c.md step 5): in-process HTTP/2 round trip, no sockets.
+/* nghttp2 smoke (history.md#vendored-c step 5): in-process HTTP/2 round trip, no sockets.
    A client session submits SETTINGS + a GET; its bytes (client preface first) feed a server
    session, which must see the request headers. Plus an HPACK deflate -> inflate round trip.
    Built with -DNGHTTP2_STATICLIB -DNGHTTP2_NO_SSIZE_T against the installed (prefixed) headers. */

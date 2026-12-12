@@ -1,4 +1,4 @@
-"""ctest bind-c-com-sdk (H9.3b/c, native-interop.md `### COM`, N10-N12 + N21): `crux bind-c --com`
+"""ctest bind-c-com-sdk (H9.3b/c, history.md#native-interop `### COM`, N10-N12 + N21): `crux bind-c --com`
 over the host's real Windows SDK headers (d3d12.h, dxgi1_4.h, wincodec.h; never fetched, never
 vendored), then a program through the generated wrappers, O0 and O2:
 

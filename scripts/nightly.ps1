@@ -1,5 +1,5 @@
 <#
-Nightly full run (dev tooling, never ships; docs/architecture/gate-speed-t1.md `### Nightly`). Velocity mode (user
+Nightly full run (dev tooling, never ships; docs/history.md#gate-speed-t1 `### Nightly`). Velocity mode (user
 2026-11-28): step gates stay < 5 min, the full suites run here once a night at 02:00 (scripts/register_nightly.ps1),
 report only - never blocks a merge.
 

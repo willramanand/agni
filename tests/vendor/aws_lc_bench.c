@@ -1,4 +1,4 @@
-/* AWS-LC asm vs no-asm micro bench (vendored-c.md step 4 slice 3b, D-C25). Not a ctest: driven by
+/* AWS-LC asm vs no-asm micro bench (history.md#vendored-c step 4 slice 3b, D-C25). Not a ctest: driven by
  * tests/vendor/aws_lc_bench.py, which links it against both archives and runs them interleaved.
  * Prints one line per metric: `<name> <ns per op> <sample CPU ms>` (process CPU time). Each metric runs a fixed op
  * count (argv[1] scales it) so a round is ~0.2-1 s per metric on an x86_64 desktop. */

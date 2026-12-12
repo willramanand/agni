@@ -1,4 +1,4 @@
-"""H7.7 (simd.md D-H7.10, D924): reference vectors for the f32 / f64 math methods.
+"""H7.7 (D-H7.10, D924): reference vectors for the f32 / f64 math methods.
 
   gen_math_vectors.py [--count N] [--seed S] OUT.json
 

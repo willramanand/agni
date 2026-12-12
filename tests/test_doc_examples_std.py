@@ -1,4 +1,4 @@
-"""ctest `doc-examples-std` (docs/architecture/crux-doc.md step 8): std's docs build and its examples run.
+"""ctest `doc-examples-std` (docs/history.md#crux-doc step 8): std's docs build and its examples run.
 
 `cruxc doc` checks every doc comment of the std tree (missing docs / unknown tags are errors in std, D331)
 and writes the JSON; the `@example` blocks of the `std` / `std::*` modules then run through

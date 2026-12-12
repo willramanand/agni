@@ -1,4 +1,4 @@
-"""Borrow work budget calibration (borrow-stopgap.md D52 / D87, borrow-sparse.md D441).
+"""Borrow work budget calibration (D52 / D87, D441).
 
     python -I scripts/borrow_calibrate.py --cruxc <build>/cruxc.exe --work <dir> [--gen 10k,100k]
                                           [--mix 100000,1000000] [--no-refusals] [--repeat R]

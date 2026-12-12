@@ -14,7 +14,7 @@ scripts/benchmark_builds.py, which also matches debug info (none) and opt level 
   go/pkg{p}/unit{k}/unit{k}.go  one Go module, one package per Crux module
   c3/pkg{p}/unit{k}.c3          one C3 project (c3/project.json), module per Crux module
 
-Shape (docs/architecture/fast-builds.md "Budgets"): ~500 formatted lines per module; 10k = 20
+Shape (docs/history.md#fast-builds "Budgets"): ~500 formatted lines per module; 10k = 20
 modules / 1 package, 100k = 200 / 4, 1M = 2000 / 16; import DAG depth 8-12 with every module
 imported (the loader is import-driven), preferential fan-in plus one level-0 hub imported by ~5%
 of modules. Generated text is `crux fmt` stable; a line is one newline-terminated line of
@@ -46,7 +46,7 @@ used at u64 and u32 (own module + each owned child: cross-module instances); `--
 same code hand-monomorphized (`Cell{k}U64`, `pack{k}U32`, ..). Both are identities on the result, so
 the twins and `expected_total` are unchanged; compare the two Crux trees for compile time + code size.
 
-`--shape vortex` (fast-builds-p2.md a1): the generic-heavy Vortex project (Crux + C++ twins, ~400k
+`--shape vortex` (history.md#fast-builds-p2 a1): the generic-heavy Vortex project (Crux + C++ twins, ~400k
 main lines + ~350k `test` lines, 1500 modules / 12 packages) from scripts/gen_vortex.py; `--size` is
 ignored (size label "vortex"), `--edit` also takes `test` and `instance`. Classic bytes are unchanged.
 

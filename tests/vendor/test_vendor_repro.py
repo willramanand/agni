@@ -1,4 +1,4 @@
-"""ctest vendor-repro (vendored-c.md step 7, D-C41): two cold builds -> byte-identical outputs.
+"""ctest vendor-repro (history.md#vendored-c step 7, D-C41): two cold builds -> byte-identical outputs.
 
 Usage: python -I tests/vendor/test_vendor_repro.py <cruxc> <work_dir> <cache_dir> [lib ...]
 

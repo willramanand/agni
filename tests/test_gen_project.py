@@ -85,7 +85,7 @@ def generate(out, *args, edit="none", before_settle=None):
 
 def settle_mtimes(out, changed):
     """mtime-based twins (ninja, cargo) rebuild only inputs newer than their outputs. A wall clock
-    that steps back between a build and the next edit (WSL2: realtime -0.5 s seen; gate-speed-t1.md
+    that steps back between a build and the next edit (WSL2: realtime -0.5 s seen; history.md#gate-speed-t1
     Notes `### 2`) leaves edited files older -> "no work to do" -> stale exe. Moves such files to
     just past the newest output under WORK/build/<project>-*. Crux hashes content: unaffected."""
     if not isinstance(changed, list):  # fresh directory: the generator reports a count

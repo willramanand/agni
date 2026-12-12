@@ -1,4 +1,4 @@
-// crux doc step 1 (docs/architecture/crux-doc.md "Steps"): `///` blocks attach to items and split
+// crux doc step 1 (docs/history.md#crux-doc "Steps"): `///` blocks attach to items and split
 // into body + tags. Usage: crux-doc-tests <tests/doc/basic.cx>
 #include "doc/doc_comment.hpp"
 

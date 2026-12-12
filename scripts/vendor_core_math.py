@@ -1,4 +1,4 @@
-"""Vendor the CORE-MATH correctly rounded binary64 hyperbolics (H7.7f, simd.md D923 / D930).
+"""Vendor the CORE-MATH correctly rounded binary64 hyperbolics (H7.7f, D923 / D930).
 
   vendor_core_math.py copy SRC DEST
   vendor_core_math.py --check DIR

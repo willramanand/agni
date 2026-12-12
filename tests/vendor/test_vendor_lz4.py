@@ -1,4 +1,4 @@
-"""ctest vendor-lz4 (docs/architecture/vortex-net-crypto.md NC.1):
+"""ctest vendor-lz4 (docs/history.md#vortex-net-crypto NC.1):
 fetch/build/stage/symbol-check for lz4, --sanitize refusal on stage, and C smoke + plain-name clash.
 
 Usage: python -I tests/vendor/test_vendor_lz4.py <work_dir> <cache_dir>

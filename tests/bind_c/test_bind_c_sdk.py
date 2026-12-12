@@ -1,4 +1,4 @@
-"""ctest bind-c-sdk (R6a.9d, r6a-os-interop.md Steps 9d): `crux bind-c` over real SDK headers
+"""ctest bind-c-sdk (R6a.9d, history.md#r6a-os-interop Steps 9d): `crux bind-c` over real SDK headers
 found on the host (never fetched, never vendored): Vulkan (`$VULKAN_SDK`, vulkan_core.h on both
 x86_64 triples, vulkan.h + VK_USE_PLATFORM_WIN32_KHR on Windows, + VK_USE_PLATFORM_XCB_KHR on
 Linux when xcb headers exist) and the Win32 window subset (windows.h, WIN32_LEAN_AND_MEAN).

@@ -1,4 +1,4 @@
-"""AWS-LC asm vs no-asm A/B (vendored-c.md step 4 slice 3b, D-C25). Dev tool, not a ctest.
+"""AWS-LC asm vs no-asm A/B (history.md#vendored-c step 4 slice 3b, D-C25). Dev tool, not a ctest.
 
 Usage: python -I tests/vendor/aws_lc_bench.py <no_asm_out> <asm_out> <work_dir> [rounds] [scale]
 

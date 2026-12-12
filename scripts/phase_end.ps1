@@ -1,5 +1,5 @@
 <#
-Phase-end runner (dev tooling, never ships; docs/architecture/gate-speed-t1.md `### 4`). Runs the whole P1c phase-end set
+Phase-end runner (dev tooling, never ships; docs/history.md#gate-speed-t1 `### 4`). Runs the whole P1c phase-end set
 and prints one line per part with its wall time, then the total and a verdict.
 
   pwsh -NoProfile -File scripts/phase_end.ps1 -Baseline <version> [-Plan] [-Label <name>] [-Worktree <path>]

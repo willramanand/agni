@@ -1,4 +1,4 @@
-"""First-diagnostic parity between two compilers (editor-tooling-r3.md D202).
+"""First-diagnostic parity between two compilers (D202).
 
   first_diag_parity.py OLD NEW [--corpus DIR ...] [--scratch DIR] [--jobs N]
 

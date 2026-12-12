@@ -1,4 +1,4 @@
-"""ctest shards cover every test exactly once (T2, gate-speed-t1.md `### T2`, D-T2.2 / D-T2.3):
+"""ctest shards cover every test exactly once (T2, history.md#gate-speed-t1 `### T2`, D-T2.2 / D-T2.3):
 tests/ctest_shard.py pick (conformance-*, ir-sink-equivalence-*, conformance-smoke-*) and
 tests/test_manual.py shard_chapters (manual-doctest-*), against the real docs/manual chapters."""
 import os

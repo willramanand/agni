@@ -1,4 +1,4 @@
-"""Reference borrow model (r4-foundations.md D108).
+"""Reference borrow model (D108).
 
 An exact explicit-state checker for a small core of Crux, written independently of the C++
 borrow engine (src/borrowing.cpp) so the two do not share bugs.

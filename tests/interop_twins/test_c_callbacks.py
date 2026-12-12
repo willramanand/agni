@@ -1,4 +1,4 @@
-"""ctest c-callback-twins (R6a.7 slice 1, r6a-os-interop.md Steps 7a, spec 14): `extern C fn(T): R`
+"""ctest c-callback-twins (R6a.7 slice 1, history.md#r6a-os-interop Steps 7a, spec 14): `extern C fn(T): R`
 pointers both ways against clang-compiled C, at O0 and O2 (--release).
 
 Usage: python -I tests/interop_twins/test_c_callbacks.py <cruxc> <work_dir>

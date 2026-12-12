@@ -1,4 +1,4 @@
-"""Check that repository Markdown links resolve (docs-consolidation.md, D1).
+"""Check that repository Markdown links resolve (history.md#docs-consolidation, D1).
 
 Checks every .md file outside docs/archive/ (archived docs are exempt):
   - relative Markdown links  [text](path#anchor)  -> path exists relative to the file
@@ -19,7 +19,7 @@ SKIP_DIRS = {".git", "node_modules", "third_party", ".crux", "target"}
 SKIP_PREFIXES = ("docs/archive/", ".claude/worktrees/", "editors/zed/grammars/")
 LINK = re.compile(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 TICKED = re.compile(r"`(docs/[^`\s]+)`")
-# Bare doc names (`vendored-c.md`, no path): must name a real doc in the file's own directory, the repo
+# Bare doc names (`ledger.md`, no path): must name a real doc in the file's own directory, the repo
 # root or anywhere under docs/ (archive + manual included); a cited design doc that does not exist yet
 # reads as a real source. ROADMAP.md is exempt like its paths (D380).
 BARE_DOC = re.compile(r"`([A-Za-z0-9_-][A-Za-z0-9_.-]*\.md)(?:[#:][^`\s]*)?`")

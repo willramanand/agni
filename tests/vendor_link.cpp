@@ -1,4 +1,4 @@
-// Vendored C link inputs + notices (vendored-c.md step 6 slice 1, D-C32): link.cpp
+// Vendored C link inputs + notices (history.md#vendored-c step 6 slice 1, D-C32): link.cpp
 // vendor_link_inputs / write_third_party_notices over a fake installed vendor root.
 // Usage: crux-vendor-link-tests <work_dir>
 #include "codegen/link.hpp"

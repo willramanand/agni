@@ -1,4 +1,4 @@
-"""H1.5 sanitizer checks (docs/architecture/debug-sanitizers.md step 5, Notes `### H1.5 slices`).
+"""H1.5 sanitizer checks (docs/history.md#debug-sanitizers step 5, Notes `### H1.5 slices`).
 
   test_sanitizers.py CRUXC WORK [LLVM_SYMBOLIZER]
 
@@ -41,7 +41,7 @@ fn main(): i32 {
     return item.value - 3;
 }
 """
-# raw-memory.md A15: `p.read()` bitwise-copies the owner; `v` and `o` both free it.
+# history.md#raw-memory A15: `p.read()` bitwise-copies the owner; `v` and `o` both free it.
 A15_SOURCE = """module main;
 struct Item{value:i32;}
 fn main():i32{
@@ -53,7 +53,7 @@ fn main():i32{
     return 0;
 }
 """
-# raw-memory.md A17: `&raw` of a local outlives its function (raw pointers are untracked).
+# history.md#raw-memory A17: `&raw` of a local outlives its function (raw pointers are untracked).
 A17_SOURCE = """module main;
 fn leak():const i32*{
     let x:i32=5;
@@ -476,7 +476,7 @@ def main() -> int:
         (out / DLL).unlink()
         f.check(not build(*asan), "build with the ASan DLL deleted must miss")
         f.check((out / DLL).is_file(), "deleted ASan DLL not restored")
-    # raw-memory.md A15 / A17 (H2.2b slice 2, D664): UB the compiler accepts in `unsafe`, which
+    # history.md#raw-memory A15 / A17 (H2.2b slice 2, D664): UB the compiler accepts in `unsafe`, which
     # ASan reports in dev: `p.read()` of an owner then both copies drop (double free), and a
     # `&raw` of a returned function's local read later (stack-use-after-return; the runtime
     # option turns the fake stack on). A block-scoped local is not caught (no lifetime markers).

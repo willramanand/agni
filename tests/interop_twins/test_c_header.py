@@ -1,4 +1,4 @@
-"""ctest c-header (RF2.b1, docs/architecture/library-output.md "C header emit"): `cruxc build --lib
+"""ctest c-header (RF2.b1, docs/history.md#library-output "C header emit"): `cruxc build --lib
 .. --emit-header` against clang-built C hosts.
 
 Usage: python -I tests/interop_twins/test_c_header.py <cruxc> <work_dir>

@@ -1,4 +1,4 @@
-"""Manual doc-test runner (docs/architecture/manual.md "Doc-test harness", D300-D302, D305).
+"""Manual doc-test runner (docs/history.md#manual "Doc-test harness", D300-D302, D305).
 
 Every ```crux fenced block in docs/manual/*.md is a test; the fence info string carries the mode:
   crux | crux compile            cruxc check: exit 0, no diagnostics
@@ -9,7 +9,7 @@ Every ```crux fenced block in docs/manual/*.md is a test; the fence info string 
   crux run expect-panic="TEXT"   cruxc run: non-zero exit, a stderr panic line `...:L:C: P000N: TEXT`
   crux ignore                    not run, counted
   vendor=LIB[,LIB...]            (run modes) the program links these vendored C libraries (lib/crux/vendor,
-                                 vendored-c.md D-C32): a library not installed for this cruxc -> the block is
+                                 D-C32): a library not installed for this cruxc -> the block is
                                  only checked (cruxc check, clean), printed as a vendor skip with the reason;
                                  all installed -> it runs as usual. Without the attr a missing library fails.
   file=PATH                      multi-file group: back-to-back blocks with file= (only blank lines between)
@@ -18,7 +18,7 @@ Every ```crux fenced block in docs/manual/*.md is a test; the fence info string 
 Bounds: TIMEOUT s per invocation, MAX_BLOCKS blocks and TOTAL_BUDGET s per run (a breach = one runner error).
 Usage: test_manual.py CRUXC WORK_DIR [--docs DIR]   (exit 1 on any failure; WORK_DIR is wiped first)
        test_manual.py CRUXC WORK_DIR --doc-json FILE [--module-root DIR]
-  --doc-json: the `@example` blocks of a `cruxc doc --format json` file (crux-doc.md "`@example` doc-tests",
+  --doc-json: the `@example` blocks of a `cruxc doc --format json` file (history.md#crux-doc "`@example` doc-tests",
   schema 1.1 `examples[]` on every module + item) run as single blocks; failures read `file.cx:LINE: mode: FAIL`.
   --module-root DIR: examples get `--module-root DIR`, so they can import the documented modules.
 """

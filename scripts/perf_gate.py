@@ -1,4 +1,4 @@
-"""Perf regression gate (fast-builds P1 step 3, docs/architecture/fast-builds.md "Measure + gate").
+"""Perf regression gate (fast-builds P1 step 3, docs/history.md#fast-builds "Measure + gate").
 
 Two checks on the scripts/gen_project.py 10k project (seed 1):
 
@@ -28,7 +28,7 @@ Timed gate (`--timed`; phase ends and by hand, not pre-push):
   contention unlike wall) exceeds `--max-ratio` (default 1.05 = 1 + the documented A/A noise) while
   the CPU medians differ by >= `--cpu-floor-ms` (default 5), or when a scenario has no ratio (failed
   build, any pair without a CPU sample on both sides). Contended samples are reported, not failed.
-  The 1.05 limit is validated on Windows under load and on a quiet Linux host only (docs/PERFORMANCE.md).
+  The 1.05 limit is validated on Windows under load and on a quiet Linux host only (docs/history.md#performance).
   Each side with parallel_codegen builds with `-j 1` (D38: CPU gate is serial; -jN is judged on wall).
   `--crux-env NAME=VALUE` (test hook) sets a variable for the candidate's builds only, e.g.
   CRUX_INTERNAL_SLOW_LLVM_IR_MS (busy-waits in llvm_ir; tests/test_perf_gate.py).
@@ -64,7 +64,7 @@ SCENARIOS = ("cold", "noop", "one-body", "public")
 TIMED_SCENARIOS = "noop,one-body,cold"
 # D194: exact CPU time (Windows cycle time, Linux rusage) + 15 interleaved pairs keep the A/A median ratio within
 # benchmark_builds.CPU_NOISE (0.05) even under full-core or bursty load, so the limit sits at 1 + that noise and a
-# 10% slowdown fails under load (docs/PERFORMANCE.md "CPU-time gates").
+# 10% slowdown fails under load (docs/history.md#performance "CPU-time gates").
 MAX_RATIO = round(1 + benchmark_builds.CPU_NOISE, 2)
 SAMPLES = 15
 COUNTERS = ("functions_lowered", "ir_instructions", "cgus_built", "cgus_reused", "processes_spawned",

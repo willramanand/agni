@@ -13,7 +13,7 @@ import tomllib
 import unittest
 
 import compiler_pair
-from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n, gate-speed-t1.md ### 8)
+from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n, history.md#gate-speed-t1 ### 8)
 from host_timing import SCALE
 from work_dir import work_dir
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'scripts')) # vendor_c (llvm-nm, dumpbin)
@@ -28,7 +28,7 @@ if 'CLYNX_STD_CACHE' not in os.environ and 'CRUX_STD_CACHE' not in os.environ:
 # Phase 4A: keep resident daemon off by default in tests unless explicitly enabled.
 if 'CLYNX_DAEMON' not in os.environ and 'CRUX_DAEMON' not in os.environ:
     os.environ['CLYNX_DAEMON'] = 'off'
-# The interim name before Crux (docs/Crux_Rename_Update.md); spelled in pieces so the rename
+# The interim name before Crux (docs/history.md#crux_rename_update); spelled in pieces so the rename
 # script never rewrites it.
 # D152: the TSan build runs every compile several times slower; wall-clock timeouts scale with it.
 SLOW=float(os.environ.get('CRUX_SANITIZER_CPU_FACTOR','1'))
@@ -569,7 +569,7 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(exit_code,6)
         self.assertEqual(on['units_summarized'],0,on) # the rerun read no summaries
 
-    # RF2.c PK.1 (packages.md `## PK.1 Git dependencies`): git deps from a local file:// repository.
+    # RF2.c PK.1 (history.md#packages `## PK.1 Git dependencies`): git deps from a local file:// repository.
     def git(self,cwd,*args,env=None):
         run=subprocess.run(['git','-c','user.name=crux','-c','user.email=crux@example.invalid',
                             '-c','commit.gpgsign=false',*args],cwd=cwd,capture_output=True,text=True,env=env,timeout=60*SLOW)
@@ -2254,7 +2254,7 @@ class ProjectTests(unittest.TestCase):
         self.assertNotIn('protocol.file.allow=always',log_file.read_text())
 
     def test_lib_table_builds_a_library(self):
-        # RF2.a2 (library-output.md): `[lib] kind` makes `crux build` link the library; the
+        # RF2.a2 (history.md#library-output): `[lib] kind` makes `crux build` link the library; the
         # unchanged rebuild is a no-op hit; a deleted Windows import library relinks.
         windows=os.name=='nt'
         library=self.new('clib',True)
@@ -2397,7 +2397,7 @@ class ProjectTests(unittest.TestCase):
         self.invoke('run','--manifest-path',app/'crux.toml','--offline',expected=9)
 
     def test_doc_writes_the_site_with_the_manifest_version(self):
-        # crux-doc.md step 7 (D319): `crux doc` wraps `cruxc doc --format html`; never --open here.
+        # history.md#crux-doc step 7 (D319): `crux doc` wraps `cruxc doc --format html`; never --open here.
         app=self.new('doc-app')
         (app/'src/main.cx').write_text('/// The app.\nmodule main;\n/// A point.\npub struct Point { pub x: i32; }\nfn main(): i32 { return 0; }\n')
         version=tomllib.loads((app/'crux.toml').read_text())['package']['version']

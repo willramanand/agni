@@ -1,4 +1,4 @@
-"""Vendor the LLVM C API headers Crux loads at run time (docs/archive/fast-builds-p1b-plan.md, D20).
+"""Vendor the LLVM C API headers Crux loads at run time (docs/history.md#fast-builds-p1b-plan, D20).
 
   vendor_llvm_headers.py copy SRC DEST
   vendor_llvm_headers.py copy-builtins SRC DEST
@@ -7,9 +7,9 @@
 
 copy-builtins: copies BUILTIN_ROOTS from SRC/compiler-rt/lib/builtins plus their `#include "..."`
   closure into DEST/builtins, SRC/compiler-rt/LICENSE.TXT to DEST, and the same MANIFEST
-  (R1d step 2, int128.md D45 / D531).
+  (R1d step 2, D45 / D531).
 
-copy-libc-math: H7.7 (simd.md D-H7.10): compiles one probe TU that includes
+copy-libc-math: H7.7 (D-H7.10): compiles one probe TU that includes
   SRC/libc/shared/math/<fn>.h for every LIBC_MATH_FUNCTIONS entry with CLANG and the runtime's math
   flags (LIBC_MATH_FLAGS) for each LIBC_MATH_TRIPLES triple, takes the union of the `-MD` dependency
   lists under SRC/libc, copies it byte for byte into DEST (same relative paths),
@@ -98,14 +98,14 @@ def copy(src: Path, dest: Path) -> int:
     return 0
 
 
-# R1d step 2 (int128.md D45, D531): the compiler-rt builtins every program's 128-bit libcalls
-# need (measured set, int128.md Notes `- 2`) plus what they call: __udivmodti4 (div / mod) and
+# R1d step 2 (D45, D531): the compiler-rt builtins every program's 128-bit libcalls
+# need (measured set, history.md#int128 Notes `- 2`) plus what they call: __udivmodti4 (div / mod) and
 # __clzti2 (int -> float).
 BUILTIN_ROOTS = [
     "udivmodti4.c", "clzti2.c", "divti3.c", "modti3.c", "udivti3.c", "umodti3.c",
     "fixdfti.c", "fixsfti.c", "fixunsdfti.c", "fixunssfti.c",
     "floattidf.c", "floattisf.c", "floatuntidf.c", "floatuntisf.c",
-    # H7.2 (simd.md f16 / bf16): the half / bfloat conversions LLVM calls on targets without
+    # H7.2 (history.md#simd f16 / bf16): the half / bfloat conversions LLVM calls on targets without
     # native f16 (x86-64 baseline; measured clang 23 -O2 probe: no other half libcall).
     "extendhfsf2.c", "truncsfhf2.c", "truncdfhf2.c", "truncsfbf2.c", "truncdfbf2.c",
 ]
@@ -148,7 +148,7 @@ def copy_builtins(src: Path, dest: Path) -> int:
     return 0
 
 
-# H7.7 (simd.md D-H7.10, D920): the LLVM libc correctly-rounded math functions behind the
+# H7.7 (D-H7.10, D920): the LLVM libc correctly-rounded math functions behind the
 # compiler-known float methods. Same list as CMakeLists.txt CRUX_MATH_FUNCTIONS (name:kind).
 LIBC_MATH_FUNCTIONS = [
     "cbrtf", "hypotf", "expf", "exp2f", "expm1f", "logf", "log2f", "log10f", "log1pf", "powf",

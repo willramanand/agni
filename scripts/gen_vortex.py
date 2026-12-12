@@ -1,4 +1,4 @@
-"""Vortex shape for scripts/gen_project.py (`--shape vortex`, fast-builds-p2.md a1): the generic-heavy
+"""Vortex shape for scripts/gen_project.py (`--shape vortex`, history.md#fast-builds-p2 a1): the generic-heavy
 project every later P2 step measures on.
 
 Base: the classic program model (gen_project.build_model) at ~1500 modules / 12 packages, with the

@@ -1,4 +1,4 @@
-"""Root recheck equivalence (editor-tooling-r3.md R3c.2, D241-D244).
+"""Root recheck equivalence (history.md#editor-tooling-r3 R3c.2, D241-D244).
 
 Seeded edit sequences against a real `crux lsp --stdio`: scripts/gen_project.py projects (its edit
 ops plus random in-body edits of the mid-DAG module) and a result-shape fixture (aliases and

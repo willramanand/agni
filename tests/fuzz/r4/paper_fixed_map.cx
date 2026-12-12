@@ -1,6 +1,6 @@
 module r4_paper::fixed_map;
 
-// P2 (generics-borrowing.md "Paper code"): a fixed-capacity open-addressing map with a
+// P2 (history.md#generics-borrowing "Paper code"): a fixed-capacity open-addressing map with a
 // `K: Hash + Eq` bound and a const capacity, used as a word counter.
 
 import std::fmt::Buffer;

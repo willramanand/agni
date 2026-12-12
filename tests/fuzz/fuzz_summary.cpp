@@ -1,4 +1,4 @@
-// Module summary reader harness (fast-builds P2 b4, docs/architecture/fast-builds-p2.md b4
+// Module summary reader harness (fast-builds P2 b4, docs/history.md#fast-builds-p2 b4
 // slice 2). The summary file and its size sidecar sit in the cache slot, possibly an untrusted
 // checkout: parse_summaries / parse_summary_size must never crash, throw or read past their
 // bounds, whatever the bytes. Slice 2 lets an accepted summary steer the lexer (recorded body

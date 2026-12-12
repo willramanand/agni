@@ -1,4 +1,4 @@
-"""ctest vendor-blake3 (docs/architecture/vortex-net-crypto.md NC.3):
+"""ctest vendor-blake3 (docs/history.md#vortex-net-crypto NC.3):
 fetch/build/stage/symbol-check for BLAKE3 1.8.7 with per-file source_flags,
 refusal of non-ISA source_flags and unknown recipe keys, C smoke + plain-name clash.
 

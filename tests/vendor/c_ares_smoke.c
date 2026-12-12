@@ -1,6 +1,7 @@
-/* c-ares smoke (vendored-c.md step 5): resolve a name from a local hosts file only (lookups "f",
-   ARES_OPT_HOSTS_FILE = the test's file), never the network. Built with -DCARES_STATICLIB against
-   the installed (prefixed) headers. Usage: c_ares_smoke <hosts file> <name> <expected IPv4>. */
+/* c-ares smoke (history.md#vendored-c step 5): resolve a name from a local hosts file only (lookups
+   "f", ARES_OPT_HOSTS_FILE = the test's file), never the network. Built with -DCARES_STATICLIB
+   against the installed (prefixed) headers. Usage: c_ares_smoke <hosts file> <name> <expected
+   IPv4>. */
 #include <stdio.h>
 #include <string.h>
 #include <ares.h>

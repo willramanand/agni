@@ -1,4 +1,4 @@
-/* AWS-LC libcrypto smoke (vendored-c.md step 4): built against the installed headers, so every
+/* AWS-LC libcrypto smoke (history.md#vendored-c step 4): built against the installed headers, so every
  * OpenSSL API name below reaches the prefixed crux_aws_lc_<maj>_<min>_ symbol. Checks a SHA-256
  * known answer (FIPS 180-2 "abc"), RAND_bytes from OS entropy, and an AES-128-GCM seal/open round
  * trip with tamper refusal. */

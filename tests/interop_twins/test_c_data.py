@@ -1,4 +1,4 @@
-"""ctest c-data-twins (R6a.7 slice 4, r6a-os-interop.md Steps 7c, spec 14 Foreign storage):
+"""ctest c-data-twins (R6a.7 slice 4, history.md#r6a-os-interop Steps 7c, spec 14 Foreign storage):
 `extern C let / var` against clang-compiled C globals, at O0 and O2 (--release).
 
 Usage: python -I tests/interop_twins/test_c_data.py <cruxc> <work_dir>

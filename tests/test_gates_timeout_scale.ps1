@@ -1,5 +1,5 @@
 # Unit test of scripts/gates.ps1 Get-TimeoutScale / ConvertTo-TimeoutScale (Pester-free) and of the
-# matching tests/host_timing.py scale_for_busy (gate-speed-t1.md ### G2 load flake, D337).
+# matching tests/host_timing.py scale_for_busy (history.md#gate-speed-t1 ### G2 load flake, D337).
 # Usage: pwsh -NoProfile -File tests/test_gates_timeout_scale.ps1 <python.exe>
 param([Parameter(Mandatory)][string]$Python)
 $ErrorActionPreference = 'Stop'

@@ -1,4 +1,4 @@
-"""ctest c-foreign-twins (Rhift H2-4 / H2-5, raw-memory.md D572 / D573 / D578): pointers that C
+"""ctest c-foreign-twins (Rhift H2-4 / H2-5, D572 / D573 / D578): pointers that C
 hands out, used from Crux against clang-compiled C, at O0 and O2 (--release).
 
 Usage: python -I tests/interop_twins/test_c_foreign.py <cruxc> <work_dir>

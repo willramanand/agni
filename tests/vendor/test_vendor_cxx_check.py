@@ -1,4 +1,4 @@
-"""ctest vendor-cxx-check (vendored-c.md step 4, D-C24): the relaxed libssl C++ symbol check on small
+"""ctest vendor-cxx-check (history.md#vendored-c step 4, D-C24): the relaxed libssl C++ symbol check on small
 real archives, COFF + ELF on any host (cross-target `clang -c`, no headers).
 
 Usage: python -I tests/vendor/test_vendor_cxx_check.py <work_dir>

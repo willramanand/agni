@@ -1,4 +1,4 @@
-"""Language-server latency bench (editor-tooling-r3.md "Measure first", D209 / D210).
+"""Language-server latency bench (history.md#editor-tooling-r3 "Measure first", D209 / D210).
 
 Drives `crux lsp --stdio` over real pipes on three cases and writes one JSON file:
   10k / 100k  scripts/gen_project.py --seed 1 projects; the active document is the mid-DAG module

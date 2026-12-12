@@ -1,4 +1,4 @@
-"""Regenerate tests/fixtures/gpu_layout/cases.json (H3.4a, layout-control.md "GPU check", D815).
+"""Regenerate tests/fixtures/gpu_layout/cases.json (H3.4a, history.md#layout-control "GPU check", D815).
 
 Offline oracle: each case is a GLSL buffer block compiled by the Vulkan SDK's glslangValidator
 (std140 / std430 / scalar via GL_EXT_scalar_block_layout) and reflected by spirv-reflect; the

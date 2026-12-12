@@ -1,4 +1,4 @@
-"""ctest c-atomic-twins (H4.2b, memory-model.md `## H4.2 implementation notes`, spec 12 Atomics):
+"""ctest c-atomic-twins (H4.2b, history.md#memory-model `## H4.2 implementation notes`, spec 12 Atomics):
 an `Atomic<u32>` shared with clang-compiled C `_Atomic uint32_t` code, at O0 and O2 (--release).
 
 Usage: python -I tests/interop_twins/test_c_atomics.py <cruxc> <work_dir>

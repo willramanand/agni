@@ -1,6 +1,6 @@
 {
  "schema": "crux-build-budgets/1",
- "source": "docs/architecture/fast-builds.md Budgets table (leading integer of each cell)",
+ "source": "docs/history.md#fast-builds Budgets table (leading integer of each cell)",
  "unit": "ms",
  "budgets": {
   "10k": {
@@ -60,7 +60,7 @@
   }
  },
  "lsp": {
-  "source": "docs/architecture/editor-tooling-r3.md D209 (p95 ms, Release, 100k gen project, active doc mid-DAG); judged by scripts/lsp_bench.py --check",
+  "source": "D209 (p95 ms, Release, 100k gen project, active doc mid-DAG); judged by scripts/lsp_bench.py --check",
   "case": "100k",
   "p95_ms": {
    "hover": 15,

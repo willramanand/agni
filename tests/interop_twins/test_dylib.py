@@ -1,4 +1,4 @@
-"""ctest std-dylib (H9.2a, native-interop.md `### std::dylib`, D-C68 / D-C70): load / call / close a
+"""ctest std-dylib (H9.2a, history.md#native-interop `### std::dylib`, D-C68 / D-C70): load / call / close a
 test shared library built by this test (Windows DLL, Linux .so) through `std::dylib`, O0 + O2, and the
 search-path mitigations, one row each.
 

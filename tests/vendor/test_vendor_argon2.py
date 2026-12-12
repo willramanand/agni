@@ -1,4 +1,4 @@
-"""ctest vendor-argon2 (docs/architecture/vortex-net-crypto.md NC.4):
+"""ctest vendor-argon2 (docs/history.md#vortex-net-crypto NC.4):
 fetch/build/stage/symbol-check for phc-winner-argon2 20190702 (SSE2 opt.c baseline + C threads),
 C smoke (RFC 9106 sec 5.3 Argon2id vector) + plain-name clash.
 

@@ -1,4 +1,4 @@
-"""ctest vendor-bindings (docs/architecture/vortex-net-crypto.md NC.1):
+"""ctest vendor-bindings (docs/history.md#vortex-net-crypto NC.1):
 regenerates every vendored binding leaf from bind.toml and verifies exact match with committed
 stdlib/std/sys/vendor/*.cx, plus fails on a hand-tampered copy.
 

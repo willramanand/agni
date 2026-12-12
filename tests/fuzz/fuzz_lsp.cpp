@@ -1,6 +1,6 @@
-// Language server fuzz harness (editor-tooling-r3.md R3c.8). One input = one server session over
-// a fixed scratch package: the harness frames `initialize` (testing on, snippets, watchers) and
-// `initialized`, then the input, then `shutdown` + `exit`, and runs crux::lsp::Server on them.
+// Language server fuzz harness (history.md#editor-tooling-r3 R3c.8). One input = one server session
+// over a fixed scratch package: the harness frames `initialize` (testing on, snippets, watchers)
+// and `initialized`, then the input, then `shutdown` + `exit`, and runs crux::lsp::Server on them.
 // The first input byte picks the mode:
 //   even: the rest is a raw framed byte stream (headers, bodies, JSON), cut by take_frames.
 //   odd:  the rest decodes to an edit / request sequence over every request type (opcodes below),

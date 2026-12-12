@@ -1,10 +1,10 @@
-"""R4d d5 dogfood runner: the generics-borrowing.md paper code as real programs.
+"""R4d d5 dogfood runner: the history.md#generics-borrowing paper code as real programs.
 
 Usage: test_r4_paper.py CRUXC WORK_DIR
 
 Every tests/r4_paper/<name>.cx builds at O0 (default) and O2 (--release), runs, exits 0 and
 prints exactly tests/r4_paper/<name>.expected (line endings normalized). Deviations from the
-paper code are listed in each program's header and in docs/friction-log.md (R4d d5 entries).
+paper code are listed in each program's header and in docs/history.md#friction-log (R4d d5 entries).
 """
 
 import pathlib

@@ -12,7 +12,7 @@ Needs PowerShell 7+ (`pwsh`); Windows PowerShell 5 exits 2 with a message.
 appended to WSLENV, so the WSL gates (G4, G10) see them inside Linux too. Example: the G5 snapshot with the
 sink + count check: -Gates G5 -GateEnv G5:CRUX_INTERNAL_SINK_CHECK=1.
 
-Gates (commands as in docs/archive/fast-builds-p1b-plan.md "Gates" and .githooks/pre-push):
+Gates (commands as in docs/history.md#fast-builds-p1b-plan "Gates" and .githooks/pre-push):
   G1 build             scripts/build.ps1 -SkipTests (Win Debug configure + build)
   G2 fast-ctest        ctest -C Fast -L fast -j <Jobs> --no-tests=error
   G3 full-ctest        ctest -j <Jobs> (everything but labels debugger-ext, perf-target; Win Debug tip)
@@ -37,7 +37,7 @@ each gate's own seconds (D89). A failure under concurrency is a FAIL (no retry);
 CRUX_TEST_JOBS (-GateEnv G4:CRUX_TEST_JOBS=4) or -Jobs. -GateEnv CRUX_TEST_JOBS does not reach the conformance-* /
 ir-sink-equivalence-* shards: their ctest ENVIRONMENT pins it to 2 (CRUX_SUITE_SHARD_JOBS); lower -Jobs for those.
 -Serial runs all three one after another, as before.
--Jobs (T2, gate-speed-t1.md `### T2`): ctest -j for G2 and G3; default $env:CRUX_GATE_JOBS, else a quarter of the
+-Jobs (T2, history.md#gate-speed-t1 `### T2`): ctest -j for G2 and G3; default $env:CRUX_GATE_JOBS, else a quarter of the
 logical CPUs (min 1). Tests that run their own workers carry a CTest PROCESSORS weight (conformance-* and
 ir-sink-equivalence-* shards 2 = their worker count, borrow-diff / borrow-model / fmt-cx 4), so -j packs by CPU need,
 not process count; ctest starts the longest tests first (CTestCostData.txt history, else the CMake COST hints, D-T2.7).
@@ -463,7 +463,7 @@ function Initialize-GateLog([string]$Gate) {
         if ($gateEnvironment.ContainsKey($scope)) { foreach ($name in $gateEnvironment[$scope].Keys) { $script:stepEnvironment[$name] = $gateEnvironment[$scope][$name] } }
     }
     # ctest gates on a shared host: hang guards in the test harnesses scale with the CPU load sampled
-    # now (tests/host_timing.py); -GateEnv or the caller's environment wins (gate-speed-t1.md ### G2 load flake).
+    # now (tests/host_timing.py); -GateEnv or the caller's environment wins (history.md#gate-speed-t1 ### G2 load flake).
     if ($Gate -in @('G2', 'G3') -and !$script:stepEnvironment.Contains('CRUX_TEST_TIMEOUT_SCALE') -and !$env:CRUX_TEST_TIMEOUT_SCALE) {
         $scale = Get-TimeoutScale
         # G3 lasts ~1 h and the load sampled at its start says little about the rest (2026-11-25: three

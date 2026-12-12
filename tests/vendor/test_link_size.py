@@ -1,4 +1,4 @@
-"""ctest link-size (vendored-c.md step 6c slice 1, D-C39): pay only for what you use.
+"""ctest link-size (history.md#vendored-c step 6c slice 1, D-C39): pay only for what you use.
 
 1. Hello world (`main` returning 0; no print builtin yet) links only `main` from the Crux side:
    the linker map's surviving symbols from Crux objects, the panic runtime and the 128-bit

@@ -1,4 +1,4 @@
-// Cooperative cancellation polls (editor-tooling-r3.md D212, D240): every declaration in
+// Cooperative cancellation polls (D212, D240): every declaration in
 // recover(), every module step of the loader. The LSP tests stop analyses inside the test stall
 // hook, so these polls are guarded here: each case fails when its poll is removed.
 #include "crux.hpp"

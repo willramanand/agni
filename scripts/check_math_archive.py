@@ -1,4 +1,4 @@
-"""H7.7 (simd.md D-H7.10, D920): the crux_math_* members of the runtime archive need no libc.
+"""H7.7 (D-H7.10, D920): the crux_math_* members of the runtime archive need no libc.
 
   check_math_archive.py LLVM_NM ARCHIVE
 

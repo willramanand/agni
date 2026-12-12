@@ -1113,7 +1113,7 @@ class NearBudgetTests(unittest.TestCase):
         self.assertEqual(cache.near_rows([cached_row("crux", "cold", median=2000.0, status="failed")], budgets), [])
 
     def test_budgets_json_holds_the_fast_builds_table(self):
-        # docs/architecture/fast-builds.md (the table's old twin) went in 76cfb9886: the JSON is
+        # docs/history.md#fast-builds (the table's old twin) went in 76cfb9886: the JSON is
         # the only copy now, so its shape and the values the doc used to pin are checked here.
         table = cache.load_budgets(cache.DEFAULT_BUDGETS)
         self.assertEqual(len(table), 35, "3 sizes x O0 / O2 + 100k O1 (P2 a6), 5 scenarios each")

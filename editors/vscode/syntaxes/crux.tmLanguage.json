@@ -48,7 +48,7 @@
     "strings": {
       "patterns": [
         {
-          "comment": "Raw interpolated `$\"\"\"...{expr}...\"\"\"` (string-format.md F0): raw rules + holes.",
+          "comment": "Raw interpolated `$\"\"\"...{expr}...\"\"\"` (history.md#string-format F0): raw rules + holes.",
           "name": "string.interpolated.triple.crux",
           "begin": "\\$(\"{3,})",
           "end": "\\1(?!\")",
@@ -57,7 +57,7 @@
           "patterns": [{ "include": "#interpolation" }]
         },
         {
-          "comment": "Interpolated `$\"he{name}llo {{x}}\"` (string-format.md F0); single-line like plain text.",
+          "comment": "Interpolated `$\"he{name}llo {{x}}\"` (history.md#string-format F0); single-line like plain text.",
           "name": "string.interpolated.crux",
           "begin": "\\$\"",
           "end": "\"|(?=$)",

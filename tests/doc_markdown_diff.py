@@ -5,7 +5,7 @@ bracket and backtick runs, fences, tables, lists, non-ASCII letters). Each case'
 the Python Converter's (html, or `<line>: <message>` error); the cases go to crux-doc-markdown-tests
 in batches as a vectors file, so the C++ side runs exactly like the shared vectors (D307).
 
-Intended differences are not generated (crux-doc.md D322: non-ASCII is a word char / never space in
+Intended differences are not generated (D322: non-ASCII is a word char / never space in
 C++, Unicode classes in Python): the alphabet has non-ASCII
 letters only, no Unicode spaces / punctuation / control characters.
 

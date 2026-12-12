@@ -6,7 +6,7 @@ Generates the classic 100k and 1M projects (scripts/gen_project.py, seed 1), bui
 (untimed), then times `--edit body --salt s` rebuilds (whole process tree CPU, as
 scripts/benchmark_builds.py measures it) and fails when median CPU(1M) / median CPU(100k) is over
 the ratio. 10x the lines; > 11x = a frontend phase grew superlinear (the 0.3.13 -> 0.4 creep was
-resolve_and_typecheck bodies 3.6x at 1M, fast-builds-p2.md a2). Prints each sample's stage split.
+resolve_and_typecheck bodies 3.6x at 1M, history.md#fast-builds-p2 a2). Prints each sample's stage split.
 """
 import json
 import pathlib

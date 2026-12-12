@@ -1,4 +1,4 @@
-"""ctest vendor-ngtcp2 (docs/architecture/vortex-net-crypto.md NC.6):
+"""ctest vendor-ngtcp2 (docs/history.md#vortex-net-crypto NC.6):
 fetch/build(deps aws-lc)/symbol-check/stage ngtcp2 1.26.0 against prefixed AWS-LC headers,
 run C smoke + plain-name clash at -O0 and -O2, and run upstream ngtcp2 munit unit tests.
 

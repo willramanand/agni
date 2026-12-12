@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# libFuzzer run of one harness to a RUN COUNT, not a time (gate-speed-t1.md D96): load on the shared host cannot cut
+# libFuzzer run of one harness to a RUN COUNT, not a time (D96): load on the shared host cannot cut
 # the coverage. Builds build-linux-fuzz (scripts/build-linux.sh --fuzz), then runs crux-fuzz-HARNESS over a scratch
 # seed corpus (the seeds in the tree stay untouched).
 # Usage: run-libfuzzer.sh RUNS [HARNESS [SEED_DIR...]]
