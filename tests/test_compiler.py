@@ -64022,6 +64022,76 @@ fn main(): i32 {
         run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
 
+    def test_std_sql_typed_decode_requires_visible_fields(self):
+        # Each record instantiates a separate decoder. Even unpolled operations
+        # and empty results must reject an incomplete record at the user's call.
+        text = """module main;
+import std::sql;
+import std::meta;
+struct Account { pub id: i64; balance: i64; }
+struct Direct { id: i64; }
+struct Owned { id: i64; }
+struct Stream { id: i64; }
+struct Single { id: i64; }
+struct Prepared { id: i64; }
+struct Forwarded { id: i64; }
+struct Taken { id: i64; }
+fn forward<T: meta::Record>(db: &mut sql::Connection) {
+    let none: sql::SqlParam[0] = [];
+    discard db.query<T>("SELECT 1 AS id", &none);
+}
+fn sync(db: &mut sql::Connection, lite: &mut sql::SqliteConn, row: &sql::Row, batch: &mut sql::BatchResults) {
+    let none: sql::SqlParam[0] = [];
+    discard db.query<Account>("SELECT 1 AS id, 2 AS balance", &none);
+    discard lite.query_as<Direct>("SELECT 1 AS id", &none);
+    discard sql::decode_row<Owned>(row);
+    discard batch.next_as<Taken>();
+    forward<Forwarded>(db);
+}
+fn ops(db: &mut sql::AsyncConnection, stmt: &mut sql::AsyncStatement) {
+    let none: sql::SqlParam[0] = [];
+    discard db.query<Stream>("SELECT 1 AS id", &none);
+    discard db.query_one<Single>("SELECT 1 AS id", &none);
+    discard stmt.query_one_args<Prepared>();
+}
+fn main() {}
+"""
+        source = self.fixture(text)
+        calls = [(18, "Connection::query"), (19, "SqliteConn::query_as"), (20, "decode_row"),
+                 (21, "BatchResults::next_as"), (22, "forward"), (26, "AsyncConnection::query"),
+                 (27, "AsyncConnection::query_one"), (28, "AsyncStatement::query_one_args")]
+        for command in ("check", "build"):
+            args = ("-o", source.parent / "hidden.exe") if command == "build" else ()
+            result = self.invoke(command, source, *args, "--format", "json", timeout=60)
+            self.assertNotEqual(result.returncode, 0)
+            diagnostics = self.envelope(result)["diagnostics"]
+            self.assertEqual([d["code"] for d in diagnostics], ["E0835"] * len(calls), diagnostics)
+            for diag, (line, name) in zip(diagnostics, calls):
+                span = diag["primary_span"]
+                self.assertEqual(span["start_line"], line)
+                call = text.splitlines()[line - 1].strip().removeprefix("discard ").removesuffix(";")
+                self.assertEqual(text[span["start_byte"]:span["end_byte"]], call)
+                self.assertEqual(diag["message"],
+                                 f"in call to '{name}' (through 'require_visible_fields'): "
+                                 'static_assert failed: SQL row decoding needs every field pub or @meta::fields("all")')
+
+        # Public fields and explicit reflection opt-in both work. A private
+        # field alone does not prevent an unrelated use of meta::Record.
+        visible = text.replace("{ id:", "{ pub id:").replace("struct Account", '@meta::fields("all")\nstruct Account')
+        visible = visible.replace("fn main() {}", """struct Secret { id: i64; }
+fn record<T: meta::Record>() {}
+fn main(): i32 {
+    record<Secret>();
+    var db = match sql::SqliteConn.open_memory() {
+        ok(c) => move c, err(_) => { return 1; },
+    };
+    let none: sql::SqlParam[0] = [];
+    match db.query_as<Account>("SELECT 1 AS id, 42 AS balance", &none) {
+        ok(rows) => { return rows[0].balance as i32; }, err(_) => { return 2; },
+    }
+}""")
+        self.native(visible, exit_code=42, build_timeout=60)
+
     def test_std_sql_direct_typed_decode(self):
         # sql-perf2: typed reads decode straight from SQLite's row buffer (SqlDecode.from_col +
         # SqlCol, default body falls back to from_sql), typed queries stream rows through a

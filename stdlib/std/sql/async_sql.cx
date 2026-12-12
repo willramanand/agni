@@ -1717,6 +1717,8 @@ const QO_POLL_CLOSE: u8 = 6;
 
 /// Single-allocation state machine executing `query_one` end-to-end without spawning nested
 /// `async fn` coroutines or allocating `AsyncRows` / `RowHeader` / column name `String`s.
+/// The four constructors check field visibility before erasing the operation. The checker
+/// cannot follow the indirect call to `poll` to reach the row decoder.
 /// SAFETY: holds `AtomicShared<AsyncConnBox>` which enforces single-flight `busy` access.
 struct QueryOneOp<T: meta::Record + Transfer> impl task::Operation, unsafe Transfer {
     conn: AtomicShared<AsyncConnBox>;
@@ -2151,6 +2153,7 @@ pub fn AsyncConnection.query_one<T: meta::Record + Transfer>(
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
+    value::require_visible_fields<T>();
     let op = QueryOneOp<T> {
         conn: self.conn.clone(),
         sql: String.from(sql),
@@ -2175,6 +2178,7 @@ pub fn AsyncConnection.query_one_args<T: meta::Record + Transfer>(
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
+    value::require_visible_fields<T>();
     let op = QueryOneOp<T> {
         conn: self.conn.clone(),
         sql: String.from(sql),
@@ -2596,6 +2600,7 @@ pub fn AsyncStatement.query_one<T: meta::Record + Transfer>(
     self: &mut Self,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
+    value::require_visible_fields<T>();
     let op = QueryOneOp<T> {
         conn: self.conn.clone(),
         sql: null,
@@ -2619,6 +2624,7 @@ pub fn AsyncStatement.query_one_args<T: meta::Record + Transfer>(
     self: &mut Self,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
+    value::require_visible_fields<T>();
     let op = QueryOneOp<T> {
         conn: self.conn.clone(),
         sql: null,

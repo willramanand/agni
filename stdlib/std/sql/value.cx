@@ -1876,11 +1876,21 @@ fn with_column(e: SqlError, col_name: StringView): SqlError {
     return move fe;
 }
 
+/// Every field must be visible to SQL before a decoder can initialize the entire record.
+pub(std) fn require_visible_fields<T: meta::Record>() {
+    static_assert(
+        !meta::has_hidden<T>(),
+        "SQL row decoding needs every field pub or @meta::fields(\"all\")"
+    );
+}
+
 /// Maps columns of `row` directly into struct `T` by field name (or `@sql::Column` override).
+/// Typed SQL queries and row decoders require public fields or `@meta::fields("all")` (E0835).
 /// Fails with `missing_column`, `unexpected_null`, `narrowing_overflow`, `type_mismatch`, or
 /// `extra_column` (when `T` carries `@sql::DenyExtraColumns`) and safely drops any partial prefix.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
 pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
+    require_visible_fields<T>();
     if (meta::has_hidden<T>()) {
         return err(SqlError.of(.missing_column));
     }
@@ -1928,6 +1938,7 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
 /// `decode_row` for a row the caller discards afterwards: `String` and `SqlBytes` fields take the
 /// cell's buffer instead of copying it (decoded cells are left NULL). Same errors as `decode_row`.
 pub(std) fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
+    require_visible_fields<T>();
     if (meta::has_hidden<T>()) {
         return err(SqlError.of(.missing_column));
     }
@@ -2067,6 +2078,7 @@ pub(std) fn build_col_map<T: meta::Record>(header: &RowHeader, out: &mut ArrayLi
 /// prefix is dropped on failure. Every `map` entry is `NO_COL` or below `rd`'s column count.
 /// @fails SqlError on a missing / mistyped / NULL column.
 pub(std) fn decode_reader_row<T: meta::Record>(rd: &ColReader, map: Slice<usize>): T fails SqlError {
+    require_visible_fields<T>();
     var slot = memory::Uninit<T>.new();
     var init_count: usize = 0;
     var failed: SqlError? = null;
