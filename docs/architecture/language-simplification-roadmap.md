@@ -78,7 +78,7 @@ with two skips and no failures. Both Linux jobs passed again at
 [`ed14cdf4b`](https://github.com/willramanand/crux/actions/runs/48989856034) after the return change.
 
 **Early Phase 2 work.** Implicit moves on return (L-DX.2, revised LD-031) do not count toward Phase 0.
-All 49 scenarios passed, including the s02 field return and the s05 generic return.
+All 49 checks across 27 scenarios passed. These include the s02 field return and the s05 generic return.
 The borrow checker comparison covered 831 programs and 13,149 bodies. All four
 differences came from expected work limits.
 
