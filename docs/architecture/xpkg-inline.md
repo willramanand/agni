@@ -87,7 +87,7 @@ Bench µs, min of 15, contended host → ratios only:
 | option | perf | build clean / incr | cache |
 |---|---|---|---|
 | a. status quo + user `inline` | fixes marked fn; cliff risk (8.9x seen) | ≈0 | unchanged |
-| b. raise all thresholds | user code too; 4 KB tried → 100k cold 48.1 s vs 2.2 s (fast-builds-p2.md:585-625) | bad | copy fan-out on every edit |
+| b. raise all thresholds | user code too; 4 KB tried → 100k cold 48.1 s vs 2.2 s ([measurements](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/fast-builds-p2.md#L585-L625)) | bad | copy fan-out on every edit |
 | c. **copy model v2** (stable-origin class + loop-hot + fair budget + per-fn keys) | restores std-level for deps; loop helpers ≈ same-module | ≈ std today; incr better (per-fn keys) | key change, bump |
 | d. `available_externally` | measured 1.10–1.19x worse than internal (D-P2.30) | — | rejected before |
 | e. always-on `--lto=thin` (= full) | best kernels | **3.4x clean, 5–6x incr** | 1 serial job |

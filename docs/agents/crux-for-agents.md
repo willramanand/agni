@@ -506,7 +506,7 @@ fn main(): i32 {
   a generic `SliceMut<T>` param needs `let v: SliceMut<u32> = &mut arr;` first; an `own FnMut` reached
   through `&mut` is called as `(*h)(e)`; `&&T` lexes as `&&` (write `& &T`).
 - Suspected compiler or std bug: write a minimal repro (<= 15 lines) first, then a friction-log entry or a
-  debt row with it. Never silently work around it (docs/agents/brief.md).
+  debt row with it. Document any workaround alongside the reproduction.
 
 ## Where to look
 

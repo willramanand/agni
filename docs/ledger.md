@@ -12,7 +12,8 @@ in that review name design sections.
 The documentation consolidation removed many separate design records.
 The original decisions lived in separate documents in the last tree before
 that change, `b31ab6d2dc`. The closing async section cites a later proposal.
-These are historical records. Later changes can supersede them. For example,
+The [historical records](history.md) also cover references by file name.
+Later changes can supersede these decisions. For example,
 D1088 records a restriction on loans across suspension. D1127 proposes a
 way to relax it by tracking stable addresses.
 

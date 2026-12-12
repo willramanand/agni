@@ -8,6 +8,7 @@ Crux is a C++20 language compiler prototype using LLVM/Clang 23 for native code 
 Both tools use one C++ frontend for parsing, type checking and borrow checking. Self-hosting remains a long-term goal. The `frontend-cx-final` tag preserves the last revision with the experimental Clynx frontend. The private repository is [willramanand/crux](https://github.com/willramanand/crux); existing checkouts may retain their local `cairn` folder names.
 
 The [Crux language specification](docs/Crux_Language_Spec.md) is the single normative authority. For day-to-day learning and API lookup, see the [Programmer's Manual](docs/manual/README.md), [Crux for Agents](docs/agents/crux-for-agents.md), and the [Standard Library Index](docs/std-index.md).
+For the reasoning behind decisions cited in the code, see the [decision index](docs/ledger.md) and [historical designs](docs/history.md).
 
 `crux fmt FILE...` provides canonical source formatting (`--check`, `--stdin`, `crux.toml`), and `crux lsp` provides compiler-backed diagnostics, symbols, hover, definition, code actions, and formatting over stdio.
 

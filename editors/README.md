@@ -1,7 +1,7 @@
 # Clynx (formerly Crux) editor support
 
-Editor stages E1a / E1b (docs/archive/spec/Crux_Editor_Tooling_Requirements.md): the editors highlight,
-bracket-match and indent Clynx (`.cx`) code from their own grammars; they never decide whether code is
+The [first editor milestones](../docs/history.md#crux_editor_tooling_requirements) introduced highlighting,
+bracket matching and indentation for Clynx (`.cx`). The grammars never decide whether code is
 valid and contain no formatting or analysis logic. Language intelligence comes from the language
 server `clynx lsp` (with legacy `crux lsp` fallback), which both extensions start from PATH.
 
@@ -57,7 +57,7 @@ find references, document highlight, workspace symbols, rename (refused outside 
 workspace folders), semantic tokens, inlay hints (types, parameter names, borrow sources;
 settings `crux.inlayHints.*`), quick fixes (fill match arms, import, `let` -> `var`, make
 `pub`, `from NAME`), auto-import completion and call hierarchy. Package names appear by name,
-never as internal ids. Bounds and limitations: docs/LSP.md.
+never as internal ids. See the [language server bounds](../src/lsp/bounds.hpp).
 
 Grammars:
 
@@ -68,7 +68,7 @@ Grammars:
   `@target::...` annotations, numeric literals with separators, hex/binary bodies, exponents
   and type suffixes, string escapes, `//`, `///` and `/* */` comments).
 - Bracket matching, auto-closing pairs, comment toggling, indentation (4 spaces, attached
-  braces per docs/FORMATTING.md).
+  braces following the [original formatting rules](../docs/history.md#formatting)).
 - Zed only: outline / symbol list from tree-sitter (`outline.scm`).
 
 ## Pending

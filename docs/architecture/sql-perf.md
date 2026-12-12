@@ -144,7 +144,7 @@ Also pool_read uses `query_rows_sv` -> pays 2.1 + 2.5 per lookup.
 ### 2.9 Is Crux codegen a limiter? No (evidence)
 
 - R5.10b Map/Set vs Rust std (same SipHash-1-3): 1.0-1.4x, gap traced to hash/SWAR group width, not
-  codegen (`git show 76cfb9886~1:docs/PERFORMANCE.md`, section R5.10b).
+  codegen ([R5.10b measurements](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/PERFORMANCE.md#L233)).
 - H7 SIMD kernels vs C intrinsics twin ~ parity (same doc, H7 section).
 - O2 = per-module CGUs with cross-unit `internal` copies of small callees <= 1 KB (`d60614c2f`) ->
   `ArrayList.push`, `extend_from_slice`, `String` helpers inline into `std::sql`.

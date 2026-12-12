@@ -2,7 +2,7 @@
 
 Syntax highlighting, bracket matching, auto-indent and outline for `.cx` files, from the
 tree-sitter grammar in `editors/tree-sitter-crux`. When `crux` is on PATH the extension also
-starts `crux lsp` (stdio) for language intelligence (docs/LSP.md). Without `crux` on PATH Zed
+starts `crux lsp` (stdio) for [language intelligence](../../docs/manual/02-toolchain.md#crux-lsp). Without `crux` on PATH Zed
 logs one "Crux language server unavailable" error and syntax features keep working.
 
 ## Install as a dev extension

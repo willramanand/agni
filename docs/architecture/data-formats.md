@@ -23,7 +23,7 @@ Open calls in §12: lead accepted all defaults (2026-12-11).
   and `@toml::Skip` on the same field. Forgetting one → the field silently gets serialized.
 - xml: no typed mapping, no DOM (events only), event struct `Attribute` (`xml/event.cx:11`) takes the natural annotation name.
 - `@toml::SkipIfNull` redundant: `Option.should_skip_toml` already skips null (`toml/typed.cx:814-818`).
-- Dangling: json module headers link docs/architecture/std-json.md (deleted 76cfb9886).
+- At review time the JSON module headers cited the [former JSON design](../history.md#std-json), removed in 76cfb9886.
 
 ## 2. Decisions (fixed by G2.7)
 
@@ -285,7 +285,7 @@ Arena DOM: `Document` owns node arena + string bytes; `Element` / `Node` borrowe
 | edit | `src/checker.cpp:16696`, `src/codegen/instances.cpp:1539` (P1) |
 | rename docs | `docs/architecture/std-encoding-{toml,xml,csv}.md` → `std-{toml,xml,csv}.md`; `std-encoding-g24.md` links updated |
 | new docs | this doc; manual chapter `docs/manual/NN-data-formats.md` (NN = next free); `docs/std-index.md` regenerated |
-| fix | json module headers → link this doc (was dead std-json.md) |
+| fix | Link the JSON module headers to this document. |
 | new fuzz | `tests/fuzz/{toml_std,xml,xml_typed,csv}/main.cx` (mirror `tests/fuzz/json/main.cx`) |
 | tests | `tests/test_compiler.py` (63 json + 16 toml/xml/csv refs, 43 annotation uses), `test_lsp.py` (5), `test_project.py` (3), `test_formatter.py` (2) |
 | clynx-packages | `packages/weft/src/{advice,auth,binding,config,controller,negotiate,openapi,ops,testkit,ws}.cx`, 14 test files, `samples/todo_api` (2); weft m1/m2/m3 docs; `clynx-packages:docs/std-migration.md` §8; `clynx-packages:ROADMAP.md` |
