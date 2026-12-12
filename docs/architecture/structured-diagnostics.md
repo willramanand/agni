@@ -1,0 +1,188 @@
+# Structured diagnostics for the compiler and editor
+
+This is the proposed L3.3 design for [D7.2](language-simplification-design.md).
+It preserves the verdict of each check. A reader should be able to tell what
+they tried, which rule applies, where a restriction began and how to proceed.
+An editor should still offer the same repair after a message is reworded.
+
+## Starting point
+
+[A7 section 3](lang-review/07-concept-inventory-docs-diagnostics.md) scored
+16 cases at `16a3fbaf5`. All 16 had empty `notes` and `fixes`. The report
+counted 43 message and code matches in the editor. These are historical
+measurements. The [registry changes](diagnostic-registry.md) have since
+split several codes and removed internal names.
+
+At `c582c6f74`, `Diagnostic` in `src/crux.hpp` already carries related
+locations and one optional replacement. `Source::report` in `src/source.cpp`
+writes empty notes but can emit that replacement as a hashed lint fix.
+In `src/lsp/features_actions.cpp` a case-sensitive literal count finds nine
+`message.find(`, five `message.starts_with(`, two `message == ` and one
+`message.ends_with(` occurrences. Track these predicates separately from
+code dispatch. A single action may use several of them.
+
+## One record per reported occurrence
+
+Extend `Diagnostic` with optional owned details. Leave successful paths free
+of allocation for diagnostic facts. Construct details at the failing check,
+while the checker still knows the place, operation and contributing sources.
+Keep locations and printable user names alive across unit merges. Do not
+retain AST pointers or borrow-engine indices. Preserve `sequence`, severity,
+primary location, code and the existing order of diagnostics.
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | `proven` for a demonstrated violation of a rule or declared contract, `conservative` for insufficient proof, `unsupported` for an unavailable feature, `config` for a configuration error |
+| `rule` | Stable dotted identifier for the check, such as `borrow.exclusive-while-shared`. Register the allowed identifiers and kinds against their diagnostic codes. Several rules can share a code. |
+| `attempted` | Operation name and, when available, a source-level place. For example, a request for exclusive access to `items` during a call to `grow`. |
+| `origin` | Ordered array of records with `role`, `span` and `message`. Roles include `loan`, `move`, `contract`, `capture`, `suspension` and `declaration`. Preserve distinct roles even at the same span. |
+| `notes` | Explanations and legal alternatives that need judgment. Use an empty list when the diagnostic and fix already explain the next step. |
+| `fixes` | Alternatives. Each has a title, applicability and one or more edits to apply together. A note can explain a repair even when there is no safe edit. |
+
+Project the origins onto the existing `related` locations in the same order.
+Preserve unrelated notes already attached by a caller and present each location
+once per role. Use the existing user-facing name rendering for all strings,
+including closure types and field paths. The checker supplies facts and a
+shared formatter supplies the message. Renderers never classify English text.
+
+## What the checker can establish
+
+In `src/borrowing.cpp`, `conflict` already distinguishes a loan live on
+every path from a possible conflict at a join. Preserve this distinction.
+For an exclusive call with a known live shared loan, report E0202, `proven`,
+the access and the loan site. Suggest ending the view before the call.
+For a merged target with uncertain overlap, keep E0202 and the existing
+“may conflict” qualification. Use `conservative` when the checker cannot
+identify a conflicting path. Never turn possible overlap into a claim that
+an execution modified the borrowed field.
+
+For A7 p06, a method may require all of `self` even if its body touches
+only one field. Point to the receiver contract and explain the conflict
+with that contract. Do not claim to have observed a write. Offer a narrower
+view only if the method analysis can establish it. E0902 describes a limit
+of the proof itself. Name the missing fact and give a supported alternative,
+such as keeping a reference in a top-level binding for a rejected nested
+reference case. Verify the suggested form with the same compiler.
+
+| Code | Rule examples and evidence to retain | Useful next step |
+| --- | --- | --- |
+| E0202 | Conflicting access, loan kind and site, relevant call, loop, destructor or deferred receiver. Distinguish the receiver from a shared field loan. | Move the mutation past the last use of the view where legal. |
+| E0203 | Use after a move on some paths. Identify the binding, moving branch and later use. | Consume once after the join or return from the consuming branch. |
+| E0204 | Escape, invalid source declaration or wrong returned input. Identify the loan and the declared or default source. | Return a value from an allowed input, or review the function's source contract. |
+| E0207 | Disallowed borrowed storage, self-reference or a borrowing capture in a boxed closure. Identify the destination and capture or field. | Keep the view local, or offer an owned capture after checking move legality. |
+| E0208 | Unconsumed linear value or absent cancellation rollback. Name the binding and exit, overwrite or suspension. | Identify a valid consuming operation or required rollback. Never invent cleanup. |
+| E0209 | A frame borrow survives suspension. Link the binding and await in `src/async_transform.cpp`. Classify a possible frame move as conservative. | End the loan before suspension or borrow outside the frame. |
+| E0302 | A `try` has no matching failure contract. Show the actual error type, enclosing result and relevant declaration. | Handle locally or review an explicit wrapping variant. |
+| E0863 | Distinguish a failed Transfer or Share bound from an invalid assertion or missing invariant. Show the bound and failing field or capture. | Transfer an appropriate owner or correct the declaration. Never generate an unsafe assertion. |
+| E0902 | Conservative ownership limit. Identify where the necessary source, alias or lifetime proof was lost. | Give a tested rewrite specific to that limit. Keep the analysis limit visible in the editor. |
+
+Keep separate cases for E0212 (ambiguous return source), E0213 (borrowed
+generic argument) and E0100 (missing name). The A7 p17, p05 and p14 examples
+predate these distinctions. A rule must identify the failing check even when
+the same code also serves unrelated errors.
+
+## Wire format and presentation
+
+The [1.0 and 1.1 schema](../diagnostics.schema.json) forbids extra properties.
+Keep `--format json` at 1.1. Propose `--format json --diagnostics-version 1.2`
+for check and build. Give 1.2 a separate schema and fixtures. Reject unknown
+versions with a usage diagnostic and preserve JSON error output when JSON was
+requested. Honor the selection for early failures, cached results, daemon
+requests and project forwarding. Advertise support before clients request it.
+Keep the existing project report envelope and its default schema version test.
+
+Making 1.2 the default with a 1.1 switch would reach more tools immediately
+but break strict consumers before they could request compatibility. Opt-in
+delays adoption and costs a second schema, projection fixtures and a version
+choice in each client. Use one writer with a version gate and keep both
+projections under test. Revisit the default only with a migration entry.
+
+Version 1.2 retains the 1.1 fields and adds `kind`, `rule`, `attempted` and
+`origin` together on migrated records. Reject partial groups. Validate
+required coverage by code and rule in tests. Unmigrated records omit the
+group. The 1.1 projection drops the new group but retains the messages,
+related spans, notes and compatible fixes. Reuse the existing span and
+edit definitions. Preserve command status and exit codes, including the
+existing `unsupported` status for E0902. Diagnostic kind describes an
+occurrence independently of command status.
+
+Show the distinction and next step in plain and rich text in
+`src/diagnostic_render.cpp`. Use `clynx explain CODE` in the existing footer.
+Extend the registry explanation with a tested failing and corrected example.
+For codes with several possible causes describe those cases separately.
+Keep the same explanation and chapter targets for hover and the project tool.
+
+## Applying a repair
+
+Use the schema's `machine_applicable` and `requires_review` values. A repair
+is mechanical only when the checker identifies a unique safe rewrite.
+Changing an API contract, selecting among borrowed inputs, consuming an
+owner or altering error handling usually requires review. For instance,
+`from a` and `from b` are alternatives, never adjacent insertions. For
+an ambiguous signature preserve comments before the body. Never synthesize
+a source that the returned value cannot borrow from.
+
+Use half-open byte ranges and `original_sha256` over the exact source bytes
+analyzed. Capture the hash from the corresponding source snapshot on demand.
+A later disk read cannot establish which bytes were checked. A missing
+source, stale hash, invalid character boundary, overlap or conflicting
+insertion invalidates the entire alternative. Do not apply fragments.
+Sort edits deterministically and apply in descending byte order per file.
+Preserve line endings. Keep the existing lint replacement available through
+a single adapter while migrating producers.
+
+In `src/lsp/diagnostics.cpp`, retain the imported-file anchor, related
+locations and capability-gated manual links. Omit `codeDescription` when
+support is absent. Do not require clients to echo diagnostic data. In `Server::code_actions`,
+use the current analysis and intersect the request range with the diagnostic
+in its own document. Never take edits from client-supplied diagnostic text.
+Use `LineIndex` for negotiated UTF-8 or UTF-16 positions. Preserve open
+document versions in `documentChanges` and the single-file `changes`
+fallback. Initially offer only complete single-document fixes. Suppress
+stale actions and reserve preferred status for a unique mechanical repair.
+Delete each migrated text predicate, including its fallback, in that slice.
+Workspace searches and rename commands remain editor services.
+
+The existing project `fix` path in `src/project_main.cpp` runs lint, requires
+success and reads every eligible edit. Preserve those defaults. L11.2 adds
+a distinct `clynx fix --migrate <id|all>` mode with a preview diff by default.
+Use a reviewed mapping from [guide IDs](../migration/language.md) to rules
+and fix alternatives. Allow an error repair only under its selected migration.
+Require explicit machine applicability, validate the complete edit group and
+project boundaries, then check the staged result before writing. Reject
+ambiguous, overlapping or stale batches and point judgment calls to the guide.
+Test a second pass that proposes no further changes.
+
+## Delivery and acceptance
+
+1. Freeze 1.1 and text fixtures. Add the owned facts, 1.2 writer and schema.
+   Start with E0202 at `conflict` and an E0902 lost-provenance case. Cover
+   certain and possible loans, deferred reads and an imported contract.
+2. Move the existing E0205 explicit-move action into the compiler. Offer
+   a reviewed insertion for an eligible consuming argument. Exclude static
+   values, overlaps, dereferences and already moved places. Preserve legal
+   implicit returns. Test the same action after changing the English message.
+3. Cover all sites in the table, the split codes and the remaining A7 cases.
+   Add per-code JSON goldens and LSP action tests. Exercise syntax-only
+   failures, non-ASCII text, imported files, stale documents, conflicting
+   edits, lint fixes, missing hashes and rechecked repairs. Compare direct,
+   cached and daemon output. Test `check`, `build` and the project report.
+4. Replay A7 p01–p14 and p17–p18. Preserve original sources and record
+   any newly valid cases alongside a current failing variant. Score each
+   diagnostic from zero to two for attempted operation, explanation, rule,
+   origin and repair. Require at least eight of ten on each, accurate kind
+   and nonempty fixes for mechanical repairs. Publish the per-case evidence.
+
+Keep ownership precision measurable separately. The package roadmap calls
+for two conservative borrow-model failures to reach zero. Identify the two
+reproducers and freeze their before and after results. The tracked
+[model ceilings](../../tests/borrow_model/baseline.json) at `c582c6f74`
+allow three imprecise cases in 300 fast seeds and 51 in 20,000 slow seeds.
+Those ceilings do not identify the two cases. Recover the original run's
+revision and seed range from the roadmap history and retained model logs.
+Replay that range and save each mismatch's seed, generated source, model
+verdict and compiler code. Match the historical pair by source and verdict.
+If provenance is missing, keep the target open and report current counts.
+Keep both tiers, zero unsound
+acceptances and the existing over-strict limits. Rewording or recategorizing
+a rejection cannot count as a precision improvement.
