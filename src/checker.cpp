@@ -4688,26 +4688,36 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
              bound_arguments_text(*interface, written, type)});
     };
     // A generic instance's conformance is keyed by its template (args may name its params).
-    // An explicit Eq<Other> needs the exact argument. The default Eq key for Box<T>
-    // names Box<T>, not Box<i32>, so compare its checked operand types instead.
-    const auto template_bound = [&] {
+    // Both Eq<Self> and Eq<Other<T>> need the concrete right operand of this instance.
+    const auto template_bound = [&](const auto& instance) {
         if (!satisfies_interface(program, type, interface)) {
             return false;
         }
         if (!program.is_lang_item(LangItem::Eq, interface) || exact()) {
             return true;
         }
-        if (!written.empty() && written.front() != type) {
-            return false;
-        }
+        const Type& required = written.empty() ? type : written.front();
         const auto key = conformance_key(program, type);
         for (auto it = program.conformance_methods.lower_bound({interface, key, "", ""});
              it != program.conformance_methods.end() && std::get<0>(it->first) == interface &&
              std::get<1>(it->first) == key;
              ++it) {
             const auto* method = it->second.first;
-            if (method && method->parameters.size() == 2 &&
-                method->parameters[0].type == method->parameters[1].type) {
+            if (!method || method->parameters.size() != 2) {
+                continue;
+            }
+            const Type& rhs = method->parameters[1].type;
+            if (method->parameters[0].type == rhs) {
+                if (required == type) {
+                    return true;
+                }
+                continue;
+            }
+            // As in project_associated, the checker or partitioner can intern a nested
+            // parameterized shape while specializing its owner's arguments.
+            if (rhs.element && substitute_type_params(
+                                   const_cast<Program&>(program), instance.instance_of->generics,
+                                   instance.instance_args, *rhs.element) == required) {
                 return true;
             }
         }
@@ -4715,11 +4725,11 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
     };
     if (auto s = program.structures->find(type.name);
         s != program.structures->end() && s->second->instance_of) {
-        return template_bound();
+        return template_bound(*s->second);
     }
     if (auto e = program.enumerations->find(type.name);
         e != program.enumerations->end() && e->second->instance_of) {
-        return template_bound();
+        return template_bound(*e->second);
     }
     return exact();
 }
@@ -30581,9 +30591,8 @@ class Phases {
             if (f.owner_bounds[i].bounds.empty()) {
                 continue;
             }
-            const auto& condition = i < statement_generics.size()
-                                        ? statement_generics[i].interfaces
-                                        : std::vector<std::pair<Unit*, const Interface*>>{};
+            const auto* condition =
+                i < statement_generics.size() ? &statement_generics[i] : nullptr;
             // merge_owner_bounds appends the member's bounds after the template's own; a builtin
             // marker / closure bound is never a condition (register_conditions).
             size_t added = 0;
@@ -30596,15 +30605,21 @@ class Phases {
                     ++added;
                 }
             }
-            const auto& all = f.generics[i].interfaces;
-            added = std::min(all.size(), added);
-            covered = covered &&
-                      std::all_of(all.end() - static_cast<std::ptrdiff_t>(added), all.end(),
-                                  [&](const auto& b) {
-                                      return std::ranges::any_of(condition, [&](const auto& c) {
-                                          return c.second == b.second;
-                                      });
-                                  });
+            const auto& param = f.generics[i];
+            const auto count = param.interfaces.size();
+            added = std::min(count, added);
+            // Order supplies only the default Eq. Match the arguments of every member
+            // requirement against those of the same resolved interface in the head.
+            for (size_t j = count - added; covered && j < count; ++j) {
+                covered = false;
+                for (size_t k = 0; condition && k < condition->interfaces.size(); ++k) {
+                    if (param.interfaces[j].second == condition->interfaces[k].second &&
+                        param.interface_args[j] == condition->interface_args[k]) {
+                        covered = true;
+                        break;
+                    }
+                }
+            }
             if (covered) {
                 continue;
             }

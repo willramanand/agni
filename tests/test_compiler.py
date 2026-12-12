@@ -15186,6 +15186,39 @@ fn main(): i32 {
                 data = self.reject(head + body + " fn main() {}", code)
                 self.assertIn(message, data["diagnostics"][0]["message"])
 
+    def test_equality_operand_owner_substitution(self):
+        head = ("module main; import std::ops; import std::ops::Eq as Equal; "
+                "struct Cell<V> { v: V; } ")
+        for decl in ("struct Box<T> impl Equal<Rhs> { n: T; } ",
+                     "enum Box<T> impl Equal<Rhs> { some { n: T }, none } "):
+            for rhs, requested in [("T", "i32"), ("Cell<Cell<T>>", "Cell<Cell<i32>>")]:
+                prefix = (head + decl.replace("Rhs", rhs) +
+                          f"fn Box.eq(self: &Self, other: &{rhs}): bool {{ return true; }} " +
+                          f"fn need<X: ops::Eq<{requested}>>() {{}} ")
+                with self.subTest(decl=decl, rhs=rhs):
+                    self.accept(prefix + "fn main() { need<Box<i32>>(); }")
+                    self._reject_one_at(prefix + "fn main() { need<Box<u32>>(); }", "E0414",
+                                        "need<Box<u32>>()", "does not implement Eq")
+
+    def test_order_conditional_member_arguments(self):
+        head = ("module main; import std::ops; import std::ops::Eq as Equal; "
+                "struct Box<T> { v: T; } ")
+        for condition, member, valid in [
+            ("ops::Order", "Equal", True),
+            ("ops::Order", "Equal<i32>", False),
+            ("ops::Eq<i32>", "Equal<i32>", True),
+            ("ops::Eq<i32>", "Equal", False),
+            ("ops::Eq<i32>", "Equal<u32>", False),
+        ]:
+            source = (head + f"Box<T: {condition}> impl ops::Eq; "
+                      f"fn Box<T: {member}>.eq(self: &Self, o: &Self): bool {{ return true; }} "
+                      "fn main() {}")
+            with self.subTest(condition=condition, member=member):
+                if valid:
+                    self.accept(source)
+                else:
+                    self.reject(source, "E0419")
+
     def test_operator_generic_bounds_rejected(self):
         # D735: floats never Order (NaN, spec 11) and have no `%`; bool only Eq; Neg = signed.
         cases = {

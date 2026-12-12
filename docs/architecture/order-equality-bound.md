@@ -18,6 +18,13 @@ generic must check equality with the same type. Concrete comparisons
 also require this form of equality. A user interface named `Order` has
 no such implication.
 
+When a template implements `Eq<T>` or `Eq<Cell<T>>`, substitute its
+instance arguments into the declared operand before comparing it with
+the required type. A conditional conformance may use a bounded method
+only when its head supplies the same interface and operand as each
+added method bound. For example, a condition on `Order` supplies the
+default `Eq` but cannot cover a method requiring `Eq<i32>`.
+
 Exercise scalar and record instances, explicit and imported bounds,
 forwarding to equality helpers and conditional conformances. Check
 that missing or unrelated equality, user lookalikes and floats cannot
