@@ -3203,7 +3203,10 @@ int std_snapshot_tests(const fs::path& scratch) {
         "module std::sample;\npub fn add(a: i32, b: i32): i32 { return a + b; }\n"
         "ref struct S<ref T: Copy> { x: T; }\n"
         "fn keep<ref T: Copy>(s: &S<T>): &S<T> { return s; }\n"
-        "fn wrap<ref T: Copy>(s: &S<T>) { let t = keep(s); }\n";
+        "fn wrap<ref T: Copy>(s: &S<T>) { let t = keep(s); }\n"
+        "struct Handle<T> { val: T; }\n"
+        "fn store<R>(v: R) { let h = Handle<R> { val: move v }; }\n"
+        "fn relay<U>(v: U) { store<U>(move v); }\n";
     write_bytes(unit_file, src_text);
     const fs::path canon_std = fs::canonical(fake_std);
     const fs::path canon_file = fs::canonical(unit_file);
@@ -3270,13 +3273,26 @@ int std_snapshot_tests(const fs::path& scratch) {
         require(snap_a->decode_unit(0, canon_file, out_src, out_mod, out_inactive, out_fixups),
                 "std-snapshot: decode_unit failed");
         require(out_src.text == src_text, "std-snapshot: decoded source text mismatch");
-        require(out_mod.name == "std.sample" && out_mod.functions.size() == 3 &&
+        require(out_mod.name == "std.sample" && out_mod.functions.size() == 5 &&
                     out_mod.functions[0].name == "add",
                 "std-snapshot: decoded module AST mismatch");
         for (size_t i : {1U, 2U}) {
             const auto& params = out_mod.functions[i].generics;
             require(params.size() == 1 && params[0].requires_shared_borrows,
                     "std-snapshot: lost shared borrow requirement");
+        }
+        for (size_t i : {3U, 4U}) {
+            const auto& params = out_mod.functions[i].generics;
+            require(params.size() == 1 && params[0].requires_value &&
+                        !params[0].requires_value->type_argument &&
+                        params[0].requires_value->span.start == src_text.find("val: T;"),
+                    "std-snapshot: lost value requirement or field location");
+            require(std::ranges::any_of(out_fixups.value_requirements,
+                                        [&](const auto& ref) {
+                                            return ref.requirement == params[0].requires_value &&
+                                                   ref.unit.module_name == "std.sample";
+                                        }),
+                    "std-snapshot: missing value requirement unit reference");
         }
     }
 
@@ -3896,9 +3912,9 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     }
 
     // 4. Reject older formats even with a valid MAC.
-    for (const uint32_t v : {3U, 5U, 6U, 10U}) {
-        require(std_snapshot_version >= 11,
-                "std-snapshot-async: version not bumped for shared borrow requirements");
+    for (const uint32_t v : {3U, 5U, 6U, 10U, 11U}) {
+        require(std_snapshot_version >= 12,
+                "std-snapshot-async: version not bumped for value requirements");
         std::string old = *bytes;
         for (size_t i = 0; i < 4; ++i) {
             old[8 + i] = static_cast<char>((v >> (8 * i)) & 0xFFu);

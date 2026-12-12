@@ -25979,6 +25979,153 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 self.native(program, 42, mode=mode, build_timeout=60)
 
+    def test_nested_void_callback_storage(self):
+        # A generic wrapper returns nothing. Only a call or a struct literal in
+        # its body needs the value. Diagnose the caller before instantiation.
+        common = """module main;
+struct Handle<T> { val: T; }
+fn make<R, F: FnOnce(): R>(f: F): Handle<R> { return Handle<R> { val: f() }; }
+fn noop() {}
+"""
+        for body in ("let t = make<R, F>(move f);", "let t = Handle<R> { val: f() };"):
+            wrapper = common + "fn wrap<R, F: FnOnce(): R>(f: F) { " + body + " }\n"
+            for call, arg in (("wrap(fn() {})", "fn() {}"), ("wrap<void, fn()>(noop)", "noop")):
+                source = self.fixture(wrapper + "fn main() { " + call + "; }")
+                for forced in ("0", "1"):
+                    for command in ("check", "build"):
+                        with self.subTest(body=body, call=call, forced=forced, command=command):
+                            result = self.invoke(command, source, "--format", "json",
+                                                 env={"CRUX_INTERNAL_RECHECK_INSTANCES": forced})
+                            data = self.envelope(result)
+                            self.assertEqual(data["checks"]["types"], "failed", data)
+                            diagnostic, = data["diagnostics"]
+                            self._assert_void_callback_site(
+                                diagnostic, source, arg, "main.cx", "F", "val: T;",
+                                "struct fields cannot have type void")
+
+        # Passing a void result onward is legal. A separate slot of the same
+        # function can require storage, and a recursive path must terminate.
+        program = common + """fn relay<A, B, Job: FnOnce(): A, Value: FnOnce(): B>(
+        again: bool, job: Job, value: Value): B {
+    if (again) { return relay<A, B, Job, Value>(false, move job, move value); }
+    let output = job();
+    let item = make<B, Value>(move value);
+    return move item.val;
+}
+fn main(): i32 { return relay(true, fn() {}, fn(): i32 => 42); }
+"""
+        self.accept(program, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+        self.native(program, 42)
+
+    def test_nested_void_type_arguments(self):
+        # Substitution builds Handle<void> even when the enclosing type
+        # never stores its argument. Tag<void> alone has no field requiring R.
+        for declaration, literal in (("struct Tag<T> { value: i32; }", "Tag<R> { value: 42 }"),
+                                     ("enum Tag<T> { empty }", "Tag.empty")):
+            valid = """module main;
+struct Handle<T> { val: T; }
+""" + declaration + """
+fn wrap<R, F: FnOnce(): R>(f: F) { let t: Tag<R> = """ + literal + """; }
+fn main(): i32 { wrap(fn() {}); return 42; }
+"""
+            self.native(valid, 42)
+            source = self.fixture(valid.replace("Tag<R>", "Tag<Handle<R>>"))
+            for action in ("check", "build"):
+                result = self.invoke(action, source, "--format", "json")
+                data = self.envelope(result)
+                self.assertEqual(data["checks"]["types"], "failed", data)
+                diagnostic, = data["diagnostics"]
+                self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx", "F",
+                                                "val: T;", "struct fields cannot have type void")
+
+        # Packet<R> is a written type argument in Token's pointer field.
+        # The address can be null, but instantiating Packet still needs R.
+        source = self.fixture("""module main;
+struct Packet<T> { value: T?; }
+struct Token<T> { packet: Packet<T>*?; }
+fn make<R, F: FnOnce(): R>(f: F): Token<R> { return Token<R> { packet: null }; }
+fn forward<R, F: FnOnce(): R>(f: F) { let t = make<R, F>(move f); }
+fn main() { forward(fn() {}); }
+""")
+        diagnostic, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+        self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx", "F", "T")
+
+    def test_void_requirement_fingerprint_and_provider_edit(self):
+        # The only edit is in the provider. The public wrapper and its
+        # consumer both keep exactly the same source text.
+        stored = """module store;
+struct Handle<T> { val: T; }
+pub fn run<T, F: FnOnce(): T>(f: F) { let v = Handle<T> { val: f() }; }
+"""
+        plain = stored.replace("Handle<T> { val: f() }", "f()")
+        main = "module main; import relay; fn main(): i32 { relay::wrap(fn() {}); return 42; }"
+        source = self.module_fixture({
+            "main.cx": main,
+            "relay.cx": "module relay; import store; pub fn wrap<U, Job: FnOnce(): U>(job: Job) "
+                        "{ store::run<U, Job>(move job); }",
+            "store.cx": plain,
+        })
+        provider = source.parent / "store.cx"
+        exe = source.parent / ("run.exe" if os.name == "nt" else "run")
+
+        def build():
+            result = self.invoke("build", source, "-o", exe, "--format", "json")
+            self.assertEqual(result.returncode, 0, self.envelope(result))
+            self.assertEqual(subprocess.run([str(exe)]).returncode, 42)
+            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+                data = json.loads(path.read_text())
+                if data["output"] == str(exe):
+                    return {m["name"]: m["public_interface_fingerprint"] for m in data["modules"]}
+            self.fail("missing build metadata")
+
+        before = build()
+        provider.write_bytes(stored.encode())
+        for options in ((), ("--no-incremental",)):
+            result = self.invoke("build", source, "-o", exe, "--format", "json", *options)
+            diagnostic, = self.envelope(result)["diagnostics"]
+            self.assertEqual(diagnostic["code"], "E0102")
+            self.assertEqual(diagnostic["primary_span"]["start_byte"], main.index("fn() {}"))
+            self.assertEqual(diagnostic["related"][-1]["span"]["start_byte"], stored.index("val: T;"))
+        provider.write_bytes(plain.encode())
+        self.assertEqual(build(), before)
+        source.write_bytes(main.replace("fn() {}", "fn(): i32 => 1").encode())
+        provider.write_bytes(stored.encode())
+        after = build()
+        for name in ("store", "relay"):
+            self.assertNotEqual(before[name], after[name])
+        provider.write_bytes(stored.replace("struct Handle", "\nstruct Handle").encode())
+        self.assertEqual(build(), after)
+
+    def test_imported_nested_void_callback_storage(self):
+        # The request passes through renamed parameters and a recursive edge.
+        # The caller, callable bound and field are in three different modules.
+        source = self.module_fixture({
+            "main.cx": "module main; import relay; fn main() { relay::start(fn() {}); }\n",
+            "relay.cx": """module relay;
+import store;
+pub fn start<V, Job: FnOnce(): V>(job: Job) { store::run<V, Job>(false, move job); }
+""",
+            "store.cx": """module store;
+struct Handle<T> { val: T; }
+fn make<R, F: FnOnce(): R>(f: F): Handle<R> { return Handle<R> { val: f() }; }
+pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
+    if (again) { run<X, G>(false, move g); return; }
+    let value = make<X, G>(move g);
+}
+""",
+        })
+        for command in ("check", "build"):
+            with self.subTest(command=command):
+                result = self.invoke(command, source, "--format", "json")
+                data = self.envelope(result)
+                self.assertEqual(data["checks"]["types"], "failed", data)
+                diagnostic, = data["diagnostics"]
+                self.assertEqual(diagnostic["code"], "E0102")
+                spans = [diagnostic["primary_span"]] + [r["span"] for r in diagnostic["related"]]
+                self.assertEqual([(Path(s["file"]).name, Path(s["file"]).read_bytes()[
+                    s["start_byte"]:s["end_byte"]]) for s in spans],
+                    [("main.cx", b"fn() {}"), ("relay.cx", b"Job"), ("store.cx", b"val: T;")])
+
     def test_std_thread_scope(self):
         # R8.3 (concurrency.md section 2, D870-D873): thread::scope joins every scoped thread
         # after the body; Scope.start closures borrow the body's inputs (S1), their loans stay

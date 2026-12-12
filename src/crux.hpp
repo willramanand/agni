@@ -1349,6 +1349,13 @@ using TypeArguments = std::vector<TypeArgument>;
 struct Interface;
 struct Unit;
 struct Function;
+// The first field that makes a generic function require a value for this slot.
+// Forwarding functions share the witness. Only its presence affects callers' keys.
+struct ValueRequirement {
+    Unit* unit;
+    Span span;
+    bool type_argument;
+};
 // A terminal member must store no result. A forwarding member must
 // satisfy the named function parameter's own requirements instead.
 struct ResultMember {
@@ -1399,6 +1406,7 @@ struct GenericParam {
     bool requires_result_free = false;
     // Substitution must keep the referent of a returned shared record free of mutable loans.
     bool requires_shared_borrows = false;
+    std::shared_ptr<ValueRequirement> requires_value = {};
     // A projection such as I.Item can carry a result independently of I.
     // Store only inferred requirements, including unbounded associated types.
     std::vector<ResultMember> result_members = {};

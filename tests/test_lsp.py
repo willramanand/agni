@@ -3496,6 +3496,39 @@ class LspTests(unittest.TestCase):
             self.assertEqual(errors(client.diagnostics(util,version)),[])
             check(4,text==bad)
 
+    def test_nested_void_callback_storage_follows_edits(self):
+        bad="""module store;
+struct Handle<T> { val: T; }
+fn make<R, F: FnOnce(): R>(f: F): Handle<R> { return Handle<R> { val: f() }; }
+pub fn wrap<R, F: FnOnce(): R>(f: F) { let t = make<R, F>(move f); }
+"""
+        good=bad.replace("let t = make<R, F>(move f);","let t = f();")
+        util=self.write("store.cx",bad)
+        empty="module main; import store; fn main() { store::wrap(fn() {}); }\n"
+        value=empty.replace("fn() {}","fn(): i32 => 42")
+        main=self.write("main.cx",value)
+        client=self.client()
+        client.open(util,bad)
+        self.assertEqual(errors(client.diagnostics(util,1)),[])
+        client.open(main,value)
+        self.assertEqual(errors(client.diagnostics(main,1)),[])
+
+        def check(version,rejected):
+            ds=errors(client.diagnostics(main,version))
+            self.assertEqual([d["code"] for d in ds],["E0102"] if rejected else [],ds)
+            if rejected:
+                start=empty.index("fn() {}")
+                self.assertEqual(ds[0]["range"]["start"],position(empty,start,False))
+                self.assertEqual(ds[0]["range"]["end"],position(empty,start+len("fn() {}"),False))
+
+        for version,text in enumerate((empty,value,empty),2):
+            self.change(client,main,version,text)
+            check(version,text==empty)
+        for version,text in enumerate((good,bad),2):
+            self.change(client,util,version,text)
+            self.assertEqual(errors(client.diagnostics(util,version)),[])
+            check(4,text==bad)
+
     def test_projected_result_requirements_follow_edits(self):
         good="""module util;
 pub interface Get { type Item; fn get(self: &Self): Self.Item; }

@@ -13,6 +13,7 @@
 #include "stage_timer.hpp"
 #include "summary.hpp"
 #include "target.hpp"
+#include "value_requirements.hpp"
 #include "work_counts.hpp"
 
 #include <algorithm>
@@ -2395,6 +2396,7 @@ struct VoidResultUse {
         site->caller.fail(std::move(diagnostic));
     }
 };
+
 // Top-level fold entries clear the flag and restore it on exit, so a fold that reaches a bare
 // const-parameter leaf (no Unary / Binary around it) never leaks the flag into a later fold.
 struct PlaceholderScope {
@@ -8054,6 +8056,14 @@ class Checker {
     std::vector<StaticAssertReq> fn_static_assert_reqs;
     std::vector<ConcreteGenericCall> concrete_generic_calls;
     std::vector<GenericCallEdge> generic_call_edges;
+    struct VoidCall {
+        std::shared_ptr<const InstanceCall> call;
+        Span use;
+        const GenericParam* callback;
+        const Source* declaration;
+    };
+    std::vector<VoidCall> void_calls;
+    ValueRequirements value_requirements;
     bool is_self_record_ok(const Type& t) {
         if (current_function && current_function->default_body_template &&
             t.form == Type::Parameter && t.name == "Self") {
@@ -12159,8 +12169,7 @@ class Checker {
         return call.span;
     }
     Type substitute_call_result(const Expr& call, const Function& f, const Bindings& bound) {
-        if (std::ranges::none_of(bound, [](const auto& t) { return t && t->name == "void"; }) ||
-            !mentions_parameter(f.result)) {
+        if (std::ranges::none_of(bound, [](const auto& t) { return t && t->name == "void"; })) {
             return substitute(f, f.result, bound);
         }
         const GenericParam* callback = nullptr;
@@ -12181,7 +12190,11 @@ class Checker {
         const auto* owner = callback ? unit_owning(f, &Module::functions) : nullptr;
         const auto at = callback ? callable_argument_span(call, f, *callback) : call.span;
         const VoidResultUse context(program, s, at, callback, owner ? owner->source : nullptr);
-        return substitute(f, f.result, bound);
+        auto made = substitute(f, f.result, bound);
+        if (!program.navigating && !f.builtin) {
+            void_calls.push_back({call.instance_call, at, callback, context.declaration});
+        }
+        return made;
     }
     bool satisfies(const Type& type, const Interface* interface) {
         return satisfies_interface(program, type, interface);
@@ -24929,6 +24942,24 @@ class Checker {
     const std::vector<GenericCallEdge>& generic_edges() const {
         return generic_call_edges;
     }
+    void check_void_calls() {
+        value_requirements.publish();
+        for (const auto& site : void_calls) {
+            recover(s, [&] {
+                const VoidResultUse context(program, s, site.use, site.callback, site.declaration);
+                const auto& call = *site.call;
+                for (size_t i = 0; i < call.args.size(); ++i) {
+                    const auto& req = call.generic->generics[i].requires_value;
+                    if (req && call.args[i].name == "void") {
+                        VoidResultUse::fail(program, *req->unit->source, req->span,
+                                            req->type_argument
+                                                ? "a type argument must be a value type"
+                                                : "struct fields cannot have type void");
+                    }
+                }
+            });
+        }
+    }
     void check_bench_signature(const Function& f) {
         if (f.parameters.size() != 1 || f.parameters[0].type.form != Type::MutableReference ||
             !f.parameters[0].type.element || f.parameters[0].type.element->form != Type::Named) {
@@ -25695,8 +25726,13 @@ class Checker {
         for (auto& p : f.parameters) {
             p.symbol = bind(p.name, p.type, p.mutable_binding, p.span);
         }
+        const auto first_edge = generic_call_edges.size();
         bool returns = statement(*f.body, false);
         current_function = nullptr;
+        if (!f.generics.empty() && !program.navigating) {
+            value_requirements.record(program, f,
+                                      std::span(generic_call_edges).subspan(first_edge));
+        }
         if (f.never_result && !returns) {
             s.fail("E0815",
                    "a `never` function can reach the end of its body; end every path in a call to "
@@ -31835,6 +31871,8 @@ class Phases {
                 program.body_summaries->enter_unit(program, index); // P2 b4
             }
             checkers[index]->run(executable && index == 0);
+            // The next unit's summary key reads its imports' interfaces.
+            checkers[index]->check_void_calls();
             for (const auto& shape : program.result_shapes) {
                 recover(*unit.source, [&] {
                     active.clear();
@@ -33602,6 +33640,9 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                 }
                 dirty_checkers.push_back(std::move(checker));
             }
+            for (const auto& checker : dirty_checkers) {
+                checker->check_void_calls();
+            }
             // Run deferred `static_assert` and `const for` checks on concrete generic calls from
             // the edited plain bodies against the saved non-root body checks.
             if (program.non_root_body_checks) {
@@ -34801,6 +34842,9 @@ std::string interface_text(const Module& module) {
             // R5c.1 (D-R5c.11, crux-deep-10): a bound edit (a bounded member's added `T: Eq`)
             // changes which calls an importer may make, so it rekeys the importer.
             for (const auto& g : f.generics) {
+                if (g.requires_value) {
+                    out += " requires-value(" + g.name + ")";
+                }
                 for (const auto& b : g.bounds) {
                     out.push_back(' ');
                     out += g.name;

@@ -913,7 +913,15 @@ struct AstWriter {
         if (g.requires_shared_borrows) {
             flags |= (1u << 13);
         }
+        if (g.requires_value) {
+            flags |= (1u << 14);
+        }
         w.u16(flags);
+        if (g.requires_value) {
+            write_unit_ref(g.requires_value->unit);
+            w.span(g.requires_value->span);
+            w.b(g.requires_value->type_argument);
+        }
         w.varu(g.bound_args.size());
         for (const auto& ba : g.bound_args) {
             w.b(ba != nullptr);
@@ -2702,6 +2710,23 @@ struct AstReader {
         g.fn_bound_once = (flags & (1u << 11)) != 0;
         g.requires_result_free = (flags & (1u << 12)) != 0;
         g.requires_shared_borrows = (flags & (1u << 13)) != 0;
+        if (flags & (1u << 14)) {
+            auto unit = read_unit_ref();
+            auto site = std::make_shared<ValueRequirement>();
+            site->span = r.span();
+            site->type_argument = r.b();
+            if (fixups) {
+                fixups->value_requirements.push_back({site, std::move(unit)});
+            } else {
+                site->unit = resolve_unit(unit);
+                if (!site->unit || site->span.start >= site->span.end ||
+                    site->span.end > site->unit->source->text.size()) {
+                    r.fail();
+                    return;
+                }
+            }
+            g.requires_value = std::move(site);
+        }
 
         const size_t ban = r.count(max_vec_items, 1);
         if (r.failed) {
@@ -5559,6 +5584,14 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
                     return abort_all();
                 }
                 f.param->interfaces.push_back(resolved);
+            }
+        }
+        for (const auto& f : fx.value_requirements) {
+            auto& site = *f.requirement;
+            site.unit = resolve_unit(f.unit);
+            if (!site.unit || site.span.start >= site.span.end ||
+                site.span.end > site.unit->source->text.size()) {
+                return abort_all();
             }
         }
         for (const auto& f : fx.result_members) {
