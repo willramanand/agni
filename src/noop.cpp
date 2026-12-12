@@ -971,7 +971,8 @@ std::optional<NoopHit> check_noop(const NoopRequest& request, Timings& timings,
 
 std::pair<std::string, std::string> noop_hit_report(const NoopRequest& request, bool json,
                                                     const std::string& target,
-                                                    const fs::path& output) {
+                                                    const fs::path& output,
+                                                    DiagnosticVersion version) {
     // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never loaded);
     // every check passed when the manifest was written and its inputs are equal.
     std::map<std::string, std::string> checks;
@@ -980,7 +981,7 @@ std::pair<std::string, std::string> noop_hit_report(const NoopRequest& request, 
     }
     const Source source{request.source_path, "", {}};
     std::ostringstream out, err;
-    source.report(json, checks, "build", target, out, err);
+    source.report(json, checks, "build", target, out, err, false, version);
     if (!json) {
         out << "Built " << output.string() << " (cache hit)\n";
     }

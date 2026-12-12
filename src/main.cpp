@@ -159,6 +159,7 @@ void help() {
               << "  " << cc << " doc FILE.cx [--format json] [--out PATH.json] [--std-root DIR]\n"
               << "  " << cc << " doc FILE.cx --format html --out DIR [--std-root DIR]\n"
               << "  " << cc << " build FILE.cx [-o PATH] [--release] [--format json]\n"
+              << "  " << cc << " check|build FILE.cx --format json --diagnostics-version 1.1|1.2\n"
               << "  " << cc << " run FILE.cx [--release]\n"
               << "  " << cc
               << " build|run FILE.cx [--opt-level=0|1|2|3] (default 0, 2 with --release; "
@@ -365,6 +366,7 @@ void capabilities(const TargetDescription& selected) {
            "\"unsafe_checks\":{\"settings\":[\"on\",\"off\"],\"default\":{\"O0\":\"on\",\"O2\":"
            "\"off\"},\"checks\":[\"alignment\",\"zero_address\",\"address_overflow\","
            "\"overlap\",\"slice_length\"]},"
+           "\"diagnostics_versions\":[\"1.1\",\"1.2\"],"
            "\"ownership_analysis\":\"intraprocedural_loans_resource_moves_and_cleanup\","
            "\"conservative_analysis_diagnostic\":\"E0902\",\"parser_recovery\":\"statements_and_"
            "declarations\",\"semantic_recovery\":\"declarations\",\"cache_scope\":\"whole_local_"
@@ -581,6 +583,8 @@ static int run_compiler(int argc, char** argv) {
     bool human_format = false, html_format = false, doc_command = false;
     fs::path cache_root = fs::path(".crux") / "compiler";
     Source source{"<command>", "", {}};
+    DiagnosticVersion version = DiagnosticVersion::v11;
+    bool version_seen = false;
     std::map<std::string, std::string> checks = {
         {"syntax", "not_run"}, {"types", "not_run"}, {"ownership", "not_run"}};
     Timings timings;
@@ -661,6 +665,8 @@ static int run_compiler(int argc, char** argv) {
         const std::string_view opt(argv[i]);
         if (opt == "--format" && i + 1 < argc && std::string_view(argv[i + 1]) == "json") {
             json = true;
+        } else if (opt == "--diagnostics-version" && i + 1 < argc) {
+            version = diagnostic_version(argv[i + 1]).value_or(DiagnosticVersion::v11);
         } else if (opt.starts_with("--color=") && valid_color_value(opt.substr(8))) {
             color_flag = std::string(opt.substr(8));
         } else if (opt.starts_with("--diagnostic-style=") &&
@@ -697,6 +703,14 @@ static int run_compiler(int argc, char** argv) {
                 json = f == "json";
                 html_format = f == "html";
                 human_format = f == "human";
+            } else if (arg == "--diagnostics-version") {
+                const auto requested = diagnostic_version(value());
+                if (!requested || version_seen) {
+                    source.fail("E0005", "specify --diagnostics-version once with 1.1 or 1.2",
+                                {0, 0});
+                }
+                version_seen = true;
+                version = *requested;
             } else if (arg == "--out") {
                 doc_out = value();
             } else if (arg == "--release") {
@@ -963,6 +977,10 @@ static int run_compiler(int argc, char** argv) {
             } else {
                 source.fail("E0005", "only one source input is supported", {0, 0});
             }
+        }
+        if (version_seen && (!json || (command != "check" && command != "build"))) {
+            source.fail("E0005", "--diagnostics-version needs check or build with --format json",
+                        {0, 0});
         }
         if (command == "help" || command == "--help" || command == "-h") {
             help();
@@ -1452,7 +1470,8 @@ static int run_compiler(int argc, char** argv) {
                 record && !record->empty()) {
                 write_file(*record, build_record_header(fs::absolute(input_hit->output), true));
             }
-            const auto [out, err] = noop_hit_report(request, json, target, input_hit->output);
+            const auto [out, err] =
+                noop_hit_report(request, json, target, input_hit->output, version);
             std::cout << out;
             std::cerr << err;
             if (command == "run") {
@@ -2431,7 +2450,8 @@ static int run_compiler(int argc, char** argv) {
             // Parametric check only: generic function bodies are instantiated on demand during
             // `build` for reachable instances (matching Rust monomorphization).
             const bool denied_warnings = deny_warnings && !source.warnings.empty();
-            source.report(json, checks, "check", target, std::cout, std::cerr, deny_warnings);
+            source.report(json, checks, "check", target, std::cout, std::cerr, deny_warnings,
+                          version);
             if (!timings_path.empty()) {
                 write_file(timings_path, timings.json(llvm_loaded()));
             }
@@ -2640,7 +2660,7 @@ static int run_compiler(int argc, char** argv) {
             if (!timings_path.empty()) {
                 write_file(timings_path, timings.json(llvm_loaded()));
             }
-            source.report(json, checks, "build", target);
+            source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
             if (!json) {
                 std::cout << "Emitted " << cgus.cgus.size() << " object(s) to " << output.string()
                           << '\n';
@@ -3220,7 +3240,7 @@ static int run_compiler(int argc, char** argv) {
                 failed[active] = "failed";
                 source.diagnostics.push_back({"E9001", message, {0, 0}, std::nullopt});
                 std::ostringstream text;
-                source.report(json, failed, "build", target, text, text);
+                source.report(json, failed, "build", target, text, text, false, version);
                 source.diagnostics.pop_back();
                 return text.str();
             };
@@ -4869,7 +4889,7 @@ static int run_compiler(int argc, char** argv) {
         if (!timings_path.empty()) {
             write_file(timings_path, timings.json(llvm_loaded()));
         }
-        source.report(json, checks, "build", target);
+        source.report(json, checks, "build", target, std::cout, std::cerr, false, version);
         if (command == "run") {
             return process({output.string()});
         }
@@ -5034,7 +5054,8 @@ static int run_compiler(int argc, char** argv) {
             checks[active] = "failed";
         }
     }
-    source.report(json, checks, command == "check" ? "check" : "build", target);
+    source.report(json, checks, command == "check" ? "check" : "build", target, std::cout,
+                  std::cerr, false, version);
     return 1;
 }
 

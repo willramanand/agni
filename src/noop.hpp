@@ -273,5 +273,6 @@ std::optional<NoopHit> check_noop(const NoopRequest& request, Timings& timings,
 // What cruxc prints for a hit (stdout, stderr): the build report and, in human mode, "Built".
 std::pair<std::string, std::string> noop_hit_report(const NoopRequest& request, bool json,
                                                     const std::string& target,
-                                                    const std::filesystem::path& output);
+                                                    const std::filesystem::path& output,
+                                                    DiagnosticVersion version);
 } // namespace crux

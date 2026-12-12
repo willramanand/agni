@@ -9,7 +9,7 @@ import re
 def validate(instance, schema, root=None, path="$"):
     root = schema if root is None else root
     annotations = {"$schema", "$id", "title", "description", "$defs"}
-    supported = {"$ref", "type", "const", "enum", "required", "properties",
+    supported = {"$ref", "type", "const", "enum", "required", "dependentRequired", "properties",
                  "additionalProperties", "items", "minItems", "minimum", "minLength", "pattern"}
     assert not (schema.keys() - annotations - supported), "unknown schema constraint"
     if "$ref" in schema:
@@ -27,6 +27,9 @@ def validate(instance, schema, root=None, path="$"):
         assert type(instance) is kinds[schema["type"]], f"{path}: type"
     if isinstance(instance, dict):
         assert set(schema.get("required", [])) <= instance.keys(), f"{path}: required"
+        for field, required in schema.get("dependentRequired", {}).items():
+            if field in instance:
+                assert set(required) <= instance.keys(), f"{path}: dependentRequired for {field}"
         properties = schema.get("properties", {})
         if schema.get("additionalProperties") is False:
             assert instance.keys() <= properties.keys(), f"{path}: additionalProperties"

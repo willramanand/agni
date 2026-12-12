@@ -51,6 +51,21 @@ struct Location {
     Span bytes;
     std::pair<size_t, size_t> start, end;
 };
+enum class DiagnosticVersion { v11, v12 };
+std::optional<DiagnosticVersion> diagnostic_version(std::string_view value);
+
+// These facts survive merging diagnostics from other source files and threads.
+struct DiagnosticOrigin {
+    std::string role;
+    Location location;
+    std::string message;
+};
+struct DiagnosticFacts {
+    std::string kind, rule, operation;
+    std::string place = {};
+    std::vector<DiagnosticOrigin> origin = {};
+    std::vector<std::string> notes = {};
+};
 struct Diagnostic {
     std::string code, message;
     Span span;
@@ -61,6 +76,7 @@ struct Diagnostic {
     uint64_t sequence = 0;
     // A machine-applicable rewrite of `span` (lint quick fixes, D-C219): the replacement text.
     std::optional<std::string> fix = {};
+    std::optional<DiagnosticFacts> facts = {};
 };
 struct Stop final : std::exception {
     const char* what() const noexcept override {
@@ -86,7 +102,8 @@ struct Source {
     void report(bool json, const std::map<std::string, std::string>& checks,
                 const std::string& command, const std::string& target,
                 std::ostream& out = std::cout, std::ostream& err = std::cerr,
-                bool deny_warnings = false) const;
+                bool deny_warnings = false,
+                DiagnosticVersion version = DiagnosticVersion::v11) const;
     // Line-start index for position(), built eagerly by validate() (text is final from then on;
     // re-validate after replacing it), so position() is a const read, safe to share across
     // threads, costing O(log lines + column). Offsets fit u32: validate() bounds text to

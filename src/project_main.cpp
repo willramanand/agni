@@ -1848,6 +1848,7 @@ void help() {
         << "  -q, --quiet / -v, --verbose  (suppress status output / print resolved config and "
            "commands)\n"
         << "  --color=auto|always|never / --diagnostic-style=auto|short|rich  (diagnostic output)\n"
+        << "  --diagnostics-version 1.1|1.2  (check or build with --format json)\n"
         << "  --progress=auto|always|never  (build / run / test stage progress on stderr; default "
            "auto = a terminal only; CLYNX_PROGRESS)\n"
         << "  --priority=below-normal|normal|high  (OS scheduling priority; default below-normal "
@@ -1871,10 +1872,10 @@ std::optional<InProcessHit> noop_in_process(
     const fs::path& cache_root, const fs::path& destination, const fs::path& timings_path,
     const std::string& option, const std::string& debug, const std::string& sanitize,
     const std::string& jobs, const std::string& borrow_scale, const crux::TargetDescription& target,
-    bool json, const std::string& library, const std::string& header,
-    const std::vector<std::string>& link_archives, bool link_cpp, const std::string& lto,
-    const std::string& backend_key, bool dev_shared_deps, bool& checked_miss, bool explain_cache,
-    std::string& explain_text) {
+    bool json, crux::DiagnosticVersion version, const std::string& library,
+    const std::string& header, const std::vector<std::string>& link_archives, bool link_cpp,
+    const std::string& lto, const std::string& backend_key, bool dev_shared_deps,
+    bool& checked_miss, bool explain_cache, std::string& explain_text) {
     checked_miss = false;
     explain_text.clear();
     try {
@@ -1927,7 +1928,7 @@ std::optional<InProcessHit> noop_in_process(
         if (!timings_path.empty()) {
             crux::write_file(timings_path, timings.json(crux::llvm_library_mapped()));
         }
-        auto [out, err] = crux::noop_hit_report(request, json, target.name, hit->output);
+        auto [out, err] = crux::noop_hit_report(request, json, target.name, hit->output, version);
         if (explain_cache && !explain_text.empty()) {
             err += explain_text;
         }
@@ -2143,6 +2144,7 @@ int run_project(int argc, char** argv) {
         bool lint_check = false, doc_check = false, check_tests = false, deny_warnings = false,
              dry_run = false, quiet = false, verbose = false;
         std::string color_flag, diagnostic_style_flag;
+        std::optional<crux::DiagnosticVersion> diagnostics;
         // R6a.9e slice 3 (D792): `crux bind-c --vendor` generates every [c-import.*] of the
         // root package and commits the outputs under vendor/c-import.
         bool vendor = false;
@@ -2207,6 +2209,13 @@ int run_project(int argc, char** argv) {
                     throw cp::Error("PKG0001", "supported formats are human and json");
                 }
                 report.json = format == "json";
+            } else if (arg == "--diagnostics-version") {
+                const auto requested = crux::diagnostic_version(value());
+                if (!requested || diagnostics) {
+                    throw cp::Error("PKG0001",
+                                    "specify --diagnostics-version once with 1.1 or 1.2");
+                }
+                diagnostics = requested;
             } else if (arg == "--json") {
                 report.json = true;
             } else if (arg == "--dev") {
@@ -2477,6 +2486,11 @@ int run_project(int argc, char** argv) {
                 positional.push_back(arg);
             }
         }
+        if (diagnostics &&
+            (!report.json || (report.command != "check" && report.command != "build"))) {
+            throw cp::Error("PKG0001",
+                            "--diagnostics-version needs check or build with --format json");
+        }
         if (report.command == "help" || report.command == "--help" || report.command == "-h") {
             help();
             return 0;
@@ -2551,6 +2565,7 @@ int run_project(int argc, char** argv) {
                    "\"range_"
                    "formatting\"],"
                    "\"code_generation\":false},"
+                   "\"diagnostics_versions\":[\"1.1\",\"1.2\"],"
                    "\"scheduler\":\"serial\",\"target_model\":"
                 << crux::target_description_json(*selected)
                 // H1.5 slice 5c: `--sanitize=` sets the paired cruxc builds for this target.
@@ -3202,9 +3217,10 @@ int run_project(int argc, char** argv) {
                 if (auto hit = noop_in_process(
                         compiler, plan_text, entry.entry, cache_root, destination, report_path,
                         crux::opt_option(opt), debug_level, sanitize_key, jobs, borrow_scale,
-                        *selected, report.json, library_kind, header, link_archives,
-                        cs_build.used_cpp, effective_lto, effective_backend_key,
-                        effective_dev_shared_deps, noop_missed, explain_cache, noop_explain);
+                        *selected, report.json, diagnostics.value_or(crux::DiagnosticVersion::v11),
+                        library_kind, header, link_archives, cs_build.used_cpp, effective_lto,
+                        effective_backend_key, effective_dev_shared_deps, noop_missed,
+                        explain_cache, noop_explain);
                     hit && verified_sibling(compiler)) {
                     out.compiler = std::move(hit->output);
                     out.phases.push_back({"input_manifest", elapsed(phase_start), true});
@@ -3230,6 +3246,12 @@ int run_project(int argc, char** argv) {
                                                  selected->name};
                 if (report.json) {
                     command.insert(command.end(), {"--format", "json"});
+                    if (diagnostics) {
+                        command.insert(
+                            command.end(),
+                            {"--diagnostics-version",
+                             *diagnostics == crux::DiagnosticVersion::v12 ? "1.2" : "1.1"});
+                    }
                 }
                 if (checking && lint_check) {
                     command.push_back("--lint");

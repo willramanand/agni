@@ -766,9 +766,45 @@ uint32_t scan_char_literal(Source& source, size_t& at) {
     }
     return value;
 }
+std::optional<DiagnosticVersion> diagnostic_version(std::string_view value) {
+    if (value == "1.1") {
+        return DiagnosticVersion::v11;
+    }
+    if (value == "1.2") {
+        return DiagnosticVersion::v12;
+    }
+    return std::nullopt;
+}
+
+namespace {
+void write_span(std::ostream& out, const Location& at) {
+    out << "{\"file\":" << json_string(at.file) << ",\"start_byte\":" << at.bytes.start
+        << ",\"end_byte\":" << at.bytes.end << ",\"start_line\":" << at.start.first
+        << ",\"start_column\":" << at.start.second << ",\"end_line\":" << at.end.first
+        << ",\"end_column\":" << at.end.second << '}';
+}
+
+void write_facts(std::ostream& out, const DiagnosticFacts& facts) {
+    out << ",\"kind\":" << json_string(facts.kind) << ",\"rule\":" << json_string(facts.rule)
+        << ",\"attempted\":{\"operation\":" << json_string(facts.operation);
+    if (!facts.place.empty()) {
+        out << ",\"place\":" << json_string(user_text(facts.place));
+    }
+    out << "},\"origin\":[";
+    for (size_t i = 0; i < facts.origin.size(); ++i) {
+        const auto& origin = facts.origin[i];
+        out << (i ? "," : "") << "{\"role\":" << json_string(origin.role)
+            << ",\"message\":" << json_string(user_text(origin.message)) << ",\"span\":";
+        write_span(out, origin.location);
+        out << '}';
+    }
+    out << ']';
+}
+} // namespace
+
 void Source::report(bool json, const std::map<std::string, std::string>& checks,
                     const std::string& command, const std::string& target, std::ostream& out,
-                    std::ostream& err, bool deny_warnings) const {
+                    std::ostream& err, bool deny_warnings, DiagnosticVersion version) const {
     // The final report to the terminal: the progress line is cleared for good first, so no
     // diagnostic lands mid-line (a report formatted into a buffer keeps progress running).
     if (&err == &std::cerr) {
@@ -793,7 +829,9 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
         return d.code == "E0901" || d.code == "E0902";
     });
     const bool denied_warnings = deny_warnings && !warnings.empty();
-    out << "{\"schema_version\":\"1.1\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
+    const bool structured = version == DiagnosticVersion::v12;
+    out << "{\"schema_version\":\"" << (structured ? "1.2" : "1.1")
+        << "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
            "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION "\",\"command\":"
         << json_string(command) << ",\"status\":"
         << json_string(diagnostics.empty() && !denied_warnings ? "success"
@@ -839,18 +877,37 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
             << ",\"start_byte\":" << d.span.start << ",\"end_byte\":" << d.span.end
             << ",\"start_line\":" << line << ",\"start_column\":" << col
             << ",\"end_line\":" << endline << ",\"end_column\":" << endcol << "},\"related\":[";
-        for (size_t j = 0; j < d.related.size(); ++j) {
-            const auto& [related, message] = d.related[j];
-            out << (j ? "," : "") << "{\"message\":" << json_string(user_text(message))
-                << ",\"span\":{\"file\":" << json_string(related.file)
-                << ",\"start_byte\":" << related.bytes.start
-                << ",\"end_byte\":" << related.bytes.end
-                << ",\"start_line\":" << related.start.first
-                << ",\"start_column\":" << related.start.second
-                << ",\"end_line\":" << related.end.first << ",\"end_column\":" << related.end.second
-                << "}}";
+        size_t related_count = 0;
+        const auto write_related = [&](const Location& at, const std::string& message) {
+            out << (related_count++ ? "," : "")
+                << "{\"message\":" << json_string(user_text(message)) << ",\"span\":";
+            write_span(out, at);
+            out << '}';
+        };
+        for (const auto& [at, message] : d.related) {
+            write_related(at, message);
         }
-        out << "],\"notes\":[],\"fixes\":[";
+        const auto* facts = structured && d.facts ? &*d.facts : nullptr;
+        if (facts) {
+            // Preserve existing related notes, including ones added by callers.
+            for (const auto& origin : facts->origin) {
+                if (std::none_of(d.related.begin(), d.related.end(), [&](const auto& note) {
+                        return note.first.file == origin.location.file &&
+                               note.first.bytes.start == origin.location.bytes.start &&
+                               note.first.bytes.end == origin.location.bytes.end &&
+                               note.second == origin.message;
+                    })) {
+                    write_related(origin.location, origin.message);
+                }
+            }
+        }
+        out << "],\"notes\":[";
+        if (facts) {
+            for (size_t j = 0; j < facts->notes.size(); ++j) {
+                out << (j ? "," : "") << json_string(user_text(facts->notes[j]));
+            }
+        }
+        out << "],\"fixes\":[";
         if (d.fix) {
             if (const auto* sha = file_sha256(location.file)) {
                 const Span fix_span = (location.bytes.start != 0 || location.bytes.end != 0)
@@ -863,7 +920,11 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
                     << ",\"replacement\":" << json_string(*d.fix) << "}]}";
             }
         }
-        out << "]}";
+        out << ']';
+        if (facts) {
+            write_facts(out, *facts);
+        }
+        out << '}';
     }
     out << "]}\n";
 }
