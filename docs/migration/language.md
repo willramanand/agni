@@ -395,3 +395,19 @@ For `E0202`, move the conflicting write after the result's last use. For
 an owned value. The intended source requires human judgment. Check and
 build the caller again. Test both choices of input and verify that a write
 while the result is live still fails.
+
+## L3.3 — Check code after a call with an empty borrow source
+
+Since `5037bed4b`, named functions and closures can trigger diagnostics in
+code the checker used to skip. For example, `fn label(x: &i32?): StringView
+from x { return "none"; }` can return static text even for `label(null)`.
+The next statement can run. The same applies to matching a returned
+optional or enum with a borrowed payload.
+
+Run `rg -n -g '*.cx' '\(\s*null\b|\bfrom\s+\w+'` and follow calls
+that pass empty optionals or enum variants. Review any `E0202` or `E0204`
+after the call, including on unrelated variables. For example, change
+`let r = &a; discard label(null); a = 4; discard *r;` to
+`let r = &a; discard label(null); discard *r; a = 4;` if the read should
+see the old value. If it should see the new value, take the borrow after
+the write. Rebuild and test the empty and populated cases.
