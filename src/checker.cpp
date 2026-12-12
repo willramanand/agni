@@ -4595,6 +4595,9 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
 // (supertraits extend it here).
 bool satisfies_interface(const Program& program, const Type& type, const Interface* interface,
                          const std::string* specialization = nullptr) {
+    if (!interface) {
+        return false;
+    }
     if (builtin_operator_conformance(program, type, interface)) {
         return true;
     }
