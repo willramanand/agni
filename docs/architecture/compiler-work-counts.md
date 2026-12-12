@@ -50,3 +50,7 @@ With `--crux-counters`, each Crux sample must have one more instance than
 the warm build. The harness checks the user count when available and checks
 the original counts and exit code again after restoring the base. Use a
 separate run without counters for timing comparisons.
+
+See the [Windows and Linux edit baselines](vortex-edit-baselines.md)
+for full-size results and the difference between changed cache entries
+and compiled units.

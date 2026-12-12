@@ -1,7 +1,8 @@
 # L1.1 — One build identity for the compiler and project tool
 
 **Status** — The input collector, executable marker, no-op context and daemon protocol are
-implemented. The quiet-host clean build timing remains open. No language changes.
+implemented. The [Windows timing follow-up](#windows-timing-follow-up) covers clean,
+edited and unchanged builds. No language changes.
 This replaces the two-stage proposal in [the performance audit, §5](lang-review/06-build-perf-architecture.md).
 See [the L roadmap](language-simplification-roadmap.md) for dependencies.
 
@@ -202,7 +203,14 @@ The first edited build took 7.020 seconds and the unchanged build took 0.055 sec
 The load samples before and after these two builds showed 4% and 6% CPU use respectively,
 with no competing build tools. The second edit and unchanged samples showed interference.
 
-Clean builds took 70.47, 80.43 and 76.60 seconds. Each started below 12% CPU use with
-no other build tool detected. Each post-build check detected another compiler process.
-Half-second process samples during the third run also confirmed overlap. Repeat the clean
-build while the host is idle before using any clean time as a baseline.
+We excluded four clean builds at 70.47, 80.43, 76.60 and 79.11 seconds. Each started
+below 12% CPU use with no other build tool detected. Each post-build check detected
+another compiler process. The fourth run ended at 79% CPU use.
+
+The fifth clean build took **73.448 seconds**. The two tools contained the same ID.
+CPU use was 8% before and 4% after the build. A process watcher took 89 samples
+during the build. It observed Ninja and short CMake invocations consistent with
+the runtime and header generation steps in the Ninja log. It observed no competing
+build. The sampling interval of about 800 ms can miss brief jobs. This single
+clean measurement and the earlier quiet edit and no-op timings give a baseline
+for this host. They came from separate trials.

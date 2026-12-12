@@ -59,12 +59,12 @@ was 1.0205 over five edits. The harness flagged both rows as contended.
 After removing those costs, before the result and snapshot corrections,
 seven paired O0 one-body edits with a 12% idle threshold gave a CPU
 ratio of 1.0065 and a wall ratio of 0.986.
-Every edit rebuilt one code generation unit. Both rows were uncontended.
+Every edit changed one output cache entry. Both rows were uncontended.
 
 The first comparison of the final changes used Windows Release builds
 of `b7fa908a1` and `434da539b`, both with the updated build identity.
-Every one-body edit again rebuilt
-one code generation unit. Across seven pairs the median CPU ratio was
+Every one-body edit again changed one output cache entry.
+Across seven pairs the median CPU ratio was
 1.0057, within the 1.01 budget. The wall ratio was 1.0133. The harness
 flagged four pairs for contention, which limits this estimate. The three
 unflagged pairs gave median ratios of 1.0057 for CPU and 1.0098 for wall
@@ -75,7 +75,7 @@ time.
 On 2026-12-12 we rebuilt both revisions from separate archives using
 Clang 23.1.1 on Windows x64. The original `scripts/benchmark_builds.py`
 ran seven paired O0 edits to one function body in synthetic Vortex on
-an i9-13900K. Each edit rebuilt one code generation unit on each side.
+an i9-13900K. Each edit changed one output cache entry on each side.
 The ratios below are medians of paired candidate-to-baseline ratios.
 
 | Crux build jobs | CPU ratio | Wall ratio |
@@ -94,4 +94,41 @@ The checks sample load between builds and cannot exclude every overlap.
 The serial run passed the 1% CPU budget using the single-job policy
 from `scripts/perf_gate.py` (D38). The default run also met the selected
 CPU threshold, but its 1.41% wall-time increase exceeded the 1% budget
-for parallel edits. The serial result leaves that wall-time issue open.
+for parallel edits. That result prompted a larger parallel run.
+
+## Parallel edit budget
+
+We fixed the follow-up at 21 more parallel pairs before starting. SHA-256
+checks confirmed the same four executables and benchmark script as in the
+seven quiet pairs. Run the following from the `434da539b` source directory,
+with the candidate and baseline pointing to the respective Release builds.
+Each output cache entry holds a list of code generation unit keys. The
+benchmark's `rebuilt=1` means one list changed. For counts of actual units
+compiled, see the [compiler work measurements](compiler-work-counts.md).
+
+```text
+python -I scripts/benchmark_builds.py --crux <434da539b-crux> --baseline-crux <b7fa908a1-crux>
+  --shape vortex --work <fresh-directory> --out <report.json> --label l34
+  --opts O0 --tools crux --scenarios one-body --samples 21 --wait-idle 12
+  --max-wait 90 --clock cpu --max-cpu-ratio 1.01 --check
+```
+
+| Parallel samples | Median CPU ratio | Median wall ratio |
+| --- | ---: | ---: |
+| Original seven quiet pairs | 1.0044 | 1.0141 |
+| All 21 additional pairs | 0.9965 | 0.9935 |
+| All 28 quiet pairs | 1.0015 | 0.9958 |
+| Sensitivity check on 19 pairs | 1.0020 | 0.9973 |
+
+The new run used project seed 1 and order seed 1729. Median wall time was
+3,379 ms for the candidate and 3,408 ms for the baseline. The median paired
+wall ratio was 0.9939 when the candidate ran first (13 pairs) and 0.9918
+when it ran second (eight pairs). Every edit changed one output entry.
+CPU readings ranged from 0 to 12% and the harness flagged no contention.
+
+A separate watcher sampled Windows processes about every 800 ms. It could
+not read the executable path of nine `cruxc` processes within 119 ms of
+a build ending. Three occurred on timed edits and six on untimed restores.
+The sensitivity check omits all nine associated pairs. Both the full and
+reduced sets met the 1% median budget. The earlier excess did not recur.
+This run does not establish a speedup or explain the original variation.
