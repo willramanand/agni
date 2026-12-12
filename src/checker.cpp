@@ -10648,8 +10648,8 @@ class Checker {
     void validate_qualification(const E& e) {
         static_path(*e);
         if (e->kind == Expr::Call &&
-            (payloadless_variant_receiver(*e) || qualified_constant_receiver(*e))) {
-            // RF1.j (F-013): `E.v.m(..)` / `q::E.v.m(..)` calls `m` on the variant value.
+            (payloadless_variant_receiver(*e) || imported_constant_receiver(*e))) {
+            // Call the method on the variant or constant value.
             const auto dot = e->text.find_last_of('.');
             auto object = make_expr();
             object->kind = Expr::Name;
@@ -15786,17 +15786,25 @@ class Checker {
             return v.name == tag && v.fields.empty() && !v.inactive;
         });
     }
-    // RF1.c: a Call `q::C.m(..)` whose `q::C` is a constant of another module
-    // (`assets::NAME.bytes()`) calls `m` on the constant's value.
-    bool qualified_constant_receiver(const Expr& e) {
-        if (!e.module_segments || e.type_args || functions.contains(e.text)) {
-            return false;
-        }
+    // Both `q::C.m(..)` and `C.m(..)` after an item import call m on the constant.
+    // Explicit arguments can belong to m, but a constant cannot take type arguments.
+    bool imported_constant_receiver(const Expr& e) {
         const auto last = e.text.find_last_of('.');
-        if (last == std::string::npos || last == 0) {
+        if (last == std::string::npos || last == 0 || e.type_args_on_type ||
+            functions.contains(e.text)) {
             return false;
         }
-        const auto selected = module_member(program, unit, e.text.substr(0, last));
+        const auto receiver = e.text.substr(0, last);
+        if (!e.module_segments) {
+            const auto item = unit.imported_symbols.find(receiver);
+            return item != unit.imported_symbols.end() &&
+                   item->second.kind == Unit::ImportedSymbol::Constant && !local_root(e.text) &&
+                   !static_bound_param(e.text);
+        }
+        if (static_cast<size_t>(std::ranges::count(receiver, '.')) != e.module_segments) {
+            return false; // The method must follow a dot, not another module separator.
+        }
+        const auto selected = module_member(program, unit, receiver);
         return selected && selected->first->constant_index &&
                selected->second.find('.') == std::string::npos &&
                find_constant(*selected->first, selected->second);

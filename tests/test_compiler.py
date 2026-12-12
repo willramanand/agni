@@ -12913,6 +12913,49 @@ fn Ticket.finish(self: Ticket) {}
         }
         self.import_program(files, exit_code=7)
 
+    def test_item_imported_constant_method(self):
+        # A dotted call on an imported value used to try type lookup (E0100).
+        files = {
+            "scale.cx": """module scale;
+                pub const REACH: f32 = 8.1;
+                const HIDDEN: f32 = 0.2;
+                pub struct Point { pub x: i32; }
+                pub const CENTER: Point = Point { x: 5 };
+                pub fn Point.get(self: &Point): i32 { return self.x; }
+                pub fn Point.pick<T>(self: &Point, v: T): T { return v; }
+                fn Point.secret(self: &Point): i32 { return self.x; }
+                pub fn Point.make(): i32 { return 11; }
+            """,
+            "facade.cx": "module facade; pub import scale::CENTER as ROOT;",
+            "main.cx": """module main;
+                import scale::REACH;
+                import scale::Point as P;
+                import facade::ROOT as K;
+                fn shadow(REACH: f32): i32 { return REACH.ceil() as i32; }
+                interface Maker { fn make(v: i32): Self; }
+                struct S impl Maker { x: i32; }
+                fn S.make(v: i32): S { return S { x: v }; }
+                fn make<K: Maker>(): K { return K.make(42); }
+                fn main(): i32 {
+                    if (REACH.ceil() != scale::REACH.ceil()) { return 1; }
+                    if (K.pick<i32>(7) != facade::ROOT.pick<i32>(7)) { return 2; }
+                    if (make<S>().x != 42) { return 3; }
+                    return (REACH.ceil() as i32) + K.get() + K.pick<i32>(15) + P.make() + shadow(1.2);
+                }
+            """,
+        }
+        source = self.import_program(files)
+        for item, call, code in [
+            ("scale::HIDDEN", "HIDDEN.ceil() as i32", "E0111"),
+            ("facade::ROOT as K", "K.secret()", "E0111"),
+            ("facade::ROOT as K", "K<i32>.get()", "E0100"),
+            ("facade::ROOT as K", "K::pick<i32>(42)", "E0100"),
+        ]:
+            with self.subTest(call=call):
+                source.write_text(f"module main; import {item}; fn main(): i32 {{ return {call}; }}")
+                data = self.envelope(self.invoke("check", source, "--format", "json"))
+                self.assertEqual(data["diagnostics"][0]["code"], code, data)
+
     def test_enum_field_defaults_keep_their_tag(self):
         # RF2.d.1 (Rhift F-034): composite_use dropped a Variant's tag (`symbol`), so an
         # omitted `format: Format = Format.unknown` field (and an enum composite constant) stored
