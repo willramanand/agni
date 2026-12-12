@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Crux debugger views for Visual Studio / cdb / WinDbg (H1.3b, debug-sanitizers.md H1.3).
+<!-- Crux debugger views for Visual Studio / cdb / WinDbg (H1.3b, history.md#debug-sanitizers H1.3).
      cruxc embeds this file and links it into every Windows debug PDB (/NATVIS); the
      per-program payload-enum entries are appended where the marker below stands (D500).
      Shapes as stored (D296, D297): views {ptr, len}; optionals {tag, value}; results

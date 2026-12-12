@@ -1,6 +1,6 @@
 #pragma once
 
-// H3.1a (layout-control.md "Built-in annotation framework", spec section 0 "Built-in
+// H3.1a (history.md#layout-control "Built-in annotation framework", spec section 0 "Built-in
 // annotations"): one registry of the compiler's `@ns::name(args)` directives. The parser reads
 // every `@ns::name(args)` through it; later phases add rows, not parsing.
 

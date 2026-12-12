@@ -1,8 +1,8 @@
-// `crux bind-c --overlay` (H9.3a, native-interop.md "Binding overlays", D-C74): a hand-written or
-// generated (scripts/vk_overlay.py from vk.xml) TOML file of pointer contracts per function
-// parameter, plus the COM binding config (H9.3b / H9.3c: Share / Transfer per interface with an
-// SDK citation, `status` methods). Untrusted input: size, counts and strings are bounded, names
-// must be ASCII C identifiers, unknown keys and contract kinds are refused.
+// `crux bind-c --overlay` (H9.3a, docs/manual/25-native-interop.md#binding-overlays, D-C74): a
+// hand-written or generated (scripts/vk_overlay.py from vk.xml) TOML file of pointer contracts per
+// function parameter, plus the COM binding config (H9.3b / H9.3c: Share / Transfer per interface
+// with an SDK citation, `status` methods). Untrusted input: size, counts and strings are bounded,
+// names must be ASCII C identifiers, unknown keys and contract kinds are refused.
 #pragma once
 
 #include <cstddef>

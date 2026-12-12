@@ -1,4 +1,4 @@
-// RO.6 (`docs/architecture/vortex-mid-gaps.md`): crash minidump/report handler and P0007 stack
+// RO.6 (`docs/history.md#vortex-mid-gaps`): crash minidump/report handler and P0007 stack
 // overflow. Included at the end of runtime/panic.c so Windows builds keep zero static dbghelp
 // import unless std::crash::install / dump_now runs.
 

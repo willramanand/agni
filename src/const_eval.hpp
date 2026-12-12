@@ -1,5 +1,5 @@
 #pragma once
-// L-7 slice 3: the `const fn` interpreter (docs/architecture/rhift-language-needs.md `## L-7`).
+// L-7 slice 3: the `const fn` interpreter (docs/history.md#rhift-language-needs `## L-7`).
 // Walks a const fn's checked body (Expr / Stmt trees after the checker typed them) over
 // integer and bool scalars: locals, arithmetic, comparisons, `if` / `while` / `break` /
 // `continue` / `return`, calls to other checked const fns. Fixed budget (D1055): 1M steps and

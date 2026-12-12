@@ -5,7 +5,7 @@
 
 namespace crux {
 
-// H4.2 (memory-model.md B, D-H4.3): the compiler-provided `Atomic<T>` methods (each also as
+// H4.2 (history.md#memory-model B, D-H4.3): the compiler-provided `Atomic<T>` methods (each also as
 // `<name>_explicit` taking `orders` constant `MemoryOrder`s after the values).
 // `parameters` / `result` = the signature after the name (`(<parameters>)`
 // then `result`); `values` = value arguments after the receiver; `integer_only` = no bool /

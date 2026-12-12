@@ -1,6 +1,6 @@
 #pragma once
 
-// Typed LLVM IR builder (docs/architecture/typed-ir-builder.md). Every value carries its IR type
+// Typed LLVM IR builder (docs/history.md#typed-ir-builder). Every value carries its IR type
 // and every address the type of what it points to; each instruction helper checks its operands,
 // then hands the instruction to a Sink (sink.hpp), which prints it (TextSink) or builds it. A
 // mismatch is a compiler bug: it throws std::logic_error("internal error: IR type mismatch:
@@ -207,9 +207,10 @@ class IrTypes {
     // `{ a, b }` when spaced, else `{a, b}` (`{}` when empty).
     IrType literal(const std::vector<IrType>& fields, bool spaced);
     IrType array(uint64_t length, IrType element);
-    // H3.1b (layout-control.md "One layout engine"): `[0 x <N x i8>]`, zero bytes, alignment N
-    // (a power of two <= 2^32) under every datalayout of target.cpp (no vector entries there, so
-    // LLVM aligns a vector naturally = its size). A record ends with one to raise its alignment.
+    // H3.1b (history.md#layout-control "One layout engine"): `[0 x <N x i8>]`, zero bytes,
+    // alignment N (a power of two <= 2^32) under every datalayout of target.cpp (no vector entries
+    // there, so LLVM aligns a vector naturally = its size). A record ends with one to raise its
+    // alignment.
     IrType align_marker(uint64_t alignment);
     // R6a.6: `<N x T>` (C ABI coercions: SysV `<2 x float>`, Win64 128-bit result `<2 x i64>`).
     IrType vector(uint64_t lanes, IrType element);
@@ -580,11 +581,11 @@ enum class BinOp {
     FSub,
     FMul,
     FDiv,
-    // `sdiv exact`: the remainder is known to be zero (pointer diff, raw-memory.md).
+    // `sdiv exact`: the remainder is known to be zero (pointer diff, history.md#raw-memory).
     ExactSDiv
 };
 // PtrToAddr drops provenance without exposing it; PtrToInt exposes it; IntToPtr picks up an
-// exposed provenance (raw-memory.md Provenance lowering, D580).
+// exposed provenance (history.md#raw-memory Provenance lowering, D580).
 enum class CastOp {
     Sext,
     Zext,
@@ -602,8 +603,8 @@ enum class CastOp {
     Bitcast
 };
 enum class Overflow { SAdd, UAdd, SSub, USub, SMul, UMul };
-// H4.2 (memory-model.md B): the C11 orderings as LLVM spells them (relaxed = monotonic) and the
-// `atomicrmw` operations Atomic<T> lowers to.
+// H4.2 (history.md#memory-model B): the C11 orderings as LLVM spells them (relaxed = monotonic) and
+// the `atomicrmw` operations Atomic<T> lowers to.
 enum class AtomicOrder { Monotonic, Acquire, Release, AcqRel, SeqCst };
 enum class AtomicRmw { Xchg, Add, Sub, And, Nand, Or, Xor, Max, Min, UMax, UMin };
 

@@ -1,5 +1,5 @@
 #pragma once
-// Doc checks (docs/architecture/crux-doc.md "Checks", "Tags"): tag names vs signatures and missing
+// Doc checks (docs/history.md#crux-doc "Checks", "Tags"): tag names vs signatures and missing
 // docs on `pub` items, run by `cruxc check --doc-check` after the program checks (D309).
 
 #include "crux.hpp"

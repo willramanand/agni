@@ -22,8 +22,8 @@ std::string sink_mismatch(const LlvmApi& api, const std::string& text, LLVMModul
 // or the sink_mismatch message.
 std::string check_sinks(const Program& program, const Partition& partition, size_t cgu,
                         const LoweringOptions& options, const std::string& text);
-// A mismatch the audit already knows (fast-builds-p1b-capi-audit.md), named so a report never
-// reads as a new class: "W1b (constant GEP on a global)" when the text side folded a GEP on a
+// A mismatch the audit already knows (history.md#fast-builds-p1b-capi-audit), named so a report
+// never reads as a new class: "W1b (constant GEP on a global)" when the text side folded a GEP on a
 // global to an `i8` offset the built side keeps as a typed GEP; else "".
 std::string known_sink_difference(const std::string& mismatch);
 } // namespace crux

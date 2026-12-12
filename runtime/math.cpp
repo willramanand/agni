@@ -1,10 +1,10 @@
-// H7.7 (simd.md D-H7.10, D920): one correctly-rounded math function per object, wrapping the
+// H7.7 (D-H7.10, D920): one correctly-rounded math function per object, wrapping the
 // vendored LLVM libc implementation (third_party/llvm-libc, Apache-2.0 WITH LLVM-exception).
 // CMakeLists.txt compiles this file once per CRUX_MATH_FUNCTIONS entry with
 //   -include shared/math/<name>.h -DCRUX_MATH_NAME=<name> -DCRUX_MATH_KIND=<kind>
 // and archives the objects into builtins.a, so a program links only the functions it calls.
 // Symbols are crux_math_<name>: LLVM never folds them with the host libm (no libcall names).
-// Built freestanding: no errno, no fenv, no TLS, no C++ runtime (simd.md H7.7 stop rule).
+// Built freestanding: no errno, no fenv, no TLS, no C++ runtime (history.md#simd H7.7 stop rule).
 
 #define CRUX_MATH_CAT2(a, b) a##b
 #define CRUX_MATH_CAT(a, b) CRUX_MATH_CAT2(a, b)
@@ -45,7 +45,7 @@ extern "C" void CRUX_MATH_SYMBOL(double x, double* sin_out, double* cos_out) {
     LIBC_NAMESPACE::shared::CRUX_MATH_NAME(x, sin_out, cos_out);
 }
 #elif CRUX_MATH_KIND == CRUX_MATH_CORE_MATH
-// H7.7f (simd.md D923 overruled, D930): f64 sinh / cosh / tanh / asinh / acosh / atanh, which LLVM
+// H7.7f (D923 overruled, D930): f64 sinh / cosh / tanh / asinh / acosh / atanh, which LLVM
 // libc lacks, from the vendored CORE-MATH sources (third_party/core-math, MIT, correctly rounded).
 // The C file compiles inside this C++ TU so that its `__builtin_fma` becomes LLVM libc's
 // fputil::fma (the FMA instruction where the target has one, else the exact software fma): no `fma`

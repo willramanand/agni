@@ -1,4 +1,4 @@
-// R9 step 4 (docs/architecture/async.md 2.1, D1057): the frontend half of the async transform.
+// R9 step 4 (docs/history.md#async 2.1, D1057): the frontend half of the async transform.
 // After the borrow check, each `async fn` body is normalised so every `await` is the whole
 // initializer of its own `let $awaitN = await op;` statement (lowering emits one suspension point
 // per such statement and nothing else crosses one), then the operation type's frame is laid out:

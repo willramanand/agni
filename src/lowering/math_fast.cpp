@@ -1,4 +1,4 @@
-// H7.8 (simd.md D-H7.11): `std::math::fast` and the per-lane correctly-rounded Simd methods.
+// H7.8 (D-H7.11): `std::math::fast` and the per-lane correctly-rounded Simd methods.
 //
 // Fast functions are compiler builtins over `f32` / `Simd<f32, N>`: one inline sequence of IEEE
 // `fadd` / `fmul` / `fdiv`, compares, selects and integer bit tricks, written once over a

@@ -1,4 +1,4 @@
-// Static API doc site (docs/architecture/crux-doc.md "HTML site", step 6; D323-D326).
+// Static API doc site (docs/history.md#crux-doc "HTML site", step 6; D323-D326).
 
 #include "doc/html.hpp"
 
@@ -416,9 +416,10 @@ class Renderer {
                root + "search.js\" data-root=\"" + root + "\"></script></body></html>\n";
     }
 
-    // Markdown body with `{@link}` mapped to `<a>` (crux-doc.md Step 5 note): links outside fences
-    // and code spans (same rule as doc_links) become placeholders, render_markdown runs, then the
-    // placeholders become anchors. A body the subset rejects falls back to escaped text (D325).
+    // Markdown body with `{@link}` mapped to `<a>` (history.md#crux-doc Step 5 note): links outside
+    // fences and code spans (same rule as doc_links) become placeholders, render_markdown runs,
+    // then the placeholders become anchors. A body the subset rejects falls back to escaped text
+    // (D325).
     std::string body(std::string_view text, const Block& block, std::string_view page_path) const {
         std::string source;
         std::vector<std::string> anchors, urls;
@@ -713,8 +714,8 @@ class Renderer {
         return page("All items", "all.html", "", out + "</table>\n");
     }
 
-    // `[path, kind, summary, url]` rows (crux-doc.md "HTML site"); url relative to the root.
-    // A path without a page is left out (an empty url would link to the site root).
+    // `[path, kind, summary, url]` rows (history.md#crux-doc "HTML site"); url relative to the
+    // root. A path without a page is left out (an empty url would link to the site root).
     std::string search_index() const {
         std::string out = "window.CRUX_SEARCH = [\n";
         for (const auto& entry : entries()) {

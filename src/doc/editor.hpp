@@ -1,5 +1,5 @@
 #pragma once
-// Doc comments as editor Markdown (crux-doc.md step 4, D310): the LSP hover / completion /
+// Doc comments as editor Markdown (history.md#crux-doc step 4, D310): the LSP hover / completion /
 // signatureHelp text of a `///` block, built from the same parse as `cruxc doc` (doc_comment.hpp)
 // so an editor shows what the JSON / HTML docs show.
 

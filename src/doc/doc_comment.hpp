@@ -1,5 +1,5 @@
 #pragma once
-// `///` doc comments (docs/architecture/crux-doc.md "Source", "Tags"): block detection from lexer
+// `///` doc comments (docs/history.md#crux-doc "Source", "Tags"): block detection from lexer
 // trivia, attachment to the items they sit directly above, and the body + block-tag split.
 
 #include "crux.hpp"
@@ -42,9 +42,10 @@ struct DocComment {
 // with `@` inside a ``` fence is body / tag text, not a tag.
 DocComment parse_doc_comment(std::string_view text, Span span);
 
-// One `@example` doc-test (crux-doc.md "`@example` doc-tests"): the first ```crux fence after the
-// tag, before the next tag. `attrs` = tag argument + fence info after `crux` (manual fence attrs,
-// D301); `output` = the body of a ```output fence after it in the same tag (expect-output).
+// One `@example` doc-test (history.md#crux-doc "`@example` doc-tests"): the first ```crux fence
+// after the tag, before the next tag. `attrs` = tag argument + fence info after `crux` (manual
+// fence attrs, D301); `output` = the body of a ```output fence after it in the same tag
+// (expect-output).
 struct DocExample {
     std::string attrs, code;
     std::optional<std::string> output;

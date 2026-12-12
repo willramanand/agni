@@ -1,5 +1,5 @@
 #pragma once
-// P2 b8 (fast-builds-p2.md b8, TOOLCHAIN.md "Incremental builds"): `cruxc build
+// P2 b8 (history.md#fast-builds-p2 b8, history.md#toolchain "Incremental builds"): `cruxc build
 // --verify-incremental ...` (or CRUX_VERIFY_INCREMENTAL=1 on a build) runs the build as asked
 // (incremental: no-op, summaries, CGU reuse), then a clean shadow of it (`--no-incremental`, a
 // fresh cache root and output in a temp directory), and compares the two builds' exit codes, CGU

@@ -1,5 +1,5 @@
-// Nested stage timers for --timings (fast-builds-p2.md a0): the frontend (loader, checker phases)
-// adds to the stage map of the build that set `active_stages`; header-only, so the frontend
+// Nested stage timers for --timings (history.md#fast-builds-p2 a0): the frontend (loader, checker
+// phases) adds to the stage map of the build that set `active_stages`; header-only, so the frontend
 // library stays free of the noop / driver code. No active map (LSP, tests) = no clock read.
 #pragma once
 

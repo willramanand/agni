@@ -239,7 +239,7 @@ Value Backend::cast(const Value& v, const Type& from, const Type& to, Span span,
     }
     if (to.half()) {
         // H7.2 (D900): one rounding. Integers go through f64 (exact up to 2^53; past that f16
-        // is inf anyway, bf16 may round twice: hardening-debt.md), floats fptrunc directly.
+        // is inf anyway, bf16 may round twice: history.md#hardening-debt), floats fptrunc directly.
         if (from.integer()) {
             const Wide overflow =
                 to.name == "f16" ? Wide{65520} : (Wide{1} << 128) - (Wide{1} << 119);
@@ -1188,8 +1188,8 @@ Value Backend::expression_value(const Expr& e) {
         }
         return address(*e.args[0]).value(types);
     case Expr::RawAddress: {
-        // The place's address, no load (raw-memory.md Provenance lowering); no access, so no
-        // alignment check on a `*p` inside it (H2.4a). Index bounds checks still run.
+        // The place's address, no load (history.md#raw-memory Provenance lowering); no access, so
+        // no alignment check on a `*p` inside it (H2.4a). Index bounds checks still run.
         const bool outer = raw_place;
         raw_place = true;
         auto place = address(*e.args[0]).value(types);
@@ -1350,7 +1350,7 @@ Value Backend::expression_value(const Expr& e) {
 // `x.slice(start, end)`: base storage, then start, then end; `start > end` or `end > len`
 // (unsigned, compared before subtracting) panics P0006. The view is `{ data + start, end -
 // start }`, the representation shared by Slice and SliceMut.
-// raw-memory.md Provenance lowering: `inbounds` GEP only for add / sub / offset; `addr` /
+// history.md#raw-memory Provenance lowering: `inbounds` GEP only for add / sub / offset; `addr` /
 // `with_addr` / `diff` read the address with `ptrtoaddr` (no expose, D580); `ptrtoint` only for
 // `expose_provenance`; casts are no-ops on the opaque `ptr`.
 std::optional<Value> Backend::byte_operation(const Expr& e) {
@@ -1503,7 +1503,7 @@ Value Backend::float_fma(const Value& a, const Value& b, const Value& c) {
     return r;
 }
 Value Backend::float_method(const Expr& e) {
-    // H7.7 (simd.md D-H7.10, D920-D923): `float.<op>` on an f32 / f64 receiver.
+    // H7.7 (D-H7.10, D920-D923): `float.<op>` on an f32 / f64 receiver.
     const std::string_view op = std::string_view(e.text).substr(std::string_view("float.").size());
     const Type& t = e.cast_type;
     const IrType it = ir(t);

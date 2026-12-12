@@ -1,4 +1,4 @@
-/// Token + trivia stream for the Crux formatter (S1, docs/architecture/crux-fmt-s1.md).
+/// Token + trivia stream for the Crux formatter (S1, docs/history.md#crux-fmt-s1).
 ///
 /// Mirrors the C++ lexer (`src/parser.cpp` `lex_range`, `src/source.cpp` `decode_text` /
 /// `scan_char_literal`, `Source::validate`): same token kinds, same byte spans, same trivia

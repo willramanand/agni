@@ -1,4 +1,4 @@
-// R9 steps 4 + 6 (docs/architecture/async.md 2.1, D1057-D1061): an `async fn` lowers as two
+// R9 steps 4 + 6 (docs/history.md#async 2.1, D1057-D1061): an `async fn` lowers as two
 // functions. The fn itself is the constructor: it moves its arguments into a zeroed operation
 // frame (state 0) and returns it. `<f>$op.poll` runs the body as a state machine over that
 // frame: every local the body binds lives in a frame field (with its drop flag beside it), so it

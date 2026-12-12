@@ -1,8 +1,8 @@
 #pragma once
-// Editor root recheck (editor-tooling-r3.md R3c.2, D241-D244): a document edit re-checks only the
-// open document's unit (units[0]) of its previous analysis's program; every unit it imports stays
-// loaded and checked. The rules here decide when that equals a full analysis; any doubt runs the
-// full analysis instead, with the reason recorded.
+// Editor root recheck (history.md#editor-tooling-r3 R3c.2, D241-D244): a document edit re-checks
+// only the open document's unit (units[0]) of its previous analysis's program; every unit it
+// imports stays loaded and checked. The rules here decide when that equals a full analysis; any
+// doubt runs the full analysis instead, with the reason recorded.
 #include "crux.hpp"
 
 #include <filesystem>
@@ -26,7 +26,7 @@ std::vector<UnitOrigin> unit_origins(const Program& program, const SourceProvide
 // through an interrupted recheck, which forget_root_checking undoes), no unit but the root may
 // hold a diagnostic, every file-system probe the loader made must answer
 // the same now (as the loader asks it, open documents included), and every imported unit's text
-// must be what the loader would read now. `trust_disk` (editor-r3d.md D272): the caller knows
+// must be what the loader would read now. `trust_disk` (D272): the caller knows
 // no file changed on disk and the set of open documents is the same since `program`'s disk view
 // was last checked; the file-system probes and disk stamps are skipped then (open documents'
 // texts are still compared).

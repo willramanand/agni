@@ -155,10 +155,10 @@ struct Package {
     std::vector<std::string> default_features;
     // H5.3a: `[profile.<custom>] inherits = "dev" | "release"` (root package only, D-H5.7).
     std::map<std::string, std::string> profile_inherits;
-    // RF2.a2 (library-output.md, D-C379): `[lib] kind = "shared" | "static"`, optional `name`
-    // (file stem, default: the package name) and `header` (RF2.b, a contained `.h` path; empty =
-    // none). Empty `lib_kind` = no [lib] table. Root package only builds it; a build input, not a
-    // resolution input.
+    // RF2.a2 (history.md#library-output, D-C379): `[lib] kind = "shared" | "static"`, optional
+    // `name` (file stem, default: the package name) and `header` (RF2.b, a contained `.h` path;
+    // empty = none). Empty `lib_kind` = no [lib] table. Root package only builds it; a build input,
+    // not a resolution input.
     std::string lib_kind, lib_name;
     fs::path lib_header;
     // RF2.d.5 (F-040): `[lib] deny-panic-from = ["sym", ..]` (C symbols, at most

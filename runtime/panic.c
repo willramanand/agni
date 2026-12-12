@@ -172,11 +172,11 @@ static void crux_trace(unsigned skip) {
 #endif
 void crux_rt_flush_stdout(void);       // runtime/stdout.c (R6a.4f)
 void crux_rt_flush_stdout_local(void); // runtime/stdout.c: this image's buffer only (RO review 12)
-// R8.1 slice 3 (concurrency.md section 1, D868): std::thread registers these hooks before it
-// starts its first thread; until then no other Crux thread exists and a panic prints exactly
-// as before (no thread label, no extra imports in programs that never start a thread).
-// `label` writes the calling thread's name (at most `capacity` bytes, the count returned);
-// `current` returns the calling thread's OS id (never 0).
+// R8.1 slice 3 (history.md#concurrency section 1, D868): std::thread registers these hooks before
+// it starts its first thread; until then no other Crux thread exists and a panic prints exactly as
+// before (no thread label, no extra imports in programs that never start a thread). `label` writes
+// the calling thread's name (at most `capacity` bytes, the count returned); `current` returns the
+// calling thread's OS id (never 0).
 typedef size_t (*CruxThreadLabel)(char* out, size_t capacity);
 typedef uint64_t (*CruxThreadCurrent)(void);
 typedef void (*CruxThreadStackInit)(void);
@@ -270,7 +270,7 @@ uint64_t crux_rt_claim_main_thread(uint64_t id) {
 // ELF only: Mach-O ld64 refuses an undefined weak data reference without -U, so Darwin exits 3
 // unconditionally until a macOS host runs the fuzzer (H9).
 // A host that embeds a Crux static library and reports aborts itself (cruxc's Crux frontend,
-// frontend-crux.md D-P3.18: its SIGABRT crash report is the E9000 ICE) defines
+// D-P3.18: its SIGABRT crash report is the E9000 ICE) defines
 // crux_panic_host_abort, so a panic raises SIGABRT there too.
 #if defined(__linux__)
 extern int LLVMFuzzerRunDriver(int*, char***, int (*)(const uint8_t*, size_t))
@@ -430,7 +430,7 @@ _Noreturn void crux_panic(const char* category, const char* file, unsigned line,
     crux_report(&info, 1);
     crux_panic_exit();
 }
-// R5.1a (r5-alloc-collections.md): every block has a power-of-two alignment. Up to
+// R5.1a (history.md#r5-alloc-collections): every block has a power-of-two alignment. Up to
 // CRUX_MALLOC_ALIGN the plain malloc family serves it (x64 / arm64 malloc returns 16-byte
 // blocks). Above it: Linux aligned_alloc (size rounded up to a multiple of align); Windows
 // over-allocates with malloc and keeps the raw block pointer just below the payload (D817:

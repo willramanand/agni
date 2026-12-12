@@ -1,4 +1,4 @@
-"""Crux GDB pretty-printers (H1.3b, docs/architecture/debug-sanitizers.md H1.3; docs/TOOLCHAIN.md).
+"""Crux GDB pretty-printers (H1.3b, docs/history.md#debug-sanitizers H1.3; docs/history.md#toolchain).
 
 Load once per session (or from ~/.gdbinit):
     source <toolchain>/share/crux/debug/crux_gdb.py

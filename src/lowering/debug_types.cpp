@@ -1,4 +1,4 @@
-// H1.2 (debug-sanitizers.md step 2): Crux types -> DebugType descriptions, and the variable
+// H1.2 (history.md#debug-sanitizers step 2): Crux types -> DebugType descriptions, and the variable
 // records for parameters + locals. Only reached at debug = full.
 #include "../layout.hpp" // src/layout.hpp (H3.1b engine), not lowering/layout.hpp
 #include "lowering/backend.hpp"

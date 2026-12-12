@@ -1,4 +1,4 @@
-// H7.3 `Simd<T, N>` lowering (spec 5 SIMD and numeric hardware, simd.md Lane semantics): a
+// H7.3 `Simd<T, N>` lowering (spec 5 SIMD and numeric hardware, history.md#simd Lane semantics): a
 // Simd value is an SSA `<N x T>`; lane-wise operators keep the scalar rules per lane, and
 // integer checks OR-reduce their i1 lanes into one guard. f16 / bf16 lanes compute in f32 and
 // round once per operation, like the scalars (H7.2).
@@ -156,7 +156,7 @@ Value Backend::lane_fold(const Expr& e, const Value& v, const std::string& op) {
 }
 
 // Checked integer `reduce_add`: lanes widened to twice their width (exact for N <= 64), one
-// wrapping reduce, then one range check (simd.md Lane semantics); i128 lanes add in order.
+// wrapping reduce, then one range check (history.md#simd Lane semantics); i128 lanes add in order.
 Value Backend::checked_reduce_add(const Expr& e, const Value& v) {
     const Type& t = e.cast_type;
     const Type& lane = *t.element;
@@ -211,7 +211,7 @@ Value Backend::simd_method(const Expr& e) {
         return fn.splat(expression(*e.args[0]), t.length);
     }
     if (op == "from_array") {
-        // Lane i = element i (simd.md Lane semantics); O2 merges the loads.
+        // Lane i = element i (history.md#simd Lane semantics); O2 merges the loads.
         const auto from = view(*e.args[0]);
         auto vector = fn.poison(ir(t));
         for (uint64_t i = 0; i < t.length; ++i) {
@@ -323,7 +323,7 @@ Value Backend::simd_method(const Expr& e) {
             if (lane.half()) {
                 return lane_fold(e, v, "add");
             }
-            // Ordered: start -0.0, no reassoc -> sequential (simd.md Lane semantics).
+            // Ordered: start -0.0, no reassoc -> sequential (history.md#simd Lane semantics).
             const auto start = fn.floating_constant(ir(lane), floating_bits(-0.0));
             return fn.intrinsic_call("llvm.vector.reduce.fadd." + intrinsic_suffix(v.type),
                                      ir(lane), {start, v});

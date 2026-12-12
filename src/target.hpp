@@ -150,8 +150,8 @@ bool c_bool_zeroext(const TargetDescription& target);
 // (by-value records refused E0609, never miscompiled).
 enum class CAggregateRule { Win64, SysV, Aapcs64, Unsupported };
 CAggregateRule c_aggregate_rule(const TargetDescription& target);
-// H6.1 (spec 15, codegen-control.md `### ABI names`): a foreign calling convention named after
-// `extern` / `export`. C = the target's C convention; the others pin one convention on every
+// H6.1 (spec 15, history.md#codegen-control `### ABI names`): a foreign calling convention named
+// after `extern` / `export`. C = the target's C convention; the others pin one convention on every
 // target that supports it (abi_unsupported): sysv64 / win64 (x86_64), efiapi (UEFI: win64 on
 // x86_64, C on aarch64), vectorcall (Windows x64).
 enum class Abi : uint8_t { C, SysV64, Win64, EfiApi, VectorCall };

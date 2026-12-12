@@ -29,7 +29,7 @@ constexpr auto lang_items = [] {
 constexpr std::array<std::string_view, 4> print_streams = {"stdout", "stdout_line", "stderr",
                                                            "stderr_line"};
 constexpr unsigned record = Struct | CStruct | CUnion;
-// Attachment table (layout-control.md, D-C52 [L]).
+// Attachment table (history.md#layout-control, D-C52 [L]).
 // Layout rows not effective yet (D695) on a target are refused (E0901): align is effective on
 // struct since H3.1b, field + c struct since H3.1b2 (c union H3.1b3, static H4.3, D696), packed
 // on struct since H3.2a, c struct since H3.2b, bits on c struct fields since H3.3a (native +
@@ -92,8 +92,8 @@ constexpr std::array<Entry, 25> table = {{
      {},
      "extern / export C fn, extern C let / var, c struct fields",
      CFunction | Static | CField},
-    // L4: compile-time file / directory embed (core-ergonomics.md section 4); expression position
-    // only.
+    // L4: compile-time file / directory embed (history.md#core-ergonomics section 4); expression
+    // position only.
     {"build", "embed", Expression, Argument::EmbedPath, {}, "expressions", Expression},
     {"build", "embed_text", Expression, Argument::EmbedPath, {}, "expressions", Expression},
     {"build", "embed_dir", Expression, Argument::EmbedPath, {}, "expressions", Expression},
@@ -117,9 +117,9 @@ constexpr std::array<Entry, 25> table = {{
     // (names checked against the target's feature table, E0802); calls outside a context that
     // enables them need `unsafe` (E0851).
     {"codegen", "target_feature", Function, Argument::FeatureList, {}, "fn declarations", Function},
-    // RO.5 (vortex-mid-gaps.md): hosted process-wide panic hook in executable builds.
+    // RO.5 (history.md#vortex-mid-gaps): hosted process-wide panic hook in executable builds.
     {"runtime", "panic", Function, Argument::None, {}, "free function", Function},
-    // UA.1 (user-annotations.md, D-GX.79): marks a struct as a user annotation type.
+    // UA.1 (history.md#user-annotations, D-GX.79): marks a struct as a user annotation type.
     {"meta", "annotation", Struct, Argument::TargetList, annotation_targets, "struct declarations",
      Struct},
     // UA.6 (spec 13, D-GX.85): opts a struct into exposing non-pub fields to external

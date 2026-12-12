@@ -38,7 +38,7 @@ bool valid_identifier(std::string_view word) {
     }
     return std::all_of(word.begin(), word.end(), [](char c) { return alpha(c) || digit(c); });
 }
-// Extent of the raw literal `"""..."""` starting at `start` (string-format.md F0): from the
+// Extent of the raw literal `"""..."""` starting at `start` (history.md#string-format F0): from the
 // opening run N to the next run of exactly N quotes (a longer run = E0007). decode_text checks
 // the shape and the indentation rule.
 static size_t scan_raw_text(Source& s, size_t start) {
@@ -251,10 +251,10 @@ static size_t scan_interpolated(Source& s, size_t start, std::vector<Interpolati
     scans->emplace(start, InterpolationScan{end, std::move(own)});
     return end;
 }
-// Lexes s.text[i, n): the whole file, or one interpolation hole's expression (string-format.md
-// F0; the hole's extent was already scanned, so no token crosses n).
-// With `scans` (a hole), a nested `$"` token keeps only its opener as text: the parser reads
-// it by span, and copying the whole literal at every level would be quadratic.
+// Lexes s.text[i, n): the whole file, or one interpolation hole's expression
+// (history.md#string-format F0; the hole's extent was already scanned, so no token crosses n). With
+// `scans` (a hole), a nested `$"` token keeps only its opener as text: the parser reads it by span,
+// and copying the whole literal at every level would be quadratic.
 static std::vector<Token> lex_range(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia,
                                     InterpolationScans* scans = nullptr) {
     std::vector<Token> out;
@@ -295,8 +295,8 @@ static std::vector<Token> lex_range(Source& s, size_t i, size_t n, std::vector<T
         }
         Token::Kind kind = Token::Symbol;
         if (c == '$' && s.text.compare(i, 2, "$\"") == 0) {
-            // Interpolated `$"..."` / `$"""..."""` (string-format.md F0): one Text token; the
-            // parser splits it into text segments and hole expressions.
+            // Interpolated `$"..."` / `$"""..."""` (history.md#string-format F0): one Text token;
+            // the parser splits it into text segments and hole expressions.
             kind = Token::Text;
             i = scan_interpolated(s, start, nullptr, 0, scans);
         } else if (s.text.compare(i, 3, "\"\"\"") == 0) {
@@ -548,7 +548,8 @@ class Parser {
         // Stmt / Expr).
         std::erase_if(condition_blocks, [&](const auto& site) { return site.start >= from; });
     }
-    // L4 (core-ergonomics.md section 4, D641, D-C217): `@build::embed("path")` -> `Slice<u8>`,
+    // L4 (history.md#core-ergonomics section 4, D641, D-C217): `@build::embed("path")` ->
+    // `Slice<u8>`,
     // `@build::embed_text("path")` -> `StringView`, `@build::embed_dir("path")` ->
     // `Slice<(StringView, Slice<u8>)>`, after `@` (taken). The only built-in directives allowed in
     // expression position; the loader reads the file / directory (load_program).
@@ -2451,7 +2452,7 @@ class Parser {
         }
         return e.kind == Expr::Integer && e.literal == Expr::Literal::Number;
     }
-    // L1 (core-ergonomics.md section 1, D627-D631): `for (x in a..b)` / `a..=b` and
+    // L1 (history.md#core-ergonomics section 1, D627-D631): `for (x in a..b)` / `a..=b` and
     // `for (x in xs)` over an array or view. `loop` has consumed `for (`. A parser rewrite to a
     // counting `for` inside a Block (`range_for`), so the checker, borrow checker and lowering
     // see an ordinary index loop:
@@ -3180,9 +3181,9 @@ class Parser {
         }
         return out;
     }
-    // `$"..."` / `$"""..."""` (string-format.md F0): a left-nested `+` chain of text segments
-    // and hole expressions marked `interpolation`. The checker folds it to one static literal
-    // when every hole is constant text (D607) and refuses runtime holes (D600).
+    // `$"..."` / `$"""..."""` (history.md#string-format F0): a left-nested `+` chain of text
+    // segments and hole expressions marked `interpolation`. The checker folds it to one static
+    // literal when every hole is constant text (D607) and refuses runtime holes (D600).
     E interpolated(const Token& t) {
         std::vector<InterpolationHole> holes;
         if (!scans) {
@@ -4133,7 +4134,7 @@ class Parser {
         }
         auto st = make_stmt();
         st->span.start = peek().span.start;
-        // L5 (core-ergonomics.md section 5, D643): `name: while (...)` / `name: for (...)`.
+        // L5 (history.md#core-ergonomics section 5, D643): `name: while (...)` / `name: for (...)`.
         if (!type_remainder && peek().kind == Token::Word && !reserved_word(peek().text) &&
             pos + 1 < ts.size() && ts[pos + 1].text == ":") {
             const auto label = take();

@@ -1,10 +1,10 @@
 #pragma once
 
-// Interned borrow-analysis facts (borrow-sparse.md sp2, D172): hash-consed sets of loans / permits
-// and the per-body place index. Every table here belongs to one body's analysis (BorrowChecker owns
-// it, so it is freed with the body) and grows only through metered operations: each node built,
-// each memo probe and each place-trie step charges the work meter, so a table's size is bounded by
-// the body's units (budget O(source), D107).
+// Interned borrow-analysis facts (history.md#borrow-sparse sp2, D172): hash-consed sets of loans /
+// permits and the per-body place index. Every table here belongs to one body's analysis
+// (BorrowChecker owns it, so it is freed with the body) and grows only through metered operations:
+// each node built, each memo probe and each place-trie step charges the work meter, so a table's
+// size is bounded by the body's units (budget O(source), D107).
 
 #include "borrow_undo.hpp"
 

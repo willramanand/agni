@@ -1,6 +1,6 @@
 // The Sink that builds LLVM objects through the C API (fast-builds P1b step 10a-2): the same
 // checked instruction stream TextSink prints becomes an LLVMModuleRef, so cruxc can skip the
-// textual round trip. Read docs/architecture/fast-builds-p1b-capi-audit.md for the walls this
+// textual round trip. Read docs/history.md#fast-builds-p1b-capi-audit for the walls this
 // handles (W1-W5, D27, D28).
 #pragma once
 

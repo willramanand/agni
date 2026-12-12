@@ -244,7 +244,7 @@ class Builder {
         }
     }
 
-    // A (borrow-sparse.md D186): the local a loan path can start at, the root of `e` through
+    // A (D186): the local a loan path can start at, the root of `e` through
     // Member / Index / Dereference.
     void address_root(const Expr& e) {
         const Expr* at = &e;

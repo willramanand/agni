@@ -65,8 +65,9 @@ struct Options {
     // sorted + unique specs `X` or `X:Base1,Base2` (D-C399: the bases QueryInterface also
     // answers), a vector so Options stays nothrow-constructible.
     std::vector<std::string> com_implement;
-    // NC.1 (vortex-net-crypto.md): strip a vendored-C symbol prefix (`crux_<lib>_<maj>_<min>_`)
-    // from bound Crux function names while keeping `@link::name("<prefixed>")`.
+    // NC.1 (history.md#vortex-net-crypto): strip a vendored-C symbol prefix
+    // (`crux_<lib>_<maj>_<min>_`) from bound Crux function names while keeping
+    // `@link::name("<prefixed>")`.
     std::string strip_prefix;
     // CI.3 (D-CI3-1): also emit `pub reflect c struct <name>`, one extern fn-pointer field per
     // bound function, for std::dylib `load_table` / `resolve_table` (empty = off).
@@ -866,7 +867,8 @@ class Generator {
         }
     }
 
-    // H9.3a SAL table (native-interop.md "Binding overlays"): annotation -> contract kind;
+    // H9.3a SAL table (docs/manual/25-native-interop.md#binding-overlays): annotation -> contract
+    // kind;
     // `_Ret_maybenull_` is the one result annotation. Others are not read (never guessed).
     static const char* sal_kind(std::string_view name) {
         static const std::map<std::string_view, const char*> table = {

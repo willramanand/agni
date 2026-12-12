@@ -1,4 +1,4 @@
-// fmt-cx: the Crux formatter as a command-line tool (S1 slice 8, crux-fmt-s1.md). Same CLI as the
+// fmt-cx: the Crux formatter as a command-line tool (S1 slice 8, history.md#crux-fmt-s1). Same CLI as the
 // C++ `crux fmt` where it overlaps: FILE / DIR / @LIST operands, `--check`, `--stdin`
 // `--stdin-filepath PATH`, `--config PATH`, `crux-fmt.toml` looked up from each file's directory
 // upward. Exit 0 success, 1 needs formatting (`--check`), 2 error. Every input is formatted before

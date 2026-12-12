@@ -1312,7 +1312,7 @@ Ref FunctionBuilder::gep(IrType source, Ref base,
 }
 Addr FunctionBuilder::element(const Addr& array, const Value& index, bool inbounds) {
     if (array.pointee->kind == IrTypeNode::Vector) {
-        // H7.3: lane i of an in-memory `<N x T>` sits at byte i * size(T) (simd.md Lane
+        // H7.3: lane i of an in-memory `<N x T>` sits at byte i * size(T) (history.md#simd Lane
         // semantics), so a lane place is a `T` offset from the vector's start.
         expect("lane index", types.i64(), index.type);
         const std::vector<std::pair<IrType, Ref>> indices{{types.i64(), index.ref}};

@@ -2,7 +2,7 @@
 
 #include "project.hpp"
 
-// RF2.c PK.1 (docs/architecture/packages.md `## PK.1 Git dependencies`): git + rev
+// RF2.c PK.1 (docs/history.md#packages `## PK.1 Git dependencies`): git + rev
 // dependencies. A checkout lives in a content-addressed cache keyed by (url, rev), without its
 // `.git` directory; its tree checksum is what crux.lock pins. Fetched content is untrusted: no
 // hooks, filters or submodules run, links and special files are refused, and the checksum is

@@ -114,7 +114,7 @@ void Backend::aligned(const Value& pointer, const Type& pointee, Span span) {
     if (align <= 1) {
         return; // always aligned (u8, ZST, packed): no IR
     }
-    // `ptrtoaddr & (align - 1) != 0` (raw-memory.md Unsafe checks).
+    // `ptrtoaddr & (align - 1) != 0` (history.md#raw-memory Unsafe checks).
     const auto i64 = types.i64();
     const auto address = fn.cast(CastOp::PtrToAddr, pointer, i64);
     const auto low = fn.binary(BinOp::And, address, fn.integer(i64, std::to_string(align - 1)));

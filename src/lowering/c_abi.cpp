@@ -1,4 +1,4 @@
-// R6a.1 (spec 14, r6a-os-interop.md): the C calling convention for `extern C fn` /
+// R6a.1 (spec 14, history.md#r6a-os-interop): the C calling convention for `extern C fn` /
 // `export C fn`. Scalars and raw pointers are one register value each; this file adds the
 // target's C extension attributes the way clang spells them (`clang -S -emit-llvm`): x86_64 SysV
 // and Apple arm64 callers sign / zero extend 8- and 16-bit integers (`signext` / `zeroext`);

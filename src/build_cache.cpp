@@ -293,7 +293,7 @@ std::string layout_text(const Program& program, const std::vector<std::string>& 
             // Field defaults stay out: each is a hidden module constant (default_constant_name)
             // read by the literal that omits the field, so it is a callee / interface_text input
             // of the unit naming it; a generic body cannot name a type argument's defaults
-            // (docs/audits/2026-11-19-p1c-cache-security.md row 29 addendum, "Consts").
+            // (docs/history.md#2026-11-19-p1c-cache-security row 29 addendum, "Consts").
             for (const auto& field : structure.fields) {
                 out += field.name + ':' + field.type.name.str();
                 directives(field.annotations);

@@ -26,7 +26,7 @@ std::vector<std::string> link_command(const std::vector<std::string>& objects,
                                       const std::filesystem::path& output,
                                       const std::filesystem::path& response_file,
                                       const std::vector<std::string>& extra = {});
-// RF2.a1 (library-output.md): the captured `clang -### -shared` line, expanded like
+// RF2.a1 (history.md#library-output): the captured `clang -### -shared` line, expanded like
 // link_command (Windows: `-dll`, no `-implib:`, the caller adds `/IMPLIB:`; Linux: `-shared`).
 // Unavailable (not captured on this host) when shared_link_available() is false.
 bool shared_link_available();
@@ -202,7 +202,7 @@ std::size_t link_response_threshold();
 // escapes the next character).
 std::string response_file_argument(std::string_view argument);
 
-// Vendored C archives (vendored-c.md step 6, D-C32). Installed layout, written by
+// Vendored C archives (history.md#vendored-c step 6, D-C32). Installed layout, written by
 // `scripts/vendor_c.py stage`: `<vendor_root>/<lib>/` holds the archives, `ARCHIVES` (their link
 // order, one file name per line), `DEPS` (vendored libraries this one calls, one per line) and
 // `NOTICE.txt`. The toolchain's vendor root is `<prefix>/lib/crux/vendor` (bin/../lib/crux/vendor).

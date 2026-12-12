@@ -1,5 +1,5 @@
-// Process startup hooks (r6a-os-interop.md R6a.3, D982 / D844). Included by panic.c, so it is
-// part of the one precompiled runtime object; each function sits in its own section and the
+// Process startup hooks (history.md#r6a-os-interop R6a.3, D982 / D844). Included by panic.c, so it
+// is part of the one precompiled runtime object; each function sits in its own section and the
 // linker drops whatever the entry shim does not call. The shim (`main(argc, argv)`) calls
 // `crux_rt_set_args` only when the program imports std::env and `crux_rt_ignore_sigpipe` only
 // when it imports std::io; a program importing neither keeps `main(void)` and links none of it.

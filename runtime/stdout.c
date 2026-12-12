@@ -1,4 +1,4 @@
-// R6a.4f (r6a-os-interop.md, D852): the flush hook of std::io's one process-global buffered
+// R6a.4f (history.md#r6a-os-interop, D852): the flush hook of std::io's one process-global buffered
 // stdout. Included by panic.c (one precompiled runtime object, each symbol in its own section),
 // so a program that never prints through std::io links none of it. std::io owns the buffer and
 // its lock (R8.5, D880: Crux statics); the runtime keeps the hook that runs at normal exit

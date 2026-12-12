@@ -1,4 +1,4 @@
-// `cruxc doc --format json` (docs/architecture/crux-doc.md "Model + JSON", schema 1.1).
+// `cruxc doc --format json` (docs/history.md#crux-doc "Model + JSON", schema 1.1).
 
 #include "doc/doc_comment.hpp"
 #include "doc/model.hpp"
@@ -76,7 +76,7 @@ struct Writer {
 
     // `"doc","summary","tags","links","examples"` members of a block (empty block = empty
     // values). An example carries its own file + fence line, so a doc-test runner needs no
-    // other field (crux-doc.md "`@example` doc-tests").
+    // other field (history.md#crux-doc "`@example` doc-tests").
     std::string block(Span doc, std::string& summary) const {
         DocComment comment;
         std::vector<DocLink> links;

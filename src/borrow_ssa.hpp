@@ -1,7 +1,7 @@
 #pragma once
 
-// Loop forest, dominators, versions and sparse liveness over the a3 CFG (borrow-sparse.md sp3,
-// D173 / D175 / D155). One linear point order: blocks laid out so every natural loop is
+// Loop forest, dominators, versions and sparse liveness over the a3 CFG (history.md#borrow-sparse
+// sp3, D173 / D175 / D155). One linear point order: blocks laid out so every natural loop is
 // contiguous, each block = one entry point + one point per instruction ("live at point p" = live
 // after instruction p, what the a3 worklist recorded on the AST until sp3). Liveness per symbol is
 // a list of point intervals; each edge where a symbol dies gets a death entry at the first record
@@ -45,7 +45,7 @@ class Liveness {
     uint32_t arm(const MatchArm* arm) const {
         return lookup(arm_points, arm);
     }
-    // A member (borrow-sparse.md D186): `symbol` can root a loan path. O(log |A|).
+    // A member (D186): `symbol` can root a loan path. O(log |A|).
     bool addressed(int symbol) const;
     // Death candidates at `point`, the first record point of a branch target (D155), in two
     // parts. Edge deaths: f(symbol) for every symbol live at the end of a branching block and

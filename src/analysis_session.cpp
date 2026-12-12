@@ -1,4 +1,4 @@
-// Editor root recheck rules (editor-tooling-r3.md R3c.2, D241-D244).
+// Editor root recheck rules (history.md#editor-tooling-r3 R3c.2, D241-D244).
 #include "analysis_session.hpp"
 
 #include "build_cache.hpp"

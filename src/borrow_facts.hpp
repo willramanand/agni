@@ -1,4 +1,4 @@
-// Borrow export seam (R3d.5, D260; docs/architecture/editor-r3d.md). Plain facts the borrow
+// Borrow export seam (R3d.5, D260; docs/history.md#editor-r3d). Plain facts the borrow
 // engine reports at its existing decision points, for editors (move markers, loan regions) and
 // tests. Nothing outside the engine reads engine state: consumers read these facts only.
 //

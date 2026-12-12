@@ -3,7 +3,7 @@
 // the panic line (runtime/panic.c); this rewrites each frame line through llvm-symbolizer
 // (argv spawn, never a shell) into `  #<n> <function> at <file:line:col>`.
 //
-// Trust (docs/audits/2026-11-21-h1-security.md): the log, the executable and the symbolizer's
+// Trust (docs/history.md#2026-11-21-h1-security): the log, the executable and the symbolizer's
 // output are all untrusted bytes. Every count is bounded (symbolize_limits), every read is
 // bounds-checked, and any failure leaves the log as it was plus a warning. The pure parts
 // (scan_trace, rewrite_trace, executable_build_id) are what tests/fuzz/fuzz_symbolize.cpp fuzzes.

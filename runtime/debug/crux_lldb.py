@@ -1,4 +1,4 @@
-"""Crux LLDB formatters (H1.3b, docs/architecture/debug-sanitizers.md H1.3; docs/TOOLCHAIN.md).
+"""Crux LLDB formatters (H1.3b, docs/history.md#debug-sanitizers H1.3; docs/history.md#toolchain).
 
 Load once per session (or from ~/.lldbinit):
     command script import <toolchain>/share/crux/debug/crux_lldb.py

@@ -1,7 +1,7 @@
 #pragma once
 
-// Sparse engine support (borrow-sparse.md sp5-sp6). The sp5 shadow (per-step compare beside the
-// dense pass, D173) died at sp6j: the sparse engine decides, the dense pass is the test-only
+// Sparse engine support (history.md#borrow-sparse sp5-sp6). The sp5 shadow (per-step compare beside
+// the dense pass, D173) died at sp6j: the sparse engine decides, the dense pass is the test-only
 // oracle (D176). Left here: the per-transfer write log the static-defs hook reads (sp6h) and the
 // loan region table (`Regions`, sp6e1) the engine's RefSet holds.
 
@@ -46,7 +46,7 @@ inline void died(int id) {
 // Ops: Local, Refs (the reference set), refs(const Local&) -> Refs, clear_refs(Local&),
 // join(Local&, const Local&) (the dense local join), unite(Refs&, const Refs&).
 // State = borrow_view::Dense<Traits>.
-// sp6e1 (borrow-sparse.md sp6 §1): a body's loan regions, out of the shadow so the engine's
+// sp6e1 (history.md#borrow-sparse sp6 §1): a body's loan regions, out of the shadow so the engine's
 // RefSet can hold one (slice e2). A region is a base (an explicit set, hash-consed by
 // `Ops::key`, so equal sets are one region), a pair union (memo per unordered pair) or a keyed
 // phi (one mutable region per key: (join block | share owner, slot)). null = no loans. Regions

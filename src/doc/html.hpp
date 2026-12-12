@@ -1,5 +1,5 @@
 #pragma once
-// Static API doc site from the doc JSON (docs/architecture/crux-doc.md "HTML site", step 6):
+// Static API doc site from the doc JSON (docs/history.md#crux-doc "HTML site", step 6):
 // `index.html` (package doc + module list), `m/<module>.html` (module doc, summary tables, free
 // items with anchors), `t/<module>.<Type>.html` (type doc, member tables + details),
 // `src/<file>.html` (escaped source with `#L<n>` anchors). Bodies render through

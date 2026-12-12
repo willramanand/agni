@@ -1,6 +1,6 @@
 #pragma once
 
-// The borrow rules' only window on a flow state (borrow-sparse.md sp4, D156). Rule code in
+// The borrow rules' only window on a flow state (history.md#borrow-sparse sp4, D156). Rule code in
 // borrowing.cpp reads and writes a state through the methods below, never its members, so a
 // hook (sp6h static defs; the sp5 sparse shadow until sp6j) can observe every def behind the
 // same calls. Dense impl = `Dense<Traits>`: borrowing.cpp's State, a CoW trie of locals plus the

@@ -27,7 +27,7 @@ namespace {
 // About 8x the worst measured stack cost of one level of each recursion kind across parse,
 // check, borrow and lower (clang 23 Debug builds: Windows with the MSVC STL for every kind,
 // Linux with libstdc++ for nesting / expression / type; guards disabled, binary search on the crash
-// depth; see docs/architecture/fast-builds.md "Step 1c"). Each kind at its limit uses at most 1/8
+// depth; see docs/history.md#fast-builds "Step 1c"). Each kind at its limit uses at most 1/8
 // of the stack, so all five kinds at their limits at once (nested inside each other) still use
 // under 5/8 of it.
 constexpr size_t nesting_level_bytes = size_t{192} * 1024;    // if/while: 20.6 KB

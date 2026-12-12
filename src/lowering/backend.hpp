@@ -299,13 +299,13 @@ class Backend {
     // every other memory value passes Indirect: a `ptr noalias` to a fresh caller copy the callee
     // owns, and results through a first `ptr noalias sret` parameter. An Indirect parameter the
     // callee cannot write (immutable binding, nothing to drop) is also `readonly captures(none)`.
-    // 32 bytes measured best on the aggregate kernels (A/B of 0 / 16 / 32, PERFORMANCE.md).
+    // 32 bytes measured best on the aggregate kernels (A/B of 0 / 16 / 32, history.md#performance).
     enum class Passing { Scalar, Direct, Indirect };
     static constexpr uint64_t direct_limit = 32;
     Passing passing(const Type& type) const;
     // How a result of `type` returns: Direct ones needing more than `direct_result_leaves`
     // 8-byte register words go Indirect (sret); a leaf takes ceil(size / 8) words, so an i128
-    // leaf counts 2 (int128.md D47). x86-64 returns at most 3 integer registers and LLVM demotes a
+    // leaf counts 2 (D47). x86-64 returns at most 3 integer registers and LLVM demotes a
     // larger first-class result to a hidden sret pointer anyway; spelling it out keeps the
     // call and the `ret` FastISel-selectable (fast-builds step 6 (d)). 3 is the x86-64 integer
     // case only: AArch64 returns up to 8 leaves in x0-x7 and float leaves in XMM / v registers,

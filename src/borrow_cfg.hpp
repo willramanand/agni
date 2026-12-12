@@ -1,8 +1,8 @@
 #pragma once
 
-// Per-function control-flow graph over the checked AST (r4-foundations.md R4a a3, D104): blocks
-// of pointers into the existing statements and expressions, no new IR. borrow_ssa.hpp computes
-// liveness over it; the borrow checker prunes at its record points (sp3, D155).
+// Per-function control-flow graph over the checked AST (history.md#r4-foundations R4a a3, D104):
+// blocks of pointers into the existing statements and expressions, no new IR. borrow_ssa.hpp
+// computes liveness over it; the borrow checker prunes at its record points (sp3, D155).
 
 #include "crux.hpp"
 
@@ -46,7 +46,7 @@ struct Graph {
     std::vector<Instruction> instructions;
     std::vector<uint32_t> successors;
     std::vector<uint32_t> predecessors;
-    // A (borrow-sparse.md D186), sorted, unique: every local a loan path can start at (place
+    // A (D186), sorted, unique: every local a loan path can start at (place
     // roots under `&` through Member / Index / Dereference, every Expr::Temporary, borrowed
     // `if let` / `match` scrutinee roots). Loan-path reads only reach these.
     std::vector<int> addressed;
@@ -93,8 +93,8 @@ Graph build(Stmt& body);
 // A chain rooted at rr also uses rr's referents (Graph::referents) where it is evaluated.
 int chain_root(const Expr& e);
 
-// Forward graph of the loan pass (r4-foundations.md R4a a4, D105): statement-granular, since
-// expressions hold no loops (their `match` arms and `try` exits stay inside the transfer).
+// Forward graph of the loan pass (history.md#r4-foundations R4a a4, D105): statement-granular,
+// since expressions hold no loops (their `match` arms and `try` exits stay inside the transfer).
 // Each block runs its steps in order, then its branch decides which successors get a state.
 struct Step {
     enum Kind : uint8_t {

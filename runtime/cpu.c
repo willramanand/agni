@@ -1,4 +1,4 @@
-// H7.4 (simd.md, spec 15 SIMD rule 8, D-H7.6): run-time CPU feature detection behind
+// H7.4 (history.md#simd, spec 15 SIMD rule 8, D-H7.6): run-time CPU feature detection behind
 // `std::arch::has_feature`. Included by panic.c; each function and the word sit in their own
 // section, so a program that never calls has_feature links none of it. No constructor: the
 // first check calls crux_cpu_detect, which fills `crux_cpu_features` (bit 63 = filled); every

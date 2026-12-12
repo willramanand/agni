@@ -253,7 +253,7 @@ struct GpuChecker {
                     span);
     }
 
-    // H7.3g (simd.md "GPU layout of `Simd`", D901): `Simd<T, 2>` / `Simd<T, 4>` of a GPU
+    // H7.3g (history.md#simd "GPU layout of `Simd`", D901): `Simd<T, 2>` / `Simd<T, 4>` of a GPU
     // scalar = vecN (CPU size / align == GPU); N = 3 (16 vs 12 bytes), 1 or > 4 and lanes with
     // no GPU scalar are E0841 with the fix.
     // (`@layout::vec` on a Simd field is E0802 before this check runs.)

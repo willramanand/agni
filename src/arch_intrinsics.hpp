@@ -37,7 +37,7 @@ inline constexpr auto arch_vectors = std::to_array<ArchVector>({
     {"M512i", "i64x8"},
 });
 
-// H7.5 (simd.md D-H7.7): one vendor intrinsic of `std::arch::x86_64`, a row of the table
+// H7.5 (D-H7.7): one vendor intrinsic of `std::arch::x86_64`, a row of the table
 // scripts/gen_arch_intrinsics.py generates from the pinned clang (codegen/arch_intrinsics.inc).
 // Lists are comma-joined; `body` is clang's -O1 IR, one instruction per line, `%0..` = the
 // parameters in order (the subset lowering/arch.cpp replays).

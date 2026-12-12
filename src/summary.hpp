@@ -1,6 +1,6 @@
 #pragma once
 
-// P2 b4 module summaries (docs/architecture/fast-builds-p2.md `## Steps` b4). A unit whose
+// P2 b4 module summaries (docs/history.md#fast-builds-p2 `## Steps` b4). A unit whose
 // inputs match its summary skips checking and borrow-checking its plain function bodies: the
 // summary says those bodies passed with no diagnostics and no program-wide effect, and holds
 // what the borrow check exports from them (each parameter's replacement bit).

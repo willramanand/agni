@@ -22,7 +22,7 @@ std::string_view process_priority_name(ProcessPriority priority);
 ProcessPriority resolve_process_priority(std::string_view flag_value);
 
 // Process-wide runtime settings for the compiler binaries (crux, cruxc), called first in main
-// (P2 a5, fast-builds-p2.md Notes `### a5`). glibc: a 64 MiB malloc top pad (D-P2.33).
+// (P2 a5, history.md#fast-builds-p2 Notes `### a5`). glibc: a 64 MiB malloc top pad (D-P2.33).
 void tune_process();
 
 // Applies the resolved OS priority / EcoQoS policy to this process. Called after CLI options are

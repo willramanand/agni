@@ -1,4 +1,4 @@
-// H7.5 vendor intrinsics (spec 15 SIMD rule 9, simd.md D-H7.7): `x86_64::_mm_add_ps(a, b)` calls
+// H7.5 vendor intrinsics (spec 15 SIMD rule 9, D-H7.7): `x86_64::_mm_add_ps(a, b)` calls
 // an internal `alwaysinline` thunk `@crux.arch._mm_add_ps` carrying the row's target features,
 // whose body replays the clang -O1 IR the generator recorded (arch_intrinsics.inc). The thunk
 // is clang's own shape: a caller with the features inlines it (LLVM rule), one without them

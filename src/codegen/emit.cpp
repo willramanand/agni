@@ -354,7 +354,7 @@ void initialize_fuzzer_coverage() {
     static std::once_flag once;
     std::call_once(once, [] {
         // clang -fsanitize=fuzzer: edge coverage, inline 8-bit counters, PC table, trace-cmp
-        // (SanitizerCoverage.cpp cl::opts; debug-sanitizers.md audit "Sanitizer runtimes").
+        // (SanitizerCoverage.cpp cl::opts; history.md#debug-sanitizers audit "Sanitizer runtimes").
         static const char* const arguments[] = {
             "cruxc", "-sanitizer-coverage-level=3", "-sanitizer-coverage-inline-8bit-counters",
             "-sanitizer-coverage-pc-table", "-sanitizer-coverage-trace-compares"};
@@ -396,7 +396,7 @@ OptRecipe opt_recipe(const EmitOptions& options) {
     if (text.empty()) {
         // D-P2.36: O1 IR + CodeGenOpt::Less + loop unrolling. Unrolling off made the 100k
         // codegen 22x slower (SelectionDAG on the O1 IR) and SIMD loops 1.5x slower; the
-        // vectorizers bought nothing on the kernels (fast-builds-p2.md Notes `### a6`).
+        // vectorizers bought nothing on the kernels (history.md#fast-builds-p2 Notes `### a6`).
         return {options.thin_lto ? thin_lto_pipeline(1) : std::string("default<O1>"),
                 LLVMCodeGenLevelLess,
                 false,

@@ -250,7 +250,8 @@ std::string sanitizer_choices(bool with_none, bool quote);
 std::vector<std::string> buildable_sanitizers(const TargetDescription& target);
 // The capabilities `sanitizers` value: a JSON array of buildable_sanitizers(target).
 std::string sanitizers_json(const TargetDescription& target);
-// P2 b8 kill switch (TOOLCHAIN.md "Incremental builds"): CRUX_NO_INCREMENTAL set to anything but
+// P2 b8 kill switch (history.md#toolchain "Incremental builds"): CRUX_NO_INCREMENTAL set to
+// anything but
 // "" or "0" makes every build clean-equivalent, like `--no-incremental`: no input-manifest no-op,
 // no module-summary or CGU-manifest reads (records are still written, as a clean build would).
 bool incremental_disabled_by_environment();

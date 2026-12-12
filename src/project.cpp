@@ -746,8 +746,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
     }
     Package package;
     parse_build_table(data, fs::canonical(root), package);
-    // RF2.a2 (library-output.md): `[lib]`. Untrusted input: the three keys only, `kind` one of
-    // two words, `name` a bounded file stem ([A-Za-z0-9_-], <= 64), `header` a contained `.h`
+    // RF2.a2 (history.md#library-output): `[lib]`. Untrusted input: the three keys only, `kind` one
+    // of two words, `name` a bounded file stem ([A-Za-z0-9_-], <= 64), `header` a contained `.h`
     // path; values are never echoed.
     if (data.contains("lib")) {
         const auto* lib = data["lib"].as_table();

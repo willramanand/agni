@@ -1,5 +1,5 @@
 #pragma once
-// Doc links + JSON model (docs/architecture/crux-doc.md "Tags", "Model + JSON"): `{@link}` /
+// Doc links + JSON model (docs/history.md#crux-doc "Tags", "Model + JSON"): `{@link}` /
 // `@see` resolution in module scope and `cruxc doc --format json` (schema 1.1).
 
 #include "crux.hpp"

@@ -1,5 +1,5 @@
 #pragma once
-// Markdown subset -> HTML (docs/architecture/crux-doc.md "HTML site", D307): the same subset and
+// Markdown subset -> HTML (docs/history.md#crux-doc "HTML site", D307): the same subset and
 // output as scripts/build_manual.py's Converter, so the manual and API docs render alike. ATX
 // headings (`#`..`###`), paragraphs, `-` / `*` / `1.` lists nested by indent, fenced code (manual
 // fence badges), inline code, `*em*` / `**strong**`, `[label](target)`, pipe tables, `>` notes.

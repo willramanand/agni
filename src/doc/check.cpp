@@ -288,9 +288,9 @@ void links(const Program& program, size_t index, std::vector<Diagnostic>& out) {
     }
 }
 
-// A unit of the std tree (crux-doc.md "Tags": missing docs, unknown tags, raw HTML are errors
-// there). D332: keyed on where the source lives (inside `root`, the real std tree), never on the
-// module name, so a package naming its own module `std::x` keeps plain warnings.
+// A unit of the std tree (history.md#crux-doc "Tags": missing docs, unknown tags, raw HTML are
+// errors there). D332: keyed on where the source lives (inside `root`, the real std tree), never on
+// the module name, so a package naming its own module `std::x` keeps plain warnings.
 bool is_std(const std::filesystem::path& root, const std::string& source_path) {
     if (root.empty()) {
         return false;
@@ -312,7 +312,7 @@ bool is_std(const std::filesystem::path& root, const std::string& source_path) {
 // error channel, exit code and `checks.docs` follow the existing code-letter rule.
 void promote_std(std::vector<Diagnostic>& out, size_t first) {
     for (size_t i = first; i < out.size(); ++i) {
-        // The raw HTML / image check joins once it is reported (hardening-debt.md).
+        // The raw HTML / image check joins once it is reported (history.md#hardening-debt).
         auto& code = out[i].code;
         if (code == "W0700" || code == "W0707") {
             code = code == "W0700" ? "E0700" : "E0707";

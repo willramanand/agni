@@ -12,7 +12,7 @@ std::string_view embedded_runtime(std::string_view llvm_triple, bool optimized,
                                   bool thread_sanitizer = false);
 // True when this compiler embeds TSan-instrumented runtime objects (Linux hosts).
 bool embedded_runtime_has_tsan();
-// R1d step 2 (int128.md D45, D531): the 128-bit libcall helpers (vendored compiler-rt builtins,
+// R1d step 2 (D45, D531): the 128-bit libcall helpers (vendored compiler-rt builtins,
 // third_party/compiler-rt) as one archive for `llvm_triple`, linked into every program; members
 // load only when referenced. Empty view when nothing is embedded for that triple.
 std::string_view embedded_int128(std::string_view llvm_triple);
