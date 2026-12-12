@@ -303,13 +303,22 @@ Gate: clean == incremental on vortex, classic and incremental_fuzz at every step
 
 ## 9. Phase 6 — async and concurrency
 
-Order: L10.1 → (L10.2 ∥ L10.3) → L10.4 → L10.5 → (L10.6b ∥ L10.6c) → L10.7 → L10.8 → L10.9 → L10.10 → L10.11b–d (L10.0,
-L10.0b, L10.11a done in phase 0; L10.6a may ship right after L10.0).
+Recommended sequence after L10.0, L10.0b and L10.11a in Phase 0.
+
+L10.1 → (L10.2 ∥ L10.3) → L10.4 → L10.5 → (L10.6b ∥ L10.6c) → L10.7 → L10.8 → L10.9 → L10.10 → L10.11b–d.
+
+The Deps column gives mandatory prerequisites. Also enforce the phase gates,
+the [dated ledger](language-decision-ledger.md) and the safety requirements
+in [design D6](language-simplification-design.md#d6-async-and-concurrency)
+and the [async plan](async.md). The sequence above guides scheduling of
+otherwise independent work. For example, L10.6a can ship after L10.0, subject
+to LD-036. Pinning and frame cleanup must precede borrowing children. L10.7
+requires all three parts of L10.6. L10.8 also requires L7.7 and L10.5.
 
 | Id | What | Why | Ref | Files | Gate | Deps | Risk | Mig |
 |---|---|---|---|---|---|---|---|---|
 | L10.1 | Diag quality: parse `async` in interface / closure / `async gen` → E0901 "not yet"; recursion hint names the hand state machine | E0003 today (p03/p05/p08) | D6.9 | parser, checker | p03/p05/p08 → E0901 | L1.3 | low | no |
-| L10.2 | Parking `block_on` + `block_on_spin` + `block_on_with(park)`; leaves return `unsupported` instead of blocking; rhift `async_wait.cx` migration | >1M polls in 500 ms (p11) | D6.2 | task.cx, thread.cx/sys futex, timer.cx, context.cx | p11 ≤ 3 polls with idle CPU reported. Check wake after parking and stale wake under ASan, explicit spin, custom parking, unsupported leaves and freestanding link | — | low | yes |
+| L10.2 | Parking `block_on` + `block_on_spin` + `block_on_with(park)`; leaves return `unsupported` instead of blocking; rhift `async_wait.cx` migration | >1M polls in 500 ms (p11) | D6.2 | task.cx, thread.cx/sys futex, timer.cx, context.cx | In the 500 ms p11 wait require at most three polls and near-zero CPU time on the waiting thread. Record both measurements. Check wake after parking and stale wake under ASan, explicit spin, custom parking, unsupported leaves and freestanding link | — | low | yes |
 | L10.3 | `task::Context` → `task::Cx` + `task::waker` split | naming (D1126); 05's `PollCx` not taken (LD-015) | D6.8 | std/task, consumers | Migrate signatures and imports, rerun the rewrite with no changes, build callers on both hosts and test wake delivery. Keep cancellation context distinct | — | low | yes |
 | L10.4 | Flow-based pinning: `pin` param modifier, structural `fixed`, pin facts with P1–P5, E0211, one shared post-check pass; `Operation.poll(pin self)`; std `&mut self` audit for Fixed holders; safe `spawn_in(pin slot)` | D1127 audit rows 8–13, 19 gaps (A4 C3) | D6.3 | parser, AST, new pass, std/task | ≥ 25-case adversarial matrix (accept + reject per audit row), debug + release; guards fail on old compiler; written proof sketch | L10.1, L10.3 | **high** (memory safety) | yes |
 | L10.5 | Lift E0209 for `async fn` + frame drop-order guarantee + sync `defer` across await; remove async_sql `AtomicShared`/Mutex dodge | p02/p09/p18; 92 + 90 sites | D6.3 | async_transform.cpp:720–817, lowering/async.cpp:282 | p02/p09/p18 run under ASan; drop order per state; A/B fewer atomics/locks per query | L10.4, L7.7 | **high** | yes |

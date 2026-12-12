@@ -188,7 +188,9 @@ the evidence for both deferred error-language decisions.
 ### Phase 6 — Make async scheduling and cancellation predictable
 
 **Start** with L10.0, L10.0b and L10.11a. Follow the revised
-[async order](language-simplification-roadmap.md#9-phase-6--async-and-concurrency).
+[recommended async order](language-simplification-roadmap.md#9-phase-6--async-and-concurrency).
+The dependency column, phase gates, ledger and async safety requirements
+are mandatory even if independent work runs earlier.
 **Goal** is safe suspension, progress and bounded cleanup. **Exit** requires
 all 13 rows. Run the parking, pinning, frame lifetime, child cancellation,
 repoll, wake and guard cases under the specified ASan and TSan jobs.
