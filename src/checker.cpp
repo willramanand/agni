@@ -12203,15 +12203,20 @@ class Checker {
     Type substitute(const Function& f, const Type& t, const Bindings& bound) {
         return substitute_generic(program, f, t, bound);
     }
-    static Span callable_argument_span(const Expr& call, const Function& f, const GenericParam& p) {
+    static std::optional<Span> callable_argument_span(const Expr& call, const Function& f,
+                                                      const GenericParam& p) {
+        std::optional<Span> use;
         for (size_t j = 0; j < f.parameters.size() && j < call.args.size(); ++j) {
             const auto& param = f.parameters[j].type;
             const auto& type = param.reference() ? *param.element : param;
             if (type.form == Type::Parameter && type.name == p.name) {
-                return call.args[j]->span;
+                if (use) {
+                    return std::nullopt; // Two arguments share the same callable parameter.
+                }
+                use = call.args[j]->span;
             }
         }
-        return call.span;
+        return use;
     }
     Type substitute_call_result(const Expr& call, const Function& f, const Bindings& bound) {
         const auto void_slots =
@@ -12226,7 +12231,8 @@ class Checker {
             }
             const auto i = parameter_index(f, *p.fn_signature->element);
             if (i && bound[*i] && bound[*i]->name == "void") {
-                callbacks.push_back({*i, callable_argument_span(call, f, p), &p});
+                const auto use = callable_argument_span(call, f, p);
+                callbacks.push_back({*i, use.value_or(call.span), use ? &p : nullptr});
             }
         }
         const auto* owner = callbacks.empty() ? nullptr : unit_owning(f, &Module::functions);
@@ -12477,7 +12483,7 @@ class Checker {
                 }
                 // The argument belongs to the caller. A separately bound literal
                 // and a requirement in another module each own their own span.
-                const Span use = callable_argument_span(*e, f, p);
+                const Span use = callable_argument_span(*e, f, p).value_or(e->span);
                 Diagnostic diagnostic{code, std::move(message), use, s.locate(use)};
                 if (const auto* literal = callback->literal) {
                     const auto* owner = unit_owning(*literal, &Module::functions);
@@ -25778,7 +25784,7 @@ class Checker {
         bool returns = statement(*f.body, false);
         current_function = nullptr;
         if (!f.generics.empty() && !program.navigating) {
-            value_requirements.record(program, f,
+            value_requirements.record(program, unit, f,
                                       std::span(generic_call_edges).subspan(first_edge));
         }
         if (f.never_result && !returns) {

@@ -5,10 +5,20 @@
 // The checker and reachability analysis both inspect checked bodies, including
 // embedded types, patterns, guards and statements inside expression arms.
 namespace crux::typed_walk {
+// Diagnostic visitors also need the enclosing source location. Reachability
+// visitors only need the type.
+template <class OnType> void visit_type(OnType& on_type, const Type& type, Span span) {
+    if constexpr (requires { on_type(type, span); }) {
+        on_type(type, span);
+    } else {
+        on_type(type);
+    }
+}
+
 template <class OnExpr, class OnType>
 void walk_pattern_impl(const MatchPattern& pat, OnExpr&& on_expr, OnType&& on_type) {
     if (pat.struct_type) {
-        on_type(*pat.struct_type);
+        visit_type(on_type, *pat.struct_type, pat.span);
     }
     for (const auto& entry : pat.entries) {
         if (entry.sub) {
@@ -28,13 +38,13 @@ void walk_pattern_impl(const MatchPattern& pat, OnExpr&& on_expr, OnType&& on_ty
 template <class OnExpr, class OnStmt, class OnType>
 void walk_reach_expr_impl(const Expr& e, OnExpr&& on_expr, OnStmt&& on_stmt, OnType&& on_type) {
     on_expr(e);
-    on_type(e.type);
+    visit_type(on_type, e.type, e.span);
     if (e.cast_type.present()) {
-        on_type(e.cast_type.get());
+        visit_type(on_type, e.cast_type.get(), e.span);
     }
     if (e.bound_arguments) {
         for (const auto& arg : *e.bound_arguments) {
-            on_type(arg);
+            visit_type(on_type, arg, e.span);
         }
     }
     if (e.count) {
@@ -50,13 +60,13 @@ void walk_reach_expr_impl(const Expr& e, OnExpr&& on_expr, OnStmt&& on_stmt, OnT
             continue;
         }
         for (const auto& t : arm->types) {
-            on_type(t);
+            visit_type(on_type, t, arm->span);
         }
         for (const auto& ft : arm->field_tests) {
-            on_type(ft.type);
+            visit_type(on_type, ft.type, arm->span);
         }
         for (const auto& dp : arm->drop_paths) {
-            on_type(dp.second);
+            visit_type(on_type, dp.second, arm->span);
         }
         if (arm->pattern) {
             walk_pattern_impl(
@@ -94,18 +104,18 @@ void walk_reach_expr_impl(const Expr& e, OnExpr&& on_expr, OnStmt&& on_stmt, OnT
 
 template <class OnExpr, class OnType>
 void walk_reach_stmt_impl(const Stmt& s, OnExpr&& on_expr, OnType&& on_type) {
-    on_type(s.type);
+    visit_type(on_type, s.type, s.span);
     if (s.annotation) {
-        on_type(*s.annotation);
+        visit_type(on_type, *s.annotation, s.span);
     }
     if (s.destructure) {
-        on_type(s.destructure->type);
+        visit_type(on_type, s.destructure->type, s.span);
     }
     if (s.const_for) {
-        on_type(s.const_for->target_type);
-        on_type(s.const_for->field_type);
+        visit_type(on_type, s.const_for->target_type, s.span);
+        visit_type(on_type, s.const_for->field_type, s.span);
         for (const auto& pt : s.const_for->prefix_types) {
-            on_type(pt);
+            visit_type(on_type, pt, s.span);
         }
     }
     for (const E* e : {&s.expr, &s.condition, &s.place}) {

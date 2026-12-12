@@ -26095,8 +26095,56 @@ fn wrap<R, F: FnOnce(): R>(f: F) {
 fn main(): i32 { wrap(fn() {}); return 42; }
 """, 42)
 
+    def test_nested_void_resolved_shapes(self):
+        # The checked types of locals and forwarded type arguments are
+        # substituted directly. They must obey the same rules as fields.
+        head = """module main;
+struct Probe<T> { value: T; }
+struct Tag<T> { id: i32; }
+fn inner<B>() { let a: Probe<B>? = null; }
+fn wrap<R, F: FnOnce(): R>(f: F) {
+"""
+        optional = "optional payload must be a value type"
+        array = "array elements must be value types"
+        for site, reason in (
+                ("let p: R? = null;", optional),
+                ("let p: Probe<R?>? = null;", optional),
+                ("let p: R[1]? = null;", array),
+                ("let p: Result<i32, R>? = null;", "a result requires a non-void error type"),
+                ("let p: (fn(R))? = null;", "a function pointer parameter must be a value type"),
+                ("let p: own R? = null;", "owning pointers require a value payload"),
+                ("let p: &R? = null;", "reference payload must be a value type"),
+                ("let p: (i32, R)? = null;", "tuple elements must be value types"),
+                ("inner<R?>()", optional),
+                ("inner<R[1]>()", array),
+                ("inner<(i32, R)>()", "tuple elements must be value types")):
+            program = head + site.rstrip(";") + ";\n}\nfn main() { wrap(fn() {}); }"
+            with self.subTest(site=site):
+                self.accept(program.replace("fn() {}", "fn(): i32 => 1"))
+                source = self.fixture(program)
+                for action in ("check", "build"):
+                    data = self.envelope(self.invoke(action, source, "--format", "json"))
+                    self.assertEqual(data["checks"]["types"], "failed", data)
+                    diag, = data["diagnostics"]
+                    self._assert_void_callback_site(diag, source, "fn() {}", "main.cx",
+                                                    "F", site, reason)
+
+        control = head + """
+    let marker: Tag<R>? = null;
+    let value: Result<R, i32>? = null;
+    let ptr: R*? = null;
+    let call: (fn(): R)? = null;
+    inner<R*?>();
+    inner<fn(): R>();
+    inner<Result<R, i32>>();
+}
+fn main(): i32 { wrap(fn() {}); return 42; }
+"""
+        self.accept(control, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+        self.native(control, 42)
+
     def test_void_callback_matches_required_slot(self):
-        common = "module main;\nstruct Packet<X> { v: X?; }\nfn noop() {}\n"
+        common = "module main;\nstruct Packet<X> { v: X?; }\nfn noop() {}\nfn other() {}\n"
         reason = "optional payload must be a value type"
         # Only B needs storage. A also returns void but is never stored.
         source = self.fixture(common + """
@@ -26109,13 +26157,16 @@ fn main() { wrap(fn() {}, fn() { noop(); }); }
         self._assert_void_callback_site(diag, source, "fn() { noop(); }", "main.cx", "Second",
                                         "v: X?;", reason)
 
-        # No callback supplies X. In the last case two callbacks supply X,
-        # so the checker cannot name just one of them.
+        # No callback supplies X, or two arguments supply it through
+        # distinct or shared callable parameters.
         start = "fn wrap<X, R, F: FnOnce(): R>(f: F)"
         call = "wrap<void, void, fn(): void>(noop)"
+        shared = "fn wrap<X, F: FnOnce(): X>(a: F, b: F) { let p: Packet<X>? = null; }"
         for signature, expr in (
                 (start + " { let p: Packet<X>? = null; }", call),
                 (start + ": Packet<X> { return Packet<X> { v: null }; }", call),
+                (shared, "wrap(noop, other)"),
+                (shared, "wrap<void, fn()>(noop, other)"),
                 ("fn wrap<X, F: FnOnce(): X, G: FnOnce(): X>(f: F, g: G) "
                  "{ let p: Packet<X>? = null; }", "wrap(fn() {}, fn() {})")):
             with self.subTest(signature=signature):
@@ -26157,13 +26208,15 @@ pub fn run<T, F: FnOnce(): T>(f: F) { let v = Handle<T> { val: f() }; }
             self.fail("missing build metadata")
 
         before = build()
-        provider.write_bytes(stored.encode())
-        for options in ((), ("--no-incremental",)):
-            result = self.invoke("build", source, "-o", exe, "--format", "json", *options)
-            diagnostic, = self.envelope(result)["diagnostics"]
-            self.assertEqual(diagnostic["code"], "E0102")
-            self.assertEqual(diagnostic["primary_span"]["start_byte"], main.index("fn() {}"))
-            self.assertEqual(diagnostic["related"][-1]["span"]["start_byte"], stored.index("val: T;"))
+        local = plain.replace("let v = f();", "let v: T? = null;")
+        for text, site in ((stored, "val: T;"), (local, "let v: T? = null;")):
+            provider.write_bytes(text.encode())
+            for options in ((), ("--no-incremental",)):
+                result = self.invoke("build", source, "-o", exe, "--format", "json", *options)
+                diagnostic, = self.envelope(result)["diagnostics"]
+                self.assertEqual(diagnostic["code"], "E0102")
+                self.assertEqual(diagnostic["primary_span"]["start_byte"], main.index("fn() {}"))
+                self.assertEqual(diagnostic["related"][-1]["span"]["start_byte"], text.index(site))
         provider.write_bytes(plain.encode())
         self.assertEqual(build(), before)
         source.write_bytes(main.replace("fn() {}", "fn(): i32 => 1").encode())

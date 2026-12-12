@@ -26,10 +26,48 @@ class ValueRequirements {
         return nullptr;
     }
 
-    // make_instance re-resolves each field's written type. Match the
-    // immediate children that resolve_type_shape requires to be values.
-    // Nested types have their own rules: T*? needs the pointer to be a
-    // value, but its pointee may still be void.
+    // The same resolve_type_shape rules apply to written fields and to
+    // checked types that will be substituted in a function instance.
+    // Only immediate children matter: T*? requires a pointer value but
+    // its pointee may still be void.
+    template <class Visit, class Require>
+    static void inspect_parts(const Type& t, Span span, const Visit& visit,
+                              const Require& require_value) {
+        if (t.element) {
+            visit(*t.element, span);
+            if (t.form == Type::Optional) {
+                require_value(*t.element, span, ValueRequirement::OptionalPayload);
+            } else if (t.form == Type::Array) {
+                require_value(*t.element, span, ValueRequirement::ArrayElement);
+            } else if (t.reference()) {
+                require_value(*t.element, span, ValueRequirement::ReferencePayload);
+            } else if (t.form == Type::Owner) {
+                require_value(*t.element, span, ValueRequirement::OwnerPayload);
+            }
+        }
+        if (t.error) {
+            visit(*t.error, span);
+            require_value(*t.error, span, ValueRequirement::ResultError);
+        }
+        if (t.params) {
+            const auto kind = t.is_tuple_type() ? ValueRequirement::TupleElement
+                                                : ValueRequirement::FunctionParameter;
+            for (const auto& p : *t.params) {
+                visit(p, span);
+                require_value(p, span, kind);
+            }
+        }
+    }
+
+    static void require_slot(Function& fn, const Type& part, Unit& unit, Span at,
+                             ValueRequirement::Kind kind) {
+        if (auto* p = slot(fn, part); p && !p->requires_value) {
+            p->requires_value = std::make_shared<ValueRequirement>(&unit, at, kind);
+        }
+    }
+
+    // Field syntax is resolved again during layout. Only a written type
+    // argument here requires a value. An inferred Tag<void> may be phantom.
     template <class Owner>
     static void inspect_field(Function& fn, const Owner& owner, const std::vector<Type>& args,
                               const Type& field, Span span) {
@@ -39,42 +77,17 @@ class ValueRequirements {
             }
             for (size_t i = 0; i < owner.generics.size() && i < args.size(); ++i) {
                 if (part.name == owner.generics[i].name) {
-                    if (auto* p = slot(fn, args[i]); p && !p->requires_value) {
-                        p->requires_value =
-                            std::make_shared<ValueRequirement>(owner.generic_unit, at, kind);
-                    }
+                    require_slot(fn, args[i], *owner.generic_unit, at, kind);
                     return;
                 }
             }
         };
         std::vector<const Type*> work{&field};
+        const auto visit = [&](const Type& part, Span) { work.push_back(&part); };
         while (!work.empty()) {
             const auto& t = *work.back();
             work.pop_back();
-            if (t.element) {
-                work.push_back(t.element.get());
-                if (t.form == Type::Optional) {
-                    require_value(*t.element, span, ValueRequirement::OptionalPayload);
-                } else if (t.form == Type::Array) {
-                    require_value(*t.element, span, ValueRequirement::ArrayElement);
-                } else if (t.reference()) {
-                    require_value(*t.element, span, ValueRequirement::ReferencePayload);
-                } else if (t.form == Type::Owner) {
-                    require_value(*t.element, span, ValueRequirement::OwnerPayload);
-                }
-            }
-            if (t.error) {
-                work.push_back(t.error.get());
-                require_value(*t.error, span, ValueRequirement::ResultError);
-            }
-            if (t.params) {
-                const auto kind = t.form == Type::Tuple ? ValueRequirement::TupleElement
-                                                        : ValueRequirement::FunctionParameter;
-                for (const auto& p : *t.params) {
-                    work.push_back(&p);
-                    require_value(p, span, kind);
-                }
-            }
+            inspect_parts(t, span, visit, require_value);
             if (!t.args) {
                 continue;
             }
@@ -89,49 +102,53 @@ class ValueRequirements {
     }
 
   public:
-    void record(const Program& program, Function& fn,
+    void record(const Program& program, Unit& unit, Function& fn,
                 std::span<const ProgramGenericCallEdge> edges) {
         for (auto& param : fn.generics) {
             param.requires_value.reset();
         }
-        std::vector<const Type*> pending;
+        std::vector<std::pair<const Type*, Span>> pending;
         std::unordered_set<const Type*> seen;
-        const auto visit = [&](const Type& t) {
+        const auto visit = [&](const Type& t, Span at) {
             if ((t.element || t.params || (t.traits && t.traits->parametric)) &&
                 seen.insert(&t).second) {
-                pending.push_back(&t);
+                pending.emplace_back(&t, at.start < at.end ? at : fn.span);
             }
         };
+        const auto require_value = [&](const Type& part, Span at, ValueRequirement::Kind kind) {
+            require_slot(fn, part, unit, at, kind);
+        };
+        visit(fn.result, fn.span);
+        for (const auto& p : fn.parameters) {
+            visit(p.type, p.span);
+        }
+        // Use the call's span for explicit and inferred arguments. The
+        // forwarding graph also covers synthetic calls outside the tree.
+        typed_walk::walk_reach_stmt_impl(
+            *fn.body,
+            [&](const Expr& e) {
+                if (e.instance_call) {
+                    for (const auto& arg : e.instance_call->args) {
+                        visit(arg, e.span);
+                    }
+                }
+            },
+            visit);
         for (const auto& edge : edges) {
             if (edge.caller != &fn) {
                 continue;
             }
             for (size_t i = 0; i < edge.args.size(); ++i) {
-                visit(edge.args[i]);
+                visit(edge.args[i], fn.span);
                 if (auto* param = slot(fn, edge.args[i])) {
                     forwards.emplace_back(&edge.callee->generics[i], param);
                 }
             }
         }
-        visit(fn.result);
-        for (const auto& p : fn.parameters) {
-            visit(p.type);
-        }
-        typed_walk::walk_reach_stmt_impl(*fn.body, [](const Expr&) {}, visit);
-        while (!pending.empty()) {
-            const Type& t = *pending.back();
-            pending.pop_back();
-            if (t.element) {
-                visit(*t.element);
-            }
-            if (t.error) {
-                visit(*t.error);
-            }
-            if (t.params) {
-                for (const auto& p : *t.params) {
-                    visit(p);
-                }
-            }
+        for (size_t next = 0; next < pending.size(); ++next) {
+            const auto [type, at] = pending[next];
+            const Type& t = *type;
+            inspect_parts(t, at, visit, require_value);
             if (t.form != Type::Named || !t.traits || !t.traits->parametric) {
                 continue;
             }
@@ -141,15 +158,13 @@ class ValueRequirements {
                 const auto& instance = *st->second;
                 const auto* owner = instance.instance_of;
                 for (const auto& arg : instance.instance_args) {
-                    visit(arg);
+                    visit(arg, at);
                 }
                 for (const auto& field : instance.fields) {
-                    visit(field.type);
+                    visit(field.type, at);
                     if (owner && owner->generic_unit && !owner->closure && !owner->async_fn) {
-                        if (auto* p = slot(fn, field.type); p && !p->requires_value) {
-                            p->requires_value = std::make_shared<ValueRequirement>(
-                                owner->generic_unit, field.span, ValueRequirement::Field);
-                        }
+                        require_slot(fn, field.type, *owner->generic_unit, field.span,
+                                     ValueRequirement::Field);
                     }
                 }
                 if (owner && owner->generic_unit) {
@@ -162,11 +177,11 @@ class ValueRequirements {
                        en != program.enumerations->end()) {
                 const auto& instance = *en->second;
                 for (const auto& arg : instance.instance_args) {
-                    visit(arg);
+                    visit(arg, at);
                 }
                 for (const auto& variant : instance.variants) {
                     for (const auto& field : variant.fields) {
-                        visit(field.type);
+                        visit(field.type, at);
                     }
                 }
                 if (const auto* owner = instance.instance_of; owner && owner->generic_unit) {

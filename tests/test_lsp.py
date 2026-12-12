@@ -3524,10 +3524,11 @@ pub fn wrap<R, F: FnOnce(): R>(f: F) { let t = make<R, F>(move f); }
         for version,text in enumerate((empty,value,empty),2):
             self.change(client,main,version,text)
             check(version,text==empty)
-        for version,text in enumerate((good,bad),2):
+        local=good.replace("let t = f();","let t: R? = null;")
+        for version,text in enumerate((good,bad,good,local,good),2):
             self.change(client,util,version,text)
             self.assertEqual(errors(client.diagnostics(util,version)),[])
-            check(4,text==bad)
+            check(4,text!=good)
 
     def test_projected_result_requirements_follow_edits(self):
         good="""module util;

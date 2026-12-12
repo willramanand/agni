@@ -33,6 +33,12 @@ result also need values. Check each position separately. For example,
 The direct check and the wrapper check share the reason for each
 rejection.
 
+Use the same position checks on resolved function signatures, local
+types and arguments passed to other generic functions. A local
+`let p: R? = null;` needs a value type for `R` even if the callback
+never runs. Report the declaration or forwarding call as the related
+location. A bare `R` in a local binding remains valid for `void`.
+
 Check nested type arguments even when their enclosing type has no
 fields. Constructing `Tag<Handle<R>>` also constructs `Handle<R>`.
 Constructing `Tag<R>` alone never creates a handle. A field declaration
@@ -45,12 +51,12 @@ most once, even in a recursive call cycle. Resolve ties in declaration
 order. A wrapper inherits the originating field's location. Check
 concrete calls that bind `void` against these requirements, including
 when rechecking an edited function. Identify the callback through its
-result parameter. If several callbacks share that parameter, or none
+result parameter. If several arguments share that parameter, or none
 produces it, report the call as a whole.
 
 Publish the required slots in the module interface before the next
 importer's summary lookup. The location stays out of the fingerprint
-so whitespace edits preserve it. Snapshot version 12 stores the field
+so whitespace edits preserve it. Snapshot version 12 stores the source
 location, its reason and a reference to its defining unit. The reader rejects
 older snapshots. Callers read the published restriction without
 inspecting a provider's body or instantiating a generic function.
