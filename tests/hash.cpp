@@ -3961,9 +3961,9 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     }
 
     // 4. Reject older formats even with a valid MAC.
-    for (const uint32_t v : {3U, 5U, 6U, 10U, 11U, 12U}) {
-        require(std_snapshot_version >= 13,
-                "std-snapshot-async: version not bumped for conditional operands");
+    for (const uint32_t v : {3U, 5U, 6U, 10U, 11U, 12U, 13U}) {
+        require(std_snapshot_version >= 14,
+                "std-snapshot-async: version not bumped for opaque moves");
         std::string old = *bytes;
         for (size_t i = 0; i < 4; ++i) {
             old[8 + i] = static_cast<char>((v >> (8 * i)) & 0xFFu);

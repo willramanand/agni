@@ -1211,6 +1211,9 @@ struct AstWriter {
         if (e.embed_pending) {
             flags |= (1u << 24);
         }
+        if (e.moves_opaque_inputs) {
+            flags |= (1u << 25);
+        }
         // Optional-section presence bits in top bits / second mask to keep common Exprs tiny:
         uint16_t ext = 0;
         if (!e.args.empty()) {
@@ -3140,6 +3143,7 @@ struct AstReader {
         e.result_constructor = (flags & (1u << 22)) != 0;
         e.layout_query = (flags & (1u << 23)) != 0;
         e.embed_pending = (flags & (1u << 24)) != 0;
+        e.moves_opaque_inputs = (flags & (1u << 25)) != 0;
 
         read_type(e.type, false);
         if (ext & (1u << 0)) {

@@ -7702,12 +7702,10 @@ class BorrowChecker {
                 // iterator reduction). A non-Copy ref parameter has one loan
                 // position. Keep every moved loan there, including its split
                 // origin, without nesting another reborrow on each iteration.
+                // A concrete reference also has only that position. A concrete
+                // aggregate may rearrange its fields and needs the full mapping.
                 const bool moved_inputs =
-                    e.link_name == closure_bound_call && e.type.borrow_parameter() &&
-                    !e.type.copyable() &&
-                    std::all_of(e.args.begin() + 1, e.args.end(), [&](const auto& arg) {
-                        return arg->kind == Expr::Move && arg->type == e.type;
-                    });
+                    e.moves_opaque_inputs && (e.type.borrow_parameter() || e.type.reference());
                 for (const auto& reference : returned_input_refs) {
                     if (moved_inputs) {
                         result.references.add(reference);
@@ -7745,9 +7743,15 @@ class BorrowChecker {
                     const size_t base_fields = place.path.fields.size();
                     const size_t checked_base = checked.path.fields.size();
                     for (const auto& [at, kind] : paths) {
+                        bool exclusive = kind == Type::MutableReference;
                         if (kind == Type::MutableReference && !referent_mut(loan) &&
                             !e.fresh_loan) {
-                            continue;
+                            // Opaque ref parameters may hold only a shared view
+                            // (including static text). Carry that capability as is.
+                            if (!reference_type(e.type, at).borrow_parameter()) {
+                                continue;
+                            }
+                            exclusive = false;
                         }
                         place.path.fields.resize(base_fields);
                         checked.path.fields.resize(checked_base);
@@ -7769,10 +7773,9 @@ class BorrowChecker {
                                     }
                                 }
                             }
-                            access(checked, kind == Type::MutableReference, state, e.span, &e);
+                            access(checked, exclusive, state, e.span, &e);
                         }
-                        auto output =
-                            borrow(e, place, kind == Type::MutableReference, state, !from_field);
+                        auto output = borrow(e, place, exclusive, state, !from_field);
                         output.at = at;
                         if (!e.fresh_loan) {
                             auto [slot, added] =

@@ -1826,6 +1826,9 @@ struct Expr {
     // R4-5 slice 3c (D1034): a call to the sealed `ArenaList.get` (Function::carried_view).
     bool carried_view = false;
     bool store_result = false;
+    // Checked Fn(T, .., T): T consuming only moves of the same opaque ref T.
+    // An instance no longer has that bound or type parameter to inspect.
+    bool moves_opaque_inputs = false;
     // R8.3 (history.md#concurrency S1-S2): a call to the shipped `thread::Scope.start`
     // (Function::scoped_spawn): its closure's loans must be the scope body's inputs and stay
     // live until the body ends.

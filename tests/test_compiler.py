@@ -10142,7 +10142,12 @@ fn main(): i32 {
             for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
                 with self.subTest(captured=captured, forced=env is not None):
                     self.reject(text, "E0204", env=env)
-                    self.accept(text.replace("from x ", "from x,y "), env=env)
+                    valid = text.replace("from x ", "from x,y ")
+                    self.accept(valid, env=env)
+                    if env:
+                        # The concrete call must use the stored loans, not the address of t.
+                        with mock.patch.dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"):
+                            self.native(valid, 0)
 
     def test_closure_bound_result_lifetime(self):
         # The callee in slot zero can be owned, borrowed or consumed. Each
@@ -10268,6 +10273,37 @@ fn main(): i32 {
         self.accept("module main; fn main(){var a=1;let k=3;let f=fn(x:&mut i32?):&mut i32 from x "
                     "{discard k;if let v=move x{return move v;}while(true){}};"
                     "let r=&a;let p=f(null);a=3;discard *r;*p=5;}")
+
+    def test_empty_return_source_through_opaque_call(self):
+        # T can carry a shared static loan even when the body cannot assume Copy.
+        # Check both a local move and a nested call with no intervening local.
+        for bound, forward in (("", "let p=f(null);let q=id(move p);"),
+                               ("", "let q=id(f(null));"),
+                               (":Copy", "let p=f(null);let q=id(p);")):
+            text = ("module main; fn id<ref T" + bound + ">(v:T):T from v {return v;} "
+                    "fn use<ref T" + bound + ",F:Fn(T?):T>(f:F){var a=1;let r=&a;" +
+                    forward + "discard *r;discard move q;} fn main(){let k=1;"
+                    'let g=fn(x:&u8?):&u8 from x {discard k;return &"abc".bytes()[0];};use(g);}')
+            for forced in ("0", "1"):
+                with self.subTest(forward=forward, forced=forced):
+                    env = {"CRUX_INTERNAL_RECHECK_INSTANCES": forced}
+                    self.accept(text, env=env)
+                    self.reject(text.replace("discard *r;", "a=4;discard *r;"), "E0202", env=env)
+                    if "id(move p)" in forward:
+                        self.reject(text.replace("id(move p)", "id(p)"), "E0205", env=env)
+
+    def test_std_snapshot_closure_bound_moved_results(self):
+        # Only a build runs the concrete borrow recheck. The hydrated reduce
+        # body must still know that its arguments are whole moves of one T.
+        root = Path(tempfile.mkdtemp(dir=RUN, prefix="snap_reduce_"))
+        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
+               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1",
+               "CRUX_INTERNAL_RECHECK_INSTANCES": "1"}
+        program = ("module main; import std::iter; import std::slice; "
+                   "fn main():i32{let k=4;var xs:i32[2]=[1,42];let r=iter::reduce(xs[..].iter(),"
+                   "fn(x:&i32,y:&i32):&i32 from x,y {if(k==1){return x;}return y;});"
+                   "if let v=r{return *v;}return 0;}")
+        self.snapshot_cold_warm_off(root, env, program, warm_hit=1)
 
     def test_closure_borrowed_bound_diagnostic_sites(self):
         for param, declaration, arg in (

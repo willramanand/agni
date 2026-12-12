@@ -8,8 +8,8 @@
 // `<std_cache>/snapshot/<ctx_key>.cxmod`.
 //
 // Security & soundness invariants:
-//   - Magic `"CXMD01\0\0"`, version `5`, keyed BLAKE3 MAC verified in constant time over the
-//     entire header + payload BEFORE parsing any payload byte.
+//   - Magic `"CXMD01\0\0"`, version `std_snapshot_version`, keyed BLAKE3 MAC verified in
+//     constant time over the entire header + payload BEFORE parsing any payload byte.
 //   - Hard file size cap (`std_snapshot_max_bytes = 64 MiB`), unit cap (`4096`), string cap,
 //     AST recursion depth cap (`512`), and EVERY count bounded against remaining bytes BEFORE
 //     any `.reserve(...)`.
@@ -44,7 +44,8 @@ inline constexpr char std_snapshot_magic[8] = {'C', 'X', 'M', 'D', '0', '1', '\0
 // 11: shared-only borrow requirements on generic function parameters
 // 12: inferred value requirements with their originating field locations
 // 13: resolved conditional bounds and operands stored with each conformance
-inline constexpr uint32_t std_snapshot_version = 13;
+// 14: preserve checked whole-value moves through a generic Fn bound
+inline constexpr uint32_t std_snapshot_version = 14;
 inline constexpr size_t std_snapshot_header_bytes = 48; // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t std_snapshot_max_bytes = size_t{64} << 20; // 64 MiB
 inline constexpr size_t std_snapshot_max_units = 4096;

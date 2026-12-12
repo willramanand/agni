@@ -414,6 +414,8 @@ class Instantiator {
         f->borrow_sources_more = g.borrow_sources_more;
         f->borrow_field = g.borrow_field;
         f->borrow_carried = g.borrow_carried;
+        f->store_into = g.store_into;
+        f->store_result = g.store_result;
         f->receiver_view_written = g.receiver_view_written;
         f->receiver_view_span = g.receiver_view_span;
         f->receiver_view_entries = g.receiver_view_entries;
@@ -756,6 +758,8 @@ class Instantiator {
         f->borrow_sources_more = g.borrow_sources_more;
         f->borrow_field = g.borrow_field;
         f->borrow_carried = g.borrow_carried;
+        f->store_into = g.store_into;
+        f->store_result = g.store_result;
         f->receiver_view_written = g.receiver_view_written;
         f->receiver_view_span = g.receiver_view_span;
         f->receiver_view_entries = g.receiver_view_entries;
@@ -2214,6 +2218,10 @@ class Instantiator {
         c->borrow_field = e.borrow_field;
         c->borrow_carried = e.borrow_carried;
         c->borrow_sources_more = e.borrow_sources_more;
+        // Store plans use argument indices, which substitution preserves.
+        c->store_into = e.store_into;
+        c->store_result = e.store_result;
+        c->moves_opaque_inputs = e.moves_opaque_inputs;
         c->is_place = e.is_place;
         c->mutable_place = e.mutable_place;
         c->terminates = e.terminates;

@@ -264,6 +264,7 @@ E clone_expr_heap(const Expr& src, size_t depth, size_t max_depth) {
     out->fresh_loan = src.fresh_loan;
     out->carried_view = src.carried_view;
     out->store_result = src.store_result;
+    out->moves_opaque_inputs = src.moves_opaque_inputs;
     out->scoped_spawn = src.scoped_spawn;
     out->interpolation = src.interpolation;
     out->prechecked = src.prechecked;

@@ -13936,6 +13936,11 @@ class Checker {
         if (!e->type.contains_borrow()) {
             return;
         }
+        e->moves_opaque_inputs =
+            e->type.borrow_parameter() && !e->type.copyable() && !sig.params->empty() &&
+            std::all_of(e->args.begin() + 1, e->args.end(), [&](const auto& arg) {
+                return arg->kind == Expr::Move && arg->type == e->type;
+            });
         bool exclusive = false;
         std::vector<size_t> more;
         for (size_t i = 0; i < sig.params->size(); ++i) {
