@@ -144,7 +144,10 @@ std::optional<std::string> requirement_signature(const Program& program, const U
     // A generic owner's bare name cannot stand in for its instantiation.
     const std::string self = generics->empty() ? owner : "Self";
     const auto shadowed = [&](const std::string& type) {
-        return std::ranges::find(*generics, type, &GenericParam::name) != generics->end();
+        // A method cannot introduce an owner parameter named like the
+        // module alias in a qualified path, even when the item name differs.
+        const auto head = type.substr(0, type.find("::"));
+        return std::ranges::find(*generics, head, &GenericParam::name) != generics->end();
     };
     size_t parameter = 0;
     for (size_t i = method + 2; i + 1 < tokens.size(); ++i) {
@@ -562,7 +565,60 @@ std::string assoc_const_zero(const Type& t) {
             return "\"\"";
         }
     }
-    return "...";
+    return {};
+}
+
+// A missing constant is diagnosed before the conformance checks its type.
+// Read the interface's previously checked alias without resolving new types
+// or spending the caller's type expansion budget. Keep the written alias
+// visible to the caller even when its underlying scalar is known.
+std::optional<std::string> assoc_const_stub(const Program& program, const Unit& root,
+                                            const Unit& home, const Type& type) {
+    const bool optional = type.form == Type::Optional;
+    const Type& base = optional ? *type.element : type;
+    if (base.form != Type::Named || base.args) {
+        return std::nullopt;
+    }
+    if (const auto literal = assoc_const_zero(base); !literal.empty()) {
+        return display_type(type) + " = " + (optional ? "null" : literal);
+    }
+    const Unit* unit = &home;
+    auto name = base.name.str();
+    if (const auto dot = name.rfind('.'); dot != std::string::npos) {
+        unit = exact_unit(program, home, name.substr(0, dot));
+        if (!unit) {
+            return std::nullopt;
+        }
+        name.erase(0, dot + 1);
+    }
+    std::string spelling = &home == &root ? display_name(base.name.str()) : "";
+    if (const auto symbol = unit->imported_symbols.find(name);
+        symbol != unit->imported_symbols.end()) {
+        const auto& binding = symbol->second;
+        if (binding.kind != Unit::ImportedSymbol::Alias || binding.unit >= program.units.size() ||
+            (unit != &home && !binding.reexported)) {
+            return std::nullopt;
+        }
+        if (binding.reexported && spelling.empty()) {
+            spelling = caller_name(program, root, *unit, name);
+        }
+        unit = program.units[binding.unit].get();
+        name = binding.name;
+    }
+    const auto& aliases = unit->module.aliases;
+    const auto alias = std::ranges::find(aliases, name, &TypeAlias::name);
+    if (alias == aliases.end() || !alias->resolved || alias->poisoned || !alias->generics.empty() ||
+        (unit != &root && !alias->public_symbol)) {
+        return std::nullopt;
+    }
+    if (spelling.empty()) {
+        spelling = caller_name(program, root, *unit, name);
+    }
+    const auto literal = assoc_const_zero(*alias->resolved);
+    if (spelling.empty() || literal.empty()) {
+        return std::nullopt;
+    }
+    return spelling + (optional ? "? = null" : " = " + literal);
 }
 std::vector<std::pair<Span, std::string>> unsafe_wrap_edits(const std::string& text,
                                                             Span stmt_span) {
@@ -1411,13 +1467,14 @@ Json Server::code_actions(Document& document, const Json& params) {
                 if (!assoc_const) {
                     continue;
                 }
-                const Type& const_type =
-                    assoc_const->resolved ? *assoc_const->resolved : assoc_const->type;
+                const auto stub =
+                    assoc_const_stub(*analysis->program, *root, *home, assoc_const->type);
+                if (!stub) {
+                    continue;
+                }
                 const auto at = insertion_at();
                 action("Add `const " + owner + "." + name + "` stub", source.path, text,
-                       {{Span{at, at}, "\n\nconst " + owner + "." + name + ": " +
-                                           display_type(const_type) + " = " +
-                                           assoc_const_zero(const_type) + ";"}},
+                       {{Span{at, at}, "\n\nconst " + owner + "." + name + ": " + *stub + ";"}},
                        true);
                 continue;
             }

@@ -8228,6 +8228,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                  'fn Pad.draw(self: &Pad, v: h::V, local: Box<u8>)'),
                 ('import helper as h;', 'struct Pad<A> impl h::Draw<A> { n:A; }',
                  'fn Pad.draw(self: &Self, v: h::V, local: A)'),
+                ('import helper as A;', 'struct Pad<A> impl A::Draw<A> { n:A; }', None),
                 ('import helper::Draw as Paint; import helper::V as A;',
                  'struct Pad<A> impl Paint<A> { n:A; }', None)]:
             with self.subTest(decl=decl):
@@ -8243,6 +8244,65 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                     self.assertEqual(self.recheck(client,main,fixed,2),[])
                 else:
                     self.assertNotIn('Add `fn Pad.draw` stub',got)
+                self.assertEqual(client.stop(),0)
+
+    def test_is1_imported_requirement_members(self):
+        self.write('helper.cx','module helper; pub type Count = i32; '
+                   'pub interface Draw { type Val; const WIDTH: Count; '
+                   'fn draw(self: &Self, width: Count); }\n')
+        for imports,bound,visible in [
+                ('import helper as h;', 'h::Draw', 'h::Count'),
+                ('import helper::Draw as Paint; import helper::Count as N;', 'Paint', 'N'),
+                ('import helper::Draw as Paint;', 'Paint', None)]:
+            with self.subTest(imports=imports):
+                text=('module main; '+imports+' type Count = bool; '
+                      'struct Pad impl '+bound+' {n:u8;} fn main() {}\n')
+                main=self.write('main.cx',text)
+                client=self.client()
+                client.open(main,text)
+                self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
+                got=self.actions(client,main,text)
+                text=self.applied(text,got['Add `type Pad.Val` stub'][0])
+                self.assertIn('type Pad.Val = i32;',text)
+                self.assertEqual([d['code'] for d in self.recheck(client,main,text,2)],['E0412'])
+                got=self.actions(client,main,text)
+                if visible:
+                    text=self.applied(text,got['Add `const Pad.WIDTH` stub'][0])
+                    self.assertIn('const Pad.WIDTH: '+visible+' = 0;',text)
+                    self.assertEqual([d['code'] for d in self.recheck(client,main,text,3)],['E0412'])
+                    got=self.actions(client,main,text)
+                    text=self.applied(text,got['Add `fn Pad.draw` stub'][0])
+                    self.assertIn('fn Pad.draw(self: &Pad, width: '+visible+')',text)
+                    self.assertEqual(self.recheck(client,main,text,4),[])
+                else:
+                    self.assertNotIn('Add `const Pad.WIDTH` stub',got)
+                self.assertEqual(client.stop(),0)
+
+    def test_is1_imported_constant_scalar_uses_resolved_alias(self):
+        self.write('dep.cx','module dep; pub type Switch = bool;\n')
+        for head,typename,imports,spelling in [
+                ('pub type Count = i32;', 'Count', '', 'h::Count = 0'),
+                ('type Hidden = bool; pub type Count = Hidden;', 'Count', '', 'h::Count = false'),
+                ('import dep::Switch as Count;', 'Count', 'import dep as d;', 'd::Switch = false'),
+                ('import dep as d;', 'd::Switch', 'import dep::Switch as Flag;', 'Flag = false'),
+                ('type Count = i32;', 'Count', '', None),
+                ('pub struct Count { n:i32; }', 'Count', '', None)]:
+            with self.subTest(head=head):
+                self.write('helper.cx','module helper; '+head+
+                           ' pub interface Draw {const WIDTH: '+typename+';}\n')
+                text=('module main; import helper as h; '+imports+
+                      ' struct Pad impl h::Draw {n:u8;} fn main() {}\n')
+                main=self.write('main.cx',text)
+                client=self.client()
+                client.open(main,text)
+                self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
+                got=self.actions(client,main,text)
+                if spelling:
+                    fixed=self.applied(text,got['Add `const Pad.WIDTH` stub'][0])
+                    self.assertIn('const Pad.WIDTH: '+spelling+';',fixed)
+                    self.assertEqual(self.recheck(client,main,fixed,2),[])
+                else:
+                    self.assertNotIn('Add `const Pad.WIDTH` stub',got)
                 self.assertEqual(client.stop(),0)
 
     def test_is1_missing_requirement_quick_fix_on_statement(self):
