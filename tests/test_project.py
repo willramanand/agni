@@ -3828,6 +3828,25 @@ class ProjectTests(unittest.TestCase):
                                       'fn main(): i32 { var r: c_int = 0; unsafe { r = thoth_value(); } return r as i32; }\n')
         return app
 
+    def wait_for_archive_age(self,archive):
+        # The compiler compares wall time with mtime and ctime. A VM clock
+        # correction can leave the file too young after a fixed sleep.
+        stamp=archive.stat()
+        newest=max(stamp.st_mtime_ns,stamp.st_ctime_ns)
+        if os.name=='nt':
+            # Windows st_ctime can mean creation time. Sample after the last
+            # archive change to cover the compiler's FILE_BASIC_INFO.ChangeTime.
+            newest=max(newest,time.time_ns())
+        deadline=time.monotonic()+15*SLOW
+        while True:
+            age=time.time_ns()-newest
+            if age>=2_100_000_000: # 2 s cache guard plus 100 ms margin
+                return
+            remaining=deadline-time.monotonic()
+            if remaining<=0:
+                self.fail(f'{archive} still too recent for the stat index (age {age} ns)')
+            time.sleep(min(remaining,0.1))
+
     def test_project_link_libraries(self):
         """CI.2: a static archive under the package, found by name in `library-dirs`, links and
         runs; `check` ignores link inputs; its digest keys the link (rebuilt -> relink from cached
@@ -3867,7 +3886,7 @@ class ProjectTests(unittest.TestCase):
         self.assertTrue(hit(build()))
         # CI.2 review (no-op cost): past the 2 s racily-clean window the archive's digest is
         # cached by file metadata (a no-op reads no library bytes); edits below still move it.
-        time.sleep(2.1)
+        self.wait_for_archive_age(archive)
         self.assertTrue(hit(build()))
         self.assertIn(b'thoth_native',(app/'.crux/compiler/link-libraries.stat-index.v1').read_bytes())
         self.assertTrue(hit(build('--locked')))
@@ -3930,7 +3949,7 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(subprocess.run([str(exe)]).returncode,3)
             # A no-op past the racily-clean window: digest and CRT scan come from the caches,
             # and the warning still shows.
-            time.sleep(2.1)
+            self.wait_for_archive_age(archive)
             crt=app/'.crux/compiler/link-libraries-crt.v2'
             self.assertIn(b' 1\n',crt.read_bytes())
             crt_stamp=crt.stat().st_mtime_ns # a known digest never rescans (nor rewrites it)
