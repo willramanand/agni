@@ -4656,9 +4656,10 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                                          : alias->public_symbol;
     if (target != &unit.module && !is_public) {
         if (alias) {
-            unit.source->fail("E0111",
-                              "type alias '" + type.name + "' is private to module " + target->name,
-                              span);
+            unit.source->fail(diagnostic_rules::with_subject(
+                *unit.source, "E0111",
+                "type alias '" + type.name + "' is private to module " + target->name, span,
+                PrivateDeclaration{target->name, alias->name, alias->span}));
         }
         unit.source->fail(diagnostic_rules::with_subject(
             *unit.source, "E0111", "type '" + type.name + "' is private to module " + target->name,
@@ -6212,9 +6213,10 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 "E0102", "generic type alias '" + type.name.str() + "' needs type arguments", span);
         }
         if (target != &unit.module && !alias.public_symbol) {
-            unit.source->fail("E0111",
-                              "type alias '" + type.name + "' is private to module " + target->name,
-                              span);
+            unit.source->fail(diagnostic_rules::with_subject(
+                *unit.source, "E0111",
+                "type alias '" + type.name + "' is private to module " + target->name, span,
+                PrivateDeclaration{target->name, alias.name, alias.span}));
         }
         refuse_std_internal(program, unit, *target, member, type.name.str(), span);
         if (!alias.resolved) {

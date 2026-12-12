@@ -6655,6 +6655,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 ('struct Box { pub n: i32; }','fn read(x: &helper::Box) {}','Box'),
                 ('struct Box<T> { pub n: T; }','fn read(x: &helper::Box<i32>) {}','Box'),
                 ('enum Mode { A, B }','fn read(x: helper::Mode) {}','Mode'),
+                ('type Size = i32;','fn read(x: helper::Size) {}','Size'),
+                ('type Alias<T> = T;','fn read(x: helper::Alias<i32>) {}','Alias'),
                 ('pub struct Box { n: i32; }','fn read(x: &helper::Box): i32 { return x.n; }',None)]:
             with self.subTest(decl=decl):
                 lib='module helper; '+decl+'\n'
