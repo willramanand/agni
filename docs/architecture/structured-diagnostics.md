@@ -344,9 +344,24 @@ separate [editor tests](../../tests/test_lsp.py) check unsaved documents,
 stale requests, client diagnostic text and UTF-8 and UTF-16 ranges. Keep
 those tests and the strict A7 score check alongside the command comparison.
 
-On Windows Release, the full comparison against the compiler sources at
-`a45eba9c5` passed 39 cases and the dependency edit. The daemon served
-328 requests. The strict A7 replay passed all 17 diagnostics. The examples
-covered 36 of the 113 named rules in that revision. The other 77 still
-need cross-command evidence. They include less common escape checks and
-analysis limits that have separate compiler tests.
+Use `--code E0202 --code E0207` instead of `--full` to select codes. The
+[additional programs](../../tests/diagnostic_parity_cases.py) each include
+a change that must pass a fresh check and a resident check. The inventory
+counts the ten codes in the acceptance table separately from the split
+codes and the extra statement and unsafe checks.
+
+On Windows Release, the first comparison at `a45eba9c5` covered 36 named
+rules and the strict A7 replay passed all 17 diagnostics. Against the
+compiler sources at `be9f323e6`, the expanded comparison passed 62 cases
+and the dependency edit. The daemon served 537 requests. The examples
+covered 44 of 98 rules in the table, all ten split rules and all five
+additional rules. Gaps remain for E0204, E0902 and two earlier rejections.
+
+- For E0202, `&mut *x` on an input `x:&i32` fails the mutable place check
+  with E0104. Changing it to `&*x` passes. This leaves
+  `borrow.exclusive-from-shared` in `src/borrowing.cpp` untested.
+- For E0207, `c ref struct` fails in the parser with E0901. The `ref struct`
+  version passes. The parser selects C layout and reference storage from
+  mutually exclusive declaration prefixes. This leaves the defensive
+  `storage.borrowed-layout` branch in `src/checker.cpp` without a source
+  example.

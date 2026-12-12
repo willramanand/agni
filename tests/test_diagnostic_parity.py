@@ -14,6 +14,7 @@ import uuid
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 from compiler_pair import daemon_environment
+from diagnostic_parity_cases import CASES
 from host_timing import SCALE
 from schema_check import validate
 from test_diagnostic_registry import declared_rules
@@ -23,6 +24,8 @@ ROOT = TESTS.parent
 SCHEMAS = {"1.2": a7.SCHEMA,
            "1.1": json.loads((ROOT / "docs/diagnostics.schema.json").read_text(encoding="utf-8"))}
 ORIGINAL = json.loads((a7.CASES / "expected.json").read_text(encoding="utf-8"))
+TABLE = {"E0202", "E0203", "E0204", "E0205", "E0207", "E0208", "E0209", "E0302", "E0863", "E0902"}
+SPLITS = {"E0100", "E0212", "E0213", "E0901"}
 
 # Supplement A7 with paths that cannot be reached by the frozen examples.
 # Each entry gives the source after the module header, code, kind and rule.
@@ -75,6 +78,8 @@ EXTRA = {
     "lint": ("fn same(x:i32):i32{return x as i32;} fn main():i32{return same(0);}",
              "W0921", None, None),
 }
+assert not CASES.keys() & (ORIGINAL.keys() | EXTRA.keys())
+EXTRA.update({name: (case.body, case.code, case.kind, case.rule) for name, case in CASES.items()})
 
 
 def examples_by_rule():
@@ -94,16 +99,24 @@ def inventory(examples):
     # in the source does not establish that an example executed that branch.
     references = {}
     for filename in ("async_transform.cpp", "borrow_results.hpp", "borrowing.cpp", "checker.cpp",
-                     "codegen/instances.cpp", "modules.cpp", "parser.cpp"):
+                     "codegen/instances.cpp", "diagnostic_rules.hpp", "modules.cpp", "parser.cpp"):
         lines = (ROOT / "src" / filename).read_text(encoding="utf-8").splitlines()
         for number, line in enumerate(lines, 1):
-            for symbol in re.findall(r"diagnostic_rules::(\w+)", line):
+            # require_unsafe lives beside the rule declarations. Only count
+            # arguments to fail here, never the declaration or its renderer.
+            pattern = (r"\bfail\(source, (\w+)," if filename == "diagnostic_rules.hpp"
+                       else r"diagnostic_rules::(\w+)")
+            for symbol in re.findall(pattern, line):
                 references.setdefault(symbol, []).append(f"{filename}:{number}")
     rules = declared_rules()
     for symbol, code, kind, rule in sorted(rules, key=lambda row: row[1:]):
         cases = examples.get((code, kind, rule), ["GAP"])
         print(code, kind, rule, ",".join(cases), *references.get(symbol, ["no direct reference"]))
     print(f"{len(examples)} of {len(rules)} distinct rules have cross-path examples.")
+    for label, codes in (("Acceptance table", TABLE), ("Split codes", SPLITS),
+                         ("Other checks", {code for _, code, _, _ in rules} - TABLE - SPLITS)):
+        selected = [(code, kind, rule) for _, code, kind, rule in rules if code in codes]
+        print(f"{label}: {sum(item in examples for item in selected)} of {len(selected)} rules.")
 
 
 def fixture(folder, name):
@@ -116,6 +129,8 @@ def fixture(folder, name):
         src.mkdir(parents=True)
         return Path(shutil.copyfile(case, src / case.name))
     src.mkdir(parents=True)
+    if name in CASES and CASES[name].library:
+        (src / "lib.cx").write_bytes(("module lib; " + CASES[name].library).encode())
     source = src / "main.cx"
     source.write_bytes(("module main; " + EXTRA[name][0]).encode())
     return source
@@ -235,9 +250,13 @@ class Runner:
         diagnostic = report["diagnostics"][0]
         if name == "match":
             reject_change(report, lambda d: d["fixes"][0]["edits"][1].update(replacement=","))
+            reject_change(report, lambda d: d["fixes"][0]["edits"].pop())
         lint = name == "lint"
         fixes = diagnostic["fixes"]
-        assert len(fixes) == (2 if name == "match" else 1), fixes
+        if name in ("match", "statement"):
+            assert [fix["edits"][0]["replacement"] for fix in fixes] == ["try ", "discard "], fixes
+        else:
+            assert len(fixes) == 1, fixes
         if name == "move":
             # The same edit coordinates on the same path can belong to a new revision.
             try:
@@ -247,6 +266,12 @@ class Runner:
                 new_fix, = changed["fixes"]
                 assert new_fix["edits"][0]["original_sha256"] != fixes[0]["edits"][0]["original_sha256"]
                 repair(source, new_fix)
+                try:
+                    repair(source, fixes[0])
+                except AssertionError:
+                    pass
+                else:
+                    raise AssertionError("accepted a stale edit after a same-size change")
             finally:
                 source.write_bytes(original)
         if not lint:
@@ -292,8 +317,19 @@ class Runner:
             assert report["checks"]["syntax"] == "failed", report
         if name == "p06":
             reject_change(report, lambda d: d["origin"][1].update(role="loan"))
-        if name in ("p14", "move", "match", "lint"):
+        if name in ("p14", "move", "match", "statement", "lint"):
             self.verify_fixes(name, report)
+        if name in CASES:
+            if name != "statement":
+                assert not diagnostics[0]["fixes"], report
+            original = source.read_bytes()
+            try:
+                source.write_bytes(("module main; " + CASES[name].control()).encode())
+                direct = self.report("direct", "check", "1.2", "success")
+                assert not direct["diagnostics"], direct
+                compare(direct, self.report("resident", "check", "1.2", "success"), (name, "control"))
+            finally:
+                source.write_bytes(original)
         print(name, *[d["code"] for d in diagnostics], flush=True)
 
     def edit_dependency(self):
@@ -321,6 +357,28 @@ class Runner:
         self.daemon_status(True)
         print("dependency edit and restore", flush=True)
 
+    def earlier_rejections(self, selected):
+        # These programs fail before the intended check. Keep the earlier
+        # verdict visible without counting it as evidence for the later rule.
+        for target, body, change, code, status, phase in (
+            ("E0202", "fn f(x:&i32){let y=&mut *x;} fn main(){}", ("&mut *x", "&*x"),
+             "E0104", "error", "types"),
+            ("E0207", "c ref struct V{p:&i32;} fn main(){}", ("c ref", "ref"),
+             "E0901", "unsupported", "syntax"),
+        ):
+            if selected and target not in selected:
+                continue
+            src = self.root / ("guard-" + target) / "src"
+            src.mkdir(parents=True)
+            self.manifest(src / "main.cx")
+            self.source.write_bytes(("module main; " + body).encode())
+            report = self.report("direct", "check", "1.2", status)
+            diagnostic, = report["diagnostics"]
+            assert diagnostic["code"] == code and report["checks"][phase] in ("failed", "unsupported"), report
+            assert report["checks"]["ownership"] == "not_run", report
+            self.source.write_bytes(("module main; " + body.replace(*change)).encode())
+            assert not self.report("direct", "check", "1.2", "success")["diagnostics"]
+
 
 def main():
     if not __debug__:
@@ -331,6 +389,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--inventory", action="store_true", help="list rule coverage and producer references only")
     mode.add_argument("--full", action="store_true", help="include every original A7 case and all extra examples")
+    mode.add_argument("--code", action="append", help="select a code and its controls, repeat for more codes")
     args = parser.parse_args()
     examples = examples_by_rule()
     if args.inventory:
@@ -339,6 +398,17 @@ def main():
     if not args.compiler or not args.tool:
         parser.error("pass the compiler and project driver together")
     names = [*ORIGINAL, *EXTRA] if args.full else ["p06", "match", "lint"]
+    if args.code:
+        by_code = {code: set() for code in args.code}
+        for (code, _, _), cases in examples.items():
+            if code in by_code:
+                by_code[code].update(cases)
+        if "W0921" in by_code:
+            by_code["W0921"].add("lint")
+        for code, cases in by_code.items():
+            if not cases:
+                parser.error(f"no examples for {code}")
+        names = sorted(set.union(*by_code.values()))
     with tempfile.TemporaryDirectory(prefix="diagnostic-parity-") as directory:
         runner = Runner(Path(directory).resolve(), args.compiler.resolve(), args.tool.resolve())
         runner.daemon_status(False)
@@ -346,6 +416,8 @@ def main():
             runner.edit_dependency()
             for name in names:
                 runner.case(name)
+            if args.full or args.code:
+                runner.earlier_rejections(args.code)
             runner.daemon_status(True)
         finally:
             subprocess.run([runner.compiler, "--daemon-stop"], cwd=runner.root, env=runner.env,
