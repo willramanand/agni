@@ -69,6 +69,45 @@ generated cases before and after each replacement. Check diagnostic codes,
 explanations and locations. Run the full compiler suite as well. A
 standalone root check cannot exercise every project or build-only path.
 
+### Replaying the baseline
+
+Capture a fresh baseline after integrating unrelated fixes and before
+changing capability derivation. Both builds must include the same
+unrelated fixes and use the same inputs. Keep the old compiler and
+build the new one in a separate build directory from the same checkout.
+The compiler resolves shipped imports from the std directory
+configured at build time. Checking a copy in another worktree can lose
+the privileges of shipped modules. Replace `BEFORE` and `AFTER` with
+paths to the compiler executables. Use a fresh path outside the source
+tree for `BASELINE.json`.
+
+```text
+python -I tests/capability_parity.py BEFORE --capture BASELINE.json
+python -I tests/capability_parity.py AFTER --compare BASELINE.json
+python -I tests/test_capability_parity.py AFTER
+```
+
+Both passes use the same std root, one frontend worker per command and
+no daemon or std cache. Use `--jobs 3` to run three commands at once.
+Add `--focused` to both passes for just the generated cases. The runner
+checks source hashes and compares exit codes and the complete JSON 1.2
+reports after replacing the generated and repository path prefixes.
+It records the compiler digest for identification. A different executable
+is expected during migration. The self-test reverses a positive and a
+negative verdict, changes a message, removes a result and changes an
+input hash. Each must fail comparison.
+
+The Windows Release baseline at `1bdc8fd96` accepted 512 inputs and
+rejected 170. It covered 308 std roots, 344 test roots, two generated
+entries importing the std modules for Windows x64 and Linux x64, and
+28 generated cases. All std checks passed. Test roots include deliberate
+errors and support files without their usual project context. The 28
+cases require specific verdicts independently of the baseline. A second
+run of the same compiler reproduced all 682 reports. This establishes
+repeatability before LC1 changes the checker.
+
+### Work and reuse
+
 For the shared graph in `CompilerTests.test_marker_shared_graph`, measure
 work across increasing depths and retain the depth-24 Release CPU bound
 of 0.3 seconds. Count completed obligations and edges, including the
