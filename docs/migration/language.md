@@ -353,3 +353,45 @@ If *all* fields are deliberately available for reflection, import
 This opt-in affects other reflection consumers too. Review each field
 before widening access. Check and build every typed query, then test
 the empty and populated cases and verify the decoded column values.
+
+## L3.3 — Check borrowed results of capturing closures
+
+Revision `d99127ec1` fixes which inputs a capturing closure promises to
+borrow from. The compiler previously counted a hidden capture argument as
+the first user parameter. Revision `4b896ff4c` also tracks borrowed results
+and stores through generic `Fn`, `FnMut` and `FnOnce` bounds.
+
+Search with `rg -n -g '*.cx' '\b(fn\s*(\[|\()|Fn(Mut|Once)?\s*\()'`.
+Review closures that return references or values containing them. Include
+closures whose result type comes from the surrounding call.
+
+For example, with `k` in scope, this declaration can now report `E0204`.
+
+~~~cx
+let pick = fn(x: &i32, y: &i32): &i32 from y { discard k; return x; };
+~~~
+
+If the result should come from `x`, correct the contract and review callers.
+
+~~~cx
+let pick = fn(x: &i32, y: &i32): &i32 from x { discard k; return x; };
+~~~
+
+If the promise to callers was correct, return `y` instead. Use `from x, y`
+when either parameter can supply the result. Both must then stay borrowed
+through the result's last use, even on a path that returns only `x`.
+To return a borrow of a captured local, pass it as a borrowed parameter
+and name that input in the contract. The local must outlive the result.
+
+A generic `F: Fn(&i32, &i32): &i32` bound omits the source clause. The
+checker keeps both arguments borrowed even when a particular closure uses
+only one. With `Fn(&mut T, T): T` and a borrow-carrying `T`, the result may
+refer to a field of the destination itself. Use it before the destination
+goes out of scope. A call can also store the second input in the first,
+even if you discard the result.
+
+For `E0202`, move the conflicting write after the result's last use. For
+`E0204`, check the promised sources and keep their storage alive, or return
+an owned value. The intended source requires human judgment. Check and
+build the caller again. Test both choices of input and verify that a write
+while the result is live still fails.
