@@ -2220,6 +2220,18 @@ enum class TaskEffect { None, Create, Spawn, Run, Take };
 
 struct ReceiverViewLookup {
     explicit ReceiverViewLookup(const Program& program);
+    // Shared by this check's units and replays only. Source text is immutable
+    // during the check, but a later editor revision may reuse a Source address.
+    mutable std::mutex edit_hash_lock;
+    mutable std::unordered_map<const Source*, std::string> edit_hashes;
+    std::string edit_hash(const Source& source) const {
+        std::lock_guard guard(edit_hash_lock);
+        const auto [entry, inserted] = edit_hashes.try_emplace(&source);
+        if (inserted) {
+            entry->second = sha256_hex(source.text);
+        }
+        return entry->second;
+    }
     std::unordered_map<std::string_view, std::pair<size_t, const Function*>> by_link;
     std::unordered_map<const Function*, size_t> unit_of;
     // Resolved anew from the sealed types in the current program, including on
@@ -2425,6 +2437,7 @@ class BorrowChecker {
     Program& program;
     const ReceiverViewLookup* receiver_views = nullptr;
     const Expr* current_call = nullptr;
+    bool checking_guard = false;
     size_t current_unit = SIZE_MAX;
     borrow_results::Body generic_results;
     bool cancellation = false;
@@ -5761,6 +5774,15 @@ class BorrowChecker {
             }
             retain(state, frozen);
         }
+        // E0313 forbids moving even an unrelated local anywhere inside a
+        // guard. Preserve the outer context when a guard contains a match.
+        struct GuardScope {
+            bool& active;
+            bool previous;
+            ~GuardScope() {
+                active = previous;
+            }
+        } guard_scope{checking_guard, std::exchange(checking_guard, true)};
         expression(*arm.guard, state);
         if (state.held().size() > held) {
             state.truncate_held(held);
@@ -6177,10 +6199,11 @@ class BorrowChecker {
     // consuming argument with a ready local root. Keep all checks on the error
     // path, without simulating a move or mutating the borrow state.
     void suggest_argument_move(const Expr& e, const State& state, const char* message) const {
-        if (!current_call || current_call->dyn_slot != -1 || current_call->operands_first ||
-            registering_defer || !state.reachable() || e.span.start <= current_call->span.start ||
-            e.span.end > current_call->span.end || e.span.start >= e.span.end ||
-            e.span.end > source.text.size() || e.type.contains_borrow()) {
+        if (!receiver_views || checking_guard || !current_call || current_call->dyn_slot != -1 ||
+            current_call->operands_first || registering_defer || !state.reachable() ||
+            e.span.start <= current_call->span.start || e.span.end > current_call->span.end ||
+            e.span.start >= e.span.end || e.span.end > source.text.size() ||
+            e.type.contains_borrow()) {
             return;
         }
         const auto& args = current_call->args;
@@ -6216,15 +6239,27 @@ class BorrowChecker {
         // Liveness tracks holders of loans, not every owner. A second use in
         // this call, a later use, a loop or a write back to the same binding
         // can make a move invalid even when the argument itself is ready.
+        const auto encloses = [&](Span span) {
+            return span.start <= e.span.start && e.span.end <= span.end;
+        };
         for (const auto& instruction : cfg.instructions) {
             const auto* use = instruction.expr;
+            // The receiver of a lowered indexing call can be evaluated after
+            // its operands, and an indexed store can evaluate its RHS first.
+            // In either case an earlier spelling may be a later read.
+            if (use && encloses(use->span) &&
+                (use->operands_first ||
+                 (use->kind == Expr::Index && use->type.contains_borrow()))) {
+                return;
+            }
             if (use && use != root && use->kind == Expr::Name && use->symbol == root->symbol &&
                 use->span.start >= current_call->span.start) {
                 return;
             }
             const auto* st = instruction.stmt;
-            if (st && st->span.start <= e.span.start && e.span.end <= st->span.end &&
-                (st->kind == Stmt::While || st->kind == Stmt::For || st->kind == Stmt::ConstFor ||
+            if (st && encloses(st->span) &&
+                (st->value_first || st->kind == Stmt::While || st->kind == Stmt::For ||
+                 st->kind == Stmt::ConstFor ||
                  (st->kind == Stmt::Assign && st->place &&
                   borrow_cfg::chain_root(*st->place) == root->symbol))) {
                 return;
@@ -6235,21 +6270,19 @@ class BorrowChecker {
             "Use `move` only if the caller can give up this value.");
         auto& facts = *diagnostic.facts;
         facts.place = place;
-        if (receiver_views) {
-            const auto [unit, callee] = receiver_views->callee(*current_call);
-            const auto index = static_cast<size_t>(argument - args.begin());
-            if (callee && unit < program.units.size() && index < callee->parameters.size()) {
-                const auto* declaration = program.units[unit]->source;
-                const auto span = callee->parameters[index].span;
-                if (declaration && span.start < span.end && span.end <= declaration->text.size()) {
-                    facts.origin.push_back({"contract", declaration->locate(span),
-                                            "this parameter takes its argument by value"});
-                }
+        const auto [unit, callee] = receiver_views->callee(*current_call);
+        const auto index = static_cast<size_t>(argument - args.begin());
+        if (callee && unit < program.units.size() && index < callee->parameters.size()) {
+            const auto* declaration = program.units[unit]->source;
+            const auto span = callee->parameters[index].span;
+            if (declaration && span.start < span.end && span.end <= declaration->text.size()) {
+                facts.origin.push_back({"contract", declaration->locate(span),
+                                        "this parameter takes its argument by value"});
             }
         }
         facts.review = ReviewedEdit{"Insert explicit 'move'",
                                     source.path,
-                                    sha256_hex(source.text),
+                                    receiver_views->edit_hash(source),
                                     {e.span.start, e.span.start},
                                     "move "};
         source.fail(std::move(diagnostic));

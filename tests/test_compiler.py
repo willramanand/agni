@@ -4926,6 +4926,33 @@ fn main(): i32 {
                 self.assertEqual([d["code"] for d in diagnostics], [code] if code else [], diagnostics)
                 self.assertFalse(any(d["fixes"] for d in diagnostics))
 
+    def test_move_repair_guard_and_argument_order(self):
+        # A source-order-only check would offer an edit that fails with the
+        # indicated code. Exercise actual moved programs alongside the rejection.
+        match = ("module main; " + self.PARTIAL + "enum E{a,b} fn ct(x:own Item):i32{return 42;} "
+                 "fn pass(x:own Item):own Item => x; ")
+        indexed = (self.INDEX_PRELUDE + "struct Item{value:usize; items:Buf;} "
+                   "fn ct(x:own Item):i32{return 42;} fn pos(x:own Item):usize{return 0;}")
+        for head, body, moved_code in [
+            (match, "fn f(e:E,x:own Item):i32{return match e{.a if ct(@x)>0 => 1, _ => 2,};}", "E0313"),
+            (match, "fn f(e:E,p:Pair){match e{.a if ct(@p.a)>0 => {return;} _ => {return;}}}", "E0313"),
+            (match, "fn f(e:E,x:own Item):i32{return match e{.a if ct(pass(@x))>0 => 1, _ => 2,};}", "E0313"),
+            (indexed, "fn f(b:&mut Buf,x:own Item){b[x.value]=ct(@x);}", "E0201"),
+            (indexed, "fn f(x:own Item):i32{return x.items[pos(@x)];}", "E0202"),
+            (indexed, "fn f(y:own Item){var x=move y;x.items[pos(@x)]=0;}", "E0201"),
+        ]:
+            with self.subTest(body=body):
+                for spelling, code in [("", "E0205"), ("move ", moved_code)]:
+                    source = self.fixture(head + body.replace("@", spelling) + " fn main(){}")
+                    diagnostics = self.structured_report("check", source)["diagnostics"]
+                    self.assertEqual([d["code"] for d in diagnostics], [code], diagnostics)
+                    self.assertFalse(any(d["fixes"] for d in diagnostics), diagnostics)
+        # The guard ends before the arm value.
+        body = "fn f(e:E,x:own Item,ok:bool):i32{return match e{.a if ok => ct(x), _ => 2,};}"
+        source = self.fixture(match + body + " fn main(){}")
+        diagnostic, = self.structured_report("check", source)["diagnostics"]
+        self.assertEqual(diagnostic["rule"], "move.consuming-argument")
+
     def test_structured_borrow_diagnostics(self):
         # Single-line ASCII sources let the expected byte and column positions be
         # derived from the named tokens, independently of the compiler.
@@ -5062,6 +5089,16 @@ fn main(): i32 {
                              "proven")
             legacy = self.envelope(self.invoke("check", source, "--format", "json", env=env))
             self.assertNotIn("kind", legacy["diagnostics"][0])
+            # A digest is shared by every repair in one immutable revision.
+            # The same path and byte count on the next request can still be new text.
+            for revision in ("a", "b"):
+                body = "".join(f"fn use{i}(x:own Item){{take(x);}}" for i in range(4))
+                current = ("module main; " + self.PARTIAL + body + f"fn main(){{}} // {revision}").encode()
+                source.write_bytes(current)
+                diagnostics = self.structured_report("check", source, env=env)["diagnostics"]
+                self.assertEqual(len(diagnostics), 4)
+                hashes = [d["fixes"][0]["edits"][0]["original_sha256"] for d in diagnostics]
+                self.assertEqual(hashes, [hashlib.sha256(current).hexdigest()] * 4)
             status = self.invoke("--daemon-status", "--format", "json", env=env)
             self.assertGreaterEqual(json.loads(status.stdout)["requests_served"], 3)
         finally:
