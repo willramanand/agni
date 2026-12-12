@@ -306,6 +306,70 @@ std::string borrowed_argument_message(const Program& program, const GenericParam
     message += ">`)";
     return message;
 }
+// The signature fails before the body has been checked. Recognize only
+// direct named returns in branches without bindings or assignments. This is
+// evidence for a source-list alternative, not an inferred public contract.
+bool direct_returns(const Stmt& st, std::set<std::string>& names) {
+    switch (st.kind) {
+    case Stmt::Block:
+        return std::ranges::all_of(
+            st.statements, [&](const S& child) { return child && direct_returns(*child, names); });
+    case Stmt::If:
+        return st.body && direct_returns(*st.body, names) &&
+               (!st.otherwise || direct_returns(*st.otherwise, names));
+    case Stmt::Return:
+        if (st.expr && st.expr->kind == Expr::Name) {
+            names.insert(st.expr->text);
+            return true;
+        }
+        return false;
+    default:
+        return false;
+    }
+}
+[[noreturn]] void ambiguous_result(Source& source, const Function& function, const Type& result,
+                                   std::string message) {
+    auto diagnostic = diagnostic_rules::error(
+        source,
+        function.closure ? diagnostic_rules::ambiguous_closure
+                         : diagnostic_rules::ambiguous_function,
+        function.span, std::move(message),
+        function.closure ? "declare-closure-result" : "declare-result",
+        function.infer_closure_result
+            ? "Write the closure's result type and name its possible borrowed inputs."
+            : "Review which inputs can supply the result on every return path.");
+    auto& facts = *diagnostic.facts;
+    std::set<std::string> direct;
+    if (!function.body || !direct_returns(*function.body, direct) || direct.size() < 2) {
+        direct.clear();
+    }
+    std::string inputs;
+    size_t count = 0;
+    bool exclusive = false;
+    for (const auto& p : function.parameters) {
+        if (!p.type.contains_borrow() || !valid_identifier(p.name) || p.span.start >= p.span.end ||
+            p.span.end > source.text.size()) {
+            continue;
+        }
+        const bool named = direct.contains(p.name);
+        facts.origin.push_back(
+            {named ? "direct-input" : "candidate", source.locate(p.span),
+             "'" + p.name + (named ? "' is named in a return" : "' is a borrowed input")});
+        if (direct.empty() || named) {
+            inputs += (inputs.empty() ? "" : ", ") + p.name;
+            ++count;
+            exclusive = exclusive || p.type.contains_mutable_borrow();
+        }
+    }
+    if (result.contains_mutable_borrow() && !exclusive) {
+        facts.notes.push_back("A mutable result needs an exclusive input. Review the result type "
+                              "and its sources together.");
+    } else if (count >= 2 && (direct.empty() || direct.size() == count)) {
+        facts.notes.push_back("If all these inputs may supply the result, `from " + inputs +
+                              "` keeps each one borrowed while the result is live.");
+    }
+    source.fail(std::move(diagnostic));
+}
 // The completion probe to fill when `name` (a '.'-joined path) ends in the probe identifier
 // inside the root unit and nothing was recorded yet (D207); null otherwise.
 CompletionProbe* open_probe(const Program& program, const Unit& unit, std::string_view name) {
@@ -14768,10 +14832,9 @@ class Checker {
                     const auto& p = f.parameters[i];
                     if (p.name != "$env" && p.type.contains_borrow()) {
                         if (f.borrow_source) {
-                            s.fail("E0212",
-                                   "ambiguous returned borrow; write the closure result "
-                                   "type and 'from NAME'",
-                                   f.span);
+                            ambiguous_result(s, f, *output,
+                                             "ambiguous returned borrow; write the closure result "
+                                             "type and 'from NAME'");
                         }
                         f.borrow_source = i;
                     }
@@ -28583,9 +28646,9 @@ class Phases {
                         for (size_t i = 0; i < f.parameters.size(); ++i) {
                             if (f.parameters[i].type.contains_borrow()) {
                                 if (f.borrow_source) {
-                                    unit->source->fail(
-                                        "E0212", "ambiguous returned borrow; specify 'from NAME'",
-                                        f.span);
+                                    ambiguous_result(
+                                        *unit->source, f, f.result,
+                                        "ambiguous returned borrow; specify 'from NAME'");
                                 }
                                 f.borrow_source = i;
                             }

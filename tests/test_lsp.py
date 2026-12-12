@@ -5344,6 +5344,42 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(self.actions(client,main,text),{})
         self.assertEqual(client.stop(),0)
 
+    def test_structured_ambiguous_source_list(self):
+        signature='pub fn pick(a:&i32,b:&i32,flag:bool):&i32'
+        text=('module main;\r\n/* \U0001f600 */ '+signature+' /* choose */\r\n\r\n'
+              '{if(flag){return a;}return b;}\r\nfn main(){}')
+        main=self.write('sources/main.cx',text)
+        supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+        client=self.client(extra={'capabilities':supports})
+        client.open(main,text,7)
+        d,=errors(client.diagnostics(main,7))
+        self.assertEqual(d['code'],'E0212')
+        self.assertEqual([item['location']['range']['start'] for item in d['relatedInformation']],
+                         [position(text,text.index(token),False) for token in ('a:', 'b:')])
+        d['message']='unrelated client message'
+        at=position(text,text.index(' /* choose'),False)
+        request={'textDocument':{'uri':uri(main)},'range':{'start':at,'end':at},'context':{'diagnostics':[d]}}
+        action,=client.result('textDocument/codeAction',request)
+        self.assertEqual(client.result('textDocument/codeAction',request),[action])
+        self.assertFalse(action.get('isPreferred',False))
+        change,=action['edit']['documentChanges']
+        self.assertEqual(change['textDocument'],{'uri':uri(main),'version':7})
+        self.assertEqual(change['edits'],[{'range':{'start':at,'end':at},'newText':' from a, b'}])
+        fixed=text.replace(signature,signature+' from a, b')
+        self.assertEqual(self.recheck(client,main,fixed,8),[])
+        self.assertEqual(client.result('textDocument/codeAction',request),[])
+        closure=('module main; fn apply<F: Fn(&i32, &i32): &i32>(f:F){} '
+                 'fn main(){let k=1;apply(fn(x:&i32,y:&i32)=>if k==1{x}else{y});}')
+        d,=self.recheck(client,main,closure,9)
+        self.assertEqual(d['code'],'E0212')
+        self.assertEqual(len(d['relatedInformation']),2)
+        self.assertEqual(self.actions(client,main,closure),{})
+        shared=text.replace('):&i32','):&mut i32')
+        d,=self.recheck(client,main,shared,10)
+        self.assertEqual(d['code'],'E0212')
+        self.assertEqual(self.actions(client,main,shared),{})
+        self.assertEqual(client.stop(),0)
+
     def test_structured_generator_frame(self):
         text=('module main; import std::iter; gen fn f():i32{let n=2;let r=&n;'
               'yield 1;let q=*r;yield q;} fn main(){}')

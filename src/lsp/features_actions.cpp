@@ -4,7 +4,7 @@
 //   - E0310 fill the missing enum match arms;
 //   - E0100 import the pub symbol, one action per workspace candidate;
 //   - E0104 `let` -> `var` on the binding the immutable place names;
-//   - E0212 `from NAME` on an ambiguous returned borrow, one action per borrowed input;
+//   - E0212 source contract choices for ambiguous returned borrows;
 //   - reviewed edits from the compiler, including consuming arguments;
 //   - E0301 `discard` an unhandled Result statement, or propagate with `try` in a `fails` fn;
 //   - E0111 make the private declaration `pub` (only inside the workspace roots / open files);
@@ -733,11 +733,13 @@ Json Server::code_actions(Document& document, const Json& params) {
             }
             action("Wrap statement in 'unsafe { ... }'", source.path, text,
                    unsafe_wrap_edits(text, stmt_span), true);
-        } else if (diagnostic.code == "E0212" && root) {
-            // One `from NAME` per borrowed input, before the body's `{` (D215, D254).
+        } else if (diagnostic.facts && root &&
+                   (diagnostic.facts->rule == diagnostic_rules::ambiguous_function.name ||
+                    diagnostic.facts->rule == diagnostic_rules::ambiguous_closure.name)) {
             for (const auto& function : root->module.functions) {
                 if (function.span.start != span.start || function.span.end != span.end ||
-                    !function.body || function.body->span.start > text.size()) {
+                    !function.body || function.infer_closure_result || function.partial_body ||
+                    function.body->span.start > text.size()) {
                     continue;
                 }
                 // Comments before `{` are skipped, so the edit lands after the signature
@@ -745,13 +747,40 @@ Json Server::code_actions(Document& document, const Json& params) {
                 if (!scan) {
                     scan = scan_text(text);
                 }
+                if (scan->truncated) {
+                    break;
+                }
                 const auto at =
                     scan->code_end_before(text, function.body->span.start, function.span.start);
+                // A branch returning each of two different inputs cannot be
+                // repaired by naming just one. Keep this a reviewed choice.
+                std::set<size_t> direct;
+                for (const auto& origin : diagnostic.facts->origin) {
+                    if (origin.role == "direct-input") {
+                        direct.insert(origin.location.bytes.start);
+                    }
+                }
+                std::string list;
+                bool exclusive = false;
+                size_t listed = 0;
                 for (const auto& parameter : function.parameters) {
-                    if (parameter.type.contains_borrow() && plain_identifier(parameter.name)) {
+                    if (!parameter.type.contains_borrow() || !plain_identifier(parameter.name)) {
+                        continue;
+                    }
+                    if (direct.contains(parameter.span.start)) {
+                        list += (list.empty() ? "" : ", ") + parameter.name;
+                        ++listed;
+                        exclusive = exclusive || parameter.type.contains_mutable_borrow();
+                    } else if (direct.empty() && (!function.result.contains_mutable_borrow() ||
+                                                  parameter.type.contains_mutable_borrow())) {
                         action("Return a borrow from '" + parameter.name + "'", source.path, text,
                                {{Span{at, at}, " from " + parameter.name}}, false);
                     }
+                }
+                if (direct.size() > 1 && listed == direct.size() &&
+                    (!function.result.contains_mutable_borrow() || exclusive)) {
+                    action("Return a borrow from '" + list + "'", source.path, text,
+                           {{Span{at, at}, " from " + list}}, false);
                 }
                 break;
             }

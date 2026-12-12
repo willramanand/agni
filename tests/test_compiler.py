@@ -4970,6 +4970,36 @@ fn main(): i32 {
         self.accept("module main; ref struct Box1<ref T>{v:T;} " +
                     ref_wrap.replace(":Box1<T>{", ":Box1<T> from v{") + main)
 
+    def test_structured_ambiguous_result(self):
+        signature = "pub fn pick(a:&i32,b:&i32,flag:bool):&i32"
+        text = "module main; " + signature + " {if(flag){return a;}return b;} fn main(){}"
+        source = self.fixture(text)
+        for command in ("check", "build"):
+            d, = self.structured_report(command, source)["diagnostics"]
+            self.assertEqual((d["code"], d["kind"], d["rule"]), ("E0212", "proven", "borrow.ambiguous-result"))
+            self.assertEqual(d["attempted"], {"operation": "declare-result"})
+            self.assertEqual([(o["role"], o["span"]["start_byte"]) for o in d["origin"]],
+                             [("direct-input", text.index("a:")), ("direct-input", text.index("b:"))])
+            self.assertIn("from a, b", " ".join(d["notes"]))
+            self.assertEqual(d["fixes"], [])
+        for name in ("a", "b"):
+            self.reject(text.replace(signature, signature + " from " + name), "E0204")
+        self.accept(text.replace(signature, signature + " from a, b"))
+        shared = text.replace("):&i32", "):&mut i32")
+        d, = self.structured_report("check", self.fixture(shared))["diagnostics"]
+        self.assertEqual(d["code"], "E0212")
+        self.assertIn("exclusive input", " ".join(d["notes"]))
+        self.assertNotIn("from a, b", " ".join(d["notes"]))
+        closure = ("module main; fn apply<F: Fn(&i32, &i32): &i32>(f: F) {} "
+                   "fn main(){let k=1;apply(fn(x:&i32,y:&i32)=>if k==1{x}else{y});}")
+        d, = self.structured_report("check", self.fixture(closure))["diagnostics"]
+        self.assertEqual((d["code"], d["rule"]), ("E0212", "borrow.ambiguous-closure-result"))
+        self.assertEqual(d["attempted"], {"operation": "declare-closure-result"})
+        self.assertEqual([o["span"]["start_byte"] for o in d["origin"]],
+                         [closure.index("x:"), closure.index("y:")])
+        self.assertNotIn("$env", json.dumps(d))
+        self.assertEqual(d["fixes"], [])
+
     def test_structured_linear_obligations(self):
         head = ("module main; linear struct Txn{id:i32;} "
                 "fn Txn.commit(self:Txn):i32{let Txn{id}=move self;return id;} ")

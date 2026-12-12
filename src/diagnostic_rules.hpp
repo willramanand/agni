@@ -76,6 +76,8 @@ inline constexpr Rule borrow_arm_escape{"E0204", "proven", "borrow.arm-escape"};
 inline constexpr Rule discard_owner{"E0205", "proven", "move.discard-owner"};
 inline constexpr Rule borrowed_call{"E0213", "proven", "generic.borrowed-call"};
 inline constexpr Rule borrowed_type{"E0213", "proven", "generic.borrowed-type"};
+inline constexpr Rule ambiguous_function{"E0212", "proven", "borrow.ambiguous-result"};
+inline constexpr Rule ambiguous_closure{"E0212", "proven", "borrow.ambiguous-closure-result"};
 inline constexpr Rule linear_pending{"E0208", "proven", "linear.pending"};
 inline constexpr Rule linear_possible{"E0208", "conservative", "linear.possible-pending"};
 inline constexpr Rule linear_rollback{"E0208", "conservative", "linear.rollback"};
@@ -109,6 +111,10 @@ inline constexpr Rule reference_liveness{"E0902", "conservative", "borrow.refere
 // limits of path and frame analysis without asserting a proven violation.
 inline std::string_view display_message(const Diagnostic& diagnostic, bool structured) {
     if (structured && diagnostic.facts) {
+        if (diagnostic.facts->rule == ambiguous_function.name) {
+            return "multiple inputs carry borrows. Declare the source or sources of the returned "
+                   "borrow with `from`";
+        }
         if (diagnostic.facts->rule == path_move.name) {
             return "cannot establish that the value is available on every incoming path";
         }
