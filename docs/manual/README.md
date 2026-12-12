@@ -55,9 +55,11 @@ Where Crux keeps more than one tool for a job, the owning chapter carries one de
 - Every ` ```crux ` block is compiled by the `manual-doctest` ctest. Mark the mode in the fence:
   `compile` (default), `run`, `run expect-exit=N`, `run expect-output` (followed by an ` ```output ` block),
   `expect-error=E0204`, `run expect-panic="integer overflow"`, or `ignore`.
-- A block is a whole file. For a compiler limitation, show a minimal rejected
-  program with `expect-error=CODE` and a working example nearby. Describe a
-  proposed feature as planned and point readers to its design.
+- A block is a whole file. Start a compiler restriction paragraph with
+  `**Not yet (E0901)**`, using the actual code. Follow it immediately with
+  a minimal `crux expect-error=E0901` example. For a group of files put the
+  matching code on the last block. Include a working example nearby.
+  Describe proposed features as planned and point readers to their design.
 - Change a chapter in the same commit as the feature it describes.
 - Use `expect-output` when the text printed by a program matters. See the
   [formatting examples](29-formatting.md).

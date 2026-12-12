@@ -27,45 +27,32 @@ by the compiler and editor. Preserve an established link when the new
 example is incidental. Check the standard library documentation when
 a public comment changes.
 
-## Remaining audit
+## Executable checks
 
-The following manual topics still have “not yet” claims to verify. This
-is a work list. Several paragraphs bundle independent claims, so each
-needs its own probe before a support status can be assigned.
+Start a compiler restriction paragraph with `**Not yet (E0901)**`, substituting
+the actual diagnostic. The next example must have the same `expect-error`
+code. In a group of `file=` blocks the last file is the entry point. The
+[manual runner](../../tests/test_manual.py) checks this pairing and runs the
+example. A successful compilation or a missing diagnostic fails the test.
 
-| Chapters | Claims to check | Where to test |
+The [runner tests](../../tests/test_manual_selftest.py) cover intervening
+headings, missing examples, malformed markers, ignored examples, mismatched
+diagnostics, groups and formerly rejected programs that now compile.
+The parser treats prose about a pending edit or a reserved diagnostic as
+ordinary text. Code fences may contain literal marker text.
+
+The manual covers text, constant parameters, borrowed records, optional
+values, patterns, imports, layout queries and async suspension with source
+examples. Other restrictions need tests that exercise more than source
+checking.
+
+| Manual chapter | Operation | Executable evidence |
 |---|---|---|
-| 3 | Text constants, runtime interpolation, character access and concatenation | Manual. Reuse the existing runtime hole and handler examples. |
-| 4, 6 | Const parameters on declarations and members, argument inference, arrays of borrowed records | Manual, one declaration form per example |
-| 8 | Optional matching, comparison and constants, exits from value arms, bounds and pattern forms | Manual |
-| 10 | Whole-module re-exports, glob imports and cycles | Manual with grouped `file=` blocks |
-| 14 | Layout expressions in types, generic bitcasts and inline assembly | Manual for checking, target-specific tests for assembly output |
-| 26 | Generator parameters, async signatures, recursion and individual await positions | Manual |
-| 12, 21, 22 | Cross-linking, target profiles, child processes and binding C atomics | Compiler, library or binding tests that exercise the relevant command |
+| [Targets](../manual/12-targets.md) | Emit objects for a different profile and reject cross-linking | `test_cross_object_emission` and `test_embedded_runtime` in [the compiler tests](../../tests/test_compiler.py) |
+| [OS and files](../manual/21-os-files.md) | Start a child process and observe its exit | `test_ro1_process_spawn_and_security` in [the compiler tests](../../tests/test_compiler.py) |
+| [Atomics](../manual/22-atomics.md) | Skip C declarations with atomic fields or parameters while binding ordinary functions | `idiom_cases` in [the binding tests](../../tests/bind_c/test_bind_c.py) |
 
-Chapter 13 explains reserved diagnostics and chapter 17 describes an edit
-pending regeneration. Neither use of the phrase identifies a language
-restriction. Keep the historical language review intact as evidence for
-the revision it examined.
-
-## Proposed enforcement
-
-Use the existing [manual runner](../../tests/test_manual.py). Its
-`expect-error` examples already fail if the compiler starts accepting a
-program or stops reporting the expected diagnostic. The missing check
-is whether each declared restriction has an example.
-
-Reserve an explicit paragraph opening such as `**Not yet (E0901)**` for
-one compiler restriction. While parsing a chapter, remember that paragraph
-until the immediately following example. Use the runner's existing grouping
-for multi-file examples and require the entry block to have the same
-`expect-error` code. Report the chapter and opening line for a missing
-example, intervening heading or mismatched code. Exercise these cases in
-the runner self-test, including a successful file group and marker text
-inside a code fence. Keep ordinary prose, production diagnostics and
-historical documents outside the marker grammar.
-
-For restrictions that require linking, executing a tool or choosing a
-target, point to the relevant executable test. A plain source check cannot
-verify those operations. Keep planned designs separate from the testable
-behavior of the current compiler.
+The specification also describes proposed behavior. A proposed diagnostic
+can differ from the diagnostic emitted today, as in the [assembly example](../manual/14-unsafe-raw-memory.md).
+Keep the historical language review intact as evidence for the revision it
+examined.

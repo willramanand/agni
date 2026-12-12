@@ -65,6 +65,54 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(report.failures[0].startswith("edited.md:"), report.failures)
         self.assertIn("expected exit 41, got 42", report.failures[0])
 
+    def test_limit_requires_immediate_matching_error(self):
+        marker = "**Not yet (E0102)** An integer cannot initialize this binding.\n"
+        bad = "module example;\nfn main() { let x: bool = 1; }\n"
+        example = "```crux expect-error=E0102\n" + bad + "```\n"
+        for label, text in {
+            "no example": marker,
+            "heading": marker + "## Next\n" + example,
+            "paragraph": marker + "\nDifferent rule.\n" + example,
+            "other fence": marker + "```text\nNote\n```\n" + example,
+            "two claims": marker + marker + example,
+            "wrong code": marker.replace("E0102", "E0103") + example,
+            "ignore": marker + "```crux ignore\n" + bad + "```\n",
+            "passing block": marker + "```crux\nmodule example; fn main() {}\n```\n",
+            "wrong entry": marker + "```crux file=lib.cx\nmodule lib;\n```\n"
+                            + "```crux file=main.cx\nmodule example; fn main() {}\n```\n",
+            "malformed": "**Not yet (E1)** A limitation.\n" + example,
+            "legacy": "Not yet: this feature.\n" + example,
+            "unmarked": "These forms are not yet supported.\n" + example,
+            "inline marker": "Rule. " + marker + example,
+            "inline": "Text. Not yet (E0102): this feature.\n" + example,
+        }.items():
+            with self.subTest(case=label), tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
+                docs = Path(raw)
+                (docs / "limit.md").write_text("# Limits\n\n" + text, encoding="utf-8")
+                report = run_real(docs, "limit")
+                self.assertTrue(any("limit.md:3: runner:" in f and "Not yet" in f
+                                    for f in report.failures), report.failures)
+
+    def test_limit_uses_file_group_entry_and_detects_lifted_rule(self):
+        text = ("A change not yet built can leave output stale.\n"
+                "Quote `**Not yet (E0901)**` in the guide.\n"
+                "A reserved code is one the compiler does not yet issue.\n\n"
+                "```text\n**Not yet (E0001)** This is sample text.\n```\n\n"
+                "**Not yet (E0102)** This type cannot be\nused as a boolean.\n\n"
+                "```crux file=lib.cx\nmodule lib;\npub fn value(): i32 { return 1; }\n```\n\n"
+                "```crux file=main.cx expect-error=E0102\nmodule example;\nimport lib;\n"
+                "fn main() { let x: bool = lib::value(); }\n```\n")
+        with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
+            path = Path(raw) / "limit.md"
+            path.write_text(text, encoding="utf-8")
+            report = run_real(path.parent, "limit-multi")
+            self.assertEqual(report.failures, [])
+            self.assertEqual(report.passed, 2)
+            path.write_text(text.replace("x: bool", "x: i32"), encoding="utf-8")
+            report = run_real(path.parent, "limit-lifted")
+            self.assertEqual(report.failed, 2)
+            self.assertIn("expected error E0102, check passed", report.failures[0])
+
     def test_prose_ends_file_group(self):
         """bug carry: two multi-file examples split by prose are two groups, not one merged tree."""
         example = ("```crux file=lib/{n}.cx\nmodule lib::{n};\n\npub fn value(): i32 {{\n    return {v};\n}}\n```\n\n"

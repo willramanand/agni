@@ -44,6 +44,7 @@ MAX_BLOCKS = 5000
 TOTAL_BUDGET = 1800  # seconds of wall time for all groups of one run
 FENCE = re.compile(r"^(`{3,})\s*(.*?)\s*$")
 RUN_ATTRS = ("expect-exit", "expect-output", "expect-panic")
+LIMIT = re.compile(r"^\*\*Not yet \((E[0-9]{4})\)\*\*\s+\S")
 
 
 @dataclass
@@ -56,6 +57,7 @@ class Block:
     prose_before: bool = False  # non-blank text or another fence since the previous crux block (ends a file= group)
     raw_attrs: str = ""  # doc-json: the example's fence attrs, parsed by run_doc_json
     error: str = ""  # manual: the attrs were rejected (the block is still counted, and fails)
+    limit: tuple[int, str] | None = None  # marker line and expected diagnostic on the first block of a group
 
 
 @dataclass
@@ -101,14 +103,35 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
     blocks: list[Block] = []
     errors: list[str] = []
     pending_output: Block | None = None  # a crux block still waiting for its ```output block
+    pending_limit: tuple[int, str] | None = None
+    paragraph_ended = False
     lines = path.read_text(encoding="utf-8").splitlines()
     i = 0
     name = path.name
     gap = False  # text seen since the previous crux block
+
+    def missing_limit_example() -> None:
+        nonlocal pending_limit
+        if pending_limit:
+            line, code = pending_limit
+            errors.append(f"{name}:{line}: runner: Not yet needs an immediate crux expect-error={code} example")
+            pending_limit = None
+
     while i < len(lines):
         match = FENCE.match(lines[i])
         if not match:
-            gap = gap or bool(lines[i].strip())
+            text = lines[i].strip()
+            gap = gap or bool(text)
+            marker = LIMIT.match(text)
+            if marker:
+                missing_limit_example()
+                pending_limit = (i + 1, marker[1])
+            elif unmarked_limit(text):
+                missing_limit_example()
+                errors.append(f"{name}:{i + 1}: runner: use **Not yet (E1234)** followed by one restriction")
+            elif text and (paragraph_ended or text.startswith(("#", ">", "- ", "* ", "|"))):
+                missing_limit_example()
+            paragraph_ended = not text
             i += 1
             continue
         ticks, info = match.group(1), match.group(2)
@@ -123,6 +146,8 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
         i += 1
         words = info.split(None, 1)
         lang = words[0] if words else ""
+        if lang != "crux":
+            missing_limit_example()
         if lang == "crux":
             if pending_output is not None:
                 errors.append(f"{name}:{pending_output.line}: runner: expect-output block has no ```output block")
@@ -132,10 +157,12 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
                 attrs = parse_attrs(words[1] if len(words) > 1 else "")
             except ValueError as error:
                 # a rejected block is still a block (counted, fails) and ends a file= group
+                missing_limit_example()
                 blocks.append(Block(name, start, {}, code, prose_before=True, error=str(error)))
                 gap = True
                 continue
-            block = Block(name, start, attrs, code, prose_before=gap)
+            block = Block(name, start, attrs, code, prose_before=gap, limit=pending_limit)
+            pending_limit = None
             blocks.append(block)
             gap = False
             if "expect-output" in attrs:
@@ -151,7 +178,19 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
             gap = True  # other fences are tolerated (also between a block and its output) but end a file= group
     if pending_output is not None:
         errors.append(f"{name}:{pending_output.line}: runner: expect-output block has no ```output block")
+    missing_limit_example()
     return blocks, errors
+
+
+def unmarked_limit(text: str) -> bool:
+    """Recognize the former manual labels in prose. An edit 'not yet built' is ordinary text."""
+    lower = text.casefold()
+    if "not yet" not in lower:
+        return False
+    # The authoring guide quotes the marker in an inline code span.
+    prose = " ".join(lower.split("`")[::2])
+    return any(label in prose for label in ("not yet:", "not yet (", "**not yet**",
+                                             "not yet supported", "not yet implemented"))
 
 
 def mode_of(attrs: dict[str, str | None]) -> str:
@@ -320,6 +359,12 @@ def run_docs(docs: Path, cruxc: list[str], work: Path) -> Report:
                     end += 1
             group = blocks[index:end]
             index = end
+            if group[0].limit:
+                line, code = group[0].limit
+                if group[-1].attrs.get("expect-error") != code:
+                    report.fail(f"{chapter.name}:{line}: runner: Not yet needs expect-error={code} "
+                                f"on the entry block at line {group[-1].line}", len(group))
+                    continue
             if group[-1].error:
                 report.fail(f"{group[-1].chapter}:{group[-1].line}: runner: {group[-1].error}")
                 continue
