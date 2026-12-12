@@ -10056,6 +10056,94 @@ fn main(): i32 {
         self.reject("module m; fn run<F: FnMut(): u8>(f: &mut F) {} "
                     "fn main() { run(&mut fn() => 42); }", "E0106")
 
+    def test_capturing_closure_result_sources(self):
+        # The environment is an implementation argument, never a source named by the user.
+        text = """module main;
+fn pick<T>(x: &T, y: &T, left: bool): &T from x, y {
+    let select = fn(a: &T, b: &T): &T from a, b {
+        if (left) { return a; }
+        return b;
+    };
+    return select(x, y);
+}
+fn main(): i32 {
+    let x = 17;
+    let y = 25;
+    let yes = true;
+    let no = false;
+    if (!*pick<bool>(&yes, &no, true)) { return 1; }
+    let k = 1;
+    let last = fn [move k](a: &i32, b: &i32): &i32 from b { discard k; return b; };
+    let first = fn(a: &i32): &i32 { discard k; return a; };
+    var count = 0;
+    var bump = fn(a: &mut i32): &mut i32 { count += 1; return a; };
+    var out = *first(&x);
+    *bump(&mut out) += *last(&x, &y);
+    if (out != 42) { return 2; }
+    return *pick<i32>(&x, &y, true) + *pick<i32>(&x, &y, false);
+}"""
+        self.accept(text, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.native(text, 42)
+        self.accept("module main; fn take<F: Fn(&i32): &i32>(f:F,x:&i32):i32{return *f(x);} "
+                    "fn main(){let k=4;let v=2;discard take(fn(x:&i32)=>if k==1{x}else{x},&v);}")
+        self.reject("module main; fn main(){let f=fn(a:&i32):&i32 from a{return a;};}",
+                    "E0901", "unsupported")
+
+    def test_capturing_closure_result_contract(self):
+        for params, source, value, allowed in (
+                ("x:&i32", "", "&k", "x"),
+                ("x:&i32", " from x", "&k", "x"),
+                ("x:&i32,y:&i32", " from y", "x", "y"),
+                ("x:&i32,y:&i32", " from x,y", "&k", "x', 'y"),
+                ("x:&i32,y:&i32,z:&i32", " from z,x", "y", "z', 'x")):
+            with self.subTest(source=source, value=value):
+                text = ("module main; fn main(){let k=1;let f=fn(" + params + "):&i32" + source +
+                        " {discard k;return " + value + ";};}")
+                d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+                self.assertEqual(d["code"], "E0204")
+                self.assertIn("input '" + allowed + "'", d["message"])
+                self.assertNotIn("$env", json.dumps(d))
+                origins = [o["span"] for o in d["origin"] if o["role"] == "contract"]
+                self.assertEqual([text[o["start_byte"]:o["end_byte"]] for o in origins],
+                                 allowed.split("', '"))
+        field = ("module main; ref struct P{a:&i32;b:&i32;} fn main(){let k=1;"
+                 "let f=fn(p:&P):&i32 from p.a {discard k;return p.a;};"
+                 "let x=1;let y=2;let p=P{a:&x,b:&y};discard *f(&p);}")
+        self.accept(field)
+        self._reject_one_at(field.replace("return p.a", "return p.b"), "E0204", "return p.b;",
+                            "input 'p.a'")
+
+    def test_capturing_closure_result_lifetime(self):
+        prefix = "module main; fn main(){let k=1;var a=1;var b=2;"
+        union = "let f=fn(x:&i32,y:&i32):&i32 from x,y {discard k;return x;};"
+        # Even when the body always returns x, both listed inputs stay borrowed.
+        for write in ("a=3;", "b=3;"):
+            self.reject(prefix + union + "var r=&a;r=f(&a,&b);" + write + "discard *r;}", "E0202")
+        self.reject(prefix + union + "var r=&a;{let c=0;r=f(&a,&c);}discard *r;}", "E0204")
+        second = "let f=fn(x:&i32,y:&i32):&i32 from y {discard k;return y;};let g=f;let r=g(&a,&b);"
+        self.accept(prefix + second + "a=3;discard *r;}")
+        self.reject(prefix + second + "b=3;discard *r;}", "E0202")
+        self.reject(prefix + "let r=(fn(x:&i32):&i32 from x {discard k;return x;})(&a);"
+                    "a=4;discard *r;}", "E0202")
+        mutable = prefix + "let f=fn(x:&mut i32):&mut i32 {discard k;return x;};"
+        d, = self.reject(mutable + "let r=f(&mut a);a=4;discard *r;}", "E0202")["diagnostics"]
+        self.assertIn("exclusive", d["message"])
+
+    def test_capturing_closure_result_store_sources(self):
+        # A ref-generic store into d may deliver v to the returned value. The closure
+        # and the named control must account for both loans, regardless of the body.
+        sig = "(d:&mut T,v:T):T from d"
+        for captured in (False, True):
+            named = "" if captured else "fn f<ref T:Copy>" + sig + "{return *d;} "
+            closure = "let f=fn" + sig + "{discard k;return *d;};" if captured else ""
+            text = ("module main; " + named + "fn outer<ref T:Copy>(k:i32,x:T,y:T):T from x "
+                    "{var t=x;" + closure + "return f(&mut t,y);} "
+                    "fn main(){let a=2;let b=4;discard *outer(7,&a,&b);}")
+            for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
+                with self.subTest(captured=captured, forced=env is not None):
+                    self.reject(text, "E0204", env=env)
+                    self.accept(text.replace("from x ", "from x,y "), env=env)
+
     def test_closure_borrowed_bound_diagnostic_sites(self):
         for param, declaration, arg in (
                 ("&F", "", "&fn(x: u8) => 42"),

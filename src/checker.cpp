@@ -15218,6 +15218,32 @@ class Checker {
             p.span = closure.span;
             p.mutable_binding = false;
             closure.parameters.insert(closure.parameters.begin(), std::move(p));
+            // The signature pass resolved the written result against user parameters.
+            // Both the body and each direct call now have the environment at slot zero.
+            // A contextual result is resolved later by infer_closure, after insertion.
+            if (closure.borrow_source) {
+                ++*closure.borrow_source;
+            }
+            if (closure.borrow_sources_more) {
+                auto more = std::make_shared<std::vector<size_t>>(*closure.borrow_sources_more);
+                for (size_t& index : *more) {
+                    ++index;
+                }
+                closure.borrow_sources_more = std::move(more);
+            }
+            // A result from an exclusive input also carries any loans stored there.
+            // Translate the existing user signature without making the environment
+            // a store candidate or changing the plan shared by other instances.
+            if (closure.store_into) {
+                auto plan = std::make_shared<std::vector<StoreInto>>(*closure.store_into);
+                for (auto& entry : *plan) {
+                    ++entry.dest;
+                    for (auto& from : entry.sources) {
+                        ++from.index;
+                    }
+                }
+                closure.store_into = std::move(plan);
+            }
         } else {
             closure.parameters[0].type = param_type;
         }

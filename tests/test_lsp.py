@@ -5380,6 +5380,25 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(self.actions(client,main,shared),{})
         self.assertEqual(client.stop(),0)
 
+    def test_capturing_closure_result_recheck(self):
+        text=('module main;\nfn main(){let k=1; let f=fn(x:&i32,y:&i32):&i32 from x,y '
+              '{if(k==1){return x;}return y;};}\n')
+        main=self.write('closure-sources/main.cx',text)
+        supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+        client=self.client(extra={'capabilities':supports})
+        client.open(main,text,1)
+        self.assertEqual(errors(client.diagnostics(main)),[])
+        for version,source in ((2,'y'),(4,'x')):
+            changed=text.replace('from x,y','from '+source)
+            d,=self.recheck(client,main,changed,version)
+            self.assertEqual(d['code'],'E0204')
+            self.assertIn("input '"+source+"'",d['message'])
+            self.assertNotIn('$env',json.dumps(d))
+            self.assertIn(position(changed,changed.index(source+':'),False),
+                          [item['location']['range']['start'] for item in d['relatedInformation']])
+            self.assertEqual(self.recheck(client,main,text,version+1),[])
+        self.assertEqual(client.stop(),0)
+
     def test_structured_generator_frame(self):
         text=('module main; import std::iter; gen fn f():i32{let n=2;let r=&n;'
               'yield 1;let q=*r;yield q;} fn main(){}')
