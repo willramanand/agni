@@ -3508,7 +3508,7 @@ void usage(std::ostream& out) {
            "  --confine: the header and every --include / --system-include must resolve (links\n"
            "  followed, at bind-c time) under one of these directories.\n"
            "  --overlay: pointer contracts (SAL / vk.xml / hand) and COM config; a contract the\n"
-           "  header's SAL contradicts is E0803 (native-interop.md Binding overlays).\n"
+           "  header's SAL contradicts is E0803. See the manual, chapter 25, Binding overlays.\n"
            "  --com (windows targets): CINTERFACE `X` / `XVtbl` pairs bind as "
            "std::os::windows::com\n"
            "  interfaces (DEFINE_GUID IID, member-form record returns, wrapper methods on X).\n"

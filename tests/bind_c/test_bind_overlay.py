@@ -99,6 +99,12 @@ def sal_cases(crux, work):
 
 
 def overlay_refusals(crux, work):
+    section = "chapter 25, Binding overlays"
+    help_text = subprocess.run([str(crux), "bind-c", "--help"], capture_output=True,
+                               text=True, timeout=30)
+    expect("overlay help cites the manual", section in help_text.stdout, help_text.stderr)
+    expect("overlay reference exists",
+           "## Binding overlays" in (REPO / "docs/manual/25-native-interop.md").read_text(encoding="utf8"))
     cases = {
         "unknown key": 'schema = 1\n[[param]]\nfunction = "f"\nparam = "p"\ncontract = "nonnull"'
                        '\nowner = "x"\n',
@@ -134,6 +140,8 @@ def overlay_refusals(crux, work):
         ran = bind(crux, FIXTURE / "sal.h", out, overlay)
         expect(f"overlay refused: {name}", ran.returncode == 1 and "--overlay" in ran.stderr
                and not out.exists(), ran.stderr)
+        if name == "unknown key":
+            expect("unknown key cites the manual", section in ran.stderr, ran.stderr)
     # Size bound: one byte over 8 MiB is refused before parsing.
     overlay = work / "big.toml"
     overlay.write_text("schema = 1\n" + "#" * (8 * 1024 * 1024), encoding="utf-8")

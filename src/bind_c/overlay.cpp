@@ -80,7 +80,7 @@ struct Reader {
                 known = known || key.str() == name;
             }
             if (!known) {
-                return fail(where, "unknown key (see native-interop.md Binding overlays)");
+                return fail(where, "unknown key (see the manual, chapter 25, Binding overlays)");
             }
         }
         return true;
