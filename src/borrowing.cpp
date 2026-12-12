@@ -2437,10 +2437,8 @@ class BorrowChecker {
     Program& program;
     const ReceiverViewLookup* receiver_views = nullptr;
     const Expr* current_call = nullptr;
-    bool checking_guard = false;
     size_t current_unit = SIZE_MAX;
     borrow_results::Body generic_results;
-    bool cancellation = false;
     // The body's interned tables (sp2), freed with the checker: pools first, so every set below
     // refers into them.
     borrow_place::IdPool id_table{charge};
@@ -2580,6 +2578,8 @@ class BorrowChecker {
     uint64_t oracle_runs = 0;  // D410 oracle passes run (forward-work line: tests see it ran)
     size_t end_locals = 0;     // most locals still in a state when the body ends or returns
     int scope = 0;
+    bool checking_guard = false;
+    bool cancellation = false;
     // Set by `move` for its projected operand: that place evaluation consumes its obligations.
     bool consume_next = false;
     // DF.2b (D759): while the value of `place = value` with `place` reached through a reference

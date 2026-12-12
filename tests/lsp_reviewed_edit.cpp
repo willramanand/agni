@@ -2,8 +2,10 @@
 #include "lsp/reviewed_edit.hpp"
 
 #include <cstdio>
+#include <exception>
 
-int main() {
+namespace {
+int run() {
     const std::string text = "// \xf0\x9f\x98\x80\r\ntake(x)";
     const auto at = text.find('x');
     crux::Diagnostic d{"E0205", "original", {at, at + 1}, std::nullopt};
@@ -37,4 +39,14 @@ int main() {
     facts.review->bytes = {at, at};
     facts.review->original_sha256.clear();
     return current.matching(d) ? 6 : 0;
+}
+} // namespace
+
+int main() {
+    try {
+        return run();
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "lsp-reviewed-edit: %s\n", error.what());
+        return 7;
+    }
 }
