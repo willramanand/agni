@@ -8282,12 +8282,25 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.write('dep.cx','module dep; pub type Switch = bool;\n')
         for head,typename,imports,spelling in [
                 ('pub type Count = i32;', 'Count', '', 'h::Count = 0'),
+                ('', 'i32?', '', 'i32? = null'),
+                ('pub type Count = i32;', 'Count?', '', 'i32? = null'),
+                ('pub type Count = i32?;', 'Count', '', 'i32? = null'),
+                ('pub type Count = i32?;', 'Count?', '', '(i32?)? = null'),
+                ('pub type Count = char;', '(Count?)?', '', '(char?)? = null'),
+                ('pub type Count = f64;', 'Count', '', 'h::Count = 0.0'),
+                ('pub type Count = f32;', 'Count?', '', 'f32? = null'),
+                ('type Flag = bool?; pub type Count = Flag;', 'Count?', '', '(bool?)? = null'),
+                ('type Hidden = char; pub type Count = Hidden;', 'Count', '', "h::Count = 'a'"),
+                ('import std::string::StringView; pub type Count = StringView;', 'Count', '',
+                 'h::Count = ""'),
+                ('pub type Count = &i32;', 'Count?', '', None),
+                ('type Count = i32?;', 'Count', '', None),
                 ('type Hidden = bool; pub type Count = Hidden;', 'Count', '', 'h::Count = false'),
                 ('import dep::Switch as Count;', 'Count', 'import dep as d;', 'd::Switch = false'),
                 ('import dep as d;', 'd::Switch', 'import dep::Switch as Flag;', 'Flag = false'),
                 ('type Count = i32;', 'Count', '', None),
                 ('pub struct Count { n:i32; }', 'Count', '', None)]:
-            with self.subTest(head=head):
+            with self.subTest(head=head,typename=typename):
                 self.write('helper.cx','module helper; '+head+
                            ' pub interface Draw {const WIDTH: '+typename+';}\n')
                 text=('module main; import helper as h; '+imports+
@@ -8304,6 +8317,18 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 else:
                     self.assertNotIn('Add `const Pad.WIDTH` stub',got)
                 self.assertEqual(client.stop(),0)
+
+    def test_is1_optional_const_needs_a_visible_alias(self):
+        self.write('helper.cx','module helper; pub type Count = i32?; '
+                   'pub interface Draw { const WIDTH: Count; }\n')
+        text=('module main; import helper::Draw as Paint; type Count = i32?; '
+              'struct Pad impl Paint {n:u8;} fn main() {}\n')
+        main=self.write('main.cx',text)
+        client=self.client()
+        client.open(main,text)
+        self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
+        self.assertNotIn('Add `const Pad.WIDTH` stub',self.actions(client,main,text))
+        self.assertEqual(client.stop(),0)
 
     def test_is1_missing_requirement_quick_fix_on_statement(self):
         # c-debt-batch6 (IS1 C3 row): a statement `u32 impl Hash;` missing a method gets the

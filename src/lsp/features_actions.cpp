@@ -545,9 +545,6 @@ std::optional<EnclosingStmt> find_stmt_in_module(const Module& module, Span targ
     return std::nullopt;
 }
 std::string assoc_const_zero(const Type& t) {
-    if (t.form == Type::Optional) {
-        return "null";
-    }
     if (t.form == Type::Named) {
         if (t.name == "bool") {
             return "false";
@@ -568,19 +565,45 @@ std::string assoc_const_zero(const Type& t) {
     return {};
 }
 
-// A missing constant is diagnosed before the conformance checks its type.
-// Read the interface's previously checked alias without resolving new types
-// or spending the caller's type expansion budget. Keep the written alias
-// visible to the caller even when its underlying scalar is known.
+// A null constant needs an explicitly optional declaration. The early
+// constant pass also needs its element in canonical form. Peel both the
+// written and aliased optionals, but never expose a nominal or borrowed type.
+std::optional<std::string> optional_constant(const Type& type, size_t depth) {
+    const Type* scalar = &type;
+    while (scalar->form == Type::Optional) {
+        ++depth;
+        scalar = scalar->element.get();
+    }
+    if (!depth || scalar->form != Type::Named || scalar->args || !scalar->bits()) {
+        return std::nullopt;
+    }
+    std::string spelling(depth - 1, '(');
+    spelling += scalar->name.str() + "?";
+    for (size_t i = 1; i < depth; ++i) {
+        spelling += ")?";
+    }
+    return spelling + " = null";
+}
+
+// Read a previously checked alias without resolving new types or spending
+// the caller's type expansion budget. Check visibility even for optionals.
 std::optional<std::string> assoc_const_stub(const Program& program, const Unit& root,
                                             const Unit& home, const Type& type) {
-    const bool optional = type.form == Type::Optional;
-    const Type& base = optional ? *type.element : type;
+    const Type* element = &type;
+    size_t depth = 0;
+    while (element->form == Type::Optional) {
+        ++depth;
+        element = element->element.get();
+    }
+    const auto& base = *element;
     if (base.form != Type::Named || base.args) {
         return std::nullopt;
     }
     if (const auto literal = assoc_const_zero(base); !literal.empty()) {
-        return display_type(type) + " = " + (optional ? "null" : literal);
+        if (depth) {
+            return optional_constant(base, depth);
+        }
+        return display_type(type) + " = " + literal;
     }
     const Unit* unit = &home;
     auto name = base.name.str();
@@ -614,11 +637,17 @@ std::optional<std::string> assoc_const_stub(const Program& program, const Unit& 
     if (spelling.empty()) {
         spelling = caller_name(program, root, *unit, name);
     }
-    const auto literal = assoc_const_zero(*alias->resolved);
-    if (spelling.empty() || literal.empty()) {
+    if (spelling.empty()) {
         return std::nullopt;
     }
-    return spelling + (optional ? "? = null" : " = " + literal);
+    if (depth || alias->resolved->form == Type::Optional) {
+        return optional_constant(*alias->resolved, depth);
+    }
+    const auto literal = assoc_const_zero(*alias->resolved);
+    if (literal.empty()) {
+        return std::nullopt;
+    }
+    return spelling + " = " + literal;
 }
 std::vector<std::pair<Span, std::string>> unsafe_wrap_edits(const std::string& text,
                                                             Span stmt_span) {
