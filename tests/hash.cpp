@@ -3206,7 +3206,9 @@ int std_snapshot_tests(const fs::path& scratch) {
         "fn wrap<ref T: Copy>(s: &S<T>) { let t = keep(s); }\n"
         "struct Handle<T> { val: T; }\n"
         "fn store<R>(v: R) { let h = Handle<R> { val: move v }; }\n"
-        "fn relay<U>(v: U) { store<U>(move v); }\n";
+        "fn relay<U>(v: U) { store<U>(move v); }\n"
+        "struct Packet<T> { value: T?; }\n"
+        "fn reserve<R>() { let p = Packet<R> { value: null }; }\n";
     write_bytes(unit_file, src_text);
     const fs::path canon_std = fs::canonical(fake_std);
     const fs::path canon_file = fs::canonical(unit_file);
@@ -3273,7 +3275,7 @@ int std_snapshot_tests(const fs::path& scratch) {
         require(snap_a->decode_unit(0, canon_file, out_src, out_mod, out_inactive, out_fixups),
                 "std-snapshot: decode_unit failed");
         require(out_src.text == src_text, "std-snapshot: decoded source text mismatch");
-        require(out_mod.name == "std.sample" && out_mod.functions.size() == 5 &&
+        require(out_mod.name == "std.sample" && out_mod.functions.size() == 6 &&
                     out_mod.functions[0].name == "add",
                 "std-snapshot: decoded module AST mismatch");
         for (size_t i : {1U, 2U}) {
@@ -3281,11 +3283,13 @@ int std_snapshot_tests(const fs::path& scratch) {
             require(params.size() == 1 && params[0].requires_shared_borrows,
                     "std-snapshot: lost shared borrow requirement");
         }
-        for (size_t i : {3U, 4U}) {
+        for (size_t i : {3U, 4U, 5U}) {
             const auto& params = out_mod.functions[i].generics;
+            const auto kind = i == 5 ? ValueRequirement::OptionalPayload : ValueRequirement::Field;
+            const auto offset = src_text.find(i == 5 ? "value: T?;" : "val: T;");
             require(params.size() == 1 && params[0].requires_value &&
-                        !params[0].requires_value->type_argument &&
-                        params[0].requires_value->span.start == src_text.find("val: T;"),
+                        params[0].requires_value->kind == kind &&
+                        params[0].requires_value->span.start == offset,
                     "std-snapshot: lost value requirement or field location");
             require(std::ranges::any_of(out_fixups.value_requirements,
                                         [&](const auto& ref) {

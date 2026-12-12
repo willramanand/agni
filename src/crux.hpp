@@ -1352,9 +1352,21 @@ struct Function;
 // The first field that makes a generic function require a value for this slot.
 // Forwarding functions share the witness. Only its presence affects callers' keys.
 struct ValueRequirement {
+    // Encoded as one byte in the std snapshot.
+    enum Kind : uint8_t {
+        Field,
+        TypeArgument,
+        FunctionParameter,
+        TupleElement,
+        ResultError,
+        ArrayElement,
+        OptionalPayload,
+        ReferencePayload,
+        OwnerPayload
+    };
     Unit* unit;
     Span span;
-    bool type_argument;
+    Kind kind;
 };
 // A terminal member must store no result. A forwarding member must
 // satisfy the named function parameter's own requirements instead.

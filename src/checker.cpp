@@ -2378,7 +2378,33 @@ struct VoidResultUse {
         current = previous;
     }
 
-    [[noreturn]] static void fail(const Program& p, Source& source, Span span, std::string reason) {
+    static const char* explanation(ValueRequirement::Kind kind) {
+        switch (kind) {
+        case ValueRequirement::Field:
+            return "struct fields cannot have type void";
+        case ValueRequirement::TypeArgument:
+            return "a type argument must be a value type";
+        case ValueRequirement::FunctionParameter:
+            return "a function pointer parameter must be a value type";
+        case ValueRequirement::TupleElement:
+            return "tuple elements must be value types";
+        case ValueRequirement::ResultError:
+            return "a result requires a non-void error type";
+        case ValueRequirement::ArrayElement:
+            return "array elements must be value types";
+        case ValueRequirement::OptionalPayload:
+            return "optional payload must be a value type";
+        case ValueRequirement::ReferencePayload:
+            return "reference payload must be a value type";
+        case ValueRequirement::OwnerPayload:
+            return "owning pointers require a value payload";
+        }
+        return "a value type is required";
+    }
+
+    [[noreturn]] static void fail(const Program& p, Source& source, Span span,
+                                  ValueRequirement::Kind kind) {
+        std::string reason = explanation(kind);
         const auto* site = current;
         if (!site || &site->program != &p) {
             source.fail("E0102", std::move(reason), span);
@@ -4381,7 +4407,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                        : resolve_type(program, unit, written[i].type, written[i].span, locals);
         if (arg.name == "void") {
             VoidResultUse::fail(program, *unit.source, written[i].span,
-                                "a type argument must be a value type");
+                                ValueRequirement::TypeArgument);
         }
         if (!param.ref && !param.fn_signature && stores_borrow(arg)) {
             unit.source->fail("E0213",
@@ -5248,7 +5274,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                     // store with no operand. Enum payloads such as Poll<void> are separate.
                     if (resolved.name == "void") {
                         VoidResultUse::fail(program, *structure->generic_unit->source, field.span,
-                                            "struct fields cannot have type void");
+                                            ValueRequirement::Field);
                     }
                     instance.fields.push_back({field.name, std::move(resolved), field.span,
                                                field.public_symbol, field.package_only, field.doc,
@@ -5488,8 +5514,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         for (const auto& param : *type.params) {
             auto resolved = resolve_type(program, unit, param, span, locals);
             if (resolved.name == "void") {
-                unit.source->fail("E0102", "a function pointer parameter must be a value type",
-                                  span);
+                VoidResultUse::fail(program, *unit.source, span,
+                                    ValueRequirement::FunctionParameter);
             }
             params.push_back(std::move(resolved));
         }
@@ -5587,7 +5613,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             for (const auto& elem : *type.params) {
                 auto part = resolve_type(program, unit, elem, span, locals);
                 if (part.name == "void") {
-                    unit.source->fail("E0102", "tuple elements must be value types", span);
+                    VoidResultUse::fail(program, *unit.source, span,
+                                        ValueRequirement::TupleElement);
                 }
                 resolved.push_back(std::move(part));
             }
@@ -5598,7 +5625,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         auto value = resolve_type(program, unit, *type.element, span, locals);
         auto error = resolve_type(program, unit, *type.error, span, locals);
         if (error.name == "void") {
-            unit.source->fail("E0102", "a result requires a non-void error type", span);
+            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::ResultError);
         }
         auto result = Type::result(std::move(value), std::move(error));
         return result_shape(program, unit, result, span);
@@ -5606,7 +5633,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (type.form == Type::Array) {
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            unit.source->fail("E0102", "array elements must be value types", span);
+            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::ArrayElement);
         }
         // PF1.b (D1036): arrays and slices of borrowed elements (`StringView[N]`,
         // `Slice<StringView>`) are values whose loans are the join of their elements' loans;
@@ -5623,7 +5650,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (type.form == Type::Optional) {
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            unit.source->fail("E0102", "optional payload must be a value type", span);
+            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::OptionalPayload);
         }
         return Type::compose(Type::Optional, std::move(element));
     }
@@ -5666,7 +5693,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            unit.source->fail("E0102", "reference payload must be a value type", span);
+            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::ReferencePayload);
         }
         // R4b b7 (D745) + DF.3b slice 3 (D765, spec 6): a reference to any borrow-carrying
         // value (`& &T`, `&Slice<T>`, `&mut &T`, a ref struct) carries two-level loans;
@@ -5688,7 +5715,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             unit.source->fail("E0204", "owned storage cannot contain borrowed references", span);
         }
         if (element.name == "void") {
-            unit.source->fail("E0102", "owning pointers require a value payload", span);
+            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::OwnerPayload);
         }
         return Type::compose(Type::Owner, std::move(element));
     }
@@ -8056,11 +8083,29 @@ class Checker {
     std::vector<StaticAssertReq> fn_static_assert_reqs;
     std::vector<ConcreteGenericCall> concrete_generic_calls;
     std::vector<GenericCallEdge> generic_call_edges;
+    struct VoidCallback {
+        size_t slot;
+        Span use;
+        const GenericParam* bound;
+    };
     struct VoidCall {
         std::shared_ptr<const InstanceCall> call;
         Span use;
-        const GenericParam* callback;
+        std::vector<VoidCallback> callbacks;
         const Source* declaration;
+
+        const VoidCallback* callback_for(size_t slot) const {
+            const VoidCallback* match = nullptr;
+            for (const auto& callback : callbacks) {
+                if (callback.slot == slot) {
+                    if (match) {
+                        return nullptr; // Several callbacks share this result slot.
+                    }
+                    match = &callback;
+                }
+            }
+            return match;
+        }
     };
     std::vector<VoidCall> void_calls;
     ValueRequirements value_requirements;
@@ -12169,30 +12214,33 @@ class Checker {
         return call.span;
     }
     Type substitute_call_result(const Expr& call, const Function& f, const Bindings& bound) {
-        if (std::ranges::none_of(bound, [](const auto& t) { return t && t->name == "void"; })) {
+        const auto void_slots =
+            std::ranges::count_if(bound, [](const auto& t) { return t && t->name == "void"; });
+        if (void_slots == 0) {
             return substitute(f, f.result, bound);
         }
-        const GenericParam* callback = nullptr;
+        std::vector<VoidCallback> callbacks;
         for (const auto& p : f.generics) {
             if (!p.fn_signature || p.fn_signature->element->form != Type::Parameter) {
                 continue;
             }
             const auto i = parameter_index(f, *p.fn_signature->element);
             if (i && bound[*i] && bound[*i]->name == "void") {
-                if (callback) {
-                    // Several inputs could have supplied void. Blame the call, not a guess.
-                    callback = nullptr;
-                    break;
-                }
-                callback = &p;
+                callbacks.push_back({*i, callable_argument_span(call, f, p), &p});
             }
         }
-        const auto* owner = callback ? unit_owning(f, &Module::functions) : nullptr;
-        const auto at = callback ? callable_argument_span(call, f, *callback) : call.span;
-        const VoidResultUse context(program, s, at, callback, owner ? owner->source : nullptr);
+        const auto* owner = callbacks.empty() ? nullptr : unit_owning(f, &Module::functions);
+        // A failure inside result substitution has no slot identity. Only
+        // name a callback when it is the sole possible source of void.
+        const auto* callback =
+            callbacks.size() == 1 && void_slots == 1 ? &callbacks.front() : nullptr;
+        const VoidResultUse context(program, s, callback ? callback->use : call.span,
+                                    callback ? callback->bound : nullptr,
+                                    owner ? owner->source : nullptr);
         auto made = substitute(f, f.result, bound);
         if (!program.navigating && !f.builtin) {
-            void_calls.push_back({call.instance_call, at, callback, context.declaration});
+            void_calls.push_back(
+                {call.instance_call, call.span, std::move(callbacks), context.declaration});
         }
         return made;
     }
@@ -24946,15 +24994,15 @@ class Checker {
         value_requirements.publish();
         for (const auto& site : void_calls) {
             recover(s, [&] {
-                const VoidResultUse context(program, s, site.use, site.callback, site.declaration);
                 const auto& call = *site.call;
                 for (size_t i = 0; i < call.args.size(); ++i) {
                     const auto& req = call.generic->generics[i].requires_value;
                     if (req && call.args[i].name == "void") {
-                        VoidResultUse::fail(program, *req->unit->source, req->span,
-                                            req->type_argument
-                                                ? "a type argument must be a value type"
-                                                : "struct fields cannot have type void");
+                        const auto* callback = site.callback_for(i);
+                        const VoidResultUse context(program, s, callback ? callback->use : site.use,
+                                                    callback ? callback->bound : nullptr,
+                                                    site.declaration);
+                        VoidResultUse::fail(program, *req->unit->source, req->span, req->kind);
                     }
                 }
             });

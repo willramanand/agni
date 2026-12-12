@@ -920,7 +920,7 @@ struct AstWriter {
         if (g.requires_value) {
             write_unit_ref(g.requires_value->unit);
             w.span(g.requires_value->span);
-            w.b(g.requires_value->type_argument);
+            w.u8(g.requires_value->kind);
         }
         w.varu(g.bound_args.size());
         for (const auto& ba : g.bound_args) {
@@ -2714,7 +2714,12 @@ struct AstReader {
             auto unit = read_unit_ref();
             auto site = std::make_shared<ValueRequirement>();
             site->span = r.span();
-            site->type_argument = r.b();
+            const auto kind = r.u8();
+            if (kind > ValueRequirement::OwnerPayload) {
+                r.fail();
+                return;
+            }
+            site->kind = static_cast<ValueRequirement::Kind>(kind);
             if (fixups) {
                 fixups->value_requirements.push_back({site, std::move(unit)});
             } else {

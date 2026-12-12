@@ -26050,6 +26050,84 @@ fn main() { forward(fn() {}); }
         diagnostic, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
         self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx", "F", "T")
 
+    def test_nested_void_field_shapes(self):
+        # The concrete instance re-resolves the written field even if the
+        # wrapper never constructs a payload. Only particular slots need values.
+        def check(decl, body, field, reason, call="wrap(fn() {});"):
+            program = ("module main;\n" + decl + "\nfn wrap<R, F: FnOnce(): R>(f: F)" +
+                       body + "\nfn main() { " + call + " }")
+            with self.subTest(decl=decl, body=body):
+                self.accept(program.replace("fn() {}", "fn(): i32 => 1"))
+                source = self.fixture(program)
+                for action in ("check", "build"):
+                    data = self.envelope(self.invoke(action, source, "--format", "json"))
+                    self.assertEqual(data["checks"]["types"], "failed", data)
+                    diagnostic, = data["diagnostics"]
+                    self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx",
+                                                    "F", field, reason)
+
+        optional = "optional payload must be a value type"
+        packet = "struct Packet<T> { value: T?; }"
+        check(packet, " { let p = Packet<R> { value: null }; }", "value: T?;", optional)
+        check(packet, ": Packet<R> { return Packet<R> { value: null }; }", "value: T?;", optional,
+              "let p = wrap(fn() {});")
+        check("enum Packet<T> { empty, data { value: T? } }",
+              " { let p: Packet<R> = Packet.empty; }", "value", optional)
+        for shape, reason in (
+                ("T[1]", "array elements must be value types"),
+                ("(i32, T)", "tuple elements must be value types"),
+                ("fn(T)", "a function pointer parameter must be a value type"),
+                ("Result<i32, T>", "a result requires a non-void error type"),
+                ("own T", "owning pointers require a value payload"),
+                ("&T", "reference payload must be a value type"),
+                ("fn(): T?", optional)):
+            field = "value: " + shape + ";"
+            decl = ("ref " if shape == "&T" else "") + "struct Packet<T> { " + field + " }"
+            check(decl, " { let p: Packet<R>? = null; }", field, reason)
+
+        self.native("""module main;
+struct Packet<T> { value: Result<T, i32>; pair: (T*, fn(): T); }
+enum Poll<T> { empty, data { value: T } }
+fn wrap<R, F: FnOnce(): R>(f: F) {
+    let p: Packet<R>? = null;
+    let state: Poll<R> = Poll.empty;
+}
+fn main(): i32 { wrap(fn() {}); return 42; }
+""", 42)
+
+    def test_void_callback_matches_required_slot(self):
+        common = "module main;\nstruct Packet<X> { v: X?; }\nfn noop() {}\n"
+        reason = "optional payload must be a value type"
+        # Only B needs storage. A also returns void but is never stored.
+        source = self.fixture(common + """
+fn wrap<A, B, First: FnOnce(): A, Second: FnOnce(): B>(a: First, b: Second) {
+    let p: Packet<B>? = null;
+}
+fn main() { wrap(fn() {}, fn() { noop(); }); }
+""")
+        diag, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+        self._assert_void_callback_site(diag, source, "fn() { noop(); }", "main.cx", "Second",
+                                        "v: X?;", reason)
+
+        # No callback supplies X. In the last case two callbacks supply X,
+        # so the checker cannot name just one of them.
+        start = "fn wrap<X, R, F: FnOnce(): R>(f: F)"
+        call = "wrap<void, void, fn(): void>(noop)"
+        for signature, expr in (
+                (start + " { let p: Packet<X>? = null; }", call),
+                (start + ": Packet<X> { return Packet<X> { v: null }; }", call),
+                ("fn wrap<X, F: FnOnce(): X, G: FnOnce(): X>(f: F, g: G) "
+                 "{ let p: Packet<X>? = null; }", "wrap(fn() {}, fn() {})")):
+            with self.subTest(signature=signature):
+                source = self.fixture(common + signature + "\nfn main() { " + expr + "; }")
+                diag, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+                self.assertEqual(diag["code"], "E0102")
+                self.assertEqual(diag["message"],
+                                 "this call requires a value type for its result, but received `void`")
+                span = diag["primary_span"]
+                self.assertEqual(source.read_bytes()[span["start_byte"]:span["end_byte"]], expr.encode())
+                self.assertEqual([d["message"] for d in diag["related"]], [reason])
+
     def test_void_requirement_fingerprint_and_provider_edit(self):
         # The only edit is in the provider. The public wrapper and its
         # consumer both keep exactly the same source text.

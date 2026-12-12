@@ -26,24 +26,53 @@ class ValueRequirements {
         return nullptr;
     }
 
-    // A written field such as Packet<T>* re-resolves its type arguments
-    // during layout. A bare T* or a function returning T does not.
+    // make_instance re-resolves each field's written type. Match the
+    // immediate children that resolve_type_shape requires to be values.
+    // Nested types have their own rules: T*? needs the pointer to be a
+    // value, but its pointee may still be void.
     template <class Owner>
-    static void field_arguments(Function& fn, const Owner& owner, const std::vector<Type>& args,
-                                const Type& field) {
+    static void inspect_field(Function& fn, const Owner& owner, const std::vector<Type>& args,
+                              const Type& field, Span span) {
+        const auto require_value = [&](const Type& part, Span at, ValueRequirement::Kind kind) {
+            if (part.form != Type::Named || part.args) {
+                return;
+            }
+            for (size_t i = 0; i < owner.generics.size() && i < args.size(); ++i) {
+                if (part.name == owner.generics[i].name) {
+                    if (auto* p = slot(fn, args[i]); p && !p->requires_value) {
+                        p->requires_value =
+                            std::make_shared<ValueRequirement>(owner.generic_unit, at, kind);
+                    }
+                    return;
+                }
+            }
+        };
         std::vector<const Type*> work{&field};
         while (!work.empty()) {
             const auto& t = *work.back();
             work.pop_back();
             if (t.element) {
                 work.push_back(t.element.get());
+                if (t.form == Type::Optional) {
+                    require_value(*t.element, span, ValueRequirement::OptionalPayload);
+                } else if (t.form == Type::Array) {
+                    require_value(*t.element, span, ValueRequirement::ArrayElement);
+                } else if (t.reference()) {
+                    require_value(*t.element, span, ValueRequirement::ReferencePayload);
+                } else if (t.form == Type::Owner) {
+                    require_value(*t.element, span, ValueRequirement::OwnerPayload);
+                }
             }
             if (t.error) {
                 work.push_back(t.error.get());
+                require_value(*t.error, span, ValueRequirement::ResultError);
             }
             if (t.params) {
+                const auto kind = t.form == Type::Tuple ? ValueRequirement::TupleElement
+                                                        : ValueRequirement::FunctionParameter;
                 for (const auto& p : *t.params) {
                     work.push_back(&p);
+                    require_value(p, span, kind);
                 }
             }
             if (!t.args) {
@@ -54,17 +83,7 @@ class ValueRequirements {
                     continue;
                 }
                 work.push_back(&arg.type);
-                if (arg.type.form != Type::Named || arg.type.args) {
-                    continue;
-                }
-                for (size_t i = 0; i < owner.generics.size() && i < args.size(); ++i) {
-                    if (arg.type.name == owner.generics[i].name) {
-                        if (auto* p = slot(fn, args[i]); p && !p->requires_value) {
-                            p->requires_value = std::make_shared<ValueRequirement>(
-                                owner.generic_unit, arg.span, true);
-                        }
-                    }
-                }
+                require_value(arg.type, arg.span, ValueRequirement::TypeArgument);
             }
         }
     }
@@ -129,13 +148,14 @@ class ValueRequirements {
                     if (owner && owner->generic_unit && !owner->closure && !owner->async_fn) {
                         if (auto* p = slot(fn, field.type); p && !p->requires_value) {
                             p->requires_value = std::make_shared<ValueRequirement>(
-                                owner->generic_unit, field.span, false);
+                                owner->generic_unit, field.span, ValueRequirement::Field);
                         }
                     }
                 }
                 if (owner && owner->generic_unit) {
-                    for (const auto& field : owner->written_fields) {
-                        field_arguments(fn, *owner, instance.instance_args, field);
+                    for (size_t i = 0; i < owner->written_fields.size(); ++i) {
+                        inspect_field(fn, *owner, instance.instance_args, owner->written_fields[i],
+                                      owner->fields[i].span);
                     }
                 }
             } else if (const auto en = program.enumerations->find(t.name);
@@ -150,9 +170,11 @@ class ValueRequirements {
                     }
                 }
                 if (const auto* owner = instance.instance_of; owner && owner->generic_unit) {
-                    for (const auto& fields : owner->written_fields) {
-                        for (const auto& field : fields) {
-                            field_arguments(fn, *owner, instance.instance_args, field);
+                    for (size_t v = 0; v < owner->written_fields.size(); ++v) {
+                        const auto& fields = owner->written_fields[v];
+                        for (size_t i = 0; i < fields.size(); ++i) {
+                            inspect_field(fn, *owner, instance.instance_args, fields[i],
+                                          owner->variants[v].fields[i].span);
                         }
                     }
                 }

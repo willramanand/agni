@@ -25,6 +25,14 @@ struct field whose type is the parameter requires a value. A pointer to
 the parameter, a function returning it, an unused type argument and an
 enum success payload impose no such requirement.
 
+Instantiating a struct or enum resolves the type of each field again.
+An optional, array, reference or owning pointer needs a value as its
+payload. Tuple elements, function parameters and the error side of a
+result also need values. Check each position separately. For example,
+`T*?` remains valid for `void` because the optional stores a pointer.
+The direct check and the wrapper check share the reason for each
+rejection.
+
 Check nested type arguments even when their enclosing type has no
 fields. Constructing `Tag<Handle<R>>` also constructs `Handle<R>`.
 Constructing `Tag<R>` alone never creates a handle. A field declaration
@@ -36,12 +44,14 @@ the callee's parameter back to callers. Each slot becomes restricted at
 most once, even in a recursive call cycle. Resolve ties in declaration
 order. A wrapper inherits the originating field's location. Check
 concrete calls that bind `void` against these requirements, including
-when rechecking an edited function.
+when rechecking an edited function. Identify the callback through its
+result parameter. If several callbacks share that parameter, or none
+produces it, report the call as a whole.
 
 Publish the required slots in the module interface before the next
 importer's summary lookup. The location stays out of the fingerprint
 so whitespace edits preserve it. Snapshot version 12 stores the field
-location with a reference to its defining unit. The reader rejects
+location, its reason and a reference to its defining unit. The reader rejects
 older snapshots. Callers read the published restriction without
 inspecting a provider's body or instantiating a generic function.
 
