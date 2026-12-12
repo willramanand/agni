@@ -11597,6 +11597,44 @@ fn Ticket.finish(self: Ticket) {}
             self.reject(head + "fn bad(x: &R, y: &R): &R from x { return y; } fn main() {}\n",
                         "E0204", env=env)
 
+    def test_return_shared_ref_instances(self):
+        # Copy alone does not prove that a shared reference is free of mutable
+        # loans. This requirement reaches a call inside a generic void wrapper.
+        head = ("module main;\nref struct M { a: &mut i32; }\n"
+                "ref struct S<ref T: Copy> { x: T; }\n"
+                "ref enum N<ref T: Copy> { one { x: T }, }\n"
+                "fn keep<ref T: Copy>(s: &S<T>): &S<T> { return s; }\n"
+                "fn keep_node<ref T: Copy>(n: &N<T>): &N<T> { return n; }\n"
+                "fn wrap<ref T: Copy>(n: &N<T>) { let t = keep_node(n); }\n"
+                "fn forward<ref T: Copy>(n: &N<T>) { wrap(n); }\n")
+        main = ("fn main() { var a: i32 = 42; let m = M { a: &mut a }; "
+                "let n = N<&M>.one { x: &m }; ")
+        good = head + ("fn main(): i32 { let a: i32 = 42; let r = S<&i32> { x: &a }; "
+                       "let n = N<&i32>.one { x: &a }; forward(&n); return *keep(&r).x; }\n")
+        phantom = head + (
+            "ref struct P<ref T: Copy> { v: &i32; }\n"
+            "fn pass<ref T: Copy>(p: &P<T>): &P<T> { return p; }\n"
+            "fn main(): i32 { let a: i32 = 42; let p = P<&M> { v: &a }; return *pass(&p).v; }\n")
+        for mode in ("0", "1"):
+            with self.subTest(recheck=mode), mock.patch.dict(
+                    os.environ, CRUX_INTERNAL_RECHECK_INSTANCES=mode):
+                self.native(good, exit_code=42)
+                self.native(phantom, exit_code=42)
+                for stmt in ("let s = S<&M> { x: &m }; let t = keep(&s);",
+                             "let t = keep_node(&n);", "let t = *keep_node(&n);",
+                             "wrap(&n);", "forward(&n);"):
+                    with self.subTest(statement=stmt):
+                        self.reject(head + main + stmt + " }\n", "E0902", "unsupported")
+        root = Path(tempfile.mkdtemp(dir=RUN, prefix="returned_record_"))
+        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
+               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0"}
+        imported = "module main;\nimport std::memory::AllocRef;\n"
+        self.snapshot_cold_warm_off(root, env, good.replace("module main;", imported), 1)
+        bad = head.replace("module main;", imported) + main + "forward(&n); }\n"
+        for setting in ("on", "off"):
+            with self.subTest(snapshot=setting):
+                self.reject(bad, "E0902", "unsupported", env={**env, "CLYNX_STD_SNAPSHOT": setting})
+
     def test_return_shared_ref_arena(self):
         # s26 without the separate &mut to & coercion proposal. Keep the original
         # scenario as an independent negative control for that conversion.

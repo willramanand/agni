@@ -128,8 +128,17 @@ result type while the value itself stores no result.
 
 Editor root checks reuse these requirements on imported declarations.
 Editing a generic provider invalidates its dependent checks. Standard
-library snapshot version 10 stores the direct requirement, projected
-members and references to forwarding targets. Older snapshots are rejected.
+library snapshot version 11 stores the direct requirement, projected
+members, references to forwarding targets and shared borrow requirements.
+The version changes the cache key. The reader rejects older snapshots.
+
+The same call graph checks generic functions returning a shared reference
+to a borrowed record. A copyable argument such as `&M` can still point to
+a record that carries a mutable loan. Follow fields and enum payloads,
+including through references, and require only the parameters stored there
+to carry shared loans. A phantom parameter imposes no restriction. A
+wrapper that calls such a function inherits the restriction even when it
+returns nothing. Unknown projections and concrete mutable loans report E0902.
 
 ## Verification
 

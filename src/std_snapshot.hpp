@@ -41,7 +41,8 @@ inline constexpr char std_snapshot_magic[8] = {'C', 'X', 'M', 'D', '0', '1', '\0
 // 8: sealed interface annotations (LC2)
 // 9: inferred result-free requirements on generic function parameters
 // 10: separate result-free requirements on associated types
-inline constexpr uint32_t std_snapshot_version = 10;
+// 11: shared-only borrow requirements on generic function parameters
+inline constexpr uint32_t std_snapshot_version = 11;
 inline constexpr size_t std_snapshot_header_bytes = 48; // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t std_snapshot_max_bytes = size_t{64} << 20; // 64 MiB
 inline constexpr size_t std_snapshot_max_units = 4096;

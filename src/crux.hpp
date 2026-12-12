@@ -1397,6 +1397,8 @@ struct GenericParam {
     // Inferred by ownership checking for a generic function. The body can
     // abandon a value of this parameter without handling its results.
     bool requires_result_free = false;
+    // Substitution must keep the referent of a returned shared record free of mutable loans.
+    bool requires_shared_borrows = false;
     // A projection such as I.Item can carry a result independently of I.
     // Store only inferred requirements, including unbounded associated types.
     std::vector<ResultMember> result_members = {};

@@ -3154,6 +3154,7 @@ class BorrowChecker {
         std::vector<std::pair<Projection, Type::Form>> paths;
         borrow_paths(type, {}, paths);
         std::vector<Reference> result;
+        result.reserve(paths.size());
         for (auto& path : paths) {
             result.push_back({reference.loan, reference.permits, std::move(path.first)});
         }
@@ -7209,7 +7210,8 @@ class BorrowChecker {
                                 slot->second = -1;
                             }
                         }
-                        if (e.type.form == Type::SharedReference && e.type.element->ref_struct() &&
+                        if (e.type.form == Type::SharedReference &&
+                            e.type.element->form == Type::Named && e.type.element->ref_struct() &&
                             !e.type.element->contains_mutable_borrow() && !e.carried_view) {
                             loans.at(static_cast<size_t>(output.loan)).shared_record = true;
                         }
@@ -8736,7 +8738,7 @@ class BorrowChecker {
         } scope_mask(engine == Engine::sparse);
         try {
             analyse();
-            generic_results.publish();
+            generic_results.publish(source);
         } catch (const WorkBudgetExceeded&) {
             source.fail("E0002",
                         "borrow analysis of '" + function.name + "' exceeds its work budget (" +

@@ -163,6 +163,40 @@ class Storage {
             visit(declarations[i]);
         }
     }
+    // Unlike a result obligation, a mutable loan matters even behind a shared
+    // reference. Follow actual fields and skip phantom arguments.
+    template <typename Visit> bool borrowed(const Type& type, Visit visit) const {
+        std::vector<const Type*> work{&type};
+        std::unordered_set<std::string_view> seen;
+        while (!work.empty()) {
+            const Type& t = *work.back();
+            work.pop_back();
+            charge(1);
+            if (!t.contains_borrow()) {
+                continue;
+            }
+            if (t.form == Type::Parameter) {
+                const auto& found = slots(t);
+                if (found.empty()) {
+                    return false;
+                }
+                for (size_t index : found) {
+                    if (!declarations[index].member.empty()) {
+                        return false;
+                    }
+                    visit(*declarations[index].owner);
+                }
+            } else if (open_named(t) && seen.insert(t.name.str()).second) {
+                fields(t, work);
+            } else if (t.element) {
+                work.push_back(t.element.get());
+                if (t.error) {
+                    work.push_back(t.error.get());
+                }
+            }
+        }
+        return true;
+    }
 };
 
 // Publish only complete ownership walks, never a partial sparse attempt.
@@ -303,6 +337,8 @@ class Body : private Storage {
             storage(arg);
             // An empty reader can return a result from I.Item.
             if (may_store_result(arg) ||
+                (params[i].ref && arg.contains_borrow() &&
+                 (!function.generics.empty() || arg.contains_mutable_borrow())) ||
                 std::ranges::any_of(params[i].interfaces, [](const auto& bound) {
                     return bound.second && !bound.second->types.empty();
                 })) {
@@ -312,13 +348,26 @@ class Body : private Storage {
             }
         }
     }
-    void publish() {
+    void publish(Source& source) {
         if (!output) {
             return;
         }
         for (auto& p : function.generics) {
             p.requires_result_free = false;
+            p.requires_shared_borrows = false;
             p.result_members.clear();
+        }
+        const auto& result = function.result;
+        if (!function.generics.empty() && result.form == Type::SharedReference &&
+            result.element->form == Type::Named && result.element->ref_struct() &&
+            !function.carried_view) {
+            if (!borrowed(*result.element,
+                          [](GenericParam& param) { param.requires_shared_borrows = true; })) {
+                source.fail("E0902",
+                            "cannot prove that a field carries only shared borrows "
+                            "in a returned reference",
+                            function.span);
+            }
         }
         for (size_t i = 0; i < required.size(); ++i) {
             if (required[i]) {
@@ -509,6 +558,37 @@ inline void validate(Program& program, const std::vector<Edges>& units, void (*c
         }
     }
     std::unordered_map<Function*, Storage> bindings;
+    // A wrapper need not return the reference itself. Propagate shared-only
+    // requirements along call edges until every caller, including cycles, settles.
+    std::deque<const Use*> shared;
+    std::unordered_set<const Edge*> invalid_borrows;
+    for (const auto& use : uses) {
+        if (use.owner().requires_shared_borrows) {
+            shared.push_back(&use);
+        }
+    }
+    while (!shared.empty()) {
+        const auto* use = shared.front();
+        shared.pop_front();
+        charge(1);
+        const auto* edge = use->root;
+        if (use->argument.contains_mutable_borrow()) {
+            invalid_borrows.insert(edge);
+            continue;
+        }
+        auto& storage =
+            bindings.try_emplace(edge->caller, program, *edge->caller, true, charge).first->second;
+        const bool known = storage.borrowed(use->argument, [&](GenericParam& param) {
+            if (!std::exchange(param.requires_shared_borrows, true)) {
+                const auto& incoming = callers[&param];
+                charge(incoming.size());
+                shared.insert(shared.end(), incoming.begin(), incoming.end());
+            }
+        });
+        if (!known) {
+            invalid_borrows.insert(edge);
+        }
+    }
     std::unordered_map<const Edge*, std::pair<std::string, Type>> failures;
     std::unordered_set<const Edge*> excessive;
     std::unordered_set<const Edge*> unresolved;
@@ -603,6 +683,17 @@ inline void validate(Program& program, const std::vector<Edges>& units, void (*c
         auto& source = *program.units[u]->source;
         const Expr* last = nullptr;
         for (const auto& edge : units[u]) {
+            if (edge.call != last && invalid_borrows.contains(&edge)) {
+                last = edge.call;
+                recover(source, [&] {
+                    source.fail("E0902",
+                                "a returned shared reference to a ref struct or ref enum "
+                                "requires only shared borrows in '" +
+                                    edge.callee->name + "'",
+                                edge.call->span);
+                });
+                continue;
+            }
             const auto failure = failures.find(&edge);
             if (edge.call == last || (failure == failures.end() && !excessive.contains(&edge) &&
                                       !unresolved.contains(&edge))) {
