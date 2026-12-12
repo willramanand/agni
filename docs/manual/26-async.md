@@ -309,13 +309,180 @@ E0301 on an overwrite or unhandled exit.
 A program with an `async fn` imports `std::task` (its operations implement `task::Operation`;
 E0901 otherwise). An `async fn` may be generic (`async fn run<B: Backend>(dev: &B.Device)`): each
 instance has its own operation type, and its body may await generic operations (`FenceWait<B>`)
-or other generic `async fn`s. Not yet (E0901): a generic `gen fn`, an `async fn main` (write `fn main()` that runs an executor),
-an `async fn` returning a borrow, recursive `async fn`s, and an `await` inside `&&`/`||`, a
-`match` guard, a loop condition, a `defer` or after a call in the same expression (bind it with
-`let` first). The arms of an `if`, `if let PATTERN` or `match` expression may await
-(`let n = if fresh { await load(k) } else { cached };`, `match k { 0 => await load(0), _ => 1, }`):
-the await runs only on its arm's path. A `match` (statement or expression) whose arms await needs
-a place scrutinee or one that owns no resource.
+or other generic `async fn`s.
+
+## Where an operation can suspend
+
+The arms of an `if`, `if let` or `match` expression can await. Only the
+selected arm suspends. A `match` whose arms await needs a place as its
+input or a value that owns no resource. Use an explicit branch for a
+conditional await and name intermediate results to preserve evaluation order.
+
+```crux run expect-exit=42
+module manual::await_branch;
+
+import std::task;
+
+async fn one(): i32 { return 1; }
+fn first(): i32 { return 41; }
+
+async fn answer(add: bool): i32 {
+    let base = first();
+    let extra = if add { await one() } else { 0 };
+    return base + extra;
+}
+
+fn main(): i32 { return task::block_on(answer(true)); }
+```
+
+### Function signatures and recursion
+
+**Not yet (E0901)** A `gen fn` cannot declare a type parameter.
+
+```crux expect-error=E0901
+module manual::generator_param;
+
+import std::task;
+
+gen fn values<T>(x: T): u32 { yield 1; }
+
+fn main() {}
+```
+
+**Not yet (E0901)** The entry point cannot be an `async fn`. Run the executor from a plain `fn main()`.
+
+```crux expect-error=E0901
+module manual::async_entry;
+
+import std::task;
+
+async fn main() {}
+```
+
+**Not yet (E0901)** An `async fn` cannot return a borrow. Return an owned value.
+
+```crux expect-error=E0901
+module manual::return_loan;
+
+import std::task;
+
+async fn read(x: &i32): &i32 { return x; }
+
+fn main() {}
+```
+
+**Not yet (E0901)** An async function cannot await itself recursively.
+
+```crux expect-error=E0901
+module manual::recursive_await;
+
+import std::task;
+
+async fn count(n: i32): i32 {
+    if (n == 0) { return 0; }
+    return await count(n - 1);
+}
+
+fn main() {}
+```
+
+### Expressions and statements
+
+**Not yet (E0901)** The right operand of `&&` cannot contain an `await`.
+
+```crux expect-error=E0901
+module manual::and_await;
+
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+async fn test(b: bool): bool { return b && await one() == 1; }
+
+fn main() {}
+```
+
+**Not yet (E0901)** The right operand of `||` cannot contain an `await`.
+
+```crux expect-error=E0901
+module manual::or_await;
+
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+async fn test(b: bool): bool { return b || await one() == 1; }
+
+fn main() {}
+```
+
+**Not yet (E0901)** A match guard cannot suspend.
+
+```crux expect-error=E0901
+module manual::guard_await;
+
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+async fn guarded(x: i32): i32 {
+    return match x { 1 if await one() == 1 => 42, _ => 0, };
+}
+
+fn main() {}
+```
+
+**Not yet (E0901)** A loop condition cannot suspend.
+
+```crux expect-error=E0901
+module manual::loop_await;
+
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+async fn poll(): i32 {
+    while (await one() == 0) {}
+    return 0;
+}
+
+fn main() {}
+```
+
+**Not yet (E0901)** A `defer` cannot contain an `await`.
+
+```crux expect-error=E0901
+module manual::defer_await;
+
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+fn log(n: i32) {}
+
+async fn finish(): i32 {
+    defer log(await one());
+    return 0;
+}
+
+fn main() {}
+```
+
+**Not yet (E0901)** An `await` cannot follow a call in the same expression.
+
+```crux expect-error=E0901
+module manual::call_await;
+
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+fn first(): i32 { return 41; }
+
+async fn answer(): i32 { return first() + await one(); }
+
+fn main() {}
+```
 
 ## Cancel and deadlines: `std::context`
 
