@@ -7502,6 +7502,35 @@ void reject_linear_arrays(const Program& program, Source& source, const Type& ty
         reject_linear_arrays(program, source, *type.error, span);
     }
 }
+// A result belongs at its handling site, never in an indexed slot (D-DF8).
+void check_array_result(const Program& program, Source& source, const Type& type, Span span) {
+    if (!program.type_facts) {
+        program.type_facts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
+    }
+    TypeFacts ephemeral;
+    if (type_facts(program, *type.element, ephemeral).contains_result) {
+        source.fail("E0301",
+                    "an array element cannot hold a result: handle each result where it "
+                    "is made",
+                    span);
+    }
+}
+
+// Signature instances already have layouts. Check just the Result rule
+// on their substituted fields, following the same wrappers as storage
+// validation. Each nominal record is visited separately, never through
+// a recursive owner.
+void check_field_arrays(const Program& program, Source& source, const Type& type, Span span) {
+    for (const Type* part = &type; part; part = part->element.get()) {
+        if (part->form == Type::Array) {
+            check_array_result(program, source, *part, span);
+        }
+        if (part->error) {
+            check_field_arrays(program, source, *part->error, span);
+        }
+    }
+}
+
 // Trait-dependent array checks run once nominal traits are settled.
 // Memoized per distinct type: a type that passed once is not walked again.
 void validate_array_storage(const Program& program, Source& source, const Type& type, Span span) {
@@ -7523,16 +7552,7 @@ void validate_array_storage(const Program& program, Source& source, const Type& 
         return;
     }
     if (type.form == Type::Array) {
-        // DF.1a: noncopyable / destructor elements are stored (dropped in reverse index
-        // order). A result-bearing element is a rule, not a limitation: each result is handled
-        // where it is made, never parked in an indexed slot (D-DF8).
-        TypeFacts elem_ephemeral;
-        if (type_facts(program, *type.element, elem_ephemeral).contains_result) {
-            source.fail("E0301",
-                        "an array element cannot hold a result: handle each result where it "
-                        "is made",
-                        span);
-        }
+        check_array_result(program, source, type, span);
     }
     if (type.element) {
         validate_array_storage(program, source, *type.element, span);
@@ -32521,6 +32541,40 @@ class Phases {
             instance(made);
         }
     }
+    void check_instance_arrays() {
+        const auto check = [&](const auto& instance) {
+            if (instance->type.traits->parametric ||
+                !program.nominal_layouts->contains(instance->type.name.str())) {
+                return;
+            }
+            auto& source = *(instance->instance_of ? instance->instance_of->generic_unit
+                                                   : instance->generic_unit)
+                                ->source;
+            const auto fields = [&](const auto& list) {
+                for (const auto& field : list) {
+                    check_field_arrays(program, source, field.type, field.span);
+                }
+            };
+            each(source, *instance, [&] {
+                if constexpr (requires { instance->fields; }) {
+                    fields(instance->fields);
+                } else {
+                    for (const auto& variant : instance->variants) {
+                        fields(variant.fields);
+                    }
+                }
+            });
+        };
+        for (const auto& instance : program.structure_instances) {
+            check(instance);
+        }
+        for (const auto& instance : program.enumeration_instances) {
+            check(instance);
+        }
+        for (const auto& tuple : program.tuple_structures) {
+            check(tuple);
+        }
+    }
     // Nominal traits are shared by every resolved use, including forward signatures.
     void traits() {
         CapabilityGraph graph;
@@ -32554,6 +32608,7 @@ class Phases {
         for (const auto& check : copies) {
             recover(*check.unit->source, [&] { recheck_copy(program, check); });
         }
+        check_instance_arrays();
         // H3.2a (spec section 15 rule 2): packed fields are cleanup-free (dropping one would
         // need a reference to an under-aligned place).
         for (size_t index : units_in_index_order()) {

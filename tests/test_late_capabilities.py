@@ -135,6 +135,41 @@ class LateCapabilities(unittest.TestCase):
         for first in ("A", "B"):
             self.check(source(b="struct B<T> { back: A<T>*; }", first=first))
 
+    def test_concrete_signature_arrays(self):
+        for declaration, site in (
+                ("struct Bag<T> { items: T[1]; }", "items: T[1];"),
+                ("struct Bag<T> { items: T[1]?; }", "items: T[1]?;"),
+                ("struct Bag<T> { items: (T[1], u8); }", "items: (T[1], u8);"),
+                ("enum Bag<T> { full { items: T[1] }, empty }", "items")):
+            with self.subTest(declaration=declaration):
+                prefix = "module main; enum Err { bad } " + declaration
+                bag = "Bag<Result<u8, Err>>"
+                body = prefix + f" fn main() {{ let a: {bag}? = null; }}"
+                early = prefix + f" fn early(a: &{bag}) {{}} fn main() {{}}"
+                expected = self.check_site(body, "E0301", "array element", site)
+                actual = self.check_site(early, "E0301", "array element", site, workers=3)
+                self.assertEqual(actual, expected)
+                self.check(early.replace("Result<u8, Err>", "u8"))
+                self.check(early.replace("T[1]", "T*[1]"))
+
+    def test_signature_array_behind_owner(self):
+        # The element is a sibling with a provisional Result bit. Its
+        # declaration can come before or after the recursive owner.
+        a = "struct A<T> { next: own B<T>?; table: own Bag<T>?; v: T; }"
+        site = "items: B<T>[1];"
+        bag = f"struct Bag<T> {{ {site} }}"
+        daemon = dict(CLYNX_DAEMON="1", CLYNX_DAEMON_ID="array-" + uuid.uuid4().hex)
+        self.addCleanup(self.invoke, "--daemon-stop", **daemon)
+        for order in ((a, B, bag), (bag, B, a)):
+            prefix = "\n".join(("module main;", "enum Err { bad }", *order))
+            for first in ("A", "B"):
+                with self.subTest(order=order, first=first):
+                    ty = f"{first}<Result<u8, Err>>"
+                    text = prefix + f"\nfn early(x: &{ty}) {{}} fn main() {{ let a: {ty}? = null; }}"
+                    self.check_site(text, "E0301", "array element", site, **daemon)
+                    self.check(text.replace("back: A<T>", "back: A<T>*"), **daemon)
+                    self.check_site(text, "E0301", "array element", site, **daemon)
+
     def test_late_obligations(self):
         for signature in (False, True):
             with self.subTest(signature=signature):

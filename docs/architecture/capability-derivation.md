@@ -213,8 +213,27 @@ report the first failing Copy bound at a use. The normal field explanation
 reads the completed declaration. Root and body retries clear pending
 obligations. Navigation only looks up existing instances.
 
-The signature validator still needs to check concrete arrays in nested
-generic fields. A Result can become visible only after substitution.
+## Array elements in signature instances
+
+A template field such as `items: T[1]` can acquire a Result through T
+when the checker forms a concrete instance. At `9c77fe177`, forming it
+in a body ran the deferred storage check. Forming the same type in a
+signature could bypass E0301. The declaration held a parameter and the
+signature's outer nominal type hid the array.
+
+After signature traits settle, the checker visits the substituted fields
+of concrete, laid-out struct, enum and tuple instances. It checks the same
+array element rule used for a body. A field can contain an optional or
+other wrapper around the array. Each nominal record is checked separately,
+so a recursive owner cannot cause an infinite field walk. A pointer
+element still stores a pointer even when its target holds a Result.
+
+The diagnostic uses the original field source and span. Repeated uses of
+one specialization share the check. The `late-capabilities` CTest compares
+the original order-sensitive cases with their direct controls. It covers
+the first failed Copy parameter, a dependency's source, nested arrays,
+both declaration orders and edits that change the verdict and then
+restore it.
 
 ## Acceptance checks
 
