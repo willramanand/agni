@@ -6045,6 +6045,51 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                         self.assertEqual(request(point),[])
                     self.assertEqual(client.stop(),0)
 
+    def test_code_action_no_message_predicates(self):
+        code=(Path(__file__).resolve().parents[1]/'src/lsp/features_actions.cpp').read_text(encoding='utf-8')
+        self.assertNotRegex(code,r'(?:\.|->)\s*message\b|parse_expected_found|split_result_type')
+
+    def test_reviewed_mismatch_actions_use_current_snapshot(self):
+        for utf8,versioned in [(False,True),(True,False)]:
+            for body,value,choices in [
+                ('fn f():i32 fails i32 { /* 😀 */ return 123; }','123',
+                 [("Wrap in 'ok(...)'","ok(",")"),("Wrap in 'err(...)'","err(",")")]),
+                ('fn f():i8 fails u8 { /* 😀 */ return 150; }','150',[("Wrap in 'err(...)'","err(",")")]),
+                ('fn f(n:i64):i32 { /* 😀 */ return n; }','n',[("Convert to i32 with 'as'",""," as i32")]),
+                ('fn f() { /* 😀 */ var a:i32[2]=[1,2];let v:&mut i32=a[1]; }','a[1]',
+                 [("Borrow mutably with '&mut'","&mut ","")]),
+            ]:
+                with self.subTest(body=body,utf8=utf8):
+                    text='module main;\r\nfn main(){}\r\n'+body+'\r\n'
+                    main=self.write('mismatch/main.cx','module main; fn main(){}')
+                    client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned)
+                    client.open(main,text,7)
+                    diagnostic,=errors(client.diagnostics(main,7))
+                    self.assertEqual(diagnostic['code'],'E0102')
+                    i=text.rindex(value)
+                    start,end=position(text,i,utf8),position(text,i+len(value),utf8)
+                    def actions(diagnostics):
+                        return client.result('textDocument/codeAction',{'textDocument':{'uri':uri(main)},
+                            'range':{'start':start,'end':start},'context':{'diagnostics':diagnostics}})
+                    diagnostic.update(message='unrelated text',data={'replacement':'wrong'})
+                    offered=actions([])
+                    self.assertEqual(offered,actions([diagnostic]))
+                    self.assertEqual([a['title'] for a in offered],[t for t,_,_ in choices])
+                    for version,(action,(_,prefix,suffix)) in enumerate(zip(offered,choices),8):
+                        self.assertFalse(action.get('isPreferred',False))
+                        if versioned:
+                            change,=action['edit']['documentChanges']
+                            self.assertEqual(change['textDocument'],{'uri':uri(main),'version':7})
+                            edits=change['edits']
+                        else:
+                            edits=action['edit']['changes'][uri(main)]
+                        self.assertEqual(edits,[{'range':{'start':pos,'end':pos},'newText':v}
+                                                for pos,v in [(start,prefix),(end,suffix)] if v])
+                        fixed=text[:i]+prefix+value+suffix+text[i+len(value):]
+                        self.assertEqual(self.recheck(client,main,fixed,version),[])
+                        self.assertEqual(actions([diagnostic]),[])
+                    self.assertEqual(client.stop(),0)
+
     def test_code_action_wrap_result_ok_err(self):
         # E0102 Result mismatch: wrap T in ok(...) or E in err(...); unrelated mismatches
         # and numeric `as` casts do not offer ok/err.

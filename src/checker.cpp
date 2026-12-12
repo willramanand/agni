@@ -8477,7 +8477,11 @@ class Checker {
     // SO.2 slice 2 (W0921): the argument / returned value being checked against a fixed type
     // (non-generic parameter, function result). Only there is a written widening `as` redundant:
     // a generic parameter infers from the cast, an arithmetic operand computes in its type.
-    const Expr* cast_site = nullptr;
+    struct ConversionSite {
+        const Expr* value = nullptr;
+        const E* slot = nullptr;          // stays valid when expand_name replaces the node
+        const Function* callee = nullptr; // null on a return
+    } cast_site;
     // `scopes` index where the current body's own scopes start (below it: module constants).
     size_t scope_floor = 1;
     // Nesting of `unsafe { }` blocks around the statement being checked (D556).
@@ -10557,13 +10561,13 @@ class Checker {
     // checked binds first, anything else is checked alone (`2` -> i32) and coerced after.
     // `checked` marks the args already checked. Templates with const params need args.
     // `Opt.some { .. }` naming a generic enum template bare (no `Opt<u8>.some`).
-    bool bare_generic_variant(const Expr& e) {
+    const Enumeration* bare_generic_variant(const Expr& e) {
         const auto dot = e.text.find_last_of('.');
         if (dot == std::string::npos || dot == 0 || (e.type_args && e.type_args_on_type)) {
-            return false;
+            return nullptr;
         }
         Module* owner = nullptr;
-        return find_template(program, unit, e.text.substr(0, dot), &owner).second != nullptr;
+        return find_template(program, unit, e.text.substr(0, dot), &owner).second;
     }
     std::optional<Type> infer_literal(E& e, const std::optional<Type>& expected,
                                       std::vector<bool>& checked) {
@@ -15363,8 +15367,234 @@ class Checker {
         return from.integer() && to.integer() && from.bits() < to.bits() &&
                (from.signed_int() == to.signed_int() || to.signed_int());
     }
+    // This diagnostic precedes payload checking. Inspect literals and existing
+    // bindings without invoking expression() or committing another diagnostic.
+    bool field_may_match(const Expr& value, const Type& field) const {
+        if (value.kind == Expr::Null) {
+            return field.form == Type::Optional;
+        }
+        const Type* target = &field;
+        while (target->form == Type::Optional) {
+            target = target->element.get();
+        }
+        const auto& expected = *target;
+        const bool negative = value.kind == Expr::Unary && value.text == "-";
+        const auto& number = negative ? *value.args[0] : value;
+        if (number.kind == Expr::Integer) {
+            switch (number.literal) {
+            case Expr::Literal::Number:
+                return expected.floating() ||
+                       (expected.integer() &&
+                        integer_value(number, expected, negative, nullptr).has_value());
+            case Expr::Literal::Text:
+                return expected.string_view();
+            case Expr::Literal::Char:
+                return expected.character();
+            case Expr::Literal::Byte:
+                return expected.name == "u8" || widens(Type{"u8"}, expected);
+            default:
+                return false;
+            }
+        }
+        if (number.kind == Expr::Float) {
+            return expected.floating();
+        }
+        if (value.kind == Expr::Boolean) {
+            return expected.name == "bool";
+        }
+        const auto accepts = [&](const Type& actual) {
+            return actual == field || actual == expected || widens(actual, expected);
+        };
+        if (value.kind == Expr::Call && !local_root(value.text)) {
+            const auto fn = functions.find(value.text);
+            return fn != functions.end() && fn->second->generics.empty() &&
+                   accepts(fn->second->result);
+        }
+        if (value.kind == Expr::Name) {
+            for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
+                if (const auto found = it->find(value.text); found != it->end()) {
+                    const auto& actual = found->second.type;
+                    return actual.copyable() && accepts(actual);
+                }
+            }
+        }
+        return false; // a speculative check could change inference or issue another error
+    }
+    // A qualified constructor has already resolved through its module or alias.
+    // Only a contextual .tag can acquire different identities in the two arms.
+    bool variant_payload(const Expr& e, const Type& arm, const Enumeration* declared) const {
+        if (arm.form != Type::Named) {
+            return false;
+        }
+        const auto found = program.enumerations->find(arm.name);
+        if (found == program.enumerations->end()) {
+            return false;
+        }
+        const auto* candidate = found->second;
+        if (!e.text.starts_with('.') &&
+            (!declared || (declared != candidate && declared != candidate->instance_of))) {
+            return false;
+        }
+        const auto name = e.text.substr(e.text.find_last_of('.') + 1);
+        const auto tag = std::ranges::find(candidate->variants, name, &Variant::name);
+        if (tag == candidate->variants.end() || tag->inactive ||
+            tag->fields.size() != e.field_names.size()) {
+            return false;
+        }
+        std::set<std::string_view> seen;
+        for (size_t i = 0; i < e.field_names.size(); ++i) {
+            const auto& field = e.field_names[i];
+            const auto it = std::ranges::find(tag->fields, field, &Field::name);
+            if (!seen.insert(field).second || it == tag->fields.end() ||
+                (!it->public_symbol && candidate->module_name != module.name) ||
+                !field_may_match(*e.args[i], it->type)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    static bool matches_payload(const Expr& e, const Type& arm) {
+        // A bare literal took the default i32 because Result itself is not
+        // numeric. Check its actual value, including the sign, for each arm.
+        const auto literal = [](const Expr& value) {
+            return value.kind == Expr::Integer && value.literal == Expr::Literal::Number;
+        };
+        if (arm.integer() && e.constant &&
+            (literal(e) || (e.kind == Expr::Unary && e.text == "-" && literal(*e.args[0])))) {
+            return *e.constant >= minimum(arm) && *e.constant <= maximum(arm);
+        }
+        return arm.name != "void" && (e.type == arm || widens(e.type, arm));
+    }
+    static bool cast_fits(const Expr& e, const Type& target) {
+        if (e.constant) {
+            const auto n = *e.constant;
+            if (target.integer()) {
+                return n >= minimum(target) && n <= maximum(target);
+            }
+            if (target.half()) {
+                return !std::isinf(integer_to_floating(n, target));
+            }
+            return target.name != "f32" ||
+                   (n < f32_overflow_integer() && n > -f32_overflow_integer());
+        }
+        if (e.floating_constant) {
+            const auto n = *e.floating_constant;
+            if (target.integer()) {
+                return floating_in_integer_range(n, target);
+            }
+            return target.name == "f64" || !std::isfinite(n) ||
+                   std::abs(n) <= half_max(target).value_or(std::numeric_limits<float>::max());
+        }
+        return true;
+    }
+    // The checker can diagnose just an operand, e.g. the x in -x or x+1.
+    // Never attach a conversion to that operand in place of the whole RHS.
+    bool whole_conversion(Span span) const {
+        constexpr std::string_view space = " \t\r\n";
+        const std::string_view text = s.text;
+        const auto before = text.substr(0, span.start).find_last_not_of(space);
+        const auto after = text.find_first_not_of(space, span.end);
+        if (before == text.npos || after == text.npos ||
+            std::string_view(";,)]}").find(text[after]) == text.npos) {
+            return false;
+        }
+        if (text[before] == '=') {
+            return before == 0 ||
+                   std::string_view("=!<>+-*/%&|^").find(text[before - 1]) == text.npos;
+        }
+        return std::string_view("(,[:").find(text[before]) != text.npos ||
+               text.substr(0, before + 1).ends_with("return");
+    }
+    bool return_borrow_input(const Expr& e) const {
+        const auto* base = &e;
+        while (base->kind == Expr::Member || base->kind == Expr::Index ||
+               base->kind == Expr::Dereference) {
+            base = base->args.front().get();
+        }
+        if (!current_function || base->kind != Expr::Name || !base->type.reference()) {
+            return false;
+        }
+        const auto& f = *current_function;
+        const auto input = [&](size_t i) {
+            return i < f.parameters.size() && f.parameters[i].symbol == base->symbol;
+        };
+        return (f.borrow_source && input(*f.borrow_source)) ||
+               (f.borrow_sources_more && std::ranges::any_of(*f.borrow_sources_more, input));
+    }
+    [[noreturn]] void reject_mismatch(const E& value, const Type& target, std::string message,
+                                      bool constructor = false,
+                                      const Enumeration* declared = nullptr) {
+        const auto& e = *value;
+        const bool direct = &value == cast_site.slot;
+        const bool returning = direct && !cast_site.callee;
+        const auto span = e.span;
+        const bool wrap = target.form == Type::Result;
+        auto diagnostic = diagnostic_rules::error(
+            s, constructor ? diagnostic_rules::result_constructor : diagnostic_rules::type_mismatch,
+            span, std::move(message), wrap ? "construct-result" : "convert",
+            wrap ? "Choose ok for a success value or err for a failure value."
+                 : "Check the expected type and the value supplied here.");
+        if (span.start >= span.end || span.end > s.text.size()) {
+            s.fail(std::move(diagnostic));
+        }
+        auto& reviews = diagnostic.facts->reviews;
+        const auto offer = [&](std::string title, std::string prefix, std::string suffix = {}) {
+            const auto hash =
+                reviews.empty()
+                    ? (program.check_index ? program.check_index->edit_hash(s) : sha256_hex(s.text))
+                    : reviews.front().original_sha256;
+            auto& fix = reviews.emplace_back(std::move(title), s.path, hash);
+            if (!prefix.empty()) {
+                fix.edits.push_back({{span.start, span.start}, std::move(prefix)});
+            }
+            if (!suffix.empty()) {
+                fix.edits.push_back({{span.end, span.end}, std::move(suffix)});
+            }
+        };
+        if (wrap) {
+            // A plain return transfers an existing owner. In other contexts
+            // wrapping it would still need a separate move decision.
+            if (!constructor && e.is_place && !e.type.copyable() &&
+                (!returning || !return_move_place(e))) {
+                s.fail(std::move(diagnostic));
+            }
+            const auto accepts = [&](const Type& arm) {
+                return constructor ? variant_payload(e, arm, declared) : matches_payload(e, arm);
+            };
+            if (accepts(*target.element)) {
+                offer("Wrap in 'ok(...)'", "ok(", ")");
+            }
+            if (accepts(*target.error)) {
+                offer("Wrap in 'err(...)'", "err(", ")");
+            }
+        } else if (e.kind == Expr::Name || e.kind == Expr::Member || e.kind == Expr::Index ||
+                   e.kind == Expr::Integer || e.kind == Expr::Float || e.kind == Expr::Boolean ||
+                   (e.kind == Expr::Call && !operator_methods.contains(&e)) ||
+                   e.kind == Expr::MethodCall || e.kind == Expr::PointerMethod ||
+                   e.kind == Expr::Length) {
+            if (target.numeric() && e.type.numeric() && whole_conversion(span) &&
+                cast_fits(e, target)) {
+                offer("Convert to " + target.name + " with 'as'", {}, " as " + target.name);
+            } else if (target.reference() && *target.element == e.type && !e.packed_align &&
+                       !e.bit_width && foreign_root(e) < 0) {
+                const bool temporary =
+                    direct && cast_site.callee && !cast_site.callee->result.contains_borrow();
+                const bool leaves = cast_site.slot && !cast_site.callee && result.contains_borrow();
+                if ((!leaves || return_borrow_input(e)) && (e.is_place || temporary)) {
+                    if (target.form == Type::SharedReference) {
+                        offer("Borrow with '&'", "&");
+                    } else if (e.is_place && e.mutable_place) {
+                        offer("Borrow mutably with '&mut'", "&mut ");
+                    }
+                }
+            } else if (e.type.reference() && *e.type.element == target && target.copyable()) {
+                offer("Dereference with '*'", "*");
+            }
+        }
+        s.fail(std::move(diagnostic));
+    }
     void coerce(E& e, const Type& target) {
-        if (e.get() == cast_site && e->kind == Expr::Cast && e->type == target &&
+        if (e.get() == cast_site.value && e->kind == Expr::Cast && e->type == target &&
             e->args.size() == 1 && e->args[0]->span.end < e->span.end &&
             (e->args[0]->type == target || widens(e->args[0]->type, target))) {
             e->redundant_cast = true;
@@ -15431,10 +15661,20 @@ class Checker {
         } else if (e->type.form == Type::Optional && target.form != Type::Optional) {
             advice = "; access the optional payload with if let or the null-default operator";
         }
-        s.fail("E0102", "expected " + display(target) + ", found " + display(e->type) + advice,
-               e->span);
+        reject_mismatch(e, target,
+                        "expected " + display(target) + ", found " + display(e->type) + advice);
     }
     Wide integer(const Expr& e, const Type& t, bool negative = false) {
+        return *integer_value(e, t, negative, &s);
+    }
+    static std::optional<Wide> integer_value(const Expr& e, const Type& t, bool negative,
+                                             Source* report) {
+        const auto invalid = [&](std::string code, std::string message) -> std::optional<Wide> {
+            if (report) {
+                report->fail(std::move(code), std::move(message), e.span);
+            }
+            return std::nullopt;
+        };
         const std::string& digits = e.text;
         unsigned base = 10;
         size_t i = 0;
@@ -15446,7 +15686,7 @@ class Checker {
             i = 2;
         }
         if (i == digits.size()) {
-            s.fail("E0003", "integer literal requires digits", e.span);
+            return invalid("E0003", "integer literal requires digits");
         }
         Wide limit = negative ? -minimum(t) : maximum(t), value = 0;
         bool previous_digit = false;
@@ -15454,7 +15694,7 @@ class Checker {
             char c = digits[i];
             if (c == '_') {
                 if (!previous_digit || i + 1 == digits.size()) {
-                    s.fail("E0003", "numeric separators must occur between digits", e.span);
+                    return invalid("E0003", "numeric separators must occur between digits");
                 }
                 previous_digit = false;
                 continue;
@@ -15464,12 +15704,12 @@ class Checker {
                          : c >= 'A' && c <= 'F' ? static_cast<unsigned>(c - 'A' + 10)
                                                 : 99;
             if (d >= base) {
-                s.fail("E0003", "invalid digit in integer literal", e.span);
+                return invalid("E0003", "invalid digit in integer literal");
             }
             // P2 b2: no _BitInt(256) division per digit (4% of the 100k frontend); value <=
             // limit < 2^129, so the product cannot overflow Wide.
             if (value * base + static_cast<Wide>(d) > limit) {
-                s.fail("E0501", "integer literal is outside the range of " + t.name, e.span);
+                return invalid("E0501", "integer literal is outside the range of " + t.name);
             }
             value = value * base + d;
             previous_digit = true;
@@ -18968,11 +19208,16 @@ class Checker {
     std::unordered_map<const Expr*, Function*> operator_methods;
     // L-6 (D1045): the `Flags<E>` instance a `.a | ..` left variant literal is checked as.
     std::unordered_map<const Expr*, Type> flag_receivers;
-    void site_expression(E& e, const Type& type) {
-        const auto* outer = cast_site;
-        cast_site = e.get();
+    void site_expression(E& e, const Type& type, const Function* callee = nullptr) {
+        struct Restore {
+            ConversionSite& site;
+            ConversionSite outer;
+            ~Restore() {
+                site = outer;
+            }
+        } restore{cast_site, cast_site};
+        cast_site = {e.get(), &e, callee};
         expression(e, type);
-        cast_site = outer;
     }
     void check_move(Expr& move) {
         const auto& value = *move.args[0];
@@ -18983,6 +19228,16 @@ class Checker {
         move.constant = value.constant;
         move.floating_constant = value.floating_constant;
         record_partial_move(value);
+    }
+    static bool return_move_place(const Expr& e) {
+        const Expr* root = &e;
+        while (root->kind == Expr::Member) {
+            root = root->args[0].get();
+            if (root->type.reference() || root->type.form == Type::Owner) {
+                return false;
+            }
+        }
+        return root->kind == Expr::Name && root->symbol >= 0 && root->link_name.empty();
     }
     // L-DX.2: only the value delivered to the caller moves. Check first, so a call named
     // ok or err stays a call and a copyable projection of an owner stays a copy.
@@ -19006,17 +19261,7 @@ class Checker {
             }
             return;
         }
-        if (!e->is_place || e->type.copyable()) {
-            return;
-        }
-        const Expr* root = e.get();
-        while (root->kind == Expr::Member) {
-            root = root->args[0].get();
-            if (root->type.reference() || root->type.form == Type::Owner) {
-                return;
-            }
-        }
-        if (root->kind != Expr::Name || root->symbol < 0 || !root->link_name.empty()) {
+        if (!e->is_place || e->type.copyable() || !return_move_place(*e)) {
             return;
         }
         auto move = make_expr();
@@ -20992,10 +21237,13 @@ class Checker {
             }
             return;
         }
-        if (e->kind == Expr::Initializer && bare_generic_variant(*e)) {
+        const Enumeration* declared_variant =
+            e->kind == Expr::Initializer ? bare_generic_variant(*e) : nullptr;
+        if (declared_variant) {
             e->kind = Expr::Variant; // D485: the Variant case infers or takes `expected`
         } else if (e->kind == Expr::Name || e->kind == Expr::Initializer) {
-            if (variant_named(e->text, e->span, expected, e.get())) {
+            if (auto resolved = variant_named(e->text, e->span, expected, e.get())) {
+                declared_variant = resolved->first;
                 e->kind = Expr::Variant;
             }
         }
@@ -21190,7 +21438,8 @@ class Checker {
                 break;
             }
             if (expected && expected->form == Type::Result && !e->result_constructor) {
-                s.fail("E0102", "results are constructed with ok(...) or err(...)", e->span);
+                reject_mismatch(e, *expected, "results are constructed with ok(...) or err(...)",
+                                true, declared_variant);
             }
             std::vector<bool> checked;
             std::optional<Type> instance = expected;
@@ -22191,7 +22440,7 @@ class Checker {
             if (f.c_variadic && e->args.size() > f.parameters.size()) {
                 // H9.1a (spec 14): the fixed arguments as usual, the rest by E0870.
                 for (size_t i = 0; i < f.parameters.size(); ++i) {
-                    site_expression(e->args[i], f.parameters[i].type);
+                    site_expression(e->args[i], f.parameters[i].type, &f);
                 }
                 for (size_t i = f.parameters.size(); i < e->args.size(); ++i) {
                     variadic_argument(e->args[i]);
@@ -22291,7 +22540,7 @@ class Checker {
                         }
                         receiver(e->args[i], f.parameters[i].type);
                     } else {
-                        site_expression(e->args[i], f.parameters[i].type);
+                        site_expression(e->args[i], f.parameters[i].type, &f);
                     }
                 }
             }

@@ -4907,6 +4907,99 @@ fn main(): i32 {
         self.assertEqual(data["status"] == "success", result.returncode == 0, data)
         return data
 
+    def test_reviewed_mismatch(self):
+        for body, expected in [
+            ("fn f(x:i32):i32 fails i32{return x;}", ["ok(x)", "err(x)"]),
+            ("fn f():i8 fails u8{return 150;}", ["err(150)"]),
+            ("fn f():i8 fails u8{return -128;}", ["ok(-128)"]),
+            ("fn f():i8 fails u8{return -129;}", []),
+            ("fn f(x:Result<i32,u8>):Result<Result<i32,u8>,u16>{return x;}", ["ok(x)"]),
+            ("type Err = Issue; enum Issue {bad} fn f():i32 fails Issue{return Err.bad;}", ["err(Err.bad)"]),
+            ("enum A {bad} enum B {bad} fn f():A fails B{return .bad;}", ["ok(.bad)", "err(.bad)"]),
+            ("enum A {bad} enum B {bad} fn f():A fails B{return .other;}", []),
+            ("type Target=u8; fn f(x:i32):Target{return x;}", ["x as u8"]),
+            ("struct S {v:i64;} fn S.wide(self:&Self):i64{return self.v;} "
+             "fn f(s:S):i32{return s.wide();}", ["s.wide() as i32"]),
+            ("fn f(x:i64):i32{return -x;}", []),
+            ("fn f(x:i64):i32{return x+1;}", []),
+            ("fn f(x:i64):i32{return x+x;}", []),
+            ("fn f(x:i64):i32{return (x)+1;}", []),
+            ("const V:i32=256; fn f():u8{return V;}", []),
+            ("enum A {item{n:i8}} enum B {item{n:u8}} fn f():A fails B{return .item{n:200};}",
+             ["err(.item{n:200})"]),
+            ("enum A {item{n:i32}} enum B {item{n:bool}} fn f(x:i32):A fails B{return .item{n:x};}",
+             ["ok(.item{n:x})"]),
+            ("struct S {x:i32;} fn f(x:own S):own S fails i32{return x;}", ["ok(x)"]),
+            ("struct S {x:i32;} fn f(x:&own S):own S fails i32{return *x;}", []),
+            ("struct S {x:i32;} struct B {s:own S;} fn f(x:&B):own S fails i32{return x.s;}", []),
+            ("struct S {x:i32;} struct B {s:own S;} fn f(x:B):own S fails i32{return x.s;}", ["ok(x.s)"]),
+            ("struct S {x:i32;} fn g(y:Result<own S,i32>){discard y;} fn f(x:own S){g(x);}", []),
+            ("fn read(v:&i32){} fn f(){let a=2;read(a);}", ["&a"]),
+            ("fn read(v:&i32){} fn f(){read(5);}", ["&5"]),
+            ("fn value():i32{return 2;} fn read(v:&i32){} fn f(){read(value());}", ["&value()"]),
+            ("fn value():i32{return 2;} fn f(){let x:&i32=value();}", []),
+            ("fn f(v:&i32):&i32{let a=2;return a;}", []),
+            ("fn f(v:&i32):&i32 fails u8{let a=2;return ok(a);}", []),
+            ("struct S {x:i32;} fn f(v:S):&i32{return v.x;}", []),
+            ("struct S {x:i32;} fn f(v:&S):&i32{return v.x;}", ["&v.x"]),
+            ("fn f(v:&i32[2]):&i32{return v[1];}", ["&v[1]"]),
+            ("struct S {x:i32;} fn S.get(self:&Self):&i32{return &self.x;} "
+             "fn f(v:S):i32{return v.get();}", ["*v.get()"]),
+            ("fn f(){var a:i32[2]=[1,2];let x:&mut i32=a[1];}", ["&mut a[1]"]),
+            ("fn f(){let a:i32[2]=[1,2];let x:&mut i32=a[1];}", []),
+            ("fn f(){let a=2;let x:&mut i32=a;}", []),
+            ("fn f(v:&mut i32):i32{return v;}", ["*v"]),
+            ("fn f(v:&i32):i32{return v;}", ["*v"]),
+        ]:
+            with self.subTest(body=body):
+                source = self.fixture(("module main; /* 😀 */ "+body+" fn main(){}\r\n").encode())
+                original = source.read_bytes()
+                old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+                self.assertEqual((old["code"], old["fixes"]), ("E0102", []))
+                self.assertIn(old["message"], self.invoke("check", source, "--diagnostic-style=short").stderr)
+                d, = self.structured_report("check", source)["diagnostics"]
+                self.assertEqual(d, self.structured_report("build", source)["diagnostics"][0])
+                self.assertEqual((d["primary_span"], d["message"]), (old["primary_span"], old["message"]))
+                self.assertEqual(d["kind"], "proven")
+                self.assertIn(d["rule"], ("type.mismatch", "result.constructor"))
+                span = d["primary_span"]
+                start, end = span["start_byte"], span["end_byte"]
+                self.assertEqual(len(d["fixes"]), len(expected), d)
+                for fix, value in zip(d["fixes"], expected):
+                    self.assertEqual(fix["applicability"], "requires_review")
+                    fixed = original
+                    for edit in reversed(fix["edits"]):
+                        self.assertEqual(edit["file"], str(source))
+                        self.assertEqual(edit["original_sha256"], hashlib.sha256(original).hexdigest())
+                        fixed = fixed[:edit["start_byte"]] + edit["replacement"].encode() + fixed[edit["end_byte"]:]
+                    self.assertEqual(fixed, original[:start] + value.encode() + original[end:])
+                    source.write_bytes(fixed)
+                    self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+
+    def test_reviewed_mismatch_variant_identity(self):
+        source = self.fixture("")
+        for module in ("left", "right"):
+            source.with_name(module + ".cx").write_text(
+                "module "+module+"; pub enum Issue {bad, miss {pub code:i32}}", encoding="utf-8")
+        head = ("module main; import left; import right; type Failure=right::Issue; "
+                "fn f(x:left::Issue):left::Issue fails right::Issue{return ")
+        for value, wrappers in [("x", ["ok"]), ("left::Issue.bad", ["ok"]), ("Failure.bad", ["err"]),
+                                ("right::Issue.miss {code:3}", ["err"]), (".bad", ["ok", "err"]),
+                                (".miss", []), (".miss {wrong:1}", [])]:
+            with self.subTest(value=value):
+                original = (head + value + ";} fn main(){}").encode()
+                source.write_bytes(original)
+                d, = self.structured_report("check", source)["diagnostics"]
+                self.assertEqual(d["code"], "E0102")
+                self.assertEqual([f["title"] for f in d["fixes"]],
+                                 [f"Wrap in '{name}(...)'" for name in wrappers])
+                for fix in d["fixes"]:
+                    fixed = original
+                    for edit in reversed(fix["edits"]):
+                        fixed = fixed[:edit["start_byte"]] + edit["replacement"].encode() + fixed[edit["end_byte"]:]
+                    source.write_bytes(fixed)
+                    self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+
     def test_reviewed_result_statements(self):
         head = ("module main;\r\nenum Err { bad } fn work():i32 fails Err {return ok(1);}\r\n"
                 "fn run(b:i32):i32 fails Err { /* 😀 */ ")

@@ -76,6 +76,40 @@ For each alternative it checks all ranges against the same source snapshot
 before returning one versioned document edit. Clients without
 `documentChanges` receive the same group in their `changes` map.
 
+## Type mismatch decisions
+
+For E0102, decide at the failed coercion or Result constructor, before the
+checker loses the resolved types. Compare the actual payload types or enum
+declarations for each arm independently. A contextual variant depends on
+the arm. A qualified variant must name that arm's enum. Check literal
+range before offering a narrower integer payload. Group both insertions
+of a wrapper in one alternative. Neither arm takes priority.
+
+The checker reports `result.constructor` for a misplaced variant and
+`type.mismatch` for failed coercion. It checks the variant's identity,
+field names and visibility before considering its payload. For payloads
+that have not yet been checked it uses literal values, in-scope bindings
+and known function results. It withholds a wrapper when the payload
+would require speculative type checking. Wrapping an existing owner
+requires a place that can move implicitly on return. A call that needs
+a separate move still requires an explicit decision.
+
+The checker limits numeric conversions to complete primary expressions.
+A cast on an operand can change how the surrounding expression computes.
+Reference fixes use the place and mutability facts from expression
+checking. A shared temporary can serve a direct call whose result contains
+no borrow. It cannot supply a retained reference. A returned borrow needs
+a known input and dereferencing a borrowed value requires a copyable
+target. These are local checks. An independent loan conflict or an error
+in a call argument can still prevent compilation after an edit.
+
+All alternatives use the reviewed 1.2 path. The editor no longer
+selects any code action by reading diagnostic text or splitting a
+printed type. It still uses display names to write imports and signature
+stubs. The compiler, project and live editor tests recheck each offered
+alternative separately. The editor tests also check both position
+encodings and enforce the absence of message predicates.
+
 ## Starting point
 
 The [A7 replay](diagnostics-a7.md) tracks each original program through

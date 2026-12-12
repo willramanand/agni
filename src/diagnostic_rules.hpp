@@ -23,6 +23,8 @@ inline constexpr Rule unknown_type{"E0100", "proven", "resolution.unknown-type"}
 inline constexpr Rule unknown_function{"E0100", "proven", "resolution.unknown-function"};
 inline constexpr Rule unknown_binding{"E0100", "proven", "resolution.unknown-binding"};
 inline constexpr Rule unknown_constant{"E0100", "proven", "resolution.unknown-constant"};
+inline constexpr Rule type_mismatch{"E0102", "proven", "type.mismatch"};
+inline constexpr Rule result_constructor{"E0102", "proven", "result.constructor"};
 inline constexpr Rule borrow_transfer_capture{"E0204", "proven", "borrow.transfer-capture"};
 inline constexpr Rule storage_owned_ref_struct{"E0207", "proven", "storage.owned-ref-struct"};
 inline constexpr Rule storage_owned_borrow{"E0204", "proven", "storage.owned-borrow"};

@@ -5625,6 +5625,36 @@ fn main(): i32 {
         self.assertEqual(bad['diagnostics'][0]['code'], 'PKG0001', bad)
         self.assertNotIn('compiler_report_json', bad)
 
+    def test_reviewed_mismatch(self):
+        app = self.new('review-mismatch')
+        manifest = app / ('clynx.toml' if (app/'clynx.toml').is_file() else 'crux.toml')
+        source = app / 'src/main.cx'
+        args = ['--manifest-path', manifest, '--offline']
+        for body, choices in [
+            ('fn f():i32 fails i32{return 42;}', ["Wrap in 'ok(...)'", "Wrap in 'err(...)'"]),
+            ('fn f(n:i64):i32{return n;}', ["Convert to i32 with 'as'"]),
+            ('fn read(x:&i32){} fn f(x:i32){read(x);}', ["Borrow with '&'"]),
+        ]:
+            original = ('module main; /* 😀 */ ' + body + ' fn main(){}').encode()
+            source.write_bytes(original)
+            for flags in (['--dry-run'], []):
+                report = self.invoke('fix', *flags, *args, expected=1)
+                self.assertIn('PKG0010', json.dumps(report))
+                self.assertEqual(source.read_bytes(), original)
+            report = self.invoke('check', *args, expected=1)
+            old, = json.loads(report['compiler_report_json'])['diagnostics']
+            self.assertEqual((old['code'], old['fixes']), ('E0102', []))
+            report = self.invoke('check', *args, '--diagnostics-version', '1.2', expected=1)
+            d, = json.loads(report['compiler_report_json'])['diagnostics']
+            self.assertEqual([fix['title'] for fix in d['fixes']], choices)
+            for fix in d['fixes']:
+                self.assertEqual(fix['applicability'], 'requires_review')
+                fixed = original
+                for edit in reversed(fix['edits']):
+                    fixed = fixed[:edit['start_byte']] + edit['replacement'].encode() + fixed[edit['end_byte']:]
+                source.write_bytes(fixed)
+                self.invoke('check', *args)
+
     def test_fix_refuses_reviewed_statement_decisions(self):
         app = self.new('review-statement')
         manifest = app / ('clynx.toml' if (app/'clynx.toml').is_file() else 'crux.toml')
