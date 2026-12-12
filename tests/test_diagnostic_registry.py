@@ -25,6 +25,15 @@ def uncovered(registered, source):
     return set(CODE.findall(source)) - registered
 
 
+def declared_rules():
+    source = (ROOT / "src" / "diagnostic_rules.hpp").read_text(encoding="utf-8")
+    rules = re.findall(r'inline constexpr Rule (\w+)\s*\{\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\s*\};',
+                       source)
+    if len(rules) != source.count("inline constexpr Rule ") or not rules:
+        raise AssertionError("incomplete diagnostic rule inventory")
+    return rules
+
+
 class Registry(unittest.TestCase):
     def test_all_codes_declared(self):
         entries = list(registry.entries((ROOT / "src" / "diagnostic_index.inc").read_text(encoding="utf-8")))
@@ -50,10 +59,7 @@ class Registry(unittest.TestCase):
         registered = {code for code, _, _ in entries}
         schema = json.loads((ROOT / "docs" / "diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
         fields = schema["$defs"]["diagnostic"]["properties"]
-        source = (ROOT / "src" / "diagnostic_rules.hpp").read_text(encoding="utf-8")
-        rules = re.findall(r'inline constexpr Rule \w+\s*\{\s*"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"\s*\};',
-                           source)
-        self.assertEqual(len(rules), source.count("inline constexpr Rule "))
+        rules = [(code, kind, name) for _, code, kind, name in declared_rules()]
         self.assertEqual(len(rules), len({name for _, _, name in rules}))
         for code, kind, name in rules:
             self.assertIn(code, registered)

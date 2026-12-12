@@ -262,3 +262,51 @@ seeds, preserve their sources and report what happened to the other
 disagreements. Keep both [model tiers](../../tests/borrow_model/baseline.json)
 and require zero unsound acceptances. Only a valid program that now passes
 counts as a precision improvement.
+
+## Comparing reports across commands
+
+Run `ctest --test-dir build -R '^diagnostics-parity$' --output-on-failure`
+for a small check. It covers the imported receiver contract in A7 p06,
+a match with two alternative pairs of edits, a mechanical lint repair
+and an edit to an imported file. The [runner](../../tests/test_diagnostic_parity.py)
+also has a longer phase exit check. Use a compiler and driver built together.
+On Windows append `.exe` to the binary names.
+
+```text
+python -I tests/test_diagnostic_parity.py --inventory
+python -I tests/test_diagnostic_parity.py build/cruxc build/crux --full
+python -I tests/test_diagnostics_a7.py build/cruxc --require-complete
+```
+
+The full comparison uses all 16 original A7 sources and additional cases
+for the parser, checker, borrow analysis and suspension checks. For each
+command and report version, it compares the complete parsed compiler report
+from a direct invocation against two invocations with a private cache,
+a resident compiler and the nested report from an offline project with and
+without the daemon. All read the same files. It compares diagnostic arrays
+between `check` and `build`. Lint runs on `check` only. The runner changes
+an origin role and a replacement in separate copies to test the comparison.
+
+Each run uses a unique daemon ID and checks the number of requests served.
+A successful build must record a cache miss followed by a hit. Changing
+only an imported file must then expose the error at its actual source.
+Restoring the file must clear it. A repeated failing command alone gives
+no evidence of a hit. The runner checks the hashes and byte boundaries of
+reviewed edits, applies each complete choice to a separate revision and
+checks it again. Ordinary `fix` must refuse the import, consuming argument
+and match decisions. For the lint warning, preview leaves the source alone
+and applying the fix must produce the compiler's proposed bytes.
+
+The inventory lists examples by rule and direct references in producer
+files. A `GAP` identifies a rule without an example in this comparison.
+One example cannot establish coverage of every producer of a rule. The
+separate [editor tests](../../tests/test_lsp.py) check unsaved documents,
+stale requests, client diagnostic text and UTF-8 and UTF-16 ranges. Keep
+those tests and the strict A7 score check alongside the command comparison.
+
+On Windows Release, the full comparison against the compiler sources at
+`a45eba9c5` passed 39 cases and the dependency edit. The daemon served
+328 requests. The strict A7 replay passed all 17 diagnostics. The examples
+covered 36 of the 113 named rules in that revision. The other 77 still
+need cross-command evidence. They include less common escape checks and
+analysis limits that have separate compiler tests.

@@ -1,0 +1,358 @@
+"""Compare complete compiler reports across direct, cached, resident and project commands."""
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+
+TESTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TESTS))
+from compiler_pair import daemon_environment
+from host_timing import SCALE
+from schema_check import validate
+from test_diagnostic_registry import declared_rules
+import test_diagnostics_a7 as a7
+
+ROOT = TESTS.parent
+SCHEMAS = {"1.2": a7.SCHEMA,
+           "1.1": json.loads((ROOT / "docs/diagnostics.schema.json").read_text(encoding="utf-8"))}
+ORIGINAL = json.loads((a7.CASES / "expected.json").read_text(encoding="utf-8"))
+
+# Supplement A7 with paths that cannot be reached by the frozen examples.
+# Each entry gives the source after the module header, code, kind and rule.
+EXTRA = {
+    "exclusive": ("fn main(){var x=1;let r=&mut x;x=2;discard r;}",
+                  "E0202", "proven", "borrow.access-while-exclusive"),
+    "possible": ("fn f(c:bool){var x=1;var y=2;var r=&y;if(c){r=&x;}x=3;discard r;} fn main(){}",
+                 "E0202", "conservative", "borrow.possible-conflict"),
+    "field": ("struct Item{x:i32;} struct Pair{a:own Item;b:own Item;} fn take(v:own Item){} "
+              "fn f(c:bool,p:Pair){if(c){take(move p.a);}take(move p.a);} fn main(){}",
+              "E0203", "conservative", "move.field-incoming-path"),
+    "syntax": ("fn f(a:&i32):&i32 from a.x,a{return a;} fn main(){}",
+               "E0204", "proven", "borrow.mixed-source-path"),
+    "return": ("fn f(a:&i32,b:&i32):&i32 from a{return b;} fn main(){}",
+               "E0204", "proven", "borrow.return-input"),
+    "escape": ("fn f(){let y=1;var r=&y;{let x=2;r=&x;}let z=*r;} fn main(){}",
+               "E0204", "proven", "borrow.storage-escape"),
+    "joined": ("fn f(c:bool,a:&i32,b:&i32):&i32 from a{var v=a;if(c){v=b;}if(c){return a;}return v;} fn main(){}",
+               "E0204", "conservative", "borrow.possible-return-source"),
+    "move": ("struct Item{x:i32;} fn take(v:own Item){} fn main(){let v=new Item{x:1}; /* 😀 */ take(v);}",
+             "E0205", "proven", "move.consuming-argument"),
+    "storage": ("ref struct V{p:&i32;} struct S{v:V;} fn main(){}",
+                "E0207", "proven", "storage.nested-ref-struct"),
+    "self": ("ref struct V{p:&V;} fn main(){}", "E0207", "proven", "storage.self-reference"),
+    "overwrite": ("linear struct Ticket{id:u32;} fn put(t:&mut Ticket){*t=Ticket{id:1};} fn main(){}",
+                  "E0208", "proven", "linear.indirect-overwrite"),
+    "pending": ("linear struct Ticket{id:u32;} fn lose(t:Ticket?){} fn main(){}",
+                "E0208", "conservative", "linear.possible-pending"),
+    "generator": ("import std::iter; gen fn f():i32{let n=2;let r=&n;yield 1;let q=*r;yield q;} fn main(){}",
+                  "E0209", "conservative", "borrow.frame-suspension"),
+    "rollback": ("import std::task; linear struct Ticket{id:u32;} fn Ticket.finish(self:Ticket){} "
+                 "async fn f(t:Ticket){(move t).finish();} fn main(){}",
+                 "E0208", "conservative", "linear.rollback"),
+    "share": ("struct Bad{ptr:u8*;} fn need<T:Share>(x:&T){} fn test(x:&Bad){need(x);} fn main(){}",
+              "E0863", "proven", "marker.share-bound"),
+    "invariant": ("struct P impl unsafe Transfer{p:u8*;} fn main(){}",
+                  "E0863", "proven", "marker.missing-invariant"),
+    "assertion": ("struct P impl Share{a:i32;} fn main(){}", "E0863", "proven", "marker.inferred"),
+    "closure": ("fn main(){let a=fn(x:&i32,y:&i32):&i32 {if(true){return x;}return y;};}",
+                "E0212", "proven", "borrow.ambiguous-closure-result"),
+    "generic": ("struct Box1<T>{v:T;} fn main():i32{let x=3;let b=Box1<&i32>{v:&x};return *b.v;}",
+                "E0213", "proven", "generic.borrowed-type"),
+    "try": ("enum E{bad} fn parse():i32 fails E{return err(E.bad);} fn main(){let v=try parse();}",
+            "E0302", "proven", "try.no-failure-contract"),
+    "limit": ("fn f(flag:bool){var x=1;var y=2;var v=&mut y;while(flag){let w=&mut x;*v=3;v=move w;}} fn main(){}",
+              "E0902", "conservative", "borrow.reborrow-identity"),
+    "match": ("enum Err{bad} fn work():i32 fails Err{return ok(1);}\r\n"
+              "fn run(b:i32):i32 fails Err{ /* 😀 */ match b {0 => work(), _ => work(),} return ok(0);}"
+              "\r\nfn main(){}\r\n", "E0301", "proven", "result.unhandled-match"),
+    "lint": ("fn same(x:i32):i32{return x as i32;} fn main():i32{return same(0);}",
+             "W0921", None, None),
+}
+
+
+def examples_by_rule():
+    examples = {}
+    for case, records in ORIGINAL.items():
+        for d in records:
+            examples.setdefault((d["code"], d["kind"], d["rule"]), []).append(case)
+    for case, (_, code, kind, rule) in EXTRA.items():
+        if rule:
+            examples.setdefault((code, kind, rule), []).append(case)
+    assert examples.keys() <= {(code, kind, rule) for _, code, kind, rule in declared_rules()}, examples
+    return examples
+
+
+def inventory(examples):
+    # Report examples separately from producer references. Finding a reference
+    # in the source does not establish that an example executed that branch.
+    references = {}
+    for filename in ("async_transform.cpp", "borrow_results.hpp", "borrowing.cpp", "checker.cpp",
+                     "codegen/instances.cpp", "modules.cpp", "parser.cpp"):
+        lines = (ROOT / "src" / filename).read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, 1):
+            for symbol in re.findall(r"diagnostic_rules::(\w+)", line):
+                references.setdefault(symbol, []).append(f"{filename}:{number}")
+    rules = declared_rules()
+    for symbol, code, kind, rule in sorted(rules, key=lambda row: row[1:]):
+        cases = examples.get((code, kind, rule), ["GAP"])
+        print(code, kind, rule, ",".join(cases), *references.get(symbol, ["no direct reference"]))
+    print(f"{len(examples)} of {len(rules)} distinct rules have cross-path examples.")
+
+
+def fixture(folder, name):
+    src = folder / "src"
+    if name in ORIGINAL:
+        case, = a7.CASES.glob(name + "_*")
+        if case.is_dir():
+            shutil.copytree(case, src)
+            return src / "main.cx"
+        src.mkdir(parents=True)
+        return Path(shutil.copyfile(case, src / case.name))
+    src.mkdir(parents=True)
+    source = src / "main.cx"
+    source.write_bytes(("module main; " + EXTRA[name][0]).encode())
+    return source
+
+
+def compare(expected, actual, label):
+    # All paths run on the same absolute files. Do not normalize filenames,
+    # message text, order or any field of an edit or an origin.
+    assert actual == expected, (label, expected, actual)
+
+
+def reject_change(report, mutate):
+    changed = copy.deepcopy(report)
+    mutate(changed["diagnostics"][0])
+    validate(changed, SCHEMAS["1.2"])
+    try:
+        compare(report, changed, "negative control")
+    except AssertionError:
+        return
+    raise AssertionError("accepted a changed record")
+
+
+def repair(source, fix):
+    original = source.read_bytes()
+    result = original
+    previous = len(original) + 1
+    for edit in sorted(fix["edits"], key=lambda e: e["start_byte"], reverse=True):
+        assert Path(edit["file"]) == source, edit
+        assert edit["original_sha256"] == hashlib.sha256(original).hexdigest(), edit
+        start, end = edit["start_byte"], edit["end_byte"]
+        assert 0 <= start <= end <= len(original) and start < previous and end <= previous, edit
+        original[:start].decode()
+        original[:end].decode()
+        result = result[:start] + edit["replacement"].encode() + result[end:]
+        previous = start
+    return result
+
+
+class Runner:
+    def __init__(self, root, compiler, tool):
+        self.root, self.compiler, self.tool = root, compiler, tool
+        self.env = daemon_environment("parity-" + uuid.uuid4().hex)
+        self.env.update(CLYNX_DAEMON="off", CLYNX_DAEMON_IDLE_SECS="300",
+                        CLYNX_STD_CACHE=str(root / "std"))
+        self.requests = 0
+
+    def invoke(self, *args, success=True):
+        # The resident process inherits the initial directory. On Windows it
+        # may still be releasing that directory when the stop reply arrives.
+        run = subprocess.run(args, cwd=self.compiler.parent, env=self.env, capture_output=True, timeout=120 * SCALE)
+        assert run.returncode == (0 if success else 1), (args, run.returncode, run.stdout, run.stderr)
+        return json.loads(run.stdout)
+
+    def daemon_status(self, running):
+        status = self.invoke(self.compiler, "--daemon-status", "--format", "json", success=running)
+        assert status["status"] == ("running" if running else "stopped"), status
+        if running:
+            assert status["requests_served"] == self.requests, (self.requests, status)
+
+    def manifest(self, source):
+        self.source = source
+        self.folder = source.parent.parent
+        manifest = self.folder / "clynx.toml"
+        manifest.write_text('[package]\nname = "parity"\nversion = "0.1.0"\n'
+                            f'entry = "src/{source.name}"\n', encoding="utf-8")
+        self.offline = ["--manifest-path", manifest, "--offline"]
+
+    def report(self, mode, cmd, version, status, lint=False, timing=None):
+        resident = mode in ("resident", "project-resident")
+        project = mode.startswith("project")
+        if project:
+            args = [self.tool, cmd, *self.offline]
+        else:
+            args = [self.compiler, cmd, self.source, "--module-root", self.source.parent,
+                    "--cache-root", self.folder / mode]
+            if mode == "direct":
+                args.append("--no-incremental")
+            if cmd == "build":
+                args.extend(["-o", self.folder / (mode + ".exe")])
+        args.extend(["--daemon" if resident else "--no-daemon", "--format", "json", "-j", "2"])
+        if version:
+            args.extend(["--diagnostics-version", version])
+        if lint:
+            args.append("--lint")
+        if timing:
+            args.extend(["--timings", timing])
+        report = self.invoke(*args, success=status == "success")
+        if project:
+            assert report["schema_version"] == "1.0", report
+            report = json.loads(report["compiler_report_json"])
+        if resident:
+            self.requests += 1
+        validate(report, SCHEMAS[version or "1.1"])
+        assert report["command"] == cmd and report["status"] == status, report
+        assert report["schema_version"] == (version or "1.1"), report
+        return report
+
+    def matrix(self, name, status, lint=False):
+        checks = {}
+        for cmd in (["check"] if lint else ["check", "build"]):
+            for version in ("1.2", None):
+                reference = self.report("direct", cmd, version, status, lint)
+                if cmd == "check":
+                    checks[version] = reference
+                else:
+                    compare(checks[version]["diagnostics"], reference["diagnostics"], (name, version))
+                for mode in ("private", "private", "resident", "project", "project-resident"):
+                    selected = "1.1" if version is None and mode == "project" else version
+                    current = self.report(mode, cmd, selected, status, lint)
+                    compare(reference, current, (name, cmd, version, mode))
+        self.daemon_status(True)
+        return checks["1.2"]
+
+    def verify_fixes(self, name, report):
+        source = self.source
+        original = source.read_bytes()
+        diagnostic = report["diagnostics"][0]
+        if name == "match":
+            reject_change(report, lambda d: d["fixes"][0]["edits"][1].update(replacement=","))
+        lint = name == "lint"
+        fixes = diagnostic["fixes"]
+        assert len(fixes) == (2 if name == "match" else 1), fixes
+        if name == "move":
+            # The same edit coordinates on the same path can belong to a new revision.
+            try:
+                source.write_bytes(original.replace(b"x:1", b"x:2"))
+                changed, = self.report("resident", "check", "1.2", "error")["diagnostics"]
+                assert changed["rule"] == diagnostic["rule"], changed
+                new_fix, = changed["fixes"]
+                assert new_fix["edits"][0]["original_sha256"] != fixes[0]["edits"][0]["original_sha256"]
+                repair(source, new_fix)
+            finally:
+                source.write_bytes(original)
+        if not lint:
+            for flags in (["--dry-run"], []):
+                refused = self.invoke(self.tool, "fix", *self.offline, *flags, "--format", "json", success=False)
+                assert "PKG0010" in [d["code"] for d in refused["diagnostics"]], refused
+                assert source.read_bytes() == original
+        for fix in fixes:
+            assert fix["applicability"] == ("machine_applicable" if lint else "requires_review"), fix
+            assert len(fix["edits"]) == (2 if name == "match" else 1), fix
+            replacement = repair(source, fix)
+            try:
+                if lint:
+                    self.invoke(self.tool, "fix", *self.offline, "--dry-run", "--format", "json")
+                    assert source.read_bytes() == original
+                    self.invoke(self.tool, "fix", *self.offline, "--format", "json")
+                    assert source.read_bytes() == replacement
+                else:
+                    source.write_bytes(replacement)
+                result = self.report("resident", "check", "1.2", "success", lint)
+                assert result["diagnostics"] == [], result
+            finally:
+                source.write_bytes(original)
+
+    def case(self, name):
+        source = fixture(self.root / name, name)
+        self.manifest(source)
+        status = "success" if name == "lint" else "error"
+        if name in ("p12", "p13", "p18", "limit"):
+            status = "unsupported"
+        report = self.matrix(name, status, name == "lint")
+        diagnostics = report["diagnostics"]
+        if name in ORIGINAL:
+            assert len(diagnostics) == len(ORIGINAL[name]), report
+            for diagnostic, expected in zip(diagnostics, ORIGINAL[name]):
+                a7.verify(diagnostic, expected, source)
+        else:
+            d, = diagnostics
+            assert (d["code"], d.get("kind"), d.get("rule")) == EXTRA[name][1:], d
+        if name == "generator":
+            assert diagnostics[0]["attempted"]["operation"] == "yield", report
+        if name == "syntax":
+            assert report["checks"]["syntax"] == "failed", report
+        if name == "p06":
+            reject_change(report, lambda d: d["origin"][1].update(role="loan"))
+        if name in ("p14", "move", "match", "lint"):
+            self.verify_fixes(name, report)
+        print(name, *[d["code"] for d in diagnostics], flush=True)
+
+    def edit_dependency(self):
+        src = self.root / "edited" / "src"
+        src.mkdir(parents=True)
+        main = src / "main.cx"
+        main.write_bytes(b"module main; import lib; fn main():i32{return lib::value();}")
+        self.manifest(main)
+        lib = src / "lib.cx"
+        good = b"module lib; pub fn value():i32{var x=1;let r=&x;discard r;x=2;return x;}"
+        bad = good.replace(b"discard r;x=2;", b"x=2;discard r;")
+        lib.write_bytes(good)
+        timing = self.folder / "timings.json"
+        for version, hit in (("1.2", False), ("1.1", True)):
+            self.report("private", "build", version, "success", timing=timing)
+            assert json.loads(timing.read_bytes())["cache_hit"] is hit
+            self.report("resident", "check", version, "success")
+            self.report("project-resident", "check", version, "success")
+        lib.write_bytes(bad)
+        record, = self.matrix("edited", "error")["diagnostics"]
+        assert record["rule"] == "borrow.exclusive-while-shared" and Path(record["primary_span"]["file"]) == lib
+        lib.write_bytes(good)
+        for mode in ("private", "resident", "project-resident"):
+            assert not self.report(mode, "check", "1.2", "success")["diagnostics"]
+        self.daemon_status(True)
+        print("dependency edit and restore", flush=True)
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Diagnostic parity requires Python assertions")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("compiler", type=Path, nargs="?")
+    parser.add_argument("tool", type=Path, nargs="?")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--inventory", action="store_true", help="list rule coverage and producer references only")
+    mode.add_argument("--full", action="store_true", help="include every original A7 case and all extra examples")
+    args = parser.parse_args()
+    examples = examples_by_rule()
+    if args.inventory:
+        inventory(examples)
+        return
+    if not args.compiler or not args.tool:
+        parser.error("pass the compiler and project driver together")
+    names = [*ORIGINAL, *EXTRA] if args.full else ["p06", "match", "lint"]
+    with tempfile.TemporaryDirectory(prefix="diagnostic-parity-") as directory:
+        runner = Runner(Path(directory).resolve(), args.compiler.resolve(), args.tool.resolve())
+        runner.daemon_status(False)
+        try:
+            runner.edit_dependency()
+            for name in names:
+                runner.case(name)
+            runner.daemon_status(True)
+        finally:
+            subprocess.run([runner.compiler, "--daemon-stop"], cwd=runner.root, env=runner.env,
+                           capture_output=True, timeout=30 * SCALE)
+        runner.daemon_status(False)
+        print(f"{len(names)} cases and a dependency edit. {runner.requests} requests served.")
+
+
+if __name__ == "__main__":
+    main()
