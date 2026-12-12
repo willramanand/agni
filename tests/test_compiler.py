@@ -4943,6 +4943,33 @@ fn main(): i32 {
             d, = self.structured_report("check", source)["diagnostics"]
             self.assertEqual((d["rule"], d["fixes"]), ("move.discard-owner", []))
 
+    def test_structured_borrowed_argument(self):
+        head = "module main; struct Box1<T>{v:T;} "
+        wrap = "fn wrap<T>(v:T):Box1<T>{return Box1<T>{v:move v};} "
+        main = "fn main():i32{let x=3;let b=wrap(&x);return *b.v;}"
+        ref_wrap = wrap.replace("wrap<T>", "wrap<ref T>")
+        for text, op, declaration in [
+            (head + wrap + main, "call", "wrap<T>"),
+            (head + ref_wrap + main, "instantiate-type", "Box1<T>"),
+            (head + main.replace("wrap(&x)", "Box1{v:&x}"), "instantiate-type", "Box1<T>"),
+            (head + main.replace("wrap(&x)", "Box1<&i32>{v:&x}"), "instantiate-type", "Box1<T>"),
+        ]:
+            with self.subTest(text=text):
+                source = self.fixture(text)
+                d = self.structured_report("check", source)["diagnostics"][0]
+                self.assertEqual((d["code"], d["kind"]), ("E0213", "proven"))
+                self.assertEqual(d["rule"], "generic.borrowed-call" if op == "call" else "generic.borrowed-type")
+                self.assertEqual(d["attempted"], {"operation": op})
+                self.assertEqual(d["origin"][0]["role"], "contract")
+                self.assertEqual(d["origin"][0]["span"]["start_byte"], text.index(declaration) + declaration.index("T"))
+                if op == "call":
+                    self.assertEqual(d["origin"][1]["span"]["start_byte"], text.index("&x"))
+                self.assertIn("ref struct", d["notes"][0])
+                self.assertEqual(d["fixes"], [])
+        self.accept(head + wrap + main.replace("wrap(&x)", "wrap(x)").replace("*b.v", "b.v"))
+        self.accept("module main; ref struct Box1<ref T>{v:T;} " +
+                    ref_wrap.replace(":Box1<T>{", ":Box1<T> from v{") + main)
+
     def test_structured_linear_obligations(self):
         head = ("module main; linear struct Txn{id:i32;} "
                 "fn Txn.commit(self:Txn):i32{let Txn{id}=move self;return id;} ")

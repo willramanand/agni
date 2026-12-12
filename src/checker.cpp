@@ -2071,6 +2071,30 @@ const Unit* bound_owner(const Program& program, const std::vector<GenericParam>&
     }
     return nullptr;
 }
+[[noreturn]] void reject_borrowed_argument(const Program& program, Source& source, Span span,
+                                           const GenericParam& parameter, const Type& argument,
+                                           std::string_view name, const Unit* owner, bool call,
+                                           std::optional<Span> input = {}) {
+    auto diagnostic = diagnostic_rules::error(
+        source, call ? diagnostic_rules::borrowed_call : diagnostic_rules::borrowed_type, span,
+        borrowed_argument_message(program, parameter, argument, name),
+        call ? "call" : "instantiate-type",
+        "Pass owned data or review the entire borrowing design. A struct that stores borrowed "
+        "fields must be a ref struct, and a returned borrow needs a source.");
+    auto& origins = diagnostic.facts->origin;
+    if (owner && parameter.span.start < parameter.span.end &&
+        parameter.span.end <= owner->source->text.size()) {
+        origins.push_back(
+            {"contract", owner->source->locate(parameter.span),
+             "'" + parameter.name +
+                 "' excludes borrowed types here. Check result storage before admitting borrows."});
+    }
+    if (input && input->start < input->end && input->end <= source.text.size()) {
+        origins.push_back({"argument", source.locate(*input),
+                           "this argument corresponds to '" + parameter.name + "'"});
+    }
+    source.fail(std::move(diagnostic));
+}
 [[noreturn]] void reject_marker_bound(const Program& program, Source& source, Span span,
                                       const Type& argument, const GenericParam& parameter,
                                       const Unit* owner, const std::string& bound,
@@ -4563,9 +4587,8 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                                 ValueRequirement::TypeArgument);
         }
         if (!param.ref && !param.fn_signature && stores_borrow(arg)) {
-            unit.source->fail("E0213",
-                              borrowed_argument_message(program, param, arg, type.name.str()),
-                              written[i].span);
+            reject_borrowed_argument(program, *unit.source, written[i].span, param, arg,
+                                     type.name.str(), bound_owner(program, generics), false);
         } else if (!param.ref && param.fn_signature && param.transfer_bound && stores_borrow(arg)) {
             diagnostic_rules::fail(
                 *unit.source, diagnostic_rules::borrow_transfer_capture, written[i].span,
@@ -10615,10 +10638,8 @@ class Checker {
             }
             if (!shape.generics[i].ref && !shape.generics[i].fn_signature &&
                 stores_borrow(*bound[i])) {
-                s.fail(
-                    "E0213",
-                    borrowed_argument_message(program, shape.generics[i], *bound[i], template_name),
-                    e->span);
+                reject_borrowed_argument(program, s, e->span, generics[i], *bound[i], template_name,
+                                         bound_owner(program, generics), false);
             } else if (!shape.generics[i].ref && shape.generics[i].fn_signature &&
                        shape.generics[i].transfer_bound && stores_borrow(*bound[i])) {
                 diagnostic_rules::fail(
@@ -12879,7 +12900,9 @@ class Checker {
             // store it anywhere). A closure bound implies `ref` (D122, d3). After the bound
             // checks (D762): an argument that meets no bound reports that first (E0414).
             if (!p.ref && !p.fn_signature && stores_borrow(argument)) {
-                s.fail("E0213", borrowed_argument_message(program, p, argument, e->text), e->span);
+                reject_borrowed_argument(program, s, e->span, p, argument, e->text,
+                                         unit_owning(f, &Module::functions), true,
+                                         callable_argument_span(*e, f, p));
             } else if (!p.ref && p.fn_signature && p.transfer_bound && stores_borrow(argument)) {
                 // D861: a Transfer closure bound takes owned closures only.
                 std::string message = "closure for '";

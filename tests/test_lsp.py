@@ -5327,6 +5327,23 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.result('textDocument/codeAction',request),[])
         self.assertEqual(client.stop(),0)
 
+    def test_structured_imported_generic_bound(self):
+        lib='module lib; pub fn id<T>(v:T):T{return move v;}'
+        owner=self.write('borrowed/lib.cx',lib)
+        text='module main; import lib; fn main(){let x=3;let b=lib::id(&x);}'
+        main=self.write('borrowed/main.cx',text)
+        supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+        client=self.client(extra={'capabilities':supports})
+        client.open(main,text)
+        d,=errors(client.diagnostics(main))
+        self.assertEqual(d['code'],'E0213')
+        contract,arg=d['relatedInformation']
+        self.assertEqual(contract['location']['uri'],uri(owner))
+        self.assertEqual(contract['location']['range']['start'],position(lib,lib.index('T'),False))
+        self.assertEqual(arg['location']['range']['start'],position(text,text.index('&x'),False))
+        self.assertEqual(self.actions(client,main,text),{})
+        self.assertEqual(client.stop(),0)
+
     def test_structured_generator_frame(self):
         text=('module main; import std::iter; gen fn f():i32{let n=2;let r=&n;'
               'yield 1;let q=*r;yield q;} fn main(){}')
