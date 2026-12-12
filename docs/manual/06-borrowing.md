@@ -1,8 +1,8 @@
 # Borrowing and `from`
 
-A reference lets code use a value without owning it. Crux checks every reference at compile time, like Rust,
-but with fewer annotations: there are no lifetime parameters, and a returned reference names at most one
-input with `from`.
+A reference lets code use a value without owning it. Crux checks every reference
+at compile time. There are no lifetime parameters. A function can name one or
+more sources for a returned reference with `from`.
 
 ## Shared and exclusive references
 
@@ -192,6 +192,23 @@ fn main(): i32 {
 
 Changing `y` while `r` is still used is `E0202`, even when `r` came from `x`: the signature is the contract.
 
+```crux expect-error=E0202
+module borrowing::listed_loans;
+
+fn pick(x: &i32, y: &i32, first: bool): &i32 from x, y {
+    if (first) { return x; }
+    return y;
+}
+
+fn main(): i32 {
+    let x = 42;
+    var y = 10;
+    let r = pick(&x, &y, true);
+    y = 0;
+    return *r;
+}
+```
+
 A `&mut` result needs an exclusive input (with `from a, b`, any listed one): `fn A.get(self: &A): &mut i32` is `E0204`. The one exception
 is a sealed list in std (spec section 6 "audited APIs"): `Arena.create` and `Arena.try_create` take the
 arena by `&` and return `&mut T`. Each result is a fresh place of its own, so several can be mutated
@@ -348,9 +365,36 @@ local view fails with `E0204`, even if the data inside the view lives longer. An
 reference from `arena.create`. Mutable reference results to these records and nested results like
 `(&View)?` still report `E0902`.
 
-Not yet: borrowed `match` on enums (`E0902`), a reference to a ref struct nested in a local's type (`(&R)?`,
-`E0902`) and `&mut StringView` (`E0901`). Patterns the analysis cannot prove safe report `E0902` ("unsupported") rather than
-guessing.
+For a local binding, a reference to a ref struct must also stay at the
+top level of the type. Wrapping it in an optional gives `E0902`.
+
+```crux expect-error=E0902
+module borrowing::nested_view;
+
+ref struct View { x: &i32; }
+
+fn main() {
+    let n = 1;
+    let v = View { x: &n };
+    let r: (&View)? = &v;
+}
+```
+
+A function can borrow a `StringView` variable exclusively. The bytes the
+view refers to remain read-only.
+
+```crux run expect-exit=42
+module borrowing::view_argument;
+
+import std::string::StringView;
+
+fn size(text: &mut StringView): i32 { return text.byte_len() as i32; }
+
+fn main(): i32 {
+    var text: StringView = "ok";
+    return size(&mut text) + 40;
+}
+```
 
 ## Borrowed structs (`ref struct`)
 

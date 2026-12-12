@@ -132,8 +132,25 @@ A block arm of a value-producing `match` yields no value, so it must leave with 
 `err(e) => { discard retire(move tex); return err(e); },`. `break` / `continue` there are not yet supported
 (use a `match` statement).
 
-Not yet: methods and destructors on enums; matching through a
-reference (`E0902`).
+An enum can have methods and a [destructor](07-cleanup.md). Here `tag`
+matches through a shared reference, leaving `kind` with the caller.
+
+```crux run expect-exit=42
+module enums::borrowed_match;
+
+enum Kind { one, two, }
+
+fn Kind.tag(self: &Kind): i32 {
+    return match self { .one => 42, .two => 0, };
+}
+
+drop fn Kind(self: &mut Kind) {}
+
+fn main(): i32 {
+    let kind: Kind = .one;
+    return kind.tag();
+}
+```
 
 ## Matching values
 

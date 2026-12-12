@@ -91,6 +91,46 @@ fn main(): i32 {
 }
 ```
 
+### Borrowing a result
+
+A function can inspect a result through `&Result<T, E>`. Matching through
+that parameter leaves the caller responsible for handling its own result.
+Here the caller explicitly discards the original after reading it.
+
+```crux run expect-exit=42
+module errors::inspect;
+
+enum Failure { absent, }
+
+fn read(r: &Result<i32, Failure>): i32 {
+    return match r { ok(n) => *n, err(_) => 0, };
+}
+
+fn main(): i32 {
+    let r: Result<i32, Failure> = ok(42);
+    let value = read(&r);
+    discard r;
+    return value;
+}
+```
+
+Returning after the call with the result still unhandled gives `E0301`.
+
+```crux expect-error=E0301
+module errors::inspect_unhandled;
+
+enum Failure { absent, }
+
+fn read(r: &Result<i32, Failure>): i32 {
+    return match r { ok(n) => *n, err(_) => 0, };
+}
+
+fn main(): i32 {
+    let r: Result<i32, Failure> = ok(42);
+    return read(&r);
+}
+```
+
 ## `try` needs a fallible caller
 
 ```crux expect-error=E0302
