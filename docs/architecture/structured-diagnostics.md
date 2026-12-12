@@ -7,8 +7,10 @@ An editor should still offer the same repair after a message is reworded.
 
 The first slice implements the optional [1.2 report](../diagnostics-1.2.schema.json)
 for `check` and `build`. It covers E0202 conflicts and E0902 provenance failures.
-The [manual](../manual/13-diagnostics.md) describes version selection. The editor
-and the single-edit lint fix format remain unchanged in this slice.
+The [manual](../manual/13-diagnostics.md) describes version selection. The second
+slice adds a reviewed E0205 insertion for consuming arguments. The editor uses the
+compiler's edit after checking it against the open document. Single-edit lint
+fixes retain their existing format.
 
 ## Starting point
 
@@ -74,6 +76,7 @@ reference case. Verify the suggested form with the same compiler.
 | E0202 | Conflicting access, loan kind and site, relevant call, loop, destructor or deferred receiver. Distinguish the receiver from a shared field loan. | Move the mutation past the last use of the view where legal. |
 | E0203 | Use after a move on some paths. Identify the binding, moving branch and later use. | Consume once after the join or return from the consuming branch. |
 | E0204 | Escape, invalid source declaration or wrong returned input. Identify the loan and the declared or default source. | Return a value from an allowed input, or review the function's source contract. |
+| E0205 | A consuming argument needs an explicit move. Identify the place and the by-value parameter when available. | Offer a reviewed insertion for an eligible local or direct field. Leave implicit returns alone. |
 | E0207 | Disallowed borrowed storage, self-reference or a borrowing capture in a boxed closure. Identify the destination and capture or field. | Keep the view local, or offer an owned capture after checking move legality. |
 | E0208 | Unconsumed linear value or absent cancellation rollback. Name the binding and exit, overwrite or suspension. | Identify a valid consuming operation or required rollback. Never invent cleanup. |
 | E0209 | A frame borrow survives suspension. Link the binding and await in `src/async_transform.cpp`. Classify a possible frame move as conservative. | End the loan before suspension or borrow outside the frame. |

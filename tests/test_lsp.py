@@ -5627,6 +5627,42 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(self.actions(client,main,overlap),{})
         self.assertEqual(client.stop(),0)
 
+    def test_reviewed_move_uses_current_snapshot(self):
+        text=self.OWNER_HEAD+'fn f(x: own Item): i32 { let s = "\U0001f600"; return take(x); }\nfn main() {}\n'
+        main=self.write('reviewed_move/main.cx',text.replace('take(x)','take(move x)'))
+        for utf8,versioned in [(False,True),(True,False)]:
+            with self.subTest(utf8=utf8,versioned=versioned):
+                client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned)
+                client.open(main,text,7)
+                diagnostic,=errors(client.diagnostics(main,7))
+                self.assertEqual(diagnostic['code'],'E0205')
+                # The client can return stale text and fabricated edits. The action
+                # still comes from the current analysis of the unsaved buffer.
+                diagnostic.update(message='unrelated client wording',data={'replacement':'wrong'})
+                def request(point):
+                    return client.result('textDocument/codeAction',{'textDocument':{'uri':uri(main)},
+                        'range':{'start':point,'end':point},'context':{'diagnostics':[diagnostic]}})
+                self.assertEqual(request(position(text,0,utf8)),[])
+                at=position(text,text.index('take(x)')+len('take('),utf8)
+                action,=request(at)
+                self.assertEqual(action['title'],"Insert explicit 'move'")
+                self.assertFalse(action.get('isPreferred',False))
+                if versioned:
+                    change,=action['edit']['documentChanges']
+                    self.assertEqual(change['textDocument'],{'uri':uri(main),'version':7})
+                    edits=change['edits']
+                else:
+                    self.assertNotIn('documentChanges',action['edit'])
+                    edits=action['edit']['changes'][uri(main)]
+                self.assertEqual(edits,[{'range':{'start':at,'end':at},'newText':'move '}])
+                fixed=text.replace('take(x)','take(move x)')
+                self.assertEqual(self.recheck(client,main,fixed,8),[])
+                self.assertEqual(request(at),[])
+                unsafe=text.replace('return take(x);','let n=take(x); return n+x.value;')
+                self.assertEqual([d['code'] for d in self.recheck(client,main,unsafe,9)],['E0205'])
+                self.assertEqual(request(position(unsafe,unsafe.index('take(x)')+len('take('),utf8)),[])
+                self.assertEqual(client.stop(),0)
+
     def test_code_action_discard_or_try_result(self):
         # E0301: unhandled Result statement offers "Discard the result", and in a `fails`
         # function also "Propagate error with 'try'"; scope-exit E0301 gets no fix.

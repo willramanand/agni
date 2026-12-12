@@ -5,7 +5,7 @@
 //   - E0100 import the pub symbol, one action per workspace candidate;
 //   - E0104 `let` -> `var` on the binding the immutable place names;
 //   - E0212 `from NAME` on an ambiguous returned borrow, one action per borrowed input;
-//   - E0205 insert explicit `move` on a noncopyable value;
+//   - reviewed edits from the compiler, including consuming arguments;
 //   - E0301 `discard` an unhandled Result statement, or propagate with `try` in a `fails` fn;
 //   - E0111 make the private declaration `pub` (only inside the workspace roots / open files);
 //   - E0108 `return` stub, E0101 start rename, E0110 import the module;
@@ -15,6 +15,7 @@
 //   - E0311 remove the unreachable / duplicate arm, E0006 close the block comment at EOF (D346);
 //   - lint & doc warnings: W0920 range `for`, W0921 redundant cast, W0922 unused import,
 //     W0701 `///` -> `//`, W0703 / W0707 / E0702 remove the tag (D377).
+#include "reviewed_edit.hpp"
 #include "server.hpp"
 #include "text_scan.hpp"
 #include "workspace.hpp"
@@ -514,12 +515,17 @@ Json Server::code_actions(Document& document, const Json& params) {
                                              .set("title", Json::string(std::move(title)))
                                              .set("command", Json::string(std::move(command)))));
     };
+    ReviewedEdits reviewed(source.path, document.text);
     for (const auto& diagnostic : source.diagnostics) {
         if (diagnostic.location && path_key(diagnostic.location->file) != path_key(source.path)) {
             continue; // another module's error: its own document offers the fix
         }
         const auto span = diagnostic.span;
         if (span.end < *from || span.start > *to || span.end > text.size()) {
+            continue;
+        }
+        if (const auto* edit = reviewed.matching(diagnostic)) {
+            action(edit->title, edit->file, text, {{edit->bytes, edit->replacement}}, false);
             continue;
         }
         const auto& message = diagnostic.message;
@@ -654,17 +660,6 @@ Json Server::code_actions(Document& document, const Json& params) {
                 action("Import " + path, source.path, text,
                        {{Span{place.at, place.at}, place.line("import " + path + ';')}},
                        paths.size() == 1);
-            }
-        } else if (diagnostic.code == "E0205" && span.start < span.end && span.end <= text.size() &&
-                   (message == "an existing noncopyable value requires explicit move" ||
-                    message.starts_with("noncopyable field requires explicit `move`"))) {
-            const std::string_view written(text.data() + span.start, span.end - span.start);
-            const bool already_moved =
-                keyword_before(text, span.start, "move") ||
-                (written.starts_with("move") && written.size() > 4 && !identifier_char(written[4]));
-            if (!already_moved && text[span.start] != '*') {
-                action("Insert explicit 'move'", source.path, text,
-                       {{Span{span.start, span.start}, "move "}}, true);
             }
         } else if (diagnostic.code == "E0301" && root && span.start < span.end &&
                    span.end <= text.size() &&
