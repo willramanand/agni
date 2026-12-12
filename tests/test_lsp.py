@@ -5306,6 +5306,27 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertTrue(all(r['location']['uri']==uri(worker) for r in d['relatedInformation']))
         self.assertEqual(client.stop(),0)
 
+    def test_structured_discard_move(self):
+        text=self.OWNER_HEAD+'fn f(x:own Item){/* \U0001f600 */ discard x;}\r\nfn main(){}'
+        main=self.write('discard/main.cx',text)
+        supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+        client=self.client(extra={'capabilities':supports})
+        client.open(main,text,5)
+        d,=errors(client.diagnostics(main,5))
+        self.assertEqual(d['code'],'E0205')
+        owner,=d['relatedInformation']
+        self.assertEqual(owner['message'],"owner 'x' declared here")
+        at=position(text,text.index('discard x')+8,False)
+        request={'textDocument':{'uri':uri(main)},'range':{'start':at,'end':at},'context':{'diagnostics':[d]}}
+        action,=client.result('textDocument/codeAction',request)
+        self.assertFalse(action.get('isPreferred',False))
+        change,=action['edit']['documentChanges']
+        self.assertEqual(change['textDocument']['version'],5)
+        self.assertEqual(change['edits'],[{'range':{'start':at,'end':at},'newText':'move '}])
+        self.assertEqual(self.recheck(client,main,text.replace('discard x','discard move x'),6),[])
+        self.assertEqual(client.result('textDocument/codeAction',request),[])
+        self.assertEqual(client.stop(),0)
+
     def test_structured_generator_frame(self):
         text=('module main; import std::iter; gen fn f():i32{let n=2;let r=&n;'
               'yield 1;let q=*r;yield q;} fn main(){}')

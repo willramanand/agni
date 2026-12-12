@@ -4907,6 +4907,42 @@ fn main(): i32 {
         self.assertEqual(data["status"] == "success", result.returncode == 0, data)
         return data
 
+    def test_structured_discard_move(self):
+        head = "module main; /* 😀 */ " + self.PARTIAL
+        for body, owner in [
+            ("fn f(x:own Item){discard x;}", "x:own"),
+            ("fn f(){let x=new Item{value:3};discard x;}", "let x="),
+        ]:
+            text = head + body + " fn main(){}"
+            source = self.fixture(text)
+            old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+            self.assertEqual((old["code"], old["related"], old["fixes"]), ("E0205", [], []))
+            original = source.read_bytes()
+            at = original.index(b"discard x;") + len(b"discard ")
+            for command in ("check", "build"):
+                d, = self.structured_report(command, source)["diagnostics"]
+                self.assertEqual((d["rule"], d["kind"]), ("move.discard-owner", "proven"))
+                self.assertEqual(d["attempted"], {"operation": "discard", "place": "x"})
+                self.assertEqual(d["origin"][0]["span"]["start_byte"], original.index(owner.encode(), len(head.encode())))
+                self.assertIn("lifetime", " ".join(d["notes"]))
+                fix, = d["fixes"]
+                self.assertEqual(fix["applicability"], "requires_review")
+                edit, = fix["edits"]
+                self.assertEqual(edit, dict(file=str(source), original_sha256=hashlib.sha256(original).hexdigest(),
+                                            start_byte=at, end_byte=at, replacement="move "))
+            source.write_bytes(original[:at] + edit["replacement"].encode() + original[at:])
+            self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+        # A last use is not an implicit move. Other reads or active loans also
+        # rule out an editor insertion, even when the owner is in scope.
+        for body in [
+            "fn f(x:own Item){discard x;take(move x);}",
+            "fn f(x:own Item){let r=&x;discard x;discard r;}",
+            "fn f(x:own Item){while(true){discard x;}}",
+        ]:
+            source = self.fixture(head + body + " fn main(){}")
+            d, = self.structured_report("check", source)["diagnostics"]
+            self.assertEqual((d["rule"], d["fixes"]), ("move.discard-owner", []))
+
     def test_structured_linear_obligations(self):
         head = ("module main; linear struct Txn{id:i32;} "
                 "fn Txn.commit(self:Txn):i32{let Txn{id}=move self;return id;} ")

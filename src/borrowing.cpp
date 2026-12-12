@@ -2777,7 +2777,7 @@ class BorrowChecker {
     }
     // Recover the binding only on failure. The pending paths belong to this local,
     // but its current contents need not be the value from the initializer.
-    void linear_binding(DiagnosticFacts& facts, int id) const {
+    void binding_origin(DiagnosticFacts& facts, int id, const char* subject) const {
         if (id < 0) {
             return;
         }
@@ -2785,8 +2785,7 @@ class BorrowChecker {
             if (valid_identifier(name) && at.start < at.end && at.end <= source.text.size()) {
                 facts.place = name;
                 facts.origin.push_back(
-                    {"declaration", source.locate(at),
-                     "linear obligation on '" + facts.place + "' declared here"});
+                    {"declaration", source.locate(at), subject + facts.place + "' declared here"});
             }
         };
         for (const auto& p : function.parameters) {
@@ -2855,7 +2854,7 @@ class BorrowChecker {
                         : "Cancellation can precede the first instruction. Provide synchronous "
                           "rollback or acquire the value inside the body.");
                 auto& facts = *diagnostic.facts;
-                linear_binding(facts, id);
+                binding_origin(facts, id, "linear obligation on '");
                 if (point.suspension) {
                     facts.origin.push_back({"suspension", source.locate(span),
                                             "cancellation is possible at this suspension"});
@@ -2934,7 +2933,7 @@ class BorrowChecker {
             source, definite ? diagnostic_rules::linear_pending : diagnostic_rules::linear_possible,
             span, std::move(message), std::move(operation),
             "Ensure every incoming path transfers the outstanding value to a consumer.");
-        linear_binding(*diagnostic.facts, id);
+        binding_origin(*diagnostic.facts, id, "linear obligation on '");
         source.fail(std::move(diagnostic));
     }
     // Positions below `prefix`, re-rooted there; a summary above it yields the summary of the
@@ -6477,34 +6476,8 @@ class BorrowChecker {
             !local->moved_fields.empty() || place_index.loaned(local_root(root->symbol))) {
             return;
         }
-        // Liveness tracks holders of loans, not every owner. A second use in
-        // this call, a later use, a loop or a write back to the same binding
-        // can make a move invalid even when the argument itself is ready.
-        const auto encloses = [&](Span span) {
-            return span.start <= e.span.start && e.span.end <= span.end;
-        };
-        for (const auto& instruction : cfg.instructions) {
-            const auto* use = instruction.expr;
-            // The receiver of a lowered indexing call can be evaluated after
-            // its operands, and an indexed store can evaluate its RHS first.
-            // In either case an earlier spelling may be a later read.
-            if (use && encloses(use->span) &&
-                (use->operands_first ||
-                 (use->kind == Expr::Index && use->type.contains_borrow()))) {
-                return;
-            }
-            if (use && use != root && use->kind == Expr::Name && use->symbol == root->symbol &&
-                use->span.start >= current_call->span.start) {
-                return;
-            }
-            const auto* st = instruction.stmt;
-            if (st && encloses(st->span) &&
-                (st->value_first || st->kind == Stmt::While || st->kind == Stmt::For ||
-                 st->kind == Stmt::ConstFor ||
-                 (st->kind == Stmt::Assign && st->place &&
-                  borrow_cfg::chain_root(*st->place) == root->symbol))) {
-                return;
-            }
+        if (!isolated_move(e, *root, current_call->span.start)) {
+            return;
         }
         auto diagnostic = diagnostic_rules::error(
             source, diagnostic_rules::consume_argument, e.span, message, "pass-by-value",
@@ -6521,12 +6494,79 @@ class BorrowChecker {
                                         "this parameter takes its argument by value"});
             }
         }
-        facts.review = ReviewedEdit{"Insert explicit 'move'",
-                                    source.path,
-                                    receiver_views->edit_hash(source),
-                                    {e.span.start, e.span.start},
-                                    "move "};
+        facts.review = move_edit(e);
         source.fail(std::move(diagnostic));
+    }
+    ReviewedEdit move_edit(const Expr& e) const {
+        return {"Insert explicit 'move'",
+                source.path,
+                receiver_views->edit_hash(source),
+                {e.span.start, e.span.start},
+                "move "};
+    }
+    bool isolated_move(const Expr& e, const Expr& root, size_t start) const {
+        // Liveness tracks holders of loans, not every owner. A second use in
+        // this call, a later use, a loop or a write back to the same binding
+        // can make a move invalid even when the argument itself is ready.
+        const auto encloses = [&](Span span) {
+            return span.start <= e.span.start && e.span.end <= span.end;
+        };
+        for (const auto& instruction : cfg.instructions) {
+            const auto* use = instruction.expr;
+            // The receiver of a lowered indexing call can be evaluated after
+            // its operands, and an indexed store can evaluate its RHS first.
+            // In either case an earlier spelling may be a later read.
+            if (use && encloses(use->span) &&
+                (use->operands_first ||
+                 (use->kind == Expr::Index && use->type.contains_borrow()))) {
+                return false;
+            }
+            if (use && use != &root && use->kind == Expr::Name && use->symbol == root.symbol &&
+                use->span.start >= start) {
+                return false;
+            }
+            const auto* st = instruction.stmt;
+            if (st && encloses(st->span) &&
+                (st->value_first || st->kind == Stmt::While || st->kind == Stmt::For ||
+                 st->kind == Stmt::ConstFor ||
+                 (st->kind == Stmt::Assign && st->place &&
+                  borrow_cfg::chain_root(*st->place) == root.symbol))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    // A discard consumes its direct operand. Finishing the last read of a
+    // value does not transfer ownership or authorize ending its lifetime.
+    void reject_discard(const Expr& e, const Local& local, const char* message) const {
+        if (e.symbol < 0 || !e.link_name.empty() || !valid_identifier(e.text)) {
+            return;
+        }
+        for (const auto& step : cfg.instructions) {
+            const auto* st = step.stmt;
+            if (!st || st->kind != Stmt::Discard || st->destructure_end || st->expr.get() != &e) {
+                continue;
+            }
+            auto diagnostic = diagnostic_rules::error(
+                source, diagnostic_rules::discard_owner, e.span, message, "discard",
+                "Discard consumes the owner. Keep the value if it is still needed or borrowed.");
+            auto& facts = *diagnostic.facts;
+            binding_origin(facts, e.symbol, "owner '");
+            const std::string_view text = source.text;
+            if (receiver_views && !checking_guard && !registering_defer && !current_call &&
+                !facts.origin.empty() && facts.place == e.text && local.status == Local::Ready &&
+                local.moved_fields.empty() && !e.type.contains_borrow() &&
+                !place_index.loaned(local_root(e.symbol)) && st->span.start < e.span.start &&
+                e.span.start < e.span.end && e.span.end <= text.size() &&
+                text.substr(st->span.start).starts_with("discard") &&
+                text.substr(e.span.start, e.span.end - e.span.start) == e.text &&
+                isolated_move(e, e, st->span.start)) {
+                facts.notes.push_back("Write `discard move " + facts.place +
+                                      "` only if its lifetime should end here.");
+                facts.review = move_edit(e);
+            }
+            source.fail(std::move(diagnostic));
+        }
     }
     Value evaluate(const Expr& e, State& state, bool inspect) {
         charge(1);
@@ -6741,6 +6781,7 @@ class BorrowChecker {
             }
             if (!inspect && !e.type.copyable()) {
                 constexpr auto message = "an existing noncopyable value requires explicit move";
+                reject_discard(e, *found, message);
                 suggest_argument_move(e, state, message);
                 source.fail("E0205", message, e.span);
             }
