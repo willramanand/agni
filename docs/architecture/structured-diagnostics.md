@@ -83,7 +83,10 @@ checker loses the resolved types. Compare the actual payload types or enum
 declarations for each arm independently. A contextual variant depends on
 the arm. A qualified variant must name that arm's enum. Check literal
 range before offering a narrower integer payload. Group both insertions
-of a wrapper in one alternative. Neither arm takes priority.
+of a wrapper in one alternative. Neither arm takes priority. When the
+original operand touches a keyword, the wrapper inserts one separating
+space. For example, `return-1;` can become `return ok(-1);`. Existing
+spaces and comments remain in place.
 
 The checker reports `result.constructor` for a misplaced variant and
 `type.mismatch` for failed coercion. It checks the variant's identity,

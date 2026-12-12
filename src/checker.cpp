@@ -15567,11 +15567,17 @@ class Checker {
             const auto accepts = [&](const Type& arm) {
                 return constructor ? variant_payload(e, arm, declared) : matches_payload(e, arm);
             };
+            // A keyword can touch the original punctuation in return(x),
+            // return-1 or return.tag. Keep the new constructor a separate
+            // token without changing existing spaces or comments.
+            const char previous = span.start == 0 ? ' ' : s.text[span.start - 1];
+            const bool separate =
+                previous == '_' || std::isalnum(static_cast<unsigned char>(previous));
             if (accepts(*target.element)) {
-                offer("Wrap in 'ok(...)'", "ok(", ")");
+                offer("Wrap in 'ok(...)'", separate ? " ok(" : "ok(", ")");
             }
             if (accepts(*target.error)) {
-                offer("Wrap in 'err(...)'", "err(", ")");
+                offer("Wrap in 'err(...)'", separate ? " err(" : "err(", ")");
             }
         } else if (e.kind == Expr::Name || e.kind == Expr::Member || e.kind == Expr::Index ||
                    e.kind == Expr::Integer || e.kind == Expr::Float || e.kind == Expr::Boolean ||

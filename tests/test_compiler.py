@@ -4910,6 +4910,14 @@ fn main(): i32 {
     def test_reviewed_mismatch(self):
         for body, expected in [
             ("fn f(x:i32):i32 fails i32{return x;}", ["ok(x)", "err(x)"]),
+            ("fn f():i32 fails i32{return(1);}", [" ok((1))", " err((1))"]),
+            ("fn f():i32 fails i32{return-1;}", [" ok(-1)", " err(-1)"]),
+            ("fn f(x:i32):i32 fails i32{return-/*keep*/x;}", [" ok(-/*keep*/x)", " err(-/*keep*/x)"]),
+            ("fn f():i32 fails i32{return/*keep*/(1);}", ["ok((1))", "err((1))"]),
+            ("fn f():i32 fails i32{return\t(1);}", ["ok((1))", "err((1))"]),
+            ("enum A {tag} enum B {tag} fn f():A fails B{return.tag;}", [" ok(.tag)", " err(.tag)"]),
+            ("fn f(x:&i32):i32{return(x);}", ["*(x)"]),
+            ("fn f(x:i64):i32{return(x);}", ["(x) as i32"]),
             ("fn f():i8 fails u8{return 150;}", ["err(150)"]),
             ("fn f():i8 fails u8{return -128;}", ["ok(-128)"]),
             ("fn f():i8 fails u8{return -129;}", []),
