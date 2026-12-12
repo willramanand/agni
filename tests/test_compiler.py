@@ -1107,6 +1107,38 @@ class CompilerTests(unittest.TestCase):
         for body,code,status in cases:
             with self.subTest(body=body):self.reject(prefix+body,code,status)
 
+    def test_defer_receiver_loan_notes(self):
+        prefix = ("module main;\n"
+                  "struct Buf { n: i32; other: i32; }\n"
+                  "fn Buf.push(self: &mut Buf, v: i32) { self.n += v; }\n")
+        register = "fn main() { var b = Buf { n: 1, other: 0 }; defer b.flush(); "
+        for receiver, body, kind, note in (
+            ("&mut", "let v = self.n;", "shared",
+             "defer captures an `&mut` receiver here. The method only reads this field, "
+             "so its shared loan lasts until the block exits"),
+            ("&", "let v = self.n;", "shared", "defer holds this shared receiver loan until the block exits"),
+            ("&mut", "self.n = 0;", "exclusive", "defer holds this exclusive receiver loan until the block exits"),
+        ):
+            with self.subTest(receiver=receiver, body=body):
+                head = prefix + f"fn Buf.flush(self: {receiver} Buf) {{ {body} }}\n" + register
+                text = head + "b.push(4); }"
+                diagnostic, = self.reject(text, "E0202")["diagnostics"]
+                primary = diagnostic["primary_span"]
+                self.assertEqual(text[primary["start_byte"]:primary["end_byte"]], "b.push(4)")
+                related, = diagnostic["related"]
+                span = related["span"]
+                self.assertEqual(text[span["start_byte"]:span["end_byte"]], "b.flush()")
+                self.assertEqual(related["message"], note)
+                self.assertEqual(diagnostic["message"],
+                                 f"access conflicts with {kind} loan at {span['start_line']}:{span['start_column']}")
+                read = "let v = b.n;" if kind == "shared" else ""
+                self.accept(head + read + " b.other = 3; }")
+
+        # A deferred free function borrows its first argument without a receiver view.
+        text = "module main; fn inspect(v: &i32) {} fn main() { var n = 1; defer inspect(&n); n = 2; }"
+        diagnostic, = self.reject(text, "E0202")["diagnostics"]
+        self.assertEqual(diagnostic["related"][0]["message"], "shared loan taken here")
+
     def test_destructor_modules_and_effect_metadata(self):
         source=self.module_fixture({
             "main.cx":'module app; import data as d; fn main():i32{let v=d::make();return d::get(&v);}',

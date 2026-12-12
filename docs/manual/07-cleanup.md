@@ -31,9 +31,11 @@ fn main(): i32 {
 
 - The arguments (and the receiver borrow) are evaluated when `defer` runs; only the call waits for the block
   exit. `digits` is 1 inside the block and 12 after it.
-- The captured borrow stays live until the block exits, even past the binding's last use. While a deferred
-  call holds `&mut log`, any other use of `log` in that block (a field write, a second `defer log.push(...)`)
-  is `E0202`. Defer on disjoint places, or open a nested block per action.
+- The captured borrow stays live until the block exits, even past the binding's last use. If a deferred
+  method writes `log.digits`, another read or write of that field in the same block is `E0202`.
+  A method with an `&mut` receiver can also have a shared loan on a field it only reads. The compiler
+  uses the method's receiver view to distinguish these cases. The diagnostic points to the conflicting
+  access and names the loan held by `defer`. Use disjoint fields or a nested block to end the loan sooner.
 - A deferred call may not fail: deferring a call that returns `T fails E` is `E0303` (chapter 9).
 
 ## Destructors: `drop fn`

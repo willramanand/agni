@@ -2225,6 +2225,20 @@ struct ReceiverViewLookup {
     const Function* task_run = nullptr;
     const Function* task_take = nullptr;
 
+    std::pair<size_t, const Function*> callee(const Expr& call) const {
+        if (call.instance_call && call.instance_call->generic) {
+            const auto* generic = call.instance_call->generic;
+            if (const auto u = unit_of.find(generic); u != unit_of.end()) {
+                return {u->second, generic};
+            }
+        } else if (!call.link_name.empty()) {
+            if (const auto found = by_link.find(call.link_name); found != by_link.end()) {
+                return found->second;
+            }
+        }
+        return {SIZE_MAX, nullptr};
+    }
+
     TaskEffect task_effect(const Expr& e) const {
         if (!task_new || !task_spawn || !task_run || !task_take || e.kind != Expr::Call ||
             e.dyn_slot != -1 || e.args.empty()) {
@@ -4700,7 +4714,6 @@ class BorrowChecker {
         for (const int id : live.all.minus(place.permits)) {
             charge(1);
             const bool certain = live.certain.contains(id);
-            const auto& loan = loans.at(static_cast<size_t>(id));
             if (!conflicting(place, write, id)) {
                 continue;
             }
@@ -4712,15 +4725,45 @@ class BorrowChecker {
                             "loop-carried reborrow identity requires a more precise analysis",
                             span);
             }
-            conflict(loan, certain && place.certain, span);
+            conflict(state, id, certain && place.certain, span);
         }
+    }
+    // Only on the error path. Match the loan created for the receiver itself, not a loan
+    // carried into another argument, a reservation, or a synthetic scoped-task hold.
+    const Expr* deferred_receiver(const State& state, int id, const Loan& loan) const {
+        if (!receiver_views || loan.anchor || loan.handle_read) {
+            return nullptr;
+        }
+        for (const auto& action : state.deferred()) {
+            if (!action.site || action.site->kind != Stmt::Defer || !action.site->expr) {
+                continue;
+            }
+            const auto& call = *action.site->expr;
+            if (call.kind != Expr::Call || call.dyn_slot != -1 || call.args.empty()) {
+                continue;
+            }
+            const auto* receiver = call.args[0].get();
+            const auto by_site = identities.find(receiver);
+            if (by_site == identities.end()) {
+                continue;
+            }
+            const auto found = by_site->second.find({loan.path, loan.mut});
+            if (found != by_site->second.end() && found->second == id) {
+                const auto* method = receiver_views->callee(call).second;
+                if (method && method->receiver) {
+                    return receiver;
+                }
+            }
+        }
+        return nullptr;
     }
     // D109: every may-conflict is E0202 (a borrow error, not "unsupported"); the message says
     // whether the loan is live on every path to the access (certain) or on some path only (a
     // loan merged at a join, or a place reached through a reference with several targets). The
     // note points at the loan. E0902 stays for lost alias identity: a conflict with the site's
     // own loop-carried loan (access `site`) and the provenance sites.
-    [[noreturn]] void conflict(const Loan& loan, bool certain, Span span) {
+    [[noreturn]] void conflict(const State& state, int id, bool certain, Span span) {
+        const auto& loan = loans.at(static_cast<size_t>(id));
         const auto [line, column] = source.position(loan.span.start);
         const std::string kind = loan.mut ? "exclusive" : "shared";
         const std::string at = std::to_string(line) + ":" + std::to_string(column);
@@ -4729,7 +4772,16 @@ class BorrowChecker {
                                       : "access may conflict: " + kind +
                                             " loan live on a path through " + at,
                               span, source.locate(span)};
-        diagnostic.related.push_back({source.locate(loan.span), kind + " loan taken here"});
+        std::string loan_note = kind + " loan taken here";
+        if (const auto* receiver = deferred_receiver(state, id, loan)) {
+            if (!loan.mut && receiver->type.form == Type::MutableReference) {
+                loan_note = "defer captures an `&mut` receiver here. The method only reads this "
+                            "field, so its shared loan lasts until the block exits";
+            } else {
+                loan_note = "defer holds this " + kind + " receiver loan until the block exits";
+            }
+        }
+        diagnostic.related.push_back({source.locate(loan.span), std::move(loan_note)});
         if (drop_use_note) {
             diagnostic.related.push_back(
                 {source.locate(span),
@@ -6547,21 +6599,7 @@ class BorrowChecker {
                 e.args[0]->type.reference() && e.args[0]->type.element &&
                 !e.args[0]->type.element->contains_borrow() &&
                 !e.args[0]->type.element->contains_result()) {
-                const Function* callee = nullptr;
-                size_t callee_unit = SIZE_MAX;
-                if (e.instance_call && e.instance_call->generic) {
-                    callee = e.instance_call->generic;
-                    if (const auto u = receiver_views->unit_of.find(callee);
-                        u != receiver_views->unit_of.end()) {
-                        callee_unit = u->second;
-                    }
-                } else if (!e.link_name.empty()) {
-                    if (const auto found = receiver_views->by_link.find(e.link_name);
-                        found != receiver_views->by_link.end()) {
-                        callee_unit = found->second.first;
-                        callee = found->second.second;
-                    }
-                }
+                const auto [callee_unit, callee] = receiver_views->callee(e);
                 if (callee && callee_unit != SIZE_MAX) {
                     const ReceiverView& candidate = (callee_unit == current_unit)
                                                         ? callee->inferred_receiver_view
