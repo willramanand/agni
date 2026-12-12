@@ -21,6 +21,7 @@ VIEW = "ref struct V{p:&i32;} "
 LINEAR = "linear struct Txn{id:i32;} "
 HOLDER = LINEAR + "struct H{t:Txn;n:i32;} fn mk():H{return H{t:Txn{id:1},n:2};} "
 MARKER = "struct A<T>{p:T*?;}\n/// Invariant.\n"
+TAKE = "struct Item{value:i32;} fn take(v:own Item){} "
 
 CASES = {
     "binding": Example("E0100", "resolution.unknown-binding",
@@ -36,6 +37,19 @@ CASES = {
                           "fn f(x:i64):i32{return(x);} fn main(){}", ("return(x);", "return(x) as i32;")),
     "borrow": Example("E0102", "type.mismatch",
                       "fn read(v:&i32){} fn f(){let a=2;read(a);} fn main(){}", ("read(a);", "read(&a);")),
+    "move-later": Example("E0205", "move.consuming-argument",
+                          TAKE + "fn f(x:own Item){take(x);take(move x);} fn main(){}", ("take(x);", "")),
+    "move-loan": Example("E0205", "move.consuming-argument",
+                         TAKE + "fn f(x:own Item){let r=&x;take(x);discard r;} fn main(){}",
+                         ("take(x);discard r;", "discard r;take(move x);")),
+    "move-loop": Example("E0205", "move.consuming-argument",
+                         TAKE + "fn f(x:own Item){while(true){take(x);}} fn main(){}",
+                         ("while(true){take(x);}", "take(move x);")),
+    "move-import": Example("E0205", "move.consuming-argument",
+                           "import lib; struct Pair{a:own lib::Item;} "
+                           "fn f(p:Pair){lib::take(1,p.a);lib::take(2,move p.a);} fn main(){}",
+                           ("lib::take(1,p.a);", ""),
+                           library="pub struct Item{pub value:i32;} pub fn take(n:i32,v:own Item){}"),
     "view-box": Example("E0207", "storage.boxed-ref-struct",
                         VIEW + "fn main(){let n=1;let x=new V{p:&n};}", ("new V", "V")),
     "view-owner": Example("E0207", "storage.owned-ref-struct",

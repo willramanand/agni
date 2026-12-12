@@ -5707,6 +5707,41 @@ fn main(): i32 {
                 source.write_bytes(repaired)
                 self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
 
+    def test_consuming_argument_facts_without_repair(self):
+        for body, place in [
+            ("fn f(x:own Item){take(x);take(move x);}", "x"),
+            ("fn f(x:own Item){let r=&x;take(x);discard r;}", "x"),
+            ("fn f(x:own Item){while(true){take(x);}}", "x"),
+            ("fn f(p:Pair){take(p.a);take(move p.a);}", "p.a"),
+            ("fn f(p:&Pair){take(p.a);}", "p.a"),
+            ("fn f(p:own Pair){take(p.a);}", "p.a"),
+            ("drop fn Pair(self:&mut Pair){} fn f(p:Pair){take(p.a);}", "p.a"),
+            ("fn f(x:own Item){defer take(x);}", "x"),
+        ]:
+            with self.subTest(body=body):
+                text = "module main; " + self.PARTIAL + body + " fn main(){}"
+                source = self.fixture(text)
+                old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+                self.assertEqual((old["code"], old["fixes"], old["notes"], old["related"]),
+                                 ("E0205", [], [], []))
+                self.assertNotIn("kind", old)
+                self.assertIn(old["message"], self.invoke("check", source, "--diagnostic-style=short").stderr)
+                d, = self.structured_report("check", source)["diagnostics"]
+                self.assertEqual((d["code"], d["message"], d["primary_span"], d["fixes"]),
+                                 ("E0205", old["message"], old["primary_span"], []))
+                self.assertEqual((d["kind"], d["rule"]), ("proven", "move.consuming-argument"))
+                self.assertEqual(d["attempted"], dict(operation="pass-by-value", place=place))
+                origin, = d["origin"]
+                start = text.index("x:own Item", text.index("fn take("))
+                self.assertEqual((origin["role"], origin["span"]["start_byte"], origin["span"]["end_byte"]),
+                                 ("contract", start, start + 1))
+
+        # A function pointer has a signature, but no resolved parameter declaration.
+        source = self.fixture("module main; " + self.PARTIAL +
+                              "fn f(x:own Item, g:fn(own Item):void){g(x);take(move x);} fn main(){}")
+        d, = self.structured_report("check", source)["diagnostics"]
+        self.assertEqual((d["code"], d["fixes"], d.get("origin", [])), ("E0205", [], []))
+
     def test_consuming_argument_repair_exclusions(self):
         for body, code in [
             ("fn f(x:own Item):own Item => x;", None),

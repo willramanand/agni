@@ -267,6 +267,8 @@ class Runner:
         fixes = diagnostic["fixes"]
         if name in REVIEWED:
             assert [[e["replacement"] for e in f["edits"]] for f in fixes] == REVIEWED[name], fixes
+        elif name in CASES and CASES[name].code == "E0205":
+            assert not fixes, diagnostic
         else:
             assert len(fixes) == 1, fixes
             assert len(fixes[0]["edits"]) == 1, fixes
@@ -331,7 +333,17 @@ class Runner:
             assert report["checks"]["syntax"] == "failed", report
         if name == "p06":
             reject_change(report, lambda d: d["origin"][1].update(role="loan"))
-        if name in REVIEWED or name in ("p14", "lint"):
+        withheld = name in CASES and CASES[name].code == "E0205"
+        if withheld:
+            d, = diagnostics
+            expected = "p.a" if name == "move-import" else "x"
+            assert d["attempted"] == {"operation": "pass-by-value", "place": expected}, d
+            assert a7.location(d["primary_span"], source.parent)[2] == expected, d
+            origin, = d["origin"]
+            contract = "lib.cx" if name == "move-import" else "main.cx"
+            assert origin["role"] == "contract", d
+            assert a7.location(origin["span"], source.parent) == (contract, 1, "v"), d
+        if withheld or name in REVIEWED or name in ("p14", "lint"):
             self.verify_fixes(name, report)
         if name in CASES:
             if name not in REVIEWED:

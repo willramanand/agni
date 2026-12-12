@@ -5931,7 +5931,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         main=self.write('reviewed_move/main.cx',text.replace('take(x)','take(move x)'))
         for utf8,versioned in [(False,True),(True,False)]:
             with self.subTest(utf8=utf8,versioned=versioned):
-                client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned)
+                supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+                client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned,
+                                   extra={'capabilities':supports})
                 client.open(main,text,7)
                 diagnostic,=errors(client.diagnostics(main,7))
                 self.assertEqual(diagnostic['code'],'E0205')
@@ -5957,9 +5959,19 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 fixed=text.replace('take(x)','take(move x)')
                 self.assertEqual(self.recheck(client,main,fixed,8),[])
                 self.assertEqual(request(at),[])
-                unsafe=text.replace('return take(x);','let n=take(x); return n+x.value;')
-                self.assertEqual([d['code'] for d in self.recheck(client,main,unsafe,9)],['E0205'])
-                self.assertEqual(request(position(unsafe,unsafe.index('take(x)')+len('take('),utf8)),[])
+                for version,body in enumerate([
+                    'let n=take(x); return n+x.value;',
+                    'let r=&x; let n=take(x); discard r; return n;',
+                    'while(true){discard take(x);} return 0;',
+                ],9):
+                    unsafe=text.replace('return take(x);',body)
+                    d,=self.recheck(client,main,unsafe,version)
+                    self.assertEqual(d['code'],'E0205')
+                    contract,=d['relatedInformation']
+                    self.assertEqual(contract['location']['uri'],uri(main))
+                    self.assertEqual(contract['location']['range']['start'],
+                                     position(unsafe,unsafe.index('item: own Item'),utf8))
+                    self.assertEqual(request(position(unsafe,unsafe.index('take(x)')+len('take('),utf8)),[])
                 self.assertEqual(client.stop(),0)
 
     def test_code_action_discard_or_try_result(self):

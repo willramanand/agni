@@ -15,6 +15,15 @@ slice adds a reviewed E0205 insertion for consuming arguments. The editor uses t
 compiler's edit after checking it against the open document. Single-edit lint
 fixes retain their existing format.
 
+**Open E0205 regression.** At `a4cf6816a` the checker loses the parameter
+origin when it withholds a move suggestion for a later use, a live loan
+or a repeating path. For a noncopyable local or direct field passed by
+value, report the place and the resolved parameter declaration even when
+there is no edit. Never invent a declaration for an indirect call. Keep
+the existing restrictions on suggesting `move` and preserve ownership
+state. The compiler and editor regression tests currently fail. Use the
+parity runner with `--code E0205` to compare the command paths.
+
 The third slice covers both E0203 move checks and the E0204 and E0207 failures
 in the parser, checker and borrow analysis. Clients that advertise
 `publishDiagnostics.relatedInformation` see additional origins such as the
