@@ -1,5 +1,6 @@
-/// Blocking wait on one socket bounded by a `context::Context` (clynx-packages
-/// docs/architecture/std-context.md section 4.5, step 1.2): `wait(sock, interest, &ctx)` blocks
+/// Blocking wait on one socket bounded by a `context::Context`
+/// (clynx-packages/docs/architecture/std-context.md section 4.5, step 1.2):
+/// `wait(sock, interest, &ctx)` blocks
 /// until the socket is ready, the context's deadline passes, or the context is cancelled from
 /// any thread. Blocking-shell simple: no reactor, one socket per call.
 ///

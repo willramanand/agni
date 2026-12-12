@@ -1,4 +1,4 @@
-// std::context async leaf (G1.1 step 1.3, clynx-packages docs/architecture/std-context.md
+// std::context async leaf (G1.1 step 1.3, clynx-packages/docs/architecture/std-context.md
 // section 6): `Done` wakes its task on a cancel from another thread and on the context deadline
 // (one reactor timer per pending `Done`), under `OsReactor` (manual poll + wait loop) and under
 // `LocalExecutor` (`Task<Done>`); dropping a pending `Done` before either wakes nothing and

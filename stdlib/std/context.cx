@@ -1,5 +1,5 @@
-/// One cancel + deadline type for every blocking std op (G1.1, clynx-packages
-/// docs/architecture/std-context.md section 4).
+/// One cancel + deadline type for every blocking std op (G1.1,
+/// clynx-packages/docs/architecture/std-context.md section 4).
 ///
 /// Read side `Context` (pass it as `&Context`), write side `CancelSource` (Go `context` + .NET
 /// `CancellationTokenSource`). Cancel is permanent (one-shot). The deadline lives in the `Context`

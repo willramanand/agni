@@ -1,4 +1,4 @@
-/// Lazy per-scope wake object of `std::context` (clynx-packages docs/architecture/std-context.md
+/// Lazy per-scope wake object of `std::context` (clynx-packages/docs/architecture/std-context.md
 /// section 4.5, step 1.2): one pollable OS object a cancel makes readable for good, so any number
 /// of threads blocked in a socket poll on one context wake on one cancel syscall.
 ///

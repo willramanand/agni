@@ -311,8 +311,8 @@ fn check_tls_shutdown_latency(): i32 {
 }
 
 // Bit 4: An idle plaintext server spends minimal CPU / zero timer wakeups while parked for 1 s
-// (std-context.md §6 3.1 cites 10 s; 1 s keeps test_http_shutdown_latency fast while still catching
-// 25 ms / 50 ms polling).
+// (clynx-packages/docs/architecture/std-context.md §6 3.1 cites 10 s).
+// One second keeps the test quick and still catches 25 ms or 50 ms polling.
 fn check_idle_zero_wakeups(): i32 {
     let listener = match tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0)) {
         ok(l) => move l,

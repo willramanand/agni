@@ -40,7 +40,7 @@ Static site: `python scripts/build_manual.py` (output `build/manual-site/`, offl
 | 28 | [Networking, cryptography, and compression](28-net-crypto-compress.md) | written (NC) |
 | 29 | [Formatting text: `$".."` holes and `std::fmt`](29-formatting.md) | started (R5.9b) |
 
-## "Which one" tables (simplicity-review.md D-C222)
+## "Which one" tables (D-C222)
 
 Where Crux keeps more than one tool for a job, the owning chapter carries one decision table (job -> tool -> why):
 

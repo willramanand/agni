@@ -1,4 +1,4 @@
-// std::context DoneHook (G1.1, clynx-packages docs/architecture/std-context.md section 6 step
+// std::context DoneHook (G1.1, clynx-packages/docs/architecture/std-context.md section 6 step
 // 1.1): on_done fires once (inline when already done, never for an uncancellable context),
 // hook drop deregisters (slot reuse keeps the right hook), drop waits for a callback running on
 // another thread (50 ms), a callback dropping its own hook does not deadlock, detach keeps the

@@ -1,4 +1,4 @@
-// std::context (G1.1, clynx-packages docs/architecture/std-context.md section 6 step 1.1):
+// std::context (G1.1, clynx-packages/docs/architecture/std-context.md section 6 step 1.1):
 // deadline math, a 3-level child cancel cascade, CancelSource drop cancels + unlinks from its
 // parent, a cross-thread cancel waking `wait(null)` within 10 ms x host load scale (100 runs),
 // `wait(null)` never returning null on a deadline, `Done` waking its task on cancel, and the

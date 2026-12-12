@@ -1,4 +1,4 @@
-// os::signal::cancel_on (clynx-packages docs/architecture/std-context.md section 6 step 1.4): a
+// os::signal::cancel_on (clynx-packages/docs/architecture/std-context.md section 6 step 1.4): a
 // signal from the set cancels the scope within 50 ms x host load scale (20 runs; POSIX
 // SIGTERM-to-self, Windows Ctrl-C to the test's own console), the set is checked (empty ->
 // invalid_input), the process-wide slot is exclusive with SignalListener, and drop puts back the
