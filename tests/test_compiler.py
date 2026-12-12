@@ -5591,6 +5591,55 @@ fn main(): i32 {
         self.import_program({"main.cx":"module main; pub import lib::one; fn main():i32{return one();}",
                              "lib.cx":"module lib; pub fn one():i32{return 42;}"})
 
+    def test_structured_borrow_limits(self):
+        view = "ref struct P{v:&i32;} ref struct M{m:&mut i32;} "
+        item = "struct Item{value:i32;} "
+        cases = [
+            (view + "fn f(p:&P?){}", "nested-parameter", "declaration", "p"),
+            (view + "fn f(p:&P):(&P)?{return p;}", "nested-result", "contract", "fn f(p:&P):(&P)?"),
+            (view + "fn f(m:&M):&M{return m;}", "mutable-carrier", "contract", "fn f(m:&M):&M"),
+            (view + "fn apply<F: Fn(&P): &P>(f:F){} fn f(){apply(fn(p:&P)=>p);}",
+             "closure-reference", "contract", "fn(p:&P)"),
+            (view + "ref struct S<ref T:Copy>{x:T;} fn keep<ref T:Copy>(s:&S<T>):&S<T>{return s;}"
+             "fn f(){var a=42;let m=M{m:&mut a};let s=S<&M>{x:&m};let t=keep(&s);}",
+             "carrier-argument", "expression", "keep(&s)"),
+            ("ref struct Box<ref T>{v:T?;} fn Box.set(self:&mut Self,v:T){self.v=move v;} "
+             "fn f(){let s=Box<&u32>.set;}", "indirect-store-plan", "contract", "fn Box.set(self:&mut Self,v:T)"),
+            ("fn q(x:u32*):u32*{return x;} fn f(x:u32*){unsafe{let s=Slice.from_raw_parts(q(x).add(1),1);}}",
+             "pointer-anchor", "expression", "q(x).add(1)"),
+            (item + "fn f(){let r=&(new Item{value:1}).value;let x=*r;}",
+             "temporary-loan", "loan", "&(new Item{value:1}).value"),
+            (item + "fn inspect(p:&i32){} fn f(){defer inspect(&(new Item{value:1}).value);}",
+             "deferred-loan", "loan", "&(new Item{value:1}).value"),
+            ("enum E{bad,} fn set(out:&mut Result<i32,E>){*out=ok(1);} "
+             "fn f(){var r:Result<i32,E>=ok(1);discard r;defer set(&mut r);}",
+             "deferred-result", "expression", "&mut r"),
+            (item + "struct Wrap{item:own Item;} fn f(){let item=(Wrap{item:new Item{value:1}}).item;}",
+             "temporary-field", "expression", "(Wrap{item:new Item{value:1}})"),
+            ("ref struct It{rest:SliceMut<u32>;} fn f(p:&mut It){let q=&mut *p;let v=move q.rest;}",
+             "indirect-move", "expression", "q.rest"),
+        ]
+        for body, rule, role, token in cases:
+            with self.subTest(rule=rule):
+                text = "module main; " + body + " fn main(){}"
+                data = self.structured_report("check", self.fixture(text))
+                self.assertEqual(data["status"], "unsupported")
+                d, = data["diagnostics"]
+                self.assertEqual((d["code"], d["kind"], d["rule"]),
+                                 ("E0902", "conservative", "borrow." + rule))
+                self.assertTrue(d["notes"])
+                self.assertEqual(d["fixes"], [])
+                origin, = d["origin"]
+                self.assertEqual(origin["role"], role)
+                where = origin["span"]
+                self.assertEqual(text[where["start_byte"]:where["end_byte"]], token)
+        self.accept("module main; " + item + "fn inspect(p:&i32){} fn main(){"
+                    "let owner=new Item{value:1};let r=&owner.value;defer inspect(r);}")
+        self.accept("module main; " + item + "struct Wrap{item:own Item;} fn main(){"
+                    "let w=Wrap{item:new Item{value:1}};let x=move w.item;}")
+        self.accept("module main; enum E{bad,} fn set(out:&mut Result<i32,E>){*out=ok(1);} "
+                    "fn main(){var r:Result<i32,E>=ok(1);discard r;set(&mut r);discard r;}")
+
     def test_structured_borrow_origins(self):
         source = self.module_fixture({
             "main.cx": "module main; import w; fn main(){var x=w::World{events:0,data:1};"

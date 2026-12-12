@@ -71,6 +71,11 @@ class Registry(unittest.TestCase):
             # Keep migrated sites on the typed path, including new failure branches.
             self.assertNotRegex((ROOT / "src" / filename).read_text(encoding="utf-8"), r'\bfail\(\s*"E020[347]"')
         self.assertEqual({kind for code, kind, _ in rules if code == "E0902"}, {"conservative"})
+        self.assertIn(("E0901", "unsupported", "async.task-group"), rules)
+        self.assertIn(("E0901", "unsupported", "import.module-reexport"), rules)
+        for filename in ("borrowing.cpp", "borrow_results.hpp", "checker.cpp"):
+            source = (ROOT / "src" / filename).read_text(encoding="utf-8")
+            self.assertNotRegex(source, r'"E0[29]02"', filename)
 
     def test_duplicate_malformed_missing(self):
         row = 'DIAGNOSTIC(E0123, "test message", "3")\n'

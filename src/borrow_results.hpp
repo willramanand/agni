@@ -3,6 +3,7 @@
 #include "associated_projection.hpp"
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -363,10 +364,13 @@ class Body : private Storage {
             !function.carried_view) {
             if (!borrowed(*result.element,
                           [](GenericParam& param) { param.requires_shared_borrows = true; })) {
-                source.fail("E0902",
-                            "cannot prove that a field carries only shared borrows "
-                            "in a returned reference",
-                            function.span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::generic_carrier, function.span,
+                    "cannot prove that a field carries only shared borrows in a returned reference",
+                    "declare-result",
+                    "Return a shared view whose field types carry only shared loans.", {},
+                    {{"contract", diagnostic_rules::signature(function),
+                      "this generic result needs a shared-only borrow proof"}});
             }
         }
         for (size_t i = 0; i < required.size(); ++i) {
@@ -686,11 +690,17 @@ inline void validate(Program& program, const std::vector<Edges>& units, void (*c
             if (edge.call != last && invalid_borrows.contains(&edge)) {
                 last = edge.call;
                 recover(source, [&] {
-                    source.fail("E0902",
-                                "a returned shared reference to a ref struct or ref enum "
-                                "requires only shared borrows in '" +
-                                    edge.callee->name + "'",
-                                edge.call->span);
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::carrier_argument, edge.call->span,
+                        "a returned shared reference to a ref struct or ref enum "
+                        "requires only shared borrows in '" +
+                            edge.callee->name + "'",
+                        "instantiate",
+                        "Choose a type argument with only shared borrows, including its "
+                        "nested fields. Copy alone does not establish that property.",
+                        edge.callee->name,
+                        {{"expression", edge.call->span,
+                          "this call instantiates a shared-only borrow requirement"}});
                 });
                 continue;
             }

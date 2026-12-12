@@ -109,6 +109,28 @@ inline constexpr Rule reference_liveness{"E0902", "conservative", "borrow.refere
 inline constexpr Rule task_group{"E0901", "unsupported", "async.task-group"};
 inline constexpr Rule module_reexport{"E0901", "unsupported", "import.module-reexport"};
 inline constexpr Rule nested_binding{"E0902", "conservative", "borrow.nested-binding"};
+inline constexpr Rule nested_parameter{"E0902", "conservative", "borrow.nested-parameter"};
+inline constexpr Rule nested_result{"E0902", "conservative", "borrow.nested-result"};
+inline constexpr Rule closure_reference{"E0902", "conservative", "borrow.closure-reference"};
+inline constexpr Rule mutable_carrier{"E0902", "conservative", "borrow.mutable-carrier"};
+inline constexpr Rule generic_carrier{"E0902", "conservative", "borrow.generic-carrier"};
+inline constexpr Rule carrier_argument{"E0902", "conservative", "borrow.carrier-argument"};
+inline constexpr Rule pointer_store{"E0902", "conservative", "borrow.indirect-store-plan"};
+inline constexpr Rule pointer_anchor{"E0902", "conservative", "borrow.pointer-anchor"};
+inline constexpr Rule temporary_loan{"E0902", "conservative", "borrow.temporary-loan"};
+inline constexpr Rule deferred_loan{"E0902", "conservative", "borrow.deferred-loan"};
+inline constexpr Rule move_restore{"E0902", "conservative", "borrow.move-restore"};
+inline constexpr Rule indirect_move{"E0902", "conservative", "borrow.indirect-move"};
+inline constexpr Rule temporary_field{"E0902", "conservative", "borrow.temporary-field"};
+inline constexpr Rule indirect_field{"E0902", "conservative", "borrow.indirect-field"};
+inline constexpr Rule deferred_result{"E0902", "conservative", "borrow.deferred-result"};
+
+inline Span signature(const Function& f) {
+    return {f.span.start,
+            f.body && f.span.start < f.body->span.start && f.body->span.start <= f.span.end
+                ? f.body->span.start
+                : f.span.end};
+}
 
 // Keep the legacy wording for text and 1.1. Structured views describe the
 // limits of path and frame analysis without asserting a proven violation.

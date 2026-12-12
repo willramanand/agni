@@ -4315,10 +4315,11 @@ class BorrowChecker {
             type = type->element.get();
         }
         if (type->reference() && local.value.terminal && local.value.references.empty()) {
-            source.fail(diagnostic_rules::error(source, diagnostic_rules::reference_liveness, span,
-                                                "reference liveness could not be established",
-                                                "use-reference",
-                                                "Borrow the source again at the point of use."));
+            diagnostic_rules::fail(source, diagnostic_rules::reference_liveness, span,
+                                   "reference liveness could not be established", "use-reference",
+                                   "Borrow the source again at the point of use.",
+                                   diagnostic_place(nullptr, span),
+                                   {{"expression", span, "this use has no known live loan"}});
         }
     }
     // One unit per reference kept (sp3: a value can carry a reference per loan in a chain).
@@ -4940,20 +4941,18 @@ class BorrowChecker {
         carried_access(carried, true, state, at);
     }
     [[noreturn]] void lost_result(Span span, const char* operation) const {
-        source.fail(diagnostic_rules::error(source, diagnostic_rules::result_owner, span,
-                                            unidentified_referent, operation,
-                                            "Handle each result before joining the branches."));
+        diagnostic_rules::fail(
+            source, diagnostic_rules::result_owner, span, unidentified_referent, operation,
+            "Handle each result before joining the branches.", {},
+            {{"expression", span, "the checker cannot identify one result owner here"}});
     }
     [[noreturn]] void lost_carried(Span span, const char* message, const char* operation,
                                    std::optional<Span> loan = std::nullopt) const {
-        auto diagnostic = diagnostic_rules::error(
+        diagnostic_rules::fail(
             source, diagnostic_rules::carried_origin, span, message, operation,
-            "Bind the borrowed value to a local before using it.");
-        if (loan) {
-            diagnostic.facts->origin.push_back(
-                {"loan", source.locate(*loan), "reference taken here"});
-        }
-        source.fail(std::move(diagnostic));
+            "Bind the borrowed value to a local before using it.", {},
+            {{loan ? "loan" : "expression", loan.value_or(span),
+              loan ? "reference taken here" : "the inner loans are unknown here"}});
     }
     std::string diagnostic_place(const Expr* named, Span span) const {
         if (named && named->kind == Expr::Borrow && !named->args.empty()) {
@@ -5163,10 +5162,12 @@ class BorrowChecker {
     Reference borrow(const Expr& point, const Access& place, bool mut, State& state,
                      bool check = true) {
         if (mut && !place.mut) {
-            source.fail(diagnostic_rules::error(
+            diagnostic_rules::fail(
                 source, diagnostic_rules::shared_source, point.span,
                 "exclusive access cannot be obtained from a shared loan", "exclusive-access",
-                "Take a shared reference for a read-only access."));
+                "Take a shared reference for a read-only access.",
+                diagnostic_place(&point, point.span),
+                {{"expression", point.span, "this access needs an exclusive loan"}});
         }
         auto& by_path = identities[&point];
         auto key = std::pair{place.path, mut};
@@ -5565,8 +5566,14 @@ class BorrowChecker {
         for (const auto& reference : checked) {
             const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
             if (temporary_resources.contains(path.root)) {
-                source.fail("E0902", "bind the owning temporary before retaining a loan into it",
-                            span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::temporary_loan, span,
+                    "bind the owning temporary before retaining a loan into it", "retain-reference",
+                    "The checker cannot keep a temporary owner alive for this loan. "
+                    "Name the owner first and borrow from that local.",
+                    {},
+                    {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                      "this reference borrows from a temporary owner"}});
             }
             if (temporary_roots.contains(path.root)) {
                 diagnostic_rules::fail(
@@ -5634,9 +5641,15 @@ class BorrowChecker {
         for (const auto& reference : checked) {
             const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
             if (temporary_resources.contains(path.root)) {
-                source.fail("E0902",
-                            "bind the owning receiver/temporary before deferring a loan into it",
-                            span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::deferred_loan, span,
+                    "bind the owning receiver/temporary before deferring a loan into it",
+                    "defer-call",
+                    "The loan must last until the deferred call. Declare the owner before "
+                    "the defer and borrow from it.",
+                    {},
+                    {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                      "the deferred call would borrow this temporary"}});
             }
             if (temporary_roots.contains(path.root)) {
                 diagnostic_rules::fail(source, diagnostic_rules::borrow_deferred_temporary, span,
@@ -5839,10 +5852,11 @@ class BorrowChecker {
                 return {};
             }
             if (result.empty()) {
-                source.fail(diagnostic_rules::error(
+                diagnostic_rules::fail(
                     source, diagnostic_rules::dereference_origin, e.span,
                     "dereference provenance could not be established", "dereference",
-                    "Dereference a reference with one known source."));
+                    "Dereference a reference with one known source.", {},
+                    {{"expression", e.args[0]->span, "no tracked referent for this reference"}});
             }
             // D1031: the loans a fresh referent carries, for the value read / reborrow of
             // this place (fresh_carried_at).
@@ -5901,10 +5915,11 @@ class BorrowChecker {
             return {{{local_root(e.symbol), {}}, {}, true, true}};
         }
         default:
-            source.fail(diagnostic_rules::error(source, diagnostic_rules::place_origin, e.span,
-                                                "place provenance could not be established",
-                                                "locate-place",
-                                                "Bind the owner to a local before borrowing it."));
+            diagnostic_rules::fail(
+                source, diagnostic_rules::place_origin, e.span,
+                "place provenance could not be established", "locate-place",
+                "Bind the owner to a local before borrowing it.", {},
+                {{"expression", e.span, "no tracked storage for this expression"}});
         }
     }
     // `base.slice(start, end)`: the base is computed before start and end, so it must stay
@@ -6156,10 +6171,15 @@ class BorrowChecker {
     // carries no destructor, so the store drops nothing and no cleanup sees the hole.
     void move_restore(const Expr& e, const Expr& root, const Value& moved, State& state) {
         if (restore_place == nullptr || restore_moved || !same_place(*e.args[0], *restore_place)) {
-            source.fail("E0902",
-                        "a field moves out through a reference only when the same statement "
-                        "stores it back (`self.f = (move self.f).slice(1, n)`)",
-                        e.span);
+            diagnostic_rules::fail(
+                source, diagnostic_rules::move_restore, e.span,
+                "a field moves out through a reference only when the same statement "
+                "stores it back (`self.f = (move self.f).slice(1, n)`)",
+                "move-field",
+                "The checker cannot prove the field will be restored. Assign the new "
+                "value back to the same field in this statement.",
+                diagnostic_place(&root, root.span),
+                {{"expression", e.args[0]->span, "this field is reached through a reference"}});
         }
         if (borrow_cfg::may_need_cleanup(e.type)) {
             source.fail("E0206",
@@ -6209,11 +6229,16 @@ class BorrowChecker {
                                std::any_of(function.parameters.begin(), function.parameters.end(),
                                            [&](const auto& p) { return p.symbol == root.symbol; });
         if (!parameter || hops != 1 || path.empty()) {
-            source.fail("E0902",
-                        "a field moves out through a reference only from a `&mut` parameter's "
-                        "referent (one reference deep), or when the same statement stores it "
-                        "back (`self.f = (move self.f).slice(1, n)`)",
-                        e.span);
+            diagnostic_rules::fail(
+                source, diagnostic_rules::indirect_move, e.span,
+                "a field moves out through a reference only from a `&mut` parameter's "
+                "referent (one reference deep), or when the same statement stores it "
+                "back (`self.f = (move self.f).slice(1, n)`)",
+                "move-field",
+                "The checker needs a direct, restorable path. Pass the record as a "
+                "mutable parameter and restore the field before returning.",
+                diagnostic_place(&root, root.span),
+                {{"expression", e.args[0]->span, "the moved place uses this indirect path"}});
         }
         if (borrow_cfg::may_need_cleanup(e.type)) {
             source.fail("E0206",
@@ -6952,7 +6977,14 @@ class BorrowChecker {
                     "noncopyable field requires explicit `move` (`move x.field`), borrow "
                     "(`&x.field`), or struct destructuring";
                 suggest_argument_move(e, state, message);
-                source.fail(e.is_place ? "E0205" : "E0902", message, e.span);
+                if (!e.is_place) {
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::temporary_field, e.span, message, "consume-field",
+                        "The checker needs a named owner to track the move. Bind the "
+                        "record first, then explicitly move the field from that binding.",
+                        {}, {{"expression", e.args[0]->span, "this field has no stable owner"}});
+                }
+                source.fail("E0205", message, e.span);
             }
             if (e.is_place) {
                 // Consumed (a copy, or the operand of `move`): its obligations go with the value.
@@ -7007,10 +7039,15 @@ class BorrowChecker {
                         }
                         if (e.type.contains_borrow() && !carried &&
                             (!local || obligation_prefix(place.path.fields) != place.path.fields)) {
-                            source.fail("E0902",
-                                        "a borrowed field read through a reference is not "
-                                        "supported yet",
-                                        e.span);
+                            diagnostic_rules::fail(
+                                source, diagnostic_rules::indirect_field, e.span,
+                                "a borrowed field read through a reference is not supported yet",
+                                "read-field",
+                                "The checker cannot trace the field's loans through this "
+                                "reference. Pass the borrowed field directly instead.",
+                                {},
+                                {{"expression", e.span,
+                                  "this read needs the field's inner loans"}});
                         }
                         auto projected =
                             local && obligation_prefix(place.path.fields) == place.path.fields
@@ -7157,6 +7194,7 @@ class BorrowChecker {
             bool more_absences = false;
             // `&mut` arguments into result-bearing storage, reinstated once the call runs (D149).
             std::vector<std::pair<Path, const Type*>> replaced;
+            Span deferred_result_argument{};
             // SA.12 (D-C314): a `T from d` store-plan result of a borrow-carrying T (the old
             // value of `*d`, as D775's `replace`); per argument its stored / dest loans.
             const bool store_borrows = e.store_result && e.type.contains_borrow();
@@ -7461,6 +7499,9 @@ class BorrowChecker {
                             generic_results.abandon(*argument_type.element);
                             continue;
                         }
+                        if (capture && replaced.empty()) {
+                            deferred_result_argument = arg->span;
+                        }
                         replaced.emplace_back(place.path, argument_type.element.get());
                     }
                 }
@@ -7588,9 +7629,15 @@ class BorrowChecker {
             if (capture) {
                 if (!replaced.empty()) {
                     // It would store a result at scope exit, where nothing can handle it.
-                    source.fail("E0902",
-                                "a deferred call cannot take '&mut' to result-bearing storage",
-                                e.span);
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::deferred_result, e.span,
+                        "a deferred call cannot take '&mut' to result-bearing storage",
+                        "defer-call",
+                        "A result written at scope exit cannot be checked. Call the function "
+                        "now and handle the new result before leaving the block.",
+                        {},
+                        {{"expression", deferred_result_argument,
+                          "this mutable argument may receive a result"}});
                 }
                 for (const auto& argument : arguments) {
                     note_holder(argument.references, RefRegions::kDeferred, NoteSite::defer);

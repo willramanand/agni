@@ -13878,11 +13878,21 @@ class Checker {
         if (f.store_into && std::ranges::any_of(*f.store_into, [](const StoreInto& entry) {
                 return entry.whole;
             })) {
-            s.fail("E0902",
-                   "function '" + f.name +
-                       "' may store a borrowed argument into a parameter, which a function "
-                       "pointer cannot track yet; call it directly",
-                   span);
+            auto diagnostic = diagnostic_rules::error(
+                s, diagnostic_rules::pointer_store, span,
+                "function '" + f.name +
+                    "' may store a borrowed argument into a parameter, which a function "
+                    "pointer cannot track yet; call it directly",
+                "take-function-pointer",
+                "Use a direct call so the checker can track where borrowed arguments are stored.");
+            const auto* owner = unit_owning(f, &Module::functions);
+            const auto at = diagnostic_rules::signature(f);
+            if (owner && owner->source && at.start < at.end &&
+                at.end <= owner->source->text.size()) {
+                diagnostic.facts->origin.push_back({"contract", owner->source->locate(at),
+                                                    "this function may store a borrowed argument"});
+            }
+            s.fail(std::move(diagnostic));
         }
         const Type returned = bound ? substitute(f, f.result, *bound) : f.result;
         if (returned.contains_borrow() || f.borrow_source) {
@@ -14870,8 +14880,15 @@ class Checker {
         if (output && output->name != "void") {
             if (output->contains_borrow()) {
                 if (references_borrowing(*output)) {
-                    s.fail("E0902", "returning a reference to a ref struct is not supported yet",
-                           f.span);
+                    diagnostic_rules::fail(
+                        s, diagnostic_rules::closure_reference, f.span,
+                        "returning a reference to a ref struct is not supported yet",
+                        "return-from-closure",
+                        "The checker cannot track a closure result's nested loans. Return "
+                        "an owned value or a reference to an individual borrowed field instead.",
+                        {},
+                        {{"contract", diagnostic_rules::signature(f),
+                          "this closure would return a reference carrying other loans"}});
                 }
                 // A bound may supply a borrowed result. Only a user parameter
                 // can carry its loan, never the newly inserted environment.
@@ -17359,10 +17376,14 @@ class Checker {
         // RF1.j (F-016, D1028): an unanchored view of `p.cast<u8>()` / `p.add(n)` borrows the
         // root pointer place `p`, as if the chain were bound to a local first.
         if (!anchored && !pointer->is_place && !raw_view_pointer_root(*pointer)) {
-            s.fail("E0902",
-                   "a view without an anchor borrows its pointer; bind the pointer to a local "
-                   "first or pass an anchor",
-                   pointer->span);
+            diagnostic_rules::fail(
+                s, diagnostic_rules::pointer_anchor, pointer->span,
+                "a view without an anchor borrows its pointer; bind the pointer to a local "
+                "first or pass an anchor",
+                "borrow-pointer",
+                "The checker needs a stable pointer location. Bind the pointer before "
+                "constructing the view and keep its backing storage alive.",
+                {}, {{"expression", pointer->span, "this pointer expression has no tracked root"}});
         }
         expression(e->args[anchored ? 2 : 1], Type{"usize"});
         e->kind = Expr::PointerMethod;
@@ -28194,10 +28215,16 @@ class Phases {
                         if (references_borrowing(parameter.type) &&
                             !(parameter.type.reference() &&
                               !references_borrowing(*parameter.type.element))) {
-                            unit->source->fail("E0902",
-                                               "a reference to a ref struct is supported only "
-                                               "as a whole parameter type",
-                                               parameter.span);
+                            diagnostic_rules::fail(
+                                *unit->source, diagnostic_rules::nested_parameter, parameter.span,
+                                "a reference to a ref struct is supported only as a whole "
+                                "parameter type",
+                                "declare-parameter",
+                                "The checker cannot track inner loans through this wrapper. "
+                                "Pass a reference to the record as a separate parameter.",
+                                parameter.name,
+                                {{"declaration", parameter.span,
+                                  "this parameter nests a reference to a value carrying borrows"}});
                         }
                     }
                     // H2.1d: `never` is a result marker only, not a type (spec 7).
@@ -28231,10 +28258,17 @@ class Phases {
                         !(f.result.form == Type::SharedReference &&
                           f.result.element->form == Type::Named && f.result.element->ref_struct() &&
                           !is_tuple(program, *f.result.element))) {
-                        unit->source->fail("E0902",
-                                           "only a top-level shared reference to a ref struct "
-                                           "or ref enum can be returned",
-                                           f.span);
+                        diagnostic_rules::fail(
+                            *unit->source, diagnostic_rules::nested_result, f.span,
+                            "only a top-level shared reference to a ref struct or ref enum can be "
+                            "returned",
+                            "declare-result",
+                            "The checker cannot track nested loans in this result. Return the "
+                            "borrowed record by value or a direct shared reference with only "
+                            "shared loans.",
+                            {},
+                            {{"contract", diagnostic_rules::signature(f),
+                              "this result requires tracking a reference carrying other loans"}});
                     }
                     closure_parameters_stay(*unit, f);
                     validate_caller_parameters(program, *unit->source, f.parameters,
@@ -32542,10 +32576,16 @@ class Phases {
                 if (f.result.form == Type::SharedReference &&
                     f.result.element->form == Type::Named && f.result.element->ref_struct() &&
                     f.result.element->contains_mutable_borrow()) {
-                    unit.source->fail("E0902",
-                                      "a returned shared reference to a ref struct or ref "
-                                      "enum cannot carry mutable borrows yet",
-                                      f.span);
+                    diagnostic_rules::fail(
+                        *unit.source, diagnostic_rules::mutable_carrier, f.span,
+                        "a returned shared reference to a ref struct or ref "
+                        "enum cannot carry mutable borrows yet",
+                        "declare-result",
+                        "The checker cannot preserve exclusive access through a shared "
+                        "result. Return a shared view of just the data the caller needs.",
+                        {},
+                        {{"contract", diagnostic_rules::signature(f),
+                          "the referenced result type contains a mutable borrow"}});
                 }
                 charge_nominal_results(program, *unit.source, f.result, f.span);
             };
