@@ -5219,6 +5219,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
              'E0207',[("this closure borrows 'n'",'fn():i32=>n')]),
             (head+'linear struct Txn{id:i32;} fn main(){let t=Txn{id:1};return;}',
              'E0208',[("linear obligation on 't' declared here",'let t=Txn{id:1};')]),
+            (head+'enum ParseError{bad} enum IoError{closed} '
+                  'fn parse(x:i32):i32 fails ParseError{return err(ParseError.bad);} '
+                  'fn load():i32 fails IoError{let v=try parse(1);return ok(v);} fn main(){}',
+             'E0302',[('this expression fails with main::ParseError','parse(1)'),
+                      ('the enclosing function returns Result<i32, main::IoError>','fn load():i32 fails IoError')]),
             (self.OWNER_HEAD+'fn f(c:bool,x:own Item):i32{if(c){discard take(move x);}return take(move x);}\nfn main(){}',
              'E0203',[('moved here','move x')]),
         ]

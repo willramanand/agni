@@ -20587,6 +20587,37 @@ class Checker {
         e = std::move(finish);
         return true;
     }
+    // Only name the operand type once expression checking has resolved it. A missing
+    // enclosing failure contract is diagnosed before inspecting the operand.
+    [[noreturn]] void reject_try(diagnostic_rules::Rule rule, const Expr& attempt,
+                                 std::string message, std::string note,
+                                 const Expr* operand = nullptr) {
+        auto diagnostic = diagnostic_rules::error(s, rule, attempt.span, std::move(message),
+                                                  attempt.kind == Expr::New   ? "try-new"
+                                                  : attempt.text == "$return" ? "return"
+                                                                              : "try",
+                                                  std::move(note));
+        auto& origins = diagnostic.facts->origin;
+        if (operand) {
+            const auto& t = operand->type;
+            origins.push_back(
+                {"expression", s.locate(operand->span),
+                 t.form == Type::Result
+                     ? "this expression fails with " + display_diagnostic_type(program, *t.error)
+                     : "this expression has type " + display_diagnostic_type(program, t)});
+        }
+        if (current_function && current_function->body) {
+            Span signature{current_function->span.start, current_function->body->span.start};
+            if (signature.start < signature.end && signature.end <= s.text.size()) {
+                origins.push_back({"contract", s.locate(signature),
+                                   result.form == Type::Result
+                                       ? "the enclosing function returns " +
+                                             display_diagnostic_type(program, result)
+                                       : "this function has no failure contract"});
+            }
+        }
+        s.fail(std::move(diagnostic));
+    }
     // Every value borrow analysis and lowering track spends its result positions here.
     void expression(E& e, ExpectedType expected = {}, ExpectedType callback_result = {}) {
         expression_value(e, expected, callback_result);
@@ -20669,9 +20700,9 @@ class Checker {
         }
         case Expr::Try: {
             if (result.form != Type::Result) {
-                s.fail("E0302",
-                       "try requires an enclosing fallible function with the same error type",
-                       e->span);
+                reject_try(diagnostic_rules::try_contract, *e,
+                           "try requires an enclosing fallible function with the same error type",
+                           "Handle the result locally or review the enclosing failure contract.");
             }
             if (e->args[0]->kind == Expr::Call &&
                 (e->args[0]->text == "ok" || e->args[0]->text == "err")) {
@@ -20687,8 +20718,10 @@ class Checker {
                 expression(e->args[0]);
             }
             if (e->args[0]->type.form != Type::Result) {
-                s.fail("E0302", "try requires exactly the enclosing function's error type",
-                       e->span);
+                reject_try(diagnostic_rules::try_operand, *e,
+                           "try requires exactly the enclosing function's error type",
+                           "Use the value directly. Only a Result can propagate a failure.",
+                           e->args[0].get());
             }
             if (e->text == "$return") {
                 // wrap_return inserts this try even for a void success payload.
@@ -20698,10 +20731,12 @@ class Checker {
             if (*e->args[0]->type.error != *result.error) {
                 e->wrap = wrap_variant(*result.error, *e->args[0]->type.error, e->span);
                 if (e->wrap < 0) {
-                    s.fail("E0302",
-                           "try requires the enclosing function's error type or an error enum "
-                           "variant that wraps it",
-                           e->span);
+                    reject_try(diagnostic_rules::try_mismatch, *e,
+                               "try requires the enclosing function's error type or an error enum "
+                               "variant that wraps it",
+                               "Handle the error locally or review whether the enclosing error "
+                               "should have an explicit `wraps` variant.",
+                               e->args[0].get());
                 }
             }
             e->type = *e->args[0]->type.element;
@@ -20899,9 +20934,10 @@ class Checker {
                 // args[1] = the `AllocError.out_of_memory` value the failure path returns.
                 const auto* alloc_error = program.lang_enum(LangItem::AllocError);
                 if (!alloc_error) {
-                    s.fail("E0302",
-                           "`try new` fails `AllocError`: `import std::memory::AllocError;`",
-                           e->span);
+                    reject_try(
+                        diagnostic_rules::try_allocation, *e,
+                        "`try new` fails `AllocError`: `import std::memory::AllocError;`",
+                        "Import std::memory::AllocError and check the enclosing failure contract.");
                 }
                 const Type error = alloc_error->type;
                 auto failure = make_expr();

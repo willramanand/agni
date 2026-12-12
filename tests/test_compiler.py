@@ -4974,6 +4974,37 @@ fn main(): i32 {
         self.accept(head + "async fn f(r:&mut u32):u32{let a=await step(r);let b=await step(r);"
                     "return a+b;} fn main():u32{var x:u32=0;return task::block_on(f(&mut x));}")
 
+    def test_structured_try_contract(self):
+        head = ("module main; enum ParseError{bad} enum IoError{closed} "
+                "fn parse():i32 fails ParseError{return err(ParseError.bad);} ")
+        signature = "fn load():i32 fails IoError"
+        text = head + signature + "{let v=try parse();return ok(v);} fn main(){discard load();}"
+        source = self.fixture(text)
+        legacy, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+        self.assertEqual((legacy["code"], legacy["related"], legacy["notes"]), ("E0302", [], []))
+        for command in ("check", "build"):
+            d, = self.structured_report(command, source)["diagnostics"]
+            self.assertEqual((d["code"], d["kind"], d["rule"]), ("E0302", "proven", "try.error-mismatch"))
+            self.assertEqual(d["attempted"], {"operation": "try"})
+            self.assertEqual([(o["role"], text[o["span"]["start_byte"]:o["span"]["end_byte"]])
+                              for o in d["origin"]], [("expression", "parse()"), ("contract", signature)])
+            self.assertIn("ParseError", d["origin"][0]["message"])
+            self.assertIn("IoError", d["origin"][1]["message"])
+            self.assertIn("wraps", d["notes"][0])
+            self.assertEqual(d["fixes"], [])
+        self.accept(text.replace("{closed}", "{closed, parse wraps ParseError}"))
+        for body, rule, operation in [
+            ("fn main(){let v=try parse();}", "no-failure-contract", "try"),
+            (signature + "{let v=try 1;return ok(v);} fn main(){}", "non-result", "try"),
+            ("struct P{v:i32;} " + signature + "{let p=try new P{v:1};return ok(p.v);} fn main(){}",
+             "missing-alloc-error", "try-new"),
+        ]:
+            with self.subTest(rule=rule):
+                d, = self.structured_report("check", self.fixture(head + body))["diagnostics"]
+                self.assertEqual((d["rule"], d["attempted"]["operation"]), ("try." + rule, operation))
+                self.assertEqual(d["origin"][-1]["role"], "contract")
+                self.assertEqual(d["fixes"], [])
+
     def test_structured_branch_move(self):
         for place, param, rule, note in [
             ("x", "x:own Item", "move.incoming-path", "moved here"),
