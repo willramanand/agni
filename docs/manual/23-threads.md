@@ -53,9 +53,45 @@ fn main() {
 }
 ```
 
-Std's owned buffers (`String`, `ArrayList<T>`, `Path`, `Map`) are not `Transfer` yet: their
-allocator handle may count references without atomics (memory-model.md D860). Pass numbers and
-plain structs, or build the buffer on the child thread.
+`String` and `Path` can move to another thread. An `ArrayList<T>` can move
+when `T` is `Transfer`. A `Map<K, V>` requires both `K` and `V` to be
+`Transfer`. Here the worker takes ownership of the list and the string.
+
+```crux run expect-exit=42
+module manual::transfer_buffers;
+
+import std::collection::ArrayList;
+import std::collection::Map;
+import std::path::Path;
+import std::string::String;
+import std::thread;
+
+fn accepts<T: Transfer>() {}
+
+fn main(): i32 {
+    accepts<Path>();
+    accepts<Map<u32, i32>>();
+    var values = ArrayList<i32>.new();
+    values.push(40);
+    let label = String.from("ok");
+    let worker = thread::start(fn [move values, move label](): i32 {
+        return values[0] + (label.len() as i32);
+    });
+    return (move worker).join();
+}
+```
+
+Putting a `Cell` in a list still leaves the list on one thread.
+
+```crux expect-error=E0863
+module manual::local_buffer;
+
+import std::collection::ArrayList;
+import std::cell::Cell;
+
+fn accepts<T: Transfer>() {}
+fn main() { accepts<ArrayList<Cell<i32>>>(); }
+```
 
 ## Handles and the rest
 
@@ -660,5 +696,3 @@ fn main() fails io::Error {
     return ok();
 }
 ```
-
-Not yet: channels (R8.6).

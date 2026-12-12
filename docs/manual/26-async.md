@@ -193,9 +193,47 @@ fn main() {
 }
 ```
 
-An operation may move after it suspends, so a borrow of its own frame (a local, a by-value
-parameter, a `for` loop's view) must end before the next `await`; one still live across it is
-E0209 at `build`. Borrows reached through a borrowed parameter (`&mut s.frames`) are fine.
+An operation may move after it suspends. A borrow of its own frame (a local,
+a by-value parameter or a loop view) must end before the next `await`.
+`cruxc check` reports `E0209` when that borrow stays live across the suspension.
+
+```crux expect-error=E0209
+module manual::frame_borrow;
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+async fn total(): i32 {
+    var n = 41;
+    let p = &mut n;
+    let v = await one();
+    *p = *p + v;
+    return n;
+}
+
+fn main() {}
+```
+
+The caller can own the value and lend it to the operation. The loan then
+remains valid across `await`.
+
+```crux run expect-exit=42
+module manual::caller_borrow;
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+async fn total(p: &mut i32): i32 {
+    let v = await one();
+    *p = *p + v;
+    return *p;
+}
+
+fn main(): i32 {
+    var n = 41;
+    return task::block_on(total(&mut n));
+}
+```
 
 ## A frame-loop executor: `std::task::local`
 
