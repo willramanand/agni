@@ -340,6 +340,18 @@ def shard_chapters(chapters: list[Path]) -> list[Path]:
     return sorted(dealt[index::count])
 
 
+def chapter_groups(blocks: list[Block]):
+    """Keep adjacent file= blocks together unless prose separates them."""
+    index = 0
+    while index < len(blocks):
+        end = index + 1
+        if "file" in blocks[index].attrs:
+            while end < len(blocks) and "file" in blocks[end].attrs and not blocks[end].prose_before:
+                end += 1
+        yield blocks[index:end]
+        index = end
+
+
 def run_docs(docs: Path, cruxc: list[str], work: Path) -> Report:
     report = Report()
     shutil.rmtree(work, ignore_errors=True)
@@ -353,16 +365,9 @@ def run_docs(docs: Path, cruxc: list[str], work: Path) -> Report:
         for error in errors:
             report.fail(error)
         report.blocks += len(blocks)
-        index = 0
-        while index < len(blocks) and not bounds.over(chapter.name):
-            # a group = maximal run of back-to-back blocks carrying file= (only blank lines between them; any
-            # prose or other fence starts a new group); otherwise a single block
-            end = index + 1
-            if "file" in blocks[index].attrs:
-                while end < len(blocks) and "file" in blocks[end].attrs and not blocks[end].prose_before:
-                    end += 1
-            group = blocks[index:end]
-            index = end
+        for group in chapter_groups(blocks):
+            if bounds.over(chapter.name):
+                break
             if group[0].limit:
                 line, code = group[0].limit
                 if group[-1].attrs.get("expect-error") != code:

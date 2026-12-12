@@ -1,0 +1,12 @@
+module exclusive;
+fn f(flag: bool) {
+    var x = 1;
+    var y = 2;
+    var v: &mut i32 = &mut y;
+    while (flag) {
+        let w = &mut x;
+        *v = 3;
+        v = move w;
+    }
+}
+fn main() {}

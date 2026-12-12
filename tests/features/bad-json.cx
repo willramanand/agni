@@ -1,0 +1,6 @@
+module missing;
+import std::json;
+struct Unknown {}
+fn main() {
+    discard json::decode<Unknown>("{}");
+}

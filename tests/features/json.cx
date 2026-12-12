@@ -1,0 +1,5 @@
+module typed;
+import std::json;
+fn main(): i32 {
+    return match json::decode<u8>("42") { ok(n) => n as i32, err(_) => 1, };
+}

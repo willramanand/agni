@@ -1,0 +1,21 @@
+module values;
+
+struct Box { n: i32; }
+enum Either<T> { some { value: T }, empty, }
+
+inline fn wrap(n: i32): own Box? {
+    if (n == 0) { return null; }
+    return new Box { n: n };
+}
+
+fn pass(o: &i32?): &i32? from o { return o; }
+
+fn main(): i32 {
+    let v: i32? = null;
+    if (v != null) { return 1; }
+    if let b = wrap(42) {
+        let a = Either<i32>.some { value: b.n };
+        return match a { .empty => { return 2; }, .some { value } => value, };
+    }
+    return 3;
+}

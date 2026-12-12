@@ -1,0 +1,789 @@
+# Public capabilities for both binaries. Run scripts/gen_features.py after edits.
+# Each key and each ID in also gets a distinct record with the same scope and evidence.
+# The first ID names the shared entry in coverage. A module name selects the corresponding
+# checked manual example. Other witnesses are source files or named CLI probes in test_features.py.
+# Owners identify compiler paths, not claims that an editor or backend implements every operation.
+# Omit edition, minimum_compiler_version and per-feature since until assigned.
+
+[inventory]
+schema_version = "2.0"
+reserved_diagnostics = ["E0211", "E0922", "E0923"]
+
+[compiler]
+commands = ["check", "doc", "build", "run", "capabilities"]
+# These lists describe the supplied historical fixtures. They do not define feature support.
+supported_seed_cases = ["scalar_arithmetic", "constant_overflow", "runtime_overflow", "contextual_struct_literal",
+    "missing_field", "null_requires_optional", "optional_default", "exclusive_borrow",
+    "conflicting_borrows", "borrowed_return_forbidden", "borrowed_field_forbidden",
+    "optional_reference_grouping", "reference_to_optional_grouping", "use_after_move",
+    "duplicate_ownership_argument", "explicit_ownership_transfer", "branch_dependent_move",
+    "deferred_call", "defer_retains_borrow", "raw_pointer_dereference_requires_unsafe",
+    "fallible_propagation", "unhandled_result", "error_type_mismatch",
+    "generic_cannot_hide_borrowed_storage"]
+supported_syntax_seed_cases = ["inline_hint_preserves_overflow_checks", "ordinary_function_also_valid_without_inline",
+    "inline_hint_preserves_results", "named_assignment_requires_move",
+    "named_argument_requires_move", "named_return_moves_implicitly",
+    "explicit_owner_transfer", "fresh_temporary_needs_no_move",
+    "use_after_explicit_move_rejected", "declared_interface_static_dispatch",
+    "mutable_interface_receiver", "multiple_compatible_interfaces",
+    "matching_methods_do_not_imply_conformance", "missing_interface_method",
+    "incompatible_receiver_capability", "incompatible_shared_method_name",
+    "public_interface_method_visibility", "duplicate_conformance",
+    "conformance_list_module_method", "legacy_impl_block_rejected",
+    "interface_call_preserves_explicit_transfer", "declared_interface_dynamic_borrow"]
+supported_c_interop_seed_cases = []
+
+[project]
+commands = ["new", "migrate", "add", "fetch", "check", "fix", "build", "run", "test", "bench",
+    "fuzz", "clean", "plan", "doc", "fmt", "lsp", "symbolize", "explain", "bind-c", "update",
+    "daemon", "capabilities"]
+sources = { path = "supported", git = "supported", registry = "unsupported" }
+
+[project.language_server]
+transport = "stdio"
+code_generation = false
+features = ["diagnostics", "document_symbols", "hover", "definition", "type_definition",
+    "completion", "signature_help", "folding_ranges", "selection_ranges", "formatting",
+    "range_formatting", "references", "document_highlight", "workspace_symbols", "rename",
+    "semantic_tokens", "inlay_hints", "call_hierarchy", "code_actions"]
+
+[stages.frontend]
+parser = "src/parser.cpp"
+checker = "src/checker.cpp"
+borrow = "src/borrowing.cpp"
+snapshot = "src/std_snapshot.cpp"
+lsp = "src/lsp/diagnostics.cpp"
+lowering = "src/lowering/expressions.cpp"
+formatter = "src/formatter.cpp"
+
+[stages.driver]
+driver = "src/main.cpp"
+
+[stages.project]
+driver = "src/project_main.cpp"
+
+[feature.json_diagnostics]
+title = "Compiler diagnostics and source recovery"
+kind = "compiler"
+milestone = "M0"
+status = "stable"
+targets = ["*"]
+stages = "driver"
+owner = "src/source.cpp"
+diagnostics = ["E0001", "E0002", "E0003", "E0004", "E0005", "E0006", "E0007", "E0008", "E0009", "E0010",
+    "E0901", "E9000", "E0124"]
+evidence = ["types::chars", "types::bytes", "types::c_text"]
+negative = [
+    { test = "types::char_bad", code = "E0008" },
+    { test = "types::bytes_bad", code = "E0009" },
+    { test = "types::c_text_nul", code = "E0010" },
+    { test = "types::chained", code = "E0004" },
+]
+
+[feature.formatter]
+title = "Formatting through the project tool"
+kind = "tool"
+milestone = "M0"
+status = "stable"
+targets = ["*"]
+stages = "project"
+owner = "src/format_main.cpp"
+diagnostics = ["E0003", "E0005", "E0004"]
+evidence = ["@formatter"]
+negative = [
+    { test = "types::chained", code = "E0004" },
+]
+
+[feature.language_server]
+title = "Language server over stdio"
+kind = "tool"
+milestone = "M0"
+status = "stable"
+targets = ["*"]
+stages = "project"
+owner = "src/lsp/server.cpp"
+diagnostics = ["E0202"]
+evidence = ["@lsp"]
+negative = [
+    { test = "borrowing::conflict", code = "E0202" },
+]
+
+[feature.documentation]
+title = "Documentation generation"
+kind = "compiler"
+milestone = "M0"
+status = "stable"
+targets = ["*"]
+stages = "driver"
+owner = "src/main.cpp"
+diagnostics = ["E0700", "E0702", "E0704", "E0705", "E0707", "E0103"]
+evidence = ["@doc"]
+negative = [
+    { test = "structs::missing", code = "E0103" },
+]
+
+[feature.local_modules]
+title = "Module names, visibility and aliases"
+also = ["import_aliases", "module_privacy", "field_privacy", "pub_visibility",
+    "module_qualification", "symbol_imports", "symbol_import_aliases",
+    "explicit_source_plans"]
+kind = "language"
+milestone = "M1"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/modules.cpp"
+diagnostics = ["E0100", "E0101", "E0110", "E0111", "E0112", "E0113", "E0114", "E0116"]
+evidence = ["modules::app", "modules::grouped", "@sources"]
+negative = [
+    { test = "modules::private_field", code = "E0111" },
+    { test = "modules::mismatch", code = "E0112" },
+]
+
+[feature.target_conditions]
+title = "Target conditions and imports"
+also = ["conditional_imports", "cross_target_checking"]
+kind = "language"
+milestone = "M1"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/target.cpp"
+diagnostics = ["E0120", "E0121", "E0122", "E0123", "E0804"]
+evidence = ["targets::select", "targets::imports", "@cross_check"]
+negative = [
+    { test = "targets::overlap", code = "E0123" },
+    { test = "targets::unknown_predicate", code = "E0120" },
+    { test = "targets::unknown_value", code = "E0121" },
+]
+
+[feature.scalar_functions]
+title = "Scalar arithmetic and numeric conversions"
+also = ["integer_types", "floating_types", "pointer_width_integers", "bool", "locals",
+    "scalar_constants", "checked_arithmetic", "checked_numeric_casts", "int128",
+    "wrapping_operators", "inline_hints"]
+kind = "language"
+milestone = "M1"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0102", "E0104", "E0106", "E0501"]
+evidence = ["tour::constants", "types::wide", "types::floats", "types::cast", "types::wrap_byte",
+    "examples/scalars.cx", "tests/features/values.cx"]
+negative = [
+    { test = "tour::immutable", code = "E0104" },
+    { test = "types::constant", code = "E0501" },
+    { test = "types::narrow", code = "E0102" },
+]
+
+[feature.if]
+title = "Control flow and labeled loops"
+also = ["while", "for", "break_continue", "never"]
+kind = "language"
+milestone = "M1"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0105", "E0107", "E0108", "E0815", "E0910", "E0911", "E0912", "E0913", "E0102"]
+evidence = ["tour::control", "tour::sum", "tour::labels", "tour::never_result"]
+negative = [
+    { test = "tour::unused_label", code = "E0912" },
+    { test = "tour::never_returns", code = "E0815" },
+    { test = "tour::truthiness", code = "E0102" },
+]
+
+[feature.native_linking]
+title = "Native linking, parallel code generation and incremental builds"
+also = ["parallel_codegen", "inprocess_llvm", "module_incremental_cache",
+    "configurable_compiler_cache", "resource_tracing"]
+kind = "compiler"
+milestone = "M1"
+status = "stable"
+targets = ["windows-x64", "linux-x64"]
+stages = "driver"
+owner = "src/codegen/link.cpp"
+diagnostics = ["E9001", "E9002", "E0816", "E0102"]
+evidence = ["@native"]
+negative = [
+    { test = "tour::truthiness", code = "E0102" },
+]
+
+[feature.cross_compilation]
+title = "Cross-target object output"
+also = ["object_generation"]
+kind = "compiler"
+milestone = "M1"
+status = "limited"
+targets = ["*"]
+stages = "driver"
+owner = "src/main.cpp"
+diagnostics = ["E0901"]
+evidence = ["@cross_object"]
+negative = [
+    { test = "@cross_link", code = "E0901", limit = "Nonhost targets accept object emission but cannot link a native executable." },
+]
+
+[feature.value_structs]
+title = "Struct initialization and value copies"
+also = ["contextual_initializers", "copyable_aggregates"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0103"]
+evidence = ["examples/structs.cx", "structs::basics"]
+negative = [
+    { test = "structs::missing", code = "E0103" },
+]
+
+[feature.native_methods]
+title = "Methods and borrowed receivers"
+also = ["receiver_borrows"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0104"]
+evidence = ["structs::methods", "examples/returned-borrows.cx"]
+negative = [
+    { test = "structs::receiver", code = "E0104" },
+]
+
+[feature.optional_values]
+title = "Optionals and conditional binding"
+also = ["optional_default", "optional_if_let", "optional_null_comparison", "type_grouping"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0102"]
+evidence = ["optionals::basics", "examples/optionals.cx", "tests/features/values.cx"]
+negative = [
+    { test = "optionals::unwrap", code = "E0102" },
+    { test = "optionals::compare", code = "E0102" },
+]
+
+[feature.shared_references]
+title = "Shared and exclusive loans"
+also = ["exclusive_references", "reference_loans", "reference_moves", "reference_parameters"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/borrowing.cpp"
+diagnostics = ["E0202", "E0204", "E0902"]
+evidence = ["borrowing::basics", "borrowing::last_use", "examples/references.cx",
+    "borrowing::items_mut"]
+negative = [
+    { test = "borrowing::conflict", code = "E0202" },
+    { test = "borrowing::dangling", code = "E0204" },
+]
+
+[feature.returned_borrows]
+title = "Borrowed results and source lists"
+also = ["returned_borrow_from", "returned_borrow_from_list", "optional_returned_borrows"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/borrowing.cpp"
+diagnostics = ["E0204", "E0212", "E0202"]
+evidence = ["borrowing::from_input", "borrowing::two_sources", "examples/returned-borrows.cx",
+    "tests/features/values.cx"]
+negative = [
+    { test = "borrowing::wrong_source", code = "E0204" },
+    { test = "borrowing::listed_loans", code = "E0202" },
+]
+
+[feature.ref_structs]
+title = "Borrowed aggregates and local reference arrays"
+also = ["ref_enums", "nested_reference_storage"]
+kind = "language"
+milestone = "M2"
+status = "limited"
+targets = ["*"]
+stages = "frontend"
+owner = "src/borrowing.cpp"
+diagnostics = ["E0207", "E0213"]
+evidence = ["borrowing::ref_struct", "borrowing::ref_enum", "borrowing::view_array"]
+negative = [
+    { test = "borrowing::ordinary_payload", code = "E0207", limit = "An ordinary enum cannot store a borrowed payload." },
+]
+
+[feature.owning_allocations]
+title = "Ownership, field moves and implicit returns"
+also = ["resource_moves", "owned_fields", "partial_moves", "implicit_return_moves",
+    "owned_optionals"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/borrowing.cpp"
+diagnostics = ["E0201", "E0203", "E0205", "E0206"]
+evidence = ["ownership::basics", "ownership::partial", "ownership::return_field",
+    "examples/ownership.cx", "tests/features/values.cx"]
+negative = [
+    { test = "ownership::implicit", code = "E0205" },
+    { test = "ownership::after_move", code = "E0201" },
+    { test = "ownership::maybe_moved", code = "E0203" },
+]
+
+[feature.automatic_cleanup]
+title = "Destructors, deferred calls and cleanup"
+also = ["custom_destructors", "deferred_calls", "destructor_replacement_effects",
+    "partial_construction_cleanup"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/lowering/statements.cpp"
+diagnostics = ["E0210", "E0303", "E0810", "E0206"]
+evidence = ["cleanup::destructor", "cleanup::order", "examples/cleanup.cx"]
+negative = [
+    { test = "cleanup::no_partial", code = "E0206" },
+]
+
+[feature.linear_types]
+title = "Linear values"
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/borrowing.cpp"
+diagnostics = ["E0208"]
+evidence = ["cleanup::linear_txn"]
+negative = [
+    { test = "cleanup::linear_lost", code = "E0208" },
+]
+
+[feature.tagged_enums]
+title = "Enum payloads, methods and borrowed matches"
+also = ["enum_payloads", "exhaustive_enum_matching", "enum_methods", "borrowed_enum_matching",
+    "borrowed_enum_payload_references"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0310", "E0311", "E0312", "E0313"]
+evidence = ["enums::basics", "enums::matching", "enums::borrowed_match", "examples/borrowed-enums.cx"]
+negative = [
+    { test = "enums::exhaustive", code = "E0310" },
+]
+
+[feature.value_match_block_arms]
+title = "Match expressions with terminating blocks"
+kind = "language"
+milestone = "M2"
+status = "limited"
+targets = ["*"]
+stages = "frontend"
+owner = "src/checker.cpp"
+diagnostics = ["E0901"]
+evidence = ["examples/borrowed-results.cx", "enums::values", "tests/features/values.cx"]
+negative = [
+    { test = "enums::match_break", code = "E0901", limit = "A block arm of a value match cannot exit with break." },
+]
+
+[feature.typed_results]
+title = "Fallible calls, propagation and result obligations"
+also = ["fails_sugar", "try_propagation", "result_obligations", "nested_results",
+    "optional_results", "result_aggregate_fields"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0301", "E0302", "E0304", "E0305"]
+evidence = ["errors::basics", "examples/results.cx", "examples/nested-results.cx",
+    "examples/aggregate-results.cx", "errors::wrapping"]
+negative = [
+    { test = "errors::unhandled", code = "E0301" },
+    { test = "errors::try_outside", code = "E0302" },
+    { test = "errors::wrap_twice", code = "E0304" },
+]
+
+[feature.borrowed_result_handling]
+title = "Borrowing a result and returning a borrowed payload"
+also = ["borrowed_result_payloads", "borrowed_result_parameters", "borrowed_error_propagation"]
+kind = "language"
+milestone = "M2"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/borrowing.cpp"
+diagnostics = ["E0301"]
+evidence = ["errors::inspect", "examples/borrowed-results.cx"]
+negative = [
+    { test = "errors::inspect_unhandled", code = "E0301" },
+]
+
+[feature.optional_match]
+title = "Optional match patterns"
+kind = "language"
+milestone = "M2"
+status = "unsupported"
+targets = ["*"]
+stages = "frontend"
+owner = "src/parser.cpp"
+diagnostics = ["E0003"]
+evidence = []
+negative = [
+    { test = "optionals::null_arm", code = "E0003", limit = "Use if let to unwrap an optional." },
+]
+
+[feature.loop_carried_reborrow_cycles]
+title = "Reference identity through exclusive loops"
+kind = "language"
+milestone = "M2"
+status = "limited"
+targets = ["*"]
+stages = "frontend"
+owner = "src/borrowing.cpp"
+diagnostics = ["E0902"]
+evidence = ["borrowing::items_mut"]
+negative = [
+    { test = "tests/features/loop.cx", code = "E0902", limit = "The checker can lose the identity of a mutable loan across iterations." },
+]
+
+[feature.fixed_arrays]
+title = "Fixed arrays, views and subslicing"
+also = ["array_literals", "checked_indexing", "shared_slices", "repeat_literals",
+    "constant_lengths", "mutable_slices", "subslicing", "type_aliases"]
+kind = "language"
+milestone = "M3"
+status = "limited"
+targets = ["*"]
+stages = "frontend"
+owner = "src/checker.cpp"
+diagnostics = ["E0901", "E0501"]
+evidence = ["examples/arrays_views.cx", "arrays::basics", "arrays::views", "arrays::owned"]
+negative = [
+    { test = "arrays::linear_array", code = "E0901", limit = "Fixed arrays cannot store linear elements." },
+]
+
+[feature.text_views]
+title = "Text, Unicode and formatting"
+also = ["text_interpolation"]
+kind = "language"
+milestone = "M3"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0125"]
+evidence = ["types::views", "types::utf8_count", "types::interpolated"]
+negative = [
+    { test = "types::bad_format", code = "E0125" },
+]
+
+[feature.owned_text]
+title = "Owned strings"
+kind = "std"
+milestone = "M3"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "stdlib/std/string.cx"
+diagnostics = ["E0102"]
+evidence = ["types::owned_text"]
+negative = [
+    { test = "types::owned_add", code = "E0102" },
+]
+
+[feature.allocators]
+title = "Allocation and collections"
+also = ["collections"]
+kind = "std"
+milestone = "M3"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "stdlib/std/collection.cx"
+diagnostics = ["E0844", "E0206"]
+evidence = ["raw::allocators", "arrays::lists", "collections::owners"]
+negative = [
+    { test = "collections::no_move_out", code = "E0206" },
+]
+
+[feature.c_abi]
+title = "C declarations, callbacks and foreign storage"
+also = ["foreign_storage", "c_callbacks"]
+kind = "language"
+milestone = "M3"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/lowering/c_abi.cpp"
+diagnostics = ["E0601", "E0602", "E0603", "E0604", "E0605", "E0607", "E0608", "E0609", "E0611", "E0612",
+    "E0613", "E0614", "E0870", "E0871", "E0872", "E0881", "E0830"]
+evidence = ["interop::abs", "interop::callbacks", "interop::globals", "interop::generic_callback"]
+negative = [
+    { test = "interop::bare_parameter", code = "E0609" },
+    { test = "interop::globals_ro", code = "E0602" },
+    { test = "interop::needs_unsafe", code = "E0830" },
+]
+
+[feature.C_ABI_execution]
+title = "Calls to the host C runtime"
+kind = "compiler"
+milestone = "M3"
+status = "stable"
+targets = ["windows-x64", "linux-x64"]
+stages = "driver"
+owner = "src/lowering/c_abi.cpp"
+diagnostics = ["E0830"]
+evidence = ["@host_c"]
+negative = [
+    { test = "interop::needs_unsafe", code = "E0830" },
+]
+
+[feature.binding_generation]
+title = "C header binding generation"
+kind = "tool"
+milestone = "M3"
+status = "stable"
+targets = ["windows-x64", "linux-x64"]
+stages = "project"
+owner = "src/bind_c/bind_c.cpp"
+diagnostics = ["E0606", "E0610", "E0609"]
+evidence = ["@bind"]
+negative = [
+    { test = "interop::native_bool", code = "E0609" },
+]
+
+[feature.raw_pointers]
+title = "Raw pointers and memory layout"
+also = ["layout_queries"]
+kind = "language"
+milestone = "M3"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/checker.cpp"
+diagnostics = ["E0830", "E0831", "E0832", "E0833", "E0834", "E0835", "E0836", "E0841", "E0842"]
+evidence = ["raw::raw_address", "raw::layout", "raw::packed", "raw::gpu"]
+negative = [
+    { test = "raw::raw_deref_safe", code = "E0830" },
+    { test = "raw::layout_wrong", code = "E0835" },
+]
+
+[feature.embed_files]
+title = "Embedded files"
+kind = "language"
+milestone = "M3"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0890", "E0891", "E0892", "E0894"]
+evidence = ["arrays::embedded"]
+negative = [
+    { test = "arrays::escape", code = "E0890" },
+]
+
+[feature.json]
+title = "JSON decoding into typed values"
+also = ["json_typed"]
+kind = "std"
+milestone = "M3"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "stdlib/std/json.cx"
+diagnostics = ["E0414"]
+evidence = ["tests/features/json.cx"]
+negative = [
+    { test = "tests/features/bad-json.cx", code = "E0414" },
+]
+
+[feature.interfaces]
+title = "Interface contracts and associated types"
+also = ["conformance_lists", "conformance_statements", "associated_types",
+    "qualified_conformance_members", "interface_bounds", "interface_references",
+    "static_interface_functions"]
+kind = "language"
+milestone = "M4"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0412", "E0413", "E0414", "E0415", "E0416", "E0417", "E0418", "E0419", "E0420", "E0421",
+    "E0422"]
+evidence = ["structs::interfaces", "structs::qualified", "structs::conditional", "structs::factories",
+    "structs::shapes"]
+negative = [
+    { test = "diagnostics::missing_method", code = "E0412" },
+    { test = "diagnostics::mismatch", code = "E0413" },
+    { test = "diagnostics::duplicate", code = "E0418" },
+]
+
+[feature.generic_functions]
+title = "Generic functions, structs and enums"
+also = ["generic_structs", "generic_enums"]
+kind = "language"
+milestone = "M4"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+diagnostics = ["E0126", "E0127", "E0213"]
+evidence = ["structs::generic_pair", "structs::bounded_member", "structs::generic_const",
+    "tests/features/values.cx", "structs::conditional"]
+negative = [
+    { test = "borrowing::plain_param", code = "E0213" },
+]
+
+[feature.const_generics]
+title = "Integer const parameters"
+also = ["generic_const_parameters"]
+kind = "language"
+milestone = "M4"
+status = "limited"
+targets = ["*"]
+stages = "frontend"
+owner = "src/checker.cpp"
+diagnostics = ["E0901"]
+evidence = ["structs::generic_const", "structs::constant_members"]
+negative = [
+    { test = "structs::constant_alias", code = "E0901", limit = "Type aliases cannot declare const parameters." },
+]
+
+[feature.anonymous_functions]
+title = "Function literals and closures"
+also = ["closures", "owned_callbacks"]
+kind = "language"
+milestone = "M4"
+status = "limited"
+targets = ["*"]
+stages = "frontend"
+owner = "src/borrowing.cpp"
+diagnostics = ["E0423", "E0901"]
+evidence = ["closures::literals", "closures::borrowing", "closures::move_capture",
+    "closures::owned_once"]
+negative = [
+    { test = "closures::borrowed_once", code = "E0901", limit = "A FnOnce callback cannot be called through a shared reference." },
+]
+
+[feature.annotations]
+title = "Concrete annotations and reflection"
+also = ["reflection"]
+kind = "language"
+milestone = "M4"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/annotations.cpp"
+diagnostics = ["E0801", "E0802", "E0803", "E0805", "E0806", "E0807"]
+evidence = ["manual::ua_basics", "manual::ua_const_and_reflect", "manual::ua_derive"]
+negative = [
+    { test = "manual::ua_bad_decl", code = "E0807" },
+    { test = "manual::ua_bad_bound", code = "E0806" },
+    { test = "manual::ua_bad_target", code = "E0801" },
+]
+
+[feature.packages]
+title = "Local packages, source plans and project checks"
+kind = "tool"
+milestone = "M4"
+status = "stable"
+targets = ["*"]
+stages = "project"
+owner = "src/project.cpp"
+diagnostics = ["E0880", "PKG0002"]
+evidence = ["@project"]
+negative = [
+    { test = "@bad_project", code = "PKG0002" },
+]
+
+[feature.queries]
+title = "Metadata queries"
+kind = "language"
+milestone = "M4"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/checker.cpp"
+diagnostics = ["E0805"]
+evidence = ["manual::ua_const_and_reflect"]
+negative = [
+    { test = "manual::ua_bad_meta", code = "E0805" },
+]
+
+[feature.atomics]
+title = "Atomics and shared globals"
+kind = "language"
+milestone = "M5"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/checker.cpp"
+diagnostics = ["E0860", "E0861", "E0862"]
+evidence = ["manual::atomics", "manual::statics"]
+negative = [
+    { test = "manual::bad_order", code = "E0861" },
+    { test = "manual::wide", code = "E0860" },
+]
+
+[feature.threads]
+title = "Native threads and scopes"
+also = ["thread_scopes"]
+kind = "std"
+milestone = "M5"
+status = "stable"
+targets = ["windows-x64", "linux-x64"]
+stages = "frontend"
+owner = "stdlib/std/thread.cx"
+diagnostics = ["E0863", "E0864", "E0204"]
+evidence = ["manual::threads", "manual::threads_scope"]
+negative = [
+    { test = "manual::local_buffer", code = "E0863" },
+    { test = "manual::threads_borrow", code = "E0204" },
+]
+
+[feature.async_functions]
+title = "Async functions and local tasks"
+also = ["async_await"]
+kind = "language"
+milestone = "M6"
+status = "limited"
+targets = ["*"]
+stages = "frontend"
+owner = "src/lowering/async.cpp"
+diagnostics = ["E0209", "E0865", "E0920", "E0921"]
+evidence = ["manual::async_fn", "manual::local_task"]
+negative = [
+    { test = "manual::frame_borrow", code = "E0209", limit = "A borrow into an async frame cannot remain live across await." },
+]
+
+[feature.generators]
+title = "Generators using gen fn and yield"
+kind = "language"
+milestone = "M6"
+status = "experimental"
+targets = ["*"]
+stages = "frontend"
+owner = "src/lowering/async.cpp"
+diagnostics = ["E0901"]
+evidence = ["manual::generators"]
+negative = [
+    { test = "manual::generator_param", code = "E0901", limit = "Generic gen fn declarations are unavailable." },
+]
+
+[feature.simd]
+title = "SIMD operations"
+kind = "language"
+milestone = "M7"
+status = "stable"
+targets = ["*"]
+stages = "frontend"
+owner = "src/lowering/simd.cpp"
+diagnostics = ["E0850", "E0851", "E0852"]
+evidence = ["simd::tour"]
+negative = [
+    { test = "tests/features/bad-simd.cx", code = "E0850" },
+]
