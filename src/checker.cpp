@@ -15543,7 +15543,8 @@ class Checker {
             s.fail(std::move(diagnostic));
         }
         auto& reviews = diagnostic.facts->reviews;
-        const auto offer = [&](std::string title, std::string prefix, std::string suffix = {}) {
+        const auto offer = [&](std::string title, const std::string& prefix,
+                               const std::string& suffix = {}) {
             const auto hash =
                 reviews.empty()
                     ? (program.check_index ? program.check_index->edit_hash(s) : sha256_hex(s.text))
