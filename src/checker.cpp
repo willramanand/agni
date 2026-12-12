@@ -23171,7 +23171,7 @@ class Checker {
                     prefix += '(';
                 }
                 auto& fix = diagnostic.facts->reviews.emplace_back(std::move(title), s.path, hash);
-                fix.edits.push_back({{span.start, span.start}, std::move(prefix)});
+                fix.edits.push_back({{span.start, span.start}, prefix});
                 if (close) {
                     fix.edits.push_back({{*close, *close}, ")"});
                 } else if (match && s.text[span.end - 1] != ';') {
