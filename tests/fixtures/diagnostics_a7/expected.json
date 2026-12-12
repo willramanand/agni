@@ -17,7 +17,9 @@
     "origin": [["loan", "p03_ref_escape.cx", 7, "other"], ["contract", "p03_ref_escape.cx", 7, "self"]]
   }],
   "p04": [{
-    "code": "E0863", "kind": "proven", "line": 12, "terms": ["Transfer", "Cell", "send"]
+    "code": "E0863", "kind": "proven", "line": 12, "terms": ["Transfer", "Cell", "send", "transferable data"],
+    "rule": "marker.transfer-bound", "operation": "call",
+    "origin": [["contract", "p04_generic_cap.cx", 6, "T"], ["field", "stdlib/std/cell.cx", 13, "inner"]]
   }],
   "p05": [{
     "code": "E0213", "kind": "proven", "line": 13, "terms": ["wrap", "borrow", "ref T"]
@@ -33,16 +35,25 @@
     "origin": [["capture", "p07_closure_capture.cx", 5, "x"]]
   }],
   "p08": [{
-    "code": "E0863", "kind": "proven", "line": 8, "terms": ["Transfer", "Cell", "closure"]
+    "code": "E0863", "kind": "proven", "line": 8, "terms": ["Transfer", "Cell", "closure", "capture 'c'", "transferable data"],
+    "rule": "marker.transfer-bound", "operation": "call",
+    "origin": [["contract", "stdlib/std/thread.cx", 325, "F"], ["capture", "p08_thread_transfer.cx", 8, "move c"],
+               ["field", "stdlib/std/cell.cx", 13, "inner"]]
   }],
   "p09": [{
-    "code": "E0209", "kind": "conservative", "line": 13, "terms": ["frame", "await", "borrow"]
+    "code": "E0209", "kind": "conservative", "line": 13, "terms": ["frame", "await", "borrow", "parameter"],
+    "rule": "borrow.frame-suspension", "operation": "await",
+    "origin": [["declaration", "p09_async_frame.cx", 12, "let r"], ["suspension", "p09_async_frame.cx", 13, "await step(r)"]]
   }],
   "p10": [{
-    "code": "E0208", "kind": "proven", "line": 15, "terms": ["linear", "commit"]
+    "code": "E0208", "kind": "proven", "line": 15, "terms": ["linear", "Txn.commit", "exit"],
+    "rule": "linear.pending", "operation": "exit", "place": "t",
+    "origin": [["declaration", "p10_linear.cx", 13, "let t"]]
   }],
   "p11": [{
-    "code": "E0302", "kind": "proven", "line": 19, "terms": ["try", "error"]
+    "code": "E0302", "kind": "proven", "line": 19, "terms": ["try", "error", "ParseError", "IoError", "wraps"],
+    "rule": "try.error-mismatch", "operation": "try",
+    "origin": [["expression", "p11_try.cx", 19, "parse("], ["contract", "p11_try.cx", 18, "fails IoError"]]
   }],
   "p12": [{
     "code": "E0901", "kind": "unsupported", "line": 12, "terms": ["tasks"]

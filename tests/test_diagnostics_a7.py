@@ -17,6 +17,9 @@ from schema_check import validate
 
 ROOT = TESTS.parent
 CASES = TESTS / "fixtures/diagnostics_a7"
+# CMake configures CRUX_STDLIB_DIR from this checkout. Never infer the
+# trusted directory from a path reported by the compiler under test.
+STD = (ROOT / "stdlib/std").resolve(strict=True)
 SCHEMA = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
 
 
@@ -35,10 +38,16 @@ def run(compiler, command, source, cache):
     return data
 
 
-def location(span, root):
+def location(span, root, *, related=False):
     # The frozen examples are ASCII. Verify both byte and editor coordinates.
-    file = Path(span["file"]).resolve()
-    name = file.relative_to(root).as_posix()
+    file = Path(span["file"]).resolve(strict=True)
+    if related and file.is_relative_to(STD):
+        assert file.suffix == ".cx", span
+        name = "stdlib/std/" + file.relative_to(STD).as_posix()
+    else:
+        assert file.is_relative_to(root), span
+        name = file.relative_to(root).as_posix()
+        assert not name.startswith("stdlib/std/"), span
     data = file.read_bytes()
     assert 0 <= span["start_byte"] < span["end_byte"] <= len(data), span
     for end in ("start", "end"):
@@ -68,10 +77,12 @@ def verify(d, expected, source):
         if "place" in expected:
             assert d["attempted"].get("place") == expected["place"], d
         assert d["notes"] or d["fixes"], d
+    for link in d["related"]:
+        location(link["span"], source.parent, related=True)
     origins = []
     for item in d.get("origin", []):
         assert {"message": item["message"], "span": item["span"]} in d["related"], d
-        origins.append((item["role"], *location(item["span"], source.parent)))
+        origins.append((item["role"], *location(item["span"], source.parent, related=True)))
     for role, name, line, token in expected.get("origin", []):
         assert any((r, f, n) == (role, name, line) and token in text for r, f, n, text in origins), d
 
@@ -107,6 +118,28 @@ def reject_unsolicited_contract_edit(diagnostic, baseline, source):
     except AssertionError:
         return
     raise AssertionError("p03 accepted an unsolicited automatic contract edit")
+
+
+def reject_invalid_origin(diagnostic, baseline, source):
+    # A file with the right suffix and bytes outside this checkout is not
+    # the compiler's stdlib. Also check the byte range and the related link.
+    field, = [item for item in diagnostic["origin"] if item["role"] == "field"]
+    span = field["span"]
+    original = Path(span["file"])
+    other = source.parent.parent / "other/stdlib/std/cell.cx"
+    other.parent.mkdir(parents=True)
+    shutil.copyfile(original, other)
+    for changed in (dict(span, file=str(other)), dict(span, end_byte=original.stat().st_size + 1), None):
+        def replace(item):
+            return dict(item, span=changed) if item["span"] == span else item
+        broken = dict(diagnostic, related=[replace(item) for item in diagnostic["related"]
+                                          if changed or item["span"] != span],
+                      origin=[replace(item) for item in diagnostic["origin"]] if changed else diagnostic["origin"])
+        try:
+            verify(broken, baseline, source)
+        except AssertionError:
+            continue
+        raise AssertionError("p04 accepted an unrelated, out-of-bounds or unlinked field origin")
 
 
 def reviewed_scores():
@@ -158,6 +191,8 @@ def main():
                 verify(diagnostic, baseline, source)
                 if probe == "p03":
                     reject_unsolicited_contract_edit(diagnostic, baseline, source)
+                if probe == "p04":
+                    reject_invalid_origin(diagnostic, baseline, source)
                 score = scores.pop((probe, diagnostic["code"]))
                 gaps = []
                 if score < 8:

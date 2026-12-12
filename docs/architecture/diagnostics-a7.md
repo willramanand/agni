@@ -2,7 +2,8 @@
 
 The [original audit](lang-review/07-concept-inventory-docs-diagnostics.md)
 scored 16 programs at `16a3fbaf5`. This replay uses the same
-[sources](../../tests/fixtures/diagnostics_a7) at `75b0215f4`.
+[sources](../../tests/fixtures/diagnostics_a7) as the baseline at `75b0215f4`.
+The current replay also checks the structured diagnostics for p04 and p08–p11.
 All 16 still fail. Both commands produce the same 17 errors. The second
 program has two independent failures. Cases p15 and p16 belong to the
 feature inventory.
@@ -21,7 +22,7 @@ diagnostic, an accurate kind and a nonempty fix for a mechanical repair.
 The table records the kind observed in JSON 1.2. A dash means the entire
 group of structured fields is absent. The [expectations](../../tests/fixtures/diagnostics_a7/expected.json)
 specify the required kind even for those rows. None of the 17 errors
-had an edit. Five met the criteria.
+had an edit. Ten met the criteria.
 
 | Case | Code | A | W | R | O | F | Total | Kind | Evidence and remaining work |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -29,14 +30,14 @@ had an edit. Five met the criteria.
 | p02 | E0205 | 1 | 1 | 1 | 0 | 1 | 4 | — | Points at `s` but omits the discard operation and its parameter. An explicit move resolves only this error. |
 | p02 | E0203 | 2 | 2 | 2 | 2 | 2 | 10 | conservative | Names `s`, locates the earlier move and suggests returning from the consuming branch. |
 | p03 | E0204 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Identifies `other` and the default source `self`. Adding `from other` changes the method contract. |
-| p04 | E0863 | 2 | 2 | 2 | 1 | 0 | 7 | — | Explains the `Transfer` bound through a field path. No declaration span or alternative. |
+| p04 | E0863 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Links the bound on `send` to `Cell.inner`. Suggests transferring data or keeping the owner local. The generic discard also needs a move. |
 | p05 | E0213 | 2 | 2 | 2 | 1 | 1 | 8 | — | Names `wrap`. Adding `<ref T>` alone exposes a second restriction on `Box1`. |
 | p06 | E0202 | 2 | 2 | 2 | 2 | 0 | 8 | proven | Links the imported whole-receiver contract and the loan. Both accesses happen in the same call. Copy the integer first. |
 | p07 | E0207 | 2 | 2 | 2 | 1 | 2 | 9 | proven | Names `x` and suggests a move capture. The origin points to the closure rather than the binding. |
-| p08 | E0863 | 2 | 2 | 2 | 1 | 0 | 7 | — | Shows a source location for the closure and the failing `Cell` path. Missing capture span and repair. |
-| p09 | E0209 | 2 | 2 | 1 | 0 | 2 | 7 | — | Explains possible movement across suspension. Missing link between the loan and the await. |
-| p10 | E0208 | 2 | 2 | 2 | 0 | 1 | 7 | — | Names `Txn.commit` and the exit. Missing binding `t` and the consuming receiver syntax. |
-| p11 | E0302 | 2 | 1 | 2 | 0 | 1 | 6 | — | Mentions wrapping. Missing `ParseError`, `IoError` and their declarations. |
+| p08 | E0863 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Links the bound on `thread::start`, the closure capturing `c` and `Cell.inner`. Leaves the choice of transferable data to the caller. |
+| p09 | E0209 | 2 | 2 | 2 | 2 | 2 | 10 | conservative | Links `r` to the first await. Explains that the frame may move and suggests borrowing from a parameter. |
+| p10 | E0208 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Links the early exit to the live binding `t` and names `Txn.commit`. The caller still needs the consuming receiver syntax. |
+| p11 | E0302 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Links the call failing with `ParseError` to the enclosing `IoError` contract. Suggests handling locally or reviewing a wrapping variant. |
 | p12 | E0901 | 2 | 2 | 1 | 0 | 0 | 5 | — | Identifies unsupported `tasks` without suggesting an alternative. |
 | p13 | E0902 | 2 | 1 | 1 | 0 | 1 | 5 | — | States the top-level restriction. Missing explanation of the analysis limit and the borrow site. |
 | p14 | E0100 | 2 | 2 | 1 | 0 | 2 | 7 | — | Gives the correct `ArrayList` import in prose. Missing origin and edit. |
