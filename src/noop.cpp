@@ -87,7 +87,19 @@ std::string Timings::json(bool llvm_loaded) const {
         << ",\"units_tainted\":" << c.units_tainted << ",\"fns_tainted\":" << c.fns_tainted
         << ",\"bodies_unparsed\":" << c.bodies_unparsed
         << ",\"instances_placed\":" << c.instances_placed << ",\"fast_cgus\":" << c.fast_cgus
-        << ",\"llvm_cgus\":" << c.llvm_cgus << ",\"std_snapshot_hit\":" << c.std_snapshot_hit;
+        << ",\"llvm_cgus\":" << c.llvm_cgus << ",\"std_snapshot_hit\":" << c.std_snapshot_hit
+        << ",\"daemon_program_hit\":" << c.daemon_program_hit;
+    const auto write_work = [&](std::string_view name, uint64_t OriginWork::* field) {
+        const auto user = c.work.user.*field;
+        const auto standard = c.work.standard.*field;
+        out << ",\"" << name << "\":" << user + standard << ",\"user_" << name << "\":" << user
+            << ",\"std_" << name << "\":" << standard;
+    };
+    write_work("bodies_checked", &OriginWork::bodies_checked);
+    write_work("borrow_runs", &OriginWork::borrow_runs);
+    write_work("instances_requested", &OriginWork::instances_requested);
+    write_work("instances_created", &OriginWork::instances_created);
+    write_work("partition_keys_recomputed", &OriginWork::partition_keys_recomputed);
     out << "},\"summary\":" << (summary_json.empty() ? "{}" : summary_json) << "}\n";
     return out.str();
 }

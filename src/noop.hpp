@@ -8,6 +8,7 @@
 #include "hash.hpp"
 #include "stage_timer.hpp"
 #include "target.hpp"
+#include "work_counts.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -60,6 +61,8 @@ struct Counters {
     uint64_t llvm_cgus = 0;
     // Phase 8A: 1 when precompiled binary `std.cxmod` hydrated `shipped_std` units this build.
     uint64_t std_snapshot_hit = 0;
+    uint64_t daemon_program_hit = 0;
+    BuildWork work;
     void count_ir(const std::string& ir);
     [[nodiscard]] std::string explain_objects() const;
 };

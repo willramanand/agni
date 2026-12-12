@@ -13,6 +13,7 @@
 #include "stage_timer.hpp"
 #include "summary.hpp"
 #include "target.hpp"
+#include "work_counts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25663,6 +25664,9 @@ class Checker {
             }
         }
         // D115: a generic body checks once, here, with its parameters opaque.
+        if (active_work) {
+            ++active_work->for_unit(unit.shipped_std).bodies_checked;
+        }
         const TypeParameters generic_scope(program, f);
         scope_floor = scopes.size();
         scopes.emplace_back();

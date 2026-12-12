@@ -5,6 +5,7 @@
 #include "crux.hpp"
 #include "daemon_cache.hpp"
 #include "summary.hpp"
+#include "work_counts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -885,6 +886,13 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
             field(hasher, std::to_string(cgu.bucket) + '/' + std::to_string(cgu.buckets));
         }
         keys.push_back(hasher.digest());
+        if (active_work) {
+            // A mixed instance shard belongs to the project, even if its first template
+            // happens to be std. A whole-program key belongs to the entry module.
+            const bool standard =
+                cgu.instances ? cgu.std_instances : program.units[cgu.unit]->shipped_std;
+            ++active_work->for_unit(standard).partition_keys_recomputed;
+        }
     }
     return keys;
 }

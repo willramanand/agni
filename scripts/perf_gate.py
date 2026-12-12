@@ -71,7 +71,10 @@ COUNTERS = ("functions_lowered", "ir_instructions", "cgus_built", "cgus_reused",
             "bytes_hashed", "borrow_work", "instances", "modules_checked", "object_bytes_reused",
             "object_digest_hits", "object_bytes_streamed",
             "link_input_bytes", "units_summarized", "units_tainted", "fns_tainted", "bodies_unparsed",
-            "instances_placed", "fast_cgus", "llvm_cgus", "std_snapshot_hit")
+            "instances_placed", "fast_cgus", "llvm_cgus", "std_snapshot_hit", "daemon_program_hit")
+COUNTERS += tuple(prefix + name for name in ("bodies_checked", "borrow_runs", "instances_requested",
+                                              "instances_created", "partition_keys_recomputed")
+                  for prefix in ("", "user_", "std_"))
 DEFAULT_EXPECTED = ROOT / "benchmarks" / "perf-gate" / "expected.json"
 EXE = benchmark_builds.EXE
 

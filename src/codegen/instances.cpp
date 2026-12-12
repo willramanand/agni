@@ -12,6 +12,7 @@
 #include "diagnostic_render.hpp"
 #include "stack.hpp"
 #include "summary.hpp"
+#include "work_counts.hpp"
 
 #include <algorithm>
 #include <map>
@@ -690,6 +691,15 @@ class Instantiator {
                  request.span);
         }
         const auto link = instance_link_name(call.generic->link_name, call.args);
+        // A request includes cache hits. Attribute it to the template, even when called
+        // by another module. Async construction can create a second instance for poll.
+        auto* counts =
+            active_work
+                ? &active_work->for_unit(program.units[unit_of.at(call.generic)]->shipped_std)
+                : nullptr;
+        if (counts) {
+            ++counts->instances_requested;
+        }
         if (const auto found = by_name.find(link); found != by_name.end()) {
             return found->second;
         }
@@ -810,6 +820,9 @@ class Instantiator {
                               : nullptr;
         result.instances.push_back(std::move(f));
         result.instance_units.push_back(current_unit);
+        if (counts) {
+            ++counts->instances_created;
+        }
         if (async_poll) {
             // The poll is an instance of its own (lowering emits `<f>$op<A..>.poll` from the
             // instance body); placing either places both.
@@ -823,6 +836,9 @@ class Instantiator {
             args_of.push_back(call.args);
             result.instances.push_back(std::move(async_poll));
             result.instance_units.push_back(current_unit);
+            if (counts) {
+                ++counts->instances_created;
+            }
         }
         return index;
     }

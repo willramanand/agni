@@ -17079,7 +17079,14 @@ fn main(): i32 {
                     data = json.loads(timing.read_text())
                     details, c = data["summary"], data["counters"]
                     lines = [line for line in result.stderr.splitlines() if line.startswith("[cache] summary ")]
-                    observed.append((details, lines))
+                    metrics = ("bodies_checked", "borrow_runs", "instances_requested",
+                               "instances_created", "partition_keys_recomputed")
+                    observed.append((details, lines, [(c["std_" + m], c["user_" + m]) for m in metrics]))
+                    for metric in metrics:
+                        self.assertEqual(c[metric], c["std_" + metric] + c["user_" + metric])
+                    self.assertEqual(c["instances_created"], c["instances"])
+                    self.assertEqual(c["partition_keys_recomputed"], c["cgus_built"] + c["cgus_reused"])
+                    self.assertEqual(c["daemon_program_hit"], 0)
                     user, std = details["user"], details["std"]
                     for name in ("units_tainted", "fns_tainted"):
                         self.assertEqual(c[name], user[name] + std[name])
@@ -17096,6 +17103,9 @@ fn main(): i32 {
                     else:
                         self.assertNotIn("first_effect", cat)
                     if label == "list":
+                        for metric in metrics:
+                            self.assertGreater(c["std_" + metric], 0, (metric, c))
+                        self.assertEqual(c["user_instances_created"], 0)
                         self.assertGreater(std["units_tainted"], 0)
                         self.assertEqual(user["fns_by_effect"], {"generic_call": 1, "type_instance": 1})
                 self.assertEqual(observed[0], observed[1])
@@ -17121,6 +17131,32 @@ fn main(): i32 {
         self.assertEqual(user["fns_by_effect"], {"generic_call": 2})
         self.assertIn("first_effect=generic_call function=first", result.stderr)
         self.assertEqual(result.stderr.count("[cache] summary lib "), 1)
+
+    def test_work_counts_for_repeated_instance_requests(self):
+        # A repeated request hits the same instance. A different argument type adds one.
+        # Reachability requests each distinct instance once. Placement looks up both calls.
+        src = self.fixture("module app; fn id<T: Copy>(x: T): T { return x; } "
+                           "fn main(): i32 { let x: i32 = 7; return id(x) + (id(x) as i32); }")
+        timing, exe = src.parent / "t.json", src.parent / "work.exe"
+        def measure(recheck, reach="on"):
+            result = self.invoke("build", src, "-o", exe, "--timings", timing, "--no-incremental",
+                                 env={"CLYNX_DAEMON": "off", "CRUX_INTERNAL_REACHABILITY": reach,
+                                      "CRUX_INTERNAL_RECHECK_INSTANCES": recheck})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(subprocess.run([str(exe)]).returncode, 14)
+            return json.loads(timing.read_text())["counters"]
+        base = measure("0")
+        self.assertEqual((base["user_bodies_checked"], base["user_borrow_runs"]), (2, 2), base)
+        self.assertEqual((base["user_instances_requested"], base["user_instances_created"]), (3, 1), base)
+        # Without pruning, discovery and placement both visit every call site.
+        all_calls = measure("0", "off")
+        self.assertEqual((all_calls["instances_requested"], all_calls["instances_created"]), (4, 1))
+        src.write_text(src.read_text().replace("(id(x) as", "(id(x as u64) as"))
+        changed = measure("0")
+        self.assertEqual((changed["instances_requested"], changed["instances_created"]), (4, 2), changed)
+        verified = measure("1")
+        self.assertEqual(verified["bodies_checked"], base["bodies_checked"])
+        self.assertEqual(verified["borrow_runs"], changed["borrow_runs"] + changed["instances_created"])
 
     def test_module_summaries(self):
         # P2 b4: an unchanged unit's plain bodies skip check + borrow check via its keyed
@@ -27836,9 +27872,12 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertTrue(second["cache_hit"])
         self.assertNotIn("object_generation",second["milliseconds"])
         # Timings schema 0.2: deterministic work counters (scripts/perf_gate.py gates them exactly).
+        work = [prefix + name for name in ("bodies_checked", "borrow_runs", "instances_requested",
+                                           "instances_created", "partition_keys_recomputed")
+                for prefix in ("", "std_", "user_")]
         for data in (first,second):
             self.assertEqual(data["schema_version"],"0.2")
-            self.assertEqual(sorted(data["counters"]),["bodies_unparsed","borrow_work","bytes_hashed","cgus_built",
+            self.assertCountEqual(data["counters"],work + ["daemon_program_hit","bodies_unparsed","borrow_work","bytes_hashed","cgus_built",
                                                        "cgus_reused","fast_cgus","fns_tainted","functions_lowered","instances","instances_placed",
                                                        "ir_instructions","link_input_bytes","llvm_cgus","modules_checked",
                                                        "object_bytes_reused","object_bytes_streamed","object_digest_hits",
@@ -27846,6 +27885,10 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                                                        "units_summarized","units_tainted"])
         self.assertEqual(second["summary"], {})
         built,reused=first["counters"],second["counters"]
+        for name in work + ["daemon_program_hit"]:
+            self.assertEqual(reused[name], 0, name)
+        self.assertEqual((built["bodies_checked"], built["borrow_runs"], built["partition_keys_recomputed"]),
+                         (2, 2, 1))
         self.assertEqual((built["cgus_built"],built["cgus_reused"],reused["cgus_built"],reused["cgus_reused"]),(1,0,0,1))
         # Link only: code generation runs in process, the panic runtime is embedded.
         self.assertEqual(built["processes_spawned"],1)
@@ -76744,6 +76787,7 @@ fn main(): i32 {
             self.assertEqual(rd.returncode, 0, f"{label}: expected success: {rd.stderr}")
             if expect_warm is not None:
                 counters = json.loads(tim_d.read_text())["counters"]
+                self.assertEqual(counters["daemon_program_hit"], int(expect_warm), (label, counters))
                 if expect_warm:
                     self.assertEqual(counters["modules_checked"], 1, (label, counters))
                 else:
@@ -78956,8 +79000,9 @@ fn main(): i32 {
         )
         cache_a = proj_a / "cache"
         exe_a = proj_a / f"a{exe_ext}"
+        timing_a = proj_a / "work.json"
         ra = self.invoke("build", src_a, "-o", exe_a, "--cache-root", cache_a,
-                         "--release", "--explain-cache", env=env_std)
+                         "--release", "--explain-cache", "--timings", timing_a, env=env_std)
         self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
         self.assertEqual(subprocess.run([str(exe_a)], timeout=30 * SCALE).returncode, 0)
         cgus_a = read_cgu_map(cache_a)
@@ -78965,6 +79010,11 @@ fn main(): i32 {
         user_inst_a = [n for n in cgus_a if n.startswith("<instances>")]
         self.assertGreaterEqual(len(std_inst_a), 2, cgus_a.keys())
         self.assertGreaterEqual(len(user_inst_a), 1, cgus_a.keys())
+        # All templates come from std. ArrayList<UserA> still belongs to a project shard.
+        counts = json.loads(timing_a.read_text())["counters"]
+        self.assertEqual(counts["instances_created"], counts["std_instances_created"])
+        self.assertEqual(counts["user_partition_keys_recomputed"], 1 + len(user_inst_a))
+        self.assertGreaterEqual(counts["std_partition_keys_recomputed"], len(std_inst_a))
 
         # Verify user-type `<instances>` keys were NEVER published into CLYNX_STD_CACHE.
         obj_files_after_a = list((std_cache / "obj").rglob("*.obj"))

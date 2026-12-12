@@ -11,6 +11,7 @@
 #include "hash.hpp"
 #include "progress.hpp"
 #include "summary.hpp"
+#include "work_counts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8651,6 +8652,10 @@ class BorrowChecker {
         }
     }
     void run(bool check_cancellation = false) {
+        // Include dense reruns, cancellation checks and opt-in instance checks.
+        if (active_work && current_unit < program.units.size()) {
+            ++active_work->for_unit(program.units[current_unit]->shipped_std).borrow_runs;
+        }
         cancellation = check_cancellation;
         borrow_work() = spent;
         site_units() = {};
@@ -9869,6 +9874,7 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         struct Mark {
             size_t diagnostics, warnings;
             uint8_t tainted;
+            uint64_t runs = 0;
         };
         std::vector<Mark> marks;
         marks.reserve(order.size());
@@ -9894,9 +9900,18 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
             }
             return a < b;
         });
+        const bool trace = active_work != nullptr;
         const auto errors = run_frontend_pool(workers, order.size(), [&](size_t k) {
             const size_t i = work_order[k];
-            check_unit(order[i], spent[i]);
+            if (trace) {
+                // Only adopt a successful worker pass. A serial retry counts its own runs.
+                BuildWork local;
+                const WorkScope scope(&local);
+                check_unit(order[i], spent[i]);
+                marks[i].runs = local.for_unit(program.units[order[i]]->shipped_std).borrow_runs;
+            } else {
+                check_unit(order[i], spent[i]);
+            }
             return true;
         });
         done = std::ranges::none_of(errors, [](const auto& error) { return error != nullptr; });
@@ -9904,6 +9919,10 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
             auto& source = *program.units[order[i]]->source;
             if (done) {
                 adopt_failures(source, marks[i].diagnostics); // renumbered in unit order
+                if (active_work) {
+                    active_work->for_unit(program.units[order[i]]->shipped_std).borrow_runs +=
+                        marks[i].runs;
+                }
                 work = spent[i] > UINT64_MAX - work ? UINT64_MAX : work + spent[i];
                 continue;
             }

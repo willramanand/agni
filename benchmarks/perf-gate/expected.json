@@ -38,7 +38,23 @@
      "instances_placed": 0,
      "fast_cgus": 21,
      "llvm_cgus": 0,
-     "std_snapshot_hit": 0
+     "std_snapshot_hit": 0,
+     "daemon_program_hit": 0,
+     "bodies_checked": 361,
+     "user_bodies_checked": 361,
+     "std_bodies_checked": 0,
+     "borrow_runs": 361,
+     "user_borrow_runs": 361,
+     "std_borrow_runs": 0,
+     "instances_requested": 0,
+     "user_instances_requested": 0,
+     "std_instances_requested": 0,
+     "instances_created": 0,
+     "user_instances_created": 0,
+     "std_instances_created": 0,
+     "partition_keys_recomputed": 21,
+     "user_partition_keys_recomputed": 21,
+     "std_partition_keys_recomputed": 0
     },
     "noop": {
      "functions_lowered": 0,
@@ -61,7 +77,23 @@
      "instances_placed": 0,
      "fast_cgus": 0,
      "llvm_cgus": 0,
-     "std_snapshot_hit": 0
+     "std_snapshot_hit": 0,
+     "daemon_program_hit": 0,
+     "bodies_checked": 0,
+     "user_bodies_checked": 0,
+     "std_bodies_checked": 0,
+     "borrow_runs": 0,
+     "user_borrow_runs": 0,
+     "std_borrow_runs": 0,
+     "instances_requested": 0,
+     "user_instances_requested": 0,
+     "std_instances_requested": 0,
+     "instances_created": 0,
+     "user_instances_created": 0,
+     "std_instances_created": 0,
+     "partition_keys_recomputed": 0,
+     "user_partition_keys_recomputed": 0,
+     "std_partition_keys_recomputed": 0
     },
     "one-body": {
      "functions_lowered": 18,
@@ -84,7 +116,23 @@
      "instances_placed": 0,
      "fast_cgus": 1,
      "llvm_cgus": 0,
-     "std_snapshot_hit": 0
+     "std_snapshot_hit": 0,
+     "daemon_program_hit": 0,
+     "bodies_checked": 18,
+     "user_bodies_checked": 18,
+     "std_bodies_checked": 0,
+     "borrow_runs": 18,
+     "user_borrow_runs": 18,
+     "std_borrow_runs": 0,
+     "instances_requested": 0,
+     "user_instances_requested": 0,
+     "std_instances_requested": 0,
+     "instances_created": 0,
+     "user_instances_created": 0,
+     "std_instances_created": 0,
+     "partition_keys_recomputed": 21,
+     "user_partition_keys_recomputed": 21,
+     "std_partition_keys_recomputed": 0
     },
     "public": {
      "functions_lowered": 36,
@@ -107,11 +155,27 @@
      "instances_placed": 0,
      "fast_cgus": 2,
      "llvm_cgus": 0,
-     "std_snapshot_hit": 0
+     "std_snapshot_hit": 0,
+     "daemon_program_hit": 0,
+     "bodies_checked": 54,
+     "user_bodies_checked": 54,
+     "std_bodies_checked": 0,
+     "borrow_runs": 54,
+     "user_borrow_runs": 54,
+     "std_borrow_runs": 0,
+     "instances_requested": 0,
+     "user_instances_requested": 0,
+     "std_instances_requested": 0,
+     "instances_created": 0,
+     "user_instances_created": 0,
+     "std_instances_created": 0,
+     "partition_keys_recomputed": 21,
+     "user_partition_keys_recomputed": 21,
+     "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-12T13:25:37+00:00",
-   "reason": "L4.1 measures distinct modules and plain functions that cannot publish a summary after an effect. All previously gated counts are preserved.",
+   "recorded_utc": "2026-12-12T14:35:26+00:00",
+   "reason": "L4.1 count checked bodies, borrow runs, generic instances and partition keys by origin, plus daemon program reuse",
    "crux_version": "crux 0.4.1-prototype"
   },
   "windows-amd64": {
@@ -141,7 +205,23 @@
      "instances_placed": 0,
      "fast_cgus": 21,
      "llvm_cgus": 0,
-     "std_snapshot_hit": 0
+     "std_snapshot_hit": 0,
+     "daemon_program_hit": 0,
+     "bodies_checked": 361,
+     "user_bodies_checked": 361,
+     "std_bodies_checked": 0,
+     "borrow_runs": 361,
+     "user_borrow_runs": 361,
+     "std_borrow_runs": 0,
+     "instances_requested": 0,
+     "user_instances_requested": 0,
+     "std_instances_requested": 0,
+     "instances_created": 0,
+     "user_instances_created": 0,
+     "std_instances_created": 0,
+     "partition_keys_recomputed": 21,
+     "user_partition_keys_recomputed": 21,
+     "std_partition_keys_recomputed": 0
     },
     "noop": {
      "functions_lowered": 0,
@@ -164,7 +244,23 @@
      "instances_placed": 0,
      "fast_cgus": 0,
      "llvm_cgus": 0,
-     "std_snapshot_hit": 0
+     "std_snapshot_hit": 0,
+     "daemon_program_hit": 0,
+     "bodies_checked": 0,
+     "user_bodies_checked": 0,
+     "std_bodies_checked": 0,
+     "borrow_runs": 0,
+     "user_borrow_runs": 0,
+     "std_borrow_runs": 0,
+     "instances_requested": 0,
+     "user_instances_requested": 0,
+     "std_instances_requested": 0,
+     "instances_created": 0,
+     "user_instances_created": 0,
+     "std_instances_created": 0,
+     "partition_keys_recomputed": 0,
+     "user_partition_keys_recomputed": 0,
+     "std_partition_keys_recomputed": 0
     },
     "one-body": {
      "functions_lowered": 18,
@@ -187,7 +283,23 @@
      "instances_placed": 0,
      "fast_cgus": 1,
      "llvm_cgus": 0,
-     "std_snapshot_hit": 0
+     "std_snapshot_hit": 0,
+     "daemon_program_hit": 0,
+     "bodies_checked": 18,
+     "user_bodies_checked": 18,
+     "std_bodies_checked": 0,
+     "borrow_runs": 18,
+     "user_borrow_runs": 18,
+     "std_borrow_runs": 0,
+     "instances_requested": 0,
+     "user_instances_requested": 0,
+     "std_instances_requested": 0,
+     "instances_created": 0,
+     "user_instances_created": 0,
+     "std_instances_created": 0,
+     "partition_keys_recomputed": 21,
+     "user_partition_keys_recomputed": 21,
+     "std_partition_keys_recomputed": 0
     },
     "public": {
      "functions_lowered": 36,
@@ -210,11 +322,27 @@
      "instances_placed": 0,
      "fast_cgus": 2,
      "llvm_cgus": 0,
-     "std_snapshot_hit": 0
+     "std_snapshot_hit": 0,
+     "daemon_program_hit": 0,
+     "bodies_checked": 54,
+     "user_bodies_checked": 54,
+     "std_bodies_checked": 0,
+     "borrow_runs": 54,
+     "user_borrow_runs": 54,
+     "std_borrow_runs": 0,
+     "instances_requested": 0,
+     "user_instances_requested": 0,
+     "std_instances_requested": 0,
+     "instances_created": 0,
+     "user_instances_created": 0,
+     "std_instances_created": 0,
+     "partition_keys_recomputed": 21,
+     "user_partition_keys_recomputed": 21,
+     "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-12T13:25:22+00:00",
-   "reason": "L4.1 measures distinct modules and plain functions that cannot publish a summary after an effect. All previously gated counts are preserved.",
+   "recorded_utc": "2026-12-12T14:29:21+00:00",
+   "reason": "L4.1 count checked bodies, borrow runs, generic instances and partition keys by origin, plus daemon program reuse",
    "crux_version": "crux 0.4.1-prototype"
   }
  },
@@ -573,6 +701,16 @@
    "platform": "linux-x86_64",
    "recorded_utc": "2026-12-12T13:25:37+00:00",
    "reason": "L4.1 measures distinct modules and plain functions that cannot publish a summary after an effect. All previously gated counts are preserved."
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-12T14:29:21+00:00",
+   "reason": "L4.1 count checked bodies, borrow runs, generic instances and partition keys by origin, plus daemon program reuse"
+  },
+  {
+   "platform": "linux-x86_64",
+   "recorded_utc": "2026-12-12T14:35:26+00:00",
+   "reason": "L4.1 count checked bodies, borrow runs, generic instances and partition keys by origin, plus daemon program reuse"
   }
  ]
 }

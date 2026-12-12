@@ -28,7 +28,10 @@ COUNTERS = {"functions_lowered": 10, "ir_instructions": 100, "cgus_built": 1, "c
             "object_bytes_streamed": 0, "link_input_bytes": 4000,
             "units_summarized": 0, "units_tainted": 0, "fns_tainted": 0, "bodies_unparsed": 0,
             "instances_placed": 0,
-            "fast_cgus": 1, "llvm_cgus": 0, "std_snapshot_hit": 0}
+            "fast_cgus": 1, "llvm_cgus": 0, "std_snapshot_hit": 0, "daemon_program_hit": 0}
+COUNTERS.update({prefix + name: 0 for name in ("bodies_checked", "borrow_runs", "instances_requested",
+                                                "instances_created", "partition_keys_recomputed")
+                 for prefix in ("", "user_", "std_")})
 # Absolute time bounds scale with a sanitizer build's CPU factor (D152 env var, D197); the ratio verdicts do not.
 FACTOR = perf_gate.benchmark_builds.sanitizer_cpu_factor()
 

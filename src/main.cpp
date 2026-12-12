@@ -1460,6 +1460,7 @@ static int run_compiler(int argc, char** argv) {
             }
             return 0;
         }
+        const WorkScope work_scope(timings_path.empty() ? nullptr : &timings.counters.work);
         if (build.cpu == "native") {
             const auto& api = llvm_api();
             if (char* name = api.LLVMGetHostCPUName()) {
@@ -2052,6 +2053,7 @@ static int run_compiler(int argc, char** argv) {
         Program program;
         size_t std_hydrated_units = 0;
         if (used_warm_program) {
+            timings.counters.daemon_program_hit = 1;
             program = std::move(*warm_entry->program);
         } else {
             program = timings.measure("load_modules", [&] {
