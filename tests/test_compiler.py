@@ -5005,6 +5005,58 @@ fn main(): i32 {
                 self.assertEqual(d["origin"][-1]["role"], "contract")
                 self.assertEqual(d["fixes"], [])
 
+    def test_structured_marker_bounds(self):
+        head = "module main; struct Bad{ptr:u8*;} "
+        for body, marker, op in [
+            ("fn need<T:Share>(x:&T){} fn test(x:&Bad){need(x);}", "Share", "call"),
+            ("fn need<T:Transfer>(x:&T){} fn test(x:&Bad){need(x);}", "Transfer", "call"),
+            ("struct Need<T:Share>{v:T;} fn test(x:&Need<Bad>){}", "Share", "instantiate-type"),
+        ]:
+            with self.subTest(body=body):
+                text = head + body + " fn main(){}"
+                d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+                self.assertEqual((d["code"], d["kind"], d["rule"]),
+                                 ("E0863", "proven", "marker." + marker.lower() + "-bound"))
+                self.assertEqual(d["attempted"], {"operation": op})
+                self.assertEqual([(o["role"], o["span"]["start_byte"]) for o in d["origin"]],
+                                 [("contract", text.index("T:")), ("field", text.index("ptr:"))])
+                self.assertIn(marker, d["origin"][0]["message"])
+                self.assertEqual(d["fixes"], [])
+        text = ("module main; import std::thread; import std::cell::Cell; "
+                "fn main():i32{let c=Cell<i32>.new(1);"
+                "let h=thread::start(fn [move c]():i32{return c.get();});return (move h).join();}")
+        source = self.fixture(text)
+        d, = self.structured_report("check", source)["diagnostics"]
+        self.assertEqual(d["rule"], "marker.transfer-bound")
+        contract, capture, field = d["origin"]
+        self.assertEqual([o["role"] for o in d["origin"]], ["contract", "capture", "field"])
+        self.assertEqual(Path(contract["span"]["file"]).name, "thread.cx")
+        self.assertEqual(Path(field["span"]["file"]).name, "cell.cx")
+        self.assertIn("'inner'", field["message"])
+        self.assertIn("'c'", capture["message"])
+        self.assertEqual(capture["span"]["start_byte"], text.index("fn [move c]"))
+        self.assertEqual(d["fixes"], [])
+        self.accept(text.replace("let h=", "let n=c.get();let h=").replace("[move c]", "[move n]")
+                    .replace("return c.get()", "return n"))
+
+    def test_structured_marker_declarations(self):
+        prefix = "struct A<T>{p:T*?;}\n/// Invariant.\n"
+        for decl, rule, operation in [
+            ("struct P impl Share{a:i32;}", "inferred", "declare-marker"),
+            ("struct P impl unsafe Transfer{p:u8*;}", "missing-invariant", "assert-marker"),
+            (prefix + "A<T:Copy> impl unsafe Share;", "invalid-condition", "constrain-marker"),
+            (prefix + "A<i32> impl unsafe Share;", "parameter-name", "declare-marker"),
+            (prefix + "A<u8*> impl unsafe Share;", "concrete-arguments", "declare-marker"),
+        ]:
+            with self.subTest(decl=decl):
+                text = "module main;\n" + decl + "\nfn main(){}"
+                d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+                self.assertEqual((d["code"], d["rule"]), ("E0863", "marker." + rule))
+                self.assertEqual(d["attempted"]["operation"], operation)
+                self.assertTrue(d["origin"] and d["notes"])
+                self.assertEqual(d["fixes"], [])
+        self.accept("module main; struct P{a:i32;} fn need<T:Share>(x:&T){} fn f(x:&P){need(x);} fn main(){}")
+
     def test_structured_branch_move(self):
         for place, param, rule, note in [
             ("x", "x:own Item", "move.incoming-path", "moved here"),

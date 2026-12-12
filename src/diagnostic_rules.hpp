@@ -82,6 +82,13 @@ inline constexpr Rule try_contract{"E0302", "proven", "try.no-failure-contract"}
 inline constexpr Rule try_operand{"E0302", "proven", "try.non-result"};
 inline constexpr Rule try_mismatch{"E0302", "proven", "try.error-mismatch"};
 inline constexpr Rule try_allocation{"E0302", "proven", "try.missing-alloc-error"};
+inline constexpr Rule transfer_bound{"E0863", "proven", "marker.transfer-bound"};
+inline constexpr Rule share_bound{"E0863", "proven", "marker.share-bound"};
+inline constexpr Rule marker_inferred{"E0863", "proven", "marker.inferred"};
+inline constexpr Rule marker_invariant{"E0863", "proven", "marker.missing-invariant"};
+inline constexpr Rule marker_condition{"E0863", "proven", "marker.invalid-condition"};
+inline constexpr Rule marker_arguments{"E0863", "proven", "marker.concrete-arguments"};
+inline constexpr Rule marker_parameters{"E0863", "proven", "marker.parameter-name"};
 inline constexpr Rule reborrow_identity{"E0902", "conservative", "borrow.reborrow-identity"};
 inline constexpr Rule returned_origin{"E0902", "conservative", "borrow.returned-origin"};
 inline constexpr Rule result_owner{"E0902", "conservative", "borrow.result-owner"};

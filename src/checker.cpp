@@ -1745,6 +1745,22 @@ enum class MarkerKind : uint8_t { Share = 0, Transfer = 1, ReloadSafe = 2 };
 // the entire walk, so no provisional answer escapes a cycle or a parameter scope.
 struct MarkerWalk {
     std::unordered_map<const void*, uint8_t> visited;
+    // The explanatory walk follows the same failing branch as the structural
+    // check. Record only the declarations on that branch, in their own units.
+    std::vector<DiagnosticOrigin>* origins = nullptr;
+    void origin(const Program& program, const std::string& module, Span span, std::string role,
+                std::string message) const {
+        if (!origins || span.start >= span.end) {
+            return;
+        }
+        for (const auto& unit : program.units) {
+            if (unit->module.name == module && span.end <= unit->source->text.size()) {
+                origins->push_back(
+                    {std::move(role), unit->source->locate(span), std::move(message)});
+                return;
+            }
+        }
+    }
     bool first(const void* instance, MarkerKind kind) {
         auto& seen = visited[instance];
         const auto bit = static_cast<uint8_t>(1u << static_cast<unsigned>(kind));
@@ -1860,11 +1876,19 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
                                            name.find("$closure") != std::string::npos)) {
         return fail([&] { return shown() + " carries borrows or closure state"; });
     }
-    const auto fields_hold = [&](const std::vector<Field>& fields, const std::string& owner) {
+    const auto fields_hold = [&](const std::vector<Field>& fields, const std::string& owner,
+                                 const std::string& module, bool capture) {
         for (const auto& field : fields) {
             std::string inner;
             if (!marker_rule(program, field.type, kind, walk, why ? &inner : nullptr)) {
                 return fail([&] {
+                    if (walk.origins && valid_identifier(field.name)) {
+                        walk.origin(program, module, field.span, capture ? "capture" : "field",
+                                    std::string(capture ? "capture '" : "field '") + field.name +
+                                        "' of type " +
+                                        display_diagnostic_type(program, field.type) +
+                                        " does not satisfy " + marker);
+                    }
                     std::string text = "`";
                     text += owner;
                     text += '.';
@@ -1929,6 +1953,8 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
                 const auto policy = task_policy(*fn);
                 if (policy == "local" || (kind == MarkerKind::Share && policy == "no_share")) {
                     return fail([&] {
+                        walk.origin(program, root->module_name, fn->span, "contract",
+                                    "this operation is @task::" + std::string(policy));
                         return "operation '" + fn->name + "' is @task::" + std::string(policy);
                     });
                 }
@@ -1948,6 +1974,8 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
                     std::string inner;
                     if (!marker_rule(program, *type, kind, walk, why ? &inner : nullptr)) {
                         return fail([&] {
+                            walk.origin(program, root->module_name, p.span, "declaration",
+                                        "the operation holds parameter '" + p.name + "'");
                             return "operation '" + fn->name + "' holds parameter '" + p.name +
                                    "': " + inner;
                         });
@@ -1964,7 +1992,8 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
                                                                    : root->reload_safe_needs;
                 return override_holds(root->generics, needs, s.instance_args);
             }
-            return fields_hold(s.fields, why ? display_diagnostic_type(program, t) : std::string());
+            return fields_hold(s.fields, why ? display_diagnostic_type(program, t) : std::string(),
+                               root->module_name, root->closure != nullptr);
         }
     }
     if (program.enumerations) {
@@ -1985,7 +2014,8 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
             }
             for (const auto& variant : e.variants) {
                 if (!fields_hold(variant.fields,
-                                 display_diagnostic_type(program, t) + "." + variant.name)) {
+                                 display_diagnostic_type(program, t) + "." + variant.name,
+                                 root->module_name, false)) {
                     return false;
                 }
             }
@@ -2011,6 +2041,50 @@ std::string marker_failure_tail(const Program& program, const Type& t, MarkerKin
 }
 std::string marker_failure_tail(const Program& program, const Type& t, bool share) {
     return marker_failure_tail(program, t, share ? MarkerKind::Share : MarkerKind::Transfer);
+}
+// The instance may have been requested in another module, or through a type alias.
+// Resolve the actual parameter list by identity, never by matching the type name.
+const Unit* bound_owner(const Program& program, const std::vector<GenericParam>& parameters) {
+    const auto owns = [&](const auto& decl) { return &decl.generics == &parameters; };
+    for (const auto& unit : program.units) {
+        const auto& module = unit->module;
+        if (std::ranges::any_of(module.structures, owns) ||
+            std::ranges::any_of(module.enumerations, owns) ||
+            std::ranges::any_of(module.aliases, owns)) {
+            return unit.get();
+        }
+    }
+    return nullptr;
+}
+[[noreturn]] void reject_marker_bound(const Program& program, Source& source, Span span,
+                                      const Type& argument, const GenericParam& parameter,
+                                      const Unit* owner, const std::string& bound,
+                                      std::string operation, std::string message,
+                                      const std::string& hint) {
+    const bool share = bound == "Share";
+    auto diagnostic = diagnostic_rules::error(
+        source, share ? diagnostic_rules::share_bound : diagnostic_rules::transfer_bound, span,
+        std::move(message), std::move(operation),
+        share ? "Use data that can be shared or keep access local to one thread."
+              : "Pass transferable data or keep the owner on its original thread.");
+    auto& origins = diagnostic.facts->origin;
+    MarkerWalk walk;
+    walk.origins = &origins;
+    std::string why;
+    marker_rule(program, argument, share ? MarkerKind::Share : MarkerKind::Transfer, walk, &why);
+    if (!why.empty()) {
+        diagnostic.message += ": " + why;
+    }
+    diagnostic.message += hint;
+    if (owner && parameter.span.start < parameter.span.end &&
+        parameter.span.end <= owner->source->text.size()) {
+        origins.push_back({"contract", owner->source->locate(parameter.span),
+                           "'" + parameter.name + "' requires " + bound + " here"});
+    }
+    // The recursive walk unwinds from the failing leaf. Present the contract and
+    // the outer capture or field before its nested cause.
+    std::ranges::reverse(origins);
+    source.fail(std::move(diagnostic));
 }
 // R4-10 (D1010): why `t` does not copy, naming the first failing part ("" when it copies or
 // no part explains it). Mirrors copy eligibility (spec 9): linear, owners, `&mut`, a
@@ -4901,6 +4975,11 @@ void check_instance_bounds(Program& program, const std::vector<GenericParam>& ge
                                   " does not implement " + bound_name +
                                   ", required by the bound of '" + p.name + "' in " +
                                   display_diagnostic_type(program, Type{name});
+            if (std::string_view(code) == "E0863") {
+                reject_marker_bound(program, *use.source, span, argument, p,
+                                    bound_owner(program, generics), bound_name, "instantiate-type",
+                                    std::move(message), hint);
+            }
             message += bound_failure_tail(program, bound_name, argument);
             message += hint;
             use.source->fail(code, message, span);
@@ -12589,6 +12668,11 @@ class Checker {
                 message += "' in '";
                 message += e->text;
                 message += '\'';
+                if (std::string_view(code) == "E0863") {
+                    reject_marker_bound(program, s, e->span, argument, p,
+                                        unit_owning(f, &Module::functions), bound_name, "call",
+                                        std::move(message), hint + declared_bound_help(program, f));
+                }
                 message += bound_failure_tail(program, bound_name, argument);
                 message += hint;
                 message += declared_bound_help(program, f);
@@ -29939,7 +30023,6 @@ class Phases {
                 continue;
             }
             each(source, decl, [&] {
-                const char* err_code = path == "ReloadSafe" ? "E0864" : "E0863";
                 if (!decl.unsafe_marker) {
                     std::string message = "'";
                     message += path;
@@ -29947,7 +30030,15 @@ class Phases {
                                "it safe anyway writes `impl unsafe ";
                     message += path;
                     message += "` with a `///` comment stating that invariant";
-                    source.fail(err_code, message, decl.interface_span);
+                    if (path == "ReloadSafe") {
+                        source.fail("E0864", message, decl.interface_span);
+                    }
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::marker_inferred, decl.interface_span,
+                        std::move(message), "declare-marker",
+                        "Remove the explicit marker and let the compiler check the type's fields.",
+                        {},
+                        {{"declaration", decl.interface_span, path + " is inferred structurally"}});
                 }
                 const uint8_t kind_id = path == "Share" ? 0 : path == "Transfer" ? 1 : 2;
                 const std::string target = decl.target.name.str();
@@ -30001,7 +30092,17 @@ class Phases {
                     message += decl.statement ? "statement" : "declaration";
                     message += " stating the invariant that makes it ";
                     message += path;
-                    source.fail(err_code, message, decl.span);
+                    if (path == "ReloadSafe") {
+                        source.fail("E0864", message, decl.span);
+                    }
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::marker_invariant, decl.span, std::move(message),
+                        "assert-marker",
+                        "Remove the assertion or document the reviewed invariant directly above "
+                        "it.",
+                        target,
+                        {{"declaration", owner_span,
+                          "the " + path + " assertion requires an invariant here"}});
                 }
                 const auto& generics = structure ? structure->generics : enumeration->generics;
                 std::vector<uint8_t> needs;
@@ -30057,7 +30158,13 @@ class Phases {
                         message += ": ";
                         message += bound;
                         message += "' is not a marker condition";
-                        source.fail("E0863", message, p.span);
+                        diagnostic_rules::fail(
+                            source, diagnostic_rules::marker_condition, p.span, std::move(message),
+                            "constrain-marker",
+                            "Review the declaration and restrict its conditions to marker bounds.",
+                            p.name,
+                            {{"contract", decl.interface_span,
+                              "this marker depends on the condition"}});
                     }
                     need |= bound == "Share"      ? marker_need_share
                             : bound == "Transfer" ? marker_need_transfer
@@ -30070,10 +30177,15 @@ class Phases {
             for (const auto& argument : *decl.target.args) {
                 if (argument.value || argument.type.form != Type::Named || argument.type.args ||
                     argument.type.name.str().find("::") != std::string::npos) {
-                    source.fail("E0863",
-                                "a marker statement names the type's parameters "
-                                "(`Wrap<T: Share> impl unsafe Share;`), not type arguments",
-                                decl.target_span);
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::marker_arguments, decl.target_span,
+                        "a marker statement names the type's parameters "
+                        "(`Wrap<T: Share> impl unsafe Share;`), not type arguments",
+                        "declare-marker",
+                        "Review the assertion for every instance before naming the declared "
+                        "parameters.",
+                        {},
+                        {{"expression", argument.span, "this argument is not a parameter name"}});
                 }
                 names.emplace_back(argument.type.name.str(), argument.span);
                 needs.push_back(0);
@@ -30096,7 +30208,12 @@ class Phases {
                 message += "', not '";
                 message += names[i].first;
                 message += "' (a head is every instance, not one type argument)";
-                source.fail("E0863", message, names[i].second);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::marker_parameters, names[i].second,
+                    std::move(message), "declare-marker",
+                    "Use the declared parameter names in order after reviewing the assertion.", {},
+                    {{"declaration", generics[i].span,
+                      "parameter '" + generics[i].name + "' is declared here"}});
             }
         }
         return any ? needs : std::vector<uint8_t>{};

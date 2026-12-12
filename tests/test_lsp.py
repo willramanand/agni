@@ -5224,6 +5224,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                   'fn load():i32 fails IoError{let v=try parse(1);return ok(v);} fn main(){}',
              'E0302',[('this expression fails with main::ParseError','parse(1)'),
                       ('the enclosing function returns Result<i32, main::IoError>','fn load():i32 fails IoError')]),
+            (head+'struct Cell{ptr:u8*;} fn need<T:Share>(x:&T){} fn check(x:&Cell){need(x);} fn main(){}',
+             'E0863',[("'T' requires Share here",'T'),("field 'ptr' of type u8* does not satisfy Share",'ptr:u8*;')]),
             (self.OWNER_HEAD+'fn f(c:bool,x:own Item):i32{if(c){discard take(move x);}return take(move x);}\nfn main(){}',
              'E0203',[('moved here','move x')]),
         ]
