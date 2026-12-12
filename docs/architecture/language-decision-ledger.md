@@ -12,6 +12,7 @@ in the [audit](language-simplicity-audit.md).
 Keep each LD identifier stable. When the user decides a proposal, record the date, outcome, reason and affected
 rows here. Link the implementation and migration entry when they land. Acceptance and implementation are separate
 events. Historical D numbers in investigator notes refer to earlier design records and are outside this series.
+The [handoff](language-handoff.md) maps each decision to its test or boundary and implementation rows.
 
 ## User decisions on 2026-12-11
 
