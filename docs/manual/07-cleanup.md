@@ -109,6 +109,33 @@ fn main(): i32 {
 }
 ```
 
+The receiver is an exclusive borrow. A by-value parameter would try to
+take ownership of the value during its own cleanup.
+
+```crux expect-error=E0102
+module cleanup::owned_receiver;
+
+struct File { handle: i32; }
+drop fn File(self: File) {}
+
+fn main() {}
+```
+
+The destructor itself also has to leave owned fields in place.
+
+```crux expect-error=E0206
+module cleanup::drop_field;
+
+struct File { buffer: own i32; }
+fn take(buffer: own i32) {}
+
+drop fn File(self: &mut File) {
+    take(move self.buffer);
+}
+
+fn main() {}
+```
+
 ## Scope-exit order
 
 At the end of a block, locals and deferred calls are undone in one sequence: the reverse of the order they

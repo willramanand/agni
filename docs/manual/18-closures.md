@@ -557,8 +557,20 @@ fn main(): i32 {
 
 ## What does not work yet
 
-A closure bound on a struct or enum parameter, combined with other bounds and `&FnOnce` are
-`E0901`. Capturing a noncopyable ref struct (a borrowing `FnMut` closure included) without
+Calling `FnOnce` consumes the closure. Pass an `own FnOnce` or take a
+type parameter bounded by `FnOnce`. A borrowed `&FnOnce` cannot provide
+the owner.
+
+```crux expect-error=E0901
+module closures::borrowed_once;
+
+fn run(f: &FnOnce(): i32): i32 { return f(); }
+fn main() {}
+```
+
+An ordinary closure bound on a function can include a marker, for example
+`F: FnOnce(): i32 + Transfer` for a [thread](23-threads.md#what-may-cross).
+Capturing a noncopyable ref struct (a borrowing `FnMut` closure included) without
 `move`, assigning a captured borrow itself and a body that rebinds a captured name are `E0901`.
 
 A generic function cannot become a pointer yet (wrap one instance in a non-generic fn), nor can a

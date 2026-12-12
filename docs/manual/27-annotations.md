@@ -223,7 +223,20 @@ fn main(): i32 {
 
 ## Common diagnostics
 
-Mismatched annotation targets or unqualified uses fail with `E0801`; invalid annotation struct declarations fail with `E0807`:
+Compiler annotations have their own rules. The proposed `@codegen::naked`
+annotation in section 15 of the specification is still unavailable.
+
+```crux expect-error=E0801
+module manual::naked_annotation;
+
+@codegen::naked
+fn bare() {}
+
+fn main() {}
+```
+
+Mismatched annotation targets or unqualified uses fail with `E0801`.
+Invalid annotation struct declarations fail with `E0807`.
 
 ```crux expect-error=E0801
 module manual::ua_bad_target;

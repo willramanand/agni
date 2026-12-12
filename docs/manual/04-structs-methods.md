@@ -193,8 +193,8 @@ fn main(): i32 {
 }
 ```
 
-Not yet: `=> expression` bodies for short methods (spec §4; ROADMAP R4). Interfaces have their own
-section below.
+Short methods can use `=> expression` for the result. See the
+[default method example](#default-methods) below.
 
 ## Generics
 
@@ -368,15 +368,16 @@ An `interface` lists requirements: method signatures and associated `type` names
 promises an interface in its declaration head, `struct Sprite impl Drawable, Debug { .. }` (also
 `enum Shape impl Drawable { .. }` and `c enum Color: u32 impl Hash { .. }`, where `:` is only the
 representation), and meets each requirement with ordinary module-scope members: `fn T.m` for a
-method and `type T.Name = X;` for an associated type. There is no separate implementation block;
-the inherent method *is* the implementation, and one `fn T.m` meets every same-named requirement
-of T's conformances. `Self` is the conforming type inside every `fn T.m`, and `Self.Name` reads
+method and `type T.Name = X;` for an associated type. A method can also
+use a default supplied by the interface. One `fn T.m` can meet several
+same-named requirements with compatible signatures. `Self` is the conforming type inside every `fn T.m`, and `Self.Name` reads
 its associated type.
 
 A type from another module, or a primitive, conforms through a statement `T impl I;` in a module
 that defines one of the parts: the interface, or a type named in its arguments. `u32 impl Hash;`
-lives in `Hash`'s module, next to its `fn u32.hash`. In T's own module the list on the
-declaration is the only spelling (a statement there is `E0415`), a module owning none of the
+lives in `Hash`'s module, next to its `fn u32.hash`. In T's own module put
+unconditional conformances on the declaration. A [conditional conformance](#conditional-conformance)
+uses a separate statement. A module owning none of the
 parts may not declare the conformance (`E0415`), and one (interface, arguments, type) conforms at
 most once across the program (`E0418`). A generic bound `T: Hash` is met only by a declared
 conformance, never by a matching method alone (`E0414`).
@@ -506,10 +507,78 @@ When the interface and the type are both `pub`, the methods that meet it must be
 interface and the type. `unsafe` before an interface in a list (`struct Foo impl unsafe Alloc`)
 or a statement (`u8 impl unsafe Alloc;`) is required exactly when the interface is an
 `unsafe interface` ([chapter 14](14-unsafe-raw-memory.md#unsafe-blocks-and-functions); missing:
-`E0422`, on a safe interface: `E0102`); the `Share` / `Transfer` markers land with atomics
-(`E0901` today). The old `impl I for T { .. }` block is removed: it is `E0003` with a note naming
+`E0422`, on a safe interface: `E0102`). The [thread rules](23-threads.md#what-may-cross)
+use the `Share` and `Transfer` markers. The old `impl I for T { .. }` block is removed: it is `E0003` with a note naming
 the form above. The interface errors `E0412`-`E0418` and `E0423` have examples in
 [Diagnostics](13-diagnostics.md#interface-and-conformance-errors).
+
+### Default methods
+
+An interface can provide a body for a method. The default can call other
+requirements. Here `Points` implements `base` with an expression body and
+uses the default `total`. Defining `fn Points.total` would override it.
+
+```crux run expect-exit=42
+module structs::defaults;
+
+interface Score {
+    fn base(self: &Self): i32;
+    fn total(self: &Self): i32 {
+        return self.base() + 2;
+    }
+}
+
+struct Points impl Score { n: i32; }
+
+fn Points.base(self: &Self): i32 => self.n;
+
+fn main(): i32 {
+    let p = Points { n: 40 };
+    let score: &Score = &p;
+    return score.total();
+}
+```
+
+If two interfaces provide competing defaults, implement the method explicitly.
+Leaving the choice to the compiler fails with `E0416`.
+
+```crux expect-error=E0416
+module structs::ambiguous_default;
+
+interface A { fn size(self: &Self): i32 { return 1; } }
+interface B { fn size(self: &Self): i32 { return 2; } }
+struct Both impl A, B {}
+
+fn main() {}
+```
+
+### Conditional conformance
+
+A type can implement an interface only for the instances that satisfy a
+bound. In this example `Box<T>` can hold any ordinary `T`. Comparing two
+boxes requires `T` to implement equality.
+
+```crux run expect-exit=42
+module structs::conditional;
+
+import std::ops;
+
+struct Box<T> { item: T; }
+Box<T: ops::Eq> impl ops::Eq;
+
+fn Box<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+    return self.item.eq(&other.item);
+}
+
+fn main(): i32 {
+    let a = Box<u32> { item: 7 };
+    let b = Box<u32> { item: 7 };
+    if (a == b) {
+        return 42;
+    }
+    return 1;
+}
+```
 
 ### Interface functions without `self`
 
@@ -636,9 +705,17 @@ the array holds every element's loans. When you iterate over a `Slice<&Shape>`, 
 `(*x).area()` and reads the inner interface reference once. A function that takes
 an ordinary `&Shape` argument still needs `*x`.
 
-Not yet: owned interface values (`Box<I>`), `&I` for a generic interface (`&I<A>`), interfaces whose
-methods come from default bodies or built-in operators, and conditional conformances
-(`Holder<T: X> impl I;` for some instances only).
+Use `&Shape` to borrow an implementation or a generic bound to take it
+by value. General interfaces cannot be stored as `own I`. The
+[owned callable types](18-closures.md) have separate compiler support.
+
+```crux expect-error=E0901
+module structs::owned_interface;
+
+interface Shape { fn area(self: &Self): i32; }
+fn take(shape: own Shape) {}
+fn main() {}
+```
 
 ## Unsafe code
 

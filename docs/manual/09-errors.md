@@ -224,13 +224,53 @@ enum LoadError {
 fn main() {}
 ```
 
+### Choosing a different error
+
+Use `wraps` to preserve a cause automatically. When the destination error
+has a different meaning, match the result and construct the error you want
+to return. Here an absent input becomes an application error.
+
+```crux run expect-exit=42
+module errors::translate;
+
+enum Input { missing, }
+enum Output { absent, }
+
+fn read(): i32 fails Input { return err(.missing); }
+
+fn load(): i32 fails Output {
+    match read() {
+        ok(n) => { return ok(n); },
+        err(e) => { return err(.absent); },
+    }
+}
+
+fn main(): i32 {
+    return match load() { ok(n) => n, err(e) => 42, };
+}
+```
+
+The compiler provides no built-in `map_error` method.
+
+```crux expect-error=E0102
+module errors::missing_method;
+
+enum Input { missing, }
+enum Output { absent, }
+
+fn read(): i32 fails Input { return err(.missing); }
+fn convert(e: Input): Output { return .absent; }
+fn load(): i32 fails Output { return read().map_error(convert); }
+fn main() {}
+```
+
 ### C handles and std errors
 
-`wraps` is the one way an error changes type (there is no `map_err`): a C wrapper declares its
-own enum, wraps the std errors it can meet (`alloc wraps AllocError`) and `try`s them; a null C
-handle becomes its own variant through `ok_or` (`import std::option;`, the one `T?` to
-`T fails E` step), and `try new` is the `new` that fails `AllocError` instead of stopping the
-program:
+A C wrapper can declare its own enum and wrap the standard errors it needs
+to propagate. For example, `alloc wraps AllocError` lets `try` propagate
+allocation failures. Import `std::option` to turn a null handle into a
+separate error with `ok_or`. The `try new` expression reports `AllocError`
+when allocation fails.
 
 ```crux run expect-exit=0
 module errors::ffi;

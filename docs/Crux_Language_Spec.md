@@ -1,10 +1,10 @@
 # Crux Language Specification v0
 
-Design draft 0.1 â€” 16 November 2026
+Design draft 0.1 — 16 November 2026
 
 Crux is a general-purpose native language intended for systems, graphics, games, native applications, and everyday tools. Its priorities are readable syntax, memory and data-race safety in safe code, predictable runtime costs, fast incremental compilation, first-class cross-platform development, and bidirectional C interoperability.
 
-**Optimized Crux programs are intended to match or surpass equivalent optimized C, C++, and Rust implementations across representative systems, graphics, game, and native-application workloads. Native runtime performance is a primary language, compiler, and standard-library design requirement.** This is a measured engineering target, not a universal performance claim. Material gaps require investigation and a concrete unresolved cause. Fast, predictable development editâ€“buildâ€“run cycles are an independent first-class requirement; release optimization must not weaken safety or floating-point semantics.
+**Optimized Crux programs are intended to match or surpass equivalent optimized C, C++, and Rust implementations across representative systems, graphics, game, and native-application workloads. Native runtime performance is a primary language, compiler, and standard-library design requirement.** This is a measured engineering target, not a universal performance claim. Material gaps require investigation and a concrete unresolved cause. Fast, predictable development edit–build–run cycles are an independent first-class requirement; release optimization must not weaken safety or floating-point semantics.
 
 This is an implementation-oriented design specification, not a claim that a compiler or safety proof already exists. The synchronous core is the first implementation contract. Sections marked **later milestone** preserve agreed design requirements but must not be reported as implemented until their acceptance tests pass. A narrow supported subset must be advertised honestly.
 
@@ -40,15 +40,15 @@ The tags appear in square brackets after rules folded from the Systems Hardware 
 
 ## 2. Implementation stages and conformance
 
-| Stage | Required capability | Status (0.4.0, R4 end) |
+| Stage | Required capability | Implementation status |
 | --- | --- | --- |
 | M0 | Design ledger, lexer/parser, source locations, JSON diagnostics, minimal CLI | Done (CLI, JSON diagnostics, formatter, LSP E0/E1) |
 | M1 | Scalar expressions, control flow, functions/modules, checked arithmetic, LLVM object generation, link and run | Done (Windows + Linux x64, in-process LLVM codegen) |
 | M2 | Structs, methods, initialization, own/move/borrowing, optionals/results, deterministic cleanup, defer | Done except optional `match` / equality, retained loans into owning temporaries (E0902 sites) |
 | M3 | C imports/exports and headers, allocation-free/allocating std layers, strings/arrays, Windows and Linux execution | Partial: fixed arrays, views, `StringView`, allocators + collections (R5) and std I/O / fs / `bind-c` (R6a) in progress |
-| M4 | Constrained generics, interfaces, tagged-union completeness, type inspection, metadata, package cache and agent queries | Partial: generics (bounds, assoc types, operators, mono instances), interfaces + `&I`, closures stages 1-4 (`Fn` family, `own Fn`, `[move]`), `ref struct`, `wraps`, `from a, b` done; const generic args, `<ref T>`, linear types (ROADMAP DF), metadata / packages open |
-| M5 | Safe OS threads, synchronization, structured worker jobs and channels | Not started (H4 atomics planned) |
-| M6 | Async/await, optional executors, cancellation and task scopes | Not started |
+| M4 | Constrained generics, interfaces, tagged-union completeness, type inspection, metadata, package cache and agent queries | Partial. Includes constrained generics, constant arguments, interface defaults, stored closures, `ref struct`, `<ref T>`, linear types, `wraps` and `from a, b`. See [generics and interfaces](manual/04-structs-methods.md) and [closures](manual/18-closures.md). |
+| M5 | Safe OS threads, synchronization, structured worker jobs and channels | Partial. Includes [atomics](manual/22-atomics.md), [threads, scopes and channels](manual/23-threads.md). |
+| M6 | Async/await, optional executors, cancellation and task scopes | Partial. Includes [async functions, operations and local execution](manual/26-async.md). |
 | M7 | macOS ARM64 execution, broader ARM64 coverage, debugger/IDE polish, freestanding example, release readiness | Not started (debug info + sanitizers from H1 done) |
 
 Tagged errors and simple enums needed by M2 are implemented there; richer union/generic operations mature in M4. Basic cache design starts at M0; M4 denotes its complete package-facing contract. Windows x64 and Linux x64 are developed together rather than porting a Windows-only or Linux-only compiler later. macOS must pass before the first stable release. Stage order does not authorize deleting later requirements.
@@ -523,14 +523,14 @@ fn load_profile(path: StringView): Profile fails LoadError {
 
 - `ok(value)` and `err(error)` are contextual result constructors. Their payloads inherit return position as defined in section 5. Elsewhere, transferring an existing noncopyable input requires `move`.
 - `try expression` evaluates once. On success it yields the payload; on failure it returns that error result from the current function and runs ordinary scope cleanup.
-- The enclosing function must declare the same error type, or an error enum that declares a wrapping variant for it. Otherwise different error types require an explicit mapping, for example `.map_error(convert_error)`.
-- Wrapping variants (user 2026-11-18): inside an error enum, `name wraps E` declares a variant with one field `cause: E` (`match` binds it as `.io { cause }`). When `try`, `return` or an `=>` body meets a `Result<_, E>` expression (any expression of that type, not only a direct call: D-C211) in a function that `fails Outer`, and `Outer` declares exactly one variant wrapping `E`, the error is wrapped into that variant; the source error is kept intact. A generic error enum may declare `inner wraps E` with `E` one of its type parameters only when that is its sole `wraps` variant; this is checked at the enum declaration, so no substitution can make two variants wrap the same type (D-C210). One step only: wrapping never chains (`A wraps B`, `B wraps C` does not let a `fails A` function `try` a `C`), no implicit conversion graph is searched, and nothing user-written runs. Two variants wrapping the same `E` in one enum is a compile error. `E` is matched by exact nominal type (after generic substitution); optionals, references and `Result` itself cannot be wrapped. Explicit `err(...)` construction never wraps implicitly. Error-return traces record the wrap site like any failing `try`. Tooling (`crux doc`, LSP hover) lists wrapped types under the enum and `@fails`.
+- The enclosing function must declare the same error type or an error enum with a wrapping variant for it. For other conversions, use `match` to handle the source result and construct the destination error explicitly.
+- Wrapping variants (user 2026-11-18): inside an error enum, `name wraps E` declares a variant with one field `cause: E` (`match` binds it as `.io { cause }`). When `try`, `return` or an `=>` body meets a `Result<_, E>` expression (any expression of that type, not only a direct call: D-C211) in a function that `fails Outer`, and `Outer` declares exactly one variant wrapping `E`, the error is wrapped into that variant; the source error is kept intact. A generic error enum may declare `inner wraps E` with `E` one of its type parameters only when that is its sole `wraps` variant; this is checked at the enum declaration, so no substitution can make two variants wrap the same type (D-C210). One step only: wrapping never chains (`A wraps B`, `B wraps C` does not let a `fails A` function `try` a `C`), no implicit conversion graph is searched, and nothing user-written runs. Two variants wrapping the same `E` in one enum is a compile error. `E` is matched by exact nominal type (after generic substitution); optionals, references and `Result` itself cannot be wrapped. Explicit `err(...)` construction never wraps implicitly. Tooling (`crux doc`, LSP hover) lists wrapped types under the enum and `@fails`.
 - `return other_fallible_call();` directly returns a compatible result without an extra `try`.
 - Results MUST be handled, propagated, returned, or explicitly discarded with `discard expression;`. Accidental unused results are errors. Explicit discard is linted in strict profiles, not universally forbidden.
 - `match` handles errors locally. There is no catch stack, implicit exception propagation, or hidden cross-function unwinding.
 - Destructors and deferred actions cannot return an error to a scope that is already exiting. Fallible finishing operations are separate explicit calls.
 
-Error-return traces are a tooling aid, not semantics. When enabled, each failing `try` and each `return err(...)` records its return address in a per-thread buffer, reset when a new error starts; success paths pay nothing. Enabled by default in debug and fast-dev profiles, disabled by default in O2 release (opt-in flag). Buffer size is a build setting (default 32 most recent frames). `crux test` failures and, later, fallible `main` print the trace with source locations from debug info; `std::debug::error_trace()` exposes it. Enabling or disabling traces never changes program behavior.
+[Opt-in error-return traces](architecture/language-decision-ledger.md) are planned under LD-033. The compiler does not yet record a trace at `try` or `return err(...)`.
 
 Panics represent violated runtime safety checks or unrecoverable programmer errors. Default behavior records location and aborts without unwinding. A panic on any thread aborts the whole process with the same status as a main-thread panic; once a hosted program has started a thread (`std::thread`), the panic line names the panicking thread (`thread '<name>' panicked at <location>: ...`) and exactly one panic prints: a concurrent panic on another thread waits for that abort, so panic output never interleaves (D868). Freestanding targets supply the required panic hook (`@runtime::panic`, section 16 Freestanding targets and runtime hooks; missing hook E0811), which cannot return normally. No safe API may turn a panic hook into resumption past a failed safety check. Stack traces are best-effort tooling, not guaranteed portable semantics.
 
@@ -547,20 +547,19 @@ A field may declare a default: `struct Config { retries: u32 = 3; }`. The defaul
 Compiler-recognized destructor syntax:
 
 ```c
-drop File {
-    // `self: File` is the owned, fully initialized object.
-    close_handle(self.handle);       // audited wrapper
-    pool.give_back(move self.buffer); // fields may be moved out
-    // Fields not moved out are destroyed after this body.
+struct File { handle: i32; }
+
+drop fn File(self: &mut File) {
+    close_handle(self.handle);
 }
 ```
 
 - There is at most one destructor per type, declared in its defining module. It is not an ordinary callable method and cannot be invoked by name; it runs only through ownership cleanup.
-- `self` is implicitly declared as the owned object (`self: T`). Passing is by address in the ABI; no copy is made.
-- The body may move or destructure fields out of `self`. It cannot move, store, or return `self` as a whole, publish a reference to `self` or its remaining fields beyond the body, declare `fails`, or suspend. The object's own destructor never runs again (no resurrection).
-- After the body, fields still owned by `self` are destroyed in reverse declaration order. Ordinary aggregates need no custom destructor.
+- A destructor takes exactly one receiver, `self: &mut T`. The receiver borrows the fully initialized value exclusively. The destructor may update its fields.
+- The body cannot move out a field, replace the whole receiver, let a borrow of the receiver escape, declare `fails` or suspend. See the [destructor examples](manual/07-cleanup.md#destructors-drop-fn).
+- After the body, fields are destroyed in reverse declaration order. Ordinary aggregates need no custom destructor.
 - Safe destruction runs once on ordinary exit, early return, error propagation, reassignment, and completed cancellation. Moving ownership transfers cleanup responsibility.
-- A moved-from field makes its aggregate unusable until reinitialized. Partial moves are forbidden for types with custom destructors and may initially be rejected for all aggregates with an explicit limitation diagnostic.
+- Partial moves are forbidden for types with custom destructors (E0206). The rules for taking apart an entire value are given below.
 - Destructuring (R4-4, L2.2): `let T { a, b: x, .. } = move v;` or untyped `let { a, b: x, .. } = move v;` (or `var`, and recursive tuple/struct subpatterns such as `let { a: (u, v), b: { c, .. } } = move w;` or borrowing `&T`) moves each listed field into a new binding (`b: x` renames) and ends `v` as a whole: a linear root's obligation is consumed and the struct's destructor never runs. Tuple and struct patterns also match inside `match`, `if let`, and `while let` arms. Fields hidden by `..` drop at the end of the statement, in reverse declaration order (D-C323); without `..` every field must be listed (`E0102`, as are unknown, repeated and wrong-type patterns). `..` cannot hide a linear field (`E0208`) or one holding a result (`E0301`). A linear struct is destructured only in its defining module (`E0208`, the hint names its consumers), and so is a struct with a destructor (`E0206`), since destructuring skips the destructor; any other struct may be destructured wherever its fields are visible (a listed private field is `E0111`; `..` may hide one). A noncopyable value needs `move` as for any binding (`E0205`); `v` is moved afterwards (`E0201`).
 - Destructors are not guaranteed after abort, process kill, or power loss. Deterministic cleanup is not a promise that destructor bodies never block.
 
@@ -653,7 +652,7 @@ Byte strings (R6a.9g, D-C280): `b"..."` is a static, read-only `Slice<u8>` of th
 
 C string literals (R6a.9f, D-C262): `c"..."` has type `std::ffi::CStr` and `w"..."` type `std::ffi::WStr`, both without an import; the prefix is part of the token. The body uses the `"..."` escapes (no raw form, D-C270); the value is static, NUL-terminated data (UTF-8 bytes / UTF-16 units), and a decoded NUL inside is E0010. Accessors: `ptr()` (`const c_char*` / `const u16*`, pointing at NUL-terminated data), `len()` (units without the NUL), `bytes()` (`CStr`, `Slice<u8>`) / `units()` (`WStr`, `Slice<u16>`). Neither converts implicitly to `StringView` or to a pointer (rule 11: the C boundary is spelled `.ptr()`). Both are std lang item `ref struct`s (`CStr { data: Slice<u8> }`, `WStr { data: Slice<u16> }`, leaf module `std::ffi::cstr`, SA.5 D785), so the ref struct rules of section 6 apply: a literal borrows static data, a generic parameter takes one only as `<ref T>` (E0213), a plain struct field cannot hold one (E0207). An owned `std::ffi::CString` / `WString` lends one through `as_cstr()` / `as_wstr()` (R6a.9f slice 3): a view that borrows the owner (`from self`, so it cannot outlive or watch a move of it); `StringView.to_cstring()` / `to_wstring()` copy into a new owner (`fails NulError`).
 
-## 11. Generics, interfaces, and closures â€” later milestone
+## 11. Generics, interfaces, and closures
 
 ```c
 interface Drawable {
@@ -714,7 +713,7 @@ If interfaces implemented by one type require the same method name with incompat
 
 Unsafe interfaces (D840, staged R5.7b): `unsafe interface I { .. }` declares an interface whose callers rely on a contract the compiler cannot check in the implementations (`std::memory::Allocator`: a returned block has the requested size and alignment). Implementing it is the unsafe act: every conformance writes `impl unsafe I` (list item or statement; E0422 without), documented with the invariant it keeps; `impl unsafe` on a safe interface is E0102. This is the one unsafe-conformance rule (SA.9): the `Share` / `Transfer` markers are compiler-known unsafe interfaces and their opt-in `impl unsafe Share` is the same conformance (section 12 rule 7). Calls of its methods, bounds `T: I` and interface references are ordinary safe code. By contrast, `unsafe fn` requirements in a safe interface already mark caller obligations per method (section 15); the interface-level mark is the implementer's obligation.
 
-Conformance is not inheritance of fields or method bodies. Interface default method bodies: L7 (core-ergonomics.md D648, D-C224: two defaults for one method with no `fn T.m` -> E0416). There is no class inheritance.
+An interface may provide a [default method body](manual/04-structs-methods.md#default-methods). The conforming type can override it with its own method. If two interfaces supply competing defaults, the type must resolve the conflict explicitly (E0416). Conformance adds no fields or class inheritance.
 
 At a typed borrowing boundary, a reference to a verified conforming concrete type may form the corresponding interface reference. This is a compiler-defined borrow-preserving conversion, not implicit allocation or a user-defined conversion. Exclusive access cannot be created from a read-only reference. Interface references retain the original loan and obey the same no-escape restrictions as other references. An interface cannot bypass the returned-borrow dependency contracts or borrowed-field (`ref struct`) rules of section 6. Object-safety restrictions below still apply.
 
@@ -787,7 +786,7 @@ An expression closure with typed parameters or no parameters may omit the result
 
 The compiler's internal representation of captures and dispatch must be visible to inspection tooling. Library callback aliases should keep ordinary signatures readable.
 
-## 12. Threads, jobs, async, and cancellation â€” later milestones
+## 12. Threads, jobs, async, and cancellation
 
 ### Shared safety model
 
@@ -1017,9 +1016,13 @@ Inlining must not change argument evaluation count/order, ownership transfer, bo
 
 The default guidance is to omit `inline` from application code unless profiling/build measurements justify a hint. Use optimization reports to explain actual decisions; do not write tests requiring one exact assembly expansion as a language guarantee. Inline tests check behavior and safety in both build modes. Benchmark call overhead, code size, and compilation/rebuild cost together.
 
-### Closure implementation staging
+### Closure support
 
-Closures are specified in section 11. Expression bodies (`=> expression`, section 4) for named functions can land before closures. Implement closures incrementally: non-capturing function expressions (block and `=>` bodies) and `fn(...)` pointer types, then borrowing closures (`ref struct` captures) with `Fn`/`FnMut`/`FnOnce` static dispatch, then `&Fn` references, then `[move]` captures and `own Fn…` stored callbacks. Each stage requires ownership rejection tests and clear diagnostics for unsupported forms. The current compiler implements the first stage (R4d d2: non-capturing literals coerce to `fn(A): R`) and the first part of the second (R4d d3 slice 1): a capturing closure called as a local, `Fn` / `FnMut` by its body, never a `fn(A): R` (`E0423`); and (R4d d3 slice 2) `F: Fn(A): R` / `FnMut(A): R` bounds on generic fns with static dispatch, `F` only a whole parameter type (`E0204` otherwise). Later d3 slices add `&Fn` / `&mut FnMut` references and captures of borrowed bindings; R4d d4 slice 1 adds `[move x]` capture lists (an owned env, `FnOnce` when the body moves a capture out, called by value); R4d d4 slice 2 adds `F: FnOnce(A): R` bounds (any closure or `fn(A): R` meets one; `f(a)` takes `f` by value). `own Fn..` (`new` of a closure) and `&FnOnce` are `E0901`. R8.1 (D861): the markers `Share` / `Transfer` may join a closure bound (`F: FnOnce(): R + Transfer`; any other second bound stays `E0901`); a `Transfer` closure bound does not imply `ref`, so its argument must own its captures (`E0204` for a borrowing closure: another thread may run it after the frame ends) and the body may box or store it. Type parameters named in a closure bound's signature are inferred from the closure argument's own signature (`thread::start(fn (): u64 { .. })` binds `R = u64`). R8.1 slice 2: an inferred parameter in a failable result (`fn start<R, F: FnOnce(): R>(f: F): JoinHandle<R> fails io::Error`) gives the call the substituted result type, matched like any `T fails E` (`thread::Builder.start`). R8.3 (scoped threads, std::thread): the shipped `thread::Scope.start` and `thread::scope` are known to the compiler by module path. A `Scope.start` closure may borrow only the inputs of the closure literal passed to `thread::scope` (its captures) or globals (`E0204` for a body local, a temporary, or a borrow made in any other function), and its loans stay live until the scope body ends (a conflicting use is `E0202`); its `ref F: FnOnce(): R + Transfer` bound applies the marker rules to the captures (`E0863`).
+Section 11 specifies closures. Non-capturing literals can coerce to a native `fn(A): R` pointer. A capturing closure requires its environment and cannot make this conversion (E0423). Generic functions can use `Fn`, `FnMut` and `FnOnce` bounds for static dispatch.
+
+A callback can borrow a closure through `&Fn` or `&mut FnMut`. For [stored callbacks](manual/18-closures.md), `new` can allocate an owned environment for `own Fn`, `own FnMut` or `own FnOnce`. Calling `own FnOnce` consumes the owner. The borrowed form `&FnOnce` is unsupported (E0901).
+
+The markers `Share` and `Transfer` may join a closure bound. For example, `F: FnOnce(): R + Transfer` requires owned captures. The compiler infers `R` from the callback result, including when the enclosing function returns a fallible handle such as `JoinHandle<R> fails io::Error`. A [scoped thread](manual/23-threads.md) can instead take a borrowing closure through a `ref F` bound. Its captures must meet the transfer rules and their loans must cover the scope.
 
 ### Built-in annotations
 
@@ -1498,8 +1501,9 @@ Rules:
      never an internal compiler error. [T2]
    - Without `nomem`/`readonly`, asm is a full compiler memory barrier. `out` places may be deferred-initialized.
    - Not a macro: fixed grammar, typed operands. [T5]
-7. `@codegen::naked`: the body is exactly one `asm(...)` with `options(noreturn)`. There is no prologue, and
-   parameters are reachable only as ABI registers in the template (E0823). [T8]
+7. **Planned.** The compiler rejects `@codegen::naked` as an unknown built-in annotation (E0801).
+   The proposed form has exactly one `asm(...)` with `options(noreturn)`, no prologue and access
+   to parameters only through ABI registers in the template. [T8]
 8. Linker inputs: `linker_script` (section 16 target key) passes `-T` to lld for ELF only (other formats -> E0816). Linker
    scripts and an explicit `link_args` list are honored only from the root package manifest; a dependency
    declaring them -> PKG0011. [security: dependencies cannot inject linker inputs]
@@ -1514,6 +1518,7 @@ fn read_tsc(): u64 {
     return (high as u64) << 32 | (low as u64);
 }
 
+// Proposed naked function syntax. This example requires the planned annotation.
 @link::section(".text.boot")
 @codegen::naked
 export C fn _start(): never {

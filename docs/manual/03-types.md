@@ -8,8 +8,8 @@ compile time, never a silent wrap and never undefined behavior.
 
 | Type | Meaning |
 |---|---|
-| `i8` `i16` `i32` `i64` | signed integers, two's complement |
-| `u8` `u16` `u32` `u64` | unsigned integers |
+| `i8` `i16` `i32` `i64` `i128` | signed integers, two's complement |
+| `u8` `u16` `u32` `u64` `u128` | unsigned integers |
 | `isize` `usize` | pointer-width integers (64-bit on every target today) |
 | `f32` `f64` | IEEE binary floating point |
 | `bool` | `true` / `false`; not an integer |
@@ -19,8 +19,18 @@ A function or closure can return `void`, including through a generic result type
 needs a value. It can hold a pointer of type `void*` or a function of type `fn(): void`.
 See [Storing callback results](#storing-callback-results) for the generic case.
 
-Not yet: `i128` / `u128` (spec §5; ROADMAP R1d). Not yet: `distinct Id: u64;` nominal wrappers (spec §5,
-rejected with `E0901` today).
+A 128-bit integer can hold values beyond the range of a 64-bit integer.
+Here the literal is two to the power of 64. Shifting right by 64 bits gives one.
+
+```crux run expect-exit=42
+module types::wide;
+
+fn main(): i32 {
+    let wide: u128 = 18446744073709551616;
+    let n: i128 = ((wide >> 64) as i128) + 41;
+    return n as i32;
+}
+```
 
 Literals: decimal `42`, hex `0xFF`, binary `0b1010`, digit separators `1_000_000`, floats `1.5` and `1.5e3`.
 A literal takes its type from context (the declared type, the parameter, the other operand); with no context
@@ -134,8 +144,48 @@ fn main(): i32 {
 }
 ```
 
-Not yet: fallible conversion functions that return an error instead of trapping (spec §5; needs the standard
-library, ROADMAP R5).
+Use a `try_to_*` method from `std::math` when a conversion may fail.
+For example, `try_to_u8()` returns `null` if the value falls outside the byte range.
+
+```crux run expect-exit=42
+module types::try_byte;
+
+import std::math;
+
+fn main(): i32 {
+    let large: i32 = 300;
+    return (large.try_to_u8() ?? 42) as i32;
+}
+```
+
+### Distinct types
+
+Use `distinct` to give a representation its own type identity. An ID and a
+count can both use 64 bits while the compiler keeps them separate.
+Construct an ID with `Id.from_repr` and read its value with `repr`.
+
+```crux run expect-exit=42
+module types::identifier;
+
+distinct Id: u64;
+
+fn main(): i32 {
+    let id = Id.from_repr(42);
+    return id.repr() as i32;
+}
+```
+
+Assigning the underlying integer directly is a type mismatch.
+
+```crux expect-error=E0102
+module types::raw_identifier;
+
+distinct Id: u64;
+
+fn main() {
+    let id: Id = 42 as u64;
+}
+```
 
 ## Checked arithmetic
 
@@ -206,8 +256,24 @@ fn main(): i32 {
 Bitwise `&`, `|`, `^`, `~` and the shifts work on integers as in C. `<<` discards bits shifted out; `>>` on a
 signed type is arithmetic (sign-extending).
 
-Not yet: wrapping operators `+%`, `-%`, `*%` and their compound forms (spec §5; ROADMAP R1d). Not yet:
-wrapping and saturating library functions (ROADMAP R5).
+Use `+%`, `-%`, `*%` or their compound forms to keep the low N bits of
+an N-bit result. A wrapping addition to 255 starts over at zero for a
+byte. The `saturating_add` method in `std::math` stops at 255.
+
+```crux run expect-exit=42
+module types::wrap_byte;
+
+import std::math;
+
+fn main(): i32 {
+    var byte: u8 = 255;
+    if (byte.saturating_add(43) != 255) {
+        return 1;
+    }
+    byte +%= 43;
+    return byte as i32;
+}
+```
 
 ## Floating point
 
