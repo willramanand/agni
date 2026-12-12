@@ -17,11 +17,7 @@ compile time, never a silent wrap and never undefined behavior.
 
 A function or closure can return `void`, including through a generic result type. A struct field
 needs a value. It can hold a pointer of type `void*` or a function of type `fn(): void`.
-
-Suppose a generic function declares a result of type `Handle<R>`, whose `val` field stores an
-`R`. If the callback that supplies `R` returns `void`, `E0102` points to the callback argument
-and the field declaration. When several callbacks could supply `void`, the diagnostic may point
-to the whole call.
+See [Storing callback results](#storing-callback-results) for the generic case.
 
 Not yet: `i128` / `u128` (spec §5; ROADMAP R1d). Not yet: `distinct Id: u64;` nominal wrappers (spec §5,
 rejected with `E0901` today).
@@ -830,6 +826,13 @@ fn main(): i32 {
 
 Not yet: `$"..."` with runtime holes, which builds a `String` (R5.9, so `{n}` above stays `E0901`), `chars()` /
 scalar indexing and slicing by scalar boundaries, `+` on strings, and a `String` in a `const`.
+
+## Storing callback results
+
+Suppose a generic function declares a result of type `Handle<R>`, whose `val` field stores an
+`R`. If the callback that supplies `R` returns `void`, `E0102` points to the callback argument
+and the field declaration. When several callbacks could supply `void`, the diagnostic may point
+to the whole call.
 
 ## Evaluation order
 

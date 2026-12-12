@@ -33,7 +33,7 @@ static constexpr DiagnosticChapter links_E0101[] = {
     {"04-structs-methods.md", "Structs and methods", "Declaring and initializing", "declaring-and-initializing"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0102[] = {
-    {"03-types.md", "Types and numeric checks", "Scalar types", "scalar-types"},
+    {"03-types.md", "Types and numeric checks", "Conversions", "conversions"},
     {"09-errors.md", "Errors: `fails` and `try`", "Fallible functions", "fallible-functions"},
     {"16-operators.md", "Operators on your own types", "", ""},
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Function pointer types", "function-pointer-types"},
