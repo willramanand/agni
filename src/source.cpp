@@ -824,7 +824,7 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
     if (!json) {
         const bool to_cerr = &err == &std::cerr;
         render_diagnostics_human(*this, all, err, to_cerr && diagnostic_color(),
-                                 to_cerr && diagnostic_rich());
+                                 to_cerr ? diagnostic_style() : DiagnosticStyle::Short);
         return;
     }
     bool unsupported = std::any_of(diagnostics.begin(), diagnostics.end(), [](const auto& d) {

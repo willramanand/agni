@@ -111,16 +111,22 @@ Json Server::diagnostics(const Analysis& analysis) const {
     for (const auto& diagnostic : source.diagnostics) {
         const auto where = diagnostic.location.value_or(source.locate(diagnostic.span));
         auto item = Json::object();
-        // Clients without related locations still need accurate guidance
-        // for generators and ambiguous closure results.
-        const bool use_summary =
+        // A conservative rejection needs its qualification even when the client
+        // cannot display origins. Keep legacy wording on unrelated diagnostics.
+        const bool show_details =
             diagnostic.facts &&
-            ((diagnostic.facts->rule == diagnostic_rules::frame_loan.name &&
-              diagnostic.facts->operation == "yield") ||
+            (origin_locations || diagnostic.facts->kind != "proven" ||
+             diagnostic.code == diagnostic_rules::live_shared.code ||
              diagnostic.facts->rule == diagnostic_rules::ambiguous_closure.name);
-        const auto summary = user_text(
-            diagnostic_rules::display_message(diagnostic, origin_locations || use_summary));
-        auto message = summary; // D237: no package identities
+        const auto summary = show_details ? diagnostic_rules::human_summary(diagnostic)
+                                          : user_text(diagnostic.message);
+        auto message = summary;
+        if (show_details) {
+            diagnostic_rules::for_each_help(diagnostic, [&](const std::string& note) {
+                message += '\n';
+                message += note;
+            });
+        }
         auto related = Json::array();
         if (where.file == source.path || path_key(where.file) == path_key(source.path)) {
             item.set("range", lines.range(diagnostic.span, utf8));

@@ -1,6 +1,8 @@
 #include "diagnostic_render.hpp"
 
 #include "diagnostic_index.hpp"
+#include "diagnostic_related.hpp"
+#include "diagnostic_rules.hpp"
 #include "progress.hpp"
 
 #include <algorithm>
@@ -32,7 +34,7 @@ namespace crux {
 namespace {
 
 std::atomic<bool> g_diag_color{false};
-std::atomic<bool> g_diag_rich{false};
+std::atomic<DiagnosticStyle> g_diag_style{DiagnosticStyle::Short};
 
 size_t decimal_digits(size_t n) {
     size_t digits = 1;
@@ -165,7 +167,7 @@ bool valid_color_value(std::string_view value) {
 }
 
 bool valid_diagnostic_style(std::string_view value) {
-    return value == "auto" || value == "short" || value == "rich";
+    return value == "auto" || value == "short" || value == "plain" || value == "rich";
 }
 
 bool stdout_terminal() {
@@ -234,27 +236,41 @@ bool resolve_color(std::string_view flag, bool json, bool for_stdout) {
     return enable_terminal_vt(for_stdout);
 }
 
-bool resolve_rich_style(std::string_view style_flag, std::string_view color_flag, bool json) {
+DiagnosticStyle resolve_diagnostic_style(std::string_view style_flag, std::string_view color_flag,
+                                         bool json) {
     if (json) {
-        return false;
+        return DiagnosticStyle::Short;
+    }
+    const auto env_style = clynx_env("DIAGNOSTIC_STYLE");
+    if ((style_flag.empty() || style_flag == "auto") && env_style) {
+        style_flag = *env_style;
     }
     if (style_flag == "rich") {
-        return true;
+        return DiagnosticStyle::Rich;
+    }
+    if (style_flag == "plain") {
+        return DiagnosticStyle::Plain;
     }
     if (style_flag == "short") {
-        return false;
-    }
-    if (const auto env_style = clynx_env("DIAGNOSTIC_STYLE"); env_style && !env_style->empty()) {
-        if (*env_style == "rich") {
-            return true;
-        }
-        if (*env_style == "short") {
-            return false;
-        }
+        return DiagnosticStyle::Short;
     }
     const auto env_color = clynx_env("COLOR");
     return progress::stderr_terminal() || color_flag == "always" ||
-           (env_color && *env_color == "always");
+                   (env_color && *env_color == "always")
+               ? DiagnosticStyle::Rich
+               : DiagnosticStyle::Short;
+}
+
+const char* diagnostic_style_name(DiagnosticStyle style) {
+    switch (style) {
+    case DiagnosticStyle::Rich:
+        return "rich";
+    case DiagnosticStyle::Plain:
+        return "plain";
+    case DiagnosticStyle::Short:
+        return "short";
+    }
+    return "short";
 }
 
 void set_diagnostic_color(bool enabled) {
@@ -265,12 +281,12 @@ bool diagnostic_color() {
     return g_diag_color.load(std::memory_order_relaxed);
 }
 
-void set_diagnostic_style(bool rich) {
-    g_diag_rich.store(rich, std::memory_order_relaxed);
+void set_diagnostic_style(DiagnosticStyle style) {
+    g_diag_style.store(style, std::memory_order_relaxed);
 }
 
-bool diagnostic_rich() {
-    return g_diag_rich.load(std::memory_order_relaxed);
+DiagnosticStyle diagnostic_style() {
+    return g_diag_style.load(std::memory_order_relaxed);
 }
 
 AnsiPalette ansi_palette(bool color) {
@@ -283,20 +299,28 @@ AnsiPalette ansi_palette(bool color) {
 
 void render_diagnostics_human(const Source& primary_source,
                               const std::vector<std::pair<const Diagnostic*, const char*>>& all,
-                              std::ostream& err, bool color, bool rich) {
+                              std::ostream& err, bool color, DiagnosticStyle style) {
     const auto p = ansi_palette(color);
-    if (!rich) {
+    if (style != DiagnosticStyle::Rich) {
+        const bool plain = style == DiagnosticStyle::Plain;
         for (const auto& [d, severity] : all) {
             const auto location = d->location.value_or(primary_source.locate(d->span));
             const auto [line, col] = location.start;
             const bool is_err = std::string_view(severity) == "error";
             const auto sev_color = is_err ? p.red_bold : p.yellow_bold;
             err << location.file << ':' << line << ':' << col << ": " << sev_color << severity
-                << ' ' << d->code << p.reset << ": " << user_text(d->message) << '\n';
-            for (const auto& [related, message] : d->related) {
+                << ' ' << d->code << p.reset << ": "
+                << (plain ? diagnostic_rules::human_summary(*d) : user_text(d->message)) << '\n';
+            for_each_related(*d, plain, [&](const Location& related, const std::string& message) {
                 err << related.file << ':' << related.start.first << ':' << related.start.second
                     << ": " << p.cyan_bold << "note:" << p.reset << ' ' << user_text(message)
                     << '\n';
+            });
+            if (plain) {
+                diagnostic_rules::for_each_help(*d, [&](const std::string& note) {
+                    err << location.file << ':' << line << ':' << col << ": " << p.cyan_bold
+                        << "help:" << p.reset << ' ' << note << '\n';
+                });
             }
         }
         return;
@@ -310,13 +334,12 @@ void render_diagnostics_human(const Source& primary_source,
         const auto sev_color = is_err ? p.red_bold : p.yellow_bold;
 
         err << sev_color << severity << '[' << d->code << ']' << p.reset << p.bold << ": "
-            << user_text(d->message) << p.reset << '\n';
+            << diagnostic_rules::human_summary(*d) << p.reset << '\n';
 
         size_t max_line = line;
-        for (const auto& [related, rel_msg] : d->related) {
-            (void)rel_msg;
+        for_each_related(*d, true, [&](const Location& related, const std::string&) {
             max_line = std::max(max_line, related.start.first);
-        }
+        });
         const size_t gutter_width = decimal_digits(max_line);
         const std::string pad(gutter_width, ' ');
 
@@ -342,7 +365,7 @@ void render_diagnostics_human(const Source& primary_source,
             }
         }
 
-        for (const auto& [related, rel_msg] : d->related) {
+        for_each_related(*d, true, [&](const Location& related, const std::string& rel_msg) {
             const auto rel_line = related.start.first;
             const auto rel_col = related.start.second;
             std::optional<std::string_view> rel_raw;
@@ -372,7 +395,11 @@ void render_diagnostics_human(const Source& primary_source,
                 }
                 err << user_text(rel_msg) << '\n';
             }
-        }
+        });
+        diagnostic_rules::for_each_help(*d, [&](const std::string& note) {
+            err << pad << ' ' << p.blue_bold << '=' << p.reset << ' ' << p.cyan_bold
+                << "help:" << p.reset << ' ' << note << '\n';
+        });
 
         if (d->fix) {
             if (d->fix->empty()) {
@@ -399,8 +426,9 @@ void render_diagnostics_human(const Source& primary_source,
             }
             err << p.reset << '\n';
             if (explain_diagnostic(primary_source.diagnostics[0].code)) {
-                err << p.cyan_bold << "For more information about this error, try `crux explain "
-                    << primary_source.diagnostics[0].code << "`." << p.reset << '\n';
+                err << p.cyan_bold << "For more information about this error, try `"
+                    << invoked_brand_cli() << " explain " << primary_source.diagnostics[0].code
+                    << "`." << p.reset << '\n';
             }
         } else if (warning_count > 0) {
             err << p.yellow_bold << "warning" << p.reset << p.bold << ": " << warning_count

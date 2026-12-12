@@ -217,7 +217,7 @@ void help() {
                  "terminal only; CLYNX_PROGRESS), "
                  "--color=auto|always|never (ANSI colors on stderr; default auto; CLYNX_COLOR, "
                  "NO_COLOR), "
-                 "--diagnostic-style=auto|short|rich (snippet style on stderr; default auto; "
+                 "--diagnostic-style=auto|short|plain|rich (snippet style on stderr; default auto; "
                  "CLYNX_DIAGNOSTIC_STYLE), "
                  "--priority=below-normal|normal|high (OS scheduling priority; default "
                  "below-normal on >2 CPUs: clears EcoQoS and lowers workers/linker; normal leaves "
@@ -590,7 +590,7 @@ static int run_compiler(int argc, char** argv) {
         }
     }
     set_diagnostic_color(resolve_color(color_flag, json));
-    set_diagnostic_style(resolve_rich_style(diagnostic_style_flag, color_flag, json));
+    set_diagnostic_style(resolve_diagnostic_style(diagnostic_style_flag, color_flag, json));
     if (!json && should_warn_legacy_binary()) {
         std::cerr << "warning: 'cruxc' is deprecated; use 'clynxc' instead (set "
                      "CLYNX_NO_DEPRECATION_WARNINGS=1 to silence)\n";
@@ -868,7 +868,8 @@ static int run_compiler(int argc, char** argv) {
             } else if (arg.starts_with("--diagnostic-style=")) {
                 diagnostic_style_flag = arg.substr(19);
                 if (!valid_diagnostic_style(diagnostic_style_flag)) {
-                    source.fail("E0005", "--diagnostic-style takes auto, short or rich", {0, 0});
+                    source.fail("E0005", "--diagnostic-style takes auto, short, plain or rich",
+                                {0, 0});
                 }
             } else if (arg.starts_with("--priority=")) {
                 priority_flag = arg.substr(11);
@@ -1039,7 +1040,7 @@ static int run_compiler(int argc, char** argv) {
             progress::start(console || on_stderr ? progress::Mode::tty : *mode, console);
         }
         set_diagnostic_color(resolve_color(color_flag, json));
-        set_diagnostic_style(resolve_rich_style(diagnostic_style_flag, color_flag, json));
+        set_diagnostic_style(resolve_diagnostic_style(diagnostic_style_flag, color_flag, json));
         source.path = fs::absolute(input).lexically_normal().string();
         const auto* selected = find_target(target);
         if (!selected) {
@@ -5019,7 +5020,7 @@ void reset_compiler_globals() {
     summaries_retry() = false;
     clear_package_names();
     set_diagnostic_color(false);
-    set_diagnostic_style(false);
+    set_diagnostic_style(DiagnosticStyle::Short);
 }
 
 std::string canonical_env_key(std::string_view key) {

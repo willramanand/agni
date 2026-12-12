@@ -1848,7 +1848,8 @@ void help() {
         << "  " << cc << " check|build FILE.cx  (direct standalone compiler)\n"
         << "  -q, --quiet / -v, --verbose  (suppress status output / print resolved config and "
            "commands)\n"
-        << "  --color=auto|always|never / --diagnostic-style=auto|short|rich  (diagnostic output)\n"
+        << "  --color=auto|always|never / --diagnostic-style=auto|short|plain|rich  (diagnostic "
+           "output)\n"
         << "  --diagnostics-version 1.1|1.2  (check or build with --format json)\n"
         << "  --progress=auto|always|never  (build / run / test stage progress on stderr; default "
            "auto = a terminal only; CLYNX_PROGRESS)\n"
@@ -2469,7 +2470,8 @@ int run_project(int argc, char** argv) {
             } else if (arg.starts_with("--diagnostic-style=")) {
                 diagnostic_style_flag = arg.substr(19);
                 if (!crux::valid_diagnostic_style(diagnostic_style_flag)) {
-                    throw cp::Error("PKG0001", "--diagnostic-style takes auto, short or rich");
+                    throw cp::Error("PKG0001",
+                                    "--diagnostic-style takes auto, short, plain or rich");
                 }
             } else if (arg.starts_with("--progress=")) {
                 progress_flag = arg.substr(11);
@@ -2500,8 +2502,8 @@ int run_project(int argc, char** argv) {
             throw cp::Error("PKG0001", "--quiet and --verbose cannot be combined");
         }
         const bool use_color = crux::resolve_color(color_flag, report.json);
-        const bool use_rich =
-            crux::resolve_rich_style(diagnostic_style_flag, color_flag, report.json);
+        const auto* style_name = crux::diagnostic_style_name(
+            crux::resolve_diagnostic_style(diagnostic_style_flag, color_flag, report.json));
         report.color = use_color;
         report.quiet = quiet;
         if (report.command != "bench" || !priority_flag.empty()) {
@@ -2527,8 +2529,8 @@ int run_project(int argc, char** argv) {
         const std::vector<std::pair<std::string, std::string>> diag_environment{
             {"CLYNX_COLOR", use_color ? "always" : "never"},
             {"CRUX_COLOR", use_color ? "always" : "never"},
-            {"CLYNX_DIAGNOSTIC_STYLE", use_rich ? "rich" : "short"},
-            {"CRUX_DIAGNOSTIC_STYLE", use_rich ? "rich" : "short"},
+            {"CLYNX_DIAGNOSTIC_STYLE", style_name},
+            {"CRUX_DIAGNOSTIC_STYLE", style_name},
             {"CLYNX_NO_DEPRECATION_WARNINGS", "1"}};
         if (report.command == "--version") {
             if (crux::invoked_as_legacy_crux()) {

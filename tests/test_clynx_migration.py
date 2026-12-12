@@ -45,6 +45,87 @@ class ClynxMigrationTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_diagnostic_styles_and_explain_follow_the_invoked_driver(self):
+        app = self.tmp / "limits"
+        run_cmd(CLYNX_EXE, "new", app, "--offline")
+        source = app / "src/main.cx"
+        source.write_text("module main; fn main(){var x=1;let r=&x;x=2;discard r;}")
+        env = {"CLYNX_NO_DEPRECATION_WARNINGS":"1", "CLYNX_COLOR":"never",
+               "CLYNX_DIAGNOSTIC_STYLE":"auto", "CLYNX_DAEMON":"off"}
+        for driver, compiler in [(CLYNX_EXE, CLYNXC_EXE), (CRUX_EXE, CRUXC_EXE)]:
+            rich = run_cmd(compiler, "check", source, "--diagnostic-style=rich", env=env, expected=1)
+            self.assertIn(f"`{driver.stem} explain E0202`", rich.stderr)
+            self.assertIn("[rule violation]", rich.stderr)
+            self.assertEqual(rich.stderr.count("shared loan taken here"), 1)
+            self.assertIn("Finish using the borrowed value", rich.stderr)
+            self.assertIn("E0202", run_cmd(driver, "explain", "E0202", env=env).stdout)
+        default = run_cmd(CLYNXC_EXE, "check", source, env=env, expected=1)
+        short = run_cmd(CLYNXC_EXE, "check", source, "--diagnostic-style=short",
+                        env={**env, "CLYNX_DIAGNOSTIC_STYLE":"plain"}, expected=1)
+        self.assertEqual(default.stderr, short.stderr)
+        self.assertNotIn("[rule violation]", short.stderr)
+        self.assertNotIn("help:", short.stderr)
+        project = ["--manifest-path", app / "clynx.toml", "--offline"]
+        for command in ("check", "build"):
+            plain = run_cmd(CLYNX_EXE, command, *project, "--diagnostic-style=plain",
+                            env=env, expected=1)
+            self.assertIn("error E0202: [rule violation]", plain.stderr)
+            self.assertEqual(plain.stderr.count("shared loan taken here"), 1)
+            self.assertIn("help: Finish using the borrowed value", plain.stderr)
+            self.assertNotIn("-->", plain.stderr)
+            self.assertNotIn("\x1b", plain.stderr)
+        report = run_cmd(CLYNX_EXE, "check", *project, "--format", "json",
+                         "--diagnostic-style=plain", env=env, expected=1)
+        nested = json.loads(json.loads(report.stdout)["compiler_report_json"])
+        self.assertEqual(nested["schema_version"], "1.1")
+        self.assertNotIn("[rule violation]", nested["diagnostics"][0]["message"])
+        self.assertEqual(nested["diagnostics"][0]["notes"], [])
+
+    def test_plain_and_rich_proof_limits(self):
+        source = self.tmp / "main.cx"
+        for body, code, kind, origin, step in [
+            ("fn f(c:bool){var x=1;var y=2;var r=&y;if(c){r=&x;}x=3;discard r;}",
+             "E0202", "analysis limit", "shared loan taken here", "End the loan on every incoming path"),
+            ("ref struct View{v:&i32;} fn f(){let n=1;let v=View{v:&n};let arr:(&View)[1]=[&v];}",
+             "E0902", "analysis limit", "this initializer", "top-level local"),
+            ("async fn f(){tasks{}}", "E0901", "unsupported feature", "this keyword", "concurrently"),
+        ]:
+            source.write_text("module main; " + body + " fn main(){}")
+            for style in ("plain", "rich"):
+                result = run_cmd(CLYNXC_EXE, "check", source, "--color=never", expected=1,
+                                 env={"CLYNX_DIAGNOSTIC_STYLE":style, "CLYNX_DAEMON":"off"})
+                self.assertIn(code, result.stderr)
+                self.assertIn(f"[{kind}]", result.stderr)
+                self.assertNotIn("[rule violation]", result.stderr)
+                self.assertEqual(result.stderr.count(origin), 1)
+                self.assertIn(step, result.stderr)
+                self.assertEqual("-->" in result.stderr, style == "rich")
+        source.write_text("module main; fn main(){let x:i32=true;}")
+        unrelated = run_cmd(CLYNXC_EXE, "check", source, "--diagnostic-style=plain", expected=1)
+        self.assertIn("E0102", unrelated.stderr)
+        self.assertNotIn("[analysis limit]", unrelated.stderr)
+
+    def test_imported_contract_and_style_isolation(self):
+        folder = self.tmp / "p06"
+        shutil.copytree(Path(__file__).parent / "fixtures/diagnostics_a7/p06_receiver", folder)
+        args = ["check", folder / "main.cx", "--module-root", folder,
+                "--cache-root", self.tmp / "cache", "--color=never"]
+        env = {"CLYNX_DAEMON_ID": self.tmp.name, "CLYNX_DAEMON":"1", "CLYNX_DIAGNOSTIC_STYLE":"auto"}
+        try:
+            for style in ("plain", "rich", "short", "plain"):
+                cmd = [*args, "--diagnostic-style=" + style]
+                text = run_cmd(CLYNXC_EXE, *cmd, env=env, expected=1).stderr
+                direct = run_cmd(CLYNXC_EXE, *cmd, env={**env, "CLYNX_DAEMON":"off"}, expected=1)
+                self.assertEqual(text, direct.stderr)
+                self.assertEqual(text.count("shared loan taken here"), 1)
+                self.assertEqual("whole receiver" in text, style != "short")
+                self.assertEqual("world.cx:8:19" in text, style != "short")
+                self.assertEqual("-->" in text, style == "rich")
+            status = run_cmd(CLYNXC_EXE, "--daemon-status", "--format", "json", env=env)
+            self.assertGreaterEqual(json.loads(status.stdout)["requests_served"], 4)
+        finally:
+            run_cmd(CLYNXC_EXE, "--daemon-stop", env=env, expected=None)
+
     def test_clynx_new_build_run_test_clean_uses_clynx_layout_and_cx_extension(self):
         app = self.tmp / "hello"
         run_cmd(CLYNX_EXE, "new", app, "--offline")

@@ -132,7 +132,7 @@ inline Span signature(const Function& f) {
                 : f.span.end};
 }
 
-// Keep the legacy wording for text and 1.1. Structured views describe the
+// Keep the legacy wording for short text and 1.1. Structured views describe the
 // limits of path and frame analysis without asserting a proven violation.
 inline std::string_view display_message(const Diagnostic& diagnostic, bool structured) {
     if (structured && diagnostic.facts) {
@@ -162,6 +162,41 @@ inline std::string_view display_message(const Diagnostic& diagnostic, bool struc
         }
     }
     return diagnostic.message;
+}
+
+// A command may report "unsupported" for both a missing proof and an
+// unimplemented feature. Only the producer knows which one applies.
+inline std::string human_summary(const Diagnostic& diagnostic) {
+    std::string summary;
+    if (diagnostic.facts) {
+        const auto& kind = diagnostic.facts->kind;
+        if (kind == "conservative") {
+            summary = "[analysis limit] ";
+        } else if (kind == "proven") {
+            summary = "[rule violation] ";
+        } else if (kind == "unsupported") {
+            summary = "[unsupported feature] ";
+        }
+    }
+    summary += user_text(display_message(diagnostic, true));
+    return summary;
+}
+
+template <typename Emit> void for_each_help(const Diagnostic& diagnostic, Emit emit) {
+    if (!diagnostic.facts) {
+        return;
+    }
+    const auto& facts = *diagnostic.facts;
+    // The suspension summary already gives the complete advice for this
+    // particular await or yield.
+    if (facts.rule == frame_loan.name) {
+        return;
+    }
+    for (const auto& note : facts.notes) {
+        if (!note.empty()) {
+            emit(user_text(note));
+        }
+    }
 }
 
 inline Diagnostic error(const Source& source, Rule rule, Span span, std::string message,

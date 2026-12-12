@@ -5415,6 +5415,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             client.open(main,text)
             d,=errors(client.diagnostics(main))
             self.assertEqual(d['code'],'E0902')
+            self.assertIn('[analysis limit]',d['message'])
+            self.assertIn('top-level local',d['message'])
             self.assertEqual(d['range']['start']['line'],1)
             primary,origin=d['relatedInformation']
             self.assertIn('top level',primary['message'])
@@ -5422,6 +5424,30 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             self.assertEqual(uri_key(origin['location']['uri']),uri_key(uri(other)))
             self.assertEqual(origin['location']['range']['start'],position(lib,lib.index('[&v]'),utf8))
             self.assertEqual(client.stop(),0)
+
+    def test_proof_limits_without_related_capability(self):
+        source='module main; fn main(){var x=1;let r=&x;x=2;discard r;}'
+        main=self.write('proof/main.cx',source)
+        client=self.client()
+        client.open(main,source)
+        d,=errors(client.diagnostics(main))
+        self.assertEqual(d['code'],'E0202')
+        self.assertIn('[rule violation]',d['message'])
+        self.assertIn('Finish using the borrowed value',d['message'])
+        self.assertEqual(len(d['relatedInformation']),1)
+        joined=('module main; fn f(c:bool){var x=1;var y=2;var r=&y;if(c){r=&x;}x=3;discard r;} '
+                'fn main(){}')
+        d,=self.recheck(client,main,joined,2)
+        self.assertEqual(d['code'],'E0202')
+        self.assertIn('[analysis limit]',d['message'])
+        self.assertIn('may conflict',d['message'])
+        self.assertIn('End the loan on every incoming path',d['message'])
+        d,=self.recheck(client,main,'module main; async fn f(){tasks{',3)
+        self.assertIn('[unsupported feature]',d['message'])
+        self.assertIn('concurrently',d['message'])
+        self.assertNotIn('relatedInformation',d)
+        self.assertNotIn('codeDescription',d)
+        self.assertEqual(client.stop(),0)
 
     def test_structured_imported_return_preserves_anchor(self):
         lib='module lib;\npub fn pick(a:&i32,b:&i32):&i32 from a{return b;}\n'
