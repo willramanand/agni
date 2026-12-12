@@ -1,5 +1,6 @@
 // Diagnostics: compiler diagnostics as LSP publishDiagnostics.
 #include "../diagnostic_index.hpp"
+#include "../diagnostic_related.hpp"
 #include "server.hpp"
 
 namespace crux::lsp {
@@ -16,10 +17,13 @@ const std::string* Server::unit_text(const Analysis& analysis, const std::string
     }
     return nullptr;
 }
-Json Server::location(const Analysis& analysis, const Location& where) const {
+Json Server::location(const Analysis& analysis, const Location& where,
+                      LocationLines* indices) const {
     Json range;
     if (const auto* text = unit_text(analysis, where.file)) {
-        range = LineIndex(*text).range(where.bytes, utf8);
+        range = indices
+                    ? indices->try_emplace(where.file, *text).first->second.range(where.bytes, utf8)
+                    : LineIndex(*text).range(where.bytes, utf8);
     } else {
         auto point = [](std::pair<size_t, size_t> at) {
             return Json::object()
@@ -98,7 +102,9 @@ void Server::forget_manual_uris() {
 }
 Json Server::diagnostics(const Analysis& analysis) const {
     const auto& source = *analysis.source;
-    const LineIndex lines(source.text);
+    // Many origins can share a source file. Index it once per publication.
+    LocationLines indices;
+    const auto& lines = indices.try_emplace(source.path, source.text).first->second;
     auto diagnostics = Json::array();
     std::optional<std::string> manual; // looked up once, on the first indexed code
     for (const auto& diagnostic : source.diagnostics) {
@@ -124,14 +130,15 @@ Json Server::diagnostics(const Analysis& analysis) const {
                 message.insert(0, prefix);
             }
             related.push(Json::object()
-                             .set("location", location(analysis, where))
+                             .set("location", location(analysis, where, &indices))
                              .set("message", Json::string(user_text(diagnostic.message))));
         }
-        for (const auto& [at, note] : diagnostic.related) {
-            related.push(Json::object()
-                             .set("location", location(analysis, at))
-                             .set("message", Json::string(user_text(note))));
-        }
+        for_each_related(diagnostic, origin_locations,
+                         [&](const Location& at, const std::string& note) {
+                             related.push(Json::object()
+                                              .set("location", location(analysis, at, &indices))
+                                              .set("message", Json::string(user_text(note))));
+                         });
         item.set("severity", Json::number(1))
             .set("code", Json::string(diagnostic.code))
             .set("source", Json::string("crux"))

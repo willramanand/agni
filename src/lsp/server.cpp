@@ -106,6 +106,8 @@ Json Server::initialize(const Json& params) {
         const auto* published = document ? document->get("publishDiagnostics") : nullptr;
         const auto* described = published ? published->get("codeDescriptionSupport") : nullptr;
         code_descriptions = described && described->as_boolean();
+        const auto* related = published ? published->get("relatedInformation") : nullptr;
+        origin_locations = related && related->as_boolean();
     }
     apply_hint_settings(params.get("initializationOptions"));
     if (const auto* name = target_setting(params.get("initializationOptions"))) {

@@ -5207,6 +5207,59 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(kinds(index+6),{1})   # the operand `n`: symbol highlight
         self.assertEqual(client.stop(),0)
 
+    def test_structured_ownership_related_information(self):
+        head='module main; /* \U0001f600 */ '
+        cases=[
+            (head+'struct S{x:i32;} fn S.get(self:&S,other:&i32):&i32{return other;} fn main(){}',
+             'E0204',[('the returned value borrows from here','other'),
+                      ('self is the default source of the returned borrow','self')]),
+            (head+'fn main(){let n=1;let f:own Fn():i32=new fn():i32=>n;}',
+             'E0207',[("this closure borrows 'n'",'fn():i32=>n')]),
+            (self.OWNER_HEAD+'fn f(c:bool,x:own Item):i32{if(c){discard take(move x);}return take(move x);}\nfn main(){}',
+             'E0203',[('moved here','move x')]),
+        ]
+        main=self.write('related/main.cx',cases[0][0])
+        plain=self.client()
+        plain.open(main,cases[0][0])
+        self.assertNotIn('relatedInformation',errors(plain.diagnostics(main))[0])
+        self.assertEqual(plain.stop(),0)
+        supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+        for utf8 in (False,True):
+            client=self.client(encodings=['utf-8'] if utf8 else None,extra={'capabilities':supports})
+            for version,(text,code,expected) in enumerate(cases,1):
+                if version==1:
+                    client.open(main,text)
+                    found=errors(client.diagnostics(main))
+                else:
+                    found=self.recheck(client,main,text,version)
+                self.assertEqual([d['code'] for d in found],[code])
+                related=found[0]['relatedInformation']
+                self.assertEqual([r['message'] for r in related],[msg for msg,_ in expected])
+                for item,(_,token) in zip(related,expected):
+                    at=text.index(token)
+                    self.assertEqual(item['location'],{'uri':uri(main),'range':{
+                        'start':position(text,at,utf8),'end':position(text,at+len(token),utf8)}})
+                self.assertFalse(any(title.startswith("Return a borrow from") for title in self.actions(client,main,text)))
+            self.assertEqual(client.stop(),0)
+
+    def test_structured_imported_return_preserves_anchor(self):
+        lib='module lib;\npub fn pick(a:&i32,b:&i32):&i32 from a{return b;}\n'
+        other=self.write('origin/lib.cx',lib)
+        text='module main;\nimport lib;\nfn main(){}\n'
+        main=self.write('origin/main.cx',text)
+        supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+        client=self.client(extra={'capabilities':supports})
+        client.open(main,text)
+        diagnostic,=errors(client.diagnostics(main))
+        self.assertEqual(diagnostic['code'],'E0204')
+        self.assertEqual(diagnostic['range']['start']['line'],1)
+        primary,loan,contract=diagnostic['relatedInformation']
+        self.assertIn("must borrow from input 'a'",primary['message'])
+        for item,token in [(primary,'return b;'),(loan,'b:&i32'),(contract,'a:&i32')]:
+            self.assertEqual(uri_key(item['location']['uri']),uri_key(uri(other)))
+            self.assertEqual(item['location']['range']['start'],position(lib,lib.index(token),False))
+        self.assertEqual(client.stop(),0)
+
     def test_moved_here_notes_reach_related_information(self):
         for body,note,needle in (
             ('    let x = new Item { value: 3 };\n    let c = take(move x);\n    return c + take(move x);\n','moved here','move x'),

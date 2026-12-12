@@ -199,7 +199,9 @@ class Server {
     Json workspace_symbols(const Json& params);
     // ----- diagnostics -----
     const std::string* unit_text(const Analysis& analysis, const std::string& file) const;
-    Json location(const Analysis& analysis, const Location& where) const;
+    using LocationLines = std::map<std::string, LineIndex>;
+    Json location(const Analysis& analysis, const Location& where,
+                  LocationLines* indices = nullptr) const;
     Span foreign_anchor(const Analysis& analysis, const std::string& file) const;
     Json diagnostics(const Analysis& analysis) const;
     std::string manual_uri(const std::string& file) const;
@@ -255,6 +257,7 @@ class Server {
     } hint_settings;
     bool hint_refresh = false;      // client workspace.inlayHint.refreshSupport
     bool code_descriptions = false; // client publishDiagnostics.codeDescriptionSupport (D344)
+    bool origin_locations = false;  // client publishDiagnostics.relatedInformation
     bool document_changes = false;  // client workspaceEdit.documentChanges, else rename `changes`
     uint64_t hint_refreshes = 0;    // workspace/inlayHint/refresh requests sent (their ids)
     // Applies the hint switches the settings name; true when one changed.

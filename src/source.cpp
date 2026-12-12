@@ -1,5 +1,6 @@
 #include "config.hpp"
 #include "crux.hpp"
+#include "diagnostic_related.hpp"
 #include "diagnostic_render.hpp"
 #include "hash.hpp"
 #include "process_tuning.hpp"
@@ -884,23 +885,8 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
             write_span(out, at);
             out << '}';
         };
-        for (const auto& [at, message] : d.related) {
-            write_related(at, message);
-        }
+        for_each_related(d, structured, write_related);
         const auto* facts = structured && d.facts ? &*d.facts : nullptr;
-        if (facts) {
-            // Preserve existing related notes, including ones added by callers.
-            for (const auto& origin : facts->origin) {
-                if (std::none_of(d.related.begin(), d.related.end(), [&](const auto& note) {
-                        return note.first.file == origin.location.file &&
-                               note.first.bytes.start == origin.location.bytes.start &&
-                               note.first.bytes.end == origin.location.bytes.end &&
-                               note.second == origin.message;
-                    })) {
-                    write_related(origin.location, origin.message);
-                }
-            }
-        }
         out << "],\"notes\":[";
         if (facts) {
             for (size_t j = 0; j < facts->notes.size(); ++j) {

@@ -12,6 +12,12 @@ slice adds a reviewed E0205 insertion for consuming arguments. The editor uses t
 compiler's edit after checking it against the open document. Single-edit lint
 fixes retain their existing format.
 
+The third slice covers both E0203 move checks and the E0204 and E0207 failures
+in the parser, checker and borrow analysis. Clients that advertise
+`publishDiagnostics.relatedInformation` see additional origins such as the
+parameter a returned borrow must come from. Existing related locations stay
+visible for all clients. E0212 still handles ambiguous sources separately.
+
 ## Starting point
 
 [A7 section 3](lang-review/07-concept-inventory-docs-diagnostics.md) scored
