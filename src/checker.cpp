@@ -4254,8 +4254,7 @@ static bool drop_fn_releases(const TypeTraits& traits, const Type& field) {
 // Nominal traits from concrete fields (instances made after the traits fixpoint finished).
 template <typename Fields> void settle_traits(TypeTraits& traits, const Fields& each_field) {
     // c5 slice 5: an instance of a template with a destructor runs it (drop glue per instance).
-    traits.copyable = !traits.destructor && !traits.linear_root;
-    traits.cleanup = traits.destructor;
+    auto storage = Caps::aggregate(traits.destructor, traits.linear_root);
     traits.results = false;
     traits.linear = traits.linear_root;
     traits.released_linear = false;
@@ -4265,8 +4264,11 @@ template <typename Fields> void settle_traits(TypeTraits& traits, const Fields& 
     each_field([&](const Type& t) {
         traits.mutable_borrows = traits.mutable_borrows || t.contains_mutable_borrow();
         traits.loan_drop = traits.loan_drop || (!traits.never_drops && t.drop_reads_loans());
-        traits.copyable = traits.copyable && t.copyable();
-        traits.cleanup = traits.cleanup || (!traits.never_drops && t.needs_cleanup());
+        if (traits.never_drops) {
+            storage.copyable = storage.copyable && t.copyable();
+        } else {
+            storage.include(t);
+        }
         traits.results = traits.results || t.contains_result();
         traits.linear = traits.linear || (!traits.never_drops && t.contains_linear() &&
                                           !drop_fn_releases(traits, t));
@@ -4276,6 +4278,8 @@ template <typename Fields> void settle_traits(TypeTraits& traits, const Fields& 
                                      t.contains_released_linear()));
         traits.interior = traits.interior || t.contains_interior_mut();
     });
+    traits.copyable = storage.copyable;
+    traits.cleanup = storage.cleanup;
 }
 // Struct-instance traits the fields alone do not tell, applied after every settle_traits of an
 // instance (make_instance and the signature-phase fixpoint alike): a once-closure env never
@@ -7272,11 +7276,6 @@ TypeFacts& type_facts(const Program& program, const Type& type, TypeFacts& ephem
         type.element ? &type_facts(program, *type.element, elem_ephemeral) : nullptr;
     const TypeFacts* error =
         type.error ? &type_facts(program, *type.error, err_ephemeral) : nullptr;
-    // Arrays, optionals and results always carry their parts; a missing part adds nothing.
-    const bool element_copyable = !element || element->copyable;
-    const bool element_cleanup = element && element->cleanup;
-    const bool error_copyable = !error || error->copyable;
-    const bool error_cleanup = error && error->cleanup;
     TypeFacts facts;
     facts.name = type.name;
     facts.contains_result = !type.reference() && !type.pointer() && !type.signature_leaf() &&
@@ -7289,23 +7288,6 @@ TypeFacts& type_facts(const Program& program, const Type& type, TypeFacts& ephem
     facts.parameter_free = type.form != Type::Parameter && (!element || element->parameter_free) &&
                            (!error || error->parameter_free) &&
                            !(type.form == Type::Named && type.traits && type.traits->parametric);
-    if (type.form == Type::Array) {
-        facts.copyable = element_copyable;
-        facts.cleanup = element_cleanup;
-    } else if (type.form == Type::Result) {
-        facts.copyable = element_copyable && error_copyable;
-        facts.cleanup = element_cleanup || error_cleanup;
-    } else if (type.form == Type::Named) {
-        facts.copyable = !type.traits || type.traits->copyable;
-        facts.cleanup = type.traits && type.traits->cleanup;
-    } else if (type.form == Type::Parameter) {
-        facts.copyable = type.copyable(); // opaque (D115) unless bounded by `Copy` (D458)
-    } else {
-        facts.copyable = type.form != Type::MutableReference && type.form != Type::Owner &&
-                         (type.form != Type::Optional || element_copyable);
-        facts.cleanup =
-            type.form == Type::Owner || (type.form == Type::Optional && element_cleanup);
-    }
     if (!facts.parameter_free) {
         ephemeral = std::move(facts);
         return ephemeral;
@@ -32209,16 +32191,14 @@ class Phases {
                     if (structure.poisoned) {
                         continue;
                     }
-                    // DF.4a: a `linear struct` is never copyable.
-                    bool copyable = !structure.type.traits->destructor && !structure.linear;
-                    bool cleanup = structure.type.traits->destructor;
+                    auto storage =
+                        Caps::aggregate(structure.type.traits->destructor, structure.linear);
                     bool results = false;
                     bool linear = structure.linear, released_linear = false;
                     bool interior = program.is_lang_item(LangItem::InteriorMut, &structure);
                     bool mutable_borrows = false, loan_drop = false;
                     for (const auto& field : structure.fields) {
-                        copyable = copyable && field.type.copyable();
-                        cleanup = cleanup || field.type.needs_cleanup();
+                        storage.include(field.type);
                         results = results || field.type.contains_result();
                         linear = linear || (field.type.contains_linear() &&
                                             !drop_fn_releases(*structure.type.traits, field.type));
@@ -32231,16 +32211,17 @@ class Phases {
                         loan_drop = loan_drop || field.type.drop_reads_loans();
                     }
                     auto& traits = *structure.type.traits;
-                    changed = changed || traits.copyable != copyable || traits.cleanup != cleanup ||
-                              traits.results != results || traits.interior != interior ||
+                    changed = changed || traits.copyable != storage.copyable ||
+                              traits.cleanup != storage.cleanup || traits.results != results ||
+                              traits.interior != interior ||
                               traits.mutable_borrows != mutable_borrows ||
                               traits.loan_drop != loan_drop || traits.linear != linear ||
                               traits.released_linear != released_linear;
                     traits.released_linear = released_linear;
                     traits.mutable_borrows = mutable_borrows;
                     traits.loan_drop = loan_drop;
-                    traits.copyable = copyable;
-                    traits.cleanup = cleanup;
+                    traits.copyable = storage.copyable;
+                    traits.cleanup = storage.cleanup;
                     traits.results = results;
                     traits.linear_root = structure.linear;
                     traits.linear = linear;
@@ -32250,8 +32231,9 @@ class Phases {
                     if (enumeration.poisoned) {
                         continue;
                     }
-                    bool copyable = !enumeration.type.traits->destructor && !enumeration.linear;
-                    bool cleanup = enumeration.type.traits->destructor, results = false;
+                    auto storage =
+                        Caps::aggregate(enumeration.type.traits->destructor, enumeration.linear);
+                    bool results = false;
                     bool interior = false, loan_drop = false, linear = enumeration.linear;
                     bool released_linear = false;
                     bool mutable_borrows = false;
@@ -32259,8 +32241,7 @@ class Phases {
                         for (const auto& field : variant.fields) {
                             mutable_borrows =
                                 mutable_borrows || field.type.contains_mutable_borrow();
-                            copyable = copyable && field.type.copyable();
-                            cleanup = cleanup || field.type.needs_cleanup();
+                            storage.include(field.type);
                             results = results || field.type.contains_result();
                             linear = linear || field.type.contains_linear();
                             released_linear =
@@ -32270,16 +32251,17 @@ class Phases {
                         }
                     }
                     auto& traits = *enumeration.type.traits;
-                    changed = changed || traits.copyable != copyable || traits.cleanup != cleanup ||
-                              traits.results != results || traits.interior != interior ||
-                              traits.loan_drop != loan_drop || traits.linear != linear ||
+                    changed = changed || traits.copyable != storage.copyable ||
+                              traits.cleanup != storage.cleanup || traits.results != results ||
+                              traits.interior != interior || traits.loan_drop != loan_drop ||
+                              traits.linear != linear ||
                               traits.released_linear != released_linear ||
                               traits.mutable_borrows != mutable_borrows;
                     traits.released_linear = released_linear;
                     traits.mutable_borrows = mutable_borrows;
                     traits.loan_drop = loan_drop;
-                    traits.copyable = copyable;
-                    traits.cleanup = cleanup;
+                    traits.copyable = storage.copyable;
+                    traits.cleanup = storage.cleanup;
                     traits.results = results;
                     traits.linear_root = enumeration.linear;
                     traits.linear = linear;
@@ -35363,10 +35345,11 @@ std::string interface_text(const Module& module) {
         append_generic_names(out, enumeration.generics);
         out += " public=";
         append_bool(out, enumeration.public_symbol);
+        const auto storage = enumeration.type.caps();
         out += " copyable=";
-        append_bool(out, enumeration.type.copyable());
+        append_bool(out, storage.copyable);
         out += " cleanup=";
-        append_bool(out, enumeration.type.needs_cleanup());
+        append_bool(out, storage.cleanup);
         out += " results=";
         append_bool(out, enumeration.type.contains_result());
         // D-P2.20 audit: `linear` (E0208) / `ref` (E0207) decide an importer's check.
@@ -35407,10 +35390,11 @@ std::string interface_text(const Module& module) {
         append_generic_names(out, structure.generics);
         out += " public=";
         append_bool(out, structure.public_symbol);
+        const auto storage = structure.type.caps();
         out += " copyable=";
-        append_bool(out, structure.type.copyable());
+        append_bool(out, storage.copyable);
         out += " cleanup=";
-        append_bool(out, structure.type.needs_cleanup());
+        append_bool(out, storage.cleanup);
         out += " results=";
         append_bool(out, structure.type.contains_result());
         out += " destructor=";

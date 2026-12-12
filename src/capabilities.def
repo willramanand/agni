@@ -1,0 +1,16 @@
+// One row for each Type::Form. References include slices. Signature and
+// pointer types describe a target but do not store its result or pointee.
+CRUX_CAPABILITY(Named, Nominal)
+CRUX_CAPABILITY(Optional, Element)
+CRUX_CAPABILITY(SharedReference, Copy)
+CRUX_CAPABILITY(MutableReference, Exclusive)
+CRUX_CAPABILITY(Owner, Owner)
+CRUX_CAPABILITY(Result, Both)
+CRUX_CAPABILITY(Array, Element)
+CRUX_CAPABILITY(Parameter, Parameter)
+CRUX_CAPABILITY(Pointer, Copy)
+CRUX_CAPABILITY(ConstPointer, Copy)
+CRUX_CAPABILITY(Interface, Copy)
+CRUX_CAPABILITY(FnPointer, Copy)
+// A parsed tuple has no settled fields. Resolution replaces it with Named.
+CRUX_CAPABILITY(Tuple, Copy)

@@ -8,7 +8,7 @@ location. The [capability design](structural-capabilities.md#5-memoized-derivati
 defines the intended properties. Negative implementations, new public
 promises and the remaining library contracts have separate roadmap rows.
 
-## Where answers come from today
+## Where answers came from before LC1
 
 The following names refer to the C++ compiler at the review revision.
 
@@ -61,6 +61,30 @@ The following names refer to the C++ compiler at the review revision.
    loaded graph. Reject old or malformed records. A warm hit must avoid
    another marker walk. Remove each duplicated path after its comparison
    passes.
+
+## First implementation step
+
+The storage rules in `src/capabilities.def` classify every `Type::Form`.
+`Type::caps()` asks for both Copy and cleanup. `Caps::include` combines
+fields using the same rules as a single value. Copy starts true unless
+the aggregate has a destructor or a linear root. Cleanup starts with
+the destructor. A field can remove Copy or add cleanup. Sealed
+uninitialized storage still suppresses field cleanup.
+
+Array and optional layers follow their element. Result considers both
+arms. A mutable reference in the first arm prevents copying, but the
+second arm can still require cleanup. An owner always needs cleanup
+and ends the walk. Pointers, references and signatures do not inherit
+the pointee's or return type's storage. The single-property queries
+stop as soon as the requested answer is final.
+
+The reducer reads current nominal traits or the parameter's own bound
+on every query. It retains no name-keyed answers when declarations
+settle or a program is rechecked. This also keeps a recursive owner
+from descending into its own declaration. Existing declaration loops
+still settle traits. Snapshot layout and published interface fields
+stay unchanged. The graph solver, generic formulas and remaining
+properties are still open.
 
 ## Acceptance checks
 

@@ -2,6 +2,7 @@
 #include "arena.hpp"
 #include "build_cache.hpp"
 #include "builtin_roles.hpp"
+#include "capabilities.hpp"
 #include "interner.hpp"
 #include "lang_items.hpp"
 #include "target.hpp"
@@ -1096,31 +1097,22 @@ struct Type {
         // Any view: Slice<T> (shared) or SliceMut<T> (mutable) reference to an unsized array.
         return reference() && element->form == Array && element->length == unsized;
     }
+    Caps caps() const {
+        Caps value;
+        value.include(*this);
+        return value;
+    }
+    // Seed the unrequested bit at its final value to keep single-property
+    // queries short-circuiting independently across Result arms.
     bool copyable() const {
-        if (form == Array) {
-            return element->copyable();
-        }
-        if (form == Result) {
-            return element->copyable() && error->copyable();
-        }
-        if (form == Named) {
-            return !traits || traits->copyable;
-        }
-        if (form == Parameter) {
-            return traits && traits->copyable; // opaque unless bounded by `Copy` (D458)
-        }
-        return form != MutableReference && form != Owner &&
-               (form != Optional || element->copyable());
+        Caps value{true, true};
+        value.include(*this);
+        return value.copyable;
     }
     bool needs_cleanup() const {
-        if (form == Array) {
-            return element->needs_cleanup();
-        }
-        if (form == Result) {
-            return element->needs_cleanup() || error->needs_cleanup();
-        }
-        return form == Owner || (form == Optional && element->needs_cleanup()) ||
-               (form == Named && traits && traits->cleanup);
+        Caps value{false, false};
+        value.include(*this);
+        return value.cleanup;
     }
     int bits() const;
     bool floating() const {
@@ -1185,6 +1177,51 @@ struct Type {
                                                        length_text == other.length_text)));
     }
 };
+inline constexpr StorageRule storage_rule(Type::Form form) {
+    switch (form) {
+#define CRUX_CAPABILITY(name, rule)                                                                \
+    case Type::name:                                                                               \
+        return StorageRule::rule;
+#include "capabilities.def"
+#undef CRUX_CAPABILITY
+    }
+}
+
+inline void Caps::include(const Type& field) {
+    // Only follow stored parts. In particular, recursive owners terminate
+    // here, and equal parameter spellings may have different bounds.
+    const Type* part = &field;
+    while (copyable || !cleanup) {
+        switch (storage_rule(part->form)) {
+        case StorageRule::Nominal:
+            if (part->traits) {
+                copyable = copyable && part->traits->copyable;
+                cleanup = cleanup || part->traits->cleanup;
+            }
+            return;
+        case StorageRule::Parameter:
+            copyable = copyable && part->traits && part->traits->copyable;
+            return;
+        case StorageRule::Copy:
+            return;
+        case StorageRule::Exclusive:
+            copyable = false;
+            return;
+        case StorageRule::Owner:
+            copyable = false;
+            cleanup = true;
+            return;
+        case StorageRule::Element:
+            part = part->element.get();
+            break;
+        case StorageRule::Both:
+            include(*part->element);
+            part = part->error.get();
+            break;
+        }
+    }
+}
+
 // 8-byte boxed optional<Type>: avoids embedding a full ~144-byte Type when absent
 // (Stmt::annotation, Function::method_type / receiver_path / conformance_qualifier, GenericParam,
 // etc.).
@@ -2933,7 +2970,7 @@ constexpr uint64_t storage_limit = uint64_t{1} << 20;
 struct TypeFacts {
     TypeName name;
     std::optional<StorageLayout> layout;
-    bool contains_result = false, cleanup = false, copyable = true;
+    bool contains_result = false;
     // Type::contains_linear, memoized (read only when `parameter_free`: no type parameter or
     // parametric instance inside, so the fact is the same in every body).
     bool contains_linear = false, parameter_free = true;

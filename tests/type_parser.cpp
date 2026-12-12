@@ -124,6 +124,60 @@ void sealed_method_closure_scopes() {
             "owner parameter leaked into a concrete closure or the next declaration");
 }
 
+void storage_capabilities() {
+    const auto check = [](const Type& value, bool copyable, bool cleanup) {
+        const auto both = value.caps();
+        require(both.copyable == copyable && both.cleanup == cleanup,
+                "combined storage capabilities");
+        require(value.copyable() == copyable && value.needs_cleanup() == cleanup,
+                "single-bit queries must agree with the combined query");
+    };
+    const auto item = Type{"Item"};
+    const auto owner = Type::compose(Type::Owner, item);
+    const auto exclusive = Type::compose(Type::MutableReference, item);
+    check(item, true, false);
+    check(owner, false, true);
+    check(exclusive, false, false);
+    check(Type::compose(Type::SharedReference, owner), true, false);
+    check(Type::compose(Type::Pointer, owner), true, false);
+    check(Type::compose(Type::ConstPointer, owner), true, false);
+    check(Type::function_pointer({owner}, owner), true, false);
+    check(Type::fn_interface_type("FnOnce", {item}, owner), true, false);
+    const auto view = Type::array(item, Type::unsized);
+    check(Type::compose(Type::SharedReference, view), true, false);
+    check(Type::compose(Type::MutableReference, view), false, false);
+
+    // Losing Copy in the first arm cannot suppress cleanup in the second.
+    check(Type::result(exclusive, Type::compose(Type::Optional, owner)), false, true);
+    check(Type::result(Type::array(owner, 2), item), false, true);
+    check(Type::result(item, exclusive), false, false);
+    auto aggregate = crux::Caps::aggregate(false, true);
+    require(!aggregate.copyable && !aggregate.cleanup, "linear root without a destructor");
+    aggregate.include(owner);
+    require(!aggregate.copyable && aggregate.cleanup, "owner in a linear aggregate");
+    aggregate = crux::Caps::aggregate(true, false);
+    require(!aggregate.copyable && aggregate.cleanup, "destructor on an empty aggregate");
+
+    // A declaration can acquire a destructor after signature resolution.
+    // Neither a previous query nor a different parameter scope supplies the answer.
+    Type pending{"Pending"};
+    pending.traits = std::make_shared<crux::TypeTraits>();
+    const auto nested = Type::array(Type::compose(Type::Optional, pending), 2);
+    check(nested, true, false);
+    pending.traits->copyable = false;
+    pending.traits->cleanup = true;
+    check(nested, false, true);
+    Type opaque{"T"};
+    opaque.form = Type::Parameter;
+    opaque.parameter_scope = "first";
+    auto bounded = opaque;
+    bounded.parameter_scope = "second";
+    bounded.traits = std::make_shared<crux::TypeTraits>();
+    check(opaque, false, false);
+    check(bounded, true, false);
+    check(opaque, false, false);
+}
+
 void run() {
     declaration_capture_scopes();
     sealed_method_closure_scopes();
@@ -379,6 +433,7 @@ void merged_diagnostics_on_both_paths() {
 int main() {
     try {
         run();
+        storage_capabilities();
         package_spellings_follow_their_plan();
         merged_diagnostics_on_both_paths();
         std::puts("Type and compiler-storage tests passed.");
