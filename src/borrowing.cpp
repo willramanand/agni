@@ -3510,7 +3510,7 @@ class BorrowChecker {
         return false;
     }
     LoanSet field_references(const Expr& e, const Value& source_value, const State& state,
-                             bool& empty_field) const {
+                             bool& field_complete) const {
         const Type* type = &e.args[*e.borrow_source]->type;
         const bool through = type->reference();
         if (through) {
@@ -3558,25 +3558,27 @@ class BorrowChecker {
                 result.insert(inner);
             }
         }
-        // A sibling can carry a loan while the selected field is explicitly empty.
-        // Require every possible tag in that field to account for zero loans.
-        // A missing loan or an unknown referent must still trip the lost-loan guard.
-        if (result.empty() && !input.empty() && !e.borrow_field.empty()) {
-            const auto empty = [&](const Value& value, Projection fields) {
+        // A mutable sibling says nothing about the selected field. Rely on
+        // the projection alone only when every possible tag has all its loans.
+        // Missing loans and unknown referents keep the full input guard.
+        if (!input.empty() && !e.borrow_field.empty() &&
+            (result.empty() || e.type.contains_mutable_borrow())) {
+            const auto complete = [&](const Value& value, Projection fields) {
                 fields.insert(fields.end(), e.borrow_field.begin(), e.borrow_field.end());
                 auto selected = projection(value, fields, *type);
                 unsigned missing = 0;
-                return selected.references.empty() && available(*type, selected, {}, &missing) &&
-                       !missing;
+                return (result.empty() == selected.references.empty()) &&
+                       available(*type, selected, {}, &missing) && !missing;
             };
             if (!through) {
-                empty_field = empty(source_value, {});
+                field_complete = complete(source_value, {});
             } else {
-                empty_field = std::all_of(input.begin(), input.end(), [&](const auto& reference) {
-                    const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
-                    const auto* local = local_find(state, path);
-                    return local && empty(local->value, path.fields);
-                });
+                field_complete =
+                    std::all_of(input.begin(), input.end(), [&](const auto& reference) {
+                        const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
+                        const auto* local = local_find(state, path);
+                        return local && complete(local->value, path.fields);
+                    });
             }
         }
         return result;
@@ -3725,16 +3727,16 @@ class BorrowChecker {
     }
     // The local a call's returned borrow comes from (`f(&x)`, `x.m()`, `f(x.field)`), when
     // that local carries borrows or is borrowed; null for temporaries, globals, raw pointers.
-    static const Expr* borrow_source_local(const Expr& call) {
-        if (!call.borrow_source || *call.borrow_source >= call.args.size() ||
-            !call.args[*call.borrow_source]) {
+    static const Expr* borrow_source_local(const Expr& call, size_t index) {
+        if (index >= call.args.size() || !call.args[index]) {
             return nullptr;
         }
-        const Expr* root = call.args[*call.borrow_source].get();
+        const Expr* root = call.args[index].get();
         bool borrowed = false; // `&x` of a local: a loan, whatever x's type
         while ((root->kind == Expr::Borrow || root->kind == Expr::Member ||
-                root->kind == Expr::Index || root->kind == Expr::Subslice ||
-                root->kind == Expr::Dereference || root->kind == Expr::Move) &&
+                root->kind == Expr::Present || root->kind == Expr::Index ||
+                root->kind == Expr::Subslice || root->kind == Expr::Dereference ||
+                root->kind == Expr::Move) &&
                !root->args.empty() && root->args[0]) {
             if (root->kind == Expr::Dereference && root->args[0]->type.pointer()) {
                 return nullptr; // `&*p` of a raw pointer: no loan to lose
@@ -7712,9 +7714,10 @@ class BorrowChecker {
                 // D770: a carried `Self.X` result is a `from self.field` with an empty field path.
                 const bool from_field =
                     !e.borrow_field.empty() || e.borrow_carried || store_borrows;
-                bool empty_field = false;
+                bool field_complete = false;
                 if (from_field) {
-                    returned_input_refs = field_references(e, returned_input, state, empty_field);
+                    returned_input_refs =
+                        field_references(e, returned_input, state, field_complete);
                 } else {
                     returned_input_refs = returned_input.references.def();
                 }
@@ -7860,8 +7863,9 @@ class BorrowChecker {
                 // an empty variant. Keep those return paths reachable, but never
                 // replace a missing required loan or a loan lost in a projection.
                 if (returned_input_refs.empty() && more_can_be_empty && state.reachable() &&
-                    (empty_field || (returned_input.references.empty() &&
-                                     available(e.args[*e.borrow_source]->type, returned_input)))) {
+                    (field_complete ||
+                     (returned_input.references.empty() &&
+                      available(e.args[*e.borrow_source]->type, returned_input)))) {
                     for (const auto& [at, kind] : paths) {
                         const auto& leaf = reference_type(e.type, at);
                         // An opaque ref parameter can instantiate to a plain value
@@ -7895,6 +7899,12 @@ class BorrowChecker {
                     const auto mut_loan = [&](const Reference& reference) {
                         return referent_mut(loans.at(static_cast<size_t>(reference.loan)));
                     };
+                    if (field_complete) {
+                        // Use the selected inputs before result construction. A lost
+                        // mutable result must still fail even after its loans vanish.
+                        return std::any_of(returned_input_refs.begin(), returned_input_refs.end(),
+                                           mut_loan);
+                    }
                     const LoanSet input_refs = returned_input.references.def();
                     return std::any_of(input_refs.begin(), input_refs.end(), mut_loan) ||
                            std::any_of(more_input_refs.begin(), more_input_refs.end(), mut_loan);
@@ -7903,7 +7913,18 @@ class BorrowChecker {
                                           ((missing & missing_mut) != 0 && input_mut());
                 if ((!exists || lost_variant) && was_reachable &&
                     (!returned_input.references.empty() || !more_input_refs.empty())) {
-                    if (const Expr* root = borrow_source_local(e)) {
+                    // The first source can be a null literal while a later one
+                    // supplies a live loan. Check all listed inputs for a local.
+                    const Expr* root = borrow_source_local(e, *e.borrow_source);
+                    if (!root && e.borrow_sources_more) {
+                        for (const size_t index : *e.borrow_sources_more) {
+                            root = borrow_source_local(e, index);
+                            if (root) {
+                                break;
+                            }
+                        }
+                    }
+                    if (root) {
                         source.fail("E9000",
                                     "internal error: borrowed result of a call through '" +
                                         root->text + "' has no loan" +

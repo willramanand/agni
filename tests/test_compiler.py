@@ -10299,6 +10299,47 @@ fn main(): i32 {
             self.reject(text.replace("discard *t;", "b=3;discard *t;"), "E0202")
             self.reject(text, "E9000", env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "lost"})
 
+    def test_projected_return_ignores_mutable_sibling(self):
+        # An empty x cannot lend a mutable result from y. A shared static
+        # variant can still be returned and later statements must be checked.
+        head = ("module main; ref struct P{x:&mut u8?;y:&mut u8;} "
+                "ref enum Got{ok{v:&u8},other{w:&mut u8}} ")
+        lost = {"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "lost"}
+        for captured in (False, True):
+            for typ, value in (("&mut u8?", "null"), ("&u8?", '&"x".bytes()[0]'),
+                               ("Got", 'Got.ok{v:&"x".bytes()[0]}')):
+                with self.subTest(captured=captured, typ=typ):
+                    sig = "(p:P):" + typ + " from p.x {"
+                    body = "return " + value + ";}"
+                    named = "" if captured else "fn g" + sig + body
+                    closure = "let g=fn" + sig + "discard k;" + body + ";" if captured else ""
+                    text = (head + named + "fn main(){let k=1;var b:u8=1;var c:u8=2;"
+                            "let p=P{x:null,y:&mut b};" + closure + "var a=1;let r=&a;"
+                            "let t=g(move p);discard *r;discard move t;}")
+                    self.accept(text)
+                    self._reject_one_at(text.replace("discard *r;", "a=3;discard *r;"),
+                                        "E0202", "a=3;", "shared loan")
+                    live = text.replace("x:null", "x:&mut c")
+                    self.accept(live)
+                    self.reject(live.replace("discard move t;", "c=3;discard move t;"), "E0202")
+                    self.reject(live, "E9000", env=lost)
+        # The selected field can itself contain a shared loan while its
+        # mutable slot is absent. The sibling still cannot fill that slot.
+        mixed = ("module main; ref struct P{x:Result<&mut u8,&u8>;y:&mut u8;} "
+                 "fn g(p:P):&mut u8? from p.x {match move p.x{ok(v)=>{return move v;}"
+                 "err(e)=>{discard *e;return null;}}} fn main(){var b:u8=1;var c:u8=2;"
+                 "let p=P{x:err(&c),y:&mut b};let t=g(move p);discard move t;}")
+        self.accept(mixed)
+        self.reject(mixed.replace("err(&c)", "ok(&mut c)"), "E9000", env=lost)
+        shared = "fn g(p:P):&mut u8? from p.x {return null;}"
+        self._reject_one_at("module main; ref struct P{x:&u8?;y:&mut u8;} " + shared + " fn main(){}",
+                            "E0204", shared, "exclusive input")
+        multi = ("module main; fn g(x:&mut u8?,y:&mut u8?):&mut u8? from x,y {return y;} "
+                 "fn main(){var b:u8=1;let t=g(null,&mut b);discard move t;}")
+        self.accept(multi)
+        self.reject(multi.replace("discard move t;", "b=3;discard move t;"), "E0202")
+        self.reject(multi, "E9000", env=lost)
+
     def test_empty_return_source_through_opaque_call(self):
         # T can carry a shared static loan even when the body cannot assume Copy.
         # Check both a local move and a nested call with no intervening local.
