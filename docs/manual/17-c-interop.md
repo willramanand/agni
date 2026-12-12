@@ -352,9 +352,38 @@ calling it unsafe (its address is still an `extern <abi> fn(..)` pointer). The c
 `extern win64 fn(c_int): c_int` never convert, even on Windows where both use the same
 registers (`E0102`). An unknown name, a 32-bit-only convention (`stdcall`, `fastcall`,
 `thiscall`, `cdecl`: write `C` on x86-64), or a name the target lacks is `E0608`; `...` needs
-`extern C` (`E0871`). Generic body-form functions are not implemented yet (`E0901`).
+`extern C` (`E0871`).
 `clynx bind-c` binds `ms_abi` / `sysv_abi` / `__vectorcall` declarations and pointers under
 these names.
+
+A body-form function can be generic. Each instance has its own function
+pointer. The signature must still use types the C convention can pass.
+Here the callback takes a pointer to `Item<T>`. Passing a bare `T` by
+value would give `E0609`.
+
+```crux run expect-exit=42
+module interop::generic_callback;
+
+struct Item<T> { id: i32; value: T; }
+
+extern C fn item_id<T>(item: Item<T>*): i32 {
+    unsafe { return (*item).id; }
+}
+
+fn main(): i32 {
+    var item = Item<u8> { id: 42, value: 1 };
+    let callback: extern C fn(Item<u8>*): i32 = item_id<u8>;
+    unsafe { return callback(&raw mut item); }
+}
+```
+
+```crux expect-error=E0609
+module interop::bare_parameter;
+
+extern C fn accept<T>(item: T): i32 {
+    return 0;
+}
+```
 
 ## C variadics: `...`
 

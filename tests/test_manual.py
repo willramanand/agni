@@ -185,12 +185,16 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
 def unmarked_limit(text: str) -> bool:
     """Recognize the former manual labels in prose. An edit 'not yet built' is ordinary text."""
     lower = text.casefold()
-    if "not yet" not in lower:
+    if "yet" not in lower:
+        return False
+    # The diagnostic index summarizes restrictions covered in the linked chapters.
+    if re.match(r"^\|\s*`[EPWF][0-9]{4}`\s*\|", text):
         return False
     # The authoring guide quotes the marker in an inline code span.
     prose = " ".join(lower.split("`")[::2])
     return any(label in prose for label in ("not yet:", "not yet (", "**not yet**",
-                                             "not yet supported", "not yet implemented"))
+                                             "not yet supported", "not yet implemented",
+                                             "not supported yet", "not implemented yet"))
 
 
 def mode_of(attrs: dict[str, str | None]) -> str:

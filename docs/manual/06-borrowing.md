@@ -426,9 +426,11 @@ fn main(): i32 {
 Writing `value` while `window` is still used later is `E0202`, like any live loan. A ref struct with only
 shared borrows and copyable fields is copyable; a `&mut` field makes it move-only.
 
-A ref struct can be a local, a parameter, a return value, an array element
-or part of another borrowed aggregate. Storing it in an ordinary struct
-gives `E0207`.
+A ref struct can be a local, a parameter, a return value or an element of a
+local fixed array. A `ref struct` field or a `ref enum` payload can hold it
+by value. An ordinary struct or enum cannot store it. The same restriction
+applies to a global, an `own Window` handle or a `new Window` allocation
+(`E0207`).
 
 ```crux expect-error=E0207
 module borrowing::ref_struct_storage;
@@ -759,9 +761,10 @@ fn main() {
 ### Borrowed type arguments: `<ref T>`
 
 A plain type parameter `T` never holds a borrow: `id(&a)` with `fn id<T>(x: T): T` is `E0213`, and the message
-says to declare `<ref T>`. A `ref` parameter admits references, views and ref structs. Its values live where a
-ref struct may (locals, parameters, results, ref struct fields), move rather than copy (a `&mut` may hide
-inside), and a result typed `T` borrows from the `T` inputs like any returned borrow:
+says to declare `<ref T>`. A `ref` parameter admits references, views, ref structs and ref enums.
+Its values follow the [ref struct storage rules](#borrowed-structs-ref-struct).
+They move because a `&mut` may hide inside. A result typed `T` borrows from the `T` inputs
+like any returned borrow.
 
 ```crux run expect-exit=42
 module borrowing::ref_param;
@@ -997,9 +1000,35 @@ fn main(): i32 {
 }
 ```
 
-All ref struct rules apply: the value lives in locals, parameters, results, ref struct fields and other
-ref enum payloads only (`E0207` in a plain struct field), and writing `value` while `p` is used later is
-`E0202`:
+The [ref struct storage rules](#borrowed-structs-ref-struct) apply to ref enums too.
+Here a local array holds a ref enum whose payload contains a ref struct.
+
+```crux run expect-exit=42
+module borrowing::borrowed_payload;
+
+ref struct Window { data: &i32; }
+ref enum Holder { some { window: Window }, }
+
+fn main(): i32 {
+    let n = 42;
+    let h = Holder.some { window: Window { data: &n } };
+    let items: Holder[1] = [h];
+    return match items[0] {
+        .some { window } => *window.data,
+    };
+}
+```
+
+Removing `ref` from the enum makes the payload invalid.
+
+```crux expect-error=E0207
+module borrowing::ordinary_payload;
+
+ref struct Window { data: &i32; }
+enum Holder { some { window: Window }, }
+```
+
+Writing `value` while `p` is used later gives `E0202`.
 
 ```crux expect-error=E0202
 module borrowing::ref_enum_live;

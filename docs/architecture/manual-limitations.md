@@ -38,13 +38,14 @@ example. A successful compilation or a missing diagnostic fails the test.
 The [runner tests](../../tests/test_manual_selftest.py) cover intervening
 headings, missing examples, malformed markers, ignored examples, mismatched
 diagnostics, groups and formerly rejected programs that now compile.
-The parser treats prose about a pending edit or a reserved diagnostic as
-ordinary text. Code fences may contain literal marker text.
+The parser catches both `not yet implemented` and `not implemented yet`
+in prose. It leaves the diagnostic index, code examples and descriptions
+of a pending edit or a reserved diagnostic alone.
 
 The manual covers text, constant parameters, borrowed records, optional
-values, patterns, imports, layout queries and async suspension with source
-examples. Other restrictions need tests that exercise more than source
-checking.
+values, patterns, imports, layout queries, ownership, linear elements,
+generic callbacks and async suspension with source examples. Other
+restrictions need tests that exercise more than source checking.
 
 | Manual chapter | Operation | Executable evidence |
 |---|---|---|

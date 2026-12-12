@@ -72,8 +72,17 @@ fn main(): i32 {
   (`let j = jobs[0];` is `E0205`) or moved out (`move jobs[0]` is `E0206`; take it with
   `let old = memory::replace(&mut jobs[0], fresh);` instead, or exchange two with `slice::swap<Job>(&mut jobs, i, j)`).
 - `[value; N]` needs a copyable `value`, or `null` for an optional element type.
-- An element holding a result (`Result<i32, E>[2]`) is `E0301`: handle each result where it is made. Arrays of
-  linear elements are not implemented yet (`E0901`).
+- An element holding a result (`Result<i32, E>[2]`) gives `E0301`. Handle each result where it is made.
+
+**Not yet (E0901)** An array cannot hold linear elements.
+
+```crux expect-error=E0901
+module arrays::linear_array;
+
+fn count<linear T>(items: T[2]): usize {
+    return items.len();
+}
+```
 
 ## Bounds checks
 
@@ -143,10 +152,9 @@ fn main(): u32 {
 - Views are borrows: the loan rules of chapter 6 apply. While a `SliceMut<T>` of `row` is live, `row` cannot be
   read or written another way (`E0202`), and a view cannot outlive its array (`E0204`).
 - `type Name = Type;` is a transparent alias (both names are the same type); `pub type` exports it.
-- The element type is any `T`, including noncopyable and destructor types (`Slice<Job>`, an `ArrayList<Job>`'s
+- A view can contain noncopyable elements and elements with destructors (`Slice<Job>`, an `ArrayList<Job>`'s
   `list.as_slice()`). Such an element follows the array rules above: borrowed (`&view[i]`, `view[i].m()`),
-  stored (`view[i] = v` drops the old one after `v`), or taken with `memory::replace`; never moved out. Views of
-  linear elements are not implemented yet (`E0901`).
+  stored (`view[i] = v` drops the old one after `v`), or taken with `memory::replace`; never moved out.
 
 ```crux run expect-exit=12
 module arrays::owned_views;
@@ -169,6 +177,16 @@ fn main(): i32 {
     let edit: SliceMut<Job> = &mut jobs;
     let old = memory::replace(&mut edit[0], Job { id: 7 });
     return total(&jobs) + old.id + 2;
+}
+```
+
+**Not yet (E0901)** A view cannot have a linear element type.
+
+```crux expect-error=E0901
+module arrays::linear_view;
+
+fn count<linear T>(items: Slice<T>): usize {
+    return items.len();
 }
 ```
 

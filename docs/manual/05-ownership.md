@@ -221,7 +221,34 @@ fn main(): i32 {
 }
 ```
 
-Moving a field out through an owning handle and arrays of owners are unsupported (`E0901`).
+An [array of owners](11-arrays-views.md#arrays-of-owned-elements) drops
+its elements in reverse order. You can borrow each element in place.
+
+```crux run expect-exit=5
+module ownership::owner_array;
+
+struct Buffer { size: i32; }
+
+fn main(): i32 {
+    let buffers: (own Buffer)[2] = [new Buffer { size: 2 }, new Buffer { size: 3 }];
+    return buffers[0].size + buffers[1].size;
+}
+```
+
+**Not yet (E0901)** You cannot move a field out through an owning handle.
+
+```crux expect-error=E0901
+module ownership::owned_field;
+
+struct Buffer { size: i32; }
+struct Holder { buffer: own Buffer; }
+
+fn main() {
+    let holder = new Holder { buffer: new Buffer { size: 2 } };
+    let buffer = move holder.buffer;
+}
+```
+
 For moves through a reference, see the [borrowing rules](06-borrowing.md).
 
 ## Destructuring a struct

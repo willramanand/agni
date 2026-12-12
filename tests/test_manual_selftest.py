@@ -83,6 +83,8 @@ class RunnerTests(unittest.TestCase):
             "malformed": "**Not yet (E1)** A limitation.\n" + example,
             "legacy": "Not yet: this feature.\n" + example,
             "unmarked": "These forms are not yet supported.\n" + example,
+            "reversed": "Linear arrays are not implemented yet (E0901).\n" + example,
+            "reversed support": "This spelling is not supported yet.\n" + example,
             "inline marker": "Rule. " + marker + example,
             "inline": "Text. Not yet (E0102): this feature.\n" + example,
         }.items():
@@ -96,6 +98,8 @@ class RunnerTests(unittest.TestCase):
     def test_limit_uses_file_group_entry_and_detects_lifted_rule(self):
         text = ("A change not yet built can leave output stale.\n"
                 "Quote `**Not yet (E0901)**` in the guide.\n"
+                "Quote `not implemented yet` in the guide.\n"
+                "| `E0610` | C binding feature not implemented yet | [17](17-c-interop.md) |\n"
                 "A reserved code is one the compiler does not yet issue.\n\n"
                 "```text\n**Not yet (E0001)** This is sample text.\n```\n\n"
                 "**Not yet (E0102)** This type cannot be\nused as a boolean.\n\n"
