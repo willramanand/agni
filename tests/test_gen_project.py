@@ -524,7 +524,7 @@ class GeneratorTests(unittest.TestCase):
         base_files = generated(project)
         self.assert_formatted(project)
         base = self.build_vortex(project, "none")
-        for op in ("body", "public", "test"):
+        for op in ("body", "public", "test", "instance"):
             with self.subTest(op=op):
                 reported = generate(project, *shape, "--salt", "3", edit=op)
                 changed = {p for p, d in generated(project).items() if p != "project.json" and d != base_files[p]}
@@ -535,11 +535,17 @@ class GeneratorTests(unittest.TestCase):
                     self.assertEqual(reported["expected_total"], base["expected_total"])
                 else:
                     self.assertNotEqual(reported["expected_total"], base["expected_total"])
+                    if op == "instance":
+                        module = target["module"]
+                        self.assertEqual(len(changed), 2)
+                        self.assertEqual({Path(p).name for p in changed}, {module + ".cx", module + ".cpp"})
+                        self.assertTrue(target["instance"].endswith("<u32>"))
                 self.assert_formatted(project)
                 self.build_vortex(project, op)
                 generate(project, *shape)  # restore
                 self.assertEqual(generated(project), base_files)
-        for argv in (("--shape", "vortex", "--generics"), ("--size", "10k", "--edit", "test")):
+        for argv in (("--shape", "vortex", "--generics"), ("--size", "10k", "--edit", "test"),
+                     ("--size", "10k", "--edit", "instance")):
             run = subprocess.run([sys.executable, "-I", str(GENERATOR), "--out", str(WORK / "refused"), *argv],
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 2, run.stdout + run.stderr)

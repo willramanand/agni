@@ -16,6 +16,8 @@ vortex layer (~120 lines):
                                                   (cross-module instances), gather{k}
 run{k} adds vortex{k}(total) before it returns, so every vortex fn executes and the Python evaluator
 below mirrors it (expected_exit covers the layer).
+The instance edit adds one call to slot{k}<u32> in a mid-DAG run{k} body. The base
+instantiates slot{k} only for u64. Neither twin changes a public declaration.
 
 Tests: ~350k lines of `test` blocks spread over every module (exact asserts on mix / gather / slot /
 vortex values the evaluator computes; edits never touch the vortex layer, so every edit op keeps them
@@ -38,7 +40,7 @@ VORTEX_FORMAT = 1
 MODULES, PACKAGES = 1500, 12
 BASE_LINES = 211_500   # classic bodies; + the vortex layer (~120 lines a module) -> ~400k main lines
 TEST_LINES = 350_000   # `test` blocks over all modules
-EDITS = gp.EDITS + ("test",)
+EDITS = gp.EDITS + ("test", "instance")
 TYPE_PARAMS = "ABCDEF"
 ARG_NAMES = "abcdef"
 
@@ -113,6 +115,7 @@ class Layer:
         self.steps, self.step_mul, self.step_add = rng.between(3, 6), rng.between(3, 9), rng.between(1, 9)
         self.weigh_mod = rng.between(1000, 4093)
         self.tests = []
+        self.instance_value = None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -175,7 +178,11 @@ def run_module(module, value, ctx, layers):
         total = gp.check(total + result) % gp.MOD
     for child in module.children:
         total = gp.check(total + run_module(child, total, ctx, layers)) % gp.MOD
-    return gp.check(total + vortex(layers, layers[module.index], total)) % gp.MOD
+    layer = layers[module.index]
+    total = gp.check(total + vortex(layers, layer, total)) % gp.MOD
+    if layer.instance_value is not None:
+        total = gp.check(total + layer.instance_value) % gp.MOD
+    return total
 
 
 def evaluate(model, layers):
@@ -288,7 +295,15 @@ def crux_module(layer, layers):
     head = f"module {layer.module.name};\n\n"
     assert text.startswith(head) and text.endswith(RUN_TAIL)
     text = (head + "import std::collection::ArrayList;\nimport std::iter;\n\n" + text[len(head):-len(RUN_TAIL)] +
-            f"    total = (total + vortex{k}(total)) % 1000003;\n" + RUN_TAIL)
+            f"    total = (total + vortex{k}(total)) % 1000003;\n")
+    if layer.instance_value is not None:
+        text += (f"    let held = slot{k}({layer.instance_value} as u32, true);\n"
+                 "    let bonus: u64 = match held {\n"
+                 "        .empty => 0,\n"
+                 "        .full { item } => item as u64,\n"
+                 "    };\n"
+                 "    total = (total + bonus) % 1000003;\n")
+    text += RUN_TAIL
     out = [""] + crux_layer(layer)
     for test in layer.tests:
         out += [""] + test.crux(layers)
@@ -387,7 +402,11 @@ def cpp_module(layer):
                         "\n".join(cpp_body_layer(layer)) + "\n")
     tail = f"    return total;\n}}\n\n}}  // namespace {name}\n"
     assert text.endswith(tail)
-    return text[:-len(tail)] + f"    total = (total + vortex{k}(total)) % 1000003u;\n" + tail
+    text = text[:-len(tail)] + f"    total = (total + vortex{k}(total)) % 1000003u;\n"
+    if layer.instance_value is not None:
+        text += (f"    const auto held = slot{k}<std::uint32_t>({layer.instance_value}u, true);\n"
+                 "    total = (total + (held.full ? held.item : 0u)) % 1000003u;\n")
+    return text + tail
 
 
 def cpp_tests(layer, layers):
@@ -435,6 +454,13 @@ def add_tests(layers, rng, per_module):
 
 
 def pick_edit(model, layers, op, salt):
+    if op == "instance":
+        module = next(m for m in model["modules"] if m.level == model["depth"] // 2)
+        layer = layers[module.index]
+        if salt > 0xffffffff:
+            raise ValueError("--salt must fit in u32 for an instance edit")
+        layer.instance_value = salt
+        return {"module": module.name, "instance": f"slot{layer.k}<u32>"}
     if op != "test":
         return gp.pick_edit(model, op, salt)
     app = model["packages"][-1]
@@ -489,8 +515,8 @@ def generate(seed, edit="none", salt=1, modules=None, packages=None, lines=None,
         raise ValueError("need lines >= 1 and 1 <= packages <= modules")
     if edit not in EDITS:
         raise ValueError(f"vortex edit must be one of {', '.join(EDITS)}")
-    if salt < 1 or (salt != 1 and edit not in gp.SALTED + ("test",)):
-        raise ValueError(f"--salt must be >= 1 and only differs from 1 for {', '.join(gp.SALTED)}, test")
+    if salt < 1 or (salt != 1 and edit not in gp.SALTED + ("test", "instance")):
+        raise ValueError(f"--salt must be >= 1 and only differs from 1 for {', '.join(gp.SALTED)}, test, instance")
     model = gp.build_model(seed, lines, modules, packages)
     rng = gp.Rng(seed * 0x5DEECE66D + 0xB)  # vortex stream: independent of the base model's draws
     layers = [Layer(m, rng) for m in model["modules"]]

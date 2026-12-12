@@ -36,3 +36,17 @@ edited bodies. A cold compiler process can still hydrate shipped modules
 when `std_snapshot_hit=1`. See [summary metrics](summary-metrics.md) for
 partial reuse and [object validation](object-validation-counters.md) for
 the bytes read during a cache hit.
+
+## Measuring a new instance
+
+Add `--shape vortex --command build --scenarios new-instance` to
+`scripts/benchmark_builds.py`. This scenario is opt-in. The generated
+project already calls a generic slot function with a 64-bit unsigned
+argument. The edit adds a 32-bit specialization to one module in the middle
+of the dependency graph. The argument changes with each sample. The Crux
+and C++ builds must both produce the result predicted by the evaluator.
+
+With `--crux-counters`, each Crux sample must have one more instance than
+the warm build. The harness checks the user count when available and checks
+the original counts and exit code again after restoring the base. Use a
+separate run without counters for timing comparisons.

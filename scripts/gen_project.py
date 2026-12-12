@@ -48,7 +48,7 @@ the twins and `expected_total` are unchanged; compare the two Crux trees for com
 
 `--shape vortex` (fast-builds-p2.md a1): the generic-heavy Vortex project (Crux + C++ twins, ~400k
 main lines + ~350k `test` lines, 1500 modules / 12 packages) from scripts/gen_vortex.py; `--size` is
-ignored (size label "vortex"), `--edit` also takes `test`. The classic shape's bytes are unchanged.
+ignored (size label "vortex"), `--edit` also takes `test` and `instance`. Classic bytes are unchanged.
 
 Usage: python -I scripts/gen_project.py --size 10k --seed 1 --out DIR [--edit OP] [--salt N]
        [--generics [generic|mono]] [--shape classic|vortex]
@@ -1513,8 +1513,8 @@ def main(argv=None):
     parser.add_argument("--size", choices=sorted(SIZES), default="10k")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--edit", choices=EDITS + ("test",), default="none",
-                        help="edit op ('test' = vortex shape only)")
+    parser.add_argument("--edit", choices=EDITS + ("test", "instance"), default="none",
+                        help="edit op ('test' and 'instance' require the vortex shape)")
     parser.add_argument("--shape", choices=SHAPES, default="classic",
                         help="classic (default) or vortex (scripts/gen_vortex.py; --size ignored)")
     parser.add_argument("--lines", type=positive, help="override the size's line target")
@@ -1534,8 +1534,8 @@ def main(argv=None):
             import gen_vortex  # it imports this module
             files, info = gen_vortex.generate(args.seed, args.edit, args.salt, args.modules, args.packages,
                                               args.lines)
-        elif args.edit == "test":
-            raise ValueError("--edit test needs --shape vortex")
+        elif args.edit in ("test", "instance"):
+            raise ValueError(f"--edit {args.edit} needs --shape vortex")
         else:
             files, info = generate(args.seed, args.size, args.lines, args.modules, args.packages, args.edit,
                                    args.salt, args.generics)

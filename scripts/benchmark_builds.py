@@ -11,6 +11,8 @@ Scenarios (docs/architecture/fast-builds.md "Budgets"):
   public     gen_project `--edit public --salt N` (signature of a module imported by ~5%)
   cold       all build state of the tool deleted (Go: GOCACHE reset to a std-only cache, see below)
   test-body  vortex only: gen_project `--edit test --salt N` (one root-package test block)
+  new-instance  vortex build only, opt in with `--scenarios new-instance`. A single run body
+                requests slot<u32> in addition to the original slot<u64>.
 Vortex (fast-builds-p2.md a1): `--shape vortex` builds scripts/gen_vortex.py's project (size label
 "vortex", twins crux + cpp only); `--command test` times `crux test` (C++: the `app_tests` target from
 cpp/tests.rsp) and expects exit 0 from the test binary. Default scenarios: the classic five, plus
@@ -144,8 +146,8 @@ import host_lease  # noqa: E402
 
 SCHEMA = "crux-build-benchmark/1"
 EXE = ".exe" if os.name == "nt" else ""
-SCENARIOS = ("noop", "link-only", "one-body", "public", "cold", "test-body")
-EDIT_OPS = {"one-body": "body", "public": "public", "test-body": "test"}
+SCENARIOS = ("noop", "link-only", "one-body", "public", "cold", "test-body", "new-instance")
+EDIT_OPS = {"one-body": "body", "public": "public", "test-body": "test", "new-instance": "instance"}
 VORTEX_TOOLS = ("crux", "cpp")  # the twins gen_vortex emits
 TOOLS = ("crux", "c", "cpp", "rust", "go", "c3")
 HEAVY = {"clang", "clang++", "clang-cl", "cl", "link", "lld-link", "ld.lld", "lld", "ld", "cruxc", "crux", "rustc",
@@ -1194,6 +1196,19 @@ def note_duration(durations, key, part, seconds):
     durations[(key, part)] = max(durations.get((key, part), 0.0), seconds)
 
 
+def verify_instance_edit(base, measured, delta, label):
+    """A diagnostic edit has one extra specialization. The untimed restore loses it again."""
+    if base is None and measured is None:
+        return  # default timing pass or C++ twin
+    if not base or not measured or "instances" not in base or "instances" not in measured:
+        raise Failure("failed", f"{label}: missing instance counts")
+    for field in ("instances", "instances_created", "user_instances_created"):
+        if field not in base and field not in measured:
+            continue  # older compilers report only instances
+        if field not in base or field not in measured or measured[field] != base[field] + delta:
+            raise Failure("failed", f"{label}: {field} expected {base.get(field)} + {delta}, got {measured.get(field)}")
+
+
 def run_block(bench, size, opt, base, base_info, dirs, rng, results, samples):
     """All scenarios for one (size, opt); tools interleaved in a fresh random order per sample."""
     args = bench.args
@@ -1201,13 +1216,15 @@ def run_block(bench, size, opt, base, base_info, dirs, rng, results, samples):
     failed = {}  # tool name -> reason; its build state is unknown for the rest of the block
     durations = {}  # ((size, opt, scenario), "sample" | "restore") -> longest seconds seen
     warm_started = time.monotonic()
+    base_counters = {}
     for tool in live:
         tool.setup(dirs[tool.name], args.work / size / "build" / f"{tool.name}-{opt}", opt)
         try:
             # A content-keyed store (Crux P1c 14b) outlives a run in the same --work: a cold warm-up
             # keeps a salted edit from hitting objects an earlier run built for the same salt.
             tool.clean()
-            bench.run(tool, f"{tool.name} {size} {opt} warm-up")
+            warm, _ = bench.run(tool, f"{tool.name} {size} {opt} warm-up")
+            base_counters[tool.name] = warm.counters
             bench.verify(tool, expected_exit(args, base_info), f"{tool.name} {size} {opt} warm-up")
         except Failure as error:
             failed[tool.name] = str(error)
@@ -1254,6 +1271,8 @@ def run_block(bench, size, opt, base, base_info, dirs, rng, results, samples):
                         remove(tool.exe())
                     run, rebuilt = bench.run(tool, label)
                     record["exits"].append(bench.verify(tool, expected, label))
+                    if scenario == "new-instance":
+                        verify_instance_edit(base_counters[tool.name], run.counters, 1, label)
                     record["samples_ms"].append(round(run.wall_ms, 3))
                     record["cpu_ms"].append(None if run.cpu_ms is None else round(run.cpu_ms, 3))
                     record["rebuilt"].append(rebuilt)
@@ -1283,8 +1302,11 @@ def run_block(bench, size, opt, base, base_info, dirs, rng, results, samples):
                     if tool.name in failed:
                         continue
                     try:
-                        bench.run(tool, f"{tool.name} {size} {opt} restore")
+                        restored, _ = bench.run(tool, f"{tool.name} {size} {opt} restore")
                         bench.verify(tool, expected_exit(args, base_info), f"{tool.name} {size} {opt} restore")
+                        if scenario == "new-instance":
+                            verify_instance_edit(base_counters[tool.name], restored.counters, 0,
+                                                 f"{tool.name} {size} {opt} restore")
                     except Failure as error:
                         failed[tool.name] = str(error)
                         records[tool.name]["status"] = error.status
@@ -1683,7 +1705,8 @@ def main(argv=None):
     parser.add_argument("--opts-1m", default="O0", help="opt levels at 1M (default O0: D88, 1M O2 only on request)")
     parser.add_argument("--jobs", type=int, help="ninja -j for the C / C++ twins (default: this process's CPUs = "
                                                  "crux's default worker count)")
-    parser.add_argument("--scenarios", help="default: every scenario of the shape")
+    parser.add_argument("--scenarios", help="default: all applicable scenarios except new-instance "
+                                            "(opt-in, vortex build only)")
     parser.add_argument("--tools", default=",".join(TOOLS))
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--samples-1m", type=int, default=1, help="samples at 1M (default 1)")
@@ -1746,7 +1769,8 @@ def main(argv=None):
     vortex = args.shape == "vortex"
     args.sizes = (args.sizes or ("vortex" if vortex else "10k,100k")).split(",")
     tests = args.command == "test"
-    args.scenarios = args.scenarios or ",".join(s for s in SCENARIOS if tests or s != "test-body")
+    args.scenarios = args.scenarios or ",".join(s for s in SCENARIOS
+                                               if s != "new-instance" and (tests or s != "test-body"))
     args.opts = args.opts.split(",")
     args.opts_1m = args.opts_1m.split(",")
     args.scenarios = args.scenarios.split(",")
@@ -1759,6 +1783,8 @@ def main(argv=None):
         parser.error("--command test needs --shape vortex (the classic project has no tests)")
     if "test-body" in args.scenarios and not tests:
         parser.error("scenario test-body needs --command test (a build-only run never compiles the tests)")
+    if "new-instance" in args.scenarios and (not vortex or tests):
+        parser.error("scenario new-instance needs --shape vortex --command build")
     sizes = ("vortex",) if vortex else gen_project.SIZES
     for value, allowed, name in ((args.sizes, sizes, "size"), (args.opts, ("O0", "O1", "O2"), "opt"),
                                  (args.opts_1m, ("O0", "O1", "O2"), "opt"),

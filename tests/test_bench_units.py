@@ -462,6 +462,18 @@ class LeaseKeepingTests(unittest.TestCase):
 class RunBlockTests(unittest.TestCase):
     """run_block with stub builds: what it asks keep_lease for at each sample boundary."""
 
+    def test_new_instance_and_restore_counts(self):
+        warm = {"instances": 40, "instances_created": 40, "user_instances_created": 20}
+        edited = {"instances": 41, "instances_created": 41, "user_instances_created": 21}
+        bench.verify_instance_edit(warm, edited, 1, "edit")
+        bench.verify_instance_edit(warm, warm, 0, "restore")
+        bench.verify_instance_edit(None, None, 1, "timing")
+        bench.verify_instance_edit({"instances": 40}, {"instances": 41}, 1, "older")
+        for counts, delta in ((edited, 0), (warm, 1), (None, 1), ({"instances": 41}, 1),
+                              (dict(edited, user_instances_created=20), 1), (dict(edited, instances_created=40), 1)):
+            with self.subTest(counts=counts, delta=delta), self.assertRaises(bench.Failure):
+                bench.verify_instance_edit(warm, counts, delta, "sample")
+
     def run_stub_block(self, keep_lease, samples):
         """run_block over one-body with stub builds (sample #0 takes 0.4 s); returns the call trace:
         ("gate",) and ("keep", needed_s) in order."""
@@ -601,6 +613,9 @@ class CruxEnvTests(unittest.TestCase):
     def test_vortex_test_flags_validated(self):
         # P2 a1: tests exist only in the vortex shape, and test-body times only a `crux test` run.
         cases = ((["--command", "test"], "--command test needs --shape vortex"),
+                 (["--scenarios", "new-instance"], "new-instance needs --shape vortex --command build"),
+                 (["--shape", "vortex", "--command", "test", "--scenarios", "new-instance"],
+                  "new-instance needs --shape vortex --command build"),
                  (["--shape", "vortex", "--command", "test", "--crux-counters"],
                   "--crux-counters requires --command build"),
                  (["--shape", "vortex", "--scenarios", "test-body"], "test-body needs --command test"),
