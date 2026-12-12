@@ -60,11 +60,19 @@ struct DiagnosticOrigin {
     Location location;
     std::string message;
 };
+// A reviewed, single-edit alternative. Its hash belongs to the analyzed snapshot,
+// which may be an unsaved editor buffer or a unit already merged into another.
+struct ReviewedEdit {
+    std::string title, file, original_sha256;
+    Span bytes;
+    std::string replacement;
+};
 struct DiagnosticFacts {
     std::string kind, rule, operation;
     std::string place = {};
     std::vector<DiagnosticOrigin> origin = {};
     std::vector<std::string> notes = {};
+    std::optional<ReviewedEdit> review = {};
 };
 struct Diagnostic {
     std::string code, message;

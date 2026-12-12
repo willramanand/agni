@@ -908,7 +908,15 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
             }
         }
         out << "],\"fixes\":[";
-        if (d.fix) {
+        if (facts && facts->review) {
+            const auto& edit = *facts->review;
+            out << "{\"title\":" << json_string(edit.title)
+                << ",\"applicability\":\"requires_review\",\"edits\":[{\"file\":"
+                << json_string(edit.file)
+                << ",\"original_sha256\":" << json_string(edit.original_sha256)
+                << ",\"start_byte\":" << edit.bytes.start << ",\"end_byte\":" << edit.bytes.end
+                << ",\"replacement\":" << json_string(edit.replacement) << "}]}";
+        } else if (d.fix) {
             if (const auto* sha = file_sha256(location.file)) {
                 const Span fix_span = (location.bytes.start != 0 || location.bytes.end != 0)
                                           ? location.bytes

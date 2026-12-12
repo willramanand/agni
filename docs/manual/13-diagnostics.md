@@ -86,6 +86,13 @@ check. `attempted` names the operation and, when known, the place. `origin` list
 locations with a role and message. An empty list means the compiler could not identify a location.
 Read `notes` for suggested next steps. Other diagnostics can omit all four fields.
 
+For a call such as `take(x)` that consumes a noncopyable argument, E0205 can offer
+`take(move x)` in the 1.2 report. The edit is marked `requires_review` because
+the caller gives up ownership. The compiler checks simple local names and direct
+fields and withholds the edit when it cannot establish eligibility. For example,
+another use of `x` later in the function can rule it out. A direct `return x;`
+still moves an eligible value implicitly.
+
 ## Runtime traps
 
 A failed runtime check prints `file:line:col: PXXXX: category` to stderr and the process exits with code 3:

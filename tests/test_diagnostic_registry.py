@@ -60,6 +60,7 @@ class Registry(unittest.TestCase):
             self.assertIn(kind, fields["kind"]["enum"])
             self.assertRegex(name, fields["rule"]["pattern"])
         self.assertEqual({kind for code, kind, _ in rules if code == "E0202"}, {"proven", "conservative"})
+        self.assertIn(("E0205", "proven", "move.consuming-argument"), rules)
         self.assertEqual({kind for code, kind, _ in rules if code == "E0902"}, {"conservative"})
 
     def test_duplicate_malformed_missing(self):

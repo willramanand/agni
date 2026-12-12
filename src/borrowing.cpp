@@ -6173,6 +6173,87 @@ class BorrowChecker {
             state.touch(symbol);
         }
     }
+    // An explicit move changes ownership. Only suggest it for a source-written
+    // consuming argument with a ready local root. Keep all checks on the error
+    // path, without simulating a move or mutating the borrow state.
+    void suggest_argument_move(const Expr& e, const State& state, const char* message) const {
+        if (!current_call || current_call->dyn_slot != -1 || current_call->operands_first ||
+            registering_defer || !state.reachable() || e.span.start <= current_call->span.start ||
+            e.span.end > current_call->span.end || e.span.start >= e.span.end ||
+            e.span.end > source.text.size() || e.type.contains_borrow()) {
+            return;
+        }
+        const auto& args = current_call->args;
+        const auto argument =
+            std::ranges::find_if(args, [&](const auto& arg) { return arg.get() == &e; });
+        if (argument == args.end()) {
+            return;
+        }
+        const Expr* root = &e;
+        if (e.kind == Expr::Member && e.is_place && e.args.size() == 1) {
+            root = e.args.front().get();
+            if (root->type.reference() || root->type.form == Type::Owner ||
+                !valid_identifier(e.text)) {
+                return;
+            }
+            const auto owner = program.structures->find(root->type.name);
+            if (owner == program.structures->end() || owner->second->has_destructor()) {
+                return;
+            }
+        }
+        if (root->kind != Expr::Name || !root->link_name.empty() || root->symbol < 0 ||
+            !valid_identifier(root->text)) {
+            return;
+        }
+        const auto place = root == &e ? root->text : root->text + "." + e.text;
+        const auto written =
+            std::string_view(source.text).substr(e.span.start, e.span.end - e.span.start);
+        const auto* local = state.local(root->symbol);
+        if (written != place || !local || local->status != Local::Ready ||
+            !local->moved_fields.empty() || place_index.loaned(local_root(root->symbol))) {
+            return;
+        }
+        // Liveness tracks holders of loans, not every owner. A second use in
+        // this call, a later use, a loop or a write back to the same binding
+        // can make a move invalid even when the argument itself is ready.
+        for (const auto& instruction : cfg.instructions) {
+            const auto* use = instruction.expr;
+            if (use && use != root && use->kind == Expr::Name && use->symbol == root->symbol &&
+                use->span.start >= current_call->span.start) {
+                return;
+            }
+            const auto* st = instruction.stmt;
+            if (st && st->span.start <= e.span.start && e.span.end <= st->span.end &&
+                (st->kind == Stmt::While || st->kind == Stmt::For || st->kind == Stmt::ConstFor ||
+                 (st->kind == Stmt::Assign && st->place &&
+                  borrow_cfg::chain_root(*st->place) == root->symbol))) {
+                return;
+            }
+        }
+        auto diagnostic = diagnostic_rules::error(
+            source, diagnostic_rules::consume_argument, e.span, message, "pass-by-value",
+            "Use `move` only if the caller can give up this value.");
+        auto& facts = *diagnostic.facts;
+        facts.place = place;
+        if (receiver_views) {
+            const auto [unit, callee] = receiver_views->callee(*current_call);
+            const auto index = static_cast<size_t>(argument - args.begin());
+            if (callee && unit < program.units.size() && index < callee->parameters.size()) {
+                const auto* declaration = program.units[unit]->source;
+                const auto span = callee->parameters[index].span;
+                if (declaration && span.start < span.end && span.end <= declaration->text.size()) {
+                    facts.origin.push_back({"contract", declaration->locate(span),
+                                            "this parameter takes its argument by value"});
+                }
+            }
+        }
+        facts.review = ReviewedEdit{"Insert explicit 'move'",
+                                    source.path,
+                                    sha256_hex(source.text),
+                                    {e.span.start, e.span.start},
+                                    "move "};
+        source.fail(std::move(diagnostic));
+    }
     Value evaluate(const Expr& e, State& state, bool inspect) {
         charge(1);
         const bool lang_text =
@@ -6381,8 +6462,9 @@ class BorrowChecker {
                 }
             }
             if (!inspect && !e.type.copyable()) {
-                source.fail("E0205", "an existing noncopyable value requires explicit move",
-                            e.span);
+                constexpr auto message = "an existing noncopyable value requires explicit move";
+                suggest_argument_move(e, state, message);
+                source.fail("E0205", message, e.span);
             }
             if (!inspect && generic_results.tracks(e.type) && !found->pending_results.empty()) {
                 state.local_mut(e.symbol).pending_results.clear();
@@ -6547,10 +6629,11 @@ class BorrowChecker {
         case Expr::Dereference:
         case Expr::Member:
             if (!inspect && !e.type.copyable()) {
-                source.fail(e.is_place ? "E0205" : "E0902",
-                            "noncopyable field requires explicit `move` (`move x.field`), borrow "
-                            "(`&x.field`), or struct destructuring",
-                            e.span);
+                constexpr auto message =
+                    "noncopyable field requires explicit `move` (`move x.field`), borrow "
+                    "(`&x.field`), or struct destructuring";
+                suggest_argument_move(e, state, message);
+                source.fail(e.is_place ? "E0205" : "E0902", message, e.span);
             }
             if (e.is_place) {
                 // Consumed (a copy, or the operand of `move`): its obligations go with the value.

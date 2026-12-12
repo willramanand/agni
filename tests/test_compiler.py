@@ -4868,6 +4868,64 @@ fn main(): i32 {
         self.assertEqual(data["status"] == "success", result.returncode == 0, data)
         return data
 
+    def test_consuming_argument_repair(self):
+        for place, param in [("x", "x: own Item"), ("p.a", "p: Pair")]:
+            with self.subTest(place=place):
+                body = f'fn f({param}){{ let s = "\U0001f600"; take({place}); }}'
+                text = "module main; " + self.PARTIAL + "\r\n" + body + "\r\nfn main(){}\r\n"
+                source = self.fixture(text)
+                original = text.encode()
+                source.write_bytes(original)
+                at = original.index(b"take(" + place.encode() + b")") + len(b"take(")
+                for command in ("check", "build"):
+                    legacy = self.envelope(self.invoke(command, source, "--format", "json"))
+                    old, = legacy["diagnostics"]
+                    self.assertEqual(old["code"], "E0205")
+                    self.assertEqual((old["fixes"], old["notes"], old["related"]), ([], [], []))
+                    self.assertNotIn("kind", old)
+                    report = self.structured_report(command, source)
+                    diagnostic, = report["diagnostics"]
+                    self.assertEqual((diagnostic["kind"], diagnostic["rule"]),
+                                     ("proven", "move.consuming-argument"))
+                    self.assertEqual(diagnostic["attempted"], dict(operation="pass-by-value", place=place))
+                    self.assertEqual(diagnostic["message"], old["message"])
+                    self.assertEqual(diagnostic["primary_span"], old["primary_span"])
+                    self.assertEqual([o["role"] for o in diagnostic["origin"]], ["contract"])
+                    fix, = diagnostic["fixes"]
+                    self.assertEqual(fix["title"], "Insert explicit 'move'")
+                    self.assertEqual(fix["applicability"], "requires_review")
+                    edit, = fix["edits"]
+                    self.assertEqual(edit, dict(file=str(source), original_sha256=hashlib.sha256(original).hexdigest(),
+                                                start_byte=at, end_byte=at, replacement="move "))
+                repaired = original[:at] + edit["replacement"].encode() + original[at:]
+                source.write_bytes(repaired)
+                self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+
+    def test_consuming_argument_repair_exclusions(self):
+        for body, code in [
+            ("fn f(x:own Item):own Item => x;", None),
+            ("fn f(p:Pair):own Item {return p.a;}", None),
+            ("fn f(x:own Item){ take(move x); }", None),
+            ("fn f(x:own Item){ take(move x); take(x); }", "E0201"),
+            ("fn f(x:own Item){ take(x); take(move x); }", "E0205"),
+            ("fn f(x:own Item){ let r=&x; take(x); discard r; }", "E0205"),
+            ("fn f(x:own Item){ while(true){take(x);} }", "E0205"),
+            ("fn f(x:&own Item){ take(*x); }", "E0205"),
+            ("fn f(p:&Pair){ take(p.a); }", "E0205"),
+            ("fn f(p:own Pair){ take(p.a); }", "E0205"),
+            ("fn f(p:Pair){ take(move p.a); take(p.a); }", "E0205"),
+            ("drop fn Pair(self:&mut Pair){} fn f(p:Pair){ take(p.a); }", "E0205"),
+            ("fn pass(x:own Item):own Item => x; fn f(){ var x=new Item{value:1}; x=pass(x); }", "E0205"),
+            ("fn pass(x:own Item):own Item => x; fn f(){ var x=new Item{value:1}; x=pass(move x); }", "E0205"),
+            ("struct D{x:i32;} drop fn D(self:&mut D){} static X:D=D{x:4}; fn use_d(d:D){} "
+             "fn f(){use_d(X);}", "E0205"),
+        ]:
+            with self.subTest(body=body):
+                source = self.fixture("module main; " + self.PARTIAL + body + " fn main(){}")
+                diagnostics = self.structured_report("check", source)["diagnostics"]
+                self.assertEqual([d["code"] for d in diagnostics], [code] if code else [], diagnostics)
+                self.assertFalse(any(d["fixes"] for d in diagnostics))
+
     def test_structured_borrow_diagnostics(self):
         # Single-line ASCII sources let the expected byte and column positions be
         # derived from the named tokens, independently of the compiler.
