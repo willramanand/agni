@@ -21,7 +21,7 @@ SCENARIOS = {
     "s04_borrowed_aggregates": {},
     "s05_generic_containers": {"fail_return_no_move.cx": ""},  # L-DX.2 generic optional
     "s06_generic_fns": {},
-    "s07_interfaces": {"fail_own_iface.cx": "E0102 E0901"},  # L3.7, L-DX.6
+    "s07_interfaces": {"fail_own_iface.cx": "E0901"},  # L-DX.6, shared receiver now works.
     "s08_iteration": {"fail_iter_mut_slice.cx": "E0104"},  # L-DX.7
     "s09_higher_order": {
         "fail_untyped_params.cx": "E0003 E0003",  # L7.3

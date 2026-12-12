@@ -11597,6 +11597,13 @@ class Checker {
     Function* method_or_field(const Type& receiver, const std::string& name, Span span,
                               const Field** field) {
         *field = nullptr;
+        // A hint sees the original &&I. The checked call already reads the inner
+        // interface reference before lookup, so use the same dynamic method here.
+        if (receiver.form == Type::SharedReference && receiver.element &&
+            receiver.element->form == Type::SharedReference &&
+            receiver.element->interface_reference()) {
+            return dyn_method(*receiver.element, name, span);
+        }
         if (receiver.interface_reference()) {
             return dyn_method(receiver, name, span);
         }

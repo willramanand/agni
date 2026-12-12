@@ -8353,6 +8353,52 @@ fn main():i32{
                 self.native(source, 42, mode=mode)
         self.accept(source, env=recheck)
 
+    def test_shared_interface_receiver_hints(self):
+        # L3.7 s07: both a dotted name and an expression need the same inner
+        # interface as the checked call. The indexed receiver runs only once.
+        head = """module main;
+interface Shape {
+    fn area(self: &Self): i32;
+    fn view(self: &Self): &i32 from self;
+    fn unit(): i32;
+    fn change(self: &mut Self);
+}
+struct Sq impl Shape { n: i32; }
+fn Sq.area(self: &Sq): i32 => self.n;
+fn Sq.change(self: &mut Sq) { self.n += 1; }
+fn Sq.view(self: &Sq): &i32 from self => &self.n;
+fn Sq.unit(): i32 => 1;
+"""
+        source = head + """fn sum(xs: Slice<&Shape>): i32 {
+    var n = 0;
+    for (x in xs) { n += x.area(); }
+    return n;
+}
+fn read<T: Shape>(x: &&T): i32 { return x.area(); }
+fn index(count: &mut i32): usize { *count += 1; return 0; }
+fn main(): i32 {
+    let sq = Sq { n: 7 };
+    let views: (&Shape)[1] = [&sq];
+    let r = &sq;
+    let s = &r;
+    let x = &views[0];
+    var count = 0;
+    let value = (&views[index(&mut count)]).area() + (*x).area();
+    if (count != 1) { return 1; }
+    return value + sum(&views) + read(&r) + s.area() + *x.view();
+}
+"""
+        self.native(source, 42)
+        self.accept(source, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
+        self.reject(head + "fn test(x: &&Shape) { x.change(); } fn main() {}", "E0102")
+        self.reject(head + "fn test(x: &&Shape): i32 { return x.unit(); } fn main() {}", "E0421")
+        self.reject(head + "fn take(s: &Shape) {} fn test(x: &&Shape) { take(x); } fn main() {}",
+                    "E0102")
+        self.reject(head + "fn main(): i32 { var sq = Sq { n: 7 }; let v: &Shape = &sq;"
+                    " let x = &v; let r = x.view(); sq.n = 8; return *r; }", "E0202")
+        self.reject(head + "fn bad(s: &Sq): &i32 from s { let sq = Sq { n: 7 };"
+                    " let v: &Shape = &sq; let x = &v; return x.view(); } fn main() {}", "E0204")
+
     def test_interface_reference_rules(self):
         # R4d d1: object safety is per method (D946, D741): a requirement without `self`, one
         # taking or returning Self is E0421 at the `&I` call, not at `&I` (a generic

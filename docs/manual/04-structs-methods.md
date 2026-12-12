@@ -631,7 +631,10 @@ Inside a generic function, `&T` converts to `&I` when `T` is bounded by `I` (`fn
 converts too (`&Holder<u8>` to `&Shape`, `&Failing<Heap>` to `&Allocator`); each instance has its own table.
 
 Arrays of `&I` work like any array of borrowed elements (`let xs: (&Shape)[2] = [&a, &b];`):
-the array holds every element's loans.
+the array holds every element's loans. When you iterate over a `Slice<&Shape>`, each
+`x` has type `&&Shape`. Write `x.area()` to call the shared method. It means
+`(*x).area()` and reads the inner interface reference once. A function that takes
+an ordinary `&Shape` argument still needs `*x`.
 
 Not yet: owned interface values (`Box<I>`), `&I` for a generic interface (`&I<A>`), interfaces whose
 methods come from default bodies or built-in operators, and conditional conformances
