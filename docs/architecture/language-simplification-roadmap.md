@@ -63,10 +63,11 @@ Columns: **Id** | **What** (objective + implementation steps) | **Why** (evidenc
 
 ## 3. Phase 0 — correctness and baselines
 
-Phase 0 requires green Windows and Linux suites, no known false accepts and recorded L4.1 baselines.
-At [`b63415b31`](https://github.com/willramanand/crux/commit/b63415b318045ab0d971f12299286edf66f078bb),
-21 of 22 Phase 0 items in the ecosystem roadmap are complete. L3.7 remains open. Full suite results apply to the
-named revisions. See the [migration guide](../migration/language.md) for changes to user code.
+**All 22 Phase 0 items are complete** at
+[`87ffbf68d`](https://github.com/willramanand/crux/commit/87ffbf68db1af5cc7dadad92185ea1c6c8692ddf).
+The checker rejects the known false accepts, L4.1 records the baselines and the
+integrated checks below account for the Linux rerun. See the
+[migration guide](../migration/language.md) for changes to user code.
 
 Hosted Linux Release and Fast checks passed on Clang 23.1.6 and 23.1.7 in
 [run 48969460891](https://github.com/willramanand/crux/actions/runs/48969460891) and
@@ -84,7 +85,7 @@ All 49 checks across 27 scenarios passed. These include the s02 field return and
 The borrow checker comparison covered 831 programs and 13,149 bodies. All four
 differences came from expected work limits.
 
-**L3.7 progress.** The checker follows [projected results](generic-result-obligations.md)
+**L3.7 checker changes.** The checker follows [projected results](generic-result-obligations.md)
 through nested wrappers (`3bf981d8c`). Substituting `U.Middle.Inner?` for a contextual
 `null` now works in normal and forced builds (`99daae13f`). Diagnostics through `119c5bbdd`
 explain deferred field loans and identify a single callback whose inferred `void` result
@@ -99,6 +100,47 @@ passes with explicit `&*` reborrows. The original variant still needs L-DX.1 to 
 now support direct method calls on `&&I` (`43455a6f0`). The [ABI regression](std-doc-gate.md)
 checks target-specific imports and still expects E0611 for incompatible `bind` declarations
 (`3246ccd95`).
+
+The checker tracks [where a callback result needs storage](void-callback-storage.md)
+through nested generic calls and composite fields (`7aae9c7b4`). Normal and forced checks,
+builds and warm imports report E0102 when a required value is `void`. The diagnostic
+points to the callback whose result fills that parameter slot. If no single argument
+identifies the source, it points to the call. A callback used only for effects remains legal.
+
+The standard [ordering bound](order-equality-bound.md) supplies `Eq<Self>` in s06.
+Equality with a different type cannot satisfy that requirement. Through `e99359f8d`,
+the checker substitutes the owner’s type arguments and checks each conditional
+specialization against its own operands. Changing a public operand invalidates callers.
+Standard library snapshot v13 keeps each conformance with its conditions, preserves the
+value requirements introduced in v12 and rejects older snapshots. User specializations
+stay out of the shared snapshot.
+
+**Test sequencing.** The TLS client waits for a greeting after the server accepts
+the connection (`36f00a8b4`). The Unix socket test checks EOF in each direction
+after write shutdown, with both streams still open (`7d867f7fb`). A read racing
+with shutdown on Windows remains a separate question. The DNS mock observes the
+UDP request before starting the cancellation delay (`cfa524890`). These changes
+affect only the tests.
+
+**Integrated checks.** Both [hosted Linux jobs](https://github.com/willramanand/crux/actions/runs/49005577683)
+passed at `cfa524890`. The full CTest runs at that revision excluded the `debugger-ext`
+and `perf-target` labels. Both hosts skipped `editor-grammars` and `perf-gate-timed`.
+
+| Host | Passed | Failed | Skipped | Elapsed |
+|---|---:|---:|---:|---:|
+| Windows | 203 | 0 | 2 | 2,822.65 s |
+| Ubuntu on WSL | 197 | 1 | 2 | 2,854.18 s |
+
+On Ubuntu, `test_project_link_libraries` assumed that a 2.1-second sleep would take
+a library archive past the cache’s two-second age threshold. The WSL clock stepped
+back 1.62 seconds during that wait. The unchanged test passed three isolated reruns.
+The entire `project-tool-1` shard then passed unchanged in 51.35 s.
+
+Only `tests/test_project.py` changed at `87ffbf68d`. The test waits for the actual
+archive age with a monotonic timeout. It still checks the index after a single build.
+The compiler and cache rules are unchanged. Both hosts reran the four affected tests,
+`project-tool-0`, `project-tool-1`, `project-tool-2` and `work-dirs`. All four passed
+on Windows in 185.76 s and on Ubuntu in 56.20 s.
 
 | Id | What | Why | Ref | Files | Gate | Deps | Risk | Mig |
 |---|---|---|---|---|---|---|---|---|
@@ -116,7 +158,7 @@ checks target-specific imports and still expects E0611 for incompatible `bind` d
 | LC2 | Done. [Declaration provenance](std-provenance.md) covers the reserved std root, literal traits, builtins, task and interface roles, reflection bounds and descriptors (`a494b880d`), ranges and flags (`848d49cd0`), C layout roles (`e970f8df0`), architecture and SIMD lookup (`9c1f0809f`), reflection wrappers and fast math (`fc1ba0672`) | `capabilities/p01` and `p02` fail with E0116 | SC §3 | modules, `lang_items.hpp`, `builtin_roles.hpp`, checker, annotations, std | Untrusted twins, aliases, re-exports, snapshot parity and the inventory gate cover the roles. [Remaining contract and library checks](std-provenance.md#remaining-module-checks) belong to LC5 and LC7 | L0.4 | low | yes |
 | LC1a | Done. `c8f442d79` [visits each shared marker obligation once per query](marker-memo.md) | p06 at depth 24 dropped from 6.36 CPU seconds to under 0.3 on Windows Release | SC §5 | checker | Identical verdicts on 193 inputs and std checks for Windows and Linux targets | — | low | no |
 | L10.11a | Done. [Reactor timer heap](reactor-deadlines.md) through `4932f0084` preserves Windows wakes during mixed waits. Custom reactors need `register_timer` and `waker` | The raw Windows wait handle limit remains. Timers no longer consume those slots | D6.10 | task, reactor, timer, context | Focused Windows and Linux runs completed 1,000 concurrent deadlines and 10,000 sleeps | — | low | yes |
-| L3.7 | Partial. Earlier fixes covered [terminating matches](terminating-match-expressions.md), s09, name lookup and [s19](local-task-results.md). New fixes cover [callable `fails`](callable-fails.md), `own` expression type arguments, [closure results and E0414](closure-expression-results.md) through `6e83b5346`, wildcard and nested cleanup through `a7c75b8cd`, and forced `iter::count` and `PgConn.copy_in` loan checks through `053946363` | Open cases include the `Eq` requirement of `ops::Order` and storage of `void` in nested generic bodies and composite fields | D0.5 | parser, checker, borrowing, lowering, compiler tests | Compare normal and forced checks with builds. Port remaining A2/A8 cases with old failures, exact diagnostics or successful lowering, and negative controls | L0.4 | low | no |
+| L3.7 | Done. Earlier fixes covered [terminating matches](terminating-match-expressions.md), s09, name lookup and [s19](local-task-results.md). Tests cover [callable `fails`](callable-fails.md), `own` expression type arguments, [closure results and E0414](closure-expression-results.md) through `6e83b5346`, wildcard and nested cleanup through `a7c75b8cd`, and forced `iter::count` and `PgConn.copy_in` loan checks through `053946363` | Ordered parameters need same-type equality. Nested storage requires a value even through generic wrappers | D0.5 | parser, checker, borrowing, lowering, compiler tests | Normal and forced checks agree with builds on `void` storage and equality. Tests cover warm imports, invalid operands and independent specializations. See the integrated results above | L0.4 | low | no |
 | L6.3 | Done. `b7fa908a1` selects ABI imports by target, checks interface `@fails` tags and documents existing APIs without changing visibility. See the [std doc gate](std-doc-gate.md) | Windows cleared E0611. Linux cross-target generation cleared 943 E0700 and 37 E0704 errors | D7.5 | `tests/test_doc_examples_std.py`, `doc/check.cpp`, std sources | `doc-examples-std` passed natively on Windows `888abafd9` and Linux `993d1b926` | — | low | no |
 | L3.5 | Done. `0390834d3` sets the [SysV variadic register count](fast-sysv-variadics.md) in `al` | Linux calls such as `fcntl` fell back to LLVM | — | `codegen/fast_x64.cpp` | All 73 cold phase6a units used fast_x64 on Linux. LLVM stayed unloaded | L0.2 | low | no |
 | L-DX.10 | Done. `f71f36773` added 27 scenarios and 22 variants. Keep each fixture and update its expectation with the owning change | Only 5 of 27 compiled on the first attempt in A8 | A8 | `tests/ergonomics/scenarios`, `tests/test_scenarios.py` | Check exit status and diagnostic sequences for all 49 files. s09 now lowers on both backends and s19 accepts a handled fallible task | — | low | no |
@@ -273,6 +315,6 @@ L7.3 → (L7.8, L7.4, L7.9, L7.10, L7.5)
 L7.7 + L10.4 → L10.5 → L10.6b/c → L10.7 → L10.8
 ```
 
-Finish the L3.7 checks for equality and `void` storage. Then run the full Windows and Linux
-suites on the integrated compiler before closing Phase 0.
+Phase 1 is active. Migration fixes (L11.2) need structured diagnostics (L3.3).
+The feature inventory (L2.3) needs executable examples for documented limits (L6.2).
 The dependency column controls ordering within each phase. Where the ledger requests evidence, collect it before expanding the approved scope.
