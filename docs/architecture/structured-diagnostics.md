@@ -361,8 +361,13 @@ With the same compiler, `--code E0204` passed 36 cases and the dependency
 edit with 333 resident requests. These cover all 36 named E0204 rules,
 including destinations behind a reference, returned sources, closures
 and scoped tasks. A conservative result such as `borrow.store-argument`
-still has command status `error`. This brings table coverage to 75 of
-98 rules. Gaps remain for E0902 and two earlier rejections.
+still has command status `error`.
+
+On that revision, `--code E0902` passed 21 cases and the dependency edit
+with 201 resident requests. The added examples check primary tokens,
+origin roles and source tokens independently of the command comparison.
+Four of the 98 table rules still lack cross-command examples. The runner
+checks these four earlier rejections separately with accepted controls.
 
 - For E0202, `&mut *x` on an input `x:&i32` fails the mutable place check
   with E0104. Changing it to `&*x` passes. This leaves
@@ -372,3 +377,11 @@ still has command status `error`. This brings table coverage to 75 of
   mutually exclusive declaration prefixes. This leaves the defensive
   `storage.borrowed-layout` branch in `src/checker.cpp` without a source
   example.
+- For E0902, the only call to `move_restore` in `src/borrowing.cpp`
+  already checks that the place matches the store target. Naming the root
+  twice in the right operand fails with E0201 on the first move. It does
+  not reach the `borrow.move-restore` check for a second move.
+- For E0902, `borrow.place-origin` is the fallback in `place_paths`.
+  Borrowing `&(x+1)` creates a temporary with a tracked place. Retaining it
+  fails with E0204, `borrow.temporary-receiver`. We have no example that
+  passes a place of an unrecognized kind to the borrow analysis.

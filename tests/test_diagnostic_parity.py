@@ -14,7 +14,7 @@ import uuid
 TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 from compiler_pair import daemon_environment
-from diagnostic_parity_cases import CASES
+from diagnostic_parity_cases import CASES, LIMIT_EVIDENCE, RESTORE
 from host_timing import SCALE
 from schema_check import validate
 from test_diagnostic_registry import declared_rules
@@ -300,7 +300,7 @@ class Runner:
         source = fixture(self.root / name, name)
         self.manifest(source)
         status = "success" if name == "lint" else "error"
-        if name in ("p12", "p13", "p18", "limit"):
+        if name in ("p12", "p13", "p18") or (name in EXTRA and EXTRA[name][1] == "E0902"):
             status = "unsupported"
         report = self.matrix(name, status, name == "lint")
         diagnostics = report["diagnostics"]
@@ -322,6 +322,13 @@ class Runner:
         if name in CASES:
             if name != "statement":
                 assert not diagnostics[0]["fixes"], report
+            if CASES[name].code == "E0902":
+                d, = diagnostics
+                origin, = d["origin"]
+                primary, role, evidence = LIMIT_EVIDENCE[name]
+                assert a7.location(d["primary_span"], source.parent)[2] == primary, d
+                assert origin["role"] == role and a7.location(origin["span"], source.parent)[2] == evidence, d
+                assert {"message": origin["message"], "span": origin["span"]} in d["related"], d
             original = source.read_bytes()
             try:
                 source.write_bytes(("module main; " + CASES[name].control()).encode())
@@ -365,17 +372,24 @@ class Runner:
              "E0104", "error", "types"),
             ("E0207", "c ref struct V{p:&i32;} fn main(){}", ("c ref", "ref"),
              "E0901", "unsupported", "syntax"),
+            ("E0902", RESTORE, ("take(move p.rest,move p.rest)", "move p.rest"),
+             "E0201", "error", "ownership"),
+            ("E0902", "fn main(){let x=1;let p=&(x+1);let y=*p;}", ("let p=&(x+1);", "let t=x+1;let p=&t;"),
+             "E0204", "error", "ownership"),
         ):
             if selected and target not in selected:
                 continue
-            src = self.root / ("guard-" + target) / "src"
+            src = self.root / ("guard-" + target + "-" + code) / "src"
             src.mkdir(parents=True)
             self.manifest(src / "main.cx")
             self.source.write_bytes(("module main; " + body).encode())
             report = self.report("direct", "check", "1.2", status)
             diagnostic, = report["diagnostics"]
             assert diagnostic["code"] == code and report["checks"][phase] in ("failed", "unsupported"), report
-            assert report["checks"]["ownership"] == "not_run", report
+            if code == "E0204":
+                assert diagnostic["rule"] == "borrow.temporary-receiver", report
+            if phase != "ownership":
+                assert report["checks"]["ownership"] == "not_run", report
             self.source.write_bytes(("module main; " + body.replace(*change)).encode())
             assert not self.report("direct", "check", "1.2", "success")["diagnostics"]
 
