@@ -2962,6 +2962,14 @@ struct DeferredStorageCheck {
     Unit* unit;
     bool allow_uninit = false;
 };
+// One successful bound check can have several provisional Copy arguments.
+// Preserve their order and the original use, including for a generic alias.
+struct DeferredCopyCheck {
+    Unit* unit;
+    Span span;
+    std::string owner;
+    std::vector<std::pair<std::string, Type>> arguments;
+};
 struct ResolutionIndex;
 struct BodySummaries;
 struct CheckIndex;
@@ -3123,6 +3131,7 @@ struct Program {
     int instance_nesting = 0;
     std::vector<std::string> unsettled_instances;
     std::vector<DeferredStorageCheck> deferred_storage;
+    std::vector<DeferredCopyCheck> deferred_copy;
     // R4c c5 slice 3 (D478): concrete instances of a template with bounded params, written
     // before every impl was seen (`instance_bounds_ready` false), wait here (name, use unit,
     // use span) for their bound check.

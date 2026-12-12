@@ -37,11 +37,11 @@ class LateCapabilities(unittest.TestCase):
         return subprocess.run([COMPILER, *args], cwd=self.root, env={**self.env, **env},
                               capture_output=True, text=True, timeout=120)
 
-    def check(self, text, code=None, message="", **env):
+    def check(self, text, code=None, message="", *, workers=1, **env):
         path = self.root / "main.cx"
-        path.write_text(text, encoding="utf-8")
+        path.write_bytes(text.encode("utf-8"))
         result = self.invoke("check", path, "--format", "json", "--diagnostics-version", "1.2",
-                             "-j", "1", **env)
+                             "-j", str(workers), **env)
         self.assertEqual(result.returncode, int(code is not None), (text, result.stdout, result.stderr))
         report = json.loads(result.stdout)
         self.assertEqual(report["status"] == "success", code is None, report)
@@ -51,6 +51,72 @@ class LateCapabilities(unittest.TestCase):
             self.assertEqual({d["code"] for d in errors}, {code}, report)
             self.assertIn(message, errors[0]["message"])
         return errors
+
+    def check_site(self, text, code, message, spelling, **options):
+        errors = self.check(text, code, message, **options)
+        self.assertEqual(len(errors), 1, errors)
+        span = errors[0]["primary_span"]
+        self.assertEqual(Path(span["file"]).resolve(), (self.root / "main.cx").resolve())
+        self.assertEqual(text.encode()[span["start_byte"]:span["end_byte"]], spelling.encode())
+        return errors[0]["message"]
+
+    def test_recursive_copy_argument(self):
+        guard = "struct Guard<X: Copy> { n: u8; }"
+        # Guard is deliberately a phantom. A cycle through its argument
+        # changes Copy without creating an infinite by-value layout.
+        check = "let g: Guard<A<u8>>? = null;"
+        control = source(A.replace("own B", "own A"), "", extra=guard, body=check)
+        expected = self.check_site(control, "E0102", "owner", check)
+        for signature in (False, True):
+            for reverse in (False, True):
+                field = "tag: Guard<A<T>>;"
+                fields = [field, "next: own A<T>?;"]
+                if reverse:
+                    fields.reverse()
+                a = "struct A<T> { " + " ".join(fields) + " v: T; }"
+                text = source(a, "", signature=signature, extra=guard, body="")
+                with self.subTest(signature=signature, reverse=reverse):
+                    actual = self.check_site(text, "E0102", "owner", field,
+                                             workers=3 if reverse else 1)
+                    self.assertEqual(actual, expected)
+                    self.check(text.replace("own A<T>?", "A<T>*"))
+                    after = text.replace(guard + "\n", "") + "\n" + guard
+                    self.check_site(after, "E0102", "owner", field)
+                    self.check_site(text.replace(guard, "type Guard<X: Copy> = u8;"),
+                                    "E0102", "owner", field)
+        # The first failing parameter wins. A wrapper also reads the
+        # unfinished record, even though the wrapper itself has no traits.
+        pair = "struct Pair<X: Copy, Y: Copy> { n: u8; }"
+        tag = "tag: Pair<A<T>?, A<T>>;"
+        text = source(f"struct A<T> {{ {tag} next: own A<T>?; v:T; }}", "", extra=pair, body="")
+        self.check_site(text, "E0102", "bound of 'X' in Pair", tag)
+        self.check(source("struct A<T: Copy> { tag: Guard<T>; v: T; }", "", extra=guard, body=""))
+
+    def test_recursive_copy_edit(self):
+        daemon = dict(CLYNX_DAEMON="1", CLYNX_DAEMON_ID="copy-" + uuid.uuid4().hex)
+        self.addCleanup(self.invoke, "--daemon-stop", **daemon)
+        field = "tag: Guard<B<T>>;"
+        text = source(A.replace("v: T;", field + " v: T;"),
+                      extra="struct Guard<X: Copy> { n: u8; }", body="")
+        # A second use of the same failed group must stay silent.
+        text += "\nfn again() { let b: B<u8>? = null; }"
+        self.check_site(text, "E0102", "owner", field, **daemon)
+        self.check(text.replace("back: A<T>", "back: A<T>*"), **daemon)
+        self.check_site(text, "E0102", "owner", field, **daemon)
+
+    def test_recursive_copy_origin(self):
+        field = "tag: Guard<A<T>>;"
+        dep = self.root / "dep.cx"
+        content = ("module dep;\nstruct Guard<X: Copy> { n: u8; }\n"
+                   f"pub struct A<T> {{ {field} next: own A<T>?; v: T; }}")
+        dep.write_bytes(content.encode())
+        for early in ("", "fn early(x: &dep::A<u8>) {}"):
+            text = f"module main; import dep; {early} fn main() {{ let a: dep::A<u8>? = null; }}"
+            errors = self.check(text, "E0102", "owner")
+            self.assertEqual(len(errors), 1, errors)
+            span = errors[0]["primary_span"]
+            self.assertEqual(Path(span["file"]).resolve(), dep.resolve())
+            self.assertEqual(content[span["start_byte"]:span["end_byte"]], field)
 
     def test_copy(self):
         shapes = [(A, B),

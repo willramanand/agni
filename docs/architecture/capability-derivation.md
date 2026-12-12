@@ -190,12 +190,31 @@ linear and Result duties, exact destructor output, a warm std snapshot,
 forced specialization and daemon retries. The `capability-graph` CTest
 checks the singleton directly on a checked program.
 
-Two earlier checks still need separate work. A bound such as
-`Guard<A<T>>` requiring Copy can be accepted while A is still resolving.
-A concrete array in a nested generic field can evade storage validation
-when its enclosing types first appear in a signature. The pending group
-settles answers for subsequent queries. It does not replay prior bound
-checks or extend the signature validator.
+## Checking a provisional Copy argument
+
+At `9c77fe177`, a field such as `tag: Guard<A<T>>` could satisfy
+`Guard<X: Copy>` while A was still resolving. Asking for the same
+specialization after A acquired an owner failed with E0102. The earlier
+check must see that owner too, even if Guard stores no X.
+
+Generic parameters still use their declared bounds. For a concrete
+argument, `check_instance_bounds` checks the bound at the original use.
+If the whole use passed, and Copy read a nominal record during signatures
+or nested field resolution, the checker retains the argument by value.
+The request also keeps the original unit, span, owner and parameter
+names. An alias can disappear during expansion. Its own bound and source
+location remain available without retaining a callback into the resolver.
+An already settled argument outside those phases needs no second check.
+
+The signature phase rechecks after its graph settles. A later group
+rechecks before deferred storage validation. A failure then follows the
+group's normal poisoning path. Rechecks preserve parameter order and
+report the first failing Copy bound at a use. The normal field explanation
+reads the completed declaration. Root and body retries clear pending
+obligations. Navigation only looks up existing instances.
+
+The signature validator still needs to check concrete arrays in nested
+generic fields. A Result can become visible only after substitution.
 
 ## Acceptance checks
 

@@ -191,11 +191,12 @@ uint64_t body_effect_mark(const Program& program, const Source& source) {
             program.associated_consts.size() + program.conformance_methods.size() +
             program.conformance_homes.size() + program.conformance_conditions.size() +
             program.sealed_methods.size() + program.instance_bound_checks.size() +
-            program.alias_bound_checks.size() + program.deferred_storage.size() +
-            program.unsettled_instances.size() + program.result_shapes.size() +
-            program.closure_environments.size() + program.async_polls.size() +
-            program.structure_instances.size() + program.enumeration_instances.size() +
-            program.tuple_structures.size() + program.const_functions.size();
+            program.alias_bound_checks.size() + program.deferred_copy.size() +
+            program.deferred_storage.size() + program.unsettled_instances.size() +
+            program.result_shapes.size() + program.closure_environments.size() +
+            program.async_polls.size() + program.structure_instances.size() +
+            program.enumeration_instances.size() + program.tuple_structures.size() +
+            program.const_functions.size();
     return mark;
 }
 // RF2.d.2 rest (F-031): a call through an imported type alias (`FeatureSet.empty()` with only
@@ -4328,6 +4329,9 @@ void discard_pending_instances(Program& program) {
     }
     program.unsettled_instances.clear();
     program.deferred_storage.clear();
+    if (program.traits_final) {
+        program.deferred_copy.clear();
+    }
 }
 // While an instance's fields resolve, their storage checks wait (resolve_type).
 class InstanceNesting {
@@ -5068,12 +5072,56 @@ bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Typ
     }
     return false;
 }
+// Follow the same stored parts as Copy. References and signatures cannot
+// change their Copy verdict when a nominal referent settles.
+bool reads_nominal_copy(const Type& type) {
+    const auto* part = &type;
+    while (true) {
+        switch (storage_rule(part->form)) {
+        case StorageRule::Nominal:
+            return part->traits != nullptr;
+        case StorageRule::Element:
+            part = part->element.get();
+            break;
+        case StorageRule::Both:
+            if (reads_nominal_copy(*part->element)) {
+                return true;
+            }
+            part = part->error.get();
+            break;
+        default:
+            return false;
+        }
+    }
+}
+
+std::string instance_bound_message(const Program& program, const Type& argument,
+                                   const std::string& bound, const std::string& parameter,
+                                   const std::string& owner) {
+    return "type " + display_diagnostic_type(program, argument) + " does not implement " + bound +
+           ", required by the bound of '" + parameter + "' in " +
+           display_diagnostic_type(program, Type{owner});
+}
+
+void recheck_copy(const Program& program, const DeferredCopyCheck& check) {
+    for (const auto& [parameter, argument] : check.arguments) {
+        if (!argument.copyable()) {
+            check.unit->source->fail(
+                "E0102",
+                instance_bound_message(program, argument, "Copy", parameter, check.owner) +
+                    bound_failure_tail(program, "Copy", argument),
+                check.span);
+        }
+    }
+}
+
 // R4c c5 slice 3 (D478): an instance's args meet its template's bounds. A parameter arg
 // (`S<T>` in generic code) needs the same bound on its own declaration; a concrete one needs
 // Copy / a conformance (checked once every impl is known: Program::instance_bound_checks).
 void check_instance_bounds(Program& program, const std::vector<GenericParam>& generics,
                            const std::vector<Type>& args, const std::string& name, Unit& use,
                            Span span) {
+    std::vector<std::pair<std::string, Type>> provisional;
     for (size_t i = 0; i < generics.size() && i < args.size(); ++i) {
         const auto& p = generics[i];
         const auto& argument = args[i];
@@ -5088,10 +5136,7 @@ void check_instance_bounds(Program& program, const std::vector<GenericParam>& ge
         }
         const auto unmet = [&](const std::string& bound_name, const char* code,
                                const std::string& hint = {}) {
-            std::string message = "type " + display_diagnostic_type(program, argument) +
-                                  " does not implement " + bound_name +
-                                  ", required by the bound of '" + p.name + "' in " +
-                                  display_diagnostic_type(program, Type{name});
+            auto message = instance_bound_message(program, argument, bound_name, p.name, name);
             if (std::string_view(code) == "E0863") {
                 reject_marker_bound(program, *use.source, span, argument, p,
                                     bound_owner(program, generics), bound_name, "instantiate-type",
@@ -5104,6 +5149,10 @@ void check_instance_bounds(Program& program, const std::vector<GenericParam>& ge
         if (p.copy_bound &&
             !(declared ? declared->copy_bound || declared->plain_bound : argument.copyable())) {
             unmet("Copy", "E0102");
+        }
+        if (p.copy_bound && !declared && (!program.traits_final || program.instance_nesting > 0) &&
+            reads_nominal_copy(argument)) {
+            provisional.emplace_back(p.name, argument);
         }
         if (p.fn_signature) {
             const Type expected = substitute_type_params(program, generics, args, *p.fn_signature);
@@ -5146,6 +5195,10 @@ void check_instance_bounds(Program& program, const std::vector<GenericParam>& ge
             check_output_is_self(program, p, j, argument,
                                  display_diagnostic_type(program, Type{name}), *use.source, span);
         }
+    }
+    // A use already rejected for a different bound needs no second diagnostic.
+    if (!provisional.empty()) {
+        program.deferred_copy.push_back({&use, span, name, std::move(provisional)});
     }
 }
 // D481: instance nesting depth bound (rustc's default recursion limit is 128, clang's template
@@ -7505,9 +7558,11 @@ void validate_array_storage(const Program& program, Source& source, const Type& 
 void settle_pending_instances(Program& program) {
     const auto names = std::move(program.unsettled_instances);
     const auto checks = std::move(program.deferred_storage);
+    const auto copies = std::move(program.deferred_copy);
     bool revisit = names.size() > 1;
     program.unsettled_instances.clear();
     program.deferred_storage.clear();
+    program.deferred_copy.clear();
     try {
         std::set<std::string> active;
         CapabilityGraph graph;
@@ -7545,6 +7600,9 @@ void settle_pending_instances(Program& program) {
         // sibling. Only the new records are writable in this graph.
         if (revisit) {
             graph.settle();
+        }
+        for (const auto& check : copies) {
+            recheck_copy(program, check);
         }
         for (const auto& check : checks) {
             const UninitLinearArrayScope uninit_scope(check.allow_uninit);
@@ -28186,6 +28244,7 @@ class Phases {
         program.instance_bounds_ready = false;
         program.instance_bound_checks.clear();
         program.alias_bound_checks.clear();
+        program.deferred_copy.clear();
         // D478: every template's bounds resolve before any field / signature makes an instance.
         for (size_t index : units_in_index_order()) {
             const Visiting visiting(program, program.units[index].get());
@@ -32490,6 +32549,11 @@ class Phases {
         }
         graph.settle();
         program.traits_final = true;
+        const auto copies = std::move(program.deferred_copy);
+        program.deferred_copy.clear();
+        for (const auto& check : copies) {
+            recover(*check.unit->source, [&] { recheck_copy(program, check); });
+        }
         // H3.2a (spec section 15 rule 2): packed fields are cleanup-free (dropping one would
         // need a reference to an under-aligned place).
         for (size_t index : units_in_index_order()) {
@@ -33694,6 +33758,7 @@ void forget_root_checking(Program& program) {
     program.instance_bound_checks.clear();
     program.alias_bound_checks.clear();
     program.deferred_storage.clear();
+    program.deferred_copy.clear();
     program.unsettled_instances.clear();
     program.instance_nesting = 0;
     program.template_fields = 0;
@@ -34457,6 +34522,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         program.instance_bound_checks.clear();
         program.alias_bound_checks.clear();
         program.deferred_storage.clear();
+        program.deferred_copy.clear();
         program.unsettled_instances.clear();
         program.instance_nesting = 0;
         program.template_fields = 0;
@@ -34865,21 +34931,22 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
 
     // Check if any global registry grew or transient queue is non-empty: if so, roll back cleanly
     // and let the caller fall back to a full check so global tables stay 100% parity-identical.
-    const bool global_grew =
-        program.structure_instances.size() != saved_struct_insts ||
-        program.enumeration_instances.size() != saved_enum_insts ||
-        program.tuple_structures.size() != saved_tuples ||
-        program.result_shapes.size() != saved_result_shapes ||
-        program.closure_environments.size() != saved_closures ||
-        program.async_polls.size() != saved_async_polls ||
-        program.const_functions.size() != saved_const_fns_size ||
-        program.conformances.size() != saved_conformances_size ||
-        program.associated_types.size() != saved_assoc_types_size ||
-        program.associated_consts.size() != saved_assoc_consts_size ||
-        program.conformance_methods.size() != saved_conformance_methods_size ||
-        program.conformance_homes.size() != saved_conformance_homes_size ||
-        !program.instance_bound_checks.empty() || !program.alias_bound_checks.empty() ||
-        !program.deferred_storage.empty() || !program.unsettled_instances.empty();
+    const bool global_grew = program.structure_instances.size() != saved_struct_insts ||
+                             program.enumeration_instances.size() != saved_enum_insts ||
+                             program.tuple_structures.size() != saved_tuples ||
+                             program.result_shapes.size() != saved_result_shapes ||
+                             program.closure_environments.size() != saved_closures ||
+                             program.async_polls.size() != saved_async_polls ||
+                             program.const_functions.size() != saved_const_fns_size ||
+                             program.conformances.size() != saved_conformances_size ||
+                             program.associated_types.size() != saved_assoc_types_size ||
+                             program.associated_consts.size() != saved_assoc_consts_size ||
+                             program.conformance_methods.size() != saved_conformance_methods_size ||
+                             program.conformance_homes.size() != saved_conformance_homes_size ||
+                             !program.instance_bound_checks.empty() ||
+                             !program.alias_bound_checks.empty() ||
+                             !program.deferred_copy.empty() || !program.deferred_storage.empty() ||
+                             !program.unsettled_instances.empty();
 
     bool any_dirty_diag = check_stopped;
     bool hit_budget = false;
