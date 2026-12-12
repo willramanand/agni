@@ -47,6 +47,92 @@ bool plain_identifier(const std::string& name) {
     return !name.empty() && !(name[0] >= '0' && name[0] <= '9') &&
            std::all_of(name.begin(), name.end(), identifier_char);
 }
+// A copied requirement is checked in the caller. Rebind the declaring module's
+// names before inserting caller-written generic arguments. A local declaration
+// with the same spelling is not evidence that an imported type is available.
+bool qualify_requirement(std::string& tail, const Program& program, const Unit& root,
+                         const Unit& home, const Interface& interface) {
+    const auto parameter = [&](const std::string& name) {
+        return std::ranges::any_of(interface.generics,
+                                   [&](const auto& g) { return g.name == name; });
+    };
+    const auto spelling = [&](const Unit& unit, const std::string& name) -> std::string {
+        if (&unit == &root) {
+            return name;
+        }
+        for (const auto& [alias, index] : root.imports) {
+            if (index < program.units.size() && program.units[index].get() == &unit &&
+                !parameter(alias)) {
+                return alias + "::" + name;
+            }
+        }
+        for (const auto& [alias, symbol] : root.imported_symbols) {
+            if (symbol.unit < program.units.size() && program.units[symbol.unit].get() == &unit &&
+                symbol.name == name && !parameter(alias)) {
+                return alias;
+            }
+        }
+        return {};
+    };
+    for (size_t i = 0; i < tail.size();) {
+        if (!identifier_char(tail[i])) {
+            ++i;
+            continue;
+        }
+        const auto start = i;
+        while (i < tail.size() && identifier_char(tail[i])) {
+            ++i;
+        }
+        const auto word = tail.substr(start, i - start);
+        const auto next = tail.find_first_not_of(" \t\r\n", i);
+        if (next != std::string::npos && tail[next] == ':') {
+            if (tail.compare(next, 2, "::") == 0) {
+                // A path qualified in the foreign module can bind differently here.
+                return false;
+            }
+            continue; // parameter name
+        }
+        if (word == "Self" || parameter(word) || (start && tail[start - 1] == '.')) {
+            continue;
+        }
+        std::string replacement;
+        if (const auto found = home.imported_symbols.find(word);
+            found != home.imported_symbols.end()) {
+            const auto& symbol = found->second;
+            if (symbol.unit >= program.units.size()) {
+                return false;
+            }
+            replacement = spelling(*program.units[symbol.unit], symbol.name);
+        } else {
+            bool visible = false;
+            const auto declared = [&](const auto& items) {
+                for (const auto& item : items) {
+                    if (item.name == word) {
+                        visible = item.public_symbol;
+                        return true;
+                    }
+                }
+                return false;
+            };
+            const auto& module = home.module;
+            if (!declared(module.structures) && !declared(module.enumerations) &&
+                !declared(module.aliases) && !declared(module.interfaces) &&
+                !declared(module.constants)) {
+                continue;
+            }
+            if (!visible) {
+                return false;
+            }
+            replacement = spelling(home, word);
+        }
+        if (replacement.empty()) {
+            return false;
+        }
+        tail.replace(start, i - start, replacement);
+        i = start + replacement.size();
+    }
+    return true;
+}
 const Expr* match_at(const Expr* e, Span span);
 const Expr* match_at(const Stmt* s, Span span) {
     if (!s) {
@@ -1266,6 +1352,10 @@ Json Server::code_actions(Document& document, const Json& params) {
             // (is1-c3b review: a struct named `T` + `interface Into<T>` gave `fn u8.f`).
             auto tail = signature.substr(named + name.size());
             signature.resize(named + name.size());
+            if (home != root &&
+                !qualify_requirement(tail, *analysis->program, *root, *home, *declared)) {
+                continue;
+            }
             // Whole-word `from` -> `to` in `in` (`from.Name` projections kept when
             // `keep_dotted`). `types_only` skips a parameter name (word then `:` not `::`)
             // and a member after `.`.

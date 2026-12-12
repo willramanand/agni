@@ -8168,6 +8168,30 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertEqual(self.recheck(client,main,fixed,2),[])
                 self.assertEqual(client.stop(),0)
 
+    def test_is1_stub_qualifies_foreign_types_before_generic_substitution(self):
+        self.write('helper.cx','module helper; pub struct V { pub x:i32; } '
+                   'pub interface Draw<T> { fn draw(self: &Self, v: V, local: T); }\n')
+        for imports,bound,spelling in [
+                ('import helper as h;', 'h::Draw', 'h::V'),
+                ('import helper::Draw as Paint; import helper::V as Foreign;', 'Paint', 'Foreign'),
+                ('import helper::Draw as Paint;', 'Paint', None)]:
+            with self.subTest(imports=imports):
+                text=('module main; '+imports+' struct V { pub y:i32; } '
+                      'struct Pad impl '+bound+'<V> { n:u8; } fn main() {}\n')
+                main=self.write('main.cx',text)
+                client=self.client()
+                client.open(main,text)
+                self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
+                got=self.actions(client,main,text)
+                if spelling:
+                    fixed=self.applied(text,got['Add `fn Pad.draw` stub'][0])
+                    self.assertIn('fn Pad.draw(self: &Pad, v: '+spelling+', local: V)',fixed)
+                    self.assertEqual(self.recheck(client,main,fixed,2),[])
+                else:
+                    # The only visible V belongs to the caller.
+                    self.assertNotIn('Add `fn Pad.draw` stub',got)
+                self.assertEqual(client.stop(),0)
+
     def test_is1_missing_requirement_quick_fix_on_statement(self):
         # c-debt-batch6 (IS1 C3 row): a statement `u32 impl Hash;` missing a method gets the
         # same stub (old: its message has no "define `fn ..`" hint -> no action), placed after
