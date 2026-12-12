@@ -1,5 +1,7 @@
 # Linux vendor staging
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The Linux test suite needs `vendor-stage` beside `cruxc`. A normal run of
 `bash scripts/build-linux.sh Release` builds the compiler, fetches missing pinned sources,
 stages the libraries and runs CTest. Fuzz builds and `--skip-tests` skip staging.

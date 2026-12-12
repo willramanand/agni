@@ -1,5 +1,7 @@
 # Linear parameters in generic bodies
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 Section 9 requires a generic body that accepts a linear argument to consume it

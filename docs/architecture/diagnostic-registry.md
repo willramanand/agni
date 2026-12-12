@@ -1,5 +1,7 @@
 # Diagnostic registry
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The compiler uses diagnostic codes in source, editor actions and user documentation.
 A code can appear in two manual rows, have no explanation, or mean several unrelated
 things. A reference to an internal planning note leaves the reader with no action to take.

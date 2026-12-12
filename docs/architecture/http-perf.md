@@ -1,6 +1,9 @@
 # std::http server perf: match / beat hyper + Go net/http (design, 2026-12-04)
 
-Status: design, not started. Read-only analysis of `main` @ 875b352da + branches `fix/http-security`
+> Status — historical. Reviewed at `89336185a`.
+> This record includes the initial design and later measurements.
+
+The initial design drew on a read-only analysis of `main` @ 875b352da + branches `fix/http-security`
 (e74e1cfcc: review doc only; worktree has `tests/std_os/http/h3_limits.cx` in progress) and
 `bench/http-compare` (121e157dc: `benchmarks/http/{crux,rust,go,loadgen,run.py}`). Paths: `http/` =
 `stdlib/std/http/`, `net/` = `stdlib/std/net/`, `task/` = `stdlib/std/task/`. Builds on

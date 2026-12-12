@@ -1,5 +1,7 @@
 # L6.3 standard library documentation gate
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 The generated entry imports POSIX sockets alongside Winsock on Windows. Their C signatures disagree. On a Linux target, the compiler reaches the documentation checks and reports 943 missing public contracts and 37 invalid failure tags. Eleven of those tags belong to interface methods whose signatures the documentation checker ignores.

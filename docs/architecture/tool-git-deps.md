@@ -1,7 +1,9 @@
 # G0.1 Versioned Git Dependencies (`tool-git-deps`)
 
-> **Status**: Architecture & implementation specification for `cairn` toolchain G0.1 (CPM-style versioned git dependencies).
-> Extends RF2.c PK.1 (`src/git_source.{hpp,cpp}`, `src/project.{hpp,cpp}`, `src/project_main.cpp`) and supersedes draft notes in [git-deps-versioned.md](file:///C:/repos/cairn/.claude/worktrees/g11-context/docs/architecture/git-deps-versioned.md).
+> Status — implemented. Reviewed at `89336185a`.
+
+> Architecture and implementation specification for `cairn` toolchain G0.1 (CPM-style versioned git dependencies).
+> Extends RF2.c PK.1 (`src/git_source.{hpp,cpp}`, `src/project.{hpp,cpp}`, `src/project_main.cpp`) and supersedes draft notes in [git-deps-versioned.md](git-deps-versioned.md).
 
 ---
 
@@ -11,7 +13,7 @@ G0.1 builds on the existing `cairn` git-dependency subsystem (`src/git_source.cp
 
 | Area | Pre-existing Baseline | Phase B Additions & Hardening |
 |---|---|---|
-| Manifest & binary naming | Dual-brand: prefers `clynx.toml` / `clynx.lock` / `.clynx`, accepts legacy `crux.toml` / `crux.lock` / `.crux` (`manifest_in`, `lock_path`, `invoked_brand_cli`). | Rewrite [docs/manual/10-modules.md](file:///C:/repos/cairn/.claude/worktrees/g11-context/docs/manual/10-modules.md) §Packages around `clynx` / `clynx.toml` / `clynx.lock` (noting legacy `crux` compatibility). |
+| Manifest & binary naming | Dual-brand: prefers `clynx.toml` / `clynx.lock` / `.clynx`, accepts legacy `crux.toml` / `crux.lock` / `.crux` (`manifest_in`, `lock_path`, `invoked_brand_cli`). | Rewrite [docs/manual/10-modules.md](../manual/10-modules.md) §Packages around `clynx` / `clynx.toml` / `clynx.lock` (noting legacy `crux` compatibility). |
 | Ref & SemVer selectors | `rev` (`40/64-hex` + `7..63-hex`), `tag`, `branch`, `version` (`^`, `~`, `>=`, `<=`, `>`, `<`, `=`, exact, `,` AND, `*`, pre-release), mutual exclusivity. | Deterministic short-rev disambiguation (`--disambiguate=<prefix>` + `cat-file -t`) with explicit ambiguous-prefix diagnostics; deterministic `subdir`-basename tag-prefix matching. |
 | Monorepo selection | `subdir` + bounded `package` discovery (workspace `members` or nested manifests), `contained()` confinement. | `subdir` basename (`packages/weft` -> `weft`) prefix priority with clean fallback to bare SemVer tags. |
 | Lock & update semantics | `format_version = 3`, plain-build lock reuse, `--locked` moved-tag check, `update [alias]` moved-tag warning, `--offline`, graph-wide SemVer intersection & `PKG0001` conflict diagnostic naming both requirers. | Explicit annotated-tag peeling verification (`refs/tags/<t>^{}` + `<rev>^{commit}`), verified against annotated tags on bare repos. |

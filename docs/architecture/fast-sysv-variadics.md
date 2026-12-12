@@ -1,5 +1,7 @@
 # Variadic calls in the x86-64 Linux backend
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The fast backend used to send an entire code generation unit to LLVM when it encountered a
 variadic call. A cold Linux build of the standard library exercises this path even for integer-only
 calls such as `fcntl`. The phase 6A regression requires a build with no LLVM units.

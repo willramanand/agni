@@ -1,6 +1,8 @@
 # Data formats: json / toml / xml / csv as peers (G2.7)
 
-Status: design. Roadmap: `clynx-packages:ROADMAP.md` G2.7 (decisions fixed, user-approved). Slot: after G0.10,
+> Status — accepted. Reviewed at `89336185a`.
+
+Roadmap: `clynx-packages:ROADMAP.md` G2.7 (decisions fixed, user-approved). Slot: after G0.10,
 before warp/loom grow more format users. Caps: doc ≤ ~400 lines; ≤ 10 steps per phase → phase a (10) + phase b.
 Open calls in §12: lead accepted all defaults (2026-12-11).
 

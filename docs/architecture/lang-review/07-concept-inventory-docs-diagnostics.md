@@ -1,5 +1,7 @@
 # 07 — Concept inventory, diagnostics, docs (lang review 2026-12-11)
 
+> Status — historical. Reviewed at `89336185a`.
+
 Scope: user prompt §3 (concept inventory), §15 (diagnostics + LSP), §16 (docs / capabilities / naming / std doc
 test). Base: cairn `16a3fbaf5`; probes with prebuilt `build-release/clynxc.exe` (Dec 10 22:51) + `clynx.exe`
 (Dec 8; project tool, older; used only for `capabilities` / `explain`). Probes: `C:/repos/tmp/lang-review/inventory/`

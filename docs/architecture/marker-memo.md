@@ -1,5 +1,7 @@
 # Structural marker checks on shared type graphs
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Checking `Share` on a chain of 24 structs, each owning two optional children
 of the previous type, visited the leaf over sixteen million times. Removing
 a type from the recursion guard on return made the second field repeat the

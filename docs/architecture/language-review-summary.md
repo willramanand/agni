@@ -1,5 +1,7 @@
 # Clynx language review: final report
 
+> Status — historical. Reviewed at `89336185a`.
+
 Review of cairn `16a3fbaf5`, 2026-12-11, updated after user decisions on 2026-12-12.
 Digest of [language-simplicity-audit.md](language-simplicity-audit.md) and its
 appendices; design detail in [language-simplification-design.md](language-simplification-design.md); order in

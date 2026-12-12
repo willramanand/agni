@@ -1,5 +1,7 @@
 # Checking results from local tasks
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 A fallible local task stores its result in a private optional output. The compiler

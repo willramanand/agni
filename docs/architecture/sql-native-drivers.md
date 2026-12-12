@@ -1,6 +1,9 @@
 # Native wire drivers for std::sql: PostgreSQL -> MySQL -> SQL Server (TDS)
 
-Status: plan 2026-12-05. Precondition: `feat/odbc-proof` merged (all `file:line` below = that branch).
+> Status — accepted. Reviewed at `89336185a`.
+> The implementation notes distinguish shipped drivers from follow-up work.
+
+Initial plan dated 2026-12-05. Precondition: `feat/odbc-proof` merged (all `file:line` below = that branch).
 Background: `sql-design-review.md` (R11 native PG, R13 link cost), `odbc-proof.md`, `sql-perf.md`.
 Rules assumed (no project CLAUDE.md): <= 8 steps / phase, velocity step gates (build + touched tests +
 1 test / feature), security review at each listed point, `[S]` = fully specified (cheap builder), `[O]` = judgement.

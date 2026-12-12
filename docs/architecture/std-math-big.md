@@ -1,5 +1,7 @@
 # std::math::big Design (G1.4)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: `stdlib/std/math/big.cx` facade and leaves `stdlib/std/math/big/{error,uint,int}.cx`.
 Follows Clynx stdlib idioms (`fails`/`try`, `ArrayList<u64>` owned limb storage with `clone()`,
 `<ref T: Text>` parameters, `std::io::Write` streaming, `ops::{Eq, Order, Add, Sub, Mul, Div, Rem,

@@ -1,6 +1,8 @@
 # Feature inventory
 
-Status — implemented. Both capability commands publish schema 2.0. Their
+> Status — implemented. Reviewed at `89336185a`.
+
+Both capability commands publish schema 2.0. Their
 source is [features.toml](../../features.toml). The language specification
 defines the language. The inventory describes what the toolchain can do.
 

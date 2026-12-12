@@ -1,5 +1,7 @@
 # Linux push checks
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The Linux release build has broken on changes that passed the Windows checks.
 On each branch push, run the Release build from G12 and the Fast CTest selection
 from G2 in two Ubuntu 24.04 x64 jobs. The older patch is the documented Linux

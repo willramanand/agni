@@ -1,5 +1,7 @@
 # Expression results in closures
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Decision
 
 LD-032 makes a closure's signature local to the literal and its immediate

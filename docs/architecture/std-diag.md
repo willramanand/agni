@@ -1,6 +1,8 @@
 # `std::diag` Design (G1.5)
 
-Status: design + implementation target (`stdlib/std/diag.cx` and `stdlib/std/diag/{value,metric,trace,listener}.cx`).
+> Status — implemented. Reviewed at `89336185a`.
+
+The implementation lives in `stdlib/std/diag.cx` and `stdlib/std/diag/{value,metric,trace,listener}.cx`.
 Model: `.NET System.Diagnostics` (`Meter` / instruments / `MeterListener`, `ActivitySource` / `Activity` / `ActivityListener`) adapted to Clynx idioms (`fails`/`try`, RAII `drop fn`, `ref struct` borrows, explicit `&SpanContext?` propagation without thread-locals, `Share + Transfer` concurrency, and pay-for-what-you-use module layering).
 
 ---

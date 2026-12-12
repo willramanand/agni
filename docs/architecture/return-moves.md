@@ -1,5 +1,7 @@
 # Implicit moves on return
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Returning a named owner used to require a different spelling from returning a
 fresh value. Both transfer ownership to the caller. A return now supplies the
 move for a noncopyable local, parameter or field rooted in an owned binding.

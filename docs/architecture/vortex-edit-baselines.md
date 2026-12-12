@@ -1,5 +1,7 @@
 # Synthetic Vortex edit baselines (L4.1)
 
+> Status — historical. Reviewed at `89336185a`.
+
 On 2026-12-12 both edit profiles still did about 98% of the cold
 borrow work. The daemon served every request but never reused a checked
 program on either measured edit. The default development profile had the

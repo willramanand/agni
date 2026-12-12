@@ -1,5 +1,7 @@
 # Linear values in cancellable frames
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Dropping an operation before its first poll or while a child is pending can end
 an owned linear value without executing the code that would consume it.
 Generators have the same problem before the first call to `next` and after

@@ -1,5 +1,7 @@
 # Async operation handoff
 
+> Status — implemented. Reviewed at `89336185a`.
+
 An unpolled operation owns every argument, including values the body has yet
 to read. The checker used to expose only borrowed parameters to marker checks.
 That allowed an operation holding a clone of a non-atomic Shared handle to

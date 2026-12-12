@@ -1,5 +1,8 @@
 # Structured diagnostics for the compiler and editor
 
+> Status — proposed. Reviewed at `89336185a`.
+> The implemented slices are identified below.
+
 This is the proposed L3.3 design for [D7.2](language-simplification-design.md).
 It preserves the verdict of each check. A reader should be able to tell what
 they tried, which rule applies, where a restriction began and how to proceed.

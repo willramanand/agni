@@ -1,5 +1,7 @@
 # std::encoding::csv Design (G2.1)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: `stdlib/std/encoding/csv.cx` and facade re-exports in `stdlib/std/encoding.cx`.
 Follows `std::encoding` and `std::json::typed` idioms (`fails`/`try`, `ref struct` borrows,
 `<ref T: Text>` parameters, `std::io::{Read, Write}` streaming, `Eq` + `fmt::Describe` errors,

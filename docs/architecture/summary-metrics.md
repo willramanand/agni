@@ -1,5 +1,7 @@
 # Why a module summary misses
 
+> Status — implemented. Reviewed at `89336185a`.
+
 A module summary lets the compiler skip checks for plain function bodies.
 Looking up the previous summary and deciding whether to write the next one
 are separate decisions. An edit can miss the previous summary and still

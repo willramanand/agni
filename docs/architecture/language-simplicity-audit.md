@@ -1,5 +1,7 @@
 # Clynx language simplicity audit (current state)
 
+> Status — historical. Reviewed at `89336185a`.
+
 This audit describes cairn `16a3fbaf5` on 2026-12-11. All source line numbers and frontend counts refer to that
 revision. The [ledger](language-decision-ledger.md) records decisions from 2026-12-12 separately from these
 observations. Those decisions include the experimental status of generators, the scope of std and the conditions

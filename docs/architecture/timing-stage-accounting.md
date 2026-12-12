@@ -1,5 +1,7 @@
 # Build stage accounting
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The cold Linux sink-check build of a two-module program reported 37.21 ms elapsed and
 40.94 ms of top-level work. Summing the top-level stages should leave a nonnegative
 unmeasured interval, regardless of the cost of LLVM initialization.

@@ -1,6 +1,8 @@
 # L1.1 — One build identity for the compiler and project tool
 
-**Status** — The input collector, executable marker, no-op context and daemon protocol are
+> Status — implemented. Reviewed at `89336185a`.
+
+The input collector, executable marker, no-op context and daemon protocol are
 implemented. The [Windows timing follow-up](#windows-timing-follow-up) covers clean,
 edited and unchanged builds. No language changes.
 This replaces the two-stage proposal in [the performance audit, §5](lang-review/06-build-perf-architecture.md).

@@ -1,5 +1,7 @@
 # 02 — Callables, cleanup, errors (lang review, cairn 16a3fbaf5)
 
+> Status — historical. Reviewed at `89336185a`.
+
 Scope: user prompt §6 (callables), §8 (cleanup), §11 (errors). Breaking changes allowed (lead directive 2026-12-11):
 migration = work item, never a reason to keep a worse design.
 

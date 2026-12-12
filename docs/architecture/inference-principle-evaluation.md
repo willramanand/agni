@@ -1,5 +1,7 @@
 # Where a move can be inferred
 
+> Status — historical. Reviewed at `89336185a`.
+
 This review applies [the proposed principle and criteria](language-simplification-design.md#0-principles)
 to two ownership decisions for L6.7 and LD-007. It leaves the specification unchanged.
 Keep [LD-031 as revised](language-decision-ledger.md#additional-user-decisions-on-2026-12-12).

@@ -1,5 +1,8 @@
 # Clynx language simplification roadmap
 
+> Status — accepted. Reviewed at `89336185a`.
+> Each row records its own progress.
+
 Plan of 2026-12-11, updated on 2026-12-12. It combines the L section of `clynx-packages/ROADMAP.md` with tasks proposed
 by the eight investigator notes (A1–A8 = `lang-review/01..08-*.md`). The lead copies accepted rows into the master
 roadmap; this file is the detailed task source. Design: [language-simplification-design.md](language-simplification-design.md)

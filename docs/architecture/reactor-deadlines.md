@@ -1,5 +1,7 @@
 # Reactor deadlines (L10.11a)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 Each pending deadline consumes an OS timer and a raw handle registration. On Windows

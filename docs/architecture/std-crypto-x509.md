@@ -1,5 +1,7 @@
 # std::crypto::x509 Design (G3.1)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: `stdlib/std/crypto/x509.cx` facade and leaves `stdlib/std/crypto/x509/{error,sys,system_roots,cert,verify,csr,generate}.cx`, plus missing `X509` / `X509_STORE` / `X509_REQ` / `ASN1_TIME` / `GENERAL_NAME` bindings in `third_party/vendor/aws-lc/bind.toml` (`stdlib/std/sys/vendor/awslc.cx`).
 Follows Clynx stdlib idioms (`fails`/`try`, RAII `drop fn` guards, `ref struct` borrows, `<ref T: Text>` parameters, `eq`/`describe` errors, reuse of `std::encoding::pem`, `std::net::addr::IpAddr`, `std::time::{Duration, SystemTime}`, and strict pay-for-what-you-use linkage).
 

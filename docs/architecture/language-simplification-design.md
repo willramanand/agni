@@ -1,5 +1,8 @@
 # Clynx language simplification: target design
 
+> Status — proposed. Reviewed at `89336185a`.
+> The [decision ledger](language-decision-ledger.md) identifies the accepted parts.
+
 Design review of 2026-12-11, updated after user decisions on 2026-12-12. The ledger records the scope of
 approval. Other details remain proposals. This document does not change the specification.
 Audit (current state + evidence): [language-simplicity-audit.md](language-simplicity-audit.md). Capability model:

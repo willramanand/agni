@@ -1,5 +1,8 @@
 # Versioned & CPM-Style Git Dependencies (G0.1)
 
+> Status — superseded. Reviewed at `89336185a`.
+> See the [revised toolchain design](tool-git-deps.md).
+
 Extends RF2.c PK.1 (`git_source.{hpp,cpp}`, `project.{hpp,cpp}`, `project_main.cpp`).
 Today, git dependencies support only `{ git = URL, rev = <full 40/64-hex> }`. G0.1 adds human
 selectors (`tag`, `branch`, short `rev`, semver `version`), monorepo member selection (`subdir`,

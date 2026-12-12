@@ -1,5 +1,8 @@
 # Structural capabilities and sealed std trust
 
+> Status — proposed. Reviewed at `89336185a`.
+> The ledger records which changes have been approved.
+
 Proposed design of 2026-12-11, updated 2026-12-12. Soundness fixes take priority. LD-017 authorizes a
 borrowed-generics prototype subject to the unsafe storage audit, proof of loan containment and a 5% ceiling on
 additional borrow work. LD-041 approves opt-in public Copy and Plain promises. The capability model and

@@ -1,5 +1,7 @@
 # Reproducible Windows debug links
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 The generated 10k project builds the same 21 objects at different job counts. The Windows executable

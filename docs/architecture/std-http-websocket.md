@@ -1,5 +1,7 @@
 # std::http::websocket Design (G3.2)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: pure-Clynx RFC 6455 (HTTP/1.1 Upgrade) + RFC 8441 (HTTP/2 Extended CONNECT) WebSocket client & server (`stdlib/std/http/websocket.cx` facade + `stdlib/std/http/websocket/*.cx`), integrated with `std::http::{message, parser, server, h2, router}` and `std::net::{tcp, tls}` via an erased `&mut UpgradeStream` interface. Zero C++ runtime edits; minimal `nghttp2.cx` additions use symbols already compiled into vendored `nghttp2 1.66.0`. Handshake/masking primitives reuse `std::crypto::legacy::sha1`, `std::encoding::base64`, and `std::random::os`.
 
 ---

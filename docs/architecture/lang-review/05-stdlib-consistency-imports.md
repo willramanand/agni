@@ -1,5 +1,7 @@
 # 05 — Std API consistency, import cost, std boundary
 
+> Status — historical. Reviewed at `89336185a`.
+
 Investigator area: `C:/repos/tmp/lang-review/stdlib/`. cairn main = 16a3fbaf5 (read-only). Compiler =
 `C:/repos/cairn/build-release/clynxc.exe` (0.4.1-prototype, LLVM 23.1.1). Host = Windows 11 Pro 10.0.26300.
 User directive: breaking changes allowed → migration = work item, never reason to keep worse design.

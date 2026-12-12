@@ -1,6 +1,9 @@
 # Cross-package inlining (G0.3)
 
-Status: design, 2026-12-08. Owner: cairn. Feeds: sql-split §13 (drivers leave std).
+> Status — accepted. Reviewed at `89336185a`.
+> The measurements and remaining experiments are recorded below.
+
+Initial design dated 2026-12-08. Owner: cairn. Feeds: sql-split §13 (drivers leave std).
 Evidence dir (kept): `C:/repos/tmp/g03/` (bench src, exes, disasm).
 
 ## 1. Problem

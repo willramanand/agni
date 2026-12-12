@@ -1,5 +1,7 @@
 # Dynamic-library interop gaps (CI.3)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Follows CI.2 (`project-link-inputs.md`). Four gaps a program hits when it loads a C library at
 run time through `std::dylib` instead of linking it: the function table is written by hand, a
 table field cannot be called in place, a version handshake is hand-rolled, and a missing

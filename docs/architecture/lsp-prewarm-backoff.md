@@ -1,5 +1,7 @@
 # Completion prewarm and workspace backoff
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The editor holds a due workspace build while a cancelled completion prewarm waits
 to retry. A request for another document must interrupt that prewarm. A prewarm
 that finishes first leaves a usable probe base and gives the server no reason

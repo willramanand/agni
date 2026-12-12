@@ -1,5 +1,7 @@
 # Generic instance identity (L3.4)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 A method that assumes `V: Copy` can share the spelling `Box2<V>` with a
 method that makes no such assumption. Sharing their checked field types
 makes ownership checking depend on declaration order. A bad copy can

@@ -1,5 +1,7 @@
 # std::net::smtp Design (G3.4)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: pure-Clynx SMTP client (`RFC 5321`, `RFC 3207` STARTTLS, `RFC 4954` AUTH, `RFC 6152` 8BITMIME, `RFC 6531` SMTPUTF8, `RFC 1870` SIZE) and RFC 5322 / 2045–2047 MIME message builder (`stdlib/std/net/smtp.cx` facade + `stdlib/std/net/smtp/*.cx`). Zero C++ compiler or runtime edits (`src/modules.cpp` untouched). Follows Clynx stdlib idioms (`fails`/`try`, `&Context` first non-self parameter per Rule R-ctx, `std::net::{tcp, tls}`, `std::time::{Duration, SystemTime}` (with pure-integer UTC civil-calendar formatting so MIME links zero timezone/`tzdb`/`std::fs` overhead), `std::memory::cleansing::secure_zero`, `std::encoding::base64`, `std::crypto::legacy::Md5`, `std::random::os::OsRng`, `fmt::Describe`, `ops::Eq`).
 
 ---

@@ -1,5 +1,7 @@
 # Async v2 (G5.A): structured tasks, ambient cancel, async cleanup, pinned frames, reactor timers
 
+> Status — accepted. Reviewed at `89336185a`.
+
 Owner: G5.A (`clynx-packages/ROADMAP.md` "G5 — std: async serving"). Successor to R9 v1 (design removed in
 `76cfb9886` docs consolidation; its calls D1057-D1091 stay valid unless a call below replaces them).
 Main consumer: G5.1 std http server (one async-native server, per-core shards, one `LocalExecutor` per shard; own

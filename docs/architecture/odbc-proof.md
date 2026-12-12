@@ -1,5 +1,7 @@
 # ODBC backend: prototype -> proven
 
+> Status — historical. Reviewed at `89336185a`.
+
 ## Problem
 
 `std::sql` shipped an ODBC backend (`stdlib/std/sql/odbc.cx`) tested only against LocalDB through

@@ -1,5 +1,7 @@
 # TDS mock server framing
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The loopback servers read TLS handshake messages inside TDS PRELOGIN packets.
 After the last packet, the next bytes on the same TCP connection belong to
 the TLS stream. A single TCP read can return both. The old mock reader put

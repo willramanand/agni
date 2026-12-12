@@ -1,5 +1,8 @@
 # A7 diagnostic replay
 
+> Status — implemented. Reviewed at `89336185a`.
+> This describes the replay suite. The recorded failures are baseline results.
+
 The [original audit](lang-review/07-concept-inventory-docs-diagnostics.md)
 scored 16 programs at `16a3fbaf5`. This replay uses the same
 [sources](../../tests/fixtures/diagnostics_a7) as the baseline at `75b0215f4`.

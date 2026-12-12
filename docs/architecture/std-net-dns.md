@@ -1,5 +1,7 @@
 # std::net::dns Design (G3.3)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: pure-Clynx cancellable DNS wire resolver (`stdlib/std/net/dns.cx` facade + `stdlib/std/net/dns/{error,wire,hosts,config,resolver}.cx`), replacing blocking `getaddrinfo` usage for cancellable lookups with `Context`-bounded UDP/TCP resolution. Zero C++ compiler or runtime changes (`src/modules.cpp` untouched). Follows Clynx stdlib idioms (`fails`/`try`, `&Context` first non-self parameter per Rule R-ctx, `<ref T: Text>`, `std::net::{udp, tcp, wait, addr}`, `std::random::os`, `fmt::Describe`, `ops::Eq`, strict pay-for-what-you-use linkage).
 
 ---

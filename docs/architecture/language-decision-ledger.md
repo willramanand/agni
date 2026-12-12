@@ -1,5 +1,8 @@
 # Language decision ledger
 
+> Status — accepted. Reviewed at `89336185a`.
+> Implementation progress is tracked in the [roadmap](language-simplification-roadmap.md).
+
 Review date 2026-12-11. This ledger records the review of cairn `16a3fbaf5`. It does not change the language.
 The dated sections record exactly what the user approved. The [matrix](language-decision-matrix.md) compares alternatives.
 The [design](language-simplification-design.md) describes proposed behavior, and the

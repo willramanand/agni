@@ -1,5 +1,7 @@
 # Method calls on imported constants
 
+> Status — implemented. Reviewed at `89336185a`.
+
 An item import binds the same constant as a qualified path. A call such as
 `REACH.ceil()` should resolve the same way as `scale::REACH.ceil()`, even
 when an alias or a public re-export changes the local spelling.

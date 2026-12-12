@@ -1,5 +1,7 @@
 # Testing claims about supported language features
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The manual describes what the compiler accepts now. The specification also
 records plans. A future feature needs a clear status so readers can tell
 which examples they can use today.

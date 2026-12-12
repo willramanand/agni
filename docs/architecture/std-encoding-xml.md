@@ -1,5 +1,7 @@
 # std::encoding::xml Design (G2.2)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: `stdlib/std/encoding/xml.cx`, submodules under `stdlib/std/encoding/xml/`, and facade
 re-exports in `stdlib/std/encoding.cx`.
 Follows `std::encoding::{csv,toml,escape}` and `std::json::reader` idioms (`fails`/`try`,

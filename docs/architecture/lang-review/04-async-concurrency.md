@@ -1,5 +1,7 @@
 # 04 — Async + concurrency review
 
+> Status — historical. Reviewed at `89336185a`.
+
 Scope: async fn / await / `task::Operation` model, executors, reactors, cancellation, `std::context`, cleanup,
 frame stability (E0209, D1058/D1088, draft D1127 pinning), structured concurrency, threads, Transfer/Share of
 operations. Base: cairn main `16a3fbaf5`; prebuilt `build-release/clynxc.exe` (Dec 10, close to main). Async v2

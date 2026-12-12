@@ -1,5 +1,7 @@
 # 03 — Capabilities, compiler knowledge of std, trusted contracts
 
+> Status — historical. Reviewed at `89336185a`.
+
 Scope (user prompt §7, §9): structural capabilities (Copy, Transfer, Share, Plain, ReloadSafe, borrowed-ness,
 destruction, linear, layout; proposed Owned / NoDrop / Zeroable / Unpin / Sized); where each is computed and
 duplicated; unified memoized model; audit of every place compiler knows std (A/B/C/D); trusted contracts +

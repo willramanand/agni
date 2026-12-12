@@ -1,5 +1,8 @@
 # std::http design review (2026-12-04)
 
+> Status — historical. Reviewed at `89336185a`.
+> The findings describe the original review snapshot.
+
 Scope: `stdlib/std/http.cx` + `stdlib/std/http/{types,message,parser,router,controller,h2,h3,qpack}.cx`,
 vendored `std::sys::vendor::{llhttp,nghttp2}`, tests in `tests/test_compiler.py`. Read-only review; every
 claim cites file:line (paths relative to repo root, `http/` = `stdlib/std/http/`).

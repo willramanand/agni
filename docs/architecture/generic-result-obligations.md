@@ -1,5 +1,7 @@
 # Result obligations in generic bodies
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 Section 9 requires every result to be handled, propagated, returned or

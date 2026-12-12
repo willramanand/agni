@@ -1,5 +1,7 @@
 # std::encoding::toml Design (G2.3)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: `stdlib/std/encoding/toml.cx`, submodules under `stdlib/std/encoding/toml/`, and facade
 re-exports in `stdlib/std/encoding.cx`.
 Follows `std::encoding::{csv,base32}` and `std::json::typed` idioms (`fails`/`try`, `ref struct`

@@ -1,5 +1,7 @@
 # std::archive, std::hash::crc32, and Raw Deflate Design (G2.5)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: `stdlib/std/hash.cx` (`crc32` / `Crc32`), `stdlib/std/compress/gzip.cx` (`raw_deflate_*`),
 `stdlib/std/archive.cx` facade, and `stdlib/std/archive/{error,path,tar,zip}.cx`.
 Follows Clynx stdlib idioms (`fails`/`try`, `ref struct` borrows, `<ref T: Text>` / `<ref P: PathLike>`

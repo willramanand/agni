@@ -1,5 +1,8 @@
 # Shared reborrows in loops
 
+> Status — implemented. Reviewed at `89336185a`.
+> This describes the regression cases and their measured outcomes.
+
 The L3.3 fast target covers two generated programs that the reference model
 accepts. Each repeats `r = &*r` on a shared reference in a loop. The checker
 now accepts both.

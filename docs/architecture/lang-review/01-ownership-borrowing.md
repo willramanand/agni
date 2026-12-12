@@ -1,5 +1,7 @@
 # Lang review 01 — ownership + borrowing
 
+> Status — historical. Reviewed at `89336185a`.
+
 Scope: user prompt §4 (4.1 inferred borrowed aggregates, 4.2 `<ref T>`, 4.3 `from`), §5 (field-scoped receiver
 contracts), receiver-view frontend divergence (roadmap L1.2), compiler bugs L3.1 / L3.2 / L3.4.
 Base: cairn main 16a3fbaf5, prebuilt `C:/repos/cairn/build-release/clynxc.exe` (Dec 10; behaviour matched the

@@ -1,5 +1,7 @@
 # Compiler work counts
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Use `crux build --timings timings.json` to measure the work a request
 actually did. Each count below has a total, a `user_` field and a `std_`
 field in `counters`. The two fields always sum to the total. The exact

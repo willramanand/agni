@@ -1,6 +1,9 @@
 # G1.3 Design: `std::uuid` and `std::math::decimal`
 
-Status: design (2026-12-10). Scope: `stdlib/std/uuid.cx`, `stdlib/std/math/decimal.cx`,
+> Status — implemented. Reviewed at `89336185a`.
+> The initial design dates from 2026-12-10.
+
+Scope: `stdlib/std/uuid.cx`, `stdlib/std/math/decimal.cx`,
 `stdlib/std/random/os.cx` (`OsRng` / `try_fill`), and transition re-exports in
 `stdlib/std/sql/types.cx`.
 

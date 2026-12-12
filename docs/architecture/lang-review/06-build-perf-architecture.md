@@ -1,5 +1,7 @@
 # 06 — Build performance, incremental reuse, compiler architecture, build identity
 
+> Status — historical. Reviewed at `89336185a`.
+
 Investigator area: user prompt §13 (fast builds) + §14 (compiler architecture). Base: cairn `main` = 16a3fbaf5.
 Own Release build: worktree `C:/repos/cairn/.claude/worktrees/lr-perf` (`scripts/build.ps1 -Configuration Release
 -SkipTests`, clang 23 + Ninja, ok). Probes + raw JSON: `C:/repos/tmp/lang-review/buildperf/`.

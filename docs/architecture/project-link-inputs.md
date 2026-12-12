@@ -1,5 +1,7 @@
 # Project link inputs: a package's own prebuilt libraries (CI.2)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Extends R6a.8 (`[target.<alias>] libraries`, system names only, D988). User decision 2026-12-09:
 a project may link a library it builds or ships itself (a Rust `staticlib`, a C archive, a DLL's
 import library) instead of loading it at run time through `std::dylib`.

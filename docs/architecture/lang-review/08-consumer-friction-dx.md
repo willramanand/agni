@@ -1,5 +1,7 @@
 # 08 — Consumer friction + DX scenario corpus
 
+> Status — historical. Reviewed at `89336185a`.
+
 Investigator: consumers. Compiler: `C:/repos/cairn/build-release/clynxc.exe` (C++ frontend; self-hosted `compiler/`
 retired per L0.4 → never cited as consumer). Probes: `C:/repos/tmp/lang-review/consumers/`. User directive:
 breaking changes allowed → migration = work item, never reason to keep worse design.

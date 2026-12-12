@@ -1,5 +1,7 @@
 # Storage of generic callback results
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 A function can call a callback for its effects. A `void` result needs no

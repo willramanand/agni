@@ -1,5 +1,7 @@
 # Linux development build counters
 
+> Status — historical. Reviewed at `89336185a`.
+
 The previous Linux x86-64 entry in `benchmarks/perf-gate/expected.json` came from
 `74d769c9c`. It predates the fast backend and the checked std snapshot. The Windows
 entry already tracks both. The Linux gate still compares every counter exactly.

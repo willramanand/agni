@@ -1,5 +1,7 @@
 # std::encoding G2.4 Design: Base32, PEM, and HTML/XML Escape Primitives
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: `stdlib/std/encoding.cx` and leaves `stdlib/std/encoding/{base32,pem,escape}.cx`.
 Follows the existing `std::encoding::{base64,hex}` idioms (`fails`/`try`, `ref struct` borrows,
 `<ref T: Text>` string parameters, `SliceMut<u8>` buffer forms, `std::io::Write` streaming,

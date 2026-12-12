@@ -1,5 +1,7 @@
 # Fallible callable types
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 The grammar in section 20 permits `fails E` after the result type of a

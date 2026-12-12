@@ -1,5 +1,7 @@
 # std::term Design (G4.1)
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Scope: `stdlib/std/term.cx` facade and leaves `stdlib/std/term/{ansi,style,tty,sys_win32,sys_posix}.cx`.
 Follows Clynx stdlib idioms (`fails`/`try`, RAII `drop fn` guards, `ref struct` borrows, `<ref T: Text>`
 string parameters, `std::io::Write` zero-alloc streaming, `Eq` + `fmt::Describe`, and pay-for-what-you-use

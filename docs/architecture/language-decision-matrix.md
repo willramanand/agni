@@ -1,5 +1,7 @@
 # Language decision matrix
 
+> Status — proposed. Reviewed at `89336185a`.
+
 Updated 2026-12-12. Only the dated decisions in the [ledger](language-decision-ledger.md) are settled. The user
 prioritized soundness, narrow shared reborrows, returns of owned bindings and fields, contextual closure types, package-local
 receiver inference with explicit external contracts, and effect replay with clean and warm parity. Related

@@ -1,5 +1,7 @@
 # Object validation counters
 
+> Status — implemented. Reviewed at `89336185a`.
+
 `crux build --timings timings.json` and `cruxc build --timings timings.json` report
 the following fields in `counters`. Add `--explain-cache` to see the same three
 values on standard error.

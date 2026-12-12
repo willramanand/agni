@@ -1,5 +1,7 @@
 # Calls through shared interface references
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Iterating over a `Slice<&Shape>` yields a shared reference to each interface
 reference. A call `x.area()` on that element should behave as `(*x).area()`.
 In scenario s07 the explicit form succeeds, but the shorter form produces

@@ -1,5 +1,8 @@
 # std::sql design review (2026-12-04)
 
+> Status — historical. Reviewed at `89336185a`.
+> The findings describe the original review snapshot.
+
 Scope: `stdlib/std/sql.cx` + `stdlib/std/sql/{error,value,sqlite,odbc,conn,table,pool}.cx`, vendored
 `stdlib/std/sys/vendor/sqlite.cx`, `third_party/vendor/sqlite/recipe.toml`, tests in `tests/test_compiler.py`
 (`test_std_sql_*`, ~49112-49800). Read-only review; no code changed. Paths below relative to `stdlib/std/sql/`

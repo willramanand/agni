@@ -1,5 +1,7 @@
 # Lowering a match with no continuing arm
 
+> Status — implemented. Reviewed at `89336185a`.
+
 The checker sets `Expr::terminates` when every arm exits. The integer, struct and
 enum match emitters then finish the current block and produce no joined value.
 That is enough for a statement or a direct return. In a larger expression, the

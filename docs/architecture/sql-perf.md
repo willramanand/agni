@@ -1,5 +1,8 @@
 # std::sql perf: match / beat rusqlite (design, 2026-12-04)
 
+> Status — historical. Reviewed at `89336185a`.
+> The benchmark results apply to the configurations recorded below.
+
 Scope: SQLite backend hot paths of `std::sql` (row read, decode, bind, stmt cache, mutex, pool, vendored
 SQLite build). ODBC only where shared types change (`Row`, `SqlDecode`). Read-only investigation; no code
 changed. Inputs: `sql-design-review.md` (B3, M11, m5, m6, m16, R2, R10), `benchmarks/sql/` twins.

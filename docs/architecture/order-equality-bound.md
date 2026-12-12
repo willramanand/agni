@@ -1,5 +1,7 @@
 # Equality in an ordering bound
 
+> Status — implemented. Reviewed at `89336185a`.
+
 Section 11 requires a type with `std::ops::Order` to implement equality
 with itself. A generic function can rely on that requirement even when the
 caller spells only `T: ops::Order`. Scenario s06 previously failed with E0102

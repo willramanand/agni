@@ -1,5 +1,7 @@
 # Standard library declaration provenance
 
+> Status — implemented. Reviewed at `89336185a`.
+
 ## Problem
 
 A local source file could declare `module std::memory::core;` and introduce its

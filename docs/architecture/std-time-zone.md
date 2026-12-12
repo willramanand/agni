@@ -1,6 +1,9 @@
 # G1.2 + V8 + V30 Design: `std::time::{clock, civil, zone}`
 
-Status: design (2026-12-10). Scope: `stdlib/std/time/clock.cx`, `stdlib/std/time/civil.cx`,
+> Status — implemented. Reviewed at `89336185a`.
+> The initial design dates from 2026-12-10.
+
+Scope: `stdlib/std/time/clock.cx`, `stdlib/std/time/civil.cx`,
 `stdlib/std/time/zone.cx`, `stdlib/std/time/zone/{tzif,tzdb,tzdb_data,zoned}.cx`,
 `stdlib/std/time/instant.cx`, `stdlib/std/time/system.cx`, `stdlib/std/time.cx`, and
 `scripts/gen_tzdata.py`.
