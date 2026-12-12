@@ -3,6 +3,7 @@
 Checks every .md file outside docs/archive/ (archived docs are exempt):
   - relative Markdown links  [text](path#anchor)  -> path exists relative to the file
   - backticked repo paths    `docs/...`            -> path exists relative to the repo root
+  - architecture documents show a status and the revision used for the review
 Anchors are not checked. Paths with placeholders (<, *, {, ..., NN) and links inside code spans are
 skipped. The roadmap can name future documents in backticks.
 
@@ -27,6 +28,18 @@ PLACEHOLDER = re.compile(r"[<>*{}]|\.\.\.|\bNN\b")
 CODE_SPAN = re.compile(r"`[^`]*`")
 # ROADMAP names design docs of future phases before they exist (D380): only its real links are checked.
 PLANNING_FILES = {"ROADMAP.md"}
+STATUS = re.compile(
+    r"> Status — (proposed|accepted|implemented|historical|superseded)\. Reviewed at `[a-f0-9]{7,40}`\."
+)
+
+
+def check_status(rel, lines):
+    if len(lines) < 3 or not lines[0].startswith("# ") or lines[1] or not STATUS.fullmatch(lines[2]):
+        return f"{rel}:3: expected architecture status and review revision after the title"
+    for number, line in enumerate(lines[3:], 4):
+        if re.match(r"^(?:> )?(?:\*\*)?Status(?:\*\*)?\s*[:—]", line):
+            return f"{rel}:{number}: conflicting architecture status"
+    return None
 
 
 def known_doc_names():
@@ -72,9 +85,16 @@ def main():
     for rel in md_files():
         with open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace") as handle:
             lines = strip_code_blocks(handle.read())
+        if rel.startswith("docs/architecture/"):
+            issue = check_status(rel, lines)
+            if issue:
+                dead.append(issue)
         base = os.path.dirname(os.path.join(ROOT, rel))
         for number, line in enumerate(lines, 1):
             for target in LINK.findall(CODE_SPAN.sub("", line)):
+                if re.match(r"^(?:file:|[A-Za-z]:[/\\])", target, re.I):
+                    dead.append(f"{rel}:{number}: machine-local link {target}")
+                    continue
                 if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("#"):
                     continue
                 path = target.split("#", 1)[0]

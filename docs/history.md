@@ -12,6 +12,15 @@ and [manual](manual/README.md). For a specific decision use the
 path after the revision in its link and run
 `git show b31ab6d2dc:<path>`.
 
+**Reading architecture documents**
+
+Architecture documents state their status and the revision used to check
+that status. Proposed designs can still change. Accepted plans record a
+decision and can have unfinished work. Implemented designs describe work
+present in the reviewed tree. Superseded drafts point to their successors.
+Historical reports preserve the original observations and measurements.
+Their evidence can refer to an earlier revision named in the report.
+
 ## 2026-11-19-p1c-cache-security
 
 [Review of cache identity and input manifests](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/audits/2026-11-19-p1c-cache-security.md#L1)

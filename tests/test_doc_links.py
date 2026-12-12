@@ -25,20 +25,41 @@ def run(root):
 def main():
     work = os.path.abspath(sys.argv[1])
     shutil.rmtree(work, ignore_errors=True)
-    write(os.path.join(work, "docs", "architecture", "real-doc.md"), "# Real\n")
+    record = os.path.join(work, "docs", "architecture", "real-doc.md")
+    header = "# Real\n\n> Status — proposed. Reviewed at `123456789`.\n"
+    write(record, header)
     write(os.path.join(work, "docs", "manual", "01-tour.md"), "# Tour\n")
     write(os.path.join(work, "ROADMAP.md"), "Planned: `future-doc.md`.\n")
     page = os.path.join(work, "docs", "architecture", "cite.md")
-    write(page, "See `real-doc.md` \"Steps\" and `01-tour.md:3`.\n")
+    write(page, header + "\nSee `real-doc.md` \"Steps\" and `01-tour.md:3`.\n")
     code, out = run(work)
     if code != 0:
         print("FAIL: real names reported dead:\n" + out)
         return 1
-    write(page, "See `real-doc.md` and `planted-dead.md` \"one copy\".\n")
+    write(page, header + "\nSee `real-doc.md` and `planted-dead.md` \"one copy\".\n")
     code, out = run(work)
     if code != 1 or "doc planted-dead.md" not in out or "real-doc.md" in out:
         print(f"FAIL: planted dead name not caught (exit {code}):\n" + out)
         return 1
+    write(page, header)
+    for state in ("implemented", "accepted", "superseded", "historical"):
+        write(record, header.replace("proposed", state))
+        code, out = run(work)
+        if code:
+            print(f"FAIL: valid status {state} rejected\n" + out)
+            return 1
+    for text, expected in [
+        ("# Missing\n", "expected architecture status"),
+        (header.replace("proposed", "maybe"), "expected architecture status"),
+        (header.replace("123456789", "main"), "review revision"),
+        (header + "\nStatus: design\n", "conflicting architecture status"),
+        (header + "\n[bad](file:///C:/old/README.md)\n", "machine-local link"),
+    ]:
+        write(record, text)
+        code, out = run(work)
+        if code != 1 or expected not in out:
+            print(f"FAIL: did not detect {expected}\n" + out)
+            return 1
     shutil.rmtree(work, ignore_errors=True)
     print("test_doc_links: ok")
     return 0
