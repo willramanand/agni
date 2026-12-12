@@ -106,6 +106,9 @@ inline constexpr Rule carried_origin{"E0902", "conservative", "borrow.carried-or
 inline constexpr Rule dereference_origin{"E0902", "conservative", "borrow.dereference-origin"};
 inline constexpr Rule place_origin{"E0902", "conservative", "borrow.place-origin"};
 inline constexpr Rule reference_liveness{"E0902", "conservative", "borrow.reference-liveness"};
+inline constexpr Rule task_group{"E0901", "unsupported", "async.task-group"};
+inline constexpr Rule module_reexport{"E0901", "unsupported", "import.module-reexport"};
+inline constexpr Rule nested_binding{"E0902", "conservative", "borrow.nested-binding"};
 
 // Keep the legacy wording for text and 1.1. Structured views describe the
 // limits of path and frame analysis without asserting a proven violation.

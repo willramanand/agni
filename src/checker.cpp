@@ -23223,8 +23223,15 @@ class Checker {
             // forms (`(&R)?`, `&R[2]`, `& &R`) stay E0902 (D745: two-level loans at the top).
             if (references_borrowing(st.type) && !(st.type.reference() && st.type.element &&
                                                    !references_borrowing(*st.type.element))) {
-                s.fail("E0902", "a reference to a ref struct can only be held at the top level",
-                       st.span);
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::nested_binding, st.span,
+                    "a reference to a ref struct can only be held at the top level", "bind",
+                    "The checker cannot track the inner loans of a nested reference. Keep "
+                    "the reference in a top-level local (for example, `let r = &v;`) and "
+                    "use that binding directly.",
+                    st.name,
+                    {{"expression", st.expr->span,
+                      "this initializer nests a reference to a value carrying borrows"}});
             }
             st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
             break;

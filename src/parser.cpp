@@ -4280,8 +4280,17 @@ class Parser {
             }
             need(";");
         } else {
-            static const std::set<std::string> later = {"unsafe",  "tasks", "match",
-                                                        "discard", "drop",  "const"};
+            static const std::set<std::string> later = {"unsafe", "match", "discard", "drop",
+                                                        "const"};
+            if (at("tasks")) {
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::task_group, peek().span,
+                    "statement feature 'tasks' is not implemented", "start-task-group",
+                    "In an async function, import std::task and await a single operation "
+                    "directly (for example, `let result = await work();`). Awaiting operations "
+                    "one at a time does not run them concurrently.",
+                    "tasks", {{"syntax", peek().span, "this keyword starts a task group"}});
+            }
             if (later.contains(peek().text)) {
                 s.fail("E0901", "statement feature '" + peek().text + "' is not implemented",
                        peek().span);

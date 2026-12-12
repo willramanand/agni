@@ -3,6 +3,7 @@
 #include "config.hpp"
 #include "crux.hpp"
 #include "daemon_cache.hpp"
+#include "diagnostic_rules.hpp"
 #include "progress.hpp"
 #include "stage_timer.hpp"
 #include "std_snapshot.hpp"
@@ -1566,11 +1567,16 @@ class Loader final {
                               import.span);
         }
         if (member.empty() && import.public_symbol) {
-            unit.source->fail("E0901",
-                              "re-exporting module '" + import_spelling(import.path) +
-                                  "' is not implemented; re-export its items with "
-                                  "'pub import path::Item;'",
-                              import.span);
+            const auto path = import_spelling(import.path);
+            diagnostic_rules::fail(
+                *unit.source, diagnostic_rules::module_reexport, import.span,
+                "re-exporting module '" + path +
+                    "' is not implemented; re-export its items with "
+                    "'pub import path::Item;'",
+                "reexport-module",
+                "Re-export each public item by name, for example `pub import " + path +
+                    "::Item;`. Use `Item` directly in place of the module-qualified name.",
+                path, {{"declaration", import.span, "this public import names a whole module"}});
         }
         if (!member.empty() && !complete.contains(dependency)) {
             const auto& imports = program.units[dependency]->module.imports;

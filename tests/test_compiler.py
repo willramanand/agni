@@ -5554,6 +5554,43 @@ fn main(): i32 {
             with self.assertRaises(AssertionError):
                 validate(data, SCHEMA)
 
+    def test_structured_analysis_limits(self):
+        task = "async fn work():i32{return 1;} async fn f(){tasks {let t=spawn work();}}"
+        view = "ref struct View{v:&i32;} fn f(){let n=1;let v=View{v:&n};let arr:(&View)[1]=[&v];}"
+        for body, code, rule, kind, operation, place, token, note in [
+            (task, "E0901", "async.task-group", "unsupported", "start-task-group",
+             "tasks", "tasks", "concurrently"),
+            (view, "E0902", "borrow.nested-binding", "conservative", "bind",
+             "arr", "[&v]", "inner loans"),
+            ("pub import lib;", "E0901", "import.module-reexport", "unsupported", "reexport-module",
+             "lib", "pub import lib;", "module-qualified"),
+        ]:
+            with self.subTest(rule=rule):
+                text = "module main; /* ☃ */ " + body + " fn main(){}"
+                source = self.module_fixture({"main.cx":text, "lib.cx":"module lib; pub fn one():i32{return 1;}"})
+                data = source.read_bytes()
+                for cmd in ("check", "build"):
+                    report = self.structured_report(cmd, source)
+                    self.assertEqual(report["status"], "unsupported", report)
+                    d, = report["diagnostics"]
+                    self.assertEqual((d["code"], d["rule"], d["kind"]), (code, rule, kind))
+                    self.assertEqual(d["attempted"], {"operation":operation, "place":place})
+                    self.assertIn(note, d["notes"][0])
+                    self.assertEqual(d["fixes"], [])
+                    origin, = d["origin"]
+                    span = origin["span"]
+                    self.assertEqual(Path(span["file"]), source)
+                    self.assertEqual(data[span["start_byte"]:span["end_byte"]], token.encode())
+                    self.assertEqual(d["related"], [{"message":origin["message"], "span":span}])
+                old, = json.loads(self.invoke("check",source,"--format","json").stdout)["diagnostics"]
+                self.assertNotIn("kind",old)
+                self.assertEqual([old[k] for k in ("notes","related","fixes")],[[],[],[]])
+        self.accept("module main; import std::task; " +
+                    task.replace("tasks {let t=spawn work();}", "let t=await work();") + " fn main(){}")
+        self.accept("module main; " + view.replace("let arr:(&View)[1]=[&v];","let r=&v;") + " fn main(){}")
+        self.import_program({"main.cx":"module main; pub import lib::one; fn main():i32{return one();}",
+                             "lib.cx":"module lib; pub fn one():i32{return 42;}"})
+
     def test_structured_borrow_origins(self):
         source = self.module_fixture({
             "main.cx": "module main; import w; fn main(){var x=w::World{events:0,data:1};"

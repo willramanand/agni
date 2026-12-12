@@ -5403,6 +5403,26 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertNotIn('relatedInformation',d)
             self.assertEqual(client.stop(),0)
 
+    def test_structured_analysis_limits(self):
+        lib=('module lib; /* \U0001f600 */ ref struct View{v:&i32;} '
+             'pub fn f(){let n=1;let v=View{v:&n};let arr:(&View)[1]=[&v];}')
+        other=self.write('limits/lib.cx',lib)
+        text='module main;\nimport lib;\nfn main(){}'
+        main=self.write('limits/main.cx',text)
+        supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+        for utf8 in (False,True):
+            client=self.client(encodings=['utf-8'] if utf8 else None,extra={'capabilities':supports})
+            client.open(main,text)
+            d,=errors(client.diagnostics(main))
+            self.assertEqual(d['code'],'E0902')
+            self.assertEqual(d['range']['start']['line'],1)
+            primary,origin=d['relatedInformation']
+            self.assertIn('top level',primary['message'])
+            self.assertIn('initializer',origin['message'])
+            self.assertEqual(uri_key(origin['location']['uri']),uri_key(uri(other)))
+            self.assertEqual(origin['location']['range']['start'],position(lib,lib.index('[&v]'),utf8))
+            self.assertEqual(client.stop(),0)
+
     def test_structured_imported_return_preserves_anchor(self):
         lib='module lib;\npub fn pick(a:&i32,b:&i32):&i32 from a{return b;}\n'
         other=self.write('origin/lib.cx',lib)
