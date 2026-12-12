@@ -33,17 +33,39 @@ class RationaleTest(unittest.TestCase):
             self.assertIn(message, result.stdout)
 
     def test_non_decisions(self):
-        self.write("stdlib/std/math/big/uint.cx", "// D5/" + "D" + "6: add back\n// D" + "8: unnormalize\n")
-        self.write("docs/design.md", "D7.6 and LD-012 and a review probe LD-D" + "999\n")
+        self.write("stdlib/std/math/big/uint.cx", "// D5/D6: add back\n// D8: unnormalize\n")
+        self.write("docs/design.md", "D7.6 and LD-012 and a review probe LD-D999\n")
         self.write("src/data.cpp", r'// D0 D011 U+D800 \u{D800} {n:D1000000}')
+        self.write("tests/interop_twins/test_c_structs.py", '("D5", "struct", [])')
         self.check()
 
     def test_unknown_ids(self):
-        missing = "D" + "123456"
+        missing = "D123456"
         self.write("docs/reference.md", "See " + missing)
-        self.write("src/main.cpp", "// D1088-" + missing)
+        self.write("src/main.cpp", "// D1088 and " + missing)
         self.check(f"docs/reference.md:1: unresolved decision {missing}",
                    f"src/main.cpp:1: unresolved decision {missing}")
+
+    def test_range_interior(self):
+        self.write("docs/ledger.md", ROW + NOTE + ROW.replace("D1088", "D1090") + NOTE)
+        for span in ("D1088-D1090", "D1088–1090", "D1088 — D1090"):
+            with self.subTest(span=span):
+                self.write("docs/reference.md", "See " + span)
+                self.check("docs/reference.md:1: unresolved decision D1089")
+
+    def test_unbounded_range(self):
+        self.write("src/main.cpp", "// D1088-" + "9" * 25)
+        self.check("unresolved decision D1088-")
+
+    def test_json_prose_only(self):
+        self.write("tests/vectors/example.json", '{"comment":"D23"}')
+        self.write("tests/fixtures/example.json", '{"what":"D544"}')
+        self.write("data.json", '{"input":"D23", "expected":"D544", "comment":"D1088"}')
+        self.check()
+        self.write("editors/syntax.json", '{"comment":"A text view (D544)."}')
+        self.write("benchmarks/run.json", '{"what": "P1b D23"}')
+        self.check("editors/syntax.json:1: unresolved decision D544",
+                   "benchmarks/run.json:1: unresolved decision D23")
 
     def test_duplicate(self):
         self.write("docs/ledger.md", (ROW + NOTE) * 2)

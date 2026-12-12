@@ -19,10 +19,13 @@ ROW = re.compile(
 )
 # The two teams allocated the same block independently. Keep both records.
 SHARED = {f"D{i}" for i in range(700, 710)}
-ID = re.compile(r"(?<!LD-)(?<!U\+)(?<!\\u\{)\bD[1-9][0-9]*\b")
+ID = re.compile(r"(?<!LD-)(?<!U\+)(?<!\\u\{)\b(D[1-9][0-9]*)\b"
+                r"(?:\s*[-–—]\s*D?([1-9][0-9]*)\b)?")
+JSON_PROSE = re.compile(r'"(?:_?comment|source|what|reason|description)"\s*:\s*"((?:[^"\\]|\\.)*)"')
 SOURCES = {
     ".c", ".cpp", ".cx", ".h", ".hpp", ".inc", ".def", ".rs", ".go",
     ".cmake", ".py", ".ps1", ".sh", ".toml", ".js", ".ts", ".mjs", ".md",
+    ".json",
 }
 
 
@@ -38,13 +41,19 @@ def sources(root):
         for name in files:
             if Path(name).suffix in SOURCES or name == "CMakeLists.txt":
                 path = relative / name
-                if path.as_posix() != LEDGER:
-                    yield path.as_posix()
+                rel = path.as_posix()
+                if name.endswith(".json") and rel.startswith(("tests/vectors/", "tests/fixtures/")):
+                    continue
+                # The self-test deliberately embeds unresolved references and fixture data.
+                if rel not in (LEDGER, "tests/test_rationale.py"):
+                    yield rel
 
 
 def references(path, line):
+    if path.endswith(".json"):
+        line = " ".join(JSON_PROSE.findall(line))
     for match in ID.finditer(line):
-        token = match.group()
+        token, end = match.groups()
         if len(token) == 2:
             # Design sections and Knuth's division steps reuse the short names.
             if token[1] <= "7" and (re.match(r"\.\d", line[match.end():]) or
@@ -53,10 +62,20 @@ def references(path, line):
             if token[1] <= "8" and path in ("stdlib/std/math/big/uint.cx",
                                            "docs/architecture/std-math-big.md"):
                 continue
+            if (path == "tests/interop_twins/test_c_structs.py" and
+                    line.lstrip().startswith(f'("{token}", "struct",')):
+                continue
         # Decimal formatting precision in a literal, e.g. {count:D5}.
         if line[:match.start()].endswith(":") and line[match.end():].startswith(("}", "'", '"')):
             continue
         yield token
+        if end:
+            # Fail malformed or huge spans without constructing an unbounded range.
+            if len(end) > 9 or len(token) > 10 or not 0 <= int(end) - int(token[1:]) <= 1024:
+                yield match.group()
+                continue
+            for number in range(int(token[1:]) + 1, int(end) + 1):
+                yield f"D{number}"
 
 
 def index(root, errors, verify):

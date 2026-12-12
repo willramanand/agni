@@ -16,6 +16,10 @@ These are historical records. Later changes can supersede them. For example,
 D1088 records a restriction on loans across suspension. D1127 proposes a
 way to relax it by tracking stable addresses.
 
+Some ranges span several projects. The async v2 design cites D1057–D1091.
+Within that range, D1065–D1079 came from the Rhift language needs document.
+The async records occupy D1057–D1064 and D1080–D1091.
+
 Run `python -I scripts/check_rationale.py` to check references in a source
 archive. With a full clone, add `--verify-history` to check every link
 against the original line.
@@ -38,6 +42,7 @@ against the original line.
 | [D20](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1b-plan.md#L28) | Ship matching declarations so a build uses the pinned LLVM API. |
 | [D21](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1b-plan.md#L34) | Write textual IR only on request to avoid routine disk traffic. |
 | [D22](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1b-plan.md#L37) | Parse the textual result independently to compare both backends. |
+| [D23](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1b-plan.md#L43) | Compare paired generation and object timings against a baseline that accounts for compiler startup cost. |
 | [D24](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1b-plan.md#L47) | Report an LLVM fatal error before the process exits. |
 | [D25](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1b-plan.md#L51) | Accept the missing address-significance table because the target linker configuration does not rely on it. |
 | [D26](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1b-plan.md#L56) | Flatten nested direct results to keep their register layout stable. |
@@ -84,6 +89,7 @@ against the original line.
 | [D64](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1c-plan.md#L102) | Give the input manifest an independent authentication domain and canonical encoding. |
 | [D65](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1c-plan.md#L105) | Separate cache slots by requested output. |
 | [D66](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1c-plan.md#L109) | Include toolchain, environment and options in the input context to detect changed builds. |
+| [D67](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1c-plan.md#L113) | Record the units returned by the loader so the manifest captures every source read. |
 | [D68](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1c-plan.md#L116) | Bypass the fast path when checks or requested outputs require real compiler work. |
 | [D69](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1c-plan.md#L120) | Preserve diagnostic order by reading the source plan first. |
 | [D70](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/archive/fast-builds-p1c-plan.md#L123) | Check unchanged builds in the project tool to avoid launching the compiler. |
@@ -287,6 +293,7 @@ against the original line.
 | [D319](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/crux-doc.md#L180) | Derive a package identity even for a standalone module. |
 | [D322](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/crux-doc.md#L188) | Match emphasis boundaries consistently across both renderers. |
 | [D323](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/crux-doc.md#L205) | Render the site from the same JSON available to other tools. |
+| [D324](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/crux-doc.md#L208) | Include private items in generated documentation because links can refer to them. |
 | [D325](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/crux-doc.md#L210) | Escape syntax outside the supported Markdown subset. |
 | [D326](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/crux-doc.md#L212) | Give members predictable anchors on their type page. |
 | [D327](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/crux-doc.md#L215) | Resolve filename collisions even on case-insensitive file systems. |
@@ -382,6 +389,7 @@ against the original line.
 | [D456](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L215) | Delay generic calls until both inference and explicit arguments can be checked. |
 | [D458](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L221) | Recognize built-in marker bounds before looking up ordinary interfaces. |
 | [D459](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L227) | Apply explicit arguments before using the expected result to infer missing types. |
+| [D460](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L232) | Check bounds against established conformances or a caller's own bounds so method errors stay at the implementation. |
 | [D461](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L236) | Separate signature checking from instance generation in builds. |
 | [D462](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L239) | Invalidate consuming code when the generic definition's source changes. |
 | [D465](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L250) | Use concrete cleanup information when lowering an instance. |
@@ -427,6 +435,8 @@ against the original line.
 | [D518](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/debug-sanitizers.md#L236) | Preserve a separate argument channel for the fuzzing runtime. |
 | [D519](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/debug-sanitizers.md#L249) | Include the build identity in panic traces to identify the right image. |
 | [D520](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/debug-sanitizers.md#L254) | Invoke the symbolizer only for output containing frame records. |
+| [D521](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/debug-sanitizers.md#L258) | Identify symbols by the executable's build ID so traces can be matched to the right binary. |
+| [D522](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/debug-sanitizers.md#L260) | Install a temporary interrupt handler in the fuzz driver so the child can still receive interrupts. |
 | [D523](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/debug-sanitizers.md#L263) | Preserve source path remapping when linking Windows debug data. |
 | [D524](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/debug-sanitizers.md#L267) | Bound symbolization work by limiting the number of frames. |
 | [D525](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/debug-sanitizers.md#L271) | Verify that the trace and executable describe the same build. |
@@ -442,8 +452,11 @@ against the original line.
 | [D534](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L83) | Keep character values distinct from numbers so arithmetic cannot create invalid scalars. |
 | [D535](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L85) | Convert a character through its scalar value before applying normal integer conversions. |
 | [D539](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L94) | Require exhaustive integer and character patterns when no catch-all arm is present. |
+| [D540](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L96) | Reject overlapping match patterns so lowering may test alternatives in any order. |
+| [D541](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L99) | Diagnose empty ranges separately from invalid half-open patterns. |
 | [D542](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L100) | Begin alternative patterns with literals and ranges before adding enum bindings. |
 | [D543](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L102) | Require a value when matching integer or character patterns without bindings. |
+| [D544](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L104) | Give literal `StringView` values a compiler-known name and the layout of a byte slice. Runtime views also need loans. |
 | [D547](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L113) | Recognize text byte access in the checker so byte length and indexing agree. |
 | [D549](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L119) | Ship standard modules as source to make them available to the ordinary loader. |
 | [D554](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r2-text.md#L134) | Diagnose local modules that conflict with standard library imports. |
@@ -506,10 +519,12 @@ against the original line.
 | [D615](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/variadics.md#L26) | Use a homogeneous slice as the representation of variadic arguments. |
 | [D616](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/variadics.md#L29) | Reuse an existing slice when passed explicitly. |
 | [D617](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/variadics.md#L34) | Pass an empty slice without allocating an array for zero arguments. |
+| [D618](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/variadics.md#L35) | Refuse mutable variadic slices because mutations to the caller's temporary array would be lost. |
 | [D619](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/variadics.md#L37) | Apply ordinary element conversion and borrowing to each variadic argument. |
 | [D620](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/variadics.md#L42) | Keep variadic dispatch unambiguous by relying on the absence of overloading. |
 | [D627](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/core-ergonomics.md#L8) | Match the parenthesized syntax of existing loops for collection iteration. |
 | [D628](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/core-ergonomics.md#L12) | Distinguish half-open ranges from inclusive endpoints. |
+| [D629](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/core-ergonomics.md#L14) | Use indexing or `last()` for the final element to avoid another indexing syntax. |
 | [D630](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/core-ergonomics.md#L15) | Bind array and slice elements by reference to avoid copies. |
 | [D631](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/core-ergonomics.md#L18) | Use direct iteration over built-in collections where indexing suffices. |
 | [D632](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/core-ergonomics.md#L22) | Share slice notation across arrays, views and text. |
@@ -550,6 +565,7 @@ against the original line.
 | [D673](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/raw-memory.md#L389) | Recompute plain-data eligibility from the module's published layout. |
 | [D674](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/raw-memory.md#L392) | Require concrete layout evidence for bitwise conversion. |
 | [D675](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/raw-memory.md#L395) | Share lowering with existing pointer operations for byte-level access. |
+| [D676](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/raw-memory.md#L400) | Report violations of the inferred `Plain` contract for both unsatisfied bounds and user implementations. |
 | [D677](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/raw-memory.md#L402) | Permit copying values satisfying the plain-data bound. |
 | [D678](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/raw-memory.md#L404) | Allow the construction keyword in member position for library constructors. |
 | [D679](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/raw-memory.md#L407) | Take a mutable receiver when reading initialized storage to avoid moving its container. |
@@ -584,7 +600,7 @@ links to the decision for the stated topic.
 | [D702](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/layout-control.md#L346) (layout) | Fold named directive constants before field resolution so they obey literal limits. |
 | [D703](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/interface-syntax-revert.md#L158) (interface) | Restrict unsafe assertions to the markers covered by the original contract. |
 | [D703](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/layout-control.md#L349) (layout) | Emit sorted layout data for comparison with external tools. |
-| [D704](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/interface-syntax-revert.md#L159) (interface) | Reserve the colon on a C enum for its representation. |
+| [D704](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/interface-syntax-revert.md#L159) (interface) | D709 supersedes this spelling and reserves the colon after a C enum name for its representation. |
 | [D704](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/layout-control.md#L352) (layout) | Test native union examples independently of mixed-language execution. |
 | [D705](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/interface-syntax-revert.md#L159) (interface) | Defer conditional implementations until the syntax can express their bounds. |
 | [D705](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/layout-control.md#L354) (layout) | Reuse the underlying IR type while keeping a distinct source identity. |
@@ -687,7 +703,7 @@ links to the decision for the stated topic.
 | [D824](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r5-alloc-collections.md#L211) | Require a receiving parameter to admit linear values explicitly. |
 | [D827](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r5-alloc-collections.md#L220) | Express safe bulk copies through standard slice functions. |
 | [D828](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L600) | Keep release metadata after the dispatch slots so requirement indices stay stable. |
-| [D829](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r5-alloc-collections.md#L226) | Place allocator references in a separate module to manage dependencies. |
+| [D829](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r5-alloc-collections.md#L226) | Keep `AllocRef` in a leaf module to avoid an import cycle. D834 supersedes the public path with `std::memory::AllocRef`. |
 | [D830](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r5-alloc-collections.md#L235) | Specify the failure behavior of infallible list growth. |
 | [D831](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r5-alloc-collections.md#L239) | Provide borrowed list views without transferring the elements. |
 | [D833](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r5-alloc-collections.md#L248) | Include the defining unit in cache dependencies to track relevant changes. |
@@ -726,8 +742,11 @@ links to the decision for the stated topic.
 | [D868](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L184) | Serialize panics after the thread library is active. |
 | [D869](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L192) | Propagate a linear obligation only when the corresponding argument requires it. |
 | [D870](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L202) | Reuse the ordinary join handle for scoped work. |
+| [D871](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L206) | Restrict scoped thread loans to captures and globals because helper signatures cannot express the scope lifetime. |
+| [D872](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L211) | Retain scoped captures to the end of the enclosing body to detect repeated mutable borrows in a loop. |
 | [D873](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L215) | Track active tasks so a scope cannot end while a worker is running. |
 | [D874](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L219) | Borrow a mutable guard across condition waits to preserve lock ownership. |
+| [D875](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L223) | Use Darwin's existing wait primitives to avoid raising the minimum macOS version. |
 | [D876](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L226) | Include the Windows synchronization dependency with the code that needs it. |
 | [D877](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L229) | Define the timeout operation in terms of one bounded wait. |
 | [D878](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/concurrency.md#L233) | Allow composite constant initializers before general constant functions. |
@@ -741,6 +760,7 @@ links to the decision for the stated topic.
 | [D889](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/memory-model.md#L211) | Represent optional pointers in one word using a null address for absence. |
 | [D890](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/memory-model.md#L219) | Preserve C pointer nullability when generating field types. |
 | [D891](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r6a-os-interop.md#L187) | Wrap a waitable operating-system resource in an owning handle. |
+| [D892](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r6a-os-interop.md#L192) | Round timeouts up to the operating system's resolution and treat readiness as a signal even on hang-up. |
 | [D893](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r6a-os-interop.md#L197) | Distinguish signaling from timeout with a dedicated result type. |
 
 ## Vectors and numerical operations
@@ -761,6 +781,7 @@ links to the decision for the stated topic.
 | [D911](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/hx1-hardening.md#L242) | Document limits of checking raw writes of values with callable bounds. |
 | [D919](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/simd.md#L207) | Support cross-target compilation by emitting separate objects without a final link. |
 | [D920](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/simd.md#L212) | Include required mathematical operations in the runtime archive. |
+| [D921](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/simd.md#L216) | Return sine and cosine as a tuple once tuple support is available. |
 | [D922](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/simd.md#L217) | Record the change to reject reversed or unordered clamp limits. |
 | [D923](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/simd.md#L219) | Record the choice of a correctly rounded math implementation. |
 | [D924](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/simd.md#L222) | Generate an independent set of math reference values for comparisons. |
@@ -830,6 +851,7 @@ links to the decision for the stated topic.
 | [D1016](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-foundations.md#L2072) | Avoid silently selecting between two same-named associated constants. |
 | [D1018](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L563) | Restrict container loan storage to reviewed library operations. |
 | [D1019](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L565) | Apply arena cleanup restrictions to elements retained by a list. |
+| [D1020](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L567) | Use a FIFO arena list for frame execution order. D1034 later adds borrowed element access. |
 | [D1021](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L569) | Keep closure storage in the caller so arena lists can borrow it. |
 | [D1022](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L589) | Tie removed elements to the loans carried by the source list. |
 | [D1023](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L601) | Infer a container store from the signature to avoid extra syntax. |
@@ -845,6 +867,7 @@ links to the decision for the stated topic.
 | [D1033](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L656) | Treat distinct fresh allocations as disjoint storage. |
 | [D1034](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L660) | Support element access while retaining the list's stored loan information. |
 | [D1036](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L706) | Track array element loans together when the index cannot be determined. |
+| [D1037](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L717) | Keep both old and new loans when writing an array element because the checker does not distinguish indices. |
 | [D1038](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L722) | Visit the index before the base to agree with element read order. |
 | [D1039](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L737) | Reuse the array loan model for generic borrowed elements. |
 
@@ -854,8 +877,10 @@ links to the decision for the stated topic.
 | --- | --- |
 | [D1045](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L94) | Keep flag sets in a library type with a narrow conversion rule. |
 | [D1046](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L96) | Distinguish variant literals from runtime enum values when constructing flags. |
+| [D1047](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L98) | Store flags in 32 bits to match the graphics APIs that consume them. |
 | [D1048](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L100) | Expose raw flag bits so unknown C values can round-trip. |
 | [D1049](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L102) | Use a process exit and marker to report skipped tests without unwinding. |
+| [D1050](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L105) | Count skipped tests separately so continuous integration can report them without failing a run. |
 | [D1051](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L107) | Preserve a conventional skip status outside the project test runner. |
 | [D1052](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L108) | Emit reflection data only for requested types to control binary size. |
 | [D1053](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L110) | Store descriptors as static text that library code can interpret. |
@@ -867,6 +892,7 @@ links to the decision for the stated topic.
 | [D1060](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L115) | Use an event-based Linux backend behind a replaceable interface. |
 | [D1061](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L116) | Begin with synchronous cleanup on cancellation. |
 | [D1062](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L117) | Permit wakes across threads while keeping the poll context local. |
+| [D1063](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L118) | Reuse suspension lowering for generators while omitting the waker that an iterator does not need. |
 | [D1064](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L119) | Keep executors optional so a program pays only for what it selects. |
 | [D1065](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L115) | Recognize reflection syntax only where it introduces a supported declaration. |
 | [D1066](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L117) | Require exact scalar kinds for reflective reads and writes. |
@@ -875,8 +901,13 @@ links to the decision for the stated topic.
 | [D1069](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L127) | Allow replacement and swapping without discarding a linear obligation. |
 | [D1070](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L129) | Use the expected result type when inferring a generic call. |
 | [D1071](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L132) | Make lists of linear values responsible for consuming their elements. |
+| [D1072](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L214) | Require public fields in a dynamic library table so reflection cannot leave a private entry uninitialized. |
+| [D1073](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L217) | Expose optionality and external names in field descriptors for binders and serializers. |
+| [D1074](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L221) | Check a generic loader's table once the concrete type is known for each instance. |
 | [D1075](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L139) | Start constant functions with integer and boolean operations. |
+| [D1076](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L142) | Check constants that call functions after checking the corresponding constant function bodies. |
 | [D1077](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L145) | Match runtime arithmetic and conversion checks during constant evaluation. |
+| [D1078](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L148) | Round floating-point constant evaluation at each operation to preserve runtime precision. |
 | [D1079](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/rhift-language-needs.md#L151) | Include constant function bodies in the module interface so edits invalidate dependent values. |
 | [D1080](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L120) | Store the wake dispatch table by value to avoid a separate lifetime requirement. |
 | [D1081](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L122) | Use the packed host layout when passing event records to Linux. |
@@ -884,6 +915,8 @@ links to the decision for the stated topic.
 | [D1083](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L128) | Represent the operation returned by an asynchronous call as a noncopyable value. |
 | [D1084](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L133) | Detect polling a completed operation or an invalid state. |
 | [D1085](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L135) | Track live frame fields explicitly so cancellation can clean up partially initialized work. |
+| [D1086](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L138) | Lift suspension points into individual bindings only where the transform preserves evaluation order. |
+| [D1087](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L147) | Represent a void payload as an empty record so the usual polling path also works for void results. |
 | [D1088](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L150) | Keep borrowed argument loans in the operation and reject self-borrows across suspension while the frame can move. |
 | [D1089](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L156) | Allocate the local executor's task table once. |
 | [D1090](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/async.md#L164) | Represent a generator call as a distinct noncopyable iterator. |
@@ -891,6 +924,7 @@ links to the decision for the stated topic.
 | [D1092](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L811) | Let a destructor handle optional linear fields while enforcing completion at destruction. |
 | [D1093](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L820) | Derive linearity from ownership so a guard can borrow a linear value. |
 | [D1094](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/library-output.md#L121) | Exclude optional unsafe precondition checks from the panic analysis. |
+| [D1095](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/library-output.md#L124) | Allow gate names to use source module paths and package qualifiers without exposing internal module identities. |
 | [D1096](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/library-output.md#L127) | Make release checks use the release build's configuration. |
 | [D1097](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L829) | Accept the invariant comment at the declaration that introduces the unsafe assertion. |
 | [D1098](https://github.com/willramanand/crux/blob/b31ab6d2dc5c88c4039e6ffc43aa99b6863ccde5/docs/architecture/r4-rhift-spec-notes.md#L832) | Extend constant evaluation to enum variants and their payloads. |
