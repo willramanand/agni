@@ -65,11 +65,11 @@ struct CheckIndex {
 
     // On the diagnostic path only. A later editor check can reuse a Source
     // address, so never reuse these hashes between checks.
-    std::mutex import_lock;
-    std::unordered_map<const Source*, std::string> import_hashes;
-    std::string import_hash(const Source& source) {
-        std::lock_guard guard(import_lock);
-        const auto [entry, inserted] = import_hashes.try_emplace(&source);
+    std::mutex edit_lock;
+    std::unordered_map<const Source*, std::string> edit_hashes;
+    std::string edit_hash(const Source& source) {
+        std::lock_guard guard(edit_lock);
+        const auto [entry, inserted] = edit_hashes.try_emplace(&source);
         if (inserted) {
             entry->second = sha256_hex(source.text);
         }
@@ -4602,7 +4602,7 @@ std::optional<ReviewedFix> facade_import(Program& program, const Unit& unit,
     }
     return ReviewedFix{"Import " + path,
                        source.path,
-                       program.check_index->import_hash(source),
+                       program.check_index->edit_hash(source),
                        {{{where.at, where.at}, where.line("import " + path + ';')}}};
 }
 enum class MissingLookup { Type, GenericFunction, Function };
@@ -8831,11 +8831,12 @@ class Checker {
             }
         }
         if (pointer_taking && unsafe_depth == 0) {
-            s.fail("E0830",
-                   "call to pointer-taking vendor intrinsic '" + name +
-                       "' requires an `unsafe { }` block (the pointer must cover the bytes it "
-                       "reads or writes)",
-                   e->span);
+            diagnostic_rules::require_unsafe(
+                s,
+                "call to pointer-taking vendor intrinsic '" + name +
+                    "' requires an `unsafe { }` block (the pointer must cover the bytes it "
+                    "reads or writes)",
+                e->span);
         }
         std::vector<std::string> features;
         for (const auto feature : split_arch_list(row->features)) {
@@ -14265,10 +14266,11 @@ class Checker {
             s.fail("E0102", "a call through a function pointer takes no type arguments", e->span);
         }
         if (pointer.c_fn_pointer() && unsafe_depth == 0) {
-            s.fail("E0830",
-                   "a call through C function pointer " + display(pointer) +
-                       " requires an `unsafe { }` block (the caller upholds its contract)",
-                   e->span);
+            diagnostic_rules::require_unsafe(
+                s,
+                "a call through C function pointer " + display(pointer) +
+                    " requires an `unsafe { }` block (the caller upholds its contract)",
+                e->span);
         }
         const auto& params = *pointer.params;
         const bool variadic = pointer.c_variadic();
@@ -16139,15 +16141,15 @@ class Checker {
         const bool access = e->text.starts_with("read") || e->text.starts_with("write") ||
                             e->text == "drop_in_place";
         if (info.unsafe && unsafe_depth == 0) {
-            s.fail("E0830",
-                   "'p." + e->text + "' requires an `unsafe { }` block (" +
-                       (access ? std::string("p must point to a live, initialized value")
-                        : e->text == "diff"
-                            ? std::string("both pointers must be in one allocation")
-                            : "the result must stay inside one allocation; wrapping_" + e->text +
-                                  " is the safe form") +
-                       ")",
-                   e->span);
+            diagnostic_rules::require_unsafe(
+                s,
+                "'p." + e->text + "' requires an `unsafe { }` block (" +
+                    (access              ? std::string("p must point to a live, initialized value")
+                     : e->text == "diff" ? std::string("both pointers must be in one allocation")
+                                         : "the result must stay inside one allocation; wrapping_" +
+                                               e->text + " is the safe form") +
+                    ")",
+                e->span);
         }
         if (access && !e->text.starts_with("read") && receiver_type.form != Type::Pointer) {
             s.fail("E0102",
@@ -17409,12 +17411,13 @@ class Checker {
                    e->args[0]->span);
         }
         if (unsafe_depth == 0) {
-            s.fail("E0830",
-                   "'" + spelled +
-                       "' requires an `unsafe { }` block (p must be non-null, aligned and point "
-                       "to len initialized values in one allocation" +
-                       (mut ? std::string(", not aliased while the view lives") : "") + ")",
-                   e->span);
+            diagnostic_rules::require_unsafe(
+                s,
+                "'" + spelled +
+                    "' requires an `unsafe { }` block (p must be non-null, aligned and point "
+                    "to len initialized values in one allocation" +
+                    (mut ? std::string(", not aliased while the view lives") : "") + ")",
+                e->span);
         }
         if (e->args.size() != 2 && e->args.size() != 3) {
             s.fail("E0127", spelled + " takes ([anchor,] pointer, length)", e->span);
@@ -18294,10 +18297,11 @@ class Checker {
         const bool cast = name == "bitcast" || name == "transmute";
         const bool view = name == "bytes_of" || name == "bytes_of_mut";
         if (name == "transmute" && unsafe_depth == 0) {
-            s.fail("E0830",
-                   "'memory::transmute' requires an `unsafe { }` block (the bytes must be a "
-                   "valid value of the target type); use memory::bitcast for Plain types",
-                   e->span);
+            diagnostic_rules::require_unsafe(
+                s,
+                "'memory::transmute' requires an `unsafe { }` block (the bytes must be a "
+                "valid value of the target type); use memory::bitcast for Plain types",
+                e->span);
         }
         const size_t want = name == "zeroed" || name == "c_zeroed" ? 0
                             : name == "read_from"                  ? 2
@@ -18452,11 +18456,12 @@ class Checker {
     void raw_allocation(E& e, const std::string& name) {
         const std::string spelled = "memory::" + name;
         if (name != "alloc" && unsafe_depth == 0) {
-            s.fail("E0830",
-                   "'" + spelled +
-                       "' requires an `unsafe { }` block (the pointer must come from "
-                       "memory::alloc / realloc with the same size and align)",
-                   e->span);
+            diagnostic_rules::require_unsafe(
+                s,
+                "'" + spelled +
+                    "' requires an `unsafe { }` block (the pointer must come from "
+                    "memory::alloc / realloc with the same size and align)",
+                e->span);
         }
         if (e->type_args) {
             s.fail("E0127", spelled + " takes no type arguments", e->span);
@@ -18558,13 +18563,14 @@ class Checker {
         const bool maker = name == "with_exposed_provenance" || name == "without_provenance";
         const std::string spelled = "memory::" + name;
         if (name != "forget" && unsafe_depth == 0) {
-            s.fail("E0830",
-                   "'" + spelled + "' requires an `unsafe { }` block (" +
-                       (maker ? "the address must belong to an exposed allocation or "
-                                "non-Crux memory"
-                              : "both ranges must be live and aligned for count elements") +
-                       ")",
-                   e->span);
+            diagnostic_rules::require_unsafe(
+                s,
+                "'" + spelled + "' requires an `unsafe { }` block (" +
+                    (maker ? "the address must belong to an exposed allocation or "
+                             "non-Crux memory"
+                           : "both ranges must be live and aligned for count elements") +
+                    ")",
+                e->span);
         }
         const size_t want = maker || name == "forget" ? 1 : 3;
         if (e->args.size() != want) {
@@ -18958,8 +18964,7 @@ class Checker {
     }
     // R4b b3 (spec 8): the variant of error enum `outer` declared `wraps inner` (exact nominal
     // type), else -1. One step only: a chain (`outer` wraps W, W wraps `inner`) is E0305.
-    int wrap_variant(const Type& outer, const Type& inner, Span span) {
-        const auto* enumeration = wrapping_enum(outer);
+    static int direct_wrap(const Enumeration* enumeration, const Type& inner) {
         if (!enumeration) {
             return -1;
         }
@@ -18968,6 +18973,14 @@ class Checker {
             if (variant.wraps && variant.fields[0].type == inner) {
                 return static_cast<int>(v);
             }
+        }
+        return -1;
+    }
+    int wrap_variant(const Type& outer, const Type& inner, Span span) {
+        const auto* enumeration = wrapping_enum(outer);
+        const auto direct = direct_wrap(enumeration, inner);
+        if (!enumeration || direct >= 0) {
+            return direct;
         }
         for (const auto& variant : enumeration->variants) {
             const auto* middle = variant.wraps ? wrapping_enum(variant.fields[0].type) : nullptr;
@@ -21492,10 +21505,11 @@ class Checker {
                 // write, projection) is unsafe; `&raw *p` (and `&raw (*p).f`) only computes an
                 // address.
                 if (unsafe_depth == 0 && !raw_operands.contains(e.get())) {
-                    s.fail("E0830",
-                           "dereferencing a raw pointer requires an `unsafe { }` block (the "
-                           "pointer must be valid, aligned and point to a live value)",
-                           e->span);
+                    diagnostic_rules::require_unsafe(
+                        s,
+                        "dereferencing a raw pointer requires an `unsafe { }` block (the "
+                        "pointer must be valid, aligned and point to a live value)",
+                        e->span);
                 }
                 e->type = *e->args[0]->type.element;
                 if (const auto opaque = program.structures->find(e->type.name);
@@ -21690,9 +21704,13 @@ class Checker {
             const auto& b = lookup(e->text, e->span);
             if (b.foreign && unsafe_depth == 0) {
                 // Spec 14: C may alias or synchronize on it; reads and writes are unsafe.
-                s.fail("E0601",
-                       "access to C storage '" + e->text + "' requires an `unsafe { }` block",
-                       e->span);
+                diagnostic_rules::fail(s, diagnostic_rules::missing_storage_unsafe, e->span,
+                                       "access to C storage '" + e->text +
+                                           "' requires an `unsafe { }` block",
+                                       "access-c-storage",
+                                       "Verify the lifetime, aliasing and synchronization "
+                                       "requirements of the C storage.",
+                                       e->text);
             }
             index_name(*e);
             if (b.view) {
@@ -21881,8 +21899,9 @@ class Checker {
                 // `utf8::view` validates first); the StringView
                 // shares the slice's {ptr, len}, so lowering is the identity Cast `bytes()` uses.
                 if (unsafe_depth == 0) {
-                    s.fail("E0830", "StringView.from_utf8_unchecked requires an `unsafe { }` block",
-                           e->span);
+                    diagnostic_rules::require_unsafe(
+                        s, "StringView.from_utf8_unchecked requires an `unsafe { }` block",
+                        e->span);
                 }
                 if (e->args.size() != 1) {
                     s.fail("E0127", "StringView.from_utf8_unchecked takes one Slice<u8>", e->span);
@@ -22215,10 +22234,11 @@ class Checker {
             index_call(*e, *function, instance);
             auto& f = *function;
             if (f.unsafe_function && unsafe_depth == 0) {
-                s.fail("E0830",
-                       "call to unsafe function '" + e->text +
-                           "' requires an `unsafe { }` block (the caller upholds its contract)",
-                       e->span);
+                diagnostic_rules::require_unsafe(
+                    s,
+                    "call to unsafe function '" + e->text +
+                        "' requires an `unsafe { }` block (the caller upholds its contract)",
+                    e->span);
             }
             target_feature_use(f, e->span, "call to");
             e->link_name = f.link_name;
@@ -22376,7 +22396,7 @@ class Checker {
                     message += "' of a value that may hold a Linear value requires an "
                                "`unsafe { }` block (the ";
                     message += "Uninit never drops it; assume_init must take it out)";
-                    s.fail("E0830", message, e->span);
+                    diagnostic_rules::require_unsafe(s, message, e->span);
                 }
             }
             if (!f.async_function && result_type.form == Type::Result &&
@@ -23220,6 +23240,46 @@ class Checker {
         body.statements.clear();
         body.statements.push_back(std::move(step));
     }
+    [[noreturn]] void reject_ignored_result(const Stmt& st) {
+        const bool match = st.kind == Stmt::Match;
+        const auto span = st.span;
+        auto diagnostic = diagnostic_rules::error(
+            s, match ? diagnostic_rules::ignored_match : diagnostic_rules::ignored_result, span,
+            match ? "the result of this match must be handled or explicitly discarded"
+                  : "a result must be handled, propagated, returned, or explicitly discarded",
+            match ? "ignore-match" : "ignore",
+            "Handle the failure locally, or review whether it should leave this function or be "
+            "ignored.");
+        const auto& type = st.expr->type;
+        // Only written statements accept prefixes. Do not discard a Linear payload
+        // or turn a synthetic match, yield or expression body into a statement.
+        if (current_function && !current_function->expression_body && !st.if_let_pattern &&
+            !st.expr->yield_value && span.start < span.end && span.end <= s.text.size() &&
+            (match || s.text[span.end - 1] == ';')) {
+            const auto hash =
+                program.check_index ? program.check_index->edit_hash(s) : sha256_hex(s.text);
+            const auto offer = [&](std::string title, std::string prefix) {
+                auto& fix = diagnostic.facts->reviews.emplace_back(std::move(title), s.path, hash);
+                fix.edits.push_back({{span.start, span.start}, std::move(prefix)});
+                if (match && s.text[span.end - 1] != ';') {
+                    fix.edits.push_back({{span.end, span.end}, ";"});
+                }
+            };
+            // Consult the same direct wraps as try, without emitting a second
+            // diagnostic for a hypothetical two-step propagation.
+            if (result.form == Type::Result && result.error && type.form == Type::Result &&
+                type.error && !type.element->contains_result() &&
+                !type.element->contains_linear() &&
+                (*result.error == *type.error ||
+                 direct_wrap(wrapping_enum(*result.error), *type.error) >= 0)) {
+                offer("Propagate error with 'try'", "try ");
+            }
+            if (!type.contains_linear()) {
+                offer("Discard the result", "discard ");
+            }
+        }
+        s.fail(std::move(diagnostic));
+    }
     bool statement(Stmt& st, bool own_scope = true) {
         if (print_statement(st)) {
             return statement(st, own_scope);
@@ -23367,9 +23427,7 @@ class Checker {
                 return true;
             }
             if (st.expr->type.contains_result()) {
-                s.fail("E0301",
-                       "a result must be handled, propagated, returned, or explicitly discarded",
-                       st.span);
+                reject_ignored_result(st);
             } else if (st.expr->type.contains_linear()) {
                 fail_unconsumed(st.expr->type, "a linear value is never consumed", st.span,
                                 st.expr.get(), "ignore");
@@ -23388,8 +23446,7 @@ class Checker {
         case Stmt::Match:
             check_match(*st.expr, {}, true);
             if (st.expr->type.contains_result()) {
-                s.fail("E0301", "the result of this match must be handled or explicitly discarded",
-                       st.span);
+                reject_ignored_result(st);
             } else if (st.expr->type.contains_linear()) {
                 fail_unconsumed(st.expr->type, "the linear value of this match is never consumed",
                                 st.span, st.expr.get(), "ignore-match");

@@ -451,6 +451,7 @@ struct EnclosingStmt {
     const Function* function = nullptr;
     const Stmt* stmt = nullptr;
     bool in_unsafe = false;
+    size_t scope_end = 0;
 };
 std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target, bool in_unsafe,
                                                  const std::string& text);
@@ -498,6 +499,9 @@ std::optional<EnclosingStmt> find_enclosing_stmt(const Stmt* s, Span target, boo
     if (s->kind == Stmt::Block) {
         for (const auto& child : s->statements) {
             if (auto found = find_enclosing_stmt(child.get(), target, next_unsafe, text)) {
+                if (found->stmt == child.get()) {
+                    found->scope_end = s->span.end;
+                }
                 return found;
             }
         }
@@ -651,6 +655,28 @@ std::optional<std::string> assoc_const_stub(const Program& program, const Unit& 
     }
     return spelling + " = " + literal;
 }
+// A failure in the initializer can stop checking before later references
+// resolve. Do not move a declaration into a block that hides it from a use.
+bool unsafe_wrap_hides_binding(const EnclosingStmt& found, const std::vector<Token>& tokens) {
+    const auto& stmt = *found.stmt;
+    if (stmt.kind != Stmt::Binding) {
+        return false;
+    }
+    if (found.scope_end <= stmt.span.end || tokens.empty()) {
+        return true;
+    }
+    const auto& name = stmt.name.str();
+    auto it = std::partition_point(tokens.begin(), tokens.end(),
+                                   [&](const Token& t) { return t.span.start < stmt.span.end; });
+    for (; it != tokens.end() && it->span.start < found.scope_end; ++it) {
+        if ((it->kind == Token::Word && it->text == name) ||
+            (it->kind == Token::Text && it->text.find('{') != std::string::npos &&
+             it->text.find(name) != std::string::npos)) {
+            return true;
+        }
+    }
+    return false;
+}
 std::vector<std::pair<Span, std::string>> unsafe_wrap_edits(const std::string& text,
                                                             Span stmt_span) {
     const std::string_view stmt(text.data() + stmt_span.start, stmt_span.end - stmt_span.start);
@@ -659,8 +685,10 @@ std::vector<std::pair<Span, std::string>> unsafe_wrap_edits(const std::string& t
                 {Span{stmt_span.end, stmt_span.end}, " }"}};
     }
     const auto indent = line_indent(text, stmt_span.start);
+    const std::string newline = stmt.find("\r\n") == std::string_view::npos ? "\n" : "\r\n";
     std::vector<std::pair<Span, std::string>> edits;
-    edits.push_back({Span{stmt_span.start, stmt_span.start}, "unsafe {\n" + indent + "    "});
+    edits.push_back(
+        {Span{stmt_span.start, stmt_span.start}, "unsafe {" + newline + indent + "    "});
     for (size_t i = stmt_span.start; i < stmt_span.end; ++i) {
         if (text[i] == '\n') {
             const size_t next = i + 1;
@@ -669,7 +697,7 @@ std::vector<std::pair<Span, std::string>> unsafe_wrap_edits(const std::string& t
             }
         }
     }
-    edits.push_back({Span{stmt_span.end, stmt_span.end}, "\n" + indent + "}"});
+    edits.push_back({Span{stmt_span.end, stmt_span.end}, newline + indent + "}"});
     return edits;
 }
 } // namespace
@@ -939,43 +967,13 @@ Json Server::code_actions(Document& document, const Json& params) {
                        {{Span{place.at, place.at}, place.line("import " + path + ';')}},
                        !facade && paths.size() == 1);
             }
-        } else if (diagnostic.code == "E0301" && root && span.start < span.end &&
-                   span.end <= text.size() &&
-                   (message ==
-                        "a result must be handled, propagated, returned, or explicitly discarded" ||
-                    message ==
-                        "the result of this match must be handled or explicitly discarded")) {
+        } else if (root && diagnostic.facts &&
+                   (diagnostic.facts->rule == diagnostic_rules::missing_unsafe.name ||
+                    diagnostic.facts->rule == diagnostic_rules::missing_storage_unsafe.name) &&
+                   source.text == document.text) {
             const auto found = find_stmt_in_module(root->module, span, text);
-            if (!found || !found->function || !found->stmt ||
-                found->stmt->span.start != span.start || found->stmt->span.end != span.end ||
-                (found->stmt->kind != Stmt::Expression && found->stmt->kind != Stmt::Match) ||
-                (found->stmt->expr && found->stmt->expr->yield_value) ||
-                keyword_before(text, span.start, "discard") ||
-                keyword_before(text, span.start, "try")) {
-                continue;
-            }
-            const bool needs_semi = found->stmt->kind == Stmt::Match && text[span.end - 1] != ';';
-            const bool can_try = found->function->result.form == Type::Result &&
-                                 found->function->result.error && found->stmt->expr &&
-                                 found->stmt->expr->type.form == Type::Result;
-            if (can_try) {
-                std::vector<std::pair<Span, std::string>> try_edits{
-                    {Span{span.start, span.start}, "try "}};
-                if (needs_semi) {
-                    try_edits.push_back({Span{span.end, span.end}, ";"});
-                }
-                action("Propagate error with 'try'", source.path, text, std::move(try_edits), true);
-            }
-            std::vector<std::pair<Span, std::string>> discard_edits{
-                {Span{span.start, span.start}, "discard "}};
-            if (needs_semi) {
-                discard_edits.push_back({Span{span.end, span.end}, ";"});
-            }
-            action("Discard the result", source.path, text, std::move(discard_edits), !can_try);
-        } else if ((diagnostic.code == "E0830" || diagnostic.code == "E0601") && root &&
-                   message.find("requires an `unsafe { }` block") != std::string::npos) {
-            const auto found = find_stmt_in_module(root->module, span, text);
-            if (!found || !found->stmt || found->in_unsafe) {
+            if (!found || !found->stmt || !found->function || found->function->expression_body ||
+                found->in_unsafe || unsafe_wrap_hides_binding(*found, analysis->layout.tokens)) {
                 continue;
             }
             const auto stmt_span = found->stmt->span;
@@ -997,7 +995,7 @@ Json Server::code_actions(Document& document, const Json& params) {
                 continue;
             }
             action("Wrap statement in 'unsafe { ... }'", source.path, text,
-                   unsafe_wrap_edits(text, stmt_span), true);
+                   unsafe_wrap_edits(text, stmt_span), false);
         } else if (diagnostic.facts && root &&
                    diagnostic.facts->rule == diagnostic_rules::ambiguous_function.name) {
             for (const auto& function : root->module.functions) {

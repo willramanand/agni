@@ -49,18 +49,25 @@ Neither JSON version exposes them or promises an automatic migration.
 
 ## Statement decisions
 
-For an ignored result (E0301), the checker knows whether the expression
-can propagate its error through the enclosing function. Give each choice
-its own reviewed alternative. A match may need both a prefix and a final
-semicolon. Check all ranges against the same source snapshot before
-offering either insertion. A scope-exit obligation on an unused binding
-must not get a statement action.
+The checker distinguishes an ignored expression (`result.unhandled-statement`)
+from a match (`result.unhandled-match`) and from other E0301 failures such
+as an unused binding. It offers `try` when the enclosing function accepts
+the error directly or through one `wraps` variant and the success value
+can be ignored. It withholds `discard` for a value with a linear obligation.
+Each 1.2 alternative carries the complete set of edits. A match may need
+both a prefix and a final semicolon.
 
-For an operation missing an unsafe block (E0830 or E0601), identify the
-specific failed check. A forbidden pointer operator or safe reference to
-C storage cannot be fixed by adding a block. Keep block formatting and
-scope selection with the editor's syntax tree. Neither changing error
-handling nor claiming an unsafe operation is valid is an automatic edit.
+For E0830 and E0601 the checker distinguishes `unsafe.missing-block` and
+`unsafe.c-storage-access` from a forbidden pointer operator or a safe
+reference to C storage. The editor selects the enclosing statement using
+its syntax tree and preserves the document's line endings. It withholds a
+block that could hide a binding from later uses. The 1.2 report describes
+the missing block and leaves the scope decision to the author.
+
+The editor offers these changes as quick fixes without `isPreferred`.
+For each alternative it checks all ranges against the same source snapshot
+before returning one versioned document edit. Clients without
+`documentChanges` receive the same group in their `changes` map.
 
 ## Starting point
 

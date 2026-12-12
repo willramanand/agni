@@ -4907,6 +4907,84 @@ fn main(): i32 {
         self.assertEqual(data["status"] == "success", result.returncode == 0, data)
         return data
 
+    def test_reviewed_result_statements(self):
+        head = ("module main;\r\nenum Err { bad } fn work():i32 fails Err {return ok(1);}\r\n"
+                "fn run(b:i32):i32 fails Err { /* 😀 */ ")
+        match = "match b { 0 => work(), _ => work(), }"
+        for statement, rule, needs_semi in [
+            ("work();", "result.unhandled-statement", False),
+            (match, "result.unhandled-match", True),
+            (match + ";", "result.unhandled-match", False),
+        ]:
+            original = (head + statement + "\r\nreturn ok(0);}\r\nfn main(){}\r\n").encode()
+            source = self.fixture(original)
+            old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+            self.assertEqual((old["code"], old["related"], old["fixes"]), ("E0301", [], []))
+            short = self.invoke("check", source, "--diagnostic-style=short")
+            self.assertIn(old["message"], short.stderr)
+            start = len(head.encode())
+            end = start + len(statement)
+            for command in ("check", "build"):
+                d, = self.structured_report(command, source)["diagnostics"]
+                self.assertEqual((d["code"], d["kind"], d["rule"]), ("E0301", "proven", rule))
+                self.assertEqual(d["primary_span"], old["primary_span"])
+                self.assertEqual(d["message"], old["message"])
+                self.assertEqual([f["title"] for f in d["fixes"]],
+                                 ["Propagate error with 'try'", "Discard the result"])
+                for prefix, fix in zip(("try ", "discard "), d["fixes"]):
+                    self.assertEqual(fix["applicability"], "requires_review")
+                    parts = [(start, prefix)] + ([(end, ";")] if needs_semi else [])
+                    self.assertEqual(fix["edits"], [
+                        dict(file=str(source), original_sha256=hashlib.sha256(original).hexdigest(),
+                             start_byte=at, end_byte=at, replacement=value) for at, value in parts])
+            for fix in d["fixes"]:
+                fixed = original
+                for edit in reversed(fix["edits"]):
+                    fixed = fixed[:edit["start_byte"]] + edit["replacement"].encode() + fixed[edit["end_byte"]:]
+                source.write_bytes(fixed)
+                self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+
+    def test_reviewed_result_guards(self):
+        head = ("module main; enum Err { bad } enum Other { bad } "
+                "enum Wrap { cause wraps Err } enum Chain { nested wraps Wrap } "
+                "fn work():i32 fails Err {return ok(1);} fn main(){} ")
+        for error in ("Wrap", "Other", "Chain"):
+            source = self.fixture(head + "fn run():i32 fails " + error + "{work();return ok(0);}")
+            d, = self.structured_report("check", source)["diagnostics"]
+            self.assertEqual(d["code"], "E0301")
+            choices = [fix["edits"][0]["replacement"] for fix in d["fixes"]]
+            self.assertEqual(choices, ["try ", "discard "] if error == "Wrap" else ["discard "])
+            if error == "Wrap":
+                source.write_bytes(source.read_bytes().replace(b"{work();", b"{try work();"))
+                self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+        for fn in ("fn f(){let unhandled=work();}", "fn f() => work();",
+                   "linear struct Ticket { n:i32; } fn make():Ticket fails Err {return err(Err.bad);}"
+                   "fn run():i32 fails Err {make();return ok(1);}"):
+            source = self.fixture(head + fn)
+            d, = self.structured_report("check", source)["diagnostics"]
+            self.assertEqual((d["code"], d["fixes"]), ("E0301", []))
+
+    def test_structured_unsafe_block_decision(self):
+        for body, code, rule in [
+            ("unsafe fn danger(){} fn f(){danger();}", "E0830", "unsafe.missing-block"),
+            ("fn f(p:const i32*):i32{return *p;}", "E0830", "unsafe.missing-block"),
+            ("extern C let flag:i32; fn f():i32{return flag;}", "E0601", "unsafe.c-storage-access"),
+            ("fn f(p:const i32*):const i32*{return p+1;}", "E0830", None),
+            ("extern C let flag:i32; fn f():&i32{unsafe{return &flag;}}", "E0601", None),
+        ]:
+            source = self.fixture("module main; " + body + " fn main(){}")
+            old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+            self.assertEqual((old["code"], old["related"], old["fixes"]), (code, [], []))
+            self.assertIn(old["message"], self.invoke("check", source, "--diagnostic-style=short").stderr)
+            for command in ("check", "build"):
+                d, = self.structured_report(command, source)["diagnostics"]
+                self.assertEqual((d["code"], d.get("rule"), d["fixes"]), (code, rule, []))
+                self.assertEqual(d["message"], old["message"])
+                self.assertEqual(d["primary_span"], old["primary_span"])
+                if rule:
+                    self.assertEqual(d["kind"], "proven")
+                    self.assertTrue(d["notes"])
+
     def test_structured_discard_move(self):
         head = "module main; /* 😀 */ " + self.PARTIAL
         for body, owner in [

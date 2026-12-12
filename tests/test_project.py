@@ -5625,6 +5625,24 @@ fn main(): i32 {
         self.assertEqual(bad['diagnostics'][0]['code'], 'PKG0001', bad)
         self.assertNotIn('compiler_report_json', bad)
 
+    def test_fix_refuses_reviewed_statement_decisions(self):
+        app = self.new('review-statement')
+        source = app / 'src/main.cx'
+        for body, code in [
+            ('enum Err { bad } fn work():i32 fails Err {return ok(1);} '
+             'fn run(b:i32):i32 fails Err {match b {0 => work(), _ => work(),} return ok(0);}', 'E0301'),
+            ('unsafe fn danger(){} fn run(){danger();}', 'E0830'),
+            ('extern C let flag:i32; fn run():i32{return flag;}', 'E0601'),
+        ]:
+            original = ('module main; ' + body + ' fn main(){}').encode()
+            source.write_bytes(original)
+            for flags in (['--dry-run'], []):
+                report = self.invoke('fix', *flags, '--manifest-path', app/'crux.toml', '--offline', expected=1)
+                self.assertIn('PKG0010', json.dumps(report))
+                diagnostics = json.loads(report['compiler_report_json'])['diagnostics']
+                self.assertIn(code, [d['code'] for d in diagnostics])
+                self.assertEqual(source.read_bytes(), original)
+
     def test_dx_clean_and_fix_commands(self):
         app = self.new('dx-fix-app')
         manifest = app / 'crux.toml'

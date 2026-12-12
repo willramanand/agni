@@ -88,6 +88,10 @@ inline constexpr Rule linear_projection{"E0208", "proven", "linear.projection"};
 inline constexpr Rule linear_indirect{"E0208", "proven", "linear.indirect-overwrite"};
 inline constexpr Rule linear_storage{"E0208", "proven", "linear.storage"};
 inline constexpr Rule frame_loan{"E0209", "conservative", "borrow.frame-suspension"};
+inline constexpr Rule ignored_result{"E0301", "proven", "result.unhandled-statement"};
+inline constexpr Rule ignored_match{"E0301", "proven", "result.unhandled-match"};
+inline constexpr Rule missing_unsafe{"E0830", "proven", "unsafe.missing-block"};
+inline constexpr Rule missing_storage_unsafe{"E0601", "proven", "unsafe.c-storage-access"};
 inline constexpr Rule try_contract{"E0302", "proven", "try.no-failure-contract"};
 inline constexpr Rule try_operand{"E0302", "proven", "try.non-result"};
 inline constexpr Rule try_mismatch{"E0302", "proven", "try.error-mismatch"};
@@ -235,5 +239,10 @@ struct LocalOrigin {
         }
     }
     source.fail(std::move(diagnostic));
+}
+
+[[noreturn]] inline void require_unsafe(Source& source, std::string message, Span span) {
+    fail(source, missing_unsafe, span, std::move(message), "unsafe-operation",
+         "Verify the operation's safety requirements before introducing an unsafe block.");
 }
 } // namespace crux::diagnostic_rules

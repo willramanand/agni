@@ -114,6 +114,18 @@ fields and withholds the edit when it cannot establish eligibility. For example,
 another use of `x` later in the function can rule it out. A direct `return x;`
 still moves an eligible value implicitly.
 
+If a statement ignores a fallible call, E0301 can offer two alternatives
+in a 1.2 report. Choose `try` to propagate a compatible error or `discard`
+to ignore the result deliberately. You can also handle the failure locally.
+Each alternative requires review. Apply all the edits from one choice
+together after checking the source hash. For example, a `match` statement
+may need a final semicolon as well as the new prefix.
+
+For E0830 or E0601 the editor can offer to enclose a statement in
+`unsafe { ... }`. Check the operation's contract before accepting.
+An unsafe block alone cannot make a forbidden pointer operator or a safe
+reference to C storage valid.
+
 ## Runtime traps
 
 A failed runtime check prints `file:line:col: PXXXX: category` to stderr and the process exits with code 3:

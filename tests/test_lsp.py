@@ -5994,6 +5994,53 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(self.actions(client,main,scope_exit),{})
         self.assertEqual(client.stop(),0)
 
+    def test_reviewed_statement_actions_use_current_snapshot(self):
+        match='match b { 0 => work(), _ => work(), }'
+        result=('module main;\r\nenum Err { bad } fn work():i32 fails Err {return ok(1);}\r\n'
+                'fn run(b:i32):i32 fails Err { /* 😀 */ '+match+' return ok(0);}\r\nfn main(){}\r\n')
+        unsafe='module main;\r\nunsafe fn danger():i32{return 1;}\r\n'
+        storage='module main;\r\nextern C let flag:i32;\r\n'
+        for utf8,versioned in [(False,True),(True,False)]:
+            for code,text,stmt,token,choices in [
+                ('E0301',result,match,match,[("Propagate error with 'try'",'try ',';'),
+                                             ('Discard the result','discard ',';')]),
+                ('E0830',unsafe+'fn main():i32{ /* 😀 */ return danger(); }\r\n',
+                 'return danger();','danger();',[("Wrap statement in 'unsafe { ... }'",'unsafe { ',' }')]),
+                ('E0601',storage+'fn main():i32{ /* 😀 */ return flag; }\r\n',
+                 'return flag;','flag;',[("Wrap statement in 'unsafe { ... }'",'unsafe { ',' }')]),
+            ]:
+                with self.subTest(code=code,utf8=utf8,versioned=versioned):
+                    main=self.write('reviewed_'+code+'/main.cx','module main; fn main(){}')
+                    client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned)
+                    client.open(main,text,7)
+                    diagnostic,=errors(client.diagnostics(main,7))
+                    self.assertEqual(diagnostic['code'],code)
+                    diagnostic.update(message='unrelated text',data={'replacement':'wrong'})
+                    def request(point):
+                        return client.result('textDocument/codeAction',{'textDocument':{'uri':uri(main)},
+                            'range':{'start':point,'end':point},'context':{'diagnostics':[diagnostic]}})
+                    self.assertEqual(request(position(text,0,utf8)),[])
+                    point=position(text,text.index(token),utf8)
+                    actions=request(point)
+                    self.assertEqual([a['title'] for a in actions],[title for title,_,_ in choices])
+                    for version,(action,(_,prefix,suffix)) in enumerate(zip(actions,choices),8):
+                        self.assertFalse(action.get('isPreferred',False))
+                        if versioned:
+                            change,=action['edit']['documentChanges']
+                            self.assertEqual(change['textDocument'],{'uri':uri(main),'version':7})
+                            edits=change['edits']
+                        else:
+                            self.assertNotIn('documentChanges',action['edit'])
+                            edits=action['edit']['changes'][uri(main)]
+                        start=position(text,text.index(stmt),utf8)
+                        end=position(text,text.index(stmt)+len(stmt),utf8)
+                        self.assertEqual(edits,[{'range':{'start':pos,'end':pos},'newText':value}
+                                                for pos,value in [(start,prefix),(end,suffix)]])
+                        fixed=text.replace(stmt,prefix+stmt+suffix)
+                        self.assertEqual(self.recheck(client,main,fixed,version),[])
+                        self.assertEqual(request(point),[])
+                    self.assertEqual(client.stop(),0)
+
     def test_code_action_wrap_result_ok_err(self):
         # E0102 Result mismatch: wrap T in ok(...) or E in err(...); unrelated mismatches
         # and numeric `as` casts do not offer ok/err.
@@ -6194,6 +6241,20 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 'fn main(): i32 { return 0; }\n')
         self.assertEqual([d['code'] for d in self.recheck(client,main,ptr_op,8)],['E0830'])
         self.assertEqual(self.actions(client,main,ptr_op),{})
+        crlf=multi.replace('\n','\r\n')
+        self.assertEqual([d['code'] for d in self.recheck(client,main,crlf,9)],['E0830'])
+        action,=self.actions(client,main,crlf).values()
+        self.assertEqual(self.applied(crlf,action[0]),fixed_multi.replace('\n','\r\n'))
+        arrow=single.replace('{\n    return danger();\n}', '=> danger();')
+        self.assertEqual([d['code'] for d in self.recheck(client,main,arrow,10)],['E0830'])
+        self.assertEqual(self.actions(client,main,arrow),{})
+        binding=single.replace('return danger();','let n = danger(); return n;')
+        self.assertEqual([d['code'] for d in self.recheck(client,main,binding,11)],['E0830'])
+        self.assertEqual(self.actions(client,main,binding),{})
+        unused=binding.replace('return n;', 'return 0;')
+        self.assertEqual([d['code'] for d in self.recheck(client,main,unused,12)],['E0830'])
+        wrap=self.actions(client,main,unused)["Wrap statement in 'unsafe { ... }'"][0]
+        self.assertEqual(self.recheck(client,main,self.applied(unused,wrap),13),[])
         self.assertEqual(client.stop(),0)
 
     def test_code_action_remove_redundant_cast(self):

@@ -10,6 +10,7 @@
 #include "const_eval.hpp"
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
 #include "stack.hpp"
 #include "summary.hpp"
 #include "work_counts.hpp"
@@ -2308,10 +2309,11 @@ class Instantiator {
                     std::any_of(c->args.begin() + 1, c->args.end(), [](const E& arg) {
                         return arg->type.contains_released_linear();
                     })) {
-                    fail(current_unit, "E0830",
-                         "storing a value whose cleanup may release a Linear value in Uninit "
-                         "requires an `unsafe { }` block",
-                         e.span);
+                    diagnostic_rules::require_unsafe(
+                        *program.units[current_unit]->source,
+                        "storing a value whose cleanup may release a Linear value in Uninit "
+                        "requires an `unsafe { }` block",
+                        e.span);
                 }
             }
             // L-7 slice 2: a table loader called from a generic body checks its table type
