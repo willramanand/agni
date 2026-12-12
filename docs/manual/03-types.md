@@ -831,8 +831,10 @@ scalar indexing and slicing by scalar boundaries, `+` on strings, and a `String`
 
 Suppose a generic function declares a result of type `Handle<R>`, whose `val` field stores an
 `R`. If the callback that supplies `R` returns `void`, `E0102` points to the callback argument
-and the field declaration. When several callbacks could supply `void`, the diagnostic may point
-to the whole call.
+and the field declaration. The same check applies when a wrapper returns nothing but calls a
+function that stores the result. A wrapper that just calls the callback for its effects can
+still accept `void`. When several callbacks could supply `void`, the diagnostic may point to
+the whole call.
 
 ## Evaluation order
 
