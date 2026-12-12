@@ -86072,7 +86072,6 @@ fn main(): i32 {
         silent_tcp_udp, silent_tcp_sock, silent_tcp_port = mock_pair()
 
         stop_ev = threading.Event()
-        silent_udp_hits = [0]
 
         def build_answer(qname: str, qtype: int, has_opt: bool, txid: int, qsec: bytes, via_tcp: bool):
             # BADVERS test: badvers.example -> RCODE 16 (ext=1) when EDNS0 OPT sent, else A record.
@@ -86215,16 +86214,6 @@ fn main(): i32 {
                         reply = build_answer(qname, qtype, has_opt, txid, qsec, via_tcp=True)
                         conn.sendall(struct.pack("!H", len(reply)) + reply)
 
-        def serve_silent_udp():
-            while not stop_ev.is_set():
-                try:
-                    _data, _peer = silent_udp.recvfrom(4096)
-                    silent_udp_hits[0] += 1
-                except socket.timeout:
-                    continue
-                except OSError:
-                    break
-
         def serve_silent_tcp_udp():
             while not stop_ev.is_set():
                 try:
@@ -86251,7 +86240,6 @@ fn main(): i32 {
         threads = [
             threading.Thread(target=serve_udp, daemon=True),
             threading.Thread(target=serve_tcp, daemon=True),
-            threading.Thread(target=serve_silent_udp, daemon=True),
             threading.Thread(target=serve_silent_tcp_udp, daemon=True),
             threading.Thread(target=serve_silent_tcp_conn, daemon=True),
         ]
@@ -86264,6 +86252,7 @@ fn main(): i32 {
 import std::collection::ArrayList;
 import std::context::{CancelSource, Context};
 import std::env;
+import std::io;
 import std::net::addr::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 import std::net::dns::{DnsConfig, DnsErrorKind, HostEntry, Resolver};
 import std::string;
@@ -86313,10 +86302,19 @@ fn get_scale_pct(): u64 {
     return 100;
 }
 
-fn cancel_later(src: &CancelSource, delay_ms: u64): thread::JoinHandle<Instant> {
+fn cancel_later(src: &CancelSource, delay_ms: u64, wait_for_udp: bool): thread::JoinHandle<Instant> {
     let c = src.canceller();
     return thread::start(
-        fn [move c, move delay_ms](): Instant {
+        fn [move c, move delay_ms, move wait_for_udp](): Instant {
+            // Start the delay only after the mock reports the UDP query on the wire.
+            if (wait_for_udp) {
+                var input = io::stdin();
+                var signal: u8[1] = [0; 1];
+                match io::read_exact(&mut input, &mut signal[..]) {
+                    ok() => {},
+                    err(_) => { return Instant.now(); }, // No cancel. The lookup must fail the test.
+                }
+            }
             thread::sleep(Duration.from_millis(delay_ms));
             let fired = Instant.now();
             c.cancel();
@@ -86485,7 +86483,7 @@ fn main(): i32 {
     // 7. Cross-thread UDP cancel < 50 ms scaled
     let max_cancel_ms = (50 * scale) / 100;
     let udp_src = CancelSource.new();
-    let j1 = cancel_later(&udp_src, (15 * scale) / 100);
+    let j1 = cancel_later(&udp_src, (15 * scale) / 100, true);
     let r1 = r_silent_udp.lookup_a(&udp_src.context(), "stall-udp.example");
     let end1 = Instant.now();
     let fired1 = (move j1).join();
@@ -86503,7 +86501,7 @@ fn main(): i32 {
         err(_) => { return 55; },
     };
     let tcp_src = CancelSource.new();
-    let j2 = cancel_later(&tcp_src, (20 * scale) / 100);
+    let j2 = cancel_later(&tcp_src, (20 * scale) / 100, false);
     let r2 = r_silent_tcp.lookup_a(&tcp_src.context(), "stall-tcp.example");
     let end2 = Instant.now();
     let fired2 = (move j2).join();
@@ -86537,9 +86535,37 @@ fn main(): i32 {
                 DNS_SILENT_UDP_PORT=str(silent_udp_port),
                 DNS_SILENT_TCP_PORT=str(silent_tcp_port),
             )
-            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30, check=False, env=env)
-            self.assertEqual(run.returncode, 0, (run.returncode, run.stdout, run.stderr))
-            self.assertEqual(silent_udp_hits[0], 2, "pre-cancelled Context must send 0 packets; only cancel + timeout hit silent UDP")
+            # A timer started before lookup can cancel before dispatch on a busy host.
+            # Keep the mock silent on the network and release the worker through stdin.
+            queries = []
+            with subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, env=env) as run:
+                deadline = time.monotonic() + 30
+                try:
+                    while run.poll() is None and time.monotonic() < deadline:
+                        try:
+                            data, _ = silent_udp.recvfrom(4096)
+                        except socket.timeout:
+                            continue
+                        queries.append(decode_q(data)[0])
+                        self.assertEqual(queries, ["stall-udp.example"])
+                        break
+                    out, err = run.communicate(input="g" if queries else None,
+                                               timeout=max(0, deadline - time.monotonic()))
+                finally:
+                    if run.poll() is None:
+                        run.kill()
+                self.assertEqual(run.returncode, 0, (run.returncode, out, err))
+            # Drain the same socket after exit. No observer thread can lag the assertion.
+            silent_udp.setblocking(False)
+            while True:
+                try:
+                    data, _ = silent_udp.recvfrom(4096)
+                except BlockingIOError:
+                    break
+                queries.append(decode_q(data)[0])
+            self.assertEqual(queries, ["stall-udp.example", "timeout.example"],
+                             "pre-cancelled Context must send no packets, cancel and timeout exactly one each")
         finally:
             stop_ev.set()
             for c in stalled_conns:
