@@ -217,8 +217,9 @@ writes one C11 header for the library, next to each build; never edit it by hand
   header with the library.
 
 The header compiles as C11 and C++17 (`extern "C"`). It is written for the build's target
-(`c_long`, sizes). An export the header cannot spell is `E0614`: bitfield and packed records
-(for now), a type with no C form, or two types that would share one C name.
+(`c_long`, sizes). Header generation reports `E0614` for records with
+bitfields, packed records, types with no C spelling and types that would
+share the same C name.
 
 The header round-trips: `clynx bind-c` over it gives back the library's declarations (same
 signatures, record layouts and enum values; a `c enum` / `distinct` comes back as its integer
@@ -1183,10 +1184,11 @@ literals work as on that type. Fixed-width numbers (`i8` .. `u64`, `f32`, `f64`)
 a 128-bit parameter passes as a pointer to a caller copy and a 128-bit result comes back in XMM0,
 as clang does; on x86_64 Linux / macOS both travel in a pair of integer registers.
 
-Native types with no C meaning are refused in a C signature (`E0609`): `bool` (use `c_bool`),
-`char`, enums, native structs (use a `c struct`), views, references, optionals (`T*?` lands
-later), arrays by value and `fails` results. Wrap them: a status result plus an out pointer, a
-`c_bool`, a raw pointer.
+A C signature rejects native `bool`, `char`, native enums and structs,
+views, references, arrays by value and `fails` results (`E0609`).
+Use a `c_bool`, a `c struct`, a raw pointer or a status result with an
+out pointer as appropriate. The optional types that cross this boundary
+are nullable raw pointers (`T*?`) and nullable C function pointers.
 
 ```crux expect-error=E0609
 module interop::native_bool;
@@ -1238,6 +1240,6 @@ or the same 8- or 16-byte `Simd` size, with no padding, travels in that many vec
 copy and comes back through a hidden pointer (`x8`). The IR of every shape is checked against
 clang on all three ARM64 targets.
 
-On x86_64 a record holding `f16` / `bf16` (and on Linux / macOS one holding a `Simd`) is refused
-by value for now (`E0609`, "pass a pointer"). The compiler never guesses a convention it does
-not implement.
+On x86-64, pass a record holding `f16` or `bf16` by pointer.
+The same rule applies to a record holding a `Simd` on x86-64 Linux
+and macOS. Passing these records by value gives `E0609`.

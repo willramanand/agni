@@ -4,7 +4,9 @@ Chapter 17 covers plain C: `extern C`, variadics (`E0870` / `E0871`), run-time l
 `std::dylib` (`E0872`) and `crux bind-c`. This chapter covers what sits on top of it on Windows and
 Linux: Windows COM objects (`std::os::windows::com`, `std::os::windows::ole`, `std::os::windows::bstr`), `crux bind-c
 --com`, and binding overlays that turn SAL / `vk.xml` annotations into pointer contracts.
-Objective-C and Blocks (macOS) are not in the compiler yet (ROADMAP H9.4 / H9.5).
+The [Objective-C design](../Crux_Language_Spec.md#objective-c-macos)
+describes planned macOS bindings and Blocks. Support requires execution
+tests on macOS.
 
 ## COM references: `Com<T>`
 

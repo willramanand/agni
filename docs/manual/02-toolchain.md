@@ -48,7 +48,9 @@ Useful options:
   entry has `code`, `severity`, `message` and a `primary_span` (file, line, column, byte range).
 - `--module-root DIR`: where imported modules are found (below).
 - `--cache-root DIR`: where the build cache lives (default `.crux/compiler` under the current directory).
-- `--target NAME`: check for another target (chapter 12). Only the host target generates code today.
+- `--target NAME` checks for another target. Use `--emit-obj` to generate
+  objects for any [supported profile](12-targets.md). Only the host profile
+  links an executable.
 - `-j N`: codegen threads (default one per hardware thread).
 - `--progress=auto|always|never`: live stage progress on stderr (see Progress below).
 
@@ -112,6 +114,9 @@ Inside the package directory:
 | `crux add ALIAS --git URL --rev HASH` | add a git dependency pinned to a full commit hash |
 | `crux update [ALIAS]` | rewrite `crux.lock` from the manifests; `ALIAS` fetches that git dependency again |
 | `crux fetch`, `--locked`, `--offline` | prepare / freeze the lock; never fetch silently |
+
+Use a local path or a Git dependency. The manifest reader rejects a
+`registry` field in a dependency table with `PKG0901`.
 
 ### Progress
 
@@ -217,8 +222,6 @@ fn main(): i32 {
     return 0;
 }
 ```
-
-Use a local path or a Git dependency. Registry packages are unsupported.
 
 ## `crux fmt`
 

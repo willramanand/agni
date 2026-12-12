@@ -306,10 +306,19 @@ task can still produce a result later. If a call through an alias or a branch
 leaves completion uncertain, the compiler keeps the obligation and reports
 E0301 on an overwrite or unhandled exit.
 
-A program with an `async fn` imports `std::task` (its operations implement `task::Operation`;
-E0901 otherwise). An `async fn` may be generic (`async fn run<B: Backend>(dev: &B.Device)`): each
+An `async fn` may be generic (`async fn run<B: Backend>(dev: &B.Device)`). Each
 instance has its own operation type, and its body may await generic operations (`FenceWait<B>`)
 or other generic `async fn`s.
+
+An async operation implements `task::Operation`. Include `import std::task;`
+in the program. Omitting the module gives `E0901`.
+
+```crux expect-error=E0901
+module manual::without_task;
+
+async fn answer(): i32 { return 42; }
+fn main() {}
+```
 
 ## Where an operation can suspend
 

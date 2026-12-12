@@ -306,7 +306,15 @@ fn main(): i32 {
 }
 ```
 
-Elements are checked like any constant: a function call inside one is `E0901`.
+**Not yet (E0901)** A constant array element cannot call a user-defined function.
+Use a constant expression for each element.
+
+```crux expect-error=E0901
+module tour::constant_call;
+
+fn two(): i32 { return 2; }
+const STEPS: i32[2] = [1, two()];
+```
 
 ## Arithmetic is checked
 
