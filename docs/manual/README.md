@@ -55,11 +55,12 @@ Where Crux keeps more than one tool for a job, the owning chapter carries one de
 - Every ` ```crux ` block is compiled by the `manual-doctest` ctest. Mark the mode in the fence:
   `compile` (default), `run`, `run expect-exit=N`, `run expect-output` (followed by an ` ```output ` block),
   `expect-error=E0204`, `run expect-panic="integer overflow"`, or `ignore`.
-- A block is a whole file. Show only syntax `cruxc` accepts today; planned features get one "Not yet" line
-  that points at the ROADMAP phase.
+- A block is a whole file. For a compiler limitation, show a minimal rejected
+  program with `expect-error=CODE` and a working example nearby. Describe a
+  proposed feature as planned and point readers to its design.
 - Change a chapter in the same commit as the feature it describes.
-- `expect-output` works in the runner but no chapter uses it until a print / stdout builtin exists (the runtime
-  writes only stderr today); until then chapters use `expect-exit`, `expect-error` and `expect-panic`.
+- Use `expect-output` when the text printed by a program matters. See the
+  [formatting examples](29-formatting.md).
 - Multi-file example: back-to-back blocks with `file=path/x.cx` (only blank lines between) form one module tree;
   the last one is the entry file and carries the mode. Any prose between two `file=` blocks starts a new example.
 
