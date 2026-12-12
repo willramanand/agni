@@ -829,31 +829,9 @@ TypeFlagsMemo* type_flags_for_run(uint64_t run);
 uint64_t type_flags_run(const TypeFlagsMemo& memo);
 struct Type {
     enum Form : uint8_t {
-        Named,
-        Optional,
-        SharedReference,
-        MutableReference,
-        Owner,
-        Result,
-        Array,
-        // R4c c3 (D114, D115): a generic fn's type parameter inside its own signature / body: a
-        // leaf named after the parameter, opaque (not copyable, no cleanup) until bounds say more.
-        Parameter,
-        // H2.1a (history.md#raw-memory Types): `T*` / `const T*` raw pointers; `element` = pointee.
-        // Copyable, no cleanup, never a borrow (raw pointers are not lifetime-tracked).
-        Pointer,
-        ConstPointer,
-        // R4d d1 (spec 11 Object safety): the referent of an interface reference `&I` /
-        // `&mut I`; `name` = the interface's canonical `module.Name`. Unsized: only ever the
-        // element of a reference (a fat `{data, vtable}` pair, interface_reference()).
-        Interface,
-        // R4d d2 (spec 11 Function pointers): `fn(A, B): R`, a thin copyable code pointer;
-        // `params` = the parameter types, `element` = the result (`void` when none written).
-        // `name` spells the whole signature, so equality is by name.
-        FnPointer,
-        // L2.1 (D633): parsed `(A, B, ...)` tuple type (`params` = elements);
-        // resolve_type_shape lowers it to a canonical structural Named tuple struct.
-        Tuple
+#define CRUX_CAPABILITY(name, rule) name,
+#include "capabilities.def"
+#undef CRUX_CAPABILITY
     } form = Named;
     // R4c c5 slice 5: the parser's `Self` substitution in an impl method (written `Self`, not
     // the target's name): only these become the parametric `Holder<T>` of a generic target.
@@ -1176,14 +1154,14 @@ struct Type {
                                                        length_text == other.length_text)));
     }
 };
-inline constexpr StorageRule storage_rule(Type::Form form) {
-    switch (form) {
-#define CRUX_CAPABILITY(name, rule)                                                                \
-    case Type::name:                                                                               \
-        return StorageRule::rule;
+inline constexpr std::array storage_rules{
+#define CRUX_CAPABILITY(name, rule) StorageRule::rule,
 #include "capabilities.def"
 #undef CRUX_CAPABILITY
-    }
+};
+static_assert(storage_rules.size() == Type::Tuple + 1);
+inline constexpr StorageRule storage_rule(Type::Form form) {
+    return storage_rules[form];
 }
 
 inline void Caps::include(const Type& field) {

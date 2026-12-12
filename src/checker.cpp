@@ -1,5 +1,6 @@
 #include "annotations.hpp"
 #include "arch_intrinsics.hpp"
+#include "capability_graph.hpp"
 #include "codegen/pool.hpp"
 #include "const_eval.hpp"
 #include "crux.hpp"
@@ -4244,126 +4245,6 @@ std::pair<Structure*, Enumeration*> find_template(Program& program, Unit& unit,
     }
     return {};
 }
-// RF2.d.6 F-044 (D1092): a struct with a `drop fn` does not inherit linearity from an optional
-// field (`cmd: Cmd?`): the drop fn can end it (`memory::replace(&mut self.cmd, null)`), and the
-// drop glue stops with P0009 if it is still set afterwards. Non-optional linear fields still
-// make the struct linear (a `&mut self` drop fn cannot consume them).
-static bool drop_fn_releases(const TypeTraits& traits, const Type& field) {
-    return traits.destructor && !traits.enumeration && field.form == Type::Optional;
-}
-// Nominal traits from concrete fields (instances made after the traits fixpoint finished).
-template <typename Fields> void settle_traits(TypeTraits& traits, const Fields& each_field) {
-    // c5 slice 5: an instance of a template with a destructor runs it (drop glue per instance).
-    auto storage = Caps::aggregate(traits.destructor, traits.linear_root);
-    traits.results = false;
-    traits.linear = traits.linear_root;
-    traits.released_linear = false;
-    traits.interior = traits.interior_root;
-    traits.mutable_borrows = false;
-    traits.loan_drop = false;
-    each_field([&](const Type& t) {
-        traits.mutable_borrows = traits.mutable_borrows || t.contains_mutable_borrow();
-        traits.loan_drop = traits.loan_drop || (!traits.never_drops && t.drop_reads_loans());
-        if (traits.never_drops) {
-            storage.copyable = storage.copyable && t.copyable();
-        } else {
-            storage.include(t);
-        }
-        traits.results = traits.results || t.contains_result();
-        traits.linear = traits.linear || (!traits.never_drops && t.contains_linear() &&
-                                          !drop_fn_releases(traits, t));
-        traits.released_linear =
-            traits.released_linear ||
-            (!traits.never_drops && ((t.contains_linear() && drop_fn_releases(traits, t)) ||
-                                     t.contains_released_linear()));
-        traits.interior = traits.interior || t.contains_interior_mut();
-    });
-    traits.copyable = storage.copyable;
-    traits.cleanup = storage.cleanup;
-}
-// Struct-instance traits the fields alone do not tell, applied after every settle_traits of an
-// instance (make_instance and the signature-phase fixpoint alike): a once-closure env never
-// copies; an operation (R9 s5) never copies and drops its frame, whose fields are only the
-// borrowed parameters until it is laid out.
-static void apply_instance_overrides(TypeTraits& traits, const Structure& template_struct) {
-    if (template_struct.closure_once) {
-        traits.copyable = false;
-    }
-    if (template_struct.async_fn) {
-        traits.copyable = false;
-        traits.cleanup = true;
-        // Like a non-generic frame, a generated instance owns its rollback.
-        // A substituted linear T adds no second obligation on the operation.
-        traits.released_linear = true;
-        traits.linear_root = false;
-        traits.linear = false;
-    }
-}
-// DF.4a (spec 9 Linear): an instance of a `linear struct` (`declared_linear`), or one whose
-// `<linear T>` argument is linear whether or not a field holds it (D869), is itself linear.
-template <typename Instance>
-bool instance_linear_root(const Instance& instance, bool declared_linear) {
-    // RF2.d.6 F-044 (D1093): a `ref struct` / `ref enum` borrows rather than owns, so its
-    // `<linear T>` argument alone does not make it linear (`MutexGuard<T>` over a linear T is a
-    // view of the mutex); a field holding a linear value by value still does.
-    if constexpr (requires { instance.instance_of->ref_struct; }) {
-        // A generated closure inherits all parameters in scope, even those
-        // absent from its captures. Its fields carry the actual obligations.
-        if (instance.instance_of->closure) {
-            return declared_linear;
-        }
-        // D589: a sealed uninitialized slot may be empty. Its element becomes
-        // an owned value only when the caller takes it out with assume_init.
-        if (instance.instance_of->ref_struct || instance.type.traits->never_drops) {
-            return declared_linear;
-        }
-    } else {
-        if (instance.instance_of->ref_enum) {
-            return declared_linear;
-        }
-    }
-    const auto& declared = instance.instance_of->generics;
-    for (size_t i = 0; i < declared.size() && i < instance.instance_args.size(); ++i) {
-        if (declared[i].linear && instance.instance_args[i].contains_linear()) {
-            return true;
-        }
-    }
-    return declared_linear;
-}
-// A destructor can own elements through a raw allocation or uninitialized
-// storage. Its fields alone cannot tell whether it must run. Borrowing views
-// still inherit cleanup duties from any fields they hold by value.
-template <typename Instance> void settle_instance_traits(Instance& instance) {
-    const auto& declaration = *instance.instance_of;
-    auto& traits = *instance.type.traits;
-    traits.destructor = declaration.destructor != nullptr;
-    traits.linear_root = instance_linear_root(instance, declaration.linear);
-    bool view;
-    if constexpr (requires { instance.fields; }) {
-        view = declaration.ref_struct;
-        settle_traits(traits, [&](const auto& visit) {
-            for (const auto& field : instance.fields) {
-                visit(field.type);
-            }
-        });
-        apply_instance_overrides(traits, declaration);
-    } else {
-        view = declaration.ref_enum;
-        traits.enumeration = true;
-        settle_traits(traits, [&](const auto& visit) {
-            for (const auto& variant : instance.variants) {
-                for (const auto& field : variant.fields) {
-                    visit(field.type);
-                }
-            }
-        });
-    }
-    if (traits.destructor && !view && !traits.never_drops) {
-        traits.released_linear =
-            traits.released_linear ||
-            std::ranges::any_of(instance.instance_args, &Type::contains_released_linear);
-    }
-}
 namespace {
 // DF.4a: the first linear-root struct inside `type` (depth-capped: `own` makes types recursive).
 const Structure* linear_root_structure(const Program& program, const Type& type, int depth) {
@@ -5793,11 +5674,7 @@ Type make_tuple(Program& program, Unit* use, std::vector<Type> elements, Span sp
     instance.type.traits = std::make_shared<TypeTraits>();
     instance.type.traits->parametric = parametric;
     instance.type.traits->borrows = borrows;
-    settle_traits(*instance.type.traits, [&](const auto& visit) {
-        for (const auto& f : instance.fields) {
-            visit(f.type);
-        }
-    });
+    settle_fields(instance);
     (*program.structures)[name] = &instance;
     program.tuple_structures.push_back(std::move(made));
     if (program.traits_final) {
@@ -15253,11 +15130,7 @@ class Checker {
         // (may outlive the frame, drops its captures once).
         env.ref_struct = any_borrow;
         env.type.traits->borrows = any_borrow;
-        settle_traits(*env.type.traits, [&](const auto& visit) {
-            for (const auto& f : env.fields) {
-                visit(f.type);
-            }
-        });
+        settle_fields(env);
         if (env.closure_once) {
             env.type.traits->copyable = false;
         }
@@ -32288,140 +32161,31 @@ class Phases {
     }
     // Nominal traits are shared by every resolved use, including forward signatures.
     void traits() {
-        bool changed;
-        do {
-            changed = false;
-            for (size_t index : units_in_index_order()) {
-                const Visiting visiting(program, program.units[index].get());
-                auto& unit = program.units[index];
-                for (auto& structure : unit->module.structures) {
-                    if (structure.poisoned) {
-                        continue;
-                    }
-                    auto storage =
-                        Caps::aggregate(structure.type.traits->destructor, structure.linear);
-                    bool results = false;
-                    bool linear = structure.linear, released_linear = false;
-                    bool interior = program.is_lang_item(LangItem::InteriorMut, &structure);
-                    bool mutable_borrows = false, loan_drop = false;
-                    for (const auto& field : structure.fields) {
-                        storage.include(field.type);
-                        results = results || field.type.contains_result();
-                        linear = linear || (field.type.contains_linear() &&
-                                            !drop_fn_releases(*structure.type.traits, field.type));
-                        released_linear = released_linear ||
-                                          (field.type.contains_linear() &&
-                                           drop_fn_releases(*structure.type.traits, field.type)) ||
-                                          field.type.contains_released_linear();
-                        interior = interior || field.type.contains_interior_mut();
-                        mutable_borrows = mutable_borrows || field.type.contains_mutable_borrow();
-                        loan_drop = loan_drop || field.type.drop_reads_loans();
-                    }
-                    auto& traits = *structure.type.traits;
-                    changed = changed || traits.copyable != storage.copyable ||
-                              traits.cleanup != storage.cleanup || traits.results != results ||
-                              traits.interior != interior ||
-                              traits.mutable_borrows != mutable_borrows ||
-                              traits.loan_drop != loan_drop || traits.linear != linear ||
-                              traits.released_linear != released_linear;
-                    traits.released_linear = released_linear;
-                    traits.mutable_borrows = mutable_borrows;
-                    traits.loan_drop = loan_drop;
-                    traits.copyable = storage.copyable;
-                    traits.cleanup = storage.cleanup;
-                    traits.results = results;
-                    traits.linear_root = structure.linear;
-                    traits.linear = linear;
-                    traits.interior = interior;
-                }
-                for (auto& enumeration : unit->module.enumerations) {
-                    if (enumeration.poisoned) {
-                        continue;
-                    }
-                    auto storage =
-                        Caps::aggregate(enumeration.type.traits->destructor, enumeration.linear);
-                    bool results = false;
-                    bool interior = false, loan_drop = false, linear = enumeration.linear;
-                    bool released_linear = false;
-                    bool mutable_borrows = false;
-                    for (const auto& variant : enumeration.variants) {
-                        for (const auto& field : variant.fields) {
-                            mutable_borrows =
-                                mutable_borrows || field.type.contains_mutable_borrow();
-                            storage.include(field.type);
-                            results = results || field.type.contains_result();
-                            linear = linear || field.type.contains_linear();
-                            released_linear =
-                                released_linear || field.type.contains_released_linear();
-                            interior = interior || field.type.contains_interior_mut();
-                            loan_drop = loan_drop || field.type.drop_reads_loans();
-                        }
-                    }
-                    auto& traits = *enumeration.type.traits;
-                    changed = changed || traits.copyable != storage.copyable ||
-                              traits.cleanup != storage.cleanup || traits.results != results ||
-                              traits.interior != interior || traits.loan_drop != loan_drop ||
-                              traits.linear != linear ||
-                              traits.released_linear != released_linear ||
-                              traits.mutable_borrows != mutable_borrows;
-                    traits.released_linear = released_linear;
-                    traits.mutable_borrows = mutable_borrows;
-                    traits.loan_drop = loan_drop;
-                    traits.copyable = storage.copyable;
-                    traits.cleanup = storage.cleanup;
-                    traits.results = results;
-                    traits.linear_root = enumeration.linear;
-                    traits.linear = linear;
-                    traits.interior = interior;
+        CapabilityGraph graph;
+        for (size_t index : units_in_index_order()) {
+            auto& unit = program.units[index];
+            const Visiting visiting(program, unit.get());
+            for (auto& structure : unit->module.structures) {
+                if (!structure.poisoned) {
+                    graph.add(structure, program.is_lang_item(LangItem::InteriorMut, &structure));
                 }
             }
-            // R4c c5: instances made while signatures resolved (fields concrete).
-            for (auto& instance : program.structure_instances) {
-                const auto before = *instance->type.traits;
-                // Instances made before the template's destructor was declared.
-                settle_instance_traits(*instance);
-                const auto& after = *instance->type.traits;
-                // linear_root follows the `<linear T>` arguments, which settle in this loop too.
-                changed = changed || before.copyable != after.copyable ||
-                          before.cleanup != after.cleanup || before.results != after.results ||
-                          before.interior != after.interior ||
-                          before.loan_drop != after.loan_drop || before.linear != after.linear ||
-                          before.released_linear != after.released_linear ||
-                          before.linear_root != after.linear_root;
+            for (auto& enumeration : unit->module.enumerations) {
+                if (!enumeration.poisoned) {
+                    graph.add(enumeration);
+                }
             }
-            for (auto& instance : program.enumeration_instances) {
-                const auto before = *instance->type.traits;
-                settle_instance_traits(*instance);
-                const auto& after = *instance->type.traits;
-                // linear_root follows the `<linear T>` arguments, which settle in this loop too.
-                changed = changed || before.copyable != after.copyable ||
-                          before.cleanup != after.cleanup || before.results != after.results ||
-                          before.interior != after.interior ||
-                          before.loan_drop != after.loan_drop || before.linear != after.linear ||
-                          before.released_linear != after.released_linear ||
-                          before.linear_root != after.linear_root;
-            }
-            for (auto& tuple : program.tuple_structures) {
-                const auto before = *tuple->type.traits;
-                const bool borrows = std::ranges::any_of(
-                    tuple->fields, [](const Field& f) { return f.type.contains_borrow(); });
-                tuple->ref_struct = borrows;
-                tuple->type.traits->borrows = borrows;
-                settle_traits(*tuple->type.traits, [&](const auto& visit) {
-                    for (const auto& f : tuple->fields) {
-                        visit(f.type);
-                    }
-                });
-                const auto& after = *tuple->type.traits;
-                changed = changed || before.copyable != after.copyable ||
-                          before.cleanup != after.cleanup || before.results != after.results ||
-                          before.interior != after.interior ||
-                          before.loan_drop != after.loan_drop || before.linear != after.linear ||
-                          before.borrows != after.borrows ||
-                          before.released_linear != after.released_linear ||
-                          before.mutable_borrows != after.mutable_borrows;
-            }
-        } while (changed);
+        }
+        for (auto& instance : program.structure_instances) {
+            graph.add(*instance);
+        }
+        for (auto& instance : program.enumeration_instances) {
+            graph.add(*instance);
+        }
+        for (auto& tuple : program.tuple_structures) {
+            graph.add(*tuple);
+        }
+        graph.settle();
         program.traits_final = true;
         // H3.2a (spec section 15 rule 2): packed fields are cleanup-free (dropping one would
         // need a reference to an under-aligned place).

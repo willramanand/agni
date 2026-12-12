@@ -64,7 +64,9 @@ The following names refer to the C++ compiler at the review revision.
 
 ## First implementation step
 
-The storage rules in `src/capabilities.def` classify every `Type::Form`.
+Each row in `src/capabilities.def` defines both a `Type::Form` and
+its entry in the indexed storage table. The std snapshot stores form
+numbers directly. The graph test pins all 13 numbers independently.
 `Type::caps()` asks for both Copy and cleanup. `Caps::include` combines
 fields using the same rules as a single value. Copy starts true unless
 the aggregate has a destructor or a linear root. Cleanup starts with
@@ -81,10 +83,53 @@ stop as soon as the requested answer is final.
 The reducer reads current nominal traits or the parameter's own bound
 on every query. It retains no name-keyed answers when declarations
 settle or a program is rechecked. This also keeps a recursive owner
-from descending into its own declaration. Existing declaration loops
-still settle traits. Snapshot layout and published interface fields
-stay unchanged. The graph solver, generic formulas and remaining
-properties are still open.
+from descending into its own declaration.
+
+## Settling signatures
+
+After layout validation, `Phases::traits` registers the declarations
+being checked, the canonical instances made so far and the tuple records.
+`src/capability_graph.cpp` computes their nominal traits. It uses the
+same field rules for declarations and for instances created later.
+Instance arguments supply linear and destructor obligations even when
+the fields omit the argument.
+
+A node represents one registered object. Each object owns a distinct
+writable traits record. The graph connects a field read to the writer
+of that record in this pass. Bound parameters and hydrated values with
+no writer remain inputs. The graph never looks up an object by spelling
+or persists an address. A new pass rebuilds edges and restarts Copy at
+true and the presence bits at false. This lets a cycle lose an obligation
+when its last source disappears.
+
+Two iterative walks find strongly connected components in dependency
+order. Every acyclic declaration runs once. In a cycle the solver reads
+the previous bits, computes the full next value and schedules readers
+in the same component when any bit changes. Multiple fields reading
+one object share an edge. The single checking thread owns provisional
+traits until every component settles and the checker sets `traits_final`.
+The graph is discarded before bodies run.
+
+The `capability-graph` test checks a recursive instance whose Copy failure
+depends on a later enum payload. It removes and restores the linear root,
+changes a template destructor and a tuple field, and checks separate
+instances with identically spelled parameters under different bounds.
+A synthetic chain of 4,096 objects each reading the next twice takes
+4,096 evaluations and 4,095 edges. The Windows Release comparison against
+`880ca36bd` matched all 682 reports.
+
+To time the former repeated scan, declare `S0` through `Sn` in order.
+Each struct has one optional owner of the next struct. The last is
+a linear struct with one integer. Run `check -j 1` with `--timings`
+and disable the daemon and std cache. In five alternating Windows
+Release runs at 1,024 links, the median `resolve_and_typecheck.traits`
+time fell from 80.00 ms to 0.43 ms. This measures one phase on an
+adversarial chain. Ordinary programs can spend much less time there.
+
+This step groups nominal properties on one edge. Property-specific
+dependencies for structural proofs, shared generic formulas and their
+serialization remain open. Snapshot layout and published interface
+fields stay unchanged.
 
 ## Acceptance checks
 
