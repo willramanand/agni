@@ -1,0 +1,17 @@
+module probe::moved;
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+
+fn consume(s: String) {
+    discard s;
+}
+
+fn main() {
+    let s = String.from("hi");
+    let flag = true;
+    if (flag) {
+        consume(move s);
+    }
+    consume(move s);
+}

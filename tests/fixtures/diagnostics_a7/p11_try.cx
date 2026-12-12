@@ -1,0 +1,25 @@
+module probe::try_mismatch;
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+
+enum ParseError {
+    bad_digit,
+}
+
+enum IoError {
+    closed,
+}
+
+fn parse(s: StringView): i32 fails ParseError {
+    return err(ParseError.bad_digit);
+}
+
+fn load(): i32 fails IoError {
+    let v = try parse("x");
+    return v;
+}
+
+fn main() {
+    discard load();
+}

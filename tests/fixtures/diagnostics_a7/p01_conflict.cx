@@ -1,0 +1,21 @@
+module probe::conflict;
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+
+struct World {
+    chunks: ArrayList<i32>;
+    events: i32;
+}
+
+fn World.grow(self: &mut World) {
+    self.chunks.push(1);
+}
+
+fn main(): i32 {
+    var w = World { chunks: ArrayList<i32>.new(), events: 0 };
+    w.chunks.push(5);
+    let first = &w.chunks[0];
+    w.grow();
+    return *first;
+}

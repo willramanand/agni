@@ -1,0 +1,7 @@
+module main;
+
+pub import lib::inner;
+
+fn main(): i32 {
+    return inner::one();
+}

@@ -1,0 +1,10 @@
+module probe::thread_transfer;
+
+import std::thread;
+import std::cell::Cell;
+
+fn main(): i32 {
+    let c = Cell<i32>.new(1);
+    let h = thread::start(fn [move c] (): i32 { return c.get(); });
+    return (move h).join();
+}

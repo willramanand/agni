@@ -1,0 +1,15 @@
+module probe::conservative;
+import std::collection::ArrayList;
+import std::string::String;
+import std::string::StringView;
+
+ref struct View {
+    s: StringView;
+}
+
+fn main(): usize {
+    let a = "abc";
+    let v = View { s: a };
+    let arr: (&View)[1] = [&v];
+    return arr[0].s.len();
+}

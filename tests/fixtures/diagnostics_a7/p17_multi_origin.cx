@@ -1,0 +1,14 @@
+module probe::multi_origin;
+
+fn pick(a: &i32, b: &i32, flag: bool): &i32 {
+    if (flag) {
+        return a;
+    }
+    return b;
+}
+
+fn main(): i32 {
+    let x = 3;
+    let y = 6;
+    return *pick(&x, &y, true);
+}

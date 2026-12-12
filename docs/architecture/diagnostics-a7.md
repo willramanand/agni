@@ -1,0 +1,87 @@
+# A7 diagnostic replay
+
+The [original audit](lang-review/07-concept-inventory-docs-diagnostics.md)
+scored 16 programs at `16a3fbaf5`. This replay uses the same
+[sources](../../tests/fixtures/diagnostics_a7) at `75b0215f4`.
+All 16 still fail. Both commands produce the same 17 errors. The second
+program has two independent failures. Cases p15 and p16 belong to the
+feature inventory.
+
+## Evidence
+
+A reviewer scores the attempted operation (A), why it fails (W), rule (R),
+origin (O) and repair (F) from zero to two. Zero means absent or unusable,
+one means partial and two means specific and useful. The primary span
+helps identify the operation. Full origin credit requires a separate
+location for the relevant declaration, loan or move. A useful explanation
+can score well even when the compiler lacks structured facts.
+
+The [L3.3 criteria](structured-diagnostics.md) require eight points per
+diagnostic, an accurate kind and a nonempty fix for a mechanical repair.
+The table records the kind observed in JSON 1.2. A dash means the entire
+group of structured fields is absent. The [expectations](../../tests/fixtures/diagnostics_a7/expected.json)
+specify the required kind even for those rows. None of the 17 errors
+had an edit. Five met the criteria.
+
+| Case | Code | A | W | R | O | F | Total | Kind | Evidence and remaining work |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| p01 | E0202 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Names exclusive access to `w` and points to the loan. Copy the element before calling `grow`. |
+| p02 | E0205 | 1 | 1 | 1 | 0 | 1 | 4 | — | Points at `s` but omits the discard operation and its parameter. An explicit move resolves only this error. |
+| p02 | E0203 | 2 | 2 | 2 | 2 | 2 | 10 | conservative | Names `s`, locates the earlier move and suggests returning from the consuming branch. |
+| p03 | E0204 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Identifies `other` and the default source `self`. Adding `from other` changes the method contract. |
+| p04 | E0863 | 2 | 2 | 2 | 1 | 0 | 7 | — | Explains the `Transfer` bound through a field path. No declaration span or alternative. |
+| p05 | E0213 | 2 | 2 | 2 | 1 | 1 | 8 | — | Names `wrap`. Adding `<ref T>` alone exposes a second restriction on `Box1`. |
+| p06 | E0202 | 2 | 2 | 2 | 2 | 0 | 8 | proven | Links the imported whole-receiver contract and the loan. Both accesses happen in the same call. Copy the integer first. |
+| p07 | E0207 | 2 | 2 | 2 | 1 | 2 | 9 | proven | Names `x` and suggests a move capture. The origin points to the closure rather than the binding. |
+| p08 | E0863 | 2 | 2 | 2 | 1 | 0 | 7 | — | Shows a source location for the closure and the failing `Cell` path. Missing capture span and repair. |
+| p09 | E0209 | 2 | 2 | 1 | 0 | 2 | 7 | — | Explains possible movement across suspension. Missing link between the loan and the await. |
+| p10 | E0208 | 2 | 2 | 2 | 0 | 1 | 7 | — | Names `Txn.commit` and the exit. Missing binding `t` and the consuming receiver syntax. |
+| p11 | E0302 | 2 | 1 | 2 | 0 | 1 | 6 | — | Mentions wrapping. Missing `ParseError`, `IoError` and their declarations. |
+| p12 | E0901 | 2 | 2 | 1 | 0 | 0 | 5 | — | Identifies unsupported `tasks` without suggesting an alternative. |
+| p13 | E0902 | 2 | 1 | 1 | 0 | 1 | 5 | — | States the top-level restriction. Missing explanation of the analysis limit and the borrow site. |
+| p14 | E0100 | 2 | 2 | 1 | 0 | 2 | 7 | — | Gives the correct `ArrayList` import in prose. Missing origin and edit. |
+| p17 | E0212 | 1 | 1 | 1 | 0 | 1 | 4 | — | Points to the whole function. `from NAME` omits the two possible sources. |
+| p18 | E0901 | 2 | 2 | 1 | 0 | 1 | 6 | — | Suggests exporting items. The qualified use also needs to change. |
+
+## Checking the suggested changes
+
+Only p14 has a single mechanical change in this review. The compiler
+names the missing import, and inserting it leaves the rest of the program
+intact. When a fix is available, the replay checks its source hash and
+insertion, applies it to a private copy and checks the result. The other
+cases require choices about ownership, control flow, contracts or
+unsupported behavior. A higher score for useful advice does not grant
+permission to apply an edit.
+
+I checked these alternatives on separate copies with the same compiler.
+They illustrate the choices a caller can make. Some change behavior.
+
+| Cases | Changes that passed `check` |
+| --- | --- |
+| p01, p06 | Copy the integer before taking exclusive access. In p06 pass a reference to the copy. |
+| p02 | Write `discard move s` and return immediately from the consuming branch. Changing only the discard leaves E0203. |
+| p03, p17 | Add `from other` to the method and `from a, b` to the function, respectively. |
+| p04, p08 | Send an integer value instead of the cell. In p04 discard the generic parameter with an explicit move. In p08 return the integer directly. |
+| p05 | Use `ref struct Box1<ref T>` and `wrap<ref T>` with a result from `v`. |
+| p07 | Capture the integer with `new fn [move x]`. This changes how the closure acquires the value. |
+| p09 | Move the local to the caller and pass a mutable reference into the async function. |
+| p10 | Return `(move t).commit()` on both paths. This changes the early return value. |
+| p11 | Add `parse wraps ParseError` to `IoError` and return `ok(v)`. The latter fixes a separate E0102. |
+| p12 | Import `std::task`, create the operation normally and await it directly. This removes the requested parallelism. |
+| p13 | Hold `&v` in a local binding. Use `byte_len()` on the view to fix the next E0102. |
+| p14 | Import `std::collection::ArrayList`. |
+| p18 | Re-export `lib::inner::one` and refer to `one()` directly. |
+
+## Reproduction
+
+Run `ctest --test-dir build -R '^diagnostics-a7$' --output-on-failure`
+to check both commands, schema, classifications, spans, diagnostic order
+and the existing explanations. New details can fill gaps. An incorrect
+kind fails even on a previously unclassified row. After reviewing new
+evidence, update the table and tighten the corresponding expectations.
+
+Run `python -I tests/test_diagnostics_a7.py build/cruxc --require-complete`
+with the local compiler path to list every outstanding criterion and fail
+until all are met. On Windows use `build/cruxc.exe`. Scores come from this
+review. The runner checks their arithmetic and matches each row to the
+actual diagnostic. It does not infer quality from the presence of fields.

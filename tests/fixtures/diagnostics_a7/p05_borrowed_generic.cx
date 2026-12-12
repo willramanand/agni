@@ -1,0 +1,15 @@
+module probe::borrowed_generic;
+
+struct Box1<T> {
+    v: T;
+}
+
+fn wrap<T>(v: T): Box1<T> {
+    return Box1<T> { v: move v };
+}
+
+fn main(): i32 {
+    let x = 3;
+    let b = wrap(&x);
+    return *b.v;
+}

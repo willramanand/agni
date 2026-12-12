@@ -1099,6 +1099,8 @@ if(BUILD_TESTING)
   # The registry feeds the compiler, language server and manual chapter 13.
   add_test(NAME diagnostic-registry COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostic_registry.py")
   set_tests_properties(diagnostic-registry PROPERTIES LABELS fast)
+  add_test(NAME diagnostics-a7 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostics_a7.py" "$<TARGET_FILE:cruxc>")
+  set_tests_properties(diagnostics-a7 PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME lang-item-inventory COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lang_item_inventory.py")
   set_tests_properties(lang-item-inventory PROPERTIES LABELS fast)
   add_test(NAME diagnostic-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_explain.py" "$<TARGET_FILE:crux>")

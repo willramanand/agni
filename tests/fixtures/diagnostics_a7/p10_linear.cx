@@ -1,0 +1,18 @@
+module probe::linear;
+
+linear struct Txn {
+    id: i32;
+}
+
+fn Txn.commit(self: Txn): i32 {
+    let Txn { id } = move self;
+    return id;
+}
+
+fn main(): i32 {
+    let t = Txn { id: 1 };
+    if (t.id > 0) {
+        return 0;
+    }
+    return t.commit();
+}

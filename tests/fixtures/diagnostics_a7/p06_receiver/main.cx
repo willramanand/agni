@@ -1,0 +1,9 @@
+module main;
+
+import a::world::World;
+
+fn main(): i32 {
+    var w = World { chunks: 42, events: 0 };
+    w.emit(&w.chunks);
+    return w.events;
+}

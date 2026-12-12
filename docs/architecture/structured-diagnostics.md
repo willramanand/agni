@@ -20,6 +20,10 @@ visible for all clients. E0212 still handles ambiguous sources separately.
 
 ## Starting point
 
+The [A7 replay](diagnostics-a7.md) tracks each original program through
+both JSON 1.2 commands and separates regression checks from the remaining
+acceptance criteria.
+
 [A7 section 3](lang-review/07-concept-inventory-docs-diagnostics.md) scored
 16 cases at `16a3fbaf5`. All 16 had empty `notes` and `fixes`. The report
 counted 43 message and code matches in the editor. These are historical

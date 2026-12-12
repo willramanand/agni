@@ -1,0 +1,163 @@
+"""Replay the original A7 diagnostics through the public check and build commands."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+TESTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TESTS))  # The CTest runner uses isolated Python.
+from host_timing import SCALE
+from schema_check import validate
+
+ROOT = TESTS.parent
+CASES = TESTS / "fixtures/diagnostics_a7"
+SCHEMA = json.loads((ROOT / "docs/diagnostics-1.2.schema.json").read_text(encoding="utf-8"))
+
+
+def run(compiler, command, source, cache):
+    args = [compiler, command, source, "--format", "json", "--diagnostics-version", "1.2"]
+    if source.name == "main.cx":
+        args.extend(["--module-root", source.parent])
+    if command == "build":
+        args.extend(["-o", source.parent / "program.exe"])
+    result = subprocess.run(args, cwd=source.parent, capture_output=True, timeout=90 * SCALE,
+                            env=dict(os.environ, CLYNX_STD_CACHE=str(cache), CLYNX_DAEMON="off"))
+    assert result.returncode in (0, 1), (args, result.returncode, result.stderr)
+    data = json.loads(result.stdout)
+    validate(data, SCHEMA)
+    assert data["command"] == command and (data["status"] == "success") == (result.returncode == 0), data
+    return data
+
+
+def location(span, root):
+    # The frozen examples are ASCII. Verify both byte and editor coordinates.
+    file = Path(span["file"]).resolve()
+    name = file.relative_to(root).as_posix()
+    data = file.read_bytes()
+    assert 0 <= span["start_byte"] < span["end_byte"] <= len(data), span
+    for end in ("start", "end"):
+        prefix = data[:span[end + "_byte"]]
+        assert span[end + "_line"] == 1 + prefix.count(b"\n"), span
+        assert span[end + "_column"] == 1 + len(prefix.rsplit(b"\n", 1)[-1]), span
+    return name, span["start_line"], data[span["start_byte"]:span["end_byte"]].decode("ascii")
+
+
+def verify(d, expected, source):
+    assert d["severity"] == "error" and d["code"] == expected["code"], d
+    assert location(d["primary_span"], source.parent)[:2] == (source.name, expected["line"]), d
+    facts = " ".join([d["message"], *d["notes"], *(r["message"] for r in d["related"]),
+                      *(e["replacement"] for f in d["fixes"] for e in f["edits"])])
+    for term in expected["terms"]:
+        assert term.lower() in facts.lower(), (term, d)
+    assert "$closure" not in facts and "D1088" not in facts, d
+    # Additional rules and origins may land independently. Never accept the wrong kind
+    # or the loss of facts already present at the time of review.
+    if "kind" in d:
+        assert d["kind"] == expected["kind"] and d["attempted"]["operation"], d
+    if "rule" in expected:
+        assert d.get("rule") == expected["rule"] and d["attempted"]["operation"] == expected["operation"], d
+        if "place" in expected:
+            assert d["attempted"].get("place") == expected["place"], d
+        assert d["notes"] or d["fixes"], d
+    origins = []
+    for item in d.get("origin", []):
+        assert {"message": item["message"], "span": item["span"]} in d["related"], d
+        origins.append((item["role"], *location(item["span"], source.parent)))
+    for role, name, line, token in expected.get("origin", []):
+        assert any((r, f, n) == (role, name, line) and token in text for r, f, n, text in origins), d
+
+
+def verify_import(compiler, source, cache, fixes):
+    # p14 is a single missing import. Check the offered edit against the source
+    # snapshot and the resulting program, independently of the diagnostic prose.
+    original = source.read_bytes()
+    try:
+        for fix in fixes:
+            edit, = fix["edits"]
+            assert Path(edit["file"]).resolve() == source, edit
+            assert edit["original_sha256"] == hashlib.sha256(original).hexdigest(), edit
+            start = edit["start_byte"]
+            assert start == edit["end_byte"] and 0 <= start <= len(original), edit
+            assert edit["replacement"].strip() == "import std::collection::ArrayList;", edit
+            source.write_bytes(original[:start] + edit["replacement"].encode() + original[start:])
+            report = run(compiler, "check", source, cache)
+            assert report["status"] == "success", report
+    finally:
+        source.write_bytes(original)
+
+
+def reviewed_scores():
+    # Keep the manual judgement in one place. Only numeric scores and IDs are read.
+    report = ROOT / "docs/architecture/diagnostics-a7.md"
+    scores = {}
+    for line in report.read_text(encoding="utf-8").splitlines():
+        if re.match(r"^\| p\d{2} \| E\d{4} \|", line):
+            probe, code, *fields = [cell.strip() for cell in line.split("|")[1:]]
+            points = [int(v) for v in fields[:5]]
+            assert all(0 <= v <= 2 for v in points) and sum(points) == int(fields[5]), line
+            assert (probe, code) not in scores, line
+            scores[probe, code] = sum(points)
+    return scores
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("A7 replay requires Python assertions")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("compiler", type=Path)
+    parser.add_argument("--require-complete", action="store_true", help="apply the full L3.3 acceptance criteria")
+    args = parser.parse_args()
+    compiler = args.compiler.resolve()
+    expected = json.loads((CASES / "expected.json").read_text(encoding="utf-8"))
+    ids = [f"p{i:02}" for i in (*range(1, 15), 17, 18)]
+    assert sorted(expected) == ids
+    scores = reviewed_scores()
+    missing = 0
+    with tempfile.TemporaryDirectory(prefix="diagnostics-a7-") as directory:
+        root = Path(directory).resolve()
+        cache = root / "std"
+        for probe in ids:
+            fixture, = CASES.glob(probe + "_*")
+            folder = root / probe
+            if fixture.is_dir():
+                shutil.copytree(fixture, folder)
+                source = folder / "main.cx"
+            else:
+                folder.mkdir()
+                source = folder / fixture.name
+                shutil.copyfile(fixture, source)
+            check, build = [run(compiler, cmd, source, cache) for cmd in ("check", "build")]
+            status = "unsupported" if probe in ("p12", "p13", "p18") else "error"
+            assert check["status"] == build["status"] == status, (probe, check, build)
+            assert check["diagnostics"] == build["diagnostics"], (probe, check, build)
+            assert len(check["diagnostics"]) == len(expected[probe]), (probe, check)
+            for diagnostic, baseline in zip(check["diagnostics"], expected[probe]):
+                verify(diagnostic, baseline, source)
+                score = scores.pop((probe, diagnostic["code"]))
+                gaps = []
+                if score < 8:
+                    gaps.append("score below 8")
+                if "kind" not in diagnostic:
+                    gaps.append("missing kind/rule/attempted/origin")
+                if baseline.get("mechanical"):
+                    if diagnostic["fixes"]:
+                        verify_import(compiler, source, cache, diagnostic["fixes"])
+                    else:
+                        gaps.append("missing mechanical edit")
+                missing += bool(gaps)
+                print(probe, diagnostic["code"], f"{score}/10", diagnostic.get("kind", "-"),
+                      ", ".join(gaps) if gaps else "meets criteria", flush=True)
+    assert not scores, scores
+    print(f"{len(ids)} original cases replayed. {missing} diagnostics below acceptance.")
+    if args.require_complete and missing:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

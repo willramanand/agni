@@ -1,0 +1,11 @@
+module probe::closure_capture;
+
+fn make(): own Fn(): i32 {
+    let x = 5;
+    return new fn (): i32 { return x; };
+}
+
+fn main(): i32 {
+    let f = make();
+    return f();
+}

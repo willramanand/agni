@@ -1,0 +1,13 @@
+module probe::generic_cap;
+
+import std::thread;
+import std::cell::Cell;
+
+fn send<T: Transfer>(v: T) {
+    discard v;
+}
+
+fn main() {
+    let c = Cell<i32>.new(1);
+    send(move c);
+}

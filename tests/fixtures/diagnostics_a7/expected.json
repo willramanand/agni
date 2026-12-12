@@ -1,0 +1,63 @@
+{
+  "p01": [{
+    "code": "E0202", "kind": "proven", "line": 19, "terms": ["shared", "loan"],
+    "rule": "borrow.exclusive-while-shared", "operation": "exclusive-access", "place": "w",
+    "origin": [["loan", "p01_conflict.cx", 18, "w.chunks"]]
+  }],
+  "p02": [{
+    "code": "E0205", "kind": "proven", "line": 7, "terms": ["move"]
+  }, {
+    "code": "E0203", "kind": "conservative", "line": 16, "terms": ["path", "move"],
+    "rule": "move.incoming-path", "operation": "use", "place": "s",
+    "origin": [["move", "p02_use_after_move.cx", 14, "move s"]]
+  }],
+  "p03": [{
+    "code": "E0204", "kind": "proven", "line": 8, "terms": ["self", "from", "default"],
+    "rule": "borrow.return-receiver", "operation": "return", "place": "other",
+    "origin": [["loan", "p03_ref_escape.cx", 7, "other"], ["contract", "p03_ref_escape.cx", 7, "self"]]
+  }],
+  "p04": [{
+    "code": "E0863", "kind": "proven", "line": 12, "terms": ["Transfer", "Cell", "send"]
+  }],
+  "p05": [{
+    "code": "E0213", "kind": "proven", "line": 13, "terms": ["wrap", "borrow", "ref T"]
+  }],
+  "p06": [{
+    "code": "E0202", "kind": "proven", "line": 7, "terms": ["shared", "whole receiver"],
+    "rule": "borrow.exclusive-while-shared", "operation": "exclusive-access", "place": "w",
+    "origin": [["loan", "main.cx", 7, "w.chunks"], ["contract", "a/world.cx", 8, "self"]]
+  }],
+  "p07": [{
+    "code": "E0207", "kind": "proven", "line": 5, "terms": ["capture", "move x"],
+    "rule": "storage.boxed-capture", "operation": "box-closure",
+    "origin": [["capture", "p07_closure_capture.cx", 5, "x"]]
+  }],
+  "p08": [{
+    "code": "E0863", "kind": "proven", "line": 8, "terms": ["Transfer", "Cell", "closure"]
+  }],
+  "p09": [{
+    "code": "E0209", "kind": "conservative", "line": 13, "terms": ["frame", "await", "borrow"]
+  }],
+  "p10": [{
+    "code": "E0208", "kind": "proven", "line": 15, "terms": ["linear", "commit"]
+  }],
+  "p11": [{
+    "code": "E0302", "kind": "proven", "line": 19, "terms": ["try", "error"]
+  }],
+  "p12": [{
+    "code": "E0901", "kind": "unsupported", "line": 12, "terms": ["tasks"]
+  }],
+  "p13": [{
+    "code": "E0902", "kind": "conservative", "line": 13, "terms": ["ref struct"]
+  }],
+  "p14": [{
+    "code": "E0100", "kind": "proven", "line": 4, "terms": ["ArrayList", "std::collection::ArrayList"],
+    "mechanical": true
+  }],
+  "p17": [{
+    "code": "E0212", "kind": "proven", "line": 3, "terms": ["borrow", "from"]
+  }],
+  "p18": [{
+    "code": "E0901", "kind": "unsupported", "line": 3, "terms": ["lib::inner", "pub import"]
+  }]
+}

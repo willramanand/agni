@@ -1,0 +1,10 @@
+module a::world;
+
+pub struct World {
+    pub chunks: i32;
+    pub events: i32;
+}
+
+pub fn World.emit(self: &mut World, value: &i32) {
+    self.events += *value;
+}
