@@ -355,7 +355,14 @@ rules and the strict A7 replay passed all 17 diagnostics. Against the
 compiler sources at `be9f323e6`, the expanded comparison passed 62 cases
 and the dependency edit. The daemon served 537 requests. The examples
 covered 44 of 98 rules in the table, all ten split rules and all five
-additional rules. Gaps remain for E0204, E0902 and two earlier rejections.
+additional rules.
+
+With the same compiler, `--code E0204` passed 36 cases and the dependency
+edit with 333 resident requests. These cover all 36 named E0204 rules,
+including destinations behind a reference, returned sources, closures
+and scoped tasks. A conservative result such as `borrow.store-argument`
+still has command status `error`. This brings table coverage to 75 of
+98 rules. Gaps remain for E0902 and two earlier rejections.
 
 - For E0202, `&mut *x` on an input `x:&i32` fails the mutable place check
   with E0104. Changing it to `&*x` passes. This leaves
