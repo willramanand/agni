@@ -1,11 +1,16 @@
 # Language migration guide
 
+Revision IDs refer to the compiler repository. Run searches from your project
+root. They locate candidates for review and may miss aliases, multiline code
+and calls through wrappers. Check the entry point, rebuild and run your tests
+with the same compiler revision. Keep both successful and failing cases.
+
 ## L0.4 — Remove frontend selection
 
-The compiler now uses the C++ frontend for every command. This removes a bootstrap build and
-keeps parsing and checking consistent across the compiler and editor. The last version with
-the experimental frontend is tagged `frontend-cx-final` (`16a3fbaf5`). To find the removal
-commit in a full checkout, run `git log -1 --format=%h --diff-filter=A -- docs/migration/language.md`.
+Revision `edf5608f1` retired the experimental frontend. The compiler now uses
+the C++ frontend for every command. This removes a bootstrap build and keeps
+parsing and checking consistent across the compiler and editor. The last
+version with the experimental frontend is tagged `frontend-cx-final` (`16a3fbaf5`).
 
 ### Find affected invocations
 
@@ -36,13 +41,25 @@ From the compiler checkout, put the new compiler on your path and run
 `cruxc check examples/arithmetic.cx`. Expect exit code zero. Then rerun your project's normal
 build and tests using the updated command or wrapper.
 
+## L1.3 — Update diagnostic consumers
+
+Through `05fae0052`, several error codes changed so tools can distinguish
+unrelated failures. Run `rg -n 'E0102|E0204|E0902'` over diagnostic fixtures,
+editor integrations and scripts. Use the [code mapping](../architecture/diagnostic-registry.md#migrating-diagnostic-consumers)
+to update each case. For example, a builtin argument count test expecting
+`E0102` should expect `E0127`. An ordinary type mismatch still reports
+`E0102`. Avoid a global replacement. Run both fixtures with
+`cruxc check path/to/main.cx --format json` and verify the codes.
+
 ## LC2 — Rename local modules under std
 
-The compiler reserves `std` for the shipped library. This keeps ordinary user
-types from acquiring special ownership or layout rules by naming a module
-after a library module. The first release containing the change reports
-`E0116` even on the entry file. Find the change with
-`git log -S declared_std_root -- src/parser.cpp`.
+Revision `a0f6e94e7` reserved `std` for the shipped library. A local module
+with that root reports `E0116` even on the entry file. Revision `9a7ef66f9`
+extended the check to package aliases. Through `fc1ba0672` the compiler
+binds [special roles](../architecture/std-provenance.md) to library
+declarations. Naming a local type `Uninit` cannot suppress its cleanup.
+If you need a library type, import that declaration. When renaming an
+unrelated local type or module, check that its destructor runs exactly once.
 
 Search your source tree with `rg -n 'module\s+std\s*(::|;)' -g '*.cx'`.
 Rename the first component of a local declaration, for example from
@@ -61,8 +78,8 @@ entry file with `cruxc check` and rerun the package tests.
 
 ## L10.0 — Check async operation handoffs
 
-Find the introducing revision with
-`git log -1 --format=%h --diff-filter=A -- docs/architecture/async-handoff.md`.
+Revision `500a1aefd` checks operation handoffs before and after polling.
+The annotation changes continued through `0942fa32c`.
 Earlier versions could send an operation holding a non-atomic reference count to
 another thread. Search for `async fn`, `await`, `thread::start` and `thread::scope`
 in application and library code.
@@ -93,8 +110,8 @@ generic frames. Exercise local execution and every remaining worker handoff.
 
 ## L10.0b — Roll back linear values on cancellation
 
-Find the introducing revision with
-`git log -1 --format=%h --diff-filter=A -- docs/architecture/linear-cancellation.md`.
+Revision `338d10d8a` introduced cancellation checks. Changes through
+`8e8acdc7e` cover erased owners and concrete frame layouts.
 Search for `linear struct`, `linear enum`, `async fn`, `gen fn`, `await` and
 `yield`. Previously, dropping a suspended operation could silently abandon
 a pending linear value. The compiler now reports E0208 if cancellation can
@@ -133,11 +150,68 @@ dropping the operation before polling and after each pending poll. Check
 that each live transaction rolls back exactly once and completed work
 stays committed.
 
+## L10.0b — Preserve linear arguments and hidden results
+
+Search for generic consumers with `rg -n -g '*.cx' '<linear\s|fn\s+[^ (]+<|Result<|\bfails\b|new\s+fn\b'`.
+Start with the body named by the diagnostic and follow its calls. These
+repairs depend on who owns the value and who must see an error.
+
+### Linear parameters and captures
+
+Since `98aae0a4e`, a body admitting a linear argument must consume it on
+each successful exit, even if current callers only pass integers. An empty
+`fn pass<linear T>(x: T) {}` reports `E0208`. To forward ownership, use
+`fn pass<linear T>(x: T): T { return x; }` and consume the returned value
+at the caller. Use `return move x;` if supporting older compilers.
+
+Revision `ca9ddd8bd` also rejects boxing a closure with a live linear
+capture (`E0208`). If the callback runs immediately, replace the boxed
+`new fn [move x] ...` with an unboxed `fn [move x] ...` and invoke it
+on every successful path. If it must escape, redesign who holds the
+linear value. A stored callback can be dropped without being called.
+Check an actual linear argument and test both completion and rollback.
+See [linear parameters](../architecture/linear-parameters.md).
+
+### Results inside generic values
+
+Revision `eb4250bbf` exposed lost results at generic calls. Checks through
+`3bf981d8c` follow patterns, nested wrappers and associated types.
+A helper `fn lose<T>(x: T) {}` still accepts `lose(1);`. Calling
+`lose(read());` when `read()` returns a `Result` reports `E0301`. The old
+check could miss the loss or report `E9000` during an instance recheck.
+
+In a compatible fallible function, replace that call with
+`let value = try read();` and use the value. Otherwise match both outcomes
+or return the result to the caller. Use `discard read();` only when ignoring
+failure is intentional. A consuming method that leaves `item: T?` behind
+must handle a possible result even when one caller supplies `null`.
+Check both plain and result-bearing instantiations. Exercise success and
+failure and verify the error reaches its intended owner.
+See [generic result obligations](../architecture/generic-result-obligations.md).
+
+## L3.4 — Check each method's Copy bound
+
+Changes starting at `afd57a84e` keep generic parameters scoped to their
+declarations. A method can no longer inherit a sibling's `Copy` bound
+by accident. Find shared receivers with `rg -n -g '*.cx' 'self:\s*&Self'`.
+For `struct Box2<V> { v: V; }`, the unbounded
+`fn Box2.get(self: &Self): V { return self.v; }` reports `E0205`.
+If the method requires a copy, use
+`fn Box2<V: Copy>.get(self: &Self): V { return self.v; }`.
+If noncopyable values must work, return a borrow or take the owner by
+value instead. Adding `move` cannot transfer a field through a shared
+reference. Check both method declaration orders and exercise the intended
+calls with a copyable type and an owning type. See [instance identity](../architecture/instance-identity.md).
+
 ## L10.11a — Add timers and wake support to custom reactors
 
-Search for `impl task::Reactor` and other implementations of
-`std::task::Reactor`. Programs using `OsReactor` directly need no source changes.
-Custom implementations must provide two more methods.
+Revision `3553e23f4` added deadlines to the reactor to avoid exhausting
+Windows wait slots. Changes through `4932f0084` preserve wakes during mixed
+waits. Run `rg -n -g '*.cx' '\bReactor\b'` and check each implementation,
+including imports under another name. Programs using `OsReactor` directly
+need no source changes. A custom implementation with only `register`
+and `register_socket` reports `E0412`. Add both methods below and
+import `std::time::instant::Instant` for the deadline.
 
 - `register_timer(self: &mut Self, at: Instant, waker: Waker): Registration fails io::Error`
   schedules a single wake at or after a monotonic deadline. Dropping the registration
@@ -182,9 +256,12 @@ in the original order. See [Moves at calls and returns](../manual/05-ownership.m
 
 ## L3.7 — Expression closure results
 
-A closure such as `fn(x: i32) => x * 2` now returns the expression's value.
-Previously the missing result type made it a void closure. Code with a
-written result type or a block body keeps its meaning.
+Revision `ce55ff928` began inferring expression results. Changes through
+`6e83b5346` preserve immediate context for borrowed callbacks.
+Run `rg -n -g '*.cx' '\bfn\b.*=>'`. A closure such as
+`fn(x: i32) => x * 2` now returns the expression's value. Previously the
+missing result type made it a void closure. Code with a written result
+type or a block body keeps its meaning.
 
 Check callbacks that require a void result. If you intended to ignore an
 ordinary value, write `fn(x: i32): void => x * 2` or use a block. If the
@@ -193,4 +270,43 @@ handle it. A void annotation alone cannot discard a `Result`.
 
 If the expression needs context, supply the result at the literal, for
 example `fn(): i32 fails E => ok(42)`. Adding a type to a later call does
-not affect the closure. See [closure results](../architecture/closure-expression-results.md).
+not affect the closure. Check the callback against its expected signature.
+A mismatched function pointer can report `E0102`, an unsatisfied callback
+bound `E0414` and an unhandled result `E0301`. Run each callback and verify
+its return value or intended side effect. See [closure results](../architecture/closure-expression-results.md).
+
+## L3.7 — Supply a value when a callback result is stored
+
+Revisions `9b8f684ec` and `da0a961f1` diagnose `void` callback results
+used as values. Run `rg -n -g '*.cx' 'FnOnce\(|\.start\(|fn\s*\(\)\s*\{'`.
+If `make` saves its callback's result in a field `val: R;` of `Handle<R>`, then
+`make(fn() {});` would require a field of type `void`. Look for `E0102`
+on the callback or the call, with the field declaration as a related location.
+
+When the caller needs a count, for example, use
+`let h = make(fn(): i32 => 42);` and read `h.val`. For an operation that
+only performs a side effect, choose an API that runs a void callback
+without storing its result. A field of type `fn(): void` stores the
+function itself and remains valid. Run both check and build on the
+concrete call and verify the stored value or side effect.
+
+## L3.7 — Use visible fields for typed SQL rows
+
+Since `2c20516f7`, decoding a row into a record with hidden fields reports
+`E0835` at the call, even for an empty result or an unpolled operation.
+The decoder must be able to inspect every field. An unrelated use of
+`meta::Record` can still accept the same type.
+
+Run `rg -n -g '*.cx' '\b(query(_as|_one(_args)?)?|decode_row|next_as)\s*<'`.
+Follow generic wrappers to the actual row type. For example, given a
+SQLite connection and `let none: sql::SqlParam[0] = [];`, the call
+`db.query_as<Account>("SELECT 1 AS id", &none)` cannot decode into
+`struct Account { id: i64; }`. Define `struct AccountRow { pub id: i64; }`
+and call `db.query_as<AccountRow>("SELECT 1 AS id", &none)`. Validate the
+row before constructing a private domain object.
+
+If *all* fields are deliberately available for reflection, import
+`std::meta` and place `@meta::fields("all")` on the record instead.
+This opt-in affects other reflection consumers too. Review each field
+before widening access. Check and build every typed query, then test
+the empty and populated cases and verify the decoded column values.
