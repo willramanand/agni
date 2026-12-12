@@ -4,6 +4,7 @@
 #include "const_eval.hpp"
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
 #include "hash.hpp"
 #include "layout.hpp"
 #include "lowering/layout.hpp"
@@ -4414,11 +4415,14 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                               borrowed_argument_message(program, param, arg, type.name.str()),
                               written[i].span);
         } else if (!param.ref && param.fn_signature && param.transfer_bound && stores_borrow(arg)) {
-            unit.source->fail("E0204",
-                              "closure for '" + param.name + "' in '" + type.name.str() +
-                                  "' borrows its captures, but a Transfer closure may outlive this "
-                                  "frame (move them in with `fn [move x, ..]`)",
-                              written[i].span);
+            diagnostic_rules::fail(
+                *unit.source, diagnostic_rules::borrow_transfer_capture, written[i].span,
+                "closure for '" + param.name + "' in '" + type.name.str() +
+                    "' borrows its captures, but a Transfer closure may outlive this "
+                    "frame (move them in with `fn [move x, ..]`)",
+                "pass-closure",
+                "Pass a closure whose captures own their data for the lifetime of the task.",
+                param.name);
         }
         // HX1.4 (L1418): a `<linear U>` parameter of the enclosing body counts too
         // (`let s: Shared<U>? = ..`, a `Box<U>` parameter), not only a linear struct.
@@ -5774,9 +5778,15 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (type.form == Type::Owner) {
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.contains_ref_struct()) {
-            unit.source->fail("E0207", "a ref struct cannot be placed in owned storage", span);
+            diagnostic_rules::fail(*unit.source, diagnostic_rules::storage_owned_ref_struct, span,
+                                   "a ref struct cannot be placed in owned storage",
+                                   "declare-owner",
+                                   "Store an owned value and borrow it locally when needed.");
         } else if (stores_borrow(element)) {
-            unit.source->fail("E0204", "owned storage cannot contain borrowed references", span);
+            diagnostic_rules::fail(*unit.source, diagnostic_rules::storage_owned_borrow, span,
+                                   "owned storage cannot contain borrowed references",
+                                   "declare-owner",
+                                   "Store an owned value and borrow it locally when needed.");
         }
         if (element.name == "void") {
             VoidResultUse::fail(program, *unit.source, span, ValueRequirement::OwnerPayload);
@@ -10461,11 +10471,14 @@ class Checker {
                     e->span);
             } else if (!shape.generics[i].ref && shape.generics[i].fn_signature &&
                        shape.generics[i].transfer_bound && stores_borrow(*bound[i])) {
-                s.fail("E0204",
-                       "closure for '" + shape.generics[i].name + "' in '" + template_name +
-                           "' borrows its captures, but a Transfer closure may outlive this frame "
-                           "(move them in with `fn [move x, ..]`)",
-                       e->span);
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::borrow_transfer_capture, e->span,
+                    "closure for '" + shape.generics[i].name + "' in '" + template_name +
+                        "' borrows its captures, but a Transfer closure may outlive this frame "
+                        "(move them in with `fn [move x, ..]`)",
+                    "pass-closure",
+                    "Pass a closure whose captures own their data for the lifetime of the task.",
+                    shape.generics[i].name);
             }
             args.push_back(*bound[i]);
         }
@@ -11950,10 +11963,13 @@ class Checker {
             }
         }
         if (!borrowed.empty()) {
-            s.fail("E0207",
-                   "a boxed closure must own its captures (all-owned rule), but it borrows " +
-                       borrowed + "; move them in with `fn [move x, ..]`",
-                   e->span);
+            diagnostic_rules::fail(
+                s, diagnostic_rules::storage_boxed_capture, e->span,
+                "a boxed closure must own its captures (all-owned rule), but it borrows " +
+                    borrowed + "; move them in with `fn [move x, ..]`",
+                "box-closure",
+                "Keep the closure local or capture owned data that can leave this scope.", {},
+                {{"capture", e->args[0]->span, "this closure borrows " + borrowed}});
         }
         // Like any other `new`, the box can be dropped without consuming its
         // payload. Check captured fields before erasing the environment.
@@ -12713,7 +12729,10 @@ class Checker {
                 message += e->text;
                 message += "' borrows its captures, but a Transfer closure may outlive this frame "
                            "(another thread runs it); move them in with `fn [move x, ..]`";
-                s.fail("E0204", message, e->span);
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::borrow_transfer_capture, e->span, message, "pass-closure",
+                    "Pass a closure whose captures own their data for the lifetime of the task.",
+                    p.name);
             }
         }
         for (size_t i = 0; i < e->args.size(); ++i) {
@@ -14574,13 +14593,19 @@ class Checker {
                     }
                 }
                 if (!f.borrow_source && !static_text_result(*output)) {
-                    s.fail("E0204", "a returned borrow requires a borrowed input", f.span);
+                    diagnostic_rules::fail(
+                        s, diagnostic_rules::borrow_missing_input, f.span,
+                        "a returned borrow requires a borrowed input", "declare-result",
+                        "Return an owned value or borrow from an input that lives long enough.");
                 }
                 if (output->contains_mutable_borrow() &&
                     (!f.borrow_source ||
                      !f.parameters[*f.borrow_source].type.contains_mutable_borrow())) {
-                    s.fail("E0204", "a mutable returned borrow requires an exclusive input",
-                           f.span);
+                    diagnostic_rules::fail(s, diagnostic_rules::borrow_exclusive_input, f.span,
+                                           "a mutable returned borrow requires an exclusive input",
+                                           "declare-result",
+                                           "Return a shared view for read-only access or borrow "
+                                           "from an exclusive input.");
                 }
             }
             f.result = *output;
@@ -20828,7 +20853,11 @@ class Checker {
             expression(e->args[0], type);
             // R4b b6 (spec 6): a ref struct's loans are scoped; never heap storage.
             if (e->args[0]->type.contains_ref_struct()) {
-                s.fail("E0207", "a ref struct cannot be placed in owned storage (`new`)", e->span);
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::storage_boxed_ref_struct, e->span,
+                    "a ref struct cannot be placed in owned storage (`new`)", "allocate",
+                    "Store an owned value and borrow it locally when needed.", {},
+                    {{"declaration", e->args[0]->span, "this value carries a borrow"}});
             }
             // DF.4a (D-C319): an owner drops its payload, so a linear one could only leak.
             if (e->args[0]->type.contains_linear()) {
@@ -22855,10 +22884,15 @@ class Checker {
                            *inferred_return.void_return);
                 }
                 if (st.expr->type.contains_borrow()) {
-                    s.fail("E0204",
-                           "a closure returning a borrow needs an explicit result type "
-                           "and a source for the returned borrow",
-                           st.span);
+                    diagnostic_rules::fail(
+                        s, diagnostic_rules::borrow_closure_result, st.span,
+                        "a closure returning a borrow needs an explicit result type "
+                        "and a source for the returned borrow",
+                        "return",
+                        "Declare a borrowed result type and its input source, or return an owned "
+                        "value.",
+                        {},
+                        {{"loan", st.expr->span, "this expression produces the borrowed result"}});
                 }
                 current_function->result = st.expr->type;
                 move_return_value(st.expr);
@@ -25005,9 +25039,15 @@ class Checker {
             return;
         }
         if (c.type.contains_ref_struct()) {
-            s.fail("E0207", "a ref struct cannot be stored in a global", c.span);
+            diagnostic_rules::fail(s, diagnostic_rules::storage_global_ref_struct, c.span,
+                                   "a ref struct cannot be stored in a global", "declare-global",
+                                   "Store an owned value and borrow it locally when needed.",
+                                   c.name);
         } else if (c.type.contains_borrow()) {
-            s.fail("E0204", "borrowed references cannot be stored in globals", c.span);
+            diagnostic_rules::fail(
+                s, diagnostic_rules::storage_global_borrow, c.span,
+                "borrowed references cannot be stored in globals", "declare-global",
+                "Store an owned value and borrow it locally when needed.", c.name);
         }
         // PF1.c (P-007): an array / struct literal of constants, checked late (struct fields
         // resolved); each use is a copy of the checked tree (composite_use).
@@ -26191,9 +26231,15 @@ class Phases {
         g.unit = index;
         g.type = resolve_type(program, unit, *g.annotation, g.span);
         if (g.type.contains_ref_struct()) {
-            unit.source->fail("E0207", "a ref struct cannot be stored in a static", g.span);
+            diagnostic_rules::fail(
+                *unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
+                "a ref struct cannot be stored in a static", "declare-static",
+                "Store an owned value and borrow it locally when needed.", g.name);
         } else if (g.type.contains_borrow()) {
-            unit.source->fail("E0204", "borrowed references cannot be stored in a static", g.span);
+            diagnostic_rules::fail(
+                *unit.source, diagnostic_rules::storage_static_borrow, g.span,
+                "borrowed references cannot be stored in a static", "declare-static",
+                "Store an owned value and borrow it locally when needed.", g.name);
         }
     }
     void c_storage(Unit& unit, GlobalDeclaration& g) {
@@ -27477,28 +27523,53 @@ class Phases {
                         // R4b b6 (spec 6): borrowed fields only in a `ref struct`; a ref
                         // struct value only in another ref struct (E0207).
                         if (!structure.ref_struct && field.type.contains_ref_struct()) {
-                            unit->source->fail(
-                                "E0207", "a ref struct can only be a field of another ref struct",
-                                field.span);
+                            diagnostic_rules::fail(
+                                *unit->source, diagnostic_rules::storage_nested_ref_struct,
+                                field.span,
+                                "a ref struct can only be a field of another ref struct",
+                                "declare-field",
+                                "Keep the view local or declare the containing structure as a `ref "
+                                "struct`.",
+                                structure.name + "." + field.name,
+                                {{"declaration", structure.span,
+                                  "the containing structure is declared here"}});
                         } else if (!structure.ref_struct && stores_borrow(field.type)) {
-                            unit->source->fail(
-                                "E0204",
+                            diagnostic_rules::fail(
+                                *unit->source, diagnostic_rules::storage_borrowed_field, field.span,
                                 "borrowed references can only be stored in ref struct fields",
-                                field.span);
+                                "declare-field",
+                                "Declare a `ref struct` for borrowed fields or store an owned "
+                                "value.",
+                                structure.name + "." + field.name,
+                                {{"declaration", structure.span,
+                                  "the containing structure is declared here"}});
                         } else if (structure.ref_struct && structure.c_layout) {
-                            unit->source->fail("E0207", "a ref struct cannot have C layout",
-                                               field.span);
+                            diagnostic_rules::fail(
+                                *unit->source, diagnostic_rules::storage_borrowed_layout,
+                                field.span, "a ref struct cannot have C layout", "declare-field",
+                                "Keep the borrowed view separate from the C layout.",
+                                structure.name + "." + field.name,
+                                {{"declaration", structure.span,
+                                  "the containing structure is declared here"}});
                         } else if (references_borrowing(field.type)) {
                             // R4b b7 (D745): two-level loans exist only for parameters and
                             // locals; a field `&N` of ref struct N is self-referential.
                             const bool self = field.type.reference() &&
                                               field.type.element->name.str() ==
                                                   unit->module.name + '.' + structure.name;
-                            unit->source->fail(
-                                "E0207",
+                            diagnostic_rules::fail(
+                                *unit->source,
+                                self ? diagnostic_rules::storage_self_reference
+                                     : diagnostic_rules::storage_ref_struct_reference,
+                                field.span,
                                 self ? "a ref struct cannot reference itself"
                                      : "a ref struct field cannot reference a ref struct",
-                                field.span);
+                                "declare-field",
+                                "Keep the owner and view separate. Borrow the underlying data "
+                                "directly.",
+                                structure.name + "." + field.name,
+                                {{"declaration", structure.span,
+                                  "the containing structure is declared here"}});
                         }
                         if (field.type.name == "void") {
                             unit->source->fail("E0102", "struct fields cannot have type void",
@@ -27612,20 +27683,30 @@ class Phases {
                                                ? leaf->error.get()
                                                : leaf->element.get();
                                 }
-                                unit->source->fail(
-                                    "E0207",
+                                diagnostic_rules::fail(
+                                    *unit->source, diagnostic_rules::storage_ref_payload,
+                                    field.span,
                                     leaf->borrow_parameter()
                                         ? "a `ref T` value cannot be stored in a plain enum "
                                           "payload; declare `ref enum`"
                                         : "a ref struct cannot be stored in a plain enum "
                                           "payload; declare `ref enum`",
-                                    field.span);
+                                    "declare-payload",
+                                    "Use a `ref enum` for a borrowed payload or store owned data.",
+                                    variant.name + "." + field.name,
+                                    {{"declaration", variant.span,
+                                      "the containing variant is declared here"}});
                             } else if (stores_borrow(field.type)) {
-                                unit->source->fail(
-                                    "E0204",
+                                diagnostic_rules::fail(
+                                    *unit->source, diagnostic_rules::storage_borrowed_payload,
+                                    field.span,
                                     "borrowed references cannot be stored in plain enum "
                                     "payloads; declare `ref enum`",
-                                    field.span);
+                                    "declare-payload",
+                                    "Use a `ref enum` for a borrowed payload or store owned data.",
+                                    variant.name + "." + field.name,
+                                    {{"declaration", variant.span,
+                                      "the containing variant is declared here"}});
                             }
                             if (field.type.name == "void") {
                                 unit->source->fail("E0102",
@@ -28117,8 +28198,11 @@ class Phases {
                     }
                     if (!f.result.contains_borrow()) {
                         if (!f.borrow_from.empty()) {
-                            unit->source->fail("E0204", "'from' requires a borrowed result",
-                                               f.span);
+                            diagnostic_rules::fail(
+                                *unit->source, diagnostic_rules::borrow_source_without_borrow,
+                                f.span, "'from' requires a borrowed result", "declare-source",
+                                "Remove the `from` clause when the result owns its data.",
+                                f.borrow_from);
                         }
                         return;
                     }
@@ -28146,8 +28230,14 @@ class Phases {
                         }
                         if (!f.borrow_source ||
                             !f.parameters[*f.borrow_source].type.contains_borrow()) {
-                            unit->source->fail("E0204", "'from' must name a borrowed input",
-                                               f.span);
+                            diagnostic_rules::fail(
+                                *unit->source, diagnostic_rules::borrow_invalid_input, f.span,
+                                "'from' must name a borrowed input", "declare-source",
+                                "Name a borrowed parameter that can supply the returned reference.",
+                                f.borrow_from,
+                                {{"declaration",
+                                  f.borrow_source ? f.parameters[*f.borrow_source].span : Span{},
+                                  "this parameter does not carry a borrow"}});
                         }
                         // R4-14 (D949): further listed inputs; each a distinct borrowed one.
                         if (!f.borrow_from_more.empty()) {
@@ -28161,13 +28251,25 @@ class Phases {
                                     }
                                 }
                                 if (!index || !f.parameters[*index].type.contains_borrow()) {
-                                    unit->source->fail("E0204", "'from' must name a borrowed input",
-                                                       f.span);
+                                    diagnostic_rules::fail(
+                                        *unit->source, diagnostic_rules::borrow_invalid_input,
+                                        f.span, "'from' must name a borrowed input",
+                                        "declare-source",
+                                        "Name a borrowed parameter that can supply the returned "
+                                        "reference.",
+                                        name,
+                                        {{"declaration", index ? f.parameters[*index].span : Span{},
+                                          "this parameter does not carry a borrow"}});
                                 }
                                 if (*index == *f.borrow_source ||
                                     std::find(more->begin(), more->end(), *index) != more->end()) {
-                                    unit->source->fail(
-                                        "E0204", "'from' names an input more than once", f.span);
+                                    diagnostic_rules::fail(
+                                        *unit->source, diagnostic_rules::borrow_duplicate_input,
+                                        f.span, "'from' names an input more than once",
+                                        "declare-source", "List each borrowed input only once.",
+                                        name,
+                                        {{"declaration", f.parameters[*index].span,
+                                          "this input was already listed"}});
                                 }
                                 more->push_back(*index);
                             }
@@ -28195,24 +28297,38 @@ class Phases {
                                 }
                             }
                             if (!field) {
-                                unit->source->fail("E0204",
-                                                   "'from' field '" + name +
-                                                       "' is not a ref struct field",
-                                                   f.span);
+                                diagnostic_rules::fail(
+                                    *unit->source, diagnostic_rules::borrow_invalid_field, f.span,
+                                    "'from' field '" + name + "' is not a ref struct field",
+                                    "declare-source",
+                                    "Name a field on the borrowed input that carries the result.",
+                                    name,
+                                    {{"contract", f.parameters[*f.borrow_source].span,
+                                      "the source path starts at this parameter"}});
                             }
                             source = field->type;
                         }
                         if (!f.borrow_from_fields.empty()) {
                             if (!source.contains_borrow()) {
-                                unit->source->fail("E0204", "'from' must name a borrowed field",
-                                                   f.span);
+                                diagnostic_rules::fail(
+                                    *unit->source, diagnostic_rules::borrow_unborrowed_field,
+                                    f.span, "'from' must name a borrowed field", "declare-source",
+                                    "Choose a field that carries a borrow.",
+                                    f.borrow_from_fields.back(),
+                                    {{"contract", f.parameters[*f.borrow_source].span,
+                                      "the source path starts at this parameter"}});
                             }
                             if (f.result.contains_mutable_borrow() &&
                                 (!exclusive || !source.contains_mutable_borrow())) {
-                                unit->source->fail(
-                                    "E0204",
+                                diagnostic_rules::fail(
+                                    *unit->source, diagnostic_rules::borrow_exclusive_input, f.span,
                                     "a mutable returned borrow requires an exclusive input",
-                                    f.span);
+                                    "declare-result",
+                                    "Return a shared view for read-only access or borrow from an "
+                                    "exclusive input.",
+                                    f.borrow_from,
+                                    {{"contract", f.parameters[*f.borrow_source].span,
+                                      "the source path starts at this parameter"}});
                             }
                         }
                     } else if (f.receiver && f.parameters[0].type.contains_borrow()) {
@@ -28233,8 +28349,11 @@ class Phases {
                             return;
                         }
                         if (!f.borrow_source) {
-                            unit->source->fail(
-                                "E0204", "a returned borrow requires a borrowed input", f.span);
+                            diagnostic_rules::fail(
+                                *unit->source, diagnostic_rules::borrow_missing_input, f.span,
+                                "a returned borrow requires a borrowed input", "declare-result",
+                                "Return an owned value or borrow from an input that lives long "
+                                "enough.");
                         }
                     }
                     // R5.6a (D838): the sealed audited list (spec 6) is the only exception; its
@@ -28272,9 +28391,15 @@ class Phases {
                         }
                         if (f.result.contains_mutable_borrow() && !f.fresh_loan &&
                             !f.carried_view && !exclusive_source) {
-                            unit->source->fail(
-                                "E0204", "a mutable returned borrow requires an exclusive input",
-                                f.span);
+                            diagnostic_rules::fail(
+                                *unit->source, diagnostic_rules::borrow_exclusive_input, f.span,
+                                "a mutable returned borrow requires an exclusive input",
+                                "declare-result",
+                                "Return a shared view for read-only access or borrow from an "
+                                "exclusive input.",
+                                f.parameters[*f.borrow_source].name,
+                                {{"contract", f.parameters[*f.borrow_source].span,
+                                  "the result borrows from this input"}});
                         }
                     }
                 });
@@ -28443,22 +28568,28 @@ class Phases {
                 continue;
             }
             if (names_parameter(f.result, g.name)) {
-                unit.source->fail("E0204",
-                                  "closure type parameter '" + g.name +
-                                      "' cannot escape through the result (a closure borrows "
-                                      "its captures for the call only)",
-                                  f.span);
+                diagnostic_rules::fail(*unit.source, diagnostic_rules::borrow_escaping_closure,
+                                       f.span,
+                                       "closure type parameter '" + g.name +
+                                           "' cannot escape through the result (a closure borrows "
+                                           "its captures for the call only)",
+                                       "declare-result",
+                                       "Keep the borrowed closure inside the call or return a "
+                                       "closure that owns its captures.",
+                                       g.name);
             }
             for (const auto& parameter : f.parameters) {
                 const Type& t = parameter.type;
                 const bool whole = t.form == Type::Parameter ||
                                    (t.reference() && t.element->form == Type::Parameter);
                 if (!whole && names_parameter(t, g.name)) {
-                    unit.source->fail("E0204",
-                                      "closure type parameter '" + g.name +
-                                          "' may only be a whole parameter type (" + g.name +
-                                          ", &" + g.name + " or &mut " + g.name + ")",
-                                      parameter.span);
+                    diagnostic_rules::fail(
+                        *unit.source, diagnostic_rules::borrow_nested_closure, parameter.span,
+                        "closure type parameter '" + g.name +
+                            "' may only be a whole parameter type (" + g.name + ", &" + g.name +
+                            " or &mut " + g.name + ")",
+                        "declare-parameter", "Pass the closure directly or by reference.",
+                        parameter.name);
                 }
             }
         }
@@ -28862,10 +28993,19 @@ class Phases {
                 }
             }
             if (!index || !borrowed(r.parameters[*index].type)) {
-                unit.source->fail("E0204", "'from' must name a borrowed input", r.span);
+                diagnostic_rules::fail(
+                    *unit.source, diagnostic_rules::borrow_invalid_input, r.span,
+                    "'from' must name a borrowed input", "declare-source",
+                    "Name a borrowed parameter that can supply the returned reference.", name,
+                    {{"declaration", index ? r.parameters[*index].span : Span{},
+                      "this parameter does not carry a borrow"}});
             }
             if (std::find(seen.begin(), seen.end(), *index) != seen.end()) {
-                unit.source->fail("E0204", "'from' names an input more than once", r.span);
+                diagnostic_rules::fail(
+                    *unit.source, diagnostic_rules::borrow_duplicate_input, r.span,
+                    "'from' names an input more than once", "declare-source",
+                    "List each borrowed input only once.", name,
+                    {{"declaration", r.parameters[*index].span, "this input was already listed"}});
             }
             seen.push_back(*index);
         }
@@ -29421,7 +29561,10 @@ class Phases {
                 message += ";`), so it cannot be borrowed; declare `ref type ";
                 message += name;
                 message += ";` in the interface";
-                source.fail("E0204", std::move(message), span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::borrow_associated_type, span, std::move(message),
+                    "define-associated-type",
+                    "Use an owned type or declare a `ref type` in the interface.", name);
             }
         }
     }
@@ -29445,10 +29588,12 @@ class Phases {
         }
         if (f.parameters.empty() || f.parameters[0].name != "self" || f.borrow_from != "self" ||
             f.borrow_from_fields.empty() || !f.borrow_from_more.empty()) {
-            source.fail("E0204",
-                        "a `ref type` result borrows only the loans `self` holds, not `self` "
-                        "itself (a lending impl); write `from self.field` naming a borrowed field",
-                        f.span);
+            diagnostic_rules::fail(
+                source, diagnostic_rules::borrow_lending_implementation, f.span,
+                "a `ref type` result borrows only the loans `self` holds, not `self` "
+                "itself (a lending impl); write `from self.field` naming a borrowed field",
+                "declare-source", "Name the borrowed field that supplies this result.",
+                f.borrow_from);
         }
     }
     // DF.3b (D124): a generic body ties a bound call's `I.X` result (X ref) to the receiver, so the
@@ -29463,10 +29608,11 @@ class Phases {
         const bool receiver = !r.parameters.empty() && r.parameters[0].name == "self";
         if (!receiver || (!r.borrow_from.empty() && r.borrow_from != "self") ||
             !r.borrow_from_more.empty()) {
-            source.fail("E0204",
-                        "a requirement whose result names a `ref type` borrows the receiver: "
-                        "take `self` and write no `from` (or `from self`)",
-                        r.span);
+            diagnostic_rules::fail(
+                source, diagnostic_rules::borrow_lending_requirement, r.span,
+                "a requirement whose result names a `ref type` borrows the receiver: "
+                "take `self` and write no `from` (or `from self`)",
+                "declare-source", "Take a receiver and tie the result to it.", r.borrow_from);
         }
     }
     bool signature_matches(const Function& r, const Function& f, Conformance& c) {

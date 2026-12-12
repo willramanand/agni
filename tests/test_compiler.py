@@ -4892,6 +4892,83 @@ fn main(): i32 {
                     self.assertIn("every incoming path", d["notes"][0])
                     self.assertEqual(d["fixes"], [])
 
+    def test_structured_return_and_escape(self):
+        cases = [
+            ("fn f(a:&i32,b:&i32):&i32 from a{return b;}", "return-input", "return", "b",
+             [("loan", "b"), ("contract", "a")], "allowed input"),
+            ("struct S{x:i32;} fn S.get(self:&S,b:&i32):&i32{return b;}",
+             "return-receiver", "return", "b", [("loan", "b"), ("contract", "self")], "self by default"),
+            ("fn f(a:&i32,b:&i32,c:&i32):&i32 from a,b{return c;}", "return-input", "return", "c",
+             [("loan", "c"), ("contract", "a"), ("contract", "b")], "allowed input"),
+            ("fn f(a:&i32):&i32{let local=2;return &local;}", "return-input", "return", None,
+             [("loan", "&local"), ("contract", "a")], "allowed input"),
+            ("fn f(){let y=1;var r=&y;{let x=2;r=&x;}let z=*r;}", "storage-escape", "retain-reference",
+             None, [("loan", "&x")], "last use"),
+            ("fn f(a:&i32,b:i32):&i32 from b{return a;}", "invalid-input", "declare-source", "b",
+             [("declaration", "b")], "borrowed parameter"),
+            ("fn f(a:&i32):&i32 from a,a{return a;}", "duplicate-input", "declare-source", "a",
+             [("declaration", "a")], "only once"),
+            ("fn f(a:&i32):&mut i32 from a{return a;}", "exclusive-input", "declare-result", "a",
+             [("contract", "a")], "exclusive input"),
+            ("fn f(a:&i32):&i32 from a.x,a{return a;}", "mixed-source-path", "declare-source", "a",
+             [], "one field path"),
+        ]
+        for body, rule, operation, place, origins, note in cases:
+            with self.subTest(body=body):
+                text = "module main; " + body + " fn main(){}"
+                self.check_ownership_report(text, "E0204", "borrow." + rule, operation, place, origins, note)
+        for body in [
+            "fn f(a:&i32,b:&i32):&i32 from a,b{return b;}",
+            "struct S{x:i32;} fn S.get(self:&S,b:&i32):&i32 from b{return b;}",
+            "fn f(){let x=2;let y=1;var r=&y;{r=&x;}let z=*r;}",
+        ]:
+            source = self.fixture("module main; " + body + " fn main(){}")
+            self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+
+    def test_structured_storage_and_capture(self):
+        view = "ref struct V{p:&i32;} "
+        for body, code, rule, operation, place, origins, note in [
+            ("struct S{p:&i32;} fn main(){}", "E0204", "borrowed-field", "declare-field", "S.p",
+             [("declaration", "struct S{p:&i32;}")], "ref struct"),
+            (view + "struct S{v:V;} fn main(){}", "E0207", "nested-ref-struct", "declare-field", "S.v",
+             [("declaration", "struct S{v:V;}")], "ref struct"),
+            (view + "enum E{A{v:V}} fn main(){}", "E0207", "ref-payload", "declare-payload", "A.v",
+             [("declaration", "A{v:V}")], "ref enum"),
+            (view + "fn f(o:own V){} fn main(){}", "E0207", "owned-ref-struct", "declare-owner", None,
+             [], "owned value"),
+            ("ref struct V{p:&V;} fn main(){}", "E0207", "self-reference", "declare-field", "V.p",
+             [("declaration", "ref struct V{p:&V;}")], "underlying data"),
+            (view + "ref struct S{v:&V;} fn main(){}", "E0207", "ref-struct-reference", "declare-field", "S.v",
+             [("declaration", "ref struct S{v:&V;}")], "underlying data"),
+            ("fn main(){let n=1;let f:own Fn():i32=new fn():i32=>n;}", "E0207", "boxed-capture",
+             "box-closure", None, [("capture", "fn():i32=>n")], "capture owned data"),
+        ]:
+            with self.subTest(body=body):
+                self.check_ownership_report("module main; " + body, code, "storage." + rule, operation,
+                                            place, origins, note)
+        for body in [view + "ref struct S{v:V;} fn main(){}",
+                     "fn main(){let n=1;let f:own Fn():i32=new fn [move n]():i32=>n;}"]:
+            source = self.fixture("module main; " + body)
+            self.assertEqual(self.structured_report("check", source)["diagnostics"], [])
+
+    def check_ownership_report(self, text, code, rule, operation, place, origins, note):
+        source = self.fixture(text)
+        old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+        self.assertEqual((old["code"], old["notes"], old["related"], old["fixes"]), (code, [], [], []))
+        self.assertNotIn("kind", old)
+        for command in ("check", "build"):
+            report = self.structured_report(command, source)
+            self.assertEqual(report["status"], "error")
+            d, = report["diagnostics"]
+            self.assertEqual((d["kind"], d["rule"]), ("proven", rule))
+            self.assertEqual(d["attempted"], dict(operation=operation, **({"place": place} if place else {})))
+            for key in ("code", "message", "severity", "primary_span", "fixes"):
+                self.assertEqual(d[key], old[key])
+            self.assertIn(note, d["notes"][0])
+            self.assertEqual(d["related"], [dict(message=o["message"], span=o["span"]) for o in d["origin"]])
+            self.assertEqual([(o["role"], text[o["span"]["start_byte"]:o["span"]["end_byte"]])
+                              for o in d["origin"]], origins)
+
     def test_consuming_argument_repair(self):
         for place, param in [("x", "x: own Item"), ("p.a", "p: Pair")]:
             with self.subTest(place=place):

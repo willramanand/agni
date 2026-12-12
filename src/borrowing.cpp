@@ -3048,14 +3048,20 @@ class BorrowChecker {
             "holds (same-loan store: `self.v = self.v.slice(i, j)`; move an exclusive view out "
             "first)";
         if (indexed) {
-            source.fail("E0204", rule, span);
+            diagnostic_rules::fail(source, diagnostic_rules::borrow_indexed_store, span, rule,
+                                   "store-through-reference",
+                                   "Update the owning collection directly instead of retaining a "
+                                   "new borrow through an index.");
         }
         const LoanSet stored = value.references.check();
         for (const auto& target : targets) {
             // The reference the place was reached through: the permit whose loan path the
             // target extends by exactly `extra`.
             if (target.path.fields.size() < extra.size()) {
-                source.fail("E0204", rule, span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::borrow_same_loan_store, span, rule,
+                    "store-through-reference",
+                    "Keep the original borrow in this field or update the owner directly.");
             }
             const Projection base(target.path.fields.begin(),
                                   target.path.fields.end() -
@@ -3090,7 +3096,10 @@ class BorrowChecker {
                 continue;
             }
             if (!carried) {
-                source.fail("E0204", rule, span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::borrow_same_loan_store, span, rule,
+                    "store-through-reference",
+                    "Keep the original borrow in this field or update the owner directly.");
             }
             for (const auto& reference : stored) {
                 const bool held =
@@ -3101,7 +3110,12 @@ class BorrowChecker {
                                 returned_below(reference.loan, inner.loan));
                     });
                 if (!held) {
-                    source.fail("E0204", rule, span);
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::borrow_same_loan_store, span, rule,
+                        "store-through-reference",
+                        "Keep the original borrow in this field or update the owner directly.", {},
+                        {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                          "the borrowed value originates here"}});
                 }
             }
         }
@@ -3131,7 +3145,11 @@ class BorrowChecker {
             carried = carried_references(state, loan.path, {}, referent);
         }
         if (!carried) {
-            source.fail("E0204", rule, e.span);
+            diagnostic_rules::fail(source, diagnostic_rules::borrow_same_loan_call, e.span, rule,
+                                   "pass-destination",
+                                   "Pass a mutable reference to a whole local when the call needs "
+                                   "to store a new borrow.",
+                                   {}, {{"loan", loan.span, "the destination is borrowed here"}});
         }
         for (const auto& reference : stored) {
             const bool held =
@@ -3140,7 +3158,13 @@ class BorrowChecker {
                                                         returned_below(reference.loan, inner.loan));
                 });
             if (!held) {
-                source.fail("E0204", rule, span);
+                diagnostic_rules::fail(source, diagnostic_rules::borrow_same_loan_call, span, rule,
+                                       "pass-destination",
+                                       "Pass a mutable reference to a whole local when the call "
+                                       "needs to store a new borrow.",
+                                       {},
+                                       {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                                         "the borrowed value originates here"}});
             }
         }
     }
@@ -3312,17 +3336,17 @@ class BorrowChecker {
                     continue;
                 }
             }
-            source.fail("E0204",
-                        entry.opaque
-                            ? "`ArenaList.push` of a borrowed value needs the list itself as a "
-                              "local (`list.push(v)` on a `var list`), or `self` of a function "
-                              "whose signature may store a by-value `<ref T>` parameter into it "
-                              "(`fn G.pass<ref F>(self: &mut G, f: F)`); a list behind another "
-                              "reference or inside another value cannot take new loans"
-                            : "this call may store a borrowed value anywhere into a `&mut` "
-                              "argument; pass a whole local's `&mut`, or `self` of a function "
-                              "whose signature may store the same by-value `<ref T>` parameter",
-                        span);
+            diagnostic_rules::fail(
+                source, diagnostic_rules::borrow_indirect_store, span,
+                entry.opaque ? "`ArenaList.push` of a borrowed value needs the list itself as a "
+                               "local (`list.push(v)` on a `var list`), or `self` of a function "
+                               "whose signature may store a by-value `<ref T>` parameter into it "
+                               "(`fn G.pass<ref F>(self: &mut G, f: F)`); a list behind another "
+                               "reference or inside another value cannot take new loans"
+                             : "this call may store a borrowed value anywhere into a `&mut` "
+                               "argument; pass a whole local's `&mut`, or `self` of a function "
+                               "whose signature may store the same by-value `<ref T>` parameter",
+                "pass-destination", "Pass a whole local as the destination of the store.");
         }
     }
     // SA.12 (D-C314 rules 2-3, D-C315): run a call's store plan once its arguments are
@@ -3340,11 +3364,14 @@ class BorrowChecker {
             for (const auto& source_entry : entry.sources) {
                 const auto& from = stored[source_entry.index];
                 if (source_entry.kind == StoreInto::Other && !from.empty() && region_checks) {
-                    source.fail("E0204",
-                                "this call may store a borrow from an argument whose type only "
-                                "mentions `T` into a `&mut` parameter; only `T`, `&T` and `&mut "
-                                "T` arguments are tracked (pass the value itself)",
-                                e.args[source_entry.index]->span);
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::borrow_store_argument,
+                        e.args[source_entry.index]->span,
+                        "this call may store a borrow from an argument whose type only "
+                        "mentions `T` into a `&mut` parameter; only `T`, `&T` and `&mut "
+                        "T` arguments are tracked (pass the value itself)",
+                        "pass-argument",
+                        "Pass the borrowed value directly so the call can track its loans.", {});
                 }
                 loans_in.merge(from);
             }
@@ -3752,10 +3779,15 @@ class BorrowChecker {
             // checker's static_text_result) may only carry static-text loans.
             for (const auto& reference : value.references.check()) {
                 if (!static_text_root(loans.at(static_cast<size_t>(reference.loan)).path.root)) {
-                    source.fail("E0204",
-                                "a returned borrow with no borrowed input may only hold static "
-                                "text; add a borrowed input",
-                                span);
+                    diagnostic_rules::fail(
+                        source, diagnostic_rules::borrow_nonstatic_result, span,
+                        "a returned borrow with no borrowed input may only hold static "
+                        "text; add a borrowed input",
+                        "return",
+                        "Borrow from an input that outlives the call or return static text.", {},
+                        {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                          "the borrowed value originates here"},
+                         {"contract", function.span, "this function has no borrowed input"}});
                 }
             }
             return;
@@ -3791,8 +3823,40 @@ class BorrowChecker {
             const Root root = loan.path.root;
             if ((root != origin || !within(loan.path.fields, field)) && !static_text_root(root) &&
                 !more_source_root(root)) {
-                source.fail("E0204", "returned reference must borrow from input '" + name + "'",
-                            span);
+                const bool receiver_default = function.receiver && *function.borrow_source == 0 &&
+                                              function.borrow_from.empty();
+                auto diagnostic = diagnostic_rules::error(
+                    source,
+                    receiver_default ? diagnostic_rules::borrow_return_receiver
+                                     : diagnostic_rules::borrow_return_input,
+                    span, "returned reference must borrow from input '" + name + "'", "return",
+                    receiver_default ? "A method result borrows from self by default. Return a "
+                                       "view of self or declare the intended input with `from`."
+                                     : "Return a view of an allowed input or review the result's "
+                                       "source contract.");
+                auto& facts = *diagnostic.facts;
+                if (root.is_parameter()) {
+                    for (const auto& input : function.parameters) {
+                        if (input.symbol == root.symbol() && valid_identifier(input.name)) {
+                            facts.place = input.name;
+                            break;
+                        }
+                    }
+                }
+                facts.origin.push_back(
+                    {"loan", source.locate(loan.span), "the returned value borrows from here"});
+                facts.origin.push_back({"contract", source.locate(parameter.span),
+                                        receiver_default
+                                            ? "self is the default source of the returned borrow"
+                                            : "the result may borrow from this input"});
+                if (function.borrow_sources_more) {
+                    for (const auto index : *function.borrow_sources_more) {
+                        facts.origin.push_back({"contract",
+                                                source.locate(function.parameters[index].span),
+                                                "the result may also borrow from this input"});
+                    }
+                }
+                source.fail(std::move(diagnostic));
             }
         }
         if (!function.borrow_field.empty() && parameter.type.reference()) {
@@ -3836,7 +3900,15 @@ class BorrowChecker {
                            "could return it again; move the view out and split it "
                            "(`slice::split_first_mut(move self.rest)`), restore the rest, and "
                            "return the split part";
-                source.fail("E0204", message, span);
+                diagnostic_rules::fail(source, diagnostic_rules::borrow_split_result, span, message,
+                                       "return",
+                                       "Move the exclusive view out of the field, split it and "
+                                       "restore the remainder before returning.",
+                                       name,
+                                       {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                                         "the borrowed value originates here"},
+                                        {"contract", parameter.span,
+                                         "this parameter still holds the exclusive loan"}});
             }
         }
     }
@@ -5296,7 +5368,11 @@ class BorrowChecker {
             return;
         }
         if (const auto* outliving = outliving_loan(state, level, closing)) {
-            source.fail("E0204", "a reference would outlive its source storage", outliving->span);
+            diagnostic_rules::fail(
+                source, diagnostic_rules::borrow_storage_escape, outliving->span,
+                "a reference would outlive its source storage", "retain-reference",
+                "Keep the owner alive until the last use of this reference.", {},
+                {{"loan", outliving->span, "this borrow survives the end of its source scope"}});
         }
     }
     // CLOSE_CHECK hook for close()'s no-loan shortcut: the full scan by depth. sp6g3: a loan
@@ -5392,13 +5468,22 @@ class BorrowChecker {
                             span);
             }
             if (temporary_roots.contains(path.root)) {
-                source.fail("E0204", "a retained reference cannot borrow a temporary receiver",
-                            span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::borrow_temporary_receiver, span,
+                    "a retained reference cannot borrow a temporary receiver", "retain-reference",
+                    "Bind the receiver to a local that outlives the retained reference.", {},
+                    {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                      "the borrowed value originates here"}});
             }
             auto root = root_scopes.find(path.root);
             if (root != root_scopes.end() && root->second > level) {
-                source.fail("E0204", "a reference cannot escape the lifetime of its source storage",
-                            span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::borrow_storage_escape, span,
+                    "a reference cannot escape the lifetime of its source storage",
+                    "retain-reference",
+                    "Keep the owner alive until the last use of this reference.", {},
+                    {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                      "the borrowed value originates here"}});
             }
         }
     }
@@ -5410,21 +5495,36 @@ class BorrowChecker {
         for (const auto& reference : checked) {
             const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
             if (temporary_resources.contains(path.root) || temporary_roots.contains(path.root)) {
-                source.fail("E0204", "a scoped thread cannot borrow a temporary (S1)", span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::borrow_scope_escape, span,
+                    "a scoped thread cannot borrow a temporary (S1)", "start-scoped-task",
+                    "Borrow from outside the scope body so the owner lives until all tasks join.",
+                    {},
+                    {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                      "the borrowed value originates here"}});
             }
             if (path.root.is_local()) {
-                source.fail("E0204",
-                            "a scoped thread may borrow only what lives outside the scope body "
-                            "(S1): this closure borrows a local of the body, which dies before "
-                            "the scope joins; move it in with `fn [move x](..)`",
-                            span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::borrow_scope_escape, span,
+                    "a scoped thread may borrow only what lives outside the scope body "
+                    "(S1): this closure borrows a local of the body, which dies before "
+                    "the scope joins; move it in with `fn [move x](..)`",
+                    "start-scoped-task",
+                    "Borrow from outside the scope body so the owner lives until all tasks join.",
+                    {},
+                    {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                      "the borrowed value originates here"}});
             }
             if (path.root.is_parameter() && !function.scope_body) {
-                source.fail("E0204",
-                            "a scoped thread may borrow only in the closure given to "
-                            "`thread::scope` (S1): here the borrowed input may end before the "
-                            "scope joins; start it there or move the values in",
-                            span);
+                diagnostic_rules::fail(
+                    source, diagnostic_rules::borrow_scoped_input, span,
+                    "a scoped thread may borrow only in the closure given to "
+                    "`thread::scope` (S1): here the borrowed input may end before the "
+                    "scope joins; start it there or move the values in",
+                    "start-scoped-task",
+                    "Start the task directly in the scope body or pass owned data.", {},
+                    {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                      "the borrowed value originates here"}});
             }
         }
     }
@@ -5438,8 +5538,14 @@ class BorrowChecker {
                             span);
             }
             if (temporary_roots.contains(path.root)) {
-                source.fail("E0204", "a deferred reference cannot borrow a temporary receiver",
-                            span);
+                diagnostic_rules::fail(source, diagnostic_rules::borrow_deferred_temporary, span,
+                                       "a deferred reference cannot borrow a temporary receiver",
+                                       "defer-call",
+                                       "Bind the receiver before deferring the call and keep it "
+                                       "alive until the block exits.",
+                                       {},
+                                       {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                                         "the borrowed value originates here"}});
             }
         }
     }
@@ -6463,12 +6569,16 @@ class BorrowChecker {
                     auto origin =
                         root_scopes.find(loans.at(static_cast<size_t>(reference.loan)).path.root);
                     if (origin != root_scopes.end() && origin->second >= scope) {
-                        source.fail("E0204",
-                                    e.text.starts_with("if")
-                                        ? "an `if` expression value cannot borrow a local of its "
-                                          "arm"
-                                        : "a match result cannot borrow an arm-local payload",
-                                    arm->span);
+                        diagnostic_rules::fail(
+                            source, diagnostic_rules::borrow_arm_escape, arm->span,
+                            e.text.starts_with("if")
+                                ? "an `if` expression value cannot borrow a local of its "
+                                  "arm"
+                                : "a match result cannot borrow an arm-local payload",
+                            "yield-reference",
+                            "Borrow a value declared outside the arm or return an owned value.", {},
+                            {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
+                              "the borrowed value originates here"}});
                     }
                 }
                 if (scan && h_side()) {

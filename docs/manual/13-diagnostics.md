@@ -80,11 +80,18 @@ Add `--diagnostics-version 1.2` to either command with `--format json` to opt in
 with `crux`, the version applies to the nested `compiler_report_json` only.
 Both tools list supported versions in `diagnostics_versions` under `capabilities`.
 
-In 1.2, borrow conflicts and some cases of lost reference provenance include four extra fields.
+In 1.2, borrow conflicts, moves on some incoming paths, invalid return sources,
+escaping references and rejected borrowed storage include four extra fields.
 `kind` distinguishes a proven violation from a conservative rejection. `rule` identifies the
 check. `attempted` names the operation and, when known, the place. `origin` lists supporting
 locations with a role and message. An empty list means the compiler could not identify a location.
 Read `notes` for suggested next steps. Other diagnostics can omit all four fields.
+
+For example, when a method returns a borrow of another input and omits `from`,
+E0204 points to both the loan and the receiver. The receiver is the default
+source. Check which input the caller should keep alive before changing the
+signature. A boxed closure that borrows a capture gets E0207 with the capture
+listed in `origin`. Keeping the closure local can avoid transferring ownership.
 
 For a call such as `take(x)` that consumes a noncopyable argument, E0205 can offer
 `take(move x)` in the 1.2 report. The edit is marked `requires_review` because

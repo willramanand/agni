@@ -2,6 +2,8 @@
 
 #include "crux.hpp"
 
+#include <initializer_list>
+
 namespace crux::diagnostic_rules {
 // Rules describe a failing check. The code alone cannot establish its certainty.
 struct Rule {
@@ -17,6 +19,54 @@ inline constexpr Rule shared_source{"E0202", "proven", "borrow.exclusive-from-sh
 inline constexpr Rule path_move{"E0203", "proven", "move.incoming-path"};
 inline constexpr Rule path_field_move{"E0203", "proven", "move.field-incoming-path"};
 inline constexpr Rule consume_argument{"E0205", "proven", "move.consuming-argument"};
+inline constexpr Rule borrow_transfer_capture{"E0204", "proven", "borrow.transfer-capture"};
+inline constexpr Rule storage_owned_ref_struct{"E0207", "proven", "storage.owned-ref-struct"};
+inline constexpr Rule storage_owned_borrow{"E0204", "proven", "storage.owned-borrow"};
+inline constexpr Rule storage_boxed_capture{"E0207", "proven", "storage.boxed-capture"};
+inline constexpr Rule borrow_missing_input{"E0204", "proven", "borrow.missing-input"};
+inline constexpr Rule borrow_exclusive_input{"E0204", "proven", "borrow.exclusive-input"};
+inline constexpr Rule storage_boxed_ref_struct{"E0207", "proven", "storage.boxed-ref-struct"};
+inline constexpr Rule borrow_closure_result{"E0204", "proven", "borrow.closure-result"};
+inline constexpr Rule storage_global_ref_struct{"E0207", "proven", "storage.global-ref-struct"};
+inline constexpr Rule storage_global_borrow{"E0204", "proven", "storage.global-borrow"};
+inline constexpr Rule storage_static_ref_struct{"E0207", "proven", "storage.static-ref-struct"};
+inline constexpr Rule storage_static_borrow{"E0204", "proven", "storage.static-borrow"};
+inline constexpr Rule storage_nested_ref_struct{"E0207", "proven", "storage.nested-ref-struct"};
+inline constexpr Rule storage_borrowed_field{"E0204", "proven", "storage.borrowed-field"};
+inline constexpr Rule storage_borrowed_layout{"E0207", "proven", "storage.borrowed-layout"};
+inline constexpr Rule storage_self_reference{"E0207", "proven", "storage.self-reference"};
+inline constexpr Rule storage_ref_struct_reference{"E0207", "proven",
+                                                   "storage.ref-struct-reference"};
+inline constexpr Rule storage_ref_payload{"E0207", "proven", "storage.ref-payload"};
+inline constexpr Rule storage_borrowed_payload{"E0204", "proven", "storage.borrowed-payload"};
+inline constexpr Rule borrow_source_without_borrow{"E0204", "proven",
+                                                   "borrow.source-without-borrow"};
+inline constexpr Rule borrow_invalid_input{"E0204", "proven", "borrow.invalid-input"};
+inline constexpr Rule borrow_duplicate_input{"E0204", "proven", "borrow.duplicate-input"};
+inline constexpr Rule borrow_invalid_field{"E0204", "proven", "borrow.invalid-field"};
+inline constexpr Rule borrow_unborrowed_field{"E0204", "proven", "borrow.unborrowed-field"};
+inline constexpr Rule borrow_escaping_closure{"E0204", "proven", "borrow.escaping-closure"};
+inline constexpr Rule borrow_nested_closure{"E0204", "proven", "borrow.nested-closure"};
+inline constexpr Rule borrow_associated_type{"E0204", "proven", "borrow.associated-type"};
+inline constexpr Rule borrow_lending_implementation{"E0204", "proven",
+                                                    "borrow.lending-implementation"};
+inline constexpr Rule borrow_lending_requirement{"E0204", "proven", "borrow.lending-requirement"};
+inline constexpr Rule borrow_mixed_source_path{"E0204", "proven", "borrow.mixed-source-path"};
+inline constexpr Rule borrow_return_receiver{"E0204", "proven", "borrow.return-receiver"};
+inline constexpr Rule borrow_indexed_store{"E0204", "proven", "borrow.indexed-store"};
+inline constexpr Rule borrow_same_loan_store{"E0204", "proven", "borrow.same-loan-store"};
+inline constexpr Rule borrow_same_loan_call{"E0204", "proven", "borrow.same-loan-call"};
+inline constexpr Rule borrow_indirect_store{"E0204", "proven", "borrow.indirect-store"};
+inline constexpr Rule borrow_store_argument{"E0204", "conservative", "borrow.store-argument"};
+inline constexpr Rule borrow_nonstatic_result{"E0204", "proven", "borrow.nonstatic-result"};
+inline constexpr Rule borrow_return_input{"E0204", "proven", "borrow.return-input"};
+inline constexpr Rule borrow_split_result{"E0204", "proven", "borrow.split-result"};
+inline constexpr Rule borrow_storage_escape{"E0204", "proven", "borrow.storage-escape"};
+inline constexpr Rule borrow_temporary_receiver{"E0204", "proven", "borrow.temporary-receiver"};
+inline constexpr Rule borrow_scope_escape{"E0204", "proven", "borrow.scope-escape"};
+inline constexpr Rule borrow_scoped_input{"E0204", "proven", "borrow.scoped-input"};
+inline constexpr Rule borrow_deferred_temporary{"E0204", "proven", "borrow.deferred-temporary"};
+inline constexpr Rule borrow_arm_escape{"E0204", "proven", "borrow.arm-escape"};
 inline constexpr Rule reborrow_identity{"E0902", "conservative", "borrow.reborrow-identity"};
 inline constexpr Rule returned_origin{"E0902", "conservative", "borrow.returned-origin"};
 inline constexpr Rule result_owner{"E0902", "conservative", "borrow.result-owner"};
@@ -31,5 +81,28 @@ inline Diagnostic error(const Source& source, Rule rule, Span span, std::string 
     auto& facts = diagnostic.facts.emplace(rule.kind, rule.name, std::move(operation));
     facts.notes.push_back(std::move(note));
     return diagnostic;
+}
+
+struct LocalOrigin {
+    const char* role;
+    Span span;
+    std::string message;
+};
+
+// Only use spans from this source here. Cross-unit contracts supply an owned
+// Location from the declaring unit directly.
+[[noreturn]] inline void fail(Source& source, Rule rule, Span span, std::string message,
+                              std::string operation, std::string note, std::string place = {},
+                              std::initializer_list<LocalOrigin> origins = {}) {
+    auto diagnostic =
+        error(source, rule, span, std::move(message), std::move(operation), std::move(note));
+    auto& facts = *diagnostic.facts;
+    facts.place = std::move(place);
+    for (const auto& item : origins) {
+        if (item.span.start < item.span.end && item.span.end <= source.text.size()) {
+            facts.origin.push_back({item.role, source.locate(item.span), item.message});
+        }
+    }
+    source.fail(std::move(diagnostic));
 }
 } // namespace crux::diagnostic_rules

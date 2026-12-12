@@ -61,6 +61,12 @@ class Registry(unittest.TestCase):
             self.assertRegex(name, fields["rule"]["pattern"])
         self.assertEqual({kind for code, kind, _ in rules if code == "E0202"}, {"proven", "conservative"})
         self.assertIn(("E0205", "proven", "move.consuming-argument"), rules)
+        for code, name in [("E0203", "move.incoming-path"), ("E0204", "borrow.return-receiver"),
+                           ("E0207", "storage.boxed-capture")]:
+            self.assertIn((code, "proven", name), rules)
+        for filename in ("borrowing.cpp", "checker.cpp", "parser.cpp"):
+            # Keep migrated sites on the typed path, including new failure branches.
+            self.assertNotRegex((ROOT / "src" / filename).read_text(encoding="utf-8"), r'\bfail\(\s*"E020[347]"')
         self.assertEqual({kind for code, kind, _ in rules if code == "E0902"}, {"conservative"})
 
     def test_duplicate_malformed_missing(self):

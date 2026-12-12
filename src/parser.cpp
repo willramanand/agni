@@ -1,5 +1,6 @@
 #include "annotations.hpp"
 #include "crux.hpp"
+#include "diagnostic_rules.hpp"
 #include "stack.hpp"
 
 #include <atomic>
@@ -5699,7 +5700,10 @@ class Parser {
             while (eat(",")) {
                 f.borrow_from_more.push_back(identifier().text);
                 if (!f.borrow_from_fields.empty() || at(".")) {
-                    s.fail("E0204", "a 'from' field path requires a single source", f.span);
+                    diagnostic_rules::fail(
+                        s, diagnostic_rules::borrow_mixed_source_path, f.span,
+                        "a 'from' field path requires a single source", "declare-source",
+                        "Name one field path or list whole borrowed inputs.", f.borrow_from);
                 }
             }
         }
