@@ -3,6 +3,41 @@
 > Status — accepted. Reviewed at `cc33476b4`.
 > This guide indexes the plan. Approval comes from the dated decisions.
 
+## Current checkpoint
+
+**12 December 2026. Phase 1 is active.** Both plans agree on 26 of 109
+rows complete. Phase 0 closed all 22. Three of the 14 Phase 1 rows are
+complete (L6.2, L2.3 and L6.5). Phase 2's L-DX.2 shipped early.
+The latest verified remote heads were `d34ae592e` for the compiler and
+`c3b8bf0ce` for packages.
+
+- **LC1 open.** [Shared Copy and cleanup rules](https://github.com/willramanand/crux/commit/880ca36bdcd315609174f48ce8304ac63963d288)
+  landed locally after independent review. All 682 Windows Release reports
+  matched the baseline, including 170 rejections. Next, build the
+  [capability graph](capability-derivation.md#replacement-order),
+  solve cycles, derive generic formulas and check snapshot reuse against
+  clean builds.
+- **L3.3 open.** At [`5e467e721`](https://github.com/willramanand/crux/commit/5e467e7210b95c8d108a581497ccf705d7f0713a)
+  all 17 diagnostics passed strict A7 on Ubuntu. Editor actions now use
+  compiler facts for E0101, E0110, E0111 and E0412. Replace message matching
+  for E0301, E0830, E0601 and E0102 with compiler facts. Compare direct,
+  cached, daemon and project reports.
+- **L6.7 open.** The [Windows trial](https://github.com/willramanand/crux/commit/917ea783976d1ee7a136da77902b281577b7e335)
+  met the 5% borrow-heavy budget. Repeat matched edits on a quiet host to
+  resolve the 1% edit budget before seeking spec adoption.
+
+**Platform checks in progress.** Windows Release at `134ee0b30` observed
+reactor exit 45 with an extra wake where the test expected 44. The
+[revised test](https://github.com/willramanand/crux/commit/b08bb5cee0b27775a721bc6c90dfd3ed15aaa237)
+checks timer deadlines and reactor service. Five targeted Windows tests
+passed. The revised fixture passed ten standalone Ubuntu runs. The full
+Ubuntu run at `5e467e721` still uses the old test. Rerun the full suites
+on an integrated revision with the fix.
+
+Refresh this checkpoint after each integrated batch and verification
+outcome. Distinguish published commits from work under review. Confirm the
+branch heads, results and next owner before treating a handoff as complete.
+
 ## Start here
 
 1. Open the [ecosystem roadmap](https://github.com/willramanand/clynx-packages/blob/master/ROADMAP.md)
