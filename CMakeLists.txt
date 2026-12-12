@@ -1096,6 +1096,10 @@ if(BUILD_TESTING)
   set_tests_properties(doc-links PROPERTIES LABELS fast)
   add_test(NAME doc-links-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doc_links.py" "${CMAKE_CURRENT_BINARY_DIR}/test-doc-links-work")
   set_tests_properties(doc-links-selftest PROPERTIES LABELS fast)
+  # Source archives have no Git objects. History verification is an optional authoring check.
+  add_test(NAME doc-rationale COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_rationale.py")
+  add_test(NAME doc-rationale-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_rationale.py")
+  set_tests_properties(doc-rationale doc-rationale-selftest PROPERTIES LABELS fast)
   # The registry feeds the compiler, language server and manual chapter 13.
   add_test(NAME diagnostic-registry COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostic_registry.py")
   set_tests_properties(diagnostic-registry PROPERTIES LABELS fast)
