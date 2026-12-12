@@ -87,6 +87,8 @@ fn main(): i32 {
 - For `Copy` elements, `collection::extend_from_slice(&mut list, view)` appends a copy of a whole
   view with one copy (`try_extend_from_slice` too). `a == b` compares two lists element by element
   when the element type is `ops::Eq` (a list of such lists too).
+- Sort through a mutable view. Use [iterators](11-arrays-views.md#loops-over-ranges-and-views)
+  with `iter::map` and `iter::filter` to transform or select elements.
 
 ```crux run expect-exit=42
 module arrays::edits;
@@ -256,6 +258,22 @@ fn main(): i32 {
 }
 ```
 
+The compiler checks the element bound even when the lists are empty.
+
+```crux expect-error=E0414
+module collections::missing_equality;
+
+import std::collection::ArrayList;
+
+struct Item { n: i32; }
+
+fn main() {
+    let a = ArrayList<Item>.new();
+    let b = ArrayList<Item>.new();
+    let same = a == b;
+}
+```
+
 A view borrows the list (see the `E0202` rule above), so it must be gone before the next push or
 insert. A view of owners (`Slice<String>`) follows the array element rules of chapter 11: an element is
 borrowed, stored through a `SliceMut` (`view[i] = v` drops the old one) or taken with
@@ -420,6 +438,8 @@ fn main(): i32 {
 
 Like `ArrayList`, growth is visible: `insert` / `get_or_insert` / `reserve` stop the program when the
 allocator fails, `try_insert` / `try_reserve` return the `AllocError` and leave the map unchanged.
+`Map.insert` returns the previous value if present. A successful `Map.try_insert`
+drops any previous value.
 Holding a `get` result or looping over the map while inserting is a borrow error (E0202). `Map.new()`
 hashes with a fixed SipHash key for now (OS randomness comes with R6a), so a map that holds keys an
 attacker picks should take a secret key: `Map<K, V>.with_seed(k0, k1)`.
@@ -551,6 +571,3 @@ fn main(): i32 {
 `try_insert(v): bool fails AllocError` / `try_reserve` are the fallible forms (the set is unchanged on
 failure). Owned `union` / `intersection` sets wait for a `Clone` interface (the borrowing iterators work
 today).
-
-Not yet: `a == b` on whole lists (it waits for conditional conformance, so `equal` is the way today),
-`sort`, `map` / `filter`, and `try_insert` returning the old value (a generic `V? fails E` result is E9000).

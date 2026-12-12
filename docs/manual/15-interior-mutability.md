@@ -3,7 +3,7 @@
 A shared `&T` normally means "nobody writes this while the borrow lives". Some state wants to change
 behind shared borrows anyway: a counter bumped from several places, a cached value, a dirty flag. Crux
 has exactly one primitive that allows a write through `&`: `std::memory::InteriorMut<T>`. Every safe
-type that mutates through `&` (`Cell` today; `Atomic`, `Mutex`, `Once` later) is built on it, so the
+type that mutates through `&`, including `Cell`, `Atomic`, `Mutex` and `Once`, is built on it, so the
 compiler has one fact to track (spec section 12, Atomics rule 6).
 
 ## Which one to use
@@ -12,16 +12,16 @@ compiler has one fact to track (spec section 12, Atomics rule 6).
 |---|---|---|---|
 | `memory::InteriorMut<T>` | building a new safe wrapper (unsafe building block) | one | none |
 | `cell::Cell<T>` | small values copied in and out (`get` / `set`), or swapped whole (`replace` / `swap`) | one | none, no flag |
-| `Atomic<T>` | a counter or flag shared across threads | many | atomic ops (H4) |
-| `Mutex<T>` | a larger value shared across threads | many | lock (later) |
-| `Once<T>` | lazy one-time init | many | one check (later) |
-| `MainThread<T>` | state only the main thread may touch | main only | re-entry flag (later, D-C214) |
-| `Shared<T>` / `Weak<T>` | a refcounted owner; payload mutable only through the types above | one | refcount (R5) |
+| `Atomic<T>` | a counter or flag shared across threads | many | atomic operations |
+| `Mutex<T>` | a larger value shared across threads | many | lock |
+| `Once<T>` | lazy one-time init | many | one check |
+| `MainThread<T>` | state only the main thread may touch | main only | re-entry flag |
+| `Shared<T>` / `Weak<T>` | reference-counted ownership | one | reference count |
 | `Store<T>` / `Handle` | graphs and cross-links; reach for these first | one | index check |
 
-Not yet: `Atomic`, `Mutex`, `Once`, `MainThread` and `Shared` land in later phases (ROADMAP H4, R5,
-R8). `Cell` is not `Share` (see [`Share` and `Transfer`](#share-and-transfer) below); threads that rely
-on the check arrive with R8.
+`Cell` cannot be shared across threads (see [`Share` and `Transfer`](#share-and-transfer)
+below). See [atomics](22-atomics.md) for shared counters and [threads](23-threads.md)
+for locks, one-time initialization and main-thread state.
 
 ## `Cell<T>`
 

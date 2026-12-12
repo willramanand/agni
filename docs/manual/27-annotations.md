@@ -223,8 +223,20 @@ fn main(): i32 {
 
 ## Common diagnostics
 
-Compiler annotations have their own rules. The proposed `@codegen::naked`
-annotation in section 15 of the specification is still unavailable.
+Compiler annotations have their own rules. For example, the built-in
+[`@target` conditions](12-targets.md) can select a function for a target.
+
+```crux compile
+module manual::target_annotation;
+
+@target::pointer_width("64")
+fn wide() {}
+
+fn main() {}
+```
+
+The proposed `@codegen::naked` annotation in section 15 of the specification
+is still unavailable. The compiler reports `E0801` for the unknown annotation.
 
 ```crux expect-error=E0801
 module manual::naked_annotation;

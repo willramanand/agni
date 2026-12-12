@@ -431,6 +431,24 @@ fn main(): u32 {
 }
 ```
 
+Use `slice::get_two_mut` to borrow two distinct elements at once. Both
+indices must be in bounds and different. Use `slice::try_get_two_mut`
+when the indices might be invalid.
+
+```crux run expect-exit=42
+module arrays::two_elements;
+
+import std::slice;
+
+fn main(): i32 {
+    var xs: i32[2] = [1, 2];
+    let pair = slice::get_two_mut(&mut xs, 0, 1);
+    *pair.first = 40;
+    *pair.second = 2;
+    return xs[0] + xs[1];
+}
+```
+
 ## Copying and filling
 
 `std::slice` has the safe bulk copies (no `unsafe` at the call; each checks its lengths first, then does
@@ -479,6 +497,8 @@ fn main(): i32 {
 `Slice<u8>` (no allocation, no file read at run time; Zig `@embedFile`, Rust `include_bytes!`, C23
 `#embed`). `@build::embed_text("path")` gives a `StringView` instead and fails the build when the file is
 not valid UTF-8 (`E0894`). The path is relative to the source file.
+Embedded bytes live for the whole program, so a function can return
+their view without taking a borrowed parameter.
 
 ```crux file=greeting.txt
 hello
@@ -487,8 +507,12 @@ hello
 ```crux run expect-exit=6 file=main.cx
 module arrays::embedded;
 
+fn greeting(): Slice<u8> {
+    return @build::embed("greeting.txt");
+}
+
 fn main(): i32 {
-    let bytes = @build::embed("greeting.txt");
+    let bytes = greeting();
     let text = @build::embed_text("greeting.txt");
     if (bytes[0] != b'h') {
         return 1;
@@ -513,8 +537,16 @@ fn main(): i32 {
 }
 ```
 
-Not yet: `align = N` (aligned GPU / SIMD data, L4 slice 2), and returning an embed from a function
-without a borrowed parameter (`E0204`: a signature cannot name the static lifetime yet).
+An explicit alignment option on `@build::embed` is unsupported (`E0901`).
 
-Not yet: `get_two_mut(i, j)` and `split_at_mut(mid)` (two live `&mut` into one array; they need
-`ref struct`, ROADMAP GE.1 slice 2). Range `for` loops over views (spec open question; use the C `for` above).
+```crux file=greeting.txt
+hello
+```
+
+```crux expect-error=E0901 file=main.cx
+module arrays::aligned_embed;
+
+fn main() {
+    let bytes = @build::embed("greeting.txt", align = 16);
+}
+```

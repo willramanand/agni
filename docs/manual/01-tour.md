@@ -240,7 +240,25 @@ fn main() {
 }
 ```
 
-Not yet: a range `for` over collections (spec §7; the syntax is still open, ROADMAP "Open design questions").
+Use `for (value in items)` to visit a list. The loop borrows each element.
+Chapter 11 covers [ranges and views](11-arrays-views.md#loops-over-ranges-and-views).
+
+```crux run expect-exit=42
+module tour::list_loop;
+
+import std::collection::ArrayList;
+
+fn main(): i32 {
+    var items = ArrayList<i32>.new();
+    items.push(40);
+    items.push(2);
+    var total = 0;
+    for (value in items) {
+        total += *value;
+    }
+    return total;
+}
+```
 
 ## Constants
 
