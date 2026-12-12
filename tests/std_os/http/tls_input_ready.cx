@@ -30,6 +30,12 @@ fn server(listener: tcp::TcpListener, ctx: tls::ServerContext): i32 {
         ok(t) => move t,
         err(_) => { return 111; },
     };
+    // Let the client send only after accept returns. Otherwise the handshake can
+    // read the first application record into TLS before we probe the socket.
+    match io::write_all(&mut s, "g".bytes()) {
+        ok() => {},
+        err(_) => { return 112; },
+    }
     var bad: i32 = 0;
 
     // Wait (bounded) for the client's record to reach the socket.
@@ -113,6 +119,15 @@ fn main(): i32 {
         err(_) => { return 105; },
     };
     discard c.get_mut().set_read_timeout(Duration.from_secs(8));
+    var go: u8[1] = [0; 1];
+    match c.read((&mut go)[0..1]) {
+        ok(n) => {
+            if (n != 1 || go[0] != 103) {
+                return 107;
+            }
+        },
+        err(_) => { return 108; },
+    }
     // One write = one TLS record (MSG_LEN < 16 KiB record limit).
     var msg: u8[4000] = [120; 4000];
     match io::write_all(&mut c, (&msg)[0..MSG_LEN]) {
