@@ -1609,6 +1609,28 @@ class LspTests(unittest.TestCase):
         self.assertEqual(errors(client.diagnostics(caller)), [])
         self.assertEqual(client.stop(), 0)
 
+    def test_fast_math_overlay_rebinds(self):
+        stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
+        path = stdlib / 'std' / 'math' / 'fast.cx'
+        caller = stdlib / 'std' / 'test.cx'
+        source = path.read_text(encoding='utf-8')
+        client = self.client(folders=[stdlib])
+        client.open(path, source)
+        self.assertEqual(errors(client.diagnostics(path, 1)), [])
+        code = ('module std::test; import std::math::fast as hw; '
+                'fn call(x: i32): i32 { return hw::sin_cos(x); }')
+        client.open(caller, code)
+        self.assertIn('E0102', [d['code'] for d in errors(client.diagnostics(caller, 1))])
+        # A real function with a different result takes priority for both the
+        # result hint and call checking. Removing it restores the tuple operation.
+        self.change(client, path, 2, source + '\npub fn sin_cos(x: i32): i32 { return x; }\n')
+        self.assertEqual(errors(client.diagnostics(path, 2)), [])
+        self.assertEqual(errors(client.diagnostics(caller)), [])
+        self.change(client, path, 3, source)
+        self.assertEqual(errors(client.diagnostics(path, 3)), [])
+        self.assertIn('E0102', [d['code'] for d in errors(client.diagnostics(caller))])
+        self.assertEqual(client.stop(), 0)
+
     def test_bencher_requires_c_layout(self):
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
         path = stdlib / 'std' / 'test.cx'

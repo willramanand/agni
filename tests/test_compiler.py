@@ -22158,6 +22158,53 @@ fn main(): i32 {
                 self.assertNotEqual(refused.returncode, 0)
                 self.assertIn(code, refused.stderr + refused.stdout)
 
+    def test_fast_math_module_identity(self):
+        # A user module with the same short name supplies ordinary functions.
+        # Even the tuple result and the arities match the compiler operations.
+        twins = ['module fast;']
+        main = ['module main; import fast as local_math; import facade; import std::math::fast as hw;',
+                'fn main(): i32 {']
+        for name in ('sin', 'cos', 'tan', 'atan', 'exp', 'exp2', 'ln', 'log2', 'rsqrt', 'recip'):
+            twins.append(f'pub fn {name}(v: f32): f32 {{ return 42.0; }}')
+            main.append(f'if (local_math::{name}(1.0) != 42.0) {{ return 1; }}')
+        for name in ('atan2', 'pow'):
+            twins.append(f'pub fn {name}(x: f32, y: f32): f32 {{ return 42.0; }}')
+            main.append(f'if (local_math::{name}(1.0, 2.0) != 42.0) {{ return 2; }}')
+        twins.append('pub fn sin_cos(v: f32): (f32, f32) { return (42.0, 42.0); }')
+        main += ['if (local_math::sin_cos(1.0).1 != 42.0) { return 3; }',
+                 'if (facade::angle(0.0) != 42.0 || hw::sin(0.0) != 0.0) { return 4; }',
+                 'return 42; }']
+        files = {'main.cx': '\n'.join(main), 'fast.cx': '\n'.join(twins),
+                 'facade.cx': 'module facade; pub import fast::sin as angle;'}
+        self.import_program(files)
+        files['main.cx'] = 'module main; import fast as f; import std::math::fast as f; fn main() {}'
+        data = self.envelope(self.invoke('check', self.module_fixture(files), '--format', 'json'))
+        self.assertIn('E0101', [d['code'] for d in data['diagnostics']], data)
+        self.reject('module std::math::fast; pub fn sin(v: f32): f32 { return v; }', 'E0116')
+        # A module-only operation has no declaration to import by symbol.
+        self.reject('module main; import std::math::fast::sin as angle; fn main() {}', 'E0110')
+
+    def test_fast_math_snapshot_identity(self):
+        root = Path(tempfile.mkdtemp(dir=RUN, prefix='snap_fast_math_'))
+        env = {'CLYNX_STD_CACHE': str(root / 'std_cache'), 'CLYNX_STD_SNAPSHOT': 'on',
+               'CLYNX_DAEMON': '0', 'CRUX_DAEMON': '0', 'CRUX_INTERNAL_STD_SNAPSHOT_STRICT': '1'}
+        prefix = 'module main; import std::math::fast as hw; '
+        program = prefix + """
+fn sin(x: i32): i32 { return x; }
+fn main(): i32 {
+    let v: f32x4 = [0.0, 0.0, 0.0, 0.0];
+    if (hw::sin_cos(v).1[0] != 1.0 || hw::recip(2.0) != 0.5) { return 1; }
+    if (std::math::fast::sin(0.0) != 0.0) { return 2; }
+    return sin(42);
+}
+"""
+        self.snapshot_cold_warm_off(root, env, program, warm_hit=1)
+        for mode in ('on', 'off'):
+            for call, code in [('hw::atan2(1.0)', 'E0127'), ('hw::sin(1.0 as f64)', 'E0102')]:
+                with self.subTest(snapshot=mode, call=call):
+                    self.reject(prefix + f'fn main() {{ discard {call}; }}', code,
+                                env={**env, 'CLYNX_STD_SNAPSHOT': mode})
+
     def test_fast_math_values(self):
         # H7.8 (D-C397): std::math::fast against Python's math within the fast.cx error table,
         # IEEE special values exact, and the same bits at O0 and O2 (inline IR, no FMA / libm).

@@ -111,4 +111,27 @@ inline constexpr auto builtin_roles = std::to_array<BuiltinRole>({
     {BuiltinFamily::Reflect, "type_name"},
 });
 
+// This module declares no functions. Like the generated architecture rows,
+// each operation is identified by the bound module and its row in this table.
+inline constexpr std::string_view fast_math_module = "std.math.fast";
+struct FastMathRole {
+    std::string_view name;
+    uint8_t arity;
+};
+inline constexpr auto fast_math_roles = std::to_array<FastMathRole>({
+    {"sin", 1},
+    {"cos", 1},
+    {"sin_cos", 1},
+    {"tan", 1},
+    {"atan", 1},
+    {"atan2", 2},
+    {"exp", 1},
+    {"exp2", 1},
+    {"ln", 1},
+    {"log2", 1},
+    {"pow", 2},
+    {"rsqrt", 1},
+    {"recip", 1},
+});
+
 } // namespace crux

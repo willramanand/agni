@@ -202,16 +202,31 @@ path `std::simd::Simd` selects the primitive even in a scope with a local
 type named `Simd`. The types in generated intrinsic rows are independent
 of names in the caller.
 
+## Fast math
+
+`std::math::fast` declares only a module. The compiler provides 13 operations
+for scalar and SIMD inputs. The registry in `src/builtin_roles.hpp` records
+their names, arities and defining module. Each check binds the shipped unit,
+including after snapshot replay. Both result inference and call checking
+select the operation through the resolved module. An editor declaration
+with the same name takes precedence. A module alias preserves the binding.
+The operations have no source declarations to import as individual symbols.
+
 ## Remaining module checks
 
 The [classification in section 7](structural-capabilities.md) assigns
-the remaining direct module comparisons to two later rows.
-`tests/test_lang_item_inventory.py` checks their locations and counts.
+the remaining contract and library checks to two later rows.
+`tests/test_lang_item_inventory.py` checks direct comparisons and prefix
+tests against standard library paths, including comparisons through aliases.
 
 | Row | Sites | Purpose |
 | --- | --- | --- |
 | LC5 | `checker.cpp` checks `std.memory.arena` four times, `std.dylib` twice, `std.thread` and `std.jobs` once each | Memory, foreign symbol and scoped execution contracts |
-| LC7 | `checker.cpp` checks `std.fmt` and `lowering/abi.cpp` checks `std.thread` | Formatting interfaces and the main thread hook |
+| LC7 | `checker.cpp` checks `std.fmt` and the `std.sys.vendor.` prefix | Formatting interfaces and vendor link names |
+| LC7 | `lowering/abi.cpp` and `build_cache.cpp` each check `std.env`, `std.io` and its submodules, `std.thread`, `std.crash` and `std.os.signal` | Runtime hooks and their cache inputs |
 
 Retire these entries as the corresponding contract shapes and library
-hooks replace the module checks.
+hooks replace the module checks. LC7 also owns the constructor and link
+tables. Three other comparisons handle language syntax. The parser avoids
+importing the current module when adding text and C string dependencies.
+The checker recognizes the explicit path of the `Simd` primitive.

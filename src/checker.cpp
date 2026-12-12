@@ -50,6 +50,7 @@ struct CheckIndex {
     };
     StringUnorderedMap<std::vector<Unit*>> units_by_name;
     std::array<const Module*, arch_modules.size()> arch_owners{};
+    const Module* fast_math_owner = nullptr;
     std::unordered_map<const Module*, Unit*> module_to_unit;
     std::vector<FnRange> fn_ranges;
     std::unordered_map<const Module*, ModuleFnIndex> mod_fns;
@@ -60,6 +61,7 @@ struct CheckIndex {
     void build_units(Program& program) {
         units_by_name.clear();
         arch_owners.fill(nullptr);
+        fast_math_owner = nullptr;
         module_to_unit.clear();
         fn_ranges.clear();
         units_by_name.reserve(program.units.size());
@@ -68,6 +70,9 @@ struct CheckIndex {
         for (auto& u : program.units) {
             units_by_name[u->module.name].push_back(u.get());
             if (u->shipped_std) {
+                if (u->module.name == fast_math_module) {
+                    fast_math_owner = &u->module;
+                }
                 for (size_t i = 0; i < arch_modules.size(); ++i) {
                     if (u->module.name == arch_modules[i].path) {
                         arch_owners[i] = &u->module;
@@ -8346,23 +8351,24 @@ class Checker {
     }
     // H7.8 (simd.md D-H7.11): `fast::sin(x)` through `std::math::fast`, a compiler builtin
     // over `f32` / `Simd<f32, N>` (lowering/math_fast.cpp: inline polynomial IR, plain IEEE
-    // mul / add, no FMA, so a lane equals the scalar result bit for bit). The operand count;
-    // 0 = not a fast function.
-    size_t fast_math_arity(const Expr& e) {
-        if (e.kind != Expr::Call || e.type_args || local_root(e.text) ||
-            functions.contains(e.text)) {
-            return 0;
+    // mul / add, no FMA, so a lane equals the scalar result bit for bit).
+    const FastMathRole* fast_math_role(const Expr& e) {
+        if (!program.check_index || !program.check_index->fast_math_owner || e.kind != Expr::Call ||
+            e.type_args || local_root(e.text) || functions.contains(e.text)) {
+            return nullptr;
         }
         const auto selected = module_member(program, unit, e.text);
-        if (!selected || selected->first->name != "std.math.fast") {
-            return 0;
+        if (!selected || selected->first != program.check_index->fast_math_owner) {
+            return nullptr;
         }
-        static const std::map<std::string, size_t, std::less<>> table{
-            {"sin", 1},   {"cos", 1},   {"sin_cos", 1}, {"tan", 1}, {"atan", 1},
-            {"atan2", 2}, {"exp", 1},   {"exp2", 1},    {"ln", 1},  {"log2", 1},
-            {"pow", 2},   {"rsqrt", 1}, {"recip", 1}};
-        const auto found = table.find(selected->second);
-        return found == table.end() ? 0 : found->second;
+        // A declaration in an editor overlay takes precedence over the table.
+        for (const auto& f : selected->first->functions) {
+            if (f.name == selected->second) {
+                return nullptr;
+            }
+        }
+        const auto row = std::ranges::find(fast_math_roles, selected->second, &FastMathRole::name);
+        return row == fast_math_roles.end() ? nullptr : &*row;
     }
     static bool fast_math_operand(const Type& t) {
         return t == Type{"f32"} || (t.simd() && *t.element == Type{"f32"});
@@ -8378,11 +8384,12 @@ class Checker {
         return Type{"f32"};
     }
     bool fast_math_call(E& e) {
-        const size_t arity = fast_math_arity(*e);
-        if (arity == 0) {
+        const auto* row = fast_math_role(*e);
+        if (!row) {
             return false;
         }
-        const std::string op = module_member(program, unit, e->text)->second;
+        const size_t arity = row->arity;
+        const std::string op(row->name);
         const Type t = fast_math_type(e);
         if (e->args.size() != arity) {
             s.fail("E0127",
@@ -19397,9 +19404,9 @@ class Checker {
         if (const auto selected = vendor_row(*e)) {
             return vendor_type(selected->owner, selected->row.result, e->span);
         }
-        if (fast_math_arity(*e) > 0) {
+        if (const auto* row = fast_math_role(*e)) {
             Type t = fast_math_type(e); // H7.8 `fast::sin(v).reduce_add()`
-            if (module_member(program, unit, e->text)->second == "sin_cos") {
+            if (row->name == "sin_cos") {
                 return program.navigating ? Type::tuple({t, t})
                                           : make_tuple(program, &unit, {t, t}, e->span);
             }

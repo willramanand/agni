@@ -79,21 +79,35 @@ class LangItemInventory(unittest.TestCase):
         self.assertNotRegex(resolver[0], r'\bcanonical_type\(|\bType\s*\{')
 
     def test_no_role_lookup_by_module(self):
-        # Both spellings are used by the registry for bodiless builtins.
-        module = re.compile(r'"(std\.(?:iter|task|ops|hash|meta|reflect|flags|test|math\.linalg))"')
+        module = re.compile(r'"(std\.(?:iter|task|ops|hash|meta|reflect|flags|test|math\.(?:fast|linalg)))"')
         found = [(source, name) for source, text in sources() for name in module.findall(text)]
         self.assertCountEqual(found, [('builtin_roles.hpp', 'std.meta'),
-                                      ('builtin_roles.hpp', 'std.reflect')])
+                                      ('builtin_roles.hpp', 'std.reflect'),
+                                      ('builtin_roles.hpp', 'std.math.fast')])
 
     def test_remaining_module_checks(self):
         # structural-capabilities.md §7. Retire each entry with the owning row.
         contracts = ['std.memory.arena'] * 4 + ['std.dylib'] * 2 + ['std.thread', 'std.jobs']
         lc5 = [('checker.cpp', name) for name in contracts]
-        lc7 = [('checker.cpp', 'std.fmt'), ('lowering/abi.cpp', 'std.thread')]
-        pattern = re.compile(r'\bmodule\.name\s*(?:==|!=)\s*"(std\.[\w.]+)"|'
-                             r'"(std\.[\w.]+)"\s*(?:==|!=)\s*(?:\w+(?:\.|->))*module\.name\b')
+        hooks = ['std.env', 'std.io', 'std.io.', 'std.thread', 'std.crash', 'std.os.signal']
+        lc7 = [(source, name) for source in ('lowering/abi.cpp', 'build_cache.cpp') for name in hooks]
+        lc7 += [('checker.cpp', 'std.fmt'), ('checker.cpp', 'std.sys.vendor.')]
+        # Literal imports avoid importing their own unit. Simd is a primitive.
+        language = [('parser.cpp', 'std.string.view'), ('parser.cpp', 'std.ffi.cstr'),
+                    ('checker.cpp', 'std.simd.Simd')]
+        # Catch aliases like selected->first->name as well as unit->module.name.
+        pattern = re.compile(r'(?:==|!=|(?:starts_with|ends_with|contains)\()\s*"(std\.[\w.]+)"|'
+                             r'"(std\.[\w.]+)"\s*(?:==|!=)')
         found = [(source, lhs or rhs) for source, text in sources() for lhs, rhs in pattern.findall(text)]
-        self.assertCountEqual(found, lc5 + lc7)
+        self.assertCountEqual(found, lc5 + lc7 + language)
+
+    def test_fast_math_rows(self):
+        registry = (SOURCE / 'builtin_roles.hpp').read_text(encoding='utf-8')
+        rows = re.findall(r'\{"(\w+)", (\d+)\}', registry.split('fast_math_roles =')[1])
+        unary = 'sin cos sin_cos tan atan exp exp2 ln log2 rsqrt recip'.split()
+        self.assertCountEqual(rows, [(name, '1') for name in unary] + [('atan2', '2'), ('pow', '2')])
+        source = (ROOT / 'stdlib' / 'std' / 'math' / 'fast.cx').read_text(encoding='utf-8')
+        self.assertEqual(re.sub(r'//[^\n]*', '', source).strip(), 'module std::math::fast;')
 
     def test_builtin_registry_matches_shipped_sources(self):
         text = (SOURCE / 'builtin_roles.hpp').read_text(encoding='utf-8')
