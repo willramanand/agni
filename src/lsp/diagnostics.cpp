@@ -111,8 +111,13 @@ Json Server::diagnostics(const Analysis& analysis) const {
     for (const auto& diagnostic : source.diagnostics) {
         const auto where = diagnostic.location.value_or(source.locate(diagnostic.span));
         auto item = Json::object();
+        // The legacy CLI calls every suspension an await. Even clients that
+        // cannot display related locations need the correct generator operation.
+        const bool yielding = diagnostic.facts &&
+                              diagnostic.facts->rule == diagnostic_rules::frame_loan.name &&
+                              diagnostic.facts->operation == "yield";
         const auto summary =
-            user_text(diagnostic_rules::display_message(diagnostic, origin_locations));
+            user_text(diagnostic_rules::display_message(diagnostic, origin_locations || yielding));
         auto message = summary; // D237: no package identities
         auto related = Json::array();
         if (where.file == source.path || path_key(where.file) == path_key(source.path)) {

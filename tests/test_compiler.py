@@ -4913,12 +4913,22 @@ fn main(): i32 {
         make = "Txn{id:1}"
         text = head + "fn main():i32{let t=" + make + ";if(t.id>0){return 0;}return t.commit();}"
         d, = self.structured_report("check", self.fixture(text))["diagnostics"]
-        self.assertEqual((d["rule"], d["kind"]), ("linear.pending", "conservative"))
+        self.assertEqual((d["rule"], d["kind"]), ("linear.pending", "proven"))
         self.assertIn("Txn.commit", d["message"])
         self.assertEqual(d["primary_span"]["start_byte"], text.index("return 0"))
         self.assertEqual(d["attempted"], {"operation": "exit", "place": "t"})
         self.assertEqual(d["origin"][0]["span"]["start_byte"], text.index("let t="))
         self.accept(text.replace("return 0", "return t.commit()").replace("t.commit()", "(move t).commit()"))
+        for body in [
+            "fn lose(t:Txn,c:bool){if(c){discard (move t).commit();}}",
+            "fn lose(t:Txn?){}",
+            "fn lose(var t:Txn,c:bool){if(c){discard (move t).commit();}t=Txn{id:2};}",
+        ]:
+            with self.subTest(uncertain=body):
+                source = self.fixture(head + body + " fn main(){}")
+                d, = self.structured_report("check", source)["diagnostics"]
+                self.assertEqual((d["rule"], d["kind"]), ("linear.possible-pending", "conservative"))
+                self.assertEqual(d["attempted"]["place"], "t")
         for body, rule, operation, place in [
             ("fn lose(t:Txn){} fn main(){}", "pending", "exit", "t"),
             ("fn main(){var t=Txn{id:1};t=Txn{id:2};}", "pending", "overwrite", "t"),
@@ -4932,6 +4942,7 @@ fn main(): i32 {
             with self.subTest(body=body):
                 d, = self.structured_report("check", self.fixture(head + body))["diagnostics"]
                 self.assertEqual((d["code"], d["rule"]), ("E0208", "linear." + rule))
+                self.assertEqual(d["kind"], "proven")
                 self.assertEqual((d["attempted"]["operation"], d["attempted"].get("place")),
                                  (operation, place))
                 self.assertTrue(d["origin"] and d["notes"])
@@ -4973,6 +4984,22 @@ fn main(): i32 {
                 self.assertEqual(d["fixes"], [])
         self.accept(head + "async fn f(r:&mut u32):u32{let a=await step(r);let b=await step(r);"
                     "return a+b;} fn main():u32{var x:u32=0;return task::block_on(f(&mut x));}")
+
+    def test_structured_generator_frame(self):
+        text = ("module main; import std::iter; gen fn f():i32{let n=2;let r=&n;"
+                "yield 1;let q=*r;yield q;} fn main(){}")
+        source = self.fixture(text)
+        old, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+        self.assertIn("await", old["message"])
+        d, = self.structured_report("check", source)["diagnostics"]
+        self.assertEqual((d["code"], d["kind"], d["rule"]),
+                         ("E0209", "conservative", "borrow.frame-suspension"))
+        self.assertEqual(d["attempted"], {"operation": "yield", "place": "r"})
+        self.assertIn("yield", d["message"])
+        self.assertNotIn("await", " ".join([d["message"], *d["notes"],
+                                            *(item["message"] for item in d["related"])]))
+        self.assertEqual([(o["role"], o["span"]["start_byte"]) for o in d["origin"]],
+                         [("declaration", text.index("let r=")), ("suspension", text.index("yield 1"))])
 
     def test_structured_try_contract(self):
         head = ("module main; enum ParseError{bad} enum IoError{closed} "

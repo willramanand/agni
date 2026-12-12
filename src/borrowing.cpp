@@ -2915,9 +2915,24 @@ class BorrowChecker {
                      std::string operation) {
         std::string message(what);
         message += linear_consume_hint(program, local.type);
+        // Joins union pending paths, so the presence of a path alone is not proof.
+        // A ready whole linear root carries its own obligation on every incoming
+        // path. A field overwrite concerns the field, not its enclosing root.
+        // Parameters start with a summary of the entire value. The receiver
+        // of a consuming method is exempt from its own root obligation.
+        const bool receiver = function.linear_consumer && !function.parameters.empty() &&
+                              function.parameters.front().symbol == id;
+        const bool definite =
+            !receiver && operation != "overwrite-field" && local.status == Local::Ready &&
+            local.moved_fields.empty() && local.type.form == Type::Named && local.type.traits &&
+            local.type.traits->linear_root &&
+            std::ranges::any_of(local.pending_results, [&](const Projection& path) {
+                return path.empty() || (path.size() == 2 && summary(path) &&
+                                        *summary_types[path.back()] == local.type);
+            });
         auto diagnostic = diagnostic_rules::error(
-            source, diagnostic_rules::linear_pending, span, std::move(message),
-            std::move(operation),
+            source, definite ? diagnostic_rules::linear_pending : diagnostic_rules::linear_possible,
+            span, std::move(message), std::move(operation),
             "Ensure every incoming path transfers the outstanding value to a consumer.");
         linear_binding(*diagnostic.facts, id);
         source.fail(std::move(diagnostic));

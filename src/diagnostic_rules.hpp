@@ -69,7 +69,8 @@ inline constexpr Rule borrow_scope_escape{"E0204", "proven", "borrow.scope-escap
 inline constexpr Rule borrow_scoped_input{"E0204", "proven", "borrow.scoped-input"};
 inline constexpr Rule borrow_deferred_temporary{"E0204", "proven", "borrow.deferred-temporary"};
 inline constexpr Rule borrow_arm_escape{"E0204", "proven", "borrow.arm-escape"};
-inline constexpr Rule linear_pending{"E0208", "conservative", "linear.pending"};
+inline constexpr Rule linear_pending{"E0208", "proven", "linear.pending"};
+inline constexpr Rule linear_possible{"E0208", "conservative", "linear.possible-pending"};
 inline constexpr Rule linear_rollback{"E0208", "conservative", "linear.rollback"};
 inline constexpr Rule linear_pattern{"E0208", "proven", "linear.pattern"};
 inline constexpr Rule linear_foreign{"E0208", "proven", "linear.foreign-destructure"};
@@ -108,6 +109,11 @@ inline std::string_view display_message(const Diagnostic& diagnostic, bool struc
             return "cannot establish that the field is available on every incoming path";
         }
         if (diagnostic.facts->rule == frame_loan.name) {
+            if (diagnostic.facts->operation == "yield") {
+                return "cannot rule out a borrow of this generator's own frame across a `yield`; "
+                       "the generator may move once suspended. End the borrow before the yield "
+                       "or borrow from a parameter outside the frame";
+            }
             return "cannot rule out a borrow of this operation's own frame across an `await`; "
                    "the operation may move once suspended. End the borrow before the await "
                    "or borrow from a parameter outside the frame";

@@ -5306,6 +5306,29 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertTrue(all(r['location']['uri']==uri(worker) for r in d['relatedInformation']))
         self.assertEqual(client.stop(),0)
 
+    def test_structured_generator_frame(self):
+        text=('module main; import std::iter; gen fn f():i32{let n=2;let r=&n;'
+              'yield 1;let q=*r;yield q;} fn main(){}')
+        main=self.write('generator/main.cx',text)
+        for supports in (False,True):
+            capabilities={'textDocument':{'publishDiagnostics':{'relatedInformation':supports}}}
+            client=self.client(extra={'capabilities':capabilities})
+            client.open(main,text)
+            d,=errors(client.diagnostics(main))
+            self.assertEqual(d['code'],'E0209')
+            self.assertIn('yield',d['message'])
+            self.assertNotIn('await',d['message'])
+            if supports:
+                declaration,suspension=d['relatedInformation']
+                self.assertEqual(declaration['location']['range']['start'],
+                                 position(text,text.index('let r='),False))
+                self.assertEqual(suspension['message'],'the generator can suspend at this yield')
+                self.assertEqual(suspension['location']['range']['start'],
+                                 position(text,text.index('yield 1'),False))
+            else:
+                self.assertNotIn('relatedInformation',d)
+            self.assertEqual(client.stop(),0)
+
     def test_structured_imported_return_preserves_anchor(self):
         lib='module lib;\npub fn pick(a:&i32,b:&i32):&i32 from a{return b;}\n'
         other=self.write('origin/lib.cx',lib)

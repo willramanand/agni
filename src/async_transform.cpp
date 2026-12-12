@@ -825,12 +825,13 @@ class Transform {
                 name = found->second.first.starts_with('$') ? "a `for` loop's view"
                                                             : "'" + found->second.first + "'";
             }
+            const bool yielding = suspension.expr->yield_value;
             auto diagnostic = diagnostic_rules::error(
                 source, diagnostic_rules::frame_loan, span,
                 name + " holds a borrow of the operation's own frame across an `await`; "
                        "the operation may move once suspended: borrow from a "
                        "parameter instead, or end the borrow before the `await`",
-                "await",
+                yielding ? "yield" : "await",
                 "End the borrow before suspension or borrow from a parameter outside the frame.");
             auto& facts = *diagnostic.facts;
             const auto binding = [&](int id, const std::string& local) {
@@ -858,7 +859,8 @@ class Transform {
                 }
             }
             facts.origin.push_back({"suspension", source.locate(suspension.expr->span),
-                                    "the operation can suspend at this await"});
+                                    yielding ? "the generator can suspend at this yield"
+                                             : "the operation can suspend at this await"});
             source.fail(std::move(diagnostic));
         };
         for (const auto& [symbol, suspension] : held_by_await) {
