@@ -15,6 +15,7 @@
 //   - E0311 remove the unreachable / duplicate arm, E0006 close the block comment at EOF (D346);
 //   - lint & doc warnings: W0920 range `for`, W0921 redundant cast, W0922 unused import,
 //     W0701 `///` -> `//`, W0703 / W0707 / E0702 remove the tag (D377).
+#include "diagnostic_rules.hpp"
 #include "reviewed_edit.hpp"
 #include "server.hpp"
 #include "text_scan.hpp"
@@ -23,6 +24,21 @@
 namespace crux::lsp {
 namespace {
 constexpr size_t max_import_candidates = 20; // actions per unknown name (D253)
+
+// Match the workspace's LSP SymbolKind to the lookup the checker attempted.
+// A bare binding can be a function value as well as a constant.
+bool import_candidate(const DiagnosticFacts& facts, int kind) {
+    if (facts.rule == diagnostic_rules::unknown_type.name) {
+        return kind == 23 || kind == 10 || kind == 26; // struct, enum or type alias
+    }
+    if (facts.rule == diagnostic_rules::unknown_function.name) {
+        return kind == 12;
+    }
+    if (facts.rule == diagnostic_rules::unknown_constant.name) {
+        return kind == 14;
+    }
+    return facts.rule == diagnostic_rules::unknown_binding.name && (kind == 12 || kind == 14);
+}
 
 bool identifier_char(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
@@ -627,9 +643,16 @@ Json Server::code_actions(Document& document, const Json& params) {
             if (place.top || place.at > span.start) {
                 continue;
             }
+            std::set<std::string> imported;
+            for (const auto& [path, where] : analysis->imports) {
+                (void)where;
+                // The parser stores dotted paths, including aliased imports.
+                imported.insert(display_name(path));
+            }
             for (const auto& symbol : index->symbols) {
                 if (symbol.name != name || !symbol.public_symbol || symbol.module.empty() ||
-                    symbol.module == root->module.name) {
+                    symbol.module == root->module.name ||
+                    !import_candidate(*diagnostic.facts, symbol.kind)) {
                     continue;
                 }
                 const auto path = import_module_path(symbol.module, symbol.package_entry);
@@ -638,8 +661,7 @@ Json Server::code_actions(Document& document, const Json& params) {
                 }
                 const auto item = *path + "::" + name;
                 if ((edit && edit->replacement == place.line("import " + item + ';')) ||
-                    std::ranges::any_of(analysis->imports,
-                                        [&](const auto& entry) { return entry.first == item; })) {
+                    imported.contains(item)) {
                     continue;
                 }
                 paths.insert(item);

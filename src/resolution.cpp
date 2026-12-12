@@ -299,7 +299,8 @@ std::vector<Span> keyword_path(const std::string& text, Span within, const std::
     return path_spans(text, keyword_at.end, within.end);
 }
 std::vector<Span> module_declaration_path(const std::string& text) {
-    const auto first = skip_trivia(text, 0, text.size());
+    // Match lex() at the start of a UTF-8 file, including the original byte offsets.
+    const auto first = skip_trivia(text, text.starts_with("\xef\xbb\xbf") ? 3 : 0, text.size());
     const auto keyword_at = identifier_span(text, {first, text.size()}, "module");
     if (keyword_at.end == 0 || keyword_at.start != first) {
         return {};

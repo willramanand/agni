@@ -6161,6 +6161,37 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             self.assertEqual(self.recheck(client,main,changed,i),[])
         self.assertEqual(client.stop(),0)
 
+    def test_workspace_import_lookup_categories(self):
+        app,library,files=self.packages()
+        main=app/'src/main.cx'; lib=library/'src/lib.cx'
+        lib.write_text(files[lib]+'pub struct Packet { pub value: i32; }\npub const Toll: i32 = 1;\n')
+        text='\ufeffmodule main;\nfn main():i32{return answer();}\n'
+        main.write_bytes(text.encode())
+        client=self.client(folders=[self.root])
+        client.open(main,text)
+        self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0100'])
+        change,=self.actions(client,main,text)['Import shared::answer']
+        fixed=self.applied(text,change)
+        self.assertTrue(fixed.startswith('\ufeffmodule main;\nimport shared::answer;'))
+        self.assertEqual(self.recheck(client,main,fixed,2),[])
+        for i,body in enumerate([
+            'fn read(x:&answer){} fn main(){}',
+            'fn main(){discard Packet();}',
+            'fn main(){discard Toll();}',
+            'fn read(x:&Toll){} fn main(){}',
+            'import shared::answer as reply;\nfn main():i32{return answer();}',
+            'import shared::Packet as Other;\nfn read(x:&Packet){} fn main(){}',
+        ],3):
+            with self.subTest(body=body):
+                document='module main;\n'+body+'\n'
+                self.assertIn('E0100',[d['code'] for d in self.recheck(client,main,document,i)])
+                self.assertEqual(self.actions(client,main,document),{})
+        document='module main;\nfn main():i32{return Toll;}\n'
+        self.assertEqual([d['code'] for d in self.recheck(client,main,document,9)],['E0100'])
+        change,=self.actions(client,main,document)['Import shared::Toll']
+        self.assertEqual(self.recheck(client,main,self.applied(document,change),10),[])
+        self.assertEqual(client.stop(),0)
+
     def test_reviewed_import_remains_in_dependency(self):
         lib='module lib;\npub fn f(){var xs=ArrayList<i32>.new();}\n'
         other=self.write('import_scope/lib.cx',lib)

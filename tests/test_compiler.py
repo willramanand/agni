@@ -5224,7 +5224,7 @@ fn main(): i32 {
     def test_missing_import_repair(self):
         main = "fn main(){var xs=ArrayList<i32>.new();}"
         for header, body, path, at in [
-            ("// module ignored;\r\nmodule main; // \U0001f600\r\n", main, "collection::ArrayList", None),
+            ("\ufeff// module ignored;\r\nmodule main; // \U0001f600\r\n", main, "collection::ArrayList", None),
             ("module main;\nimport std::time::{\n Duration,\n};\n", main, "collection::ArrayList", 12),
             ("module main; /* multiple\nlines */ ", main, "collection::ArrayList", 12),
             ("module main; ", "fn main(){let n=size_of<i32>();}", "memory::size_of", 12),
