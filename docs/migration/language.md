@@ -7,7 +7,7 @@ with the same compiler revision. Keep both successful and failing cases.
 
 ## L2.3 — Read feature records in capability reports
 
-Compiler revision `82b1e9908` replaces two conflicting feature lists with
+Compiler revision `4e752f1ad` replaces two conflicting feature lists with
 [capability schema 2.0](../architecture/feature-inventory.md). This change
 affects consumers of `clynxc capabilities` (formerly schema 0.1) and
 `clynx capabilities` (formerly 1.0), including both Crux command aliases.
