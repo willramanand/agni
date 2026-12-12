@@ -43,18 +43,6 @@ bool import_candidate(const DiagnosticFacts& facts, int kind) {
 bool identifier_char(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
-// The text between the first pair of quotes after `prefix` at the start of `message`.
-std::optional<std::string> quoted_after(const std::string& message, std::string_view prefix) {
-    if (!message.starts_with(prefix)) {
-        return std::nullopt;
-    }
-    const auto open = message.find('\'', prefix.size());
-    const auto close = open == std::string::npos ? open : message.find('\'', open + 1);
-    if (close == std::string::npos) {
-        return std::nullopt;
-    }
-    return message.substr(open + 1, close - open - 1);
-}
 bool plain_identifier(const std::string& name) {
     return !name.empty() && !(name[0] >= '0' && name[0] <= '9') &&
            std::all_of(name.begin(), name.end(), identifier_char);
@@ -1126,32 +1114,11 @@ Json Server::code_actions(Document& document, const Json& params) {
             action("Remove the unreachable match arm", source.path, text, {{Span{start, end}, ""}},
                    true);
         } else if (diagnostic.code == "E0412" && root && analysis->program) {
-            enum class MissingKind { Method, AssocType, AssocConst };
-            std::optional<MissingKind> kind;
-            size_t missing = std::string::npos;
-            std::optional<std::string> name;
-            const auto match_missing = [&](std::string_view marker, std::string_view prefix,
-                                           MissingKind k) {
-                if (const auto pos = message.find(marker); pos != std::string::npos) {
-                    kind = k;
-                    missing = pos;
-                    name = quoted_after(message.substr(pos + 1), prefix);
-                    return true;
-                }
-                return false;
-            };
-            if (!match_missing(" is missing method '", "is missing method ", MissingKind::Method) &&
-                !match_missing(" is missing associated type '", "is missing associated type ",
-                               MissingKind::AssocType) &&
-                !match_missing(" is missing associated constant '",
-                               "is missing associated constant ", MissingKind::AssocConst)) {
+            const auto* subject = std::get_if<MissingRequirement>(diagnostic.subject.get());
+            if (!subject) {
                 continue;
             }
-            const auto impl = message.find(" impl ");
-            if (impl == std::string::npos || impl > missing || !name) {
-                continue;
-            }
-            const auto path = message.substr(impl + 6, missing - impl - 6);
+            const auto& name = subject->member;
             // Statement conformances (`u32 impl Hash;`) validate their target spelling so
             // compound / generic / parser-recovered targets get no stub.
             const ConformanceDecl* matched_stmt = nullptr;
@@ -1192,36 +1159,26 @@ Json Server::code_actions(Document& document, const Json& params) {
                     continue;
                 }
             } else {
-                const std::string_view hint_prefix = *kind == MissingKind::Method ? "define `fn "
-                                                     : *kind == MissingKind::AssocType
-                                                         ? "add `type "
-                                                         : "add `const ";
-                const auto hint_pos = message.find(hint_prefix);
-                if (hint_pos == std::string::npos) {
+                owner = subject->owner;
+                if (!plain_identifier(owner)) {
                     continue;
                 }
-                const auto owner_start = hint_pos + hint_prefix.size();
-                const auto owner_end =
-                    *kind == MissingKind::Method      ? message.rfind('.' + *name + '`')
-                    : *kind == MissingKind::AssocType ? message.rfind('.' + *name + " = ..;`")
-                                                      : message.rfind('.' + *name + ": ");
-                if (owner_end == std::string::npos || owner_end <= owner_start) {
-                    continue;
-                }
-                owner = message.substr(owner_start, owner_end - owner_start);
             }
-            const Unit* home = root;
-            auto interface_name = path.substr(0, path.find('<'));
-            if (const auto dot = interface_name.rfind('.'); dot != std::string::npos) {
-                home = exact_unit(*analysis->program, *root, interface_name.substr(0, dot));
-                interface_name.erase(0, dot + 1);
-            }
+            // Resolve the checked interface, including imports under an alias.
+            const Unit* home = nullptr;
             const Interface* declared = nullptr;
-            for (const auto& interface : home ? home->module.interfaces : root->module.interfaces) {
-                if (home && interface.name == interface_name) {
-                    declared = &interface;
-                    break;
+            for (const auto& unit : analysis->program->units) {
+                if (unit->module.name != subject->module) {
+                    continue;
                 }
+                for (const auto& interface : unit->module.interfaces) {
+                    if (interface.name == subject->interface_name) {
+                        declared = &interface;
+                        home = unit.get();
+                        break;
+                    }
+                }
+                break;
             }
             if (!declared) {
                 continue;
@@ -1245,21 +1202,21 @@ Json Server::code_actions(Document& document, const Json& params) {
                 }
                 return at;
             };
-            if (*kind == MissingKind::AssocType) {
+            if (subject->kind == MissingRequirement::Kind::AssocType) {
                 const bool has_type = std::ranges::any_of(
-                    declared->types, [&](const AssociatedType& r) { return r.name == *name; });
+                    declared->types, [&](const AssociatedType& r) { return r.name == name; });
                 if (!has_type) {
                     continue;
                 }
                 const auto at = insertion_at();
-                action("Add `type " + owner + "." + *name + "` stub", source.path, text,
-                       {{Span{at, at}, "\n\ntype " + owner + "." + *name + " = i32;"}}, true);
+                action("Add `type " + owner + "." + name + "` stub", source.path, text,
+                       {{Span{at, at}, "\n\ntype " + owner + "." + name + " = i32;"}}, true);
                 continue;
             }
-            if (*kind == MissingKind::AssocConst) {
+            if (subject->kind == MissingRequirement::Kind::AssocConst) {
                 const AssociatedConst* assoc_const = nullptr;
                 for (const auto& r : declared->constants) {
-                    if (r.name == *name) {
+                    if (r.name == name) {
                         assoc_const = &r;
                         break;
                     }
@@ -1270,8 +1227,8 @@ Json Server::code_actions(Document& document, const Json& params) {
                 const Type& const_type =
                     assoc_const->resolved ? *assoc_const->resolved : assoc_const->type;
                 const auto at = insertion_at();
-                action("Add `const " + owner + "." + *name + "` stub", source.path, text,
-                       {{Span{at, at}, "\n\nconst " + owner + "." + *name + ": " +
+                action("Add `const " + owner + "." + name + "` stub", source.path, text,
+                       {{Span{at, at}, "\n\nconst " + owner + "." + name + ": " +
                                            display_type(const_type) + " = " +
                                            assoc_const_zero(const_type) + ";"}},
                        true);
@@ -1279,7 +1236,7 @@ Json Server::code_actions(Document& document, const Json& params) {
             }
             const Function* requirement = nullptr;
             for (const auto& r : declared->requirements) {
-                if (r.name == *name) {
+                if (r.name == name) {
                     requirement = &r;
                 }
             }
@@ -1300,15 +1257,15 @@ Json Server::code_actions(Document& document, const Json& params) {
                    std::isspace(static_cast<unsigned char>(signature[named]))) {
                 ++named;
             }
-            if (signature.compare(named, name->size(), *name) != 0 ||
-                (named + name->size() < signature.size() &&
-                 identifier_char(signature[named + name->size()]))) {
+            if (signature.compare(named, name.size(), name) != 0 ||
+                (named + name.size() < signature.size() &&
+                 identifier_char(signature[named + name.size()]))) {
                 continue;
             }
             // The generics substitute on the part after the name, before `owner.` goes in
             // (is1-c3b review: a struct named `T` + `interface Into<T>` gave `fn u8.f`).
-            auto tail = signature.substr(named + name->size());
-            signature.resize(named + name->size());
+            auto tail = signature.substr(named + name.size());
+            signature.resize(named + name.size());
             // Whole-word `from` -> `to` in `in` (`from.Name` projections kept when
             // `keep_dotted`). `types_only` skips a parameter name (word then `:` not `::`)
             // and a member after `.`.
@@ -1338,11 +1295,9 @@ Json Server::code_actions(Document& document, const Json& params) {
                     at += to.size() - 1;
                 }
             };
-            // The interface's type parameters -> the conformance's arguments (is1-c3
-            // review: `Into<T>`'s stub kept `T`). The message names the bare interface, so
-            // the arguments come from the list item / statement as spelled; split at
-            // top-level commas.
-            std::string spelled = path;
+            // Substitute interface parameters using the list item or statement's
+            // argument spellings, splitting at top-level commas.
+            std::string spelled;
             // The item holding the diagnostic (its span starts at `unsafe` for an
             // `unsafe I<A>` item, so match on c.span; is1-c3b review).
             for (const auto& c : root->module.conformances) {
@@ -1353,9 +1308,8 @@ Json Server::code_actions(Document& document, const Json& params) {
                                           c.interface_span.end - c.interface_span.start);
                 }
             }
-            if (const auto open = spelled.find('<'); declared && !declared->generics.empty() &&
-                                                     open != std::string::npos &&
-                                                     spelled.back() == '>') {
+            if (const auto open = spelled.find('<');
+                !declared->generics.empty() && open != std::string::npos && spelled.back() == '>') {
                 const std::string_view list = spelled;
                 std::vector<std::string> arguments;
                 size_t depth = 0, item_start = open + 1;
@@ -1389,7 +1343,7 @@ Json Server::code_actions(Document& document, const Json& params) {
             signature += tail;
             substitute(signature, "Self", owner, true, false);
             const auto at = insertion_at();
-            action("Add `fn " + owner + "." + *name + "` stub", source.path, text,
+            action("Add `fn " + owner + "." + name + "` stub", source.path, text,
                    {{Span{at, at}, "\n\n" + signature + " {\n}"}}, true);
         } else if (diagnostic.code == "E0419" && span.start < span.end && span.end <= text.size() &&
                    text[span.start] == '<' && text[span.end - 1] == '>') {

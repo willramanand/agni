@@ -21,6 +21,23 @@ in the parser, checker and borrow analysis. Clients that advertise
 parameter a returned borrow must come from. Existing related locations stay
 visible for all clients. E0212 still handles ambiguous sources separately.
 
+## Workspace actions
+
+Some fixes need the editor's workspace index or a command such as rename.
+The checker records a typed subject on the failing diagnostic. A local
+duplicate (E0101) identifies the binding. An unknown module (E0110) gives
+the path to search. A private item (E0111) gives its defining module, name
+and declaration span, even when two declarations share a line. The editor
+limits visibility changes to workspace files and open documents. It checks
+the analyzed text against the current buffer before editing an open file.
+
+A missing requirement (E0412) identifies the resolved interface and module,
+the implementing type, and the member's name and kind. This lets the editor
+find a signature through an import alias and use the type arguments written
+at the conformance. A stub can still need a method body or a different
+associated type or constant. These subjects belong to the current analysis.
+Neither JSON version exposes them or promises an automatic migration.
+
 ## Starting point
 
 The [A7 replay](diagnostics-a7.md) tracks each original program through

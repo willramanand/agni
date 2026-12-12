@@ -30933,6 +30933,13 @@ class Phases {
         }
         pending_associated_markers.clear();
     }
+    static Diagnostic missing_requirement(const Source& source, const Interface& interface,
+                                          const std::string& owner, MissingRequirement::Kind kind,
+                                          const std::string& name, std::string message, Span span) {
+        return diagnostic_rules::with_subject(
+            source, "E0412", std::move(message), span,
+            MissingRequirement{kind, interface.module_name, interface.name, owner, name});
+    }
     void check_associated_consts(Unit& unit, Unit* interface_unit, const Interface& interface,
                                  const std::string& written, const std::string& key,
                                  const std::string& what, Span span) {
@@ -30952,7 +30959,9 @@ class Phases {
                 std::string message = what + " is missing associated constant '" + r.name;
                 message.append("'; add `const ").append(written).append(".").append(r.name);
                 message.append(": ").append(display_type(r.type)).append(" = ..;`");
-                source.fail("E0412", message, span);
+                source.fail(missing_requirement(source, interface, written,
+                                                MissingRequirement::Kind::AssocConst, r.name,
+                                                std::move(message), span));
             }
             // D1016: one `const X.N` cannot serve two interfaces that both declare N.
             if (const auto [at, fresh] = claimed_consts.emplace(given, &interface);
@@ -31149,8 +31158,10 @@ class Phases {
                 }
                 for (const auto& r : interface->types) {
                     if (!c.types.contains(r.name)) {
-                        source.fail("E0412", what + " is missing associated type '" + r.name + "'",
-                                    impl.span);
+                        source.fail(missing_requirement(
+                            source, *interface, impl.target.name.str(),
+                            MissingRequirement::Kind::AssocType, r.name,
+                            what + " is missing associated type '" + r.name + "'", impl.span));
                     }
                 }
                 check_associated_consts(unit, owner, *interface, impl.target.name.str(), key, what,
@@ -31243,8 +31254,10 @@ class Phases {
                             }
                             continue;
                         }
-                        source.fail("E0412", what + " is missing method '" + r.name + "'",
-                                    impl.span);
+                        source.fail(missing_requirement(
+                            source, *interface, impl.target.name.str(),
+                            MissingRequirement::Kind::Method, r.name,
+                            what + " is missing method '" + r.name + "'", impl.span));
                     }
                 }
             });
@@ -31738,13 +31751,15 @@ class Phases {
                 for (const auto& r : interface.types) {
                     if (!entry.c.types.contains(r.name) &&
                         !failed_definitions.contains({decl.target.name.str(), r.name})) {
-                        requirement_site({"E0412",
-                                          display_type(target) + " impl " + path +
-                                              " is missing associated type '" + r.name +
-                                              "'; add `type " + decl.target.name.str() + '.' +
-                                              r.name + " = ..;`",
-                                          decl.span, source.locate(decl.span)},
-                                         r.span, "associated type declared here");
+                        requirement_site(
+                            missing_requirement(source, interface, decl.target.name.str(),
+                                                MissingRequirement::Kind::AssocType, r.name,
+                                                display_type(target) + " impl " + path +
+                                                    " is missing associated type '" + r.name +
+                                                    "'; add `type " + decl.target.name.str() + '.' +
+                                                    r.name + " = ..;`",
+                                                decl.span),
+                            r.span, "associated type declared here");
                     }
                 }
                 check_associated_consts(unit, entry.interface.owner, interface,
@@ -32023,12 +32038,15 @@ class Phases {
                                                          r.name}] = {synthesized, &module};
                             continue;
                         }
-                        requirement_site({"E0412",
-                                          display_type(target) + " impl " + path +
-                                              " is missing method '" + r.name + "'; define `fn " +
-                                              decl.target.name.str() + '.' + r.name + "`",
-                                          decl.span, source.locate(decl.span)},
-                                         r.span, "requirement declared here");
+                        requirement_site(
+                            missing_requirement(source, interface, decl.target.name.str(),
+                                                MissingRequirement::Kind::Method, r.name,
+                                                display_type(target) + " impl " + path +
+                                                    " is missing method '" + r.name +
+                                                    "'; define `fn " + decl.target.name.str() +
+                                                    '.' + r.name + "`",
+                                                decl.span),
+                            r.span, "requirement declared here");
                     }
                     if (f->poisoned) {
                         throw Poisoned{}; // its own error is reported

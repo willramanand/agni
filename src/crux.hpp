@@ -87,7 +87,13 @@ struct PrivateDeclaration {
     std::string module, name;
     Span span;
 };
-using DiagnosticSubject = std::variant<DuplicateBinding, MissingModule, PrivateDeclaration>;
+struct MissingRequirement {
+    enum class Kind { Method, AssocType, AssocConst };
+    Kind kind;
+    std::string module, interface_name, owner, member;
+};
+using DiagnosticSubject =
+    std::variant<DuplicateBinding, MissingModule, PrivateDeclaration, MissingRequirement>;
 struct Diagnostic {
     std::string code, message;
     Span span;

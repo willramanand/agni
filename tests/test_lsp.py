@@ -8147,6 +8147,26 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('fn Pad.get(self: &Pad): Self.Item {\n}',self.applied(missing,got['Add `fn Pad.get` stub'][0]))
         self.assertEqual(client.stop(),0)
 
+    def test_is1_missing_requirement_imported_interface(self):
+        self.write('shapes/drawing.cx',
+                   'module shapes::drawing; pub interface Draw<T> { fn draw(self: &Self, v: T); }\n')
+        for use,bound in [('shapes::drawing::Draw as Paint','Paint'),
+                          ('shapes::drawing as art','art::Draw')]:
+            with self.subTest(use=use):
+                # An unrelated local declaration has the same name as the resolved interface.
+                text=('module main;\nimport '+use+';\n'
+                      'interface Draw { fn draw(self: &Self); }\n'
+                      'struct Pad impl '+bound+'<u8> { n: u8; }\nfn main() {}\n')
+                main=self.write('main.cx',text)
+                client=self.client()
+                client.open(main,text)
+                self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0412'])
+                got=self.actions(client,main,text)
+                fixed=self.applied(text,got['Add `fn Pad.draw` stub'][0])
+                self.assertIn('fn Pad.draw(self: &Pad, v: u8)',fixed)
+                self.assertEqual(self.recheck(client,main,fixed,2),[])
+                self.assertEqual(client.stop(),0)
+
     def test_is1_missing_requirement_quick_fix_on_statement(self):
         # c-debt-batch6 (IS1 C3 row): a statement `u32 impl Hash;` missing a method gets the
         # same stub (old: its message has no "define `fn ..`" hint -> no action), placed after
