@@ -10227,6 +10227,48 @@ fn main(): i32 {
                 self.reject(text.replace("*r=5;", write + "*r=5;"), "E0202", env=env)
             self.reject(escape, "E0204", env=env)
 
+    def test_empty_return_source_keeps_static_result_live(self):
+        # Even with no input loan a callee may return static text. The caller
+        # must still check unrelated accesses after the call.
+        head = "module main; import std::string::StringView; "
+        sig = "(x:&i32?):StringView from x"
+        closure = 'let k=1;let f=fn' + sig + '{discard k;return "abc";};'
+        call = "var a=1;let r=&a;let p=f(null);a=4;discard *r;discard p;"
+        cases = [
+            head + "fn f" + sig + '{return "abc";} fn main(){' + call + "}",
+            head + "fn main(){" + closure + call + "}",
+        ]
+        for param, actual in (("F", "f"), ("&F", "&f")):
+            cases.append(head + "fn use<F:Fn(&i32?):StringView>(f:" + param + "){" + call +
+                         "} fn main(){" + closure + "use(" + actual + ");}")
+        for text in cases:
+            with self.subTest(text=text):
+                self._reject_one_at(text, "E0202", "a=4;", "shared loan")
+                self.accept(text.replace("a=4;discard *r;", "discard *r;a=4;"))
+
+    def test_empty_return_source_static_variants(self):
+        head = "module main; ref enum Got {none,one {v:&u8}} fn main(){let k=1;var a=1;let r=&a;"
+        for typ, result, use in (
+                ("&u8?", '&"abc".bytes()[0]', "if let v=p{a=3;discard *r;discard *v;}"),
+                ("Got", 'Got.one{v:&"abc".bytes()[0]}',
+                 "match p{.none=>{},.one{v}=>{a=3;discard *r;discard *v;}}")):
+            text = (head + "let f=fn(x:&u8?,y:&u8?):" + typ + " from x,y {discard k;return " +
+                    result + ";};let p=f(null,null);" + use + "}")
+            self._reject_one_at(text, "E0202", "a=3;", "shared loan")
+        opaque = ('module main; fn use<ref T,F:Fn(T?):T>(f:F){var a=1;let r=&a;let p=f(null);'
+                  'a=4;discard *r;discard move p;} fn main(){let k=1;'
+                  'use(fn(x:&u8?):&u8 from x {discard k;return &"abc".bytes()[0];});}')
+        for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
+            self.reject(opaque, "E0202", env=env)
+        # A live actual source still holds its loan. Static text cannot
+        # supply an exclusive reference on the null path.
+        self.reject('module main; fn main(){var a:u8=1;let k=3;let f=fn(x:&u8?):&u8 from x '
+                    '{discard k;if let v=x{return v;}return &"abc".bytes()[0];};'
+                    'let p=f(&a);a=3;discard *p;}', "E0202")
+        self.accept("module main; fn main(){var a=1;let k=3;let f=fn(x:&mut i32?):&mut i32 from x "
+                    "{discard k;if let v=move x{return move v;}while(true){}};"
+                    "let r=&a;let p=f(null);a=3;discard *r;*p=5;}")
+
     def test_closure_borrowed_bound_diagnostic_sites(self):
         for param, declaration, arg in (
                 ("&F", "", "&fn(x: u8) => 42"),

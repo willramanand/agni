@@ -7194,6 +7194,7 @@ class BorrowChecker {
             LoanSet more_input_refs;
             LoanSet fresh_carried;
             bool more_absences = false;
+            bool more_can_be_empty = true;
             // `&mut` arguments into result-bearing storage, reinstated once the call runs (D149).
             std::vector<std::pair<Path, const Type*>> replaced;
             Span deferred_result_argument{};
@@ -7531,6 +7532,10 @@ class BorrowChecker {
                               argument_index) != e.borrow_sources_more->end()) {
                     more_input_refs.merge(argument.references.def());
                     more_absences = more_absences || !argument.absences.empty();
+                    if (argument.references.empty()) {
+                        auto input = argument;
+                        more_can_be_empty = more_can_be_empty && available(arg->type, input);
+                    }
                 }
                 // R8.3: S1 + the S2 hold also cover a deferred `Scope.start` (it runs at the end
                 // of its block, and the closure still borrows only what outlives the join).
@@ -7820,6 +7825,26 @@ class BorrowChecker {
                                 result.references.add(carried);
                             }
                         }
+                    }
+                }
+                // D776 also permits static text when a declared source is null or
+                // an empty variant. Keep those return paths reachable, but never
+                // replace a missing required loan or a loan lost in a projection.
+                if (returned_input_refs.empty() && returned_input.references.empty() &&
+                    more_can_be_empty && state.reachable() &&
+                    available(e.args[*e.borrow_source]->type, returned_input)) {
+                    for (const auto& [at, kind] : paths) {
+                        const auto& leaf = reference_type(e.type, at);
+                        // An opaque ref parameter can instantiate to a plain value
+                        // or a static view. Neither supplies an exclusive loan.
+                        if (!leaf.borrow_parameter() &&
+                            (kind != Type::SharedReference || !static_text_result(leaf))) {
+                            continue;
+                        }
+                        const Access text{{global_root(static_text_name), {}}, {}, false, true};
+                        auto output = borrow(e, text, false, state);
+                        output.at = at;
+                        result.references.add(output);
                     }
                 }
                 if (sparse_fault() == Fault::lost) {
