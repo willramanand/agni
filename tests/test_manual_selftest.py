@@ -117,6 +117,45 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(report.failed, 2)
             self.assertIn("expected error E0102, check passed", report.failures[0])
 
+    def test_unmarked_limit_prose(self):
+        # The marker is mandatory even if prose wraps across physical lines.
+        with tempfile.TemporaryDirectory(dir=WORK.parent) as raw:
+            path = Path(raw) / "limits.md"
+            for paragraph in (
+                "This form is not available yet.",
+                "The formatter is not built yet (E0901).",
+                "The layout rule lands\nlater (E0901).",
+                "Closures follow in later stages.",
+                "The compiler accepts concrete types for now.",
+                "The operation is unsupported.",
+                "An iterator cannot\nbe written yet.",
+                "A field cannot be taken directly yet.",
+                "A generic function cannot become a `fn(..)`\npointer yet.",
+                "There is no `Output = X` bound syntax yet.",
+                "These types have no `Hash` conformance yet.",
+                "A view has no `ops::Eq` yet.",
+                "This feature is not\nyet supported.",
+                "This feature is not\nimplemented\nyet.",
+                "The platform is not in the compiler yet.",
+                "A feature is not yet available.",
+                "This is not supported.",
+            ):
+                with self.subTest(prose=paragraph):
+                    path.write_text("# Heading\n\n" + paragraph, encoding="utf-8")
+                    _, errors = manual.parse_chapter(path)
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertIn("limits.md:3: runner: use **Not yet", errors[0])
+            path.write_text(
+                "# What does not work yet\n\n"
+                "A directory does not exist yet. An edit not yet built changes options.\n"
+                "A slot holds no value yet. A reserved code is one the compiler does not yet issue.\n"
+                "These types agree, yet their names differ.\n\n"
+                "Quote `not available\nyet` and `for now` as text.\n"
+                "A file is not\n\nimplemented yet.\n"
+                "```text\nThe feature is not implemented yet.\n```\n",
+                encoding="utf-8")
+            self.assertEqual(manual.parse_chapter(path)[1], [])
+
     def test_prose_ends_file_group(self):
         """bug carry: two multi-file examples split by prose are two groups, not one merged tree."""
         example = ("```crux file=lib/{n}.cx\nmodule lib::{n};\n\npub fn value(): i32 {{\n    return {v};\n}}\n```\n\n"

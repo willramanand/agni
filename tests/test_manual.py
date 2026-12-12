@@ -45,6 +45,15 @@ TOTAL_BUDGET = 1800  # seconds of wall time for all groups of one run
 FENCE = re.compile(r"^(`{3,})\s*(.*?)\s*$")
 RUN_ATTRS = ("expect-exit", "expect-output", "expect-panic")
 LIMIT = re.compile(r"^\*\*Not yet \((E[0-9]{4})\)\*\*\s+\S")
+# Catch known ways of announcing missing features. Bare "yet" occurs in
+# ordinary descriptions of a directory, an unbuilt edit or an empty slot.
+UNMARKED_LIMIT = re.compile(
+    r"not yet:|not yet \(|\*\*not yet\*\*|"
+    r"\b(?:not (?:yet )?(?:supported|available)|not yet implemented|not (?:built|implemented) yet|"
+    r"not in the compiler yet|(?:is|are) unsupported|for now|lands later|in later stages|"
+    r"cannot [^.,!?]{1,100}\byet|(?:has|have|is) no code(?: [^.,!?]{1,60})? yet)\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -104,6 +113,7 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
     errors: list[str] = []
     pending_output: Block | None = None  # a crux block still waiting for its ```output block
     pending_limit: tuple[int, str] | None = None
+    prose: list[str] = []
     paragraph_ended = False
     lines = path.read_text(encoding="utf-8").splitlines()
     i = 0
@@ -117,23 +127,33 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
             errors.append(f"{name}:{line}: runner: Not yet needs an immediate crux expect-error={code} example")
             pending_limit = None
 
+    def check_prose() -> None:
+        if prose and unmarked_limit(" ".join(prose)):
+            line = i + 1 - len(prose)
+            errors.append(f"{name}:{line}: runner: use **Not yet (E1234)** followed by one restriction")
+        prose.clear()
+
     while i < len(lines):
         match = FENCE.match(lines[i])
         if not match:
             text = lines[i].strip()
             gap = gap or bool(text)
             marker = LIMIT.match(text)
+            boundary = text.startswith(("#", ">", "- ", "* ", "|"))
+            if not text or marker or boundary:
+                check_prose()
             if marker:
                 missing_limit_example()
                 pending_limit = (i + 1, marker[1])
-            elif unmarked_limit(text):
-                missing_limit_example()
-                errors.append(f"{name}:{i + 1}: runner: use **Not yet (E1234)** followed by one restriction")
-            elif text and (paragraph_ended or text.startswith(("#", ">", "- ", "* ", "|"))):
-                missing_limit_example()
+            elif text:
+                if paragraph_ended or boundary:
+                    missing_limit_example()
+                if not pending_limit:
+                    prose.append(text)
             paragraph_ended = not text
             i += 1
             continue
+        check_prose()
         ticks, info = match.group(1), match.group(2)
         start = i + 1  # 1-based line of the opening fence
         body: list[str] = []
@@ -176,6 +196,7 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
                 pending_output = None
         else:
             gap = True  # other fences are tolerated (also between a block and its output) but end a file= group
+    check_prose()
     if pending_output is not None:
         errors.append(f"{name}:{pending_output.line}: runner: expect-output block has no ```output block")
     missing_limit_example()
@@ -183,18 +204,12 @@ def parse_chapter(path: Path) -> tuple[list[Block], list[str]]:
 
 
 def unmarked_limit(text: str) -> bool:
-    """Recognize the former manual labels in prose. An edit 'not yet built' is ordinary text."""
-    lower = text.casefold()
-    if "yet" not in lower:
-        return False
+    """Recognize unmarked limitations in a paragraph, excluding inline code."""
     # The diagnostic index summarizes restrictions covered in the linked chapters.
     if re.match(r"^\|\s*`[EPWF][0-9]{4}`\s*\|", text):
         return False
-    # The authoring guide quotes the marker in an inline code span.
-    prose = " ".join(lower.split("`")[::2])
-    return any(label in prose for label in ("not yet:", "not yet (", "**not yet**",
-                                             "not yet supported", "not yet implemented",
-                                             "not supported yet", "not implemented yet"))
+    # Keep a placeholder for code in phrases like "has no `Eq` yet".
+    return bool(UNMARKED_LIMIT.search(re.sub(r"`[^`]*`", "code", text)))
 
 
 def mode_of(attrs: dict[str, str | None]) -> str:

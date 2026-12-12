@@ -38,9 +38,11 @@ example. A successful compilation or a missing diagnostic fails the test.
 The [runner tests](../../tests/test_manual_selftest.py) cover intervening
 headings, missing examples, malformed markers, ignored examples, mismatched
 diagnostics, groups and formerly rejected programs that now compile.
-The parser catches both `not yet implemented` and `not implemented yet`
-in prose. It leaves the diagnostic index, code examples and descriptions
-of a pending edit or a reserved diagnostic alone.
+The parser checks a paragraph at a time so a line break cannot separate
+the words of a restriction. It recognizes phrases such as `not yet implemented`,
+`not available yet`, `for now` and `lands later`. It leaves the diagnostic index,
+inline code and descriptions of a pending edit or a reserved diagnostic alone.
+Reviewers still need to compare the meaning of the prose with the examples.
 
 The manual covers text, constant parameters, borrowed records, optional
 values, patterns, imports, layout queries, ownership, linear elements,
@@ -49,7 +51,10 @@ restrictions need tests that exercise more than source checking.
 
 | Manual chapter | Operation | Executable evidence |
 |---|---|---|
+| [Toolchain](../manual/02-toolchain.md) | Reject a dependency table containing a `registry` field with `PKG0901` | The [manifest reader](../../src/project.cpp) accepts `path` and `git` sources. Run `crux check --offline` with `registry = "example"` under `[dependencies.item]`. |
 | [Targets](../manual/12-targets.md) | Emit objects for a different profile and reject cross-linking | `test_cross_object_emission` and `test_embedded_runtime` in [the compiler tests](../../tests/test_compiler.py) |
+| [C interop](../manual/17-c-interop.md) | Reject packed and bitfield records with `E0614` when generating a header | The [C header tests](../../tests/interop_twins/test_c_header.py) build libraries with `--emit-header`. |
+| [C interop](../manual/17-c-interop.md) | Check which profiles accept records containing half floats and SIMD vectors by value | `refusals` in the [C record tests](../../tests/interop_twins/test_c_structs.py) checks both x86-64 and ARM64 profiles. |
 | [OS and files](../manual/21-os-files.md) | Start a child process and observe its exit | `test_ro1_process_spawn_and_security` in [the compiler tests](../../tests/test_compiler.py) |
 | [Atomics](../manual/22-atomics.md) | Skip C declarations with atomic fields or parameters while binding ordinary functions | `idiom_cases` in [the binding tests](../../tests/bind_c/test_bind_c.py) |
 
