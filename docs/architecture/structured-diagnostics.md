@@ -124,11 +124,18 @@ edit definitions. Preserve command status and exit codes, including the
 existing `unsupported` status for E0902. Diagnostic kind describes an
 occurrence independently of command status.
 
-Show the distinction and next step in plain and rich text in
-`src/diagnostic_render.cpp`. Use `clynx explain CODE` in the existing footer.
-Extend the registry explanation with a tested failing and corrected example.
-For codes with several possible causes describe those cases separately.
-Keep the same explanation and chapter targets for hover and the project tool.
+The compiler and project tool accept `--diagnostic-style=plain` for compact
+text with structured origins and advice. Rich output uses the same facts
+with excerpts and suggests `clynx explain CODE` in the footer. The legacy
+driver suggests `crux explain CODE`. Short output remains compatible with
+the original location lines, including when selected by redirection.
+
+The editor qualifies conservative failures and explains unavailable features
+even when the client cannot show related locations. A client that advertises
+related locations also sees the additional origins and advice for other
+migrated checks. Hover and the project tool share registry explanations
+and chapter targets. The migration test compiles the failing and corrected
+examples printed for E0202, E0901 and E0902.
 
 ## Applying a repair
 

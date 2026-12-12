@@ -5435,6 +5435,10 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('[rule violation]',d['message'])
         self.assertIn('Finish using the borrowed value',d['message'])
         self.assertEqual(len(d['relatedInformation']),1)
+        hover=client.result('textDocument/hover',{'textDocument':{'uri':uri(main)},
+                                                  'position':position(source,source.index('x=2'),False)})
+        self.assertIn('A possible conflict',hover['contents']['value'])
+        self.assertIn('discard r; x = 2;',hover['contents']['value'])
         joined=('module main; fn f(c:bool){var x=1;var y=2;var r=&y;if(c){r=&x;}x=3;discard r;} '
                 'fn main(){}')
         d,=self.recheck(client,main,joined,2)

@@ -156,6 +156,12 @@ std::string explain_text_formatted(const DiagnosticExplanation& explanation, boo
 
 int run_explain(int argc, char** argv) {
     // argv[0] = "explain"
+    const auto cli = invoked_brand_cli();
+    const auto usage = [cli]() {
+        std::cerr << "usage: " << cli << " explain CODE [--color=auto|always|never]   (for example "
+                  << cli << " explain E0202)\n";
+        return 2;
+    };
     std::string color_flag;
     std::string code_arg;
     for (int i = 1; i < argc; ++i) {
@@ -163,38 +169,32 @@ int run_explain(int argc, char** argv) {
         if (arg.starts_with("--color=")) {
             color_flag = std::string(arg.substr(8));
             if (!valid_color_value(color_flag)) {
-                std::fputs("crux explain: --color takes auto, always or never\n", stderr);
+                std::cerr << cli << " explain: --color takes auto, always or never\n";
                 return 2;
             }
         } else if (arg == "--color" && i + 1 < argc) {
             color_flag = argv[++i];
             if (!valid_color_value(color_flag)) {
-                std::fputs("crux explain: --color takes auto, always or never\n", stderr);
+                std::cerr << cli << " explain: --color takes auto, always or never\n";
                 return 2;
             }
         } else if (arg.starts_with('-') || !code_arg.empty()) {
-            std::fputs("usage: crux explain CODE [--color=auto|always|never]   (for example crux "
-                       "explain E0202)\n",
-                       stderr);
-            return 2;
+            return usage();
         } else {
             code_arg = std::string(arg);
         }
     }
     if (code_arg.empty()) {
-        std::fputs(
-            "usage: crux explain CODE [--color=auto|always|never]   (for example crux explain "
-            "E0202)\n",
-            stderr);
-        return 2;
+        return usage();
     }
     const auto found = explain_diagnostic(code_arg);
     if (!found) {
         // Echo at most max_explain_code characters of the argument.
         std::fprintf(
             stderr,
-            "crux explain: unknown code '%.*s%s' (codes look like E0202, W0700, P0001, F0001; "
+            "%.*s explain: unknown code '%.*s%s' (codes look like E0202, W0700, P0001, F0001; "
             "the index is manual chapter 13)\n",
+            static_cast<int>(cli.size()), cli.data(),
             static_cast<int>(std::min(code_arg.size(), max_explain_code)), code_arg.c_str(),
             code_arg.size() > max_explain_code ? "..." : "");
         return 1;

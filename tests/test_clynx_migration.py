@@ -126,6 +126,29 @@ class ClynxMigrationTests(unittest.TestCase):
         finally:
             run_cmd(CLYNXC_EXE, "--daemon-stop", env=env, expected=None)
 
+    def test_explain_examples_are_checked_as_printed(self):
+        source = self.tmp / "main.cx"
+        env = {"CLYNX_NO_DEPRECATION_WARNINGS":"1", "CLYNX_DAEMON":"off"}
+        for tool in (CLYNX_EXE, CRUX_EXE):
+            for args, status in [((), 2), (("E9999",), 1), (("E0202", "--color=bad"), 2)]:
+                proc = run_cmd(tool, "explain", *args, env=env, expected=status)
+                self.assertIn(tool.stem + " explain", proc.stderr)
+        for code, rule, context in [
+            ("E0202", "borrow.exclusive-while-shared", "fn f(){var x=1;"),
+            ("E0901", "async.task-group", "import std::task; async fn work():i32{return 1;} async fn f(){"),
+            ("E0902", "borrow.nested-binding", "ref struct View{v:&i32;} fn f(){let n=1;let v=View{v:&n};"),
+        ]:
+            out = run_cmd(CLYNX_EXE, "explain", code, "--color=never", env=env).stdout
+            self.assertEqual(out, run_cmd(CRUX_EXE, "explain", code, "--color=never", env=env).stdout)
+            rejected, accepted = out.split("rejects `",1)[1].split("` and accepts `",1)
+            for statement, status in [(rejected, 1), (accepted.split("`",1)[0], 0)]:
+                source.write_text("module main; " + context + statement + "} fn main(){}")
+                run = run_cmd(CLYNXC_EXE, "check", source, "--format", "json",
+                              "--diagnostics-version", "1.2", env=env, expected=status)
+                diagnostics = json.loads(run.stdout)["diagnostics"]
+                self.assertEqual([(d["code"], d["rule"]) for d in diagnostics],
+                                 [(code, rule)] if status else [])
+
     def test_clynx_new_build_run_test_clean_uses_clynx_layout_and_cx_extension(self):
         app = self.tmp / "hello"
         run_cmd(CLYNX_EXE, "new", app, "--offline")

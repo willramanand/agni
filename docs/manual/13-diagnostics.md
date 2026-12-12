@@ -5,6 +5,20 @@ and formatter safety checks use `F`. Match on the code because message text can 
 
 ## The human format
 
+Run `clynxc check FILE --diagnostic-style=plain` for compact location lines
+with explanations. Use `--diagnostic-style=rich` for source excerpts. Both
+styles show the locations behind a decision and the next step when the
+compiler has that information. Read `[rule violation]` as an established
+conflict with a rule or contract. Read `[analysis limit]` as a missing
+proof, including possible conflicts across branches. An
+`[unsupported feature]` needs an alternative the compiler implements.
+
+The project commands `clynx check` and `clynx build` accept the same flag.
+`CLYNX_DIAGNOSTIC_STYLE` sets a default for both tools. Without an override
+or forced color, `auto` selects rich output in a terminal and short output
+when redirected. Use `--diagnostic-style=short` for the original compact
+format below. Run `clynx explain E0202` to see an example and manual links.
+
 ```text
 main.cx:14:16: error E0202: access conflicts with exclusive loan at 13:16
 main.cx:13:16: note: exclusive loan taken here
@@ -456,7 +470,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0126` | generic parameter does not admit linear arguments (declare `<linear T>`) | [7](07-cleanup.md), [14](14-unsafe-raw-memory.md) |
 | `E0127` | wrong number of value or type arguments to a builtin | [14](14-unsafe-raw-memory.md) |
 | `E0201` | use of a moved value (also: a name moved into a closure by `[move x]`, an `FnOnce` closure or `FnOnce`-bounded `f` called twice) | [5](05-ownership.md), [18](18-closures.md) |
-| `E0202` | access conflicts with a live loan (also through `a[i]` on a user type; a `push` while a view of the list lives; an arena reset / move under a live `create` result) | [6](06-borrowing.md), [7](07-cleanup.md), [16](16-operators.md), [19](19-collections.md) |
+| `E0202` | access conflicts with a live loan when a read or write violates its permissions. A possible conflict means the checker cannot rule out overlap on an incoming path. End the loan on each path before the access. For a mutable integer x, the checker rejects `let r = &x; x = 2; discard r;` and accepts `let r = &x; discard r; x = 2;`. | [6](06-borrowing.md), [7](07-cleanup.md), [16](16-operators.md), [19](19-collections.md) |
 | `E0203` | use of a value moved on some paths | [5](05-ownership.md) |
 | `E0204` | reference outlives its source, or returned borrow not from the declared input(s) (`from a, b`: from a listed input; duplicate / non-borrowed name, requirements too; field path in a list; `&mut` from a `&` input: only the sealed `Arena.create` list) | [6](06-borrowing.md) |
 | `E0205` | overlapping move / reassignment (also: a closure moving out a capture it only borrows; list it as `[move x]`) | [5](05-ownership.md), [18](18-closures.md) |
@@ -542,8 +556,8 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0891` | `@build::embed` file missing, not a regular file (directory, device) or unreadable | [11](11-arrays-views.md) |
 | `E0892` | `@build::embed` file over the embed bound (4 GiB - 1 bytes) | [11](11-arrays-views.md) |
 | `E0894` | `@build::embed_text` file is not valid UTF-8 | [11](11-arrays-views.md) |
-| `E0901` | unsupported feature or target route. Examples include moving a field out through an owning handle, borrowing a noncopyable reference struct in a closure, `&FnOnce` and certain nested `if` expressions. For an unsupported nested expression, bind the result with `let` first. | [12](12-targets.md), [4](04-structs-methods.md), [18](18-closures.md), [5](05-ownership.md) |
-| `E0902` | analysis cannot prove a pattern safe (conservative ownership limit) | [6](06-borrowing.md), [14](14-unsafe-raw-memory.md) |
+| `E0901` | unsupported feature or target route. For an unsupported nested expression, bind the result with `let` first. For module re-exports, export each public item by name. For task groups, import `std::task` and await one operation directly. Sequential awaits lose concurrency. In an async function the compiler rejects `tasks { let t = spawn work(); let x = await t; }` and accepts `let x = await work();`. | [12](12-targets.md), [4](04-structs-methods.md), [18](18-closures.md), [5](05-ownership.md) |
+| `E0902` | analysis cannot prove a pattern safe. The checker can lose track of a loan through a temporary owner, an indirect call or a nested reference. Name the owner, call the function directly or keep the reference in a top-level binding. For a ref struct View and a value v of that type, the checker rejects `let a: (&View)[1] = [&v];` and accepts `let r = &v;`. | [6](06-borrowing.md), [14](14-unsafe-raw-memory.md) |
 | `E0910` | `break label` / `continue label` names no enclosing loop | [1](01-tour.md) |
 | `E0911` | loop label shadows the label of an enclosing loop | [1](01-tour.md) |
 | `E0912` | loop label never named by a `break` / `continue` | [1](01-tour.md) |
