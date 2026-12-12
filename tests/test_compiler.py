@@ -15219,6 +15219,85 @@ fn main(): i32 {
                 else:
                     self.reject(source, "E0419")
 
+    def test_order_conditional_equality_operands(self):
+        head = ("module main; import std::ops; import std::ops::Eq as Equal; "
+                "struct P impl Equal<i32> { n: u32; } "
+                "fn P.eq(self: &Self, o: &i32): bool { return true; } ")
+        for decl, make in [
+            ("struct Box<T> impl ops::Order { v: T; }", "Box<P> { v: P { n: 0 } }"),
+            ("enum Box<T> impl ops::Order { some { v: T }, none }", "Box<P>.none"),
+        ]:
+            prefix = (head + decl + " Box<T: Equal> impl ops::Eq; "
+                      "fn Box<T: ops::Eq>.eq(self: &Self, o: &Self): bool { return true; } "
+                      "fn Box.compare(self: &Self, o: &Self): ops::Ordering { return .equal; } "
+                      "fn need<T: ops::Order>() {} fn main() { ")
+            with self.subTest(decl=decl):
+                self.reject(prefix + "need<Box<P>>(); }", "E0414")
+                data = self.reject(prefix + f"let a = {make}; let r = a < a; }}", "E0102")
+                self.assertIn("Order requires Eq", data["diagnostics"][0]["message"])
+                self.accept(prefix + "need<Box<u32>>(); }")
+                explicit = prefix.replace("T: Equal>", "T: Equal<i32>>").replace(
+                    "T: ops::Eq>", "T: ops::Eq<i32>>")
+                self.accept(explicit + "need<Box<P>>(); }")
+                self.reject(explicit + "need<Box<u32>>(); }", "E0414")
+
+    def test_order_conditional_specializations(self):
+        head = ("module main; import std::ops; "
+                "struct Box<T> impl ops::Order, ops::Eq { v: T; } "
+                "Box<T: ops::Eq<i32>> impl ops::Eq<i32>; "
+                "fn Box.eq(self: &Self, o: &Self): bool { return true; } "
+                "fn Box.ops::Eq<i32>.eq(self: &Self, o: &i32): bool { return false; } "
+                "fn Box.compare(self: &Self, o: &Self): ops::Ordering { return .equal; } "
+                "fn need<T: ops::Order>() {} fn need_i32<T: ops::Eq<i32>>() {} ")
+        # Only the explicit specialization needs the head. Both apply to Box<i32>.
+        self.accept(head + "fn main() { need<Box<u32>>(); need<Box<i32>>(); need_i32<Box<i32>>(); }")
+        self.reject(head + "fn main() { need_i32<Box<u32>>(); }", "E0414")
+        self.native(head + "fn main(): i32 { let a = Box<i32> { v: 7 }; let b = 7; "
+                    "if (a != a || a == b) { return 1; } return 42; }", 42)
+        # Swap the conditions. The default now needs the head and the explicit one does not.
+        reverse = head.replace("ops::Order, ops::Eq {", "ops::Order, ops::Eq<i32> {").replace(
+            "impl ops::Eq<i32>;", "impl ops::Eq;")
+        self.accept(reverse + "fn main() { need_i32<Box<u32>>(); need<Box<i32>>(); }")
+        self.reject(reverse + "fn main() { need<Box<u32>>(); }", "E0414")
+
+    def test_user_conditional_specialization_skips_std_snapshot(self):
+        root = Path(tempfile.mkdtemp(dir=RUN, prefix="user_conditional_eq_"))
+        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
+               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        head = ("module main; import std::ops; pub struct Local { pub n: i32; } "
+                "fn need<T: ops::Eq<Local>>() {} ")
+        extension = ("ops::Reverse<T: ops::Eq> impl ops::Eq<Local>; "
+                     "pub fn ops::Reverse.ops::Eq<Local>.eq(self: &Self, other: &Local): bool "
+                     "{ return true; } ")
+        call = "fn main() { need<ops::Reverse<i32>>(); }"
+        for hit, source_text in [(0, head + extension + call), (1, head + "fn main() {}")]:
+            source = self.fixture(source_text)
+            timings = source.parent / "timings.json"
+            result = self.invoke("check", source, "--timings", timings, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            counters = json.loads(timings.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(counters["std_snapshot_hit"], hit, counters)
+        self.reject(head + call, "E0414", env=env)
+
+    def test_default_equality_head_after_snapshot(self):
+        root = Path(tempfile.mkdtemp(dir=RUN, prefix="conditional_eq_"))
+        env = {"CLYNX_STD_CACHE": str(root / "std"), "CLYNX_STD_SNAPSHOT": "on",
+               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
+        head = ("module main; import std::ops; struct P impl ops::Eq<i32> { n: i32; } "
+                "fn P.eq(self: &Self, o: &i32): bool { return true; } "
+                "fn need<T: ops::Eq>() {} fn main() { ")
+        for hit in (0, 1):
+            source = self.fixture(head + "need<ops::Reverse<i32>>(); }")
+            timings = source.parent / "timings.json"
+            result = self.invoke("check", source, "--timings", timings, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            counters = json.loads(timings.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(counters["std_snapshot_hit"], hit, counters)
+        for mode in ("on", "off"):
+            with self.subTest(snapshot=mode):
+                self.reject(head + "need<ops::Reverse<P>>(); }", "E0414",
+                            env={**env, "CLYNX_STD_SNAPSHOT": mode})
+
     def test_operator_generic_bounds_rejected(self):
         # D735: floats never Order (NaN, spec 11) and have no `%`; bool only Eq; Neg = signed.
         cases = {
@@ -15894,6 +15973,49 @@ fn main(): i32 {
         result = self.invoke("build", source, "-o", output, "--format", "json")
         self.assertEqual(result.returncode, 0, self.envelope(result))
         self.assertNotEqual(fingerprint(), eq)
+
+    def test_conditional_operand_interface_hash(self):
+        api = ("module api; import std::ops; pub struct Box<T> { pub v: T; } "
+               "Box<T: ops::Eq<OPERAND>> impl ops::Eq; "
+               "pub fn Box.eq(self: &Self, other: &Self): bool { return true; }")
+        source = self.module_fixture({
+            "main.cx": ("module main; import api; import std::ops; fn need<T: ops::Eq>() {} "
+                        "fn main() { need<api::Box<i32>>(); }"),
+            "api.cx": api.replace("OPERAND", "i32"),
+            "probe.cx": "module probe; import api; fn main() {}",
+        })
+        suffix = ".exe" if os.name == "nt" else ""
+        output = source.parent / ("caller" + suffix)
+        probe = source.parent / ("probe" + suffix)
+
+        def fingerprint():
+            # The unchanged caller is deliberately invalid after the edit. Build
+            # an unconstrained importer to observe that producer's new fingerprint.
+            result = self.invoke("build", source.parent / "probe.cx", "-o", probe, "--format", "json")
+            self.assertEqual(result.returncode, 0, self.envelope(result))
+            for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json"):
+                data = json.loads(path.read_text())
+                if data["output"] == str(probe):
+                    return next(m["public_interface_fingerprint"] for m in data["modules"]
+                                if m["name"] == "api")
+            self.fail("missing conditional interface")
+
+        fingerprints = []
+        for operand in ("i32", "u32", "i32"):
+            (source.parent / "api.cx").write_text(api.replace("OPERAND", operand))
+            warm = self.invoke("build", source, "-o", output, "--format", "json")
+            cold = self.invoke("build", source, "-o", source.parent / ("clean" + suffix),
+                               "--no-incremental", "--format", "json")
+            for result in (warm, cold):
+                report = self.envelope(result)
+                self.assertEqual(result.returncode, int(operand == "u32"), report)
+                self.assertEqual([d["code"] for d in report["diagnostics"]],
+                                 ["E0414"] if operand == "u32" else [], report)
+            if operand == "u32":
+                self.assertEqual(self.envelope(warm)["diagnostics"], self.envelope(cold)["diagnostics"])
+            fingerprints.append(fingerprint())
+        self.assertNotEqual(fingerprints[0], fingerprints[1])
+        self.assertEqual(fingerprints[0], fingerprints[2])
 
     def test_projection_inline(self):
         # D787: a call of a projection (one `return E;` reading fields / view lengths / data

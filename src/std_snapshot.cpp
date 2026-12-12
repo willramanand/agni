@@ -5006,7 +5006,6 @@ struct ProgramTablesBlob {
     std::map<std::string, StorageLayout> nominal_layouts;
     std::map<std::string, uint64_t> nominal_depths;
     std::vector<RawProgramEntry> conformances;
-    std::vector<RawProgramEntry> conformance_conditions;
     std::vector<RawProgramEntry> associated_types;
     std::vector<RawProgramEntry> associated_consts;
     std::vector<RawProgramEntry> conformance_methods;
@@ -5075,7 +5074,6 @@ std::string encode_program_tables(const ProgramTablesBlob& pt) {
         w.varu(d);
     }
     write_raw_entries(w, pt.conformances);
-    write_raw_entries(w, pt.conformance_conditions);
     write_raw_entries(w, pt.associated_types);
     write_raw_entries(w, pt.associated_consts);
     write_raw_entries(w, pt.conformance_methods);
@@ -5127,8 +5125,8 @@ bool decode_program_tables(std::string_view bytes, ProgramTablesBlob& pt) {
             pt.nominal_depths.emplace(std::move(k), d);
         }
     }
-    if (!read_raw_entries(r, pt.conformances) || !read_raw_entries(r, pt.conformance_conditions) ||
-        !read_raw_entries(r, pt.associated_types) || !read_raw_entries(r, pt.associated_consts) ||
+    if (!read_raw_entries(r, pt.conformances) || !read_raw_entries(r, pt.associated_types) ||
+        !read_raw_entries(r, pt.associated_consts) ||
         !read_raw_entries(r, pt.conformance_methods) ||
         !read_raw_entries(r, pt.conformance_homes) ||
         !read_raw_entries(r, pt.struct_interface_methods) ||
@@ -5820,41 +5818,51 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
         AstReader ar{br, nullptr, &live_by_mod, &program};
         const auto iface = resolve_iface(ar.read_iface_ref()).second;
         const std::string target = br.str();
+        const size_t head_count = br.count(max_vec_items, 2);
         if (br.failed || !iface) {
             return abort_all();
         }
-        program.conformances.emplace(iface, target);
-    }
-    for (const auto& entry : pt.conformance_conditions) {
-        if (!all_reqs_live(entry.req_modules, live_by_mod)) {
-            continue;
-        }
-        BinReader br(entry.payload.data(), entry.payload.size());
-        if (!br.read_string_table()) {
-            return abort_all();
-        }
-        AstReader ar{br, nullptr, &live_by_mod, &program};
-        const auto iface = resolve_iface(ar.read_iface_ref()).second;
-        const std::string target = br.str();
-        const size_t pn = br.count(max_vec_items, 1);
-        if (br.failed || !iface) {
-            return abort_all();
-        }
-        std::vector<std::vector<const Interface*>> conds(pn);
-        for (size_t i = 0; i < pn; ++i) {
-            const size_t bn = br.count(max_vec_items, 1);
-            if (br.failed) {
+        Program::ConformanceHeads heads;
+        for (size_t h = 0; h < head_count; ++h) {
+            const auto specialization = br.str();
+            const size_t pn = br.count(max_vec_items, 1);
+            if (br.failed || !pn || heads.contains(specialization)) {
                 return abort_all();
             }
-            conds[i].resize(bn);
-            for (size_t j = 0; j < bn; ++j) {
-                conds[i][j] = resolve_iface(ar.read_iface_ref()).second;
-                if (br.failed || !conds[i][j]) {
+            auto& conditions = heads[specialization];
+            conditions.resize(pn);
+            for (auto& bounds : conditions) {
+                const size_t bn = br.count(max_vec_items, 2);
+                if (br.failed) {
                     return abort_all();
+                }
+                bounds.resize(bn);
+                for (auto& [bound, arguments] : bounds) {
+                    bound = resolve_iface(ar.read_iface_ref()).second;
+                    const size_t n = br.count(max_vec_items, 4);
+                    if (br.failed || !bound || n > bound->generics.size()) {
+                        return abort_all();
+                    }
+                    arguments.resize(n);
+                    for (auto& argument : arguments) {
+                        ar.read_type(argument, false);
+                        if (br.failed) {
+                            return abort_all();
+                        }
+                    }
                 }
             }
         }
-        program.conformance_conditions.emplace(std::pair{iface, target}, std::move(conds));
+        if (br.remaining() != 0) {
+            return abort_all();
+        }
+        program.conformances.emplace(iface, target);
+        if (!heads.empty()) {
+            program.conformance_conditions[{iface, target}].merge(heads);
+            if (!heads.empty()) {
+                return abort_all();
+            }
+        }
     }
     for (const auto& entry : pt.associated_types) {
         if (!all_reqs_live(entry.req_modules, live_by_mod)) {
@@ -6640,8 +6648,57 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             AstWriter aw{bw, ptrs, true, &deps};
             aw.write_iface_ref(iface);
             bw.str(target);
+            // Keep a conformance and its head in one entry. A partial hydration
+            // must never restore a conditional implementation without its bounds.
+            const auto heads = program.conformance_conditions.find({iface, target});
+            std::vector<const Program::ConformanceHeads::value_type*> local_heads;
+            if (heads != program.conformance_conditions.end()) {
+                for (const auto& head : heads->second) {
+                    const auto owner = std_homes_exact.find({iface, target, head.first});
+                    if (owner == std_homes_exact.end()) {
+                        // Coherence permits a user module to add a specialization
+                        // for its own operand even when target and interface ship.
+                        const auto registered =
+                            program.conformance_homes.find({iface, target, head.first});
+                        if (registered != program.conformance_homes.end() &&
+                            std::ranges::any_of(program.units, [&](const auto& unit) {
+                                return !unit->shipped_std && &unit->module == registered->second;
+                            })) {
+                            continue;
+                        }
+                        return std::nullopt;
+                    }
+                    if (owner->second == home_mod) {
+                        local_heads.push_back(&head);
+                    }
+                }
+                if (home_mod.empty() && local_heads.empty()) {
+                    // A direct nominal fallback must not invent an unconditional
+                    // implementation when the only head belongs to the user.
+                    continue;
+                }
+            }
+            bw.varu(local_heads.size());
+            for (const auto* head : local_heads) {
+                bw.str(head->first);
+                bw.varu(head->second.size());
+                for (const auto& bounds : head->second) {
+                    bw.varu(bounds.size());
+                    for (const auto& [bound, arguments] : bounds) {
+                        aw.write_iface_ref(bound);
+                        bw.varu(arguments.size());
+                        for (const auto& argument : arguments) {
+                            if (!collect_type_std_modules(argument, program, ptrs, pure_nominals,
+                                                          instance_deps, deps)) {
+                                return std::nullopt;
+                            }
+                            aw.write_type(argument);
+                        }
+                    }
+                }
+            }
             if (!aw.ok || bw.failed) {
-                continue;
+                return std::nullopt;
             }
             std::string k = iit->second.module_name + "#" + std::to_string(iit->second.iface_idx) +
                             "|" + target;
@@ -6652,67 +6709,6 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             if (!has_args && std_async_ops.contains(base_target)) {
                 op_tables_written.insert(base_target + "|" + iface->name);
             }
-        }
-    }
-
-    for (const auto& [key, conds] : program.conformance_conditions) {
-        const auto& [iface, target] = key;
-        const auto iit = ptrs.iface_to_ref.find(iface);
-        if (iit == ptrs.iface_to_ref.end()) {
-            continue;
-        }
-        std::string base_target, args_text;
-        const bool has_args = split_target_args(target, base_target, args_text);
-        const auto homes = lookup_conformance_homes(iface, base_target, args_text, has_args, false);
-        if (homes.empty()) {
-            continue;
-        }
-        std::set<std::string> base_deps{iit->second.module_name};
-        if (!collect_target_key_std_modules(base_target, ptrs, pure_nominals, instance_deps,
-                                            base_deps) ||
-            !collect_args_text_std_modules(args_text, ptrs, pure_nominals, instance_deps,
-                                           base_deps)) {
-            continue;
-        }
-        bool ok = true;
-        for (const auto& vec : conds) {
-            for (const Interface* ci : vec) {
-                const auto cit = ptrs.iface_to_ref.find(ci);
-                if (cit == ptrs.iface_to_ref.end()) {
-                    ok = false;
-                    break;
-                }
-                base_deps.insert(cit->second.module_name);
-            }
-        }
-        if (!ok) {
-            continue;
-        }
-        for (const auto& home_mod : homes) {
-            std::set<std::string> deps = base_deps;
-            if (!home_mod.empty()) {
-                deps.insert(home_mod);
-            }
-            BinWriter bw;
-            AstWriter aw{bw, ptrs, true, &deps};
-            aw.write_iface_ref(iface);
-            bw.str(target);
-            bw.varu(conds.size());
-            for (const auto& vec : conds) {
-                bw.varu(vec.size());
-                for (const Interface* ci : vec) {
-                    aw.write_iface_ref(ci);
-                }
-            }
-            if (!aw.ok || bw.failed) {
-                continue;
-            }
-            std::string k = iit->second.module_name + "#" + std::to_string(iit->second.iface_idx) +
-                            "|" + target;
-            if (!home_mod.empty()) {
-                k += "|@" + home_mod;
-            }
-            pt.conformance_conditions.push_back({k, to_sorted_vec(deps), bw.finish_with_strings()});
         }
     }
 
@@ -7162,8 +7158,6 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
                     pt.nominal_depths.try_emplace(k, d);
                 }
                 merge_raw_entries(pt.conformances, ept.conformances, valid_mods);
-                merge_raw_entries(pt.conformance_conditions, ept.conformance_conditions,
-                                  valid_mods);
                 merge_raw_entries(pt.associated_types, ept.associated_types, valid_mods);
                 merge_raw_entries(pt.associated_consts, ept.associated_consts, valid_mods);
                 merge_raw_entries(pt.conformance_methods, ept.conformance_methods, valid_mods);

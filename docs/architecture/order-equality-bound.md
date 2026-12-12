@@ -25,6 +25,19 @@ only when its head supplies the same interface and operand as each
 added method bound. For example, a condition on `Order` supplies the
 default `Eq` but cannot cover a method requiring `Eq<i32>`.
 
+The conditional head retains the operand types of every bound. A
+condition on `Eq` tests same-type equality even if the head does not
+also mention `Order`. A condition on `Eq<i32>` tests equality against
+`i32`. Snapshot version 13 stores the conformance and its conditions
+in one entry so partial loading cannot drop a condition while keeping
+its conformance. Each specialization has its own head. If a template
+implements `Eq` unconditionally and `Eq<i32>` conditionally, failing
+the latter condition does not remove the former implementation.
+The public interface fingerprint records both written and resolved
+operands so an edit to a bound invalidates callers. A user module can
+add a specialization for its own operand to a shipped type. That
+specialization stays out of the shared standard library snapshot.
+
 Exercise scalar and record instances, explicit and imported bounds,
 forwarding to equality helpers and conditional conformances. Check
 that missing or unrelated equality, user lookalikes and floats cannot

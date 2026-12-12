@@ -43,7 +43,8 @@ inline constexpr char std_snapshot_magic[8] = {'C', 'X', 'M', 'D', '0', '1', '\0
 // 10: separate result-free requirements on associated types
 // 11: shared-only borrow requirements on generic function parameters
 // 12: inferred value requirements with their originating field locations
-inline constexpr uint32_t std_snapshot_version = 12;
+// 13: resolved conditional bounds and operands stored with each conformance
+inline constexpr uint32_t std_snapshot_version = 13;
 inline constexpr size_t std_snapshot_header_bytes = 48; // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t std_snapshot_max_bytes = size_t{64} << 20; // 64 MiB
 inline constexpr size_t std_snapshot_max_units = 4096;

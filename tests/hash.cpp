@@ -3537,6 +3537,7 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     require(!ec && fs::is_directory(std_root), "std-snapshot-async: no stdlib directory");
     const fs::path main_file = scratch / "main.cx";
     const std::string main_text = "module main;\nimport std::task;\nimport std::net::async_tcp;\n"
+                                  "import std::ops;\n"
                                   "fn literal_lengths(): usize { return \"a\".byte_len() + "
                                   "c\"ab\".len() + w\"abc\".len(); }\n"
                                   "async fn twice(x: i32): i32 { return x * 2; }\n"
@@ -3607,6 +3608,50 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     Program prog = load(nullptr);
     check_all(prog);
     const Digest ctx = std_snapshot_context_digest("test-std-async-ctx-v1", std_root);
+    {
+        // Give Reverse<T: Eq> two different conditional specializations for this round
+        // trip only. Inspect the hydrated table before checking can rebuild it.
+        auto reverse_eq = [](Program& p) -> Program::ConformanceHeads& {
+            for (auto& [key, heads] : p.conformance_conditions) {
+                if (key.second == "std.ops.Reverse" && key.first->name == "Eq") {
+                    for (const auto& [_, conditions] : heads) {
+                        require(conditions.size() == 1 && conditions[0].size() == 1 &&
+                                    conditions[0][0].iface == key.first,
+                                "std-snapshot: missing Reverse equality bound");
+                    }
+                    return heads;
+                }
+            }
+            throw std::runtime_error("std-snapshot: missing Reverse conformance");
+        };
+        auto& heads = reverse_eq(prog);
+        require(heads.size() == 1, "std-snapshot: expected one Reverse head");
+        const auto original = heads.begin()->first;
+        const auto* eq = prog.lang_interface(LangItem::Eq);
+        const auto* owner = prog.conformance_homes.at({eq, "std.ops.Reverse", original});
+        const auto extra = std::tuple{eq, std::string("std.ops.Reverse"), std::string("i32,")};
+        auto& arguments = heads.at(original)[0][0].arguments;
+        require(arguments.empty(), "std-snapshot: expected default Eq operand");
+        const auto& context = prog.lang_struct(LangItem::Context)->type;
+        arguments.push_back(context);
+        heads["i32,"] = {{{eq, {Type{"i32"}}}}};
+        prog.conformance_homes.emplace(extra, owner);
+        const auto typed = serialize_std_snapshot(secret, ctx, prog, std_root);
+        prog.conformance_homes.erase(extra);
+        heads.erase("i32,");
+        arguments.clear();
+        require(typed.has_value(), "std-snapshot: typed head refused");
+        const auto decoded = parse_std_snapshot(secret, ctx, *typed);
+        require(decoded.has_value(), "std-snapshot: typed head failed to parse");
+        auto restored = load(&*decoded);
+        require(hydrate_std_snapshot_program(restored, *decoded) > 0,
+                "std-snapshot: typed head failed to hydrate");
+        const auto& loaded = reverse_eq(restored);
+        require(loaded.size() == 2 &&
+                    loaded.at(original)[0][0].arguments == std::vector<Type>{context} &&
+                    loaded.at("i32,")[0][0].arguments == std::vector<Type>{Type{"i32"}},
+                "std-snapshot: specialization lost its equality operand");
+    }
     const auto bytes = serialize_std_snapshot(secret, ctx, prog, std_root);
     // Before G5.0 any std unit with an async fn refused the whole snapshot.
     require(bytes.has_value(), "std-snapshot-async: std with async fns refused std.cxmod");
@@ -3916,9 +3961,9 @@ int std_snapshot_async_tests(const fs::path& scratch) {
     }
 
     // 4. Reject older formats even with a valid MAC.
-    for (const uint32_t v : {3U, 5U, 6U, 10U, 11U}) {
-        require(std_snapshot_version >= 12,
-                "std-snapshot-async: version not bumped for value requirements");
+    for (const uint32_t v : {3U, 5U, 6U, 10U, 11U, 12U}) {
+        require(std_snapshot_version >= 13,
+                "std-snapshot-async: version not bumped for conditional operands");
         std::string old = *bytes;
         for (size_t i = 0; i < 4; ++i) {
             old[8 + i] = static_cast<char>((v >> (8 * i)) & 0xFFu);

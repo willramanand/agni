@@ -3079,8 +3079,15 @@ struct Program {
     std::set<std::pair<const Interface*, std::string>> conformances;
     // R5c.1 slice 3 (D-C294): a conditional conformance's per-parameter bounds (index = the
     // template's parameter); an instance conforms only when each arg meets them.
-    std::map<std::pair<const Interface*, std::string>, std::vector<std::vector<const Interface*>>>
-        conformance_conditions;
+    struct ConformanceBound {
+        const Interface* iface = nullptr;
+        std::vector<Type> arguments;
+    };
+    using ConformanceConditions = std::vector<std::vector<ConformanceBound>>;
+    // Key the head by the same interface argument text as conformance_methods. A
+    // conditional Eq<i32> must neither restrict nor relax the default Eq<Self>.
+    using ConformanceHeads = std::map<std::string, ConformanceConditions>;
+    std::map<std::pair<const Interface*, std::string>, ConformanceHeads> conformance_conditions;
     // The conformance / associated-type keys units[0]'s impls added: a root recheck takes
     // them back first (forget_root_checking), as it does the root impls' methods.
     std::set<std::pair<const Interface*, std::string>> root_conformances, root_associated_types;

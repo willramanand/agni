@@ -4593,7 +4593,8 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
 // Whether `type` satisfies interface bound `interface`: a checked impl, or (for a type parameter
 // in scope) a bound of its own naming the same interface. The one place a bound is matched
 // (supertraits extend it here).
-bool satisfies_interface(const Program& program, const Type& type, const Interface* interface) {
+bool satisfies_interface(const Program& program, const Type& type, const Interface* interface,
+                         const std::string* specialization = nullptr) {
     if (builtin_operator_conformance(program, type, interface)) {
         return true;
     }
@@ -4621,8 +4622,25 @@ bool satisfies_interface(const Program& program, const Type& type, const Interfa
     }
     // R5c.1 slice 3 (D-C294): a conditional conformance holds for the instances whose args
     // meet its head's bounds.
-    const auto conditions = program.conformance_conditions.find({interface, key});
-    if (conditions == program.conformance_conditions.end()) {
+    const auto heads = program.conformance_conditions.find({interface, key});
+    if (heads == program.conformance_conditions.end()) {
+        return true;
+    }
+    // A query without an operand asks whether any specialization applies. Bound
+    // matching and operator dispatch select a single specialization explicitly.
+    if (!specialization && !interface->generics.empty()) {
+        for (auto it = program.conformance_homes.lower_bound({interface, key, ""});
+             it != program.conformance_homes.end() && std::get<0>(it->first) == interface &&
+             std::get<1>(it->first) == key;
+             ++it) {
+            if (satisfies_interface(program, type, interface, &std::get<2>(it->first))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    const auto conditions = heads->second.find(specialization ? *specialization : "");
+    if (conditions == heads->second.end()) {
         return true;
     }
     const std::vector<Type>* args = nullptr;
@@ -4643,14 +4661,8 @@ bool satisfies_interface(const Program& program, const Type& type, const Interfa
         return false;
     }
     for (size_t i = 0; i < conditions->second.size(); ++i) {
-        const auto& bounds = conditions->second[i];
-        for (const auto* bound : bounds) {
-            // A conditional Order head requires equality with the argument itself.
-            const bool self_eq =
-                program.is_lang_item(LangItem::Eq, bound) &&
-                std::ranges::find(bounds, program.lang_interface(LangItem::Order)) != bounds.end();
-            if (i >= args->size() || !(self_eq ? satisfies_bound(program, (*args)[i], bound, {})
-                                               : satisfies_interface(program, (*args)[i], bound))) {
+        for (const auto& [bound, written] : conditions->second[i]) {
+            if (i >= args->size() || !satisfies_bound(program, (*args)[i], bound, written)) {
                 return false;
             }
         }
@@ -4683,17 +4695,18 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
         return true; // otherwise a statement conformance (`f32 impl ops::Mul<V>;`) may claim it
     }
     const auto exact = [&] {
+        const auto operand = bound_arguments_text(*interface, written, type);
         return program.conformance_homes.contains(
-            {interface, conformance_key(program, type),
-             bound_arguments_text(*interface, written, type)});
+                   {interface, conformance_key(program, type), operand}) &&
+               satisfies_interface(program, type, interface, &operand);
     };
     // A generic instance's conformance is keyed by its template (args may name its params).
     // Both Eq<Self> and Eq<Other<T>> need the concrete right operand of this instance.
     const auto template_bound = [&](const auto& instance) {
-        if (!satisfies_interface(program, type, interface)) {
-            return false;
+        if (!program.is_lang_item(LangItem::Eq, interface)) {
+            return satisfies_interface(program, type, interface);
         }
-        if (!program.is_lang_item(LangItem::Eq, interface) || exact()) {
+        if (exact()) {
             return true;
         }
         const Type& required = written.empty() ? type : written.front();
@@ -4703,7 +4716,8 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
              std::get<1>(it->first) == key;
              ++it) {
             const auto* method = it->second.first;
-            if (!method || method->parameters.size() != 2) {
+            if (!method || method->parameters.size() != 2 ||
+                !satisfies_interface(program, type, interface, &std::get<2>(it->first))) {
                 continue;
             }
             const Type& rhs = method->parameters[1].type;
@@ -19221,18 +19235,24 @@ class Checker {
         } else if (scalar_left) {
             candidates = statement_operator_methods(*left, interface, method, e->args[0], e->span);
         } else if (interface) {
+            const bool conditional = program.conformance_conditions.contains({interface, key});
+            bool excluded = false;
             for (auto it = program.conformance_methods.lower_bound({interface, key, "", ""});
                  it != program.conformance_methods.end() && std::get<0>(it->first) == interface &&
                  std::get<1>(it->first) == key;
                  ++it) {
                 if (std::get<3>(it->first) == method) {
+                    if (conditional &&
+                        !satisfies_interface(program, *left, interface, &std::get<2>(it->first))) {
+                        excluded = true;
+                        continue;
+                    }
                     candidates.push_back(it->second.first);
                 }
             }
             // R5c.1 slice 3 (D-C294): a conditional conformance answers only the instances
             // meeting its head.
-            if (!candidates.empty() && program.conformance_conditions.contains({interface, key}) &&
-                !satisfies_interface(program, *left, interface)) {
+            if (excluded && candidates.empty()) {
                 std::string message = "operator '";
                 message += op;
                 message += "' needs ";
@@ -19272,7 +19292,12 @@ class Checker {
                                   e->args[1]->literal == Expr::Literal::Number;
             for (auto* f : candidates) {
                 const Type& param = f->parameters[1].type;
-                const Type& want = param.reference() ? *param.element : param;
+                Type want = param.reference() ? *param.element : param;
+                if (role == LangItem::Eq && type_mentions_parameter(want)) {
+                    if (const auto* args = instance_parts(*left).second) {
+                        want = substitute_type_params(program, f->generics, *args, want);
+                    }
+                }
                 const bool fits = right      ? *right == want
                                   : floating ? want.floating()
                                   : integral ? want.integer()
@@ -30417,7 +30442,8 @@ class Phases {
                     &unit == program.units[0].get()) {
                     program.root_conformances.emplace(interface, key);
                 }
-                register_conditions_for(unit, impl.statement_generics, interface, key);
+                register_conditions_for(unit, impl.statement_generics, interface, key,
+                                        arguments_text);
                 std::optional<TypeParameters> stmt_scope;
                 if (!impl.statement_generics.empty()) {
                     stmt_scope.emplace(program, impl.statement_generics);
@@ -30548,14 +30574,14 @@ class Phases {
     // R5c.1 slice 3 (D-C294): resolve a conditional conformance's head bounds and record them
     // per template parameter; interface bounds only (a marker / closure condition is E0901).
     void register_conditions_for(Unit& unit, std::vector<GenericParam>& statement_generics,
-                                 const Interface* interface, const std::string& key) {
+                                 const Interface* interface, const std::string& key,
+                                 const std::string& arguments) {
         const std::pair<const Interface*, std::string> slot{interface, key};
         if (statement_generics.empty()) {
-            program.conformance_conditions.erase(slot);
             return;
         }
         resolve_bounds(unit, statement_generics);
-        std::vector<std::vector<const Interface*>> conditions;
+        Program::ConformanceConditions conditions;
         conditions.reserve(statement_generics.size());
         for (const auto& p : statement_generics) {
             if (p.copy_bound || p.plain_bound || p.share_bound || p.transfer_bound ||
@@ -30566,18 +30592,14 @@ class Phases {
                                   "closure bounds are not implemented here",
                                   p.span);
             }
-            std::vector<const Interface*> bounds;
+            std::vector<Program::ConformanceBound> bounds;
             bounds.reserve(p.interfaces.size());
-            for (const auto& [_, b] : p.interfaces) {
-                bounds.push_back(b);
+            for (size_t j = 0; j < p.interfaces.size(); ++j) {
+                bounds.push_back({p.interfaces[j].second, p.interface_args[j]});
             }
             conditions.push_back(std::move(bounds));
         }
-        program.conformance_conditions[slot] = std::move(conditions);
-    }
-    void register_conditions(Unit& unit, ConformanceDecl& decl, const Interface* interface,
-                             const std::string& key) {
-        register_conditions_for(unit, decl.statement_generics, interface, key);
+        program.conformance_conditions[slot][arguments] = std::move(conditions);
     }
     // R5c.1 slice 2 review: a bounded member `fn Owner<T: B>.m` answers only instances meeting
     // its bounds, but a conformance's method serves every instance of the owner and a bound
@@ -30893,11 +30915,12 @@ class Phases {
                     &unit == program.units[0].get()) {
                     program.root_conformances.emplace(resolved.interface, key);
                 }
-                register_conditions(unit, decl, resolved.interface, key);
                 std::string arguments;
                 for (const auto& a : resolved.instance_arguments) {
                     arguments += display_type(a) + ',';
                 }
+                register_conditions_for(unit, decl.statement_generics, resolved.interface, key,
+                                        arguments);
                 Conformance c{resolved.owner, &target, {}, resolved.interface, resolved.arguments};
                 list.push_back({&decl, std::move(resolved), std::move(c), key, arguments});
             });
@@ -34912,14 +34935,35 @@ std::string interface_text(const Module& module) {
         written(out, c.interface_type);
         out += " for ";
         written(out, c.target);
-        // H4.1b: a conditional marker head's bounds decide which instances opt in.
-        for (const auto& p : c.statement_generics) {
+        // H4.1b: a conditional head decides which instances opt in. Foreign
+        // statements resolve a copy of their parameters on the statement record.
+        const auto& head =
+            c.statement_record && *c.statement_record < module.statement_records.size()
+                ? module.statement_records[*c.statement_record].statement_generics
+                : c.statement_generics;
+        for (const auto& p : head) {
             out.push_back(' ');
             out += p.name;
             out.push_back(':');
-            for (const auto& b : p.bounds) {
-                out += b;
+            for (size_t i = 0; i < p.bounds.size(); ++i) {
+                out += p.bounds[i];
+                if (i < p.bound_args.size() && p.bound_args[i]) {
+                    out.push_back('<');
+                    for (const auto& argument : *p.bound_args[i]) {
+                        written(out, argument.type);
+                        out.push_back(',');
+                    }
+                    out.push_back('>');
+                }
                 out.push_back('+');
+            }
+            // Include the canonical operand as well. A private alias can change
+            // its target while the exported head keeps its original spelling.
+            for (const auto& arguments : p.interface_args) {
+                for (const auto& argument : arguments) {
+                    out.push_back('=');
+                    written(out, argument);
+                }
             }
         }
         if (c.statement) {
