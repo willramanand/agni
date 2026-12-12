@@ -46,7 +46,15 @@ matching host and the host C toolchain. A cross-target object can be
 emitted without being runnable on this machine. Check the compiler
 target's `native_execution` and the selected `sanitizers` separately.
 A tool dependency in `requires` can be missing from an installation.
-For example, generating C bindings requires libclang.
+For example, generating C bindings requires libclang. The inventory checks
+simple headers with the default C calling convention on every target.
+Other [calling conventions](../manual/17-c-interop.md#other-calling-conventions-extern-abi-fn)
+have their own limits. For instance, `sysv64` and `win64` require x86-64.
+
+The `parallel_codegen` entry covers LLVM object emission on every
+profile. The test compares two modules compiled with `-j 1` and `-j 2`
+using fresh caches. The `native_linking` entry covers executable output
+on matching Windows x64 and Linux x64 hosts.
 
 ## Editing the inventory
 
@@ -60,6 +68,8 @@ For example, generating C bindings requires libclang.
    a unique example from the manual, including any grouped files.
    A repository path selects a source file. Names beginning with `@`
    invoke dedicated probes in [test_features.py](../../tests/test_features.py).
+   Register each command's positive probe, negative probe and exact code
+   together in [the generator](../../scripts/gen_features.py).
    A limited feature needs at least one rejection with a description.
 3. Associate diagnostics with the relevant rows. Every active compiler
    error code must appear in the inventory. A negative control must
@@ -76,6 +86,6 @@ For example, generating C bindings requires libclang.
    The test checks the generated files and both reports, type-checks
    the selected sources, and exercises tool commands, native execution,
    incremental reuse and cross-target object generation. The manual
-   suite separately checks run results. Without libclang, the binding
-   probe checks the command and an existing binding. The full binding
-   test requires libclang.
+   suite separately checks run results. Without libclang, the test checks
+   command help and an existing binding. It reports both generation
+   probes as skipped and leaves them out of the pass count.

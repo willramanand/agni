@@ -43,8 +43,9 @@ There is no compiler diagnostic for an old reader. Its JSON decoder can
 reject the new object or silently make the wrong decision. Refresh cached
 reports, or key them by schema, toolchain and target. Test both commands
 on the host and with `--target linux-arm64`. Verify that the reader accepts
-host `parallel_codegen`, identifies `generators` as experimental and
-rejects `optional_match`. Keep fixtures for old schemas if you still
+`parallel_codegen` on both profiles and restricts `native_linking` to
+a matching host. Check that it identifies `generators` as experimental
+and rejects `optional_match`. Keep fixtures for old schemas if you still
 support their tools.
 
 ## L0.4 — Remove frontend selection

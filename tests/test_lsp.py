@@ -21,9 +21,7 @@ from ctest_shard import load_tests  # noqa: F401  (CRUX_TEST_SHARD=i/n, gate-spe
 from host_timing import SCALE, Stopwatch
 from work_dir import work_dir
 
-TOOL=Path(sys.argv[1]).resolve()
-WORK=work_dir(sys.argv[2])
-sys.argv[1:]=sys.argv[3:]
+TOOL=WORK=None
 TIMEOUT=30*SCALE # hang guard; shared-host load scales it (host_timing.py)
 
 def bound(name):
@@ -54,9 +52,9 @@ def frame(message):
     return b'Content-Length: %d\r\n\r\n'%len(body)+body
 
 class Client:
-    def __init__(self,cwd,env=None):
+    def __init__(self,cwd,env=None,*,tool=None):
         self.log=open(Path(cwd)/'server-stderr.txt','ab')
-        self.process=subprocess.Popen([str(TOOL),'lsp','--stdio'],stdin=subprocess.PIPE,
+        self.process=subprocess.Popen([str(tool or TOOL),'lsp','--stdio'],stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE,stderr=self.log,cwd=cwd,
                                       env=None if env is None else {**os.environ,**env})
         self.inbox=queue.Queue()
@@ -8562,4 +8560,7 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
 if __name__=='__main__':
+    TOOL=Path(sys.argv[1]).resolve()
+    WORK=work_dir(sys.argv[2])
+    sys.argv[1:]=sys.argv[3:]
     unittest.main(verbosity=2)

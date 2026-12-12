@@ -12,6 +12,21 @@ STAGES = {"parser", "checker", "borrow", "snapshot", "lsp", "lowering", "formatt
 STATUSES = ("stable", "limited", "experimental", "unsupported", "planned", "removed")
 BEGIN = "<!-- BEGIN generated feature inventory -->"
 END = "<!-- END generated feature inventory -->"
+# Probes are test functions with fixed behavior. A table edit cannot turn a
+# successful CLI invocation into a rejection or reuse another feature's probe.
+CLI_PAIRS = {
+    "formatter": ("@formatter", "@bad_formatter", "E0004"),
+    "language_server": ("@lsp", "@bad_lsp", "E0202"),
+    "documentation": ("@doc", "@bad_doc", "E0702"),
+    "local_modules": ("@sources", "@missing_plan", "E0005"),
+    "target_conditions": ("@cross_check", "@bad_target", "E0901"),
+    "native_linking": ("@native", "@missing_symbol", "E9002"),
+    "parallel_codegen": ("@llvm_objects", "@bad_jobs", "E0005"),
+    "cross_compilation": ("@cross_object", "@cross_link", "E0901"),
+    "C_ABI_execution": ("@host_c", "@unsafe_host_c", "E0830"),
+    "binding_generation": ("@bind", "@binding_collision", "E0611"),
+    "packages": ("@project", "@bad_project", "PKG0002"),
+}
 
 
 def require(condition, message):
@@ -27,6 +42,13 @@ def repo_file(name):
 
 def names(key, row):
     return [key, *row.get("also", [])]
+
+
+def cli_contracts(key):
+    if key not in CLI_PAIRS:
+        return {}
+    positive, negative, code = CLI_PAIRS[key]
+    return {positive: None, negative: code}
 
 
 def validate(data):
@@ -46,6 +68,7 @@ def validate(data):
             repo_file(path)
     mapped = set()
     ids = set()
+    require(CLI_PAIRS.keys() <= data["feature"].keys(), "missing command evidence")
     for key, row in data["feature"].items():
         for name in names(key, row):
             require(re.fullmatch(r"[A-Za-z][A-Za-z_0-9]*", name) and name not in ids, f"invalid or repeated ID {name}")
@@ -71,6 +94,10 @@ def validate(data):
             code = case["code"]
             require(code in row["diagnostics"] and (code in codes or re.fullmatch(r"PKG\d{4}", code)),
                     f"{key}: unmapped rejection {code}")
+        cli = [(test, None) for test in row["evidence"] if test.startswith("@")]
+        cli += [(n["test"], n["code"]) for n in row["negative"] if n["test"].startswith("@")]
+        require(len(cli) == len(dict(cli)) and dict(cli) == cli_contracts(key),
+                f"{key}: missing or incompatible CLI evidence")
         if row["status"] == "limited":
             require(any(n.get("limit") for n in row["negative"]), f"{key}: missing checked limit")
     require(mapped == codes - reserved, f"diagnostic map mismatch {sorted(mapped ^ (codes - reserved))}")

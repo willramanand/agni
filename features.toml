@@ -88,10 +88,10 @@ status = "stable"
 targets = ["*"]
 stages = "project"
 owner = "src/format_main.cpp"
-diagnostics = ["E0003", "E0005", "E0004"]
+diagnostics = ["E0003", "E0005", "E0004", "FMT0003"]
 evidence = ["@formatter"]
 negative = [
-    { test = "types::chained", code = "E0004" },
+    { test = "@bad_formatter", code = "E0004" },
 ]
 
 [feature.language_server]
@@ -105,7 +105,7 @@ owner = "src/lsp/server.cpp"
 diagnostics = ["E0202"]
 evidence = ["@lsp"]
 negative = [
-    { test = "borrowing::conflict", code = "E0202" },
+    { test = "@bad_lsp", code = "E0202" },
 ]
 
 [feature.documentation]
@@ -116,10 +116,10 @@ status = "stable"
 targets = ["*"]
 stages = "driver"
 owner = "src/main.cpp"
-diagnostics = ["E0700", "E0702", "E0704", "E0705", "E0707", "E0103"]
+diagnostics = ["E0700", "E0702", "E0704", "E0705", "E0707"]
 evidence = ["@doc"]
 negative = [
-    { test = "structs::missing", code = "E0103" },
+    { test = "@bad_doc", code = "E0702" },
 ]
 
 [feature.local_modules]
@@ -133,9 +133,10 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 owner = "src/modules.cpp"
-diagnostics = ["E0100", "E0101", "E0110", "E0111", "E0112", "E0113", "E0114", "E0116"]
+diagnostics = ["E0005", "E0100", "E0101", "E0110", "E0111", "E0112", "E0113", "E0114", "E0116"]
 evidence = ["modules::app", "modules::grouped", "@sources"]
 negative = [
+    { test = "@missing_plan", code = "E0005" },
     { test = "modules::private_field", code = "E0111" },
     { test = "modules::mismatch", code = "E0112" },
 ]
@@ -149,9 +150,10 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 owner = "src/target.cpp"
-diagnostics = ["E0120", "E0121", "E0122", "E0123", "E0804"]
+diagnostics = ["E0120", "E0121", "E0122", "E0123", "E0804", "E0901"]
 evidence = ["targets::select", "targets::imports", "@cross_check"]
 negative = [
+    { test = "@bad_target", code = "E0901" },
     { test = "targets::overlap", code = "E0123" },
     { test = "targets::unknown_predicate", code = "E0120" },
     { test = "targets::unknown_value", code = "E0121" },
@@ -193,24 +195,37 @@ negative = [
 ]
 
 [feature.native_linking]
-title = "Native linking, parallel code generation and incremental builds"
-also = ["parallel_codegen", "inprocess_llvm", "module_incremental_cache",
-    "configurable_compiler_cache", "resource_tracing"]
+title = "Native executable linking, incremental builds and allocation traces"
+also = ["module_incremental_cache", "configurable_compiler_cache", "resource_tracing"]
 kind = "compiler"
 milestone = "M1"
 status = "stable"
 targets = ["windows-x64", "linux-x64"]
 stages = "driver"
 owner = "src/codegen/link.cpp"
-diagnostics = ["E9001", "E9002", "E0816", "E0102"]
+diagnostics = ["E9002", "E0816"]
 evidence = ["@native"]
 negative = [
-    { test = "tour::truthiness", code = "E0102" },
+    { test = "@missing_symbol", code = "E9002" },
+]
+
+[feature.parallel_codegen]
+title = "Parallel LLVM object generation"
+also = ["inprocess_llvm", "object_generation"]
+kind = "compiler"
+milestone = "M1"
+status = "stable"
+targets = ["*"]
+stages = "driver"
+owner = "src/codegen/pool.hpp"
+diagnostics = ["E0005", "E9001"]
+evidence = ["@llvm_objects"]
+negative = [
+    { test = "@bad_jobs", code = "E0005" },
 ]
 
 [feature.cross_compilation]
 title = "Cross-target object output"
-also = ["object_generation"]
 kind = "compiler"
 milestone = "M1"
 status = "limited"
@@ -542,22 +557,22 @@ owner = "src/lowering/c_abi.cpp"
 diagnostics = ["E0830"]
 evidence = ["@host_c"]
 negative = [
-    { test = "interop::needs_unsafe", code = "E0830" },
+    { test = "@unsafe_host_c", code = "E0830" },
 ]
 
 [feature.binding_generation]
-title = "C header binding generation with libclang"
+title = "C header bindings for the target's default C calling convention with libclang"
 requires = ["libclang"]
 kind = "tool"
 milestone = "M3"
 status = "stable"
-targets = ["windows-x64", "linux-x64"]
+targets = ["*"]
 stages = "project"
 owner = "src/bind_c/bind_c.cpp"
-diagnostics = ["E0606", "E0610", "E0609"]
+diagnostics = ["E0606", "E0610", "E0611"]
 evidence = ["@bind"]
 negative = [
-    { test = "interop::native_bool", code = "E0609" },
+    { test = "@binding_collision", code = "E0611" },
 ]
 
 [feature.raw_pointers]

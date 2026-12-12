@@ -32,7 +32,7 @@ in the prototype. The language as a whole still evolves.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Language | 100 | 22 | 1 | 1 | 0 | 0 |
 | Standard library | 7 | 0 | 0 | 0 | 0 | 0 |
-| Compiler | 9 | 2 | 0 | 0 | 0 | 0 |
+| Compiler | 10 | 1 | 0 | 0 | 0 | 0 |
 | Project tool | 4 | 0 | 0 | 0 | 0 | 0 |
 <!-- END generated feature inventory -->
 
