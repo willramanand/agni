@@ -25625,9 +25625,8 @@ fn main(): i32 { return run(C { n: 0 }) as i32 + 2; }'''
 
     def test_std_task_reactor(self):
         # R9 step 2 (docs/history.md#async 2.3): the OS reactor drives a parent leaf over
-        # two Sleep leaves (5 polls: 2 pending, 1 rearm, 1 spurious wake, 1 ready), a Sleep
-        # with no reactor blocks in place, dropping a pending Sleep deregisters (len 0), and the
-        # reactor's own waker ends a wait. The Linux backend (epoll / eventfd / timerfd) checks.
+        # two Sleep leaves. An unrelated wake can cause another pending poll. Check
+        # each pending-to-ready transition and the deadline instead of counting polls.
         program = '''module main;
 
 import std::io;
@@ -25635,29 +25634,33 @@ import std::task;
 import std::task::reactor::OsReactor;
 import std::task::timer;
 import std::time::Duration;
+import std::time::Instant;
 
-// Ready only after its child sleep finished twice; counts its polls.
+// Each sleep must first pend and then finish no earlier than its own deadline.
 struct Twice impl task::Operation {
     sleep: timer::Sleep;
+    start: Instant;
+    pending: bool;
     done: u32;
-    polls: u32;
 }
 type Twice.Output = u32;
 fn Twice.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {
-    self.polls += 1;
     match self.sleep.poll(cx) {
         .ready { value } => {
-            if (value != null) {
+            if (value != null || !self.pending || self.start.elapsed() < Duration.from_millis(10)) {
                 return task::Poll<u32>.ready { value: 100 };
             }
             self.done += 1;
             if (self.done == 2) {
-                return task::Poll<u32>.ready { value: self.polls };
+                return task::Poll<u32>.ready { value: self.done };
             }
+            self.pending = false;
+            self.start = Instant.now();
             self.sleep = timer::sleep(Duration.from_millis(10));
             return self.poll(cx);
         }
         .pending => {
+            self.pending = true;
             return task::Poll<u32>.pending;
         }
     }
@@ -25669,10 +25672,19 @@ fn run(): i32 fails io::Error {
         return ok(1);
     }
     var reactor = try OsReactor.new();
-    let polls = try reactor.block_on(Twice { sleep: timer::sleep(Duration.from_millis(10)), done: 0, polls: 0 });
-    if (reactor.len() != 0) {
+    // The first wait must service this independent timer. A busy poll loop
+    // could finish both sleeps, but would leave this registration live.
+    let due = try reactor.register_timer(Instant.now(), task::Waker.noop());
+    if (reactor.len() != 1) {
+        return ok(5);
+    }
+    let done = try reactor.block_on(Twice {
+        sleep: timer::sleep(Duration.from_millis(10)), start: Instant.now(), pending: false, done: 0
+    });
+    if (done != 2 || reactor.len() != 0) {
         return ok(2);
     }
+    discard move due;
     // Cancelling = dropping: a pending sleep's registration goes with it.
     {
         var sleep = timer::sleep(Duration.from_secs(60));
@@ -25688,8 +25700,7 @@ fn run(): i32 fails io::Error {
     // A wake from the reactor's waker ends a wait with nothing registered.
     reactor.waker().wake();
     try reactor.wait(null);
-    // polls: first poll (pending), wake -> ready + rearm pending, wake -> ready = 3.
-    return ok(39 + polls as i32);
+    return ok(0);
 }
 
 fn main(): i32 {
@@ -25702,7 +25713,7 @@ fn main(): i32 {
         },
     }
 }'''
-        self.native(program, 44)
+        self.native(program, 0)
         other = self.invoke("check", self.fixture(program), "--target", "linux-x64", "--format", "json")
         self.assertEqual(other.returncode, 0, self.envelope(other))
         # A method call through a reference to an optional interface reference's payload
