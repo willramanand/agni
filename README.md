@@ -19,6 +19,23 @@ Explicit public symbol imports introduce short names: `import library::Value;` a
 
 Built-in target conditions select declarations and imports with `@target::os`, `@target::arch`, `@target::family`, `@target::feature`, `@build::profile`, and `@build::feature`. See [Manual Chapter 12](docs/manual/12-targets.md) for target selection and freestanding contracts, and [Standard Library Index](docs/std-index.md) for exported `std` APIs.
 
+## Feature support
+
+Run `clynxc capabilities --format json` or `clynx capabilities --format json` to get
+the [capability report](docs/architecture/feature-inventory.md). The counts below
+cover feature IDs in [the inventory](features.toml). See the [status appendix](docs/Crux_Language_Spec.md#implementation-status)
+for target restrictions and checked limits. A stable feature has working evidence
+in the prototype. The language as a whole still evolves.
+
+<!-- BEGIN generated feature inventory -->
+| Scope | Stable | Limited | Experimental | Unsupported | Planned | Removed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Language | 100 | 22 | 1 | 1 | 0 | 0 |
+| Standard library | 7 | 0 | 0 | 0 | 0 | 0 |
+| Compiler | 9 | 2 | 0 | 0 | 0 | 0 |
+| Project tool | 4 | 0 | 0 | 0 | 0 | 0 |
+<!-- END generated feature inventory -->
+
 ## Build the toolchain
 
 Windows x64 prerequisites: LLVM **23.1.1**, CMake 3.25+, Ninja, Python **3.11+** for tests, Visual Studio C++ x64 Build Tools and a Windows SDK.

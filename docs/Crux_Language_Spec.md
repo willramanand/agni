@@ -40,16 +40,19 @@ The tags appear in square brackets after rules folded from the Systems Hardware 
 
 ## 2. Implementation stages and conformance
 
-| Stage | Required capability | Implementation status |
-| --- | --- | --- |
-| M0 | Design ledger, lexer/parser, source locations, JSON diagnostics, minimal CLI | Done (CLI, JSON diagnostics, formatter, LSP E0/E1) |
-| M1 | Scalar expressions, control flow, functions/modules, checked arithmetic, LLVM object generation, link and run | Done (Windows + Linux x64, in-process LLVM codegen) |
-| M2 | Structs, methods, initialization, own/move/borrowing, optionals/results, deterministic cleanup, defer | Done except optional `match` / equality, retained loans into owning temporaries (E0902 sites) |
-| M3 | C imports/exports and headers, allocation-free/allocating std layers, strings/arrays, Windows and Linux execution | Partial: fixed arrays, views, `StringView`, allocators + collections (R5) and std I/O / fs / `bind-c` (R6a) in progress |
-| M4 | Constrained generics, interfaces, tagged-union completeness, type inspection, metadata, package cache and agent queries | Partial. Includes constrained generics, constant arguments, interface defaults, stored closures, `ref struct`, `<ref T>`, linear types, `wraps` and `from a, b`. See [generics and interfaces](manual/04-structs-methods.md) and [closures](manual/18-closures.md). |
-| M5 | Safe OS threads, synchronization, structured worker jobs and channels | Partial. Includes [atomics](manual/22-atomics.md), [threads, scopes and channels](manual/23-threads.md). |
-| M6 | Async/await, optional executors, cancellation and task scopes | Partial. Includes [async functions, operations and local execution](manual/26-async.md). |
-| M7 | macOS ARM64 execution, broader ARM64 coverage, debugger/IDE polish, freestanding example, release readiness | Not started (debug info + sanitizers from H1 done) |
+The stages below describe goals. The [status appendix](#implementation-status)
+records which features the current toolchain supports.
+
+| Stage | Required capability |
+| --- | --- |
+| M0 | Design ledger, lexer/parser, source locations, JSON diagnostics, minimal CLI |
+| M1 | Scalar expressions, control flow, functions/modules, checked arithmetic, LLVM object generation, link and run |
+| M2 | Structs, methods, initialization, own/move/borrowing, optionals/results, deterministic cleanup, defer |
+| M3 | C imports/exports and headers, allocation-free/allocating std layers, strings/arrays, Windows and Linux execution |
+| M4 | Constrained generics, interfaces, tagged-union completeness, type inspection, metadata, package cache and agent queries |
+| M5 | Safe OS threads, synchronization, structured worker jobs and channels |
+| M6 | Async/await, optional executors, cancellation and task scopes |
+| M7 | macOS ARM64 execution, broader ARM64 coverage, debugger/IDE polish, freestanding example, release readiness |
 
 Tagged errors and simple enums needed by M2 are implemented there; richer union/generic operations mature in M4. Basic cache design starts at M0; M4 denotes its complete package-facing contract. Windows x64 and Linux x64 are developed together rather than porting a Windows-only or Linux-only compiler later. macOS must pass before the first stable release. Stage order does not authorize deleting later requirements.
 
@@ -2281,3 +2284,65 @@ stable for design docs and the roadmap. Where a later rule in this spec refines 
 | SH34 | Varargs are import-only, and arguments must be explicitly promoted. | 14 C variadic imports |
 | SH35 | Placement: H1 before R1d; H2-H7 between R4 and P2; H8-H9 between R6 and G. | 18 Format bumps, security review points, roadmap mapping |
 | SH36 | Codes E0801-E0872, P0008, PKG0011. | 19 Systems and hardware diagnostics (E08xx) |
+
+## Implementation status
+
+This non-normative appendix comes from [features.toml](../features.toml).
+Each row groups feature IDs with the same status and evidence. The stage
+identifies the associated goal. A stable row has checked support in this
+prototype. Limited rows name a tested restriction. Experimental features
+can change. All profiles means the source or compiler facility applies
+across profiles. Native linking and execution require a matching host
+toolchain. See [the report format](architecture/feature-inventory.md).
+
+<!-- BEGIN generated feature inventory -->
+| Stage | Feature IDs | Status | Targets | Scope and checked limits |
+| --- | --- | --- | --- | --- |
+| M0 | `json_diagnostics` | stable | All profiles | Compiler diagnostics and source recovery |
+| M0 | `formatter` | stable | All profiles | Formatting through the project tool |
+| M0 | `language_server` | stable | All profiles | Language server over stdio |
+| M0 | `documentation` | stable | All profiles | Documentation generation |
+| M1 | `local_modules`, `import_aliases`, `module_privacy`, `field_privacy`, `pub_visibility`, `module_qualification`, `symbol_imports`, `symbol_import_aliases`, `explicit_source_plans` | stable | All profiles | Module names, visibility and aliases |
+| M1 | `target_conditions`, `conditional_imports`, `cross_target_checking` | stable | All profiles | Target conditions and imports |
+| M1 | `scalar_functions`, `integer_types`, `floating_types`, `pointer_width_integers`, `bool`, `locals`, `scalar_constants`, `checked_arithmetic`, `checked_numeric_casts`, `int128`, `wrapping_operators`, `inline_hints` | stable | All profiles | Scalar arithmetic and numeric conversions |
+| M1 | `if`, `while`, `for`, `break_continue`, `never` | stable | All profiles | Control flow and labeled loops |
+| M1 | `native_linking`, `parallel_codegen`, `inprocess_llvm`, `module_incremental_cache`, `configurable_compiler_cache`, `resource_tracing` | stable | windows-x64, linux-x64 | Native linking, parallel code generation and incremental builds |
+| M1 | `cross_compilation`, `object_generation` | limited | All profiles | Cross-target object output. Nonhost targets accept object emission but cannot link a native executable. (E0901) |
+| M2 | `value_structs`, `contextual_initializers`, `copyable_aggregates` | stable | All profiles | Struct initialization and value copies |
+| M2 | `native_methods`, `receiver_borrows` | stable | All profiles | Methods and borrowed receivers |
+| M2 | `optional_values`, `optional_default`, `optional_if_let`, `optional_null_comparison`, `type_grouping` | stable | All profiles | Optionals and conditional binding |
+| M2 | `shared_references`, `exclusive_references`, `reference_loans`, `reference_moves`, `reference_parameters` | stable | All profiles | Shared and exclusive loans |
+| M2 | `returned_borrows`, `returned_borrow_from`, `returned_borrow_from_list`, `optional_returned_borrows` | stable | All profiles | Borrowed results and source lists |
+| M2 | `ref_structs`, `ref_enums`, `nested_reference_storage` | limited | All profiles | Borrowed aggregates and local reference arrays. An ordinary enum cannot store a borrowed payload. (E0207) |
+| M2 | `owning_allocations`, `resource_moves`, `owned_fields`, `partial_moves`, `implicit_return_moves`, `owned_optionals` | stable | All profiles | Ownership, field moves and implicit returns |
+| M2 | `automatic_cleanup`, `custom_destructors`, `deferred_calls`, `destructor_replacement_effects`, `partial_construction_cleanup` | stable | All profiles | Destructors, deferred calls and cleanup |
+| M2 | `linear_types` | stable | All profiles | Linear values |
+| M2 | `tagged_enums`, `enum_payloads`, `exhaustive_enum_matching`, `enum_methods`, `borrowed_enum_matching`, `borrowed_enum_payload_references` | stable | All profiles | Enum payloads, methods and borrowed matches |
+| M2 | `value_match_block_arms` | limited | All profiles | Match expressions with terminating blocks. A block arm of a value match cannot exit with break. (E0901) |
+| M2 | `typed_results`, `fails_sugar`, `try_propagation`, `result_obligations`, `nested_results`, `optional_results`, `result_aggregate_fields` | stable | All profiles | Fallible calls, propagation and result obligations |
+| M2 | `borrowed_result_handling`, `borrowed_result_payloads`, `borrowed_result_parameters`, `borrowed_error_propagation` | stable | All profiles | Borrowing a result and returning a borrowed payload |
+| M2 | `optional_match` | unsupported | All profiles | Optional match patterns. Use if let to unwrap an optional. (E0003) |
+| M2 | `loop_carried_reborrow_cycles` | limited | All profiles | Reference identity through exclusive loops. The checker can lose the identity of a mutable loan across iterations. (E0902) |
+| M3 | `fixed_arrays`, `array_literals`, `checked_indexing`, `shared_slices`, `repeat_literals`, `constant_lengths`, `mutable_slices`, `subslicing`, `type_aliases` | limited | All profiles | Fixed arrays, views and subslicing. Fixed arrays cannot store linear elements. (E0901) |
+| M3 | `text_views`, `text_interpolation` | stable | All profiles | Text, Unicode and formatting |
+| M3 | `owned_text` | stable | All profiles | Owned strings |
+| M3 | `allocators`, `collections` | stable | All profiles | Allocation and collections |
+| M3 | `c_abi`, `foreign_storage`, `c_callbacks` | stable | All profiles | C declarations, callbacks and foreign storage |
+| M3 | `C_ABI_execution` | stable | windows-x64, linux-x64 | Calls to the host C runtime |
+| M3 | `binding_generation` | stable | windows-x64, linux-x64 | C header binding generation with libclang |
+| M3 | `raw_pointers`, `layout_queries` | stable | All profiles | Raw pointers and memory layout |
+| M3 | `embed_files` | stable | All profiles | Embedded files |
+| M3 | `json`, `json_typed` | stable | All profiles | JSON decoding into typed values |
+| M4 | `interfaces`, `conformance_lists`, `conformance_statements`, `associated_types`, `qualified_conformance_members`, `interface_bounds`, `interface_references`, `static_interface_functions` | stable | All profiles | Interface contracts and associated types |
+| M4 | `generic_functions`, `generic_structs`, `generic_enums` | stable | All profiles | Generic functions, structs and enums |
+| M4 | `const_generics`, `generic_const_parameters` | limited | All profiles | Integer const parameters. Type aliases cannot declare const parameters. (E0901) |
+| M4 | `anonymous_functions`, `closures`, `owned_callbacks` | limited | All profiles | Function literals and closures. A FnOnce callback cannot be called through a shared reference. (E0901) |
+| M4 | `annotations` | limited | All profiles | User annotations. An annotation declaration cannot be generic. (E0901) |
+| M4 | `packages` | stable | All profiles | Local packages, source plans and project checks |
+| M4 | `queries`, `reflection` | stable | All profiles | Metadata queries |
+| M5 | `atomics` | stable | All profiles | Atomics and shared globals |
+| M5 | `threads`, `thread_scopes` | stable | windows-x64, linux-x64 | Native threads and scopes |
+| M6 | `async_functions`, `async_await` | limited | All profiles | Async functions and local tasks. A borrow into an async frame cannot remain live across await. (E0209) |
+| M6 | `generators` | experimental | All profiles | Generators using gen fn and yield. Generic gen fn declarations are unavailable. (E0901) |
+| M7 | `simd` | stable | All profiles | SIMD operations |
+<!-- END generated feature inventory -->

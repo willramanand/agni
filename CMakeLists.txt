@@ -1263,6 +1263,9 @@ if(BUILD_TESTING)
   add_test(NAME features-inventory COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_features.py"
     "$<TARGET_FILE:cruxc>" "$<TARGET_FILE:crux>" "${CMAKE_CURRENT_BINARY_DIR}/test-features-work")
   set_tests_properties(features-inventory PROPERTIES LABELS fast TIMEOUT 600)
+  if(NOT CRUX_LIBCLANG_LIBRARY)
+    set_tests_properties(features-inventory PROPERTIES ENVIRONMENT "CRUX_TEST_NO_LIBCLANG=1")
+  endif()
   add_test(NAME work-dirs COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_work_dirs.py")
   set_tests_properties(work-dirs PROPERTIES LABELS fast TIMEOUT 300)
   # gates.ps1 Get-TimeoutScale + host_timing.py scale_for_busy (G2 load flake, D337); only where pwsh is.

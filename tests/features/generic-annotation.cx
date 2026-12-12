@@ -1,0 +1,6 @@
+module metadata;
+
+@meta::annotation("field")
+struct Tag<T> { pub v: T; }
+
+fn main() {}

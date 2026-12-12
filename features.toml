@@ -71,7 +71,7 @@ targets = ["*"]
 stages = "driver"
 owner = "src/source.cpp"
 diagnostics = ["E0001", "E0002", "E0003", "E0004", "E0005", "E0006", "E0007", "E0008", "E0009", "E0010",
-    "E0901", "E9000", "E0124"]
+    "E0901", "E9000"]
 evidence = ["types::chars", "types::bytes", "types::c_text"]
 negative = [
     { test = "types::char_bad", code = "E0008" },
@@ -464,8 +464,8 @@ status = "limited"
 targets = ["*"]
 stages = "frontend"
 owner = "src/checker.cpp"
-diagnostics = ["E0901", "E0501"]
-evidence = ["examples/arrays_views.cx", "arrays::basics", "arrays::views", "arrays::owned"]
+diagnostics = ["E0901", "E0501", "E0124"]
+evidence = ["examples/arrays_views.cx", "arrays::basics", "arrays::views", "arrays::owned", "arrays::params"]
 negative = [
     { test = "arrays::linear_array", code = "E0901", limit = "Fixed arrays cannot store linear elements." },
 ]
@@ -546,7 +546,8 @@ negative = [
 ]
 
 [feature.binding_generation]
-title = "C header binding generation"
+title = "C header binding generation with libclang"
+requires = ["libclang"]
 kind = "tool"
 milestone = "M3"
 status = "stable"
@@ -670,17 +671,17 @@ negative = [
 ]
 
 [feature.annotations]
-title = "Concrete annotations and reflection"
-also = ["reflection"]
+title = "User annotations"
 kind = "language"
 milestone = "M4"
-status = "stable"
+status = "limited"
 targets = ["*"]
 stages = "frontend"
 owner = "src/annotations.cpp"
-diagnostics = ["E0801", "E0802", "E0803", "E0805", "E0806", "E0807"]
+diagnostics = ["E0801", "E0802", "E0803", "E0805", "E0806", "E0807", "E0901"]
 evidence = ["manual::ua_basics", "manual::ua_const_and_reflect", "manual::ua_derive"]
 negative = [
+    { test = "tests/features/generic-annotation.cx", code = "E0901", limit = "An annotation declaration cannot be generic." },
     { test = "manual::ua_bad_decl", code = "E0807" },
     { test = "manual::ua_bad_bound", code = "E0806" },
     { test = "manual::ua_bad_target", code = "E0801" },
@@ -701,6 +702,7 @@ negative = [
 ]
 
 [feature.queries]
+also = ["reflection"]
 title = "Metadata queries"
 kind = "language"
 milestone = "M4"

@@ -8,6 +8,7 @@
 #include "daemon.hpp"
 #include "diagnostic_index.hpp"
 #include "diagnostic_render.hpp"
+#include "feature_inventory.inc"
 #include "formatter.hpp"
 #include "hash.hpp"
 #include "lsp.hpp"
@@ -2543,38 +2544,28 @@ int run_project(int argc, char** argv) {
         }
         report.target = selected;
         if (report.command == "capabilities") {
-            std::cout
-                << "{\"schema_version\":\"1.0\",\"component\":\"" << crux::invoked_brand_cli()
-                << "\",\"tool_version\":"
-                   "\"" CRUX_COMPILER_VERSION "\",\"compiler\":\""
-                << crux::invoked_brand_compiler()
-                << "\",\"commands\":[\"new\",\"migrate\",\"add\",\"fetch\",\"check\","
-                   "\"fix\",\"build\",\"run\",\"test\",\"bench\",\"fuzz\",\"clean\",\"plan\","
-                   "\"doc\",\"fmt\",\"lsp\",\"symbolize\",\"explain\",\"bind-c\",\"update\","
-                   "\"capabilities\"],"
-                   "\"sources\":{\"path\":\"supported\",\"git\":\"supported\",\"registry\":"
-                   "\"unsupported\"},"
-                   "\"unsupported\":[\"native_recipes\",\"C_ABI_execution\",\"binding_"
-                   "generation\",\"upstream_adapters\",\"system_providers\",\"prebuilt_"
-                   "artifacts\",\"publishing\",\"semantic_queries\","
-                   "\"standalone_library_artifacts\"],"
-                   "\"formatter\":{\"engine\":\"shared_frontend\",\"syntax\":\"implemented_parser_"
-                   "subset\",\"semantic_checking\":false},"
-                   "\"language_server\":{\"transport\":\"stdio\",\"features\":[\"diagnostics\","
-                   "\"document_symbols\",\"hover\",\"definition\",\"completion\",\"formatting\","
-                   "\"range_"
-                   "formatting\"],"
-                   "\"code_generation\":false},"
-                   "\"diagnostics_versions\":[\"1.1\",\"1.2\"],"
-                   "\"scheduler\":\"serial\",\"target_model\":"
-                << crux::target_description_json(*selected)
-                // H1.5 slice 5c: `--sanitize=` sets the paired cruxc builds for this target.
-                << ",\"sanitizers\":"
-                << crux::sanitizers_json(*selected)
-                // H1.7: the --debug= levels crux forwards (dev default full, D298).
-                << ",\"debug_info\":[\"none\",\"lines\",\"full\"]"
-                << ",\"cross_target_checking\":true,\"cross_compilation\":\"native_builds_"
-                   "unsupported\"}\n";
+            std::cout << '{';
+            crux::inventory::common(std::cout);
+            std::cout << ',';
+            crux::inventory::project(std::cout);
+            std::cout << ",\"component\":\"" << crux::invoked_brand_cli()
+                      << "\",\"tool_version\":\"" CRUX_COMPILER_VERSION
+                         "\",\"compiler_version\":\"" CRUX_COMPILER_VERSION
+                         "\",\"language_version\":\"" CRUX_LANGUAGE_VERSION
+                         "\",\"syntax_addendum_version\":\"" CRUX_SYNTAX_ADDENDUM_VERSION
+                         "\",\"host\":\""
+                      << host << "\",\"compiler\":\"" << crux::invoked_brand_compiler()
+                      << "\",\"formatter\":{\"engine\":\"shared_frontend\","
+                         "\"syntax\":\"implemented_parser_subset\",\"semantic_checking\":false},"
+                         "\"diagnostics_versions\":[\"1.1\",\"1.2\"],\"target_model\":"
+                      << crux::target_description_json(*selected)
+                      // H1.5 slice 5c: `--sanitize=` sets the paired cruxc builds for this target.
+                      << ",\"sanitizers\":"
+                      << crux::sanitizers_json(*selected)
+                      // H1.7: the --debug= levels crux forwards (dev default full, D298).
+                      << ",\"debug_info\":[\"none\",\"lines\",\"full\"]"
+                      << ",\"cross_target_checking\":true,\"cross_compilation\":\"native_builds_"
+                         "unsupported\"}\n";
             return 0;
         }
         const bool fuzz = report.command == "fuzz";

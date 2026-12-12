@@ -115,10 +115,6 @@ class MessageLint(unittest.TestCase):
     def test_internal_notes_stay_out_of_strings(self):
         found = []
         for path, source in sources():
-            # The capabilities protocol has published checkpoint keys and a stage label.
-            if path.as_posix() == "src/main.cpp":
-                source = source.replace(r'\"stage\":\"M0/M1/M2 partial\"', "")
-                source = re.sub(r'\\"M3[abc]\\":', "", source)
             for line, name in leaks(source):
                 found.append(f"{path}:{line}: {name}")
         entries = (ROOT / "src" / "diagnostic_index.inc").read_text(encoding="utf-8")

@@ -56,7 +56,7 @@ class ProjectTests(unittest.TestCase):
         run=subprocess.run([str(tool),*map(str,args),'--format','json'],cwd=self.root,capture_output=True,text=True,timeout=timeout*SLOW,env=env)
         self.assertEqual(run.returncode,expected,run.stdout+run.stderr)
         data=json.loads(run.stdout)
-        self.assertEqual(data['schema_version'],'1.0')
+        self.assertEqual(data['schema_version'],'2.0' if args[0]=='capabilities' and expected==0 else '1.0')
         self.assertEqual(data['component'],'crux')
         if expected==0 and data.get('compiler_report_json'):
             compiler=json.loads(data['compiler_report_json'])
@@ -5200,10 +5200,11 @@ fn main(): i32 {
         shutil.copytree(examples,copy,ignore=shutil.ignore_patterns('.crux'))
         self.invoke('check','--manifest-path',copy/'vortex-packer/crux.toml','--locked','--offline')
 
-    def test_c_abi_integration_is_unavailable(self):
+    def test_c_abi_integration_capabilities(self):
         caps=self.invoke('capabilities')
-        self.assertIn('C_ABI_execution',caps['unsupported'])
-        self.skipTest('C ABI execution is not implemented; no Crux-to-C call is counted as passed')
+        self.assertIn('bind-c',caps['commands'])
+        self.assertIn(caps['host'],caps['features']['C_ABI_execution']['targets'])
+        self.assertEqual(caps['features']['binding_generation']['requires'],['libclang'])
 
     def manifest_limit(self,app,expected=1):
         # The 256 MiB bound, lowered to 1 MiB by the test-only override.

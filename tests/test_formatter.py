@@ -45,7 +45,7 @@ class FormatterTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         report=json.loads(result.stdout)
         self.assertIn('fmt',report['commands'])
-        self.assertNotIn('formatter',report['unsupported'])
+        self.assertEqual(report['features']['formatter']['kind'],'tool')
         self.assertEqual(report['formatter']['engine'],'shared_frontend')
         self.assertFalse(report['formatter']['semantic_checking'])
 

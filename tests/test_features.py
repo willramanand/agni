@@ -1,4 +1,5 @@
 """Compile the inventory evidence and compare both capability documents."""
+import copy
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,10 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "scripts"))
+import gen_features
 import test_manual
+from work_dir import work_dir
 
 HOST = "windows-x64" if os.name == "nt" else "linux-x64"
 CROSS = "linux-arm64"
@@ -87,7 +91,48 @@ def lsp_capabilities(cwd, tool):
     raise AssertionError("no initialize response")
 
 
-def cli_probe(name, want, cwd, cc, tool):
+def unique_fields(pairs):
+    fields = dict(pairs)
+    require(len(fields) == len(pairs), "duplicate key in capability report")
+    return fields
+
+
+def validation_controls(data):
+    for field, value in (("stages", "unknown"), ("owner", "src/missing-owner.cpp"),
+                         ("targets", ["invalid"]), ("evidence", []), ("status", "stable"),
+                         ("negative", []), ("also", ["parallel_codegen"]), ("diagnostics", ["E9999"])):
+        broken = copy.deepcopy(data)
+        broken["feature"]["generators"][field] = value
+        try:
+            gen_features.validate(broken)
+        except ValueError:
+            continue
+        raise AssertionError(f"generator accepted invalid {field} in the gen fn entry")
+
+
+def projections(inventory, cwd, cc, tool):
+    expected = gen_features.fields(inventory)
+    for target in (HOST, CROSS):
+        reports = []
+        for kind, binary in (("compiler", cc), ("project", tool)):
+            result = invoke(cwd, binary, "capabilities", "--format", "json", "--target", target)
+            doc = json.loads(result.stdout, object_pairs_hook=unique_fields)
+            for key, value in {**expected, **inventory[kind]}.items():
+                require(doc[key] == value, f"{kind}: stale field {key}")
+            require(doc["host"] == HOST and doc["target_model"]["name"] == target, "wrong profile")
+            require(doc["compiler_version"] and doc["language_version"], "missing version")
+            require(not {"stage", "unsupported", "unsupported_details", "scheduler"} & doc.keys(),
+                    "legacy capability flags remain")
+            require(doc["features"]["generators"]["status"] == "experimental", "generator policy")
+            require(doc["features"]["parallel_codegen"]["targets"] == ["windows-x64", "linux-x64"],
+                    "parallel_codegen needs a native host")
+            reports.append(doc)
+        for key in ("target_model", "compiler_version", "language_version", "diagnostics_versions", "sanitizers"):
+            require(reports[0][key] == reports[1][key], f"{target}: inconsistent {key}")
+        require("bind-c" not in reports[0]["commands"] and "bind-c" in reports[1]["commands"], "command scope")
+
+
+def cli_probe(name, want, cwd, cc, tool, programs):
     src = cwd / "main.cx"
     src.write_text("module main;\nfn main(): i32 { return 42; }\n", encoding="utf-8")
     if name == "@formatter":
@@ -123,9 +168,16 @@ def cli_probe(name, want, cwd, cc, tool):
         trace = invoke(cwd, exe, exit_code=42).stderr
         require(b"crux.alloc" in trace and b"crux.free" in trace, trace)
     elif name == "@host_c":
-        program("interop::abs", None, manual_programs(), cwd)
-        invoke(cwd, cc, "run", src, exit_code=7)
+        entry = program("interop::abs", None, programs, cwd)
+        invoke(cwd, cc, "run", entry, exit_code=7)
     elif name == "@bind":
+        if os.environ.get("CRUX_TEST_NO_LIBCLANG") == "1":
+            # A configured installation without libclang can still consume bindings.
+            invoke(cwd, tool, "bind-c", "--help")
+            src.write_bytes((ROOT / f"tests/bind_c/fixture/shapes.{HOST}.cx.golden").read_bytes())
+            report(cwd, cc, "check", src)
+            print("libclang unavailable. Checked the bind-c command and pre-generated bindings only.")
+            return
         header = cwd / "demo.h"
         header.write_text("int sum(int a, int b);\n", encoding="utf-8")
         out = cwd / "demo.cx"
@@ -155,7 +207,7 @@ def evidence(inventory, root, cc, tool):
         cwd.mkdir()
         try:
             if name.startswith("@"):
-                cli_probe(name, want, cwd, cc, tool)
+                cli_probe(name, want, cwd, cc, tool, programs)
             else:
                 src = program(name, want, programs, cwd)
                 report(cwd, cc, "check", src, "--module-root", src.parent, "--cache-root", root / "cache", want=want)
@@ -168,9 +220,12 @@ def evidence(inventory, root, cc, tool):
 
 
 if __name__ == "__main__":
-    cc, tool, work = (Path(arg).resolve() for arg in sys.argv[1:])
+    cc, tool = (Path(arg).resolve() for arg in sys.argv[1:3])
+    work = work_dir(sys.argv[3])
     os.environ.setdefault("CLYNX_DAEMON", "off")
-    work.mkdir(exist_ok=True, parents=True)
     inventory = tomllib.loads((ROOT / "features.toml").read_text(encoding="utf-8"))
+    gen_features.generate(inventory, check=True)
+    validation_controls(inventory)
     with tempfile.TemporaryDirectory(dir=work) as temp:
+        projections(inventory, Path(temp), cc, tool)
         evidence(inventory, Path(temp), cc, tool)

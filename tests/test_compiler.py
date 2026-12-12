@@ -1386,7 +1386,7 @@ class CompilerTests(unittest.TestCase):
                     self.native("module borrowed_match; " + body, 42, mode=mode)
         caps = json.loads(self.invoke("capabilities", "--format", "json").stdout)
         self.assertIn("borrowed_enum_matching", caps["features"])
-        self.assertNotIn("borrowed_enum_matching", caps["unsupported"])
+        self.assertEqual(caps["features"]["borrowed_enum_matching"]["status"], "stable")
 
     def test_borrowed_enum_matching_returns(self):
         programs = [
@@ -1614,8 +1614,7 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(Path(failure["diagnostics"][0]["primary_span"]["file"]), dependency)
         capabilities = json.loads(self.invoke("capabilities", "--format", "json").stdout)
         self.assertIn("borrowed_result_payloads", capabilities["features"])
-        self.assertNotIn("borrowed_result_payloads", capabilities["unsupported"])
-        self.assertIn("&Result", capabilities["unsupported_details"]["borrowed_result_handling"])
+        self.assertEqual(capabilities["features"]["borrowed_result_handling"]["status"], "stable")
 
     def test_result_values_and_try(self):
         programs=[
@@ -8742,9 +8741,7 @@ fn main():i32{
                         "associated_types", "qualified_conformance_members",
                         "interface_references", "static_interface_functions"):
             self.assertIn(feature, caps["features"])
-        self.assertNotIn("interfaces", caps["unsupported"])
-        self.assertNotIn("dynamic_interfaces", caps["unsupported"])
-        self.assertNotIn("dynamic_interfaces", caps["unsupported_details"])
+        self.assertEqual(caps["features"]["interface_references"]["status"], "stable")
 
     def test_interface_reference_dispatch_runs(self):
         # R4d d1 (spec 11): `&I` / `&mut I` = {data, vtable}; four implementors (list form,
@@ -15199,9 +15196,10 @@ fn main(): i32 {
         caps = json.loads(self.invoke("capabilities", "--format", "json").stdout)
         for feature in ("generic_functions", "generic_structs", "generic_enums", "interface_bounds", "const_generics"):
             self.assertIn(feature, caps["features"])
-        self.assertNotIn("generics", caps["unsupported"])
-        self.assertIn("generic_const_parameters", caps["unsupported"])
-        self.assertIn("const parameters", caps["unsupported_details"]["generic_const_parameters"])
+        params = caps["features"]["generic_const_parameters"]
+        self.assertEqual(params["status"], "limited")
+        self.assertEqual(params["limits"][0]["code"], "E0901")
+        self.assertIn("const parameters", params["limits"][0]["description"])
 
     def test_capabilities_list_r5a_std(self):
         # R5.7: the R5a std surface (Allocator / AllocRef / Arena, ArrayList, String) is
@@ -28738,9 +28736,9 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             self.assertEqual(result['diagnostics'][0]['code'],'E0111',expression)
         caps=json.loads(self.invoke('capabilities','--format','json').stdout)
         self.assertIn('module_qualification',caps['features'])
-        self.assertIn('compiler_format_command',caps['unsupported'])
+        self.assertNotIn('fmt',caps['commands'])
         self.assertEqual(caps['formatter']['command'],'crux fmt')
-        self.assertIn('queries',caps['unsupported'])
+        self.assertEqual(caps['features']['queries']['status'],'stable')
 
     def test_v18_module_syntax_migration_diagnostics(self):
         for text in ('module old.path; fn main(){}',
@@ -28776,8 +28774,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertIn('@meta::annotation',result['diagnostics'][0]['message'])
         self.assertEqual(result['checks']['types'],'unsupported')
         caps=json.loads(self.invoke('capabilities','--format','json').stdout)
-        self.assertIn('annotations',caps['unsupported'])
-        self.assertIn('annotation_generation',caps['unsupported'])
+        self.assertEqual(caps['features']['annotations']['status'],'limited')
+        self.assertEqual(caps['features']['annotations']['limits'][0]['code'],'E0901')
 
     def test_future_function_expressions_are_explicitly_unsupported(self):
         # R4d d2: plain function expressions (no capture list) compile and run; capture lists
@@ -28794,8 +28792,8 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertIn('noncopyable ref struct',result['diagnostics'][0]['message'])
         self.assertEqual(result['checks']['ownership'],'not_run')
         caps=json.loads(self.invoke('capabilities','--format','json').stdout)
-        self.assertIn('anonymous_functions',caps['unsupported'])
-        self.assertIn('closures',caps['unsupported'])
+        self.assertEqual(caps['features']['closures']['status'],'limited')
+        self.assertIn('E0901',[limit['code'] for limit in caps['features']['closures']['limits']])
 
     def test_returned_borrow_execution(self):
         programs = [
@@ -43321,8 +43319,10 @@ fn main(): i32 {
     def test_c_interop_contract_and_unsupported_cases(self):
         capabilities=json.loads(self.invoke("capabilities","--format","json").stdout)
         self.assertEqual(capabilities["language_version"],"0.2-draft")
-        self.assertEqual(capabilities["supported_c_interop_seed_cases"],[],"implement real mixed-language fixture execution before advertising C support")
-        self.assertEqual(capabilities["c_interop_checkpoints"],{"M3a":"partial","M3b":"unsupported","M3c":"unsupported"})
+        self.assertEqual(capabilities["supported_c_interop_seed_cases"],[],
+                         "the archived mixed-language seeds still need a fixture runner")
+        self.assertEqual(capabilities["features"]["c_abi"]["status"],"stable")
+        self.assertNotIn("bind-c",capabilities["commands"])
         results=[]
         for case in C_INTEROP["cases"]:
             with self.subTest(case=case["id"]):
@@ -43553,10 +43553,10 @@ fn main(): i32 {
     def test_syntax_addendum_seeds(self):
         capabilities=json.loads(self.invoke("capabilities","--format","json").stdout)
         self.assertEqual(capabilities["syntax_addendum_version"],"0.3-draft")
-        # R4d d1 (`&I` dynamic dispatch) landed after the advertised list was written: the
-        # `pending_step` seed now runs against its expected outcome.
+        supported=set(capabilities["supported_syntax_seed_cases"])
+        # The historical fixture still labels &I dispatch as pending. Both tools now advertise it.
         landed={"declared_interface_dynamic_borrow"}
-        supported=set(capabilities["supported_syntax_seed_cases"])|landed
+        self.assertTrue(landed <= supported)
         results=[]
         for case in SYNTAX["cases"]:
             text=adapt_legacy_source(case["files"]["main.crn"])
@@ -44499,7 +44499,7 @@ fn main(): i32 {
 
     def test_c_interop_capability(self):
         data = json.loads(self.invoke("capabilities", "--format", "json").stdout)
-        self.assertEqual(data["c_interop_checkpoints"]["M3a"], "partial")
+        self.assertIn(data["host"], data["features"]["C_ABI_execution"]["targets"])
 
     # A scratch copy (a discarded or viewed rvalue, a deferred call's result) is dead once its
     # statement ends or its scalar is read, so frames grow with the values live at once, not with
