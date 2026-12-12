@@ -5351,6 +5351,7 @@ fn main(): i32 {
             ("module main; /* multiple\nlines */ ", main, "collection::ArrayList", 12),
             ("module main; ", "fn main(){let n=size_of<i32>();}", "memory::size_of", 12),
             ("module main;\n", "fn read(x:&String){} fn main(){}", "string::String", None),
+            ("module main;\n", "fn read(x:StringView){} fn main(){}", "string::StringView", None),
         ]:
             with self.subTest(header=header, body=body):
                 original = (header + body).encode()
@@ -5362,7 +5363,12 @@ fn main(): i32 {
                 kind = "function" if path == "memory::size_of" else "type"
                 self.assertEqual((d["code"], d["kind"], d["rule"]),
                                  ("E0100", "proven", "resolution.unknown-" + kind))
-                self.assertEqual(d["attempted"], dict(operation="resolve-" + kind, place=path.split("::")[-1]))
+                name = path.split("::")[-1]
+                self.assertEqual(d["attempted"], dict(operation="resolve-" + kind, place=name))
+                if path.startswith("string::"):
+                    caveat = " (string literals need no import)" if name == "StringView" else ""
+                    self.assertEqual(legacy["message"],
+                                     f"unknown type '{name}': import it with `import std::{path};`{caveat}")
                 self.assertEqual(d["primary_span"], legacy["primary_span"])
                 self.assertEqual(d["message"], legacy["message"])
                 self.assertEqual([o["role"] for o in d["origin"]], ["scope"])
@@ -5401,12 +5407,14 @@ fn main(): i32 {
             "fn ArrayList(){} " + use,
             "fn broken( {}\n" + use,
             "import std::memory; fn read(x:&memory::String){} fn main(){}",
+            "import std::memory; fn read(x:memory::StringView){} fn main(){}",
             "fn main(){unknown<i32>();}",
         ]:
             with self.subTest(body=body):
                 data = self.structured_report("check", self.fixture("module main;\n" + body))
                 self.assertIn("E0100", [d["code"] for d in data["diagnostics"]])
                 self.assertFalse(any(d["fixes"] for d in data["diagnostics"]))
+        self.accept("module main; struct StringView{n:i32;} fn read(x:StringView):i32{return x.n;} fn main(){}")
 
     def test_consuming_argument_repair(self):
         for place, param in [("x", "x: own Item"), ("p.a", "p: Pair")]:

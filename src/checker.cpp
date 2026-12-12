@@ -4552,13 +4552,17 @@ Span generic_name_span(const Source& source, const Expr& e) {
 bool memory_layout_query(std::string_view name) {
     return name == "size_of" || name == "align_of" || name == "offset_of";
 }
+// After lookup fails, spelling can suggest an import but cannot establish a lang item.
+bool string_import_name(std::string_view name) {
+    return name == "String" || name == lang_item_spec(LangItem::StringView).name();
+}
 // Suggest the public facade, so callers need not depend on its internal modules.
 std::string_view import_facade(std::string_view name, bool type) {
     if (type && (name == "ArrayList" || name == "Map" || name == "Set" || name == "OrderedMap" ||
                  name == "OrderedSet" || name == "InlineList" || name == "SmallList")) {
         return "std::collection";
     }
-    if (type && (name == "String" || name == "StringView")) {
+    if (type && string_import_name(name)) {
         return "std::string";
     }
     return !type && memory_layout_query(name) ? "std::memory" : "";
@@ -4601,7 +4605,7 @@ enum class MissingLookup { Type, GenericFunction, Function };
     message += name + "'";
     if (!facade.empty()) {
         message += ": import it with `import " + std::string(facade) + "::" + name + ";`";
-        if (name == "StringView") {
+        if (name == lang_item_spec(LangItem::StringView).name()) {
             message += " (string literals need no import)";
         }
     }
@@ -6243,7 +6247,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         return enumeration->second->type;
     }
     if (found == program.structures->end()) {
-        if (member == "StringView" || member == "String") {
+        if (string_import_name(member)) {
             // Legacy text names the member even for a qualified type. Adding
             // an unqualified import cannot repair a qualified use.
             fail_lookup(program, unit, member, span, MissingLookup::Type, type.name.str());
