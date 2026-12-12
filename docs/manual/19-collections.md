@@ -423,6 +423,30 @@ fn digest(bytes: Slice<u8>): u64 {
 }
 ```
 
+**Not yet (E0414)** `u128` does not implement `Hash`.
+
+```crux expect-error=E0414
+module collections::unsigned_wide_hash;
+
+import std::hash;
+
+fn digest(value: u128): u64 {
+    return hash::hash_one(1, 2, &value);
+}
+```
+
+**Not yet (E0414)** `i128` does not implement `Hash`.
+
+```crux expect-error=E0414
+module collections::signed_wide_hash;
+
+import std::hash;
+
+fn digest(value: i128): u64 {
+    return hash::hash_one(1, 2, &value);
+}
+```
+
 **Not yet (E0901)** Interface methods cannot declare their own type
 parameters. The `Hash.hash` method takes a concrete `&mut SipHash13`.
 

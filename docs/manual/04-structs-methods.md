@@ -34,11 +34,29 @@ fn main(): i32 {
 - `{ field: value, ... }` is a *contextual initializer*: its type comes from what is expected (the declared
   type, the return type, the enclosing field). The compiler never guesses a struct from the field names.
 - `Player { ... }` names the type explicitly, for places with no expected type: `let p = Player { ... };`.
-- Every field must be given exactly once. There is no zero initialization and no partially built value.
+- Supply each field without a default exactly once. Omitting a field with a
+  default uses its declared value. Fields do not get an implicit zero.
 - `let saved = player;` copies here, because every field of `Player` is a copyable scalar. Structs that own
   resources move instead (chapter 5).
 
-A missing field is an error (`E0103`); a field given twice is `E0101`:
+A field default is a constant expression. Both local and static initializers
+can omit that field. An explicit value overrides the default.
+
+```crux run expect-exit=42
+module structs::field_defaults;
+
+struct Config { retries: u32 = 3; }
+static DEFAULT: Config = Config {};
+
+fn main(): u32 {
+    let config = Config {};
+    let custom = Config { retries: 36 };
+    return config.retries + DEFAULT.retries + custom.retries;
+}
+```
+
+In a local initializer, a missing required field gives `E0103` and a
+duplicate field gives `E0101`. In a static initializer either gives `E0102`.
 
 ```crux expect-error=E0103
 module structs::missing;
@@ -344,6 +362,23 @@ type Bytes<const N: usize> = u8[N];
 fn main() {}
 ```
 
+**Not yet (E0901)** Fields of a generic struct cannot declare defaults.
+Supply the values in the initializer.
+
+```crux expect-error=E0901
+module structs::generic_field_default;
+
+struct Config<T> {
+    retries: u32 = 3;
+    data: T;
+}
+
+fn main(): u32 {
+    let config = Config<u8> { data: 5 };
+    return config.retries;
+}
+```
+
 ### Phantom type parameters
 
 A type parameter no field uses is a phantom: a compile-time tag that costs nothing at run time
@@ -551,6 +586,47 @@ or a statement (`u8 impl unsafe Alloc;`) is required exactly when the interface 
 use the `Share` and `Transfer` markers. The old `impl I for T { .. }` block is removed: it is `E0003` with a note naming
 the form above. The interface errors `E0412`-`E0418` and `E0423` have examples in
 [Diagnostics](13-diagnostics.md#interface-and-conformance-errors).
+
+### Associated constants
+
+An interface can require a constant. Each implementing type supplies its
+own value. The concrete type's constant can set an array length.
+
+```crux run expect-exit=4
+module structs::concrete_length;
+
+interface Length { const N: usize; }
+struct Line impl Length { a: u32; }
+const Line.N: usize = 4;
+
+fn main(): i32 {
+    let row: u32[Line.N] = [0; Line.N];
+    return row.len() as i32;
+}
+```
+
+**Not yet (E0901)** An interface cannot supply a default value for an
+associated constant.
+
+```crux expect-error=E0901
+module structs::constant_default;
+
+interface Length { const N: usize = 4; }
+```
+
+**Not yet (E0901)** A generic body cannot use a type parameter's
+associated constant as an array length.
+
+```crux expect-error=E0901
+module structs::parameter_length;
+
+interface Length { const N: usize; }
+
+fn length<T: Length>(): usize {
+    let row: u32[T.N] = [0; T.N];
+    return row.len();
+}
+```
 
 ### Default methods
 

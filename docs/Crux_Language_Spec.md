@@ -545,7 +545,7 @@ Allocation follows an explicit library contract: ordinary allocating operations 
 
 Factories are named functions. Each field is initialized before publication. If evaluation fails during construction, initialized fields are cleaned up in reverse initialization order. No destructor runs on an incomplete outer object; initialized fields remain independently owned until construction completes.
 
-A field may declare a default: `struct Config { retries: u32 = 3; }`. The default is a constant expression (section 13 rules; no runtime calls, allocation, or side effects); `null` defaults an optional field of any `T`, as it does a `const C: T? = null` (RF2.d.2). An initializer may omit defaulted fields; every field without a default must be given (E0103). A trailing `..` (`WindowConfig { width: 1280, .. }`, `{ id: 2, .. }`) marks the omission for readers and changes nothing else (D1026; omitting without it stays valid, as in `draw(&s, { scale: 2.0 })`). The default is checked once, in the struct's module, so its names resolve there; a static initializer takes the same defaults. Defaults on a generic struct's fields are E0901 for now (RF1.a). Private fields and their defaults stay governed by the defining module: an initializer outside it cannot name private fields, so a type with private fields is still built by its factories.
+A field may declare a default: `struct Config { retries: u32 = 3; }`. The default is a constant expression (section 13 rules; no runtime calls, allocation, or side effects); `null` defaults an optional field of any `T`, as it does a `const C: T? = null` (RF2.d.2). An initializer may omit defaulted fields. A missing required field gives E0103 in a local initializer and E0102 in a static initializer. A trailing `..` (`WindowConfig { width: 1280, .. }`, `{ id: 2, .. }`) marks the omission for readers and changes nothing else (D1026; omitting without it stays valid, as in `draw(&s, { scale: 2.0 })`). The default is checked once, in the struct's module, so its names resolve there; a static initializer takes the same defaults. Defaults on a generic struct's fields give E0901 (RF1.a). Private fields and their defaults stay governed by the defining module: an initializer outside it cannot name private fields, so a type with private fields is still built by its factories.
 
 Compiler-recognized destructor syntax:
 
@@ -622,8 +622,14 @@ let name = String.from("Will");
 - Fixed arrays use `T[N]`; initializers use `[a, b, c]` with an expected element type. Indexing is bounds checked. Elements may be noncopyable or have destructors (DF.1a): they drop in reverse index order, and a literal left by `try` midway drops the elements built so far in reverse. An element type that holds a result is E0301 (each result is handled where it is made). Dynamic arrays own contiguous elements, and growth is prohibited during conflicting loans.
 - Slice representation includes length. v0 exposes borrowed slices through compiler-known view types and operations, not an unrestricted user mechanism for returning references.
 - Formatting into a writer/buffer is distinct from allocating formatted text. Format-literal checking is a bounded compiler-supported operation, not a general macro expansion interface. Interpolated strings (`$"...{expr,align:format}..."`), raw literals (`"""`) and constant-only `+` on text follow C# semantics with the core deviations: no bare allocating interpolation, invariant formatting, compile-time format checks. Staged (R5.9a): `std::fmt::Buffer.try_write($"...") fails FormatOverflow` formats integer (`D X x B` + minimum digits), `bool`, `char` and text holes with `,alignment`; R5.9b (D1115-D1117): `f32` / `f64` holes print the shortest round-trip text by default and `F[n]` fixed notation (exact value, half to even; `F` = `F2`), non-finite values as `NaN` / `Infinity` / `-Infinity`, `E e G` not yet (E0901); `f32.from_bits(b)`-style static calls reach functions a module declares on a scalar type (D1113); a hole of a named type conforming to `std::fmt::Describe` (`String`, `io::Error`, user types) formats as its `description()` text and takes no specifier (SA.7), any other named type is E0102 whatever its methods; every hole runs once, left to right, even after an overflow, which leaves the buffer unchanged; a bad format is E0125.
-- Hashing (R5.10a, D962): `std::hash::Hash` (`fn hash(self: &Self, state: &mut SipHash13)`), `Hasher` (`write`, `finish(): u64`) and `SipHash13` (keyed SipHash-1-3, 64-bit output, the reference vectors of Aumasson + Bernstein's design). Every built-in integer type, `bool` and `char` conform (`u32 impl Hash;` in `std::hash`): integers feed their two's-complement little-endian bytes, `bool` one byte 0 / 1, `char` its scalar as `u32`; text goes through `write_str` (UTF-8 bytes then `0xff`). User types implement `Hash` explicitly (no derive). Staged: `Hash.hash` names the concrete `SipHash13` until interfaces declare generic methods (then `fn hash<H: Hasher>`), and `StringView` / `Slice<u8>` have no conformance until std may conform compound built-ins.
-- Hash map (R5.10b, D962, D963): `std::collection::Map<K: Hash + ops::Eq, V>`, open addressing with one control byte per slot (empty / tombstone / 7-bit hash tag) probed in aligned 8-byte groups (one word compare per group), power-of-two slot counts, 7/8 load factor counting tombstones. `entry(k)` probes once (`or_insert` / `try_or_insert` / `or_insert_with` / `and_modify` / `get_mut` / `insert` / `remove`); `retain(f)`, `iter_mut()` (`KeyValueMut { key: &K, value: &mut V }`) and `values_mut()` change entries in place. `insert(k, v): V?` returns the replaced value (the stored key is kept), `get` / `get_mut` / `remove` take `&K`, `get_or_insert(k, v): &mut V`, `for (kv in map)` yields `&KeyValue<K, V>` in unspecified order (`keys()` / `values()` alike); iterators and `get` results borrow the map. Keys hash with keyed SipHash-1-3: `Map.new()` uses a fixed key until std has OS randomness, `with_seed(k0, k1)` picks it. Growth stops the program on allocation failure; `try_insert` / `try_reserve` return `AllocError` with the map unchanged.
+- Hashing (R5.10a, D962). `std::hash` provides `Hash`, `Hasher` and `SipHash13`. SipHash-1-3 produces a keyed 64-bit hash.
+  The `Hash.hash` method accepts a concrete `&mut SipHash13`. A generic method requirement gives E0901.
+  Fixed-width integers through 64 bits, `isize` and `usize` feed their little-endian bytes.
+  A `bool` feeds one byte (0 or 1) and a `char` feeds its scalar value as a `u32`.
+  `StringView` and `String` use `write_str`, which feeds UTF-8 bytes followed by `0xff`.
+  `Slice<u8>`, `u128` and `i128` do not implement `Hash` (E0414). Feed a byte view with `Hasher.write`.
+  User types implement `Hash` explicitly. Equal values must feed identical bytes.
+- Hash map (R5.10b, D962, D963): `std::collection::Map<K: Hash + ops::Eq, V>`, open addressing with one control byte per slot (empty / tombstone / 7-bit hash tag) probed in aligned 8-byte groups (one word compare per group), power-of-two slot counts, 7/8 load factor counting tombstones. `entry(k)` probes once (`or_insert` / `try_or_insert` / `or_insert_with` / `and_modify` / `get_mut` / `insert` / `remove`); `retain(f)`, `iter_mut()` (`KeyValueMut { key: &K, value: &mut V }`) and `values_mut()` change entries in place. `insert(k, v): V?` returns the replaced value (the stored key is kept), `get` / `get_mut` / `remove` take `&K`, `get_or_insert(k, v): &mut V`, `for (kv in map)` yields `&KeyValue<K, V>` in unspecified order (`keys()` / `values()` alike); iterators and `get` results borrow the map. `Map.new()` uses a SipHash-1-3 key drawn from the operating system once per process. `with_seed(k0, k1)` selects the key explicitly. Growth stops the program on allocation failure; `try_insert` / `try_reserve` return `AllocError` with the map unchanged.
 - Hash set (R5.10c, D-C289): `std::collection::Set<T: Hash + ops::Eq>` = a `Map<T, Present>` (zero-sized value), so table, hashing and growth rules are the map's. `insert(v): bool` is `true` for a new value (a duplicate is dropped, the stored value stays), `remove(&v): bool`, `take(&v): T?`, `get(&v): &T?`, `for (v in set)` yields `&T`; `is_subset` / `is_superset` / `is_disjoint`, and `intersection` / `difference` iterators borrow both sets. `try_insert` / `try_reserve` return `AllocError` with the set unchanged.
 - Allocator choice is visible at owning-container construction; default-allocator conveniences must be documented. Allocation-free `std` facilities require no scheduler or allocator.
 
@@ -941,8 +947,10 @@ Rules:
      `static G: CStr = c"x";` is rejected (D786); static text waits for a `&'static`-style form.
    - `Atomic.new` is a compiler-known constant initializer until `const fn` exists. R8.5 (D878): so are
      `InteriorMut.new(c)`, `Cell.new(c)`, `Mutex.new(c)`, `Once.new()`, `Condvar.new()` and
-     `MainThread.new(c)`, and struct / array literals (`[c; N]` too) of constant parts: every field once
-     (E0102), private fields of another module's struct E0111. Any other call stays E0901 until `const fn`.
+     `MainThread.new(c)`, and struct / array literals (`[c; N]` too) of constant parts.
+     Omitted struct fields use their declared defaults. A missing required field or a duplicate
+     field gives E0102. Naming a private field of another module's struct gives E0111.
+     Other calls give E0901.
    - `thread_local static NAME: T = const_expr;` (R8.5, D879): one copy per thread, each starting from the
      initializer image; `T` need not be `Share`, but must need no cleanup (E0862: no destructor runs at
      thread exit). A borrow of it cannot leave the function (E0204) or reach another thread unless `T` is
@@ -1658,9 +1666,10 @@ Rules:
 4. Exact layouts use `c struct` with explicit padding fields (`_reserved: u8[12]`) plus `static_assert` on
    `size_of`/`offset_of` (section 13 Static assertions and layout queries). There is no per-field offset attribute. [T7]
 5. `distinct D: T` has the size, alignment and call ABI of `T`, so it can serve as an FFI handle type. [T13]
-6. `@layout::gpu("std140" | "std430" | "scalar" | "hlsl_cbuffer")` on a `c struct` checks every field offset, the
-   struct size and array strides against the Vulkan "Offset and Stride Assignment" rules or HLSL constant-buffer
-   packing.
+6. `@layout::gpu("std140" | "std430" | "scalar")` on a `c struct` checks field offsets,
+   struct size and array strides against the Vulkan "Offset and Stride Assignment" rules.
+   HLSL constant-buffer packing is planned. The compiler recognizes `hlsl_cbuffer`
+   and reports E0901. See [GPU layout examples](manual/14-unsafe-raw-memory.md).
    - A mismatch -> E0841, naming the field, its actual and required offset, and the fix (a padding field or
      `@layout::align`).
    - It only checks and never inserts padding. Shader compilation stays out of scope (section 16). [T7, T8]
@@ -1668,8 +1677,10 @@ Rules:
    - Packed, aligned and bitfield records can be defined directly and imported by the header tool, passed by value
      per the target C ABI, with clang record layout as the oracle.
    - Flexible array members stay E0607.
-   - Generated headers emit the matching attributes plus `_Static_assert(offsetof(...))` lines, and the ABI
-     manifest records alignment, packing and bit offsets.
+   - Generated headers check field offsets and express alignment where needed. Generation
+     for packed records and bitfields is planned. The [header generator](manual/17-c-interop.md)
+     reports E0614 for these records. The design calls for matching attributes and an ABI
+     manifest recording alignment, packing and bit offsets.
 
 ```c
 @layout::gpu("std430")
@@ -2272,7 +2283,7 @@ stable for design docs and the roadmap. Where a later rule in this spec refines 
 | SH22 | Vendor intrinsics: exact vendor names, generated from vendor data, `distinct` vendor vector types. | 5 SIMD and numeric hardware |
 | SH23 | Packed fields must be cleanup-free; no references to under-aligned fields. | 15 Layout control |
 | SH24 | Bitfields via `@layout::bits(W)`; exact bits only in `c struct`; out-of-range writes trap (P0004). | 15 Layout control |
-| SH25 | GPU layout is check-only, including `hlsl_cbuffer` for D3D12. | 15 Layout control |
+| SH25 | GPU layout is check-only. D3D12 `hlsl_cbuffer` checks are planned (E0901). | 15 Layout control |
 | SH26 | C11/C++20 memory model, no `consume`; lock-free atomics only. | 12 Atomics, memory model and statics |
 | SH27 | C11 naming: `load()` = `seq_cst`, `load_explicit(order)`; orderings constant. | 12 Atomics, memory model and statics |
 | SH28 | Atomic RMW arithmetic named `fetch_add_wrapping`; no silent-wrap plain name. | 12 Atomics, memory model and statics |

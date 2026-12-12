@@ -602,6 +602,20 @@ fn main(): i32 {
 }
 ```
 
+**Not yet (E0901)** A closure cannot use the fallible allocation form
+`try new fn`. The ordinary `new fn` form stops the program on allocation failure.
+
+```crux expect-error=E0901
+module closures::fallible_box;
+
+import std::memory::AllocError;
+
+fn make(k: i32) fails AllocError {
+    let f = try new fn [move k](): i32 => k;
+    return ok();
+}
+```
+
 ## What does not work yet
 
 Calling `FnOnce` consumes the closure. Pass an `own FnOnce` or take a
