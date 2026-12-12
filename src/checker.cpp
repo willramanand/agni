@@ -5240,6 +5240,13 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                     const auto& field = structure->fields[i];
                     auto resolved = resolve_type(program, *structure->generic_unit,
                                                  structure->written_fields.at(i), field.span);
+                    // Match the declaration check after substitution. A generic result may
+                    // be void, but storing it in an ordinary struct field would emit a
+                    // store with no operand. Enum payloads such as Poll<void> are separate.
+                    if (resolved.name == "void") {
+                        VoidResultUse::fail(program, *structure->generic_unit->source, field.span,
+                                            "struct fields cannot have type void");
+                    }
                     instance.fields.push_back({field.name, std::move(resolved), field.span,
                                                field.public_symbol, field.package_only, field.doc,
                                                field.annotations});

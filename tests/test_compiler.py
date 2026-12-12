@@ -25677,6 +25677,52 @@ pub fn save<V, Job: FnOnce(): V>(job: Job): Saved<V> {
         self.assertEqual(Path(span["file"]), source)
         self.assertEqual(source.read_bytes()[span["start_byte"]:span["end_byte"]], b"void")
 
+    def test_void_struct_field_after_inference(self):
+        # A direct field did not pass through the nested type argument check.
+        # Both check paths accepted the call, then lowering tried to store a void value.
+        source = self.fixture("""module main;
+struct Handle<T> { val: T; }
+fn make<R, F: FnOnce(): R>(f: F): Handle<R> { return Handle<R> { val: f() }; }
+fn main() { let t = make(fn() {}); }
+""")
+        for forced in ("0", "1"):
+            for command in ("check", "build"):
+                with self.subTest(forced=forced, command=command):
+                    result = self.invoke(command, source, "--format", "json",
+                                         env={"CRUX_INTERNAL_RECHECK_INSTANCES": forced})
+                    data = self.envelope(result)
+                    self.assertEqual(data["checks"]["types"], "failed", data)
+                    diagnostic, = data["diagnostics"]
+                    self._assert_void_callback_site(diagnostic, source, "fn() {}", "main.cx", "F", "val: T;",
+                                                    "struct fields cannot have type void")
+
+        # Only the stored field type matters. A marker, a pointer to void and a
+        # function returning void all have valid layouts. Keep Result and Poll too.
+        program = """module main;
+import std::task;
+async fn empty() {}
+enum E { bad }
+fn run<F: FnOnce(): void fails E>(f: F): void fails E { return f(); }
+struct Marker<T> { id: i32; }
+struct Pointer<T> { ptr: T*?; }
+struct Thunk<T> { call: fn(): T; }
+fn marker<R, F: FnOnce(): R>(f: F): Marker<R> { return Marker<R> { id: 42 }; }
+fn pointer<R, F: FnOnce(): R>(f: F): Pointer<R> { return Pointer<R> { ptr: null }; }
+fn noop() {}
+fn wrap<R>(f: fn(): R): Thunk<R> { return Thunk<R> { call: f }; }
+fn main(): i32 {
+    let op = empty();
+    let m = marker(fn() {});
+    let p = pointer(fn() {});
+    let t = wrap(noop);
+    let answer = run(fn(): void fails E { return ok(); });
+    return match answer { ok() => m.id, err(_) => 1, };
+}"""
+        self.accept(program, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+        for mode in ("debug", "release"):
+            with self.subTest(mode=mode):
+                self.native(program, 42, mode=mode, build_timeout=60)
+
     def test_std_thread_scope(self):
         # R8.3 (concurrency.md section 2, D870-D873): thread::scope joins every scoped thread
         # after the body; Scope.start closures borrow the body's inputs (S1), their loans stay

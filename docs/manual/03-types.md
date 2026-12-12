@@ -13,7 +13,12 @@ compile time, never a silent wrap and never undefined behavior.
 | `isize` `usize` | pointer-width integers (64-bit on every target today) |
 | `f32` `f64` | IEEE binary floating point |
 | `bool` | `true` / `false`; not an integer |
-| `void` | "no result"; only as a return type |
+| `void` | No result |
+
+A function or closure can return `void`, including through a generic result type. A struct field
+needs a value. If a callback returns `void` and a generic function tries to store its result in a
+field, `E0102` points to the callback and the field declaration. A field can still hold a pointer
+of type `void*` or a function of type `fn(): void`.
 
 Not yet: `i128` / `u128` (spec §5; ROADMAP R1d). Not yet: `distinct Id: u64;` nominal wrappers (spec §5,
 rejected with `E0901` today).
