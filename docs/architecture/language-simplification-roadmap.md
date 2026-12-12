@@ -165,17 +165,39 @@ on Windows in 185.76 s and on Ubuntu in 56.20 s.
 
 ## 4. Phase 1 — foundational simplification
 
-Gate: principle adopted in spec; migration infrastructure live before the first breaking change of phase 2.
+Adopt the principle in the spec and have migration tools ready before the first breaking change of Phase 2.
+
+**L3.3 progress.** Through `dcb6ccf7b`, `check` and `build` offer
+[JSON 1.2](structured-diagnostics.md). Version 1.1 remains the default. The editor
+can show where a loan originated and offer the compiler's suggested `move` for an
+eligible consuming argument. The user reviews that edit. Both [shared reborrow
+cases](borrow-loop-precision.md) now pass. The checker matched the model on all
+300 fast seeds. On 20,000 slow seeds it rejected 27 programs the model accepted.
+Neither tier had an unsound acceptance.
+
+The [A7 replay](diagnostics-a7.md) through `f980035be` covers the original 16 programs.
+Both commands emitted the same 17 errors. Ten diagnostics met the criteria.
+At `113217fe9`, `--require-complete` still reports gaps in p02, p05, p12, p13, p14,
+p17 and p18. Only p14 needs a mechanical edit to insert a missing import.
+
+**Manual and feature checks.** The [manual runner](manual-limitations.md) checks
+each marked compiler limitation against an `expect-error` example. Separate tests
+cover tool and target restrictions. Windows passed all 34 new examples and 24 runner
+tests. A link in chapter 12 broke the hosted manual build at `3e7c965b4`.
+`113217fe9` corrected it. The site passed locally on Windows and Ubuntu.
+Ubuntu Release passed 20 focused CTests, 11 compiler tests and four editor tests.
+Of 515 manual examples, 508 passed and seven retained their existing exclusions.
+No vendor examples were skipped.
 
 | Id | What | Why | Ref | Files | Gate | Deps | Risk | Mig |
 |---|---|---|---|---|---|---|---|---|
 | L6.7 | The [design evaluation](inference-principle-evaluation.md) at `da9038380` applies F1–F8 to implicit returns and the rejected last-use proposal. F4 performance evidence remains open | Later changes depend on the Complexity and Inference Principle and the Inference-Publication Rule | D §0.2–0.3, D3.1 | spec | Obtain approval and adopt the principle, the rule and the criteria in the spec | — | low | no |
-| L11.1 | The [migration guide](../migration/language.md) now covers Phase 0 ownership and callback changes through `76359aa13`. Continue recording each break with its ID, revision, reason, old and new examples, search pattern, rewrite, diagnostic and verification | Breaking changes require migration guidance | D7.8 | docs/migration | Each breaking change includes its entry | — | low | — |
+| L11.1 | Ongoing. The [migration guide](../migration/language.md) covers Phase 0 ownership and callbacks through `76359aa13` and capability schema 2.0 through `3e7c965b4` | Breaking changes require migration guidance | D7.8 | docs/migration | Record each break with its ID, revision, reason, old and new examples, search pattern, rewrite, diagnostic and verification | — | low | — |
 | L11.2 | `clynx fix --migrate <id>` or `--migrate all` applies mechanical fix-its (dry-run diff default) | mechanical migration for users + agents | D7.8 | fix-it engine (needs L3.3 `fixes[]`) | per-entry fix-it test | L3.3 | med | — |
 | L11.3 | Write the self-contained agent pack in docs/migration/AGENT-BRIEF.md | user decision | D7.8 | docs | dry run on one package | L11.1 | low | — |
-| L3.3 | [Design only](structured-diagnostics.md) at `b63415b31`. Implement `kind`, `rule`, `origin[]` and `fixes[]` for E0202/3/4/7/8/9, E0302, E0863 and E0902. Distinguish a conflict from insufficient proof. Offer a legal rewrite and `clynx explain`. Replace LSP message parsing as each action adopts `fixes[]` | A7 §3 found no notes or fixes on its probes and 43 editor message or code matches | D7.2 | diagnostic_render.cpp, checkers, lsp/features_actions.cpp | Verify JSON per code and test editor actions. Require at least 8/10 on each of 16 probes and nonempty fixes for mechanical repairs | L1.3, L0.4 | med | no |
-| L2.3 | `features.toml` inventory (= L6.1): feature → parser/checker/borrow/snapshot/LSP/lowering/diags/tests; generates capabilities JSON 2.0, README table, spec status appendix; delete hand string main.cpp:242–333 | ≥11 false entries in the hand string (A7 §5) | D7.3 | new file, main.cpp, project_main | inventory CTest (evidence exists + passes; negative codes) | L6.2 | low | no |
-| L6.2 | Doc limitation rule (every "not yet" pairs with `expect-error`) + contradictions: i128, ArrayList Transfer, README claims, ch6 return sources, stage table, UTF-8 headings, `@codegen::naked` planned, spec l.505 `.map_error` vs manual 09:229, spec destructor block (l.528–539), std/memory/core.cx:283 stale comment, manual 04 default bodies, spec L981, uuid.cx:5–6 O0 claim | A7 §5.1–5.2, A2 §5, A8 B6/B7, A5 §8 | D7 | spec, manual, README | doc build fails when a limit is lifted | — | low | no |
+| L3.3 | Partial. Verify `kind`, `rule`, `origin[]` and `fixes[]` for E0202/3/4/7/8/9, E0302, E0863 and E0902. Distinguish conflicts from insufficient proof. Offer a legal rewrite and `clynx explain`. Replace LSP message parsing with compiler edits | A7 §3 found no notes or fixes on its probes and 43 editor message or code matches | D7.2 | diagnostic_render.cpp, checkers, lsp/features_actions.cpp | Verify JSON per code and test editor actions. Require at least 8/10 and an accurate kind for each diagnostic across all 16 probes, plus a nonempty fix for every mechanical repair | L1.3, L0.4 | med | no |
+| L2.3 | Done. The [feature inventory](feature-inventory.md) in [features.toml](../../features.toml) maps compiler stages, snapshots, LSP, diagnostics and tests. It generates capability schema 2.0 for both tools, the README table and the spec appendix (`4e752f1ad`, `405cd3e72`). Generators remain experimental | A7 §5 found at least 11 inaccurate entries in the earlier report | D7.3 | features.toml, scripts/gen_features.py, tests/test_features.py | Windows and Ubuntu each passed 110 positive cases and 77 negative cases with the exact expected diagnostic | L6.2 | low | yes |
+| L6.2 | Done through `113217fe9`. Corrections cover `i128`, `ArrayList` transfer, return sources, default methods, `map_error`, destructors, planned `@codegen::naked`, README claims, stages, UTF-8 headings, allocator requirements and UUID linking | A7 §5.1–5.2, A2 §5, A8 B6/B7, A5 §8 | D7 | spec, manual, README | The manual build fails if a marked restriction lacks a matching example, the example compiles or the code differs | — | low | no |
 | L6.5 | Docs layering + rationale recovery: restore ledger lines for ids still cited (or strip ids); spec stage table generated; arch-doc status header lint | ledger (787 D-ids) deleted in 76cfb9886 | D7.6 | docs/ledger.md, lint | 0 dangling `.md`, 0 unresolved D-ids | L2.3 | low | no |
 | L6.6 | Naming sweep Crux → Clynx in user-visible output (binaries, env, cache dir, schema, messages) | A7 §6 | D7.7 | strings, CMake | grep test on user-visible output | L0.4 | low | yes |
 | LC1 | Caps bitset + SCC fixpoint + per-generic formula; one `caps()` replaces marker_rule / plain_rule / zero_valid / `traits()` copy loops / type_facts; `src/capabilities.def`; snapshot carries Caps | Copy ≥8 implementations; recompute per query (A3 §2) | SC §5 | new src/capabilities.{hpp,cpp,def}, checker.cpp 1244–1748, 3661–3706, 6330, 30416–30573, std_snapshot.cpp | zero verdict diffs over std + tests; p06 linear | LC1a, L0.4 | med | no |
@@ -316,5 +338,5 @@ L7.7 + L10.4 → L10.5 → L10.6b/c → L10.7 → L10.8
 ```
 
 Phase 1 is active. Migration fixes (L11.2) need structured diagnostics (L3.3).
-The feature inventory (L2.3) needs executable examples for documented limits (L6.2).
+Keep the feature inventory (L2.3) and executable manual examples (L6.2) current as the language changes.
 The dependency column controls ordering within each phase. Where the ledger requests evidence, collect it before expanding the approved scope.
