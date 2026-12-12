@@ -1,9 +1,10 @@
 # Functions as values: `fn(A): R` and closures
 
 A function pointer `fn(A, B): R` is a one-pointer, copyable value that calls a function with that
-signature. Named functions and non-capturing closure literals become one (R4d d2). Closures that
-borrow or move their surroundings, `Fn` / `FnMut` / `FnOnce` bounds and `own Fn..` callbacks
-follow in later stages (spec section 13 "Closure implementation staging").
+signature. Named functions and non-capturing closure literals can become
+function pointers. A closure can also borrow or move values from its
+surroundings. Use `Fn`, `FnMut` and `FnOnce` bounds to accept closures in
+generic code, or an owned callback such as `own Fn(i32): i32` to store one.
 
 ## Function pointer types
 
@@ -71,8 +72,26 @@ fn main(): i32 {
 }
 ```
 
-Closures cannot declare type parameters (use a named generic fn) and cannot be called where they
-are written (`fn() { .. }()` is `E0003`; bind it first).
+Parenthesize a closure literal to call it immediately.
+
+```crux run expect-exit=42
+module closures::immediate;
+
+fn main(): i32 {
+    return (fn(x: i32): i32 => x + 2)(40);
+}
+```
+
+**Not yet (E0003)** A closure cannot declare its own type parameters.
+Use a named generic function.
+
+```crux expect-error=E0003
+module closures::type_parameter;
+
+fn main() {
+    let f = fn<T>(n: T): T => n;
+}
+```
 
 ## Borrowing closures
 
@@ -260,10 +279,38 @@ fn main(): i32 {
 }
 ```
 
-A non-capturing closure that names a type parameter is a generic fn, which cannot become a `fn(..)`
-pointer yet (`E0901`). A generic fn's closure boxes as `own Fn(..)` like any other (each instance
-builds its vtable), and a closure may call a captured `F`-bounded parameter: an `FnMut` one needs
-the closure in a `var` (`E0104` otherwise), an `FnOnce` one must be moved in (`fn [move f]`).
+A non-capturing closure can use the enclosing function's type parameter.
+Each instance gets a function pointer with the corresponding signature.
+Use `id<i32>` to take the address of the integer instance.
+
+```crux run expect-exit=42
+module closures::instance;
+
+fn id<T>(x: T): T {
+    let f: fn(T): T = fn(y: T): T => y;
+    return f(move x);
+}
+
+fn main(): i32 {
+    let f: fn(i32): i32 = id<i32>;
+    return f(42);
+}
+```
+
+**Not yet (E0901)** A bare generic function name cannot become a pointer.
+Select the instance explicitly as above.
+
+```crux expect-error=E0901
+module closures::bare_generic;
+
+fn id<T>(x: T): T { return x; }
+fn main() { let f = id; }
+```
+
+A generic function's closure can also be boxed as `own Fn(..)`. Each
+instance builds its own vtable. A closure that calls a captured `FnMut`
+parameter needs a `var` binding (`E0104` otherwise). Move an `FnOnce`
+parameter into the closure with `fn [move f]`.
 
 ```crux run expect-exit=42
 module closures::captured_bound;
@@ -617,10 +664,57 @@ fn run<F: Fn(): i32 + Label>(f: F): i32 { return f(); }
 fn main() {}
 ```
 
-Capturing a noncopyable ref struct (a borrowing `FnMut` closure included) without
-`move`, assigning a captured borrow itself and a body that rebinds a captured name are `E0901`.
+**Not yet (E0901)** A closure cannot implicitly borrow a noncopyable
+ref struct, including a borrowing `FnMut` closure. Capture it with `move`.
 
-A generic function cannot become a pointer yet (wrap one instance in a non-generic fn), nor can a
-function returning a borrow (`E0901`). An `export C fn` uses the C calling convention, so it does
-not coerce to a native `fn(A): R` either: C callbacks get their own `extern C fn(T): R` type
-(R6a.7, [chapter 17](17-c-interop.md)).
+```crux expect-error=E0901
+module closures::capture_view;
+
+ref struct View { p: &mut i32; }
+
+fn read(v: View): i32 {
+    let f = fn(): i32 => *v.p;
+    return f();
+}
+```
+
+**Not yet (E0901)** A closure cannot reassign a captured reference.
+To change the value it points to, assign through `*r`.
+
+```crux expect-error=E0901
+module closures::reassign;
+
+fn rebind(r: &mut i32, q: &mut i32) {
+    var f = fn() { r = q; };
+    f();
+}
+```
+
+**Not yet (E0901)** A local binding in a closure cannot reuse the name
+of a captured variable.
+
+```crux expect-error=E0901
+module closures::rebind;
+
+fn main() {
+    let k = 1;
+    let f = fn(): i32 {
+        let initial = k;
+        let k = 2;
+        return initial + k;
+    };
+}
+```
+
+**Not yet (E0901)** A function returning a borrow cannot become a function
+pointer. Call it directly.
+
+```crux expect-error=E0901
+module closures::borrow_result;
+
+fn first(x: &i32): &i32 { return x; }
+fn main() { let f = first; }
+```
+
+An `export C fn` uses the C calling convention. Its address has the type
+`extern C fn(T): R` described in [chapter 17](17-c-interop.md).

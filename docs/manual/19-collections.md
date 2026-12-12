@@ -348,8 +348,9 @@ fn main(): i32 {
 
 `Map` and `Set` (R5.10b / c) find keys by hash. `std::hash` has the pieces: the `Hash` interface (a
 value feeds its bytes into a hasher), the `Hasher` interface (`write` bytes, `finish` to a `u64`) and
-`SipHash13`, keyed SipHash-1-3 like Rust's `HashMap` default. Every integer type, `bool` and `char`
-implement `Hash`. A struct implements it field by field (Crux has no derive); keep it in step with `==`:
+`SipHash13`, keyed SipHash-1-3 like Rust's `HashMap` default. Fixed-width integers through
+64 bits, `isize`, `usize`, `bool`, `char` and `StringView` implement `Hash`.
+A struct implements it field by field. Keep it in step with `==`:
 equal values must feed equal bytes. `hash::hash_one(k0, k1, &v)` hashes one value under a 128-bit key.
 
 ```crux run expect-exit=0
@@ -384,14 +385,61 @@ fn main(): i32 {
 }
 ```
 
-Text and byte views have no `Hash` conformance yet: feed them with `state.write_str(text)` /
-`state.write(bytes)`. `Hash.hash` takes `&mut SipHash13` itself, not any `Hasher`, until interfaces can
-declare generic methods (Rust: `fn hash<H: Hasher>`).
+Hashing a `StringView` feeds the same data as `write_str`. For a byte view,
+use `write` on the hasher. Splitting the bytes across calls gives the same
+result as writing them in one call.
+
+```crux run expect-exit=0
+module collections::hash_views;
+
+import std::hash;
+import std::hash::SipHash13;
+import std::string::StringView;
+
+fn main(): i32 {
+    let text: StringView = "key";
+    var state = SipHash13.with_keys(1, 2);
+    state.write_str(text);
+    if (state.finish() != hash::hash_one(1, 2, &text)) { return 1; }
+    var raw = SipHash13.with_keys(1, 2);
+    raw.write(text.bytes());
+    var split = SipHash13.with_keys(1, 2);
+    split.write("k".bytes());
+    split.write("ey".bytes());
+    if (raw.finish() != split.finish()) { return 2; }
+    return 0;
+}
+```
+
+**Not yet (E0414)** A byte view does not implement `Hash`.
+
+```crux expect-error=E0414
+module collections::byte_hash;
+
+import std::hash;
+
+fn digest(bytes: Slice<u8>): u64 {
+    return hash::hash_one(1, 2, &bytes);
+}
+```
+
+**Not yet (E0901)** Interface methods cannot declare their own type
+parameters. The `Hash.hash` method takes a concrete `&mut SipHash13`.
+
+```crux expect-error=E0901
+module collections::generic_method;
+
+import std::hash::Hasher;
+
+interface Digest {
+    fn hash<H: Hasher>(self: &Self, state: &mut H);
+}
+```
 
 ## Hash maps: `Map`
 
 `Map<K, V>` maps keys to values by hash (Rust `HashMap`, C# `Dictionary`). The key type implements
-`Hash` and `ops::Eq` (integers, `bool`, or your struct with both; `char` has no `ops::Eq` yet). `insert` returns the
+`Hash` and `ops::Eq`. For example, `char` implements both. `insert` returns the
 old value (`V?`), `get` / `get_mut` return `null` for a missing key, `get_or_insert` is the "add or
 update" entry point, and `for (kv in map)` walks the entries (`kv.key`, `kv.value`) in an unspecified
 order; `keys()` / `values()` walk one side.
@@ -440,9 +488,24 @@ Like `ArrayList`, growth is visible: `insert` / `get_or_insert` / `reserve` stop
 allocator fails, `try_insert` / `try_reserve` return the `AllocError` and leave the map unchanged.
 `Map.insert` returns the previous value if present. A successful `Map.try_insert`
 drops any previous value.
-Holding a `get` result or looping over the map while inserting is a borrow error (E0202). `Map.new()`
-hashes with a fixed SipHash key for now (OS randomness comes with R6a), so a map that holds keys an
-attacker picks should take a secret key: `Map<K, V>.with_seed(k0, k1)`.
+Holding a `get` result or looping over the map while inserting is a borrow error (E0202).
+`Map.new()` uses a random SipHash key drawn from the operating system
+and shared by default maps in the same process. `Map<K, V>.with_seed(k0, k1)`
+sets the key explicitly, for example to reproduce a test.
+
+```crux run expect-exit=42
+module collections::character_key;
+
+import std::collection::Map;
+
+fn main(): i32 {
+    var m = Map<char, i32>.new();
+    let c: char = 'x';
+    let old = m.insert(c, 42);
+    if let n = m.get(&c) { return *n; }
+    return 1;
+}
+```
 
 `entry(key)` probes once and remembers the slot: `or_insert` / `or_insert_with` add the value only
 when the key is missing, `and_modify` changes a stored value, `insert` / `remove` replace or take it
@@ -483,8 +546,21 @@ fn main(): i32 {
 }
 ```
 
-The Rust chain `entry(k).and_modify(f).or_insert(v)` is two statements for now, and a `for` over
-`values_mut()` names the iterator and moves it in (`for (n in move vs)`).
+The loop over `values_mut()` names the iterator and moves it in (`for (n in move vs)`).
+
+**Not yet (E0102)** You cannot chain `or_insert` after `and_modify`.
+The latter returns `void`. Name the entry and call each method on it.
+
+```crux expect-error=E0102
+module collections::entry_chain;
+
+import std::collection::Map;
+
+fn main() {
+    var counts = Map<u8, i32>.new();
+    counts.entry(1).and_modify(fn(n: &mut i32) { *n += 1; }).or_insert(0);
+}
+```
 
 `drain()` takes every entry out as an owned `KeyValue` and leaves the map empty (even when the loop
 stops early; the table stays allocated for reuse). `extend(other)` moves another map's entries in, the
@@ -516,9 +592,20 @@ fn main(): i32 {
 }
 ```
 
-A `for` over `drain()` names the drain and moves it in, like `values_mut()`. `extend` takes a whole
-`Map` (or `Set`), not any iterator: a bound such as `I: Iterator` with `I.Item = KeyValue<K, V>` cannot
-be written yet.
+A `for` over `drain()` names the drain and moves it in, like `values_mut()`.
+Map and set `extend` methods consume another map or set of the same type.
+To use a different iterator, loop over it and insert each entry.
+
+**Not yet (E0003)** An `Iterator` bound cannot specify an associated type
+with `Item = X`.
+
+```crux expect-error=E0003
+module collections::item_constraint;
+
+import std::iter::Iterator;
+
+fn sum<I: Iterator<Item = i32>>(items: I) {}
+```
 
 ## Hash sets: `Set`
 
