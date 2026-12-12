@@ -19478,6 +19478,9 @@ fn main(): i32 {
                             "let w = memory::read_from<u32>(raw[0..6], n);}",
                             panic="P0006")
         for body, code in [
+            ("let b = memory::bitcast(one);", "E0127"),
+            ("unsafe { let b = memory::transmute(one); }", "E0127"),
+            ("let b = memory::bitcast<void>(one);", "E0102"),
             ("let b = memory::bitcast<bool>(two);", "E0832"),          # A8
             ("let b = memory::bitcast<u8>(true);", "E0832"),
             ("let x = Pad{a:1,b:2}; let b = memory::bytes_of(&x);", "E0832"),  # A10

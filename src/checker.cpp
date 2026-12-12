@@ -17639,7 +17639,7 @@ class Checker {
         };
         Type produced{"void"};
         if (cast) {
-            if (target && *target == Type{"void"}) {
+            if (!target || *target == Type{"void"}) {
                 s.fail("E0102", spelled + " needs a sized target type", e->span);
             }
             expression(e->args[0]);
