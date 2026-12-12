@@ -15097,6 +15097,95 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 self.native(source, 42, mode=mode)
 
+    def test_order_supplies_same_type_equality(self):
+        source = textwrap.dedent("""\
+            module main;
+            import std::ops;
+            import std::ops::Order as Total;
+            struct K impl ops::Eq, Total { n: i32; }
+            fn K.eq(self: &Self, other: &Self): bool { return self.n == other.n; }
+            fn K.compare(self: &Self, other: &Self): ops::Ordering {
+                return ops::compare(&self.n, &other.n);
+            }
+            fn same<T: ops::Eq>(a: &T, b: &T): bool { return a.eq(b); }
+            fn less<T: Total>(a: &T, b: &T): bool {
+                return a < b && a != b && a == a && !same(a, b) && a.eq(a);
+            }
+            fn forward<T: ops::Order>(a: &T, b: &T): bool { return less(a, b); }
+            interface Source { type Item: ops::Order; }
+            struct IntSource impl Source {}
+            type IntSource.Item = i32;
+            fn projected<S: Source>(a: &S.Item, b: &S.Item): bool {
+                return a != b && a < b;
+            }
+            struct Box<T> { v: T; }
+            Box<T: Total> impl ops::Eq;
+            fn Box<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+                return self.v == other.v;
+            }
+            fn main(): i32 {
+                let a = 3; let b = 5;
+                let x = K { n: a }; let y = K { n: b };
+                if (!forward(&a, &b) || !forward(&x, &y)) { return 1; }
+                let z = Box<i32> { v: b };
+                if (!same(&z, &z)) { return 2; }
+                if (!projected<IntSource>(&a, &b)) { return 3; }
+                return 42;
+            }
+        """)
+        self.accept(source)
+        self.accept(source, env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"})
+        root = Path(tempfile.mkdtemp(dir=RUN, prefix="order_eq_"))
+        env = {"CLYNX_STD_CACHE": str(root / "std_cache"), "CLYNX_STD_SNAPSHOT": "on",
+               "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1", "CRUX_INTERNAL_RECHECK_INSTANCES": "1",
+               "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0"}
+        self.snapshot_cold_warm_off(root, env, source, warm_hit=1)
+
+    def test_order_equality_bound_limits(self):
+        head = "module main; import std::ops; "
+        require = "fn require<T: ops::Order>(v: &T) {} "
+        for template, ty in [("", "K"), ("<T>", "K<i32>")]:
+            for extra, method in [
+                ("", ""),
+                (", ops::Eq<i32>", "fn K.eq(self: &Self, o: &i32): bool { return false; } "),
+            ]:
+                prefix = (head + f"struct K{template} impl ops::Order{extra} {{ n: i32; }} "
+                          "fn K.compare(self: &Self, o: &Self): ops::Ordering { return .equal; } " +
+                          method + require + f"fn main() {{ let k = {ty} {{ n: 1 }}; ")
+                with self.subTest(ty=ty, extra=extra):
+                    self._reject_one_at(prefix + "require(&k); }", "E0414", "require(&k)",
+                                        "does not implement Eq")
+                    self.reject(prefix + "let r = k < k; }", "E0102")
+        # A concrete specialization and a template's default Eq are different obligations.
+        template = (head + "struct Box<T> impl ops::Order, ops::Eq { n: T; } "
+                    "fn Box.compare(self: &Self, o: &Self): ops::Ordering { return .equal; } "
+                    "fn Box.eq(self: &Self, o: &Self): bool { return true; } "
+                    "fn need<T: ops::Eq<i32>>() {} fn main() { need<Box<i32>>(); }")
+        self.reject(template, "E0414")
+        self.accept(template.replace("ops::Eq {", "ops::Eq<i32> {").replace(
+            "Box.eq(self: &Self, o: &Self)", "Box.eq(self: &Self, o: &i32)"))
+        # A conditional head also has to check the default Eq of its argument.
+        conditional = (head + "struct K impl ops::Order, ops::Eq<i32> { n: i32; } "
+                       "fn K.compare(self: &Self, o: &Self): ops::Ordering { return .equal; } "
+                       "fn K.eq(self: &Self, o: &i32): bool { return false; } "
+                       "interface Tag {} struct Box<T> { v: T; } Box<T: ops::Order> impl Tag; "
+                       "fn need<T: Tag>() {} fn main() { need<Box<K>>(); }")
+        self.reject(conditional, "E0414")
+        for body, code, message in [
+            ("interface Order {} fn f<T: Order>(a: &T): bool { return a == a; }",
+             "E0102", "needs T to implement ops::Eq"),
+            ("fn f<T: ops::Eq>(a: &T): bool { return a < a; }",
+             "E0102", "needs T to implement ops::Order"),
+            ("fn f<T: ops::Order + ops::Eq<i32>>() {}", "E0101", "Order requires Eq with Self"),
+            ("fn f<T: ops::Eq<i32> + ops::Order>() {}", "E0101", "Order requires Eq with Self"),
+            ("fn f<T: ops::Order + ops::Eq + ops::Eq>() {}", "E0101", "duplicate bound"),
+            ("fn need<T: ops::Eq<i32>>() {} fn f<T: ops::Order>() { need<T>(); }",
+             "E0414", "does not implement Eq<i32>"),
+        ]:
+            with self.subTest(body=body):
+                data = self.reject(head + body + " fn main() {}", code)
+                self.assertIn(message, data["diagnostics"][0]["message"])
+
     def test_operator_generic_bounds_rejected(self):
         # D735: floats never Order (NaN, spec 11) and have no `%`; bool only Eq; Neg = signed.
         cases = {
@@ -15110,8 +15199,6 @@ fn main(): i32 {
                           "fn main() { let r = n(1.5, 2.5); }", "E0414", "f64 does not implement Rem"),
             "no bound": ("fn s<T: Copy>(a: T, b: T): bool { return a == b; }\nfn main() {}",
                          "E0102", "needs T to implement ops::Eq"),
-            "order no eq": ("fn s<T: ops::Order>(a: &T, b: &T): bool { return a < b; }\nfn main() {}",
-                            "E0102", "Order requires Eq"),
             "no scalar impl": ("struct V { x: f32; }\nfn main() { let v = V { x: 1.0 }; let r = 2.0 * v; }",
                                "E0102", "needs f64 to implement ops::Mul"),
         }

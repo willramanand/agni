@@ -753,6 +753,7 @@ Operators on user types are available only by implementing fixed `std::ops` inte
 | `a[i]` read / write | `Index<I>` / `IndexMut<I>` (associated `Output`; return borrows per section 6) |
 
 - Mixed operand types are explicit conformances: `struct Vec3 impl Mul<f32>, Mul<Vec3> { .. }` with `type Vec3.Mul<f32>.Output = Vec3;` and `fn Vec3.Mul<f32>.mul(self: Vec3, rhs: f32): Vec3 { .. }` (qualified, since both conformances require `mul` and `Output`). The left operand's type selects the conformance; `2.0 * v` (`f32 * Vec3`) needs the statement `f32 impl Mul<Vec3>;` with `fn f32.mul(self: f32, rhs: Vec3): Vec3` in Vec3's module (coherence: `Vec3` is named in the interface's arguments).
+- A bound on the shipped `std::ops::Order` implies `std::ops::Eq` with its default operand `Self`. Writing both is valid. A concrete type must satisfy both, even if it also implements `Eq` for another operand. Combining `Order` and `Eq<Other>` on a parameter would require two bounds on the same interface and is rejected with E0101.
 - Operator methods cannot declare `fails` or be `async`; they may trap like built-in arithmetic.
 - Compound assignment `a op= b` means `a = a op b` and is available when `a`'s type is copyable. In-place assignment interfaces for noncopyable types are a later addition.
 - Built-in numeric types keep their section 5 semantics. Floating-point types do not implement `Order` (NaN); `std` provides an explicit IEEE total-order comparison for sorting.

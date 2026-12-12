@@ -4588,6 +4588,8 @@ bool reads_through_shared_self(const Interface* interface) {
                                   [](const Parameter& p) { return !mentions_self_type(p.type); });
            });
 }
+bool satisfies_bound(const Program& program, const Type& type, const Interface* interface,
+                     const std::vector<Type>& written);
 // Whether `type` satisfies interface bound `interface`: a checked impl, or (for a type parameter
 // in scope) a bound of its own naming the same interface. The one place a bound is matched
 // (supertraits extend it here).
@@ -4641,8 +4643,14 @@ bool satisfies_interface(const Program& program, const Type& type, const Interfa
         return false;
     }
     for (size_t i = 0; i < conditions->second.size(); ++i) {
-        for (const auto* bound : conditions->second[i]) {
-            if (i >= args->size() || !satisfies_interface(program, (*args)[i], bound)) {
+        const auto& bounds = conditions->second[i];
+        for (const auto* bound : bounds) {
+            // A conditional Order head requires equality with the argument itself.
+            const bool self_eq =
+                program.is_lang_item(LangItem::Eq, bound) &&
+                std::ranges::find(bounds, program.lang_interface(LangItem::Order)) != bounds.end();
+            if (i >= args->size() || !(self_eq ? satisfies_bound(program, (*args)[i], bound, {})
+                                               : satisfies_interface(program, (*args)[i], bound))) {
                 return false;
             }
         }
@@ -4674,17 +4682,46 @@ bool satisfies_bound(const Program& program, const Type& type, const Interface* 
         std::ranges::all_of(written, [&](const Type& a) { return a == type; })) {
         return true; // otherwise a statement conformance (`f32 impl ops::Mul<V>;`) may claim it
     }
+    const auto exact = [&] {
+        return program.conformance_homes.contains(
+            {interface, conformance_key(program, type),
+             bound_arguments_text(*interface, written, type)});
+    };
     // A generic instance's conformance is keyed by its template (args may name its params).
+    // An explicit Eq<Other> needs the exact argument. The default Eq key for Box<T>
+    // names Box<T>, not Box<i32>, so compare its checked operand types instead.
+    const auto template_bound = [&] {
+        if (!satisfies_interface(program, type, interface)) {
+            return false;
+        }
+        if (!program.is_lang_item(LangItem::Eq, interface) || exact()) {
+            return true;
+        }
+        if (!written.empty() && written.front() != type) {
+            return false;
+        }
+        const auto key = conformance_key(program, type);
+        for (auto it = program.conformance_methods.lower_bound({interface, key, "", ""});
+             it != program.conformance_methods.end() && std::get<0>(it->first) == interface &&
+             std::get<1>(it->first) == key;
+             ++it) {
+            const auto* method = it->second.first;
+            if (method && method->parameters.size() == 2 &&
+                method->parameters[0].type == method->parameters[1].type) {
+                return true;
+            }
+        }
+        return false;
+    };
     if (auto s = program.structures->find(type.name);
         s != program.structures->end() && s->second->instance_of) {
-        return satisfies_interface(program, type, interface);
+        return template_bound();
     }
     if (auto e = program.enumerations->find(type.name);
         e != program.enumerations->end() && e->second->instance_of) {
-        return satisfies_interface(program, type, interface);
+        return template_bound();
     }
-    return program.conformance_homes.contains({interface, conformance_key(program, type),
-                                               bound_arguments_text(*interface, written, type)});
+    return exact();
 }
 } // namespace
 std::string bound_arguments_text(const Interface& interface, const std::vector<Type>& written,
@@ -7640,6 +7677,35 @@ const GenericParam* associated_type_bound_in(Program& program, Unit& owner,
     }
     return &a.bound.front();
 }
+// Spec 11 gives the shipped Order one prerequisite. Resolve it after all written
+// bounds so explicit Eq works in either order. Both lang items live in std.ops.
+void imply_order_equality(const Program& program, Source& source, GenericParam& p) {
+    const auto* eq = program.lang_interface(LangItem::Eq);
+    Unit* owner = nullptr;
+    for (const auto& [unit, bound] : p.interfaces) {
+        if (program.is_lang_item(LangItem::Order, bound)) {
+            owner = unit;
+            break;
+        }
+    }
+    if (!owner || !eq) {
+        return;
+    }
+    for (size_t i = 0; i < p.interfaces.size(); ++i) {
+        if (p.interfaces[i].second == eq) {
+            if (!p.interface_args[i].empty()) {
+                source.fail("E0101",
+                            "Order requires Eq with Self; a bound cannot also name Eq with "
+                            "another argument",
+                            p.span);
+            }
+            return;
+        }
+    }
+    // bounded_requirement_fails reads the member's added bounds from the end.
+    p.interfaces.emplace(p.interfaces.begin(), owner, eq);
+    p.interface_args.emplace(p.interface_args.begin());
+}
 void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& generics,
                        bool function_bounds) {
     auto& source = *unit.source;
@@ -7839,6 +7905,7 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
             p.interfaces.emplace_back(owner, interface);
             p.interface_args.push_back(std::move(arguments));
         }
+        imply_order_equality(program, source, p);
         p.projections.clear();
         if (function_bounds && p.type.form == Type::Parameter) {
             for (const auto& [owner, interface] : p.interfaces) {
@@ -19173,11 +19240,10 @@ class Checker {
                        " (spec 11 Operators)",
                    e->span);
         }
-        // Spec 11: `Order` requires `Eq` (no interface inheritance, so the pair is checked here,
-        // where the comparison needs it; D732).
+        // Spec 11: concrete comparisons also require equality with Self (D732).
         const bool ordering = role == LangItem::Order;
         if (const Interface* eq = program.lang_interface(LangItem::Eq);
-            ordering && eq && !satisfies_interface(program, *left, eq)) {
+            ordering && eq && !satisfies_bound(program, *left, eq, {})) {
             s.fail("E0102",
                    display_type(*left) + " implements ops::Order but not ops::Eq; Order requires Eq"
                                          " (spec 11 Operators)",
@@ -28632,6 +28698,7 @@ class Phases {
                 p.interfaces.emplace_back(owner, interface);
                 p.interface_args.push_back(std::move(arguments));
             }
+            imply_order_equality(program, source, p);
             // R4-2 (D1013): each bounded associated type of a bound gives the projection
             // `T.Name` its bounds (one level), so `T.Device` meets `D: Device` and its methods
             // dispatch per instance like `T`'s.

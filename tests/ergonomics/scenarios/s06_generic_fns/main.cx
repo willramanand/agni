@@ -4,7 +4,7 @@ import std::ops;
 import std::string::StringView;
 
 // Scenario 6: generic fns with bounds, inference at call sites, borrowed type args (`<ref T>`).
-fn max_of<T: ops::Eq + ops::Order + Copy>(xs: Slice<T>): T? {
+fn max_of<T: ops::Order + Copy>(xs: Slice<T>): T? {
     if (xs.len() == 0) {
         return null;
     }

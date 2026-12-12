@@ -90,12 +90,18 @@ arithmetic and the bit interfaces (`Neg` only when signed), floats `Eq`, `Add`, 
 `Div` and `Neg` (no `Order`, no `Rem`), `bool` only `Eq`. An instance for a built-in type compiles to
 the plain operator, so generic code costs nothing over hand-written code.
 
+`T: ops::Order` also lets you use `==`, `!=`, `.eq` and helpers that require `ops::Eq`.
+Writing both bounds still works. The two operands must have the same type for this guarantee.
+A type that implements only `Eq<i32>` cannot use that implementation to satisfy its own
+equality requirement. A generic parameter cannot combine `Order` and `Eq<i32>` because
+that would name two specializations of `Eq`.
+
 ```crux run expect-exit=42
 module manual::ops_generic;
 import std::ops;
 
 fn total<T: ops::Add + Copy>(a: T, b: T): T.Output { return a + b; }
-fn smaller<T: ops::Order + ops::Eq>(a: &T, b: &T): bool { return a < b; }
+fn smaller<T: ops::Order>(a: &T, b: &T): bool { return a < b; }
 
 fn main(): i32 {
     let x: f32 = 0.5;
