@@ -1486,8 +1486,9 @@ Rules:
      be checked before a call. [T1: an absent symbol is a null, never a jump to zero]
 5. Source directives are allowed. Binding/export configuration may still set them in bulk, and generated
    bindings spell them as source. A conflict between source and configuration -> E0803. [T2]
-6. Inline asm. `asm(...)` is a statement inside `unsafe` (E0821 outside). It is also a module-level item (global
-   asm, `sym`/`const` operands only).
+6. **Planned.** The current compiler treats `asm("nop")` inside `unsafe` as a call to an unknown function
+   (E0100). In the proposed design, `asm(...)` is a statement inside `unsafe` (E0821 outside).
+   The proposed module-level form accepts only `sym` and `const` operands.
    - Arguments: template string literals (joined with newlines), then operands, then optional `options(...)`.
    - Operands: `in(class) expr`, `out(class) place`, `inout(class) place`, `lateout(class) place`, `sym path`,
      `const expr`, and `clobber_abi("C")`. Operands may be named (`top: sym STACK_TOP`).
@@ -1509,6 +1510,7 @@ Rules:
    declaring them -> PKG0011. [security: dependencies cannot inject linker inputs]
 
 ```c
+// Proposed inline assembly syntax.
 fn read_tsc(): u64 {
     var low: u32 = 0;
     var high: u32 = 0;
@@ -2054,8 +2056,8 @@ New stable codes (range E08xx was unused; envelope schema 1.0 unchanged):
 | E0814 | `new` on a freestanding target without allocator hooks |
 | E0815 | `never` function can return |
 | E0816 | Invalid target configuration (knob combination, mixed float ABI, sanitizer, linker script format) |
-| E0821 | Inline asm outside `unsafe` |
-| E0822 | Inline asm template, operand, option or assembler error |
+| E0821 | Planned for inline asm outside `unsafe` |
+| E0822 | Planned for inline asm template, operand, option or assembler errors |
 | E0823 | Planned for invalid naked functions. The compiler currently reports E0801 for `@codegen::naked`. |
 | E0824 | Invalid interrupt function signature or use |
 | E0825 | Link directive invalid for the item kind or object format |

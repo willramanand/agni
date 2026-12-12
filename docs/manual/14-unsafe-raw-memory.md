@@ -1112,5 +1112,56 @@ fn main(): u32 {
 
 The full code list is the [code index](13-diagnostics.md#code-index).
 
-Not yet: layout queries in struct field and signature array lengths, `bitcast` inside generic
-bodies (`E0831`: sizes unknown there), inline `asm`.
+## Layout and code generation
+
+A generic function can bitcast a `Plain` argument to a type of the same
+size. Here the argument and result are both four bytes.
+
+```crux run expect-exit=42
+module memory_examples::generic_bitcast;
+
+import std::memory;
+
+fn bits<T: Plain>(value: T): u32 {
+    return memory::bitcast<u32>(value);
+}
+
+fn main(): i32 { return bits(42 as u32) as i32; }
+```
+
+**Not yet (E0901)** An array field cannot use a layout query as its length.
+
+```crux expect-error=E0901
+module memory_examples::field_size;
+
+import std::memory;
+
+struct Item { n: u8; }
+struct Block { bytes: u8[memory::size_of<Item>()]; }
+
+fn main() {}
+```
+
+**Not yet (E0901)** An array in a function signature cannot use a layout query as its length.
+
+```crux expect-error=E0901
+module memory_examples::argument_size;
+
+import std::memory;
+
+struct Item { n: u8; }
+fn use_bytes(bytes: u8[memory::size_of<Item>()]) {}
+
+fn main() {}
+```
+
+**Not yet (E0100)** Inline assembly is proposed in section 15 of the specification.
+The compiler treats `asm` as a call to an unknown function.
+
+```crux expect-error=E0100
+module memory_examples::assembly;
+
+fn main() {
+    unsafe { asm("nop"); }
+}
+```
