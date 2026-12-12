@@ -426,8 +426,9 @@ fn main(): i32 {
 Writing `value` while `window` is still used later is `E0202`, like any live loan. A ref struct with only
 shared borrows and copyable fields is copyable; a `&mut` field makes it move-only.
 
-Ref structs live only in locals, parameters, return values and other ref structs. A field of a plain struct, an
-enum payload, `new`, `own` and globals are `E0207`:
+A ref struct can be a local, a parameter, a return value, an array element
+or part of another borrowed aggregate. Storing it in an ordinary struct
+gives `E0207`.
 
 ```crux expect-error=E0207
 module borrowing::ref_struct_storage;
@@ -687,12 +688,21 @@ fn ItemsMut.next(self: &mut ItemsMut): &mut u32? from self.rest {
 }
 ```
 
-A field reached through `&Window` is read-only even when it is `&mut` (`E0104`). Binding `&window` to a local,
-returning `&Window` and a field of type `&Window` (including a self-referential one, `E0207`) are rejected; pass
-`&window` straight to a call.
+A field reached through `&Window` is read-only even when it is `&mut` (`E0104`).
+A `StringView` field carries the loans of the text it views, like a `Slice<u8>`
+field. An array of ref structs keeps the loans of its elements.
 
-A `StringView` field carries the loans of the text it views, like a `Slice<u8>` field. Not yet: arrays of ref
-structs (`E0901`).
+```crux run expect-exit=42
+module borrowing::view_array;
+
+ref struct View { n: &i32; }
+
+fn main(): i32 {
+    let n = 42;
+    let views: View[1] = [View { n: &n }];
+    return *views[0].n;
+}
+```
 
 A ref struct with a destructor uses its loans when it is dropped, so they last to the end of its scope (or to
 a `return` / `break` that leaves it), not to its last use. Moving the value out ends them. The same holds for

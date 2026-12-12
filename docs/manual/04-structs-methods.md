@@ -300,9 +300,49 @@ fn main(): i32 {
 }
 ```
 
-Not yet: `const` parameters on generic aliases and functions, and methods / conformances /
-destructors on a type with `const` parameters (`E0901`); inference of `const` arguments from
-field values.
+Functions can also take constant parameters. Here the call infers `N` from
+an array. The buffer implements an interface and has a destructor. Its
+method can use the constant declared on the type.
+
+```crux run expect-exit=4
+module structs::constant_members;
+
+interface Size { fn len(self: &Self): usize; }
+struct Buf<const N: usize> impl Size { data: u8[N]; }
+
+fn Buf.len(self: &Self): usize { return N; }
+drop fn Buf(self: &mut Self) {}
+
+fn size<const N: usize>(a: &u8[N]): usize { return N; }
+
+fn main(): i32 {
+    let b = Buf<2> { data: [1, 2] };
+    return (b.len() + size(&b.data)) as i32;
+}
+```
+
+**Not yet (E0102)** A struct literal without an expected type cannot infer a constant
+argument from its fields. Write `Buf<2>` as above.
+
+```crux expect-error=E0102
+module structs::constant_inference;
+
+struct Buf<const N: usize> { data: u8[N]; }
+
+fn main() {
+    let b = Buf { data: [1 as u8, 2 as u8] };
+}
+```
+
+**Not yet (E0901)** Generic aliases cannot declare constant parameters.
+
+```crux expect-error=E0901
+module structs::constant_alias;
+
+type Bytes<const N: usize> = u8[N];
+
+fn main() {}
+```
 
 ### Phantom type parameters
 

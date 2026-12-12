@@ -501,8 +501,18 @@ fn main(): usize {
 ```
 
 A view carries the loans of the bytes it views, so `let b = s.bytes();` names the view's bytes as a local
-(a literal's bytes live for the whole program). Owned text is [`String`](#owned-text-string). Not yet: text
-literals in `const`.
+(a literal's bytes live for the whole program). A text literal can initialize
+a `StringView` constant. Use [`String`](#owned-text-string) for owned text.
+
+```crux run expect-exit=2
+module types::text_constant;
+
+import std::string::StringView;
+
+const LABEL: StringView = "ok";
+
+fn main(): usize { return LABEL.byte_len(); }
+```
 
 ### Slicing text
 
@@ -890,8 +900,58 @@ fn main(): i32 {
 }
 ```
 
-Not yet: `$"..."` with runtime holes, which builds a `String` (R5.9, so `{n}` above stays `E0901`), `chars()` /
-scalar indexing and slicing by scalar boundaries, `+` on strings, and a `String` in a `const`.
+Use `chars()` to visit Unicode scalar values. In this example the first
+scalar takes two UTF-8 bytes. [Slicing](#slicing-text) uses byte offsets.
+
+```crux run expect-exit=2
+module types::scalar_values;
+
+import std::string;
+
+fn main(): i32 {
+    var count = 0;
+    for (c in "λ!".chars()) {
+        count += 1;
+    }
+    return count;
+}
+```
+
+**Not yet (E0102)** A single index cannot select a scalar from a text view.
+
+```crux expect-error=E0102
+module types::scalar_index;
+
+import std::string;
+
+fn main() { let c = "λ!"[0]; }
+```
+
+**Not yet (E0102)** Owned strings cannot be joined with `+`. Use `push_str` to append text.
+
+```crux expect-error=E0102
+module types::owned_add;
+
+import std::string::String;
+
+fn main() {
+    let a = String.from("a");
+    let b = String.from("b");
+    let joined = a + b;
+}
+```
+
+**Not yet (E0901)** An owned `String` cannot be a constant.
+
+```crux expect-error=E0901
+module types::owned_const;
+
+import std::string::String;
+
+const LABEL: String = String.from("ok");
+
+fn main() {}
+```
 
 ## Storing callback results
 
