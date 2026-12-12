@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace crux {
@@ -74,6 +75,19 @@ struct DiagnosticFacts {
     std::vector<std::string> notes = {};
     std::optional<ReviewedEdit> review = {};
 };
+// Workspace actions use the actual subject of the failed check. These identities
+// belong to one analysis, so they do not appear in portable diagnostic reports.
+struct DuplicateBinding {
+    std::string name;
+};
+struct MissingModule {
+    std::string path;
+};
+struct PrivateDeclaration {
+    std::string module, name;
+    Span span;
+};
+using DiagnosticSubject = std::variant<DuplicateBinding, MissingModule, PrivateDeclaration>;
 struct Diagnostic {
     std::string code, message;
     Span span;
@@ -85,6 +99,7 @@ struct Diagnostic {
     // A machine-applicable rewrite of `span` (lint quick fixes, D-C219): the replacement text.
     std::optional<std::string> fix = {};
     std::optional<DiagnosticFacts> facts = {};
+    std::shared_ptr<const DiagnosticSubject> subject = {};
 };
 struct Stop final : std::exception {
     const char* what() const noexcept override {

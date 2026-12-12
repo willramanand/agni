@@ -2917,8 +2917,9 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
     if (const Constant* found = find_constant(*target, member)) {
         const Constant& constant = *found;
         if (target != &unit.module && !constant.public_symbol) {
-            source.fail("E0111", "constant '" + name + "' is private to module " + target->name,
-                        span);
+            source.fail(diagnostic_rules::with_subject(
+                source, "E0111", "constant '" + name + "' is private to module " + target->name,
+                span, PrivateDeclaration{target->name, constant.name, constant.span}));
         }
         refuse_std_internal(program, unit, *target, member, name, span);
         if (constant.poisoned) {
@@ -4654,10 +4655,16 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
                            : enumeration ? enumeration->public_symbol
                                          : alias->public_symbol;
     if (target != &unit.module && !is_public) {
-        unit.source->fail("E0111",
-                          std::string(alias ? "type alias '" : "type '") + type.name.str() +
-                              "' is private to module " + target->name,
-                          span);
+        if (alias) {
+            unit.source->fail("E0111",
+                              "type alias '" + type.name + "' is private to module " + target->name,
+                              span);
+        }
+        unit.source->fail(diagnostic_rules::with_subject(
+            *unit.source, "E0111", "type '" + type.name + "' is private to module " + target->name,
+            span,
+            PrivateDeclaration{target->name, structure ? structure->name : enumeration->name,
+                               structure ? structure->span : enumeration->span}));
     }
     if (const auto selected = module_member(program, unit, type.name.str())) {
         refuse_std_internal(program, unit, *target, selected->second, type.name.str(), span);
@@ -6241,8 +6248,11 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     auto enumeration = program.enumerations->find(target->name + "." + member);
     if (enumeration != program.enumerations->end()) {
         if (target != &unit.module && !enumeration->second->public_symbol) {
-            unit.source->fail(
-                "E0111", "type '" + type.name + "' is private to module " + target->name, span);
+            unit.source->fail(diagnostic_rules::with_subject(
+                *unit.source, "E0111",
+                "type '" + type.name + "' is private to module " + target->name, span,
+                PrivateDeclaration{target->name, enumeration->second->name,
+                                   enumeration->second->span}));
         }
         if (enumeration->second->poisoned && !program.navigating) {
             throw Poisoned{};
@@ -6280,8 +6290,9 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         fail_lookup(program, unit, type.name.str(), span, MissingLookup::Type);
     }
     if (target != &unit.module && !found->second->public_symbol) {
-        unit.source->fail("E0111", "type '" + type.name + "' is private to module " + target->name,
-                          span);
+        unit.source->fail(diagnostic_rules::with_subject(
+            *unit.source, "E0111", "type '" + type.name + "' is private to module " + target->name,
+            span, PrivateDeclaration{target->name, found->second->name, found->second->span}));
     }
     if (found->second->poisoned && !program.navigating) {
         throw Poisoned{};
@@ -9053,7 +9064,9 @@ class Checker {
             return nullptr;
         }
         if (target != &module && !found->second->public_symbol) {
-            s.fail("E0111", "enum '" + name + "' is private to module " + target->name, span);
+            s.fail(diagnostic_rules::with_subject(
+                s, "E0111", "enum '" + name + "' is private to module " + target->name, span,
+                PrivateDeclaration{target->name, found->second->name, found->second->span}));
         }
         refuse_std_internal(program, unit, *target, member, name, span);
         if (found->second->poisoned) {
@@ -11230,7 +11243,9 @@ class Checker {
                     s.fail("E0003", "use '.' for type members; '::' qualifies imported modules",
                            e->span);
                 }
-                s.fail("E0110", "unknown or unimported module path '" + prefix + "'", e->span);
+                s.fail(diagnostic_rules::with_subject(
+                    s, "E0110", "unknown or unimported module path '" + prefix + "'", e->span,
+                    MissingModule{prefix}));
             }
         } else if (!local && !program.structures->contains(module.name + '.' + root) &&
                    !program.enumerations->contains(module.name + '.' + root) &&
@@ -11376,10 +11391,12 @@ class Checker {
             if (alias == "memory" && dot != std::string::npos &&
                 memory_layout_query(std::string_view(name).substr(dot + 1))) {
                 const auto at = identifier_span(s.text, span, alias);
-                s.fail("E0110", "unknown module alias 'memory': add `import std::memory;`",
-                       at.end ? at : span);
+                s.fail(diagnostic_rules::with_subject(
+                    s, "E0110", "unknown module alias 'memory': add `import std::memory;`",
+                    at.end ? at : span, MissingModule{alias}));
             }
-            s.fail("E0110", "unknown module alias '" + alias + "'", span);
+            s.fail(diagnostic_rules::with_subject(
+                s, "E0110", "unknown module alias '" + alias + "'", span, MissingModule{alias}));
         }
         return *imported;
     }
@@ -11639,10 +11656,10 @@ class Checker {
                         // preserving exact find_function semantics.
                         if (CheckIndex::in_module_functions(*target, fp)) {
                             if (target != &module && !fp->public_symbol) {
-                                s.fail("E0111",
-                                       "function '" + name + "' is private to module " +
-                                           target->name,
-                                       span);
+                                s.fail(diagnostic_rules::with_subject(
+                                    s, "E0111",
+                                    "function '" + name + "' is private to module " + target->name,
+                                    span, PrivateDeclaration{target->name, fp->name, fp->span}));
                             }
                             refuse_std_internal(program, unit, *target, fp->name, name, span);
                             return usable(fp);
@@ -11655,8 +11672,9 @@ class Checker {
         for (auto& f : target->functions) {
             if (keyed ? &f == keyed : f.name == member) {
                 if (target != &module && !f.public_symbol) {
-                    s.fail("E0111", "function '" + name + "' is private to module " + target->name,
-                           span);
+                    s.fail(diagnostic_rules::with_subject(
+                        s, "E0111", "function '" + name + "' is private to module " + target->name,
+                        span, PrivateDeclaration{target->name, f.name, f.span}));
                 }
                 refuse_std_internal(program, unit, *target, f.name, name, span);
                 return usable(&f);
@@ -14369,8 +14387,9 @@ class Checker {
             if (const Constant* found = find_constant(*target, member)) {
                 const Constant& c = *found;
                 if (target != &module && !c.public_symbol) {
-                    s.fail("E0111", "constant '" + name + "' is private to module " + target->name,
-                           span);
+                    s.fail(diagnostic_rules::with_subject(
+                        s, "E0111", "constant '" + name + "' is private to module " + target->name,
+                        span, PrivateDeclaration{target->name, c.name, c.span}));
                 }
                 refuse_std_internal(program, unit, *target, member, name, span);
                 if (c.poisoned) {
@@ -15428,7 +15447,9 @@ class Checker {
             s.fail("E0102", "void cannot be used as a value type", span);
         }
         if (scopes.back().contains(name)) {
-            s.fail("E0101", "duplicate name in the same block: '" + name + "'", span);
+            s.fail(diagnostic_rules::with_subject(
+                s, "E0101", "duplicate name in the same block: '" + name + "'", span,
+                DuplicateBinding{name}));
         }
         int id = fresh_id(span);
         scopes.back()[name] = {type, id, mut, std::move(constant), floating_constant, {}};

@@ -844,35 +844,28 @@ Json Server::code_actions(Document& document, const Json& params) {
                 break;
             }
         } else if (diagnostic.code == "E0101" &&
-                   message.starts_with("duplicate name in the same block")) {
+                   std::get_if<DuplicateBinding>(diagnostic.subject.get())) {
             // D278: the fix is a choice of name, so the action starts the editor's rename on the
             // binding (`editor.action.rename`, a client command; no `executeCommand` here, D265).
             action_command("Rename the duplicate name", "editor.action.rename");
         } else if (diagnostic.code == "E0110") {
             // D278: import the module the workspace knows under the written path.
-            std::optional<std::string> written;
-            for (const auto* prefix :
-                 {"unknown module alias ", "unknown or unimported module path "}) {
-                written = quoted_after(message, prefix);
-                if (written) {
-                    break;
-                }
-            }
-            const auto index = current_workspace();
-            if (!written || written->empty() || !index || !root) {
+            const auto* missing = std::get_if<MissingModule>(diagnostic.subject.get());
+            if (!missing || missing->path.empty() || !root) {
                 continue;
             }
-            for (size_t dot = written->find('.'); dot != std::string::npos;
-                 dot = written->find('.', dot + 2)) {
-                written->replace(dot, 1, "::");
+            const auto index = current_workspace();
+            if (!index) {
+                continue;
             }
+            const auto written = display_name(missing->path);
             std::set<std::string> paths;
             for (const auto& symbol : index->symbols) {
                 if (symbol.module.empty() || symbol.module == root->module.name) {
                     continue;
                 }
                 const auto path = import_module_path(symbol.module, symbol.package_entry);
-                if (path && *path == *written) {
+                if (path && *path == written) {
                     paths.insert(*path);
                 }
             }
@@ -1407,74 +1400,27 @@ Json Server::code_actions(Document& document, const Json& params) {
             action("Close the block comment", source.path, text,
                    {{Span{text.size(), text.size()}, "*/"}}, true);
         } else if (diagnostic.code == "E0111" && analysis->program) {
-            const auto private_to = message.find(" is private to module ");
-            if (private_to == std::string::npos) {
-                continue;
-            }
-            const auto module = message.substr(private_to + 22);
-            std::optional<std::string> name;
-            for (const auto* prefix : {"function ", "type ", "enum ", "constant "}) {
-                name = quoted_after(message, prefix);
-                if (name) {
-                    break;
-                }
-            }
-            if (!name) {
-                continue;
-            }
-            // The message spells the name as written (`helper.helper`): keep the member.
-            if (const auto last = name->find_last_of(".:"); last != std::string::npos) {
-                name->erase(0, last + 1);
-            }
-            if (!plain_identifier(*name)) {
+            const auto* item = std::get_if<PrivateDeclaration>(diagnostic.subject.get());
+            if (!item || !plain_identifier(item->name)) {
                 continue;
             }
             for (const auto& unit : analysis->program->units) {
-                // The message spells the module with `::` (D277): `p_<id>::a::b` for `p_<id>.a.b`.
-                auto spelled = unit->module.name;
-                for (size_t dot = spelled.find('.'); dot != std::string::npos;
-                     dot = spelled.find('.', dot + 2)) {
-                    spelled.replace(dot, 1, "::");
-                }
-                if (unit->module.name != module && spelled != module) {
+                if (unit->module.name != item->module) {
                     continue;
-                }
-                std::optional<Span> declaration;
-                for (const auto& function : unit->module.functions) {
-                    if (function.name == *name && !function.public_symbol) {
-                        declaration = function.span;
-                    }
-                }
-                for (const auto& structure : unit->module.structures) {
-                    if (structure.name == *name && !structure.public_symbol) {
-                        declaration = structure.span;
-                    }
-                }
-                for (const auto& enumeration : unit->module.enumerations) {
-                    if (enumeration.name == *name && !enumeration.public_symbol) {
-                        declaration = enumeration.span;
-                    }
-                }
-                for (const auto& constant : unit->module.constants) {
-                    if (constant.name == *name && !constant.public_symbol) {
-                        declaration = constant.span;
-                    }
-                }
-                for (const auto& alias : unit->module.aliases) {
-                    if (alias.name == *name && !alias.public_symbol) {
-                        declaration = alias.span;
-                    }
                 }
                 const auto& unit_text = unit->source->text;
                 const auto key = path_key(fs::path(unit->source->path));
-                if (!declaration || declaration->start >= unit_text.size() || !editable(key)) {
+                if (item->span.start >= item->span.end || item->span.end > unit_text.size() ||
+                    !editable(key)) {
                     break;
                 }
-                // The declaration keyword starts its line (after indentation).
-                auto at = declaration->start;
-                while (at > 0 && unit_text[at - 1] != '\n') {
-                    --at;
+                if (const auto open = documents.find(key);
+                    open != documents.end() &&
+                    (open->second.text != unit_text || !open->second.refused.empty())) {
+                    break;
                 }
+                // Other declarations may share the line. Start at the checked declaration.
+                auto at = item->span.start;
                 const auto blanks = [&] {
                     while (at < unit_text.size() &&
                            std::isspace(static_cast<unsigned char>(unit_text[at]))) {
@@ -1485,7 +1431,7 @@ Json Server::code_actions(Document& document, const Json& params) {
                 // `pub` goes after leading annotations (`@target::os("linux") fn f`), never
                 // before the `@` (c-debt-batch2).
                 // The declaration span starts at its first annotation.
-                while (at < std::min(declaration->end, unit_text.size()) && unit_text[at] == '@') {
+                while (at < item->span.end && unit_text[at] == '@') {
                     ++at;
                     while (at < unit_text.size() &&
                            (identifier_char(unit_text[at]) || unit_text[at] == ':')) {
@@ -1513,7 +1459,7 @@ Json Server::code_actions(Document& document, const Json& params) {
                     }
                     blanks();
                 }
-                action("Make '" + *name + "' public", unit->source->path, unit_text,
+                action("Make '" + item->name + "' public", unit->source->path, unit_text,
                        {{Span{at, at}, "pub "}}, true);
                 break;
             }

@@ -199,6 +199,13 @@ template <typename Emit> void for_each_help(const Diagnostic& diagnostic, Emit e
     }
 }
 
+inline Diagnostic with_subject(const Source& source, std::string code, std::string message,
+                               Span span, DiagnosticSubject subject) {
+    Diagnostic diagnostic{std::move(code), std::move(message), span, source.locate(span)};
+    diagnostic.subject = std::make_shared<const DiagnosticSubject>(std::move(subject));
+    return diagnostic;
+}
+
 inline Diagnostic error(const Source& source, Rule rule, Span span, std::string message,
                         std::string operation, std::string note) {
     Diagnostic diagnostic{rule.code, std::move(message), span, source.locate(span)};

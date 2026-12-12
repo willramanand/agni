@@ -6599,7 +6599,82 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         got=self.actions(client,main,text)
         self.assertEqual(got,{'Rename the duplicate name':{'title':'Rename the duplicate name',
                                                            'command':'editor.action.rename'}})
+        # Same error code, different subject. A client-provided local diagnostic cannot
+        # turn a duplicate field into a rename of a local.
+        fields='module main; struct Pair { total: i32; total: i32; } fn main(){}\n'
+        failure,=self.recheck(client,main,fields,2)
+        self.assertEqual(failure['code'],'E0101')
+        failure['message']="duplicate name in the same block: 'total'"
+        self.assertEqual(client.result('textDocument/codeAction',{
+            'textDocument':{'uri':uri(main)},'range':failure['range'],
+            'context':{'diagnostics':[failure]}}),[])
         self.assertEqual(client.stop(),0)
+
+    def test_code_action_private_declaration_shares_a_line(self):
+        app,_,_=self.packages()
+        helper=app/'src/helper.cx'; main=app/'src/main.cx'
+        lib='module helper; pub fn visible() {} const VALUE: i32 = 3; fn hidden() {}\n'
+        text='module main; import helper; fn main(): i32 { return helper::VALUE; }\n'
+        helper.write_text(lib); main.write_text(text)
+        client=self.client(folders=[self.root])
+        client.open(helper,lib,version=7)
+        client.open(main,text)
+        self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0111'])
+        got=self.actions(client,main,text)
+        self.assertEqual(list(got),["Make 'VALUE' public"])
+        change,=got["Make 'VALUE' public"]
+        self.assertEqual((uri_key(change['textDocument']['uri']),change['textDocument']['version']),
+                         (uri_key(uri(helper)),7))
+        made=self.applied(lib,change)
+        self.assertEqual(made,lib.replace('const VALUE','pub const VALUE'))
+        self.change(client,helper,8,made)
+        self.assertEqual(self.recheck(client,main,text,2),[])
+        self.assertEqual(client.stop(),0)
+
+    def test_code_action_imports_qualified_module_path(self):
+        app,_,_=self.packages()
+        main=app/'src/main.cx'
+        nested=app/'src/math/inner.cx'
+        nested.parent.mkdir()
+        nested.write_text('module math::inner; pub fn answer(): i32 { return 42; }\n')
+        text='module main;\nfn main(): i32 { return math::inner::answer(); }\n'
+        main.write_text(text)
+        client=self.client(folders=[self.root])
+        client.open(main,text)
+        self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0110'])
+        got=self.actions(client,main,text)
+        self.assertEqual(list(got),['Import math::inner'])
+        fixed=self.applied(text,got['Import math::inner'][0])
+        self.assertIn('import math::inner;',fixed)
+        self.assertEqual(self.recheck(client,main,fixed,2),[])
+        self.assertEqual(client.stop(),0)
+
+    def test_code_action_private_types_and_field(self):
+        for decl,statement,name in [
+                ('struct Box { pub n: i32; }','fn read(x: &helper::Box) {}','Box'),
+                ('struct Box<T> { pub n: T; }','fn read(x: &helper::Box<i32>) {}','Box'),
+                ('enum Mode { A, B }','fn read(x: helper::Mode) {}','Mode'),
+                ('pub struct Box { n: i32; }','fn read(x: &helper::Box): i32 { return x.n; }',None)]:
+            with self.subTest(decl=decl):
+                lib='module helper; '+decl+'\n'
+                text='module main; import helper; '+statement+' fn main() {}\n'
+                helper=self.write('types/helper.cx',lib)
+                main=self.write('types/main.cx',text)
+                client=self.client(folders=[self.root])
+                client.open(helper,lib)
+                client.open(main,text)
+                self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0111'])
+                got=self.actions(client,main,text)
+                if name:
+                    title=f"Make '{name}' public"
+                    self.assertEqual(list(got),[title])
+                    made=self.applied(lib,got[title][0])
+                    self.assertEqual(made,'module helper; pub '+decl+'\n')
+                    self.change(client,helper,2,made)
+                    self.assertEqual(self.recheck(client,main,text,3),[])
+                else:
+                    self.assertEqual(got,{})
+                self.assertEqual(client.stop(),0)
 
     def test_code_action_imports_module_for_unknown_alias(self):
         app,library,files=self.packages()
