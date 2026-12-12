@@ -3509,7 +3509,8 @@ class BorrowChecker {
         }
         return false;
     }
-    LoanSet field_references(const Expr& e, const LoanSet& input, const State& state) const {
+    LoanSet field_references(const Expr& e, const Value& source_value, const State& state,
+                             bool& empty_field) const {
         const Type* type = &e.args[*e.borrow_source]->type;
         const bool through = type->reference();
         if (through) {
@@ -3518,6 +3519,7 @@ class BorrowChecker {
         for (const size_t field : e.borrow_field) {
             type = &program.structures->at(type->name)->fields[field].type;
         }
+        const auto input = source_value.references.def();
         LoanSet result;
         for (const auto& reference : input) {
             if (!through) {
@@ -3554,6 +3556,27 @@ class BorrowChecker {
             }
             for (const auto& inner : *carried) {
                 result.insert(inner);
+            }
+        }
+        // A sibling can carry a loan while the selected field is explicitly empty.
+        // Require every possible tag in that field to account for zero loans.
+        // A missing loan or an unknown referent must still trip the lost-loan guard.
+        if (result.empty() && !input.empty() && !e.borrow_field.empty()) {
+            const auto empty = [&](const Value& value, Projection fields) {
+                fields.insert(fields.end(), e.borrow_field.begin(), e.borrow_field.end());
+                auto selected = projection(value, fields, *type);
+                unsigned missing = 0;
+                return selected.references.empty() && available(*type, selected, {}, &missing) &&
+                       !missing;
+            };
+            if (!through) {
+                empty_field = empty(source_value, {});
+            } else {
+                empty_field = std::all_of(input.begin(), input.end(), [&](const auto& reference) {
+                    const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
+                    const auto* local = local_find(state, path);
+                    return local && empty(local->value, path.fields);
+                });
             }
         }
         return result;
@@ -7685,12 +7708,15 @@ class BorrowChecker {
                     !e.fresh_loan && e.args[*e.borrow_source]->type.reference();
                 std::vector<std::pair<Projection, Type::Form>> paths;
                 borrow_paths(e.type, {}, paths);
-                LoanSet returned_input_refs = returned_input.references.def();
+                LoanSet returned_input_refs;
                 // D770: a carried `Self.X` result is a `from self.field` with an empty field path.
                 const bool from_field =
                     !e.borrow_field.empty() || e.borrow_carried || store_borrows;
+                bool empty_field = false;
                 if (from_field) {
-                    returned_input_refs = field_references(e, returned_input_refs, state);
+                    returned_input_refs = field_references(e, returned_input, state, empty_field);
+                } else {
+                    returned_input_refs = returned_input.references.def();
                 }
                 // The callee may return the value it just stored (`return *d`, safe code), so a
                 // `T from d` result also holds the loans stored into `*d`, not only the old ones.
@@ -7833,9 +7859,9 @@ class BorrowChecker {
                 // D776 also permits static text when a declared source is null or
                 // an empty variant. Keep those return paths reachable, but never
                 // replace a missing required loan or a loan lost in a projection.
-                if (returned_input_refs.empty() && returned_input.references.empty() &&
-                    more_can_be_empty && state.reachable() &&
-                    available(e.args[*e.borrow_source]->type, returned_input)) {
+                if (returned_input_refs.empty() && more_can_be_empty && state.reachable() &&
+                    (empty_field || (returned_input.references.empty() &&
+                                     available(e.args[*e.borrow_source]->type, returned_input)))) {
                     for (const auto& [at, kind] : paths) {
                         const auto& leaf = reference_type(e.type, at);
                         // An opaque ref parameter can instantiate to a plain value

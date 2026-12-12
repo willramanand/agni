@@ -10274,6 +10274,31 @@ fn main(): i32 {
                     "{discard k;if let v=move x{return move v;}while(true){}};"
                     "let r=&a;let p=f(null);a=3;discard *r;*p=5;}")
 
+    def test_empty_projected_return_source(self):
+        # A live sibling does not tell us whether the selected field has a loan.
+        # An empty source can still produce static text, even in a temporary.
+        head = "module main; ref struct P{x:&u8?;y:&u8;} "
+        empty = "P{x:null,y:&c}"
+        body = 'if let v=p.x{return v;}return &"a".bytes()[0];}'
+        for captured in (False, True):
+            for ty, arg in (("P", "p"), ("&P", "&p"), ("P", empty)):
+                with self.subTest(captured=captured, arg=arg):
+                    sig = "(p:" + ty + "):&u8 from p.x {"
+                    named = "" if captured else "fn g" + sig + body
+                    closure = "let g=fn" + sig + "discard k;" + body + ";" if captured else ""
+                    text = (head + named + "fn main(){let k=1;var a=1;let r=&a;var c:u8=2;" +
+                            closure + "let p=" + empty + ";let t=g(" + arg + ");discard *r;discard *t;}")
+                    self.accept(text)
+                    self._reject_one_at(text.replace("discard *r;", "a=4;discard *r;"),
+                                        "E0202", "a=4;", "shared loan")
+        for ty, arg in (("P", "p"), ("&P", "&p")):
+            text = (head + "fn g(p:" + ty + "):&u8 from p.x {" + body +
+                    "fn use(flag:bool){var b:u8=1;var c:u8=2;var x:&u8?=null;if(flag){x=&b;}"
+                    "let p=P{x:x,y:&c};let t=g(" + arg + ");discard *t;}fn main(){use(false);}")
+            self.accept(text)
+            self.reject(text.replace("discard *t;", "b=3;discard *t;"), "E0202")
+            self.reject(text, "E9000", env={"CRUX_INTERNAL_BORROW_SPARSE_FAULT": "lost"})
+
     def test_empty_return_source_through_opaque_call(self):
         # T can carry a shared static loan even when the body cannot assume Copy.
         # Check both a local move and a nested call with no intervening local.
