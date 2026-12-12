@@ -138,6 +138,29 @@ void tuple_loans() {
             "rebuild edges when a field becomes a raw pointer");
 }
 
+void late_singleton() {
+    // Resolve a real singleton through the checker. The later token makes
+    // the optional owner of Self a released obligation. Looking only for
+    // groups with more than one member would miss this cross-property edge.
+    Source source{"singleton.cx",
+                  "module main; linear struct Token { value: i32; } "
+                  "struct Cell<T> { next: own Cell<T>?; token: Token; v: T; } "
+                  "drop fn Cell(self: &mut Self) {} "
+                  "fn main() { let start: Cell<u8>? = null; }",
+                  {}};
+    auto program = load_program(source, parse(source, lex(source)), ".");
+    check(program, true);
+    require(source.diagnostics.empty(), "recursive singleton must check");
+    for (const auto& instance : program.structure_instances) {
+        if (instance->name == "Cell" && !instance->type.traits->parametric) {
+            require(instance->type.contains_linear() && instance->type.contains_released_linear(),
+                    "the owner of Self must release the late linear obligation");
+            return;
+        }
+    }
+    require(false, "missing body-made singleton");
+}
+
 void shared_suffix() {
     // Every level reads the same suffix twice, in reverse dependency order.
     // Names deliberately coincide so distinct objects cannot key on spelling.
@@ -166,6 +189,7 @@ int main() {
         late_failure();
         scoped_instances();
         tuple_loans();
+        late_singleton();
         shared_suffix();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s\n", error.what());

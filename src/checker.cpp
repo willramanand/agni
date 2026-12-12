@@ -5433,7 +5433,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
         }
     };
     // Fields resolve with the parameters bound. After traits_final (an instance made in a body)
-    // the traits settle at once, but the layout waits until the outermost instance has all its
+    // the initial field fold is provisional until the outermost instance has all its
     // fields: instances reach each other (`next: own L<T>?`), so a layout needs the whole
     // group resolved, and a failure poisons the group (D201) instead of leaving a half-made
     // instance for the next use to find.
@@ -7166,7 +7166,10 @@ TypeFacts& type_facts(const Program& program, const Type& type, TypeFacts& ephem
     facts.parameter_free = type.form != Type::Parameter && (!element || element->parameter_free) &&
                            (!error || error->parameter_free) &&
                            !(type.form == Type::Named && type.traits && type.traits->parametric);
-    if (!facts.parameter_free) {
+    // A nested argument check can ask about an unfinished sibling or a
+    // wrapper containing it. Existing hits predate this group. Publish
+    // new entries only after the outer instance has finished resolving.
+    if (!facts.parameter_free || program.instance_nesting > 0) {
         ephemeral = std::move(facts);
         return ephemeral;
     }
@@ -7502,10 +7505,12 @@ void validate_array_storage(const Program& program, Source& source, const Type& 
 void settle_pending_instances(Program& program) {
     const auto names = std::move(program.unsettled_instances);
     const auto checks = std::move(program.deferred_storage);
+    bool revisit = names.size() > 1;
     program.unsettled_instances.clear();
     program.deferred_storage.clear();
     try {
         std::set<std::string> active;
+        CapabilityGraph graph;
         for (const auto& name : names) {
             const Type* type = nullptr;
             const Unit* owner = nullptr;
@@ -7515,14 +7520,31 @@ void settle_pending_instances(Program& program) {
                 owner = found->second->tuple ? found->second->generic_unit
                                              : found->second->instance_of->generic_unit;
                 span = found->second->span;
+                // A legal self edge crosses indirection, so it cannot
+                // affect Copy or cleanup. The presence bits feed only
+                // themselves, except a struct destructor can release a
+                // linear duty through an optional owner of Self.
+                revisit = revisit || (type->traits->destructor && type->traits->linear);
+                if (revisit) {
+                    graph.add(*found->second);
+                }
             } else {
                 auto& made = *program.enumerations->at(name);
                 type = &made.type;
                 owner = made.instance_of->generic_unit;
                 span = made.span;
+                if (revisit) {
+                    graph.add(made);
+                }
             }
             active.clear();
             measure_layout(program, active, *type, *owner->source, span);
+        }
+        // Layout rejects by-value cycles first. A legal recursive owner
+        // can still hide cleanup, Copy or obligations from an earlier
+        // sibling. Only the new records are writable in this graph.
+        if (revisit) {
+            graph.settle();
         }
         for (const auto& check : checks) {
             const UninitLinearArrayScope uninit_scope(check.allow_uninit);

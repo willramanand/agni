@@ -131,6 +131,72 @@ dependencies for structural proofs, shared generic formulas and their
 serialization remain open. Snapshot layout and published interface
 fields stay unchanged.
 
+## Instances first formed after signatures
+
+At `dfcd50a04`, a legal recursive owner exposed an order-dependent
+answer. Consider these declarations.
+
+```cx
+struct A<T> { next: own B<T>?; v: T; }
+struct B<T> { back: A<T>; }
+```
+
+If a body first asked for `A<u8>`, the checker registered it before
+resolving its fields. Resolving `next` created `B<u8>`. Its field
+`back` read the initial traits of the unfinished A. B passed a Copy
+bound and missed cleanup. A destructor on A ran zero times when the
+body made a B containing that A. Starting from B or mentioning either
+type in a signature rejected the copy and ran the destructor once.
+The same difference occurred before the signature graph, at `880ca36bd`.
+These are corrections to the late path. The owner makes A and hence B
+noncopyable and both must run cleanup.
+
+After signatures, `make_instance` folds fields as each instance finishes.
+It queues that instance with any tuples made during resolution. When
+the outermost call returns from resolving its fields,
+`settle_pending_instances` first measures all layouts in their existing
+order. This rejects by-value cycles. It then settles the pending group
+before the deferred storage checks. Only the newly queued records are
+graph nodes. Earlier instances, signatures and hydrated uses are inputs.
+A failure still poisons the pending group and discards queued checks.
+
+A singleton has no unfinished sibling. Its generic arguments were
+resolved before registration. A legal self-reference crosses indirection,
+which ends the Copy and cleanup walks. A tuple is registered only after
+its elements resolve. For structs and enums, the borrow marker and
+destructor are known up front. Reading a presence bit back into itself
+cannot add a fact. One edge crosses properties. A struct destructor can
+release the linear duty of an optional owner of Self. If a later field
+made the instance linear, the graph must revisit that singleton. The
+other singletons keep the direct field fold.
+
+An argument check inside field resolution can call `type_facts` for a
+pending sibling or for a wrapper that contains it. Asking for linearity
+also computes the Result bit. Existing memo entries are safe inputs.
+While `instance_nesting` is positive, new answers stay local to the
+query. This prevents a stale Result bit from admitting an array after
+the graph has settled. No program-wide cache flush is needed.
+
+Generic closure environments and operation instances substitute their
+fields through the same instance path. Direct closure captures are
+already resolved when the environment is registered. An operation owns
+its rollback before frame layout. Partitioning can form a concrete type
+via `substitute_instance_type` and finishes instantiation before lowering
+workers read it.
+
+Run `python -I tests/test_late_capabilities.py COMPILER -v` for the
+signature and body orders, tuple and enum siblings, legal pointers,
+linear and Result duties, exact destructor output, a warm std snapshot,
+forced specialization and daemon retries. The `capability-graph` CTest
+checks the singleton directly on a checked program.
+
+Two earlier checks still need separate work. A bound such as
+`Guard<A<T>>` requiring Copy can be accepted while A is still resolving.
+A concrete array in a nested generic field can evade storage validation
+when its enclosing types first appear in a signature. The pending group
+settles answers for subsequent queries. It does not replay prior bound
+checks or extend the signature validator.
+
 ## Acceptance checks
 
 Compare successes and failures on the same standard library, tests and
