@@ -6257,6 +6257,25 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(self.recheck(client,main,self.applied(unused,wrap),13),[])
         self.assertEqual(client.stop(),0)
 
+    def test_unsafe_wrap_excludes_foreign_borrows(self):
+        # Checking the root of a place can diagnose C access before the
+        # enclosing borrow fails. Wrapping it still cannot produce a safe view.
+        head='module main; extern C var g:i32[4]; fn main(){'
+        main=self.write('foreign_borrow/main.cx',head+'}')
+        client=self.client()
+        client.open(main,head+'}')
+        self.assertEqual(errors(client.diagnostics(main)),[])
+        for version,expr in enumerate(('&g','&mut g[1]','g[0..2]','&g[0..2]','&raw g[1]','g[1]'),2):
+            text=head+'discard '+expr+';}'
+            self.assertEqual([d['code'] for d in self.recheck(client,main,text,version*2)],['E0601'])
+            actions=self.actions(client,main,text)
+            if expr in ('&raw g[1]','g[1]'):
+                change,=actions["Wrap statement in 'unsafe { ... }'"]
+                self.assertEqual(self.recheck(client,main,self.applied(text,change),version*2+1),[])
+            else:
+                self.assertEqual(actions,{})
+        self.assertEqual(client.stop(),0)
+
     def test_code_action_remove_redundant_cast(self):
         # W0921: redundant `as` cast warning gets "Remove redundant cast" applying warning.fix.
         text=('module main;\n\nfn id(x: i32): i32 {\n    return x as i32;\n}\n\n'

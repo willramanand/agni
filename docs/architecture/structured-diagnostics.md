@@ -59,10 +59,13 @@ both a prefix and a final semicolon.
 
 For E0830 and E0601 the checker distinguishes `unsafe.missing-block` and
 `unsafe.c-storage-access` from a forbidden pointer operator or a safe
-reference to C storage. The editor selects the enclosing statement using
-its syntax tree and preserves the document's line endings. It withholds a
-block that could hide a binding from later uses. The 1.2 report describes
-the missing block and leaves the scope decision to the author.
+reference to C storage. When the checker reaches the C name before the
+enclosing borrow, it records `unsafe.c-storage-borrow`. Adding a block
+would still leave a forbidden reference or view. The editor selects the
+enclosing statement using its syntax tree and preserves the document's
+line endings. It withholds a block that could hide a binding from later
+uses. The 1.2 report describes the missing block and leaves the scope
+decision to the author.
 
 The editor offers these changes as quick fixes without `isPreferred`.
 For each alternative it checks all ranges against the same source snapshot

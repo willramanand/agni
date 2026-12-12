@@ -4969,6 +4969,12 @@ fn main(): i32 {
             ("unsafe fn danger(){} fn f(){danger();}", "E0830", "unsafe.missing-block"),
             ("fn f(p:const i32*):i32{return *p;}", "E0830", "unsafe.missing-block"),
             ("extern C let flag:i32; fn f():i32{return flag;}", "E0601", "unsafe.c-storage-access"),
+            ("extern C let flag:i32; fn f(){discard &raw flag;}", "E0601", "unsafe.c-storage-access"),
+            ("extern C let flag:i32; fn f(xs:i32[4]){discard &xs[flag as usize];}",
+             "E0601", "unsafe.c-storage-access"),
+            ("extern C let flag:i32; fn f(){discard &flag;}", "E0601", "unsafe.c-storage-borrow"),
+            ("extern C var g:i32[4]; fn f(){discard &mut g[1];}", "E0601", "unsafe.c-storage-borrow"),
+            ("extern C var g:i32[4]; fn f(){discard g[0..2];}", "E0601", "unsafe.c-storage-borrow"),
             ("fn f(p:const i32*):const i32*{return p+1;}", "E0830", None),
             ("extern C let flag:i32; fn f():&i32{unsafe{return &flag;}}", "E0601", None),
         ]:

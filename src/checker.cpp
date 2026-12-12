@@ -8949,6 +8949,25 @@ class Checker {
     }
     // `*p` nodes that are the projected root of a `&raw` operand: address only, no access.
     std::unordered_set<const Expr*> raw_operands;
+    // A foreign name fails before its enclosing borrow or slice can run
+    // foreign_root. Mark only the projected base, never an index or call argument.
+    const Expr* borrowed_root = nullptr;
+    struct BorrowRoot {
+        const Expr*& slot;
+        const Expr* saved;
+        BorrowRoot(const Expr*& root, const Expr* place) : slot(root), saved(root) {
+            while (place && (place->kind == Expr::Member || place->kind == Expr::Index) &&
+                   !place->args.empty()) {
+                place = place->args[0].get();
+            }
+            slot = place;
+        }
+        BorrowRoot(const BorrowRoot&) = delete;
+        BorrowRoot& operator=(const BorrowRoot&) = delete;
+        ~BorrowRoot() {
+            slot = saved;
+        }
+    };
     // D667: places checked as places, not read as values (assignment targets, borrow / `&raw`
     // operands, member / index bases); any other place rooted at a raw `*p` is a value read.
     std::unordered_set<const Expr*> place_operands;
@@ -18711,7 +18730,10 @@ class Checker {
     // from the expected type, 0 = `&xs[..]` (shared), 1 = `&mut xs[..]` (exclusive).
     void subslice(E& e, const std::optional<Type>& expected, int access = -1) {
         allow_unsized = true;
-        expression(e->args[0]);
+        {
+            BorrowRoot borrow(borrowed_root, e->args[0].get());
+            expression(e->args[0]);
+        }
         allow_unsized = false;
         if (viewed_text(e->args[0]->type)) {
             text_slice(e, access);
@@ -21379,6 +21401,7 @@ class Checker {
             allow_unsized = true;
             {
                 PlaceMark operand{place_operands, e->args[0].get()};
+                BorrowRoot borrow(borrowed_root, e->args[0].get());
                 const auto& op_kind = e->args[0]->kind;
                 std::optional<Type> operand_expected;
                 if (e->text == "&" && expected && expected->form == Type::SharedReference &&
@@ -21704,10 +21727,17 @@ class Checker {
             const auto& b = lookup(e->text, e->span);
             if (b.foreign && unsafe_depth == 0) {
                 // Spec 14: C may alias or synchronize on it; reads and writes are unsafe.
+                const auto message =
+                    "access to C storage '" + e->text + "' requires an `unsafe { }` block";
+                if (borrowed_root == e.get()) {
+                    diagnostic_rules::fail(s, diagnostic_rules::foreign_borrow, e->span, message,
+                                           "borrow-c-storage",
+                                           "Even in an unsafe block, C storage cannot supply a "
+                                           "safe reference or view.",
+                                           e->text);
+                }
                 diagnostic_rules::fail(s, diagnostic_rules::missing_storage_unsafe, e->span,
-                                       "access to C storage '" + e->text +
-                                           "' requires an `unsafe { }` block",
-                                       "access-c-storage",
+                                       message, "access-c-storage",
                                        "Verify the lifetime, aliasing and synchronization "
                                        "requirements of the C storage.",
                                        e->text);

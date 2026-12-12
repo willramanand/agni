@@ -92,6 +92,7 @@ inline constexpr Rule ignored_result{"E0301", "proven", "result.unhandled-statem
 inline constexpr Rule ignored_match{"E0301", "proven", "result.unhandled-match"};
 inline constexpr Rule missing_unsafe{"E0830", "proven", "unsafe.missing-block"};
 inline constexpr Rule missing_storage_unsafe{"E0601", "proven", "unsafe.c-storage-access"};
+inline constexpr Rule foreign_borrow{"E0601", "proven", "unsafe.c-storage-borrow"};
 inline constexpr Rule try_contract{"E0302", "proven", "try.no-failure-contract"};
 inline constexpr Rule try_operand{"E0302", "proven", "try.non-result"};
 inline constexpr Rule try_mismatch{"E0302", "proven", "try.error-mismatch"};
