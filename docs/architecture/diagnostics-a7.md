@@ -3,7 +3,7 @@
 The [original audit](lang-review/07-concept-inventory-docs-diagnostics.md)
 scored 16 programs at `16a3fbaf5`. This replay uses the same
 [sources](../../tests/fixtures/diagnostics_a7) as the baseline at `75b0215f4`.
-The current replay also checks structured diagnostics for p02, p04, p05, p08–p11, p14 and p17.
+The current replay checks structured diagnostics for every error.
 All 16 still fail. Both commands produce the same 17 errors. The second
 program has two independent failures. Cases p15 and p16 belong to the
 feature inventory.
@@ -19,10 +19,10 @@ can score well even when the compiler lacks structured facts.
 
 The [L3.3 criteria](structured-diagnostics.md) require eight points per
 diagnostic, an accurate kind and a nonempty fix for a mechanical repair.
-The table records the kind observed in JSON 1.2. A dash means the entire
-group of structured fields is absent. The [expectations](../../tests/fixtures/diagnostics_a7/expected.json)
-specify the required kind even for those rows. Only p02 and p14 have edits.
-Fourteen of the 17 diagnostics meet the criteria.
+The table records the kind observed in JSON 1.2. The
+[expectations](../../tests/fixtures/diagnostics_a7/expected.json) specify the
+required kind for each diagnostic. Only p02 and p14 have edits.
+All 17 diagnostics meet the criteria.
 
 | Case | Code | A | W | R | O | F | Total | Kind | Evidence and remaining work |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -38,11 +38,11 @@ Fourteen of the 17 diagnostics meet the criteria.
 | p09 | E0209 | 2 | 2 | 2 | 2 | 2 | 10 | conservative | Links `r` to the first await. Explains that the frame may move and suggests borrowing from a parameter. |
 | p10 | E0208 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Links the early exit to the live binding `t` and names `Txn.commit`. The caller still needs the consuming receiver syntax. |
 | p11 | E0302 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Links the call failing with `ParseError` to the enclosing `IoError` contract. Suggests handling locally or reviewing a wrapping variant. |
-| p12 | E0901 | 2 | 2 | 1 | 0 | 0 | 5 | — | Identifies unsupported `tasks` without suggesting an alternative. |
-| p13 | E0902 | 2 | 1 | 1 | 0 | 1 | 5 | — | States the top-level restriction. Missing explanation of the analysis limit and the borrow site. |
+| p12 | E0901 | 2 | 2 | 2 | 0 | 2 | 8 | unsupported | Points at `tasks`. Shows how to await one operation and explains that sequential awaits lose concurrency. |
+| p13 | E0902 | 2 | 2 | 2 | 1 | 2 | 9 | conservative | Links `arr` to the initializer `[&v]`. Explains why the checker loses track of inner loans and shows a top-level binding. |
 | p14 | E0100 | 2 | 2 | 2 | 1 | 2 | 9 | proven | Names the missing type and its module scope. The import passes a fresh check. The scope location cannot identify the intended declaration. |
 | p17 | E0212 | 2 | 2 | 2 | 2 | 2 | 10 | proven | Links both directly returned inputs. Explains how `from a, b` affects the caller. Each single-source declaration still fails E0204. |
-| p18 | E0901 | 2 | 2 | 1 | 0 | 1 | 6 | — | Suggests exporting items. The qualified use also needs to change. |
+| p18 | E0901 | 2 | 2 | 2 | 0 | 2 | 8 | unsupported | Points at the module re-export. Shows how to re-export an item and use its unqualified name. |
 
 ## Checking the suggested changes
 

@@ -61,10 +61,14 @@
     "origin": [["expression", "p11_try.cx", 19, "parse("], ["contract", "p11_try.cx", 18, "fails IoError"]]
   }],
   "p12": [{
-    "code": "E0901", "kind": "unsupported", "line": 12, "terms": ["tasks"]
+    "code": "E0901", "kind": "unsupported", "line": 12, "terms": ["tasks", "std::task", "await", "concurrently"],
+    "rule": "async.task-group", "operation": "start-task-group", "place": "tasks",
+    "origin": [["syntax", "p12_unsupported.cx", 12, "tasks"]]
   }],
   "p13": [{
-    "code": "E0902", "kind": "conservative", "line": 13, "terms": ["ref struct"]
+    "code": "E0902", "kind": "conservative", "line": 13, "terms": ["ref struct", "inner loans", "top-level local"],
+    "rule": "borrow.nested-binding", "operation": "bind", "place": "arr",
+    "origin": [["expression", "p13_e0902.cx", 13, "[&v]"]]
   }],
   "p14": [{
     "code": "E0100", "kind": "proven", "line": 4, "terms": ["ArrayList", "std::collection::ArrayList"],
@@ -78,6 +82,8 @@
     "origin": [["direct-input", "p17_multi_origin.cx", 3, "a"], ["direct-input", "p17_multi_origin.cx", 3, "b"]]
   }],
   "p18": [{
-    "code": "E0901", "kind": "unsupported", "line": 3, "terms": ["lib::inner", "pub import"]
+    "code": "E0901", "kind": "unsupported", "line": 3, "terms": ["lib::inner", "pub import", "Item", "module-qualified"],
+    "rule": "import.module-reexport", "operation": "reexport-module", "place": "lib::inner",
+    "origin": [["declaration", "main.cx", 3, "pub import lib::inner;"]]
   }]
 }

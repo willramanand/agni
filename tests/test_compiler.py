@@ -5585,11 +5585,28 @@ fn main(): i32 {
                 old, = json.loads(self.invoke("check",source,"--format","json").stdout)["diagnostics"]
                 self.assertNotIn("kind",old)
                 self.assertEqual([old[k] for k in ("notes","related","fixes")],[[],[],[]])
-        self.accept("module main; import std::task; " +
-                    task.replace("tasks {let t=spawn work();}", "let t=await work();") + " fn main(){}")
-        self.accept("module main; " + view.replace("let arr:(&View)[1]=[&v];","let r=&v;") + " fn main(){}")
-        self.import_program({"main.cx":"module main; pub import lib::one; fn main():i32{return one();}",
-                             "lib.cx":"module lib; pub fn one():i32{return 42;}"})
+        # A truncated block still has a keyword span. Missing std::task is a different E0901.
+        partial = self.fixture("module main; async fn f(){tasks{")
+        d, = self.structured_report("check", partial)["diagnostics"]
+        self.assertEqual(d["rule"], "async.task-group")
+        self.assertEqual(d["origin"][0]["span"]["end_byte"], len(partial.read_bytes()) - 1)
+        serial = task.replace("tasks {let t=spawn work();}", "let t=await work();") + " fn main(){}"
+        missing = self.reject("module main; " + serial, "E0901", "unsupported")
+        self.assertIn("std::task", missing["diagnostics"][0]["message"])
+        self.accept("module main; import std::task; " + serial)
+
+        # Removing the nested loan exposes the original program's unrelated StringView error.
+        original = (ROOT / "tests/fixtures/diagnostics_a7/p13_e0902.cx").read_text()
+        local = original.replace("let arr: (&View)[1] = [&v];", "let r = &v;").replace("arr[0].s", "r.s")
+        self.reject(local, "E0102")
+        self.accept(local.replace("r.s.len()", "r.s.byte_len()"))
+
+        files = {"main.cx":"module main; pub import lib::inner::one; fn main():i32{return inner::one();}",
+                 "lib/inner.cx":"module lib::inner; pub fn one():i32{return 42;}"}
+        d, = self.structured_report("check", self.module_fixture(files))["diagnostics"]
+        self.assertEqual(d["code"], "E0110")
+        files["main.cx"] = files["main.cx"].replace("return inner::one()", "return one()")
+        self.import_program(files)
 
     def test_structured_borrow_limits(self):
         view = "ref struct P{v:&i32;} ref struct M{m:&mut i32;} "
