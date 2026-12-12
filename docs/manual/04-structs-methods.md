@@ -705,6 +705,35 @@ the array holds every element's loans. When you iterate over a `Slice<&Shape>`, 
 `(*x).area()` and reads the inner interface reference once. A function that takes
 an ordinary `&Shape` argument still needs `*x`.
 
+A generic interface such as `Read<T>` can have implementations. Borrow a
+concrete implementor to call its method.
+
+```crux run expect-exit=42
+module structs::concrete_reader;
+
+interface Read<T> { fn read(self: &Self): T; }
+struct Answer impl Read<i32> {}
+fn Answer.read(self: &Answer): i32 => 42;
+
+fn read(r: &Answer): i32 { return r.read(); }
+
+fn main(): i32 {
+    let a = Answer {};
+    return read(&a);
+}
+```
+
+An interface reference cannot target a generic interface (`&I<A>`, `E0901`),
+even when all the type arguments are known.
+
+```crux expect-error=E0901
+module structs::generic_reader;
+
+interface Read<T> { fn read(self: &Self): T; }
+fn read(r: &Read<i32>): i32 { return r.read(); }
+fn main() {}
+```
+
 Use `&Shape` to borrow an implementation or a generic bound to take it
 by value. General interfaces cannot be stored as `own I`. The
 [owned callable types](18-closures.md) have separate compiler support.

@@ -568,8 +568,55 @@ fn run(f: &FnOnce(): i32): i32 { return f(); }
 fn main() {}
 ```
 
-An ordinary closure bound on a function can include a marker, for example
-`F: FnOnce(): i32 + Transfer` for a [thread](23-threads.md#what-may-cross).
+An ordinary struct or enum cannot put a closure bound on a type parameter
+(`E0901`). A `ref struct` can store a borrowing closure with a `ref F`
+parameter.
+
+```crux run expect-exit=42
+module closures::borrowed_holder;
+
+ref struct Hold<ref F: Fn(): i32> { f: F; }
+
+fn main(): i32 {
+    let k = 42;
+    let h = Hold { f: fn(): i32 => k };
+    return (h.f)();
+}
+```
+
+```crux expect-error=E0901
+module closures::struct_bound;
+
+struct Hold<F: Fn(): i32> { f: F; }
+fn main() {}
+```
+
+```crux expect-error=E0901
+module closures::enum_bound;
+
+enum Job<F: Fn(): i32> { run { f: F }, }
+fn main() {}
+```
+
+On a function parameter, the [thread markers](23-threads.md#what-may-cross)
+`Share` and `Transfer` may accompany a closure bound. Combining it with
+another interface bound gives `E0901`.
+
+```crux run expect-exit=42
+module closures::markers;
+
+fn run<F: Fn(): i32 + Share + Transfer>(f: F): i32 { return f(); }
+fn main(): i32 { return run(fn(): i32 => 42); }
+```
+
+```crux expect-error=E0901
+module closures::extra_bound;
+
+interface Label { fn label(self: &Self): i32; }
+fn run<F: Fn(): i32 + Label>(f: F): i32 { return f(); }
+fn main() {}
+```
+
 Capturing a noncopyable ref struct (a borrowing `FnMut` closure included) without
 `move`, assigning a captured borrow itself and a body that rebinds a captured name are `E0901`.
 
