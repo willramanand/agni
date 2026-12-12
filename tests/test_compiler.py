@@ -5221,6 +5221,71 @@ fn main(): i32 {
             self.assertEqual([(o["role"], text[o["span"]["start_byte"]:o["span"]["end_byte"]])
                               for o in d["origin"]], origins)
 
+    def test_missing_import_repair(self):
+        main = "fn main(){var xs=ArrayList<i32>.new();}"
+        for header, body, path, at in [
+            ("// module ignored;\r\nmodule main; // \U0001f600\r\n", main, "collection::ArrayList", None),
+            ("module main;\nimport std::time::{\n Duration,\n};\n", main, "collection::ArrayList", 12),
+            ("module main; /* multiple\nlines */ ", main, "collection::ArrayList", 12),
+            ("module main; ", "fn main(){let n=size_of<i32>();}", "memory::size_of", 12),
+            ("module main;\n", "fn read(x:&String){} fn main(){}", "string::String", None),
+        ]:
+            with self.subTest(header=header, body=body):
+                original = (header + body).encode()
+                source = self.fixture(original)
+                legacy, = self.envelope(self.invoke("check", source, "--format", "json"))["diagnostics"]
+                self.assertEqual((legacy["notes"], legacy["fixes"], legacy["related"]), ([], [], []))
+                self.assertNotIn("kind", legacy)
+                d, = self.structured_report("check", source)["diagnostics"]
+                kind = "function" if path == "memory::size_of" else "type"
+                self.assertEqual((d["code"], d["kind"], d["rule"]),
+                                 ("E0100", "proven", "resolution.unknown-" + kind))
+                self.assertEqual(d["attempted"], dict(operation="resolve-" + kind, place=path.split("::")[-1]))
+                self.assertEqual(d["primary_span"], legacy["primary_span"])
+                self.assertEqual(d["message"], legacy["message"])
+                self.assertEqual([o["role"] for o in d["origin"]], ["scope"])
+                fix, = d["fixes"]
+                self.assertEqual(fix["applicability"], "requires_review")
+                edit, = fix["edits"]
+                self.assertEqual(edit["original_sha256"], hashlib.sha256(original).hexdigest())
+                pos = len(header.rstrip().encode()) if at is None else at
+                self.assertEqual((edit["start_byte"], edit["end_byte"]), (pos, pos))
+                newline = "\r\n" if "\r\n" in header else "\n"
+                self.assertTrue(edit["replacement"].startswith(newline + "import std::" + path + ";"))
+                source.write_bytes(original[:pos] + edit["replacement"].encode() + original[pos:])
+                self.assertEqual(self.structured_report("check", source)["status"], "success")
+
+    def test_missing_import_in_dependency(self):
+        source = self.fixture("module main;\nimport lib;\nfn main(){}")
+        library = source.parent / "lib.cx"
+        original = b"module lib;\nimport std::time::Duration;\npub fn f(){var xs=ArrayList<i32>.new();}\n"
+        library.write_bytes(original)
+        for command in ("check", "build"):
+            d, = self.structured_report(command, source, "--module-root", source.parent)["diagnostics"]
+            self.assertEqual(d["code"], "E0100")
+            edit, = d["fixes"][0]["edits"]
+            self.assertEqual(edit["file"], str(library))
+            self.assertEqual(edit["original_sha256"], hashlib.sha256(original).hexdigest())
+            self.assertEqual(edit["start_byte"], original.index(b"\npub"))
+        at = edit["start_byte"]
+        library.write_bytes(original[:at] + edit["replacement"].encode() + original[at:])
+        self.assertEqual(self.structured_report("check", source, "--module-root", source.parent)["status"],
+                         "success")
+
+    def test_missing_import_exclusions(self):
+        use = "fn main(){var xs=ArrayList<i32>.new();}"
+        for body in [
+            "import std::collection::ArrayList as List;\n" + use,
+            "fn ArrayList(){} " + use,
+            "fn broken( {}\n" + use,
+            "import std::memory; fn read(x:&memory::String){} fn main(){}",
+            "fn main(){unknown<i32>();}",
+        ]:
+            with self.subTest(body=body):
+                data = self.structured_report("check", self.fixture("module main;\n" + body))
+                self.assertIn("E0100", [d["code"] for d in data["diagnostics"]])
+                self.assertFalse(any(d["fixes"] for d in data["diagnostics"]))
+
     def test_consuming_argument_repair(self):
         for place, param in [("x", "x: own Item"), ("p.a", "p: Pair")]:
             with self.subTest(place=place):

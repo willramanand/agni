@@ -19,6 +19,10 @@ inline constexpr Rule shared_source{"E0202", "proven", "borrow.exclusive-from-sh
 inline constexpr Rule path_move{"E0203", "conservative", "move.incoming-path"};
 inline constexpr Rule path_field_move{"E0203", "conservative", "move.field-incoming-path"};
 inline constexpr Rule consume_argument{"E0205", "proven", "move.consuming-argument"};
+inline constexpr Rule unknown_type{"E0100", "proven", "resolution.unknown-type"};
+inline constexpr Rule unknown_function{"E0100", "proven", "resolution.unknown-function"};
+inline constexpr Rule unknown_binding{"E0100", "proven", "resolution.unknown-binding"};
+inline constexpr Rule unknown_constant{"E0100", "proven", "resolution.unknown-constant"};
 inline constexpr Rule borrow_transfer_capture{"E0204", "proven", "borrow.transfer-capture"};
 inline constexpr Rule storage_owned_ref_struct{"E0207", "proven", "storage.owned-ref-struct"};
 inline constexpr Rule storage_owned_borrow{"E0204", "proven", "storage.owned-borrow"};

@@ -112,14 +112,6 @@ std::string trimmed(std::string_view text) {
     }
     return std::string(text);
 }
-// The end of the line holding `at` (before its line break).
-size_t line_end(const std::string& text, size_t at) {
-    auto end = text.find('\n', at);
-    if (end == std::string::npos) {
-        return text.size();
-    }
-    return end > 0 && text[end - 1] == '\r' ? end - 1 : end;
-}
 // True when `keyword` ends at `before` (after skipping whitespace) as a whole word.
 bool keyword_before(const std::string& text, size_t at, std::string_view keyword) {
     while (at > 0 && std::isspace(static_cast<unsigned char>(text[at - 1]))) {
@@ -422,22 +414,12 @@ std::optional<std::string> import_module_path(const std::string& module, bool pa
 }
 ImportInsertion import_insertion(const std::string& text,
                                  const std::vector<std::pair<std::string, Span>>& imports) {
-    ImportInsertion place;
-    if (!imports.empty()) {
-        size_t last = 0;
-        for (const auto& [path, where] : imports) {
-            (void)path;
-            last = std::max(last, where.end);
-        }
-        place.at = line_end(text, std::min(last, text.size()));
-    } else if (const auto module = module_declaration_path(text); !module.empty()) {
-        // The declaration's own path (first token), not a "module " inside a header comment
-        // nor a later `module` identifier when the declaration is missing.
-        place.at = line_end(text, module.back().end);
-    } else {
-        place.top = true;
+    size_t last = 0;
+    for (const auto& [path, where] : imports) {
+        (void)path;
+        last = std::max(last, where.end);
     }
-    return place;
+    return import_position(text, last);
 }
 
 Json Server::code_actions(Document& document, const Json& params) {
@@ -524,9 +506,12 @@ Json Server::code_actions(Document& document, const Json& params) {
         if (span.end < *from || span.start > *to || span.end > text.size()) {
             continue;
         }
-        if (const auto* edit = reviewed.matching(diagnostic)) {
+        const auto* edit = reviewed.matching(diagnostic);
+        if (edit) {
             action(edit->title, edit->file, text, {{edit->bytes, edit->replacement}}, false);
-            continue;
+            if (diagnostic.code != "E0100") {
+                continue;
+            }
         }
         const auto& message = diagnostic.message;
         if (diagnostic.code == "E0310" && root) {
@@ -625,24 +610,25 @@ Json Server::code_actions(Document& document, const Json& params) {
                    source.path, text, {{Span{last.span.end, last.span.end}, std::move(inserted)}},
                    true);
         } else if (diagnostic.code == "E0100") {
-            std::optional<std::string> name;
-            for (const auto* prefix :
-                 {"unknown function ", "unknown type ", "unknown binding ", "unknown constant "}) {
-                name = quoted_after(message, prefix);
-                if (name) {
-                    break;
-                }
-            }
-            if (!name || !plain_identifier(*name) || !root) {
+            // The standard facade is a suggestion. A workspace declaration
+            // with the same name is still a valid alternative.
+            if (!root || !diagnostic.facts || !plain_identifier(diagnostic.facts->place) ||
+                !can_import_name(*root, diagnostic.facts->place) ||
+                (diagnostic.facts->review && !edit) || source.text != document.text) {
                 continue;
             }
+            const auto& name = diagnostic.facts->place;
             const auto index = current_workspace();
             if (!index) {
                 continue;
             }
             std::set<std::string> paths;
+            const auto place = import_insertion(text, analysis->imports);
+            if (place.top || place.at > span.start) {
+                continue;
+            }
             for (const auto& symbol : index->symbols) {
-                if (symbol.name != *name || !symbol.public_symbol || symbol.module.empty() ||
+                if (symbol.name != name || !symbol.public_symbol || symbol.module.empty() ||
                     symbol.module == root->module.name) {
                     continue;
                 }
@@ -650,16 +636,21 @@ Json Server::code_actions(Document& document, const Json& params) {
                 if (!path) {
                     continue;
                 }
-                paths.insert(*path + "::" + *name);
-                if (paths.size() >= max_import_candidates) {
+                const auto item = *path + "::" + name;
+                if ((edit && edit->replacement == place.line("import " + item + ';')) ||
+                    std::ranges::any_of(analysis->imports,
+                                        [&](const auto& entry) { return entry.first == item; })) {
+                    continue;
+                }
+                paths.insert(item);
+                if (paths.size() + (edit ? 1 : 0) >= max_import_candidates) {
                     break;
                 }
             }
-            const auto place = import_insertion(text, analysis->imports);
             for (const auto& path : paths) {
                 action("Import " + path, source.path, text,
                        {{Span{place.at, place.at}, place.line("import " + path + ';')}},
-                       paths.size() == 1);
+                       !edit && paths.size() == 1);
             }
         } else if (diagnostic.code == "E0301" && root && span.start < span.end &&
                    span.end <= text.size() &&

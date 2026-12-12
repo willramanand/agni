@@ -61,6 +61,8 @@ class Registry(unittest.TestCase):
             self.assertRegex(name, fields["rule"]["pattern"])
         self.assertEqual({kind for code, kind, _ in rules if code == "E0202"}, {"proven", "conservative"})
         self.assertIn(("E0205", "proven", "move.consuming-argument"), rules)
+        self.assertEqual({name for code, kind, name in rules if code == "E0100" and kind == "proven"},
+                         {"resolution.unknown-" + item for item in ("type", "function", "binding", "constant")})
         self.assertIn(("E0203", "conservative", "move.incoming-path"), rules)
         self.assertIn(("E0204", "conservative", "borrow.possible-return-source"), rules)
         for code, name in [("E0204", "borrow.return-receiver"), ("E0207", "storage.boxed-capture")]:

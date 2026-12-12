@@ -2,6 +2,7 @@
 // The checker records use sites through these helpers; diagnostics can also render generated types.
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
+#include "import_insertion.hpp"
 
 namespace crux {
 namespace {
@@ -304,6 +305,53 @@ std::vector<Span> module_declaration_path(const std::string& text) {
         return {};
     }
     return path_spans(text, keyword_at.end, text.size());
+}
+bool can_import_name(const Unit& unit, const std::string& name) {
+    // Parser recovery can leave a partial import table. Never use that table
+    // to decide that a new import is safe to insert.
+    if (!unit.source || unit.source->path.empty() || unit.shipped_std ||
+        unit.imports.contains(name) || unit.imported_symbols.contains(name) ||
+        std::ranges::any_of(unit.source->diagnostics, [](const Diagnostic& diagnostic) {
+            return diagnostic.code.starts_with("E000");
+        })) {
+        return false;
+    }
+    const auto& module = unit.module;
+    const auto declares = [&](const auto& item) { return item.name == name; };
+    return !std::ranges::any_of(module.structures, declares) &&
+           !std::ranges::any_of(module.enumerations, declares) &&
+           !std::ranges::any_of(module.interfaces, declares) &&
+           !std::ranges::any_of(module.aliases, declares) &&
+           !std::ranges::any_of(module.constants, declares) &&
+           !std::ranges::any_of(module.globals, declares) &&
+           !std::ranges::any_of(module.functions, declares);
+}
+ImportInsertion import_position(const std::string& text, size_t last_import_end) {
+    const auto lf = text.find('\n');
+    const bool crlf = lf != std::string::npos && lf && text[lf - 1] == '\r';
+    size_t at = last_import_end;
+    if (!at || at > text.size() || text[at - 1] != ';') {
+        const auto path = module_declaration_path(text);
+        if (path.empty()) {
+            return {0, true, crlf};
+        }
+        const size_t end = skip_trivia(text, path.back().end, text.size());
+        if (end == text.size() || text[end] != ';') {
+            return {0, true, crlf};
+        }
+        at = end + 1;
+    }
+    // Keep a trailing line comment with the declaration. A block comment
+    // may span several lines, so insert before it instead of editing its body.
+    const auto next = text.find_first_not_of(" \t\r", at);
+    if (next != std::string::npos && text[next] != '\n' && text.compare(next, 2, "//") != 0) {
+        return {at, false, crlf, true};
+    }
+    const auto end = text.find('\n', at);
+    if (end == std::string::npos) {
+        return {text.size(), false, crlf};
+    }
+    return {end && text[end - 1] == '\r' ? end - 1 : end, false, crlf};
 }
 Span identifier_span(const std::string& text, Span within, const std::string& name) {
     const auto end = std::min(within.end, text.size());

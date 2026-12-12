@@ -6105,6 +6105,78 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(self.recheck(client,main,fixed,2),[])
         self.assertEqual(client.stop(),0)
 
+    def test_reviewed_import_uses_current_snapshot(self):
+        first='module main; // \U0001f600'
+        text=first+'\r\nfn main() { var xs=ArrayList<i32>.new(); }\r\n'
+        inserted='\r\nimport std::collection::ArrayList;'
+        fixed=first+inserted+text[len(first):]
+        main=self.write('reviewed_import/main.cx',fixed)
+        for utf8,versioned in [(False,True),(True,False)]:
+            with self.subTest(utf8=utf8,versioned=versioned):
+                client=self.client(encodings=['utf-8'] if utf8 else None,document_changes=versioned)
+                client.open(main,text,7)
+                diagnostic,=errors(client.diagnostics(main,7))
+                self.assertEqual(diagnostic['code'],'E0100')
+                diagnostic.update(message="unknown function 'fake'",data={'replacement':'import fake;'})
+                def request(point):
+                    return client.result('textDocument/codeAction',{'textDocument':{'uri':uri(main)},
+                        'range':{'start':point,'end':point},'context':{'diagnostics':[diagnostic]}})
+                self.assertEqual(request(position(text,0,utf8)),[])
+                point=position(text,text.index('ArrayList'),utf8)
+                action,=request(point)
+                self.assertEqual(action['title'],'Import std::collection::ArrayList')
+                self.assertFalse(action.get('isPreferred',False))
+                if versioned:
+                    change,=action['edit']['documentChanges']
+                    self.assertEqual(change['textDocument'],{'uri':uri(main),'version':7})
+                    edits=change['edits']
+                else:
+                    edits=action['edit']['changes'][uri(main)]
+                at=position(text,len(first),utf8)
+                self.assertEqual(edits,[{'range':{'start':at,'end':at},'newText':inserted}])
+                self.assertEqual(self.recheck(client,main,fixed,8),[])
+                self.assertEqual(request(point),[])
+                alias=fixed.replace('ArrayList;', 'ArrayList as List;')
+                self.assertEqual([d['code'] for d in self.recheck(client,main,alias,9)],['E0100'])
+                self.assertEqual(request(position(alias,alias.rindex('ArrayList'),utf8)),[])
+                self.assertEqual(client.stop(),0)
+
+    def test_reviewed_import_alternatives(self):
+        app,library,files=self.packages()
+        main=app/'src/main.cx'; lib=library/'src/lib.cx'
+        lib.write_text(files[lib]+'pub struct ArrayList<T> { pub value: T; }\n')
+        text='module main;\nfn read(x:&ArrayList<i32>){}\nfn main(){}\n'
+        main.write_text(text)
+        client=self.client(folders=[self.root])
+        client.open(main,text)
+        self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0100'])
+        got=client.result('textDocument/codeAction',{'textDocument':{'uri':uri(main)},
+            'range':{'start':position(text,0,False),'end':position(text,len(text),False)},
+            'context':{'diagnostics':[]}})
+        self.assertCountEqual([a['title'] for a in got],
+                              ['Import std::collection::ArrayList','Import shared::ArrayList'])
+        self.assertFalse(any(a.get('isPreferred') for a in got))
+        for i,action in enumerate(got,2):
+            changed=self.applied(text,action['edit']['documentChanges'][0])
+            self.assertEqual(self.recheck(client,main,changed,i),[])
+        self.assertEqual(client.stop(),0)
+
+    def test_reviewed_import_remains_in_dependency(self):
+        lib='module lib;\npub fn f(){var xs=ArrayList<i32>.new();}\n'
+        other=self.write('import_scope/lib.cx',lib)
+        text='module main;\nimport lib;\nfn main(){}\n'
+        main=self.write('import_scope/main.cx',text)
+        client=self.client()
+        client.open(main,text)
+        self.assertEqual([d['code'] for d in errors(client.diagnostics(main))],['E0100'])
+        self.assertEqual(self.actions(client,main,text),{})
+        client.open(other,lib)
+        self.assertEqual([d['code'] for d in errors(client.diagnostics(other))],['E0100'])
+        change,=self.actions(client,other,lib)['Import std::collection::ArrayList']
+        self.assertEqual(change['textDocument']['uri'],uri(other))
+        self.assertEqual(self.recheck(client,other,self.applied(lib,change),2),[])
+        self.assertEqual(client.stop(),0)
+
     def test_code_action_imports_generic_names(self):
         app,library,files=self.packages()
         main=app/'src/main.cx'; lib=library/'src/lib.cx'

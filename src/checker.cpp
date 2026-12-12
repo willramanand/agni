@@ -6,6 +6,7 @@
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 #include "hash.hpp"
+#include "import_insertion.hpp"
 #include "layout.hpp"
 #include "lowering/layout.hpp"
 #include "memory_ops.hpp"
@@ -26,6 +27,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -60,6 +62,19 @@ struct CheckIndex {
     std::unordered_set<std::pair<std::string_view, std::string_view>, PairSvHash>
         conformance_target_method;
     bool body_indexes_ready = false;
+
+    // On the diagnostic path only. A later editor check can reuse a Source
+    // address, so never reuse these hashes between checks.
+    std::mutex import_lock;
+    std::unordered_map<const Source*, std::string> import_hashes;
+    std::string import_hash(const Source& source) {
+        std::lock_guard guard(import_lock);
+        const auto [entry, inserted] = import_hashes.try_emplace(&source);
+        if (inserted) {
+            entry->second = sha256_hex(source.text);
+        }
+        return entry->second;
+    }
 
     void build_units(Program& program) {
         units_by_name.clear();
@@ -2704,6 +2719,21 @@ Wide eval_length_binary(Wide a, Wide b, std::string_view op, const FailFn& inval
     }
     return a / b;
 }
+// The editor searches for workspace candidates by this name, independently
+// of whether the compiler knows a standard library facade for it.
+Diagnostic missing_name(const Source& source, diagnostic_rules::Rule rule, const std::string& name,
+                        Span span, std::string message, std::string operation) {
+    auto diagnostic = diagnostic_rules::error(
+        source, rule, span, std::move(message), std::move(operation),
+        "Check the spelling and scope of this name. Import a public declaration before using it.");
+    auto& facts = *diagnostic.facts;
+    facts.place = name;
+    if (const auto path = module_declaration_path(source.text); !path.empty()) {
+        facts.origin.push_back({"scope", source.locate({path.front().start, path.back().end}),
+                                "this module sets the scope for imports"});
+    }
+    return diagnostic;
+}
 std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, const std::string& name,
                                               Span span, const LocalNames* locals,
                                               const char* context, bool require_found) {
@@ -2773,7 +2803,9 @@ std::optional<Wide> find_checked_int_constant(Program& program, Unit& unit, cons
         return *constant.expr->constant;
     }
     if (require_found) {
-        source.fail("E0100", "unknown constant '" + name + "' in " + context, span);
+        source.fail(missing_name(source, diagnostic_rules::unknown_constant, name, span,
+                                 "unknown constant '" + name + "' in " + context,
+                                 "resolve-constant"));
     }
     return std::nullopt;
 }
@@ -4386,23 +4418,69 @@ bool memory_layout_query(std::string_view name) {
     return name == "size_of" || name == "align_of" || name == "offset_of";
 }
 // Suggest the public facade, so callers need not depend on its internal modules.
-std::string import_hint(std::string_view name, bool type) {
-    std::string_view module;
+std::string_view import_facade(std::string_view name, bool type) {
     if (type && (name == "ArrayList" || name == "Map" || name == "Set" || name == "OrderedMap" ||
                  name == "OrderedSet" || name == "InlineList" || name == "SmallList")) {
-        module = "std::collection";
-    } else if (!type && memory_layout_query(name)) {
-        module = "std::memory";
-    } else {
-        return {};
+        return "std::collection";
     }
-    return ": import it with `import " + std::string(module) + "::" + std::string(name) + ";`";
+    if (type && (name == "String" || name == "StringView")) {
+        return "std::string";
+    }
+    return !type && memory_layout_query(name) ? "std::memory" : "";
 }
-[[noreturn]] void fail_unknown_type(Source& source, const std::string& name, Span span) {
-    Diagnostic diagnostic{"E0100", "unknown type '" + name + "'" + import_hint(name, true), span,
-                          source.locate(span)};
-    if (const char* note = foreign_type_note(name)) {
-        diagnostic.related.push_back({source.locate(span), note});
+std::optional<ReviewedEdit> facade_import(Program& program, const Unit& unit,
+                                          const std::string& name, std::string_view facade,
+                                          Span span) {
+    const auto& source = *unit.source;
+    if (!program.check_index || !can_import_name(unit, name)) {
+        return std::nullopt;
+    }
+    std::string path(facade);
+    path += "::" + name;
+    size_t last = 0;
+    for (const auto& item : unit.module.imports) {
+        if (item.alias == name ||
+            (item.path.starts_with("std.") && item.path.ends_with("." + name))) {
+            return std::nullopt;
+        }
+        last = std::max(last, item.span.end);
+    }
+    const auto where = import_position(source.text, last);
+    if (where.top || where.at > span.start) {
+        return std::nullopt;
+    }
+    return ReviewedEdit{"Import " + path,
+                        source.path,
+                        program.check_index->import_hash(source),
+                        {where.at, where.at},
+                        where.line("import " + path + ';')};
+}
+enum class MissingLookup { Type, GenericFunction, Function };
+[[noreturn]] void fail_lookup(Program& program, Unit& unit, const std::string& name, Span span,
+                              MissingLookup lookup, const std::string& written = {}) {
+    auto& source = *unit.source;
+    const bool type = lookup == MissingLookup::Type;
+    const auto facade =
+        lookup == MissingLookup::Function ? std::string_view{} : import_facade(name, type);
+    std::string message = type ? "unknown type '" : "unknown function '";
+    message += name + "'";
+    if (!facade.empty()) {
+        message += ": import it with `import " + std::string(facade) + "::" + name + ";`";
+        if (name == "StringView") {
+            message += " (string literals need no import)";
+        }
+    }
+    auto diagnostic = missing_name(
+        source, type ? diagnostic_rules::unknown_type : diagnostic_rules::unknown_function,
+        written.empty() ? name : written, span, std::move(message),
+        type ? "resolve-type" : "resolve-function");
+    if (type && facade.empty()) {
+        if (const char* note = foreign_type_note(name)) {
+            diagnostic.related.push_back({source.locate(span), note});
+        }
+    }
+    if (!facade.empty() && (written.empty() || written == name)) {
+        diagnostic.facts->review = facade_import(program, unit, name, facade, span);
     }
     source.fail(std::move(diagnostic));
 }
@@ -6031,17 +6109,10 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         return enumeration->second->type;
     }
     if (found == program.structures->end()) {
-        if (member == "StringView") {
-            unit.source->fail("E0100",
-                              "unknown type 'StringView': import it with `import "
-                              "std::string::StringView;` (string literals need no import)",
-                              span);
-        }
-        if (member == "String") {
-            unit.source->fail("E0100",
-                              "unknown type 'String': import it with `import "
-                              "std::string::String;`",
-                              span);
+        if (member == "StringView" || member == "String") {
+            // Legacy text names the member even for a qualified type. Adding
+            // an unqualified import cannot repair a qualified use.
+            fail_lookup(program, unit, member, span, MissingLookup::Type, type.name.str());
         }
         if (auto* probe = open_probe(program, unit, type.name.str())) {
             probe->kind = CompletionProbe::Type;
@@ -6061,7 +6132,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                                   span);
             }
         }
-        fail_unknown_type(*unit.source, type.name.str(), span);
+        fail_lookup(program, unit, type.name.str(), span, MissingLookup::Type);
     }
     if (target != &unit.module && !found->second->public_symbol) {
         unit.source->fail("E0111", "type '" + type.name + "' is private to module " + target->name,
@@ -10985,7 +11056,7 @@ class Checker {
                 }
                 s.fail("E0100", "unknown member '" + e->text + "' for these type arguments", at);
             }
-            s.fail("E0100", "unknown function '" + path + "'" + import_hint(path, false), at);
+            fail_lookup(program, unit, path, at, MissingLookup::GenericFunction);
         }
         if (e->kind != Expr::Name && e->kind != Expr::Call && e->kind != Expr::Initializer) {
             return;
@@ -14132,7 +14203,8 @@ class Checker {
                 return {g.type, -1, false, {}, {}, g.link_name};
             }
             probe_name(name);
-            s.fail("E0100", "unknown constant '" + name + "'", span);
+            s.fail(missing_name(s, diagnostic_rules::unknown_constant, name, span,
+                                "unknown constant '" + name + "'", "resolve-constant"));
         }
         for (auto i = scopes.rbegin(); i != scopes.rend(); ++i) {
             if (i->contains(name)) {
@@ -14163,7 +14235,8 @@ class Checker {
             }
         }
         probe_name(name);
-        s.fail("E0100", "unknown binding '" + name + "'", span);
+        s.fail(missing_name(s, diagnostic_rules::unknown_binding, name, span,
+                            "unknown binding '" + name + "'", "resolve-binding"));
     }
     // R4d d2: a name (or the root of `a.b`) inside a closure literal that names an enclosing
     // param / local and is not bound in the closure's own scopes. Checked before any module
@@ -21541,7 +21614,7 @@ class Checker {
                 // callee name only, so unknown functions keep E0100.
                 if (e->kind == Expr::Call && !local_root(e->text) &&
                     !find_function(e->text, e->span)) {
-                    s.fail("E0100", "unknown function '" + e->text + "'", e->span);
+                    fail_lookup(program, unit, e->text, e->span, MissingLookup::Function);
                 }
                 s.fail("E0901",
                        "constant requires a scalar constant expression; function evaluation is "
@@ -21798,7 +21871,7 @@ class Checker {
                 } else {
                     probe_name(e->text);
                 }
-                s.fail("E0100", "unknown function '" + e->text + "'", e->span);
+                fail_lookup(program, unit, e->text, e->span, MissingLookup::Function);
             }
             const bool is_meta_std = program.builtin_family(*function) == BuiltinFamily::Meta;
             const bool meta_field_builtin = is_meta_std && function->name.starts_with("Field.");

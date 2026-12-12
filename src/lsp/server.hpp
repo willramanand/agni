@@ -1,6 +1,7 @@
 #pragma once
 // The language server: inbox, documents, diagnostics, requests and dispatch.
 #include "documents.hpp"
+#include "import_insertion.hpp"
 #include "protocol.hpp"
 #include "worker.hpp"
 
@@ -310,13 +311,6 @@ std::vector<GenericSite> generic_sites(const Module& module, const std::vector<T
 std::vector<Span> generic_uses(const std::vector<Token>& tokens, const GenericSite& site);
 // Where an added `import` line goes (code actions, auto-import completion; D253): after the last
 // import line, else after the `module` line, else at the very top.
-struct ImportInsertion {
-    size_t at = 0;
-    bool top = false;
-    std::string line(const std::string& import) const {
-        return top ? import + '\n' : '\n' + import;
-    }
-};
 ImportInsertion import_insertion(const std::string& text,
                                  const std::vector<std::pair<std::string, Span>>& imports);
 // The import path of a workspace module (its display name; another package's entry module by the
