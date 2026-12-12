@@ -8,12 +8,13 @@
 **12 December 2026. Phase 1 is active.** Both plans agree on 26 of 109
 rows complete. Phase 0 closed all 22. Three of the 14 Phase 1 rows are
 complete (L6.2, L2.3 and L6.5). Phase 2's L-DX.2 shipped early.
-The latest verified remote heads were `d34ae592e` for the compiler and
-`c3b8bf0ce` for packages.
+The remote heads last verified before this batch were `d34ae592e` for
+the compiler and `c3b8bf0ce` for packages.
 
 - **LC1 open.** [Shared Copy and cleanup rules](https://github.com/willramanand/crux/commit/880ca36bdcd315609174f48ce8304ac63963d288)
-  landed locally after independent review. All 682 Windows Release reports
-  matched the baseline, including 170 rejections. Next, build the
+  passed independent review. All 682 Windows Release reports matched the
+  baseline. The 170 non-success results included 159 errors and 11
+  unsupported cases. Next, build the
   [capability graph](capability-derivation.md#replacement-order),
   solve cycles, derive generic formulas and check snapshot reuse against
   clean builds.
@@ -26,8 +27,9 @@ The latest verified remote heads were `d34ae592e` for the compiler and
   met the 5% borrow-heavy budget. Repeat matched edits on a quiet host to
   resolve the 1% edit budget before seeking spec adoption.
 
-**Platform checks in progress.** Windows Release at `134ee0b30` observed
-reactor exit 45 with an extra wake where the test expected 44. The
+**Platform checks in progress.** On Windows Release at `134ee0b30`, the
+reactor test expected exit 44 and got 45. An unrelated wake reproduced
+the extra poll. The source of the original wake remains unknown. The
 [revised test](https://github.com/willramanand/crux/commit/b08bb5cee0b27775a721bc6c90dfd3ed15aaa237)
 checks timer deadlines and reactor service. Five targeted Windows tests
 passed. The revised fixture passed ten standalone Ubuntu runs. The full
