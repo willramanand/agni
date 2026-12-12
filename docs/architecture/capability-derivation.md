@@ -1,0 +1,83 @@
+# Computing type capabilities once
+
+> Status — proposed. Reviewed at `cc33476b4`.
+
+LC1 changes how the compiler answers questions about a type. It preserves
+the current answers, including the first failing field and its source
+location. The [capability design](structural-capabilities.md#5-memoized-derivation-lc1a-now-lc1-full)
+defines the intended properties. Negative implementations, new public
+promises and the remaining library contracts have separate roadmap rows.
+
+## Where answers come from today
+
+The following names refer to the C++ compiler at the review revision.
+
+| Stage | Producers and consumers |
+| --- | --- |
+| Declaration and signatures | In `src/checker.cpp`, `declare` creates shared `TypeTraits` for nominal types. `prepare_parameter_traits`, the two generic bound resolution paths and projection construction give parameters their constraints. Resolving signatures can create instances before a destructor is known. |
+| Layout and propagation | `run_phases` runs layouts and propagation before `traits`. The latter repeats separate struct and enum loops, revisits existing instances with `settle_instance_traits` and settles tuples until no field contribution changes. Only then does it set `traits_final`. |
+| Bodies and generated types | `make_instance` and tuple construction also settle new types after that loop. `settle_traits` combines field facts. `instance_linear_root` checks generic obligations even when no field stores the argument. `apply_instance_overrides` handles once-only closures and async operations. Closure creation also settles the captured fields directly. Operation construction records borrowed arguments before frame layout. |
+| Queries | In `src/crux.hpp`, `Type` recursively answers copy, cleanup, result, loan, linear and interior mutability questions. In `src/checker.cpp`, `type_facts` repeats several of these calculations. It caches parameter-free answers by name identity and keeps layout and validation results alongside them. Parameter-dependent answers are temporary. |
+| Structural checks | In `src/checker.cpp`, `plain_rule` and `zero_valid_failure` traverse fields separately. `marker_rule` checks Share, Transfer and ReloadSafe with a [per-query visited set](marker-memo.md). A shared reference can require Share of the referent during a Transfer check. Conditional opt-ins can request multiple marker bits from the same argument. |
+| Borrowing and lowering | `src/borrowing.cpp` reads the settled facts when deciding moves, linear obligations and how long drop keeps a loan live. In `src/codegen/instances.cpp`, `substitute_in` resolves projections and calls `substitute_instance_type` during partitioning. A concrete type can first appear here, after an ordinary check. |
+| Reuse | `interface_text` in `src/checker.cpp` already includes copy, cleanup, result and layout dependencies. `forget_root_checking` and body rechecks discard fact caches. In `src/std_snapshot.cpp`, `pack_traits` and `unpack_traits` preserve individual bits. The reader can share identical trait records. They do not identify a declaration. |
+
+## Replacement order
+
+1. Capture the existing verdicts. Introduce a single leaf rule table in
+   `src/capabilities.def`. Distinguish arrays, optionals, both Result arms,
+   mutable and shared references, slices, owners and function signatures.
+   Keep layout and validation state separate from the capability result.
+   Retain distinctions such as a linear obligation released by a destructor
+   and a sealed uninitialized slot that never drops its element.
+2. Build a graph per checked program. Identify a resolved type by its
+   declaration and canonical arguments, including constant arguments.
+   A parameter or projection also needs its declaring scope and applicable
+   bounds. A display name, pointer to a shared traits record or process-local
+   symbol number cannot establish identity across programs.
+3. Reject infinite by-value layouts before solving recursive obligations.
+   Solve strongly connected components in dependency order. Start facts
+   that require every child at true and facts that require any child at
+   false. Record reverse edges by property. Revisit dependents on a bit
+   change, including cross-property edges such as Transfer to Share.
+   A back edge cannot publish success before a failing sibling is examined.
+   Keep declaration order for explaining a failed proof independently of
+   worklist order.
+4. Represent each generic property as a shared expression over argument
+   properties. Intern equivalent subexpressions and count unique nodes,
+   edges and evaluations. A second occurrence of a field type must reuse
+   the first result. Bound expansion and test repeated substitutions before
+   replacing the current walkers. Keep structural checks active until both
+   the verdict and the diagnostic agree.
+5. Publish a completed component as immutable data. Before traits settle,
+   keep provisional answers local to that resolution. Complete new body,
+   closure, frame and partition-time instances before parallel consumers
+   can see them. Rebuild facts for changed inputs on a root or daemon edit,
+   falling back to a fresh program if dependencies cannot be proved stable.
+   Keep ownership and layout dependencies on private fields.
+6. Include published facts and formulas in the interface and std snapshot.
+   Bump the then-current snapshot version and context key. Verify bounds,
+   indices, formula operations and dependency order before publishing a
+   loaded graph. Reject old or malformed records. A warm hit must avoid
+   another marker walk. Remove each duplicated path after its comparison
+   passes.
+
+## Acceptance checks
+
+Compare successes and failures on the same standard library, tests and
+generated cases before and after each replacement. Check diagnostic codes,
+explanations and locations. Run the full compiler suite as well. A
+standalone root check cannot exercise every project or build-only path.
+
+For the shared graph in `CompilerTests.test_marker_shared_graph`, measure
+work across increasing depths and retain the depth-24 Release CPU bound
+of 0.3 seconds. Count completed obligations and edges, including the
+diagnostic path. Include a late failure after a recursive edge. Compare
+generic declarations with the same spelling under different bounds.
+
+Compare clean builds with warm summaries, std snapshot hydration, daemon
+edits, forced instance rechecks and one versus several workers. Change a
+private field, then a public contract, then restore each one. Check both
+the affected caller and an unrelated caller. Record the interface and
+object reuse decisions alongside the verdicts. Use matched quiet builds
+for timing independently of work-counter runs.
