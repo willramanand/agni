@@ -187,10 +187,13 @@ An unrelated wake reproduced the extra poll. The original cause remains
 unknown. The [test fix](https://github.com/willramanand/crux/commit/b08bb5cee0b27775a721bc6c90dfd3ed15aaa237)
 checks timer deadlines and reactor service. Windows at `4cd9dd800` passed
 11 targeted tests including that shard. Both [hosted Linux Fast jobs](https://github.com/willramanand/crux/actions/runs/49033410288)
-passed at `d34ae592e`. The Windows suite at `dfcd50a04` passed
-`conformance-2` and is still running. Before publication, `be9f323e6`
-passed 22 smoke tests and the performance gate. [Hosted Linux Fast](https://github.com/willramanand/crux/actions/runs/49038810862)
-passed on Clang 23.1.6 and 23.1.7. Repeat the full suites after integration.
+passed at `d34ae592e`. Before publication, `be9f323e6` passed 22 smoke
+tests and the performance gate. [Hosted Linux Fast](https://github.com/willramanand/crux/actions/runs/49038810862)
+passed on Clang 23.1.6 and 23.1.7 at that revision. Windows at `dfcd50a04`
+passed 209 tests with the same two skips. All six conformance shards
+passed, including the reactor regression. Ubuntu at `9c77fe177` passed
+the graph, late capability and compact comparison tests and all 17 strict
+A7 diagnostics.
 
 **L3.3 progress.** Through `dcb6ccf7b`, `check` and `build` offer
 [JSON 1.2](structured-diagnostics.md). Version 1.1 remains the default. The editor
@@ -237,15 +240,16 @@ covers closure return origins and checks after calls with empty borrow
 sources. Through `43c61ddb9`, the checker distinguishes the selected
 field from a mutable sibling when checking the result.
 
-At `153726149` the [report comparison](structured-diagnostics.md#comparing-reports-across-commands)
-passed 39 cases across direct, cached, resident and project commands. It
-also verified a cache hit, changed an imported file and restored it.
-The daemon served 328 requests. The examples reached all ten diagnostic
-codes in the acceptance table and 36 of 113 named rules. At `bd7ca773f`
-coverage was 36 of 115 rules. Add comparisons for the new
-`result.constructor` and `type.mismatch` rules and the other 77 gaps.
-Check each place that produces a diagnostic.
-One example can leave other producers of the same rule untested.
+The [report comparison](structured-diagnostics.md#comparing-reports-across-commands)
+checks direct, cached, resident and project commands. Coverage grew from
+36 of 113 named rules at `153726149` to 111 of 115 at `a4cf6816a`.
+An independent Windows Release replay passed 115 cases and verified an
+edit to an imported file and its restoration. The daemon served 1,018
+requests. Examples reached 94 of 98 table rules, all ten split rules and
+all seven other rules. Earlier checks rejected the four remaining probes.
+Examine those paths and check every producer of the 13 rules emitted at
+multiple sites. For E0205 report the operation, place and parameter origin
+even when no move edit is safe.
 
 **LC1 progress.** At `880ca36bd` Copy and cleanup share storage rules.
 At `a45eba9c5` the [signature solver](capability-derivation.md#settling-signatures)
@@ -281,10 +285,10 @@ No vendor examples were skipped.
 | Id | What | Why | Ref | Files | Gate | Deps | Risk | Mig |
 |---|---|---|---|---|---|---|---|---|
 | L6.7 | The [design evaluation](inference-principle-evaluation.md) at `da9038380` applies F1–F8 to implicit returns and the rejected last-use proposal. The Windows F4 trial at `917ea7839` matched work counts and met the 5% borrow-heavy time budget. Contention and spread left the 1% edit budget unresolved | Later changes depend on the Complexity and Inference Principle and the Inference-Publication Rule | D §0.2–0.3, D3.1 | spec | Repeat matched edits on a quiet host to resolve the 1% budget. Obtain approval and adopt the principle, the rule and the criteria in the spec | — | low | no |
-| L11.1 | Ongoing. The [migration guide](../migration/language.md) covers Phase 0 ownership and callbacks through `76359aa13`, capability schema 2.0 through `3e7c965b4` and borrow-source checks through `43c61ddb9` | Breaking changes require migration guidance | D7.8 | docs/migration | Record each break with its ID, revision, reason, old and new examples, search pattern, rewrite, diagnostic and verification | — | low | — |
+| L11.1 | Ongoing. The [migration guide](../migration/language.md) covers Phase 0 ownership and callbacks through `76359aa13`, capability schema 2.0 through `3e7c965b4` and borrow-source checks through `43c61ddb9`. Add guidance for copies rejected since `23763f138` and subsequent breaking corrections | Breaking changes require migration guidance | D7.8 | docs/migration | Record each break with its ID, revision, reason, old and new examples, search pattern, rewrite, diagnostic and verification | — | low | — |
 | L11.2 | `clynx fix --migrate <id>` or `--migrate all` applies mechanical fix-its (dry-run diff default) | mechanical migration for users + agents | D7.8 | fix-it engine (needs L3.3 `fixes[]`) | For each ID and `all`, compare preview and applied edits, verify no preview writes, recheck the result and require an empty second diff. Reject stale or overlapping edits without partial writes. Refer judgment calls to the guide | L3.3 | med | — |
 | L11.3 | Write the self-contained agent pack in docs/migration/AGENT-BRIEF.md | user decision | D7.8 | docs | Dry run on a disposable package copy using only the brief. Pin the compiler, preview and apply applicable edits, resolve manual IDs, build, test and record gaps and rerun results | L11.1, L11.2 | low | — |
-| L3.3 | Partial. Extend direct, cached, daemon and project comparisons beyond the first 36 rules, including both new E0102 rules. Verify `kind`, `rule`, `origin[]` and `fixes[]` for E0202/3/4/5/7/8/9, E0302, E0863 and E0902 | A7 §3 found no notes or fixes on its probes and 43 editor message or code matches | D7.2 | diagnostic_render.cpp, checkers, lsp/features_actions.cpp | Verify JSON per code and test editor actions. Require at least 8/10 and an accurate kind for each diagnostic across all 16 probes, plus a nonempty fix for every mechanical repair | L1.3, L0.4 | med | no |
+| L3.3 | Partial. Comparisons reach 111 of 115 rules. Check remaining producers and retain E0205 facts when withholding edits. Verify `kind`, `rule`, `origin[]` and `fixes[]` for E0202/3/4/5/7/8/9, E0302, E0863 and E0902 | A7 §3 found no notes or fixes on its probes and 43 editor message or code matches | D7.2 | diagnostic_render.cpp, checkers, lsp/features_actions.cpp | Verify JSON per code and test editor actions. Require at least 8/10 and an accurate kind for each diagnostic across all 16 probes, plus a nonempty fix for every mechanical repair | L1.3, L0.4 | med | no |
 | L2.3 | Done. The [feature inventory](feature-inventory.md) in [features.toml](../../features.toml) maps compiler stages, snapshots, LSP, diagnostics and tests. It generates capability schema 2.0 for both tools, the README table and the spec appendix (`4e752f1ad`, `405cd3e72`). Generators remain experimental | A7 §5 found at least 11 inaccurate entries in the earlier report | D7.3 | features.toml, scripts/gen_features.py, tests/test_features.py | Windows and Ubuntu each passed 110 positive cases and 77 negative cases with the exact expected diagnostic | L6.2 | low | yes |
 | L6.2 | Done through `113217fe9`. Corrections cover `i128`, `ArrayList` transfer, return sources, default methods, `map_error`, destructors, planned `@codegen::naked`, README claims, stages, UTF-8 headings, allocator requirements and UUID linking | A7 §5.1–5.2, A2 §5, A8 B6/B7, A5 §8 | D7 | spec, manual, README | The manual build fails if a marked restriction lacks a matching example, the example compiles or the code differs | — | low | no |
 | L6.5 | Done through `da4baaec1`. The [decision index](../ledger.md) resolves all 1,120 cited IDs among 1,123 entries. The [history](../history.md) pins 62 original documents. All 80 architecture documents state their status and review revision | The documentation consolidation removed the original design records from the working tree | D7.6 | scripts/check_rationale.py, scripts/check_doc_links.py | Offline Fast tests found no broken Markdown links or unresolved decisions. The history check also verified the pinned sources | L2.3 | low | no |

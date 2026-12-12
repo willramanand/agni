@@ -8,37 +8,39 @@
 **12 December 2026. Phase 1 is active.** Both plans agree on 26 of 109
 rows complete. Phase 0 closed all 22. Three of the 14 Phase 1 rows are
 complete (L6.2, L2.3 and L6.5). Phase 2's L-DX.2 shipped early.
-Before this batch the verified remote heads were `be9f323e6` for the
-compiler and `4ba943c0` for packages. The compiler passed 22 smoke tests
-and the performance gate before publication. Reviewed changes through
-`bd7ca773f` have since been integrated locally.
+Before this batch the verified remote heads were `9c77fe177` for the
+compiler and `fd07da7c` for packages. The reviewed comparison tests
+through `a4cf6816a` have since been integrated locally.
 
 - **LC1 open.** At `23763f138`, settling [instances first formed in bodies](capability-derivation.md#instances-first-formed-after-signatures)
   fixed an invalid Copy decision and a missed destructor call. All 16
   failing cases now pass. The isolated patch matched 682 reports before
   rebase. The integrated Windows Release build passed eight CTests.
-  Next, recheck recursive Copy bounds and nested array storage in
-  signatures. Structural proofs, generic formulas and snapshot
-  serialization still need work.
-- **L3.3 open.** The [comparison](structured-diagnostics.md#comparing-reports-across-commands)
-  at `153726149` passed 39 cases plus an edit to an imported file and
-  its restoration. The daemon served 328 requests. Examples reach all ten
-  required codes and 36 of 113 named rules. At `bd7ca773f`, the editor
-  uses [compiler facts for E0102](structured-diagnostics.md#type-mismatch-decisions).
-  All 66 edits across 36 token-boundary cases rechecked cleanly. Coverage
-  is now 36 of 115 rules. Add comparisons for `result.constructor` and
-  `type.mismatch`, then continue through the remaining rules and producers.
+  Fixes for recursive Copy bounds and nested arrays in signatures still
+  need review and integration. Structural proofs, generic formulas and
+  snapshot serialization remain open.
+- **L11.1 open.** Add [migration examples](../migration/language.md) for
+  previously accepted copies that now fail. Document further breaking
+  corrections as they land.
+- **L3.3 open.** An independent Windows Release [comparison](structured-diagnostics.md#comparing-reports-across-commands)
+  at `a4cf6816a` passed 115 cases plus an imported file edit and restore.
+  The daemon served 1,018 requests. Examples reached 111 of 115 rules,
+  including 94 of 98 table rules, all ten split rules and all seven other
+  rules. Four probes failed earlier checks. Review those paths and each
+  source of the 13 rules with multiple producers. E0205 still needs the
+  operation, place and parameter origin even when no move edit is safe.
 - **L6.7 open.** The [Windows trial](https://github.com/willramanand/crux/commit/917ea783976d1ee7a136da77902b281577b7e335)
   met the 5% borrow-heavy budget. Repeat matched edits on a quiet host to
   resolve the 1% edit budget before seeking spec adoption.
 
-**Release checks.** Ubuntu at `5e467e721` passed 203 tests with two skips.
-Strict A7 passed all 17 diagnostics on both hosts. The Windows run at
-`dfcd50a04` passed the previously failing `conformance-2` shard and is
-still running. [Hosted Linux Fast](https://github.com/willramanand/crux/actions/runs/49038810862)
-passed on Clang 23.1.6 and 23.1.7 at `be9f323e6`. Repeat the
-[full suites](language-simplification-roadmap.md#4-phase-1--foundational-simplification)
-on the integrated revision.
+**Release checks.** Windows at `dfcd50a04` passed 209 tests, including
+all six conformance shards and the reactor regression. It skipped
+`editor-grammars` and `perf-gate-timed`. Ubuntu at `9c77fe177` passed
+the capability graph, late capability and compact comparison tests and
+all 17 strict A7 diagnostics. At this checkpoint the 208-test Ubuntu
+suite and [hosted Linux Fast](https://github.com/willramanand/crux/actions/runs/49041555958)
+were still running. Confirm both results before updating the
+[release record](language-simplification-roadmap.md#4-phase-1--foundational-simplification).
 
 Refresh this checkpoint after each integrated batch and verification
 outcome. Distinguish published commits from work under review. Confirm the
