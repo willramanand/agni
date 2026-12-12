@@ -4907,6 +4907,73 @@ fn main(): i32 {
         self.assertEqual(data["status"] == "success", result.returncode == 0, data)
         return data
 
+    def test_structured_linear_obligations(self):
+        head = ("module main; linear struct Txn{id:i32;} "
+                "fn Txn.commit(self:Txn):i32{let Txn{id}=move self;return id;} ")
+        make = "Txn{id:1}"
+        text = head + "fn main():i32{let t=" + make + ";if(t.id>0){return 0;}return t.commit();}"
+        d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+        self.assertEqual((d["rule"], d["kind"]), ("linear.pending", "conservative"))
+        self.assertIn("Txn.commit", d["message"])
+        self.assertEqual(d["primary_span"]["start_byte"], text.index("return 0"))
+        self.assertEqual(d["attempted"], {"operation": "exit", "place": "t"})
+        self.assertEqual(d["origin"][0]["span"]["start_byte"], text.index("let t="))
+        self.accept(text.replace("return 0", "return t.commit()").replace("t.commit()", "(move t).commit()"))
+        for body, rule, operation, place in [
+            ("fn lose(t:Txn){} fn main(){}", "pending", "exit", "t"),
+            ("fn main(){var t=Txn{id:1};t=Txn{id:2};}", "pending", "overwrite", "t"),
+            ("fn put(t:&mut Txn){*t=Txn{id:1};} fn main(){}", "indirect-overwrite",
+             "overwrite-through-reference", None),
+            ("fn main(){discard Txn{id:1};}", "unused", "discard", None),
+            ("fn main(){let p=new Txn{id:1};}", "storage", "allocate", None),
+            ("struct S{t:Txn;n:i32;} fn main(){let S{n,..}=S{t:Txn{id:1},n:1};}",
+             "pattern", "destructure", "t"),
+        ]:
+            with self.subTest(body=body):
+                d, = self.structured_report("check", self.fixture(head + body))["diagnostics"]
+                self.assertEqual((d["code"], d["rule"]), ("E0208", "linear." + rule))
+                self.assertEqual((d["attempted"]["operation"], d["attempted"].get("place")),
+                                 (operation, place))
+                self.assertTrue(d["origin"] and d["notes"])
+                self.assertEqual(d["fixes"], [])
+
+    def test_structured_cancellation_and_frame_loans(self):
+        for body, operation in [
+            ("async fn f(t:Ticket){(move t).finish();}", "cancel-before-poll"),
+            ("gen fn f():u32{let t=Ticket{id:1};yield 1;(move t).finish();}", "yield"),
+            ("async fn f(){let t=Ticket{id:1};discard await one();(move t).finish();}", "await"),
+        ]:
+            with self.subTest(operation=operation):
+                text = self.CANCEL_LINEAR + body + " fn main(){}"
+                d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+                self.assertEqual((d["code"], d["rule"]), ("E0208", "linear.rollback"))
+                self.assertEqual(d["attempted"], {"operation": operation, "place": "t"})
+                roles = ["declaration"] + ([] if operation.startswith("cancel") else ["suspension"])
+                self.assertEqual([o["role"] for o in d["origin"]], roles)
+                self.assertIn("rollback", d["notes"][0])
+                self.assertEqual(d["fixes"], [])
+        head = ("module main; import std::task; async fn step(v:&mut u32):u32{*v=*v+1;return *v;} "
+                "async fn one():u32{return 1;} ")
+        setup = "var x:u32=0;let r=&mut x;"
+        for body, place in [
+            ("let a=await step(r);let b=await step(r);return a+b;", None),
+            ("let a=await one();*r=a;return x;", "r"),
+            ("while(*r<3){*r=*r+1;discard await one();}return x;", "r"),
+        ]:
+            with self.subTest(body=body):
+                text = head + "async fn f():u32{" + setup + body + "} fn main(){}"
+                d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+                self.assertEqual((d["code"], d["kind"], d["rule"]),
+                                 ("E0209", "conservative", "borrow.frame-suspension"))
+                self.assertEqual((d["attempted"]["operation"], d["attempted"].get("place")),
+                                 ("await", place))
+                self.assertEqual([(o["role"], o["span"]["start_byte"]) for o in d["origin"]],
+                                 [("declaration", text.index("let r=")), ("suspension", text.index("await"))])
+                self.assertIn("outside the frame", d["notes"][0])
+                self.assertEqual(d["fixes"], [])
+        self.accept(head + "async fn f(r:&mut u32):u32{let a=await step(r);let b=await step(r);"
+                    "return a+b;} fn main():u32{var x:u32=0;return task::block_on(f(&mut x));}")
+
     def test_structured_branch_move(self):
         for place, param, rule, note in [
             ("x", "x:own Item", "move.incoming-path", "moved here"),

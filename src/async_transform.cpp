@@ -5,6 +5,7 @@
 // a `$state` word plus a value field (and a drop flag when it needs cleanup) per local symbol.
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -582,9 +583,13 @@ class Transform {
     std::set<int> external_locals;
     std::map<int, size_t> declared, last_use;
     std::map<int, Span> spans; // where a borrowing local is bound
-    std::vector<size_t> suspensions;
-    std::vector<std::pair<int, Span>> held_by_await; // named ops polled in place / children
-    std::vector<std::pair<size_t, size_t>> loops;    // [start, end) of loops that suspend
+    struct Suspension {
+        size_t at;
+        const Stmt* binding;
+    };
+    std::vector<Suspension> suspensions;
+    std::vector<std::pair<int, const Stmt*>> held_by_await; // named ops polled in place / children
+    std::vector<std::pair<size_t, size_t>> loops;           // [start, end) of loops that suspend
     size_t position = 0;
 
     bool borrowing_local(int symbol) const {
@@ -693,18 +698,18 @@ class Transform {
             if (st.expr && st.expr->kind == Expr::Await) {
                 const Expr& operand = *st.expr->args[0];
                 note_uses(operand);
-                suspensions.push_back(here);
+                suspensions.push_back({here, &st});
                 if (operand.is_place) {
                     // Polled in place: the named operation (and its loans) waits in the frame.
                     // Lowering re-evaluates the operand's address after every resume, so each
                     // borrowing local it reads (`await *r`, `await holder.c`) is held too.
                     each_symbol(operand, [&](int s) {
                         if (s >= 0 && borrowing_local(s)) {
-                            held_by_await.emplace_back(s, st.span);
+                            held_by_await.emplace_back(s, &st);
                         }
                     });
                 } else if (stores_borrow(operand.type) && !external(operand)) {
-                    held_by_await.emplace_back(-1, st.span); // the child waits in the frame
+                    held_by_await.emplace_back(-1, &st); // the child waits in the frame
                 }
                 declared.try_emplace(st.symbol, here);
                 return;
@@ -811,7 +816,7 @@ class Transform {
                 }
             }
         }
-        const auto fail = [&](int symbol, Span span) {
+        const auto fail = [&](int symbol, Span span, const Stmt& suspension) {
             const auto found = std::find_if(frame.begin(), frame.end(),
                                             [&](const auto& slot) { return slot.first == symbol; });
             std::string name = "the awaited operation";
@@ -819,15 +824,45 @@ class Transform {
                 name = found->second.first.starts_with('$') ? "a `for` loop's view"
                                                             : "'" + found->second.first + "'";
             }
-            source.fail("E0209",
-                        name + " holds a borrow of the operation's own frame across an `await`; "
-                               "the operation may move once suspended: borrow from a "
-                               "parameter instead, or end the borrow before the `await`",
-                        span);
+            auto diagnostic = diagnostic_rules::error(
+                source, diagnostic_rules::frame_loan, span,
+                name + " holds a borrow of the operation's own frame across an `await`; "
+                       "the operation may move once suspended: borrow from a "
+                       "parameter instead, or end the borrow before the `await`",
+                "await",
+                "End the borrow before suspension or borrow from a parameter outside the frame.");
+            auto& facts = *diagnostic.facts;
+            const auto binding = [&](int id, const std::string& local) {
+                if (auto at = spans.find(id); at != spans.end() && valid_identifier(local)) {
+                    facts.origin.push_back({"declaration", source.locate(at->second),
+                                            "'" + local + "' is bound here"});
+                }
+            };
+            if (found != frame.end() && valid_identifier(found->second.first)) {
+                facts.place = found->second.first;
+                binding(symbol, facts.place);
+            } else if (symbol < 0) {
+                // A child can read multiple locals. Show its inputs without naming any
+                // one of them as the proven source of its borrow.
+                std::set<int> inputs;
+                each_symbol(*suspension.expr->args[0], [&](int id) {
+                    if (id >= 0 && spans.contains(id)) {
+                        inputs.insert(id);
+                    }
+                });
+                for (const auto& [id, local] : frame) {
+                    if (inputs.contains(id)) {
+                        binding(id, local.first);
+                    }
+                }
+            }
+            facts.origin.push_back({"suspension", source.locate(suspension.expr->span),
+                                    "the operation can suspend at this await"});
+            source.fail(std::move(diagnostic));
         };
-        for (const auto& [symbol, span] : held_by_await) {
+        for (const auto& [symbol, suspension] : held_by_await) {
             if (symbol < 0 || !external_locals.contains(symbol)) {
-                fail(symbol, span);
+                fail(symbol, suspension->span, *suspension);
             }
         }
         for (const auto& [symbol, type] : slot_types) {
@@ -839,17 +874,23 @@ class Transform {
             if (decl == declared.end() || use == last_use.end()) {
                 continue;
             }
-            bool across = std::any_of(suspensions.begin(), suspensions.end(), [&](size_t at) {
-                return decl->second < at && at < use->second;
-            });
+            auto across = std::find_if(
+                suspensions.begin(), suspensions.end(), [&](const Suspension& suspension) {
+                    return decl->second < suspension.at && suspension.at < use->second;
+                });
             for (const auto& [first, end] : loops) {
                 // A loop that suspends carries a local declared before it into its next pass.
-                across =
-                    across || (decl->second < first && use->second >= first && use->second < end);
+                if (across == suspensions.end() && decl->second < first && use->second >= first &&
+                    use->second < end) {
+                    across = std::find_if(suspensions.begin(), suspensions.end(),
+                                          [&](const Suspension& suspension) {
+                                              return first <= suspension.at && suspension.at < end;
+                                          });
+                }
             }
-            if (across) {
+            if (across != suspensions.end()) {
                 const auto at = spans.find(symbol);
-                fail(symbol, at == spans.end() ? f.span : at->second);
+                fail(symbol, at == spans.end() ? f.span : at->second, *across->binding);
             }
         }
     }

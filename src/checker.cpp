@@ -9042,9 +9042,9 @@ class Checker {
             }
             const bool foreign = structure.module_name != module.name;
             if (!borrowed && foreign && (structure.linear || expected_type.traits->linear_root)) {
-                fail_unconsumed(expected_type,
-                                "a linear struct can be destructured only in its defining module",
-                                pat.span);
+                fail_foreign_destructure(
+                    expected_type,
+                    "a linear struct can be destructured only in its defining module", pat.span);
             }
             if (!borrowed && foreign && structure.has_destructor()) {
                 s.fail("E0206",
@@ -11974,7 +11974,11 @@ class Checker {
         // Like any other `new`, the box can be dropped without consuming its
         // payload. Check captured fields before erasing the environment.
         if (env.contains_linear()) {
-            s.fail("E0208", "a boxed closure cannot own a linear capture", e->span);
+            diagnostic_rules::fail(
+                s, diagnostic_rules::linear_storage, e->span,
+                "a boxed closure cannot own a linear capture", "box-closure",
+                "Consume the value outside the closure and capture only non-linear data.", {},
+                {{"capture", e->args[0]->span, "this closure owns a linear value"}});
         }
         e->type = Type::compose(Type::Owner, env);
     }
@@ -17099,10 +17103,23 @@ class Checker {
     // an instance whose `<linear T>` argument holds one (D869). Pointers and references never
     // own their referent. `seen` stops recursive instances.
     // DF.4a (spec 9 Linear): E0208 for a linear value that would end without a move.
-    void fail_unconsumed(const Type& type, std::string_view what, Span span) {
+    void fail_foreign_destructure(const Type& type, std::string_view what, Span span) {
+        diagnostic_rules::fail(s, diagnostic_rules::linear_foreign, span,
+                               std::string(what) + linear_hint_text(program, type), "destructure",
+                               "Use a consuming operation provided by the defining module.");
+    }
+    void fail_unconsumed(const Type& type, std::string_view what, Span span,
+                         const Expr* value = nullptr, const char* operation = "match-pattern") {
         std::string message(what);
         message += linear_hint_text(program, type);
-        s.fail("E0208", message, span);
+        if (value) {
+            diagnostic_rules::fail(
+                s, diagnostic_rules::linear_unused, span, std::move(message), operation,
+                "Pass the value to a consumer or return it to the caller.", {},
+                {{"expression", value->span, "this expression produces a linear value"}});
+        }
+        diagnostic_rules::fail(s, diagnostic_rules::linear_pattern, span, std::move(message),
+                               operation, "Bind the linear value and consume it in the arm.");
     }
     // R4-4 (spec 6 destructuring): the pattern of a destructuring `let` against its value.
     // Field privacy is checked by the `move $dN.f` bindings that follow.
@@ -17137,10 +17154,12 @@ class Checker {
                 const auto& field = tup->fields[i];
                 const char* how = i < pattern.arity ? "`_`" : "`..`";
                 if (field.type.contains_linear()) {
-                    s.fail("E0208",
-                           std::string(how) + " cannot drop linear tuple element ." +
-                               std::to_string(i) + "; bind it and consume it",
-                           st.span);
+                    diagnostic_rules::fail(
+                        s, diagnostic_rules::linear_pattern, st.span,
+                        std::string(how) + " cannot drop linear tuple element ." +
+                            std::to_string(i) + "; bind it and consume it",
+                        "destructure", "Bind and consume the linear element.", {},
+                        {{"expression", st.expr->span, "this tuple carries a linear value"}});
                 }
                 if (field.type.contains_result()) {
                     s.fail("E0301",
@@ -17182,7 +17201,7 @@ class Checker {
         // Argument-linear instances (`Tag<Txn>` of a `<linear T>` parameter, D869) count as linear
         // too: `..` in a foreign module would otherwise end them silently.
         if (!by_ref && foreign && (structure.linear || target.traits->linear_root)) {
-            fail_unconsumed(
+            fail_foreign_destructure(
                 target, "a linear struct can be destructured only in its defining module", st.span);
         }
         if (!by_ref && foreign && structure.has_destructor()) {
@@ -17220,10 +17239,13 @@ class Checker {
             }
             if (!by_ref && pattern.names[i] == "_") {
                 if (structure.fields[index].type.contains_linear()) {
-                    s.fail("E0208",
-                           "`_` cannot drop linear field '" + structure.fields[index].name +
-                               "'; bind it and consume it",
-                           pattern.spans[i]);
+                    diagnostic_rules::fail(
+                        s, diagnostic_rules::linear_pattern, pattern.spans[i],
+                        "`_` cannot drop linear field '" + structure.fields[index].name +
+                            "'; bind it and consume it",
+                        "destructure", "Bind and consume the linear field.",
+                        structure.fields[index].name,
+                        {{"expression", st.expr->span, "this value contains the linear field"}});
                 }
                 if (structure.fields[index].type.contains_result()) {
                     s.fail("E0301",
@@ -17250,7 +17272,10 @@ class Checker {
                 std::string message = "`..` cannot drop the linear field '";
                 message += field.name;
                 message += "'; bind it and consume it";
-                s.fail("E0208", message, st.span);
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::linear_pattern, st.span, std::move(message), "destructure",
+                    "Bind and consume the linear field.", field.name,
+                    {{"expression", st.expr->span, "this value contains the linear field"}});
             }
             if (!by_ref && field.type.contains_result()) {
                 std::string message = "`..` cannot drop the field '";
@@ -20863,7 +20888,10 @@ class Checker {
             if (e->args[0]->type.contains_linear()) {
                 std::string message = "a linear value cannot be placed in owned storage (`new`)";
                 message += linear_consume_hint(program, e->args[0]->type);
-                s.fail("E0208", message, e->span);
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::linear_storage, e->span, std::move(message), "allocate",
+                    "Keep this value outside owned storage and consume it explicitly.", {},
+                    {{"expression", e->args[0]->span, "this value carries a linear obligation"}});
             }
             // R5.1a: `new` allocates at the payload's alignment (no over-alignment refusal).
             e->type = Type::compose(Type::Owner, std::move(type));
@@ -22904,7 +22932,8 @@ class Checker {
                        "a result must be handled, propagated, returned, or explicitly discarded",
                        st.span);
             } else if (st.expr->type.contains_linear()) {
-                fail_unconsumed(st.expr->type, "a linear value is never consumed", st.span);
+                fail_unconsumed(st.expr->type, "a linear value is never consumed", st.span,
+                                st.expr.get(), "ignore");
             }
             // H2.1d: a statement call to a `never` fn ends the path, like `while (true)`.
             return st.expr->kind == Expr::Call && st.expr->terminates;
@@ -22913,7 +22942,8 @@ class Checker {
             // R4-4: a destructuring `let` end marker ends its value (fields moved out).
             if (!st.destructure_end && st.expr->type.contains_linear()) {
                 // DF.4a (spec 9 Linear): only a move ends a linear value.
-                fail_unconsumed(st.expr->type, "`discard` cannot end a linear value", st.span);
+                fail_unconsumed(st.expr->type, "`discard` cannot end a linear value", st.span,
+                                st.expr.get(), "discard");
             }
             break;
         case Stmt::Match:
@@ -22923,7 +22953,7 @@ class Checker {
                        st.span);
             } else if (st.expr->type.contains_linear()) {
                 fail_unconsumed(st.expr->type, "the linear value of this match is never consumed",
-                                st.span);
+                                st.span, st.expr.get(), "ignore-match");
             }
             return st.expr->terminates;
         case Stmt::Defer:

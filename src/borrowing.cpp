@@ -2775,12 +2775,59 @@ class BorrowChecker {
         }
         return false;
     }
+    // Recover the binding only on failure. The pending paths belong to this local,
+    // but its current contents need not be the value from the initializer.
+    void linear_binding(DiagnosticFacts& facts, int id) const {
+        if (id < 0) {
+            return;
+        }
+        const auto bind = [&](std::string_view name, Span at) {
+            if (valid_identifier(name) && at.start < at.end && at.end <= source.text.size()) {
+                facts.place = name;
+                facts.origin.push_back(
+                    {"declaration", source.locate(at),
+                     "linear obligation on '" + facts.place + "' declared here"});
+            }
+        };
+        for (const auto& p : function.parameters) {
+            if (p.symbol == id) {
+                bind(p.name, p.span);
+                return;
+            }
+        }
+        for (const auto& step : cfg.instructions) {
+            if (const auto* st = step.stmt;
+                st && st->symbol == id && (st->kind == Stmt::Binding || st->kind == Stmt::IfLet)) {
+                bind(st->name, st->span);
+                return;
+            }
+            if (const auto* arm = step.arm) {
+                for (size_t i = 0; i < arm->symbols.size() && i < arm->bindings.size(); ++i) {
+                    if (arm->symbols[i] == id) {
+                        bind(arm->bindings[i], arm->span);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    struct CancellationPoint {
+        const char* description;
+        const char* operation;
+        bool suspension;
+    };
+    static constexpr CancellationPoint on_await{"at `await`", "await", true};
+    static constexpr CancellationPoint on_yield{"at `yield`", "yield", true};
+    static constexpr CancellationPoint before_poll{"before the first poll", "cancel-before-poll",
+                                                   false};
+    static constexpr CancellationPoint before_next{"before the first `next`", "cancel-before-next",
+                                                   false};
     // A path can name a particular linear root or summarize many possible
     // obligations in an unexamined payload. Visit each summarized type once,
     // even when many fields share it. A cleanup flag on some other field does
     // not give this root a rollback destructor.
     void check_rollback(const Type& type, const Facts<Projection>& pending, Span span,
-                        std::string_view point) const {
+                        CancellationPoint point, int id) const {
         if (!type.contains_linear() || pending.empty()) {
             return;
         }
@@ -2796,12 +2843,24 @@ class BorrowChecker {
                 return;
             }
             if (!at.traits->destructor) {
-                source.fail("E0208",
-                            "cancellation " + std::string(point) + " could drop a live linear `" +
-                                display_diagnostic_type(program, at) +
-                                "` without rollback. Supply a synchronous `drop fn` or consume "
-                                "the value before suspension",
-                            span);
+                auto diagnostic = diagnostic_rules::error(
+                    source, diagnostic_rules::linear_rollback, span,
+                    "cancellation " + std::string(point.description) +
+                        " could drop a live linear `" + display_diagnostic_type(program, at) +
+                        "` without rollback. Supply a synchronous `drop fn` or consume "
+                        "the value before suspension",
+                    point.operation,
+                    point.suspension
+                        ? "Consume the value before suspension or provide synchronous rollback."
+                        : "Cancellation can precede the first instruction. Provide synchronous "
+                          "rollback or acquire the value inside the body.");
+                auto& facts = *diagnostic.facts;
+                linear_binding(facts, id);
+                if (point.suspension) {
+                    facts.origin.push_back({"suspension", source.locate(span),
+                                            "cancellation is possible at this suspension"});
+                }
+                source.fail(std::move(diagnostic));
             }
             // A generic owner can drop its storage while silently abandoning
             // elements held behind a pointer. D869 makes each admitted linear
@@ -2852,10 +2911,16 @@ class BorrowChecker {
         }
     }
     // E0208 at an exit or overwrite that would end the linear value(s) pending in `local`.
-    void fail_linear(const Local& local, std::string_view what, Span span) {
+    void fail_linear(const Local& local, std::string_view what, Span span, int id,
+                     std::string operation) {
         std::string message(what);
         message += linear_consume_hint(program, local.type);
-        source.fail("E0208", message, span);
+        auto diagnostic = diagnostic_rules::error(
+            source, diagnostic_rules::linear_pending, span, std::move(message),
+            std::move(operation),
+            "Ensure every incoming path transfers the outstanding value to a consumer.");
+        linear_binding(*diagnostic.facts, id);
+        source.fail(std::move(diagnostic));
     }
     // Positions below `prefix`, re-rooted there; a summary above it yields the summary of the
     // projected type.
@@ -5344,7 +5409,7 @@ class BorrowChecker {
                 }
                 if (abandon_paths(local->type, local->pending_results)) {
                     fail_linear(*local, "a linear value leaves its scope without being consumed",
-                                function.span);
+                                function.span, id, "leave-scope");
                 }
             }
             drop_access(*local, state, std::nullopt);
@@ -6478,13 +6543,13 @@ class BorrowChecker {
                 // The operand has been evaluated. A yielded value leaves the
                 // frame, but a child polled by value stays there until ready.
                 if (!e.yield_value && !e.args[0]->is_place) {
-                    check_rollback(e.args[0]->type, value.results, e.span, "at `await`");
+                    check_rollback(e.args[0]->type, value.results, e.span, on_await, -1);
                 }
                 charge(1 + state.pending().size());
                 for (const int id : state.pending()) {
                     if (const auto* local = state.local(id)) {
                         check_rollback(local->type, local->pending_results, e.span,
-                                       e.yield_value ? "at `yield`" : "at `await`");
+                                       e.yield_value ? on_yield : on_await, id);
                     }
                 }
             }
@@ -6930,7 +6995,12 @@ class BorrowChecker {
                         std::string what = "field selection would drop a linear value in another "
                                            "field or the value itself";
                         what += linear_consume_hint(program, e.args[0]->type);
-                        source.fail("E0208", what, e.span);
+                        diagnostic_rules::fail(
+                            source, diagnostic_rules::linear_projection, e.span, std::move(what),
+                            "select-field", "Bind the aggregate and consume all its linear values.",
+                            {},
+                            {{"expression", e.args[0]->span,
+                              "this aggregate contains a linear value"}});
                     }
                 }
                 return projection(base, prefix, e.type);
@@ -8170,7 +8240,7 @@ class BorrowChecker {
                     if (abandon_paths(old.type, old.pending_results)) {
                         fail_linear(old,
                                     "a linear value cannot be overwritten before it is consumed",
-                                    st.span);
+                                    st.span, id, "overwrite");
                     }
                 }
                 if (value.moves.contains(id)) {
@@ -8222,7 +8292,12 @@ class BorrowChecker {
                             std::string what = "a linear value behind a reference cannot be "
                                                "overwritten (the old value would be dropped)";
                             what += linear_consume_hint(program, st.place->type);
-                            source.fail("E0208", what, st.span);
+                            diagnostic_rules::fail(
+                                source, diagnostic_rules::linear_indirect, st.span, std::move(what),
+                                "overwrite-through-reference",
+                                "Keep ownership of the old value so it can be consumed.", {},
+                                {{"expression", st.place->span,
+                                  "the old value is behind this reference"}});
                         }
                         restore_hole(state, target.path);
                         continue;
@@ -8247,7 +8322,7 @@ class BorrowChecker {
                             fail_linear(
                                 *local,
                                 "a linear field cannot be overwritten before it is consumed",
-                                st.span);
+                                st.span, target.path.root.symbol(), "overwrite-field");
                         }
                     }
                     if (widened) {
@@ -9020,8 +9095,7 @@ class BorrowChecker {
         for (const int slot : state.held_results().slots) {
             generic_results.abandon(static_cast<size_t>(slot));
         }
-        // The pending index, not every local (one unit each). The diagnostic names no local, so
-        // which pending one is found first does not matter.
+        // The pending index, not every local (one unit each). Pick a stable binding for E0208.
         charge(1 + state.pending().size());
         const Local* linear = nullptr;
         int linear_id = -1;
@@ -9042,7 +9116,8 @@ class BorrowChecker {
             }
         }
         if (linear) {
-            fail_linear(*linear, "a linear value is not consumed before this exit", span);
+            fail_linear(*linear, "a linear value is not consumed before this exit", span, linear_id,
+                        "exit");
         }
         if (close_check() || liveness_work_report()) {
             // Test hooks: the index covers every local with obligations; the locals still in
@@ -9221,8 +9296,7 @@ class BorrowChecker {
             auto value = unknown(parameter.type);
             if (cancellation) {
                 check_rollback(parameter.type, value.results, parameter.span,
-                               function.generator ? "before the first `next`"
-                                                  : "before the first poll");
+                               function.generator ? before_next : before_poll, parameter.symbol);
             }
             if (parameter.type.contains_borrow()) {
                 std::vector<std::pair<Projection, Type::Form>> paths;

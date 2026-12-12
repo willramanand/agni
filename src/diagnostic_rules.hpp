@@ -69,6 +69,15 @@ inline constexpr Rule borrow_scope_escape{"E0204", "proven", "borrow.scope-escap
 inline constexpr Rule borrow_scoped_input{"E0204", "proven", "borrow.scoped-input"};
 inline constexpr Rule borrow_deferred_temporary{"E0204", "proven", "borrow.deferred-temporary"};
 inline constexpr Rule borrow_arm_escape{"E0204", "proven", "borrow.arm-escape"};
+inline constexpr Rule linear_pending{"E0208", "conservative", "linear.pending"};
+inline constexpr Rule linear_rollback{"E0208", "conservative", "linear.rollback"};
+inline constexpr Rule linear_pattern{"E0208", "proven", "linear.pattern"};
+inline constexpr Rule linear_foreign{"E0208", "proven", "linear.foreign-destructure"};
+inline constexpr Rule linear_unused{"E0208", "proven", "linear.unused"};
+inline constexpr Rule linear_projection{"E0208", "proven", "linear.projection"};
+inline constexpr Rule linear_indirect{"E0208", "proven", "linear.indirect-overwrite"};
+inline constexpr Rule linear_storage{"E0208", "proven", "linear.storage"};
+inline constexpr Rule frame_loan{"E0209", "conservative", "borrow.frame-suspension"};
 inline constexpr Rule reborrow_identity{"E0902", "conservative", "borrow.reborrow-identity"};
 inline constexpr Rule returned_origin{"E0902", "conservative", "borrow.returned-origin"};
 inline constexpr Rule result_owner{"E0902", "conservative", "borrow.result-owner"};
@@ -77,8 +86,8 @@ inline constexpr Rule dereference_origin{"E0902", "conservative", "borrow.derefe
 inline constexpr Rule place_origin{"E0902", "conservative", "borrow.place-origin"};
 inline constexpr Rule reference_liveness{"E0902", "conservative", "borrow.reference-liveness"};
 
-// A move at a join can be on an infeasible path. Keep the legacy wording
-// for text and 1.1, but state only the availability check in structured views.
+// Keep the legacy wording for text and 1.1. Structured views describe the
+// limits of path and frame analysis without asserting a proven violation.
 inline std::string_view display_message(const Diagnostic& diagnostic, bool structured) {
     if (structured && diagnostic.facts) {
         if (diagnostic.facts->rule == path_move.name) {
@@ -86,6 +95,11 @@ inline std::string_view display_message(const Diagnostic& diagnostic, bool struc
         }
         if (diagnostic.facts->rule == path_field_move.name) {
             return "cannot establish that the field is available on every incoming path";
+        }
+        if (diagnostic.facts->rule == frame_loan.name) {
+            return "cannot rule out a borrow of this operation's own frame across an `await`; "
+                   "the operation may move once suspended. End the borrow before the await "
+                   "or borrow from a parameter outside the frame";
         }
     }
     return diagnostic.message;

@@ -5217,6 +5217,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                       ('the result may borrow from this input','first')]),
             (head+'fn main(){let n=1;let f:own Fn():i32=new fn():i32=>n;}',
              'E0207',[("this closure borrows 'n'",'fn():i32=>n')]),
+            (head+'linear struct Txn{id:i32;} fn main(){let t=Txn{id:1};return;}',
+             'E0208',[("linear obligation on 't' declared here",'let t=Txn{id:1};')]),
             (self.OWNER_HEAD+'fn f(c:bool,x:own Item):i32{if(c){discard take(move x);}return take(move x);}\nfn main(){}',
              'E0203',[('moved here','move x')]),
         ]
