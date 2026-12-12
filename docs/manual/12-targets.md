@@ -224,7 +224,9 @@ cruxc capabilities
   compiles on the host.
 - `cruxc capabilities` prints JSON: the host, supported features, and one entry per profile with its OS,
   architecture, ABI, pointer width, families and `code_generation` (`host_only` for the host, `codegen_only`
-  for the rest: objects, no link).
+  for the rest: objects, no link). Both tools publish [capability schema 2.0](../architecture/feature-inventory.md).
+  Look up an ID in `features` and check its status, targets and requirements.
+  An ID alone does not imply support. For example, `generators` is experimental.
 - `crux fmt` keeps every alternative as written; it never selects for the host.
 
 The profile list above excludes 32-bit, musl and freestanding targets.

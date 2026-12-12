@@ -5,6 +5,48 @@ root. They locate candidates for review and may miss aliases, multiline code
 and calls through wrappers. Check the entry point, rebuild and run your tests
 with the same compiler revision. Keep both successful and failing cases.
 
+## L2.3 — Read feature records in capability reports
+
+Compiler revision `82b1e9908` replaces two conflicting feature lists with
+[capability schema 2.0](../architecture/feature-inventory.md). This change
+affects consumers of `clynxc capabilities` (formerly schema 0.1) and
+`clynx capabilities` (formerly 1.0), including both Crux command aliases.
+Build and diagnostic reports keep their own version numbers.
+
+Search integration code and stored reports with
+`rg -n 'capabilities|unsupported_details|c_interop_checkpoints|parallel_codegen'`.
+Inspect code that reads `features` as an array or consults `unsupported`,
+`unsupported_details`, `stage`, `scheduler` or `c_interop_checkpoints`.
+The last five fields have been removed. Select the reporting binary's
+`commands` for command availability and the feature record for language
+or tool support. Do not infer a scheduler policy from a feature status.
+
+For example, replace a presence check such as
+`enabled = "closures" in report["features"]` with a status and target check.
+This example accepts only stable features by default.
+
+~~~python
+if report.get("schema_version") != "2.0":
+    raise ValueError("Expected capability schema 2.0")
+feature = report["features"].get("closures")
+target = report["target_model"]["name"]
+enabled = bool(feature and feature["status"] == "stable"
+               and ("*" in feature["targets"] or target in feature["targets"]))
+~~~
+
+Closures are limited, so review the reported limits to decide whether a
+specific use is valid. An entry can also describe an unsupported operation.
+Check any listed dependencies before use. For native execution, require
+the selected target to match the host.
+
+There is no compiler diagnostic for an old reader. Its JSON decoder can
+reject the new object or silently make the wrong decision. Refresh cached
+reports, or key them by schema, toolchain and target. Test both commands
+on the host and with `--target linux-arm64`. Verify that the reader accepts
+host `parallel_codegen`, identifies `generators` as experimental and
+rejects `optional_match`. Keep fixtures for old schemas if you still
+support their tools.
+
 ## L0.4 — Remove frontend selection
 
 Revision `edf5608f1` retired the experimental frontend. The compiler now uses
