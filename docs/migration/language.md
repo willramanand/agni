@@ -356,9 +356,9 @@ the empty and populated cases and verify the decoded column values.
 
 ## L3.3 — Check borrowed results of capturing closures
 
-Revision `d99127ec1` fixes which inputs a capturing closure promises to
+Revision `e54cb63b6` fixes which inputs a capturing closure promises to
 borrow from. The compiler previously counted a hidden capture argument as
-the first user parameter. Revision `4b896ff4c` also tracks borrowed results
+the first user parameter. Revision `8642e56b0` also tracks borrowed results
 and stores through generic `Fn`, `FnMut` and `FnOnce` bounds.
 
 Search with `rg -n -g '*.cx' '\b(fn\s*(\[|\()|Fn(Mut|Once)?\s*\()'`.
@@ -398,11 +398,23 @@ while the result is live still fails.
 
 ## L3.3 — Check code after a call with an empty borrow source
 
-Since `5037bed4b`, named functions and closures can trigger diagnostics in
+Since `76ca0f891`, named functions and closures can trigger diagnostics in
 code the checker used to skip. For example, `fn label(x: &i32?): StringView
 from x { return "none"; }` can return static text even for `label(null)`.
 The next statement can run. The same applies to matching a returned
 optional or enum with a borrowed payload.
+
+Revision `7efcf153e` keeps the same checks active when a generic helper
+forwards a value, including `id(move p)` and `id(f(null))`. Keep the explicit
+move when passing a non-copyable local as an argument. Revision `f525274f2`
+also covers a declared source such as `from p.x`. Check callers that pass
+a record with an empty `x`, even if another field holds a live reference.
+
+With `g(&p)` or a saved reference to `p`, the checker can also keep a
+sibling field's borrow live until you finish using the result. For
+example, if `p.y` holds `&c`, writing to `c` before the last use of the
+result can report `E0202` even when `p.x` is empty. Move that write
+after the last use if the order is right for the program.
 
 Run `rg -n -g '*.cx' '\(\s*null\b|\bfrom\s+\w+'` and follow calls
 that pass empty optionals or enum variants. Review any `E0202` or `E0204`
