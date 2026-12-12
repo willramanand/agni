@@ -218,7 +218,7 @@ fn main(): i32 {
 }
 ```
 
-Not yet: registry packages; dependencies are local paths today.
+Use a local path or a Git dependency. Registry packages are unsupported.
 
 ## `crux fmt`
 

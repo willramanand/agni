@@ -51,7 +51,11 @@ staging and the test run.
 The [Linux push checks](docs/architecture/linux-ci.md) build Release on x64 with
 Clang 23.1.6 and 23.1.7 and split the Fast tests between them.
 
-Use `CRUX_CLANG`, `CRUX_LLVM_VERSION`, and (Linux script) `CRUX_CXX` to select an explicit installation. Existing `COVAL_*` and `CAIRN_*` toolchain settings migrate when their new names are absent; new explicit values take precedence. Existing LLVM directories need no rename. Installed Clang suffices for the subprocess backend; a full LLVM source build is optional. Cross compilation remains unsupported. <!-- rename-crux:keep -->
+Use `CRUX_CLANG`, `CRUX_LLVM_VERSION`, and (Linux script) `CRUX_CXX` to select an explicit installation. Existing `COVAL_*` and `CAIRN_*` toolchain settings migrate when their new names are absent; new explicit values take precedence. Existing LLVM directories need no rename. Installed Clang suffices for the subprocess backend; a full LLVM source build is optional. <!-- rename-crux:keep -->
+
+`cruxc check --target` checks another [target profile](docs/manual/12-targets.md).
+`cruxc build --target` can emit objects for that profile with `--emit-obj`.
+The compiler links executables only for the host.
 
 ## Compile a source directly
 
@@ -67,7 +71,16 @@ The arithmetic example returns 30; module and aggregate-result examples return 4
 
 `import demo::math as numbers;` loads `demo/math.cx` under the entry directory or explicit `--module-root`. Visibility, aliases, ownership and result obligations are checked. Cyclic source imports remain unsupported.
 
-Borrowed results default to the sole borrowed input or borrowed receiver. Use `fn choose(a: &i32, b: &i32): &i32 from b { return b; }` to select an explicit source. The compiler verifies the function body and retains the selected input loan until the result's last dependent use. References can be carried by value inside optional/nested `Result` payloads, including borrowed errors propagated by `try`. Borrowing result storage itself (`&Result`) and user-defined borrowed aggregates remain unsupported. See the [direct](examples/returned-borrows.cx) and [fallible](examples/borrowed-results.cx) examples and [Manual Chapter 6](docs/manual/06-borrowing.md).
+Borrowed results default to the sole borrowed input or a method's borrowed receiver.
+Use `from b` to select one input or `from a, b` when either input can supply the
+result. The compiler keeps every listed input borrowed through the result's last
+dependent use. A [`ref struct`](docs/manual/06-borrowing.md) can hold borrowed fields.
+
+References can travel inside optional and nested `Result` payloads, including
+borrowed errors propagated by `try`. A function can also inspect a result through
+[`&Result<T, E>`](docs/manual/09-errors.md#borrowing-a-result). The caller remains
+responsible for handling the result. See the [direct](examples/returned-borrows.cx)
+and [fallible](examples/borrowed-results.cx) examples.
 
 Borrowed enum matches use `match &event` or `match &mut event`. Payload names bind `&T` or `&mut T`, so scalar reads use `*value`. Matching preserves ownership of the enum and its fields. See [the borrowed enum example](examples/borrowed-enums.cx).
 
@@ -97,9 +110,19 @@ fn main(): i32 {
 }
 ~~~
 
-`crux.toml` declares local dependencies; versioned `crux.lock` records identities and edges with relative paths. Body edits invalidate compiler artifacts without rewriting locks. `fetch` prepares local resolution without compiling; `check`/`plan` require prepared metadata and never fetch or execute project code. `test` executes sorted standalone `tests/*.cx` programs; zero means success. Git/registry sources, native recipes, binding generation and C-call execution remain explicitly unsupported.
+`crux.toml` declares path and Git dependencies. For a pinned Git dependency use
+`crux add ALIAS --git URL --rev HASH` with a full commit hash. Commit `crux.lock`
+to record the resolved graph. Body edits invalidate compiler artifacts without
+rewriting locks. `fetch` prepares dependencies without compiling. `check` and
+`plan` require prepared metadata and never fetch or execute project code.
+`test` runs unit tests and sorted standalone `tests/*.cx` programs.
+Registry packages and `[native]` recipes remain unsupported.
 
-Pre-rename project formats (`cairn.*`, `.crn`) are not read; there is no migration command.
+For [C interop](docs/manual/17-c-interop.md), `crux bind-c` generates declarations
+from C headers. Crux can call `extern C` functions in an `unsafe` block and
+compile C or C++ files listed under `[c-source.*]`.
+
+The package tool does not read the older `cairn.*` and `.crn` formats.
 
 ## C++ quality and validation
 
