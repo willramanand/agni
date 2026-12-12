@@ -259,7 +259,24 @@ answer describes the moment of the call; it is no access check, since a symlink 
 `fs::absolute(path)` only joins to the current directory, without resolving symlinks (Windows:
 `GetFullPathNameW`, which also folds `..`; POSIX keeps `..`, Rust's rule).
 
-Not yet: child processes.
+## Child processes
+
+`std::process::Command` describes a child process. Building the command
+does not start it. Call `start()` to obtain a child handle or an I/O error.
+
+```crux compile
+module io::child_program;
+
+import std::io;
+import std::process::Child;
+import std::process::Command;
+
+fn launch(): Child fails io::Error {
+    return Command.new("sample").start();
+}
+
+fn main() {}
+```
 
 ## Waiting on OS objects: `std::os`
 

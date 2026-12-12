@@ -227,5 +227,8 @@ cruxc capabilities
   for the rest: objects, no link).
 - `crux fmt` keeps every alternative as written; it never selects for the host.
 
-Not yet: cross linking (objects only), 32-bit / musl / freestanding profiles (ROADMAP H8). For user-defined annotations and `const for` reflection, see [27](27-annotations.md).
-See `docs/Crux_Language_Spec.md` for full target profile tables.
+The profile list above excludes 32-bit, musl and freestanding targets.
+The compiler tests `test_cross_object_emission` and `test_embedded_runtime`
+check object generation and the host-only link restriction in `tests/test_compiler.py`.
+
+For user-defined annotations and `const for` reflection, see [chapter 27](27-annotations.md).

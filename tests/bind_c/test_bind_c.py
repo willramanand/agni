@@ -626,6 +626,19 @@ def dylib_table_cases(crux, cruxc, work):
 def idiom_cases(crux, work):
     idiom = work / "idiom"
     idiom.mkdir()
+    # Manual 22. If C atomics start binding, update the manual and check the emitted types.
+    (idiom / "atomic.h").write_text(
+        "struct Counter { _Atomic(unsigned) value; };\n"
+        "void increment(_Atomic(unsigned) *counter);\n"
+        "int read_count(void);\n", encoding="utf-8")
+    result = bind(crux, idiom / "atomic.h", idiom / "atomic.cx")
+    text = (idiom / "atomic.cx").read_text(encoding="utf-8") if result.returncode == 0 else ""
+    skipped = skip_report(result.stderr)
+    expect("C atomics are skipped for fields and parameters, ordinary functions still bind",
+           result.returncode == 0 and "pub extern C fn read_count(" in text
+           and "pub c struct Counter" not in text and "pub extern C fn increment(" not in text
+           and "struct Counter: C type _Atomic" in skipped and "function increment: C type _Atomic" in skipped,
+           result.stderr + text)
     # glibc idiom: an enum constant restated by an identity macro is not an E0611 collision.
     (idiom / "restate.h").write_text(
         "enum { P_ONE = 1 };\n#define P_ONE P_ONE\n#define P_TWO 2\n", encoding="utf-8")

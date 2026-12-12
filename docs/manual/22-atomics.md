@@ -273,8 +273,10 @@ fn tick(): u32 {
 }
 ```
 
-Not yet: `crux bind-c` leaves an `_Atomic` field or parameter in its "not bound" list instead of
-writing `Atomic<T>` (ROADMAP R6a, `_Atomic` import); declare those by hand as above.
+When a record has an `_Atomic` field or a function takes a pointer to an
+`_Atomic` value, `crux bind-c` reports the declaration as “not bound”.
+Declare those bindings by hand as above. The `idiom_cases` test in
+`tests/bind_c/test_bind_c.py` checks both cases against a C header.
 
 ## Tested on real threads
 
