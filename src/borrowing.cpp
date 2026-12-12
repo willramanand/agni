@@ -6546,15 +6546,14 @@ class BorrowChecker {
                                         "this parameter takes its argument by value"});
             }
         }
-        facts.review = move_edit(e);
+        facts.reviews.push_back(move_edit(e));
         source.fail(std::move(diagnostic));
     }
-    ReviewedEdit move_edit(const Expr& e) const {
+    ReviewedFix move_edit(const Expr& e) const {
         return {"Insert explicit 'move'",
                 source.path,
                 receiver_views->edit_hash(source),
-                {e.span.start, e.span.start},
-                "move "};
+                {{{e.span.start, e.span.start}, "move "}}};
     }
     bool isolated_move(const Expr& e, const Expr& root, size_t start) const {
         // Liveness tracks holders of loans, not every owner. A second use in
@@ -6615,7 +6614,7 @@ class BorrowChecker {
                 isolated_move(e, e, st->span.start)) {
                 facts.notes.push_back("Write `discard move " + facts.place +
                                       "` only if its lifetime should end here.");
-                facts.review = move_edit(e);
+                facts.reviews.push_back(move_edit(e));
             }
             source.fail(std::move(diagnostic));
         }

@@ -62,19 +62,18 @@ struct DiagnosticOrigin {
     Location location;
     std::string message;
 };
-// A reviewed, single-edit alternative. Its hash belongs to the analyzed snapshot,
-// which may be an unsaved editor buffer or a unit already merged into another.
-struct ReviewedEdit {
+// The edits in one alternative belong to one analyzed snapshot, which may
+// be an unsaved buffer or a unit already merged into another. Apply together.
+struct ReviewedFix {
     std::string title, file, original_sha256;
-    Span bytes;
-    std::string replacement;
+    std::vector<std::pair<Span, std::string>> edits;
 };
 struct DiagnosticFacts {
     std::string kind, rule, operation;
     std::string place = {};
     std::vector<DiagnosticOrigin> origin = {};
     std::vector<std::string> notes = {};
-    std::optional<ReviewedEdit> review = {};
+    std::vector<ReviewedFix> reviews = {};
 };
 // Workspace actions use the actual subject of the failed check. These identities
 // belong to one analysis, so they do not appear in portable diagnostic reports.

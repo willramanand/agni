@@ -780,10 +780,17 @@ Json Server::code_actions(Document& document, const Json& params) {
         if (span.end < *from || span.start > *to || span.end > text.size()) {
             continue;
         }
-        const auto* edit = reviewed.matching(diagnostic);
-        if (edit) {
-            action(edit->title, edit->file, text, {{edit->bytes, edit->replacement}}, false);
-            if (diagnostic.code != "E0100") {
+        const ReviewedFix* facade = nullptr;
+        if (diagnostic.facts && !diagnostic.facts->reviews.empty()) {
+            for (const auto& fix : diagnostic.facts->reviews) {
+                if (reviewed.matches(fix)) {
+                    action(fix.title, fix.file, text, fix.edits, false);
+                    if (diagnostic.code == "E0100") {
+                        facade = &fix;
+                    }
+                }
+            }
+            if (!facade) {
                 continue;
             }
         }
@@ -887,8 +894,7 @@ Json Server::code_actions(Document& document, const Json& params) {
             // The standard facade is a suggestion. A workspace declaration
             // with the same name is still a valid alternative.
             if (!root || !diagnostic.facts || !plain_identifier(diagnostic.facts->place) ||
-                !can_import_name(*root, diagnostic.facts->place) ||
-                (diagnostic.facts->review && !edit) || source.text != document.text) {
+                !can_import_name(*root, diagnostic.facts->place) || source.text != document.text) {
                 continue;
             }
             const auto& name = diagnostic.facts->place;
@@ -918,19 +924,20 @@ Json Server::code_actions(Document& document, const Json& params) {
                     continue;
                 }
                 const auto item = *path + "::" + name;
-                if ((edit && edit->replacement == place.line("import " + item + ';')) ||
+                if ((facade &&
+                     facade->edits.front().second == place.line("import " + item + ';')) ||
                     imported.contains(item)) {
                     continue;
                 }
                 paths.insert(item);
-                if (paths.size() + (edit ? 1 : 0) >= max_import_candidates) {
+                if (paths.size() + (facade ? 1 : 0) >= max_import_candidates) {
                     break;
                 }
             }
             for (const auto& path : paths) {
                 action("Import " + path, source.path, text,
                        {{Span{place.at, place.at}, place.line("import " + path + ';')}},
-                       !edit && paths.size() == 1);
+                       !facade && paths.size() == 1);
             }
         } else if (diagnostic.code == "E0301" && root && span.start < span.end &&
                    span.end <= text.size() &&

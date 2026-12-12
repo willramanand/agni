@@ -47,6 +47,21 @@ A stub can still need a method body or a different
 associated type or constant. These subjects belong to the current analysis.
 Neither JSON version exposes them or promises an automatic migration.
 
+## Statement decisions
+
+For an ignored result (E0301), the checker knows whether the expression
+can propagate its error through the enclosing function. Give each choice
+its own reviewed alternative. A match may need both a prefix and a final
+semicolon. Check all ranges against the same source snapshot before
+offering either insertion. A scope-exit obligation on an unused binding
+must not get a statement action.
+
+For an operation missing an unsafe block (E0830 or E0601), identify the
+specific failed check. A forbidden pointer operator or safe reference to
+C storage cannot be fixed by adding a block. Keep block formatting and
+scope selection with the editor's syntax tree. Neither changing error
+handling nor claiming an unsafe operation is valid is an automatic edit.
+
 ## Starting point
 
 The [A7 replay](diagnostics-a7.md) tracks each original program through

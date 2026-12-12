@@ -4579,9 +4579,9 @@ std::string_view import_facade(std::string_view name, bool type) {
     }
     return !type && memory_layout_query(name) ? "std::memory" : "";
 }
-std::optional<ReviewedEdit> facade_import(Program& program, const Unit& unit,
-                                          const std::string& name, std::string_view facade,
-                                          Span span) {
+std::optional<ReviewedFix> facade_import(Program& program, const Unit& unit,
+                                         const std::string& name, std::string_view facade,
+                                         Span span) {
     const auto& source = *unit.source;
     if (!program.check_index || !can_import_name(unit, name)) {
         return std::nullopt;
@@ -4600,11 +4600,10 @@ std::optional<ReviewedEdit> facade_import(Program& program, const Unit& unit,
     if (where.top || where.at > span.start) {
         return std::nullopt;
     }
-    return ReviewedEdit{"Import " + path,
-                        source.path,
-                        program.check_index->import_hash(source),
-                        {where.at, where.at},
-                        where.line("import " + path + ';')};
+    return ReviewedFix{"Import " + path,
+                       source.path,
+                       program.check_index->import_hash(source),
+                       {{{where.at, where.at}, where.line("import " + path + ';')}}};
 }
 enum class MissingLookup { Type, GenericFunction, Function };
 [[noreturn]] void fail_lookup(Program& program, Unit& unit, const std::string& name, Span span,
@@ -4631,7 +4630,9 @@ enum class MissingLookup { Type, GenericFunction, Function };
         }
     }
     if (!facade.empty() && (written.empty() || written == name)) {
-        diagnostic.facts->review = facade_import(program, unit, name, facade, span);
+        if (auto fix = facade_import(program, unit, name, facade, span)) {
+            diagnostic.facts->reviews.push_back(std::move(*fix));
+        }
     }
     source.fail(std::move(diagnostic));
 }

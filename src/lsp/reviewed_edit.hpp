@@ -18,20 +18,24 @@ class ReviewedEdits {
   public:
     ReviewedEdits(std::string_view path, std::string_view snapshot) : file(path), text(snapshot) {}
 
-    const ReviewedEdit* matching(const Diagnostic& diagnostic) {
-        if (!diagnostic.facts || !diagnostic.facts->review) {
-            return nullptr;
+    bool matches(const ReviewedFix& fix) {
+        if (fix.file != file || fix.original_sha256.empty() || fix.edits.empty()) {
+            return false;
         }
-        const auto& edit = *diagnostic.facts->review;
-        if (edit.file != file || edit.original_sha256.empty() ||
-            edit.bytes.end < edit.bytes.start || !boundary(edit.bytes.start) ||
-            !boundary(edit.bytes.end)) {
-            return nullptr;
+        // Producers supply ranges in source order. Never publish a partial
+        // edit if the other parts conflict or lie outside this snapshot.
+        std::optional<Span> previous;
+        for (const auto& [bytes, replacement] : fix.edits) {
+            if (bytes.end < bytes.start || !boundary(bytes.start) || !boundary(bytes.end) ||
+                (previous && (bytes.start < previous->end || bytes.start == previous->start))) {
+                return false;
+            }
+            previous = bytes;
         }
         if (!hash) {
             hash = sha256_hex(text);
         }
-        return *hash == edit.original_sha256 ? &edit : nullptr;
+        return *hash == fix.original_sha256;
     }
 };
 } // namespace crux::lsp
