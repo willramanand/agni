@@ -5255,6 +5255,57 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 self.assertFalse(any(title.startswith("Return a borrow from") for title in self.actions(client,main,text)))
             self.assertEqual(client.stop(),0)
 
+    def test_structured_async_frame_checks(self):
+        head=('module main; import std::task; /* \U0001f600 */ '
+              'async fn step(v:&mut u32):u32{return *v;} ')
+        bad=('async fn run():u32{var x:u32=0;let r=&mut x;return await step(r);}')
+        good='async fn run(r:&mut u32):u32{return await step(r);}'
+        tail=' fn main(){}'
+        text=head+bad+tail
+        main=self.write('async/main.cx',text)
+        supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
+        client=self.client(extra={'capabilities':supports})
+        client.open(main,text)
+        d,=errors(client.diagnostics(main))
+        self.assertEqual(d['code'],'E0209')
+        self.assertIn('cannot rule out',d['message'])
+        related=d['relatedInformation']
+        self.assertEqual([r['message'] for r in related],
+                         ["'r' is bound here",'the operation can suspend at this await'])
+        for item,token in zip(related,['let r=&mut x;','await step(r)']):
+            at=text.index(token)
+            self.assertEqual(item['location'],{'uri':uri(main),'range':{
+                'start':position(text,at,False),'end':position(text,at+len(token),False)}})
+        # Navigation must see the checked source tree, including the original
+        # return expression, after a successful pass and after an error.
+        for version,content in [(2,head+good+tail),(3,text)]:
+            found=self.recheck(client,main,content,version)
+            self.assertEqual([item['code'] for item in found],[] if version==2 else ['E0209'])
+            use=content.index('step(r)')+5
+            definition=client.result('textDocument/definition',{'textDocument':{'uri':uri(main)},
+                                     'position':position(content,use,False)})
+            declaration=content.index('r:&mut' if version==2 else 'r=&mut')
+            self.assertEqual(definition['range']['start'],position(content,declaration,False))
+        # A cancellation obligation applies even without a single await.
+        cancel=(head+'linear struct Ticket{id:u32;} fn Ticket.finish(self:Ticket){} '
+                'async fn run(t:Ticket){(move t).finish();}'+tail)
+        d,=self.recheck(client,main,cancel,4)
+        self.assertEqual(d['code'],'E0208')
+        self.assertIn('before the first poll',d['message'])
+        self.assertEqual(d['relatedInformation'][0]['location']['range']['start'],
+                         position(cancel,cancel.index('t:Ticket'),False))
+        # Generic bodies transform only at instantiation. Imported bodies are
+        # checked for suspension in their own document.
+        generic=head+bad.replace('run()', 'run<T>()')+tail
+        self.assertEqual(self.recheck(client,main,generic,5),[])
+        worker=self.write('async/worker.cx',head.replace('module main','module worker')+'pub '+bad)
+        self.assertEqual(self.recheck(client,main,'module main; import worker;'+tail,6),[])
+        client.open(worker,worker.read_text())
+        d,=errors(client.diagnostics(worker))
+        self.assertEqual(d['code'],'E0209')
+        self.assertTrue(all(r['location']['uri']==uri(worker) for r in d['relatedInformation']))
+        self.assertEqual(client.stop(),0)
+
     def test_structured_imported_return_preserves_anchor(self):
         lib='module lib;\npub fn pick(a:&i32,b:&i32):&i32 from a{return b;}\n'
         other=self.write('origin/lib.cx',lib)

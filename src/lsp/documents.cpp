@@ -1,5 +1,6 @@
 // Documents and analysis: the store, overlays, project context and
 // the document-sync notifications.
+#include "async_checks.hpp"
 #include "doc/check.hpp"
 #include "server.hpp"
 
@@ -439,6 +440,7 @@ Recheck recheck(Analysis& result, Analysis& base, Module& module, const ProjectC
             if (!result.index.probing) { // probes skip the borrow check (D259)
                 uint64_t borrow_work = 0;
                 check_borrows(program, borrow_work, true, &result.facts);
+                check_editor_suspensions(program);
             }
         } catch (const Stop&) {
             stopped = true;
@@ -559,6 +561,7 @@ std::shared_ptr<Analysis> analyze_once(const fs::path& path, const std::string& 
             if (!probing) {               // probes skip the borrow check (D259)
                 uint64_t borrow_work = 0; // the editor reports no timings
                 check_borrows(program, borrow_work, false, &result->facts);
+                check_editor_suspensions(program);
             }
             result->complete = true;
         }

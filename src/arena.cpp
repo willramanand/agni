@@ -1,5 +1,6 @@
 #include "arena.hpp"
 
+#include "async_checks.hpp"
 #include "crux.hpp"
 #include "stack.hpp"
 
@@ -316,6 +317,10 @@ S clone_stmt_heap(const Stmt& src, size_t depth, size_t max_depth) {
 }
 
 } // namespace
+
+S clone_editor_body(const Stmt& body) {
+    return clone_stmt_heap(body, 0, max_clone_depth());
+}
 
 std::shared_ptr<Expr> to_shared_expr(AstPtr<Expr>&& root) {
     if (!root) {

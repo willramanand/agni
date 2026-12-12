@@ -3,6 +3,7 @@
 // initializer of its own `let $awaitN = await op;` statement (lowering emits one suspension point
 // per such statement and nothing else crosses one), then the operation type's frame is laid out:
 // a `$state` word plus a value field (and a drop flag when it needs cleanup) per local symbol.
+#include "async_checks.hpp"
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
@@ -898,7 +899,7 @@ class Transform {
   public:
     Transform(Program& program, Source& source, Function& f)
         : program(program), source(source), f(f) {}
-    void run() {
+    void check_suspensions() {
         int top = -1;
         const auto highest = [&](int s) { top = std::max(top, s); };
         for (const auto& p : f.parameters) {
@@ -914,11 +915,9 @@ class Transform {
         if (!f.partial_moves.empty() && awaits > 0) {
             refuse("moving a field out of a local (a partial move)", f.span);
         }
-        auto& op = *f.async_op;
-        op.async_states = awaits;
         if (awaits && !f.generator) {
-            transfer = thread_marker(program, op.type, ThreadMarker::Transfer);
-            share = thread_marker(program, op.type, ThreadMarker::Share);
+            transfer = thread_marker(program, f.async_op->type, ThreadMarker::Transfer);
+            share = thread_marker(program, f.async_op->type, ThreadMarker::Share);
         }
         for (const auto& p : f.parameters) {
             slot(p.symbol, p.name, p.type);
@@ -935,6 +934,11 @@ class Transform {
             })) {
             check_frame_cancellation(program, source, f);
         }
+    }
+    void run() {
+        check_suspensions();
+        auto& op = *f.async_op;
+        op.async_states = awaits;
         op.fields.clear();
         op.async_slots.clear();
         op.fields.reserve(frame.size() * 2 + 1);
@@ -999,6 +1003,50 @@ bool holds(const Type& type, const Structure& target, std::set<const Structure*>
 }
 } // namespace
 
+static bool concrete_body(const Function& f) {
+    return f.async_function && f.async_op && f.async_poll && f.body && f.generics.empty();
+}
+
+void check_editor_suspensions(Program& program) {
+    if (program.async_polls.empty() || program.units.empty() ||
+        program.units.front()->snapshot_hydrated) {
+        return;
+    }
+    auto& root = *program.units.front();
+    AstArenaPauseGuard pause;
+    bool failed = false;
+    for (auto& f : root.module.functions) {
+        if (!concrete_body(f)) {
+            continue;
+        }
+        if (!recover(*root.source, [&] {
+                // A by-value parameter can need rollback even before the first poll.
+                if (!statement_awaits(*f.body) &&
+                    !std::ranges::any_of(f.parameters, [](const Parameter& p) {
+                        return p.type.contains_linear();
+                    })) {
+                    return;
+                }
+                // Cancellation replay needs the checked signature and the normalized
+                // body of this very function. Restore the original tree on every exit.
+                struct Restore {
+                    Function& function;
+                    S original;
+                    ~Restore() {
+                        function.body = std::move(original);
+                    }
+                } restore{f, std::exchange(f.body, clone_editor_body(*f.body))};
+                poll_cancellation();
+                Transform(program, *root.source, f).check_suspensions();
+            })) {
+            failed = true;
+        }
+    }
+    if (failed) {
+        throw Stop{};
+    }
+}
+
 static void transform_bodies(Program& program, bool root_only) {
     std::vector<std::pair<Unit*, Function*>> done;
     const size_t limit =
@@ -1008,8 +1056,7 @@ static void transform_bodies(Program& program, bool root_only) {
         auto& unit = program.units[ui];
         AstArenaScope arena_scope(ensure_arena(unit->module).get());
         for (auto& f : unit->module.functions) {
-            if (!f.async_function || !f.async_op || !f.async_poll || !f.body ||
-                !f.generics.empty()) {
+            if (!concrete_body(f)) {
                 continue; // R9 s5: a generic body transforms per instance
                           // (async_transform_instance)
             }
