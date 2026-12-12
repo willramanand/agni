@@ -2,13 +2,13 @@
   "fast": {
     "seeds": 300,
     "start": 0,
-    "imprecise": 3,
+    "imprecise": 0,
     "over_strict": 0
   },
   "slow": {
     "seeds": 20000,
     "start": 0,
-    "imprecise": 51,
-    "over_strict": 50
+    "imprecise": 4,
+    "over_strict": 23
   }
 }

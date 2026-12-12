@@ -1,0 +1,31 @@
+module borrow_model;
+struct Item { a: i32; b: i32; }
+ref struct View { v: &i32; }
+ref struct MView { m: &mut i32; }
+fn read(p: &i32): i32 { return *p; }
+fn bump(p: &mut i32) { *p += 1; }
+fn first(p: &i32, q: &i32): &i32 from p { return p; }
+fn take(x: own Item) { discard x.a; }
+fn pass<ref T>(x: T): T from x { return move x; }
+ref struct OView { i: View; }
+ref struct OMView { i: MView; }
+ref struct SMView { s: SliceMut<i32>; }
+fn f(c: bool) {
+    var n1: i32 = 1;
+    var x2: own Item = new Item { a: 1, b: 2 };
+    var x3: own Item = new Item { a: 1, b: 2 };
+    var v4: i32 = read(&x3.a);
+    var r5: &Item = &*x3;
+    var x6: own Item = new Item { a: 1, b: 2 };
+    bump(&mut x3.b);
+    r5 = &*x3;
+    var x7: own Item = move x6;
+    {
+        var r8: &mut i32 = &mut x2.a;
+        while (c) {
+            r5 = &*r5;
+        }
+    }
+    var r9: &Item = r5;
+}
+fn main() { }

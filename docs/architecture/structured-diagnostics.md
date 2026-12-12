@@ -187,16 +187,9 @@ Test a second pass that proposes no further changes.
    origin and repair. Require at least eight of ten on each, accurate kind
    and nonempty fixes for mechanical repairs. Publish the per-case evidence.
 
-Keep ownership precision measurable separately. The package roadmap calls
-for two conservative borrow-model failures to reach zero. Identify the two
-reproducers and freeze their before and after results. The tracked
-[model ceilings](../../tests/borrow_model/baseline.json) at `c582c6f74`
-allow three imprecise cases in 300 fast seeds and 51 in 20,000 slow seeds.
-Those ceilings do not identify the two cases. Recover the original run's
-revision and seed range from the roadmap history and retained model logs.
-Replay that range and save each mismatch's seed, generated source, model
-verdict and compiler code. Match the historical pair by source and verdict.
-If provenance is missing, keep the target open and report current counts.
-Keep both tiers, zero unsound
-acceptances and the existing over-strict limits. Rewording or recategorizing
-a rejection cannot count as a precision improvement.
+Measure ownership precision independently of diagnostic wording. The
+[shared reborrow results](borrow-loop-precision.md) identify the two fast
+seeds, preserve their sources and report what happened to the other
+disagreements. Keep both [model tiers](../../tests/borrow_model/baseline.json)
+and require zero unsound acceptances. Only a valid program that now passes
+counts as a precision improvement.
