@@ -4,7 +4,7 @@ Checks every .md file outside docs/archive/ (archived docs are exempt):
   - relative Markdown links  [text](path#anchor)  -> path exists relative to the file
   - backticked repo paths    `docs/...`            -> path exists relative to the repo root
 Anchors are not checked. Paths with placeholders (<, *, {, ..., NN) and links inside code spans are
-skipped; ROADMAP.md backticked paths are skipped (it names future design docs).
+skipped. The roadmap can name future documents in backticks.
 
 Usage: python -I scripts/check_doc_links.py [repo_root]
 Exit 0 = no dead links, 1 = dead links listed on stdout.
@@ -21,7 +21,7 @@ LINK = re.compile(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 TICKED = re.compile(r"`(docs/[^`\s]+)`")
 # Bare doc names (`ledger.md`, no path): must name a real doc in the file's own directory, the repo
 # root or anywhere under docs/ (archive + manual included); a cited design doc that does not exist yet
-# reads as a real source. ROADMAP.md is exempt like its paths (D380).
+# reads as a real source. Roadmap exceptions follow the same rule as paths (D380).
 BARE_DOC = re.compile(r"`([A-Za-z0-9_-][A-Za-z0-9_.-]*\.md)(?:[#:][^`\s]*)?`")
 PLACEHOLDER = re.compile(r"[<>*{}]|\.\.\.|\bNN\b")
 CODE_SPAN = re.compile(r"`[^`]*`")

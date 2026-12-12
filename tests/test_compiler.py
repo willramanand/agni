@@ -33456,7 +33456,7 @@ fn main(): i32 {
             with self.subTest(target=target):
                 r = self.invoke("check", source, "--target", target, "--format", "json", timeout=60)
                 self.assertEqual(r.returncode, 0, self.envelope(r))
-        # Wipe check (syn.md section 12): O2 objects, the function that ends up holding
+        # Wipe check in optimized objects. The function that ends up holding
         # `use_secret` (inlined into `main`) keeps >= 48 bytes of zero stores to the stack with
         # secure_zero, and none with a plain loop (the control proves the check can fail).
         objdump = shutil.which("llvm-objdump") or next(

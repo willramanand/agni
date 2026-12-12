@@ -67,7 +67,7 @@ class Converter:
         if text.count("`") % 2:
             self.fail(line_no, "unbalanced inline code backtick")
         # emphasis runs once over the whole line; code spans + links sit in it as NUL-delimited placeholders, so
-        # `**see [x](y.md)**` and `*a `b` c*` pair their stars across them
+        # `**see [x](README.md)**` and `*a `b` c*` pair their stars across them
         out: list[str] = []
         held: list[str] = []
         buf = ""
@@ -103,7 +103,7 @@ class Converter:
         return re.sub("\x00(\\d+)\x00", lambda m: held[int(m.group(1))], self.emphasis("".join(out)))
 
     def inline_label(self, label: str, line_no: int) -> str:
-        # one emphasis pass over the whole label (code spans held as placeholders), so `[*a `b` c*](x.md)` pairs
+        # one emphasis pass over the whole label (code spans held as placeholders), so `[*a `b` c*](README.md)` pairs
         # its stars across the code span, like `inline` does for the line
         parts = label.split("`")
         held = ["<code>" + html.escape(part, quote=False) + "</code>" for part in parts[1::2]]

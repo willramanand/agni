@@ -5,7 +5,8 @@ Usage: test_ergonomics.py CRUXC WORK_DIR [CLANG]
 For every pattern directory under tests/ergonomics/:
   - crux.cx must build and its program must exit 0 (each one checks its own result);
   - natural.cx, when present, must still fail `cruxc check` with the first diagnostic code
-    recorded on the `natural-fails: EXXXX` line of NOTES.md. A GE.1-3 fix that makes the
+    recorded on the `natural-fails: EXXXX` line of the pattern's notes, for example
+    tests/ergonomics/pairwise_collision/NOTES.md. A GE.1-3 fix that makes the
     natural version build flips this to a failure on purpose: promote natural.cx to crux.cx,
     re-score the pattern in the doc, and drop the line;
   - c.c is syntax-checked with CLANG when given (rust.rs is reference text only, no rustc in CI).

@@ -5,13 +5,21 @@ the pinned Git blobs, for reviewers with a full clone of the repository.
 """
 
 import argparse
+import io
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tokenize
 
 LEDGER = "docs/ledger.md"
+HISTORY = "docs/history.md"
+DOCUMENT = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*[\w][\w.-]*\.md)\b(?:#([\w-]+))?")
+HISTORICAL_LINK = re.compile(
+    r"\[[^]]+\]\(https://github\.com/willramanand/crux/blob/"
+    r"([0-9a-f]{40})/(docs/[\w./-]+\.md)#L([1-9][0-9]*)\)"
+)
 TOKEN = r"D(?:[1-9][0-9]*|-[A-Z]+(?:(?:[0-9]+[a-z]?)?[.-])?[0-9]+)"
 ROW = re.compile(
     rf"\| \[({TOKEN})\]\(https://github\.com/willramanand/crux/blob/"
@@ -131,6 +139,89 @@ def index(root, errors, verify):
     return ids
 
 
+def historical_sources(root, errors, verify):
+    """Archive headings are also the keys used by source comments."""
+    path = root / HISTORY
+    keys = set()
+    if not path.is_file():
+        return keys
+    lines = path.read_text(encoding="utf8").splitlines()
+    for i, line in enumerate(lines):
+        if not line.startswith("## "):
+            continue
+        key = line[3:]
+        location = f"{HISTORY}:{i + 1}"
+        link = HISTORICAL_LINK.fullmatch(lines[i + 2]) if i + 2 < len(lines) else None
+        if not link or Path(link[2]).stem.lower() != key or key in keys:
+            errors.append(f"{location}: expected a unique historical record and matching pinned link")
+            continue
+        keys.add(key)
+        if verify:
+            sha, source, number = link.groups()
+            contents = subprocess.check_output(
+                ["git", "-C", str(root), "show", f"{sha}:{source}"], encoding="utf8"
+            ).splitlines()
+            if int(number) > len(contents) or not contents[int(number) - 1].startswith("# "):
+                errors.append(f"{location}: expected the title of {source} at line {number}")
+    return keys
+
+
+def python_comments(text):
+    # Distinguish comments and docstrings from fixture data in ordinary strings.
+    start = True
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT or (start and token.type == tokenize.STRING):
+            if ".md" in token.string:
+                yield from enumerate(token.string.splitlines(), token.start[0])
+        if token.type not in (tokenize.NL, tokenize.NEWLINE, tokenize.COMMENT):
+            start = token.type == tokenize.INDENT
+
+
+def document_references(path, text):
+    """Find prose paths outside fixture strings, code fences and external URLs."""
+    if path.startswith("docs/architecture/lang-review/"):
+        # Dated reports quote removed names as evidence. Their links are still checked by doc-links.
+        return
+    in_block = False
+    lines = python_comments(text) if path.endswith(".py") else enumerate(text.splitlines(), 1)
+    for number, line in lines:
+        stripped = line.lstrip()
+        if path.endswith(".md"):
+            if stripped.startswith(("```", "~~~")):
+                in_block = not in_block
+            if in_block:
+                continue
+        elif path.endswith(".json"):
+            line = " ".join(JSON_PROSE.findall(line))
+        elif path.endswith((".toml", ".sh", ".cmake", ".ps1", "CMakeLists.txt", "MANIFEST")):
+            if stripped.startswith("<#"):
+                in_block = True
+            if stripped.startswith("#>"):
+                in_block = False
+            if not in_block and not stripped.startswith("#"):
+                continue
+        elif not path.endswith(".py"):
+            if not in_block and not (stripped.startswith(("<!--", ";")) or "//" in line or "/*" in line):
+                continue
+            if "/*" in line or "*/" in line:
+                in_block = line.rfind("/*") > line.rfind("*/")
+        if ".md" not in line:
+            continue
+        line = re.sub(r"(?:https?://|clynx-packages[:/])\S+", "", line).replace("\\", "/")
+        for match in DOCUMENT.finditer(line):
+            target, anchor = match.groups()
+            if path == "scripts/nightly.ps1" and Path(target).name in ("summary.md", "latest.md"):
+                continue  # Outputs written by the nightly job.
+            if Path(target).name.startswith("NN-"):
+                continue
+            if target == "docs/migration/AGENT-BRIEF.md" and path in (
+                "docs/architecture/language-simplification-design.md",
+                "docs/architecture/language-simplification-roadmap.md",
+            ):
+                continue  # Named deliverable of L11.3.
+            yield number, target, anchor
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, nargs="?", default=Path(__file__).resolve().parents[1])
@@ -138,9 +229,20 @@ def main():
     args = parser.parse_args()
     errors = []
     known = index(args.root, errors, args.verify_history)
+    historical = historical_sources(args.root, errors, args.verify_history)
+    paths = set(sources(args.root))
+    documents = {p for p in paths if p.endswith(".md")} | {LEDGER}
+    names = {Path(p).name for p in documents if p.startswith("docs/") or "/" not in p}
     cited = set()
-    for path in sources(args.root):
+    for path in paths:
         text = (args.root / path).read_text(encoding="utf8", errors="replace")
+        if ".md" in text:
+            for number, target, anchor in document_references(path, text):
+                relative = os.path.normpath(Path(path).parent / target).replace("\\", "/")
+                if target not in names and target not in documents and relative not in documents:
+                    errors.append(f"{path}:{number}: unresolved document {target}")
+                elif Path(target).name == "history.md" and anchor and anchor not in historical:
+                    errors.append(f"{path}:{number}: unknown historical source {anchor}")
         for number, line in enumerate(text.splitlines(), 1):
             if "D" not in line:
                 continue

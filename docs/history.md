@@ -1,6 +1,6 @@
 # Historical design records
 
-Comments use `history.md#name` for records kept in Git history. Find that
+Comments use references such as `history.md#async` for records kept in Git history. Find that
 name below to open the design in the last revision before documentation
 consolidation. The links point to that revision even when a later document
 uses the same file name. A section number following a reference belongs to

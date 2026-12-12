@@ -1,4 +1,4 @@
-"""Self-test for scripts/check_doc_links.py bare doc-name rule (`name.md` in backticks, no path).
+"""Self-test for scripts/check_doc_links.py bare doc-name rule (`README.md` in backticks, no path).
 
 Usage: python -I tests/test_doc_links.py <work_dir>
 Builds a tiny fake repo in work_dir: one real cited doc passes, one planted dead name fails.

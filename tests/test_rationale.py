@@ -71,6 +71,37 @@ class RationaleTest(unittest.TestCase):
         self.write("docs/ledger.md", (ROW + NOTE) * 2)
         self.check("duplicate")
 
+    def test_source_paths(self):
+        self.write("docs/manual/example.md", "Manual")
+        self.write("src/main.cpp", "// example.md and docs/manual/example.md")
+        self.write("tests/probe.py", 'fake = "# deleted.md"\n# docs/manual/example.md\n')
+        self.write("tests/vectors/case.json", '{"source": "fake.md"}')
+        self.write("src/data.cx", "// https://example.invalid/other.md")
+        self.check()
+        self.write("src/main.cpp", "/*\nSee docs/architecture/example.md\n*/")
+        self.write("src/data.cx", "// See deleted.md")
+        self.write("tests/probe.py", '"""See gone.md"""\n# obsolete.md\n')
+        self.write("docs/current.md", "See docs/absent.md")
+        self.write("editors/syntax.json", '{"comment":"See former.md"}')
+        self.check("src/main.cpp:2: unresolved document docs/architecture/example.md",
+                   "src/data.cx:1: unresolved document deleted.md",
+                   "tests/probe.py:1: unresolved document gone.md",
+                   "tests/probe.py:2: unresolved document obsolete.md",
+                   "docs/current.md:1: unresolved document docs/absent.md",
+                   "editors/syntax.json:1: unresolved document former.md")
+
+    def test_historical_sources(self):
+        record = ("## prior\n\n[Former design](https://github.com/willramanand/crux/blob/"
+                  f"{REV}/docs/architecture/prior.md#L1)\n")
+        self.write("docs/history.md", record)
+        self.write("src/main.cpp", "// docs/history.md#prior")
+        self.check()
+        self.write("src/main.cpp", "// history.md#missing and prior.md")
+        self.check("unknown historical source missing", "unresolved document prior.md")
+        self.write("src/main.cpp", "// history.md#prior")
+        self.write("docs/history.md", record.replace(REV, "main"))
+        self.check("matching pinned link", "unknown historical source prior")
+
     def test_project_prefixes(self):
         self.write("src/main.cpp", "// D-CI1-1, D-R5c.10, D-GX.85, D-TR-1")
         self.write("editors/runnables.scm", "; D-C227")

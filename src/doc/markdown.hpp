@@ -13,7 +13,7 @@
 namespace crux::doc {
 
 struct MarkdownOptions {
-    // `.md` file names a `[label](x.md#anchor)` may name (rewritten to `x.html`); other targets
+    // Local pages such as `[label](01-tour.md#anchor)` become HTML links. Other targets
     // must be `http(s)://` or `#anchor`.
     std::set<std::string, std::less<>> known;
     // The manual needs exactly one `#` title per page; doc comments have none.
