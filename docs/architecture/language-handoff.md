@@ -8,40 +8,37 @@
 **12 December 2026. Phase 1 is active.** Both plans agree on 26 of 109
 rows complete. Phase 0 closed all 22. Three of the 14 Phase 1 rows are
 complete (L6.2, L2.3 and L6.5). Phase 2's L-DX.2 shipped early.
-Before this batch the verified remote heads were `d34ae592e` for the
-compiler and `c3b8bf0ce` for packages. The reviewed compiler changes
-through `a45eba9c5` have been integrated locally.
+Before this batch the verified remote heads were `be9f323e6` for the
+compiler and `4ba943c0` for packages. The compiler passed 22 smoke tests
+and the performance gate before publication. Reviewed changes through
+`bd7ca773f` have since been integrated locally.
 
-- **LC1 open.** The [signature solver](capability-derivation.md#settling-signatures)
-  at `a45eba9c5` settles cycles of nominal types. It builds on the shared
-  Copy and cleanup rules at `880ca36bd`.
-  In isolation the solver matched all 682 Windows Release reports. With
-  the editor changes, all 682 verdicts still matched. One JSON 1.2 report
-  gained the intended E0830 safety information. All 28 focused reports
-  matched. Five CTests and 24 compiler, editor and project tests passed.
-  Extend the solver to instances created in bodies, structural proofs and
-  generic formulas. Serialize capabilities and compare hydrated results
-  with clean builds.
-- **L3.3 open.** At [`7280c87c8`](https://github.com/willramanand/crux/commit/7280c87c8d1b8258a00c3ab796221c827bdbe850),
-  an independent reviewer applied 27 editor fixes for E0301, E0830 and
-  E0601. All rechecked without errors, including `try` edits that preserve
-  precedence. Replace E0102 message matching with compiler facts and
-  compare direct, cached, daemon and project reports.
+- **LC1 open.** At `23763f138`, settling [instances first formed in bodies](capability-derivation.md#instances-first-formed-after-signatures)
+  fixed an invalid Copy decision and a missed destructor call. All 16
+  failing cases now pass. The isolated patch matched 682 reports before
+  rebase. The integrated Windows Release build passed eight CTests.
+  Next, recheck recursive Copy bounds and nested array storage in
+  signatures. Structural proofs, generic formulas and snapshot
+  serialization still need work.
+- **L3.3 open.** The [comparison](structured-diagnostics.md#comparing-reports-across-commands)
+  at `153726149` passed 39 cases plus an edit to an imported file and
+  its restoration. The daemon served 328 requests. Examples reach all ten
+  required codes and 36 of 113 named rules. At `bd7ca773f`, the editor
+  uses [compiler facts for E0102](structured-diagnostics.md#type-mismatch-decisions).
+  All 66 edits across 36 token-boundary cases rechecked cleanly. Coverage
+  is now 36 of 115 rules. Add comparisons for `result.constructor` and
+  `type.mismatch`, then continue through the remaining rules and producers.
 - **L6.7 open.** The [Windows trial](https://github.com/willramanand/crux/commit/917ea783976d1ee7a136da77902b281577b7e335)
   met the 5% borrow-heavy budget. Repeat matched edits on a quiet host to
   resolve the 1% edit budget before seeking spec adoption.
 
 **Release checks.** Ubuntu at `5e467e721` passed 203 tests with two skips.
-The slow borrow model recorded 27 disagreements in 20,000 seeds (four
-imprecise and 23 over-strict), with no unsound acceptance. Both
-[hosted Linux Fast jobs](https://github.com/willramanand/crux/actions/runs/49033410288)
-passed at `d34ae592e`. Windows at `134ee0b30` passed 207 tests with two
-skips and one failure. The reactor test in `conformance-2` returned 45
-instead of 44. An unrelated wake reproduced the extra poll. Its original
-cause remains unknown. After the test fix at `b08bb5cee`, Windows at `4cd9dd800`
-passed all 11 targeted tests including that shard. Strict A7 passed all
-17 diagnostics on both hosts. The [full suites](language-simplification-roadmap.md#4-phase-1--foundational-simplification)
-still need to run on the integrated changes.
+Strict A7 passed all 17 diagnostics on both hosts. The Windows run at
+`dfcd50a04` passed the previously failing `conformance-2` shard and is
+still running. [Hosted Linux Fast](https://github.com/willramanand/crux/actions/runs/49038810862)
+passed on Clang 23.1.6 and 23.1.7 at `be9f323e6`. Repeat the
+[full suites](language-simplification-roadmap.md#4-phase-1--foundational-simplification)
+on the integrated revision.
 
 Refresh this checkpoint after each integrated batch and verification
 outcome. Distinguish published commits from work under review. Confirm the

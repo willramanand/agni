@@ -187,7 +187,10 @@ An unrelated wake reproduced the extra poll. The original cause remains
 unknown. The [test fix](https://github.com/willramanand/crux/commit/b08bb5cee0b27775a721bc6c90dfd3ed15aaa237)
 checks timer deadlines and reactor service. Windows at `4cd9dd800` passed
 11 targeted tests including that shard. Both [hosted Linux Fast jobs](https://github.com/willramanand/crux/actions/runs/49033410288)
-passed at `d34ae592e`. Full runs on the integrated changes remain pending.
+passed at `d34ae592e`. The Windows suite at `dfcd50a04` passed
+`conformance-2` and is still running. Before publication, `be9f323e6`
+passed 22 smoke tests and the performance gate. [Hosted Linux Fast](https://github.com/willramanand/crux/actions/runs/49038810862)
+passed on Clang 23.1.6 and 23.1.7. Repeat the full suites after integration.
 
 **L3.3 progress.** Through `dcb6ccf7b`, `check` and `build` offer
 [JSON 1.2](structured-diagnostics.md). Version 1.1 remains the default. The editor
@@ -216,11 +219,33 @@ At `5e467e721`, editor actions for E0101, E0110, E0111 and E0412 use
 the checker. Through `7280c87c8`, [statement decisions](structured-diagnostics.md#statement-decisions)
 for E0301, E0830 and E0601 also use checker facts. Independent review
 applied 27 edits and rechecked each without errors. The `try` edit
-preserves precedence by grouping the whole operand. E0102 still depends
-on English wording. The [migration guide](../migration/language.md)
+preserves precedence by grouping the whole operand.
+
+At `bd7ca773f` the editor uses [compiler decisions for E0102](structured-diagnostics.md#type-mismatch-decisions).
+The checker offers alternatives for review and keeps adjacent tokens
+separate when wrapping a value. It withholds wrappers for out-of-range
+literals and payloads that require speculative type checking. A
+dereference edit requires a copyable target. Independent review rechecked all 66 edits
+across 36 token-boundary cases, 33 floating-point, signed-value and loan
+controls, and 99 additional alternatives without errors. A separate
+legacy run exposed three further diagnostics after individual edits.
+Two were invalid returned borrows and one was a second mismatched operand.
+Keep these edits subject to review.
+
+The [migration guide](../migration/language.md)
 covers closure return origins and checks after calls with empty borrow
 sources. Through `43c61ddb9`, the checker distinguishes the selected
 field from a mutable sibling when checking the result.
+
+At `153726149` the [report comparison](structured-diagnostics.md#comparing-reports-across-commands)
+passed 39 cases across direct, cached, resident and project commands. It
+also verified a cache hit, changed an imported file and restored it.
+The daemon served 328 requests. The examples reached all ten diagnostic
+codes in the acceptance table and 36 of 113 named rules. At `bd7ca773f`
+coverage was 36 of 115 rules. Add comparisons for the new
+`result.constructor` and `type.mismatch` rules and the other 77 gaps.
+Check each place that produces a diagnostic.
+One example can leave other producers of the same rule untested.
 
 **LC1 progress.** At `880ca36bd` Copy and cleanup share storage rules.
 At `a45eba9c5` the [signature solver](capability-derivation.md#settling-signatures)
@@ -231,9 +256,18 @@ report for [the unsafe call](../../tests/ergonomics/scenarios/s25_custom_allocat
 changed. E0830 gained the `unsafe.missing-block` rule, the attempted
 operation and a safety note. The integrated revision matched all 28
 focused reports and passed five CTests, 17 compiler tests, six editor
-tests and one project test. The solver currently runs on signatures.
-Instances created in bodies, dependencies for each structural proof,
-generic formulas and snapshot serialization remain open.
+tests and one project test.
+
+At `23763f138` the checker also settles [instances first formed in bodies](capability-derivation.md#instances-first-formed-after-signatures).
+A recursive owner could satisfy Copy incorrectly and skip its destructor.
+The checker now rejects that copy. The cleanup test runs the destructor
+exactly once.
+All 16 previously failing cases pass. Before rebase the isolated patch
+matched all 682 Windows Release reports. The integrated build passed eight
+Release CTests. Two earlier checks can still use provisional information.
+A recursive Copy bound can pass before all fields resolve. An array in
+a nested generic field can evade storage checks when the type first
+appears in a signature. Recheck both after the traits settle.
 
 **Manual and feature checks.** The [manual runner](manual-limitations.md) checks
 each marked compiler limitation against an `expect-error` example. Separate tests
@@ -250,12 +284,12 @@ No vendor examples were skipped.
 | L11.1 | Ongoing. The [migration guide](../migration/language.md) covers Phase 0 ownership and callbacks through `76359aa13`, capability schema 2.0 through `3e7c965b4` and borrow-source checks through `43c61ddb9` | Breaking changes require migration guidance | D7.8 | docs/migration | Record each break with its ID, revision, reason, old and new examples, search pattern, rewrite, diagnostic and verification | — | low | — |
 | L11.2 | `clynx fix --migrate <id>` or `--migrate all` applies mechanical fix-its (dry-run diff default) | mechanical migration for users + agents | D7.8 | fix-it engine (needs L3.3 `fixes[]`) | For each ID and `all`, compare preview and applied edits, verify no preview writes, recheck the result and require an empty second diff. Reject stale or overlapping edits without partial writes. Refer judgment calls to the guide | L3.3 | med | — |
 | L11.3 | Write the self-contained agent pack in docs/migration/AGENT-BRIEF.md | user decision | D7.8 | docs | Dry run on a disposable package copy using only the brief. Pin the compiler, preview and apply applicable edits, resolve manual IDs, build, test and record gaps and rerun results | L11.1, L11.2 | low | — |
-| L3.3 | Partial. Replace message parsing for E0102 with compiler facts and edits. Compare direct, cached, daemon and project reports. Verify `kind`, `rule`, `origin[]` and `fixes[]` for E0202/3/4/7/8/9, E0302, E0863 and E0902 | A7 §3 found no notes or fixes on its probes and 43 editor message or code matches | D7.2 | diagnostic_render.cpp, checkers, lsp/features_actions.cpp | Verify JSON per code and test editor actions. Require at least 8/10 and an accurate kind for each diagnostic across all 16 probes, plus a nonempty fix for every mechanical repair | L1.3, L0.4 | med | no |
+| L3.3 | Partial. Extend direct, cached, daemon and project comparisons beyond the first 36 rules, including both new E0102 rules. Verify `kind`, `rule`, `origin[]` and `fixes[]` for E0202/3/4/5/7/8/9, E0302, E0863 and E0902 | A7 §3 found no notes or fixes on its probes and 43 editor message or code matches | D7.2 | diagnostic_render.cpp, checkers, lsp/features_actions.cpp | Verify JSON per code and test editor actions. Require at least 8/10 and an accurate kind for each diagnostic across all 16 probes, plus a nonempty fix for every mechanical repair | L1.3, L0.4 | med | no |
 | L2.3 | Done. The [feature inventory](feature-inventory.md) in [features.toml](../../features.toml) maps compiler stages, snapshots, LSP, diagnostics and tests. It generates capability schema 2.0 for both tools, the README table and the spec appendix (`4e752f1ad`, `405cd3e72`). Generators remain experimental | A7 §5 found at least 11 inaccurate entries in the earlier report | D7.3 | features.toml, scripts/gen_features.py, tests/test_features.py | Windows and Ubuntu each passed 110 positive cases and 77 negative cases with the exact expected diagnostic | L6.2 | low | yes |
 | L6.2 | Done through `113217fe9`. Corrections cover `i128`, `ArrayList` transfer, return sources, default methods, `map_error`, destructors, planned `@codegen::naked`, README claims, stages, UTF-8 headings, allocator requirements and UUID linking | A7 §5.1–5.2, A2 §5, A8 B6/B7, A5 §8 | D7 | spec, manual, README | The manual build fails if a marked restriction lacks a matching example, the example compiles or the code differs | — | low | no |
 | L6.5 | Done through `da4baaec1`. The [decision index](../ledger.md) resolves all 1,120 cited IDs among 1,123 entries. The [history](../history.md) pins 62 original documents. All 80 architecture documents state their status and review revision | The documentation consolidation removed the original design records from the working tree | D7.6 | scripts/check_rationale.py, scripts/check_doc_links.py | Offline Fast tests found no broken Markdown links or unresolved decisions. The history check also verified the pinned sources | L2.3 | low | no |
 | L6.6 | Naming sweep Crux → Clynx in user-visible output (binaries, env, cache dir, schema, messages) | A7 §6 | D7.7 | strings, CMake | Check both tools, help, errors, JSON, environment and cache selection. Clynx is canonical. List and test each documented legacy alias, reject any unexplained Crux spelling | L0.4 | low | yes |
-| LC1 | Partial. Extend the nominal solver to instances created in bodies, per-property proof dependencies and shared generic formulas. Unify marker, Plain, zero-validity and type queries under `caps()`. Serialize capabilities and verify snapshot hydration | Separate traversals can repeat work or disagree (A3 §2) | SC §5 | `src/capabilities.def`, `src/capability_graph.cpp`, `src/checker.cpp`, `src/crux.hpp`, `src/std_snapshot.cpp` | Match verdicts and diagnostics across std and tests, compare hydrated and clean builds, and demonstrate linear work on p06 | LC1a, L0.4 | med | no |
+| LC1 | Partial. Recheck recursive bounds and nested array storage after settlement. Track per-property proof dependencies and share generic formulas. Unify marker, Plain, zero-validity and type queries under `caps()`. Serialize capabilities and verify snapshot hydration | Separate traversals can repeat work or disagree (A3 §2) | SC §5 | `src/capabilities.def`, `src/capability_graph.cpp`, `src/checker.cpp`, `src/crux.hpp`, `src/std_snapshot.cpp` | Match verdicts and diagnostics across std and tests, compare hydrated and clean builds, and demonstrate linear work on p06 | LC1a, L0.4 | med | no |
 | LC3 | `impl not X;` + redundant-`impl unsafe` lint (error in std); migrate 8 phantom fields; delete redundant opt-ins; fix MySql SAFETY doc | A3 C2, p04 | SC §4 | parser, checker, std files listed in SC §1 | `impl not Share` then `T: Share` → E0863 "opted out at"; lint fires on fixed_bit_set | LC1 | low | yes |
 | LC4a | Audit unsafe generic containers, erased owners and cross-thread handoffs before changing storage or borrowing. Record escape points, destructor order, affinity and required bounds per type. Correct the MySql comment | A3 p04/p07, D2.2 | SC §9 | stdlib/std, checker.cpp, tests/test_compiler.py | each type has a reviewed contract, a non-Transfer negative test where applicable, a positive valid owner and a drop-count test. Block the flip on any unresolved escape | LC3 | high | no |
 | LC6 | Check opt-in public Copy and Plain promises, including conditional generic promises. Retain private inference and layout dependencies. Reject unsafe overrides | A3 C1, LD-041 | SC §2, D1.1 | checker.cpp, interface_text 33545 | reject invalid promises at their declarations. Preview eligible exports and affected callers without automatically publishing incidental guarantees | LC1 | med | yes |
