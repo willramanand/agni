@@ -1,4 +1,4 @@
-/// The `once` leaf of `std::sync` (SO.1, docs/architecture/std-organization.md);
+/// The `once` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
 /// users import it through the facade: `import std::sync::Once;`.
 module std::sync::once;
 

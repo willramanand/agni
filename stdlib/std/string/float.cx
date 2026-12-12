@@ -1,6 +1,6 @@
 /// IEEE 754 `f64` / `f32` decimal parser (Clinger + Eisel-Lemire + exact BigInt fallback) and
-/// Ryu shortest round-trip `f64` / `f32` formatter (`docs/architecture/std-json.md`, J.1), and exact
-/// fixed notation (`format_f64_fixed`, the `{v:F3}` hole; string-format.md `## R5.9b`).
+/// Ryu shortest round-trip `f64` / `f32` formatter (`docs/history.md#std-json`, J.1), and exact
+/// fixed notation (`format_f64_fixed`, the `{v:F3}` hole; history.md#string-format `## R5.9b`).
 ///
 /// Layer: core.
 module std::string::float;

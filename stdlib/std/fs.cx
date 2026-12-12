@@ -1,4 +1,4 @@
-/// Files and directories (r6a-os-interop.md R6a.4b / 4c): `File` (open / read / write, closed on
+/// Files and directories (history.md#r6a-os-interop R6a.4b / 4c): `File` (open / read / write, closed on
 /// drop), whole-file helpers `read_file`, `write_file`, `write_atomic`, `remove_file`, and
 /// `metadata` / `symlink_metadata` / `exists`, `canonical` / `absolute`, `create_dir` /
 /// `create_dir_all` / `remove_dir`, `read_dir`. Paths are

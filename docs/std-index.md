@@ -2819,7 +2819,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Handler` | interface | `pub interface Handler` | Marker (SA.6, D-C295): a type taking `$".."` through the handler protocol (`try_write` -> `fmt_begin`, `fmt_literal` / `fmt_*` per hole, `fmt_finish`; string-format.md Handlers). |
+| `Handler` | interface | `pub interface Handler` | Marker (SA.6, D-C295): a type taking `$".."` through the handler protocol (`try_write` -> `fmt_begin`, `fmt_literal` / `fmt_*` per hole, `fmt_finish`; history.md#string-format Handlers). |
 | `Describe` | interface | `pub interface Describe` | Readable text for a `$".."` hole (SA.7, D-C304): a hole whose type conforms formats as `description()`, the way `main(): .. |
 | `FormatOverflow` | enum | `pub enum FormatOverflow` | A write did not fit in a `Buffer`. |
 | `Buffer` | ref struct | `pub ref struct Buffer impl Handler` | Formats into caller storage: `var storage: u8[64] = [0; 64]; var buf = Buffer.over(&mut storage);`. |
@@ -10022,7 +10022,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Context.register` | fn | `pub fn Context.register(self: &mut Context, source: &wait::WaitHandle): Registration? fails io::Error` | Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is signalled: the registration (dropping it deregisters), or null when the executor has no reactor (the leaf the... |
 | `Context.register_socket` | fn | `pub fn Context.register_socket(self: &mut Context, socket: usize, interest: u32 ): Registration? fails io::Error` | Registers raw OS socket `socket` (Windows `SOCKET` / POSIX fd) with the polling executor's reactor for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`), to wake `cx.waker()` once ready: the regis... |
 | `Context.register_timer` | fn | `pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fails io::Error` | Registers a one-shot wake at the absolute monotonic deadline. |
-| `Reactor` | interface | `pub interface Reactor` | Native wake sources for leaves (docs/architecture/async.md 2.3): a backend watches each registered handle / descriptor and wakes its waker once when it is signalled. |
+| `Reactor` | interface | `pub interface Reactor` | Native wake sources for leaves (docs/history.md#async 2.3): a backend watches each registered handle / descriptor and wakes its waker once when it is signalled. |
 | `Registration` | struct | `pub struct Registration` | One reactor watch; dropping it deregisters (a no-op once it fired). |
 | `Registration.from_raw` | fn | `pub unsafe fn Registration.from_raw(owner: usize, id: u64, release: fn(usize, u64)): Registration` | A registration that runs `release(owner, id)` when dropped. |
 | `Operation` | interface | `pub interface Operation` | A value that finishes by being polled (a hand-written leaf, or the state machine of an `async fn` call). |
@@ -10253,10 +10253,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Builder.stack_size` | fn | `pub fn Builder.stack_size(self: Self, bytes: usize): Builder` | The thread's stack, in bytes: at least 64 KiB (0 included), rounded up to a 16 KiB multiple on every OS (the OS may round further). |
 | `Builder.start` | fn | `pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io::Error` | Runs `f` on a new thread with these settings; the OS error when it cannot start one. |
 | `available_parallelism` | fn | `pub fn available_parallelism(): usize` | How many threads can run at once (online processors), at least 1. |
-| `Scope` | struct | `pub struct Scope` | A thread scope (R8.3, concurrency.md section 2): `scope(f)` hands `f` a `&Scope`; every thread `Scope.start` starts inside it has ended before `scope` returns, so those threads may borrow what live... |
+| `Scope` | struct | `pub struct Scope` | A thread scope (R8.3, history.md#concurrency section 2): `scope(f)` hands `f` a `&Scope`; every thread `Scope.start` starts inside it has ended before `scope` returns, so those threads may borrow w... |
 | `scope` | fn | `pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R` | Runs `f` with a fresh scope, then waits for every thread started in it (also those its threads started), and returns what `f` returned. |
 | `Scope.start` | fn | `pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R>` | Runs `f` on a new thread of this scope (unnamed, 2 MiB stack); it may borrow what lives outside the scope body (see `scope`). |
-| `MainThread` | struct | `pub struct MainThread<T>` | State only the main thread may touch (R8.5, D-C128 / D-C129, game-ergonomics.md GE.1): a `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or `Transfer` (a windo... |
+| `MainThread` | struct | `pub struct MainThread<T>` | State only the main thread may touch (R8.5, D-C128 / D-C129, history.md#game-ergonomics GE.1): a `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or `Transfer`... |
 | `MainThread.new` | fn | `pub fn MainThread.new(value: T): Self` | A main-thread cell holding `value` (const: fits a `static`). |
 | `MainThread.with` | fn | `pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with `&mut T`. |
 | `adopt_current` | fn | `pub fn adopt_current<ref T: Text>(name: T)` | Adopts a foreign-created OS thread into Crux runtime diagnostics: sets OS thread name (when non-empty) and initializes per-thread stack guard / sigaltstack if `std::crash` is active. |

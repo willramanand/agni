@@ -1,4 +1,4 @@
-/// Hosted process-wide panic reporting helpers for `@runtime::panic` hooks (`docs/architecture/vortex-mid-gaps.md`, RO.5).
+/// Hosted process-wide panic reporting helpers for `@runtime::panic` hooks (`docs/history.md#vortex-mid-gaps`, RO.5).
 ///
 /// Layer: core.
 module std::panic;

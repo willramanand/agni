@@ -1,4 +1,4 @@
-/// OS strings (r6a-os-interop.md D981): text the OS hands over (arguments, environment, the
+/// OS strings (D981): text the OS hands over (arguments, environment, the
 /// current directory) kept lossless. On POSIX the bytes are the OS's own; on Windows they are
 /// WTF-8 (UTF-8 plus the 3-byte form of an unpaired surrogate), so any UTF-16 the OS stores
 /// round-trips. `to_str` gives a `StringView` only when the bytes are well-formed UTF-8.

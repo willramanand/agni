@@ -1,4 +1,4 @@
-/// Dynamic libraries (spec §14, native-interop.md `std::dylib`, H9.2): load a shared library at
+/// Dynamic libraries (spec §14, history.md#native-interop `std::dylib`, H9.2): load a shared library at
 /// run time and look up its symbols.
 ///
 /// ```crux

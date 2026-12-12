@@ -1,4 +1,4 @@
-/// COM (Windows; spec §14 "COM (Windows)", native-interop.md `### COM`, H9.3c): reference-owning
+/// COM (Windows; spec §14 "COM (Windows)", history.md#native-interop `### COM`, H9.3c): reference-owning
 /// interface pointers, HRESULT failures and object creation.
 ///
 /// Interfaces are the sealed structs `crux bind-c --com` emits from SDK C declarations

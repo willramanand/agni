@@ -1,4 +1,4 @@
-/// Shared compression error and safety-limit types (`docs/architecture/vortex-net-crypto.md`).
+/// Shared compression error and safety-limit types (`docs/history.md#vortex-net-crypto`).
 ///
 /// Layer: os.
 module std::compress::error;

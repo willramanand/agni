@@ -1,4 +1,4 @@
-/// The `duration` leaf of `std::time` (SO.1, docs/architecture/std-organization.md; VG G1a);
+/// The `duration` leaf of `std::time` (SO.1, docs/history.md#std-organization; VG G1a);
 /// users import it through the facade: `import std::time::Duration;`.
 /// Layer: core.
 module std::time::duration;

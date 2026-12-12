@@ -1,5 +1,5 @@
 /// Shared error, identity handle, transport limits, and event types for `std::net::quic`
-/// (`docs/architecture/vortex-net-crypto.md`).
+/// (`docs/history.md#vortex-net-crypto`).
 ///
 /// Layer: core.
 module std::net::quic::error;

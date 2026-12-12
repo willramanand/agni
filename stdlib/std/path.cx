@@ -1,4 +1,4 @@
-/// Paths (r6a-os-interop.md R6a.4a): `PathView` (borrowed) and `Path` (owned), lexical only (no
+/// Paths (history.md#r6a-os-interop R6a.4a): `PathView` (borrowed) and `Path` (owned), lexical only (no
 /// OS call here). The rules follow Rust's `std::path` (component split, `parent`, `file_name`,
 /// `extension`, `is_absolute`, `push`), with the Win32 path forms: drive `C:`, UNC
 /// `\\server\share`, device `\\.\name` and verbatim `\\?\..` (only `\` separates there, and

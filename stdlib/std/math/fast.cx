@@ -1,4 +1,4 @@
-/// Fast `f32` math (spec section 15 "SIMD and numeric hardware", simd.md H7.8).
+/// Fast `f32` math (spec section 15 "SIMD and numeric hardware", history.md#simd H7.8).
 ///
 /// `fast::sin(x)` .. are compiler builtins over `f32` and `Simd<f32, N>`: one inline sequence
 /// of IEEE adds, multiplies, divides, compares and bit tricks (Cephes polynomials, Cody-Waite

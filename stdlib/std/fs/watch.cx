@@ -1,4 +1,4 @@
-/// Cross-platform directory watcher (`Watcher`), polling backend, and async `changed` (`docs/architecture/vortex-mid-gaps.md`, RO.3).
+/// Cross-platform directory watcher (`Watcher`), polling backend, and async `changed` (`docs/history.md#vortex-mid-gaps`, RO.3).
 ///
 /// Layer: os.
 module std::fs::watch;

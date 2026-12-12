@@ -1,4 +1,4 @@
-/// Locks and one-time initialization (R8.4, docs/architecture/concurrency.md section 3).
+/// Locks and one-time initialization (R8.4, docs/history.md#concurrency section 3).
 ///
 /// - `Mutex<T>` owns a `T` and hands it out to one thread at a time through a `MutexGuard<T>`
 ///   (`lock`, unlocked when the guard drops) or a closure (`with`). No poisoning (D-R8.5): a

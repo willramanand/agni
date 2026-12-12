@@ -1,5 +1,5 @@
 /// Key derivation functions: Argon2 (RFC 9106 via vendored libargon2), PBKDF2-HMAC (RFC 8018
-/// via AWS-LC), and scrypt (RFC 7914 via AWS-LC) (`docs/architecture/vortex-net-crypto.md`).
+/// via AWS-LC), and scrypt (RFC 7914 via AWS-LC) (`docs/history.md#vortex-net-crypto`).
 ///
 /// Layer: os.
 module std::crypto::kdf;

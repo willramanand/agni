@@ -1,5 +1,5 @@
 /// Authenticated encryption with associated data (AES-GCM, ChaCha20-Poly1305, AES-GCM-SIV)
-/// over AWS-LC (`docs/architecture/vortex-net-crypto.md`).
+/// over AWS-LC (`docs/history.md#vortex-net-crypto`).
 ///
 /// Layer: os.
 module std::crypto::aead;

@@ -1,6 +1,6 @@
 /// TLS 1.3 identity (P-256 self-signed X.509v3), strict SHA-256 certificate pinning (`Trust`),
 /// ALPN configuration, and BoringSSL/AWS-LC context wiring for `std::net::quic`
-/// (`docs/architecture/vortex-net-crypto.md` D-GX.60, D-GX.61).
+/// (`docs/history.md#vortex-net-crypto` D-GX.60, D-GX.61).
 ///
 /// Layer: os.
 module std::net::quic::tls;

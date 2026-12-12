@@ -1,4 +1,4 @@
-/// QUIC (RFC 9000 / 9001 / 9221) over AWS-LC + ngtcp2 (`docs/architecture/vortex-net-crypto.md`).
+/// QUIC (RFC 9000 / 9001 / 9221) over AWS-LC + ngtcp2 (`docs/history.md#vortex-net-crypto`).
 ///
 /// Layer: os (re-exports sans-IO `Engine`, UDP `Endpoint`, TLS 1.3 `Identity`/`Trust` configs, and
 /// core QUIC stream/event/error types).

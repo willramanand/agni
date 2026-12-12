@@ -1,4 +1,4 @@
-/// Safe wrappers over Zstandard 1.5.7 (`docs/architecture/vortex-net-crypto.md`, NC.2).
+/// Safe wrappers over Zstandard 1.5.7 (`docs/history.md#vortex-net-crypto`, NC.2).
 ///
 /// Layer: os.
 module std::compress::zstd;

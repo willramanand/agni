@@ -1,4 +1,4 @@
-/// The `stdio` leaf of `std::io` (SO.1, docs/architecture/std-organization.md);
+/// The `stdio` leaf of `std::io` (SO.1, docs/history.md#std-organization);
 /// users import it through the facade: `import std::io::Stdin;`.
 module std::io::stdio;
 

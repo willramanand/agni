@@ -1,4 +1,4 @@
-/// OS threads (R8.1, docs/architecture/concurrency.md section 1). `start(f)` runs the closure `f`
+/// OS threads (R8.1, docs/history.md#concurrency section 1). `start(f)` runs the closure `f`
 /// on a new thread and hands back a `JoinHandle<R>`; `join` waits and returns what `f`
 /// returned. The closure and its result cross threads, so both must be `Transfer`
 /// (`E0863` otherwise, naming the capture that is not).
@@ -463,7 +463,7 @@ pub fn available_parallelism(): usize {
     return sys::processor_count();
 }
 
-/// A thread scope (R8.3, concurrency.md section 2): `scope(f)` hands `f` a `&Scope`; every
+/// A thread scope (R8.3, history.md#concurrency section 2): `scope(f)` hands `f` a `&Scope`; every
 /// thread `Scope.start` starts inside it has ended before `scope` returns, so those threads may
 /// borrow what lives outside `f`. Only `scope` makes one.
 pub struct Scope {
@@ -557,7 +557,7 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
     while (true) {}
 }
 
-/// State only the main thread may touch (R8.5, D-C128 / D-C129, game-ergonomics.md GE.1): a
+/// State only the main thread may touch (R8.5, D-C128 / D-C129, history.md#game-ergonomics GE.1): a
 /// `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or
 /// `Transfer` (a window, a GPU context). `with` is the only access: it hands the closure
 /// `&mut T` on the main thread and panics anywhere else, or when re-entered on the same value.

@@ -1,4 +1,4 @@
-/// Spawned child process handle and exit status (`docs/architecture/vortex-mid-gaps.md`, RO.1).
+/// Spawned child process handle and exit status (`docs/history.md#vortex-mid-gaps`, RO.1).
 ///
 /// Layer: os.
 module std::process::child;

@@ -1,5 +1,5 @@
 /// Sans-IO QUIC v1 engine (`Engine`) backed by vendored `ngtcp2` 1.26.0
-/// (`docs/architecture/vortex-net-crypto.md`).
+/// (`docs/history.md#vortex-net-crypto`).
 ///
 /// Layer: os.
 module std::net::quic::engine;

@@ -1,4 +1,4 @@
-/// Windows backend of the std OS layer (r6a-os-interop.md, D980): narrow Win32 calls, never
+/// Windows backend of the std OS layer (history.md#r6a-os-interop, D980): narrow Win32 calls, never
 /// CRT stdio. Private to std: `std::io` / `std::process` import it behind `@target::os`.
 /// Handles are pointer-width integers (`HANDLE`), so a missing or invalid handle is a
 /// failed call, never a dangling pointer.
@@ -1686,7 +1686,7 @@ pub(std) fn exit_process(code: i32): never {
     while (true) {}
 }
 
-// Threads (R8.1, concurrency.md section 6).
+// Threads (R8.1, history.md#concurrency section 6).
 extern C fn CreateThread(
     attributes: c_size,
     stack: c_size,
@@ -2060,7 +2060,7 @@ pub(std) fn processor_count(): usize {
     return count;
 }
 
-// Futex words (R8.4, concurrency.md section 6, D-R8.4): WaitOnAddress / WakeByAddress* from
+// Futex words (R8.4, history.md#concurrency section 6, D-R8.4): WaitOnAddress / WakeByAddress* from
 // Synchronization.lib (the panic runtime names it as a default library; a program that never
 // waits imports nothing from it).
 extern C fn WaitOnAddress(
@@ -2122,7 +2122,7 @@ pub(std) fn futex_wake_all(word: const u32*) {
     }
 }
 
-// ---- Dynamic libraries (H9.2, std::dylib; native-interop.md D-C68) ----
+// ---- Dynamic libraries (H9.2, std::dylib; D-C68) ----
 
 extern C fn LoadLibraryExW(name: const u16*, file: c_size, flags: u32): c_size;
 extern C fn GetProcAddress(library: c_size, name: const u8*): u8*?;
@@ -2287,7 +2287,7 @@ pub(std) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     return ok();
 }
 
-// R9 step 2: the std::task reactor's wake sources (docs/architecture/async.md section 2.3).
+// R9 step 2: the std::task reactor's wake sources (docs/history.md#async section 2.3).
 extern C fn CreateEventW(attributes: c_size, manual: c_int, initial: c_int, name: c_size): c_size;
 extern C fn SetEvent(event: c_size): c_int;
 extern C fn WaitForMultipleObjectsEx(
@@ -2709,7 +2709,7 @@ pub(std) fn dynamic_timezone_info(key_name_out: &mut ArrayList<u8>): DynamicTzIn
     };
 }
 
-// ---- Process spawn / wait / kill (RO.1, docs/architecture/vortex-mid-gaps.md) ----
+// ---- Process spawn / wait / kill (RO.1, docs/history.md#vortex-mid-gaps) ----
 
 extern C fn GetEnvironmentStringsW(): (const u16*)?;
 extern C fn FreeEnvironmentStringsW(block: const u16*): c_int;

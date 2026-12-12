@@ -1,4 +1,4 @@
-/// File-backed JSON loading helper (`docs/architecture/std-json.md`, File map / J.4-J.5).
+/// File-backed JSON loading helper (`docs/architecture/data-formats.md`).
 ///
 /// Layer: os.
 module std::json::file;

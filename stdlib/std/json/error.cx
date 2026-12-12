@@ -1,4 +1,4 @@
-/// JSON error kinds, positions, and parser safety options (`docs/architecture/std-json.md`, J.2).
+/// JSON error kinds, positions, and parser safety options (`docs/architecture/data-formats.md`).
 ///
 /// Layer: core.
 module std::json::error;

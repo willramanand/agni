@@ -1,4 +1,4 @@
-/// Windows command-line splitting (r6a-os-interop.md R6a.3, D982): the MSVC CRT /
+/// Windows command-line splitting (history.md#r6a-os-interop R6a.3, D982): the MSVC CRT /
 /// `CommandLineToArgvW` rules, applied to the UTF-16 text `GetCommandLineW` returns, without
 /// shell32. Pure Crux (checkable and testable on every host). The input is untrusted: every
 /// index is checked against `units.len()` before use, and an argument never holds more units

@@ -1,4 +1,4 @@
-/// Safe dev-only hot-reload loader built on `--lib reloadable` and `std::dylib` (`docs/architecture/vortex-mid-gaps.md`, RO.8).
+/// Safe dev-only hot-reload loader built on `--lib reloadable` and `std::dylib` (`docs/history.md#vortex-mid-gaps`, RO.8).
 ///
 /// Layer: os.
 module std::dylib::reload;

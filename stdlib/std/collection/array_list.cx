@@ -1,4 +1,4 @@
-/// The `array_list` leaf of `std::collection` (SO.1, docs/architecture/std-organization.md);
+/// The `array_list` leaf of `std::collection` (SO.1, docs/history.md#std-organization);
 /// users import it through the facade: `import std::collection::ArrayList;`.
 module std::collection::array_list;
 

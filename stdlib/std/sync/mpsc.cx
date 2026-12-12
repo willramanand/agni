@@ -1,4 +1,4 @@
-/// The `mpsc` leaf of `std::sync` (SO.1, docs/architecture/std-organization.md);
+/// The `mpsc` leaf of `std::sync` (SO.1, docs/history.md#std-organization);
 /// users import it through the facade: `import std::sync::Sender;`.
 module std::sync::mpsc;
 

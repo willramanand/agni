@@ -1,4 +1,4 @@
-/// Leaf operations, wakers and a minimal executor (R9, docs/architecture/async.md section 2.2).
+/// Leaf operations, wakers and a minimal executor (R9, docs/history.md#async section 2.2).
 ///
 /// An operation is a value that finishes by being polled: `poll` returns `Poll.ready` with the
 /// result, or `Poll.pending` after registering the context's waker with whatever will make
@@ -189,7 +189,7 @@ pub(std) fn Context.reactor_waker(self: &mut Context): Waker? {
     return null;
 }
 
-/// Native wake sources for leaves (docs/architecture/async.md 2.3): a backend watches each
+/// Native wake sources for leaves (docs/history.md#async 2.3): a backend watches each
 /// registered handle / descriptor and wakes its waker once when it is signalled.
 pub interface Reactor {
     /// Watches `source` until it is signalled, then wakes `waker` (once; a leaf still pending

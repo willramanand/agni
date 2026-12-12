@@ -1,4 +1,4 @@
-/// POSIX backend of the std OS layer (r6a-os-interop.md, D980; POSIX.1-2024 `read` / `write` /
+/// POSIX backend of the std OS layer (history.md#r6a-os-interop, D980; POSIX.1-2024 `read` / `write` /
 /// `exit`): libc syscall wrappers, never stdio. Private to std: `std::io` / `std::process`
 /// import it behind `@target::family("posix")`. A call interrupted by a signal (EINTR) is
 /// retried here, so callers never see it.
@@ -1399,7 +1399,7 @@ pub(std) fn exit_process(code: i32): never {
     while (true) {}
 }
 
-// Threads (R8.1, concurrency.md section 6). `pthread_t` is an unsigned long on Linux and a
+// Threads (R8.1, history.md#concurrency section 6). `pthread_t` is an unsigned long on Linux and a
 // pointer on macOS: one pointer-width word either way.
 c struct Timespec {
     seconds: i64;
@@ -1710,7 +1710,7 @@ pub(std) fn processor_count(): usize {
     return count as usize; // ffi: range checked for C ABI / wire boundary
 }
 
-// Futex words (R8.4, concurrency.md section 6, D-R8.4). Linux: the futex syscall, private
+// Futex words (R8.4, history.md#concurrency section 6, D-R8.4). Linux: the futex syscall, private
 // (process-local) WAIT / WAKE; `syscall` is variadic in C, called here with its integer
 // arguments only, which the x86-64 and AArch64 ABIs pass like a fixed-argument call. macOS:
 // `__ulock_wait` / `__ulock_wake` (what libc++'s atomic wait uses, D874).
@@ -1840,7 +1840,7 @@ pub(std) fn futex_wake_all(word: const u32*) {
 @target::os("windows")
 pub(std) fn futex_wake_all(word: const u32*) {}
 
-// ---- Dynamic libraries (H9.2, std::dylib; native-interop.md D-C68) ----
+// ---- Dynamic libraries (H9.2, std::dylib; D-C68) ----
 
 extern C fn dlopen(path: const u8*, flags: c_int): c_size;
 extern C fn dlsym(handle: c_size, name: const u8*): u8*?;
@@ -2452,7 +2452,7 @@ pub(std) fn wall_local_calendar(
     return ok_call != 0;
 }
 
-// ---- Process spawn / wait / kill (RO.1, docs/architecture/vortex-mid-gaps.md) ----
+// ---- Process spawn / wait / kill (RO.1, docs/history.md#vortex-mid-gaps) ----
 
 extern C fn crux_rt_environ(): (const ((const u8*)?)*)?;
 extern C fn crux_rt_posix_spawn(

@@ -1,4 +1,4 @@
-/// A job pool (R8.7, docs/architecture/concurrency.md section 7): a fixed set of worker
+/// A job pool (R8.7, docs/history.md#concurrency section 7): a fixed set of worker
 /// threads runs short jobs started inside a scope. `jobs::scope(f)` hands `f` a `&Scope`;
 /// every job `Scope.start` starts there has ended before `scope` returns, so jobs may borrow
 /// what lives outside `f` under the same compiler rules as `thread::scope` (S1-S4).

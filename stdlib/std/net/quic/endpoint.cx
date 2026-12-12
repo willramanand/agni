@@ -1,5 +1,5 @@
 /// UDP-backed async (`OsReactor`) and polling (`pump`) QUIC `Endpoint`
-/// (`docs/architecture/vortex-net-crypto.md`).
+/// (`docs/history.md#vortex-net-crypto`).
 ///
 /// Layer: os.
 module std::net::quic::endpoint;

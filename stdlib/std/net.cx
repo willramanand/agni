@@ -1,4 +1,4 @@
-/// Networking primitives (`docs/architecture/vortex-net-crypto.md`).
+/// Networking primitives (`docs/history.md#vortex-net-crypto`).
 ///
 /// Layer: os (re-exports core address types from `std::net::addr`, RFC 3986 URLs from
 /// `std::net::url`, UDP from `std::net::udp`, TCP from `std::net::tcp`, standalone TLS

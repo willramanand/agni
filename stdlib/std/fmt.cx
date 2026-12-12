@@ -1,4 +1,4 @@
-/// Text formatting (string-format.md F1, R5.9a): `Handler`, `Describe`, and `Buffer`, a fixed
+/// Text formatting (history.md#string-format F1, R5.9a): `Handler`, `Describe`, and `Buffer`, a fixed
 /// byte buffer that `$"..."` formats into without allocating (also implements `std::io::Write`).
 ///
 /// `buf.try_write($"x = {x,6:X4}")` is an interpolation handler call: the compiler lowers it to
@@ -19,7 +19,7 @@ import std::slice;
 
 /// Marker (SA.6, D-C295): a type taking `$".."` through the handler protocol
 /// (`try_write` -> `fmt_begin`, `fmt_literal` / `fmt_*` per hole, `fmt_finish`;
-/// string-format.md Handlers). `Buffer` and `io::Printer` conform.
+/// history.md#string-format Handlers). `Buffer` and `io::Printer` conform.
 pub interface Handler {}
 
 /// Readable text for a `$".."` hole (SA.7, D-C304): a hole whose type conforms formats as

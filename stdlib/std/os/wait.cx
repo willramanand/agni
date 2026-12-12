@@ -1,4 +1,4 @@
-/// The `wait` leaf of `std::os` (SO.1, docs/architecture/std-organization.md);
+/// The `wait` leaf of `std::os` (SO.1, docs/history.md#std-organization);
 /// users import it through the facade: `import std::os::WaitResult;`.
 module std::os::wait;
 

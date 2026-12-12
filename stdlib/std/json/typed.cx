@@ -1,4 +1,4 @@
-/// Typed JSON `decode` / `encode` via compile-time `const for` and `@json::*` annotations (`docs/architecture/std-json.md`, J.7).
+/// Typed JSON `decode` / `encode` via compile-time `const for` and `@json::*` annotations (`docs/architecture/data-formats.md`).
 ///
 /// Layer: coll.
 module std::json::typed;

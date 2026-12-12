@@ -1,4 +1,4 @@
-/// Watch event types and pure time-injected `Debouncer` (`docs/architecture/vortex-mid-gaps.md`, RO.3).
+/// Watch event types and pure time-injected `Debouncer` (`docs/history.md#vortex-mid-gaps`, RO.3).
 ///
 /// Layer: os.
 module std::fs::debounce;

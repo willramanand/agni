@@ -1,4 +1,4 @@
-/// COM apartments and object creation (Windows, `ole32`; H9.3c, native-interop.md `### COM`).
+/// COM apartments and object creation (Windows, `ole32`; H9.3c, history.md#native-interop `### COM`).
 ///
 /// Split from `std::os::windows::com` so only programs that create objects link `ole32`: importing this
 /// module links it (no `--link-lib` needed). `Com<T>` itself needs no library.

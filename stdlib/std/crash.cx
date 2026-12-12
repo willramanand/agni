@@ -1,4 +1,4 @@
-/// Crash minidump/report handler and stack-overflow guard (`docs/architecture/vortex-mid-gaps.md`, RO.6).
+/// Crash minidump/report handler and stack-overflow guard (`docs/history.md#vortex-mid-gaps`, RO.6).
 ///
 /// Layer: os.
 module std::crash;
