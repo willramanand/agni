@@ -1,4 +1,4 @@
-"""Resolve numeric D references in repository sources and public docs.
+"""Resolve decision references in repository sources and public docs.
 
 The default check needs only the source tree. --verify-history also reads
 the pinned Git blobs, for reviewers with a full clone of the repository.
@@ -12,20 +12,24 @@ import subprocess
 import sys
 
 LEDGER = "docs/ledger.md"
+TOKEN = r"D(?:[1-9][0-9]*|-[A-Z]+(?:(?:[0-9]+[a-z]?)?[.-])?[0-9]+)"
 ROW = re.compile(
-    r"\| \[(D[1-9][0-9]*)\]\(https://github\.com/willramanand/crux/blob/"
-    r"([a-f0-9]{40})/(docs/(?:architecture|archive)/[\w./-]+\.md)#L([1-9][0-9]*)\)"
-    r"(?: \((interface|layout)\))? \| (.+) \|"
+    rf"\| \[({TOKEN})\]\(https://github\.com/willramanand/crux/blob/"
+    r"([a-f0-9]{40})/(docs/[\w./-]+\.md|src/[\w./-]+\.[ch]pp)#L([1-9][0-9]*)\)"
+    r"(?: \((interface|layout|entries|methods)\))? \| (.+) \|"
 )
-# The two teams allocated the same block independently. Keep both records.
-SHARED = {f"D{i}" for i in range(700, 710)}
-ID = re.compile(r"(?<!LD-)(?<!U\+)(?<!\\u\{)\b(D[1-9][0-9]*)\b"
-                r"(?:\s*[-–—]\s*D?([1-9][0-9]*)\b)?")
-JSON_PROSE = re.compile(r'"(?:_?comment|source|what|reason|description)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+# Independent teams reused these identifiers. Keep both records for each.
+SHARED = {f"D{i}": ("interface", "layout") for i in range(700, 710)}
+SHARED["D-C293"] = ("entries", "methods")
+TOPICS = {"interface": "interface-syntax-revert", "layout": "layout-control",
+          "entries": "r5-alloc-collections", "methods": "collections-r5c"}
+ID = re.compile(rf"(?<!LD-)(?<!U\+)(?<!\\u\{{)\b({TOKEN})\b"
+                rf"(?:\s*(?:[-–—]|\.\.)\s*({TOKEN}|[1-9][0-9]*)\b)?")
+JSON_PROSE = re.compile(r'"(?:_?comment|source|method|what|reason|description)"\s*:\s*"((?:[^"\\]|\\.)*)"')
 SOURCES = {
     ".c", ".cpp", ".cx", ".h", ".hpp", ".inc", ".def", ".rs", ".go",
     ".cmake", ".py", ".ps1", ".sh", ".toml", ".js", ".ts", ".mjs", ".md",
-    ".json",
+    ".json", ".scm",
 }
 
 
@@ -71,11 +75,16 @@ def references(path, line):
         yield token
         if end:
             # Fail malformed or huge spans without constructing an unbounded range.
-            if len(end) > 9 or len(token) > 10 or not 0 <= int(end) - int(token[1:]) <= 1024:
+            start = re.search(r"[0-9]+$", token)
+            prefix = token[:start.start()]
+            if end.startswith(prefix):
+                end = end[len(prefix):]
+            if (not end.isdecimal() or len(end) > 9 or len(start.group()) > 9
+                    or not 0 <= int(end) - int(start.group()) <= 1024):
                 yield match.group()
                 continue
-            for number in range(int(token[1:]) + 1, int(end) + 1):
-                yield f"D{number}"
+            for number in range(int(start.group()) + 1, int(end) + 1):
+                yield f"{prefix}{number}"
 
 
 def index(root, errors, verify):
@@ -90,10 +99,10 @@ def index(root, errors, verify):
             errors.append(f"{location}: expected a decision, pinned source line and rationale")
             continue
         token, sha, path, source, topic, note = row.groups()
-        if (token, topic) in keys or (token in SHARED) != bool(topic):
+        if (token, topic) in keys or topic not in SHARED.get(token, (None,)):
             errors.append(f"{location}: duplicate or incorrectly qualified {token}")
         if topic:
-            record = "interface-syntax-revert" if topic == "interface" else "layout-control"
+            record = TOPICS[topic]
             if path != f"docs/architecture/{record}.md":
                 errors.append(f"{location}: wrong {topic} record for {token}")
         keys.add((token, topic))
@@ -107,12 +116,12 @@ def index(root, errors, verify):
                 ).splitlines()
             lines = blobs[blob]
             i = int(source) - 1
-            if i >= len(lines) or not re.search(rf"\b{token}\b", lines[i]):
+            if i >= len(lines) or not re.search(rf"\b{re.escape(token)}\b", lines[i]):
                 errors.append(f"{location}: {path}:{source} does not cite {token}")
     ids = {token for token, _ in keys}
-    for token in SHARED & ids:
-        if not all((token, topic) in keys for topic in ("interface", "layout")):
-            errors.append(f"{LEDGER}: {token} needs both interface and layout decisions")
+    for token in SHARED.keys() & ids:
+        if not all((token, topic) in keys for topic in SHARED[token]):
+            errors.append(f"{LEDGER}: {token} needs both {' and '.join(SHARED[token])} decisions")
     if not ids:
         errors.append(f"{LEDGER}: empty decision index")
     return ids

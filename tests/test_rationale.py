@@ -71,6 +71,28 @@ class RationaleTest(unittest.TestCase):
         self.write("docs/ledger.md", (ROW + NOTE) * 2)
         self.check("duplicate")
 
+    def test_project_prefixes(self):
+        self.write("src/main.cpp", "// D-CI1-1, D-R5c.10, D-GX.85, D-TR-1")
+        self.write("editors/runnables.scm", "; D-C227")
+        self.write("benchmarks/run.json", '{"method":"D-P2.34"}')
+        self.check(*(f"unresolved decision {name}" for name in
+                     ("D-CI1-1", "D-R5c.10", "D-GX.85", "D-TR-1", "D-C227", "D-P2.34")))
+
+    def test_project_range(self):
+        records = "".join(ROW.replace("D1088", name) + NOTE for name in ("D-C352", "D-C354"))
+        self.write("docs/ledger.md", records)
+        self.write("src/main.cpp", "// D-C352..D-C354")
+        self.check("unresolved decision D-C353")
+
+    def test_map_entry_and_method_records(self):
+        row = ROW.replace("D1088", "D-C293")
+        entries = row.replace("async.md", "r5-alloc-collections.md") + " (entries)" + NOTE
+        self.write("docs/ledger.md", ROW + NOTE + entries)
+        self.check("needs both entries and methods")
+        methods = row.replace("async.md", "collections-r5c.md") + " (methods)" + NOTE
+        self.write("docs/ledger.md", ROW + NOTE + entries + methods)
+        self.check()
+
     def test_reused_numbers_have_distinct_topics(self):
         row = ROW.replace("D1088", "D700")
         layout = row.replace("async.md", "layout-control.md") + " (layout)" + NOTE
