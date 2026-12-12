@@ -5399,6 +5399,21 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             self.assertEqual(self.recheck(client,main,text,version+1),[])
         self.assertEqual(client.stop(),0)
 
+    def test_closure_bound_result_recheck(self):
+        text=('module main;\nfn use<F:Fn(&i32):&i32>(f:&F,a:&i32):&i32 from a '
+              '{let v=2;return f(a);}\nfn main(){}\n')
+        main=self.write('bound-result/main.cx',text)
+        client=self.client()
+        client.open(main,text,1)
+        self.assertEqual(errors(client.diagnostics(main)),[])
+        changed=text.replace('f(a)','f(&v)')
+        d,=self.recheck(client,main,changed,2)
+        self.assertEqual(d['code'],'E0204')
+        self.assertIn("input 'a'",d['message'])
+        self.assertEqual(d['range']['start'],position(changed,changed.index('return'),False))
+        self.assertEqual(self.recheck(client,main,text,3),[])
+        self.assertEqual(client.stop(),0)
+
     def test_structured_generator_frame(self):
         text=('module main; import std::iter; gen fn f():i32{let n=2;let r=&n;'
               'yield 1;let q=*r;yield q;} fn main(){}')

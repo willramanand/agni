@@ -4156,10 +4156,17 @@ bool holds_view(const Program& program, const Type& t, const GenericParam& gener
 // SA.12 (D-C314): the store plan of `f`, from its declared signature only (no names): per
 // `&mut` parameter whose referent is (exact) or mentions a ref type parameter `T`, the other
 // parameters that may deliver a `T`.
-StorePlan store_plan(const Program& program, const Function& f) {
+StorePlan store_plan(const Program& program, const Function& f, const Type* bound = nullptr) {
+    // A Fn bound uses the enclosing function's generic parameters. Its own parameters
+    // occupy slots 1..n at the call, just like a direct call of a capturing closure.
+    const size_t begin = bound ? 1 : 0;
+    const size_t end = bound ? bound->params->size() + 1 : f.parameters.size();
+    const auto parameter = [&](size_t i) -> const Type& {
+        return bound ? (*bound->params)[i - 1] : f.parameters[i].type;
+    };
     std::vector<StoreInto> plan;
-    for (size_t d = 0; d < f.parameters.size(); ++d) {
-        const auto& type = f.parameters[d].type;
+    for (size_t d = begin; d < end; ++d) {
+        const auto& type = parameter(d);
         if (type.form != Type::MutableReference) {
             continue;
         }
@@ -4187,8 +4194,8 @@ StorePlan store_plan(const Program& program, const Function& f) {
             }
             StoreInto entry{{}, d, exact};
             entry.whole = container;
-            for (size_t s = 0; s < f.parameters.size(); ++s) {
-                const auto& source = f.parameters[s].type;
+            for (size_t s = begin; s < end; ++s) {
+                const auto& source = parameter(s);
                 if (s == d || !may_deliver(source, f, generic.name)) {
                     continue;
                 }
@@ -13912,6 +13919,51 @@ class Checker {
         return Type::function_pointer(std::move(params), returned, f.c_abi != Function::CAbi::None,
                                       f.c_variadic, f.abi);
     }
+    // A Fn-family bound erases the closure's 'from' clause. The generic body must
+    // hold every possible input until the result dies. Slot zero is the callee,
+    // including when an instance will call through a borrowed closure.
+    void check_closure_bound_call(E& e, const Type& sig) {
+        for (size_t i = 0; i < sig.params->size(); ++i) {
+            expression(e->args[i + 1], (*sig.params)[i]);
+        }
+        e->type = *sig.element;
+        e->link_name = std::string(closure_bound_call);
+        e->dyn_slot = Expr::fn_pointer_slot;
+        // Even a void call can store one input into another. Do not infer
+        // store_result here: a concrete closure could return a reference into
+        // the destination itself, not just the loans carried by its value.
+        e->store_into = store_plan(program, *current_function, &sig);
+        if (!e->type.contains_borrow()) {
+            return;
+        }
+        bool exclusive = false;
+        std::vector<size_t> more;
+        for (size_t i = 0; i < sig.params->size(); ++i) {
+            if ((*sig.params)[i].contains_borrow()) {
+                exclusive = exclusive || (*sig.params)[i].contains_mutable_borrow();
+                if (e->borrow_source) {
+                    more.push_back(i + 1);
+                } else {
+                    e->borrow_source = i + 1;
+                }
+            }
+        }
+        if (!more.empty()) {
+            e->borrow_sources_more = std::make_shared<const std::vector<size_t>>(std::move(more));
+        }
+        if (!e->borrow_source && !static_text_result(e->type)) {
+            diagnostic_rules::fail(
+                s, diagnostic_rules::borrow_missing_input, e->span,
+                "a returned borrow requires a borrowed input", "call",
+                "Return an owned value or borrow from an input that lives long enough.");
+        }
+        if (e->type.contains_mutable_borrow() && !exclusive) {
+            diagnostic_rules::fail(
+                s, diagnostic_rules::borrow_exclusive_input, e->span,
+                "a mutable returned borrow requires an exclusive input", "call",
+                "Return a shared view for read-only access or borrow from an exclusive input.");
+        }
+    }
     // R4d d2: `f(x)` through a local fn pointer, `(e)(x)` / `a[i](x)` (parser: text "", args[0]
     // = the callee). False for every other call. `callee_checked`: args[0] is checked already
     // (CI.3: the Member a `v.f(x)` call through a fn-pointer field made).
@@ -14018,12 +14070,7 @@ class Checker {
                 e->args[0] = std::move(borrow);
                 expression(e->args[0]);
             }
-            for (size_t i = 0; i < sig.params->size(); ++i) {
-                expression(e->args[i + 1], (*sig.params)[i]);
-            }
-            e->type = *sig.element;
-            e->link_name = std::string(closure_bound_call);
-            e->dyn_slot = Expr::fn_pointer_slot;
+            check_closure_bound_call(e, sig);
             return true;
         }
         // R4d d3: calling a closure value calls its fn with `&v` (Fn) / `&mut v` (FnMut).
@@ -14098,12 +14145,7 @@ class Checker {
                            std::to_string(e->args.size() - 1),
                        e->span);
             }
-            for (size_t i = 0; i < sig.params->size(); ++i) {
-                expression(e->args[i + 1], (*sig.params)[i]);
-            }
-            e->type = *sig.element;
-            e->link_name = std::string(closure_bound_call);
-            e->dyn_slot = Expr::fn_pointer_slot;
+            check_closure_bound_call(e, sig);
             return true;
         }
         // R4d d4 slice 3 (D753): `f(a)` on `f: own Fn(..)` / `own FnMut(..)` calls through a

@@ -7693,7 +7693,21 @@ class BorrowChecker {
                     returned_input_refs.merge(result_stored);
                 }
                 returned_input_refs.merge(more_input_refs);
+                // Fn(T, .., T): T can consume whole opaque values (e.g. an
+                // iterator reduction). A non-Copy ref parameter has one loan
+                // position. Keep every moved loan there, including its split
+                // origin, without nesting another reborrow on each iteration.
+                const bool moved_inputs =
+                    e.link_name == closure_bound_call && e.type.borrow_parameter() &&
+                    !e.type.copyable() &&
+                    std::all_of(e.args.begin() + 1, e.args.end(), [&](const auto& arg) {
+                        return arg->kind == Expr::Move && arg->type == e.type;
+                    });
                 for (const auto& reference : returned_input_refs) {
+                    if (moved_inputs) {
+                        result.references.add(reference);
+                        continue;
+                    }
                     // Copy the loan before borrow() can grow and reallocate the loan table.
                     const auto loan = loans.at(static_cast<size_t>(reference.loan));
                     Access place{referent_path(loan, reference.loan), reference.permits,

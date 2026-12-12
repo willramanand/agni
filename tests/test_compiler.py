@@ -10144,6 +10144,89 @@ fn main(): i32 {
                     self.reject(text, "E0204", env=env)
                     self.accept(text.replace("from x ", "from x,y "), env=env)
 
+    def test_closure_bound_result_lifetime(self):
+        # The callee in slot zero can be owned, borrowed or consumed. Each
+        # form must retain the argument until the result's last use.
+        for bound, param, argument in (
+                ("Fn", "f:F", "g"), ("Fn", "f:&F", "&g"), ("FnOnce", "f:F", "move g"),
+                ("FnMut", "var f:F", "move g"), ("FnMut", "f:&mut F", "&mut g")):
+            with self.subTest(bound=bound, param=param):
+                body = "k+=1;" if bound == "FnMut" else "discard k;"
+                text = ("module main; fn use<F:" + bound + "(&i32):&i32>(" + param + ")"
+                        "{var v=2;let r=f(&v);discard *r;v=3;} fn main(){var k=1;"
+                        "var g=fn(x:&i32):&i32{" + body + "return x;};use(" + argument + ");}")
+                self.accept(text)
+                self.reject(text.replace("discard *r;v=3;", "v=3;discard *r;"), "E0202")
+        for closure in ("fn(x:&i32):&i32{discard k;return x;}",
+                        "fn(x:&i32)=>if k==1{x}else{x}"):
+            text = ("module main; fn use<F:Fn(&i32):&i32>(f:F,a:&i32):&i32 from a "
+                    "{let v=2;return f(a);} fn main(){let k=4;let a=1;discard *use(" + closure + ",&a);}")
+            for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
+                self.accept(text, env=env)
+                self.reject(text.replace("f(a)", "f(&v)"), "E0204", env=env)
+        self._reject_one_at("module main; fn use<F:Fn(&mut i32):&mut i32>(f:F){var v=2;"
+                            "let r=f(&mut v);v=3;discard *r;} fn main(){}",
+                            "E0202", "v=3;", "exclusive")
+        self._reject_one_at("module main; fn use<F:Fn(&i32):&mut i32>(f:F,x:&i32){discard *f(x);} "
+                            "fn main(){}", "E0204", "f(x)", "exclusive input")
+
+    def test_closure_bound_result_sources(self):
+        # The bound erases 'from y'. Both inputs must remain live at this call.
+        text = ("module main; fn use<F:Fn(&i32,&i32):&i32>(f:F){var a=1;var b=2;var c=3;"
+                "let r=f(&a,&b);c=4;discard *r;} fn main(){let k=4;"
+                "use(fn(x:&i32,y:&i32):&i32 from y {discard k;return y;});}")
+        self.accept(text)
+        for name in ("a", "b"):
+            self.reject(text.replace("c=4", name + "=4"), "E0202")
+        static = ("module main; import std::string::StringView; "
+                  "fn use<F:Fn():StringView>(f:F):StringView from f{return f();} "
+                  'fn main(){let k=4;discard use(fn():StringView{discard k;return "abc";});}')
+        self.accept(static)
+        zero = ("module main; fn use<F:Fn():&i32>(f:F):&i32{return f();} "
+                "fn main(){let k=4;discard *use(fn()=>&k);}")
+        self.assertIn("static", self.reject(zero, "E0204")["diagnostics"][0]["message"])
+        for kind in ("fn", "&Fn", "own Fn"):
+            self.reject("module main; fn use(f:" + kind + "(&i32):&i32){} fn main(){}",
+                        "E0901", "unsupported")
+
+    def test_closure_bound_result_stores(self):
+        for p in ("F", "&F"):
+            text = ("module main; fn outer<ref T:Copy,F:Fn(&mut T,T)>(f:" + p +
+                    ",x:T,y:T):T from x {var t=x;f(&mut t,y);return t;} fn main(){}")
+            self._reject_one_at(text, "E0204", "return t;", "input 'x'")
+            self.accept(text.replace("from x ", "from x,y "))
+        # A result may borrow the destination itself. Returning it would
+        # let a reference to t.a escape even under 'from x,y'.
+        text = ("module main; ref struct P{a:i32;b:&i32;}"
+                "fn use<ref T:Copy,F:Fn(&mut T,T):T>(f:F,x:T,y:T):T from x,y "
+                "{var t=x;discard f(&mut t,y);return t;}"
+                "fn main(){let k=4;let v=1;let p=P{a:1,b:&v};"
+                "let g=fn(d:&mut P,w:P):P from d {discard k;return P{a:2,b:&d.a};};"
+                "let r=use(g,p,p);discard *r.b;}")
+        self.accept(text)
+        self.reject(text.replace("discard f(&mut t,y);return t;", "return f(&mut t,y);"), "E0204")
+
+    def test_closure_bound_moved_results(self):
+        # Repeated whole-value moves keep the item's original loans.
+        reduction = ("module main; import std::iter;import std::slice;"
+                     "fn main(){let k=4;var xs:i32[2]=[1,2];let r=iter::reduce(xs[..].iter(),"
+                     "fn(x:&i32,y:&i32):&i32 from x,y {if(k==1){return x;}return y;});"
+                     "if let v=r{discard *v;}}")
+        head = ("module main; fn use<ref T,F:Fn(T,T):T>(f:F,x:T,y:T,k:bool):T from x,y "
+                "{var acc=move x;while(k){let r=f(move acc,move y);acc=move r;break;}"
+                "return move acc;} fn main(){let k=4;var a=1;"
+                "let g=fn(x:&mut i32,y:&mut i32):&mut i32 from x,y {if(k==1){return x;}return y;};")
+        text = head + "var b=2;let r=use(g,&mut a,&mut b,true);*r=5;}"
+        escape = head + "var r=&mut a;{var b=2;let t=use(g,move r,&mut b,true);r=move t;}*r=5;}"
+        for env in (None, dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1")):
+            self.accept(reduction, env=env)
+            self.reject(reduction.replace("if let", "xs[0]=3;if let"), "E0202", env=env)
+            self.accept(text, env=env)
+            for source, write in (("x", "a=3;"), ("y", "b=4;")):
+                self.reject(text.replace("from x,y", "from " + source, 1), "E0204", env=env)
+                self.reject(text.replace("*r=5;", write + "*r=5;"), "E0202", env=env)
+            self.reject(escape, "E0204", env=env)
+
     def test_closure_borrowed_bound_diagnostic_sites(self):
         for param, declaration, arg in (
                 ("&F", "", "&fn(x: u8) => 42"),
