@@ -3,7 +3,7 @@
 The [original audit](lang-review/07-concept-inventory-docs-diagnostics.md)
 scored 16 programs at `16a3fbaf5`. This replay uses the same
 [sources](../../tests/fixtures/diagnostics_a7) as the baseline at `75b0215f4`.
-The current replay also checks the structured diagnostics for p04 and p08–p11.
+The current replay also checks structured diagnostics for p04, p08–p11 and p14.
 All 16 still fail. Both commands produce the same 17 errors. The second
 program has two independent failures. Cases p15 and p16 belong to the
 feature inventory.
@@ -21,8 +21,8 @@ The [L3.3 criteria](structured-diagnostics.md) require eight points per
 diagnostic, an accurate kind and a nonempty fix for a mechanical repair.
 The table records the kind observed in JSON 1.2. A dash means the entire
 group of structured fields is absent. The [expectations](../../tests/fixtures/diagnostics_a7/expected.json)
-specify the required kind even for those rows. None of the 17 errors
-had an edit. Ten met the criteria.
+specify the required kind even for those rows. Only p14 has an edit.
+Eleven of the 17 diagnostics meet the criteria.
 
 | Case | Code | A | W | R | O | F | Total | Kind | Evidence and remaining work |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ had an edit. Ten met the criteria.
 | p11 | E0302 | 2 | 2 | 2 | 2 | 1 | 9 | proven | Links the call failing with `ParseError` to the enclosing `IoError` contract. Suggests handling locally or reviewing a wrapping variant. |
 | p12 | E0901 | 2 | 2 | 1 | 0 | 0 | 5 | — | Identifies unsupported `tasks` without suggesting an alternative. |
 | p13 | E0902 | 2 | 1 | 1 | 0 | 1 | 5 | — | States the top-level restriction. Missing explanation of the analysis limit and the borrow site. |
-| p14 | E0100 | 2 | 2 | 1 | 0 | 2 | 7 | — | Gives the correct `ArrayList` import in prose. Missing origin and edit. |
+| p14 | E0100 | 2 | 2 | 2 | 1 | 2 | 9 | proven | Names the missing type and its module scope. The import passes a fresh check. The scope location cannot identify the intended declaration. |
 | p17 | E0212 | 1 | 1 | 1 | 0 | 1 | 4 | — | Points to the whole function. `from NAME` omits the two possible sources. |
 | p18 | E0901 | 2 | 2 | 1 | 0 | 1 | 6 | — | Suggests exporting items. The qualified use also needs to change. |
 
@@ -48,8 +48,10 @@ had an edit. Ten met the criteria.
 
 Only p14 has a single mechanical change in this review. The compiler
 names the missing import, and inserting it leaves the rest of the program
-intact. When a fix is available, the replay checks its source hash and
-insertion, applies it to a private copy and checks the result. The other
+intact. Other projects may define their own `ArrayList`, so the edit
+requires review and the editor keeps workspace alternatives. The replay
+checks the applicability, source hash and insertion, applies it to a
+private copy and checks the result. The other
 cases require choices about ownership, control flow, contracts or
 unsupported behavior. A higher score for useful advice does not grant
 permission to apply an edit.

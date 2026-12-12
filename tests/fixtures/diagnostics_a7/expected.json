@@ -63,7 +63,9 @@
   }],
   "p14": [{
     "code": "E0100", "kind": "proven", "line": 4, "terms": ["ArrayList", "std::collection::ArrayList"],
-    "mechanical": true
+    "rule": "resolution.unknown-type", "operation": "resolve-type", "place": "ArrayList",
+    "origin": [["scope", "p14_missing_import_generic.cx", 1, "probe::missing_import"]],
+    "mechanical": true, "applicability": "requires_review"
   }],
   "p17": [{
     "code": "E0212", "kind": "proven", "line": 3, "terms": ["borrow", "from"]

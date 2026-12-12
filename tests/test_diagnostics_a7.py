@@ -62,6 +62,9 @@ def verify(d, expected, source):
     # Only the reviewed p14 import has an edit validator. Reject other edits
     # before counting their text as evidence for the explanation.
     assert not d["fixes"] or expected.get("mechanical") is True, d
+    if "applicability" in expected:
+        fix, = d["fixes"]
+        assert fix["applicability"] == expected["applicability"], fix
     assert location(d["primary_span"], source.parent)[:2] == (source.name, expected["line"]), d
     facts = " ".join([d["message"], *d["notes"], *(r["message"] for r in d["related"]),
                       *(e["replacement"] for f in d["fixes"] for e in f["edits"])])
@@ -97,6 +100,7 @@ def verify_import(compiler, source, cache, fixes):
             assert Path(edit["file"]).resolve() == source, edit
             assert edit["original_sha256"] == hashlib.sha256(original).hexdigest(), edit
             start = edit["start_byte"]
+            assert start == original.index(b";") + 1, edit
             assert start == edit["end_byte"] and 0 <= start <= len(original), edit
             assert edit["replacement"].strip() == "import std::collection::ArrayList;", edit
             source.write_bytes(original[:start] + edit["replacement"].encode() + original[start:])
