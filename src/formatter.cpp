@@ -381,6 +381,10 @@ class Formatter {
         }
         return false;
     }
+    static bool logical_context(Role context) {
+        return context == SyntaxLayout::None || context == SyntaxLayout::Block ||
+               context == SyntaxLayout::IfArm || context == SyntaxLayout::Control;
+    }
     size_t inline_tail_width(size_t end, size_t limit_end, bool parent_multi,
                              Role parent_context) const {
         size_t tail = 0;
@@ -412,7 +416,9 @@ class Formatter {
             }
             tail += columns(item.text);
             prev = &item;
-            if (item.text == ";" || item.statement_end) {
+            if (item.text == ";" || item.statement_end ||
+                (options.wrapping == FormatOptions::Width && logical_context(parent_context) &&
+                 (item.text == "&&" || item.text == "||"))) {
                 saw_comma_or_stop = true;
                 break;
             }
@@ -449,9 +455,7 @@ class Formatter {
                 break;
             }
             if (item.text == "&&" || item.text == "||" || item.text == ";") {
-                if (item.text == ";") {
-                    ++len;
-                }
+                len += item.text == ";" ? 1 : (1 + columns(item.text));
                 break;
             }
             if (parent_multi && item.text == ",") {
@@ -682,9 +686,7 @@ class Formatter {
             }
             out.write(item.text);
             suffix(i, multi);
-            if (options.wrapping == FormatOptions::Width &&
-                (context == SyntaxLayout::None || context == SyntaxLayout::Block ||
-                 context == SyntaxLayout::IfArm || context == SyntaxLayout::Control) &&
+            if (options.wrapping == FormatOptions::Width && logical_context(context) &&
                 (item.text == "&&" || item.text == "||") &&
                 !out.fits(1 + logical_clause_width(i, end, multi))) {
                 if (!expr_cont) {

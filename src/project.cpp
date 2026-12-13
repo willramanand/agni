@@ -3247,7 +3247,7 @@ bool valid_alias(const std::string& value) {
         "module",   "import", "as",        "fn",   "struct", "enum",  "let",
         "var",      "return", "if",        "else", "while",  "for",   "break",
         "continue", "move",   "own",       "new",  "drop",   "defer", "discard",
-        "try",      "fails",  "match",     "pub",  "public", "true",  "false",
+        "try",      "fails",  "match",     "pub",  "true",     "false",
         "null",     "unsafe", "interface", "impl", "const",  "std"};
     return !reserved.contains(value) && std::all_of(value.begin(), value.end(), [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
