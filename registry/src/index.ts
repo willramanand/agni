@@ -9,6 +9,7 @@ import {
   handleRevokeToken,
   handleWhoami,
 } from "./auth.js";
+import { handleConfigJson } from "./index_gen.js";
 import {
   handleAddOwner,
   handleListOwners,
@@ -39,7 +40,10 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return handleWebHome(request, env);
   }
   if (method === "GET" && (path === "/logo.png" || path === "/favicon.ico")) {
-    return handleLogoPng();
+    return handleLogoPng(env);
+  }
+  if (method === "GET" && path === "/config.json") {
+    return handleConfigJson(env);
   }
   if (method === "GET" && path === "/app.js") {
     return handleAppJs();

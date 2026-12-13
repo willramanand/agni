@@ -351,7 +351,7 @@ export async function handleGitHubStart(request: Request, env: Env): Promise<Res
 
   const url = new URL(request.url);
   const challenge = url.searchParams.get("code_challenge") ?? "";
-  const portStr = url.searchParams.get("loopback_port");
+  const portStr = url.searchParams.get("loopback_port") ?? url.searchParams.get("port");
   let loopbackPort: number | null = null;
   if (portStr !== null) {
     const p = Number(portStr);
@@ -364,7 +364,16 @@ export async function handleGitHubStart(request: Request, env: Env): Promise<Res
     loopbackPort = p;
   }
 
-  const state = base64UrlNoPad(randomBytes(32));
+  const requestedState = url.searchParams.get("state");
+  let state: string;
+  if (requestedState !== null) {
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(requestedState)) {
+      throw new HttpError(400, "invalid_request", "state must be 16..128 URL-safe characters");
+    }
+    state = requestedState;
+  } else {
+    state = base64UrlNoPad(randomBytes(32));
+  }
   const stateHash = sha256TextHex(state);
   const exp = Math.floor(Date.now() / 1000) + 600;
   await env.DB.prepare(
@@ -608,6 +617,7 @@ export async function handleDeviceStart(request: Request, env: Env): Promise<Res
     .run();
 
   return jsonResponse({
+    device_code: flowToken,
     flow_token: flowToken,
     user_code: ghJson.user_code,
     verification_uri: ghJson.verification_uri,
@@ -623,12 +633,18 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
   const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
   await enforceRateLimit(env.DB, `auth:device-poll:${ipHash}`, 600, 20);
 
-  const body = await parseJsonBodyBounded<{ flow_token?: unknown }>(request);
-  if (typeof body.flow_token !== "string" || body.flow_token.length < 16) {
-    throw new HttpError(400, "invalid_request", "Missing flow_token");
+  const body = await parseJsonBodyBounded<{ device_code?: unknown; flow_token?: unknown; token_name?: unknown }>(request);
+  const flowToken =
+    typeof body.device_code === "string"
+      ? body.device_code
+      : typeof body.flow_token === "string"
+        ? body.flow_token
+        : null;
+  if (!flowToken || flowToken.length < 16) {
+    throw new HttpError(400, "invalid_request", "Missing device_code or flow_token");
   }
   const nowSec = Math.floor(Date.now() / 1000);
-  const flowHash = sha256TextHex(body.flow_token);
+  const flowHash = sha256TextHex(flowToken);
   const row = await env.DB.prepare(
     `SELECT github_device_code, token_name, scopes
      FROM device_flows
@@ -680,7 +696,11 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
   const ghUser = await fetchGitHubUser(ghJson.access_token);
   const user = await upsertGitHubUser(env, ghUser);
   const scopes = [...parseScopesCsv(row.scopes)];
-  const minted = await mintApiToken(env, user.id, row.token_name, scopes, 90, ipHash);
+  const tokenName =
+    typeof body.token_name === "string" && body.token_name.trim().length > 0
+      ? body.token_name.trim().slice(0, 64)
+      : row.token_name;
+  const minted = await mintApiToken(env, user.id, tokenName, scopes, 90, ipHash);
 
   return jsonResponse({
     status: "complete",

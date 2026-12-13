@@ -1,4 +1,3 @@
-import { CLYNX_LOGO_BASE64 } from "./logo_asset.js";
 import type { PackageDetail, PackageSummary } from "./publish.js";
 import { queryPackageDetail, queryPackages } from "./publish.js";
 import type { Env } from "./types.js";
@@ -7,27 +6,31 @@ import { escapeHtml, htmlResponse, HttpError } from "./types.js";
 const WEB_CSP =
   "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'";
 
-let cachedLogoBytes: Uint8Array | null = null;
+const FALLBACK_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <polygon points="32,4 56,18 56,46 32,60 8,46 8,18" fill="#06111c" stroke="#00d9ff" stroke-width="3.5" stroke-linejoin="round"/>
+  <g stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="20" y="26" width="14" height="10" rx="5" transform="rotate(-35 27 31)"/>
+    <rect x="30" y="28" width="14" height="10" rx="5" transform="rotate(-35 37 33)" stroke="#00d9ff"/>
+  </g>
+</svg>`;
 
-function getLogoBytes(): Uint8Array {
-  if (cachedLogoBytes !== null) {
-    return cachedLogoBytes;
+/** Serves the R2-hosted Clynx logo PNG when uploaded, falling back to a compact inline SVG badge. */
+export async function handleLogoPng(env: Env): Promise<Response> {
+  const obj = await env.STATIC_BUCKET.get("assets/clynx-logo.png");
+  if (obj !== null) {
+    return new Response(obj.body, {
+      status: 200,
+      headers: {
+        "content-type": obj.httpMetadata?.contentType ?? "image/png",
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
+      },
+    });
   }
-  const bin = atob(CLYNX_LOGO_BASE64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  cachedLogoBytes = out;
-  return out;
-}
-
-export function handleLogoPng(): Response {
-  const bytes = getLogoBytes();
-  return new Response(bytes as unknown as BodyInit, {
+  return new Response(FALLBACK_LOGO_SVG, {
     status: 200,
     headers: {
-      "content-type": "image/png",
+      "content-type": "image/svg+xml; charset=utf-8",
       "cache-control": "public, max-age=86400",
       "x-content-type-options": "nosniff",
     },

@@ -136,6 +136,7 @@ export function normalizeAndValidateArchivePath(rawPath: string, isDir: boolean)
 
 export interface ValidatedDep {
   name: string;
+  package?: string;
   req: string;
   registry?: string;
   features: string[];
@@ -262,7 +263,8 @@ export function validateManifest(
         throw new HttpError(400, "invalid_manifest", `Dependency '${depAlias}'.default_features must be bool`);
       }
       deps.push({
-        name: targetPkg,
+        name: depAlias,
+        ...(targetPkg !== depAlias ? { package: targetPkg } : {}),
         req: ver,
         ...(reg !== undefined ? { registry: reg } : {}),
         features: depFeatures,

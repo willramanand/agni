@@ -78,14 +78,10 @@ async function purgeEdgeUrl(env: Env, url: string): Promise<void> {
   }
 }
 
-export async function ensureConfigJson(env: Env): Promise<void> {
-  const existing = await env.STATIC_BUCKET.head("config.json");
-  if (existing !== null) {
-    return;
-  }
+function buildConfigPayload(env: Env): string {
   const staticBase = env.STATIC_BASE_URL.replace(/\/+$/, "");
   const apiBase = env.API_BASE_URL.replace(/\/+$/, "");
-  const payload = JSON.stringify(
+  return JSON.stringify(
     {
       dl: `${staticBase}/archives`,
       api: `${apiBase}/api/v1`,
@@ -94,6 +90,31 @@ export async function ensureConfigJson(env: Env): Promise<void> {
     null,
     2,
   );
+}
+
+/** Serves registry discovery metadata (`dl`, `api`, `index`) from R2 or computed env defaults. */
+export async function handleConfigJson(env: Env): Promise<Response> {
+  const cached = await env.STATIC_BUCKET.get("config.json");
+  const body = cached !== null ? await cached.text() : buildConfigPayload(env);
+  if (cached === null) {
+    await ensureConfigJson(env);
+  }
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "public, max-age=300",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+export async function ensureConfigJson(env: Env): Promise<void> {
+  const existing = await env.STATIC_BUCKET.head("config.json");
+  if (existing !== null) {
+    return;
+  }
+  const payload = buildConfigPayload(env);
   try {
     const putRes = await env.STATIC_BUCKET.put("config.json", payload, {
       httpMetadata: {

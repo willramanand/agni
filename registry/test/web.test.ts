@@ -1,4 +1,4 @@
-import { SELF } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildPackageTarGz, seedUserAndToken, setupCleanDbAndStorage } from "./helpers.js";
 
@@ -7,14 +7,29 @@ describe("registry web UI and static assets", () => {
     await setupCleanDbAndStorage();
   });
 
-  it("serves embedded Clynx PNG logo at /logo.png and /favicon.ico", async () => {
+  it("serves compact inline SVG fallback when R2 logo asset is absent, and R2 PNG when present", async () => {
+    for (const path of ["/logo.png", "/favicon.ico"]) {
+      const fallback = await SELF.fetch(`https://pkg.willram.dev${path}`);
+      expect(fallback.status).toBe(200);
+      expect(fallback.headers.get("content-type")).toBe("image/svg+xml; charset=utf-8");
+      expect(fallback.headers.get("cache-control")).toBe("public, max-age=86400");
+      const svg = await fallback.text();
+      expect(svg).toContain("<svg");
+      expect(svg).toContain("<polygon");
+    }
+
+    const pngSample = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    await env.STATIC_BUCKET.put("assets/clynx-logo.png", pngSample, {
+      httpMetadata: { contentType: "image/png" },
+    });
+
     for (const path of ["/logo.png", "/favicon.ico"]) {
       const resp = await SELF.fetch(`https://pkg.willram.dev${path}`);
       expect(resp.status).toBe(200);
       expect(resp.headers.get("content-type")).toBe("image/png");
+      expect(resp.headers.get("cache-control")).toBe("public, max-age=86400");
       const bytes = new Uint8Array(await resp.arrayBuffer());
-      expect(bytes.byteLength).toBe(147973);
-      expect(Array.from(bytes.subarray(0, 8))).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      expect(Array.from(bytes)).toEqual(Array.from(pngSample));
     }
 
     const appJs = await SELF.fetch("https://pkg.willram.dev/app.js");
