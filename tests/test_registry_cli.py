@@ -761,6 +761,7 @@ class RegistryCliTests(unittest.TestCase):
         index_name: str,
         version: str,
         tar_gz_bytes: bytes,
+        tree_blake3: str = "0" * 64,
     ) -> str:
         cksum = hashlib.sha256(tar_gz_bytes).hexdigest()
         with self.state.lock:
@@ -770,6 +771,7 @@ class RegistryCliTests(unittest.TestCase):
                 "vers": version,
                 "deps": [],
                 "cksum": cksum,
+                "tree_blake3": tree_blake3,
                 "features": {"default": []},
                 "yanked": False,
             }
@@ -892,11 +894,17 @@ class RegistryCliTests(unittest.TestCase):
         self.assertEqual(pin_rows[0]["version"], "0.1.0")
 
         # 4. Spoofed manifest identity + trailing gzip bytes + truncated tar + forbidden char all fail PKG0007
+        spoof_src = self._make_pkg("spoofed_src", "spoofed_other", "0.1.0", "module spoofed_other;\n")
+        spoof_dry = self._run(
+            ["publish", "--dry-run", "--offline", "--manifest-path", str(spoof_src / "clynx.toml"), "--format", "json"]
+        )
+        self.assertEqual(spoof_dry.returncode, 0, spoof_dry.stdout + spoof_dry.stderr)
+        spoof_tree = json.loads(spoof_dry.stdout)["publish"]["tree_blake3"]
         evil_gz = self._build_tar_gz({
-            "clynx.toml": b'[package]\nname = "spoofed_other"\nversion = "0.1.0"\n',
-            "src/lib.cx": b"module spoofed_other;\n",
+            "clynx.toml": (spoof_src / "clynx.toml").read_bytes(),
+            "src/lib.cx": (spoof_src / "src" / "lib.cx").read_bytes(),
         })
-        self._publish_raw_mock_pkg("evilpkg", "0.1.0", evil_gz)
+        self._publish_raw_mock_pkg("evilpkg", "0.1.0", evil_gz, tree_blake3=spoof_tree)
 
         trail_gz = self._build_tar_gz({
             "clynx.toml": b'[package]\nname = "trailpkg"\nversion = "0.1.0"\n',
@@ -916,7 +924,13 @@ class RegistryCliTests(unittest.TestCase):
         })
         self._publish_raw_mock_pkg("badcharpkg", "0.1.0", badchar_gz)
 
-        for idx_pkg in ("evilpkg", "trailpkg", "noeofpkg", "badcharpkg"):
+        expected_errors = (
+            ("evilpkg", "manifest identity mismatch"),
+            ("trailpkg", "trailing bytes after gzip trailer"),
+            ("noeofpkg", "missing EOF marker"),
+            ("badcharpkg", "forbidden character"),
+        )
+        for idx_pkg, needle in expected_errors:
             bad_consumer = self.tmp / f"bad_{idx_pkg}"
             (bad_consumer / "src").mkdir(parents=True)
             (bad_consumer / "clynx.toml").write_text(
@@ -926,7 +940,9 @@ class RegistryCliTests(unittest.TestCase):
             (bad_consumer / "src" / "main.cx").write_text("module main;\nfn main() {}\n", encoding="utf-8")
             r = self._run(["fetch", "--manifest-path", str(bad_consumer / "clynx.toml"), "--format", "json"])
             self.assertNotEqual(r.returncode, 0, idx_pkg)
-            self.assertEqual(json.loads(r.stdout)["diagnostics"][0]["code"], "PKG0007", idx_pkg + ": " + r.stdout + r.stderr)
+            diag = json.loads(r.stdout)["diagnostics"][0]
+            self.assertEqual(diag["code"], "PKG0007", idx_pkg + ": " + r.stdout + r.stderr)
+            self.assertIn(needle, diag["message"], idx_pkg + ": " + r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

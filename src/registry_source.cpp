@@ -279,7 +279,9 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
                 }
                 written += static_cast<size_t>(n);
             }
-            if (!FlushFileBuffers(h) || !CloseHandle(h)) {
+            const bool flushed = FlushFileBuffers(h) != FALSE;
+            const bool closed = CloseHandle(h) != FALSE;
+            if (!flushed || !closed) {
                 fs::remove(tmp, ec);
                 fail("PKG0003", "cannot flush credentials file " + tmp.string());
             }
