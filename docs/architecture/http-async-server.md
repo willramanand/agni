@@ -9,7 +9,7 @@ Owner: G5.1 (`clynx-packages/ROADMAP.md` "G5 — std: async serving", G3.5, G3.6
 1. **One server implementation, async-native.** `std::http::server` replaces the existing sync/hybrid transport (`ConnWorkerQueue`, `ConnWorkerPoolShared`, `SpareQueue`, `MonitorPark`, `RawReadAdapter` / `RawWriteAdapter`, `H2DuplexChannel` + `H2_MAX_WS_WORKERS` thread pool, and synchronous `TcpStream` accept/upgrade loops) in place. No parallel "async server" alongside a legacy sync server.
 2. **Client pair over one core.** Keep **both** the blocking `std::http::client::Client` (scripts, CLIs, synchronous tools) **and** a new `std::http::client::AsyncClient` (servers, async applications). Server transports, `Client`, and `AsyncClient` share one sans-IO protocol core (`std::http::core::{h1, h2, ws}` + `http3` core).
 3. **Per-core shards, `!Transfer` / `!Share` futures.** Every transport (HTTP/1.1 plain + TLS, HTTP/2 over TLS ALPN + h2c, HTTP/3 over QUIC, and WebSocket RFC 6455 + RFC 8441) executes on per-core shard event loops: one `std::task::local::LocalExecutor` paired with one `std::task::reactor::OsReactor` per shard. Handler, middleware, body-stream, and WebSocket futures never require `Transfer` or `Share`.
-4. **One handler contract.** `AsyncHandler` (async method returning `Response`) is the sole transport contract; plain synchronous functions `fn(&mut Exchange): Response` adapt into a zero-overhead `task::Ready<Response>`.
+4. **One zero-ceremony handler contract.** `AsyncHandler` (`async fn handle(self: &Self, ex: &mut Exchange): Response`) is the sole transport contract; plain synchronous functions `fn(&mut Exchange): Response` adapt directly via `SyncHandler` whose zero-await `async fn handle` finishes in one ready poll. Calling `Server.new(...)` or `Server.async_handler(...)` stays single-line for both sync and async handlers.
 5. **Cancel safety + per-request security (G3.5, G3.6).** Cancelling an async read leaves the socket and TLS write half intact so upgraded WebSockets deterministically flush `Close(1001)` on shutdown; `std::http::message::Request` carries validated per-request `scheme` / `is_secure`.
 
 ## 2. Why replace the current hybrid design
@@ -42,11 +42,11 @@ Audit of `stdlib/std/http/` and `packages/weft` at `a1039fa80` shows four struct
                  │ │  - 4-ary timer heap │ │   │                         │
                  │ └─────────┬───────────┘ │   └─────────────────────────┘
                  │           │ wakes       │
-                 │ ┌─────────▼───────────┐ │
-                 │ │ LocalExecutor       │ │    Slow-runner watchdog:
-                 │ │  - MPSC ready queue │ │    If `poll` blocks > threshold,
-                 │ │  - `running` guard  │ │───▶ move entire ShardCore to spare
-                 │ │  - Task/Op slab     │ │    thread + spawn fresh Shard N
+                 │ ┌─────────▼───────────┐ │    Slow-runner watchdog:
+                 │ │ LocalExecutor       │ │    If `poll` stalls > threshold,
+                 │ │  - MPSC ready queue │ │───▶ isolate stalled shard + wake
+                 │ │  - `running` guard  │ │    replacement shard; only detached
+                 │ │  - Task/Op slab     │ │    idle conns (`Transfer`) migrate
                  │ └─────────┬───────────┘ │
                  │           │ drives      │
                  │ ┌─────────▼───────────┐ │    Explicit blocking work:
@@ -59,9 +59,9 @@ Audit of `stdlib/std/http/` and `packages/weft` at `a1039fa80` shows four struct
 
 ### 3.1 Shard ownership and executor pairing
 
-Each shard thread owns one self-contained `ShardCore` containing:
+Each shard thread owns one strictly thread-confined `ShardCore` (`not Share, not Transfer`) containing:
 - `reactor: OsReactor` (`std::task::reactor::OsReactor`: `poll::Poller` using IOCP + `\Device\Afd` on Windows, `epoll` on Linux, `kqueue` on macOS, plus the G5.A 4-ary timer heap `register_timer` removing the 63-handle Windows timer ceiling).
-- `exec: LocalExecutor` (`std::task::local::LocalExecutor`: G5.A intrusive atomic MPSC ready queue, `running` slot state so running frames cannot be unlinked cross-thread, and `task::Spawner` implementation for `task::Group` / `spawn_local`).
+- `exec: LocalExecutor` (`std::task::local::LocalExecutor`: G5.A intrusive atomic MPSC ready queue, `running` slot state, and `task::Spawner` implementation used by `task::Group` / `LocalExecutor.spawn_in`).
 - `slab: RequestOpSlab`: size-classed freelist sized at `serve` startup from `OpVtable.size` / `align` of the registered `AsyncHandler`, holding `task::ErasedOp<Response>` frames with zero heap allocation on the steady-state path (oversized dynamic closures fall back to heap allocation and increment a `ServerEvent` / slab-overflow counter).
 - `blocking_pool: &blocking::Pool` (`std::task::blocking::Pool`, shared across shards, bounded by `ServerLimits.blocking_threads`, elastic on demand and joined deterministically on server drop).
 
@@ -78,9 +78,10 @@ Default shard count = `limits.workers` when non-zero, else `thread::available_pa
 Handler futures are `!Transfer + !Share` so callers can keep request-local borrows, shard caches, and `Group` nurseries lock-free. Two complementary mechanisms keep blocking work from stalling co-located connections:
 
 1. **Intended path — `std::task::blocking::Pool`**: CPU-heavy tasks, synchronous SQL drivers, blocking filesystem calls, and DNS resolution (`async_tcp` already migrates DNS here in G5.A A2.8) call `await pool.run(new fn [move ...]() { ... })`. The calling task suspends cleanly on the shard while worker threads execute the `Transfer` closure.
-2. **Safety net — ShardCore monitor handoff**: Following the validated Handoff-4 pattern (`busy_seq` / `armed_seq` two-tick preemption guard in `http-perf.md`), a lightweight monitor inspects each shard's `poll_started_at` tick. If a synchronous handler or runaway computation stalls a single `poll` beyond `limits.handoff_threshold` (default `2 ms`, configurable; two consecutive ticks to defeat host preemption false positives):
-   - The **entire `ShardCore`** (`OsReactor` + `LocalExecutor` + active slab + non-running queued connections/tasks) transfers ownership atomically to a spare worker thread, while the blocked thread finishes only its currently active `poll` (protected by G5.A's `running` entry state on `LocalExecutor`!) and drains idle/rejoins the spare pool once the slow call returns.
-   - Because all `!Transfer` / `!Share` futures inside `LocalExecutor` belong exclusively to that single `ShardCore` and only ever run on whichever single OS thread currently owns that `ShardCore`, **individual futures still never cross threads independently** and require zero synchronization inside tasks. Idle connections can also be migrated out onto a fresh replacement shard so healthy keep-alive traffic suffers only a single handoff latency bump.
+2. **Safety net — Isolated shard spillover + detached idle migration**: Following the validated Handoff-4 pattern (`busy_seq` / `armed_seq` two-tick preemption guard in `http-perf.md`), a lightweight monitor inspects each shard's `poll_started_at` tick. Because a running `!Transfer + !Share` task frame may hold live `&` / `&mut` borrows into its `ShardCore` (`LocalExecutor`, `OsReactor`, `RequestOpSlab`), **active shard state is never moved or touched from another thread while a poll is in flight**:
+   - When a shard stalls in `poll` beyond `limits.handoff_threshold` (default `2 ms`, configurable; two consecutive ticks to defeat host preemption false positives), the monitor marks that shard `draining_handoff`, removes it from accept/inbox routing, and promotes a spare healthy thread carrying its **own** fresh `OsReactor` + `LocalExecutor` + slab.
+   - What migrates across threads is **strictly detached, borrow-free `Transfer` state**: unstarted sockets in the lock-free accept inbox, plus quiescent idle keep-alive connections (`IdleConn { stream, reader, ... }` where no request frame is active and `clear_read_reg()` / `clear_write_reg()` cleared all `OsReactor` registrations; `AsyncTcpStream` and `AsyncTlsStream<AsyncTcpStream>` are already `Transfer` per `async_tls.cx:62-63`).
+   - Meanwhile, the stalled thread stays strictly isolated until its blocking `poll` returns: it finishes its already-pinned local frames safely on the same thread (pushing any newly idle keep-alive connections out through `Transfer` migration between polls) and rejoins the spare pool once `live == 0`. Result: zero cross-thread races on `!Share` state and zero head-of-line stalling for healthy or idle connections.
 
 ## 4. Shared sans-IO protocol core
 
@@ -137,12 +138,12 @@ pub struct Request {
 - **H3**: Always QUIC TLS 1.3 (`is_secure = true`); `:scheme` must be `https` (`400` otherwise).
 - **Builders / tests**: `Request.new(...)` defaults to `scheme: .http, is_secure: false`; add `Request.with_scheme(self, scheme: Scheme): Self` (`is_secure` synced via `scheme.is_secure()`, plus override helper for trusted tests).
 
-### 5.2 `Exchange` keeps `Context` (supersedes A0 #1) & ambient `Cx`
+### 5.2 `Exchange` keeps `Context` (supersedes A0 #1) & ambient `task::Scope`
 
-Per G5.A D1129 (`docs/architecture/async.md`), std async leaves observe the ambient `Cx.scope` without needing explicit `&Context` parameters everywhere, **and** per G5.1, `Exchange` explicitly retains `ctx: Context` so:
+Per G5.A D1129 (`docs/architecture/async.md`), std async leaves observe the ambient `task::Scope` carried on `Cx` (`cx.check()`, `cx.reason()`, `cx.is_cancelled()`, `cx.deadline()`) without needing explicit `&Context` parameters everywhere, **and** per G5.1, `Exchange` explicitly retains `ctx: Context` (`std::context::Context`) so:
 1. Context hierarchies form one cancellation tree:
    `server_ctx` (graceful drain) -> `conn_ctx` (socket EOF / H2 GOAWAY / peer reset) -> `req_ctx` (per-request timeout / H2 `RST_STREAM` / server drain deadline).
-2. The task running `H.handle(&mut ex)` executes inside `req_ctx` as its ambient `Cx.scope`, AND `ex.context(): &Context` returns `&self.ctx` pointing to that same `req_ctx` (replacing `weft`'s old `dispatch_with_context` workaround and superseding A0 #1).
+2. Before polling `H.handle(&mut ex)`, the shard links `req_ctx` into the task's `task::Scope` via `std::task::scope::from_context(&ex.ctx)` (`stdlib/std/task/scope.cx:95`), so ambient `cx.check()` / `cx.reason()` and explicit `ex.context()` observe the exact same cancellation tree (replacing `weft`'s old `dispatch_with_context` workaround and superseding A0 #1).
 3. `Exchange.from_parts(req, body, ctx)` / `Exchange.into_parts(self)` continue working cleanly for in-memory tests and custom dispatchers, while `Exchange` becomes an async-capable ref/owned handle tied to the shard stream slot:
 
 ```crux
@@ -166,29 +167,29 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
   - Applies `max_body_bytes`, `body_read_timeout`, and per-stream flow control (`H2` `WINDOW_UPDATE` consumed accounting / `H3` stream credit) automatically as bytes are read by the handler, preventing unconsumed-body memory DoS.
   - Dropping `AsyncBodyReader` unread drains up to a bounded small discard threshold (for H1 keep-alive connection reuse) or closes/resets the stream cleanly.
 - **Response body (`ResponseBody` / `AsyncBodyWriter impl AsyncWrite`)**:
-  - Replace synchronous `ChunkProducer` / `ChunkPoll` polling (`message.cx:298-311`) with async streaming:
+  - Replace synchronous `ChunkProducer` / `ChunkPoll` polling (`message.cx:298-311`) with async streaming over L10.10 `FnOnce` + `Operation` bounds (no `AsyncFnOnce`):
     ```crux
-    pub async fn Response.stream_with<F: AsyncFnOnce(&mut AsyncBodyWriter): void>(
+    pub fn Response.stream_with<F: FnOnce(&mut AsyncBodyWriter): O + Transfer, ref O: task::Operation>(
         status: Status,
         writer_task: F
-    ): Response
+    ): Response // requires O.Output = void (or Result<void, IoError>)
     ```
-    (And concrete `Response.bytes`, `Response.text`, `Response.json`, `Response.file(path, ctx)` variants.)
+    (Constructs `Response` synchronously without an await, alongside `Response.bytes`, `Response.text`, `Response.json`, and `Response.file(path, ctx)`.)
   - `AsyncBodyWriter` implements `std::net::async_tcp::AsyncWrite`. `poll_write` suspends cleanly when the kernel socket buffer (`EAGAIN`), TLS send buffer, or H2/H3 peer window is full — **true end-to-end backpressure**, zero 25 ms retry timers, and zero intermediate full-response buffering.
   - Fast-path `Response.file` uses `blocking::Pool` file reads or platform `TransmitFile` / `sendfile` when plaintext H1, falling back to zero-copy chunk pump on TLS / H2 / H3.
 
 ### 5.4 WebSocket (`AsyncWebSocket`)
 
 - `try await ex.upgrade_ws(cfg)` validates headers/subprotocol/origin (`WsServerConfig`), commits `101 Switching Protocols` (H1) or `200 OK` (H2 Extended `CONNECT`, RFC 8441), transitions the shard connection/stream to framed WS state via `WsConnCore`, and returns `AsyncWebSocket` running directly on the same shard task (no `UpgradeCallback`, no `H1ErasedUpgradeStream`, no `H2DuplexChannel` thread!).
-- Public surface:
-  - `pub async fn AsyncWebSocket.recv(self: &mut Self): websocket::Message? fails WsError` (`null` on clean close; implements `task::Stream` after G5.A A4.4)
+- Public surface (direct `async fn` methods; `task::Stream` / `async gen fn` stay deferred per L10.10 `l10-10-async-ergonomics.md` §6):
+  - `pub async fn AsyncWebSocket.recv(self: &mut Self): websocket::Message? fails WsError` (`null` on clean close)
   - `pub async fn AsyncWebSocket.send(self: &mut Self, msg: websocket::Message) fails WsError`
   - `pub async fn AsyncWebSocket.close(self: &mut Self, code: u16, reason: StringView) fails WsError`
-  - `pub async drop fn AsyncWebSocket` sends `Close(1001)` under executor cleanup grace if not already closed cleanly.
+- Graceful close on exit/cancel uses L10.8 `defer await task::shield_for(close_grace, ws.close_if_open(1001, "going away"))` inside the async WebSocket task (never non-existent `async drop fn`), while sync `drop fn AsyncWebSocket` only drops pending reactor watches and releases stream buffers cleanly without blocking.
 
-## 6. Handler contract, `spawn_local`, and `Context` propagation
+## 6. Handler contract, local task spawning, and `Scope` propagation
 
-### 6.1 Handler interface and adapters
+### 6.1 Zero-ceremony handler interface and adapters
 
 ```crux
 pub interface AsyncHandler {
@@ -202,23 +203,23 @@ pub interface AsyncHandler {
 pub struct SyncHandler<F: Fn(&mut Exchange): Response + Share + Transfer> impl AsyncHandler {
     func: F;
     limits: ServerLimits;
-    // ...
 }
 
 pub async fn SyncHandler.handle(self: &Self, ex: &mut Exchange): Response {
-    // No awaits -> compiler / Ready op resolves in a single ready poll, zero heap allocation.
+    // 0 awaits -> single ready poll, zero heap allocation (transport fast-paths Poll.ready on poll #1).
     return (self.func)(ex);
 }
 ```
 
-- `Server` holds an async handler (`Server.new<F: AsyncFn(&mut Exchange): Response + Share + Transfer>(h: F)` plus `Server.from_sync<F: Fn(&mut Exchange): Response + Share + Transfer>(h: F)`).
-- Dispatch from transport uses static generic monomorphization (`H: AsyncHandler + Share`) erased once per shard into `task::OpVtable` for slab storage — **zero heap allocation per request**, matching `async.md` D1138.
+- **Minimal ceremony at call sites**: `Server.new<F: Fn(&mut Exchange): Response + Share + Transfer>(handler: F)` for plain sync fns, `Server.async_handler<F: Fn(&mut Exchange): O + Share + Transfer, ref O: task::Operation>(handler: F)` (where `O.Output = Response`, accepting `async fn` items and `async fn(...)` closures directly per L10.10 without separate `AsyncFn*` interfaces!), plus `serve<H: AsyncHandler + Share + Transfer>(h: &H, ...)` directly for routers/frameworks like `weft::App`.
+- Dispatch from transport uses static generic monomorphization (`H: AsyncHandler + Share`) erased once per shard into `task::ErasedOp<Response>` (`OpVtable`) for slab storage — **zero heap allocation per request**, matching `async.md` D1138 and `l10-10-async-ergonomics.md` §2.
 
-### 6.2 `task::spawn_local` and `Context` propagation
+### 6.2 `task::Group` and proposed `task::spawn_local`
 
-- Within any async handler or upgraded WebSocket task, `task::spawn_local` (backed by the shard `LocalExecutor.spawn_in` / `task::Group` `Spawner` via `Cx.spawner`) spawns sibling tasks on the **same shard thread** without `Transfer` or `Share`:
+- Within any async handler or upgraded WebSocket task, sibling local tasks on the **same shard thread** (`!Transfer`, `!Share`, borrow-safe over handler locals) spawn natively through shipped `std::task::group::Group<O>` (backed by the shard `LocalExecutor`'s `task::Spawner` via `Cx.spawner`) or inline `task::join` / `task::select`:
   - Ideal for WebSocket full-duplex read/write loops (`task::join` or `Group`), fan-out downstream `AsyncClient` calls (`task::join`), or SSE producers.
-- `Cx.scope` propagates automatically to children (`CancelSource.child_of(cx.context())` per G5.A §2.4): cancelling the request or server cancels every child task spawned via `Group` or `spawn_local` on its very next `await`.
+- **Proposed G5.1 helper (`task::spawn_local`)**: If real-world handlers or `weft` need detached fire-and-forget local child handles tied to request scope without declaring an explicit `Group<O>`, G5.1 adds `task::spawn_local` as a thin convenience wrapper over `Cx.spawner` / shard `LocalExecutor.spawn_in` rather than assuming it already exists in `std::task` today.
+- **Automatic `Scope` propagation**: `Group` derives child scopes via `CancelScope.child_of(&cx.scope)` (implemented in `std::task::group`, backed by `std::task::scope::from_context(&ex.ctx)`): cancelling the request, connection, or server wakes every pending leaf (`cx.check()`) on the very next poll.
 
 ## 7. G3.5: Cancel-safe reads & half-close preservation
 
@@ -232,12 +233,12 @@ Closing `SD_BOTH` / `SHUT_RDWR` tears down the TCP write half synchronously insi
 ### G5.1 fix (transport + leaf contract)
 1. **Non-destructive readiness cancel (`AsyncTcpStream`, `AsyncTlsStream`)**:
    - Async streams never attach `stream_abort_hook` (`SD_BOTH`) to `AsyncReadOp`.
-   - `AsyncReadOp.poll` checks ambient `cx.context()` (per G5.A leaf rule) and registers `poll::READABLE` + a read wake hook on `cx`. On cancellation, `AsyncReadOp` drops, calling `stream.clear_read_watch()`, returning `IoError { kind: .cancelled }` **without mutating socket shutdown flags or TLS cipher state**.
-   - **Important TLS invariant**: `AsyncTlsStream.poll_read` may need temporary socket writes during TLS handshake/rekey, and `poll_write` may need temporary socket reads during TLS 1.2 renegotiation (already disabled for HTTP security, TLS 1.3 post-handshake uses unidirectional KeyUpdate/NewSessionTicket). If a cancelled `AsyncReadOp` never calls `shutdown(.write)`, outbound TLS records (`AsyncTlsStream.poll_write` + `close_notify`) remain completely valid and ordered on the shard!
+   - `AsyncTcpStream.poll_read` checks ambient cancellation (`cx.check()`) and, on `would_block`, calls `cx.register_socket(sock, task::SOCKET_READABLE)` (`stdlib/std/net/async_tcp.cx:370`), storing the returned `Registration` in `self.read_reg`. When cancelled, `AsyncReadOp` drops (`drop fn AsyncReadOp`), invoking `stream.clear_read_watch()` (`self.read_reg = null`) and waking/returning `IoError { kind: .cancelled }` **without mutating socket shutdown flags or TLS cipher state**.
+   - **Important TLS invariant**: `AsyncTlsStream.poll_read` may need temporary socket writes during TLS handshake/rekey, and `poll_write` may need temporary socket reads during TLS 1.2 renegotiation (already disabled for HTTP security; TLS 1.3 post-handshake uses unidirectional KeyUpdate/NewSessionTicket). Keeping the socket write half open when `AsyncReadOp` cancels ensures outbound TLS records (`AsyncTlsStream.poll_write` + `close_notify`) remain completely valid and ordered on the shard.
 2. **Upgraded WebSocket shutdown sequence**:
-   - Server shutdown cancels `ws_read_ctx` (or `conn_ctx`), waking `ws.recv()` immediately.
-   - The write half (`AsyncWrite`) stays open. Handler code (or `async drop fn AsyncWebSocket` if the handler exits on cancel) executes inside `task::shield_for(close_grace)` (e.g. `2 s`), writing WebSocket `Close(1001)` and optionally flushing + half-closing via `shutdown(.write)`.
-   - Only after `close_grace` expires (or `Drain` hard timeout hits) does the shard close the underlying socket fd/HANDLE.
+   - Server shutdown cancels `ws_read_scope` (or `conn_ctx` -> bridged `Scope`), waking `ws.recv()` immediately via `cx.check()`.
+   - The write half (`AsyncWrite`) stays open. Handler code (or `defer await task::shield_for(close_grace, ...)` on task exit) writes WebSocket `Close(1001)` under a shielded `close_grace` window (e.g. `2 s`), flushes TLS/TCP, and cleanly shuts down `.write`.
+   - Only after `close_grace` expires (or `Drain` hard timeout hits) does the shard close the underlying socket fd/`SOCKET`.
 3. **Verification flip**: Once landed, flip `STD_H1_CANCEL_KEEPS_WRITE_HALF = true` in `packages/weft/tests/m3_ws.cx:1045` so H1 plain, H1 TLS, H2, and H3 upgraded WebSockets all satisfy the identical `Close(1001)` + peer-close-before-deadline assertions.
 
 ## 8. Graceful shutdown drain state machine
@@ -251,13 +252,14 @@ Closing `SD_BOTH` / `SHUT_RDWR` tears down the TCP write half synchronously insi
    ├─ Active H1 reqs: mark Connection: close; let in-flight finish until deadline
    ├─ Active H2 conns: send GOAWAY(max_stream_id, NO_ERROR); keep pumping open streams
    ├─ Active H3 conns: send H3 GOAWAY; drain active QUIC request streams
-   └─ Upgraded WS (H1/H2): cancel read scope (write half OPEN per G3.5), emit Close(1001)
-                           under close_grace, await flush
+   └─ Upgraded WS (H1/H2): cancel read scope (write half OPEN per G3.5), defer await
+                           shield_for(close_grace, ws.close(1001)) + flush
                                                    │
                                         (all live == 0  OR  now >= deadline)
                                                    ▼
-                                        ForceAbort ──▶ cancel req_ctx, run brief
-                                                       async drop cleanup grace,
+                                        ForceAbort ──▶ cancel req scopes, let active
+                                                       `defer await shield_for(...)`
+                                                       cleanup finish brief grace,
                                                        close remaining sockets,
                                                        join shards & blocking Pool
 ```
