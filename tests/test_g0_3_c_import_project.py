@@ -314,6 +314,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'name = "prescandemo"\n'
             'version = "0.1.0"\n\n'
             '[c-interop]\n'
+            'include_dirs = ["src"]\n'
             'libs = ["lmath"]\n'
             'library_dirs = ["lib"]\n',
             encoding="utf-8",
@@ -328,8 +329,16 @@ class G03CImportProjectTests(unittest.TestCase):
         )
         (proj / "src" / "main.cx").write_text(
             'module main;\n'
+            'import std::string::StringView;\n'
             'import c "lmath.h" as lmath;\n'
             'import sub;\n'
+            '/* comment with import c "nonexistent_comment.h" as bogus; inside */\n'
+            'fn dummy_str(take_a: bool): StringView {\n'
+            '    let a = "import c \\"nonexistent_str.h\\" as bogus;";\n'
+            '    let b = """\nimport c "nonexistent_ml.h" as bogus;\n""";\n'
+            '    if (take_a) { return a; }\n'
+            '    return b;\n'
+            '}\n'
             'fn main(): i32 {\n'
             '    unsafe {\n'
             '        return (lmath::lmath_double(12 as c_int) as i32) + sub::vconst();\n'
@@ -338,6 +347,16 @@ class G03CImportProjectTests(unittest.TestCase):
             'test "prescan test" {\n'
             '    unsafe { assert(lmath::lmath_double(5 as c_int) == 10); }\n'
             '    assert(sub::vconst() == 17);\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        (proj / "tests").mkdir(parents=True)
+        (proj / "tests" / "dup_prescan_test.cx").write_text(
+            'module dup_prescan_test;\n'
+            'import c "lmath.h" as lmath;\n'
+            'fn main(): i32 {\n'
+            '    unsafe { if (lmath::lmath_double(3 as c_int) != 6) { return 1; } }\n'
+            '    return 0;\n'
             '}\n',
             encoding="utf-8",
         )
@@ -485,6 +504,52 @@ class G03CImportProjectTests(unittest.TestCase):
         )
         # mock_val(20) = 25, MOCK_BIAS = 5 -> 30.
         self.assertEqual(run.returncode, 30, f"{run.stdout}\n{run.stderr}")
+
+    def test_named_subtable_links_and_invalid_lib_rejected(self) -> None:
+        proj = self.tmp_root / "subtable_proj"
+        (proj / "src").mkdir(parents=True)
+        (proj / "cinc").mkdir(parents=True)
+        (proj / "cinc" / "subh.h").write_text("#pragma once\nint sub_mul(int x);\n", encoding="utf-8")
+        c_src = proj / "subh.c"
+        c_src.write_text("int sub_mul(int x) { return x * 3; }\n", encoding="utf-8")
+        compile_static_lib(c_src, proj / "sublib", "subh")
+
+        (proj / "clynx.toml").write_text(
+            '[package]\n'
+            'name = "subtabledemo"\n'
+            'version = "0.1.0"\n\n'
+            '[c-interop]\n'
+            'include_dirs = ["cinc"]\n\n'
+            '[c-interop.submod]\n'
+            'library_dirs = ["sublib"]\n'
+            f'[c-interop.submod.target.{HOST_TARGET}]\n'
+            'libs = ["subh"]\n'
+            'headers = { submod = "subh.h" }\n',
+            encoding="utf-8",
+        )
+        (proj / "src" / "main.cx").write_text(
+            'module main;\n'
+            'import c::submod;\n'
+            'fn main(): i32 {\n'
+            '    unsafe { return submod::sub_mul(7 as c_int) as i32; }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        run = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        self.assertEqual(run.returncode, 21, f"{run.stdout}\n{run.stderr}")
+
+        for bad_lib in ("a,b", "x=y", "foo..bar", "-evil"):
+            (proj / "clynx.toml").write_text(
+                '[package]\n'
+                'name = "subtabledemo"\n'
+                'version = "0.1.0"\n\n'
+                '[c-interop]\n'
+                f'libs = ["{bad_lib}"]\n',
+                encoding="utf-8",
+            )
+            bad = self.run_clynx(["check", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+            self.assertNotEqual(bad.returncode, 0, bad_lib)
+            self.assertIn("PKG0001", bad.stdout + bad.stderr, bad_lib)
 
 
 if __name__ == "__main__":
