@@ -18,10 +18,10 @@ import std::context::DoneHook;
 import std::context::Reason;
 import std::fs::File;
 import std::http::message::ChunkPoll;
-import std::http::message::ChunkProducer;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::http::message::ResponseBody;
+import std::http::message::TransferChunkProducer;
 import std::http::qpack;
 import std::http::qpack::QpackHeader;
 import std::http::server::Service;
@@ -704,7 +704,7 @@ fn process_req_stream_frames(st: &mut H3ReqStream, limits: ServerLimits) {
 
 enum H3OutboundKind {
     file { file: File, rem: u64 },
-    stream { produce: ChunkProducer },
+    stream { produce: TransferChunkProducer },
 }
 
 struct H3OutboundStream {
@@ -904,8 +904,8 @@ fn process_control_stream(sc: &mut H3ServerConn): u64? {
     return null;
 }
 
-fn next_stream_chunk(produce: &mut ChunkProducer, buf: &mut ArrayList<u8>): ChunkPoll {
-    return (*produce)(buf);
+fn next_stream_chunk(produce: &mut TransferChunkProducer, buf: &mut ArrayList<u8>): ChunkPoll {
+    return (*produce).next(buf);
 }
 
 fn build_h3_response_headers(resp: &Response): ArrayList<QpackHeader> {
@@ -1170,10 +1170,7 @@ struct H3WorkItem {
     req: Request;
 }
 
-/// SAFETY: Private to `std::http::h3` and moved once from a worker thread back to the H3 I/O loop;
-/// callers returning `.stream` / `.upgrade` responses from multi-threaded H3 handlers must capture
-/// `Transfer` state (`Response.chunked_transfer` / `Response.upgrade_transfer`).
-struct H3DoneItem impl unsafe Transfer {
+struct H3DoneItem {
     conn: quic::ConnId;
     stream: quic::StreamId;
     is_head: bool;

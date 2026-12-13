@@ -1216,10 +1216,10 @@ static PING_GATE: Atomic<u32> = Atomic.new(0);
 
 fn pending_until_ping(): http::Response {
     var polls: u32 = 0;
-    return http::Response.chunked(
+    return http::Response.chunked_transfer(
         200,
         "text/plain",
-        new fn [move polls](buf: &mut ArrayList<u8>): http::ChunkPoll {
+        fn [move polls](buf: &mut ArrayList<u8>): http::ChunkPoll {
             polls += 1;
             // Two deferrals allow the dispatch wake and then a poll timeout. Defer
             // once more after reading the PING so DATA needs another loop turn.

@@ -288,10 +288,10 @@ fn check_https_mid_body_cancel(allow_h2: bool): bool {
             var step: i32 = 0;
             let ps_c = ps_h.clone();
             let sc_c = sc_h.clone();
-            return http::Response.chunked(
+            return http::Response.chunked_transfer(
                 200,
                 "text/plain",
-                new fn [move step, move ps_c, move sc_c](buf: &mut ArrayList<u8>): http::ChunkPoll {
+                fn [move step, move ps_c, move sc_c](buf: &mut ArrayList<u8>): http::ChunkPoll {
                     step += 1;
                     if (step == 1) {
                         buf.extend_from_slice("tls-part1-".bytes());
@@ -929,10 +929,10 @@ fn check_h2_pooled_cancel_not_reused(): bool {
                 var step: i32 = 0;
                 let ms_c = ms_h.clone();
                 let ss_c = ss_h.clone();
-                return http::Response.chunked(
+                return http::Response.chunked_transfer(
                     200,
                     "text/plain",
-                    new fn [move step, move ms_c, move ss_c](buf: &mut ArrayList<u8>): http::ChunkPoll {
+                    fn [move step, move ms_c, move ss_c](buf: &mut ArrayList<u8>): http::ChunkPoll {
                         step += 1;
                         if (step == 1) {
                             buf.extend_from_slice("h2-part1-".bytes());

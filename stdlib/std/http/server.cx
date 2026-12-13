@@ -327,7 +327,7 @@ fn run_upgrade_callback(resp: Response, stream: &mut UpgradeStream, ctx: &Contex
     var mut_resp = move resp;
     match &mut mut_resp.body {
         .upgrade { on_upgrade } => {
-            (*on_upgrade)(stream, ctx);
+            (*on_upgrade).call(stream, ctx);
         },
         _ => {},
     }

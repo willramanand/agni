@@ -8,7 +8,6 @@ import std::collection::ArrayList;
 import std::context::Context;
 import std::http::message::Request;
 import std::http::message::Response;
-import std::http::message::UpgradeCallback;
 import std::http::message::UpgradeStream;
 import std::http::types::Headers;
 import std::http::types::Method;
@@ -205,7 +204,7 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
     let chosen_sub = move check.selected_subprotocol;
     var mut_handler = move handler;
 
-    let cb: UpgradeCallback = new fn [move mut_handler, move chosen_sub, move max_frame, move max_msg, move max_frags](
+    let cb = fn [move mut_handler, move chosen_sub, move max_frame, move max_msg, move max_frags](
         stream: &mut UpgradeStream,
         ctx: &Context
     ) {
@@ -216,7 +215,7 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
         var ws = WebSocket.from_upgrade_stream(stream, move sub_clone, max_frame, max_msg, max_frags);
         mut_handler(&mut ws, ctx);
     };
-    var resp = Response.upgrade(status, move cb);
+    var resp = Response.upgrade_transfer(status, move cb);
     resp.headers = move headers;
     return ok(move resp);
 }

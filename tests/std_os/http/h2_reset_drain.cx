@@ -165,10 +165,10 @@ fn handler(req: http::Request): http::Response {
     }
     if (path == "/sse") {
         var polls: u64 = 0;
-        return http::Response.chunked(
+        return http::Response.chunked_transfer(
             200,
             "text/event-stream",
-            new fn [move polls](buf: &mut ArrayList<u8>): http::ChunkPoll {
+            fn [move polls](buf: &mut ArrayList<u8>): http::ChunkPoll {
                 discard move buf;
                 polls += 1;
                 return http::ChunkPoll.pending;
@@ -183,10 +183,10 @@ fn handler(req: http::Request): http::Response {
     if (path == "/trickle") {
         let t0 = Instant.now();
         var sent: u64 = 0;
-        return http::Response.chunked(
+        return http::Response.chunked_transfer(
             200,
             "text/plain",
-            new fn [move t0, move sent](buf: &mut ArrayList<u8>): http::ChunkPoll {
+            fn [move t0, move sent](buf: &mut ArrayList<u8>): http::ChunkPoll {
                 if (t0.elapsed() < Duration.from_millis(100 * (sent + 1))) {
                     return http::ChunkPoll.pending;
                 }
@@ -205,10 +205,10 @@ fn handler(req: http::Request): http::Response {
     }
     if (path == "/firehose") {
         var polls: u64 = 0;
-        return http::Response.chunked(
+        return http::Response.chunked_transfer(
             200,
             "application/octet-stream",
-            new fn [move polls](buf: &mut ArrayList<u8>): http::ChunkPoll {
+            fn [move polls](buf: &mut ArrayList<u8>): http::ChunkPoll {
                 polls += 1;
                 discard FIRE.fetch_add_wrapping_explicit(1, .relaxed);
                 var i: usize = 0;

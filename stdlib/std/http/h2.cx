@@ -16,11 +16,11 @@ import std::context::Reason;
 import std::http::events::ServerEvent;
 import std::http::events::ServerEventKind;
 import std::http::message::ChunkPoll;
-import std::http::message::ChunkProducer;
 import std::http::message::Request;
 import std::http::message::Response;
 import std::http::message::ResponseBody;
-import std::http::message::UpgradeCallback;
+import std::http::message::TransferChunkProducer;
+import std::http::message::TransferUpgradeCallback;
 import std::http::message::UpgradeStream;
 import std::http::message::http_date_now_string;
 import std::http::types::Headers;
@@ -1068,8 +1068,8 @@ extern C fn h2_on_stream_close(
     return 0;
 }
 
-fn next_stream_chunk(produce: &mut ChunkProducer, buf: &mut ArrayList<u8>): ChunkPoll {
-    return (*produce)(buf);
+fn next_stream_chunk(produce: &mut TransferChunkProducer, buf: &mut ArrayList<u8>): ChunkPoll {
+    return (*produce).next(buf);
 }
 
 unsafe fn read_outbound_body(
@@ -1437,35 +1437,23 @@ fn build_h2_response_headers(mut_resp: &Response, no_body_status: bool, is_upgra
     return (move owned_names, move owned_vals);
 }
 
-/// SAFETY: Private to `std::http::h2` and constructed solely by `spawn_h2_upgrade_worker` when
-/// dispatching an Extended CONNECT upgrade (`websocket::upgrade_or_reject` enforces `Share + Transfer`
-/// on the underlying handler; `ResponseBody` itself is `!Transfer`).
-struct H2SendUpgradeCb impl unsafe Transfer {
-    cb: UpgradeCallback;
-}
-
-fn H2SendUpgradeCb.run(self: Self, us: &mut UpgradeStream, ctx: &Context) {
-    var w = move self;
-    (w.cb)(us, ctx);
-}
-
 fn spawn_h2_upgrade_worker(
     state: &mut H2ConnState,
     ch_sh: AtomicShared<H2DuplexChannel>,
-    cb: UpgradeCallback,
+    cb: TransferUpgradeCallback,
     shutdown_ctx: Context
 ) {
-    let mut_wrap = H2SendUpgradeCb { cb: move cb };
+    var mut_cb = move cb;
     let ch_c = ch_sh.clone();
     let done_flag = AtomicShared.new(Atomic<bool>.new(false));
     let done_w = done_flag.clone();
     match thread::Builder.new().name("h2-ws").start(
-        fn [move ch_c, move mut_wrap, move shutdown_ctx, move done_w](): i32 {
+        fn [move ch_c, move mut_cb, move shutdown_ctx, move done_w](): i32 {
             var us = H2ServerUpgradeStream {
                 chan: ch_c.clone(),
                 ctx: shutdown_ctx.clone(),
             };
-            (move mut_wrap).run(&mut us, &shutdown_ctx);
+            mut_cb.call(&mut us, &shutdown_ctx);
             let ch = ch_c.get();
             {
                 var g = ch.mu.lock();

@@ -331,12 +331,19 @@ import std::sync::Once;
 import std::sync::RwLock;
 import std::sync::mpsc;
 import std::thread;
+import std::time::Duration;
 
 static DROPS: Atomic<u32> = Atomic.new(0);
+static CHILD_DROPS: Atomic<u32> = Atomic.new(0);
 
 struct Tracked { v: u32; }
 drop fn Tracked(self: &mut Tracked) {
     discard DROPS.fetch_add_wrapping(1);
+}
+
+struct ChildTracked { v: u32; }
+drop fn ChildTracked(self: &mut ChildTracked) {
+    discard CHILD_DROPS.fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
 fn main(): i32 {
@@ -357,14 +364,20 @@ fn main(): i32 {
     }
     if (DROPS.load() != 1) { return 3; }
 
-    // JoinHandle unclaimed result drops once when handle drops
-    DROPS.store(0);
+    // JoinHandle unclaimed result drops once when handle and child finish
+    CHILD_DROPS.store_explicit(0, .release);
     {
-        let h = thread::start(fn(): Tracked => Tracked { v: 5 });
+        let h = thread::start(fn(): ChildTracked => ChildTracked { v: 5 });
         discard move h;
     }
-    // Wait briefly via a second joined thread or Once check; join ensures child finishes:
-    // Use Once COMPLETE vs INCOMPLETE synchronously for deterministic drop count:
+    var wait_ms: u32 = 0;
+    while (CHILD_DROPS.load_explicit(.acquire) == 0 && wait_ms < 2000) {
+        thread::sleep(Duration.from_millis(1));
+        wait_ms += 1;
+    }
+    if (CHILD_DROPS.load_explicit(.acquire) != 1) { return 7; }
+
+    // Once COMPLETE vs INCOMPLETE drop count:
     let once_done: Once<Tracked> = Once.new();
     let once_empty: Once<Tracked> = Once.new();
     DROPS.store(0);
@@ -395,17 +408,16 @@ fn main(): i32 {
         )
 
     def test_erased_owners_and_soundness_fixes(self):
-        # 1. ResponseBody is !Transfer (cannot send non-Transfer Shared<u32> across thread::start)
+        # 1. Response.chunked rejects unverified non-Transfer ChunkProducer (requires TransferChunkProducer)
         self.check_reject(
             """module main;
 import std::collection::ArrayList;
 import std::http::message::ChunkPoll;
 import std::http::message::Response;
 import std::shared::Shared;
-import std::thread;
 fn main() {
     let s = Shared.new(1 as u32);
-    let resp = Response.chunked(
+    discard Response.chunked(
         200,
         "text/plain",
         new fn [move s](buf: &mut ArrayList<u8>): ChunkPoll {
@@ -414,13 +426,10 @@ fn main() {
             return .done;
         }
     );
-    let body = move resp.body;
-    let h = thread::start(fn [move body](): u32 => 0);
-    discard (move h).join();
 }
 """,
-            "E0863",
-            "Transfer",
+            "E0102",
+            "TransferChunkProducer",
         )
         # 2. TransferChunkProducer / Response.chunked_transfer rejects non-Transfer closure
         self.check_reject(
@@ -513,13 +522,15 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::http::message::ChunkPoll;
 import std::http::message::Response;
+import std::http::message::ResponseBody;
 import std::memory::AllocRef;
 import std::memory::core::Heap;
 import std::memory::testing::Counting;
 import std::sync::AtomicShared;
+import std::thread;
 
 fn main(): i32 {
-    // Response.chunked_transfer accepts Transfer closure and runs cleanly
+    // Response created with Response.chunked_transfer is Transfer and runnable across threads
     let counter = AtomicShared.new(Atomic<u32>.new(0));
     let c2 = counter.clone();
     let resp = Response.chunked_transfer(
@@ -531,6 +542,19 @@ fn main(): i32 {
         }
     );
     if (resp.status.code != 200) { return 1; }
+    let h = thread::start(fn [move resp](): u32 {
+        var r = move resp;
+        var buf = ArrayList<u8>.new();
+        match &mut r.body {
+            .stream { produce } => {
+                discard produce.next(&mut buf);
+            },
+            _ => { return 2; },
+        }
+        return 0;
+    });
+    if ((move h).join() != 0) { return 5; }
+    if (counter.get().load() != 1) { return 6; }
 
     // AllocRef.shared drop count and allocation tracking
     let alloc_arc = AtomicShared.new(Counting<Heap>.new(Heap {}));
