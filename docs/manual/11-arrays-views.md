@@ -466,9 +466,9 @@ fn main(): u32 {
 }
 ```
 
-**Not yet (E0106)** A `move` cannot take a mutable view directly from a call result.
+**Not yet (E0901)** A `move` cannot take a mutable view directly from a call result.
 
-```crux expect-error=E0106
+```crux expect-error=E0901
 module arrays::move_call_field;
 
 import std::slice;

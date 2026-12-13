@@ -216,7 +216,7 @@ fn width(size: geometry::Size): i32 {
 
 fn main(): i32 {
     let size: shapes::Size = square(2);
-    return width(size) + shapes::square(3).width;
+    return width(move size) + shapes::square(3).width;
 }
 ```
 
@@ -370,6 +370,22 @@ members = ["engine", "tools/packer"]
 
 `clynx fetch` at the root writes one lockfile there for every member; `clynx build` inside a member
 uses that lock and builds only that member and what it depends on.
+
+### Package Registry (`[registries]`)
+
+Dependencies can also resolve from a sparse HTTP package registry (default `https://pkg.willram.dev`, configurable under `[registries]` in `<config_dir>/config.toml` or `.clynx/config.toml`; see [package-registry.md](../architecture/package-registry.md)):
+
+```toml
+[registries]
+default = "https://pkg.willram.dev"
+
+[dependencies]
+foo = "^1.2"
+internal_auth = { version = "~1.4.2", registry = "corp" }
+```
+
+- **Auth & publishing**: `clynx login` stores a scoped bearer token (`clynx logout` clears it); `clynx publish` (`--dry-run` inspects the packed `.tar.gz` offline), `clynx yank` (`--undo`), `clynx owner` (`--add` / `--remove` / `--list`), and `clynx add <alias> [<version_req>]` manage published releases and manifest entries.
+- **Zero-trust lockfile (`format_version = 4`)**: `clynx.lock` pins each registry dependency's exact SemVer version alongside both `archive_sha256` (compressed `.tar.gz` SHA-256) and `checksum` (unpacked BLAKE3 `tree_checksum`). Every archive is verified against both digests before cache activation (`PKG0007` on mismatch), and `--offline` / `--locked` enforce deterministic cache-only or pinned verification.
 
 ### Import restrictions
 

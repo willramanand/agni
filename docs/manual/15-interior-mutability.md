@@ -111,7 +111,7 @@ fn poke(slot: &InteriorMut<i32>) {
 fn main(): i32 {
     let slot = InteriorMut<i32>.new(0);
     poke(&slot);
-    return slot.into_inner();
+    return (move slot).into_inner();
 }
 ```
 

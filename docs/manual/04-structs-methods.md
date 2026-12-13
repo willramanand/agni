@@ -850,16 +850,24 @@ fn read(r: &Read<i32>): i32 { return r.read(); }
 fn main() {}
 ```
 
-Use `&Shape` to borrow an implementation or a generic bound to take it
-by value. General interfaces cannot be stored as `own I`. The
-[owned callable types](18-closures.md) have separate compiler support.
+Use `&Shape` to borrow an implementation, a generic bound to take it
+by value statically, or `own Shape` (`new Concrete { ... }`) to heap-box an erased
+trait object that you can pass, move, and store without a generic parameter
+(alongside [owned callable types](18-closures.md)):
 
-```crux expect-error=E0901
+```crux run expect-exit=42
 module structs::owned_interface;
 
 interface Shape { fn area(self: &Self): i32; }
-fn take(shape: own Shape) {}
-fn main() {}
+struct Circle impl Shape { val: i32; }
+fn Circle.area(self: &Circle): i32 => self.val;
+
+fn take(shape: own Shape): i32 { return shape.area(); }
+
+fn main(): i32 {
+    let s: own Shape = new Circle { val: 42 };
+    return take(move s);
+}
 ```
 
 ## Unsafe code
