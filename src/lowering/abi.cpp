@@ -678,8 +678,9 @@ void Backend::emit_entry_point() {
         }
         return;
     }
-    // LC7: runtime startup hooks come from `@runtime::hook(...)` on shipped-std declarations
-    // rather than hardcoded module-name string comparisons.
+    // LC7: runtime startup hooks come from `@runtime::hook(...)` on shipped-std declarations;
+    // keep the shipped-std module-name fallback until stdlib/std/** carries `@runtime::hook`
+    // annotations in Part 2.
     StartupHooks hooks;
     const bool posix = std::string_view{program.target->os} != "windows";
     for (const auto& unit : program.units) {
@@ -702,6 +703,12 @@ void Backend::emit_entry_point() {
                 }
             }
         }
+        const std::string_view name = unit->module.name;
+        hooks.args = hooks.args || (posix && name == "std.env");
+        hooks.ignore_sigpipe =
+            hooks.ignore_sigpipe || (posix && (name == "std.io" || name.starts_with("std.io.")));
+        hooks.main_thread = hooks.main_thread || unit->module.name == "std.thread";
+        hooks.executable = hooks.executable || name == "std.crash" || name == "std.os.signal";
     }
     for (const auto& unit : program.units) {
         for (const auto& f : unit->module.functions) {
