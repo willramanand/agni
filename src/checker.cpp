@@ -35030,6 +35030,29 @@ class Phases {
                     if (Type{tn}.bits() > 0 || *sv == "void" || *sv == "never") {
                         return canonical_type(tn);
                     }
+                    if (const Type cand{tn}; const_argument(cand)) {
+                        const bool negative = sv->front() == '-';
+                        const std::string_view digits = negative ? sv->substr(1) : *sv;
+                        if (digits.empty() || (digits.size() > 1 && digits.front() == '0') ||
+                            (negative && digits == "0")) {
+                            return std::nullopt;
+                        }
+                        using UnsignedWide = unsigned _BitInt(256);
+                        constexpr UnsignedWide sign_bit = UnsignedWide{1} << 255;
+                        const UnsignedWide limit = negative ? sign_bit : (sign_bit - 1);
+                        UnsignedWide acc = 0;
+                        for (const char ch : digits) {
+                            if (ch < '0' || ch > '9') {
+                                return std::nullopt;
+                            }
+                            const UnsignedWide d = static_cast<UnsignedWide>(ch - '0');
+                            if (acc > (limit - d) / 10) {
+                                return std::nullopt;
+                            }
+                            acc = acc * 10 + d;
+                        }
+                        return cand;
+                    }
                     if (program.structures) {
                         if (const auto s = program.structures->find(*sv);
                             s != program.structures->end()) {
@@ -35219,6 +35242,19 @@ class Phases {
                 return out;
             }
 
+            static bool args_match_generics(const std::vector<GenericParam>& generics,
+                                            const std::vector<Type>& args) {
+                if (generics.size() != args.size()) {
+                    return false;
+                }
+                for (size_t i = 0; i < args.size(); ++i) {
+                    if (const_argument(args[i]) != static_cast<bool>(generics[i].const_type)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
             void push_replayed_call(size_t unit_idx, const Function* caller, const Function* callee,
                                     const std::vector<Type>& args) {
                 if (!callee || callee->builtin) {
@@ -35258,7 +35294,7 @@ class Phases {
                             }
                             const auto s = program.structures->find(fx.member);
                             if (s == program.structures->end() || s->second->poisoned ||
-                                s->second->generics.size() != args->size()) {
+                                !args_match_generics(s->second->generics, *args)) {
                                 return false;
                             }
                             make_instance(program, s->second, nullptr, std::move(*args), use_unit,
@@ -35270,7 +35306,7 @@ class Phases {
                         }
                         const auto e = program.enumerations->find(fx.member);
                         if (e == program.enumerations->end() || e->second->poisoned ||
-                            e->second->generics.size() != args->size()) {
+                            !args_match_generics(e->second->generics, *args)) {
                             return false;
                         }
                         make_instance(program, nullptr, e->second, std::move(*args), use_unit,
@@ -35361,7 +35397,7 @@ class Phases {
                             return false;
                         }
                         auto args = decode_all_args(fx.args);
-                        if (!args) {
+                        if (!args || !args_match_generics(callee->generics, *args)) {
                             return false;
                         }
                         push_replayed_call(unit_idx, caller, callee, *args);
@@ -35397,7 +35433,7 @@ class Phases {
                             return false;
                         }
                         auto args = decode_all_args(fx.args);
-                        if (!args) {
+                        if (!args || !args_match_generics(target->generics, *args)) {
                             return false;
                         }
                         push_replayed_call(unit_idx, caller, target, *args);

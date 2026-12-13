@@ -545,6 +545,68 @@ class L42EffectReplayTests(unittest.TestCase):
             clean_out = run_cmd(clean_exe, expected=None)
             self.assertEqual(warm_out.returncode, clean_out.returncode, f"step {step}")
 
+    def test_const_generic_arg_warm_replay(self) -> None:
+        proj = self.root / "const_generic"
+        cache_dir = proj / ".clynx"
+        exe = self.root / f"const_gen{EXE}"
+        timings_path = self.root / "const_timings.json"
+        files = {
+            "defs.cx": (
+                "module defs;\n"
+                "pub struct Fixed<T: Copy, const N: usize> impl Copy {\n"
+                "    pub items: T[N];\n"
+                "}\n"
+                "pub fn add_const<const K: i32>(x: i32): i32 {\n"
+                "    return x + K;\n"
+                "}\n"
+            ),
+            "helper.cx": (
+                "module helper;\n"
+                "import defs;\n"
+                "pub fn compute(x: i32): i32 {\n"
+                "    let a = defs::Fixed<i32, 4> { items: [x, 1, 2, 3] };\n"
+                "    return defs::add_const<-3>(a.items[0] + a.items[3]);\n"
+                "}\n"
+            ),
+            "main.cx": (
+                "module app;\n"
+                "import helper;\n"
+                "fn main(): i32 {\n"
+                "    return helper::compute(10);\n"
+                "}\n"
+            ),
+        }
+        main_src = write_module_tree(proj, files)
+        run_cmd(
+            CLYNXC_EXE, "build", main_src, "--verify-incremental",
+            "--cache-root", cache_dir, "-o", exe, "--format", "json",
+        )
+        self.assertEqual(run_cmd(exe, expected=None).returncode, 10)
+
+        summary_bytes = find_summary_file(cache_dir).read_bytes()
+        self.assertIn(b"N1:4", summary_bytes)
+        self.assertIn(b"N2:-3", summary_bytes)
+
+        # Warm edit in app must replay helper cleanly without SummaryStale on const-generic args.
+        files["main.cx"] = (
+            "module app;\n"
+            "import helper;\n"
+            "fn main(): i32 {\n"
+            "    return helper::compute(10) + 5;\n"
+            "}\n"
+        )
+        write_module_tree(proj, files)
+        res = run_cmd(
+            CLYNXC_EXE, "build", main_src, "--verify-incremental",
+            "--cache-root", cache_dir, "-o", exe,
+            "--explain-cache", "--timings", timings_path, "--format", "json",
+        )
+        self.assertIn("matches a clean build", res.stderr)
+        self.assertNotIn("SummaryStale", res.stderr)
+        counters = json.loads(timings_path.read_text(encoding="utf-8"))["counters"]
+        self.assertGreater(counters["units_summarized"], 0, counters)
+        self.assertEqual(run_cmd(exe, expected=None).returncode, 15)
+
 
 if __name__ == "__main__":
     unittest.main()
