@@ -1817,6 +1817,201 @@ class L49PackageSnapshotTests(unittest.TestCase):
             )
             self.assertEqual(run_exe.returncode, 42)
 
+    def test_pkg_snapshot_excludes_std_ordered_map_and_preserves_pkg_conformance_homes(self) -> None:
+        clynx = BUILD_DIR / f"clynx{EXE}"
+        self.assertTrue(clynx.is_file(), f"missing {clynx}")
+        with tempfile.TemporaryDirectory(prefix="crux_l4_9_pkg_std_iso_") as tmp:
+            ws = Path(tmp)
+            leaf_dir = ws / "leaf"
+            mid_dir = ws / "mid"
+            app_dir = ws / "app"
+            cache_dir = ws / "cache"
+            for d in (leaf_dir / "src", mid_dir / "src", app_dir / "src"):
+                d.mkdir(parents=True)
+
+            (leaf_dir / "clynx.toml").write_text(
+                '[package]\nname = "leaf"\nversion = "0.1.0"\nedition = "2026"\n',
+                encoding="utf-8",
+            )
+            leaf_lib = leaf_dir / "src" / "lib.cx"
+            leaf_lib.write_text(
+                "module lib;\n"
+                "import std::hash::Hash;\n"
+                "import std::hash::SipHash13;\n"
+                "import std::ops::Eq;\n\n"
+                "pub struct ConnKey impl Eq, Hash, Copy, Plain {\n"
+                "    pub id: u32;\n"
+                "}\n\n"
+                "pub fn ConnKey.new(id: u32): Self {\n"
+                "    return ConnKey { id: id };\n"
+                "}\n\n"
+                "pub fn ConnKey.eq(self: &Self, other: &Self): bool {\n"
+                "    return self.id == other.id;\n"
+                "}\n\n"
+                "pub fn ConnKey.hash(self: &Self, h: &mut SipHash13) {\n"
+                "    h.write_u32(self.id);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            (mid_dir / "clynx.toml").write_text(
+                '[package]\nname = "mid"\nversion = "0.1.0"\nedition = "2026"\n\n'
+                '[dependencies]\nleaf = { path = "../leaf" }\n',
+                encoding="utf-8",
+            )
+            mid_lib = mid_dir / "src" / "lib.cx"
+            mid_lib.write_text(
+                "module lib;\n"
+                "import std::collection::hash_map::Map;\n"
+                "import std::collection::ordered_map::OrderedMap;\n"
+                "import std::http::message::Request;\n"
+                "import std::http::server;\n"
+                "import std::json::typed;\n"
+                "import std::json::writer::Format;\n"
+                "import std::string::String;\n"
+                "import leaf::lib::ConnKey;\n\n"
+                "pub fn split_exchange(ex: server::Exchange): Request {\n"
+                "    let (req, _body, _ctx) = (move ex).into_parts();\n"
+                "    return move req;\n"
+                "}\n\n"
+                "pub fn probe_mid(k: ConnKey): i32 {\n"
+                "    var m: Map<ConnKey, i32> = Map.new();\n"
+                "    discard m.insert(k, 7);\n"
+                "    let om: OrderedMap<String, String> = OrderedMap.new();\n"
+                "    let s = typed::encode<OrderedMap<String, String>>(&om, Format.compact());\n"
+                "    discard typed::decode<OrderedMap<String, String>>(\"{}\");\n"
+                "    if let v = m.get(&k) {\n"
+                "        return (s.len() as i32) + *v;\n"
+                "    }\n"
+                "    return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            (app_dir / "clynx.toml").write_text(
+                '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\n\n'
+                '[dependencies]\nleaf = { path = "../leaf" }\nmid = { path = "../mid" }\n',
+                encoding="utf-8",
+            )
+            app_main = app_dir / "src" / "main.cx"
+            app_main.write_text(
+                "module main;\nimport leaf::lib::ConnKey;\nimport mid::lib as m;\n"
+                "fn main(): i32 {\n    return m::probe_mid(ConnKey.new(1)) - 1;\n}\n",
+                encoding="utf-8",
+            )
+
+            env = {
+                **os.environ,
+                "CLYNX_DAEMON": "0",
+                "CLYNX_STD_CACHE": "off",
+                "CLYNX_PKG_SNAPSHOT": "on",
+            }
+            fetch_res = subprocess.run(
+                [str(clynx), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(fetch_res.returncode, 0, fetch_res.stdout + fetch_res.stderr)
+
+            old_ns = time.time_ns() - 5_000_000_000
+            for p in (leaf_lib, mid_lib, app_main):
+                os.utime(p, ns=(old_ns, old_ns))
+
+            def run_cmd(subcmd: str, step: str) -> dict:
+                tim_path = ws / f"timings_{subcmd}_{step}.json"
+                res = subprocess.run(
+                    [
+                        str(clynx),
+                        subcmd,
+                        "--manifest-path",
+                        str(app_dir / "clynx.toml"),
+                        "--offline",
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--timings",
+                        str(tim_path),
+                    ],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    res.returncode, 0, f"{subcmd}/{step} failed:\n{res.stdout}\n{res.stderr}"
+                )
+                return json.loads(tim_path.read_text(encoding="utf-8"))["counters"]
+
+            c1 = run_cmd("check", "cold")
+            self.assertEqual(c1["pkg_snapshot_misses"], 2, c1)
+
+            # Edit app so `check` and `build` run fresh against hydrated `leaf`/`mid` snapshots
+            # while generating `OrderedMap<K, V>` typed Decode/Encode and `Exchange.into_parts`
+            # plus `Map<ConnKey, i32>` and `==` conformance queries in the entry package.
+            app_main.write_text(
+                "module main;\n"
+                "import std::collection::hash_map::Map;\n"
+                "import std::collection::ordered_map::OrderedMap;\n"
+                "import std::http::message::Request;\n"
+                "import std::http::server;\n"
+                "import std::json::typed;\n"
+                "import std::json::writer::Format;\n"
+                "import std::string::String;\n"
+                "import leaf::lib::ConnKey;\n"
+                "import mid::lib as m;\n\n"
+                "struct CreateBody impl typed::Decode {\n"
+                "    pub title: String;\n"
+                "    pub tags: OrderedMap<String, String>?;\n"
+                "}\n\n"
+                "struct ItemOut impl typed::Encode {\n"
+                "    pub id: i32;\n"
+                "    pub tags: OrderedMap<String, String>;\n"
+                "}\n\n"
+                "fn split_app_exchange(ex: server::Exchange): Request {\n"
+                "    let (req, _body, _ctx) = (move ex).into_parts();\n"
+                "    return move req;\n"
+                "}\n\n"
+                "fn main(): i32 {\n"
+                "    let k1 = ConnKey.new(5);\n"
+                "    let k2 = ConnKey.new(5);\n"
+                "    var mp: Map<ConnKey, i32> = Map.new();\n"
+                "    discard mp.insert(k1, 30);\n"
+                "    let out = ItemOut { id: 1, tags: OrderedMap.new() };\n"
+                "    let s = typed::encode<ItemOut>(&out, Format.compact());\n"
+                "    discard typed::decode<CreateBody>(\"{\\\"title\\\":\\\"ok\\\"}\");\n"
+                "    if (k1 == k2 && s.len() > 0) {\n"
+                "        if let v = mp.get(&k2) {\n"
+                "            return *v + 12;\n"
+                "        }\n"
+                "    }\n"
+                "    return 1;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            c2 = run_cmd("check", "warm")
+            self.assertEqual(c2["pkg_snapshot_hits"], 2, c2)
+            self.assertGreaterEqual(c2["pkg_snapshot_hydrated_modules"], 2, c2)
+
+            b1 = run_cmd("build", "warm_build")
+            self.assertEqual(b1["pkg_snapshot_hits"], 2, b1)
+            self.assertGreaterEqual(b1["pkg_snapshot_hydrated_modules"], 2, b1)
+            run_exe = subprocess.run(
+                [
+                    str(clynx),
+                    "run",
+                    "--manifest-path",
+                    str(app_dir / "clynx.toml"),
+                    "--offline",
+                    "--cache-dir",
+                    str(cache_dir),
+                ],
+                env=env,
+                capture_output=True,
+                timeout=30,
+            )
+            self.assertEqual(run_exe.returncode, 42)
+
 
 if __name__ == "__main__":
     unittest.main()

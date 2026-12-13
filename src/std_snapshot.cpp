@@ -531,6 +531,8 @@ class BinReader {
 // Pointer Lookup Maps for Serialization (fail-closed)
 // ============================================================================
 
+std::string normalize_display_dots(std::string_view tv);
+
 // NOLINTNEXTLINE(bugprone-exception-escape): unordered_set move allocates on MSVC
 struct PtrLookup {
     std::unordered_set<std::string> std_modules;
@@ -583,15 +585,24 @@ struct PtrLookup {
                                         SnapFnRef{mname, 2, static_cast<uint32_t>(k)});
                 }
             }
+            auto index_nominal_name = [&](const std::string& nm) {
+                p.nominal_to_mod.emplace(nm, mname);
+                if (!u.shipped_std) {
+                    const std::string disp = normalize_display_dots(display_name(nm));
+                    if (disp != nm) {
+                        p.nominal_to_mod.try_emplace(disp, mname);
+                    }
+                }
+            };
             for (size_t k = 0; k < u.module.structures.size(); ++k) {
                 p.struct_to_ref.emplace(&u.module.structures[k],
                                         SnapStructRef{mname, static_cast<uint32_t>(k), {}});
-                p.nominal_to_mod.emplace(u.module.structures[k].type.name.str(), mname);
+                index_nominal_name(u.module.structures[k].type.name.str());
             }
             for (size_t k = 0; k < u.module.enumerations.size(); ++k) {
                 p.enum_to_ref.emplace(&u.module.enumerations[k],
                                       SnapEnumRef{mname, static_cast<uint32_t>(k)});
-                p.nominal_to_mod.emplace(u.module.enumerations[k].type.name.str(), mname);
+                index_nominal_name(u.module.enumerations[k].type.name.str());
             }
             for (size_t k = 0; k < u.module.constants.size(); ++k) {
                 p.const_to_ref.emplace(&u.module.constants[k],
@@ -7337,7 +7348,9 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
             continue;
         }
         std::set<std::string> deps = instance_deps[s->type.name.str()];
-        if (is_pkg_mode ? s->snapshot_hydrated : !touches_owned(deps)) {
+        const bool parametric = s->type.traits && s->type.traits->parametric;
+        if (is_pkg_mode ? (s->snapshot_hydrated || (parametric && !touches_owned(deps)))
+                        : !touches_owned(deps)) {
             continue;
         }
         BinWriter bw;
@@ -7353,7 +7366,9 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     }
     for (const Enumeration* e : keep_enum_insts) {
         std::set<std::string> deps = instance_deps[e->type.name.str()];
-        if (is_pkg_mode ? e->snapshot_hydrated : !touches_owned(deps)) {
+        const bool parametric = e->type.traits && e->type.traits->parametric;
+        if (is_pkg_mode ? (e->snapshot_hydrated || (parametric && !touches_owned(deps)))
+                        : !touches_owned(deps)) {
             continue;
         }
         BinWriter bw;
@@ -7369,7 +7384,14 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     }
     for (const Structure* s : keep_tuples) {
         std::set<std::string> deps = instance_deps[s->type.name.str()];
-        if (is_pkg_mode ? s->snapshot_hydrated : !touches_owned(deps)) {
+        bool pkg_keep_tuple = touches_owned(deps) || deps.empty();
+        if (!pkg_keep_tuple && s->generic_unit) {
+            if (const auto uit = ptrs.unit_to_mod.find(s->generic_unit);
+                uit != ptrs.unit_to_mod.end()) {
+                pkg_keep_tuple = ptrs.std_modules.contains(uit->second);
+            }
+        }
+        if (is_pkg_mode ? (s->snapshot_hydrated || !pkg_keep_tuple) : !touches_owned(deps)) {
             continue;
         }
         BinWriter bw;
@@ -7396,7 +7418,9 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     }
     for (const Enumeration* rs : keep_results) {
         std::set<std::string> deps = instance_deps[rs->name];
-        if (is_pkg_mode ? rs->snapshot_hydrated : !touches_owned(deps)) {
+        const bool parametric = rs->type.traits && rs->type.traits->parametric;
+        if (is_pkg_mode ? (rs->snapshot_hydrated || (parametric && !touches_owned(deps)))
+                        : !touches_owned(deps)) {
             continue;
         }
         const std::string norm_mod =
@@ -7874,18 +7898,21 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         }
     }
     for (const Structure* s : keep_struct_insts) {
-        if (!is_pkg_mode || owned_nominals.contains(s->type.name.str())) {
-            emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        const auto& deps = instance_deps[s->type.name.str()];
+        if (!is_pkg_mode || (owned_nominals.contains(s->type.name.str()) && touches_owned(deps))) {
+            emit_struct_iface_methods(*s, deps);
         }
     }
     for (const Structure* s : keep_tuples) {
-        if (!is_pkg_mode || owned_nominals.contains(s->type.name.str())) {
-            emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        const auto& deps = instance_deps[s->type.name.str()];
+        if (!is_pkg_mode || (owned_nominals.contains(s->type.name.str()) && touches_owned(deps))) {
+            emit_struct_iface_methods(*s, deps);
         }
     }
     for (const Structure* s : keep_closures) {
-        if (!is_pkg_mode || owned_nominals.contains(s->type.name.str())) {
-            emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        const auto& deps = instance_deps[s->type.name.str()];
+        if (!is_pkg_mode || (owned_nominals.contains(s->type.name.str()) && touches_owned(deps))) {
+            emit_struct_iface_methods(*s, deps);
         }
     }
 
