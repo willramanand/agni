@@ -34,14 +34,14 @@ EXE = ".exe" if os.name == "nt" else ""
 
 # Seed-1 10k tree digest, pinned so output determinism holds across hosts and Python versions,
 # not only within one run. Output bytes change -> bump FORMAT_VERSION in the generator + re-pin.
-SEED1_10K_DIGEST = "8eba4df72b236d6da3f00a8e3bfc1a67d7e84f3fb4b7d937837398a3983c0862"
+SEED1_10K_DIGEST = "7ff8789bed1c9b4ab902aec47580e15a7be788c46f525d2b6f98ea9a2c066b42"
 # The c/ subtree is unchanged since FORMAT_VERSION 1 (step-1 measurements stay valid); twins added at
-# version 2 must not move it. crux/ re-pinned at L1: `.slice(a, b)` -> `xs[a..b]` (D-C205 migration).
-SEED1_10K_SUBTREES = {"crux/": "7993ea532b840e0b873d52e4f0a68226de20f3e61a64fcce0a6b8ea02dae0af7",
+# version 2 must not move it. crux/ re-pinned at LC6: `impl Copy` on Record/Mode/CellU structs.
+SEED1_10K_SUBTREES = {"crux/": "b4a6ab545ce8a7ba598364bd1230e284d3a2c6e06b1affdc1525a595d448ee5e",
                       "c/": "e431f0ee648fdd79105a144e66919dcc69a9c297c4fce646973e8ab9104ef824"}
 
 # P2 a1: seed-1 vortex tree (gen_vortex.generate(1)); vortex bytes change -> bump VORTEX_FORMAT + re-pin.
-VORTEX_SEED1_DIGEST = "9717c07fa24c8f6de8a897465d6da92b69f13ded13ccf0d7a76b6584584a075b"
+VORTEX_SEED1_DIGEST = "5df5dab030e1d4e481dec17b4907cea0b4c8d31711a7f51d0d038e2553ffbc21"
 
 sys.path.insert(0, str(GENERATOR.parent))
 import gen_project  # noqa: E402  (in-process seed sweep)
@@ -58,9 +58,14 @@ def make_tools():
     clang = str(CLANG)
     include, lib = bench.paths_arg(OPTIONS.get("include")), bench.paths_arg(OPTIONS.get("lib"))
     ninja = bench.find_ninja(tool_path("ninja"))
+    rust = bench.Cargo("rust", tool_path("cargo"))
+    if rust.status != "unavailable":
+        probe = subprocess.run([rust.cargo, "--version"], capture_output=True, text=True, timeout=15)
+        if probe.returncode != 0:
+            rust.unavailable("cargo shim has no configured toolchain")
     return [bench.Crux("crux", TOOL), bench.Ninja("c", clang, ninja, "c11", include, lib),
             bench.Ninja("cpp", bench.cxx_for(clang), ninja, "c++20", include, lib),
-            bench.Cargo("rust", tool_path("cargo")), bench.Go("go", tool_path("go"), WORK),
+            rust, bench.Go("go", tool_path("go"), WORK),
             bench.C3("c3", tool_path("c3c"))]
 
 
@@ -509,7 +514,8 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(sorted({p.split("/")[0] for p in files if "/" in p}), ["cpp", "crux"])
         # Bounded generics at 3-6 type args, cross-module instances, every module tested.
         text = b"".join(d for p, d in files.items() if p.endswith(".cx")).decode()
-        arities = {len(m.group(1).split(", ")) for m in re.finditer(r"pub fn mix\d+<([^>]*)>", text)}
+        arities = {len([p for p in m.group(1).split(",") if p.strip()])
+                   for m in re.finditer(r"pub fn mix\d+<([^>]*)>", text)}
         self.assertEqual(arities, {3, 4, 5, 6})
         self.assertGreater(len(re.findall(r"total = total \+ unit\d+::mix\d+\(", text)), 1000)
         self.assertEqual(len(re.findall(r'(?m)^test "', text)), info["tests"])

@@ -36,7 +36,7 @@ VORTEX_FORMAT (and re-pin tests/test_gen_project.py) on any byte change of a vor
 """
 import gen_project as gp
 
-VORTEX_FORMAT = 1
+VORTEX_FORMAT = 2
 MODULES, PACKAGES = 1500, 12
 BASE_LINES = 211_500   # classic bodies; + the vortex layer (~120 lines a module) -> ~400k main lines
 TEST_LINES = 350_000   # `test` blocks over all modules
@@ -229,8 +229,8 @@ def crux_layer(layer):
                 f"    return (self.level * {layer.cross_gauge} + (self.bias as u64) * 2) % 65521;", "}", ""]
     params = ", ".join(f"{TYPE_PARAMS[i]}: Score{k}" for i in range(layer.arity))
     args = ", ".join(f"{ARG_NAMES[i]}: &{TYPE_PARAMS[i]}" for i in range(layer.arity))
-    out += [f"pub struct Pair{k}<A: Copy, B: Copy> {{", "    pub left: A;", "    pub right: B;", "}", "",
-            f"pub enum Slot{k}<T: Copy> {{", "    empty,", "    full { pub item: T },", "}", "",
+    out += [f"pub struct Pair{k}<A: Copy, B: Copy> impl Copy {{", "    pub left: A;", "    pub right: B;", "}", "",
+            f"pub enum Slot{k}<T: Copy> impl Copy {{", "    empty,", "    full { pub item: T },", "}", "",
             f"pub fn slot{k}<T: Copy>(item: T, keep: bool): Slot{k}<T> {{",
             "    if (keep) {", f"        return Slot{k}<T>.full {{ item: item }};", "    }",
             f"    return Slot{k}<T>.empty;", "}", "",
@@ -274,12 +274,12 @@ def crux_layer(layer):
 
 
 def mix_head(k, params, args, arity):
-    """`crux fmt` layout: one line up to 100 columns, else one parameter per line."""
+    """`crux fmt` layout: one line up to 100 columns, else wrapped generic parameters."""
     head = f"pub fn mix{k}<{params}>({args}, seed: u64): u64 {{"
     if len(head) <= 100:
         return [head]
-    return ([f"pub fn mix{k}<{params}>("] + [f"    {ARG_NAMES[i]}: &{TYPE_PARAMS[i]}," for i in range(arity)] +
-            ["    seed: u64", "): u64 {"])
+    return ([f"pub fn mix{k}<"] + [f"    {TYPE_PARAMS[i]}: Score{k}," for i in range(arity - 1)] +
+            [f"    {TYPE_PARAMS[arity - 1]}: Score{k}", f">({args}, seed: u64): u64 {{"])
 
 
 def layers_arity(module):
