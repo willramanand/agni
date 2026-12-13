@@ -515,6 +515,7 @@ fn block_on_reactor_inner<ref O: task::Operation>(
             memory_core::replace(&mut scope, task::Scope.none())
         );
         let poll_res = op.poll(&mut cx);
+        let shielded = cx.is_shielded_active();
         scope = cx.replace_scope(task::Scope.none());
         match move poll_res {
             .ready { value } => {
@@ -524,12 +525,14 @@ fn block_on_reactor_inner<ref O: task::Operation>(
             .pending => {}
         }
         var wait_timeout: Duration? = null;
-        if let dl = scope.deadline() {
-            let now = Instant.now();
-            if (dl <= now) {
-                continue;
+        if (!shielded) {
+            if let dl = scope.deadline() {
+                let now = Instant.now();
+                if (dl <= now) {
+                    continue;
+                }
+                wait_timeout = dl.duration_since(now);
             }
-            wait_timeout = dl.duration_since(now);
         }
         try reactor.wait(wait_timeout);
     }

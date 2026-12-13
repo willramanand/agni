@@ -19,6 +19,7 @@ import std::memory::core::InteriorMut;
 import std::ops::Eq;
 import std::os::wait;
 import std::sync::arc::AtomicShared;
+import std::sync::arc::AtomicWeak;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 
@@ -709,6 +710,23 @@ pub fn Canceller.scope(self: &Self): Scope {
     return Scope { state: self.state.clone(), due: self.due };
 }
 
+/// Returns a weak trigger handle used internally to avoid reference cycles across bridges.
+pub(pkg) fn Canceller.downgrade(self: &Self): WeakCanceller {
+    return WeakCanceller { state: self.state.downgrade() };
+}
+
+/// Non-owning weak cancellation trigger (internal bridge helper).
+pub(pkg) struct WeakCanceller {
+    state: AtomicWeak<CancelState>;
+}
+
+/// Triggers cancellation if the underlying scope is still alive (no-op once dropped).
+pub(pkg) fn WeakCanceller.cancel(self: &Self) {
+    if let strong = self.state.upgrade() {
+        cancel_tree(strong.get());
+    }
+}
+
 /// What one `poll` sees: the waker of the task being polled, ambient cancellation `scope`, and
 /// under a reactor executor, the reactor native wake sources register with (D1059: reached through
 /// `Cx`, never a global; leaves never name a backend; LD-015 / D1126; L10.7).
@@ -1302,6 +1320,7 @@ fn block_on_inner<ref O: Operation>(var scope: Scope, var op: O): O.Output {
             atomic::fence(.seq_cst);
             var cx = Cx.with_timer_scope(&waker, &mut timer, memory_core::replace(&mut scope, Scope.none()));
             let poll_res = held_op.poll(&mut cx);
+            let shielded = cx.is_shielded_active();
             scope = cx.replace_scope(Scope.none());
             match move poll_res {
                 .ready { value } => {
@@ -1311,8 +1330,10 @@ fn block_on_inner<ref O: Operation>(var scope: Scope, var op: O): O.Output {
                 .pending => {}
             }
             var scope_dl: u64? = null;
-            if let sdl = scope.deadline() {
-                scope_dl = sdl.as_nanos();
+            if (!shielded) {
+                if let sdl = scope.deadline() {
+                    scope_dl = sdl.as_nanos();
+                }
             }
             let effective_dl = earliest_nanos(next_block_deadline_nanos(handle), scope_dl);
             var wait_nanos: u64 = PARK_FOREVER;
@@ -1769,6 +1790,13 @@ pub fn Timeout.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_erro
             return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
         }
     }
+    if (!expired) {
+        if let dl = self.deadline {
+            if (Instant.now() >= dl) {
+                expired = true;
+            }
+        }
+    }
     if (expired && !child_shielded) {
         self.done = true;
         self.inner = null;
@@ -1928,8 +1956,10 @@ pub fn CancelScoped.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io
             return Poll<Result<O.Output, io_error::IoError>>.ready { value: err(r.to_io_error()) };
         }
     }
-    let reactor_w = cx.reactor_waker();
-    self.hook = self.scope.scope().hook_waker(cx.waker().clone(), move reactor_w);
+    if (!self.scope.state.get().is_cancelled()) {
+        let reactor_w = cx.reactor_waker();
+        self.hook = self.scope.scope().hook_waker(cx.waker().clone(), move reactor_w);
+    }
     return Poll<Result<O.Output, io_error::IoError>>.pending;
 }
 
@@ -2052,7 +2082,15 @@ pub fn ShieldFor.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_er
             return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
         }
     }
-    if (expired) {
+    var post_expired = expired;
+    if (!post_expired) {
+        if let dl = self.deadline {
+            if (Instant.now() >= dl) {
+                post_expired = true;
+            }
+        }
+    }
+    if (post_expired) {
         discard cx.mark_shielded(prev_shield);
         self.done = true;
         self.inner = null;

@@ -441,7 +441,13 @@ import std::sync::AtomicShared;
 import std::task;
 import std::task::CancelScope;
 import std::task::Canceller;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::Scope;
+import std::task::reactor::OsReactor;
 import std::task::timer;
+import std::thread;
 import std::time::Duration;
 
 fn is_cancelled(e: IoError): bool {
@@ -513,6 +519,56 @@ async fn sleep_long(): i32 {
     return 99;
 }
 
+struct CountedSleepOp impl Operation {
+    polls: AtomicShared<Atomic<u32>>;
+    inner: timer::Sleep;
+}
+type CountedSleepOp.Output = i32;
+
+fn CountedSleepOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+    discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
+    match (self.inner.poll(cx)) {
+        .ready { value: _ } => { return Poll<i32>.ready { value: 55 }; },
+        .pending => { return Poll<i32>.pending; },
+    }
+}
+
+struct SlowInitPollOp impl Operation {
+    polls: AtomicShared<Atomic<u32>>;
+    drops: AtomicShared<Atomic<u32>>;
+}
+type SlowInitPollOp.Output = i32;
+
+fn SlowInitPollOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+    discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
+    thread::sleep(Duration.from_millis(20));
+    return Poll<i32>.pending;
+}
+
+drop fn SlowInitPollOp(self: &mut SlowInitPollOp) {
+    discard self.drops.get().fetch_add_wrapping_explicit(1, .acq_rel);
+}
+
+struct CancelOnceShieldOp impl Operation {
+    polls: AtomicShared<Atomic<u32>>;
+    trigger: Canceller;
+    fired: bool;
+    inner: timer::Sleep;
+}
+type CancelOnceShieldOp.Output = i32;
+
+fn CancelOnceShieldOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+    discard self.polls.get().fetch_add_wrapping_explicit(1, .acq_rel);
+    if (!self.fired) {
+        self.fired = true;
+        self.trigger.cancel();
+    }
+    match (self.inner.poll(cx)) {
+        .ready { value: _ } => { return Poll<i32>.ready { value: 88 }; },
+        .pending => { return Poll<i32>.pending; },
+    }
+}
+
 fn main(): void {
     // 1. Pre-cancelled / mid-cancelled outer scope still lets shield run and exit with pending cancel preserved.
     {
@@ -560,6 +616,74 @@ fn main(): void {
             ok(_) => { assert(false, "shield_for own deadline must expire"); },
             err(e) => { assert(is_timed_out(e), "shield_for timed_out"); },
         }
+    }
+
+    // 4. Regression: shield under ALREADY EXPIRED outer Scope.timeout(0ms) must sleep cleanly without spinning or deadlocking.
+    {
+        let expired_scope = Scope.timeout(Duration.from_millis(0));
+        let p_block = AtomicShared.new(Atomic<u32>.new(0));
+        let v_block = task::block_on_ctx(
+            &expired_scope,
+            task::shield(CountedSleepOp { polls: p_block.clone(), inner: timer::sleep(Duration.from_millis(20)) })
+        );
+        assert(v_block == 55, "block_on_ctx expired outer deadline shielded sleep finished");
+        assert(p_block.get().load_explicit(.acquire) <= 4, "block_on_ctx shield must not busy-spin on expired deadline");
+
+        let p_react = AtomicShared.new(Atomic<u32>.new(0));
+        var reactor = match (OsReactor.new()) {
+            ok(r) => move r,
+            err(_) => { assert(false, "OsReactor.new failed"); return; },
+        };
+        let r_res = reactor.block_on_ctx(
+            &expired_scope,
+            task::shield(CountedSleepOp { polls: p_react.clone(), inner: timer::sleep(Duration.from_millis(20)) })
+        );
+        match (r_res) {
+            ok(v) => { assert(v == 55, "reactor block_on_ctx expired outer deadline shielded sleep finished"); },
+            err(_) => { assert(false, "reactor wait failed"); },
+        }
+        assert(p_react.get().load_explicit(.acquire) <= 4, "OsReactor shield must park cleanly on expired deadline");
+    }
+
+    // 5. Regression: already-cancelled CancelScoped wrapping shield must not spin re-arming hook_waker.
+    {
+        let polls = AtomicShared.new(Atomic<u32>.new(0));
+        let dummy = CancelScope.new();
+        let (scoped, sc_trig) = task::cancel_scope(
+            task::shield(
+                CancelOnceShieldOp {
+                    polls: polls.clone(),
+                    trigger: dummy.canceller(),
+                    fired: false,
+                    inner: timer::sleep(Duration.from_millis(20)),
+                }
+            )
+        );
+        sc_trig.cancel();
+        let res = task::block_on(move scoped);
+        match (res) {
+            ok(v) => { assert(v == 88, "cancel_scope+shield finished without abort"); },
+            err(_) => { assert(false, "shield inside cancelled CancelScoped must finish"); },
+        }
+        assert(polls.get().load_explicit(.acquire) <= 4, "cancelled CancelScoped+shield must not spin");
+    }
+
+    // 6. Regression: ShieldFor whose deadline expires INSIDE inner poll fails timed_out immediately without re-arming.
+    {
+        let polls = AtomicShared.new(Atomic<u32>.new(0));
+        let drops = AtomicShared.new(Atomic<u32>.new(0));
+        let res = task::block_on(
+            task::shield_for(
+                Duration.from_millis(5),
+                SlowInitPollOp { polls: polls.clone(), drops: drops.clone() }
+            )
+        );
+        match (res) {
+            ok(_) => { assert(false, "ShieldFor expired during inner poll must return timed_out"); },
+            err(e) => { assert(is_timed_out(e), "expected timed_out"); },
+        }
+        assert(polls.get().load_explicit(.acquire) == 1, "ShieldFor expired during poll #1 must not poll again");
+        assert(drops.get().load_explicit(.acquire) == 1, "ShieldFor inner dropped once");
     }
 }
 """
@@ -830,8 +954,16 @@ fn main(): void {
             assert(false, "task output missing");
         }
 
-        // Bridge std::context::CancelSource through std::task::scope::block_on_context.
+        // Bridge std::context::CancelSource through std::task::scope::block_on_context + drop-before-cancel cycle check.
         let src = context::CancelSource.new();
+        {
+            var k: u32 = 0;
+            while (k < 64) {
+                let ephemeral = task_scope::from_context(&src.context());
+                assert(!ephemeral.is_cancelled(), "bridged ephemeral starts live");
+                k += 1;
+            }
+        }
         let ctx_c = src.canceller();
         let ctx_worker = thread::start(fn [move ctx_c](): i32 {
             thread::sleep(Duration.from_millis(20));
