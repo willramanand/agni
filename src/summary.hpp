@@ -12,6 +12,7 @@
 // the recorded one) and a skipped unit's CGU must hit the store; otherwise the build restarts
 // with summaries off (SummaryStale), so a stale or wrong summary can cost time, never output.
 
+#include "build_cache.hpp"
 #include "crux.hpp"
 #include "hash.hpp"
 
@@ -90,19 +91,30 @@ struct UnitSummary {
     std::vector<Digest> deps;
     // L4.2 (crux-summary-4): deterministic replayable effects recorded for this unit's plain fns.
     std::vector<RecordedEffect> effects;
+    // L4.4 (crux-summary-5): upstream split surface deps consumed by this unit for early cutoff.
+    std::vector<SurfaceDependency> surface_deps;
 };
 struct SummaryFile {
     std::vector<UnitSummary> units;
 };
 
-// "crux-summary-4\n" "mac <hex64>\n" (and reads legacy "crux-summary-3\n" without `fx` lines) then
-// per unit "unit <predict hex64> <input hex64> <source hex64> <count>\n", `count` lines
-// "fn <index> <bits|-> <start>:<end>|- <name bytes>:<name>\n" (bits = one 0/1 per parameter;
-// start < end <= summary_offset_limit), then a4b's "dep <hex64>\n" lines (strictly ascending, at
-// most summary_unit_limit), then L4.2's "fx <kind> <plen>:<primary> <mlen>:<member> <arg_count>
-// [<alen>:<arg>...]\n" lines (bounded by summary_effect_* limits). MAC = keyed BLAKE3 of
-// "crux-summary-mac-4\n" + the bytes after the mac line.
+// "crux-summary-5\n" (when any unit records `sdep`) or "crux-summary-4\n" (when none do), then
+// "mac <hex64>\n" (and reads legacy "crux-summary-3\n"/"crux-summary-4\n") then per unit "unit
+// <predict hex64> <input hex64> <source hex64> <count>\n", `count` lines "fn <index> <bits|->
+// <start>:<end>|- <name bytes>:<name>\n" (bits = one 0/1 per parameter; start < end <=
+// summary_offset_limit), then a4b's "dep <hex64>\n" lines (strictly ascending, at most
+// summary_unit_limit), then L4.2's "fx <kind> <plen>:<primary> <mlen>:<member> <arg_count>
+// [<alen>:<arg>...]\n" lines (bounded by summary_effect_* limits), then L4.4's "sdep <unit hex64>
+// <mask 1..15> <replace 0|1> <decl hex64> <layout hex64> <borrow hex64> <inline hex64>\n" lines.
+// MAC = keyed BLAKE3 of "crux-summary-mac-5\n" / "crux-summary-mac-4\n" + body after mac line.
 std::string format_summaries(const Digest& secret, const SummaryFile& file);
+// Early-cutoff verification & importer surface key calculation for L4.4 split surfaces.
+bool surface_deps_satisfied(
+    const UnitSummary& importer,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states);
+Digest compute_importer_summary_key(const Digest& secret, std::string_view context,
+                                    const Source& importer_source,
+                                    const std::vector<SurfaceDependency>& deps);
 // Nothing unless `bytes` is exactly a summary file MAC'd under `secret` (size <= max_bytes, MAC
 // checked in constant time before parsing, strict grammar, bounds above, distinct predictions,
 // distinct source keys, increasing function indices, bounded effects). Never throws on content.
@@ -223,6 +235,8 @@ struct BodySummaries final : BodySkips {
     ~BodySummaries() = default;
     // Optional L4.2 effect replay hook invoked per recorded effect when applying a unit summary.
     std::function<bool(const RecordedEffect&)> replay_effect;
+    // Optional L4.4 upstream split surface + replace-bit snapshot keyed by raw unit_key bytes.
+    std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> current_surface_states;
     // L4.2 effect capture & replay state (serially mutated per plain body).
     std::vector<std::vector<RecordedEffect>> recorded;
     std::vector<std::unordered_set<std::string>> recorded_keys;

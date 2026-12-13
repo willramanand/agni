@@ -18,6 +18,8 @@ constexpr std::string_view summary_header_v3 = "crux-summary-3\n";
 constexpr std::string_view summary_mac_domain_v3 = "crux-summary-mac-3\n";
 constexpr std::string_view summary_header_v4 = "crux-summary-4\n";
 constexpr std::string_view summary_mac_domain_v4 = "crux-summary-mac-4\n";
+constexpr std::string_view summary_header_v5 = "crux-summary-5\n";
+constexpr std::string_view summary_mac_domain_v5 = "crux-summary-mac-5\n";
 constexpr std::string_view size_header = "crux-summary-size-1 ";
 constexpr std::string_view size_mac_domain = "crux-summary-size-mac-1\n";
 constexpr size_t hex_digits = 2 * hash_size;
@@ -235,10 +237,28 @@ bool summary_plain_function(const Function& f) {
 
 std::string format_summaries(const Digest& secret, const SummaryFile& file) {
     std::string body;
+    bool has_surface_deps = false;
     for (const auto& unit : file.units) {
         if (unit.effects.size() > summary_effect_limit ||
+            unit.surface_deps.size() > summary_unit_limit ||
             !std::all_of(unit.effects.begin(), unit.effects.end(), validate_recorded_effect)) {
             continue;
+        }
+        bool sdeps_ok = true;
+        std::unordered_set<std::string> seen_sdeps;
+        seen_sdeps.reserve(unit.surface_deps.size());
+        for (const auto& sd : unit.surface_deps) {
+            if (!valid_surface_mask(sd.consumed_mask) || digest_equal(sd.unit_key, unit.predict) ||
+                !seen_sdeps.emplace(digest_bytes(sd.unit_key)).second) {
+                sdeps_ok = false;
+                break;
+            }
+        }
+        if (!sdeps_ok) {
+            continue;
+        }
+        if (!unit.surface_deps.empty()) {
+            has_surface_deps = true;
         }
         body += "unit " + to_hex(unit.predict) + ' ' + to_hex(unit.input) + ' ' +
                 to_hex(unit.source) + ' ' + std::to_string(unit.functions.size()) + '\n';
@@ -272,9 +292,18 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
             }
             body += '\n';
         }
+        for (const auto& sd : unit.surface_deps) {
+            body += "sdep " + to_hex(sd.unit_key) + ' ' +
+                    std::to_string(static_cast<unsigned>(sd.consumed_mask)) + ' ' +
+                    (sd.replace_bit ? '1' : '0') + ' ' + to_hex(sd.surface.decl) + ' ' +
+                    to_hex(sd.surface.layout) + ' ' + to_hex(sd.surface.borrow_export) + ' ' +
+                    to_hex(sd.surface.inline_body) + '\n';
+        }
     }
-    return std::string(summary_header_v4) + "mac " +
-           to_hex(summary_mac(secret, summary_mac_domain_v4, body)) + '\n' + body;
+    const std::string_view hdr = has_surface_deps ? summary_header_v5 : summary_header_v4;
+    const std::string_view mac_dom =
+        has_surface_deps ? summary_mac_domain_v5 : summary_mac_domain_v4;
+    return std::string(hdr) + "mac " + to_hex(summary_mac(secret, mac_dom, body)) + '\n' + body;
 }
 
 bool validate_recorded_effect(const RecordedEffect& effect) {
@@ -292,8 +321,14 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
         return std::nullopt;
     }
     bool allow_effects = false;
+    bool allow_surface_deps = false;
     std::string_view mac_domain;
-    if (bytes.starts_with(summary_header_v4)) {
+    if (bytes.starts_with(summary_header_v5)) {
+        bytes.remove_prefix(summary_header_v5.size());
+        mac_domain = summary_mac_domain_v5;
+        allow_effects = true;
+        allow_surface_deps = true;
+    } else if (bytes.starts_with(summary_header_v4)) {
         bytes.remove_prefix(summary_header_v4.size());
         mac_domain = summary_mac_domain_v4;
         allow_effects = true;
@@ -340,7 +375,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             !seen_source.emplace(digest_bytes(*source), true).second) {
             return std::nullopt;
         }
-        UnitSummary unit{*predict, *input, *source, {}, {}, {}};
+        UnitSummary unit{*predict, *input, *source, {}, {}, {}, {}};
         for (size_t i = 0; i < *count; ++i) {
             auto fn = next_line(bytes);
             if (!fn || !fn->starts_with("fn ")) {
@@ -461,6 +496,47 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             }
             unit.effects.push_back(std::move(effect));
         }
+        // L4.4 (v5 only): bounded split surface deps for early cutoff.
+        constexpr std::string_view sdep_tag = "sdep ";
+        std::unordered_set<std::string> seen_sdeps;
+        while (bytes.starts_with(sdep_tag)) {
+            if (!allow_surface_deps || unit.surface_deps.size() >= summary_unit_limit) {
+                return std::nullopt;
+            }
+            auto sd_line = next_line(bytes);
+            if (!sd_line) {
+                return std::nullopt;
+            }
+            sd_line->remove_prefix(sdep_tag.size());
+            const auto unit_key_tok = word(*sd_line);
+            const auto mask_tok = word(*sd_line);
+            const auto rep_tok = word(*sd_line);
+            const auto decl_tok = word(*sd_line);
+            const auto layout_tok = word(*sd_line);
+            const auto borrow_tok = word(*sd_line);
+            if (!unit_key_tok || !mask_tok || !rep_tok || !decl_tok || !layout_tok ||
+                !borrow_tok || sd_line->empty()) {
+                return std::nullopt;
+            }
+            const auto unit_key = parse_digest(*unit_key_tok);
+            const auto mask = parse_count(*mask_tok, surface_facet_mask(SurfaceFacet::All));
+            const auto decl = parse_digest(*decl_tok);
+            const auto layout = parse_digest(*layout_tok);
+            const auto borrow_export = parse_digest(*borrow_tok);
+            const auto inline_body = parse_digest(*sd_line);
+            if (!unit_key || !mask || !valid_surface_mask(static_cast<uint8_t>(*mask)) ||
+                (*rep_tok != "0" && *rep_tok != "1") || !decl || !layout || !borrow_export ||
+                !inline_body || digest_equal(*unit_key, unit.predict) ||
+                !seen_sdeps.emplace(digest_bytes(*unit_key)).second) {
+                return std::nullopt;
+            }
+            SurfaceDependency sd;
+            sd.unit_key = *unit_key;
+            sd.consumed_mask = static_cast<uint8_t>(*mask);
+            sd.replace_bit = (*rep_tok == "1");
+            sd.surface = {*decl, *layout, *borrow_export, *inline_body};
+            unit.surface_deps.push_back(sd);
+        }
         file.units.push_back(std::move(unit));
     }
     return file;
@@ -528,6 +604,34 @@ std::optional<SummaryFile> read_summaries(const Digest& secret, const std::files
     } catch (const std::exception&) {
         return std::nullopt;
     }
+}
+
+bool surface_deps_satisfied(
+    const UnitSummary& importer,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states) {
+    for (const auto& dep : importer.surface_deps) {
+        const auto it = upstream_states.find(digest_bytes(dep.unit_key));
+        if (it == upstream_states.end()) {
+            return false;
+        }
+        if (!surface_dependency_matches(dep, it->second.first, it->second.second)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Digest compute_importer_summary_key(const Digest& secret, std::string_view context,
+                                    const Source& importer_source,
+                                    const std::vector<SurfaceDependency>& deps) {
+    Hasher hasher(secret);
+    hasher.update("crux-summary-importer-key-1\n");
+    hasher.update(std::to_string(context.size()) + '\n').update(context);
+    const Digest src_key = summary_source_key(secret, context, importer_source);
+    hasher.update(src_key.data(), src_key.size());
+    const Digest dep_key = combine_consumed_surface_key(secret, deps);
+    hasher.update(dep_key.data(), dep_key.size());
+    return hasher.digest();
 }
 
 Digest summary_source_key(const Digest& secret, std::string_view context, const Source& source) {
@@ -871,6 +975,13 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
                 }
                 return false;
             }
+        }
+        if (!candidate->surface_deps.empty() &&
+            !surface_deps_satisfied(*candidate, current_surface_states)) {
+            if (observed) {
+                observed->lookup = "surface_miss";
+            }
+            return false;
         }
         if (candidate->effects.size() > summary_effect_limit ||
             (!candidate->effects.empty() && !replay_effect)) {

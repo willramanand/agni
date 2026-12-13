@@ -1009,6 +1009,11 @@ std::string signed_summary_v4(const Digest& secret, const std::string& body) {
     mac.update("crux-summary-mac-4\n").update(body);
     return "crux-summary-4\nmac " + mac.hex_digest() + '\n' + body;
 }
+std::string signed_summary_v5(const Digest& secret, const std::string& body) {
+    Hasher mac(secret);
+    mac.update("crux-summary-mac-5\n").update(body);
+    return "crux-summary-5\nmac " + mac.hex_digest() + '\n' + body;
+}
 
 // P2 b4 slice 2: the size sidecar bounds the pre-load read; it is MAC'd like the file.
 void summary_size_format(const Digest& secret, const fs::path& directory) {
@@ -1029,7 +1034,7 @@ void summary_size_format(const Digest& secret, const fs::path& directory) {
     fs::remove_all(directory);
     fs::create_directories(directory);
     SummaryFile one;
-    one.units.push_back({test_key(1), test_key(2), test_key(3), {}, {}, {}});
+    one.units.push_back({test_key(1), test_key(2), test_key(3), {}, {}, {}, {}});
     const auto body = format_summaries(secret, one);
     const auto write = [&](const fs::path& path, const std::string& bytes) {
         std::ofstream(path, std::ios::binary) << bytes;
@@ -1053,9 +1058,10 @@ void summary_format(const Digest& secret) {
     SummaryFunction lazy{3, "b c:d", {true, false}};
     lazy.body_start = 7;
     lazy.body_end = 19;
-    written.units.push_back({test_key(1), test_key(2), test_key(8), {{0, "a", {}}, lazy}, {}, {}});
     written.units.push_back(
-        {test_key(3), test_key(4), test_key(9), {}, {test_key(1), test_key(5)}, {}});
+        {test_key(1), test_key(2), test_key(8), {{0, "a", {}}, lazy}, {}, {}, {}});
+    written.units.push_back(
+        {test_key(3), test_key(4), test_key(9), {}, {test_key(1), test_key(5)}, {}, {}});
     const auto text = format_summaries(secret, written);
     const auto read = parse_summaries(secret, text, text.size());
     require(read && read->units.size() == 2 && read->units[0].predict == test_key(1) &&
@@ -1211,14 +1217,27 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     expect_stale("read bound exceeded",
                  [&] { (void)parse_summaries_checked(secret, text, text.size() - 1); });
 
-    // Version compatibility: v3 reads cleanly without fx; cross-version MAC & unsupported headers fail.
+    // Version compatibility: v3 & v4 read cleanly without sdep; cross-version MAC & unsupported headers fail.
     const auto p = to_hex(test_key(30));
     const auto i = to_hex(test_key(31)) + ' ' + to_hex(test_key(32));
     const auto v3_ok = parse_summaries_checked(secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\n"), 1 << 20);
     require(v3_ok.units.size() == 1 && v3_ok.units[0].effects.empty(), "v3 compat without fx");
+    const auto v4_ok = parse_summaries_checked(
+        secret, signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"), 1 << 20);
+    require(v4_ok.units.size() == 1 && v4_ok.units[0].effects.size() == 1 &&
+                v4_ok.units[0].surface_deps.empty(),
+            "v4 compat without sdep");
     expect_stale("v3 with fx rejected", [&] {
         (void)parse_summaries_checked(
             secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"), 1 << 20);
+    });
+    expect_stale("v4 with sdep rejected", [&] {
+        const auto k = to_hex(test_key(34));
+        (void)parse_summaries_checked(
+            secret,
+            signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nsdep " + k + " 1 0 " + k + ' ' +
+                                          k + ' ' + k + ' ' + k + '\n'),
+            1 << 20);
     });
     expect_stale("v4 mac on v3 header", [&] {
         Hasher mac(secret);
@@ -1226,11 +1245,17 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         mac.update("crux-summary-mac-4\n").update(body);
         (void)parse_summaries_checked(secret, "crux-summary-3\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
     });
-    expect_stale("unknown v5 header", [&] {
+    expect_stale("v4 mac on v5 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.update("crux-summary-mac-4\n").update(body);
         (void)parse_summaries_checked(secret, "crux-summary-5\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+    });
+    expect_stale("unknown v6 header", [&] {
+        Hasher mac(secret);
+        const std::string body = "unit " + p + ' ' + i + " 0\n";
+        mac.update("crux-summary-mac-5\n").update(body);
+        (void)parse_summaries_checked(secret, "crux-summary-6\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
     });
 
     // Authenticated malformed, oversized, unbalanced, and misordered fx lines -> SummaryStale.
@@ -1412,12 +1437,264 @@ void summary_reach_format(const Digest& secret, const fs::path& directory) {
     std::printf("ok summary_reach format\n");
 }
 
+void split_surface_format(const Digest& secret, const fs::path& directory) {
+    const auto expect_stale = [&](const std::string& label, auto&& fn) {
+        bool caught = false;
+        try {
+            fn();
+        } catch (const SummaryStale&) {
+            caught = true;
+        }
+        require(caught, "split-surface expected SummaryStale for " + label);
+    };
+
+    const auto base = compute_split_surface_hash("decl v1", "layout v1", "borrow v1", "inline v1");
+    const Digest upstream_key = test_key(50);
+    const Source imp_src{"importer.cx", "module importer;\nimport up;\n", {}};
+
+    const uint8_t m_decl = surface_facet_mask(SurfaceFacet::Decl);
+    const uint8_t m_layout = surface_facet_mask(SurfaceFacet::Layout);
+    const uint8_t m_borrow = surface_facet_mask(SurfaceFacet::BorrowExport);
+    const uint8_t m_inline = surface_facet_mask(SurfaceFacet::Inline);
+
+    auto make_key = [&](uint8_t mask, bool replace_bit, const SplitSurfaceHash& s) {
+        std::vector<SurfaceDependency> deps{{upstream_key, mask, replace_bit, s}};
+        return compute_importer_summary_key(secret, "ctx-l4-4", imp_src, deps);
+    };
+
+    const Digest base_k_decl = make_key(m_decl, false, base);
+    const Digest base_k_layout = make_key(m_decl | m_layout, false, base);
+    const Digest base_k_borrow = make_key(m_decl | m_borrow, false, base);
+    const Digest base_k_inline = make_key(m_inline, false, base);
+    const Digest base_k_borrow_rep = make_key(m_decl | m_borrow, true, base);
+    require(base_k_borrow_rep != base_k_borrow,
+            "replace bit must invalidate even when all 4 surface facets are identical");
+
+    // 1. Flip one facet at a time; ONLY consumers of that facet change key or miss match.
+    struct FacetProbe {
+        std::string name;
+        SplitSurfaceHash edited;
+        uint8_t expected_bit;
+        bool expect_decl;
+        bool expect_layout;
+        bool expect_borrow;
+        bool expect_inline;
+    };
+    const std::vector<FacetProbe> probes = {
+        {"decl", compute_split_surface_hash("decl v2", "layout v1", "borrow v1", "inline v1"),
+         m_decl, false, false, false, true},
+        {"layout", compute_split_surface_hash("decl v1", "layout v2", "borrow v1", "inline v1"),
+         m_layout, true, false, true, true},
+        {"borrow_export",
+         compute_split_surface_hash("decl v1", "layout v1", "borrow v2", "inline v1"), m_borrow,
+         true, true, false, true},
+        {"inline", compute_split_surface_hash("decl v1", "layout v1", "borrow v1", "inline v2"),
+         m_inline, true, true, true, false},
+    };
+    for (const auto& probe : probes) {
+        require(split_surface_changed_mask(base, probe.edited) == probe.expected_bit,
+                "changed mask mismatch for " + probe.name);
+        require(surface_dependency_matches({upstream_key, m_decl, false, base}, probe.edited,
+                                           false) == probe.expect_decl,
+                "decl cutoff mismatch for " + probe.name);
+        require(surface_dependency_matches({upstream_key, m_decl | m_layout, false, base},
+                                           probe.edited, false) == probe.expect_layout,
+                "layout cutoff mismatch for " + probe.name);
+        require(surface_dependency_matches({upstream_key, m_decl | m_borrow, false, base},
+                                           probe.edited, false) == probe.expect_borrow,
+                "borrow cutoff mismatch for " + probe.name);
+        require(surface_dependency_matches({upstream_key, m_inline, false, base}, probe.edited,
+                                           false) == probe.expect_inline,
+                "inline cutoff mismatch for " + probe.name);
+
+        require((make_key(m_decl, false, probe.edited) == base_k_decl) == probe.expect_decl,
+                "decl key cutoff mismatch for " + probe.name);
+        require((make_key(m_decl | m_layout, false, probe.edited) == base_k_layout) ==
+                    probe.expect_layout,
+                "layout key cutoff mismatch for " + probe.name);
+        require((make_key(m_decl | m_borrow, false, probe.edited) == base_k_borrow) ==
+                    probe.expect_borrow,
+                "borrow key cutoff mismatch for " + probe.name);
+        require((make_key(m_inline, false, probe.edited) == base_k_inline) ==
+                    probe.expect_inline,
+                "inline key cutoff mismatch for " + probe.name);
+    }
+
+    // Replace bit flip with identical surface digests must immediately mismatch.
+    require(!surface_dependency_matches({upstream_key, m_borrow, false, base}, base, true),
+            "replace bit flip false->true must invalidate");
+    require(!surface_dependency_matches({upstream_key, m_borrow, true, base}, base, false),
+            "replace bit flip true->false must invalidate");
+
+    // 2. crux-summary-5 sdep round-trip, tamper/bounded rejection -> SummaryStale.
+    SummaryFile sf;
+    UnitSummary u;
+    u.predict = test_key(60);
+    u.input = test_key(61);
+    u.source = test_key(62);
+    u.functions.push_back({0, "importer::use_up", {false, true}, 0, 0});
+    u.surface_deps = {
+        {test_key(63), static_cast<uint8_t>(m_decl | m_layout), false, base},
+        {test_key(64), static_cast<uint8_t>(m_borrow | m_inline), true, probes[2].edited},
+    };
+    sf.units.push_back(u);
+    const std::string s5 = format_summaries(secret, sf);
+    require(s5.starts_with("crux-summary-5\n"), "format_summaries emits v5");
+    const auto s5_parsed = parse_summaries_checked(secret, s5, s5.size());
+    require(s5_parsed.units.size() == 1 && s5_parsed.units[0].surface_deps == u.surface_deps,
+            "sdep round trip");
+
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    {
+        std::ofstream(directory / "s5", std::ios::binary) << s5;
+        std::ofstream(directory / "s5.size", std::ios::binary)
+            << format_summary_size(secret, s5.size());
+    }
+    const auto s5_disk = read_summaries_checked(secret, directory / "s5", directory / "s5.size");
+    require(s5_disk.units.size() == 1 && s5_disk.units[0].surface_deps == u.surface_deps,
+            "v5 checked disk read");
+    expect_stale("v5 wrong secret",
+                 [&] { (void)parse_summaries_checked(test_key(77), s5, s5.size()); });
+    expect_stale("v5 trailing garbage",
+                 [&] { (void)parse_summaries_checked(secret, s5 + "junk\n", s5.size() + 5); });
+    expect_stale("v5 max_bytes exceeded",
+                 [&] { (void)parse_summaries_checked(secret, s5, s5.size() - 1); });
+    for (size_t at = 0; at < s5.size(); at += std::max<size_t>(1, s5.size() / 40)) {
+        auto damaged = s5;
+        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        expect_stale("v5 tamper @" + std::to_string(at),
+                     [&] { (void)parse_summaries_checked(secret, damaged, s5.size()); });
+    }
+    for (size_t keep = 0; keep < s5.size(); keep += std::max<size_t>(1, s5.size() / 24)) {
+        expect_stale("v5 truncated @" + std::to_string(keep),
+                     [&] { (void)parse_summaries_checked(secret, s5.substr(0, keep), s5.size()); });
+    }
+
+    const std::string p = to_hex(test_key(70));
+    const std::string iv = to_hex(test_key(71)) + ' ' + to_hex(test_key(72));
+    const std::string uk = to_hex(test_key(73));
+    const std::string d4 = uk + ' ' + uk + ' ' + uk + ' ' + uk;
+    const std::string unit_hdr = "unit " + p + ' ' + iv + " 0\n";
+    const std::vector<std::pair<std::string, std::string>> bad_sdep = {
+        {"zero mask", unit_hdr + "sdep " + uk + " 0 0 " + d4 + '\n'},
+        {"over mask 16", unit_hdr + "sdep " + uk + " 16 0 " + d4 + '\n'},
+        {"leading zero mask", unit_hdr + "sdep " + uk + " 01 0 " + d4 + '\n'},
+        {"bad replace bit", unit_hdr + "sdep " + uk + " 1 2 " + d4 + '\n'},
+        {"missing inline digest", unit_hdr + "sdep " + uk + " 1 0 " + uk + ' ' + uk + ' ' + uk + '\n'},
+        {"extra token", unit_hdr + "sdep " + uk + " 1 0 " + d4 + " deadbeef\n"},
+        {"upper hex digest", unit_hdr + "sdep " + uk + " 1 0 " + d4.substr(0, d4.size() - 1) + "A\n"},
+        {"self dep", unit_hdr + "sdep " + p + " 1 0 " + d4 + '\n'},
+        {"duplicate dep",
+         unit_hdr + "sdep " + uk + " 1 0 " + d4 + "\nsdep " + uk + " 2 0 " + d4 + '\n'},
+        {"sdep before fn",
+         "unit " + p + ' ' + iv + " 1\nsdep " + uk + " 1 0 " + d4 + "\nfn 0 - - 1:a\n"},
+        {"sdep without unit", "sdep " + uk + " 1 0 " + d4 + '\n'},
+    };
+    for (const auto& [name, body] : bad_sdep) {
+        expect_stale("bad sdep: " + name, [&] {
+            (void)parse_summaries_checked(secret, signed_summary_v5(secret, body), 1 << 20);
+        });
+    }
+
+    // format_summaries drops units with invalid mask (0) or self-dep cleanly.
+    {
+        SummaryFile invalid_sf;
+        UnitSummary bad_u = u;
+        bad_u.surface_deps = {{test_key(63), 0, false, base}};
+        invalid_sf.units.push_back(bad_u);
+        const auto clean_bytes = format_summaries(secret, invalid_sf);
+        const auto clean_parsed =
+            parse_summaries_checked(secret, clean_bytes, clean_bytes.size());
+        require(clean_parsed.units.empty(), "format_summaries drops invalid sdep mask=0");
+    }
+
+    // 3. BodySummaries::take_summary honors sdep early cutoff vs invalidation.
+    {
+        Program prog;
+        auto unit_ptr = std::make_unique<Unit>();
+        unit_ptr->storage = std::make_unique<Source>(imp_src);
+        unit_ptr->source = unit_ptr->storage.get();
+        unit_ptr->module.name = "importer";
+        prog.units.push_back(std::move(unit_ptr));
+
+        const std::string ctx = "sdep-live";
+        const std::string udigest = unit_input_digest(prog, 0);
+        Hasher ph(secret);
+        ph.update("crux-summary-predict-1\n");
+        ph.update(std::to_string(ctx.size()) + '\n').update(ctx);
+        ph.update(udigest);
+        const Digest pred = ph.digest();
+
+        UnitSummary rec;
+        rec.predict = pred;
+        std::copy(udigest.begin(), udigest.end(), rec.input.begin());
+        rec.source = summary_source_key(secret, ctx, *prog.units[0]->source);
+        rec.surface_deps = {{upstream_key, static_cast<uint8_t>(m_decl | m_layout), false, base}};
+
+        auto run_take = [&](const SplitSurfaceHash& cur_surf, bool cur_rep) -> bool {
+            BodySummaries bs;
+            bs.secret = secret;
+            bs.context = ctx;
+            bs.loaded.units = {rec};
+            bs.index();
+            bs.current_surface_states.emplace(
+                std::string(reinterpret_cast<const char*>(upstream_key.data()),
+                            upstream_key.size()),
+                std::make_pair(cur_surf, cur_rep));
+            bs.begin(prog);
+            bs.enter_unit(prog, 0);
+            return bs.skips(0);
+        };
+
+        // Unconsumed facets (`borrow_export`, `inline`) edited -> early cutoff HIT!
+        const auto only_unconsumed =
+            compute_split_surface_hash("decl v1", "layout v1", "borrow v9", "inline v9");
+        require(run_take(only_unconsumed, false), "take_summary early cutoff on unconsumed facets");
+        // Consumed facet (`layout`) edited -> MISS!
+        require(!run_take(probes[1].edited, false), "take_summary miss on consumed layout facet");
+        // Replace bit toggled -> MISS!
+        require(!run_take(base, true), "take_summary miss on replace_bit change");
+    }
+
+    // 4. SurfaceDepManifest build_cache store persistence, MAC, and bounds.
+    SurfaceDepManifest sdm;
+    sdm.slot_key = test_key(80);
+    sdm.deps = u.surface_deps;
+    require(write_surface_deps(secret, directory, sdm), "write_surface_deps");
+    const fs::path sdep_file = directory / (to_hex(sdm.slot_key) + ".sdep");
+    const auto sdm_read = read_surface_deps(secret, sdep_file, surface_dep_size_bound(16));
+    require(sdm_read && *sdm_read == sdm, "SurfaceDepManifest round-trip");
+    const auto sdm_bytes = format_surface_deps(secret, sdm);
+    require(sdm_bytes.has_value(), "format_surface_deps");
+    require(!parse_surface_deps(test_key(77), *sdm_bytes, sdm_bytes->size()),
+            "SurfaceDepManifest wrong secret rejected");
+    require(!parse_surface_deps(secret, *sdm_bytes + "x", sdm_bytes->size() + 1),
+            "SurfaceDepManifest trailing rejected");
+    require(!parse_surface_deps(secret, sdm_bytes->substr(0, sdm_bytes->size() - 1),
+                                sdm_bytes->size()),
+            "SurfaceDepManifest truncation rejected");
+    require(!parse_surface_deps(secret, *sdm_bytes, sdm_bytes->size() - 1),
+            "SurfaceDepManifest oversize bound rejected");
+    {
+        auto damaged = *sdm_bytes;
+        damaged[damaged.size() / 2] ^= 0x01;
+        require(!parse_surface_deps(secret, damaged, sdm_bytes->size()),
+                "SurfaceDepManifest byte tamper rejected");
+    }
+
+    fs::remove_all(directory);
+    std::printf("ok split_surface format: 4 facets + replace_bit + %zu bad sdep grammar cases\n",
+                bad_sdep.size());
+}
+
 int manifest(const fs::path& directory) {
     const auto secret = test_key(11);
     summary_format(secret);
     summary_fx_format(secret, directory / "summary-fx");
     summary_size_format(secret, directory / "summary-size");
     summary_reach_format(secret, directory / "summary-reach");
+    split_surface_format(secret, directory / "split-surface");
     manifest_format(secret);
     copies_format(secret, directory / "copies");
     manifest_retention_order();
@@ -4344,6 +4621,10 @@ int main(int argc, char** argv) {
         }
         if (mode == "fast-x64") {
             return fast_x64_tests(path);
+        }
+        if (mode == "split-surface") {
+            split_surface_format(test_key(11), path);
+            return 0;
         }
         require(false, "unknown mode " + mode);
     } catch (const std::exception& error) {
