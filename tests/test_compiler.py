@@ -14635,6 +14635,34 @@ fn Ticket.finish(self: Ticket) {}
         })
         struct_diag = self.envelope(self.invoke("check", ambiguous_struct, "--format", "json"))
         self.assertTrue(any(d["code"] == "E0416" for d in struct_diag["diagnostics"]), struct_diag)
+        # Regression: generic instance receiver lookup searches both instance and template
+        # `interface_methods` on misses without requiring explicit import of the defining module.
+        generic_fallback = self.module_fixture({
+            "defs.cx": (
+                "module defs;\n"
+                "pub interface FromTpl { fn tpl_val(self: &Self): i32 { return 11; } }\n"
+                "pub interface Extra { fn extra_val(self: &Self): i32 { return 31; } }\n"
+                "pub struct Wrap<T> impl FromTpl, Extra { pub v: T; }\n"
+            ),
+            "provider.cx": (
+                "module provider;\n"
+                "import defs;\n"
+                "pub fn make_wrap(n: i32): defs::Wrap<i32> { return defs::Wrap<i32> { v: n }; }\n"
+            ),
+            "main.cx": (
+                "module main;\n"
+                "import provider;\n"
+                "fn main(): i32 {\n"
+                "    let w = provider::make_wrap(1);\n"
+                "    return if (w.tpl_val() == 11 && w.extra_val() == 31) { 0 } else { 1 };\n"
+                "}\n"
+            ),
+        })
+        exe = generic_fallback.parent / "wrap_program.exe"
+        res = self.invoke("build", generic_fallback, "-o", exe, "--format", "json")
+        self.assertEqual(res.returncode, 0, self.envelope(res))
+        run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
+        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_ref_struct_carried_loan_uses(self):
         # HX1.2 (D1000, hardening-debt DF.3b slice 8 row): a use of a ref struct that may reach

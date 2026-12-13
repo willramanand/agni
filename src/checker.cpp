@@ -13972,15 +13972,24 @@ class Checker {
             }
         }
         // An impl of an interface for this type in the interface's or defining module (R4c c2,
-        // L-DX.8).
-        const auto* methods = structure->second->interface_methods.get();
-        if (!methods && named != structure->second) {
-            methods = named->interface_methods.get();
+        // L-DX.8). Search both the instance's table and (for generic instances) the template's.
+        const std::array<const std::map<std::string, std::pair<Function*, const Module*>>*, 2>
+            tables{structure->second->interface_methods.get(),
+                   named != structure->second ? named->interface_methods.get() : nullptr};
+        std::optional<std::pair<Function*, const Module*>> match;
+        for (const auto* table : tables) {
+            if (!table) {
+                continue;
+            }
+            if (auto found = table->find(name); found != table->end()) {
+                match = found->second;
+                break;
+            }
         }
-        if (type.string_view() && (!methods || !methods->contains(name))) {
+        if (type.string_view() && !match) {
             sealed_missing_method("StringView", "std.string", {"StringView"}, name, span);
         }
-        if (type.c_string() && (!methods || !methods->contains(name))) {
+        if (type.c_string() && !match) {
             // SA.5: CStr / WStr methods all live in their (always loaded) leaf: no hint.
             std::string message = "type '";
             message += display_type(type);
@@ -13989,19 +13998,21 @@ class Checker {
             message += '\'';
             s.fail("E0102", message, span);
         }
-        if (!methods) {
-            return nullptr;
-        }
-        auto found = methods->find(name);
-        if (found == methods->end()) {
+        if (!match) {
             // is1-a7 (debt :893): two qualified statement members (`Mul<f32>.mul`,
             // `Mul<u8>.mul`) drop the plain alias -> E0416 naming each qualified call.
             std::vector<Function*> qualified;
-            for (auto it = methods->begin(); it != methods->end(); ++it) {
-                if (it->second.first && it->second.first->conformance_qualifier &&
-                    it->first.ends_with('.' + name)) {
-                    qualified.push_back(it->second.first);
-                    found = it;
+            std::pair<Function*, const Module*> last_qualified{nullptr, nullptr};
+            for (const auto* table : tables) {
+                if (!table) {
+                    continue;
+                }
+                for (const auto& entry : *table) {
+                    if (entry.second.first && entry.second.first->conformance_qualifier &&
+                        entry.first.ends_with('.' + name)) {
+                        qualified.push_back(entry.second.first);
+                        last_qualified = entry.second;
+                    }
                 }
             }
             if (qualified.size() > 1) {
@@ -14010,15 +14021,28 @@ class Checker {
                 // own home (is1-a7 review), so the inner check is skipped (owner = module).
                 auto* only =
                     qualified_candidate(qualified, module, structure->second->name, name, span);
-                found = std::ranges::find_if(
-                    *methods, [&](const auto& m) { return m.second.first == only && only; });
+                if (only) {
+                    for (const auto* table : tables) {
+                        if (!table) {
+                            continue;
+                        }
+                        auto hit = std::ranges::find_if(
+                            *table, [&](const auto& m) { return m.second.first == only; });
+                        if (hit != table->end()) {
+                            match = hit->second;
+                            break;
+                        }
+                    }
+                }
+            } else if (qualified.size() == 1) {
+                match = last_qualified;
             }
-            if (qualified.empty() || found == methods->end()) {
+            if (!match) {
                 return nullptr;
             }
         }
         {
-            auto [f, home] = found->second;
+            auto [f, home] = *match;
             if (home != &module && (!f->public_symbol || foreign_package_only(*f, *home))) {
                 s.fail("E0111", "method '" + structure->second->name + '.' + name + "' is private",
                        span);
@@ -14041,7 +14065,6 @@ class Checker {
             note_import_use(home);
             return usable(f);
         }
-        return nullptr;
     }
     // H3.2a (history.md#layout-control "Packed", spec section 15 rule 2): a reference promises its
     // type's alignment, which a packed field place may not have.
