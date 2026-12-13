@@ -447,15 +447,31 @@ Reachability compute_reachability(const Program& program, Partition& partition,
     }
     fn_unit.reserve(est_fns);
     reach.reachable_functions.reserve(est_fns);
+    std::vector<std::unordered_map<std::string_view, const Function*>> unit_extern_fns(
+        program.units.size());
+    std::vector<std::unordered_map<std::string_view, const GlobalDeclaration*>> unit_extern_globals(
+        program.units.size());
     for (size_t u = 0; u < program.units.size(); ++u) {
         for (const auto& f : program.units[u]->module.functions) {
             fn_unit.emplace(&f, u);
+            if (f.c_abi == Function::CAbi::Extern && !f.link_name.empty()) {
+                unit_extern_fns[u].emplace(f.link_name, &f);
+            }
             if (f.async_poll) {
                 fn_unit.emplace(f.async_poll, u);
             }
         }
         for (const auto& fp : program.units[u]->module.synthesized_methods) {
             fn_unit.emplace(fp.get(), u);
+        }
+        for (const auto& g : program.units[u]->module.globals) {
+            if (g.c_extern) {
+                const std::string_view sym = g.link_name.empty() ? std::string_view(g.name)
+                                                                 : std::string_view(g.link_name);
+                if (!sym.empty()) {
+                    unit_extern_globals[u].emplace(sym, &g);
+                }
+            }
         }
     }
     auto require_fn_unit = [&](const Function* f) -> size_t {
@@ -493,9 +509,18 @@ Reachability compute_reachability(const Program& program, Partition& partition,
     std::vector<uint8_t> unit_expanded(program.units.size(), 0);
     std::function<void(size_t)> mark_unit_live_if_summary_eligible;
 
+    std::function<void(const Type&)> mark_type;
     auto mark_fn = [&](const Function* f) {
-        if (!f || f->builtin || f->c_abi == Function::CAbi::Extern || !f->generics.empty() ||
-            f->instance) {
+        if (!f || f->builtin || !f->generics.empty() || f->instance) {
+            return;
+        }
+        if (f->c_abi == Function::CAbi::Extern) {
+            if (reach.reachable_extern_functions.insert(f).second) {
+                mark_type(f->result);
+                for (const auto& p : f->parameters) {
+                    mark_type(p.type);
+                }
+            }
             return;
         }
         const size_t u = require_fn_unit(f);
@@ -511,7 +536,7 @@ Reachability compute_reachability(const Program& program, Partition& partition,
         }
     };
 
-    auto mark_type = [&](const Type& root_type) {
+    mark_type = [&](const Type& root_type) {
         collect_concrete_nominals_impl(root_type, mark_nominal_name);
     };
 
@@ -572,7 +597,8 @@ Reachability compute_reachability(const Program& program, Partition& partition,
         unit_expanded[u] = true;
         const auto& mod = program.units[u]->module;
         for (const auto& uf : mod.functions) {
-            if (uf.generics.empty() && !uf.test && !uf.bench) {
+            if (uf.c_abi != Function::CAbi::Extern && uf.generics.empty() && !uf.test &&
+                !uf.bench) {
                 mark_fn(&uf);
             }
         }
@@ -592,6 +618,13 @@ Reachability compute_reachability(const Program& program, Partition& partition,
         if (link.empty()) {
             return;
         }
+        if (active_unit < unit_extern_fns.size()) {
+            if (const auto ufit = unit_extern_fns[active_unit].find(link);
+                ufit != unit_extern_fns[active_unit].end()) {
+                mark_fn(ufit->second);
+                return;
+            }
+        }
         if (const auto fit = partition.functions.find(link); fit != partition.functions.end()) {
             mark_fn(fit->second);
             return;
@@ -602,6 +635,24 @@ Reachability compute_reachability(const Program& program, Partition& partition,
         }
         if (const auto cit = partition.constants.find(link); cit != partition.constants.end()) {
             mark_constant(cit->second);
+            return;
+        }
+        if (active_unit < unit_extern_globals.size()) {
+            if (const auto ugit = unit_extern_globals[active_unit].find(link);
+                ugit != unit_extern_globals[active_unit].end()) {
+                const GlobalDeclaration* g = ugit->second;
+                if (reach.reachable_extern_globals.insert(g).second) {
+                    mark_type(g->type);
+                }
+                return;
+            }
+        }
+        if (const auto git = partition.foreign_globals.find(link);
+            git != partition.foreign_globals.end()) {
+            const GlobalDeclaration* g = git->second;
+            if (reach.reachable_extern_globals.insert(g).second) {
+                mark_type(g->type);
+            }
             return;
         }
     };

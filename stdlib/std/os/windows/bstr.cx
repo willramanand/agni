@@ -24,7 +24,9 @@ import std::string::utf16::Utf16Error;
 import std::string::utf16::Utf16View;
 import std::string::utf16;
 
+@link::library("oleaut32")
 extern C fn SysAllocStringLen(units: (const u16*)?, len: u32): u16*?;
+@link::library("oleaut32")
 extern C fn SysFreeString(text: u16*?);
 
 /// Most UTF-16 units one `BSTR` holds: its prefix is the byte count (`2 * units`) as a `u32`.

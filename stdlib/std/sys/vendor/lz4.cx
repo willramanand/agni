@@ -5,10 +5,12 @@ module std::sys::vendor::lz4;
 
 /// Binding of the C function `LZ4_versionNumber`.
 @link::name("crux_lz4_1_10_LZ4_versionNumber")
+@link::library("lz4")
 pub extern C fn LZ4_versionNumber(): c_int;
 
 /// Binding of the C function `LZ4_decompress_safe`.
 @link::name("crux_lz4_1_10_LZ4_decompress_safe")
+@link::library("lz4")
 pub extern C fn LZ4_decompress_safe(
     src: (const c_char*)?,
     dst: c_char*?,
@@ -18,10 +20,12 @@ pub extern C fn LZ4_decompress_safe(
 
 /// Binding of the C function `LZ4_compressBound`.
 @link::name("crux_lz4_1_10_LZ4_compressBound")
+@link::library("lz4")
 pub extern C fn LZ4_compressBound(inputSize: c_int): c_int;
 
 /// Binding of the C function `LZ4_compress_fast`.
 @link::name("crux_lz4_1_10_LZ4_compress_fast")
+@link::library("lz4")
 pub extern C fn LZ4_compress_fast(
     src: (const c_char*)?,
     dst: c_char*?,
@@ -59,18 +63,22 @@ pub type LZ4_stream_t = LZ4_stream_u;
 
 /// Binding of the C function `LZ4_createStream`.
 @link::name("crux_lz4_1_10_LZ4_createStream")
+@link::library("lz4")
 pub extern C fn LZ4_createStream(): LZ4_stream_t*?;
 
 /// Binding of the C function `LZ4_freeStream`.
 @link::name("crux_lz4_1_10_LZ4_freeStream")
+@link::library("lz4")
 pub extern C fn LZ4_freeStream(streamPtr: LZ4_stream_t*?): c_int;
 
 /// Binding of the C function `LZ4_resetStream_fast`.
 @link::name("crux_lz4_1_10_LZ4_resetStream_fast")
+@link::library("lz4")
 pub extern C fn LZ4_resetStream_fast(streamPtr: LZ4_stream_t*?);
 
 /// Binding of the C function `LZ4_loadDict`.
 @link::name("crux_lz4_1_10_LZ4_loadDict")
+@link::library("lz4")
 pub extern C fn LZ4_loadDict(
     streamPtr: LZ4_stream_t*?,
     dictionary: (const c_char*)?,
@@ -79,6 +87,7 @@ pub extern C fn LZ4_loadDict(
 
 /// Binding of the C function `LZ4_compress_fast_continue`.
 @link::name("crux_lz4_1_10_LZ4_compress_fast_continue")
+@link::library("lz4")
 pub extern C fn LZ4_compress_fast_continue(
     streamPtr: LZ4_stream_t*?,
     src: (const c_char*)?,
@@ -90,6 +99,7 @@ pub extern C fn LZ4_compress_fast_continue(
 
 /// Binding of the C function `LZ4_saveDict`.
 @link::name("crux_lz4_1_10_LZ4_saveDict")
+@link::library("lz4")
 pub extern C fn LZ4_saveDict(
     streamPtr: LZ4_stream_t*?,
     safeBuffer: c_char*?,
@@ -121,14 +131,17 @@ pub type LZ4_streamDecode_t = LZ4_streamDecode_u;
 
 /// Binding of the C function `LZ4_createStreamDecode`.
 @link::name("crux_lz4_1_10_LZ4_createStreamDecode")
+@link::library("lz4")
 pub extern C fn LZ4_createStreamDecode(): LZ4_streamDecode_t*?;
 
 /// Binding of the C function `LZ4_freeStreamDecode`.
 @link::name("crux_lz4_1_10_LZ4_freeStreamDecode")
+@link::library("lz4")
 pub extern C fn LZ4_freeStreamDecode(LZ4_stream: LZ4_streamDecode_t*?): c_int;
 
 /// Binding of the C function `LZ4_setStreamDecode`.
 @link::name("crux_lz4_1_10_LZ4_setStreamDecode")
+@link::library("lz4")
 pub extern C fn LZ4_setStreamDecode(
     LZ4_streamDecode: LZ4_streamDecode_t*?,
     dictionary: (const c_char*)?,
@@ -137,6 +150,7 @@ pub extern C fn LZ4_setStreamDecode(
 
 /// Binding of the C function `LZ4_decompress_safe_continue`.
 @link::name("crux_lz4_1_10_LZ4_decompress_safe_continue")
+@link::library("lz4")
 pub extern C fn LZ4_decompress_safe_continue(
     LZ4_streamDecode: LZ4_streamDecode_t*?,
     src: (const c_char*)?,
@@ -159,6 +173,7 @@ pub type LZ4_u32 = u32;
 
 /// Binding of the C function `LZ4_compress_HC`.
 @link::name("crux_lz4_1_10_LZ4_compress_HC")
+@link::library("lz4")
 pub extern C fn LZ4_compress_HC(
     src: (const c_char*)?,
     dst: c_char*?,
@@ -208,18 +223,22 @@ pub type LZ4_streamHC_t = LZ4_streamHC_u;
 
 /// Binding of the C function `LZ4_createStreamHC`.
 @link::name("crux_lz4_1_10_LZ4_createStreamHC")
+@link::library("lz4")
 pub extern C fn LZ4_createStreamHC(): LZ4_streamHC_t*?;
 
 /// Binding of the C function `LZ4_freeStreamHC`.
 @link::name("crux_lz4_1_10_LZ4_freeStreamHC")
+@link::library("lz4")
 pub extern C fn LZ4_freeStreamHC(streamHCPtr: LZ4_streamHC_t*?): c_int;
 
 /// Binding of the C function `LZ4_resetStreamHC_fast`.
 @link::name("crux_lz4_1_10_LZ4_resetStreamHC_fast")
+@link::library("lz4")
 pub extern C fn LZ4_resetStreamHC_fast(streamHCPtr: LZ4_streamHC_t*?, compressionLevel: c_int);
 
 /// Binding of the C function `LZ4_loadDictHC`.
 @link::name("crux_lz4_1_10_LZ4_loadDictHC")
+@link::library("lz4")
 pub extern C fn LZ4_loadDictHC(
     streamHCPtr: LZ4_streamHC_t*?,
     dictionary: (const c_char*)?,
@@ -228,6 +247,7 @@ pub extern C fn LZ4_loadDictHC(
 
 /// Binding of the C function `LZ4_compress_HC_continue`.
 @link::name("crux_lz4_1_10_LZ4_compress_HC_continue")
+@link::library("lz4")
 pub extern C fn LZ4_compress_HC_continue(
     streamHCPtr: LZ4_streamHC_t*?,
     src: (const c_char*)?,
@@ -238,6 +258,7 @@ pub extern C fn LZ4_compress_HC_continue(
 
 /// Binding of the C function `LZ4_saveDictHC`.
 @link::name("crux_lz4_1_10_LZ4_saveDictHC")
+@link::library("lz4")
 pub extern C fn LZ4_saveDictHC(
     streamHCPtr: LZ4_streamHC_t*?,
     safeBuffer: c_char*?,
@@ -249,10 +270,12 @@ pub type LZ4F_errorCode_t = c_size;
 
 /// Binding of the C function `LZ4F_isError`.
 @link::name("crux_lz4_1_10_LZ4F_isError")
+@link::library("lz4")
 pub extern C fn LZ4F_isError(code: LZ4F_errorCode_t): c_uint;
 
 /// Binding of the C function `LZ4F_getErrorName`.
 @link::name("crux_lz4_1_10_LZ4F_getErrorName")
+@link::library("lz4")
 pub extern C fn LZ4F_getErrorName(code: LZ4F_errorCode_t): (const c_char*)?;
 
 /// Binding of the C type `LZ4F_blockSizeID_t`.
@@ -322,6 +345,7 @@ pub c struct LZ4F_preferences_t {
 
 /// Binding of the C function `LZ4F_compressFrame`.
 @link::name("crux_lz4_1_10_LZ4F_compressFrame")
+@link::library("lz4")
 pub extern C fn LZ4F_compressFrame(
     dstBuffer: void*?,
     dstCapacity: c_size,
@@ -332,6 +356,7 @@ pub extern C fn LZ4F_compressFrame(
 
 /// Binding of the C function `LZ4F_compressFrameBound`.
 @link::name("crux_lz4_1_10_LZ4F_compressFrameBound")
+@link::library("lz4")
 pub extern C fn LZ4F_compressFrameBound(
     srcSize: c_size,
     preferencesPtr: (const LZ4F_preferences_t*)?
@@ -339,6 +364,7 @@ pub extern C fn LZ4F_compressFrameBound(
 
 /// Binding of the C function `LZ4F_compressionLevel_max`.
 @link::name("crux_lz4_1_10_LZ4F_compressionLevel_max")
+@link::library("lz4")
 pub extern C fn LZ4F_compressionLevel_max(): c_int;
 
 /// Binding of the C type `LZ4F_cctx`.
@@ -354,14 +380,17 @@ pub c struct LZ4F_compressOptions_t {
 
 /// Binding of the C function `LZ4F_createCompressionContext`.
 @link::name("crux_lz4_1_10_LZ4F_createCompressionContext")
+@link::library("lz4")
 pub extern C fn LZ4F_createCompressionContext(cctxPtr: LZ4F_cctx**?, version: c_uint): LZ4F_errorCode_t;
 
 /// Binding of the C function `LZ4F_freeCompressionContext`.
 @link::name("crux_lz4_1_10_LZ4F_freeCompressionContext")
+@link::library("lz4")
 pub extern C fn LZ4F_freeCompressionContext(cctx: LZ4F_cctx*?): LZ4F_errorCode_t;
 
 /// Binding of the C function `LZ4F_compressBegin`.
 @link::name("crux_lz4_1_10_LZ4F_compressBegin")
+@link::library("lz4")
 pub extern C fn LZ4F_compressBegin(
     cctx: LZ4F_cctx*?,
     dstBuffer: void*?,
@@ -371,10 +400,12 @@ pub extern C fn LZ4F_compressBegin(
 
 /// Binding of the C function `LZ4F_compressBound`.
 @link::name("crux_lz4_1_10_LZ4F_compressBound")
+@link::library("lz4")
 pub extern C fn LZ4F_compressBound(srcSize: c_size, prefsPtr: (const LZ4F_preferences_t*)?): c_size;
 
 /// Binding of the C function `LZ4F_compressUpdate`.
 @link::name("crux_lz4_1_10_LZ4F_compressUpdate")
+@link::library("lz4")
 pub extern C fn LZ4F_compressUpdate(
     cctx: LZ4F_cctx*?,
     dstBuffer: void*?,
@@ -386,6 +417,7 @@ pub extern C fn LZ4F_compressUpdate(
 
 /// Binding of the C function `LZ4F_flush`.
 @link::name("crux_lz4_1_10_LZ4F_flush")
+@link::library("lz4")
 pub extern C fn LZ4F_flush(
     cctx: LZ4F_cctx*?,
     dstBuffer: void*?,
@@ -395,6 +427,7 @@ pub extern C fn LZ4F_flush(
 
 /// Binding of the C function `LZ4F_compressEnd`.
 @link::name("crux_lz4_1_10_LZ4F_compressEnd")
+@link::library("lz4")
 pub extern C fn LZ4F_compressEnd(
     cctx: LZ4F_cctx*?,
     dstBuffer: void*?,
@@ -419,14 +452,17 @@ pub c struct LZ4F_decompressOptions_t {
 
 /// Binding of the C function `LZ4F_createDecompressionContext`.
 @link::name("crux_lz4_1_10_LZ4F_createDecompressionContext")
+@link::library("lz4")
 pub extern C fn LZ4F_createDecompressionContext(dctxPtr: LZ4F_dctx**?, version: c_uint): LZ4F_errorCode_t;
 
 /// Binding of the C function `LZ4F_freeDecompressionContext`.
 @link::name("crux_lz4_1_10_LZ4F_freeDecompressionContext")
+@link::library("lz4")
 pub extern C fn LZ4F_freeDecompressionContext(dctx: LZ4F_dctx*?): LZ4F_errorCode_t;
 
 /// Binding of the C function `LZ4F_getFrameInfo`.
 @link::name("crux_lz4_1_10_LZ4F_getFrameInfo")
+@link::library("lz4")
 pub extern C fn LZ4F_getFrameInfo(
     dctx: LZ4F_dctx*?,
     frameInfoPtr: LZ4F_frameInfo_t*?,
@@ -436,6 +472,7 @@ pub extern C fn LZ4F_getFrameInfo(
 
 /// Binding of the C function `LZ4F_decompress`.
 @link::name("crux_lz4_1_10_LZ4F_decompress")
+@link::library("lz4")
 pub extern C fn LZ4F_decompress(
     dctx: LZ4F_dctx*?,
     dstBuffer: void*?,
@@ -447,6 +484,7 @@ pub extern C fn LZ4F_decompress(
 
 /// Binding of the C function `LZ4F_resetDecompressionContext`.
 @link::name("crux_lz4_1_10_LZ4F_resetDecompressionContext")
+@link::library("lz4")
 pub extern C fn LZ4F_resetDecompressionContext(dctx: LZ4F_dctx*?);
 
 /// Binding of the C constant `LZ4_VERSION_NUMBER`.

@@ -160,6 +160,10 @@ struct Partition {
     std::unordered_map<const Function*, size_t> instance_indices;
     // Phase 2: whether whole-program reachability pruning was applied when partitioning.
     bool reachability_pruned = false;
+    // L5.1b: reached extern C declarations (or all extern C decls when !reachability_pruned),
+    // paired with their declaring unit index in `program.units`.
+    std::vector<std::pair<size_t, const Function*>> reached_extern_functions;
+    std::vector<std::pair<size_t, const GlobalDeclaration*>> reached_extern_globals;
     // Phase 7B: precomputed set of nominal struct/enum names that live in memory (shared read-only
     // by every CGU's lowering Backend instead of rebuilding per CGU).
     std::unordered_set<std::string_view> memory_names;

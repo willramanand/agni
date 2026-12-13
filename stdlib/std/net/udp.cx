@@ -319,12 +319,15 @@ type WsaRecvMsgFn = extern C fn(usize, WsaMsg*?, u32*?, void*?, void*?): c_int;
 
 @target::os("windows")
 @link::name("WSAStartup")
+@link::library("ws2_32")
 extern C fn wsa_startup(version: u16, data: WsaData*?): c_int;
 @target::os("windows")
 @link::name("WSAGetLastError")
+@link::library("ws2_32")
 extern C fn wsa_get_last_error(): c_int;
 @target::os("windows")
 @link::name("WSASocketW")
+@link::library("ws2_32")
 extern C fn wsa_socket_w(
     af: c_int,
     sock_type: c_int,
@@ -335,12 +338,15 @@ extern C fn wsa_socket_w(
 ): usize;
 @target::os("windows")
 @link::name("bind")
+@link::library("ws2_32")
 extern C fn wsa_bind(sock: usize, name: (const u8*)?, namelen: c_int): c_int;
 @target::os("windows")
 @link::name("getsockname")
+@link::library("ws2_32")
 extern C fn wsa_getsockname(sock: usize, name: u8*?, namelen: c_int*?): c_int;
 @target::os("windows")
 @link::name("setsockopt")
+@link::library("ws2_32")
 extern C fn wsa_setsockopt(
     sock: usize,
     level: c_int,
@@ -350,9 +356,11 @@ extern C fn wsa_setsockopt(
 ): c_int;
 @target::os("windows")
 @link::name("ioctlsocket")
+@link::library("ws2_32")
 extern C fn wsa_ioctlsocket(sock: usize, cmd: u32, argp: u32*?): c_int;
 @target::os("windows")
 @link::name("WSAIoctl")
+@link::library("ws2_32")
 extern C fn wsa_ioctl(
     sock: usize,
     code: u32,
@@ -366,18 +374,23 @@ extern C fn wsa_ioctl(
 ): c_int;
 @target::os("windows")
 @link::name("WSACreateEvent")
+@link::library("ws2_32")
 extern C fn wsa_create_event(): usize;
 @target::os("windows")
 @link::name("WSAResetEvent")
+@link::library("ws2_32")
 extern C fn wsa_reset_event(ev: usize): c_int;
 @target::os("windows")
 @link::name("WSAEventSelect")
+@link::library("ws2_32")
 extern C fn wsa_event_select(sock: usize, ev: usize, net_events: c_int): c_int;
 @target::os("windows")
 @link::name("WSAPoll")
+@link::library("ws2_32")
 extern C fn wsa_poll(fds: WsaPollFd*?, nfds: u32, timeout: c_int): c_int;
 @target::os("windows")
 @link::name("sendto")
+@link::library("ws2_32")
 extern C fn wsa_sendto(
     sock: usize,
     buf: (const u8*)?,
@@ -388,6 +401,7 @@ extern C fn wsa_sendto(
 ): c_int;
 @target::os("windows")
 @link::name("recvfrom")
+@link::library("ws2_32")
 extern C fn wsa_recvfrom(
     sock: usize,
     buf: u8*?,
@@ -398,6 +412,7 @@ extern C fn wsa_recvfrom(
 ): c_int;
 @target::os("windows")
 @link::name("closesocket")
+@link::library("ws2_32")
 extern C fn wsa_closesocket(sock: usize): c_int;
 
 static WSA_ONCE: Once<i32> = Once.new();

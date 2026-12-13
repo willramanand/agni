@@ -62,10 +62,13 @@ c struct WinCertContext {
 }
 
 @target::os("windows")
+@link::library("crypt32")
 extern C fn CertOpenSystemStoreW(h_prov: usize, subsystem: const u16*): usize;
 @target::os("windows")
+@link::library("crypt32")
 extern C fn CertEnumCertificatesInStore(store: usize, prev: WinCertContext*?): WinCertContext*?;
 @target::os("windows")
+@link::library("crypt32")
 extern C fn CertCloseStore(store: usize, flags: u32): c_int;
 
 /// TLS protocol version selection bounds.

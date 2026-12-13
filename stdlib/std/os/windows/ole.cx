@@ -30,8 +30,11 @@ pub struct Apartment {
     thread_bound: u8*[0];
 }
 
+@link::library("ole32")
 extern C fn CoInitializeEx(reserved: void*?, flags: u32): i32;
+@link::library("ole32")
 extern C fn CoUninitialize();
+@link::library("ole32")
 extern C fn CoCreateInstance(
     clsid: const Guid*,
     outer: IUnknown*?,

@@ -13,10 +13,12 @@ import std::ops::Eq;
 import std::string::StringView;
 import std::string::utf16;
 
+@link::library("advapi32")
 extern C fn RegisterEventSourceW(
     lpUNCServerName: (const u16*)?,
     lpSourceName: (const u16*)?
 ): c_size;
+@link::library("advapi32")
 extern C fn ReportEventW(
     hEventLog: c_size,
     wType: u16,
@@ -28,6 +30,7 @@ extern C fn ReportEventW(
     lpStrings: (const (const u16*)*)?,
     lpRawData: void*?,
 ): c_int;
+@link::library("advapi32")
 extern C fn DeregisterEventSource(hEventLog: c_size): c_int;
 extern C fn GetLastError(): u32;
 

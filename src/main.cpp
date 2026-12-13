@@ -2274,6 +2274,7 @@ static int run_compiler(int argc, char** argv) {
             });
             // R9 step 4: the async state-machine layout needs the checked, borrow-checked bodies.
             async_transform(program);
+            validate_declared_link_libraries(program);
             // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units into
             // `<std_cache>/snapshot/<ctx_key>.cxmod` whenever any `shipped_std` unit was checked
             // fresh (zero write cost when all imported stdlib units hit the snapshot!).
@@ -2773,12 +2774,13 @@ static int run_compiler(int argc, char** argv) {
         // The slot's previous manifest (verified), if any: its earlier entries are carried into
         // the new one (D60), so reverting an edit reuses the objects built before it.
         std::optional<Manifest> manifest;
-        // The used modules' vendored C libraries (D-C35), linked on a miss; on a hit their
-        // notices file must still be beside the output (D-C36).
-        std::vector<std::string> vendor_needed;
-        for (const auto& unit : program.units) {
-            const auto links = module_vendor_links(unit->module.name, unit->shipped_std);
-            vendor_needed.insert(vendor_needed.end(), links.begin(), links.end());
+        // Reached extern C declarations' vendored and system link libraries (L5.1b, D-C35):
+        // vendored archives linked on a miss; on a hit their notices file must still be beside
+        // the output (D-C36).
+        const auto link_demands = collect_program_link_demands(program, cgus, &vendor_root);
+        const auto& vendor_needed = link_demands.vendor_needed;
+        if (!link_demands.system_links.empty() && !link_identity.empty()) {
+            link_identity += "\nsys-" + link_libraries_key(link_demands.system_links);
         }
         // 6c review: the vendored install files (DEPS / ARCHIVES / NOTICE.txt, every linked
         // archive) join the link identity, so a changed archive or notice with unchanged Crux
@@ -3696,21 +3698,26 @@ static int run_compiler(int argc, char** argv) {
                 staged_int128, "builtins-" + int128_fp + ".a", int128_bytes, int128_fp);
             runtime_stage.stop();
 
-            // H9.6: shipped std modules' OS import libraries (ole32 for std::os::windows::ole),
-            // once each, unless `--link-lib` named them already. A function of the program's module
-            // set, which the CGU keys already cover.
+            // L5.1b: OS import libraries from reached `@link::library` externs plus any OS
+            // system libraries required by linked vendored C static archives, once each, unless
+            // `--link-lib` already named them.
             std::vector<std::string> system_links;
             std::vector<std::string> system_link_args;
-            for (const auto& unit : program.units) {
-                for (const auto system :
-                     module_system_links(unit->module.name, unit->shipped_std, selected->os)) {
-                    if (std::find(link_libraries.begin(), link_libraries.end(), system) ==
-                            link_libraries.end() &&
-                        std::find(system_links.begin(), system_links.end(), system) ==
-                            system_links.end()) {
-                        system_links.emplace_back(system);
-                        system_link_args.push_back(link_library_argument(*selected, system));
-                    }
+            auto add_system_link = [&](std::string_view system) {
+                if (std::find(link_libraries.begin(), link_libraries.end(), system) ==
+                        link_libraries.end() &&
+                    std::find(system_links.begin(), system_links.end(), system) ==
+                        system_links.end()) {
+                    system_links.emplace_back(system);
+                    system_link_args.push_back(link_library_argument(*selected, system));
+                }
+            };
+            for (const auto& system : link_demands.system_links) {
+                add_system_link(system);
+            }
+            for (const auto& vlib : vendored.libs) {
+                for (const auto system : vendor_archive_system_links(vlib, selected->os)) {
+                    add_system_link(system);
                 }
             }
 

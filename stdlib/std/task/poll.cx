@@ -81,6 +81,7 @@ c struct OverlappedEntry {
 }
 
 @target::os("windows")
+@link::library("ntdll")
 extern C fn NtCreateFile(
     handle: usize*,
     access: u32,
@@ -95,6 +96,7 @@ extern C fn NtCreateFile(
     ea_len: u32
 ): i32;
 @target::os("windows")
+@link::library("ntdll")
 extern C fn NtDeviceIoControlFile(
     handle: usize,
     event: usize,
@@ -108,6 +110,7 @@ extern C fn NtDeviceIoControlFile(
     output_len: u32
 ): i32;
 @target::os("windows")
+@link::library("ntdll")
 extern C fn NtCancelIoFileEx(handle: usize, request: IoStatusBlock*, iosb: IoStatusBlock*): i32;
 @target::os("windows")
 extern C fn CreateIoCompletionPort(file: usize, existing: usize, key: usize, threads: u32): usize;
@@ -128,6 +131,7 @@ extern C fn PostQueuedCompletionStatus(port: usize, bytes: u32, key: usize, over
 extern C fn GetLastError(): u32;
 @target::os("windows")
 @link::name("WSAIoctl")
+@link::library("ws2_32")
 extern C fn wsa_ioctl(
     sock: usize,
     code: u32,
@@ -394,6 +398,7 @@ pub fn Poller.new(): Poller fails io::Error {
 const WAKE_TOKEN: u64 = 18446744073709551615;
 
 @target::os("windows")
+@link::library("ntdll")
 extern C fn NtSetTimerResolution(desired: u32, set: u8, current: u32*): i32;
 
 /// Asks the OS for 1 ms timer granularity in this process, so `Poller.wait` timeouts below

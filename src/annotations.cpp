@@ -35,7 +35,7 @@ constexpr unsigned record = Struct | CStruct | CUnion;
 // on struct since H3.2a, c struct since H3.2b, bits on c struct fields since H3.3a (native +
 // packed H3.3b, checker), gpu (std140 / std430 / scalar) + vec H3.4a, hlsl_cbuffer + cb_element
 // H3.4b.
-constexpr std::array<Entry, 25> table = {{
+constexpr std::array<Entry, 26> table = {{
     {"task", "local", Function, Argument::None, {}, "async fn declarations", Function},
     {"task", "no_share", Function, Argument::None, {}, "async fn declarations", Function},
     {"target",
@@ -92,6 +92,15 @@ constexpr std::array<Entry, 25> table = {{
      {},
      "extern / export C fn, extern C let / var, c struct fields",
      CFunction | Static | CField},
+    // L5.1b: native library(-ies) needed at link time when a reached `extern C fn` or
+    // `extern C let / var` is linked (vendored archive name or OS import library name).
+    {"link",
+     "library",
+     CFunction | Static,
+     Argument::FeatureList,
+     {},
+     "extern C fn, extern C let / var",
+     CFunction | Static},
     // L4: compile-time file / directory embed (history.md#core-ergonomics section 4); expression
     // position only.
     {"build", "embed", Expression, Argument::EmbedPath, {}, "expressions", Expression},

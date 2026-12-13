@@ -222,15 +222,34 @@ VendorLink vendor_link_inputs(const std::vector<std::string>& needed,
                               const std::filesystem::path& vendor_root);
 // `bin/../lib/crux/vendor` for a compiler at `compiler`.
 std::filesystem::path vendor_root_for(const std::filesystem::path& compiler);
-// Step 6 slice 2 (D-C35): the vendored libraries module `module` links (its `links` metadata;
-// defined in modules.cpp). Shipped std modules (`shipped_std`): the compiled-in table there,
-// filled as std modules gain extern C bindings (M3). Any module, test-only:
-// CRUX_INTERNAL_VENDOR_LINKS="<module>=<lib>[,<lib>...][;...]" (fixture modules until then).
-std::vector<std::string> module_vendor_links(std::string_view module, bool shipped_std);
-// H9.6: the OS import libraries a shipped std module binds (`std.os.windows.ole` -> ole32 on
-// Windows), linked like `--link-lib` whenever the module is in the program. Fixed table.
-std::vector<std::string_view> module_system_links(std::string_view module, bool shipped_std,
-                                                  std::string_view os);
+struct Program;
+struct Partition;
+
+// L5.1b: strictly valid `@link::library` library identifier:
+// ASCII alphanumeric, `_`, `-`, or `.` only; non-empty; max length `max_link_library_name` (128);
+// never starts with `-` or `.`, never ends with `.`, never contains `..` (no flags/path traversal).
+bool valid_declared_link_library(std::string_view name);
+
+// L5.1b: validate all `@link::library` annotations across `program.units` (must attach to an
+// `extern C fn` or `extern C let / var`, names valid, distinct count per module and per program
+// bounded by `max_link_libraries`). Fails via `unit.source->fail("E0801", ...)` on violation.
+void validate_declared_link_libraries(const Program& program);
+
+struct ProgramLinkDemands {
+    std::vector<std::string> vendor_needed;
+    std::vector<std::string> system_links;
+};
+
+// L5.1b: derive vendor archives and system libraries from reached `extern C` declarations in
+// `cgus` (plus test-only `CRUX_INTERNAL_VENDOR_LINKS` fixture overrides on loaded units).
+// `resolve_vendor_root` (optional) supplies `vendor_root()` lazily without coupling `crux_frontend`
+// to `crux_codegen`.
+ProgramLinkDemands collect_program_link_demands(const Program& program, const Partition& cgus,
+                                                std::filesystem::path (*resolve_vendor_root)() = nullptr);
+
+// L5.1b: OS system import libraries required by a linked vendored C static archive.
+std::vector<std::string_view> vendor_archive_system_links(std::string_view vendor_lib,
+                                                          std::string_view os);
 // The toolchain's vendor root (vendor_root_for the running compiler); test-only
 // CRUX_INTERNAL_VENDOR_ROOT=<dir> replaces it (fake installed trees).
 std::filesystem::path vendor_root();

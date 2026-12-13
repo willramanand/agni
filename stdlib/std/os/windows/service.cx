@@ -80,12 +80,15 @@ c struct ServiceStatus {
     dw_wait_hint: u32;
 }
 
+@link::library("advapi32")
 extern C fn StartServiceCtrlDispatcherW(lpServiceStartTable: const ServiceTableEntryW*): c_int;
+@link::library("advapi32")
 extern C fn RegisterServiceCtrlHandlerExW(
     lpServiceName: (const u16*)?,
     lpHandlerProc: extern C fn(u32, u32, void*?, void*?): u32,
     lpContext: void*?,
 ): c_size;
+@link::library("advapi32")
 extern C fn SetServiceStatus(hServiceStatus: c_size, lpServiceStatus: const ServiceStatus*): c_int;
 extern C fn GetLastError(): u32;
 
@@ -93,13 +96,17 @@ c struct ServicePreshutdownInfo {
     dw_preshutdown_timeout: u32;
 }
 
+@link::library("advapi32")
 extern C fn OpenSCManagerW(
     machine: (const u16*)?,
     database: (const u16*)?,
     access: u32
 ): c_size;
+@link::library("advapi32")
 extern C fn OpenServiceW(scm: c_size, name: (const u16*)?, access: u32): c_size;
+@link::library("advapi32")
 extern C fn ChangeServiceConfig2W(service: c_size, level: u32, info: void*?): c_int;
+@link::library("advapi32")
 extern C fn CloseServiceHandle(handle: c_size): c_int;
 
 /// How the SCM host reports stopping (see the module doc).

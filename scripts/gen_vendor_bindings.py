@@ -89,6 +89,16 @@ KIND_DOC = {"function": "C function", "type": "C type", "constant": "C constant"
 FIELD_RE = re.compile(r"^(\s+)pub ([A-Za-z_][A-Za-z0-9_]*)\s*:")
 
 
+def add_link_library(block, lib_name):
+    """Attach `@link::library("<lib_name>")` right above the `pub extern` declaration line."""
+    lines = block.splitlines()
+    for idx, line in enumerate(lines):
+        if line.startswith("pub extern "):
+            lines.insert(idx, f'@link::library("{lib_name}")')
+            return "\n".join(lines)
+    return f'@link::library("{lib_name}")\n' + block
+
+
 def add_docs(kind, item_name, block):
     """Give a generated block the `///` lines std's doc check requires (W0700 is an error in std):
     one above the item (above its attributes) and one above each `pub` field without its own."""
@@ -167,7 +177,7 @@ def render_lib(name, built_dir, crux):
     for kind, item_name, block in parse_blocks(raw_text):
         if kind == "function" and item_name in want_fn:
             seen_fn.add(item_name)
-            kept.append(add_docs(kind, item_name, block))
+            kept.append(add_docs(kind, item_name, add_link_library(block, name)))
         elif kind == "type" and item_name in want_ty:
             seen_ty.add(item_name)
             kept.append(add_docs(kind, item_name, block))

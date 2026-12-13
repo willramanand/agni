@@ -71,7 +71,9 @@ std::string format_summary_reach(const Digest& secret, const Program& program,
 struct Reachability {
     bool pruned = false;
     std::unordered_set<const Function*> reachable_functions;
+    std::unordered_set<const Function*> reachable_extern_functions;
     std::unordered_set<const GlobalDeclaration*> reachable_statics;
+    std::unordered_set<const GlobalDeclaration*> reachable_extern_globals;
     std::unordered_set<std::string> reachable_generic_destructors;
     std::unordered_map<const Function*, const Function*> expanded_non_generic;
 };

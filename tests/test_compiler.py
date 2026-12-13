@@ -33038,7 +33038,7 @@ test "unannotated_always_checked" {{
         self.assertEqual(set(rows),{'target::os','target::arch','target::family','layout::align','layout::packed',
                                     'layout::bits','layout::gpu','layout::vec','layout::cb_element',
                                     'build::embed','build::embed_text','build::embed_dir',  # L4: expression directives
-                                    'link::dllimport','link::name',  # R6a.7 slice 4 (D-C241), R6a.8
+                                    'link::dllimport','link::library','link::name',  # R6a.7 slice 4 (D-C241), L5.1b, R6a.8
                                     'runtime::lang_item',  # D780: shipped std's StringView
                                     'runtime::builtin','runtime::print',  # SA.6 slice 3 (D-C296), slice 2 (D-C295)
                                     'runtime::panic',  # RO.5: process panic hook
@@ -33054,7 +33054,7 @@ test "unannotated_always_checked" {{
                          {'target::os','target::arch','target::family','layout::align',
                           'layout::packed','layout::bits','layout::gpu','layout::vec',
                           'build::embed','build::embed_text','build::embed_dir',
-                          'link::dllimport','link::name','runtime::lang_item',
+                          'link::dllimport','link::library','link::name','runtime::lang_item',
                           'runtime::builtin','runtime::print','runtime::panic',
                           'meta::annotation','meta::fields','codegen::target_feature',
                           'task::local','task::no_share',

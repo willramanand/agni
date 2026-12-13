@@ -117,12 +117,15 @@ pub type argon2_version = Argon2_version;
 
 /// Binding of the C function `argon2_type2string`.
 @link::name("crux_argon2_2019_07_argon2_type2string")
+@link::library("argon2")
 pub extern C fn argon2_type2string(type_: argon2_type, uppercase: c_int): (const c_char*)?;
 
 /// Binding of the C function `argon2_ctx`.
 @link::name("crux_argon2_2019_07_argon2_ctx")
+@link::library("argon2")
 pub extern C fn argon2_ctx(context: argon2_context*?, type_: argon2_type): c_int;
 
 /// Binding of the C function `argon2_error_message`.
 @link::name("crux_argon2_2019_07_argon2_error_message")
+@link::library("argon2")
 pub extern C fn argon2_error_message(error_code: c_int): (const c_char*)?;

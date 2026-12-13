@@ -236,6 +236,7 @@ pub type llhttp_cb = extern C fn(llhttp_t*?): c_int;
 
 /// Binding of the C function `llhttp_init`.
 @link::name("crux_llhttp_9_5_llhttp_init")
+@link::library("llhttp")
 pub extern C fn llhttp_init(
     parser: llhttp_t*?,
     type_: llhttp_type_t,
@@ -244,80 +245,100 @@ pub extern C fn llhttp_init(
 
 /// Binding of the C function `llhttp_get_type`.
 @link::name("crux_llhttp_9_5_llhttp_get_type")
+@link::library("llhttp")
 pub extern C fn llhttp_get_type(parser: llhttp_t*?): u8;
 
 /// Binding of the C function `llhttp_get_http_major`.
 @link::name("crux_llhttp_9_5_llhttp_get_http_major")
+@link::library("llhttp")
 pub extern C fn llhttp_get_http_major(parser: llhttp_t*?): u8;
 
 /// Binding of the C function `llhttp_get_http_minor`.
 @link::name("crux_llhttp_9_5_llhttp_get_http_minor")
+@link::library("llhttp")
 pub extern C fn llhttp_get_http_minor(parser: llhttp_t*?): u8;
 
 /// Binding of the C function `llhttp_get_method`.
 @link::name("crux_llhttp_9_5_llhttp_get_method")
+@link::library("llhttp")
 pub extern C fn llhttp_get_method(parser: llhttp_t*?): u8;
 
 /// Binding of the C function `llhttp_get_status_code`.
 @link::name("crux_llhttp_9_5_llhttp_get_status_code")
+@link::library("llhttp")
 pub extern C fn llhttp_get_status_code(parser: llhttp_t*?): c_int;
 
 /// Binding of the C function `llhttp_get_upgrade`.
 @link::name("crux_llhttp_9_5_llhttp_get_upgrade")
+@link::library("llhttp")
 pub extern C fn llhttp_get_upgrade(parser: llhttp_t*?): u8;
 
 /// Binding of the C function `llhttp_reset`.
 @link::name("crux_llhttp_9_5_llhttp_reset")
+@link::library("llhttp")
 pub extern C fn llhttp_reset(parser: llhttp_t*?);
 
 /// Binding of the C function `llhttp_settings_init`.
 @link::name("crux_llhttp_9_5_llhttp_settings_init")
+@link::library("llhttp")
 pub extern C fn llhttp_settings_init(settings: llhttp_settings_t*?);
 
 /// Binding of the C function `llhttp_execute`.
 @link::name("crux_llhttp_9_5_llhttp_execute")
+@link::library("llhttp")
 pub extern C fn llhttp_execute(parser: llhttp_t*?, data: (const c_char*)?, len: c_size): llhttp_errno_t;
 
 /// Binding of the C function `llhttp_finish`.
 @link::name("crux_llhttp_9_5_llhttp_finish")
+@link::library("llhttp")
 pub extern C fn llhttp_finish(parser: llhttp_t*?): llhttp_errno_t;
 
 /// Binding of the C function `llhttp_message_needs_eof`.
 @link::name("crux_llhttp_9_5_llhttp_message_needs_eof")
+@link::library("llhttp")
 pub extern C fn llhttp_message_needs_eof(parser: (const llhttp_t*)?): c_int;
 
 /// Binding of the C function `llhttp_should_keep_alive`.
 @link::name("crux_llhttp_9_5_llhttp_should_keep_alive")
+@link::library("llhttp")
 pub extern C fn llhttp_should_keep_alive(parser: (const llhttp_t*)?): c_int;
 
 /// Binding of the C function `llhttp_pause`.
 @link::name("crux_llhttp_9_5_llhttp_pause")
+@link::library("llhttp")
 pub extern C fn llhttp_pause(parser: llhttp_t*?);
 
 /// Binding of the C function `llhttp_resume`.
 @link::name("crux_llhttp_9_5_llhttp_resume")
+@link::library("llhttp")
 pub extern C fn llhttp_resume(parser: llhttp_t*?);
 
 /// Binding of the C function `llhttp_get_errno`.
 @link::name("crux_llhttp_9_5_llhttp_get_errno")
+@link::library("llhttp")
 pub extern C fn llhttp_get_errno(parser: (const llhttp_t*)?): llhttp_errno_t;
 
 /// Binding of the C function `llhttp_get_error_reason`.
 @link::name("crux_llhttp_9_5_llhttp_get_error_reason")
+@link::library("llhttp")
 pub extern C fn llhttp_get_error_reason(parser: (const llhttp_t*)?): (const c_char*)?;
 
 /// Binding of the C function `llhttp_set_error_reason`.
 @link::name("crux_llhttp_9_5_llhttp_set_error_reason")
+@link::library("llhttp")
 pub extern C fn llhttp_set_error_reason(parser: llhttp_t*?, reason: (const c_char*)?);
 
 /// Binding of the C function `llhttp_get_error_pos`.
 @link::name("crux_llhttp_9_5_llhttp_get_error_pos")
+@link::library("llhttp")
 pub extern C fn llhttp_get_error_pos(parser: (const llhttp_t*)?): (const c_char*)?;
 
 /// Binding of the C function `llhttp_errno_name`.
 @link::name("crux_llhttp_9_5_llhttp_errno_name")
+@link::library("llhttp")
 pub extern C fn llhttp_errno_name(err: llhttp_errno_t): (const c_char*)?;
 
 /// Binding of the C function `llhttp_method_name`.
 @link::name("crux_llhttp_9_5_llhttp_method_name")
+@link::library("llhttp")
 pub extern C fn llhttp_method_name(method: llhttp_method_t): (const c_char*)?;

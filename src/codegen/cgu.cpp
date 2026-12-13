@@ -171,6 +171,20 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
         plan.emplace(plan_reachable_instances(program, result, reach_opts, summary_reach));
         reach = &plan->reach;
     }
+    for (size_t index = 0; index < program.units.size(); ++index) {
+        const auto& mod = program.units[index]->module;
+        for (const auto& f : mod.functions) {
+            if (f.c_abi == Function::CAbi::Extern &&
+                (!reach || reach->reachable_extern_functions.contains(&f))) {
+                result.reached_extern_functions.emplace_back(index, &f);
+            }
+        }
+        for (const auto& g : mod.globals) {
+            if (g.c_extern && (!reach || reach->reachable_extern_globals.contains(&g))) {
+                result.reached_extern_globals.emplace_back(index, &g);
+            }
+        }
+    }
 
     auto fn_kept = [&](const Function& f) {
         return f.generics.empty() && (!reach || reach->reachable_functions.contains(&f));

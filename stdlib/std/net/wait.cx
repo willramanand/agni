@@ -54,9 +54,11 @@ c struct PollFd {
 
 @target::os("windows")
 @link::name("WSAGetLastError")
+@link::library("ws2_32")
 extern C fn wsa_get_last_error(): c_int;
 @target::os("windows")
 @link::name("WSAPoll")
+@link::library("ws2_32")
 extern C fn wsa_poll(fds: PollFd*?, nfds: u32, timeout: c_int): c_int;
 
 // ---------------------------------------------------------------- POSIX: poll

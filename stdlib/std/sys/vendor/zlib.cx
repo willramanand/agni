@@ -49,26 +49,32 @@ pub type zng_stream = zng_stream_s;
 
 /// Binding of the C function `zlibng_version`.
 @link::name("crux_zlib_ng_2_2_zlibng_version")
+@link::library("zlib-ng")
 pub extern C fn zlibng_version(): (const c_char*)?;
 
 /// Binding of the C function `zng_deflate`.
 @link::name("crux_zlib_ng_2_2_zng_deflate")
+@link::library("zlib-ng")
 pub extern C fn zng_deflate(strm: zng_stream*?, flush: i32): i32;
 
 /// Binding of the C function `zng_deflateEnd`.
 @link::name("crux_zlib_ng_2_2_zng_deflateEnd")
+@link::library("zlib-ng")
 pub extern C fn zng_deflateEnd(strm: zng_stream*?): i32;
 
 /// Binding of the C function `zng_inflate`.
 @link::name("crux_zlib_ng_2_2_zng_inflate")
+@link::library("zlib-ng")
 pub extern C fn zng_inflate(strm: zng_stream*?, flush: i32): i32;
 
 /// Binding of the C function `zng_inflateEnd`.
 @link::name("crux_zlib_ng_2_2_zng_inflateEnd")
+@link::library("zlib-ng")
 pub extern C fn zng_inflateEnd(strm: zng_stream*?): i32;
 
 /// Binding of the C function `zng_deflateInit2`.
 @link::name("crux_zlib_ng_2_2_zng_deflateInit2")
+@link::library("zlib-ng")
 pub extern C fn zng_deflateInit2(
     strm: zng_stream*?,
     level: i32,
@@ -80,10 +86,12 @@ pub extern C fn zng_deflateInit2(
 
 /// Binding of the C function `zng_deflateBound`.
 @link::name("crux_zlib_ng_2_2_zng_deflateBound")
+@link::library("zlib-ng")
 pub extern C fn zng_deflateBound(strm: zng_stream*?, sourceLen: c_ulong): c_ulong;
 
 /// Binding of the C function `zng_inflateInit2`.
 @link::name("crux_zlib_ng_2_2_zng_inflateInit2")
+@link::library("zlib-ng")
 pub extern C fn zng_inflateInit2(strm: zng_stream*?, windowBits: i32): i32;
 
 /// Binding of the C constant `MAX_MEM_LEVEL`.
