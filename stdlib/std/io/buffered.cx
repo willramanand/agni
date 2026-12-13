@@ -338,6 +338,12 @@ pub fn BufFinishError.abort(self: Self): Error {
     return error;
 }
 
+/// Rollback on error cleanup or async cancellation: clears buffered unwritten bytes without
+/// retrying writes. Normal exit paths still enforce linear handling of `BufFinishError`.
+drop fn BufFinishError(self: &mut Self) {
+    self.writer.held.clear();
+}
+
 /// A writer over `inner` with the default 8 KiB buffer.
 pub fn BufWriter.new(inner: W): Self {
     return BufWriter<W> {

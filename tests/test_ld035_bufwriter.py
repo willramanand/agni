@@ -316,6 +316,24 @@ async fn hold_bufwriter_across_await(tr: AtomicShared<Mutex<Trace>>, armed: Atom
     return 0;
 }
 
+async fn hold_finish_error_across_await(tr: AtomicShared<Mutex<Trace>>, armed: AtomicShared<Atomic<bool>>): u8 {
+    var bw = BufWriter<TraceWriter>.with_capacity(64, TraceWriter { tr: move tr });
+    match bw.write_str("buffered-before-finish-cancel") {
+        ok() => {},
+        err(e) => { discard e; },
+    }
+    let ferr = match (move bw).finish() {
+        ok(w) => {
+            discard move w;
+            return 0;
+        },
+        err(e) => move e,
+    };
+    discard await PendingNever { armed: move armed };
+    discard (move ferr).abort();
+    return 1;
+}
+
 fn main(): void fails Error {
     // 1. Explicit abort() discards buffered data with zero writes.
     let t1 = new_trace(false);
@@ -380,6 +398,21 @@ fn main(): void fails Error {
         assert(g.get().writes == 0, "cancellation drop never flushes");
         assert(g.get().data.len() == 0, "cancellation writes 0 bytes");
         assert(g.get().drops == 1, "inner dropped once on cancel");
+    }
+
+    // 5. Async cancellation while holding BufFinishError across await drops cleanly with zero retry writes.
+    let t5 = new_trace(true);
+    let armed5 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
+    let won5 = task::block_on(task::select(
+        hold_finish_error_across_await(t5.clone(), armed5.clone()),
+        ready_first(armed5.clone()),
+    ));
+    assert(won5.is_right(), "ready branch won and cancelled BufFinishError holder");
+    assert(armed5.get().load_explicit(.acquire), "holder reached await with live BufFinishError");
+    {
+        let g = t5.get().lock();
+        assert(g.get().writes == 1, "async cancellation holding BufFinishError must not retry writes");
+        assert(g.get().drops == 1, "inner dropped once on BufFinishError cancel");
     }
 
     return ok();

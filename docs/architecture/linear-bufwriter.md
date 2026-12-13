@@ -20,7 +20,9 @@ bytes on scope exit, and `into_inner()` dropped the writer and remaining buffer 
   consume the writer (`E0208` if left unconsumed on a normal return), while error cleanup and
   async `await` cancellation can safely drop the writer without writing.
 - `pub linear struct BufFinishError<W: Write>` carries `{ pub error: Error, pub writer: BufWriter<W> }`,
-  with convenience methods `into_writer(self): BufWriter<W>` and `abort(self): Error`.
+  with convenience methods `into_writer(self): BufWriter<W>`, `abort(self): Error`, and a matching
+  rollback-only `drop fn BufFinishError` (`self.writer.held.clear()`) so async cancellation while
+  holding `BufFinishError` across `await` drops cleanly without retrying writes.
 - `pub fn BufWriter.finish(self: Self): W fails BufFinishError<W>`: flushes buffered bytes to `W`
   and returns `inner` on success. On partial write + failure, `flush()` discards only the accepted
   prefix (`discard_written(done)`) and `finish` returns `err(BufFinishError { error, writer })` with
