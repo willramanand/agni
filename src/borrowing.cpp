@@ -8365,7 +8365,10 @@ class BorrowChecker {
         default: {
             // R4d d1: `&T` -> `&I` keeps the operand's loans (the fat ref is the same borrow).
             // d4 slice 3 (D753): `own Env` -> `own Fn(..)` moves its operand in the same way.
-            if (e.kind == Expr::Cast && (e.type.interface_reference() || e.type.owned_closure())) {
+            if (e.kind == Expr::Cast &&
+                (e.type.interface_reference() ||
+                 (e.type.form == Type::Owner && e.type.element &&
+                  e.type.element->form == Type::Interface))) {
                 auto result = expression(*e.args[0], state);
                 if (state.reachable() && e.type.form == Type::MutableReference &&
                     e.type.interface_reference() && e.type.element->fn_interface_once() &&

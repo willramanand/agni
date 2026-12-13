@@ -422,6 +422,18 @@ void Backend::emit_drop(const Type& type) {
     };
     if (type.owned_closure()) {
         release_owned_closure(fn.load(object));
+    } else if (type.form == Type::Owner && type.element &&
+               type.element->form == Type::Interface) {
+        std::size_t slots = 0;
+        for (const auto& u : program.units) {
+            for (const auto& iface : u->module.interfaces) {
+                if (u->module.name + '.' + iface.name == type.element->name) {
+                    slots = iface.requirements.size();
+                    break;
+                }
+            }
+        }
+        release_owned_closure(fn.load(object), true, slots, &type);
     } else if ((type.form == Type::Array && type.length == 0) || type.null_niche()) {
         // Nothing to drop (H4.2c: a niche `T*?` is a plain word).
     } else if (type.form == Type::Array) {

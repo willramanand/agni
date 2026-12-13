@@ -583,7 +583,8 @@ class Backend {
     // no cleanup) on the env, then crux_deallocate by the size / align slots (D828 layout).
     // d4 slice 4 (D756): `drop` false after an `own FnOnce(..)` call (slot 0 consumed the env):
     // free only.
-    void release_owned_closure(const Value& fat, bool drop = true);
+    void release_owned_closure(const Value& fat, bool drop = true, std::size_t method_slots = 1,
+                               const Type* label_type = nullptr);
     // d4 slice 4 (D756): vtable slot 0 of a closure as `own FnOnce(..)`: `(ptr env, A..): R`
     // that consumes the env behind the pointer. A body-FnOnce closure fn (env by value) gets
     // the env loaded from the box (an Indirect env is passed as the box itself); an Fn / FnMut

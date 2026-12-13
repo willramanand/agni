@@ -178,13 +178,15 @@ Value Backend::interface_reference(const Expr& coercion) {
     auto fat = fn.insert(fn.poison(ir(coercion.type)), data, 0);
     return fn.insert(fat, table, 1);
 }
-void Backend::release_owned_closure(const Value& fat, bool drop) {
+void Backend::release_owned_closure(const Value& fat, bool drop, std::size_t method_slots,
+                                    const Type* label_type) {
     const auto data = fn.extract(fat, 0);
     const auto table = fn.extract(fat, 1);
-    // A closure vtable: [call, drop, size, align] (one call slot, D748 + D828).
-    auto slot = [&](std::size_t i) { return vtable_slot(table, 4, i); };
+    // Vtable layout: [method_slots.., drop, size, align] (D748 + D828).
+    const std::size_t total = method_slots + 3;
+    auto slot = [&](std::size_t i) { return vtable_slot(table, total, i); };
     if (drop) {
-        const auto glue_slot = slot(1);
+        const auto glue_slot = slot(method_slots);
         auto yes = label(), end = label();
         fn.br(fn.icmp(Pred::Ne, glue_slot, fn.null_pointer()), yes, end);
         begin(yes);
@@ -193,13 +195,14 @@ void Backend::release_owned_closure(const Value& fat, bool drop) {
         jump(end);
         begin(end);
     }
-    const auto size = fn.cast(CastOp::PtrToInt, slot(2), types.i64());
+    const auto size = fn.cast(CastOp::PtrToInt, slot(method_slots + 1), types.i64());
     auto nonzero = label(), released = label();
     fn.br(fn.icmp(Pred::Ne, size, fn.integer(types.i64(), "0")), nonzero, released);
     begin(nonzero);
-    const auto align = fn.cast(CastOp::PtrToInt, slot(3), types.i64());
+    const auto align = fn.cast(CastOp::PtrToInt, slot(method_slots + 2), types.i64());
     fn.call(module.callee("crux_deallocate"),
-            {data, size, align, type_label(Type{"closure"}).value(types)});
+            {data, size, align,
+             type_label(label_type ? *label_type : Type{"closure"}).value(types)});
     jump(released);
     begin(released);
 }
@@ -1332,11 +1335,17 @@ Value Backend::expression_value(const Expr& e) {
         return call_value(e, {});
     case Expr::Cast:
         if (e.type.interface_reference() && e.link_name != ref_once_vtable &&
-            e.args[0]->type.reference() && e.args[0]->type.element->owned_closure()) {
-            // d4 slice 3 (D753): `&f` of an `own Fn(..)` viewed as `&Fn(..)`: the same fat pair.
+            e.args[0]->type.reference() && e.args[0]->type.element &&
+            e.args[0]->type.element->form == Type::Owner &&
+            e.args[0]->type.element->element &&
+            e.args[0]->type.element->element->form == Type::Interface) {
+            // d4 slice 3 (D753) + L-DX.6: `&f` of an `own Fn(..)` / `own I` viewed as `&Fn(..)` /
+            // `&I`: the same {data, vtable} fat pair loaded from the owner slot.
             return fn.load(referent(*e.args[0], *e.args[0]->type.element));
         }
-        if (e.type.interface_reference() || e.type.owned_closure()) {
+        if (e.type.interface_reference() ||
+            (e.type.form == Type::Owner && e.type.element &&
+             e.type.element->form == Type::Interface)) {
             return interface_reference(e);
         }
         if (e.args[0]->type.string_view()) {

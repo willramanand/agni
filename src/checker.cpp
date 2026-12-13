@@ -883,6 +883,10 @@ std::optional<std::pair<Module*, std::string>> module_member(Program& program, U
 }
 // R4d d1: the interface a written `&X` / `&mut X` referent names (`I`, `m::I`, an imported
 // `I`), else null. Privacy and generic interfaces are refused here (E0111 / E0901).
+static bool is_owned_interface(const Type& t) {
+    return t.form == Type::Owner && t.element && t.element->form == Type::Interface;
+}
+
 const Interface* reference_interface(Program& program, Unit& unit, const Type& written, Span span) {
     if (written.form != Type::Named) {
         return nullptr;
@@ -6676,6 +6680,11 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         return Type::compose(type.form, resolve_type(program, unit, *type.element, span, locals));
     }
     if (type.form == Type::Owner) {
+        if (const auto* interface = reference_interface(program, unit, *type.element, span)) {
+            Type referent(TypeName(interface->module_name + '.' + interface->name));
+            referent.form = Type::Interface;
+            return Type::compose(Type::Owner, std::move(referent));
+        }
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.contains_ref_struct()) {
             diagnostic_rules::fail(*unit.source, diagnostic_rules::storage_owned_ref_struct, span,
@@ -7137,8 +7146,8 @@ StorageLayout layout_step(const Type& type, const Part& part, const Nominal& nom
         append_field(out, part(*type.error));
         return finish_record(out);
     }
-    if (type.slice() || type.interface_reference() || type.owned_closure()) {
-        return {16, 8}; // R4d d1: an interface reference = {data, vtable}
+    if (type.slice() || type.interface_reference() || is_owned_interface(type)) {
+        return {16, 8}; // R4d d1: an interface reference or owned interface = {data, vtable}
     }
     if (type.reference() || type.form == Type::Owner || type.pointer() || type.fn_pointer() ||
         type.null_niche()) {
@@ -12176,6 +12185,12 @@ class Checker {
                        " has no readable referent; call it or borrow the closure directly",
                    e->span);
         }
+        if (is_owned_interface(e->type)) {
+            s.fail("E0102",
+                   "an owned interface object " + display(e->type) +
+                       " has no readable referent; call its methods",
+                   e->span);
+        }
         if (e->type.interface_reference()) {
             s.fail("E0102",
                    "an interface reference " + display(e->type) +
@@ -13017,6 +13032,10 @@ class Checker {
         if (receiver.interface_reference()) {
             return dyn_method(receiver, name, span);
         }
+        if (is_owned_interface(receiver) && !receiver.owned_closure()) {
+            return dyn_method(Type::compose(Type::MutableReference, *receiver.element), name,
+                              span);
+        }
         struct Restore {
             const Field**& probe;
             const Field** saved;
@@ -13304,6 +13323,28 @@ class Checker {
                 {{"capture", e->args[0]->span, "this closure owns a linear value"}});
         }
         e->type = Type::compose(Type::Owner, env);
+    }
+    void owned_interface_coercion(E& e, const Type& target) {
+        const Type concrete = *e->type.element;
+        if (concrete.contains_ref_struct()) {
+            diagnostic_rules::fail(
+                s, diagnostic_rules::storage_owned_ref_struct, e->span,
+                "a ref struct cannot be placed in owned interface storage", "allocate",
+                "Store an owned value and borrow it locally when needed.");
+        } else if (stores_borrow(concrete)) {
+            diagnostic_rules::fail(
+                s, diagnostic_rules::storage_owned_borrow, e->span,
+                "owned interface storage cannot contain borrowed references", "allocate",
+                "Store an owned value and borrow it locally when needed.");
+        }
+        if (concrete.contains_linear()) {
+            std::string message = "a linear value cannot be placed in owned interface storage";
+            message += linear_consume_hint(program, concrete);
+            diagnostic_rules::fail(
+                s, diagnostic_rules::linear_storage, e->span, std::move(message), "allocate",
+                "Keep this value outside owned interface storage and consume it explicitly.");
+        }
+        interface_coercion(e, target);
     }
     // `own Env` -> `own Fn(..)`: the d1 vtable Cast of fn_interface_coercion over an owner (the
     // data pointer is the box); the source moves into the fat owner.
@@ -14909,6 +14950,32 @@ class Checker {
     }
     void receiver(E& e, const Type& expected) {
         if (expected.form == Type::Owner) {
+            coerce(e, expected);
+            return;
+        }
+        if (is_owned_interface(e->type) && expected.interface_reference() &&
+            *e->type.element == *expected.element) {
+            if (expected.form == Type::MutableReference && e->is_place && !e->mutable_place &&
+                !mutable_index(*e)) {
+                s.fail("E0104", "exclusive receiver borrow requires a mutable place", e->span);
+            }
+            if (!e->is_place) {
+                auto temporary = make_expr();
+                temporary->kind = Expr::Temporary;
+                temporary->span = e->span;
+                temporary->type = e->type;
+                temporary->symbol = fresh_id(temporary->span);
+                temporary->is_place = temporary->mutable_place = true;
+                temporary->args.push_back(std::move(e));
+                e = std::move(temporary);
+            }
+            auto borrow = make_expr();
+            borrow->kind = Expr::Borrow;
+            borrow->text = expected.form == Type::MutableReference ? "&mut" : "&";
+            borrow->span = e->span;
+            borrow->type = Type::compose(expected.form, e->type);
+            borrow->args.push_back(std::move(e));
+            e = std::move(borrow);
             coerce(e, expected);
             return;
         }
@@ -17135,6 +17202,11 @@ class Checker {
             owned_closure_coercion(e, target);
             return;
         }
+        if (is_owned_interface(target) && !target.owned_closure() &&
+            e->type.form == Type::Owner && !is_owned_interface(e->type)) {
+            owned_interface_coercion(e, target);
+            return;
+        }
         if (target.owned_closure() && e->type.fn_pointer()) {
             fn_interface_coercion(e, target);
             return;
@@ -17145,6 +17217,26 @@ class Checker {
             !e->type.slice()) {
             if (target.element->fn_interface()) {
                 fn_interface_coercion(e, target);
+                return;
+            }
+            if (is_owned_interface(*e->type.element) && !e->type.element->owned_closure()) {
+                if (*e->type.element->element != *target.element) {
+                    reject_mismatch(e, target,
+                                    "expected " + display(target) + ", found " + display(e->type));
+                }
+                if (target.form == Type::MutableReference && e->type.form != Type::MutableReference) {
+                    s.fail("E0102",
+                           "expected " + display(target) + ", found " + display(e->type) +
+                               ": a shared reference cannot give exclusive access",
+                           e->span);
+                }
+                auto cast = make_expr();
+                cast->kind = Expr::Cast;
+                cast->type = target;
+                cast->cast_type = target;
+                cast->span = e->span;
+                cast->args.push_back(std::move(e));
+                e = std::move(cast);
                 return;
             }
             interface_coercion(e, target);
@@ -20799,7 +20891,7 @@ class Checker {
         // Forming a fat interface handle changes the representation. Its data
         // still comes from the returned handle, including an exclusive reference.
         const bool interface_cast =
-            e->kind == Expr::Cast && (e->type.interface_reference() || e->type.owned_closure());
+            e->kind == Expr::Cast && (e->type.interface_reference() || is_owned_interface(e->type));
         if (e->kind == Expr::Present || interface_cast ||
             (e->kind == Expr::Variant && e->result_constructor)) {
             if (!e->args.empty()) {
@@ -23222,7 +23314,7 @@ class Checker {
             // A fat closure owner has no addressable Fn payload. Leave the borrow on
             // the owner for fn_interface_coercion, even when the signatures match.
             if (expected && expected->reference() && e->args[0]->type.form == Type::Owner &&
-                !e->args[0]->type.owned_closure() &&
+                !is_owned_interface(e->args[0]->type) &&
                 *expected->element == *e->args[0]->type.element) {
                 dereference_one(e->args[0]);
             }
@@ -23925,7 +24017,8 @@ class Checker {
                 // R9: a reference to an interface reference (`if let r = &mut self.hook` over
                 // `(&mut I)?`) calls through the inner one: read it in place, no move.
                 while (e->args[0]->type.reference() && e->args[0]->type.element &&
-                       e->args[0]->type.element->interface_reference()) {
+                       (e->args[0]->type.element->interface_reference() ||
+                        is_owned_interface(*e->args[0]->type.element))) {
                     auto deref = make_expr();
                     deref->kind = Expr::Dereference;
                     deref->span = e->args[0]->span;
@@ -23937,7 +24030,16 @@ class Checker {
                     e->args[0] = std::move(deref);
                 }
                 const Field* callee = nullptr;
-                function = method_or_field(e->args[0]->type, e->text, e->span, &callee);
+                if (is_owned_interface(e->args[0]->type) && !e->args[0]->type.owned_closure()) {
+                    const bool mut_recv = !e->args[0]->is_place || e->args[0]->mutable_place ||
+                                          index_places.contains(e->args[0].get());
+                    const Type recv_ref = Type::compose(
+                        mut_recv ? Type::MutableReference : Type::SharedReference,
+                        *e->args[0]->type.element);
+                    function = dyn_method(recv_ref, e->text, e->span);
+                } else {
+                    function = method_or_field(e->args[0]->type, e->text, e->span, &callee);
+                }
                 if (callee) {
                     // CI.3 (D-CI3-2): no method `f`, a fn-pointer field `f`: `v.f(x)` is
                     // `(v.f)(x)` with the same checks (E0830 unsafe for C, arity, types).
@@ -24303,6 +24405,28 @@ class Checker {
                             std::string(to_backed ? to_backed->name + ".from_raw(v)" : "e.raw()"),
                         e->span);
                 }
+            }
+            if (is_owned_interface(e->type) && !e->type.owned_closure()) {
+                auto inner = std::move(e->args[0]);
+                if (inner->type == e->type) {
+                    e = std::move(inner);
+                    break;
+                }
+                if (inner->type.form != Type::Owner) {
+                    s.fail("E0102",
+                           "converting to '" + display(e->type) +
+                               "' requires an owned value ('new ... as " + display(e->type) + "')",
+                           e->span);
+                }
+                owned_interface_coercion(inner, e->type);
+                e = std::move(inner);
+                break;
+            }
+            if (e->type.interface_reference() && !e->type.element->fn_interface()) {
+                auto inner = std::move(e->args[0]);
+                coerce(inner, e->type);
+                e = std::move(inner);
+                break;
             }
             if (e->type.simd() || e->args[0]->type.simd()) {
                 // H7.3 (spec SIMD rule 4): `v as Simd<U, N>` converts lane by lane with the

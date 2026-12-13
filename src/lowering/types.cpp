@@ -26,7 +26,8 @@ std::optional<IrType> ir_shape(IrTypes& types, const Type& t, const NamedShape& 
     if (t.slice()) {
         return types.slice_type();
     }
-    if (t.interface_reference() || t.owned_closure()) {
+    if (t.interface_reference() ||
+        (t.form == Type::Owner && t.element && t.element->form == Type::Interface)) {
         return types.fat_ptr_type(); // R4d d1: {data, vtable}
     }
     // H4.2c (D889): `T*?` is one pointer word, None = null (Type::null_niche).
@@ -275,7 +276,8 @@ IrType Backend::ir(const Type& t) {
     if (t.slice()) {
         return types.slice_type();
     }
-    if (t.interface_reference() || t.owned_closure()) {
+    if (t.interface_reference() ||
+        (t.form == Type::Owner && t.element && t.element->form == Type::Interface)) {
         return types.fat_ptr_type();
     }
     if (t.reference() || t.form == Type::Owner || t.pointer() || t.fn_pointer() || t.null_niche()) {

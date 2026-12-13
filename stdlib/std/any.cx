@@ -1,0 +1,217 @@
+/// Owned dynamically typed heap-boxed values (`Any` and `TransferAny`, L-DX.6).
+/// `Any` erases any `Owned` concrete value into a single heap box paired with its `TypeId` and
+/// typed destructor. `Any` is `!Copy`, `!Share`, and `!Transfer`; use `TransferAny` (requiring
+/// `T: Owned + Transfer` at construction) when an erased value must cross thread boundaries.
+module std::any;
+
+import std::memory::core as mem;
+import std::reflect;
+import std::reflect::TypeId;
+
+fn drop_erased<T>(raw: u8*) {
+    /// SAFETY(alloc): `raw` holds an initialized `T` (or aligned ZST sentinel) moved out once to drop.
+    unsafe {
+        let typed = mem::transmute<T*>(raw);
+        discard typed.read();
+    }
+}
+
+/// Owned type-erased container for any single non-linear `Owned` value.
+pub struct Any {
+    ptr: u8*;
+    drop_fn: fn(u8*);
+    size: usize;
+    align: usize;
+    id: TypeId;
+}
+
+Any impl not Copy;
+Any impl not Share;
+Any impl not Transfer;
+
+drop fn Any(self: &mut Any) {
+    let drop_fn = self.drop_fn;
+    if (self.size > 0) {
+        /// SAFETY(alloc): `self.ptr` owns an initialized payload of `self.id` with layout `(self.size, self.align)`.
+        unsafe {
+            drop_fn(self.ptr);
+            mem::free(self.ptr, self.size, self.align);
+        }
+    } else {
+        /// SAFETY(alloc): `self.ptr` is an aligned ZST sentinel whose payload has not been dropped yet.
+        unsafe {
+            drop_fn(self.ptr);
+        }
+    }
+}
+
+/// Boxes `value` on the heap (or as an aligned ZST sentinel) and erases its concrete type.
+pub fn Any.new<T: Owned>(value: T): Any {
+    let sz = mem::size_of<T>();
+    let al = mem::align_of<T>();
+    if (sz == 0) {
+        /// SAFETY(alloc): `T` is zero-sized; `raw` is non-null and aligned to `al` for ZST reads/drops.
+        unsafe {
+            let raw = mem::without_provenance<u8>(al);
+            let typed = mem::transmute<T*>(raw);
+            typed.write(move value);
+            return Any {
+                ptr: raw,
+                drop_fn: drop_erased<T>,
+                size: 0,
+                align: al,
+                id: reflect::type_id<T>(),
+            };
+        }
+    }
+    let found = mem::alloc(sz, al);
+    assert(found != null, "allocation failed");
+    /// SAFETY(alloc): `found` is a freshly allocated non-null block of `(sz, al)` bytes for `T`.
+    unsafe {
+        let raw = found ?? mem::without_provenance<u8>(0);
+        let typed = mem::transmute<T*>(raw);
+        typed.write(move value);
+        return Any {
+            ptr: raw,
+            drop_fn: drop_erased<T>,
+            size: sz,
+            align: al,
+            id: reflect::type_id<T>(),
+        };
+    }
+}
+
+/// Returns the `TypeId` of the erased concrete payload.
+pub fn Any.type_id(self: &Self): TypeId {
+    return self.id;
+}
+
+/// Returns `true` when the erased concrete payload has type `T`.
+pub fn Any.is<T>(self: &Self): bool {
+    return self.id == reflect::type_id<T>();
+}
+
+/// Returns a shared borrow of the payload when its runtime type is `T`, else `null`.
+pub fn Any.downcast_ref<T>(self: &Self): (&T)? {
+    if (self.id != reflect::type_id<T>()) {
+        return null;
+    }
+    /// SAFETY(raw-rw): `self.id == type_id<T>()` guarantees `self.ptr` holds a live `T` for `self`'s borrow.
+    unsafe {
+        let typed = mem::transmute<T*>(self.ptr);
+        let view = Slice.from_raw_parts(self, typed.cast_const(), 1);
+        return &view[0];
+    }
+}
+
+/// Returns an exclusive borrow of the payload when its runtime type is `T`, else `null`.
+pub fn Any.downcast_mut<T>(self: &mut Self): (&mut T)? {
+    if (self.id != reflect::type_id<T>()) {
+        return null;
+    }
+    /// SAFETY(raw-rw): `self.id == type_id<T>()` and exclusive `&mut self` guarantee live unique access to `T`.
+    unsafe {
+        let typed = mem::transmute<T*>(self.ptr);
+        let view = SliceMut.from_raw_parts_mut(self, typed, 1);
+        return &mut view[0];
+    }
+}
+
+/// Attempts to recover ownership of `T`.
+/// On type match, moves `T` out, frees the backing block without running the erased destructor,
+/// and skips `Any`'s destructor so `T` drops exactly once; on mismatch, drops `self` once.
+pub fn Any.downcast<T>(self: Self): T? {
+    if (self.id != reflect::type_id<T>()) {
+        return null;
+    }
+    let raw = self.ptr;
+    let sz = self.size;
+    let al = self.align;
+    /// SAFETY(alloc): `self.id == type_id<T>()` guarantees `raw` holds an initialized `T` of layout `(sz, al)`.
+    /// Moving `T` out via `read()`, freeing raw backing storage without invoking `drop_fn`, and executing
+    /// `consume self;` preserves exact single-drop ownership in the returned `T?`.
+    unsafe {
+        let typed = mem::transmute<T*>(raw);
+        let value = typed.read();
+        if (sz > 0) {
+            mem::free(raw, sz, al);
+        }
+        consume self;
+        return move value;
+    }
+}
+
+/// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
+pub fn Any.try_downcast<T>(self: Self): Result<T, Any> {
+    if (self.id != reflect::type_id<T>()) {
+        return err(move self);
+    }
+    let raw = self.ptr;
+    let sz = self.size;
+    let al = self.align;
+    /// SAFETY(alloc): `self.id == type_id<T>()` guarantees `raw` holds an initialized `T` of layout `(sz, al)`.
+    unsafe {
+        let typed = mem::transmute<T*>(raw);
+        let value = typed.read();
+        if (sz > 0) {
+            mem::free(raw, sz, al);
+        }
+        consume self;
+        return ok(move value);
+    }
+}
+
+/// Owned type-erased container restricted at construction to `Transfer + Owned` payloads.
+pub struct TransferAny {
+    inner: Any;
+}
+
+TransferAny impl not Copy;
+TransferAny impl not Share;
+/// SAFETY(owner): `TransferAny.new` requires `T: Owned + Transfer`, so the boxed value can move across threads.
+TransferAny impl unsafe Transfer;
+
+/// Boxes `value` (`T: Owned + Transfer`) for cross-thread type-erased transfer.
+pub fn TransferAny.new<T: Owned + Transfer>(value: T): TransferAny {
+    return TransferAny { inner: Any.new<T>(move value) };
+}
+
+/// Unwraps the inner `Any` handle on the destination thread.
+pub fn TransferAny.into_any(self: Self): Any {
+    return self.inner;
+}
+
+/// Returns the `TypeId` of the erased concrete payload.
+pub fn TransferAny.type_id(self: &Self): TypeId {
+    return self.inner.type_id();
+}
+
+/// Returns `true` when the erased concrete payload has type `T`.
+pub fn TransferAny.is<T>(self: &Self): bool {
+    return self.inner.is<T>();
+}
+
+/// Returns a shared borrow of the payload when its runtime type is `T`, else `null`.
+pub fn TransferAny.downcast_ref<T>(self: &Self): (&T)? {
+    return self.inner.downcast_ref<T>();
+}
+
+/// Returns an exclusive borrow of the payload when its runtime type is `T`, else `null`.
+pub fn TransferAny.downcast_mut<T>(self: &mut Self): (&mut T)? {
+    return self.inner.downcast_mut<T>();
+}
+
+/// Attempts to recover ownership of `T` with single-drop semantics.
+pub fn TransferAny.downcast<T>(self: Self): T? {
+    let inner = move self.inner;
+    return (move inner).downcast<T>();
+}
+
+/// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
+pub fn TransferAny.try_downcast<T>(self: Self): Result<T, TransferAny> {
+    let inner = move self.inner;
+    match (move inner).try_downcast<T>() {
+        ok(v) => { return ok(move v); }
+        err(inner) => { return err(TransferAny { inner: move inner }); }
+    }
+}
