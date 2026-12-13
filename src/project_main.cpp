@@ -1816,10 +1816,6 @@ std::string build_unified_diff(std::string_view rel_path, std::string_view befor
             }
             ++idx;
         }
-        if (tail_ctx > context * 2 && hunk_end + context <= ops.size()) {
-            // Leave up to `context` trailing context lines on the hunk.
-            hunk_end = std::min(ops.size(), hunk_end + context);
-        }
         size_t old_count = 0, new_count = 0;
         for (size_t k = hunk_start; k < hunk_end; ++k) {
             if (ops[k].kind != '+') {
@@ -1905,8 +1901,10 @@ ParsedMigrationDiagnostics collect_migration_diagnostics(const crux::lsp::Json& 
                     has_review = true;
                     continue;
                 }
-                if (applicability && *applicability != "machine_applicable") {
-                    continue;
+                if (!applicability || *applicability != "machine_applicable") {
+                    throw cp::Error("PKG0011",
+                                    "malformed diagnostic fix missing or unsupported applicability for " +
+                                        code);
                 }
                 const auto* edit_list = fix.get("edits");
                 if (!edit_list || !edit_list->is_array() || edit_list->items().empty()) {
@@ -1915,7 +1913,14 @@ ParsedMigrationDiagnostics collect_migration_diagnostics(const crux::lsp::Json& 
                 }
                 const size_t fix_id = next_fix_id++;
                 size_t edit_idx = 0;
+                struct PendingResolvedEdit {
+                    fs::path path;
+                    std::string rel;
+                    FixEdit edit;
+                };
+                std::vector<PendingResolvedEdit> pending_group;
                 bool touched_workspace = false;
+                bool skipped_external = false;
                 for (const auto& edit : edit_list->items()) {
                     const auto* file = edit.string_at("file");
                     const auto* repl = edit.string_at("replacement");
@@ -1929,16 +1934,27 @@ ParsedMigrationDiagnostics collect_migration_diagnostics(const crux::lsp::Json& 
                     const auto resolved =
                         resolve_fix_target_path(root, norm_root_raw, norm_root, *file);
                     if (!resolved) {
+                        skipped_external = true;
                         continue;
                     }
                     touched_workspace = true;
-                    out.rel_names[resolved->first] = resolved->second;
-                    out.by_file[resolved->first].push_back(
-                        {static_cast<size_t>(*start), static_cast<size_t>(*end), primary_line,
-                         primary_col, *repl, orig_sha ? *orig_sha : std::string(), code, msg,
-                         rule, diag_mig_id, fix_id, edit_idx++});
+                    pending_group.push_back(
+                        {resolved->first, resolved->second,
+                         {static_cast<size_t>(*start), static_cast<size_t>(*end), primary_line,
+                          primary_col, *repl, orig_sha ? *orig_sha : std::string(), code, msg,
+                          rule, diag_mig_id, fix_id, edit_idx++}});
+                }
+                if (touched_workspace && skipped_external) {
+                    throw cp::Error(
+                        "PKG0011",
+                        "multi-edit fix for " + code +
+                            " spans outside workspace boundary; refusing partial application");
                 }
                 if (touched_workspace) {
+                    for (auto& item : pending_group) {
+                        out.rel_names[item.path] = std::move(item.rel);
+                        out.by_file[item.path].push_back(std::move(item.edit));
+                    }
                     ++out.machine_fix_groups;
                 }
             }
@@ -2205,7 +2221,7 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
             primary_span ? primary_span->integer_at("start_column").value_or(0) : 0);
         for (const auto& fix : fixes->items()) {
             const auto* applicability = fix.string_at("applicability");
-            if (applicability && *applicability != "machine_applicable") {
+            if (!applicability || *applicability != "machine_applicable") {
                 continue;
             }
             const auto* edit_list = fix.get("edits");

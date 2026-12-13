@@ -659,6 +659,212 @@ class MigrateFixitTests(unittest.TestCase):
         self.assertIn("symbolic link or junction", proc.stdout)
         self.assertEqual(outside.read_bytes(), outside_bytes)
 
+    def test_multi_hunk_diff_mixed_boundary_and_missing_applicability(self):
+        app = self.new_app("hunks_and_guards")
+        manifest = app / "clynx.toml"
+        main_cx = app / "src" / "main.cx"
+        outside_cx = self.tmp / "outside_sibling.cx"
+        outside_bytes = b"module out;\npub(std) fn ext(): i32 { return 7; }\n"
+        outside_cx.write_bytes(outside_bytes)
+
+        lines = [
+            b"module main;",
+            b"pub(std) fn first(): i32 { return 1; }",
+            b"fn pad1(): i32 { return 1; }",
+            b"fn pad2(): i32 { return 2; }",
+            b"fn pad3(): i32 { return 3; }",
+            b"fn pad4(): i32 { return 4; }",
+            b"fn pad5(): i32 { return 5; }",
+            b"fn pad6(): i32 { return 6; }",
+            b"fn pad7(): i32 { return 7; }",
+            b"fn pad8(): i32 { return 8; }",
+            b"pub(std) fn second(): i32 { return 2; }",
+            b"fn main() {}",
+            b"",
+        ]
+        main_bytes = b"\n".join(lines)
+        main_cx.write_bytes(main_bytes)
+
+        first_start = main_bytes.index(b"pub(std) fn first")
+        second_start = main_bytes.index(b"pub(std) fn second")
+        sha = sha256_hex(main_bytes)
+
+        # 1. Multi-hunk unified diff (>6 unchanged lines between edits): two non-overlapping hunks.
+        multi_hunk_env = envelope_1_2(
+            "error",
+            [
+                {
+                    "code": "E0003",
+                    "severity": "error",
+                    "message": "replace `pub(std)` with `pub(pkg)`",
+                    "primary_span": {
+                        "file": str(main_cx),
+                        "start_byte": first_start,
+                        "end_byte": first_start + 8,
+                        "start_line": 2,
+                        "start_column": 1,
+                        "end_line": 2,
+                        "end_column": 9,
+                    },
+                    "related": [],
+                    "notes": [],
+                    "migration_id": "L7.12",
+                    "fixes": [
+                        {
+                            "title": "replace first `pub(std)`",
+                            "applicability": "machine_applicable",
+                            "edits": [
+                                {
+                                    "file": str(main_cx),
+                                    "original_sha256": sha,
+                                    "start_byte": first_start,
+                                    "end_byte": first_start + 8,
+                                    "replacement": "pub(pkg)",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "code": "E0003",
+                    "severity": "error",
+                    "message": "replace `pub(std)` with `pub(pkg)`",
+                    "primary_span": {
+                        "file": str(main_cx),
+                        "start_byte": second_start,
+                        "end_byte": second_start + 8,
+                        "start_line": 11,
+                        "start_column": 1,
+                        "end_line": 11,
+                        "end_column": 9,
+                    },
+                    "related": [],
+                    "notes": [],
+                    "migration_id": "L7.12",
+                    "fixes": [
+                        {
+                            "title": "replace second `pub(std)`",
+                            "applicability": "machine_applicable",
+                            "edits": [
+                                {
+                                    "file": str(main_cx),
+                                    "original_sha256": sha,
+                                    "start_byte": second_start,
+                                    "end_byte": second_start + 8,
+                                    "replacement": "pub(pkg)",
+                                }
+                            ],
+                        }
+                    ],
+                },
+            ],
+        )
+        validate(multi_hunk_env, SCHEMA_1_2)
+        hunk_json = self.tmp / "multi_hunk.json"
+        hunk_json.write_text(json.dumps(multi_hunk_env), encoding="utf-8")
+        diff_res = run_cmd(
+            CLYNX_EXE, "fix", "--migrate", "L7.12", "--diagnostics-json", hunk_json,
+            "--manifest-path", manifest, "--offline",
+        )
+        hunk_headers = re.findall(r"^@@ -(\d+),(\d+) \+(\d+),(\d+) @@$", diff_res.stdout, re.M)
+        self.assertEqual(len(hunk_headers), 2, diff_res.stdout)
+        h1_start, h1_len, _, _ = (int(x) for x in hunk_headers[0])
+        h2_start, h2_len, _, _ = (int(x) for x in hunk_headers[1])
+        self.assertLess(h1_start + h1_len, h2_start, diff_res.stdout)
+        # Exact 3-line trailing/leading context: pad3 at line 5, pad6 at line 8; pad4/pad5 omitted between hunks.
+        self.assertEqual(diff_res.stdout.count("fn pad3():"), 1, diff_res.stdout)
+        self.assertEqual(diff_res.stdout.count("fn pad4():"), 0, diff_res.stdout)
+        self.assertEqual(diff_res.stdout.count("fn pad5():"), 0, diff_res.stdout)
+        self.assertEqual(diff_res.stdout.count("fn pad6():"), 1, diff_res.stdout)
+        self.assertEqual(main_cx.read_bytes(), main_bytes)
+
+        # 2. Mixed workspace + outside-workspace multi-edit fix must reject with PKG0011 and zero writes.
+        out_span = make_span(outside_cx, outside_bytes, b"pub(std)")
+        mixed_boundary = envelope_1_2(
+            "error",
+            [
+                {
+                    "code": "E0003",
+                    "severity": "error",
+                    "message": "cross-boundary fix",
+                    "primary_span": multi_hunk_env["diagnostics"][0]["primary_span"],
+                    "related": [],
+                    "notes": [],
+                    "migration_id": "L7.12",
+                    "fixes": [
+                        {
+                            "title": "cross-boundary edit",
+                            "applicability": "machine_applicable",
+                            "edits": [
+                                {
+                                    "file": str(main_cx),
+                                    "original_sha256": sha,
+                                    "start_byte": first_start,
+                                    "end_byte": first_start + 8,
+                                    "replacement": "pub(pkg)",
+                                },
+                                {
+                                    "file": str(outside_cx),
+                                    "original_sha256": sha256_hex(outside_bytes),
+                                    "start_byte": out_span["start_byte"],
+                                    "end_byte": out_span["end_byte"],
+                                    "replacement": "pub(pkg)",
+                                },
+                            ],
+                        }
+                    ],
+                }
+            ],
+        )
+        mixed_boundary_json = self.tmp / "mixed_boundary.json"
+        mixed_boundary_json.write_text(json.dumps(mixed_boundary), encoding="utf-8")
+        boundary_proc = run_cmd(
+            CLYNX_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", mixed_boundary_json,
+            "--manifest-path", manifest, "--offline", "--format", "json", expected=1,
+        )
+        self.assertIn("PKG0011", boundary_proc.stdout)
+        self.assertIn("outside workspace boundary", boundary_proc.stdout)
+        self.assertEqual(main_cx.read_bytes(), main_bytes)
+        self.assertEqual(outside_cx.read_bytes(), outside_bytes)
+
+        # 3. Missing applicability in a fix must NOT be treated as machine_applicable (rejects PKG0011, zero writes).
+        missing_app = envelope_1_2(
+            "error",
+            [
+                {
+                    "code": "E0003",
+                    "severity": "error",
+                    "message": "missing applicability",
+                    "primary_span": multi_hunk_env["diagnostics"][0]["primary_span"],
+                    "related": [],
+                    "notes": [],
+                    "migration_id": "L7.12",
+                    "fixes": [
+                        {
+                            "title": "untyped applicability",
+                            "edits": [
+                                {
+                                    "file": str(main_cx),
+                                    "original_sha256": sha,
+                                    "start_byte": first_start,
+                                    "end_byte": first_start + 8,
+                                    "replacement": "pub(pkg)",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        )
+        missing_app_json = self.tmp / "missing_app.json"
+        missing_app_json.write_text(json.dumps(missing_app), encoding="utf-8")
+        app_proc = run_cmd(
+            CLYNX_EXE, "fix", "--migrate", "L7.12", "--apply", "--diagnostics-json", missing_app_json,
+            "--manifest-path", manifest, "--offline", "--format", "json", expected=1,
+        )
+        self.assertIn("PKG0011", app_proc.stdout)
+        self.assertEqual(main_cx.read_bytes(), main_bytes)
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]])
