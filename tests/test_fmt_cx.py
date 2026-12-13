@@ -348,7 +348,7 @@ LAYOUT_SNIPPETS = {
     "reject-import-group-glob": b'module m;\nimport a::*;\n',
     "reject-import-group-alias": b'module m;\nimport a::{X} as Y;\n',
     # D1106 `pub(pkg)` on items and struct fields; refused on enum payload fields.
-    "ok-pub-pkg": b'module m;\npub(pkg) fn f() {}\npub struct S { pub(pkg) a: i32; pub b: i32; }\npub(std) fn g() {}\n',
+    "ok-pub-pkg": b'module m;\npub(pkg) fn f() {}\npub struct S { pub(pkg) a: i32; pub b: i32; }\n',
     "reject-pub-pkg-payload": b'module m;\nenum E { a { pub(pkg) x: i32 } }\n',
     # H5.1-H5.4b: condition combinators, new predicates, `@build::` conditions, gated block
     # statements / variants / match arms (C++ `condition_term`, `at_condition`, `gated_part`).
@@ -395,7 +395,7 @@ LAYOUT_SNIPPETS = {
                b"interface I<T> { type Item; fn get(self: &Self): Self.Item?; }\n"
                # IS1 A5: was a legacy `impl I<i32> for S { .. }` block (now E0003, SA.11).
                b"S impl I<i32>;\ntype S.I<i32>.Item = i32;\npub fn S.I<i32>.get(self: &Self): i32 { return 1; }\n"
-               b"inline fn f<T>(var a: T, b: (i32)): i32 fails E from a { return 0; }\n"
+               b"@codegen::inline fn f<T>(var a: T, b: (i32)): i32 fails E from a { return 0; }\n"
                b"drop fn S(self: &mut S) { }\n"),
     # Hostile type nesting: C++ E0002, Crux `failed` (depth cap), never a stack overflow.
     "deep-type": b"module m;\ntype A = " + b"& " * 3000 + b"i32;\n",

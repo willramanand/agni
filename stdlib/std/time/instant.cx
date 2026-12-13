@@ -24,12 +24,12 @@ pub fn Instant.now(): Instant {
 }
 
 /// Constructs an `Instant` from raw nanoseconds (std-internal for `ManualClock`).
-pub(std) fn Instant.from_nanos(nanos: u64): Instant {
+pub(pkg) fn Instant.from_nanos(nanos: u64): Instant {
     return Instant { nanos: nanos };
 }
 
 /// Returns the raw monotonic nanosecond count (std-internal).
-pub(std) fn Instant.as_nanos(self: &Self): u64 {
+pub(pkg) fn Instant.as_nanos(self: &Self): u64 {
     return self.nanos;
 }
 

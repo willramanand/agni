@@ -91,7 +91,7 @@ class ClynxMigrationTests(unittest.TestCase):
              "E0202", "analysis limit", "shared loan taken here", "End the loan on every incoming path"),
             ("ref struct View{v:&i32;} fn f(){let n=1;let v=View{v:&n};let arr:(&View)[1]=[&v];}",
              "E0902", "analysis limit", "this initializer", "top-level local"),
-            ("async fn f(){tasks{}}", "E0901", "unsupported feature", "this keyword", "concurrently"),
+            ("async gen fn f():i32{yield 1;return 0;}", "E0901", "unsupported feature", "async generators combine", "synchronous generators"),
         ]:
             source.write_text("module main; " + body + " fn main(){}")
             for style in ("plain", "rich"):

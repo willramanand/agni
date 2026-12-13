@@ -3420,8 +3420,8 @@ fn main(): i32 {
         "fn sum(params xs: Slice<i64>): i64 { var t: i64 = 0; var i: usize = 0;"
         " while (i < xs.len()) { t += xs[i]; i += 1; } return t; }\n"
         "fn count<T: Copy>(params xs: Slice<T>): usize { return xs.len(); }\n"
-        "noinline fn none(params xs: Slice<u8>): usize { return xs.len(); }\n"
-        "noinline fn three(params xs: Slice<u16>): usize { return xs.len(); }\n"
+        "@codegen::noinline fn none(params xs: Slice<u8>): usize { return xs.len(); }\n"
+        "@codegen::noinline fn three(params xs: Slice<u16>): usize { return xs.len(); }\n"
         "fn main(): i32 {\n"
         "    let a: i64[3] = [100, 200, 300];\n"
         "    let v: Slice<i64> = &a;\n"
@@ -5856,11 +5856,11 @@ fn main(): i32 {
                 validate(data, SCHEMA)
 
     def test_structured_analysis_limits(self):
-        task = "async fn work():i32{return 1;} async fn f(){tasks {let t=spawn work();}}"
+        task = "async fn work():i32{return 1;} async gen fn f():i32{yield await work();}"
         view = "ref struct View{v:&i32;} fn f(){let n=1;let v=View{v:&n};let arr:(&View)[1]=[&v];}"
         for body, code, rule, kind, operation, place, token, note in [
-            (task, "E0901", "async.task-group", "unsupported", "start-task-group",
-             "tasks", "tasks", "concurrently"),
+            (task, "E0901", "async.async-generator", "unsupported", "async-generator",
+             "async gen", "async gen", "gen fn"),
             (view, "E0902", "borrow.nested-binding", "conservative", "bind",
              "arr", "[&v]", "inner loans"),
             ("pub import lib;", "E0901", "import.module-reexport", "unsupported", "reexport-module",
@@ -5887,11 +5887,11 @@ fn main(): i32 {
                 self.assertNotIn("kind",old)
                 self.assertEqual([old[k] for k in ("notes","related","fixes")],[[],[],[]])
         # A truncated block still has a keyword span. Missing std::task is a different E0901.
-        partial = self.fixture("module main; async fn f(){tasks{")
+        partial = self.fixture("module main; async gen fn f():i32{yield 1;return 0;}")
         d, = self.structured_report("check", partial)["diagnostics"]
-        self.assertEqual(d["rule"], "async.task-group")
-        self.assertEqual(d["origin"][0]["span"]["end_byte"], len(partial.read_bytes()) - 1)
-        serial = task.replace("tasks {let t=spawn work();}", "let t=await work();") + " fn main(){}"
+        self.assertEqual(d["rule"], "async.async-generator")
+        self.assertEqual(d["origin"][0]["span"]["end_byte"], 22)
+        serial = "async fn work():i32{return 1;} async fn f(){let t=await work();} fn main(){}"
         missing = self.reject("module main; " + serial, "E0901", "unsupported")
         self.assertIn("std::task", missing["diagnostics"][0]["message"])
         self.accept("module main; import std::task; " + serial)
@@ -7780,15 +7780,15 @@ fn main():i32{
         sys_module = "windows" if sys.platform == "win32" else "posix"
         cases = (
             ("import std::io::error::os_error;\nfn main(): i32 { return 0; }\n", "E0111",
-             "std-internal"),
+             "package-internal (pub(pkg))"),
             ("import std::sys::" + sys_module + ";\nfn main(): i32 { return " + sys_module +
-             "::KIND_DIR as i32; }\n", "E0111", "std-internal"),
+             "::KIND_DIR as i32; }\n", "E0111", "package-internal (pub(pkg))"),
             ("import std::io::error;\nfn main(): i32 { let e = error::os_error(2); return 0; }\n",
-             "E0111", "std-internal"),
-            ("pub(std) fn f(): i32 { return 1; }\nfn main(): i32 { return f() - 1; }\n", "E0111",
-             "reserved for the shipped std"),
+             "E0111", "package-internal (pub(pkg))"),
+            ("pub(std) fn f(): i32 { return 1; }\nfn main(): i32 { return f() - 1; }\n", "E0003",
+             "consolidated into `pub(pkg)`"),
             ("struct S { pub(std) x: i32; }\nfn main(): i32 { return 0; }\n", "E0003",
-             "top-level declarations only"),
+             "consolidated into `pub(pkg)`"),
         )
         for body, code, words in cases:
             source = self.fixture("module main;\n" + body)
@@ -8026,7 +8026,7 @@ fn main():i32{
             self.skipTest("compiler build has no CMakeCache.txt naming CRUX_CLANG")
         source = self.fixture(
             "module main;\n"
-            "noinline fn sum(xs: Slice<i32>): i32 { var t = 0; for (x in xs) { t +%= *x; } return t; }\n"
+            "@codegen::noinline fn sum(xs: Slice<i32>): i32 { var t = 0; for (x in xs) { t +%= *x; } return t; }\n"
             "fn main(): i32 { let a: i32[32] = [1; 32]; return sum(a[..]) + sum(a[1..]); }\n")
         executable = source.parent / ("view_for.exe" if os.name == "nt" else "view_for")
         result = self.invoke("build", source, "-o", executable, "--release", "--emit-llvm",
@@ -23084,8 +23084,8 @@ fn main(): i32 {
         # HX1.6 exploit: with `noalias readonly` on the by-value slot (pre-GE.1b lowering), O2
         # keeps the first `b.n.get()` across the opaque write and returns 1.
         exploit = self.CELL_PRELUDE + (
-            "noinline fn put(c: &Cell<i32>, v: i32) { c.set(v); } "
-            "noinline fn byval(b: Big): i32 { let k = b.n.get(); put(&b.n, k + 41); return b.n.get(); } "
+            "@codegen::noinline fn put(c: &Cell<i32>, v: i32) { c.set(v); } "
+            "@codegen::noinline fn byval(b: Big): i32 { let k = b.n.get(); put(&b.n, k + 41); return b.n.get(); } "
             "fn main(): i32 { return byval(Big { a: 0, b: 0, c: 0, d: 0, e: 0, n: Cell.new(1) }); }")
         self.native(exploit, 42)
         self.native(exploit, 42, mode="release")
@@ -44926,11 +44926,11 @@ fn main(): i32 {
 
     def test_inline_hints_are_checked_functions(self):
         for mode in ("debug","release"):
-            self.native("module hints; noinline fn twice(x:i32):i32{return x*2;} fn main():i32{return twice(21);}",42,mode=mode)
-            self.native("module hints; inline fn sum(a:u8,b:u8):u8{return a+b;} fn first(x:u8):u8{return x+1;} fn second(x:u8):u8{return 1/x;} fn main(){let x=sum(first(255),second(0));}",panic="P0001",mode=mode)
-        self.reject("module hints; inline fn invalid():i32{return true;} fn main(){let x=invalid();}","E0102")
-        self.reject("module hints; inline noinline fn invalid(){} fn main(){}","E0003")
-        self.reject("module hints; inline const x:i32=1; fn main(){}","E0003")
+            self.native("module hints; @codegen::noinline fn twice(x:i32):i32{return x*2;} fn main():i32{return twice(21);}",42,mode=mode)
+            self.native("module hints; @codegen::inline fn sum(a:u8,b:u8):u8{return a+b;} fn first(x:u8):u8{return x+1;} fn second(x:u8):u8{return 1/x;} fn main(){let x=sum(first(255),second(0));}",panic="P0001",mode=mode)
+        self.reject("module hints; @codegen::inline fn invalid():i32{return true;} fn main(){let x=invalid();}","E0102")
+        self.reject("module hints; @codegen::inline @codegen::noinline fn invalid(){} fn main(){}","E0803")
+        self.reject("module hints; @codegen::inline const x:i32=1; fn main(){}","E0801")
 
 
     ARRAY_BASICS = """module main;
@@ -45511,7 +45511,7 @@ fn main(): i32 { var w = 0; later(&mut w); let h = held(5); return w + h.c + h.i
         # one copy slot, so -O0 frames stay bounded by the live values.
         repeated = """module main;
 struct Wide { a: i64; b: i64; c: i64; d: i64; e: i64; }
-noinline fn take(w: Wide): i64 { return w.a + w.e; }
+@codegen::noinline fn take(w: Wide): i64 { return w.a + w.e; }
 fn main(): i32 { let w = Wide { a: 1, b: 2, c: 3, d: 4, e: 5 };
     return (take(w) + take(w) + take(w) + take(w)) as i32; }
 """
@@ -45856,44 +45856,44 @@ fn main(): i32 {
         text = "\n".join([
             "module main;",
             "struct Big { tag: u64; d0: u64[65535]; d1: u64[9465]; }",
-            "noinline fn make(t: u64): Big { return Big { tag: t, d0: " + zeros(65535) +
+            "@codegen::noinline fn make(t: u64): Big { return Big { tag: t, d0: " + zeros(65535) +
             ", d1: " + zeros(9465) + " }; }",
-            "noinline fn viewed(): u64 { return " +
+            "@codegen::noinline fn viewed(): u64 { return " +
             " + ".join(f"make({i}).tag" for i in sites) + "; }",
-            "noinline fn discarded(): u64 { " + "make(1); " * len(sites) + "return 7; }",
-            "noinline fn deferred(x: i32): i32 { defer make(1); " +
+            "@codegen::noinline fn discarded(): u64 { " + "make(1); " * len(sites) + "return 7; }",
+            "@codegen::noinline fn deferred(x: i32): i32 { defer make(1); " +
             " ".join(f"if (x == {i}) {{ return {i}; }}" for i in sites) + " return 14; }",
             # Match scrutinees and arm / `if let` bindings live only within their statement.
             "enum Holder { empty, full { v: Big }, }",
-            "noinline fn boxed(t: u64): Holder { return Holder.full { v: make(t) }; }",
-            "noinline fn maybe(t: u64): Big? { return make(t); }",
-            "noinline fn matched(): u64 { var s: u64 = 0; " +
+            "@codegen::noinline fn boxed(t: u64): Holder { return Holder.full { v: make(t) }; }",
+            "@codegen::noinline fn maybe(t: u64): Big? { return make(t); }",
+            "@codegen::noinline fn matched(): u64 { var s: u64 = 0; " +
             "s += match boxed(1) { .empty => 0, .full { v } => v.tag, }; " * len(sites) +
             "return s; }",
-            "noinline fn bound(): u64 { var s: u64 = 0; " +
+            "@codegen::noinline fn bound(): u64 { var s: u64 = 0; " +
             "if let v = maybe(1) { s += v.tag; } " * len(sites) + "return s; }",
             # Checker temporaries (rvalue receivers, array bases) die with their statement too;
             # an owner dereference's temporary holds only the pointer.
             "fn Big.tag_of(self: &Big): u64 { return self.tag; }",
-            "noinline fn received(): u64 { var s: u64 = 0; " + "s += make(1).tag_of(); " * len(sites) +
+            "@codegen::noinline fn received(): u64 { var s: u64 = 0; " + "s += make(1).tag_of(); " * len(sites) +
             "return s; }",
-            "noinline fn table(t: u64): u64[37500][2] { var a: u64[37500][2] = [" + zeros(37500) +
+            "@codegen::noinline fn table(t: u64): u64[37500][2] { var a: u64[37500][2] = [" + zeros(37500) +
             ", " + zeros(37500) + "]; a[1][3] = t; return a; }",
-            "noinline fn indexed(): u64 { var s: u64 = 0; " + "s += table(1)[1][3]; " * len(sites) +
+            "@codegen::noinline fn indexed(): u64 { var s: u64 = 0; " + "s += table(1)[1][3]; " * len(sites) +
             "return s; }",
-            "noinline fn owned(t: u64): own Big { return new Big { tag: t, d0: " + zeros(65535) +
+            "@codegen::noinline fn owned(t: u64): own Big { return new Big { tag: t, d0: " + zeros(65535) +
             ", d1: " + zeros(9465) + " }; }",
-            "noinline fn dereferenced(): u64 { var s: u64 = 0; " +
+            "@codegen::noinline fn dereferenced(): u64 { var s: u64 = 0; " +
             "s += (*owned(1)).tag; " * len(sites) + "return s; }",
             # Owned temporaries are dropped or consumed within their statement; a defer's owned
             # result keeps one slot that every exit reuses.
             "struct Item { value: u64; }",
             "struct Res { tag: u64; item: own Item; d: u64[37499][2]; }",
-            "noinline fn res(t: u64): Res { return Res { tag: t, item: new Item { value: t }, d: [" +
+            "@codegen::noinline fn res(t: u64): Res { return Res { tag: t, item: new Item { value: t }, d: [" +
             zeros(37499) + ", " + zeros(37499) + "] }; }",
-            "noinline fn held(): u64 { var s: u64 = 0; " + "s += res(1).tag; " * len(sites) +
+            "@codegen::noinline fn held(): u64 { var s: u64 = 0; " + "s += res(1).tag; " * len(sites) +
             "return s; }",
-            "noinline fn dropped(x: i32): i32 { defer res(1); " +
+            "@codegen::noinline fn dropped(x: i32): i32 { defer res(1); " +
             " ".join(f"if (x == {i}) {{ return {i}; }}" for i in sites) + " return 14; }",
             "fn main(): i32 { return ((viewed() % 100) + discarded() + matched() + bound() + "
             "received() + indexed() + dereferenced() + held()) as i32 + deferred(20) + "
@@ -45928,9 +45928,9 @@ fn main(): i32 {
         zeros = "[" + ", ".join(["0"] * 64) + "]"
         references = """module main;
 struct P { a: u64; d: u64[64]; }
-noinline fn mk(t: u64): P { var p = P { a: t, d: ZEROS }; p.d[63] = t * 10; return p; }
+@codegen::noinline fn mk(t: u64): P { var p = P { a: t, d: ZEROS }; p.d[63] = t * 10; return p; }
 fn P.first(self: &P): &u64 from self { return &self.d[63]; }
-noinline fn pick(x: &u64, y: &u64): u64 { return *x * 100 + *y; }
+@codegen::noinline fn pick(x: &u64, y: &u64): u64 { return *x * 100 + *y; }
 fn main(): i32 {
     let s = *mk(3).first() + *mk(4).first();
     let t = pick(mk(1).first(), mk(2).first());
@@ -45941,16 +45941,16 @@ fn main(): i32 {
         flow = """struct Item { value: u64; }
 struct Pay { tag: u64; item: own Item; pad: u64[40]; }
 enum Holder { empty, full { v: Pay }, pair { a: Pay, b: Pay }, }
-noinline fn pay(t: u64): Pay { return Pay { tag: t, item: new Item { value: t * 3 }, pad: PAD }; }
-noinline fn boxed(t: u64): Holder {
+@codegen::noinline fn pay(t: u64): Pay { return Pay { tag: t, item: new Item { value: t * 3 }, pad: PAD }; }
+@codegen::noinline fn boxed(t: u64): Holder {
     if (t % 3 == 0) { return Holder.empty; }
     if (t % 3 == 1) { return Holder.full { v: pay(t) }; }
     return Holder.pair { a: pay(t), b: pay(t + 100) };
 }
-noinline fn maybe(t: u64): Pay? { if (t % 2 == 0) { return null; } return pay(t); }
-noinline fn fallible(t: u64): Result<Pay, u64> { if (t == 7) { return err(t); } return ok(pay(t)); }
+@codegen::noinline fn maybe(t: u64): Pay? { if (t % 2 == 0) { return null; } return pay(t); }
+@codegen::noinline fn fallible(t: u64): Result<Pay, u64> { if (t == 7) { return err(t); } return ok(pay(t)); }
 fn Pay.sum(self: &Pay): u64 { return self.tag + self.item.value + self.pad[39]; }
-noinline fn walk(limit: u64): Result<u64, u64> {
+@codegen::noinline fn walk(limit: u64): Result<u64, u64> {
     var s: u64 = 0;
     defer pay(99);
     for (var i: u64 = 0; i < limit; i += 1) {
@@ -45985,9 +45985,9 @@ fn main(): i32 {
     # bits too, but -0.0 is not and must keep its sign.
     def test_float_zero_literals(self):
         text = """module main;
-noinline fn zeros(): f64[4] { return [0.0, 0.0, 0.0, 0.0]; }
-noinline fn grid(): f32[3][2] { return [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]; }
-noinline fn signed(): f64[2] { return [0.0, -0.0]; }
+@codegen::noinline fn zeros(): f64[4] { return [0.0, 0.0, 0.0, 0.0]; }
+@codegen::noinline fn grid(): f32[3][2] { return [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]; }
+@codegen::noinline fn signed(): f64[2] { return [0.0, -0.0]; }
 fn main(): i32 {
     let a = zeros();
     let g = grid();
@@ -60566,21 +60566,21 @@ interface Greet { fn code(self: &Self): i32; }
 struct Speaker impl Greet { v: i32; }
 fn Speaker.code(self: &Speaker): i32 { return self.v; }
 
-noinline fn mut_i64(r: &mut i64) { *r += 1; }
-noinline fn mut_u8(r: &mut u8) { *r = 7; }
-noinline fn mut_empty(r: &mut Empty) {}
-noinline fn ref_pair(p: &Pair): i64 { return p.a + (p.b as i64); }
-noinline fn ref_cell(c: &Cell<i32>): i32 { return c.get(); }
-noinline fn ref_wrapper(w: &Wrapper): i32 { return w.cell.get(); }
-noinline fn indirect_and_sret(b: R10Big): R10Big { return b; }
-noinline fn raw_ptrs(p: i32*, q: const i32*): i32 { unsafe { *p = *q + 1; return *p; } }
-noinline fn fat_ref(g: &Greet): i32 { return g.code(); }
-noinline fn slice_ref(s: Slice<i32>): i32 { return s[0]; }
-noinline fn slice_mut_i64(s: SliceMut<i64>) { s[0] += 1; }
-noinline fn slice_bytes(s: Slice<u8>): u8 { return s[0]; }
-noinline fn slice_cells(s: Slice<Cell<i32>>): i32 { return s[0].get(); }
-noinline fn slice_then_big(s: Slice<i32>, b: R10Big): i64 { return (s[0] as i64) + b.a; }
-noinline fn slice_prefix(src: Slice<u64>, dst: SliceMut<u64>): u64 {
+@codegen::noinline fn mut_i64(r: &mut i64) { *r += 1; }
+@codegen::noinline fn mut_u8(r: &mut u8) { *r = 7; }
+@codegen::noinline fn mut_empty(r: &mut Empty) {}
+@codegen::noinline fn ref_pair(p: &Pair): i64 { return p.a + (p.b as i64); }
+@codegen::noinline fn ref_cell(c: &Cell<i32>): i32 { return c.get(); }
+@codegen::noinline fn ref_wrapper(w: &Wrapper): i32 { return w.cell.get(); }
+@codegen::noinline fn indirect_and_sret(b: R10Big): R10Big { return b; }
+@codegen::noinline fn raw_ptrs(p: i32*, q: const i32*): i32 { unsafe { *p = *q + 1; return *p; } }
+@codegen::noinline fn fat_ref(g: &Greet): i32 { return g.code(); }
+@codegen::noinline fn slice_ref(s: Slice<i32>): i32 { return s[0]; }
+@codegen::noinline fn slice_mut_i64(s: SliceMut<i64>) { s[0] += 1; }
+@codegen::noinline fn slice_bytes(s: Slice<u8>): u8 { return s[0]; }
+@codegen::noinline fn slice_cells(s: Slice<Cell<i32>>): i32 { return s[0].get(); }
+@codegen::noinline fn slice_then_big(s: Slice<i32>, b: R10Big): i64 { return (s[0] as i64) + b.a; }
+@codegen::noinline fn slice_prefix(src: Slice<u64>, dst: SliceMut<u64>): u64 {
     let n = src.len();
     if (n == 0 || dst.len() < n) {
         return 0;
@@ -60597,18 +60597,18 @@ export C fn c_api_fn(p: i32*, q: const i32*): CBig {
     unsafe { *p = *q; }
     return CBig { a: 1, b: 2, c: 3, d: 4, e: 5 };
 }
-noinline fn sum_loop(r: &i64, out: &mut i64, n: i64) {
+@codegen::noinline fn sum_loop(r: &i64, out: &mut i64, n: i64) {
     var i: i64 = 0;
     while (i < n) {
         *out += *r;
         i += 1;
     }
 }
-noinline fn dse_mut(out: &mut i64, v: i64) {
+@codegen::noinline fn dse_mut(out: &mut i64, v: i64) {
     *out = 111;
     *out = v;
 }
-noinline fn checked_add(a: i64, b: i64): i64 { return a + b; }
+@codegen::noinline fn checked_add(a: i64, b: i64): i64 { return a + b; }
 
 fn main(): i32 {
     var x: i64 = 10;
@@ -62541,7 +62541,7 @@ fn main(): i32 {
             "module main;\n"
             "import std::iter;\n"
             "import std::slice;\n"
-            "noinline fn sum_chain(xs: Slice<i32>): i32 {\n"
+            "@codegen::noinline fn sum_chain(xs: Slice<i32>): i32 {\n"
             "    return iter::from(xs.iter())\n"
             "        .filter(fn(x: &&i32): bool => **x > 0)\n"
             "        .map(fn(x: &i32): i32 => *x * 3 + 1)\n"
@@ -69142,7 +69142,7 @@ fn main() { let op = AsyncConnection.connect("unused://never-polled/"); }
         # in the trace fixture with observable success and error payloads.
         source = ROOT / "stdlib" / "std" / "sql" / "wire" / "boxed.cx"
         boxed = source.read_text(encoding="utf-8").split("module std::sql::wire::boxed;")[1]
-        body = boxed.replace("pub(std) ", "") + """
+        body = boxed.replace("pub(pkg) ", "").replace("pub(std) ", "") + """
 struct Success {}
 struct Failure {}
 drop fn Success(self: &mut Success) {}
@@ -78644,14 +78644,14 @@ fn main(): i32 {
                 lines.append(helper)
                 calls.append(f"    acc = acc + {mod}::fn_{k}(0);")
             files[f"{mod}.cx"] = "".join(lines)
-        # Normal small explicit `inline fn` (should still be copied into main's CGU).
-        files["tiny.cx"] = "module tiny;\npub inline fn fast_add(x: i32): i32 { return x + 7; }\n"
-        # Huge explicit `inline fn` (> 4096 B: must NOT be copied across units).
+        # Normal small explicit `@codegen::inline fn` (should still be copied into main's CGU).
+        files["tiny.cx"] = "module tiny;\npub @codegen::inline fn fast_add(x: i32): i32 { return x + 7; }\n"
+        # Huge explicit `@codegen::inline fn` (> 4096 B: must NOT be copied across units).
         huge_pad = "".join(f"    acc = acc + {i % 3};\n" for i in range(260))
         self.assertGreater(len(huge_pad), 4096)
         files["huge.cx"] = (
             "module huge;\n"
-            "pub inline fn giant_fn(x: i32): i32 {\n"
+            "@codegen::inline pub fn giant_fn(x: i32): i32 {\n"
             "    var acc: i32 = x;\n" + huge_pad + "    return acc;\n"
             "}\n"
         )
@@ -79477,7 +79477,7 @@ fn main(): i32 {
             self.assertIn("E0804", rd3.stderr)
             self.assertIn("E0804", rc3.stderr)
 
-            # 4. Warm root edit adding pub(std) triggers E0111 identically.
+            # 4. Warm root edit adding pub(std) triggers E0003 identically.
             src.write_text(
                 "module app;\n"
                 "import dep;\n"
@@ -79491,8 +79491,8 @@ fn main(): i32 {
                               "--declare-feature=extra", "--feature=extra", "--no-daemon", env=env_c)
             self.assertNotEqual(rd4.returncode, 0)
             self.assertEqual(rd4.returncode, rc4.returncode)
-            self.assertIn("E0111", rd4.stderr)
-            self.assertIn("E0111", rc4.stderr)
+            self.assertIn("E0003", rd4.stderr)
+            self.assertIn("E0003", rc4.stderr)
             # A resident worker must enforce the same namespace boundary after a rename.
             src.write_text("module std::atomic; import dep; fn main(): i32 { return dep::base(); }",
                            encoding="utf-8")
@@ -80666,42 +80666,42 @@ fn main(): i32 {
             ("panic_overflow_p0001", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn boom(x: i32, y: i32): i32 { return x + y; }\n"
+                    "@codegen::noinline fn boom(x: i32, y: i32): i32 { return x + y; }\n"
                     "fn main(): i32 { return boom(2147483647, 1); }\n"
                 ),
             }),
             ("panic_div_zero_p0002", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn div0(a: i64, b: i64): i64 { return a / b; }\n"
+                    "@codegen::noinline fn div0(a: i64, b: i64): i64 { return a / b; }\n"
                     "fn main(): i32 { return div0(42, 0) as i32; }\n"
                 ),
             }),
             ("panic_shift_range_p0003", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn sh(a: u32, n: u32): u32 { return a << n; }\n"
+                    "@codegen::noinline fn sh(a: u32, n: u32): u32 { return a << n; }\n"
                     "fn main(): i32 { return sh(1, 32) as i32; }\n"
                 ),
             }),
             ("panic_cast_range_p0004", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn narrow(x: i64): u8 { return x as u8; }\n"
+                    "@codegen::noinline fn narrow(x: i64): u8 { return x as u8; }\n"
                     "fn main(): i32 { return narrow(300) as i32; }\n"
                 ),
             }),
             ("panic_bounds_p0006", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn pick(a: &i32[4], i: usize): i32 { return a[i]; }\n"
+                    "@codegen::noinline fn pick(a: &i32[4], i: usize): i32 { return a[i]; }\n"
                     "fn main(): i32 { let arr: i32[4] = [1, 2, 3, 4]; return pick(&arr, 4); }\n"
                 ),
             }),
             ("floats_and_casts", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn calc(a: f64, b: f32): i32 {\n"
+                    "@codegen::noinline fn calc(a: f64, b: f32): i32 {\n"
                     "    let d = a * 2.5 - (b as f64) / 2.0;\n"
                     "    let neg = -d;\n"
                     "    let nan = 0.0 / 0.0;\n"
@@ -80761,14 +80761,14 @@ fn main(): i32 {
                     "module main;\n"
                     "struct Small { a: i64; b: i32; c: bool; }\n"
                     "struct Big { x: i64[8]; }\n"
-                    "noinline fn make_small(v: i64): Small { return Small { a: v, b: 7, c: v > 0 }; }\n"
-                    "noinline fn make_big(seed: i64): Big {\n"
+                    "@codegen::noinline fn make_small(v: i64): Small { return Small { a: v, b: 7, c: v > 0 }; }\n"
+                    "@codegen::noinline fn make_big(seed: i64): Big {\n"
                     "    var b = Big { x: [0; 8] };\n"
                     "    var i: usize = 0;\n"
                     "    while (i < 8) { b.x[i] = seed + (i as i64) * 3; i += 1; }\n"
                     "    return b;\n"
                     "}\n"
-                    "noinline fn sum_big(b: Big): i64 { return b.x[0] + b.x[3] + b.x[7]; }\n"
+                    "@codegen::noinline fn sum_big(b: Big): i64 { return b.x[0] + b.x[3] + b.x[7]; }\n"
                     "fn main(): i32 {\n"
                     "    let s = make_small(11);\n"
                     "    let b = make_big(5);\n"
@@ -80781,7 +80781,7 @@ fn main(): i32 {
             ("pointers_and_mut_refs", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn swap(a: &mut i64, b: &mut i64) { let t = *a; *a = *b; *b = t; }\n"
+                    "@codegen::noinline fn swap(a: &mut i64, b: &mut i64) { let t = *a; *a = *b; *b = t; }\n"
                     "fn main(): i32 {\n"
                     "    var x: i64 = 13; var y: i64 = 29;\n"
                     "    swap(&mut x, &mut y);\n"
@@ -80793,13 +80793,13 @@ fn main(): i32 {
                 "main.cx": (
                     "module main;\n"
                     "import std::string::StringView;\n"
-                    "noinline fn sum_slice(s: Slice<i32>): i32 {\n"
+                    "@codegen::noinline fn sum_slice(s: Slice<i32>): i32 {\n"
                     "    var total: i32 = 0;\n"
                     "    var i: usize = 0;\n"
                     "    while (i < s.len()) { total += s[i]; i += 1; }\n"
                     "    return total;\n"
                     "}\n"
-                    "noinline fn str_bytes(s: StringView): usize { return s.byte_len(); }\n"
+                    "@codegen::noinline fn str_bytes(s: StringView): usize { return s.byte_len(); }\n"
                     "fn main(): i32 {\n"
                     "    var a: i32[5] = [2, 4, 6, 8, 10];\n"
                     "    let sub = &a[1..4];\n"
@@ -80812,13 +80812,13 @@ fn main(): i32 {
                 "main.cx": (
                     "module main;\n"
                     "enum E { low, high }\n"
-                    "noinline fn maybe(x: i32): i32? { if (x > 0) { return x * 2; } return null; }\n"
-                    "noinline fn checked(x: i32): i32 fails E {\n"
+                    "@codegen::noinline fn maybe(x: i32): i32? { if (x > 0) { return x * 2; } return null; }\n"
+                    "@codegen::noinline fn checked(x: i32): i32 fails E {\n"
                     "    if (x < 0) { return err(E.low); }\n"
                     "    if (x > 100) { return err(E.high); }\n"
                     "    return ok(x + 5);\n"
                     "}\n"
-                    "noinline fn chain(x: i32): i32 fails E {\n"
+                    "@codegen::noinline fn chain(x: i32): i32 fails E {\n"
                     "    let a = try checked(x);\n"
                     "    let b = maybe(a) ?? 99;\n"
                     "    return ok(b + 1);\n"
@@ -80837,7 +80837,7 @@ fn main(): i32 {
                 "main.cx": (
                     "module main;\n"
                     "enum Shape { empty, circle { r: i32 }, rect { w: i32, h: i32 } }\n"
-                    "noinline fn area(s: Shape): i32 {\n"
+                    "@codegen::noinline fn area(s: Shape): i32 {\n"
                     "    return match s {\n"
                     "        .empty => 0,\n"
                     "        .circle { r } => r * r * 3,\n"
@@ -80855,9 +80855,9 @@ fn main(): i32 {
                     "interface Eval { fn eval(self: &Self, x: i32): i32; }\n"
                     "struct Mul impl Eval { k: i32; }\n"
                     "fn Mul.eval(self: &Self, x: i32): i32 { return self.k * x; }\n"
-                    "noinline fn apply_dyn(e: &Eval, x: i32): i32 { return e.eval(x); }\n"
-                    "noinline fn inc(x: i32): i32 { return x + 1; }\n"
-                    "noinline fn call_fp(f: fn(i32): i32, x: i32): i32 { return f(x); }\n"
+                    "@codegen::noinline fn apply_dyn(e: &Eval, x: i32): i32 { return e.eval(x); }\n"
+                    "@codegen::noinline fn inc(x: i32): i32 { return x + 1; }\n"
+                    "@codegen::noinline fn call_fp(f: fn(i32): i32, x: i32): i32 { return f(x); }\n"
                     "fn main(): i32 {\n"
                     "    let m = Mul { k: 6 };\n"
                     "    let bias: i32 = 4;\n"
@@ -80897,7 +80897,7 @@ fn main(): i32 {
             ("many_mixed_args_stack_passing", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn mix(a: i64, f1: f64, b: i64, f2: f32, c: i64, f3: f64, d: i64, e: i64, f4: f64, g: i64): i64 {\n"
+                    "@codegen::noinline fn mix(a: i64, f1: f64, b: i64, f2: f32, c: i64, f3: f64, d: i64, e: i64, f4: f64, g: i64): i64 {\n"
                     "    return a + b + c + d + e + g + ((f1 + (f2 as f64) + f3 + f4) as i64);\n"
                     "}\n"
                     "fn main(): i32 {\n"
@@ -80908,7 +80908,7 @@ fn main(): i32 {
             ("large_stack_frame_chkstk", True, {
                 "main.cx": (
                     "module main;\n"
-                    "noinline fn big_frame(seed: u8): i32 {\n"
+                    "@codegen::noinline fn big_frame(seed: u8): i32 {\n"
                     "    var buf: u8[10000] = [0; 10000];\n"
                     "    buf[0] = seed;\n"
                     "    buf[4096] = seed +% 3;\n"
@@ -81182,21 +81182,21 @@ fn main(): i32 {
             ),
             "int128_full": (
                 "module main;\n"
-                "noinline fn wide_ops(a: i128, b: i128): i128 {\n"
+                "@codegen::noinline fn wide_ops(a: i128, b: i128): i128 {\n"
                 "    let s = (a + b) - (a / b) + (a % b);\n"
                 "    let p = (a & 0xFFFF) * (b & 0xFFFF);\n"
                 "    let sh1 = (a << 5) >> 2;\n"
                 "    let sh2 = (a << 70) >> 68;\n"
                 "    return s + p + sh1 + sh2;\n"
                 "}\n"
-                "noinline fn wide_unsigned(a: u128, b: u128): u128 {\n"
+                "@codegen::noinline fn wide_unsigned(a: u128, b: u128): u128 {\n"
                 "    let q = a / b;\n"
                 "    let r = a % b;\n"
                 "    let l = (a << 73) | (a >> 55);\n"
                 "    let m = (q & 0xFFFFFFFF) * (r & 0xFFFFFFFF);\n"
                 "    return (q ^ r ^ l ^ m);\n"
                 "}\n"
-                "noinline fn wide_cmp(a: i128, b: i128): i32 {\n"
+                "@codegen::noinline fn wide_cmp(a: i128, b: i128): i32 {\n"
                 "    var r: i32 = 0;\n"
                 "    if (a == b) { r = r | 1; }\n"
                 "    if (a != b) { r = r | 2; }\n"
@@ -81250,14 +81250,14 @@ fn main(): i32 {
         cross_entry = self.module_fixture({
             "fast_abi.cx": (
                 "module fast_abi;\n"
-                "pub noinline fn fast_take(a: i64, b: i64, c: i64, d: i128, e: i128, f: i64): i128 {\n"
+                "@codegen::noinline pub fn fast_take(a: i64, b: i64, c: i64, d: i128, e: i128, f: i64): i128 {\n"
                 "    return d + (e * 3) + (a as i128) + (b as i128) + (c as i128) + (f as i128);\n"
                 "}\n"
             ),
             "llvm_abi.cx": (
                 "module llvm_abi;\n"
                 "import fast_abi;\n"
-                "pub noinline fn llvm_take(a: i64, b: i128, c: i64, d: i128, e: i128): i128 {\n"
+                "@codegen::noinline pub fn llvm_take(a: i64, b: i128, c: i64, d: i128, e: i128): i128 {\n"
                 "    let h: f16 = (a as f32) as f16;\n"
                 "    let back = fast_abi::fast_take(a, c, (h as f32) as i64, b, d, 11);\n"
                 "    return back + e;\n"
@@ -81293,11 +81293,11 @@ fn main(): i32 {
         # 3. Native --debug=lines in fast_x64 (zero LLVM) + live panic trace symbolization.
         dbg_cx = self.fixture(
             "module main;\n"
-            "noinline fn leaf(i: usize): i32 {\n"
+            "@codegen::noinline fn leaf(i: usize): i32 {\n"
             "    let a: u8[2] = [1, 2];\n"
             "    return a[i] as i32;\n"
             "}\n"
-            "noinline fn mid(i: usize): i32 {\n"
+            "@codegen::noinline fn mid(i: usize): i32 {\n"
             "    return leaf(i) + 1;\n"
             "}\n"
             "fn main(): i32 {\n"
@@ -82793,7 +82793,7 @@ fn main(): i32 {
                 "module p8b_trace;\n"
                 "import std::io;\n"
                 "import std::json;\n"
-                "noinline fn boom(): i32 {\n"
+                "@codegen::noinline fn boom(): i32 {\n"
                 '    assert(false, "p8b-plain-trace");\n'
                 "    return 0;\n"
                 "}\n"

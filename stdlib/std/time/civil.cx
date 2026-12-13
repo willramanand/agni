@@ -140,7 +140,7 @@ pub fn days_in_month(year: i32, month: u8): u8 {
 }
 
 /// Splits signed Unix seconds into `(days_since_epoch, sec_of_day)` with `0 <= sec_of_day < 86400`.
-pub(std) fn split_unix_secs(secs: i64, out_days: &mut i64, out_sec_of_day: &mut i64) {
+pub(pkg) fn split_unix_secs(secs: i64, out_days: &mut i64, out_sec_of_day: &mut i64) {
     var days = secs / SECS_PER_DAY_I64;
     var rem = secs % SECS_PER_DAY_I64;
     if (rem < 0) {
@@ -152,7 +152,7 @@ pub(std) fn split_unix_secs(secs: i64, out_days: &mut i64, out_sec_of_day: &mut 
 }
 
 /// Converts days since `1970-01-01` to proleptic Gregorian `[year, month, day]`.
-pub(std) fn civil_from_days(z_in: i64, out: &mut i32[3]) {
+pub(pkg) fn civil_from_days(z_in: i64, out: &mut i32[3]) {
     let z = z_in + 719468;
     let era_num: i64 = if (z >= 0) { z } else { z - 146096 };
     let era = era_num / 146097;
@@ -171,7 +171,7 @@ pub(std) fn civil_from_days(z_in: i64, out: &mut i32[3]) {
 }
 
 /// Converts proleptic Gregorian `(year, month, day)` to days since `1970-01-01`.
-pub(std) fn days_from_civil(y_in: i32, m_in: u8, d_in: u8): i64 {
+pub(pkg) fn days_from_civil(y_in: i32, m_in: u8, d_in: u8): i64 {
     var y = y_in as i64;
     let m = m_in as i64;
     let d = d_in as i64;
@@ -188,7 +188,7 @@ pub(std) fn days_from_civil(y_in: i32, m_in: u8, d_in: u8): i64 {
 }
 
 /// Returns `Weekday` for a given `days` since `1970-01-01` (Thursday).
-pub(std) fn weekday_from_days(days: i64): Weekday {
+pub(pkg) fn weekday_from_days(days: i64): Weekday {
     let idx = (((days + 3) % 7) + 7) % 7;
     return match idx {
         0 => Weekday.monday,
@@ -202,7 +202,7 @@ pub(std) fn weekday_from_days(days: i64): Weekday {
 }
 
 /// Appends decimal `v` zero-padded to at least `width` digits.
-pub(std) fn push_padded_u64(out: &mut ArrayList<u8>, v: u64, width: usize) {
+pub(pkg) fn push_padded_u64(out: &mut ArrayList<u8>, v: u64, width: usize) {
     var digits: u8[20] = [0; 20];
     var n: usize = 0;
     var x = v;
@@ -226,7 +226,7 @@ pub(std) fn push_padded_u64(out: &mut ArrayList<u8>, v: u64, width: usize) {
 }
 
 /// Appends ISO-8601 year (4+ digits, `-` prefix when negative).
-pub(std) fn push_iso_year(out: &mut ArrayList<u8>, year: i32) {
+pub(pkg) fn push_iso_year(out: &mut ArrayList<u8>, year: i32) {
     let y64 = year as i64;
     if (y64 < 0) {
         out.push(b'-');
@@ -237,7 +237,7 @@ pub(std) fn push_iso_year(out: &mut ArrayList<u8>, year: i32) {
 }
 
 /// Parses `count` fixed ASCII decimal digits at `*pos`.
-pub(std) fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize): u32? {
+pub(pkg) fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize): u32? {
     if (bytes.len() - *pos < count) {
         return null;
     }
@@ -256,7 +256,7 @@ pub(std) fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize):
 }
 
 /// Parses a 2-digit field followed by `sep` (if `sep != 0`).
-pub(std) fn parse_u8_field(bytes: Slice<u8>, pos: &mut usize, sep: u8): u8 fails TimeParseError {
+pub(pkg) fn parse_u8_field(bytes: Slice<u8>, pos: &mut usize, sep: u8): u8 fails TimeParseError {
     if let val = parse_fixed_digits(bytes, pos, 2) {
         if (sep != 0) {
             if (*pos >= bytes.len() || bytes[*pos] != sep) {
@@ -270,7 +270,7 @@ pub(std) fn parse_u8_field(bytes: Slice<u8>, pos: &mut usize, sep: u8): u8 fails
 }
 
 /// Parsed `YYYY-MM-DD` fields before calendar validation.
-pub(std) struct ParsedYmd impl Copy {
+pub(pkg) struct ParsedYmd impl Copy {
     /// Calendar year (`0..=9999`).
     pub year: i32;
     /// Month (`1..=99`).
@@ -280,7 +280,7 @@ pub(std) struct ParsedYmd impl Copy {
 }
 
 /// Parses `YYYY-MM-DD` digits at `*pos`.
-pub(std) fn parse_ymd_fields(bytes: Slice<u8>, pos: &mut usize): ParsedYmd fails TimeParseError {
+pub(pkg) fn parse_ymd_fields(bytes: Slice<u8>, pos: &mut usize): ParsedYmd fails TimeParseError {
     var year: i32 = 0;
     if let y = parse_fixed_digits(bytes, pos, 4) {
         year = y as i32; // bounded: 4 decimal digits 0..=9999
@@ -297,7 +297,7 @@ pub(std) fn parse_ymd_fields(bytes: Slice<u8>, pos: &mut usize): ParsedYmd fails
 }
 
 /// Parsed `HH:MM:SS[.frac]` fields before range validation.
-pub(std) struct ParsedHms impl Copy {
+pub(pkg) struct ParsedHms impl Copy {
     /// Hour (`0..=99`).
     pub hour: u8;
     /// Minute (`0..=99`).
@@ -309,7 +309,7 @@ pub(std) struct ParsedHms impl Copy {
 }
 
 /// Parses `HH:MM:SS[.frac]` digits at `*pos`.
-pub(std) fn parse_hms_fields(bytes: Slice<u8>, pos: &mut usize): ParsedHms fails TimeParseError {
+pub(pkg) fn parse_hms_fields(bytes: Slice<u8>, pos: &mut usize): ParsedHms fails TimeParseError {
     let hour = try parse_u8_field(bytes, pos, b':');
     let minute = try parse_u8_field(bytes, pos, b':');
     let second = try parse_u8_field(bytes, pos, 0);
@@ -1081,13 +1081,13 @@ pub fn LocalDateTime.day_of_year(self: &Self): u16 {
 }
 
 /// Wall-clock seconds since `1970-01-01T00:00:00` (without any UTC offset applied).
-pub(std) fn LocalDateTime.wall_unix_secs(self: &Self): i64 {
+pub(pkg) fn LocalDateTime.wall_unix_secs(self: &Self): i64 {
     let days = self.date_val.to_days_since_epoch();
     return (days * SECS_PER_DAY_I64) + (self.time_val.secs_since_midnight() as i64);
 }
 
 /// Converts a wall-clock second count and subsecond nanoseconds to `LocalDateTime`.
-pub(std) fn LocalDateTime.from_wall_unix_secs(wall_secs: i64, nanos: u32): LocalDateTime? {
+pub(pkg) fn LocalDateTime.from_wall_unix_secs(wall_secs: i64, nanos: u32): LocalDateTime? {
     if (nanos >= NANOS_PER_SEC_U32) {
         return null;
     }

@@ -7,22 +7,13 @@ import std::sql::error::SqlError;
 import std::sql::mysql::conn as mysql_conn;
 import std::sql::pg::conn as pg_conn;
 import std::sql::tds::conn as tds_conn;
-pub import std::sql::wire::driver::BatchOp;
-pub import std::sql::wire::driver::BatchResult;
-pub import std::sql::wire::driver::WireArgs;
-pub import std::sql::wire::driver::WireConn;
-pub import std::sql::wire::driver::WireConnect;
-pub import std::sql::wire::driver::WireConnector;
-pub import std::sql::wire::driver::WireDriver;
-pub import std::sql::wire::driver::WireRowRef;
-pub import std::sql::wire::driver::WireRows;
-pub import std::sql::wire::driver::WireStmt;
+import std::sql::wire::driver::WireConnector;
 import std::string::StringView;
 
 /// The native driver for `url`'s scheme (`postgres://` / `postgresql://`, `mysql://`,
 /// `sqlserver://`). All three route to their native wire drivers.
 /// @fails SqlError `invalid_argument` for unknown or malformed schemes.
-pub(std) fn connector_for_url(url: StringView): WireConnector fails SqlError {
+pub(pkg) fn connector_for_url(url: StringView): WireConnector fails SqlError {
     let b = url.bytes();
     var end: usize = 0;
     while (end + 2 < b.len() && !(b[end] == b':' && b[end + 1] == b'/' && b[end + 2] == b'/')) {

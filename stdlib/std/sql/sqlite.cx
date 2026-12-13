@@ -401,7 +401,7 @@ pub fn SqliteConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails S
 
 /// Detaches the timeout and every `SqlCancel` handed out so far (pool return): old handles
 /// then reach nothing, and the next borrower starts without a limit.
-pub(std) fn SqliteConn.reset_controls(self: &mut Self) {
+pub(pkg) fn SqliteConn.reset_controls(self: &mut Self) {
     if (self.ctl == null) {
         return;
     }

@@ -341,7 +341,7 @@ pub fn Endpoint.demux(self: &mut Self, max_wait: Duration): bool fails Error {
 
 /// Context-bounded demultiplexer step: reads pending datagrams, or waits until the socket becomes
 /// readable or `ctx` is done before draining once more.
-pub(std) fn Endpoint.demux_ctx(self: &mut Self, ctx: &Context): bool fails Error {
+pub(pkg) fn Endpoint.demux_ctx(self: &mut Self, ctx: &Context): bool fails Error {
     if (self.outs.is_empty()) {
         return err(Error.new(.invalid_input));
     }
@@ -674,7 +674,7 @@ pub fn Endpoint.pump_with(
 
 /// Optional-limit variant of `pump_with` (`null` waits indefinitely until a socket event, QUIC
 /// timer deadline, or `PollWaker` signal).
-pub(std) fn Endpoint.pump_with_limit(
+pub(pkg) fn Endpoint.pump_with_limit(
     self: &mut Self,
     poller: &mut poll::Poller,
     events: &mut ArrayList<poll::PollEvent>,

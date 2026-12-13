@@ -22,17 +22,17 @@ pub struct ConnId impl Eq, Hash, Copy, Plain {
 }
 
 /// Constructs a `ConnId` from a slot index and generation tag (internal use in `quic`).
-pub(std) fn ConnId.from_parts(slot: u32, generation: u32): Self {
+pub(pkg) fn ConnId.from_parts(slot: u32, generation: u32): Self {
     return ConnId { slot: slot, generation: generation };
 }
 
 /// Returns the internal table index.
-pub(std) fn ConnId.slot_index(self: &Self): u32 {
+pub(pkg) fn ConnId.slot_index(self: &Self): u32 {
     return self.slot;
 }
 
 /// Returns the generation counter.
-pub(std) fn ConnId.gen(self: &Self): u32 {
+pub(pkg) fn ConnId.gen(self: &Self): u32 {
     return self.generation;
 }
 

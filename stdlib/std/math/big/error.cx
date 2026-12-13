@@ -39,7 +39,7 @@ pub fn BigLimits.eq(self: &Self, other: &Self): bool {
 }
 
 /// Validates that no limit field is zero.
-pub(std) fn BigLimits.validate(self: &Self) fails BigIntError {
+pub(pkg) fn BigLimits.validate(self: &Self) fails BigIntError {
     if (self.max_bits == 0 || self.max_input_bytes == 0) {
         return err(BigIntError.invalid_config);
     }

@@ -2673,7 +2673,7 @@ pub fn serve_h2_conn_shared_with_events<S: io::Read + io::Write, F: Fn(Request):
 
 /// Std-internal shared worker-pool HTTP/2 (`h2`) connection loop woken by `waker` and gated by
 /// `wait_read` (eliminates short `read_timeout` polling in `std::http::server`).
-pub(std) fn serve_h2_conn_shared_with_poller<S: io::Read + io::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
+pub(pkg) fn serve_h2_conn_shared_with_poller<S: io::Read + io::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(
     &mut S
 ): bool, Q: FnMut(&mut S, bool, bool, bool, bool, bool, Instant, Instant?): bool, E: Fn(
     &ServerEvent

@@ -634,7 +634,7 @@ pub fn Exchange.from_request(req: Request, max_body_bytes: usize): Self {
 }
 
 /// Creates an exchange with a detached body, a byte limit and the supplied serving context.
-pub(std) fn Exchange.from_request_with_context(
+pub(pkg) fn Exchange.from_request_with_context(
     req: Request,
     max_body_bytes: usize,
     ctx: Context
@@ -724,7 +724,7 @@ pub fn dispatch_request<H: ExchangeHandler>(h: &H, req: Request): Response {
 }
 
 /// Dispatches an in-memory request with the handler's body limit and a clone of `ctx`.
-pub(std) fn dispatch_request_with_context<H: ExchangeHandler>(
+pub(pkg) fn dispatch_request_with_context<H: ExchangeHandler>(
     h: &H,
     req: Request,
     ctx: &Context

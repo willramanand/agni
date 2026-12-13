@@ -39,13 +39,13 @@ c struct Winsize {
 }
 
 /// Aligned opaque storage covering `struct termios` across Linux (60 B) and macOS 64-bit (72 B).
-pub(std) struct TermiosBuf impl Copy {
+pub(pkg) struct TermiosBuf impl Copy {
     /// 8-byte aligned storage words.
     pub words: u64[10];
 }
 
 /// Saved POSIX file descriptor and original `termios` state for `RawModeGuard`.
-pub(std) struct RawState impl Copy {
+pub(pkg) struct RawState impl Copy {
     /// Terminal file descriptor.
     pub fd: i32;
     /// Original `struct termios` captured before entering raw mode.
@@ -69,7 +69,7 @@ fn errno(): i32 {
 }
 
 /// Returns `true` when file descriptor `fd` refers to a terminal (`isatty(fd) == 1`).
-pub(std) fn is_terminal_fd(fd: i32): bool {
+pub(pkg) fn is_terminal_fd(fd: i32): bool {
     if (fd < 0) {
         return false;
     }
@@ -82,7 +82,7 @@ pub(std) fn is_terminal_fd(fd: i32): bool {
 }
 
 /// Queries window dimensions of terminal descriptor `fd` via `ioctl(TIOCGWINSZ)`.
-pub(std) fn size_fd(fd: i32): (u16, u16)? {
+pub(pkg) fn size_fd(fd: i32): (u16, u16)? {
     if (fd < 0) {
         return null;
     }
@@ -108,7 +108,7 @@ pub(std) fn size_fd(fd: i32): (u16, u16)? {
 
 /// Switches terminal descriptor `fd` into raw mode and returns the saved original `termios`.
 /// @fails IoError when `fd` is not a terminal or `tcgetattr`/`tcsetattr` fails.
-pub(std) fn enter_raw_fd(fd: i32): RawState fails IoError {
+pub(pkg) fn enter_raw_fd(fd: i32): RawState fails IoError {
     if (fd < 0) {
         return err(IoError { kind: IoErrorKind.invalid_input, code: 0 });
     }
@@ -153,7 +153,7 @@ pub(std) fn enter_raw_fd(fd: i32): RawState fails IoError {
 
 /// Restores a previously saved POSIX `termios` configuration via `tcsetattr(TCSAFLUSH)`.
 /// @fails IoError when `tcsetattr` fails.
-pub(std) fn restore_raw(state: &RawState) fails IoError {
+pub(pkg) fn restore_raw(state: &RawState) fails IoError {
     while (true) {
         var rc: c_int = 0;
         // SAFETY: `state.orig.words` holds the original `struct termios` from `tcgetattr`.

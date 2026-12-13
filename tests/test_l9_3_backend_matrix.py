@@ -16,7 +16,7 @@ WORK_ARG = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else None
 RUNTIME_INPUT_HELPER = """
 extern C fn getenv(name: const u8*): (const u8*)?;
 
-noinline fn runtime_bad(): bool {
+@codegen::noinline fn runtime_bad(): bool {
     unsafe {
         let ptr = getenv("L93_BAD\\0".bytes().as_ptr());
         if let p = ptr {
@@ -30,7 +30,7 @@ noinline fn runtime_bad(): bool {
 PROBE_SOURCES = {
     "bounds_check": f"""module main;
 {RUNTIME_INPUT_HELPER}
-noinline fn read_at(xs: Slice<i32>, idx: usize): i32 {{
+@codegen::noinline fn read_at(xs: Slice<i32>, idx: usize): i32 {{
     return xs[idx];
 }}
 fn main(): i32 {{
@@ -42,7 +42,7 @@ fn main(): i32 {{
 """,
     "integer_overflow": f"""module main;
 {RUNTIME_INPUT_HELPER}
-noinline fn add_checked(a: i32, b: i32): i32 {{
+@codegen::noinline fn add_checked(a: i32, b: i32): i32 {{
     return a + b;
 }}
 fn main(): i32 {{
@@ -54,7 +54,7 @@ fn main(): i32 {{
 """,
     "shift_overflow": f"""module main;
 {RUNTIME_INPUT_HELPER}
-noinline fn shl_checked(x: u32, sh: u32): u32 {{
+@codegen::noinline fn shl_checked(x: u32, sh: u32): u32 {{
     return x << sh;
 }}
 fn main(): i32 {{
@@ -65,7 +65,7 @@ fn main(): i32 {{
 """,
     "misaligned_access": f"""module main;
 {RUNTIME_INPUT_HELPER}
-noinline fn read_u32_unaligned(p: const u32*): u32 {{
+@codegen::noinline fn read_u32_unaligned(p: const u32*): u32 {{
     unsafe {{
         return p.read();
     }}
@@ -95,7 +95,7 @@ drop fn Tracer(self: &mut Tracer) {{
     unsafe {{ discard putchar((48 + self.id) as c_int); }}
 }}
 
-noinline fn may_fail(fail_early: bool): i32 fails TraceErr {{
+@codegen::noinline fn may_fail(fail_early: bool): i32 fails TraceErr {{
     let a = Tracer {{ id: 1 }};
     let b = Tracer {{ id: 2 }};
     if (fail_early) {{

@@ -195,7 +195,7 @@ pub fn Options.i_json(): Self {
 }
 
 /// Computes 1-based `(line, column)` at `offset` within `bytes` (called on error path only).
-pub(std) fn compute_line_col(bytes: Slice<u8>, offset: usize): (u32, u32) {
+pub(pkg) fn compute_line_col(bytes: Slice<u8>, offset: usize): (u32, u32) {
     var end = offset;
     if (end > bytes.len()) {
         end = bytes.len();
@@ -216,7 +216,7 @@ pub(std) fn compute_line_col(bytes: Slice<u8>, offset: usize): (u32, u32) {
 }
 
 /// Builds an `Error` with computed line/column at `offset`.
-pub(std) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): Error {
+pub(pkg) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): Error {
     let (line, col) = compute_line_col(bytes, offset);
     return Error { kind: kind, offset: offset, line: line, column: col };
 }

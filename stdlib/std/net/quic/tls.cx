@@ -88,12 +88,12 @@ pub fn Identity.key_der(self: &Self): Slice<u8> from self {
 }
 
 /// Returns the internal X.509 handle (for `TlsContext` configuration only).
-pub(std) fn Identity.x509_handle(self: &Self): awslc::X509*? {
+pub(pkg) fn Identity.x509_handle(self: &Self): awslc::X509*? {
     return self.x509;
 }
 
 /// Returns the internal EVP_PKEY handle (for `TlsContext` configuration only).
-pub(std) fn Identity.pkey_handle(self: &Self): awslc::EVP_PKEY*? {
+pub(pkg) fn Identity.pkey_handle(self: &Self): awslc::EVP_PKEY*? {
     return self.pkey;
 }
 
@@ -656,19 +656,19 @@ pub fn ClientConfig.new(trust: Trust, alpn: Slice<StringView>): Self fails Error
 }
 
 /// Heap-owned wire-format ALPN list `[len, bytes..., ...]`.
-pub(std) struct AlpnWire {
+pub(pkg) struct AlpnWire {
     /// Concatenated length-prefixed protocol names.
     pub bytes: ArrayList<u8>;
 }
 
 /// Heap-owned SHA-256 certificate pin list for client verification.
-pub(std) struct PinList {
+pub(pkg) struct PinList {
     /// Accepted SHA-256 certificate hashes.
     pub hashes: ArrayList<u8[32]>;
 }
 
 /// Per-connection bridge connecting `ngtcp2_conn*`, BoringSSL `SSL` ex_data, and pin failure state.
-pub(std) struct TlsBinding impl unsafe Transfer, Copy {
+pub(pkg) struct TlsBinding impl unsafe Transfer, Copy {
     /// Pointer to the owning ngtcp2 connection once it exists.
     pub conn_ptr: void*?;
     /// Pin list to verify the peer certificate against, if pinning is enabled.
@@ -842,7 +842,7 @@ fn encode_alpn_wire(alpn: &ArrayList<String>): own AlpnWire fails Error {
 }
 
 /// Shared TLS 1.3 `SSL_CTX` wrapper for an `Engine`.
-pub(std) struct TlsContext impl unsafe Transfer {
+pub(pkg) struct TlsContext impl unsafe Transfer {
     ctx: awslc::SSL_CTX*?;
     alpn_wire: own AlpnWire;
     pins: own PinList;
@@ -863,7 +863,7 @@ drop fn TlsContext(self: &mut TlsContext) {
 }
 
 /// Constructs a server-side `TlsContext` enforcing TLS 1.3, ticket-off, ALPN, and `identity`.
-pub(std) fn TlsContext.new_server(cfg: &ServerConfig): Self fails Error {
+pub(pkg) fn TlsContext.new_server(cfg: &ServerConfig): Self fails Error {
     unsafe {
         discard awslc::CRYPTO_library_init();
     }
@@ -900,7 +900,7 @@ pub(std) fn TlsContext.new_server(cfg: &ServerConfig): Self fails Error {
 }
 
 /// Constructs a client-side `TlsContext` enforcing TLS 1.3, ALPN, and strict SHA-256 pinning.
-pub(std) fn TlsContext.new_client(cfg: &ClientConfig): Self fails Error {
+pub(pkg) fn TlsContext.new_client(cfg: &ClientConfig): Self fails Error {
     unsafe {
         discard awslc::CRYPTO_library_init();
     }
@@ -940,7 +940,7 @@ pub(std) fn TlsContext.new_client(cfg: &ClientConfig): Self fails Error {
 }
 
 /// Returns the configured minimum TLS protocol version (`0x0304` = TLS 1.3).
-pub(std) fn TlsContext.min_proto_version(self: &Self): u16 {
+pub(pkg) fn TlsContext.min_proto_version(self: &Self): u16 {
     unsafe {
         if let ctx = self.ctx {
             return awslc::SSL_CTX_get_min_proto_version(ctx.cast_const());
@@ -950,7 +950,7 @@ pub(std) fn TlsContext.min_proto_version(self: &Self): u16 {
 }
 
 /// Returns the configured maximum TLS protocol version (`0x0304` = TLS 1.3).
-pub(std) fn TlsContext.max_proto_version(self: &Self): u16 {
+pub(pkg) fn TlsContext.max_proto_version(self: &Self): u16 {
     unsafe {
         if let ctx = self.ctx {
             return awslc::SSL_CTX_get_max_proto_version(ctx.cast_const());
@@ -960,7 +960,7 @@ pub(std) fn TlsContext.max_proto_version(self: &Self): u16 {
 }
 
 /// Allocates a new `SSL*` bound to `binding` and configured for server or client mode.
-pub(std) fn TlsContext.new_ssl(
+pub(pkg) fn TlsContext.new_ssl(
     self: &Self,
     binding: &mut TlsBinding,
     is_server: bool,
@@ -1002,7 +1002,7 @@ pub(std) fn TlsContext.new_ssl(
 }
 
 /// Translates `ngtcp2_ccerr` and `TlsBinding` failure flags into a typed `CloseReason`.
-pub(std) fn classify_close_reason(ccerr: &ngtcp2::ngtcp2_ccerr, binding: &TlsBinding): CloseReason {
+pub(pkg) fn classify_close_reason(ccerr: &ngtcp2::ngtcp2_ccerr, binding: &TlsBinding): CloseReason {
     if (binding.pin_failed) {
         return CloseReason.pin_mismatch;
     }

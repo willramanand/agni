@@ -1553,7 +1553,7 @@ pub fn ProtoState.begin_extended_query_with_desc(self: &mut Self, has_row_desc: 
 }
 
 /// Updates whether the current extended-query portal is known to emit `DataRow`s.
-pub(std) fn ProtoState.set_row_desc(self: &mut Self, has_desc: bool) {
+pub(pkg) fn ProtoState.set_row_desc(self: &mut Self, has_desc: bool) {
     self.has_row_desc = has_desc;
 }
 

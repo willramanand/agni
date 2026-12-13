@@ -44,23 +44,23 @@ pub const MAX_CONFIG_FILE_BYTES: usize = 65536;
 pub const MAX_HOSTS_FILE_BYTES: usize = 1048576;
 
 /// DNS `IN` record class (`1`).
-pub(std) const DNS_CLASS_IN: u16 = 1;
+pub(pkg) const DNS_CLASS_IN: u16 = 1;
 /// EDNS0 `OPT` pseudo-record type (`41`).
-pub(std) const DNS_OPT_TYPE: u16 = 41;
+pub(pkg) const DNS_OPT_TYPE: u16 = 41;
 /// DNS RCODE `NOERROR` (`0`).
-pub(std) const RCODE_NOERROR: u16 = 0;
+pub(pkg) const RCODE_NOERROR: u16 = 0;
 /// DNS RCODE `FORMERR` (`1`).
-pub(std) const RCODE_FORMERR: u16 = 1;
+pub(pkg) const RCODE_FORMERR: u16 = 1;
 /// DNS RCODE `SERVFAIL` (`2`).
-pub(std) const RCODE_SERVFAIL: u16 = 2;
+pub(pkg) const RCODE_SERVFAIL: u16 = 2;
 /// DNS RCODE `NXDOMAIN` (`3`).
-pub(std) const RCODE_NXDOMAIN: u16 = 3;
+pub(pkg) const RCODE_NXDOMAIN: u16 = 3;
 /// DNS RCODE `NOTIMP` (`4`).
-pub(std) const RCODE_NOTIMP: u16 = 4;
+pub(pkg) const RCODE_NOTIMP: u16 = 4;
 /// DNS RCODE `REFUSED` (`5`).
-pub(std) const RCODE_REFUSED: u16 = 5;
+pub(pkg) const RCODE_REFUSED: u16 = 5;
 /// EDNS0 extended RCODE `BADVERS` (`16`).
-pub(std) const RCODE_BADVERS: u16 = 16;
+pub(pkg) const RCODE_BADVERS: u16 = 16;
 
 /// Portable DNS resolution and wire-protocol error categories.
 pub enum DnsErrorKind: u8 impl Eq, fmt::Describe, Copy {
@@ -307,7 +307,7 @@ pub fn RecordType.description(self: &Self): StringView {
 }
 
 /// Copies byte slice `src` into a newly allocated `ArrayList<u8>`.
-pub(std) fn clone_bytes(src: Slice<u8>): ArrayList<u8> {
+pub(pkg) fn clone_bytes(src: Slice<u8>): ArrayList<u8> {
     var out = ArrayList<u8>.new();
     out.reserve(src.len());
     var i: usize = 0;
@@ -319,7 +319,7 @@ pub(std) fn clone_bytes(src: Slice<u8>): ArrayList<u8> {
 }
 
 /// Clones every string in `src` into a new `ArrayList<String>`.
-pub(std) fn clone_string_list(src: &ArrayList<String>): ArrayList<String> {
+pub(pkg) fn clone_string_list(src: &ArrayList<String>): ArrayList<String> {
     var out = ArrayList<String>.new();
     out.reserve(src.len());
     var i: usize = 0;

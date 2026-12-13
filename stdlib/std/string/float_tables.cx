@@ -5,7 +5,7 @@
 module std::string::float_tables;
 
 /// High 64 bits of the normalized 128-bit powers of five used by Eisel-Lemire parsing.
-pub(std) const EM_POW5_HI: u64[651] = [
+pub(pkg) const EM_POW5_HI: u64[651] = [
     0xeef453d6923bd65a,
     0x9558b4661b6565f8,
     0xbaaee17fa23ebf76,
@@ -660,7 +660,7 @@ pub(std) const EM_POW5_HI: u64[651] = [
 ];
 
 /// Low 64 bits of the normalized 128-bit powers of five used by Eisel-Lemire parsing.
-pub(std) const EM_POW5_LO: u64[651] = [
+pub(pkg) const EM_POW5_LO: u64[651] = [
     0x113faa2906a13b3f,
     0x4ac7ca59a424c507,
     0x5d79bcf00d2df649,
@@ -1315,7 +1315,7 @@ pub(std) const EM_POW5_LO: u64[651] = [
 ];
 
 /// Binary exponents paired with the Eisel-Lemire power-of-five entries.
-pub(std) const EM_EXP2: i16[651] = [
+pub(pkg) const EM_EXP2: i16[651] = [
     -1264,
     -1260,
     -1257,
@@ -1970,7 +1970,7 @@ pub(std) const EM_EXP2: i16[651] = [
 ];
 
 /// High 64 bits of the inverse powers of five used by Ryu formatting.
-pub(std) const RYU_POW5_INV_HI: u64[342] = [
+pub(pkg) const RYU_POW5_INV_HI: u64[342] = [
     0x2000000000000000,
     0x1999999999999999,
     0x147ae147ae147ae1,
@@ -2316,7 +2316,7 @@ pub(std) const RYU_POW5_INV_HI: u64[342] = [
 ];
 
 /// Low 64 bits of the inverse powers of five used by Ryu formatting.
-pub(std) const RYU_POW5_INV_LO: u64[342] = [
+pub(pkg) const RYU_POW5_INV_LO: u64[342] = [
     0x0000000000000001,
     0x999999999999999a,
     0x47ae147ae147ae15,
@@ -2662,7 +2662,7 @@ pub(std) const RYU_POW5_INV_LO: u64[342] = [
 ];
 
 /// High 64 bits of the powers of five used by Ryu formatting.
-pub(std) const RYU_POW5_HI: u64[326] = [
+pub(pkg) const RYU_POW5_HI: u64[326] = [
     0x1000000000000000,
     0x1400000000000000,
     0x1900000000000000,
@@ -2992,7 +2992,7 @@ pub(std) const RYU_POW5_HI: u64[326] = [
 ];
 
 /// Low 64 bits of the powers of five used by Ryu formatting.
-pub(std) const RYU_POW5_LO: u64[326] = [
+pub(pkg) const RYU_POW5_LO: u64[326] = [
     0x0000000000000000,
     0x0000000000000000,
     0x0000000000000000,

@@ -90,13 +90,13 @@ fn clear_errno() {
 }
 
 /// File descriptor 0 / 1 / 2.
-pub(std) fn std_handle(which: u32): usize {
+pub(pkg) fn std_handle(which: u32): usize {
     return which;
 }
 
 /// Whether `handle` (a file descriptor) is a terminal: std's stdout is line-buffered then
 /// (R6a.4f, the C stdio rule).
-pub(std) fn is_terminal(handle: usize): bool {
+pub(pkg) fn is_terminal(handle: usize): bool {
     var status: c_int = 0;
     // SAFETY: isatty only inspects the descriptor; any value (also a closed one) just fails.
     unsafe {
@@ -106,7 +106,7 @@ pub(std) fn is_terminal(handle: usize): bool {
 }
 
 /// Reads up to `buf.len()` bytes; 0 = end of input. The error is the errno value.
-pub(std) fn read_handle(handle: usize, buf: SliceMut<u8>): usize fails i32 {
+pub(pkg) fn read_handle(handle: usize, buf: SliceMut<u8>): usize fails i32 {
     var count: usize = buf.len();
     if (count > MAX_CHUNK) {
         count = MAX_CHUNK;
@@ -129,7 +129,7 @@ pub(std) fn read_handle(handle: usize, buf: SliceMut<u8>): usize fails i32 {
 
 /// Writes up to `bytes.len()` bytes and returns how many went out. The error is the errno
 /// value.
-pub(std) fn write_handle(handle: usize, bytes: Slice<u8>): usize fails i32 {
+pub(pkg) fn write_handle(handle: usize, bytes: Slice<u8>): usize fails i32 {
     var count: usize = bytes.len();
     if (count > MAX_CHUNK) {
         count = MAX_CHUNK;
@@ -153,11 +153,11 @@ pub(std) fn write_handle(handle: usize, bytes: Slice<u8>): usize fails i32 {
 // ---- Arguments, environment, current directory (R6a.3) ----
 
 /// Error code std reports for an allocation failure in the calls below (errno is positive).
-pub(std) const NO_MEMORY: i32 = -1;
+pub(pkg) const NO_MEMORY: i32 = -1;
 
 /// True when the OS can take `bytes` (a path or variable name) as they are: POSIX names are
 /// plain bytes, so always (R6a.5; the Windows backend refuses bytes that are not WTF-8).
-pub(std) fn os_bytes_ok(_bytes: Slice<u8>): bool {
+pub(pkg) fn os_bytes_ok(_bytes: Slice<u8>): bool {
     return true;
 }
 const ERANGE: i32 = 34;
@@ -187,7 +187,7 @@ fn copy_c_string(p: const u8*, out: &mut ArrayList<u8>): bool {
 }
 
 /// Appends the process arguments (argv from the entry shim, D982) to `out`.
-pub(std) fn args(out: &mut ArrayList<OsString>) fails i32 {
+pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
     var count: c_int = 0;
     // SAFETY: plain reads of runtime state set before `main`.
     unsafe {
@@ -217,7 +217,7 @@ pub(std) fn args(out: &mut ArrayList<OsString>) fails i32 {
 
 /// Appends the value of environment variable `name` (no NUL inside: the caller checks) to
 /// `out`; false when it is unset. The value is copied at once (getenv's storage may change).
-pub(std) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
+pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
     var cname = ArrayList<u8>.new();
     var named = match collection::try_extend_from_slice(&mut cname, name) {
         ok() => true,
@@ -246,7 +246,7 @@ pub(std) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
 }
 
 /// Appends the current directory to `out` (getcwd, buffer doubled on ERANGE).
-pub(std) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
     var size: usize = 512;
     while (true) {
         var buf = ArrayList<u8>.new();
@@ -280,7 +280,7 @@ pub(std) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
 }
 
 /// Appends all environment variable key/value pairs to `out_keys` and `out_vals`.
-pub(std) fn env_vars(
+pub(pkg) fn env_vars(
     out_keys: &mut ArrayList<OsString>,
     out_vals: &mut ArrayList<OsString>
 ) fails i32 {
@@ -354,7 +354,7 @@ pub(std) fn env_vars(
 }
 
 /// Changes the current working directory to `path` (chdir(2), EINTR retried).
-pub(std) fn set_current_dir(path: Slice<u8>) fails i32 {
+pub(pkg) fn set_current_dir(path: Slice<u8>) fails i32 {
     var name = ArrayList<u8>.new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -377,7 +377,7 @@ pub(std) fn set_current_dir(path: Slice<u8>) fails i32 {
 }
 
 /// Appends the temporary directory path (`TMPDIR` if set and non-empty, else `"/tmp"`) to `out`.
-pub(std) fn temp_dir(out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn temp_dir(out: &mut ArrayList<u8>) fails i32 {
     let start = out.len();
     let found = try env_var("TMPDIR".bytes(), out);
     if (found && out.len() > start) {
@@ -464,7 +464,7 @@ fn c_path(path: Slice<u8>, out: &mut ArrayList<u8>): bool {
 /// `create_new` wins over `create` / `truncate`. EINTR is retried. `regular_only` adds
 /// O_NONBLOCK so opening a FIFO never waits for the other end; the caller then checks the kind
 /// with `stat_handle` and calls `set_blocking`.
-pub(std) fn open_file(
+pub(pkg) fn open_file(
     path: Slice<u8>,
     read: bool,
     write: bool,
@@ -521,7 +521,7 @@ pub(std) fn open_file(
 }
 
 /// Closes a descriptor from `open_file` (never retried: Linux frees it even on EINTR).
-pub(std) fn close_handle(handle: usize) {
+pub(pkg) fn close_handle(handle: usize) {
     // SAFETY: the caller owns `handle` and never uses it again.
     unsafe {
         close(handle as c_int); // ffi: range checked for C ABI / wire boundary
@@ -529,7 +529,7 @@ pub(std) fn close_handle(handle: usize) {
 }
 
 /// Deletes the file at `path` (unlink(2)).
-pub(std) fn remove_file(path: Slice<u8>) fails i32 {
+pub(pkg) fn remove_file(path: Slice<u8>) fails i32 {
     var name = ArrayList<u8>.new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -547,7 +547,7 @@ pub(std) fn remove_file(path: Slice<u8>) fails i32 {
 }
 
 /// Renames `from` to `to`, replacing a file at `to` (rename(2): atomic, not flushed, D986).
-pub(std) fn rename_replace(from: Slice<u8>, to: Slice<u8>) fails i32 {
+pub(pkg) fn rename_replace(from: Slice<u8>, to: Slice<u8>) fails i32 {
     var a = ArrayList<u8>.new();
     var b = ArrayList<u8>.new();
     if (!c_path(from, &mut a) || !c_path(to, &mut b)) {
@@ -567,13 +567,13 @@ pub(std) fn rename_replace(from: Slice<u8>, to: Slice<u8>) fails i32 {
 }
 
 /// Renames `from` to `to`, replacing a file at `to` (POSIX callers call `sync_dir` after).
-pub(std) fn rename_replace_durable(from: Slice<u8>, to: Slice<u8>) fails i32 {
+pub(pkg) fn rename_replace_durable(from: Slice<u8>, to: Slice<u8>) fails i32 {
     return rename_replace(from, to);
 }
 
 /// Flushes modified directory entries for `path` to disk (open(O_RDONLY | O_DIRECTORY |
 /// O_CLOEXEC) + fsync(2), EINTR retried).
-pub(std) fn sync_dir(path: Slice<u8>) fails i32 {
+pub(pkg) fn sync_dir(path: Slice<u8>) fails i32 {
     var name = ArrayList<u8>.new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -623,7 +623,7 @@ pub(std) fn sync_dir(path: Slice<u8>) fails i32 {
 
 /// 64 bits for a temporary file name from getentropy(3) (`salt` mixed in; a failed call leaves
 /// the salt). Not a secret: `write_atomic` relies on O_EXCL (D847).
-pub(std) fn name_entropy(salt: u64): u64 {
+pub(pkg) fn name_entropy(salt: u64): u64 {
     var bytes: u8[8] = [0; 8];
     let into: SliceMut<u8> = &mut bytes;
     // SAFETY: `into` holds 8 writable bytes (getentropy takes at most 256).
@@ -640,18 +640,18 @@ pub(std) fn name_entropy(salt: u64): u64 {
 // ---- Metadata and directories (R6a.4c) ----
 
 /// `FileStat.kind` values (shared with the Windows backend).
-pub(std) const KIND_FILE: u8 = 0;
+pub(pkg) const KIND_FILE: u8 = 0;
 /// A directory.
-pub(std) const KIND_DIR: u8 = 1;
+pub(pkg) const KIND_DIR: u8 = 1;
 /// A symlink (Windows: name-surrogate reparse point).
-pub(std) const KIND_SYMLINK: u8 = 2;
+pub(pkg) const KIND_SYMLINK: u8 = 2;
 /// Anything else (device, pipe, socket).
-pub(std) const KIND_OTHER: u8 = 3;
+pub(pkg) const KIND_OTHER: u8 = 3;
 /// The OS did not say (`DT_UNKNOWN`); the caller asks `stat_path`.
-pub(std) const KIND_UNKNOWN: u8 = 4;
+pub(pkg) const KIND_UNKNOWN: u8 = 4;
 
 /// What `stat_path` found. `sec` / `nsec` = mtime since the Unix epoch; `mode` = `st_mode`.
-pub(std) struct FileStat impl Copy {
+pub(pkg) struct FileStat impl Copy {
     /// One of the KIND_* values.
     pub kind: u8;
     /// Size in bytes.
@@ -787,7 +787,7 @@ fn kind_of_mode(mode: u32): u8 {
 }
 
 /// Kind, size, mtime and mode of `path` (stat(2); `follow` = false: lstat(2), a symlink itself).
-pub(std) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
+pub(pkg) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
     var name = ArrayList<u8>.new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -870,20 +870,20 @@ fn fstat_buf(handle: usize): ArrayList<u8> fails i32 {
 }
 
 /// Kind, size, mtime and mode of the open descriptor `handle` (fstat(2)).
-pub(std) fn stat_handle(handle: usize): FileStat fails i32 {
+pub(pkg) fn stat_handle(handle: usize): FileStat fails i32 {
     let buf = try fstat_buf(handle);
     return ok(stat_from(buf.as_slice()));
 }
 
 /// Clears O_NONBLOCK on descriptor `handle` (after a `regular_only` `open_file`).
-pub(std) fn set_blocking(handle: usize) fails i32 {
+pub(pkg) fn set_blocking(handle: usize) fails i32 {
     return unix_set_nonblocking(handle as i32, false); // ffi: range checked for C ABI / wire boundary
 }
 
 /// True when an `open_file` failure may mean the path is no regular file (`regular_only`):
 /// EISDIR (directory opened for writing), ENXIO (socket on Linux; FIFO opened write-only and
 /// non-blocking with no reader), EOPNOTSUPP (socket on macOS).
-pub(std) fn open_kind_code(code: i32): bool {
+pub(pkg) fn open_kind_code(code: i32): bool {
     return code == 21 || code == 6 || code == eopnotsupp();
 }
 
@@ -905,7 +905,7 @@ fn eopnotsupp(): i32 {
 /// now (same device + inode), else ENOENT: a file unlinked since it was opened (Linux: the
 /// kernel appends ` (deleted)`), an object outside the file tree (a pipe), or a Linux without
 /// `/proc`.
-pub(std) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
     var found = ArrayList<u8>.new();
     try fd_path(handle, &mut found);
     let p = found.as_slice();
@@ -1047,7 +1047,7 @@ fn same_file(handle: usize, path: Slice<u8>): bool {
 }
 
 /// Appends the canonical form of `path` (realpath(3): absolute, symlinks resolved) to `out`.
-pub(std) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     var name = ArrayList<u8>.new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -1073,7 +1073,7 @@ pub(std) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 }
 
 /// Creates the directory `path` (mode 0777 before umask; its parent must exist).
-pub(std) fn create_dir(path: Slice<u8>) fails i32 {
+pub(pkg) fn create_dir(path: Slice<u8>) fails i32 {
     var name = ArrayList<u8>.new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -1091,7 +1091,7 @@ pub(std) fn create_dir(path: Slice<u8>) fails i32 {
 }
 
 /// Removes the empty directory `path` (rmdir(2)).
-pub(std) fn remove_dir(path: Slice<u8>) fails i32 {
+pub(pkg) fn remove_dir(path: Slice<u8>) fails i32 {
     var name = ArrayList<u8>.new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -1110,7 +1110,7 @@ pub(std) fn remove_dir(path: Slice<u8>) fails i32 {
 
 /// Appends the entries of directory `path` (`.` / `..` skipped) to `names` and their kinds
 /// (`d_type`; KIND_UNKNOWN when the file system does not say) to `kinds`.
-pub(std) fn read_dir(
+pub(pkg) fn read_dir(
     path: Slice<u8>,
     names: &mut ArrayList<OsString>,
     kinds: &mut ArrayList<u8>
@@ -1194,7 +1194,7 @@ pub(std) fn read_dir(
 
 /// Gives the open file `handle` the permission bits of `mode` (from `stat_path`; setuid /
 /// setgid / sticky are dropped).
-pub(std) fn set_permissions(handle: usize, mode: u32) fails i32 {
+pub(pkg) fn set_permissions(handle: usize, mode: u32) fails i32 {
     while (true) {
         var status: c_int = 0;
         // SAFETY: plain syscall on a descriptor the caller owns.
@@ -1229,7 +1229,7 @@ fn enametoolong_code(): i32 {
 
 /// Seeks descriptor `handle` (`whence`: 0=start, 1=current, 2=end) by `offset` and returns the
 /// new byte position.
-pub(std) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
+pub(pkg) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
     if (whence < 0 || whence > 2 || (whence == 0 && offset < 0)) {
         return err(22); // EINVAL
     }
@@ -1250,7 +1250,7 @@ pub(std) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
 }
 
 /// Flushes file data and metadata for `handle` to disk (fsync(2)).
-pub(std) fn file_sync_all(handle: usize) fails i32 {
+pub(pkg) fn file_sync_all(handle: usize) fails i32 {
     while (true) {
         var status: c_int = 0;
         // SAFETY: caller owns `handle`.
@@ -1268,7 +1268,7 @@ pub(std) fn file_sync_all(handle: usize) fails i32 {
 }
 
 /// Flushes file data for `handle` to disk (fdatasync(2) on Linux; fsync(2) on macOS).
-pub(std) fn file_sync_data(handle: usize) fails i32 {
+pub(pkg) fn file_sync_data(handle: usize) fails i32 {
     while (true) {
         var status: c_int = 0;
         // SAFETY: caller owns `handle`.
@@ -1293,7 +1293,7 @@ pub(std) fn file_sync_data(handle: usize) fails i32 {
 }
 
 /// Truncates or extends descriptor `handle` to `size` bytes (ftruncate(2), EINTR retried).
-pub(std) fn file_set_len(handle: usize, size: u64) fails i32 {
+pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
     if (size > 9223372036854775807) {
         return err(22); // EINVAL
     }
@@ -1314,7 +1314,7 @@ pub(std) fn file_set_len(handle: usize, size: u64) fails i32 {
 }
 
 /// Appends the target of the symbolic link at `path` to `out` (readlink(2)).
-pub(std) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     var name = ArrayList<u8>.new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
@@ -1381,17 +1381,17 @@ fn create_symlink_posix(original: Slice<u8>, link: Slice<u8>) fails i32 {
 }
 
 /// Creates a symbolic link at `link` pointing to `original` (symlink(2)).
-pub(std) fn symlink_file(original: Slice<u8>, link: Slice<u8>) fails i32 {
+pub(pkg) fn symlink_file(original: Slice<u8>, link: Slice<u8>) fails i32 {
     return create_symlink_posix(original, link);
 }
 
 /// Creates a symbolic link at `link` pointing to `original` (symlink(2)).
-pub(std) fn symlink_dir(original: Slice<u8>, link: Slice<u8>) fails i32 {
+pub(pkg) fn symlink_dir(original: Slice<u8>, link: Slice<u8>) fails i32 {
     return create_symlink_posix(original, link);
 }
 
 /// Ends the process with `code` (libc `exit`: atexit handlers run; std keeps no buffers).
-pub(std) fn exit_process(code: i32): never {
+pub(pkg) fn exit_process(code: i32): never {
     // SAFETY: exit takes any status.
     unsafe {
         exit(code);
@@ -1453,11 +1453,11 @@ fn online_processors_name(): c_int {
 }
 
 /// The C entry a new thread runs (`start(parameter)`).
-pub(std) type ThreadStart = extern C fn(void*): void*?;
+pub(pkg) type ThreadStart = extern C fn(void*): void*?;
 
 /// Starts an OS thread running `start(parameter)` with a `stack`-byte stack (std::thread
 /// passes at least 64 KiB, a 16 KiB multiple); the handle, or the errno when the OS refuses.
-pub(std) fn thread_create(start: ThreadStart, parameter: void*, stack: usize): usize fails i32 {
+pub(pkg) fn thread_create(start: ThreadStart, parameter: void*, stack: usize): usize fails i32 {
     var thread: c_size = 0;
     var code: c_int = 0;
     // `pthread_attr_t` is 56 bytes on glibc x86-64 and 64 on macOS: 64 aligned bytes fit both.
@@ -1482,7 +1482,7 @@ pub(std) fn thread_create(start: ThreadStart, parameter: void*, stack: usize): u
 }
 
 /// Waits until the thread ends (the thread's writes happen before this returns).
-pub(std) fn thread_join(thread: usize) {
+pub(pkg) fn thread_join(thread: usize) {
     // SAFETY: `thread` is a joinable thread from `thread_create`, joined or detached once.
     unsafe {
         pthread_join(thread, null);
@@ -1507,7 +1507,7 @@ const MAX_POLL_MILLIS: u64 = 2147483647;
 /// ran out first. `millis` at or past i32::MAX waits with no limit (24.8 days is the longest
 /// finite wait). An interrupted wait (EINTR) waits again for the whole `millis` (no monotonic
 /// clock yet). The errno when the call fails.
-pub(std) fn fd_wait(fd: usize, millis: u64): bool fails i32 {
+pub(pkg) fn fd_wait(fd: usize, millis: u64): bool fails i32 {
     var limit: c_int = -1;
     if (millis < MAX_POLL_MILLIS) {
         limit = millis as c_int; // ffi: range checked for C ABI / wire boundary
@@ -1537,7 +1537,7 @@ pub(std) fn fd_wait(fd: usize, millis: u64): bool fails i32 {
 }
 
 /// Lets the thread run on unobserved (its resources go when it ends).
-pub(std) fn thread_detach(thread: usize) {
+pub(pkg) fn thread_detach(thread: usize) {
     // SAFETY: `thread` is a joinable thread from `thread_create`, joined or detached once.
     unsafe {
         pthread_detach(thread);
@@ -1545,7 +1545,7 @@ pub(std) fn thread_detach(thread: usize) {
 }
 
 /// Gives the processor to another ready thread.
-pub(std) fn thread_yield() {
+pub(pkg) fn thread_yield() {
     // SAFETY: no arguments.
     unsafe {
         sched_yield();
@@ -1554,7 +1554,7 @@ pub(std) fn thread_yield() {
 
 /// Blocks this thread for at least `secs` seconds plus `nanos` (below one second)
 /// nanoseconds (EINTR resumes the rest).
-pub(std) fn thread_sleep(secs: u64, nanos: u32) {
+pub(pkg) fn thread_sleep(secs: u64, nanos: u32) {
     var whole: i64 = 9223372036854775807;
     if (secs < 9223372036854775807) {
         whole = secs as i64; // ffi: range checked for C ABI / wire boundary
@@ -1575,7 +1575,7 @@ pub(std) fn thread_sleep(secs: u64, nanos: u32) {
 }
 
 /// The calling thread's id (`pthread_self`, unique among live threads).
-pub(std) fn current_thread_id(): u64 {
+pub(pkg) fn current_thread_id(): u64 {
     var id: c_size = 0;
     // SAFETY: no arguments.
     unsafe {
@@ -1605,7 +1605,7 @@ fn thread_name_nul(name: Slice<u8>, out: &mut u8[64]) {
 /// Names the calling thread (cut to what the OS keeps: 15 bytes on Linux, 63 on macOS).
 /// `name` has no NUL (the caller checks).
 @target::os("linux")
-pub(std) fn thread_set_name(name: Slice<u8>) {
+pub(pkg) fn thread_set_name(name: Slice<u8>) {
     var buffer: u8[64] = [0; 64];
     thread_name_nul(name, &mut buffer);
     // SAFETY: `buffer` is NUL-terminated within its 64 bytes; the OS copies it.
@@ -1615,7 +1615,7 @@ pub(std) fn thread_set_name(name: Slice<u8>) {
 }
 
 @target::os("macos")
-pub(std) fn thread_set_name(name: Slice<u8>) {
+pub(pkg) fn thread_set_name(name: Slice<u8>) {
     var buffer: u8[64] = [0; 64];
     thread_name_nul(name, &mut buffer);
     // SAFETY: as on Linux; macOS names only the calling thread.
@@ -1626,26 +1626,26 @@ pub(std) fn thread_set_name(name: Slice<u8>) {
 
 /// Windows stub so std sources check as roots there (`cruxc doc`), like `errno`.
 @target::os("windows")
-pub(std) fn thread_set_name(name: Slice<u8>) {}
+pub(pkg) fn thread_set_name(name: Slice<u8>) {}
 
 /// Clears the name a new thread inherited: Linux threads start with their creator's name, so an
 /// unnamed thread would read back as its creator. macOS threads start unnamed.
 @target::os("linux")
-pub(std) fn thread_clear_inherited_name() {
+pub(pkg) fn thread_clear_inherited_name() {
     thread_set_name("".bytes());
 }
 
 /// Nothing to clear: macOS threads start unnamed.
 @target::os("macos")
-pub(std) fn thread_clear_inherited_name() {}
+pub(pkg) fn thread_clear_inherited_name() {}
 
 /// Windows stub, like `thread_set_name`.
 @target::os("windows")
-pub(std) fn thread_clear_inherited_name() {}
+pub(pkg) fn thread_clear_inherited_name() {}
 
 /// Writes the calling thread's name to `out`, at most `capacity` bytes and never a cut
 /// character; the byte count, 0 when it has none. Nothing on the heap: the panic path calls it.
-pub(std) fn thread_name_into(out: u8*, capacity: usize): usize {
+pub(pkg) fn thread_name_into(out: u8*, capacity: usize): usize {
     var buffer: u8[64] = [0; 64];
     var code: c_int = 0;
     // SAFETY: `buffer` is live and writable for 64 bytes; the OS NUL-terminates within it.
@@ -1678,7 +1678,7 @@ pub(std) fn thread_name_into(out: u8*, capacity: usize): usize {
 }
 
 /// Appends the calling thread's name to `out`; false when it has none.
-pub(std) fn thread_name(out: &mut ArrayList<u8>): bool {
+pub(pkg) fn thread_name(out: &mut ArrayList<u8>): bool {
     var buffer: u8[64] = [0; 64];
     let end = thread_name_into(&raw mut buffer[0], 64);
     if (end == 0) {
@@ -1698,7 +1698,7 @@ pub(std) fn thread_name(out: &mut ArrayList<u8>): bool {
 }
 
 /// The online processors, at least 1.
-pub(std) fn processor_count(): usize {
+pub(pkg) fn processor_count(): usize {
     var count: c_long = 0;
     // SAFETY: a valid sysconf name.
     unsafe {
@@ -1733,7 +1733,7 @@ const UL_COMPARE_AND_WAIT: u32 = 1;
 const ULF_WAKE_ALL: u32 = 256;
 
 /// `futex_wait`'s "no time limit".
-pub(std) const FUTEX_FOREVER: u64 = 18446744073709551615;
+pub(pkg) const FUTEX_FOREVER: u64 = 18446744073709551615;
 
 @target::os("linux")
 @target::arch("x86_64")
@@ -1751,7 +1751,7 @@ fn futex_number(): c_long {
 /// Wakes may be spurious: the caller re-checks its condition. False only when the time ran out.
 /// The OS reads the word atomically; `word` must stay valid for the call.
 @target::os("linux")
-pub(std) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     var span = Timespec { seconds: 0, nanos: 0 };
     var timeout: (const Timespec*)? = null;
     if (nanos != FUTEX_FOREVER) {
@@ -1769,7 +1769,7 @@ pub(std) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 }
 
 @target::os("macos")
-pub(std) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     // 0 = no limit; a limit rounds up to at least 1 us and is capped at ~71 minutes (the caller
     // re-checks, so a capped wait is a spurious wake).
     var micros: u32 = 0;
@@ -1793,14 +1793,14 @@ pub(std) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 // checkable as a root on every host (`cruxc doc`).
 /// Windows stub of `futex_wait` (never called).
 @target::os("windows")
-pub(std) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     return true;
 }
 
 /// Wakes one thread blocked in `futex_wait` on `word` (none waiting: no effect). The address
 /// is only a key: it may already be freed (a waiter that saw its condition may have returned).
 @target::os("linux")
-pub(std) fn futex_wake(word: const u32*) {
+pub(pkg) fn futex_wake(word: const u32*) {
     // SAFETY: a wake never dereferences the address.
     unsafe {
         syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 1, null);
@@ -1808,7 +1808,7 @@ pub(std) fn futex_wake(word: const u32*) {
 }
 
 @target::os("macos")
-pub(std) fn futex_wake(word: const u32*) {
+pub(pkg) fn futex_wake(word: const u32*) {
     // SAFETY: a wake never dereferences the address.
     unsafe {
         __ulock_wake(UL_COMPARE_AND_WAIT, word, 0);
@@ -1817,11 +1817,11 @@ pub(std) fn futex_wake(word: const u32*) {
 
 /// Windows stub of `futex_wake` (never called).
 @target::os("windows")
-pub(std) fn futex_wake(word: const u32*) {}
+pub(pkg) fn futex_wake(word: const u32*) {}
 
 /// Wakes every thread blocked in `futex_wait` on `word`.
 @target::os("linux")
-pub(std) fn futex_wake_all(word: const u32*) {
+pub(pkg) fn futex_wake_all(word: const u32*) {
     // SAFETY: a wake never dereferences the address.
     unsafe {
         syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 2147483647, null);
@@ -1829,7 +1829,7 @@ pub(std) fn futex_wake_all(word: const u32*) {
 }
 
 @target::os("macos")
-pub(std) fn futex_wake_all(word: const u32*) {
+pub(pkg) fn futex_wake_all(word: const u32*) {
     // SAFETY: a wake never dereferences the address.
     unsafe {
         __ulock_wake(UL_COMPARE_AND_WAIT | ULF_WAKE_ALL, word, 0);
@@ -1838,7 +1838,7 @@ pub(std) fn futex_wake_all(word: const u32*) {
 
 /// Windows stub of `futex_wake_all` (never called).
 @target::os("windows")
-pub(std) fn futex_wake_all(word: const u32*) {}
+pub(pkg) fn futex_wake_all(word: const u32*) {}
 
 // ---- Dynamic libraries (H9.2, std::dylib; D-C68) ----
 
@@ -1904,7 +1904,7 @@ fn dl_message(message: &mut ArrayList<u8>) {
 /// reads an empty element (`:/opt`, `/opt:`, `a::b`) or a relative one (`lib`, `$ORIGIN/x`
 /// unexpanded here) against the current directory, so a bare-name `dlopen` would search it
 /// (D-C68). Separators are `:` and `;`, as glibc splits them.
-pub(std) fn dylib_search_path_safe(): bool {
+pub(pkg) fn dylib_search_path_safe(): bool {
     var value: (const u8*)? = null;
     // SAFETY: the name is a NUL-terminated literal; getenv returns null or a C string.
     unsafe {
@@ -1944,7 +1944,7 @@ pub(std) fn dylib_search_path_safe(): bool {
 /// RTLD_LOCAL: a path (`absolute`) as written, a bare name by the dynamic loader's own search.
 /// On failure the dlerror text is appended to `message` (the code is always 0: dlopen sets no
 /// errno contract).
-pub(std) fn dylib_open(name: Slice<u8>, _absolute: bool, message: &mut ArrayList<u8>): usize fails i32 {
+pub(pkg) fn dylib_open(name: Slice<u8>, _absolute: bool, message: &mut ArrayList<u8>): usize fails i32 {
     var cname = ArrayList<u8>.new();
     var named = match collection::try_extend_from_slice(&mut cname, name) {
         ok() => true,
@@ -1972,7 +1972,7 @@ pub(std) fn dylib_open(name: Slice<u8>, _absolute: bool, message: &mut ArrayList
 
 /// The address of symbol `name` (NUL-terminated bytes) in library `handle`, or null with the
 /// dlerror text appended to `message`. A symbol whose value is null reads as missing.
-pub(std) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList<u8>): u8*? {
+pub(pkg) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList<u8>): u8*? {
     var found: u8*? = null;
     // SAFETY: `handle` is a live dlopen handle (the Library owns it), `name` NUL-terminated;
     // the first dlerror call clears a stale message.
@@ -1987,7 +1987,7 @@ pub(std) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList
 }
 
 /// Unloads library `handle` (one dlclose per successful dlopen).
-pub(std) fn dylib_close(handle: usize) {
+pub(pkg) fn dylib_close(handle: usize) {
     // SAFETY: `handle` came from dlopen and is closed once (Library drop).
     unsafe {
         discard dlclose(handle);
@@ -1997,7 +1997,7 @@ pub(std) fn dylib_close(handle: usize) {
 /// Appends the path of the running executable to `out` (Linux: `/proc/self/exe`; macOS:
 /// `_NSGetExecutablePath`).
 @target::os("linux")
-pub(std) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     var size: usize = 256;
     while (size <= EXE_PATH_BYTES) {
         var buf = ArrayList<u8>.new();
@@ -2041,7 +2041,7 @@ pub(std) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
 }
 
 @target::os("macos")
-pub(std) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     var size: u32 = 1024;
     while ((size as usize) <= EXE_PATH_BYTES) {
         var buf = ArrayList<u8>.new();
@@ -2087,7 +2087,7 @@ pub(std) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
 
 /// Windows stub of `exe_path` (never called).
 @target::os("windows")
-pub(std) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     return err(0);
 }
 
@@ -2117,10 +2117,10 @@ const CLOCK_MONOTONIC: c_int = 1;
 
 /// The u32 words of one `struct epoll_event` (x86_64 packs it: events + u64 data = 3 words).
 /// D1081: aarch64 (4 words, unpacked) waits for the Linux arm64 target.
-pub(std) const EPOLL_EVENT_WORDS: usize = 3;
+pub(pkg) const EPOLL_EVENT_WORDS: usize = 3;
 
 /// A new epoll instance (close-on-exec).
-pub(std) fn epoll_new(): usize fails i32 {
+pub(pkg) fn epoll_new(): usize fails i32 {
     var fd: c_int = -1;
     @target::os("linux") {
         // SAFETY: no pointers.
@@ -2136,7 +2136,7 @@ pub(std) fn epoll_new(): usize fails i32 {
 
 /// Watches `fd` for readability, reporting `token` when it fires: once (EPOLLONESHOT) unless
 /// `level` (reported on every wait while readable).
-pub(std) fn epoll_add(epoll: usize, fd: usize, token: u64, level: bool) fails i32 {
+pub(pkg) fn epoll_add(epoll: usize, fd: usize, token: u64, level: bool) fails i32 {
     var events = EPOLLIN | EPOLLONESHOT;
     if (level) {
         events = EPOLLIN;
@@ -2161,7 +2161,7 @@ pub(std) fn epoll_add(epoll: usize, fd: usize, token: u64, level: bool) fails i3
 }
 
 /// Stops watching `fd` (a descriptor never added, or already closed, is ignored).
-pub(std) fn epoll_remove(epoll: usize, fd: usize) {
+pub(pkg) fn epoll_remove(epoll: usize, fd: usize) {
     var event: u32[3] = [0, 0, 0];
     @target::os("linux") {
         // SAFETY: `event` is live for the call (kernels before 2.6.9 read it).
@@ -2173,7 +2173,7 @@ pub(std) fn epoll_remove(epoll: usize, fd: usize) {
 
 /// Waits for watched descriptors: their tokens written to `tokens` (at most its length), the
 /// count, 0 when `millis` ran out (no limit at or past i32::MAX). EINTR counts as 0.
-pub(std) fn epoll_wait_tokens(epoll: usize, tokens: SliceMut<u64>, millis: u64): usize fails i32 {
+pub(pkg) fn epoll_wait_tokens(epoll: usize, tokens: SliceMut<u64>, millis: u64): usize fails i32 {
     var limit: c_int = -1;
     if (millis < MAX_POLL_MILLIS) {
         limit = millis as c_int; // ffi: range checked for C ABI / wire boundary
@@ -2208,7 +2208,7 @@ pub(std) fn epoll_wait_tokens(epoll: usize, tokens: SliceMut<u64>, millis: u64):
 
 /// epoll_ctl `op` (1 add, 3 modify) for `fd`, level-triggered, with std::task::poll interest
 /// bits (1 readable, 2 writable; hang-up / error always reported) and `token`.
-pub(std) fn epoll_ctl_events(
+pub(pkg) fn epoll_ctl_events(
     epoll: usize,
     op: c_int,
     fd: usize,
@@ -2240,7 +2240,7 @@ pub(std) fn epoll_ctl_events(
 }
 
 /// Like `epoll_wait_tokens`, also giving each event's flags; at most `min(tokens, flags, 256)`.
-pub(std) fn epoll_wait_events(
+pub(pkg) fn epoll_wait_events(
     epoll: usize,
     tokens: SliceMut<u64>,
     flags: SliceMut<u32>,
@@ -2283,7 +2283,7 @@ pub(std) fn epoll_wait_events(
 }
 
 /// A new nonblocking eventfd (the reactor's cross-thread wake).
-pub(std) fn eventfd_new(): usize fails i32 {
+pub(pkg) fn eventfd_new(): usize fails i32 {
     var fd: c_int = -1;
     @target::os("linux") {
         // SAFETY: no pointers.
@@ -2299,7 +2299,7 @@ pub(std) fn eventfd_new(): usize fails i32 {
 
 /// Adds one to eventfd `fd` (any thread; failures are ignored: a full counter is still
 /// readable, so the waiter wakes).
-pub(std) fn eventfd_signal(fd: usize) {
+pub(pkg) fn eventfd_signal(fd: usize) {
     var one: u64 = 1;
     // SAFETY: `one` is 8 live bytes for the call.
     unsafe {
@@ -2308,7 +2308,7 @@ pub(std) fn eventfd_signal(fd: usize) {
 }
 
 /// Resets eventfd or timerfd `fd` to unsignalled (reads its counter; nonblocking).
-pub(std) fn counter_drain(fd: usize) {
+pub(pkg) fn counter_drain(fd: usize) {
     var value: u64 = 0;
     // SAFETY: `value` is 8 live bytes for the call.
     unsafe {
@@ -2317,7 +2317,7 @@ pub(std) fn counter_drain(fd: usize) {
 }
 
 /// A new nonblocking monotonic timerfd, unarmed.
-pub(std) fn timerfd_new(): usize fails i32 {
+pub(pkg) fn timerfd_new(): usize fails i32 {
     var fd: c_int = -1;
     @target::os("linux") {
         // SAFETY: no pointers.
@@ -2332,7 +2332,7 @@ pub(std) fn timerfd_new(): usize fails i32 {
 }
 
 /// Arms timerfd `fd` once, `secs` + `nanos` from now (a zero span fires at once: 1 ns).
-pub(std) fn timerfd_arm(fd: usize, secs: u64, nanos: u32) fails i32 {
+pub(pkg) fn timerfd_arm(fd: usize, secs: u64, nanos: u32) fails i32 {
     var s = secs;
     if (s > 9223372036854775807) {
         s = 9223372036854775807;
@@ -2389,19 +2389,19 @@ fn posix_clock_nanos(clock_id: c_int): u64 {
 }
 
 /// Monotonic clock timestamp in nanoseconds (`CLOCK_MONOTONIC`).
-pub(std) fn monotonic_nanos(): u64 {
+pub(pkg) fn monotonic_nanos(): u64 {
     return posix_clock_nanos(monotonic_clock_id());
 }
 
 /// Process CPU time in nanoseconds (`CLOCK_PROCESS_CPUTIME_ID`).
-pub(std) fn process_cpu_nanos(): u64 {
+pub(pkg) fn process_cpu_nanos(): u64 {
     return posix_clock_nanos(process_cputime_clock_id());
 }
 
 extern C fn getpid(): c_int;
 
 /// This process's id (`getpid`; cannot fail).
-pub(std) fn process_id(): u32 {
+pub(pkg) fn process_id(): u32 {
     unsafe {
         return getpid() as u32; // ffi: a pid is positive
     }
@@ -2410,7 +2410,7 @@ pub(std) fn process_id(): u32 {
 extern C fn crux_rt_localtime(secs: i64, out: i32*): c_int;
 
 /// Current Unix wall-clock time (`CLOCK_REALTIME`) as `(secs, nanos)`.
-pub(std) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
+pub(pkg) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
     var ts: i64[2] = [0, 0];
     var status: c_int = -1;
     // SAFETY: `ts` is a live two-i64 timespec buffer; clock_id 0 is `CLOCK_REALTIME`.
@@ -2428,7 +2428,7 @@ pub(std) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
 
 /// Converts Unix seconds `secs` (with precomputed UTC fields unused here) into local calendar
 /// `[year, month, day, hour, minute, second]`. Returns `false` on error.
-pub(std) fn wall_local_calendar(
+pub(pkg) fn wall_local_calendar(
     secs: i64,
     utc_year: i32,
     utc_month: u8,
@@ -2470,7 +2470,7 @@ extern C fn crux_rt_waitpid(pid: c_int, nohang: c_int, raw_status: c_int*): c_in
 extern C fn kill(pid: c_int, sig: c_int): c_int;
 
 /// Result of spawning a child process.
-pub(std) struct SpawnedProcess impl Copy {
+pub(pkg) struct SpawnedProcess impl Copy {
     /// Process handle (unused on POSIX, where it is 0).
     pub handle: usize;
     /// Process id.
@@ -2525,7 +2525,7 @@ fn nul_terminated(bytes: Slice<u8>, out: &mut ArrayList<u8>): bool {
 }
 
 /// Spawns `program` with `args`, `cwd`, `env` modifications, and stdio descriptors.
-pub(std) fn spawn_process(
+pub(pkg) fn spawn_process(
     program: Slice<u8>,
     args: Slice<OsString>,
     cwd: Slice<u8>,
@@ -2669,7 +2669,7 @@ pub(std) fn spawn_process(
 }
 
 /// Waits for POSIX child `pid` and returns raw waitpid status.
-pub(std) fn process_wait(pid: u32): u32 fails i32 {
+pub(pkg) fn process_wait(pid: u32): u32 fails i32 {
     var status: c_int = 0;
     var r: c_int = 0;
     unsafe {
@@ -2682,7 +2682,7 @@ pub(std) fn process_wait(pid: u32): u32 fails i32 {
 }
 
 /// Nonblocking poll of POSIX child `pid`.
-pub(std) fn process_try_wait(pid: u32): u32? fails i32 {
+pub(pkg) fn process_try_wait(pid: u32): u32? fails i32 {
     var status: c_int = 0;
     var r: c_int = 0;
     unsafe {
@@ -2698,7 +2698,7 @@ pub(std) fn process_try_wait(pid: u32): u32? fails i32 {
 }
 
 /// Sends SIGKILL (`9`) to child `pid`.
-pub(std) fn process_kill(pid: u32) fails i32 {
+pub(pkg) fn process_kill(pid: u32) fails i32 {
     var r: c_int = 0;
     unsafe {
         r = kill(pid as c_int, 9); // ffi: range checked for C ABI / wire boundary
@@ -2716,7 +2716,7 @@ extern C fn crux_rt_poll2(fd0: c_int, fd1: c_int, rev0: i16*, rev1: i16*): c_int
 extern C fn crux_rt_pidfd_open(pid: c_int): c_int;
 
 /// Both ends of a freshly created pipe.
-pub(std) struct PipePair impl Copy {
+pub(pkg) struct PipePair impl Copy {
     /// Pipe end kept by the parent process.
     pub parent: usize;
     /// Pipe end handed to the child process.
@@ -2724,7 +2724,7 @@ pub(std) struct PipePair impl Copy {
 }
 
 /// Creates a close-on-exec POSIX pipe pair (`parent` and `child`).
-pub(std) fn create_pipe_pair(child_writes: bool, _seq: u64, _rand_bits: u64): PipePair fails i32 {
+pub(pkg) fn create_pipe_pair(child_writes: bool, _seq: u64, _rand_bits: u64): PipePair fails i32 {
     var fds: c_int[2] = [-1, -1];
     var r: c_int = 0;
     unsafe {
@@ -2740,7 +2740,7 @@ pub(std) fn create_pipe_pair(child_writes: bool, _seq: u64, _rand_bits: u64): Pi
 }
 
 /// Opens a pollable pidfd for `pid` when available (`ENOSYS` if unsupported).
-pub(std) fn process_wait_fd(pid: u32): usize fails i32 {
+pub(pkg) fn process_wait_fd(pid: u32): usize fails i32 {
     var r: c_int = 0;
     unsafe {
         r = crux_rt_pidfd_open(pid as c_int); // ffi: range checked for C ABI / wire boundary
@@ -2752,7 +2752,7 @@ pub(std) fn process_wait_fd(pid: u32): usize fails i32 {
 }
 
 /// Drains stdout & stderr POSIX pipe fds concurrently via `poll`.
-pub(std) fn drain_two_pipes(
+pub(pkg) fn drain_two_pipes(
     out_h: usize,
     err_h: usize,
     out_buf: &mut ArrayList<u8>,
@@ -2820,7 +2820,7 @@ extern C fn crux_rt_inotify_add_watch(fd: c_int, path: const u8*): c_int;
 extern C fn crux_rt_inotify_read(fd: c_int, buf: u8*, cap: c_size): c_int;
 
 /// Opens an inotify fd (`IN_NONBLOCK | IN_CLOEXEC`).
-pub(std) fn inotify_open(): usize fails i32 {
+pub(pkg) fn inotify_open(): usize fails i32 {
     var r: c_int = 0;
     unsafe {
         r = crux_rt_inotify_init();
@@ -2832,7 +2832,7 @@ pub(std) fn inotify_open(): usize fails i32 {
 }
 
 /// Adds an inotify watch on NUL-terminated `path`, returning watch descriptor `wd`.
-pub(std) fn inotify_add(fd: usize, path: Slice<u8>): i32 fails i32 {
+pub(pkg) fn inotify_add(fd: usize, path: Slice<u8>): i32 fails i32 {
     var pz = ArrayList<u8>.new();
     if (!nul_terminated(path, &mut pz)) {
         return err(NO_MEMORY);
@@ -2848,7 +2848,7 @@ pub(std) fn inotify_add(fd: usize, path: Slice<u8>): i32 fails i32 {
 }
 
 /// Nonblocking inotify read into `buf`.
-pub(std) fn inotify_read(fd: usize, buf: SliceMut<u8>): usize fails i32 {
+pub(pkg) fn inotify_read(fd: usize, buf: SliceMut<u8>): usize fails i32 {
     var r: c_int = 0;
     unsafe {
         r = crux_rt_inotify_read(fd as c_int, buf.as_mut_ptr(), buf.len()); // ffi: range checked for C ABI / wire boundary
@@ -2864,7 +2864,7 @@ fn posix_le32(b: Slice<u8>, off: usize): u32 {
 }
 
 /// Bounds-checked parser for Linux `struct inotify_event` records.
-pub(std) fn decode_inotify_bytes(
+pub(pkg) fn decode_inotify_bytes(
     bytes: Slice<u8>,
     out_wds: &mut ArrayList<i32>,
     out_masks: &mut ArrayList<u32>,
@@ -3093,7 +3093,7 @@ fn sock_enametoolong(): i32 {
 }
 
 /// Maximum filesystem path length in bytes for `sockaddr_un.sun_path` (excluding trailing NUL).
-pub(std) fn unix_max_path_len(): usize {
+pub(pkg) fn unix_max_path_len(): usize {
     @target::os("macos") {
         return 103;
     }
@@ -3199,7 +3199,7 @@ fn configure_unix_fd(fd: c_int) {
 }
 
 /// Sets or clears `O_NONBLOCK` on a socket fd.
-pub(std) fn unix_set_nonblocking(fd: i32, nonblocking: bool) fails i32 {
+pub(pkg) fn unix_set_nonblocking(fd: i32, nonblocking: bool) fails i32 {
     unsafe {
         let cur = fcntl(fd, SOCK_F_GETFL, 0 as c_int);
         if (cur < 0) {
@@ -3218,7 +3218,7 @@ pub(std) fn unix_set_nonblocking(fd: i32, nonblocking: bool) fails i32 {
 }
 
 /// Sets `SO_RCVTIMEO` or `SO_SNDTIMEO` (`secs == 0 && nanos == 0` clears when `has_timeout == false`).
-pub(std) fn unix_set_timeout(
+pub(pkg) fn unix_set_timeout(
     fd: i32,
     is_recv: bool,
     has_timeout: bool,
@@ -3281,7 +3281,7 @@ fn accept_raw_unix(fd: c_int, addr: u8*?, addrlen: u32*?): c_int {
 }
 
 /// Creates, binds, and listens on an `AF_UNIX` `SOCK_STREAM` socket at `path`.
-pub(std) fn unix_bind_listen(path: Slice<u8>, backlog: i32, nonblocking: bool): i32 fails i32 {
+pub(pkg) fn unix_bind_listen(path: Slice<u8>, backlog: i32, nonblocking: bool): i32 fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     let salen = try fill_sockaddr_un(path, &mut sa);
     var fd: c_int = -1;
@@ -3319,7 +3319,7 @@ pub(std) fn unix_bind_listen(path: Slice<u8>, backlog: i32, nonblocking: bool): 
 }
 
 /// Accepts an incoming `AF_UNIX` connection on `fd` and writes peer path (if any) to `peer_out`.
-pub(std) fn unix_accept(fd: i32, nonblocking: bool, peer_out: &mut ArrayList<u8>): i32 fails i32 {
+pub(pkg) fn unix_accept(fd: i32, nonblocking: bool, peer_out: &mut ArrayList<u8>): i32 fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     var addr_len: u32 = 110;
     var client: c_int = -1;
@@ -3352,7 +3352,7 @@ pub(std) fn unix_accept(fd: i32, nonblocking: bool, peer_out: &mut ArrayList<u8>
 }
 
 /// Connects an `AF_UNIX` `SOCK_STREAM` socket to `path` (blocking).
-pub(std) fn unix_connect(path: Slice<u8>): i32 fails i32 {
+pub(pkg) fn unix_connect(path: Slice<u8>): i32 fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     let salen = try fill_sockaddr_un(path, &mut sa);
     var fd: c_int = -1;
@@ -3399,7 +3399,7 @@ const SOCK_DGRAM_LINUX: c_int = 2;
 /// close-on-exec socket: a filesystem path, or with `abstract_name` a Linux abstract-namespace
 /// name (`path` without the leading NUL). Fails with the errno.
 @target::os("linux")
-pub(std) fn unix_dgram_send_to(path: Slice<u8>, abstract_name: bool, bytes: Slice<u8>) fails i32 {
+pub(pkg) fn unix_dgram_send_to(path: Slice<u8>, abstract_name: bool, bytes: Slice<u8>) fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     var salen: u32 = 0;
     if (abstract_name) {
@@ -3461,7 +3461,7 @@ pub(std) fn unix_dgram_send_to(path: Slice<u8>, abstract_name: bool, bytes: Slic
 }
 
 /// What one non-blocking `AF_UNIX` connect step left to do (`unix_connect_step`).
-pub(std) enum UnixConnectStep impl Copy {
+pub(pkg) enum UnixConnectStep impl Copy {
     /// Connected (also `EISCONN`: an earlier step finished it).
     connected,
     /// `EINTR`, or `EAGAIN` (Linux: the listener backlog is full): call the step again shortly.
@@ -3471,7 +3471,7 @@ pub(std) enum UnixConnectStep impl Copy {
 }
 
 /// Opens a non-blocking `AF_UNIX` `SOCK_STREAM` socket (close-on-exec) for `unix_connect_step`.
-pub(std) fn unix_socket_nonblocking(): i32 fails i32 {
+pub(pkg) fn unix_socket_nonblocking(): i32 fails i32 {
     var fd: c_int = -1;
     unsafe {
         fd = socket(AF_UNIX, SOCK_STREAM | sock_type_cloexec(), 0);
@@ -3496,7 +3496,7 @@ pub(std) fn unix_socket_nonblocking(): i32 fails i32 {
 /// (closes it on error).
 ///
 /// @fails Returns the errno of a failed connect or an invalid path.
-pub(std) fn unix_connect_step(fd: i32, path: Slice<u8>): UnixConnectStep fails i32 {
+pub(pkg) fn unix_connect_step(fd: i32, path: Slice<u8>): UnixConnectStep fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     let salen = try fill_sockaddr_un(path, &mut sa);
     var rc: c_int = 0;
@@ -3523,7 +3523,7 @@ pub(std) fn unix_connect_step(fd: i32, path: Slice<u8>): UnixConnectStep fails i
 /// in progress (wait again).
 ///
 /// @fails Returns the connect's `SO_ERROR`.
-pub(std) fn unix_connect_result(fd: i32): bool fails i32 {
+pub(pkg) fn unix_connect_result(fd: i32): bool fails i32 {
     var so_err: i32 = 0;
     var slen: u32 = 4;
     unsafe {
@@ -3541,7 +3541,7 @@ pub(std) fn unix_connect_result(fd: i32): bool fails i32 {
 }
 
 /// Receives up to `buf.len()` bytes from an `AF_UNIX` socket fd (retrying `EINTR`).
-pub(std) fn unix_recv(fd: i32, buf: SliceMut<u8>): usize fails i32 {
+pub(pkg) fn unix_recv(fd: i32, buf: SliceMut<u8>): usize fails i32 {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -3565,7 +3565,7 @@ pub(std) fn unix_recv(fd: i32, buf: SliceMut<u8>): usize fails i32 {
 }
 
 /// Sends up to `bytes.len()` bytes on an `AF_UNIX` socket fd with `MSG_NOSIGNAL` (retrying `EINTR`).
-pub(std) fn unix_send(fd: i32, bytes: Slice<u8>): usize fails i32 {
+pub(pkg) fn unix_send(fd: i32, bytes: Slice<u8>): usize fails i32 {
     if (bytes.len() == 0) {
         return ok(0);
     }
@@ -3589,7 +3589,7 @@ pub(std) fn unix_send(fd: i32, bytes: Slice<u8>): usize fails i32 {
 }
 
 /// Calls `shutdown(fd, how)` on an `AF_UNIX` socket.
-pub(std) fn unix_shutdown(fd: i32, how: i32) fails i32 {
+pub(pkg) fn unix_shutdown(fd: i32, how: i32) fails i32 {
     unsafe {
         if (shutdown(fd, how) != 0) {
             return err(errno());
@@ -3599,7 +3599,7 @@ pub(std) fn unix_shutdown(fd: i32, how: i32) fails i32 {
 }
 
 /// Queries `getsockname` on an `AF_UNIX` socket into `out`.
-pub(std) fn unix_local_addr(fd: i32, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn unix_local_addr(fd: i32, out: &mut ArrayList<u8>) fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     var len: u32 = 110;
     unsafe {
@@ -3612,7 +3612,7 @@ pub(std) fn unix_local_addr(fd: i32, out: &mut ArrayList<u8>) fails i32 {
 }
 
 /// Queries `getpeername` on an `AF_UNIX` socket into `out`.
-pub(std) fn unix_peer_addr(fd: i32, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn unix_peer_addr(fd: i32, out: &mut ArrayList<u8>) fails i32 {
     var sa = PosixSockAddrUn { data: [0; 110] };
     var len: u32 = 110;
     unsafe {

@@ -47,7 +47,7 @@ SCENARIOS = {
         "probe_seq.cx": "",
     },
     "s20_cancellation": {"probe_enum_eq.cx": "E0412 E0102"},  # L-DX.3
-    "s21_ecs_update": {"fail_spawn_keyword.cx": "E0003 E0003 E0003"},
+    "s21_ecs_update": {"fail_spawn_keyword.cx": ""},  # L7.12: spawn is unreserved.
     "s22_event_dispatch": {"fail_first_try.cx": "E0110"},  # L3.7: remaining HashMap import
     "s23_asset_loading": {},
     "s24_gpu_resources": {"fail_leak_buf.cx": "E0208", "fail_leak_mesh.cx": "E0208"},

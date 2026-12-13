@@ -110,7 +110,7 @@ pub async fn AsyncTlsStream.connect(
 /// Wraps `stream` in client TLS for `std::sql` async drivers, optionally verifying `server_name`.
 ///
 /// @fails Returns `tls::TlsError` if `server_name` is invalid, verification fails, or handshake fails.
-pub(std) async fn AsyncTlsStream.connect_sql(
+pub(pkg) async fn AsyncTlsStream.connect_sql(
     ctx: &tls::ClientContext,
     server_name: StringView,
     verify_hostname: bool,

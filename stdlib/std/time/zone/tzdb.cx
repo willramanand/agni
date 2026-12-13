@@ -32,7 +32,7 @@ import std::time::zone::tzif::ZonedError;
 pub const MAX_ZONE_ID_LEN: usize = 255;
 
 /// Internal loaded time zone record constructed by `tzdb` loaders.
-pub(std) struct LoadedZone {
+pub(pkg) struct LoadedZone {
     /// Canonical or assigned zone identifier.
     pub id_str: String;
     /// Fixed UTC offset in seconds if fixed zone, else `null`.
@@ -68,7 +68,7 @@ fn compare_bytes(a: Slice<u8>, b: Slice<u8>): ops::Ordering {
 ///
 /// Permits non-empty relative slash-separated segments of `[A-Za-z0-9_+\-]` (rejecting leading
 /// or trailing `/`, `//`, `.`, `..`, `\`, `:`, and NUL bytes).
-pub(std) fn validate_zone_id(id: StringView): bool {
+pub(pkg) fn validate_zone_id(id: StringView): bool {
     let bytes = id.bytes();
     let len = bytes.len();
     if (len == 0 || len > MAX_ZONE_ID_LEN) {
@@ -142,7 +142,7 @@ fn embedded_zone_payload(zidx: usize): Slice<u8> {
 }
 
 /// Returns the IANA zone name at embedded snapshot index `zidx`.
-pub(std) fn embedded_zone_name(zidx: usize): StringView {
+pub(pkg) fn embedded_zone_name(zidx: usize): StringView {
     let zindex = data::zone_index();
     let rec = zidx * 12;
     let off = read_le_u32(zindex, rec) as usize;
@@ -155,7 +155,7 @@ pub(std) fn embedded_zone_name(zidx: usize): StringView {
 }
 
 /// Returns total embedded IANA zone count.
-pub(std) fn embedded_zone_count(): usize {
+pub(pkg) fn embedded_zone_count(): usize {
     return data::ZONE_COUNT;
 }
 
@@ -202,7 +202,7 @@ fn lookup_windows_iana_id(win_key: Slice<u8>): StringView? {
 }
 
 /// Reads up to `MAX_TZIF_BYTES` from `file`, rejecting directories/non-files and oversized files.
-pub(std) fn read_bounded_tzif_file(file: &mut fs::File): ArrayList<u8> fails ZonedError {
+pub(pkg) fn read_bounded_tzif_file(file: &mut fs::File): ArrayList<u8> fails ZonedError {
     let meta = match file.metadata() {
         ok(m) => m,
         err(_) => {
@@ -337,7 +337,7 @@ fn load_confined_from_dir(root_dir: StringView, id: StringView): LoadedZone? fai
 }
 
 /// Loads `id` strictly from `TZDIR` or `/usr/share/zoneinfo` with symlink confinement.
-pub(std) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
+pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
     if (!validate_zone_id(id)) {
         return err(.unknown_zone);
     }
@@ -360,7 +360,7 @@ pub(std) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
 }
 
 /// Loads `id` via `TZDIR` (if set), embedded compact IANA snapshot, or `/usr/share/zoneinfo`.
-pub(std) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
+pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
     if (id == "UTC" || id == "Z") {
         return ok(LoadedZone { id_str: String.from("UTC"), fixed_offset: 0, tzif: null });
     }
@@ -390,7 +390,7 @@ pub(std) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
 
 /// Queries OS local time zone (`GetDynamicTimeZoneInformation` on Windows).
 @target::os("windows")
-pub(std) fn load_local_zone(): LoadedZone {
+pub(pkg) fn load_local_zone(): LoadedZone {
     var key_buf = ArrayList<u8>.new();
     if let info = sys::dynamic_timezone_info(&mut key_buf) {
         if (!info.dynamic_dst_disabled && key_buf.len() > 0) {
@@ -488,7 +488,7 @@ fn extract_zoneinfo_suffix(path_bytes: Slice<u8>): StringView? {
 
 /// Queries OS local time zone (`TZ` env var or `/etc/localtime` on POSIX).
 @target::family("posix")
-pub(std) fn load_local_zone(): LoadedZone {
+pub(pkg) fn load_local_zone(): LoadedZone {
     match env::var_str("TZ") {
         ok(maybe_tz) => {
             if let raw_tz = move maybe_tz {

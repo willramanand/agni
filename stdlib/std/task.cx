@@ -163,7 +163,7 @@ pub const SOCKET_WRITABLE: u32 = 2;
 
 /// Std-internal: whether this poll runs under a reactor executor (`register*` then return a
 /// registration rather than null). A leaf that would otherwise block in place (a timer) checks it.
-pub(std) fn Context.has_reactor(self: &Context): bool {
+pub(pkg) fn Context.has_reactor(self: &Context): bool {
     return self.hook != null;
 }
 
@@ -207,7 +207,7 @@ pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fa
 }
 
 /// A cancellation hook may need to interrupt the reactor as well as schedule the task.
-pub(std) fn Context.reactor_waker(self: &mut Context): Waker? {
+pub(pkg) fn Context.reactor_waker(self: &mut Context): Waker? {
     if let reactor = &mut self.hook {
         let waker = reactor.waker();
         return move waker;

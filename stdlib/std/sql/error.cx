@@ -379,7 +379,7 @@ pub fn odbc_cause(sqlstate: StringView, native: i32): SqlCause {
 /// A `server_error` a native driver read from the server: `sqlstate` (5 ASCII chars, or empty
 /// when the protocol has none, e.g. TDS) and the server's own number `code`. The cause comes from
 /// the SQLSTATE, else from `native_cause(dialect, code)`.
-pub(std) fn SqlError.server(
+pub(pkg) fn SqlError.server(
     dialect: Dialect,
     sqlstate: StringView,
     code: i32,

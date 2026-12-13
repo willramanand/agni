@@ -100,7 +100,7 @@ import std::time::Duration;
 import std::time::Instant;
 
 /// Type tag returned by `WireDriver.driver_tag()` for `MySqlConn`.
-pub(std) const MYSQL_DRIVER_TAG: u32 = 2;
+pub(pkg) const MYSQL_DRIVER_TAG: u32 = 2;
 
 const DEFAULT_STMT_CACHE_CAPACITY: usize = 64;
 const KILL_TIMEOUT_SECS: u64 = 5;
@@ -244,7 +244,7 @@ pub fn MySqlConfig.default(): MySqlConfig {
 
 /// Attaches a boxed wire compression codec to `self` (used by `std::sql::mysql::compress` so
 /// callers that never import `compress` pull zero zlib/zstd code or notices).
-pub(std) fn MySqlConfig.set_compress_codec(
+pub(pkg) fn MySqlConfig.set_compress_codec(
     self: &mut Self,
     mode: MySqlCompressMode,
     zstd_level: u8,
@@ -653,7 +653,7 @@ fn TlsWireStream.has_buffered_input(self: &Self): bool {
 }
 
 /// Connector for `Pool.connect("mysql://...")` (`WireConnect` impl).
-pub(std) struct MySqlConnector impl WireConnect {
+pub(pkg) struct MySqlConnector impl WireConnect {
     cfg: MySqlConfig;
     codec: Mutex<CompressCodecBox?>;
 }
@@ -665,7 +665,7 @@ pub(std) struct MySqlConnector impl WireConnect {
 MySqlConnector impl unsafe Share;
 
 /// Takes ownership of the configuration used for new MySQL connections.
-pub(std) fn MySqlConnector.of(cfg: MySqlConfig): MySqlConnector {
+pub(pkg) fn MySqlConnector.of(cfg: MySqlConfig): MySqlConnector {
     var base = move cfg;
     var codec: CompressCodecBox? = null;
     if let cc = move base.compress_codec {
@@ -690,7 +690,7 @@ pub fn MySqlConnector.connect(self: &Self): WireConn fails SqlError {
 }
 
 /// Creates a `WireConnector` from a `mysql://` URL (`wire::connector_for_url`).
-pub(std) fn connector_from_url(url_str: StringView): WireConnector fails SqlError {
+pub(pkg) fn connector_from_url(url_str: StringView): WireConnector fails SqlError {
     let cfg = try MySqlConfig.from_url(url_str);
     return ok(WireConnector.new(MySqlConnector.of(move cfg)));
 }
@@ -1288,7 +1288,7 @@ pub fn MySqlConn.connect(cfg: &MySqlConfig): MySqlConn fails SqlError {
 
 /// Connects and authenticates over an already-open `Transport` (used by `connect` and
 /// scripted-server wire tests where `raw_socket == null`).
-pub(std) fn MySqlConn.connect_over_transport(
+pub(pkg) fn MySqlConn.connect_over_transport(
     transport_in: Transport,
     raw_socket: usize?,
     cfg: &MySqlConfig,

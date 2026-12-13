@@ -373,7 +373,7 @@ fn parse_offset_at(c: &mut Cursor): i32? fails SqlError {
 }
 
 /// A parsed timestamp plus its UTC offset in seconds (`has_offset` false: zoneless text).
-pub(std) struct ZonedStamp impl Copy {
+pub(pkg) struct ZonedStamp impl Copy {
     /// Date and time as written before applying any offset.
     pub stamp: Timestamp;
     /// Whether the input specified a time zone offset.
@@ -421,7 +421,7 @@ pub fn Timestamp.parse(text: StringView): Timestamp fails SqlError {
 
 /// Parses a timestamp with an optional UTC offset.
 /// @fails SqlError `type_mismatch` for other text.
-pub(std) fn parse_zoned(text: StringView): ZonedStamp fails SqlError {
+pub(pkg) fn parse_zoned(text: StringView): ZonedStamp fails SqlError {
     return parse_stamp(text);
 }
 

@@ -29,7 +29,7 @@ pub struct ExitStatus impl Copy, Plain {
 }
 
 /// Builds an `ExitStatus` from raw OS status (`GetExitCodeProcess` on Windows, waitpid status on POSIX).
-pub(std) fn exit_status_from_raw(raw: u32): ExitStatus {
+pub(pkg) fn exit_status_from_raw(raw: u32): ExitStatus {
     return ExitStatus { raw: raw };
 }
 
@@ -96,7 +96,7 @@ pub struct Child {
 
 /// Wraps a freshly spawned process and its parent-side pipe handles in a `Child`.
 @target::os("windows")
-pub(std) fn child_from_spawned(
+pub(pkg) fn child_from_spawned(
     spawned: sys::SpawnedProcess,
     has_in: bool,
     in_h: usize,
@@ -124,7 +124,7 @@ pub(std) fn child_from_spawned(
 
 /// Wraps a freshly spawned process and its parent-side pipe fds in a `Child`.
 @target::family("posix")
-pub(std) fn child_from_spawned(
+pub(pkg) fn child_from_spawned(
     spawned: sys::SpawnedProcess,
     has_in: bool,
     in_h: usize,
@@ -190,7 +190,7 @@ pub fn Child.take_stderr(self: &mut Self): ChildStderr? {
 }
 
 /// Drains both `stdout` and `stderr` pipes concurrently until EOF and closes both handles.
-pub(std) fn Child.drain_pipes(
+pub(pkg) fn Child.drain_pipes(
     self: &mut Self,
     out_buf: &mut ArrayList<u8>,
     err_buf: &mut ArrayList<u8>

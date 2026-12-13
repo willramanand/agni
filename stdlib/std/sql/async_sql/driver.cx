@@ -34,7 +34,7 @@ import std::task;
 import std::time::Duration;
 
 /// An asynchronous byte stream underlying `AsyncTransport.stream` (e.g. `AsyncTlsStream`).
-pub(std) interface AsyncStream {
+pub(pkg) interface AsyncStream {
     fn poll_read(self: &mut Self, cx: &mut task::Context, buf: SliceMut<u8>): task::Poll<AsyncIoResult<usize>>;
     fn poll_write(self: &mut Self, cx: &mut task::Context, bytes: Slice<u8>): task::Poll<AsyncIoResult<usize>>;
     fn poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>;
@@ -53,7 +53,7 @@ type DynAsyncStreamMut = &mut AsyncStream;
 /// Owned type-erased `AsyncStream` (`box_value<S>` + vtable + `release_boxed<S>`).
 ///
 /// SAFETY (`Transfer`): `new` requires `S: Transfer`, and `AsyncStreamBox` owns the block alone.
-pub(std) struct AsyncStreamBox {
+pub(pkg) struct AsyncStreamBox {
     data: u8*;
     table: usize*;
     release: ReleaseFn;
@@ -63,7 +63,7 @@ pub(std) struct AsyncStreamBox {
 AsyncStreamBox impl unsafe Transfer;
 
 /// Takes ownership of the stream and erases its concrete type.
-pub(std) fn AsyncStreamBox.new<S: AsyncStream + Transfer>(stream: S): AsyncStreamBox {
+pub(pkg) fn AsyncStreamBox.new<S: AsyncStream + Transfer>(stream: S): AsyncStreamBox {
     let raw = box_value<S>(move stream);
     unsafe {
         let typed = memory::transmute<BoxPtr<S>>(raw);
@@ -75,7 +75,7 @@ pub(std) fn AsyncStreamBox.new<S: AsyncStream + Transfer>(stream: S): AsyncStrea
 }
 
 /// Borrows the boxed stream exclusively for I/O.
-pub(std) fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream from self {
+pub(pkg) fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream from self {
     unsafe {
         return memory::transmute<DynAsyncStreamMut>(
             RawParts { data: self.data, table: self.table }
@@ -84,7 +84,7 @@ pub(std) fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream from self {
 }
 
 /// Borrows the stream through its shared interface.
-pub(std) fn AsyncStreamBox.get_ref(self: &Self): &AsyncStream from self {
+pub(pkg) fn AsyncStreamBox.get_ref(self: &Self): &AsyncStream from self {
     unsafe {
         return memory::transmute<DynAsyncStream>(
             RawParts { data: self.data, table: self.table }
@@ -99,18 +99,18 @@ drop fn AsyncStreamBox(self: &mut AsyncStreamBox) {
 
 /// Non-blocking byte transport for async SQL drivers: plain `AsyncTcpStream` or an erased
 /// `AsyncStreamBox` (e.g. `AsyncTlsStream<AsyncTcpStream>`).
-pub(std) enum AsyncTransport {
+pub(pkg) enum AsyncTransport {
     tcp { pub s: AsyncTcpStream },
     stream { pub b: AsyncStreamBox },
 }
 
 /// Wraps `stream` as `AsyncTransport.stream`.
-pub(std) fn AsyncTransport.of_stream<S: AsyncStream + Transfer>(stream: S): AsyncTransport {
+pub(pkg) fn AsyncTransport.of_stream<S: AsyncStream + Transfer>(stream: S): AsyncTransport {
     return AsyncTransport.stream { b: AsyncStreamBox.new(move stream) };
 }
 
 /// Polls a non-blocking read into `buf`.
-pub(std) fn AsyncTransport.poll_read(
+pub(pkg) fn AsyncTransport.poll_read(
     self: &mut Self,
     cx: &mut task::Context,
     buf: SliceMut<u8>
@@ -126,7 +126,7 @@ pub(std) fn AsyncTransport.poll_read(
 }
 
 /// Polls a non-blocking write of a prefix of `bytes`.
-pub(std) fn AsyncTransport.poll_write(
+pub(pkg) fn AsyncTransport.poll_write(
     self: &mut Self,
     cx: &mut task::Context,
     bytes: Slice<u8>
@@ -142,7 +142,7 @@ pub(std) fn AsyncTransport.poll_write(
 }
 
 /// Polls flushing buffered outgoing bytes.
-pub(std) fn AsyncTransport.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+pub(pkg) fn AsyncTransport.poll_flush(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
     match self {
         .tcp { s } => {
             return s.poll_flush(cx);
@@ -154,7 +154,7 @@ pub(std) fn AsyncTransport.poll_flush(self: &mut Self, cx: &mut task::Context): 
 }
 
 /// Polls shutting down the write half cleanly.
-pub(std) fn AsyncTransport.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
+pub(pkg) fn AsyncTransport.poll_shutdown(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
     match self {
         .tcp { s } => {
             return s.poll_shutdown(cx);
@@ -166,7 +166,7 @@ pub(std) fn AsyncTransport.poll_shutdown(self: &mut Self, cx: &mut task::Context
 }
 
 /// Clears any pending reactor watches on cancellation.
-pub(std) fn AsyncTransport.clear_watches(self: &mut Self) {
+pub(pkg) fn AsyncTransport.clear_watches(self: &mut Self) {
     match self {
         .tcp { s } => {
             s.clear_read_watch();
@@ -181,7 +181,7 @@ pub(std) fn AsyncTransport.clear_watches(self: &mut Self) {
 }
 
 /// Extracts the underlying plain `AsyncTcpStream` from an `AsyncTransport` (returns `null` if wrapped).
-pub(std) fn async_transport_into_tcp(tr: AsyncTransport): AsyncTcpStream? {
+pub(pkg) fn async_transport_into_tcp(tr: AsyncTransport): AsyncTcpStream? {
     return match move tr {
         .tcp { s } => move s,
         .stream { b: _ } => null,
@@ -189,7 +189,7 @@ pub(std) fn async_transport_into_tcp(tr: AsyncTransport): AsyncTcpStream? {
 }
 
 /// True when the transport holds decrypted/buffered input readable without socket polling.
-pub(std) fn AsyncTransport.has_buffered_input(self: &Self): bool {
+pub(pkg) fn AsyncTransport.has_buffered_input(self: &Self): bool {
     match self {
         .tcp { s: _ } => {
             return false;
@@ -297,7 +297,7 @@ fn make_tr_flush_op(tr: &mut AsyncTransport): TransportFlushOp from tr {
 }
 
 /// Reads asynchronously into `buf` (`0` = EOF).
-pub(std) async fn AsyncTransport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+pub(pkg) async fn AsyncTransport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
     match await make_tr_read_op(move self, move buf) {
         .ok { value } => {
             return ok(value);
@@ -309,7 +309,7 @@ pub(std) async fn AsyncTransport.read(self: &mut Self, buf: SliceMut<u8>): usize
 }
 
 /// Writes all of `bytes` and flushes asynchronously.
-pub(std) async fn AsyncTransport.write_all(self: &mut Self, bytes: Slice<u8>) fails io::Error {
+pub(pkg) async fn AsyncTransport.write_all(self: &mut Self, bytes: Slice<u8>) fails io::Error {
     var done: usize = 0;
     while (done < bytes.len()) {
         let rem = bytes.len() - done;
@@ -335,13 +335,13 @@ pub(std) async fn AsyncTransport.write_all(self: &mut Self, bytes: Slice<u8>) fa
 }
 
 /// Cross-thread async cancel wake target registered with `QueryControl.begin_wire_call`.
-pub(std) struct AsyncWakeSlot {
+pub(pkg) struct AsyncWakeSlot {
     waker: Mutex<task::Waker?>;
     cancelled: Atomic<bool>;
 }
 
 /// Creates a new `AsyncWakeSlot`.
-pub(std) fn AsyncWakeSlot.new(): AtomicShared<AsyncWakeSlot> {
+pub(pkg) fn AsyncWakeSlot.new(): AtomicShared<AsyncWakeSlot> {
     return AtomicShared<AsyncWakeSlot>.new(
         AsyncWakeSlot {
             waker: Mutex<task::Waker?>.new(null),
@@ -351,7 +351,7 @@ pub(std) fn AsyncWakeSlot.new(): AtomicShared<AsyncWakeSlot> {
 }
 
 /// Updates the stored waker for the currently polling async call.
-pub(std) fn AsyncWakeSlot.arm(self: &Self, w: &task::Waker) {
+pub(pkg) fn AsyncWakeSlot.arm(self: &Self, w: &task::Waker) {
     var g = self.waker.lock();
     if let cur = g.get() {
         if (cur.will_wake(w)) {
@@ -362,19 +362,19 @@ pub(std) fn AsyncWakeSlot.arm(self: &Self, w: &task::Waker) {
 }
 
 /// Clears the stored waker and resets the cancelled flag when a call ends.
-pub(std) fn AsyncWakeSlot.disarm(self: &Self) {
+pub(pkg) fn AsyncWakeSlot.disarm(self: &Self) {
     self.cancelled.store(false);
     var g = self.waker.lock();
     *g.get_mut() = null;
 }
 
 /// Returns true if `async_wire_wake` fired for the active call.
-pub(std) fn AsyncWakeSlot.was_cancelled(self: &Self): bool {
+pub(pkg) fn AsyncWakeSlot.was_cancelled(self: &Self): bool {
     return self.cancelled.load();
 }
 
 /// Marks the slot cancelled and wakes the registered `Waker`, if any.
-pub(std) fn AsyncWakeSlot.trigger(self: &Self) {
+pub(pkg) fn AsyncWakeSlot.trigger(self: &Self) {
     self.cancelled.store(true);
     var woken: task::Waker? = null;
     {
@@ -391,7 +391,7 @@ pub(std) fn AsyncWakeSlot.trigger(self: &Self) {
 type WakeSlotPtr = AsyncWakeSlot*;
 
 /// `WireWakeFn` passed to `QueryControl.begin_wire_call` by async drivers.
-pub(std) fn async_wire_wake(addr: usize) {
+pub(pkg) fn async_wire_wake(addr: usize) {
     if (addr == 0) {
         return;
     }
@@ -402,7 +402,7 @@ pub(std) fn async_wire_wake(addr: usize) {
 }
 
 /// Asynchronous native protocol driver interface (erased behind `AsyncWireConn`).
-pub(std) interface AsyncDriver {
+pub(pkg) interface AsyncDriver {
     fn driver_tag(self: &Self): u32;
     fn dialect(self: &Self): Dialect;
     fn is_tls(self: &Self): bool;
@@ -447,7 +447,7 @@ type DynAsyncDriverMut = &mut AsyncDriver;
 /// Owned type-erased `AsyncDriver`.
 ///
 /// SAFETY (`Transfer`): `new` takes `D: Transfer`, and nothing else reaches the boxed block.
-pub(std) struct AsyncWireConn {
+pub(pkg) struct AsyncWireConn {
     data: u8*;
     table: usize*;
     release: ReleaseFn;
@@ -457,7 +457,7 @@ pub(std) struct AsyncWireConn {
 AsyncWireConn impl unsafe Transfer;
 
 /// Takes ownership of a concrete driver behind the asynchronous driver interface.
-pub(std) fn AsyncWireConn.new<D: AsyncDriver + Transfer>(driver: D): AsyncWireConn {
+pub(pkg) fn AsyncWireConn.new<D: AsyncDriver + Transfer>(driver: D): AsyncWireConn {
     let raw = box_value<D>(move driver);
     unsafe {
         let typed = memory::transmute<BoxPtr<D>>(raw);
@@ -469,7 +469,7 @@ pub(std) fn AsyncWireConn.new<D: AsyncDriver + Transfer>(driver: D): AsyncWireCo
 }
 
 /// Borrows the driver exclusively to start or poll an operation.
-pub(std) fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver from self {
+pub(pkg) fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver from self {
     unsafe {
         return memory::transmute<DynAsyncDriverMut>(
             RawParts { data: self.data, table: self.table }
@@ -478,7 +478,7 @@ pub(std) fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver from self {
 }
 
 /// Borrows the driver to inspect connection state.
-pub(std) fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver from self {
+pub(pkg) fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver from self {
     unsafe {
         return memory::transmute<DynAsyncDriver>(
             RawParts { data: self.data, table: self.table }
@@ -487,7 +487,7 @@ pub(std) fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver from self {
 }
 
 /// Returns the boxed driver address only when its driver tag matches `tag`.
-pub(std) fn AsyncWireConn.as_driver_ptr(self: &mut Self, tag: u32): u8*? {
+pub(pkg) fn AsyncWireConn.as_driver_ptr(self: &mut Self, tag: u32): u8*? {
     if (self.driver_ref().driver_tag() == tag) {
         return self.data;
     }
@@ -510,7 +510,7 @@ fn poll_boxed_unit_op<O: task::Operation>(raw: u8*, cx: &mut task::Context): boo
 }
 
 /// Owned type-erased unit `task::Operation` (used for out-of-band async `KILL QUERY` etc.).
-pub(std) struct AsyncUnitBox {
+pub(pkg) struct AsyncUnitBox {
     data: u8*;
     poll_fn: fn(u8*, &mut task::Context): bool;
     release: ReleaseFn;
@@ -520,7 +520,7 @@ pub(std) struct AsyncUnitBox {
 AsyncUnitBox impl unsafe Transfer;
 
 /// Boxes an operation whose caller only needs to observe completion.
-pub(std) fn AsyncUnitBox.new<O: task::Operation + Transfer>(op: O): AsyncUnitBox {
+pub(pkg) fn AsyncUnitBox.new<O: task::Operation + Transfer>(op: O): AsyncUnitBox {
     let raw = box_value<O>(move op);
     let pf: fn(u8*, &mut task::Context): bool = poll_boxed_unit_op<O>;
     let rel: ReleaseFn = release_boxed<O>;
@@ -528,7 +528,7 @@ pub(std) fn AsyncUnitBox.new<O: task::Operation + Transfer>(op: O): AsyncUnitBox
 }
 
 /// Polls the operation once and returns whether it completed.
-pub(std) fn AsyncUnitBox.poll_done(self: &mut Self, cx: &mut task::Context): bool {
+pub(pkg) fn AsyncUnitBox.poll_done(self: &mut Self, cx: &mut task::Context): bool {
     let f = self.poll_fn;
     return f(self.data, cx);
 }
@@ -543,7 +543,7 @@ drop fn AsyncUnitBox(self: &mut AsyncUnitBox) {
 // ---------------------------------------------------------------------------------------------
 
 /// Paired transport + receive buffer moved across async startup awaits without borrows.
-pub(std) struct AsyncIoPair {
+pub(pkg) struct AsyncIoPair {
     /// Transport used for the next asynchronous read or write.
     pub tr: AsyncTransport;
     /// Buffer retaining unconsumed protocol bytes.
@@ -551,7 +551,7 @@ pub(std) struct AsyncIoPair {
 }
 
 /// Reply from `AsyncIoRecvOp`, keeping the `AsyncIoPair` whole to avoid partial moves.
-pub(std) struct AsyncIoRecvReply {
+pub(pkg) struct AsyncIoRecvReply {
     /// Transport and receive buffer returned to the caller after the read.
     pub io: AsyncIoPair;
     /// Number of bytes read or the I/O error.
@@ -559,12 +559,12 @@ pub(std) struct AsyncIoRecvReply {
 }
 
 /// Unwraps `io` out of `AsyncIoRecvReply` cleanly outside `async fn`.
-pub(std) fn async_io_recv_into_io(reply: AsyncIoRecvReply): AsyncIoPair {
+pub(pkg) fn async_io_recv_into_io(reply: AsyncIoRecvReply): AsyncIoPair {
     return move reply.io;
 }
 
 /// Reply from `AsyncIoSendOp`, keeping the `AsyncIoPair` whole to avoid partial moves.
-pub(std) struct AsyncIoSendReply {
+pub(pkg) struct AsyncIoSendReply {
     /// Transport and receive buffer returned to the caller after the write.
     pub io: AsyncIoPair;
     /// Write error, or `null` on success.
@@ -572,12 +572,12 @@ pub(std) struct AsyncIoSendReply {
 }
 
 /// Unwraps `io` out of `AsyncIoSendReply` cleanly outside `async fn`.
-pub(std) fn async_io_send_into_io(reply: AsyncIoSendReply): AsyncIoPair {
+pub(pkg) fn async_io_send_into_io(reply: AsyncIoSendReply): AsyncIoPair {
     return move reply.io;
 }
 
 /// Reads at least one chunk from `io.tr` and feeds it into `io.recv`.
-pub(std) struct AsyncIoRecvOp impl task::Operation {
+pub(pkg) struct AsyncIoRecvOp impl task::Operation {
     io: AsyncIoPair?;
     pending: bool;
 }
@@ -594,12 +594,12 @@ drop fn AsyncIoRecvOp(self: &mut AsyncIoRecvOp) {
 }
 
 /// Takes ownership of the transport and buffer for a read.
-pub(std) fn AsyncIoRecvOp.new(io: AsyncIoPair): AsyncIoRecvOp {
+pub(pkg) fn AsyncIoRecvOp.new(io: AsyncIoPair): AsyncIoRecvOp {
     return AsyncIoRecvOp { io: move io, pending: false };
 }
 
 /// Reads into the receive buffer and returns the pair with the read result when ready.
-pub(std) fn AsyncIoRecvOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoRecvReply> {
+pub(pkg) fn AsyncIoRecvOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoRecvReply> {
     var res_out: AsyncIoResult<usize>? = null;
     if let p = &mut self.io {
         let scratch = p.recv.io_scratch_mut(65536);
@@ -647,7 +647,7 @@ pub(std) fn AsyncIoRecvOp.poll(self: &mut Self, cx: &mut task::Context): task::P
 }
 
 /// Writes all of `bytes` and flushes on `io.tr`, returning `AsyncIoSendReply`.
-pub(std) struct AsyncIoSendOp impl task::Operation {
+pub(pkg) struct AsyncIoSendOp impl task::Operation {
     io: AsyncIoPair?;
     bytes: ArrayList<u8>;
     pos: usize;
@@ -667,7 +667,7 @@ drop fn AsyncIoSendOp(self: &mut AsyncIoSendOp) {
 }
 
 /// Takes ownership of the transport, buffer and bytes to send.
-pub(std) fn AsyncIoSendOp.new(io: AsyncIoPair, bytes: ArrayList<u8>): AsyncIoSendOp {
+pub(pkg) fn AsyncIoSendOp.new(io: AsyncIoPair, bytes: ArrayList<u8>): AsyncIoSendOp {
     return AsyncIoSendOp {
         io: move io,
         bytes: move bytes,
@@ -678,7 +678,7 @@ pub(std) fn AsyncIoSendOp.new(io: AsyncIoPair, bytes: ArrayList<u8>): AsyncIoSen
 }
 
 /// Advances the write and returns the pair with any I/O error when ready.
-pub(std) fn AsyncIoSendOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoSendReply> {
+pub(pkg) fn AsyncIoSendOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoSendReply> {
     var err_out: io::Error? = null;
     var done = false;
     if let p = &mut self.io {
@@ -741,7 +741,7 @@ pub(std) fn AsyncIoSendOp.poll(self: &mut Self, cx: &mut task::Context): task::P
 }
 
 /// Stream and server response from the PostgreSQL SSLRequest exchange.
-pub(std) struct TcpSslReply {
+pub(pkg) struct TcpSslReply {
     /// TCP stream returned after the exchange.
     pub tcp: AsyncTcpStream;
     /// Server response byte or the I/O error.
@@ -749,7 +749,7 @@ pub(std) struct TcpSslReply {
 }
 
 /// Sends `req` bytes on `tcp`, flushes, and reads a single reply byte (for PG SSLRequest).
-pub(std) struct TcpSslExchangeOp impl task::Operation {
+pub(pkg) struct TcpSslExchangeOp impl task::Operation {
     tcp: AsyncTcpStream?;
     req: ArrayList<u8>;
     pos: usize;
@@ -770,7 +770,7 @@ drop fn TcpSslExchangeOp(self: &mut TcpSslExchangeOp) {
 }
 
 /// Takes ownership of the stream and SSLRequest bytes for the exchange.
-pub(std) fn TcpSslExchangeOp.new(tcp: AsyncTcpStream, req: ArrayList<u8>): TcpSslExchangeOp {
+pub(pkg) fn TcpSslExchangeOp.new(tcp: AsyncTcpStream, req: ArrayList<u8>): TcpSslExchangeOp {
     return TcpSslExchangeOp {
         tcp: move tcp,
         req: move req,
@@ -781,7 +781,7 @@ pub(std) fn TcpSslExchangeOp.new(tcp: AsyncTcpStream, req: ArrayList<u8>): TcpSs
 }
 
 /// Advances the request and reads the one-byte server response.
-pub(std) fn TcpSslExchangeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TcpSslReply> {
+pub(pkg) fn TcpSslExchangeOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<TcpSslReply> {
     var err_out: io::Error? = null;
     var byte_out: u8 = 0;
     var done = false;
@@ -862,7 +862,7 @@ pub(std) fn TcpSslExchangeOp.poll(self: &mut Self, cx: &mut task::Context): task
 }
 
 /// Operation leaf reading a chunk from `&mut AsyncTransport` (for `async fn` with `&mut` parameter).
-pub(std) ref struct AsyncReadChunkOp impl task::Operation {
+pub(pkg) ref struct AsyncReadChunkOp impl task::Operation {
     tr: &mut AsyncTransport;
     pending: bool;
 }
@@ -877,7 +877,7 @@ drop fn AsyncReadChunkOp(self: &mut AsyncReadChunkOp) {
 }
 
 /// Reads one chunk, returning an empty buffer at end of stream.
-pub(std) fn AsyncReadChunkOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<ArrayList<u8>>> {
+pub(pkg) fn AsyncReadChunkOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<ArrayList<u8>>> {
     var scratch: u8[16384] = [0; 16384];
     match self.tr.poll_read(cx, &mut scratch[..]) {
         .pending => {
@@ -905,12 +905,12 @@ pub(std) fn AsyncReadChunkOp.poll(self: &mut Self, cx: &mut task::Context): task
 }
 
 /// Borrows the transport exclusively for one asynchronous read.
-pub(std) fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp from tr {
+pub(pkg) fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp from tr {
     return AsyncReadChunkOp { tr: move tr, pending: false };
 }
 
 /// Reads at least one chunk from `tr` into `recv` (`0` = EOF).
-pub(std) async fn recv_feed_async(tr: &mut AsyncTransport, recv: &mut RecvBuf): usize fails io::Error {
+pub(pkg) async fn recv_feed_async(tr: &mut AsyncTransport, recv: &mut RecvBuf): usize fails io::Error {
     match await make_read_chunk_op(move tr) {
         .ok { value: chunk } => {
             let n = chunk.len();

@@ -580,7 +580,7 @@ pub fn run_service_with_options<ref F: FnOnce(&Context): i32 + Transfer>(
 ///
 /// SAFETY: `*held` must stay alive and unmoved until the box was called or dropped, and must
 /// not be read or written meanwhile (the box may run on another thread: `F: Transfer`).
-pub(std) unsafe fn erase_borrowed_once<ref F: FnOnce(&Context): i32 + Transfer>(
+pub(pkg) unsafe fn erase_borrowed_once<ref F: FnOnce(&Context): i32 + Transfer>(
     held: MainSlotPtr<F>,
 ): own FnOnce(&Context): i32 {
     var slot: usize = 0;

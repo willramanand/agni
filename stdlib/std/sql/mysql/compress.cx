@@ -520,12 +520,12 @@ fn ZstdCompressCodec.clone_box(self: &Self): CompressCodecBox {
 }
 
 /// Creates a boxed RFC 1950 zlib codec implementing `MySqlCompressCodec`.
-pub(std) fn make_zlib_codec(max_packet: usize): CompressCodecBox {
+pub(pkg) fn make_zlib_codec(max_packet: usize): CompressCodecBox {
     return CompressCodecBox.new(ZlibCompressCodec { limit: max_packet, next_seq: 0 });
 }
 
 /// Creates a boxed Zstandard codec implementing `MySqlCompressCodec`.
-pub(std) fn make_zstd_codec(level: i32, max_packet: usize): CompressCodecBox {
+pub(pkg) fn make_zstd_codec(level: i32, max_packet: usize): CompressCodecBox {
     return CompressCodecBox.new(
         ZstdCompressCodec {
             level: level,

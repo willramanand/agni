@@ -16,73 +16,73 @@ import std::string::ascii;
 import std::sys::vendor::awslc as awslc;
 
 /// X.509 NID for Common Name.
-pub(std) const NID_COMMON_NAME: c_int = 13;
+pub(pkg) const NID_COMMON_NAME: c_int = 13;
 /// X.509 NID for Key Usage.
-pub(std) const NID_KEY_USAGE: c_int = 83;
+pub(pkg) const NID_KEY_USAGE: c_int = 83;
 /// X.509 NID for Subject Alternative Name.
-pub(std) const NID_SUBJECT_ALT_NAME: c_int = 85;
+pub(pkg) const NID_SUBJECT_ALT_NAME: c_int = 85;
 /// X.509 NID for Basic Constraints.
-pub(std) const NID_BASIC_CONSTRAINTS: c_int = 87;
+pub(pkg) const NID_BASIC_CONSTRAINTS: c_int = 87;
 /// X.509 NID for Extended Key Usage.
-pub(std) const NID_EXT_KEY_USAGE: c_int = 126;
+pub(pkg) const NID_EXT_KEY_USAGE: c_int = 126;
 /// X.509 NID for NIST P-256 curve.
-pub(std) const NID_X9_62_PRIME256V1: c_int = 415;
+pub(pkg) const NID_X9_62_PRIME256V1: c_int = 415;
 /// X.509 NID / EVP_PKEY type for Ed25519.
-pub(std) const NID_ED25519: c_int = 949;
+pub(pkg) const NID_ED25519: c_int = 949;
 /// EVP_PKEY type for EC keys.
-pub(std) const EVP_PKEY_EC: c_int = 408;
+pub(pkg) const EVP_PKEY_EC: c_int = 408;
 
 /// ASN.1 UTF-8 string tag flag.
-pub(std) const MBSTRING_UTF8: c_int = 4096;
+pub(pkg) const MBSTRING_UTF8: c_int = 4096;
 /// GENERAL_NAME type tag for DNS name.
-pub(std) const GEN_DNS: c_int = 2;
+pub(pkg) const GEN_DNS: c_int = 2;
 /// GENERAL_NAME type tag for IP address.
-pub(std) const GEN_IPADD: c_int = 7;
+pub(pkg) const GEN_IPADD: c_int = 7;
 /// X.509 extension flag indicating `BasicConstraints` `CA:TRUE`.
-pub(std) const EXFLAG_CA: u32 = 0x10;
+pub(pkg) const EXFLAG_CA: u32 = 0x10;
 /// X.509 extension flag indicating self-issued (`subject == issuer`).
-pub(std) const EXFLAG_SI: u32 = 0x20;
+pub(pkg) const EXFLAG_SI: u32 = 0x20;
 
 /// AWS-LC verification success code.
-pub(std) const X509_V_OK: c_int = 0;
+pub(pkg) const X509_V_OK: c_int = 0;
 /// AWS-LC verification error: unable to get issuer certificate.
-pub(std) const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT: c_int = 2;
+pub(pkg) const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT: c_int = 2;
 /// AWS-LC verification error: unable to decrypt certificate signature.
-pub(std) const X509_V_ERR_UNABLE_TO_DECRYPT_CERT_SIGNATURE: c_int = 4;
+pub(pkg) const X509_V_ERR_UNABLE_TO_DECRYPT_CERT_SIGNATURE: c_int = 4;
 /// AWS-LC verification error: certificate signature failure.
-pub(std) const X509_V_ERR_CERT_SIGNATURE_FAILURE: c_int = 7;
+pub(pkg) const X509_V_ERR_CERT_SIGNATURE_FAILURE: c_int = 7;
 /// AWS-LC verification error: certificate not yet valid.
-pub(std) const X509_V_ERR_CERT_NOT_YET_VALID: c_int = 9;
+pub(pkg) const X509_V_ERR_CERT_NOT_YET_VALID: c_int = 9;
 /// AWS-LC verification error: certificate has expired.
-pub(std) const X509_V_ERR_CERT_HAS_EXPIRED: c_int = 10;
+pub(pkg) const X509_V_ERR_CERT_HAS_EXPIRED: c_int = 10;
 /// AWS-LC verification error: out of memory.
-pub(std) const X509_V_ERR_OUT_OF_MEM: c_int = 17;
+pub(pkg) const X509_V_ERR_OUT_OF_MEM: c_int = 17;
 /// AWS-LC verification error: depth zero self-signed certificate.
-pub(std) const X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT: c_int = 18;
+pub(pkg) const X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT: c_int = 18;
 /// AWS-LC verification error: self-signed certificate in chain.
-pub(std) const X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN: c_int = 19;
+pub(pkg) const X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN: c_int = 19;
 /// AWS-LC verification error: unable to get local issuer certificate.
-pub(std) const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY: c_int = 20;
+pub(pkg) const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY: c_int = 20;
 /// AWS-LC verification error: unable to verify leaf signature.
-pub(std) const X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE: c_int = 21;
+pub(pkg) const X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE: c_int = 21;
 /// AWS-LC verification error: certificate untrusted.
-pub(std) const X509_V_ERR_CERT_UNTRUSTED: c_int = 27;
+pub(pkg) const X509_V_ERR_CERT_UNTRUSTED: c_int = 27;
 /// AWS-LC verification error: hostname mismatch.
-pub(std) const X509_V_ERR_HOSTNAME_MISMATCH: c_int = 62;
+pub(pkg) const X509_V_ERR_HOSTNAME_MISMATCH: c_int = 62;
 /// AWS-LC verification error: IP address mismatch.
-pub(std) const X509_V_ERR_IP_ADDRESS_MISMATCH: c_int = 64;
+pub(pkg) const X509_V_ERR_IP_ADDRESS_MISMATCH: c_int = 64;
 
 /// Verify flag checking self-signed root signatures.
-pub(std) const X509_V_FLAG_CHECK_SS_SIGNATURE: c_ulong = 0x4000;
+pub(pkg) const X509_V_FLAG_CHECK_SS_SIGNATURE: c_ulong = 0x4000;
 /// Verify flag preferring trust store anchors first.
-pub(std) const X509_V_FLAG_TRUSTED_FIRST: c_ulong = 0x8000;
+pub(pkg) const X509_V_FLAG_TRUSTED_FIRST: c_ulong = 0x8000;
 /// Verify flag allowing partial chains anchored in the store.
-pub(std) const X509_V_FLAG_PARTIAL_CHAIN: c_ulong = 0x80000;
+pub(pkg) const X509_V_FLAG_PARTIAL_CHAIN: c_ulong = 0x80000;
 /// Host check flag disabling deprecated subject CN fallback.
-pub(std) const X509_CHECK_FLAG_NEVER_CHECK_SUBJECT: c_uint = 0x20;
+pub(pkg) const X509_CHECK_FLAG_NEVER_CHECK_SUBJECT: c_uint = 0x20;
 
 /// RAII guard for AWS-LC `BIO*`.
-pub(std) struct BioGuard {
+pub(pkg) struct BioGuard {
     /// Underlying `BIO*` handle.
     pub ptr: awslc::BIO*?;
 }
@@ -97,7 +97,7 @@ drop fn BioGuard(self: &mut BioGuard) {
 }
 
 /// RAII guard for AWS-LC `EVP_PKEY*`.
-pub(std) struct PkeyGuard {
+pub(pkg) struct PkeyGuard {
     /// Underlying `EVP_PKEY*` handle.
     pub ptr: awslc::EVP_PKEY*?;
 }
@@ -112,7 +112,7 @@ drop fn PkeyGuard(self: &mut PkeyGuard) {
 }
 
 /// RAII guard for AWS-LC `X509_STORE_CTX*`.
-pub(std) struct StoreCtxGuard {
+pub(pkg) struct StoreCtxGuard {
     /// Underlying `X509_STORE_CTX*` handle.
     pub ptr: awslc::X509_STORE_CTX*?;
 }
@@ -127,7 +127,7 @@ drop fn StoreCtxGuard(self: &mut StoreCtxGuard) {
 }
 
 /// RAII guard for AWS-LC `OPENSSL_STACK*` (shallow free).
-pub(std) struct StackGuard {
+pub(pkg) struct StackGuard {
     /// Underlying `OPENSSL_STACK*` handle.
     pub ptr: awslc::OPENSSL_STACK*?;
 }
@@ -142,7 +142,7 @@ drop fn StackGuard(self: &mut StackGuard) {
 }
 
 /// RAII guard for AWS-LC `X509_EXTENSION*`.
-pub(std) struct ExtGuard {
+pub(pkg) struct ExtGuard {
     /// Underlying `X509_EXTENSION*` handle.
     pub ptr: awslc::X509_EXTENSION*?;
 }
@@ -157,7 +157,7 @@ drop fn ExtGuard(self: &mut ExtGuard) {
 }
 
 /// RAII guard freeing all `X509_EXTENSION*` elements and the stack itself.
-pub(std) struct ExtStackGuard {
+pub(pkg) struct ExtStackGuard {
     /// Underlying `stack_st_X509_EXTENSION*` handle.
     pub ptr: awslc::stack_st_X509_EXTENSION*?;
 }
@@ -181,7 +181,7 @@ drop fn ExtStackGuard(self: &mut ExtStackGuard) {
 }
 
 /// RAII guard for AWS-LC `GENERAL_NAMES*`.
-pub(std) struct GeneralNamesGuard {
+pub(pkg) struct GeneralNamesGuard {
     /// Underlying `GENERAL_NAMES*` handle.
     pub ptr: awslc::GENERAL_NAMES*?;
 }
@@ -196,7 +196,7 @@ drop fn GeneralNamesGuard(self: &mut GeneralNamesGuard) {
 }
 
 /// Password callback rejecting encrypted PEM inputs without blocking.
-pub(std) extern C fn reject_pem_password(
+pub(pkg) extern C fn reject_pem_password(
     _buf: c_char*?,
     _size: c_int,
     _rwflag: c_int,
@@ -206,7 +206,7 @@ pub(std) extern C fn reject_pem_password(
 }
 
 /// Maps `std::encoding::pem::PemError` to `X509Error`.
-pub(std) fn map_pem_error(e: PemError): X509Error {
+pub(pkg) fn map_pem_error(e: PemError): X509Error {
     return match e {
         .input_too_large => .limit_exceeded,
         .block_too_large => .limit_exceeded,
@@ -217,7 +217,7 @@ pub(std) fn map_pem_error(e: PemError): X509Error {
 }
 
 /// Appends raw bytes onto an `ArrayList<u8>`.
-pub(std) fn append_bytes(dst: &mut ArrayList<u8>, src: Slice<u8>) {
+pub(pkg) fn append_bytes(dst: &mut ArrayList<u8>, src: Slice<u8>) {
     var i: usize = 0;
     while (i < src.len()) {
         dst.push(src[i]);
@@ -226,7 +226,7 @@ pub(std) fn append_bytes(dst: &mut ArrayList<u8>, src: Slice<u8>) {
 }
 
 /// Builds a NUL-terminated copy of `text`, returning `null` if `text` contains embedded NULs.
-pub(std) fn make_cstr(text: StringView): ArrayList<u8>? {
+pub(pkg) fn make_cstr(text: StringView): ArrayList<u8>? {
     let raw = text.bytes();
     var i: usize = 0;
     while (i < raw.len()) {
@@ -243,7 +243,7 @@ pub(std) fn make_cstr(text: StringView): ArrayList<u8>? {
 }
 
 /// Validates Common Name length (`1..=253`) and absence of NUL bytes.
-pub(std) fn validate_cn(cn: StringView): bool {
+pub(pkg) fn validate_cn(cn: StringView): bool {
     let raw = cn.bytes();
     if (raw.len() == 0 || raw.len() > 253) {
         return false;
@@ -259,7 +259,7 @@ pub(std) fn validate_cn(cn: StringView): bool {
 }
 
 /// Validates DNS SAN syntax and blocks OpenSSL extension-string injection characters.
-pub(std) fn is_valid_dns_san(name: StringView): bool {
+pub(pkg) fn is_valid_dns_san(name: StringView): bool {
     let raw = name.bytes();
     if (raw.len() == 0 || raw.len() > 253) {
         return false;
@@ -304,7 +304,7 @@ pub(std) fn is_valid_dns_san(name: StringView): bool {
 }
 
 /// Formats validated DNS and IP SANs into a NUL-terminated OpenSSL `subjectAltName` value string.
-pub(std) fn build_san_cstr_strings(dns_names: Slice<String>, ip_addrs: Slice<IpAddr>): ArrayList<u8>? fails X509Error {
+pub(pkg) fn build_san_cstr_strings(dns_names: Slice<String>, ip_addrs: Slice<IpAddr>): ArrayList<u8>? fails X509Error {
     if (dns_names.len() == 0 && ip_addrs.len() == 0) {
         return ok(null);
     }
@@ -344,7 +344,7 @@ pub(std) fn build_san_cstr_strings(dns_names: Slice<String>, ip_addrs: Slice<IpA
 }
 
 /// Extracts the Common Name (`NID_commonName`) UTF-8 string from an `X509_NAME*`.
-pub(std) fn extract_cn_from_name(name: awslc::X509_NAME*?): String? fails X509Error {
+pub(pkg) fn extract_cn_from_name(name: awslc::X509_NAME*?): String? fails X509Error {
     if (name == null) {
         return ok(null);
     }
@@ -403,7 +403,7 @@ pub(std) fn extract_cn_from_name(name: awslc::X509_NAME*?): String? fails X509Er
 }
 
 /// Collects DNS names and IP addresses from a decoded `GENERAL_NAMES*` list.
-pub(std) fn collect_sans_from_gens(
+pub(pkg) fn collect_sans_from_gens(
     gens: awslc::GENERAL_NAMES*,
     want_dns: bool,
     out_dns: &mut ArrayList<String>,
@@ -504,7 +504,7 @@ fn cleanse_mem_bio(b: awslc::BIO*) {
 }
 
 /// Copies a memory BIO's contents into a `String`, optionally scrubbing the BIO buffer with `OPENSSL_cleanse`.
-pub(std) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fails X509Error {
+pub(pkg) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fails X509Error {
     unsafe {
         if let b = bio.ptr {
             var ptr: (const u8*)? = null;
@@ -559,7 +559,7 @@ pub(std) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fai
 }
 
 /// Generates a fresh ECDSA P-256 key pair wrapped in `PkeyGuard`.
-pub(std) fn generate_p256_pkey(): PkeyGuard fails X509Error {
+pub(pkg) fn generate_p256_pkey(): PkeyGuard fails X509Error {
     unsafe {
         awslc::CRYPTO_library_init();
         let ec_opt = awslc::EC_KEY_new_by_curve_name(NID_X9_62_PRIME256V1);
@@ -592,7 +592,7 @@ pub(std) fn generate_p256_pkey(): PkeyGuard fails X509Error {
 }
 
 /// Generates a fresh Ed25519 key pair seeded from `std::random::os` and cleanses the seed buffer.
-pub(std) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
+pub(pkg) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
     var seed: u8[32] = [0; 32];
     os_rand::fill(&mut seed[..]);
     unsafe {
@@ -613,7 +613,7 @@ pub(std) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
 }
 
 /// Selects the AWS-LC signing digest for `pkey` (`null` for Ed25519, `EVP_sha256()` for ECDSA/RSA).
-pub(std) fn signing_md_for_pkey(pkey: (const awslc::EVP_PKEY*)?): (const awslc::EVP_MD*)? fails X509Error {
+pub(pkg) fn signing_md_for_pkey(pkey: (const awslc::EVP_PKEY*)?): (const awslc::EVP_MD*)? fails X509Error {
     unsafe {
         let kid = awslc::EVP_PKEY_id(pkey);
         if (kid == NID_ED25519) {
@@ -627,7 +627,7 @@ pub(std) fn signing_md_for_pkey(pkey: (const awslc::EVP_PKEY*)?): (const awslc::
 }
 
 /// Exports `pkey` as an unencrypted PKCS#8 PEM string, cleansing temporary BIO memory.
-pub(std) fn export_pkey_pem(pkey: awslc::EVP_PKEY*): String fails X509Error {
+pub(pkg) fn export_pkey_pem(pkey: awslc::EVP_PKEY*): String fails X509Error {
     unsafe {
         var bio = BioGuard { ptr: awslc::BIO_new(awslc::BIO_s_mem()) };
         if (bio.ptr == null) {
@@ -653,7 +653,7 @@ pub(std) fn export_pkey_pem(pkey: awslc::EVP_PKEY*): String fails X509Error {
 }
 
 /// Assigns a fresh 128-bit positive CSPRNG serial number to `cert`.
-pub(std) fn set_random_serial(cert: awslc::X509*): bool {
+pub(pkg) fn set_random_serial(cert: awslc::X509*): bool {
     var serial_bytes: u8[16] = [0; 16];
     os_rand::fill(&mut serial_bytes[..]);
     serial_bytes[0] = (serial_bytes[0] & 0x7F) | 0x40;
@@ -669,7 +669,7 @@ pub(std) fn set_random_serial(cert: awslc::X509*): bool {
 }
 
 /// Builds and attaches an X.509v3 extension by NID to `cert`.
-pub(std) fn add_x509_ext_nid(
+pub(pkg) fn add_x509_ext_nid(
     cert: awslc::X509*,
     nid: c_int,
     val_cstr: (const c_char*)?

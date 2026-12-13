@@ -99,7 +99,7 @@ import std::time::Duration;
 import std::time::Instant;
 
 /// Driver identity tag matching `WireDriver.driver_tag()` and `Connection.as_tds()`.
-pub(std) const TDS_DRIVER_TAG: u32 = 3;
+pub(pkg) const TDS_DRIVER_TAG: u32 = 3;
 
 const RESP_NOT_SENT: u8 = 0;
 const RESP_PARTIAL_WRITE: u8 = 1;
@@ -147,7 +147,7 @@ fn TdsTlsWireStream.has_buffered_input(self: &Self): bool {
 }
 
 /// Connector for `Pool.connect("sqlserver://...")` (`WireConnect` impl).
-pub(std) struct TdsConnector impl WireConnect {
+pub(pkg) struct TdsConnector impl WireConnect {
     cfg: TdsConfig;
 }
 
@@ -159,7 +159,7 @@ pub fn TdsConnector.connect(self: &Self): WireConn fails SqlError {
 }
 
 /// Creates a `WireConnector` from a `sqlserver://...` URL or ADO connection string.
-pub(std) fn connector_from_url(url_str: StringView): WireConnector fails SqlError {
+pub(pkg) fn connector_from_url(url_str: StringView): WireConnector fails SqlError {
     let cfg = try TdsConfig.from_url(url_str);
     return ok(WireConnector.new(TdsConnector { cfg: move cfg }));
 }
@@ -942,7 +942,7 @@ enum ConnectStep {
 
 /// Connects and authenticates over an already-open `Transport` (used by unit tests where
 /// `raw_socket == null`). Refuses `ENV_ROUTING` over a single caller-supplied stream.
-pub(std) fn TdsConn.connect_over_transport(
+pub(pkg) fn TdsConn.connect_over_transport(
     transport_in: Transport,
     raw_socket: usize?,
     cfg: &TdsConfig

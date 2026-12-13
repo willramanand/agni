@@ -246,7 +246,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sql::value` (121 items, `stdlib/std/sql/value.cx`)
 - `std::sql::wire::buf` (81 items, `stdlib/std/sql/wire/buf.cx`)
 - `std::sql::wire::cache` (11 items, `stdlib/std/sql/wire/cache.cx`)
-- `std::sql::wire::conn` (10 items, `stdlib/std/sql/wire/conn.cx`)
 - `std::sql::wire::secret` (11 items, `stdlib/std/sql/wire/secret.cx`)
 - `std::sql::wire::sqltext` (8 items, `stdlib/std/sql/wire/sqltext.cx`)
 - `std::sql::wire::url` (13 items, `stdlib/std/sql/wire/url.cx`)
@@ -9220,21 +9219,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StmtCache.insert` | fn | `pub fn StmtCache.insert(self: &mut Self, sql: StringView, value: V): Evicted<V>?` | Stores `value` for `sql` as most recently used and returns the entry this displaced, if any: the previous value of the same key, or the least recently used entry when the cache was full, or `value`... |
 | `StmtCache.remove` | fn | `pub fn StmtCache.remove(self: &mut Self, sql: StringView): V?` | Removes `sql` (the server invalidated the statement, or the driver is closing it) and returns its value for the driver to close. |
 | `StmtCache.drain` | fn | `pub fn StmtCache.drain(self: &mut Self): ArrayList<Evicted<V>>` | Removes every entry, least recently used first, for the driver to close (connection close, DDL invalidation, reconnect). |
-
-## `std::sql::wire::conn`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `BatchOp` | re-export | `pub import std::sql::wire::driver::BatchOp` |  |
-| `BatchResult` | re-export | `pub import std::sql::wire::driver::BatchResult` |  |
-| `WireArgs` | re-export | `pub import std::sql::wire::driver::WireArgs` |  |
-| `WireConn` | re-export | `pub import std::sql::wire::driver::WireConn` |  |
-| `WireConnect` | re-export | `pub import std::sql::wire::driver::WireConnect` |  |
-| `WireConnector` | re-export | `pub import std::sql::wire::driver::WireConnector` |  |
-| `WireDriver` | re-export | `pub import std::sql::wire::driver::WireDriver` |  |
-| `WireRowRef` | re-export | `pub import std::sql::wire::driver::WireRowRef` |  |
-| `WireRows` | re-export | `pub import std::sql::wire::driver::WireRows` |  |
-| `WireStmt` | re-export | `pub import std::sql::wire::driver::WireStmt` |  |
 
 ## `std::sql::wire::secret`
 

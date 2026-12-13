@@ -33,7 +33,7 @@ struct CsbiBuf {
 }
 
 /// Saved Win32 console handle and original mode for `RawModeGuard`.
-pub(std) struct RawState impl Copy {
+pub(pkg) struct RawState impl Copy {
     /// Win32 console handle.
     pub handle: usize;
     /// Original Win32 console mode captured before entering raw mode.
@@ -41,7 +41,7 @@ pub(std) struct RawState impl Copy {
 }
 
 /// Maps `0` (stdin), `1` (stdout), `2` (stderr) to its Win32 `HANDLE`.
-pub(std) fn std_handle(which: u32): usize {
+pub(pkg) fn std_handle(which: u32): usize {
     let id: u32 = match which {
         0 => STD_INPUT_HANDLE,
         1 => STD_OUTPUT_HANDLE,
@@ -56,7 +56,7 @@ pub(std) fn std_handle(which: u32): usize {
 }
 
 /// Returns `true` when `handle` is a character device with a valid Win32 console mode.
-pub(std) fn is_terminal_handle(handle: usize): bool {
+pub(pkg) fn is_terminal_handle(handle: usize): bool {
     if (handle == 0 || handle == INVALID_HANDLE) {
         return false;
     }
@@ -93,7 +93,7 @@ fn win32_code(code: u32): i32 {
 }
 
 /// Queries visible console window dimensions (`srWindow` width and height) for `handle`.
-pub(std) fn size_handle(handle: usize): (u16, u16)? {
+pub(pkg) fn size_handle(handle: usize): (u16, u16)? {
     if (!is_terminal_handle(handle)) {
         return null;
     }
@@ -126,7 +126,7 @@ pub(std) fn size_handle(handle: usize): (u16, u16)? {
 /// Enables Win32 Virtual Terminal processing/input on `which` (`0`=stdin, `1`=stdout, `2`=stderr).
 /// Returns `true` when VT mode was enabled on a console, `false` when the stream is not a console.
 /// @fails IoError when `GetConsoleMode` or `SetConsoleMode` fails.
-pub(std) fn enable_vt_stream(which: u32): bool fails IoError {
+pub(pkg) fn enable_vt_stream(which: u32): bool fails IoError {
     let handle = std_handle(which);
     if (!is_terminal_handle(handle)) {
         return ok(false);
@@ -169,7 +169,7 @@ pub(std) fn enable_vt_stream(which: u32): bool fails IoError {
 
 /// Puts console `handle` into raw input mode and returns its prior state for restoration.
 /// @fails IoError when `handle` is not a console or console mode calls fail.
-pub(std) fn enter_raw_handle(handle: usize): RawState fails IoError {
+pub(pkg) fn enter_raw_handle(handle: usize): RawState fails IoError {
     if (!is_terminal_handle(handle)) {
         return err(IoError { kind: IoErrorKind.invalid_input, code: 0 });
     }
@@ -204,7 +204,7 @@ pub(std) fn enter_raw_handle(handle: usize): RawState fails IoError {
 
 /// Restores a previously saved Win32 console mode.
 /// @fails IoError when `SetConsoleMode` fails.
-pub(std) fn restore_raw(state: &RawState) fails IoError {
+pub(pkg) fn restore_raw(state: &RawState) fails IoError {
     var set_ok: c_int = 0;
     var err_code: u32 = 0;
     // SAFETY: `state.handle` was a valid console handle when `RawState` was captured.

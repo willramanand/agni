@@ -695,7 +695,7 @@ pub fn trace_enabled(): bool {
 }
 
 /// Internal hook used by `std::diag::listener` to install the trace dispatcher and active count.
-pub(std) fn set_trace_hook(dispatch_addr: usize, count: u32) {
+pub(pkg) fn set_trace_hook(dispatch_addr: usize, count: u32) {
     TRACE_DISPATCH.store_explicit(dispatch_addr, .release);
     TRACE_ENABLED.val.store_explicit(count, .release);
 }

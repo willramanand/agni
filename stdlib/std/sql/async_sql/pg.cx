@@ -104,7 +104,7 @@ import std::time::Duration;
 import std::time::Instant;
 
 /// Identifies a boxed asynchronous PostgreSQL driver.
-pub(std) const ASYNC_PG_DRIVER_TAG: u32 = 1;
+pub(pkg) const ASYNC_PG_DRIVER_TAG: u32 = 1;
 
 const DEFAULT_RECV_CAP: usize = 1073741824 + 64;
 const DEFAULT_WRITE_CAP: usize = 1073741824 + 64;
@@ -2103,14 +2103,14 @@ pub async fn AsyncPgConn.connect(cfg: &PgConfig): AsyncPgConn fails SqlError {
 
 /// Connects asynchronously using `cfg` and returns an erased `AsyncWireConn`.
 @task::no_share
-pub(std) async fn connect_wire_async(cfg: &PgConfig): AsyncWireConn fails SqlError {
+pub(pkg) async fn connect_wire_async(cfg: &PgConfig): AsyncWireConn fails SqlError {
     let c = try await AsyncPgConn.connect(cfg);
     return ok(AsyncWireConn.new(move c));
 }
 
 /// Connects asynchronously using `var cfg` (owned) and returns an erased `AsyncWireConn`.
 @task::no_share
-pub(std) async fn connect_wire_cfg_owned_async(var cfg: PgConfig): AsyncWireConn fails SqlError {
+pub(pkg) async fn connect_wire_cfg_owned_async(var cfg: PgConfig): AsyncWireConn fails SqlError {
     let st = try await open_async_state_owned(move cfg);
     let c = try await run_startup_async(move st);
     return ok(AsyncWireConn.new(move c));
@@ -2118,7 +2118,7 @@ pub(std) async fn connect_wire_cfg_owned_async(var cfg: PgConfig): AsyncWireConn
 
 /// Parses `url` synchronously and connects asynchronously to PostgreSQL without borrowing across `await`.
 @task::no_share
-pub(std) async fn connect_wire_url_async(url: StringView): AsyncWireConn fails SqlError {
+pub(pkg) async fn connect_wire_url_async(url: StringView): AsyncWireConn fails SqlError {
     let cfg = try PgConfig.from_url(url);
     return await connect_wire_cfg_owned_async(move cfg);
 }

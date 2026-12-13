@@ -28,7 +28,7 @@ pub struct HostEntry {
 /// Reads a regular file up to `max_bytes`, failing with `limit_exceeded` if larger.
 ///
 /// @fails Returns `DnsError` (`io` or `limit_exceeded`).
-pub(std) fn read_file_capped(path: StringView, max_bytes: usize): ArrayList<u8> fails DnsError {
+pub(pkg) fn read_file_capped(path: StringView, max_bytes: usize): ArrayList<u8> fails DnsError {
     var opts = OpenOptions.new();
     opts.read = true;
     opts.regular_only = true;
@@ -159,7 +159,7 @@ pub fn parse_hosts(raw: Slice<u8>): ArrayList<HostEntry> fails DnsError {
 }
 
 /// Returns all `HostEntry` IP addresses matching `name_norm` (ASCII case-insensitive).
-pub(std) fn lookup_hosts_ips(entries: &ArrayList<HostEntry>, name_norm: StringView): ArrayList<IpAddr> {
+pub(pkg) fn lookup_hosts_ips(entries: &ArrayList<HostEntry>, name_norm: StringView): ArrayList<IpAddr> {
     var out = ArrayList<IpAddr>.new();
     var ei: usize = 0;
     while (ei < entries.len()) {
@@ -182,7 +182,7 @@ pub(std) fn lookup_hosts_ips(entries: &ArrayList<HostEntry>, name_norm: StringVi
 }
 
 /// Returns canonical `HostEntry` names matching `ip`.
-pub(std) fn lookup_hosts_ptrs(entries: &ArrayList<HostEntry>, ip: IpAddr): ArrayList<String> {
+pub(pkg) fn lookup_hosts_ptrs(entries: &ArrayList<HostEntry>, ip: IpAddr): ArrayList<String> {
     var out = ArrayList<String>.new();
     var ei: usize = 0;
     while (ei < entries.len()) {

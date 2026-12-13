@@ -1709,7 +1709,7 @@ class LspTests(unittest.TestCase):
                 (fn + fn, 'duplicate lang item'),
                 (fn.replace('<T>', '<T, U>'), "lang item 'ReflectInfo'"),
                 (fn.replace('pub fn', 'fn'), "lang item 'ReflectInfo'"),
-                (fn.replace('pub fn', 'pub(std) fn'), '@runtime::lang_item'),
+                (fn.replace('pub fn', 'pub(pkg) fn'), '@runtime::lang_item'),
                 (fn.replace('"ReflectInfo"', '"Atomic"'), 'unknown function lang item'),
                 ('pub struct FieldInfo<T, U> {}\n@runtime::lang_item("ReflectFieldHas")\n'
                  'pub fn FieldInfo.has<ref A>(self: &Self): bool { return false; }', "lang item 'ReflectFieldHas'"),
@@ -5483,9 +5483,9 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('[analysis limit]',d['message'])
         self.assertIn('may conflict',d['message'])
         self.assertIn('End the loan on every incoming path',d['message'])
-        d,=self.recheck(client,main,'module main; async fn f(){tasks{',3)
+        d,=self.recheck(client,main,'module main; async gen fn f():i32{yield 1;return 0;}',3)
         self.assertIn('[unsupported feature]',d['message'])
-        self.assertIn('concurrently',d['message'])
+        self.assertIn('gen fn',d['message'])
         self.assertNotIn('relatedInformation',d)
         self.assertNotIn('codeDescription',d)
         self.assertEqual(client.stop(),0)

@@ -46,7 +46,7 @@ type BigUint.Error = BigIntError;
 // ---- Internal limb helpers (shared with std::math::big::int) ----
 
 /// Allocates `n` zero-initialized `u64` limbs.
-pub(std) fn alloc_limbs(n: usize): ArrayList<u64> fails BigIntError {
+pub(pkg) fn alloc_limbs(n: usize): ArrayList<u64> fails BigIntError {
     var out = ArrayList<u64>.new();
     if (n == 0) {
         return ok(move out);
@@ -62,7 +62,7 @@ pub(std) fn alloc_limbs(n: usize): ArrayList<u64> fails BigIntError {
 }
 
 /// Appends a single limb to `list`, mapping allocation failure to `BigIntError.out_of_memory`.
-pub(std) fn push_limb(list: &mut ArrayList<u64>, v: u64) fails BigIntError {
+pub(pkg) fn push_limb(list: &mut ArrayList<u64>, v: u64) fails BigIntError {
     match list.try_push(v) {
         ok() => {
             return ok();
@@ -74,7 +74,7 @@ pub(std) fn push_limb(list: &mut ArrayList<u64>, v: u64) fails BigIntError {
 }
 
 /// Clones a limb slice into a newly allocated `ArrayList<u64>`.
-pub(std) fn clone_limbs(src: Slice<u64>): ArrayList<u64> fails BigIntError {
+pub(pkg) fn clone_limbs(src: Slice<u64>): ArrayList<u64> fails BigIntError {
     var out = ArrayList<u64>.new();
     if (src.len() == 0) {
         return ok(move out);
@@ -90,7 +90,7 @@ pub(std) fn clone_limbs(src: Slice<u64>): ArrayList<u64> fails BigIntError {
 }
 
 /// Strips trailing zero limbs from `limbs` in place to maintain canonical normalization.
-pub(std) fn trim_limbs(limbs: &mut ArrayList<u64>) {
+pub(pkg) fn trim_limbs(limbs: &mut ArrayList<u64>) {
     var n = limbs.len();
     while (n > 0 && limbs[n - 1] == 0) {
         n -= 1;
@@ -99,7 +99,7 @@ pub(std) fn trim_limbs(limbs: &mut ArrayList<u64>) {
 }
 
 /// Returns the number of limbs excluding trailing zero words.
-pub(std) fn trimmed_len(limbs: Slice<u64>): usize {
+pub(pkg) fn trimmed_len(limbs: Slice<u64>): usize {
     var n = limbs.len();
     while (n > 0 && limbs[n - 1] == 0) {
         n -= 1;
@@ -108,7 +108,7 @@ pub(std) fn trimmed_len(limbs: Slice<u64>): usize {
 }
 
 /// Returns the minimum bit width of `limbs` (`0` when empty or all zeros).
-pub(std) fn bit_len_limbs(limbs: Slice<u64>): usize {
+pub(pkg) fn bit_len_limbs(limbs: Slice<u64>): usize {
     let n = trimmed_len(limbs);
     if (n == 0) {
         return 0;
@@ -127,7 +127,7 @@ fn check_bit_limit(bits: usize, limits: BigLimits) fails BigIntError {
 }
 
 /// Compares two little-endian limb slices numerically.
-pub(std) fn cmp_limbs(a: Slice<u64>, b: Slice<u64>): ops::Ordering {
+pub(pkg) fn cmp_limbs(a: Slice<u64>, b: Slice<u64>): ops::Ordering {
     let na = trimmed_len(a);
     let nb = trimmed_len(b);
     if (na < nb) {
@@ -150,7 +150,7 @@ pub(std) fn cmp_limbs(a: Slice<u64>, b: Slice<u64>): ops::Ordering {
 }
 
 /// Computes `a + b` over little-endian limb slices.
-pub(std) fn add_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigIntError {
+pub(pkg) fn add_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigIntError {
     let na = trimmed_len(a);
     let nb = trimmed_len(b);
     let n = if (na >= nb) { na } else { nb };
@@ -181,7 +181,7 @@ pub(std) fn add_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigInt
 }
 
 /// Computes `a - b` assuming `cmp_limbs(a, b) != .less`.
-pub(std) fn sub_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigIntError {
+pub(pkg) fn sub_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigIntError {
     let na = trimmed_len(a);
     let nb = trimmed_len(b);
     if (na == 0) {
@@ -454,7 +454,7 @@ fn sqr_karatsuba_limbs(a: Slice<u64>): ArrayList<u64> fails BigIntError {
 }
 
 /// Multiplies two little-endian limb slices using schoolbook or Karatsuba multiplication.
-pub(std) fn mul_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigIntError {
+pub(pkg) fn mul_limbs(a: Slice<u64>, b: Slice<u64>): ArrayList<u64> fails BigIntError {
     return mul_karatsuba_limbs(a, b);
 }
 
@@ -615,7 +615,7 @@ fn div_rem_knuth_limbs(a: Slice<u64>, b: Slice<u64>): (ArrayList<u64>, ArrayList
 }
 
 /// Divides `a` by `b`, returning `(quotient, remainder)` limbs.
-pub(std) fn div_rem_limbs(a: Slice<u64>, b: Slice<u64>): (ArrayList<u64>, ArrayList<u64>) fails BigIntError {
+pub(pkg) fn div_rem_limbs(a: Slice<u64>, b: Slice<u64>): (ArrayList<u64>, ArrayList<u64>) fails BigIntError {
     let na = trimmed_len(a);
     let nb = trimmed_len(b);
     if (nb == 0) {
@@ -637,7 +637,7 @@ pub(std) fn div_rem_limbs(a: Slice<u64>, b: Slice<u64>): (ArrayList<u64>, ArrayL
 }
 
 /// Left-shifts a limb slice by `bits`.
-pub(std) fn shl_limbs(a: Slice<u64>, bits: usize): ArrayList<u64> fails BigIntError {
+pub(pkg) fn shl_limbs(a: Slice<u64>, bits: usize): ArrayList<u64> fails BigIntError {
     let na = trimmed_len(a);
     if (na == 0) {
         return ok(ArrayList<u64>.new());
@@ -673,7 +673,7 @@ pub(std) fn shl_limbs(a: Slice<u64>, bits: usize): ArrayList<u64> fails BigIntEr
 }
 
 /// Right-shifts a limb slice by `bits`.
-pub(std) fn shr_limbs(a: Slice<u64>, bits: usize): ArrayList<u64> fails BigIntError {
+pub(pkg) fn shr_limbs(a: Slice<u64>, bits: usize): ArrayList<u64> fails BigIntError {
     let na = trimmed_len(a);
     if (na == 0) {
         return ok(ArrayList<u64>.new());
@@ -720,13 +720,13 @@ fn trailing_zeros_limbs(a: Slice<u64>): usize? {
 // ---- Constructors & Conversions ----
 
 /// Wraps and normalizes an owned little-endian limb list as a `BigUint`.
-pub(std) fn BigUint.from_raw_limbs(var limbs: ArrayList<u64>): BigUint {
+pub(pkg) fn BigUint.from_raw_limbs(var limbs: ArrayList<u64>): BigUint {
     trim_limbs(&mut limbs);
     return BigUint { words: move limbs };
 }
 
 /// Consumes `self` and returns its underlying little-endian limb list.
-pub(std) fn BigUint.into_limbs(self: Self): ArrayList<u64> {
+pub(pkg) fn BigUint.into_limbs(self: Self): ArrayList<u64> {
     return move self.words;
 }
 
@@ -1972,7 +1972,7 @@ fn radix_chunk_info(radix: u32): (u64, usize) {
 }
 
 /// Parses unsigned `radix` (`2..=36`) digit bytes into a `BigUint` under `limits`.
-pub(std) fn parse_unsigned_digits(bytes: Slice<u8>, radix: u32, limits: BigLimits): BigUint fails BigIntError {
+pub(pkg) fn parse_unsigned_digits(bytes: Slice<u8>, radix: u32, limits: BigLimits): BigUint fails BigIntError {
     if (radix < 2 || radix > 36) {
         return err(BigIntError.invalid_radix);
     }
@@ -2134,7 +2134,7 @@ fn format_pow2_limbs(limbs: Slice<u64>, bits_per_digit: u32): ArrayList<u8> fail
 }
 
 /// Formats little-endian `limbs` as lowercase (`a`-`z`) base-`radix` ASCII digits (`2..=36`).
-pub(std) fn format_radix_digits(limbs: Slice<u64>, radix: u32): ArrayList<u8> fails BigIntError {
+pub(pkg) fn format_radix_digits(limbs: Slice<u64>, radix: u32): ArrayList<u8> fails BigIntError {
     if (radix < 2 || radix > 36) {
         return err(BigIntError.invalid_radix);
     }

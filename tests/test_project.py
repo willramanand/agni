@@ -277,7 +277,7 @@ class ProjectTests(unittest.TestCase):
         self.invoke('add','pa','--path',pa,'--manifest-path',app/'crux.toml','--offline')
         (app/'src/main.cx').write_text('module main;\nimport pa;\nimport std::hash::SipHash13;\n'
             'import std::collection::ArrayList;\nimport std::hint;\n'+
-            f'noinline fn probe({probe_params}): u64 {{\n{probe_body}}}\n'
+            f'@codegen::noinline fn probe({probe_params}): u64 {{\n{probe_body}}}\n'
             'fn main(): i32 {\n    var buf = ArrayList<u8>.new();\n    var k: u8 = 0;\n'
             '    while (k < 64) {\n        buf.push(k);\n        k += 1;\n    }\n'
             f'    if (probe(hint::black_box({probe_args})) == 0) {{\n        return 1;\n    }}\n    return 0;\n}}\n')
@@ -337,7 +337,7 @@ class ProjectTests(unittest.TestCase):
         # xpkg-inline.md §2.2: `inline` on big dep fns used up the CGU's copy budget, so the
         # SipHash round's std helpers (rotl, 72 B) became external calls: std_sip 8.9x slower.
         # Six ~3.5 KB explicit-inline dep fns run first; SipHash13 must still be copied whole.
-        heavy=''.join(f'pub inline fn heavy_{k}(seed: u64): u64 {{\n    var h: u64 = seed;\n'+
+        heavy=''.join(f'@codegen::inline pub fn heavy_{k}(seed: u64): u64 {{\n    var h: u64 = seed;\n'+
             ''.join(f'    h = (h ^ (h >> {1+(j*7+k)%60})) *% 0x100000001b3;\n' for j in range(72))+
             '    return h;\n}\n' for k in range(6))
         undefined=self.xpkg_inline_undefined(heavy,
@@ -421,13 +421,13 @@ class ProjectTests(unittest.TestCase):
             'static HITS: Atomic<u64> = Atomic.new(0);\n'
             'pub fn small(a: u64): u64 {\n    return a + 1;\n}\n'+mid+
             'pub fn hits(): u64 {\n    return HITS.load();\n}\n'
-            'pub noinline fn addr_small(): usize {\n'+address('small','u64')+'}\n'
-            'pub noinline fn addr_mid(): usize {\n'+address('mid_mix','u64, u64')+'}\n')
+            '@codegen::noinline pub fn addr_small(): usize {\n'+address('small','u64')+'}\n'
+            '@codegen::noinline pub fn addr_mid(): usize {\n'+address('mid_mix','u64, u64')+'}\n')
         def copier(name):
             return (f'module {name};\nimport pa;\nimport std::memory;\n'
-                'pub noinline fn addr_small(x: u64): usize {\n'
+                '@codegen::noinline pub fn addr_small(x: u64): usize {\n'
                 '    if (pa::small(x) == 0) {\n        return 0;\n    }\n'+address('pa::small','u64')+'}\n'
-                'pub noinline fn addr_mid(x: u64): usize {\n'
+                '@codegen::noinline pub fn addr_mid(x: u64): usize {\n'
                 '    if (pa::mid_mix(x, x) == 0) {\n        return 0;\n    }\n'+address('pa::mid_mix','u64, u64')+'}\n')
         (app/'src/main.cx').write_text(copier('main').replace('module main;\n','module main;\nimport other;\nimport third;\n')+
             'fn main(): i32 {\n    var rc: i32 = 0;\n'
@@ -439,7 +439,7 @@ class ProjectTests(unittest.TestCase):
             '    return rc;\n}\n')
         (app/'src/other.cx').write_text(copier('other'))
         (app/'src/third.cx').write_text('module third;\nimport pa;\n'
-            'pub noinline fn call_mid(x: u64): u64 {\n    return pa::mid_mix(x, x + 1);\n}\n')
+            '@codegen::noinline pub fn call_mid(x: u64): u64 {\n    return pa::mid_mix(x, x + 1);\n}\n')
         self.invoke('build','--manifest-path',app/'crux.toml','--offline','--release')
         undefined=self.undefined_beside(app,'third$call_mid')
         self.assertEqual([s for s in undefined if s.endswith('$mid_mix')],[],undefined)
@@ -475,7 +475,7 @@ class ProjectTests(unittest.TestCase):
             'pub struct Sq impl Area {\n    pub side: i32;\n}\n'
             'pub fn Sq.area(self: &Sq): i32 {\n    return self.side * self.side;\n}\n')
         (app/'src/main.cx').write_text('module main;\nimport shapes::{Sq, Area};\n'
-            'noinline fn total(a: &Area): i32 {\n    return a.area();\n}\n'
+            '@codegen::noinline fn total(a: &Area): i32 {\n    return a.area();\n}\n'
             'fn main(): i32 {\n    let s = Sq { side: 3 };\n'
             '    return s.area() + total(&s) - 18;\n}\n')
         env=dict(os.environ,CRUX_INTERNAL_SINK_CHECK='1')
@@ -491,9 +491,9 @@ class ProjectTests(unittest.TestCase):
         (app/'src/main.cx').write_text('module main;\nimport copier;\nimport caller;\n'
             'fn main(): i32 {\n    return copier::a() + caller::b() - 3;\n}\n')
         (app/'src/copier.cx').write_text('module copier;\nimport engine;\n'
-            'pub noinline fn a(): i32 {\n    return engine::small();\n}\n')
+            '@codegen::noinline pub fn a(): i32 {\n    return engine::small();\n}\n')
         (app/'src/caller.cx').write_text('module caller;\nimport heavy;\n'
-            'pub noinline fn b(): i32 {\n    return heavy::big();\n}\n')
+            '@codegen::noinline pub fn b(): i32 {\n    return heavy::big();\n}\n')
         timings=self.root/'copy-timings.json'
         def build(small,big,hint='noinline '):
             (app/'src/engine.cx').write_text(f'module engine;\npub fn small(): i32 {{\n    return {small};\n}}\n')
@@ -531,10 +531,10 @@ class ProjectTests(unittest.TestCase):
         def write(name,text):
             for app in apps.values():
                 (app/'src'/name).write_text(text)
-        write('other.cx','module other;\npub noinline fn heavy(seed: u64): u64 {\n'
+        write('other.cx','module other;\npub @codegen::noinline fn heavy(seed: u64): u64 {\n'
               '    var total: u64 = seed;\n'+big+'\n    return total % 7;\n}\n')
         write('copier.cx','module copier;\nimport engine;\n'
-              'pub noinline fn a(): i32 {\n    return engine::small();\n}\n')
+              '@codegen::noinline pub fn a(): i32 {\n    return engine::small();\n}\n')
         timings=self.root/'sum-timings.json'
         def build(mode):
             app=apps[mode]

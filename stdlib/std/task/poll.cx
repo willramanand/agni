@@ -426,12 +426,12 @@ pub fn Poller.len(self: &Self): usize {
 }
 
 /// The underlying OS poller handle (Windows `\Device\Afd` / Linux epoll fd).
-pub(std) fn Poller.os_handle(self: &Self): usize {
+pub(pkg) fn Poller.os_handle(self: &Self): usize {
     return self.afd;
 }
 
 /// The underlying wake handle (Windows IOCP handle / Linux eventfd).
-pub(std) fn Poller.wake_handle(self: &Self): usize {
+pub(pkg) fn Poller.wake_handle(self: &Self): usize {
     return self.wake.get().handle;
 }
 

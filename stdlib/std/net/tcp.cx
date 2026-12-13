@@ -2500,7 +2500,7 @@ pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io:
 
 /// Accepts an incoming TCP connection in non-blocking mode (`FIONBIO` / `O_NONBLOCK`),
 /// without arming `WSAEventSelect` on the accepted socket.
-pub(std) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr) fails io::Error {
+pub(pkg) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr) fails io::Error {
     var sa = memory::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var addr_len: c_int = 28;
@@ -2579,7 +2579,7 @@ pub(std) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr)
 
 /// In-progress non-blocking TCP connection, owned until converted to `TcpStream` or dropped.
 @target::os("windows")
-pub(std) struct PendingConnect {
+pub(pkg) struct PendingConnect {
     sock: usize;
     wait_event: wait::WaitHandle?;
     is_v6: bool;
@@ -2588,7 +2588,7 @@ pub(std) struct PendingConnect {
 
 /// In-progress non-blocking TCP connection, owned until converted to `TcpStream` or dropped.
 @target::family("posix")
-pub(std) struct PendingConnect {
+pub(pkg) struct PendingConnect {
     fd_handle: wait::WaitHandle?;
     is_v6: bool;
     connected: bool;
@@ -2605,7 +2605,7 @@ drop fn PendingConnect(self: &mut PendingConnect) {
 }
 
 /// Starts a non-blocking TCP connection attempt to `addr`.
-pub(std) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Error {
+pub(pkg) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Error {
     let is_v6 = addr.ip.is_v6();
     var sa = memory::c_zeroed<SockAddrRaw>();
     let salen = fill_sockaddr(addr, is_v6, &mut sa);
@@ -2693,7 +2693,7 @@ pub(std) fn PendingConnect.start(addr: SocketAddr): PendingConnect fails io::Err
 }
 
 /// Raw socket handle of an in-progress `PendingConnect`.
-pub(std) fn PendingConnect.raw_socket(self: &Self): usize {
+pub(pkg) fn PendingConnect.raw_socket(self: &Self): usize {
     @target::os("windows") {
         return self.sock;
     }
@@ -2706,12 +2706,12 @@ pub(std) fn PendingConnect.raw_socket(self: &Self): usize {
 }
 
 /// True when the connect completed synchronously on `start`.
-pub(std) fn PendingConnect.is_connected(self: &Self): bool {
+pub(pkg) fn PendingConnect.is_connected(self: &Self): bool {
     return self.connected;
 }
 
 /// Non-blockingly checks whether the in-progress connect has finished (either succeeded or failed).
-pub(std) fn PendingConnect.poll_ready(self: &mut Self): bool fails io::Error {
+pub(pkg) fn PendingConnect.poll_ready(self: &mut Self): bool fails io::Error {
     if (self.connected) {
         return ok(true);
     }
@@ -2774,7 +2774,7 @@ fn PendingConnect.poll_connect_ms(self: &mut Self, timeout_ms: i32): bool fails 
 }
 
 /// Converts a completed `PendingConnect` into a non-blocking `TcpStream`.
-pub(std) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io::Error {
+pub(pkg) fn PendingConnect.into_stream(self: &mut Self): TcpStream fails io::Error {
     @target::os("windows") {
         if (self.sock == WIN_INVALID_SOCKET) {
             return err(io::Error { kind: .invalid_input, code: 0 });

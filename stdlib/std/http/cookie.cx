@@ -154,7 +154,7 @@ fn sv_from_ascii_slice(raw: Slice<u8>): StringView {
 }
 
 /// Finds the `(name, value)` byte ranges of a single `Cookie` segment, returning `null` if malformed.
-pub(std) fn parse_cookie_pair_bounds(raw: Slice<u8>, seg_start: usize, seg_end: usize): (usize, usize, usize, usize)? {
+pub(pkg) fn parse_cookie_pair_bounds(raw: Slice<u8>, seg_start: usize, seg_end: usize): (usize, usize, usize, usize)? {
     var s = seg_start;
     var e = seg_end;
     while (s < e && is_ows(raw[s])) {

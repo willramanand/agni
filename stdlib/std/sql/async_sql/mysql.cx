@@ -104,7 +104,7 @@ import std::time::Duration;
 import std::time::Instant;
 
 /// Identifies a boxed asynchronous MySQL driver.
-pub(std) const ASYNC_MYSQL_DRIVER_TAG: u32 = 2;
+pub(pkg) const ASYNC_MYSQL_DRIVER_TAG: u32 = 2;
 
 const DEFAULT_RECV_CAP: usize = 65536;
 const DEFAULT_WRITE_CAP: usize = 16384;
@@ -1054,13 +1054,13 @@ pub async fn AsyncMySqlConn.connect(cfg: &MySqlConfig): AsyncMySqlConn fails Sql
 }
 
 /// Connects asynchronously using `cfg` and returns an erased `AsyncWireConn`.
-pub(std) async fn connect_wire_async(cfg: &MySqlConfig): AsyncWireConn fails SqlError {
+pub(pkg) async fn connect_wire_async(cfg: &MySqlConfig): AsyncWireConn fails SqlError {
     let conn = try await AsyncMySqlConn.connect(cfg);
     return ok(AsyncWireConn.new<AsyncMySqlConn>(move conn));
 }
 
 /// Connects asynchronously using `var cfg` (owned) and returns an erased `AsyncWireConn`.
-pub(std) async fn connect_wire_cfg_owned_async(var cfg: MySqlConfig): AsyncWireConn fails SqlError {
+pub(pkg) async fn connect_wire_cfg_owned_async(var cfg: MySqlConfig): AsyncWireConn fails SqlError {
     let st = try await open_and_handshake_state(move cfg);
     let conn = mysql_finish_connect(move st);
     return ok(AsyncWireConn.new<AsyncMySqlConn>(move conn));
@@ -1068,7 +1068,7 @@ pub(std) async fn connect_wire_cfg_owned_async(var cfg: MySqlConfig): AsyncWireC
 
 /// Parses `url` synchronously and connects asynchronously to MySQL without borrowing across `await`.
 @task::no_share
-pub(std) async fn connect_wire_url_async(url: StringView): AsyncWireConn fails SqlError {
+pub(pkg) async fn connect_wire_url_async(url: StringView): AsyncWireConn fails SqlError {
     let cfg = try MySqlConfig.from_url(url);
     return await connect_wire_cfg_owned_async(move cfg);
 }
@@ -1257,7 +1257,7 @@ pub fn AsyncMySqlConn.stmt_cache_len(self: &Self): usize {
 }
 
 /// Starts a non-blocking `COM_PING` health check (poll via `poll_ping`).
-pub(std) fn AsyncMySqlConn.start_ping(self: &mut Self) fails SqlError {
+pub(pkg) fn AsyncMySqlConn.start_ping(self: &mut Self) fails SqlError {
     try self.check_ready_for_cmd();
     self.op_err = null;
     self.op_kind = OP_UNIT;
@@ -1288,7 +1288,7 @@ pub(std) fn AsyncMySqlConn.start_ping(self: &mut Self) fails SqlError {
 }
 
 /// Polls an in-flight `COM_PING` started by `start_ping`.
-pub(std) fn AsyncMySqlConn.poll_ping(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
+pub(pkg) fn AsyncMySqlConn.poll_ping(self: &mut Self, cx: &mut task::Context): task::Poll<SqlError?> {
     return self.poll_unit(cx);
 }
 

@@ -490,12 +490,12 @@ fn Context.hook(self: &Self, h: Hook): DoneHook {
 /// waits for a call running on another thread, so the owner may free `data` right after),
 /// except a drop on the thread running the cancel (from inside a hook of the same state):
 /// that drop does not wait, so there `data` must outlive the call.
-pub(std) unsafe fn Context.hook_raw(self: &Self, f: fn(usize), data: usize): DoneHook {
+pub(pkg) unsafe fn Context.hook_raw(self: &Self, f: fn(usize), data: usize): DoneHook {
     return self.hook(Hook.raw { f: f, data: data });
 }
 
 /// Std-internal seam (no alloc): wakes `w` once on cancel (right now when already cancelled).
-pub(std) fn Context.hook_waker(self: &Self, w: task::Waker): DoneHook {
+pub(pkg) fn Context.hook_waker(self: &Self, w: task::Waker): DoneHook {
     return self.hook(Hook.waker { w: move w, reactor: null });
 }
 
@@ -507,7 +507,7 @@ pub(std) fn Context.hook_waker(self: &Self, w: task::Waker): DoneHook {
 /// `drain_foreign_wake`).
 ///
 /// @fails Returns `io::Error` if the OS object cannot be created (later calls try again).
-pub(std) fn Context.wake_socket(self: &Self): usize? fails io::Error {
+pub(pkg) fn Context.wake_socket(self: &Self): usize? fails io::Error {
     if let s = &self.state {
         let st = s.get();
         var guard = st.mu.lock();
@@ -531,7 +531,7 @@ pub(std) fn Context.wake_socket(self: &Self): usize? fails io::Error {
 /// Std-internal seam: drops datagrams queued on the wake socket while the scope is not
 /// cancelled (on Windows; a no-op elsewhere). The check and the drain share the lock `fire`
 /// signals under, so the cancel's own datagram is never drained. Bounded (one capped drain).
-pub(std) fn Context.drain_foreign_wake(self: &Self) {
+pub(pkg) fn Context.drain_foreign_wake(self: &Self) {
     if let s = &self.state {
         let st = s.get();
         var guard = st.mu.lock();
@@ -546,7 +546,7 @@ pub(std) fn Context.drain_foreign_wake(self: &Self) {
 
 /// Std-internal diagnostics: the wake socket's loopback port (Windows) without creating it; 0
 /// when it does not exist yet, the context cannot be cancelled, or elsewhere.
-pub(std) fn Context.wake_port(self: &Self): u16 {
+pub(pkg) fn Context.wake_port(self: &Self): u16 {
     if let s = &self.state {
         var guard = s.get().mu.lock();
         if let w = &guard.get().wake {
@@ -557,7 +557,7 @@ pub(std) fn Context.wake_port(self: &Self): u16 {
 }
 
 /// Std-internal diagnostics: whether this scope's wake object exists (never creates it).
-pub(std) fn Context.has_wake(self: &Self): bool {
+pub(pkg) fn Context.has_wake(self: &Self): bool {
     if let s = &self.state {
         var guard = s.get().mu.lock();
         return guard.get().wake != null;
@@ -567,13 +567,13 @@ pub(std) fn Context.has_wake(self: &Self): bool {
 
 /// Std-internal: true for a context that can never be done (no deadline and no cancel state,
 /// like `none()`), so a blocking op may take its plain blocking path (std-context section 4.4).
-pub(std) fn Context.never_done(self: &Self): bool {
+pub(pkg) fn Context.never_done(self: &Self): bool {
     return self.state == null && self.due == null;
 }
 
 /// Std-internal: true when this context belongs to a `CancelSource` (`none()` and
 /// deadline-only contexts return false).
-pub(std) fn Context.is_cancellable(self: &Self): bool {
+pub(pkg) fn Context.is_cancellable(self: &Self): bool {
     return self.state != null;
 }
 

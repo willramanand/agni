@@ -120,7 +120,7 @@ pub fn Disambiguation.description(self: &Self): StringView {
 }
 
 /// One local time type (`ttinfo`) entry from TZif.
-pub(std) struct TtInfo {
+pub(pkg) struct TtInfo {
     /// Offset east of UTC in seconds.
     pub utoff: i32;
     /// True when Daylight Saving Time is active.
@@ -130,7 +130,7 @@ pub(std) struct TtInfo {
 }
 
 /// Clones a `TtInfo`.
-pub(std) fn TtInfo.clone(self: &Self): TtInfo {
+pub(pkg) fn TtInfo.clone(self: &Self): TtInfo {
     return TtInfo {
         utoff: self.utoff,
         is_dst: self.is_dst,
@@ -139,7 +139,7 @@ pub(std) fn TtInfo.clone(self: &Self): TtInfo {
 }
 
 /// POSIX TZ rule date specification kind.
-pub(std) enum PosixRuleKind impl Copy {
+pub(pkg) enum PosixRuleKind impl Copy {
     /// `Mm.n.d` month, week, and day-of-week rule.
     month_week_day,
     /// `Jn` 1-based Julian day (`1..=365`, skipping Feb 29).
@@ -149,7 +149,7 @@ pub(std) enum PosixRuleKind impl Copy {
 }
 
 /// One DST transition date+time rule from a POSIX TZ string.
-pub(std) struct PosixRule impl Copy {
+pub(pkg) struct PosixRule impl Copy {
     /// Rule encoding kind.
     pub kind: PosixRuleKind;
     /// Month (`1..=12`) for `month_week_day`.
@@ -165,7 +165,7 @@ pub(std) struct PosixRule impl Copy {
 }
 
 /// Parsed POSIX TZ rule string (for post-table future transitions).
-pub(std) struct PosixTz {
+pub(pkg) struct PosixTz {
     /// Standard time abbreviation.
     pub std_abbr: String;
     /// Standard time UTC offset in seconds.
@@ -183,7 +183,7 @@ pub(std) struct PosixTz {
 }
 
 /// Clones a `PosixTz`.
-pub(std) fn PosixTz.clone(self: &Self): PosixTz {
+pub(pkg) fn PosixTz.clone(self: &Self): PosixTz {
     return PosixTz {
         std_abbr: String.from(&self.std_abbr),
         std_offset_secs: self.std_offset_secs,
@@ -196,7 +196,7 @@ pub(std) fn PosixTz.clone(self: &Self): PosixTz {
 }
 
 /// Parsed TZif time zone transition table plus optional POSIX TZ footer rule.
-pub(std) struct TzifData {
+pub(pkg) struct TzifData {
     /// Sorted UTC transition timestamps in seconds.
     pub transitions: ArrayList<i64>;
     /// Index into `types` for each entry in `transitions`.
@@ -208,7 +208,7 @@ pub(std) struct TzifData {
 }
 
 /// Clones a `TzifData`.
-pub(std) fn TzifData.clone(self: &Self): TzifData {
+pub(pkg) fn TzifData.clone(self: &Self): TzifData {
     var tr = ArrayList<i64>.with_capacity(self.transitions.len());
     for (v in self.transitions.as_slice()) {
         tr.push(*v);
@@ -234,7 +234,7 @@ pub(std) fn TzifData.clone(self: &Self): TzifData {
 }
 
 /// Resolved local time type at a given instant.
-pub(std) struct ResolvedOffset {
+pub(pkg) struct ResolvedOffset {
     /// Offset east of UTC in seconds.
     pub utoff: i32;
     /// True if DST is active.
@@ -244,7 +244,7 @@ pub(std) struct ResolvedOffset {
 }
 
 /// Constant-offset half-open UTC interval `[start_utc, end_utc)`.
-pub(std) struct OffsetInterval {
+pub(pkg) struct OffsetInterval {
     /// Inclusive UTC start timestamp in seconds.
     pub start_utc: i64;
     /// Exclusive UTC end timestamp in seconds.
@@ -627,7 +627,7 @@ fn parse_posix_rule(bytes: Slice<u8>, pos: &mut usize): PosixRule fails ZonedErr
 /// `"<+0530>-5:30"`).
 /// @fails invalid_tzif if syntax or offset range is invalid.
 /// @fails limit_exceeded if longer than `MAX_POSIX_TZ_LEN`.
-pub(std) fn parse_posix_tz(text: StringView): PosixTz fails ZonedError {
+pub(pkg) fn parse_posix_tz(text: StringView): PosixTz fails ZonedError {
     let bytes = text.bytes();
     let len = bytes.len();
     if (len == 0) {
@@ -705,7 +705,7 @@ pub(std) fn parse_posix_tz(text: StringView): PosixTz fails ZonedError {
 /// Parses a complete TZif v1/v2/v3 byte payload (with optional trailing POSIX TZ footer).
 /// @fails limit_exceeded if payload or header counts exceed caps.
 /// @fails invalid_tzif on malformed, truncated, or inconsistent TZif data.
-pub(std) fn parse_tzif(bytes: Slice<u8>): TzifData fails ZonedError {
+pub(pkg) fn parse_tzif(bytes: Slice<u8>): TzifData fails ZonedError {
     if (bytes.len() > MAX_TZIF_BYTES) {
         return err(.limit_exceeded);
     }
@@ -907,7 +907,7 @@ fn eval_posix_at(posix: &PosixTz, unix_secs: i64): ResolvedOffset {
 }
 
 /// Resolves the UTC offset, DST flag, and zone abbreviation at `unix_secs`.
-pub(std) fn TzifData.lookup_instant(self: &Self, unix_secs: i64): ResolvedOffset {
+pub(pkg) fn TzifData.lookup_instant(self: &Self, unix_secs: i64): ResolvedOffset {
     let n = self.transitions.len();
     if (n == 0) {
         if let px = &self.posix {
@@ -962,7 +962,7 @@ pub(std) fn TzifData.lookup_instant(self: &Self, unix_secs: i64): ResolvedOffset
 }
 
 /// Collects constant-offset UTC intervals overlapping `[win_lo, win_hi]` in chronological order.
-pub(std) fn TzifData.intervals_in_window(
+pub(pkg) fn TzifData.intervals_in_window(
     self: &Self,
     win_lo: i64,
     win_hi: i64,

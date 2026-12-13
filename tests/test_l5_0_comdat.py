@@ -81,14 +81,14 @@ class FastX64ComdatTests(unittest.TestCase):
     def test_dead_function_stripped_and_pdb_lines_valid(self):
         src = (
             "module main;\n"
-            "noinline fn dead_sibling_marker(x: i32): i32 {\n"
+            "@codegen::noinline fn dead_sibling_marker(x: i32): i32 {\n"
             "    let a = x + 11;\n"
             "    return a * 3;\n"
             "}\n"
-            "noinline fn live_leaf(x: i32): i32 {\n"
+            "@codegen::noinline fn live_leaf(x: i32): i32 {\n"
             "    return x + 1;\n"
             "}\n"
-            "noinline fn live_mid(x: i32): i32 {\n"
+            "@codegen::noinline fn live_mid(x: i32): i32 {\n"
             "    return live_leaf(x) + 40;\n"
             "}\n"
             "fn main(): i32 {\n"

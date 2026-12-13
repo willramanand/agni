@@ -69,7 +69,7 @@ fn try_load_ca_dir(store: awslc::X509_STORE*, path: StringView): bool {
 }
 
 /// Populates `store` with the operating system's trusted root certificates.
-pub(std) fn load_into_store(store: awslc::X509_STORE*): bool {
+pub(pkg) fn load_into_store(store: awslc::X509_STORE*): bool {
     @target::os("windows") {
         var root_name: u16[5] = [82, 79, 79, 84, 0]; // "ROOT\0"
         unsafe {

@@ -1573,12 +1573,12 @@ pub fn UdpSocket.recv_from(self: &Self, buf: SliceMut<u8>): RecvPacket fails io:
 }
 
 /// Mutable registration slot shared between `Readable` and composite async leaves.
-pub(std) struct WakeSlot {
+pub(pkg) struct WakeSlot {
     reg: task::Registration?;
 }
 
 /// Returns an empty `WakeSlot`.
-pub(std) fn WakeSlot.new(): WakeSlot {
+pub(pkg) fn WakeSlot.new(): WakeSlot {
     return WakeSlot { reg: null };
 }
 
@@ -1696,7 +1696,7 @@ fn posix_poll_readable(
 }
 
 /// Polls socket readability on an external wake slot (for composite leaves such as QUIC).
-pub(std) fn UdpSocket.poll_readable(
+pub(pkg) fn UdpSocket.poll_readable(
     self: &Self,
     registration: &mut WakeSlot,
     cx: &mut task::Context

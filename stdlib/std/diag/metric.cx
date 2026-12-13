@@ -131,7 +131,7 @@ pub fn metrics_enabled(): bool {
 }
 
 /// Internal hook used by `std::diag::listener` to install the metric dispatcher and active count.
-pub(std) fn set_metric_hook(dispatch_addr: usize, count: u32) {
+pub(pkg) fn set_metric_hook(dispatch_addr: usize, count: u32) {
     METRIC_DISPATCH.store_explicit(dispatch_addr, .release);
     METRIC_ENABLED.val.store_explicit(count, .release);
 }

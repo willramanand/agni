@@ -950,7 +950,7 @@ pub fn ClientConfig.with_identity(self: Self, identity: Identity): Self {
 
 /// Disables peer hostname/IP matching while still verifying the certificate chain (for SQL
 /// `sslmode=verify-ca`).
-pub(std) fn ClientConfig.without_hostname_check(self: Self): Self {
+pub(pkg) fn ClientConfig.without_hostname_check(self: Self): Self {
     var next = move self;
     next.verify_hostname = false;
     return move next;
@@ -958,7 +958,7 @@ pub(std) fn ClientConfig.without_hostname_check(self: Self): Self {
 
 /// Disables server certificate verification while keeping TLS encryption (for SQL
 /// `sslmode=prefer` / `require` without a CA bundle).
-pub(std) fn ClientConfig.without_cert_verify(self: Self): Self {
+pub(pkg) fn ClientConfig.without_cert_verify(self: Self): Self {
     var next = move self;
     next.skip_verify = true;
     next.verify_hostname = false;
@@ -1592,7 +1592,7 @@ pub fn ClientContext.new(config: ClientConfig): Self fails TlsError {
 /// Builds a reusable `ClientContext` from a borrowed `ClientConfig` for sibling `std` clients.
 ///
 /// @fails Returns `TlsError` if trust store loading, ALPN encoding, or SSL_CTX setup fails.
-pub(std) fn ClientContext.from_config_ref(config: &ClientConfig): Self fails TlsError {
+pub(pkg) fn ClientContext.from_config_ref(config: &ClientConfig): Self fails TlsError {
     return build_client_context(config, null);
 }
 
@@ -1600,7 +1600,7 @@ pub(std) fn ClientContext.from_config_ref(config: &ClientConfig): Self fails Tls
 /// (`verify_peer = false` encrypts without checking server certs) and optional mTLS `Identity`.
 ///
 /// @fails Returns `TlsError` if trust store loading, identity setup, or SSL_CTX setup fails.
-pub(std) fn ClientContext.new_sql(
+pub(pkg) fn ClientContext.new_sql(
     trust: Trust,
     verify_peer: bool,
     client_identity: &Identity?
@@ -1628,7 +1628,7 @@ pub fn ClientContext.connect<S: io::Read + io::Write>(
 /// Wraps `stream` in TLS for `std::sql` drivers, optionally verifying `server_name`.
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid, verification fails, or handshake fails.
-pub(std) fn ClientContext.connect_sql<S: io::Read + io::Write>(
+pub(pkg) fn ClientContext.connect_sql<S: io::Read + io::Write>(
     self: &Self,
     server_name: StringView,
     verify_hostname: bool,
@@ -1650,7 +1650,7 @@ pub fn ClientContext.new_session(self: &Self, server_name: StringView): TlsSessi
 /// Creates a sans-IO client `TlsSession` for `std::sql` drivers, optionally verifying `server_name`.
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid or AWS-LC cannot allocate the session.
-pub(std) fn ClientContext.new_session_sql(
+pub(pkg) fn ClientContext.new_session_sql(
     self: &Self,
     server_name: StringView,
     verify_hostname: bool

@@ -172,7 +172,7 @@ fn async_op_drop_impl<O: task::Operation>(raw: u8*) {
 }
 
 /// Boxes a transferable operation while preserving its output type.
-pub(std) fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output> {
+pub(pkg) fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output> {
     let raw = box_value<O>(move op);
     let pf: fn(u8*, &mut task::Context): task::Poll<O.Output> = async_op_poll_impl<O>;
     let df: fn(u8*) = async_op_drop_impl<O>;
@@ -203,7 +203,7 @@ pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<R
 }
 
 /// Transfers the operation and its cleanup callback into a SQL result handle.
-pub(std) fn into_result_op<T: Transfer>(var op: AsyncOp<Result<T, SqlError>>): AsyncResultOp<T> {
+pub(pkg) fn into_result_op<T: Transfer>(var op: AsyncOp<Result<T, SqlError>>): AsyncResultOp<T> {
     let p = op.ptr;
     let h = op.has_ptr;
     let pf = op.poll_fn;
@@ -1202,13 +1202,13 @@ pub fn AsyncConnection.connect_tds(cfg: &TdsConfig): AsyncResultOp<AsyncConnecti
 
 /// Pool helper: opens an async connection from `url` cleanly.
 @task::no_share
-pub(std) async fn connect_for_pool_async(url: StringView): AsyncConnection fails SqlError {
+pub(pkg) async fn connect_for_pool_async(url: StringView): AsyncConnection fails SqlError {
     return await connect_for_pool_owned_async(String.from(url));
 }
 
 /// Pool helper: opens an async connection from owned `url` without borrowing `url` across `await`.
 @task::no_share
-pub(std) async fn connect_for_pool_owned_async(url: String): AsyncConnection fails SqlError {
+pub(pkg) async fn connect_for_pool_owned_async(url: String): AsyncConnection fails SqlError {
     if (scheme_is_ci(url.view(), "postgres") || scheme_is_ci(url.view(), "postgresql")) {
         let cfg = try PgConfig.from_url(url.view());
         let wire = try await async_pg::connect_wire_cfg_owned_async(move cfg);
@@ -1236,13 +1236,13 @@ pub(std) async fn connect_for_pool_owned_async(url: String): AsyncConnection fai
 }
 
 /// Pool helper: boxes `AsyncConnection` into an erased `u8*` pointer for `PoolState.idle_async`.
-pub(std) fn AsyncConnection.into_boxed(self: Self): u8* {
+pub(pkg) fn AsyncConnection.into_boxed(self: Self): u8* {
     let slot: AsyncConnection? = move self;
     return box_value<AsyncConnection?>(move slot);
 }
 
 /// Pool helper: unboxes `AsyncConnection` from an erased `u8*` pointer and frees its box.
-pub(std) fn async_conn_from_boxed(raw: u8*): AsyncConnection {
+pub(pkg) fn async_conn_from_boxed(raw: u8*): AsyncConnection {
     var out: AsyncConnection? = null;
     unsafe {
         let typed = memory::transmute<BoxPtr<AsyncConnection?>>(raw);
@@ -1257,7 +1257,7 @@ pub(std) fn async_conn_from_boxed(raw: u8*): AsyncConnection {
 }
 
 /// Pool helper: drops a boxed idle `AsyncConnection` without touching typed symbols.
-pub(std) fn async_conn_drop_boxed(raw: u8*) {
+pub(pkg) fn async_conn_drop_boxed(raw: u8*) {
     release_boxed<AsyncConnection?>(raw);
 }
 
@@ -1343,7 +1343,7 @@ pub fn AsyncConnection.is_clean_for_idle_sync(self: &Self): bool {
 }
 
 /// Synchronous idle check + control/deferred-statement reset for returning `self` to a pool.
-pub(std) fn AsyncConnection.clean_and_reset_for_pool_sync(self: &mut Self): bool {
+pub(pkg) fn AsyncConnection.clean_and_reset_for_pool_sync(self: &mut Self): bool {
     if (self.conn.get().busy.load()) {
         return false;
     }
@@ -4174,7 +4174,7 @@ pub fn AsyncSavepoint.rollback(self: &mut Self): AsyncResultOp<bool> {
 // ---------------------------------------------------------------------------------------------
 
 /// Pool release hook passed from `std::sql::pool`: `(pool_ptr, conn_or_null, healthy)`.
-pub(std) type AsyncPoolReleaseFn = fn(u8*, AsyncConnection?, bool);
+pub(pkg) type AsyncPoolReleaseFn = fn(u8*, AsyncConnection?, bool);
 
 /// Checked-out asynchronous connection leased from a `Pool`.
 ///
@@ -4189,7 +4189,7 @@ pub struct AsyncPooledConn impl unsafe Transfer, not Share {
 }
 
 /// Internal constructor invoked by `Pool.acquire_async`.
-pub(std) fn AsyncPooledConn.new_with_hook(
+pub(pkg) fn AsyncPooledConn.new_with_hook(
     conn: AsyncConnection,
     pool_ptr: u8*,
     release_fn: AsyncPoolReleaseFn

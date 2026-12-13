@@ -470,29 +470,29 @@ pub struct HttpReader {
 }
 
 /// Returns `true` when unparsed bytes remain buffered inside this reader.
-pub(std) fn HttpReader.has_pending_bytes(self: &Self): bool {
+pub(pkg) fn HttpReader.has_pending_bytes(self: &Self): bool {
     return self.buf_pos < self.buf.len();
 }
 
 /// Returns `true` when decoded or unparsed body bytes remain buffered inside this reader.
-pub(std) fn HttpReader.has_buffered_body(self: &Self): bool {
+pub(pkg) fn HttpReader.has_buffered_body(self: &Self): bool {
     return self.state.body_buf_pos < self.state.body_buf.len() || (!self.state.message_complete && self.buf_pos < self.buf.len());
 }
 
 /// Returns `true` once the current message body has been completely decoded and drained.
-pub(std) fn HttpReader.is_body_complete(self: &Self): bool {
+pub(pkg) fn HttpReader.is_body_complete(self: &Self): bool {
     return self.state.message_complete && self.state.body_buf_pos >= self.state.body_buf.len();
 }
 
 /// Count of unparsed buffered bytes.
-pub(std) fn HttpReader.buffered(self: &Self): usize {
+pub(pkg) fn HttpReader.buffered(self: &Self): usize {
     return self.buf.len() - self.buf_pos;
 }
 
 /// True once the buffered bytes hold a whole request head (a blank line ends it). `scan_from`
 /// keeps the scan position (relative to the unparsed bytes) between calls; reset it to 0
 /// after each `read_head`.
-pub(std) fn HttpReader.head_ready(self: &Self, scan_from: &mut usize): bool {
+pub(pkg) fn HttpReader.head_ready(self: &Self, scan_from: &mut usize): bool {
     let end = self.buf.len();
     var i = self.buf_pos + *scan_from;
     if (*scan_from == 0) {
@@ -529,7 +529,7 @@ pub(std) fn HttpReader.head_ready(self: &Self, scan_from: &mut usize): bool {
 
 /// After `read_head`: the body length still to come when the request has a `Content-Length`
 /// body, null for chunked or no body.
-pub(std) fn HttpReader.fixed_body_len(self: &Self): u64? {
+pub(pkg) fn HttpReader.fixed_body_len(self: &Self): u64? {
     // llhttp flags: F_CHUNKED = 0x8, F_CONTENT_LENGTH = 0x20.
     if ((self.parser.flags & 8) != 0 || (self.parser.flags & 32) == 0) {
         return null;
@@ -538,7 +538,7 @@ pub(std) fn HttpReader.fixed_body_len(self: &Self): u64? {
 }
 
 /// Reads once from `stream` into the buffer (a non-blocking stream surfaces `would_block`).
-pub(std) fn HttpReader.read_more<ref S: io::Read>(self: &mut Self, stream: &mut S): usize fails io::Error {
+pub(pkg) fn HttpReader.read_more<ref S: io::Read>(self: &mut Self, stream: &mut S): usize fails io::Error {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
         self.buf.clear();
         self.buf_pos = 0;
@@ -551,7 +551,7 @@ pub(std) fn HttpReader.read_more<ref S: io::Read>(self: &mut Self, stream: &mut 
 
 /// Returns any unread bytes already buffered after the HTTP/1.1 head (such as pipelined
 /// frames after a `101 Switching Protocols` Upgrade request), clearing the internal buffer.
-pub(std) fn HttpReader.take_pending(self: &mut Self): ArrayList<u8> {
+pub(pkg) fn HttpReader.take_pending(self: &mut Self): ArrayList<u8> {
     var out = ArrayList<u8>.new();
     if (self.buf_pos < self.buf.len()) {
         let slice = self.buf.as_slice();

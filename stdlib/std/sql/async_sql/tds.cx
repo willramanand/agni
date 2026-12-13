@@ -106,7 +106,7 @@ import std::time::Duration;
 import std::time::Instant;
 
 /// Identifies a boxed asynchronous SQL Server driver.
-pub(std) const ASYNC_TDS_DRIVER_TAG: u32 = 3;
+pub(pkg) const ASYNC_TDS_DRIVER_TAG: u32 = 3;
 
 const STREAM_READ_CHUNK: usize = 65536;
 const ATTENTION_DRAIN_SECS: u64 = 5;
@@ -2050,14 +2050,14 @@ pub async fn AsyncTdsConn.connect(cfg: &TdsConfig): AsyncTdsConn fails SqlError 
 
 /// Connects asynchronously using `cfg` and returns an erased `AsyncWireConn`.
 @task::no_share
-pub(std) async fn connect_wire_async(cfg: &TdsConfig): AsyncWireConn fails SqlError {
+pub(pkg) async fn connect_wire_async(cfg: &TdsConfig): AsyncWireConn fails SqlError {
     let conn = try await connect_tds_owned_async(cfg.clone());
     return ok(AsyncWireConn.new<AsyncTdsConn>(move conn));
 }
 
 /// Connects asynchronously using `var cfg` (owned) and returns an erased `AsyncWireConn`.
 @task::no_share
-pub(std) async fn connect_wire_cfg_owned_async(var cfg: TdsConfig): AsyncWireConn fails SqlError {
+pub(pkg) async fn connect_wire_cfg_owned_async(var cfg: TdsConfig): AsyncWireConn fails SqlError {
     let conn = try await connect_tds_owned_async(move cfg);
     return ok(AsyncWireConn.new<AsyncTdsConn>(move conn));
 }

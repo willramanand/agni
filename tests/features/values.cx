@@ -3,7 +3,7 @@ module values;
 struct Box { n: i32; }
 enum Either<T> { some { value: T }, empty, }
 
-inline fn wrap(n: i32): own Box? {
+@codegen::inline fn wrap(n: i32): own Box? {
     if (n == 0) { return null; }
     return new Box { n: n };
 }

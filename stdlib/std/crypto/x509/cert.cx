@@ -35,7 +35,7 @@ drop fn Certificate(self: &mut Certificate) {
 }
 
 /// Wraps an owned AWS-LC `X509*` handle and warms its cached extension flags.
-pub(std) fn Certificate.from_raw(raw: awslc::X509*): Certificate {
+pub(pkg) fn Certificate.from_raw(raw: awslc::X509*): Certificate {
     unsafe {
         // Warm cached extension flags before this Certificate can be shared across threads.
         discard awslc::X509_get_extension_flags(raw);
@@ -45,7 +45,7 @@ pub(std) fn Certificate.from_raw(raw: awslc::X509*): Certificate {
 }
 
 /// Returns the underlying borrowed AWS-LC `X509*` pointer.
-pub(std) fn Certificate.as_raw(self: &Self): awslc::X509*? {
+pub(pkg) fn Certificate.as_raw(self: &Self): awslc::X509*? {
     return self.raw;
 }
 

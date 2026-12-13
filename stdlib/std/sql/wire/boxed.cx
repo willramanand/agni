@@ -9,7 +9,7 @@ module std::sql::wire::boxed;
 import std::memory::core as memory;
 
 /// The two words of an interface reference (data first, then the vtable).
-pub(std) struct RawParts impl Copy {
+pub(pkg) struct RawParts impl Copy {
     /// Address of the concrete value behind the erased interface.
     pub data: u8*;
     /// Dispatch table paired with that value.
@@ -18,12 +18,12 @@ pub(std) struct RawParts impl Copy {
 
 /// Spellings for `transmute` type arguments (fmt-cx cannot parse pointer / function type
 /// arguments yet).
-pub(std) type BoxPtr<T> = T*;
+pub(pkg) type BoxPtr<T> = T*;
 /// Drops and frees a block made by `box_value<T>` (`release_boxed<T>`).
-pub(std) type ReleaseFn = fn(u8*);
+pub(pkg) type ReleaseFn = fn(u8*);
 
 /// Moves `v` into a fresh heap block (at least one byte, so the address is unique).
-pub(std) fn box_value<T>(v: T): u8* {
+pub(pkg) fn box_value<T>(v: T): u8* {
     let size = if (memory::size_of<T>() == 0) { 1 as usize } else { memory::size_of<T>() };
     if let raw = memory::alloc(size, memory::align_of<T>()) {
         unsafe {
@@ -36,7 +36,7 @@ pub(std) fn box_value<T>(v: T): u8* {
 }
 
 /// Drops the `T` boxed at `raw` by `box_value<T>` and frees its block.
-pub(std) fn release_boxed<T>(raw: u8*) {
+pub(pkg) fn release_boxed<T>(raw: u8*) {
     let size = if (memory::size_of<T>() == 0) { 1 as usize } else { memory::size_of<T>() };
     unsafe {
         let value = memory::transmute<BoxPtr<T>>(raw).read();

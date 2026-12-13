@@ -2515,12 +2515,29 @@ const char* builtin_argument_error(const Expr& call, size_t types,
     return nullptr;
 }
 
-// D671: `memory::size_of` / `align_of` / `offset_of` named by a call, else empty.
+bool module_shadows_name(const Unit& unit, std::string_view name) {
+    if (imported_symbol(unit, std::string(name))) {
+        return true;
+    }
+    const auto& m = unit.module;
+    auto has = [&](const auto& items) {
+        return std::ranges::any_of(items, [&](const auto& item) { return item.name == name; });
+    };
+    return has(m.functions) || has(m.constants) || has(m.globals) || has(m.structures) ||
+           has(m.enumerations) || has(m.aliases) || has(m.interfaces);
+}
+
+// D671: `size_of` / `align_of` / `offset_of` named by a call (explicit/qualified or auto-loaded
+// `$size_of` when not shadowed), else empty.
 std::optional<std::string> layout_query_name(Program& program, Unit& unit, const Expr& e) {
     if (e.kind != Expr::Call) {
         return std::nullopt;
     }
-    const auto selected = module_member(program, unit, e.text);
+    auto selected = module_member(program, unit, e.text);
+    if (!selected && (e.text == "size_of" || e.text == "align_of" || e.text == "offset_of") &&
+        !module_shadows_name(unit, e.text)) {
+        selected = module_member(program, unit, "$" + e.text);
+    }
     if (!selected) {
         return std::nullopt;
     }
@@ -19026,7 +19043,11 @@ class Checker {
         if (local_root(text)) {
             return std::nullopt;
         }
-        const auto selected = module_member(program, unit, text);
+        auto selected = module_member(program, unit, text);
+        if (!selected && (text == "size_of" || text == "align_of" || text == "offset_of") &&
+            !module_shadows_name(unit, text)) {
+            selected = module_member(program, unit, "$" + text);
+        }
         if (!selected || !memory_intrinsic_declared(*selected->first, selected->second)) {
             return std::nullopt;
         }
@@ -35813,7 +35834,6 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
             tmp_unit.shipped_std = old_unit.shipped_std;
             tmp_unit.package_id = old_unit.package_id;
             tmp_unit.module = std::move(item.module);
-            refuse_std_only(tmp_unit);
             std::optional<BuildConfig> pkg_build;
             select_target(*tmp_unit.source, tmp_unit.module,
                           program.build.for_package(old_unit.package_id, pkg_build), item.inactive);

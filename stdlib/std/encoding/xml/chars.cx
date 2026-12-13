@@ -10,12 +10,12 @@ import std::string::ascii;
 import std::string::utf8;
 
 /// Returns `true` when `b` is XML 1.0 whitespace `S` (`' '`, `'\t'`, `'\n'`, `'\r'`).
-pub(std) fn is_xml_ws(b: u8): bool {
+pub(pkg) fn is_xml_ws(b: u8): bool {
     return b == b' ' || b == b'\t' || b == b'\n' || b == b'\r';
 }
 
 /// Returns `true` when `cp` is a valid XML 1.0 §2.2 `Char` scalar value.
-pub(std) fn is_xml_char(cp: u32): bool {
+pub(pkg) fn is_xml_char(cp: u32): bool {
     if (cp >= 0x20 && cp <= 0xD7FF) {
         return true;
     }
@@ -29,12 +29,12 @@ pub(std) fn is_xml_char(cp: u32): bool {
 }
 
 /// Returns `true` when ASCII byte `b` (`< 0x80`) is a valid XML 1.0 `Char`.
-pub(std) fn is_ascii_xml_char(b: u8): bool {
+pub(pkg) fn is_ascii_xml_char(b: u8): bool {
     return b >= 0x20 || b == b'\t' || b == b'\n' || b == b'\r';
 }
 
 /// Returns `true` when `cp` is a valid XML 1.0 Fifth Edition §2.3 `NameStartChar`.
-pub(std) fn is_name_start_char(cp: u32): bool {
+pub(pkg) fn is_name_start_char(cp: u32): bool {
     if ((cp >= 0x61 && cp <= 0x7A) || (cp >= 0x41 && cp <= 0x5A) || cp == 0x5F || cp == 0x3A) {
         return true;
     }
@@ -57,7 +57,7 @@ pub(std) fn is_name_start_char(cp: u32): bool {
 }
 
 /// Returns `true` when `cp` is a valid XML 1.0 Fifth Edition §2.3 `NameChar`.
-pub(std) fn is_name_char(cp: u32): bool {
+pub(pkg) fn is_name_char(cp: u32): bool {
     if (is_name_start_char(cp)) {
         return true;
     }
@@ -68,17 +68,17 @@ pub(std) fn is_name_char(cp: u32): bool {
 }
 
 /// Returns `true` when ASCII byte `b` (`< 0x80`) is a valid `NameStartChar`.
-pub(std) fn is_ascii_name_start(b: u8): bool {
+pub(pkg) fn is_ascii_name_start(b: u8): bool {
     return b.is_ascii_alphabetic() || b == b'_' || b == b':';
 }
 
 /// Returns `true` when ASCII byte `b` (`< 0x80`) is a valid `NameChar`.
-pub(std) fn is_ascii_name_char(b: u8): bool {
+pub(pkg) fn is_ascii_name_char(b: u8): bool {
     return is_ascii_name_start(b) || b.is_ascii_digit() || b == b'-' || b == b'.';
 }
 
 /// Validates that `bytes` is well-formed UTF-8 containing only XML 1.0 `Char` scalars.
-pub(std) fn validate_xml_bytes(bytes: Slice<u8>) fails XmlError {
+pub(pkg) fn validate_xml_bytes(bytes: Slice<u8>) fails XmlError {
     var i: usize = 0;
     let len = bytes.len();
     while (i < len) {
@@ -103,7 +103,7 @@ pub(std) fn validate_xml_bytes(bytes: Slice<u8>) fails XmlError {
 }
 
 /// Validates that `bytes` is a non-empty valid XML 1.0 `Name`.
-pub(std) fn validate_xml_name(bytes: Slice<u8>) fails XmlError {
+pub(pkg) fn validate_xml_name(bytes: Slice<u8>) fails XmlError {
     let len = bytes.len();
     if (len == 0) {
         return err(XmlError.from_kind(.invalid_name));
@@ -146,7 +146,7 @@ pub(std) fn validate_xml_name(bytes: Slice<u8>) fails XmlError {
 }
 
 /// Returns `true` when `bytes` equals `"xml"` ignoring ASCII case.
-pub(std) fn is_reserved_xml_target(bytes: Slice<u8>): bool {
+pub(pkg) fn is_reserved_xml_target(bytes: Slice<u8>): bool {
     if (bytes.len() != 3) {
         return false;
     }
@@ -157,7 +157,7 @@ pub(std) fn is_reserved_xml_target(bytes: Slice<u8>): bool {
 }
 
 /// Returns `true` when `view` consists solely of XML 1.0 whitespace bytes.
-pub(std) fn is_all_xml_ws(bytes: Slice<u8>): bool {
+pub(pkg) fn is_all_xml_ws(bytes: Slice<u8>): bool {
     var i: usize = 0;
     while (i < bytes.len()) {
         if (!is_xml_ws(bytes[i])) {
@@ -169,7 +169,7 @@ pub(std) fn is_all_xml_ws(bytes: Slice<u8>): bool {
 }
 
 /// Returns `true` when `view` is a valid XML declaration `VersionNum` (`'1.' [0-9]+`).
-pub(std) fn is_valid_version_num(v: StringView): bool {
+pub(pkg) fn is_valid_version_num(v: StringView): bool {
     let b = v.bytes();
     if (b.len() < 3 || b[0] != b'1' || b[1] != b'.') {
         return false;
@@ -185,7 +185,7 @@ pub(std) fn is_valid_version_num(v: StringView): bool {
 }
 
 /// Returns `true` when `v` is a valid XML 1.0 `EncName` (`[A-Za-z] ([A-Za-z0-9._] | '-')*`).
-pub(std) fn is_valid_enc_name(v: StringView): bool {
+pub(pkg) fn is_valid_enc_name(v: StringView): bool {
     let b = v.bytes();
     if (b.len() == 0) {
         return false;

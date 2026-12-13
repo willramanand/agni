@@ -66,7 +66,7 @@ pub struct WebSocket {
 }
 
 /// Constructs a server-side `WebSocket` wrapping an erased HTTP/1.1 or HTTP/2 `UpgradeStream`.
-pub(std) fn WebSocket.from_upgrade_stream(
+pub(pkg) fn WebSocket.from_upgrade_stream(
     stream: &mut UpgradeStream,
     subprotocol: String?,
     max_frame_bytes: usize,
@@ -90,7 +90,7 @@ pub(std) fn WebSocket.from_upgrade_stream(
 }
 
 /// Constructs a client-side `WebSocket` owning its `WsTransport`.
-pub(std) fn WebSocket.from_client_transport(
+pub(pkg) fn WebSocket.from_client_transport(
     transport: WsTransport,
     subprotocol: String?,
     max_frame_bytes: usize,

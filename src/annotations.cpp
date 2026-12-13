@@ -35,7 +35,7 @@ constexpr unsigned record = Struct | CStruct | CUnion;
 // on struct since H3.2a, c struct since H3.2b, bits on c struct fields since H3.3a (native +
 // packed H3.3b, checker), gpu (std140 / std430 / scalar) + vec H3.4a, hlsl_cbuffer + cb_element
 // H3.4b.
-constexpr std::array<Entry, 26> table = {{
+constexpr std::array<Entry, 28> table = {{
     {"task", "local", Function, Argument::None, {}, "async fn declarations", Function},
     {"task", "no_share", Function, Argument::None, {}, "async fn declarations", Function},
     {"target",
@@ -126,6 +126,8 @@ constexpr std::array<Entry, 26> table = {{
     // (names checked against the target's feature table, E0802); calls outside a context that
     // enables them need `unsafe` (E0851).
     {"codegen", "target_feature", Function, Argument::FeatureList, {}, "fn declarations", Function},
+    {"codegen", "inline", Function, Argument::None, {}, "fn declarations", Function},
+    {"codegen", "noinline", Function, Argument::None, {}, "fn declarations", Function},
     // RO.5 (history.md#vortex-mid-gaps): hosted process-wide panic hook in executable builds.
     {"runtime", "panic", Function, Argument::None, {}, "free function", Function},
     // UA.1 (history.md#user-annotations, D-GX.79): marks a struct as a user annotation type.

@@ -2020,7 +2020,7 @@ struct PgPreparedHandle {
 // ---------------------------------------------------------------------------------------------
 
 /// Type tag returned by `WireDriver.driver_tag()` for `PgConn`.
-pub(std) const PG_DRIVER_TAG: u32 = 1;
+pub(pkg) const PG_DRIVER_TAG: u32 = 1;
 
 /// Maximum queued `LISTEN`/`NOTIFY` messages kept per `PgConn` before dropping new ones.
 pub const MAX_NOTIFY_COUNT: usize = 1024;
@@ -6572,13 +6572,13 @@ fn PgConnector.connect(self: &Self): WireConn fails SqlError {
 }
 
 /// Builds a `WireConnector` for a `postgres://` or `postgresql://` URL.
-pub(std) fn connector_from_url(raw_url: StringView): WireConnector fails SqlError {
+pub(pkg) fn connector_from_url(raw_url: StringView): WireConnector fails SqlError {
     let cfg = try PgConfig.from_url(raw_url);
     return ok(WireConnector.new(PgConnector { cfg: move cfg }));
 }
 
 /// Connects to PostgreSQL using `cfg`, returning a `WireConn`.
-pub(std) fn connect_wire(cfg: &PgConfig): WireConn fails SqlError {
+pub(pkg) fn connect_wire(cfg: &PgConfig): WireConn fails SqlError {
     let c = try PgConn.connect(cfg);
     return ok(WireConn.new(move c));
 }
@@ -6586,7 +6586,7 @@ pub(std) fn connect_wire(cfg: &PgConfig): WireConn fails SqlError {
 type PgConnPtr = PgConn*;
 
 /// Downcasts `wc` to `&mut PgConn` when it wraps a `PgConn`.
-pub(std) fn as_pg_mut(wc: &mut WireConn): &mut PgConn? from wc {
+pub(pkg) fn as_pg_mut(wc: &mut WireConn): &mut PgConn? from wc {
     if let raw = wc.as_driver_ptr(PG_DRIVER_TAG) {
         unsafe {
             return &mut *memory::transmute<PgConnPtr>(raw);

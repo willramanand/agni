@@ -261,7 +261,7 @@ pub fn normalize_name(name: StringView): String fails DnsError {
 /// Appends RFC 1035 wire labels for `name` (ending in root `0`) to `out`.
 ///
 /// @fails Returns `DnsError` (`invalid_name`) if `name` fails RFC 1035 domain validation.
-pub(std) fn append_wire_name(name: StringView, out: &mut ArrayList<u8>) fails DnsError {
+pub(pkg) fn append_wire_name(name: StringView, out: &mut ArrayList<u8>) fails DnsError {
     let norm = try normalize_name(name);
     let raw = norm.as_bytes();
     if (raw.len() == 1 && raw[0] == 46) {
@@ -666,7 +666,7 @@ pub fn decode_response(pkt: Slice<u8>): Response fails DnsError {
 }
 
 /// Checks that `resp` echoes `expected_id` and the original question `(qname_norm, qtype, IN)`.
-pub(std) fn response_matches_query(
+pub(pkg) fn response_matches_query(
     resp: &Response,
     expected_id: u16,
     qname_norm: StringView,
@@ -705,7 +705,7 @@ fn hex_ascii(n: u8): u8 {
 }
 
 /// Builds the `.in-addr.arpa` / `.ip6.arpa` reverse-lookup domain name for `ip`.
-pub(std) fn build_reverse_ptr_name(ip: IpAddr): String {
+pub(pkg) fn build_reverse_ptr_name(ip: IpAddr): String {
     var out = ArrayList<u8>.new();
     match ip {
         .v4 { addr } => {

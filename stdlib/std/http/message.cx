@@ -682,7 +682,7 @@ struct DateCache {
 static HTTP_DATE_CACHE: Once<DateCache> = Once.new();
 
 /// Formats `secs` (Unix seconds) into RFC 9110 IMF-fixdate (`Sun, 06 Dec 2026 01:37:05 GMT`).
-pub(std) fn format_imf_fixdate(secs: i64, out: &mut u8[29]) {
+pub(pkg) fn format_imf_fixdate(secs: i64, out: &mut u8[29]) {
     let dt = DateTime.from_unix_secs(secs, 0);
     var days = secs / 86400;
     if (secs % 86400 < 0) {
@@ -811,14 +811,14 @@ fn http_date_now_bytes(out: &mut u8[29]) {
 }
 
 /// Appends the current cached RFC 9110 IMF-fixdate `Date` header value to `dst`.
-pub(std) fn append_http_date_now(dst: &mut ArrayList<u8>) {
+pub(pkg) fn append_http_date_now(dst: &mut ArrayList<u8>) {
     var buf: u8[29] = [0; 29];
     http_date_now_bytes(&mut buf);
     dst.extend_from_slice((&buf)[0..29]);
 }
 
 /// Returns the current cached RFC 9110 IMF-fixdate `Date` header value.
-pub(std) fn http_date_now_string(): String {
+pub(pkg) fn http_date_now_string(): String {
     var buf: u8[29] = [0; 29];
     http_date_now_bytes(&mut buf);
     return String.from_utf8_lossy((&buf)[0..29]);

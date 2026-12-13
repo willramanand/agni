@@ -378,7 +378,7 @@ pub fn write_compress_header(
 
 /// Type-erased MySQL wire compression codec (preserves A6 pay-for-what-you-use so plain
 /// `mysql://` builds link neither `zlib-ng` nor `zstd`).
-pub(std) interface MySqlCompressCodec {
+pub(pkg) interface MySqlCompressCodec {
     /// Frames `payload` into 7-byte MySQL compressed packets appended to `out`.
     fn encode_packets(
         self: &mut Self,
@@ -405,7 +405,7 @@ type DynCodec = &MySqlCompressCodec;
 type DynCodecMut = &mut MySqlCompressCodec;
 
 /// Owned type-erased `MySqlCompressCodec`.
-pub(std) struct CompressCodecBox {
+pub(pkg) struct CompressCodecBox {
     data: u8*;
     table: usize*;
     release: ReleaseFn;
@@ -415,7 +415,7 @@ pub(std) struct CompressCodecBox {
 CompressCodecBox impl unsafe Transfer;
 
 /// Boxes `codec` into a type-erased `CompressCodecBox`.
-pub(std) fn CompressCodecBox.new<C: MySqlCompressCodec + Transfer>(codec: C): CompressCodecBox {
+pub(pkg) fn CompressCodecBox.new<C: MySqlCompressCodec + Transfer>(codec: C): CompressCodecBox {
     let raw = box_value<C>(move codec);
     unsafe {
         let typed = memory::transmute<BoxPtr<C>>(raw);
@@ -427,7 +427,7 @@ pub(std) fn CompressCodecBox.new<C: MySqlCompressCodec + Transfer>(codec: C): Co
 }
 
 /// Returns a mutable reference to the boxed `MySqlCompressCodec`.
-pub(std) fn CompressCodecBox.get(self: &mut Self): &mut MySqlCompressCodec from self {
+pub(pkg) fn CompressCodecBox.get(self: &mut Self): &mut MySqlCompressCodec from self {
     unsafe {
         return memory::transmute<DynCodecMut>(
             RawParts { data: self.data, table: self.table }
@@ -436,14 +436,14 @@ pub(std) fn CompressCodecBox.get(self: &mut Self): &mut MySqlCompressCodec from 
 }
 
 /// Returns a shared reference to the boxed `MySqlCompressCodec`.
-pub(std) fn CompressCodecBox.get_ref(self: &Self): &MySqlCompressCodec from self {
+pub(pkg) fn CompressCodecBox.get_ref(self: &Self): &MySqlCompressCodec from self {
     unsafe {
         return memory::transmute<DynCodec>(RawParts { data: self.data, table: self.table });
     }
 }
 
 /// Deep-clones the boxed codec via its vtable.
-pub(std) fn CompressCodecBox.clone(self: &Self): CompressCodecBox {
+pub(pkg) fn CompressCodecBox.clone(self: &Self): CompressCodecBox {
     return self.get_ref().clone_box();
 }
 

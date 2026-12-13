@@ -234,17 +234,17 @@ pub fn XmlError.description(self: &Self): StringView {
 }
 
 /// Constructs an `XmlError` with source location fields.
-pub(std) fn make_err(kind: XmlErrorKind, line: u64, column: u64, offset: usize): XmlError {
+pub(pkg) fn make_err(kind: XmlErrorKind, line: u64, column: u64, offset: usize): XmlError {
     return XmlError { kind: kind, line: line, column: column, offset: offset, io: null };
 }
 
 /// Constructs an `XmlError` wrapping an `IoError` with source location fields.
-pub(std) fn make_io_err(io: IoError, line: u64, column: u64, offset: usize): XmlError {
+pub(pkg) fn make_io_err(io: IoError, line: u64, column: u64, offset: usize): XmlError {
     return XmlError { kind: .io_error, line: line, column: column, offset: offset, io: io };
 }
 
 /// Validates that all `XmlOptions` limits are positive.
-pub(std) fn validate_options(opt: &XmlOptions) fails XmlError {
+pub(pkg) fn validate_options(opt: &XmlOptions) fails XmlError {
     if (opt.max_depth == 0 || opt.max_attributes == 0 || opt.max_token_bytes == 0 || opt.max_input_bytes == 0 || opt.max_name_bytes == 0) {
         return err(XmlError.from_kind(.invalid_config));
     }

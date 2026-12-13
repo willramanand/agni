@@ -210,7 +210,7 @@ pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from
 
 /// Decodes raw validated UTF-8 JSON string payload `raw` in-place within `buf` (which owns `raw`'s bytes
 /// starting at `offset = 0`, returning the decoded length <= `raw.len()`).
-pub(std) fn unescape_in_place(buf: SliceMut<u8>, replace_surrogates: bool): usize fails Error {
+pub(pkg) fn unescape_in_place(buf: SliceMut<u8>, replace_surrogates: bool): usize fails Error {
     var src: usize = 0;
     var dst: usize = 0;
     while (src < buf.len()) {

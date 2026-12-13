@@ -52,7 +52,7 @@ pub struct RawUpgradeAdapter impl Copy {
 }
 
 /// Wraps a borrowed `&mut UpgradeStream` into a `RawUpgradeAdapter` for `std::http::websocket::conn`.
-pub(std) fn RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream): Self {
+pub(pkg) fn RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream): Self {
     unsafe {
         let parts = memory::transmute<RawIfaceParts>(move stream);
         return RawUpgradeAdapter { data: parts.data, table: parts.table };

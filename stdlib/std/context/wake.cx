@@ -19,7 +19,7 @@ import std::sync::Once;
 
 /// The OS wake object. `reader` = the descriptor / socket a waiter polls for readable; `writer` =
 /// the end the cancel writes (Linux: the same eventfd).
-pub(std) struct Wake {
+pub(pkg) struct Wake {
     reader: usize;
     writer: usize;
 }
@@ -32,7 +32,7 @@ pub(std) struct Wake {
 ///
 /// @fails Returns `io::Error` if the OS object cannot be created (socket / eventfd / pipe
 /// limits); nothing is left open then.
-pub(std) fn Wake.new(): Wake fails io::Error {
+pub(pkg) fn Wake.new(): Wake fails io::Error {
     @target::os("windows") {
         let pair = try wake_pair();
         return ok(Wake { reader: pair.0, writer: pair.1 });
@@ -60,13 +60,13 @@ pub(std) fn Wake.new(): Wake fails io::Error {
 }
 
 /// The descriptor / socket to poll for readable (owned by this `Wake`; do not close it).
-pub(std) fn Wake.poll_handle(self: &Self): usize {
+pub(pkg) fn Wake.poll_handle(self: &Self): usize {
     return self.reader;
 }
 
 /// Makes the object readable (one-shot: the cancel calls it once per object). Never read back,
 /// so every current and later poll on it reports readable.
-pub(std) fn Wake.signal(self: &Self) {
+pub(pkg) fn Wake.signal(self: &Self) {
     @target::os("windows") {
         var one: u8 = 1;
         // SAFETY: `one` is one live byte; `self.writer` stays open while `self` lives.
@@ -89,14 +89,14 @@ pub(std) fn Wake.signal(self: &Self) {
 /// Reads and drops datagrams queued on the poll socket that are not the cancel's (Windows; a
 /// no-op elsewhere, where only the cancel can signal). The caller holds the state's lock and
 /// has seen the state not cancelled, so the cancel's own datagram cannot be among them.
-pub(std) fn Wake.drain_foreign(self: &Self) {
+pub(pkg) fn Wake.drain_foreign(self: &Self) {
     @target::os("windows") {
         drain_socket(self.reader);
     }
 }
 
 /// Diagnostics: the loopback UDP port of the poll socket (Windows), 0 elsewhere or on error.
-pub(std) fn Wake.port(self: &Self): u16 {
+pub(pkg) fn Wake.port(self: &Self): u16 {
     @target::os("windows") {
         var sa = memory::c_zeroed<SockAddrIn>();
         var len: c_int = 16;

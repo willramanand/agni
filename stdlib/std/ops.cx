@@ -415,17 +415,17 @@ pub struct RangeInclusive<T: Copy> impl Copy {
 // conformance so generic bounds (`T: Eq + Order`) and concrete scalar values answer the same way.
 
 /// Returns `true` when `*self == *other`.
-pub inline fn bool.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn bool.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn char.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn char.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `char` values.
-pub inline fn char.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn char.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -436,22 +436,22 @@ pub inline fn char.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn f32.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn f32.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn f64.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn f64.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn i8.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn i8.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i8` values.
-pub inline fn i8.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn i8.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -462,12 +462,12 @@ pub inline fn i8.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn i16.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn i16.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i16` values.
-pub inline fn i16.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn i16.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -478,12 +478,12 @@ pub inline fn i16.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn i32.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn i32.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i32` values.
-pub inline fn i32.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn i32.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -494,12 +494,12 @@ pub inline fn i32.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn i64.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn i64.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i64` values.
-pub inline fn i64.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn i64.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -510,12 +510,12 @@ pub inline fn i64.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn i128.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn i128.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i128` values.
-pub inline fn i128.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn i128.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -526,12 +526,12 @@ pub inline fn i128.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn isize.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn isize.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `isize` values.
-pub inline fn isize.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn isize.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -542,12 +542,12 @@ pub inline fn isize.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn u8.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn u8.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u8` values.
-pub inline fn u8.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn u8.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -558,12 +558,12 @@ pub inline fn u8.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn u16.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn u16.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u16` values.
-pub inline fn u16.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn u16.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -574,12 +574,12 @@ pub inline fn u16.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn u32.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn u32.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u32` values.
-pub inline fn u32.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn u32.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -590,12 +590,12 @@ pub inline fn u32.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn u64.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn u64.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u64` values.
-pub inline fn u64.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn u64.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -606,12 +606,12 @@ pub inline fn u64.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn u128.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn u128.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u128` values.
-pub inline fn u128.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn u128.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }
@@ -622,12 +622,12 @@ pub inline fn u128.compare(self: &Self, other: &Self): Ordering {
 }
 
 /// Returns `true` when `*self == *other`.
-pub inline fn usize.eq(self: &Self, other: &Self): bool {
+@codegen::inline pub fn usize.eq(self: &Self, other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `usize` values.
-pub inline fn usize.compare(self: &Self, other: &Self): Ordering {
+@codegen::inline pub fn usize.compare(self: &Self, other: &Self): Ordering {
     if (*self < *other) {
         return Ordering.less;
     }

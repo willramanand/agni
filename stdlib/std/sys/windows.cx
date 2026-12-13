@@ -108,7 +108,7 @@ const MAX_CHUNK: usize = 1073741824;
 const ERROR_BROKEN_PIPE: u32 = 109;
 
 /// The handle of standard input (0), output (1) or error (2).
-pub(std) fn std_handle(which: u32): usize {
+pub(pkg) fn std_handle(which: u32): usize {
     // STD_INPUT_HANDLE = (DWORD)-10, STD_OUTPUT_HANDLE = -11, STD_ERROR_HANDLE = -12.
     let id: u32 = 4294967286 - which;
     var handle: c_size = 0;
@@ -121,7 +121,7 @@ pub(std) fn std_handle(which: u32): usize {
 
 /// Reads up to `buf.len()` bytes; 0 = end of input. The error is the Win32 error code. A pipe
 /// whose writer closed (ERROR_BROKEN_PIPE) is end of input.
-pub(std) fn read_handle(handle: usize, buf: SliceMut<u8>): usize fails i32 {
+pub(pkg) fn read_handle(handle: usize, buf: SliceMut<u8>): usize fails i32 {
     var count: usize = buf.len();
     if (count > MAX_CHUNK) {
         count = MAX_CHUNK;
@@ -147,7 +147,7 @@ pub(std) fn read_handle(handle: usize, buf: SliceMut<u8>): usize fails i32 {
 
 /// Writes up to `bytes.len()` bytes and returns how many went out. The error is the Win32
 /// error code.
-pub(std) fn write_handle(handle: usize, bytes: Slice<u8>): usize fails i32 {
+pub(pkg) fn write_handle(handle: usize, bytes: Slice<u8>): usize fails i32 {
     var count: usize = bytes.len();
     if (count > MAX_CHUNK) {
         count = MAX_CHUNK;
@@ -169,7 +169,7 @@ pub(std) fn write_handle(handle: usize, bytes: Slice<u8>): usize fails i32 {
 }
 
 /// True when `handle` is a console (GetConsoleMode succeeds); pipes and files are not.
-pub(std) fn is_console(handle: usize): bool {
+pub(pkg) fn is_console(handle: usize): bool {
     var mode: u32 = 0;
     var status: c_int = 0;
     // SAFETY: GetConsoleMode writes only `mode`, which outlives the call; any handle value
@@ -182,7 +182,7 @@ pub(std) fn is_console(handle: usize): bool {
 
 /// Writes up to `units.len()` UTF-16 units to console `handle` and returns how many went
 /// out. The error is the Win32 error code.
-pub(std) fn write_console(handle: usize, units: Slice<u16>): usize fails i32 {
+pub(pkg) fn write_console(handle: usize, units: Slice<u16>): usize fails i32 {
     var count: usize = units.len();
     if (count > MAX_CHUNK) {
         count = MAX_CHUNK;
@@ -207,7 +207,7 @@ pub(std) fn write_console(handle: usize, units: Slice<u16>): usize fails i32 {
 
 /// Error code std reports for an allocation failure in the calls below (no Win32 code is
 /// negative except ones past 0x7FFFFFFF, which these calls never return).
-pub(std) const NO_MEMORY: i32 = -1;
+pub(pkg) const NO_MEMORY: i32 = -1;
 // The OS caps a command line at 32767 units (UNICODE_STRING); scanning stops there, so a
 // missing NUL never runs past it.
 const MAX_COMMAND_LINE: usize = 32768;
@@ -219,12 +219,12 @@ const GROW_TRIES: u32 = 16;
 /// True when the OS can take `bytes` (a path or variable name) as they are: well-formed WTF-8.
 /// Anything else would reach the OS with U+FFFD in place of each bad stretch, so two different
 /// byte strings could name one file (R6a.5): std refuses them (`invalid_input`) instead.
-pub(std) fn os_bytes_ok(bytes: Slice<u8>): bool {
+pub(pkg) fn os_bytes_ok(bytes: Slice<u8>): bool {
     return utf16::wtf8_validate(bytes);
 }
 
 /// Appends the process arguments (GetCommandLineW split by `cmdline::split`) to `out`.
-pub(std) fn args(out: &mut ArrayList<OsString>) fails i32 {
+pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
     var line: (const u16*)? = null;
     // SAFETY: GetCommandLineW returns the process's own string (lives for the process).
     unsafe {
@@ -305,7 +305,7 @@ fn put_wtf8(units: Slice<u16>, out: &mut ArrayList<u8>): bool {
 /// Appends the value of environment variable `name` (WTF-8, no NUL inside: the caller checks)
 /// to `out` as WTF-8; false when it is unset. Size-retry loop: a value that grows between two
 /// calls is fetched again.
-pub(std) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
+pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
     var wide = ArrayList<u16>.new();
     var named = match utf16::from_wtf8(name, &mut wide) {
         ok() => true,
@@ -362,7 +362,7 @@ pub(std) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
 }
 
 /// Appends the current directory (WTF-8) to `out`.
-pub(std) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
     var buf = ArrayList<u16>.new();
     var size: u32 = 260;
     var tries: u32 = 0;
@@ -399,7 +399,7 @@ pub(std) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
 
 /// Appends all environment variable key/value pairs (WTF-8) to `out_keys` and `out_vals`.
 /// Skips Windows hidden drive-directory entries whose names start with `=`.
-pub(std) fn env_vars(
+pub(pkg) fn env_vars(
     out_keys: &mut ArrayList<OsString>,
     out_vals: &mut ArrayList<OsString>
 ) fails i32 {
@@ -497,7 +497,7 @@ pub(std) fn env_vars(
 }
 
 /// Changes the current working directory to `path` (WTF-8, NUL-free).
-pub(std) fn set_current_dir(path: Slice<u8>) fails i32 {
+pub(pkg) fn set_current_dir(path: Slice<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
@@ -519,7 +519,7 @@ pub(std) fn set_current_dir(path: Slice<u8>) fails i32 {
 }
 
 /// Appends the temporary directory path (WTF-8) to `out`.
-pub(std) fn temp_dir(out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn temp_dir(out: &mut ArrayList<u8>) fails i32 {
     var buf = ArrayList<u16>.new();
     var size: u32 = 260;
     var tries: u32 = 0;
@@ -631,7 +631,7 @@ fn wide_path_nul(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
 /// write and delete the file meanwhile (FILE_SHARE_*, Rust's default). `regular_only` changes
 /// nothing here (opening a file never blocks on Windows); the caller checks the kind with
 /// `stat_handle`.
-pub(std) fn open_file(
+pub(pkg) fn open_file(
     path: Slice<u8>,
     read: bool,
     write: bool,
@@ -683,7 +683,7 @@ pub(std) fn open_file(
 }
 
 /// Closes a handle from `open_file` (errors ignored: the handle is gone either way).
-pub(std) fn close_handle(handle: usize) {
+pub(pkg) fn close_handle(handle: usize) {
     // SAFETY: the caller owns `handle` and never uses it again.
     unsafe {
         CloseHandle(handle);
@@ -691,7 +691,7 @@ pub(std) fn close_handle(handle: usize) {
 }
 
 /// Deletes the file at `path`.
-pub(std) fn remove_file(path: Slice<u8>) fails i32 {
+pub(pkg) fn remove_file(path: Slice<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
@@ -769,20 +769,20 @@ fn rename_replace_flags(from: Slice<u8>, to: Slice<u8>, flags: u32) fails i32 {
 /// the system timer tick (~15.6 ms by default), so the whole retry window is 635 ms at 1 ms
 /// timer resolution and ~700 ms at the default. A lasting holder still fails
 /// `permission_denied`, after that window.
-pub(std) fn rename_replace(from: Slice<u8>, to: Slice<u8>) fails i32 {
+pub(pkg) fn rename_replace(from: Slice<u8>, to: Slice<u8>) fails i32 {
     return rename_replace_flags(from, to, MOVEFILE_REPLACE_EXISTING);
 }
 
 /// Renames `from` to `to`, replacing a file at `to` with write-through
 /// (`MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`).
-pub(std) fn rename_replace_durable(from: Slice<u8>, to: Slice<u8>) fails i32 {
+pub(pkg) fn rename_replace_durable(from: Slice<u8>, to: Slice<u8>) fails i32 {
     return rename_replace_flags(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
 
 /// Validates that `path` exists and is a directory (failing `ERROR_DIRECTORY` otherwise).
 /// Win32 `FlushFileBuffers` on directory handles requires admin volume privileges, so this is
 /// a documented no-op; durable file replacement uses `MOVEFILE_WRITE_THROUGH`.
-pub(std) fn sync_dir(path: Slice<u8>) fails i32 {
+pub(pkg) fn sync_dir(path: Slice<u8>) fails i32 {
     let st = try stat_path(path, true);
     if (st.kind != KIND_DIR) {
         return err(win32_code(ERROR_DIRECTORY));
@@ -793,7 +793,7 @@ pub(std) fn sync_dir(path: Slice<u8>) fails i32 {
 /// 64 bits for a temporary file name: the performance counter and the process / thread ids,
 /// with `salt`. Not a secret: `write_atomic` relies on CREATE_NEW, never on the name being
 /// unguessable (D847).
-pub(std) fn name_entropy(salt: u64): u64 {
+pub(pkg) fn name_entropy(salt: u64): u64 {
     var count: i64 = 0;
     var pid: u32 = 0;
     var tid: u32 = 0;
@@ -809,19 +809,19 @@ pub(std) fn name_entropy(salt: u64): u64 {
 // ---- Metadata and directories (R6a.4c) ----
 
 /// `FileStat.kind` values (shared with the POSIX backend).
-pub(std) const KIND_FILE: u8 = 0;
+pub(pkg) const KIND_FILE: u8 = 0;
 /// A directory.
-pub(std) const KIND_DIR: u8 = 1;
+pub(pkg) const KIND_DIR: u8 = 1;
 /// A symlink (Windows: name-surrogate reparse point).
-pub(std) const KIND_SYMLINK: u8 = 2;
+pub(pkg) const KIND_SYMLINK: u8 = 2;
 /// Anything else (device, pipe, socket).
-pub(std) const KIND_OTHER: u8 = 3;
+pub(pkg) const KIND_OTHER: u8 = 3;
 /// The OS did not say (POSIX `DT_UNKNOWN`); the caller asks `stat`.
-pub(std) const KIND_UNKNOWN: u8 = 4;
+pub(pkg) const KIND_UNKNOWN: u8 = 4;
 
 /// What `stat` found. `mtime` = seconds + nanoseconds since the Unix epoch; `mode` = the file
 /// attributes (POSIX: `st_mode`).
-pub(std) struct FileStat impl Copy {
+pub(pkg) struct FileStat impl Copy {
     /// One of the KIND_* values.
     pub kind: u8;
     /// Size in bytes.
@@ -911,7 +911,7 @@ struct Info24 {
 
 /// Kind, size, last-write time and attributes of `path`; `follow` = false describes a symlink /
 /// junction itself (any name-surrogate reparse point is `KIND_SYMLINK`, like Rust).
-pub(std) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
+pub(pkg) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
     let handle = try open_meta(path, follow);
     let result = stat_open(handle, follow);
     close_handle(handle);
@@ -921,7 +921,7 @@ pub(std) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
 /// Kind, size, last-write time and attributes of the open handle `handle` (a file from
 /// `open_file`). Anything that is not a disk file (GetFileType: pipe, console, character
 /// device) is `KIND_OTHER` with size and time 0.
-pub(std) fn stat_handle(handle: usize): FileStat fails i32 {
+pub(pkg) fn stat_handle(handle: usize): FileStat fails i32 {
     var kind: u32 = 0;
     var code: u32 = 0;
     // SAFETY: the caller's handle is open.
@@ -943,12 +943,12 @@ pub(std) fn stat_handle(handle: usize): FileStat fails i32 {
 
 /// True when an `open_file` failure may mean the path is no regular file (`regular_only`):
 /// Windows refuses to open a directory as a file with ERROR_ACCESS_DENIED.
-pub(std) fn open_kind_code(code: i32): bool {
+pub(pkg) fn open_kind_code(code: i32): bool {
     return code == win32_code(ERROR_ACCESS_DENIED);
 }
 
 /// Nothing to undo on Windows (`open_file` never sets a non-blocking mode).
-pub(std) fn set_blocking(handle: usize) fails i32 {
+pub(pkg) fn set_blocking(handle: usize) fails i32 {
     discard handle;
     return ok();
 }
@@ -1086,7 +1086,7 @@ fn put_units(units: Slice<u16>, out: &mut ArrayList<u16>): bool {
 
 /// Appends the absolute form of `path` to `out` (GetFullPathNameW: joined to the current
 /// directory of its drive, `.` / `..` folded lexically, `/` written as `\`).
-pub(std) fn full_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn full_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     var full = ArrayList<u16>.new();
     let n = try full_units(path, &mut full);
     if (!put_wtf8(full.as_slice()[0..n], out)) {
@@ -1097,7 +1097,7 @@ pub(std) fn full_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 
 /// Appends the final path of `path` (symlinks / junctions resolved; GetFinalPathNameByHandleW,
 /// always verbatim: `\\?\C:\..` / `\\?\UNC\..`) to `out`.
-pub(std) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     let handle = try open_meta(path, true);
     let result = final_name(handle, out);
     close_handle(handle);
@@ -1108,7 +1108,7 @@ pub(std) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 /// volume; always verbatim: `\\?\C:\..` / `\\?\UNC\..`) to `out`. A file deleted since it was
 /// opened (FileStandardInfo: delete pending or no links left; POSIX-semantics delete names it
 /// `\$Extend\$Deleted\..`) fails ERROR_FILE_NOT_FOUND.
-pub(std) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
     // A pipe / console / character device names nothing in the file tree.
     var kind: u32 = 0;
     // SAFETY: the caller's handle is open.
@@ -1195,7 +1195,7 @@ fn final_name(handle: usize, out: &mut ArrayList<u8>) fails i32 {
 }
 
 /// Creates the directory `path` (its parent must exist).
-pub(std) fn create_dir(path: Slice<u8>) fails i32 {
+pub(pkg) fn create_dir(path: Slice<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
@@ -1217,7 +1217,7 @@ pub(std) fn create_dir(path: Slice<u8>) fails i32 {
 }
 
 /// Removes the empty directory `path` (a junction / directory symlink: the link itself).
-pub(std) fn remove_dir(path: Slice<u8>) fails i32 {
+pub(pkg) fn remove_dir(path: Slice<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
@@ -1240,7 +1240,7 @@ pub(std) fn remove_dir(path: Slice<u8>) fails i32 {
 
 /// Appends the entries of directory `path` (names as WTF-8, `.` / `..` skipped) to `names`, and
 /// their kinds to `kinds` (from the listing itself: FindFirstFileW / FindNextFileW).
-pub(std) fn read_dir(
+pub(pkg) fn read_dir(
     path: Slice<u8>,
     names: &mut ArrayList<OsString>,
     kinds: &mut ArrayList<u8>
@@ -1348,7 +1348,7 @@ pub(std) fn read_dir(
 /// Gives the open file `handle` the attributes in `mode` (from `stat`) that a replace keeps:
 /// hidden, system, archive, not-content-indexed. Read-only is not copied (a read-only target
 /// cannot be replaced, and a read-only temporary could not be removed); the ACL is not copied.
-pub(std) fn set_permissions(handle: usize, mode: u32) fails i32 {
+pub(pkg) fn set_permissions(handle: usize, mode: u32) fails i32 {
     let keep = mode & 8230;
     if (keep == 0) {
         return ok(); // 0 in FILE_BASIC_INFO means "leave unchanged"
@@ -1408,7 +1408,7 @@ fn is_unc_prefix_u16(u: Slice<u16>): bool {
 
 /// Seeks file `handle` (`whence`: 0=start, 1=current, 2=end) by `offset` and returns the new
 /// byte position.
-pub(std) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
+pub(pkg) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
     if (whence < 0 || whence > 2 || (whence == 0 && offset < 0)) {
         return err(win32_code(ERROR_INVALID_PARAMETER));
     }
@@ -1432,7 +1432,7 @@ pub(std) fn file_seek(handle: usize, whence: i32, offset: i64): u64 fails i32 {
 }
 
 /// Flushes file data and metadata for `handle` to disk (`FlushFileBuffers`).
-pub(std) fn file_sync_all(handle: usize) fails i32 {
+pub(pkg) fn file_sync_all(handle: usize) fails i32 {
     var status: c_int = 0;
     var code: u32 = 0;
     // SAFETY: caller owns `handle`.
@@ -1449,12 +1449,12 @@ pub(std) fn file_sync_all(handle: usize) fails i32 {
 }
 
 /// Flushes file data for `handle` to disk (`FlushFileBuffers` on Windows).
-pub(std) fn file_sync_data(handle: usize) fails i32 {
+pub(pkg) fn file_sync_data(handle: usize) fails i32 {
     return file_sync_all(handle);
 }
 
 /// Truncates or extends `handle` to `size` bytes while preserving the current file cursor.
-pub(std) fn file_set_len(handle: usize, size: u64) fails i32 {
+pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
     if (size > 9223372036854775807) {
         return err(win32_code(ERROR_INVALID_PARAMETER));
     }
@@ -1511,7 +1511,7 @@ pub(std) fn file_set_len(handle: usize, size: u64) fails i32 {
 }
 
 /// Appends the target of the symbolic link or junction at `path` (WTF-8) to `out`.
-pub(std) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
@@ -1660,12 +1660,12 @@ fn create_symlink_w(original: Slice<u8>, link: Slice<u8>, dir_flag: u32) fails i
 }
 
 /// Creates a file symbolic link at `link` pointing to `original`.
-pub(std) fn symlink_file(original: Slice<u8>, link: Slice<u8>) fails i32 {
+pub(pkg) fn symlink_file(original: Slice<u8>, link: Slice<u8>) fails i32 {
     return create_symlink_w(original, link, 0);
 }
 
 /// Creates a directory symbolic link at `link` pointing to `original`.
-pub(std) fn symlink_dir(original: Slice<u8>, link: Slice<u8>) fails i32 {
+pub(pkg) fn symlink_dir(original: Slice<u8>, link: Slice<u8>) fails i32 {
     return create_symlink_w(original, link, SYMBOLIC_LINK_FLAG_DIRECTORY);
 }
 
@@ -1678,7 +1678,7 @@ fn win32_code(code: u32): i32 {
 }
 
 /// Ends the process with `code` (the exit status a parent sees).
-pub(std) fn exit_process(code: i32): never {
+pub(pkg) fn exit_process(code: i32): never {
     // SAFETY: ExitProcess takes any status (a DWORD; an int has the same Win64 ABI).
     unsafe {
         ExitProcess(code);
@@ -1729,11 +1729,11 @@ const ALL_PROCESSOR_GROUPS: u16 = 65535;
 const STACK_SIZE_PARAM_IS_A_RESERVATION: u32 = 65536;
 
 /// The C entry a new thread runs (`start(parameter)`).
-pub(std) type ThreadStart = extern C fn(void*): u32;
+pub(pkg) type ThreadStart = extern C fn(void*): u32;
 
 /// Starts an OS thread running `start(parameter)` with a `stack`-byte stack (reserved); the
 /// handle, or the Win32 error when the OS refuses (no memory, too many threads).
-pub(std) fn thread_create(start: ThreadStart, parameter: void*, stack: usize): usize fails i32 {
+pub(pkg) fn thread_create(start: ThreadStart, parameter: void*, stack: usize): usize fails i32 {
     var handle: c_size = 0;
     var code: u32 = 0;
     // SAFETY: no attributes, no id out-pointer; `start` and `parameter` are the caller's
@@ -1759,7 +1759,7 @@ pub(std) fn thread_create(start: ThreadStart, parameter: void*, stack: usize): u
 
 /// Waits until the thread ends, then closes its handle (the thread's writes happen before this
 /// returns).
-pub(std) fn thread_join(handle: usize) {
+pub(pkg) fn thread_join(handle: usize) {
     // SAFETY: `handle` is a live thread handle from `thread_create`, closed exactly once here.
     unsafe {
         WaitForSingleObject(handle, INFINITE);
@@ -1768,7 +1768,7 @@ pub(std) fn thread_join(handle: usize) {
 }
 
 /// Lets the thread run on unobserved (its handle closes; the thread keeps running).
-pub(std) fn thread_detach(handle: usize) {
+pub(pkg) fn thread_detach(handle: usize) {
     // SAFETY: `handle` is a live thread handle from `thread_create`, closed exactly once here.
     unsafe {
         CloseHandle(handle);
@@ -1784,7 +1784,7 @@ const WAIT_TIMEOUT: u32 = 258;
 /// died holding it), false when `millis` ran out first. `millis` at or past `INFINITE` waits
 /// with no limit (49.7 days is the longest finite wait). The Win32 error when the call fails
 /// (closed or wrong handle).
-pub(std) fn handle_wait(handle: usize, millis: u64): bool fails i32 {
+pub(pkg) fn handle_wait(handle: usize, millis: u64): bool fails i32 {
     var limit = INFINITE;
     if (millis < INFINITE as u64) {
         limit = millis as u32; // ffi: range checked for C ABI / wire boundary
@@ -1808,7 +1808,7 @@ pub(std) fn handle_wait(handle: usize, millis: u64): bool fails i32 {
 }
 
 /// Gives the rest of this time slice to another ready thread.
-pub(std) fn thread_yield() {
+pub(pkg) fn thread_yield() {
     // SAFETY: no arguments.
     unsafe {
         SwitchToThread();
@@ -1817,7 +1817,7 @@ pub(std) fn thread_yield() {
 
 /// Blocks this thread for at least `secs` seconds plus `nanos` nanoseconds: a high-resolution
 /// waitable timer (100 ns units), or whole milliseconds rounded up where the OS has none.
-pub(std) fn thread_sleep(secs: u64, nanos: u32) {
+pub(pkg) fn thread_sleep(secs: u64, nanos: u32) {
     let limit: u64 = 922337203685;
     var ticks: i64 = 9223372036854775807;
     if (secs < limit) {
@@ -1862,7 +1862,7 @@ pub(std) fn thread_sleep(secs: u64, nanos: u32) {
 /// Names the calling thread (`SetThreadDescription`: debuggers and `thread_name` read it).
 /// `name` is UTF-8 without NUL (the caller checks); a name past MAX_THREAD_NAME bytes is cut on
 /// a character boundary, so `thread_name` always reads the whole description back.
-pub(std) fn thread_set_name(name: Slice<u8>) {
+pub(pkg) fn thread_set_name(name: Slice<u8>) {
     var end = name.len();
     if (end > MAX_THREAD_NAME) {
         end = MAX_THREAD_NAME;
@@ -1888,7 +1888,7 @@ pub(std) fn thread_set_name(name: Slice<u8>) {
 }
 
 /// Nothing to clear: Windows threads start without a description.
-pub(std) fn thread_clear_inherited_name() {}
+pub(pkg) fn thread_clear_inherited_name() {}
 
 /// Unit count of the NUL-terminated description at `text`, at most MAX_THREAD_NAME (a cut never
 /// ends on the first half of a surrogate pair).
@@ -1940,7 +1940,7 @@ fn wtf8_bytes(value: u32, out: &mut u8[4]): usize {
 /// Writes the calling thread's name (its description, WTF-8) to `out`, at most `capacity`
 /// bytes and never a cut character; the byte count, 0 when it has none. Nothing on the Crux
 /// heap: the panic path calls it (an allocation failure there would panic again).
-pub(std) fn thread_name_into(out: u8*, capacity: usize): usize {
+pub(pkg) fn thread_name_into(out: u8*, capacity: usize): usize {
     var found: (const u16*)? = null;
     var status: i32 = 0;
     // SAFETY: `found` is a live local; the OS stores a LocalAlloc'd string there on success.
@@ -1990,7 +1990,7 @@ pub(std) fn thread_name_into(out: u8*, capacity: usize): usize {
 }
 
 /// Appends the calling thread's name (its description, WTF-8) to `out`; false when it has none.
-pub(std) fn thread_name(out: &mut ArrayList<u8>): bool {
+pub(pkg) fn thread_name(out: &mut ArrayList<u8>): bool {
     var found: (const u16*)? = null;
     var status: i32 = 0;
     // SAFETY: `found` is a live local; the OS stores a LocalAlloc'd string there on success.
@@ -2038,7 +2038,7 @@ fn sleep_millis(millis: u64) {
 }
 
 /// The calling thread's id (unique among live threads).
-pub(std) fn current_thread_id(): u64 {
+pub(pkg) fn current_thread_id(): u64 {
     var id: u32 = 0;
     // SAFETY: no arguments.
     unsafe {
@@ -2048,7 +2048,7 @@ pub(std) fn current_thread_id(): u64 {
 }
 
 /// The processors this process may run on (every group), at least 1.
-pub(std) fn processor_count(): usize {
+pub(pkg) fn processor_count(): usize {
     var count: u32 = 0;
     // SAFETY: ALL_PROCESSOR_GROUPS asks for the whole machine.
     unsafe {
@@ -2075,12 +2075,12 @@ extern C fn WakeByAddressAll(address: const u32*);
 const ERROR_TIMEOUT: u32 = 1460;
 
 /// `futex_wait`'s "no time limit".
-pub(std) const FUTEX_FOREVER: u64 = 18446744073709551615;
+pub(pkg) const FUTEX_FOREVER: u64 = 18446744073709551615;
 
 /// Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit).
 /// Wakes may be spurious: the caller re-checks its condition. False only when the time ran out.
 /// The OS reads the word atomically; `word` must stay valid for the call.
-pub(std) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     var millis: u32 = INFINITE;
     if (nanos != FUTEX_FOREVER) {
         // Rounded up, so a short wait never becomes a busy loop; capped below INFINITE.
@@ -2107,7 +2107,7 @@ pub(std) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 
 /// Wakes one thread blocked in `futex_wait` on `word` (none waiting: no effect). The address
 /// is only a key: it may already be freed (a waiter that saw its condition may have returned).
-pub(std) fn futex_wake(word: const u32*) {
+pub(pkg) fn futex_wake(word: const u32*) {
     // SAFETY: the OS never dereferences the address on a wake.
     unsafe {
         WakeByAddressSingle(word);
@@ -2115,7 +2115,7 @@ pub(std) fn futex_wake(word: const u32*) {
 }
 
 /// Wakes every thread blocked in `futex_wait` on `word`.
-pub(std) fn futex_wake_all(word: const u32*) {
+pub(pkg) fn futex_wake_all(word: const u32*) {
     // SAFETY: the OS never dereferences the address on a wake.
     unsafe {
         WakeByAddressAll(word);
@@ -2150,7 +2150,7 @@ const MODULE_PATH_UNITS: u32 = 32768;
 
 /// Appends the system text for Win32 error / HRESULT `code` to `out` (WTF-8, the trailing line
 /// break dropped, at most 512 UTF-16 units). Nothing when the OS has no text.
-pub(std) fn error_text(code: u32, out: &mut ArrayList<u8>) {
+pub(pkg) fn error_text(code: u32, out: &mut ArrayList<u8>) {
     var units: u16[512] = [0; 512];
     var n: u32 = 0;
     let into: SliceMut<u16> = &mut units;
@@ -2180,7 +2180,7 @@ pub(std) fn error_text(code: u32, out: &mut ArrayList<u8>) {
 /// only; an absolute path (`absolute`) with its dependencies from its own directory and
 /// System32. Never the current directory or PATH (LoadLibraryExW search flags, D-C68). On
 /// failure the Win32 error code, its text appended to `message`.
-pub(std) fn dylib_open(name: Slice<u8>, absolute: bool, message: &mut ArrayList<u8>): usize fails i32 {
+pub(pkg) fn dylib_open(name: Slice<u8>, absolute: bool, message: &mut ArrayList<u8>): usize fails i32 {
     // LoadLibraryExW wants `\` separators in a path.
     var fixed = ArrayList<u8>.new();
     for (i in 0..name.len()) {
@@ -2228,7 +2228,7 @@ pub(std) fn dylib_open(name: Slice<u8>, absolute: bool, message: &mut ArrayList<
 
 /// The address of export `name` (NUL-terminated bytes) in the DLL `handle`, or null with the
 /// OS text appended to `message`.
-pub(std) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList<u8>): u8*? {
+pub(pkg) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList<u8>): u8*? {
     var found: u8*? = null;
     var code: u32 = 0;
     // SAFETY: `handle` is a live module handle (the Library owns it) and `name` is
@@ -2246,7 +2246,7 @@ pub(std) fn dylib_symbol(handle: usize, name: Slice<u8>, message: &mut ArrayList
 }
 
 /// Unloads the DLL `handle` (one FreeLibrary per successful load).
-pub(std) fn dylib_close(handle: usize) {
+pub(pkg) fn dylib_close(handle: usize) {
     // SAFETY: `handle` came from LoadLibraryExW and is closed once (Library drop).
     unsafe {
         discard FreeLibrary(handle);
@@ -2255,7 +2255,7 @@ pub(std) fn dylib_close(handle: usize) {
 
 /// Appends the path of the running executable (WTF-8) to `out` (GetModuleFileNameW, buffer
 /// doubled while it truncates, up to the longest Windows path).
-pub(std) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
+pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     var size: u32 = 260;
     var buf = ArrayList<u16>.new();
     while (true) {
@@ -2299,10 +2299,10 @@ extern C fn WaitForMultipleObjectsEx(
 ): u32;
 
 /// Most handles one WaitForMultipleObjectsEx call takes (MAXIMUM_WAIT_OBJECTS).
-pub(std) const MAX_WAIT_HANDLES: usize = 64;
+pub(pkg) const MAX_WAIT_HANDLES: usize = 64;
 
 /// A new auto-reset, unsignalled event (the reactor's cross-thread wake).
-pub(std) fn event_create(): usize fails i32 {
+pub(pkg) fn event_create(): usize fails i32 {
     var event: c_size = 0;
     var code: u32 = 0;
     // SAFETY: no attributes, no name.
@@ -2319,7 +2319,7 @@ pub(std) fn event_create(): usize fails i32 {
 }
 
 /// Signals `event` (any thread; a closed handle is a failed call, ignored).
-pub(std) fn event_set(event: usize) {
+pub(pkg) fn event_set(event: usize) {
     // SAFETY: SetEvent reads no caller memory.
     unsafe {
         SetEvent(event);
@@ -2328,7 +2328,7 @@ pub(std) fn event_set(event: usize) {
 
 /// Waits until one of `handles` is signalled or `millis` runs out (INFINITE past the cap):
 /// the lowest signalled index, or null on the timeout.
-pub(std) fn handles_wait(handles: Slice<usize>, millis: u64): usize? fails i32 {
+pub(pkg) fn handles_wait(handles: Slice<usize>, millis: u64): usize? fails i32 {
     var limit = INFINITE;
     if (millis < INFINITE as u64) {
         limit = millis as u32; // ffi: range checked for C ABI / wire boundary
@@ -2365,7 +2365,7 @@ pub(std) fn handles_wait(handles: Slice<usize>, millis: u64): usize? fails i32 {
 const WAIT_FAILED: u32 = 4294967295;
 
 /// A new unarmed high-resolution waitable timer (a manual-reset handle `timer_arm` sets).
-pub(std) fn timer_create(): usize fails i32 {
+pub(pkg) fn timer_create(): usize fails i32 {
     var timer: c_size = 0;
     var code: u32 = 0;
     // SAFETY: no attributes, no name; flags / access are documented constants.
@@ -2387,7 +2387,7 @@ pub(std) fn timer_create(): usize fails i32 {
 }
 
 /// Arms `timer` to signal once `secs` + `nanos` from now (100 ns units, rounded up).
-pub(std) fn timer_arm(timer: usize, secs: u64, nanos: u32) fails i32 {
+pub(pkg) fn timer_arm(timer: usize, secs: u64, nanos: u32) fails i32 {
     let limit: u64 = 922337203685;
     var ticks: i64 = 9223372036854775807;
     if (secs < limit) {
@@ -2470,7 +2470,7 @@ fn qpc_ticks_to_nanos(ticks: u64, freq: u64): u64 {
 }
 
 /// Monotonic clock timestamp in nanoseconds (QueryPerformanceCounter).
-pub(std) fn monotonic_nanos(): u64 {
+pub(pkg) fn monotonic_nanos(): u64 {
     var raw: i64 = 0;
     // SAFETY: `raw` is a live i64 for QueryPerformanceCounter.
     unsafe {
@@ -2482,14 +2482,14 @@ pub(std) fn monotonic_nanos(): u64 {
 }
 
 /// This process's id (`GetCurrentProcessId`; cannot fail).
-pub(std) fn process_id(): u32 {
+pub(pkg) fn process_id(): u32 {
     unsafe {
         return GetCurrentProcessId();
     }
 }
 
 /// Process CPU time (kernel + user) in nanoseconds (GetProcessTimes).
-pub(std) fn process_cpu_nanos(): u64 {
+pub(pkg) fn process_cpu_nanos(): u64 {
     var creation: u32[2] = [0, 0];
     var exit: u32[2] = [0, 0];
     var kernel: u32[2] = [0, 0];
@@ -2517,7 +2517,7 @@ const WIN_TO_UNIX_EPOCH_TICKS: u64 = 116444736000000000;
 const WIN_TICKS_PER_SEC: u64 = 10000000;
 
 /// Current Unix wall-clock time via `GetSystemTimePreciseAsFileTime`.
-pub(std) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
+pub(pkg) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
     var ft: u32[2] = [0, 0];
     // SAFETY: `ft` holds two `u32` words matching Win32 `FILETIME`.
     unsafe {
@@ -2544,7 +2544,7 @@ pub(std) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
 
 /// Converts UTC calendar components into local `[year, month, day, hour, minute, second]`.
 /// Returns `false` if outside Win32 `SYSTEMTIME` year bounds (`1601..=30827`) or on OS failure.
-pub(std) fn wall_local_calendar(
+pub(pkg) fn wall_local_calendar(
     secs: i64,
     utc_year: i32,
     utc_month: u8,
@@ -2592,7 +2592,7 @@ pub(std) fn wall_local_calendar(
 }
 
 /// Snapshot of Windows `DYNAMIC_TIME_ZONE_INFORMATION` for `TimeZone.local()`.
-pub(std) struct DynamicTzInfo impl Copy {
+pub(pkg) struct DynamicTzInfo impl Copy {
     /// Standard UTC offset in seconds (east positive).
     pub std_offset_secs: i32;
     /// Daylight UTC offset in seconds (east positive).
@@ -2637,7 +2637,7 @@ fn read_u16_from_u32(words: Slice<u32>, byte_off: usize): u16 {
 
 /// Queries `GetDynamicTimeZoneInformation`, appending the UTF-8 `TimeZoneKeyName` into
 /// `key_name_out`. Returns `null` on Win32 failure (`TIME_ZONE_ID_INVALID`).
-pub(std) fn dynamic_timezone_info(key_name_out: &mut ArrayList<u8>): DynamicTzInfo? {
+pub(pkg) fn dynamic_timezone_info(key_name_out: &mut ArrayList<u8>): DynamicTzInfo? {
     // DYNAMIC_TIME_ZONE_INFORMATION is 432 bytes = 108 u32 words.
     var buf: u32[108] = [0; 108];
     var rc: u32 = 0;
@@ -2764,7 +2764,7 @@ const STD_OUTPUT_HANDLE: u32 = 4294967285;
 const STD_ERROR_HANDLE: u32 = 4294967284;
 
 /// Result of spawning a child process.
-pub(std) struct SpawnedProcess impl Copy {
+pub(pkg) struct SpawnedProcess impl Copy {
     /// Process handle (unused on POSIX, where it is 0).
     pub handle: usize;
     /// Process id.
@@ -3014,7 +3014,7 @@ fn build_env_block(
 }
 
 /// Spawns `program` (must be an absolute normalized Windows path) with explicit stdio & env.
-pub(std) fn spawn_process(
+pub(pkg) fn spawn_process(
     program: Slice<u8>,
     args: Slice<OsString>,
     cwd: Slice<u8>,
@@ -3244,7 +3244,7 @@ pub(std) fn spawn_process(
 }
 
 /// Waits for process `handle` to exit and returns raw exit code.
-pub(std) fn process_wait(handle: usize): u32 fails i32 {
+pub(pkg) fn process_wait(handle: usize): u32 fails i32 {
     discard try handle_wait(handle, INFINITE);
     var code: u32 = 0;
     var ok_get: c_int = 0;
@@ -3263,7 +3263,7 @@ pub(std) fn process_wait(handle: usize): u32 fails i32 {
 }
 
 /// Polls process `handle` without blocking; returns `null` if still running.
-pub(std) fn process_try_wait(handle: usize): u32? fails i32 {
+pub(pkg) fn process_try_wait(handle: usize): u32? fails i32 {
     if (!try handle_wait(handle, 0)) {
         return ok(null);
     }
@@ -3283,7 +3283,7 @@ pub(std) fn process_try_wait(handle: usize): u32? fails i32 {
 }
 
 /// Force-terminates process `handle`.
-pub(std) fn process_kill(handle: usize) fails i32 {
+pub(pkg) fn process_kill(handle: usize) fails i32 {
     var ok_kill: c_int = 0;
     var err_code: u32 = 0;
     unsafe {
@@ -3327,7 +3327,7 @@ const ERROR_IO_INCOMPLETE: u32 = 996;
 const ERROR_IO_PENDING: u32 = 997;
 
 /// Both ends of a freshly created pipe.
-pub(std) struct PipePair impl Copy {
+pub(pkg) struct PipePair impl Copy {
     /// Pipe end kept by the parent process.
     pub parent: usize;
     /// Pipe end handed to the child process.
@@ -3365,7 +3365,7 @@ fn push_u64_hex_u16(v: u64, out: &mut ArrayList<u16>) {
 }
 
 /// Creates a uniquely-named local pipe pair (`parent` overlapped, `child` inheritable).
-pub(std) fn create_pipe_pair(child_writes: bool, seq: u64, rand_bits: u64): PipePair fails i32 {
+pub(pkg) fn create_pipe_pair(child_writes: bool, seq: u64, rand_bits: u64): PipePair fails i32 {
     var name = ArrayList<u16>.new();
     if (!put_wide("\\\\.\\pipe\\crux-".bytes(), &mut name)) {
         return err(NO_MEMORY);
@@ -3437,7 +3437,7 @@ pub(std) fn create_pipe_pair(child_writes: bool, seq: u64, rand_bits: u64): Pipe
 }
 
 /// Reads from an overlapped `CreateNamedPipeW` handle synchronously via a private OVERLAPPED + event.
-pub(std) fn pipe_read_overlapped(handle: usize, buf: SliceMut<u8>): usize fails i32 {
+pub(pkg) fn pipe_read_overlapped(handle: usize, buf: SliceMut<u8>): usize fails i32 {
     var count: usize = buf.len();
     if (count == 0) {
         return ok(0);
@@ -3502,7 +3502,7 @@ pub(std) fn pipe_read_overlapped(handle: usize, buf: SliceMut<u8>): usize fails 
 }
 
 /// Writes to an overlapped `CreateNamedPipeW` handle synchronously via a private OVERLAPPED + event.
-pub(std) fn pipe_write_overlapped(handle: usize, bytes: Slice<u8>): usize fails i32 {
+pub(pkg) fn pipe_write_overlapped(handle: usize, bytes: Slice<u8>): usize fails i32 {
     var count: usize = bytes.len();
     if (count == 0) {
         return ok(0);
@@ -3657,7 +3657,7 @@ fn check_pipe_overlapped(
 }
 
 /// Drains stdout & stderr overlapped pipes concurrently without threads or deadlock.
-pub(std) fn drain_two_pipes(
+pub(pkg) fn drain_two_pipes(
     out_h: usize,
     err_h: usize,
     out_buf: &mut ArrayList<u8>,
@@ -3806,7 +3806,7 @@ const FILE_FLAG_BACKUP_SEMANTICS: u32 = 33554432;
 const WATCH_NOTIFY_FILTER: u32 = 91; // FILE_NAME|DIR_NAME|SIZE|LAST_WRITE|CREATION
 
 /// Opens directory `path` for overlapped change notifications.
-pub(std) fn watch_dir_open(path: Slice<u8>): usize fails i32 {
+pub(pkg) fn watch_dir_open(path: Slice<u8>): usize fails i32 {
     var wide = ArrayList<u16>.new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
@@ -3835,7 +3835,7 @@ pub(std) fn watch_dir_open(path: Slice<u8>): usize fails i32 {
 }
 
 /// Arms an asynchronous `ReadDirectoryChangesW` into `buf` with `ol` / manual-reset `ev`.
-pub(std) fn watch_dir_arm(
+pub(pkg) fn watch_dir_arm(
     dir: usize,
     recursive: bool,
     buf: SliceMut<u8>,
@@ -3875,7 +3875,7 @@ pub(std) fn watch_dir_arm(
 }
 
 /// Checks if an armed `ReadDirectoryChangesW` has completed (`null` if still pending).
-pub(std) fn watch_dir_poll(dir: usize, ol: SliceMut<u8>): usize? fails i32 {
+pub(pkg) fn watch_dir_poll(dir: usize, ol: SliceMut<u8>): usize? fails i32 {
     var got: u32 = 0;
     var ok_g: c_int = 0;
     var code: u32 = 0;
@@ -3895,7 +3895,7 @@ pub(std) fn watch_dir_poll(dir: usize, ol: SliceMut<u8>): usize? fails i32 {
 }
 
 /// Cancels any pending overlapped watch on `dir`, drains completion, and closes `dir`.
-pub(std) fn watch_dir_cancel_and_close(dir: usize, ol: SliceMut<u8>) {
+pub(pkg) fn watch_dir_cancel_and_close(dir: usize, ol: SliceMut<u8>) {
     var got: u32 = 0;
     unsafe {
         if (CancelIoEx(dir, ol.as_mut_ptr()) != 0) {
@@ -3906,7 +3906,7 @@ pub(std) fn watch_dir_cancel_and_close(dir: usize, ol: SliceMut<u8>) {
 }
 
 /// Bounds-checked parser for Win32 `FILE_NOTIFY_INFORMATION` records.
-pub(std) fn decode_win32_watch_bytes(
+pub(pkg) fn decode_win32_watch_bytes(
     bytes: Slice<u8>,
     out_actions: &mut ArrayList<u32>,
     out_names: &mut ArrayList<OsString>

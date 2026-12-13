@@ -43,7 +43,7 @@ pub const ALT_SCREEN_LEAVE: StringView = "\u{1B}[?1049l";
 
 /// Writes `val` as ASCII decimal digits into `dst` starting at `pos` and returns the new offset.
 /// Caller must ensure at least 3 bytes remain in `dst`.
-pub(std) fn push_u8_dec(dst: SliceMut<u8>, pos: usize, val: u8): usize {
+pub(pkg) fn push_u8_dec(dst: SliceMut<u8>, pos: usize, val: u8): usize {
     if (val >= 100) {
         let d0 = val / 100;
         let rem = val - d0 * 100;
@@ -67,7 +67,7 @@ pub(std) fn push_u8_dec(dst: SliceMut<u8>, pos: usize, val: u8): usize {
 
 /// Writes `val` as ASCII decimal digits into `dst` starting at `pos` and returns the new offset.
 /// Caller must ensure at least 5 bytes remain in `dst`.
-pub(std) fn push_u16_dec(dst: SliceMut<u8>, pos: usize, val: u16): usize {
+pub(pkg) fn push_u16_dec(dst: SliceMut<u8>, pos: usize, val: u16): usize {
     var tmp: u8[5] = [0; 5];
     var at: usize = 5;
     var n = val;

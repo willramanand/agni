@@ -47,14 +47,14 @@ import std::sql::value::bind_named;
 import std::sql::value::decode_row;
 import std::sql::value::decode_row_take;
 import std::sql::wire::conn as wire;
-import std::sql::wire::conn::BatchOp;
-import std::sql::wire::conn::BatchResult;
-import std::sql::wire::conn::WireArgs;
-import std::sql::wire::conn::WireConn;
-import std::sql::wire::conn::WireConnector;
-import std::sql::wire::conn::WireRowRef;
-import std::sql::wire::conn::WireRows;
-import std::sql::wire::conn::WireStmt;
+import std::sql::wire::driver::BatchOp;
+import std::sql::wire::driver::BatchResult;
+import std::sql::wire::driver::WireArgs;
+import std::sql::wire::driver::WireConn;
+import std::sql::wire::driver::WireConnector;
+import std::sql::wire::driver::WireRowRef;
+import std::sql::wire::driver::WireRows;
+import std::sql::wire::driver::WireStmt;
 import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
@@ -153,7 +153,7 @@ pub fn Connection.connect<ref S: Text>(url: S): Connection fails SqlError {
 }
 
 /// A connection over an already connected native driver.
-pub(std) fn Connection.from_wire(conn: WireConn): Connection {
+pub(pkg) fn Connection.from_wire(conn: WireConn): Connection {
     return Connection { backend: Backend.wire { conn: move conn }, broken: false };
 }
 
@@ -1254,7 +1254,7 @@ pub fn Tx.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u6
 
 /// The connection behind an open transaction.
 /// @fails SqlError `transaction_closed` after commit / rollback.
-pub(std) fn Tx.live_conn(self: &mut Self): &mut Connection fails SqlError from self {
+pub(pkg) fn Tx.live_conn(self: &mut Self): &mut Connection fails SqlError from self {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }

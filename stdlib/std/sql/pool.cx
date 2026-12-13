@@ -34,7 +34,7 @@ import std::sql::wire::boxed::box_value;
 import std::sql::wire::boxed::release_boxed;
 import std::sql::wire::boxed::BoxPtr;
 import std::sql::wire::conn as wire;
-import std::sql::wire::conn::WireConnector;
+import std::sql::wire::driver::WireConnector;
 import std::string::String;
 import std::string::StringView;
 import std::sync::AtomicShared;
@@ -613,7 +613,7 @@ pub fn Pool.connect_async(url: StringView, cfg: PoolConfig): AsyncResultOp<Pool>
 
 /// A pool whose connections come from `connector` (synchronous `acquire()` only).
 /// @fails SqlError when the initial connection fails.
-pub(std) fn Pool.from_connector(connector: WireConnector, cfg: PoolConfig): Pool fails SqlError {
+pub(pkg) fn Pool.from_connector(connector: WireConnector, cfg: PoolConfig): Pool fails SqlError {
     let max_conns: usize = if (cfg.max_size == 0) { 1 as usize } else { cfg.max_size };
     return build_pool(PoolBackend.wire { connector: move connector }, cfg, max_conns);
 }

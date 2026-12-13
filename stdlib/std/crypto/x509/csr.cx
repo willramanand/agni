@@ -37,7 +37,7 @@ drop fn Csr(self: &mut Csr) {
 }
 
 /// Returns the underlying borrowed AWS-LC `X509_REQ*` pointer.
-pub(std) fn Csr.as_raw(self: &Self): awslc::X509_REQ*? {
+pub(pkg) fn Csr.as_raw(self: &Self): awslc::X509_REQ*? {
     return self.raw;
 }
 

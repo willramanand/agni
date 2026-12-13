@@ -23,7 +23,7 @@ pub struct ChildStdin impl io::Write {
 }
 
 /// Creates a `ChildStdin` owning OS handle/fd `handle`.
-pub(std) fn child_stdin_new(handle: usize): ChildStdin {
+pub(pkg) fn child_stdin_new(handle: usize): ChildStdin {
     return ChildStdin { open: true, handle: handle };
 }
 
@@ -68,7 +68,7 @@ pub struct ChildStdout impl io::Read {
 }
 
 /// Creates a `ChildStdout` owning OS handle/fd `handle`.
-pub(std) fn child_stdout_new(handle: usize): ChildStdout {
+pub(pkg) fn child_stdout_new(handle: usize): ChildStdout {
     return ChildStdout { open: true, handle: handle };
 }
 
@@ -113,7 +113,7 @@ pub struct ChildStderr impl io::Read {
 }
 
 /// Creates a `ChildStderr` owning OS handle/fd `handle`.
-pub(std) fn child_stderr_new(handle: usize): ChildStderr {
+pub(pkg) fn child_stderr_new(handle: usize): ChildStderr {
     return ChildStderr { open: true, handle: handle };
 }
 

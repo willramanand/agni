@@ -2054,14 +2054,14 @@ pub fn OdbcRows.next_as<T: meta::Record>(self: &mut Self): T? fails SqlError {
 }
 
 /// An empty row for this result set, for `next_into`.
-pub(std) fn OdbcRows.new_row(self: &Self): Row {
+pub(pkg) fn OdbcRows.new_row(self: &Self): Row {
     return Row.with_header(&self.header);
 }
 
 /// Fetches the next row into `row` (from `new_row`), reusing its names and value buffer
 /// (`Rows.next_ref`); `false` after the last row.
 /// @fails SqlError on `SQLFetch` or `SQLGetData` failure.
-pub(std) fn OdbcRows.next_into(self: &mut Self, row: &mut Row): bool fails SqlError {
+pub(pkg) fn OdbcRows.next_into(self: &mut Self, row: &mut Row): bool fails SqlError {
     if (self.done) {
         return ok(false);
     }
@@ -2130,7 +2130,7 @@ fn OdbcConn.note_error(self: &mut Self, e: SqlError): SqlError {
 
 /// Detaches the timeout and every `SqlCancel` handed out so far (pool return): old handles then
 /// reach nothing, and the next borrower starts without a limit.
-pub(std) fn OdbcConn.reset_controls(self: &mut Self) {
+pub(pkg) fn OdbcConn.reset_controls(self: &mut Self) {
     discard self.set_query_timeout(null);
     if (self.ctl != null) {
         self.api.ctl = 0;

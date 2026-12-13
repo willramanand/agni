@@ -162,22 +162,22 @@ pub fn Credentials.validate(self: &Self) fails SmtpError {
 }
 
 /// Returns borrowed username bytes.
-pub(std) fn Credentials.user_bytes(self: &Self): Slice<u8> from self {
+pub(pkg) fn Credentials.user_bytes(self: &Self): Slice<u8> from self {
     return self.username_bytes.as_slice();
 }
 
 /// Returns borrowed secret/token bytes.
-pub(std) fn Credentials.secret_slice(self: &Self): Slice<u8> from self {
+pub(pkg) fn Credentials.secret_slice(self: &Self): Slice<u8> from self {
     return self.secret_bytes.as_slice();
 }
 
 /// Returns `true` when constructed with an OAuth2 bearer token.
-pub(std) fn Credentials.is_oauth(self: &Self): bool {
+pub(pkg) fn Credentials.is_oauth(self: &Self): bool {
     return self.is_oauth_token;
 }
 
 /// Encodes `src` as standard RFC 4648 padded Base64 directly into `out` (avoiding unwiped intermediate Strings).
-pub(std) fn append_base64_into(out: &mut ArrayList<u8>, src: Slice<u8>) {
+pub(pkg) fn append_base64_into(out: &mut ArrayList<u8>, src: Slice<u8>) {
     if (src.len() == 0) {
         return;
     }
@@ -258,7 +258,7 @@ pub fn hmac_md5(key: Slice<u8>, msg: Slice<u8>): u8[16] {
 /// Chooses the effective SASL mechanism given `creds` and `caps`.
 ///
 /// @fails Returns `SmtpErrorKind.auth_failed` if credentials are invalid or no mutually supported mechanism exists.
-pub(std) fn select_auth_mechanism(
+pub(pkg) fn select_auth_mechanism(
     creds: &Credentials,
     caps: &ServerCapabilities
 ): AuthMechanism fails SmtpError {
@@ -310,7 +310,7 @@ pub(std) fn select_auth_mechanism(
 /// Builds the full `AUTH PLAIN <b64>\r\n` wire command (caller MUST `secure_zero` returned buffer).
 ///
 /// @fails Returns `SmtpErrorKind.limit_exceeded` if the encoded command line exceeds `MAX_COMMAND_LINE_BYTES`.
-pub(std) fn build_auth_plain_line(creds: &Credentials): ArrayList<u8> fails SmtpError {
+pub(pkg) fn build_auth_plain_line(creds: &Credentials): ArrayList<u8> fails SmtpError {
     let u = creds.user_bytes();
     let p = creds.secret_slice();
     var raw = ArrayList<u8>.with_capacity(2 + u.len() + p.len());
@@ -336,7 +336,7 @@ pub(std) fn build_auth_plain_line(creds: &Credentials): ArrayList<u8> fails Smtp
 /// Builds the full `AUTH XOAUTH2 <b64>\r\n` wire command (caller MUST `secure_zero` returned buffer).
 ///
 /// @fails Returns `SmtpErrorKind.limit_exceeded` if the encoded command line exceeds `MAX_COMMAND_LINE_BYTES`.
-pub(std) fn build_auth_xoauth2_line(creds: &Credentials): ArrayList<u8> fails SmtpError {
+pub(pkg) fn build_auth_xoauth2_line(creds: &Credentials): ArrayList<u8> fails SmtpError {
     let u = creds.user_bytes();
     let t = creds.secret_slice();
     var raw = ArrayList<u8>.with_capacity(18 + u.len() + t.len());
@@ -365,7 +365,7 @@ pub(std) fn build_auth_xoauth2_line(creds: &Credentials): ArrayList<u8> fails Sm
 /// Builds a Base64-encoded single `AUTH LOGIN` response step `<b64>\r\n` (caller MUST `secure_zero`).
 ///
 /// @fails Returns `SmtpErrorKind.limit_exceeded` if the encoded line exceeds `MAX_COMMAND_LINE_BYTES`.
-pub(std) fn build_base64_step_line(secret: Slice<u8>): ArrayList<u8> fails SmtpError {
+pub(pkg) fn build_base64_step_line(secret: Slice<u8>): ArrayList<u8> fails SmtpError {
     var line = ArrayList<u8>.with_capacity(((secret.len() + 2) / 3) * 4 + 4);
     append_base64_into(&mut line, secret);
     push_str(&mut line, "\r\n");
@@ -382,7 +382,7 @@ pub(std) fn build_base64_step_line(secret: Slice<u8>): ArrayList<u8> fails SmtpE
 /// Caller MUST `secure_zero` the returned wire line buffer.
 ///
 /// @fails Returns `SmtpError` if `challenge_b64` is invalid Base64 or the line exceeds `MAX_COMMAND_LINE_BYTES`.
-pub(std) fn build_cram_md5_response_line(
+pub(pkg) fn build_cram_md5_response_line(
     creds: &Credentials,
     challenge_b64: StringView
 ): ArrayList<u8> fails SmtpError {

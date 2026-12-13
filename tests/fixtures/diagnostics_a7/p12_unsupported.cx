@@ -8,12 +8,8 @@ async fn work(): i32 {
     return 1;
 }
 
-async fn group(): i32 {
-    tasks {
-        let a = spawn work();
-        let b = await a;
-    }
-    return 0;
+async gen fn group(): i32 {
+    yield await work();
 }
 
 fn main() {}
