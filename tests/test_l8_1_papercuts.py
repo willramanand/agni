@@ -257,6 +257,90 @@ class L81PapercutsTests(unittest.TestCase):
         self.assertEqual(lock.read_bytes(), initial_bytes)
         self.assertNotIn(b"\r", lock.read_bytes())
 
+    def test_slice_eq_generic_inference(self):
+        clynxc = CLYNX.with_name("clynxc.exe" if os.name == "nt" else "clynxc")
+        src = self.root / "slice_eq_infer.cx"
+        src.write_text(
+            """module main;
+import std::collection::ArrayList;
+import std::slice;
+
+fn main(): i32 {
+    let arr: u8[2] = [97, 98];
+    var mut_arr: i32[3] = [1, 2, 3];
+    let rhs_i32: i32[3] = [1, 2, 3];
+    var xs = ArrayList<u8>.new();
+    xs.push(97);
+    xs.push(98);
+
+    if (!slice::eq("ab".bytes(), b"ab")) { return 1; }
+    if (!slice::eq(xs.as_slice(), b"ab")) { return 2; }
+    if (!slice::eq(&arr, b"ab")) { return 3; }
+    if (!slice::eq("ab".bytes(), &arr)) { return 4; }
+    if (!slice::eq(&mut_arr[..], &rhs_i32[..])) { return 5; }
+    if (!slice::eq(&mut_arr, &rhs_i32)) { return 6; }
+    if (!slice::starts_with(&rhs_i32[..], &rhs_i32[0..2])) { return 7; }
+    if (!slice::ends_with(&rhs_i32[..], &rhs_i32[1..3])) { return 8; }
+    return 0;
+}
+""",
+            encoding="utf-8",
+        )
+        res = subprocess.run(
+            [str(clynxc), "run", str(src)],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_u8_ascii_import_rule(self):
+        clynxc = CLYNX.with_name("clynxc.exe" if os.name == "nt" else "clynxc")
+        for idx, imp in enumerate(("std::string::ascii", "std::string", "std::string::StringView")):
+            src = self.root / f"u8_ascii_ok_{idx}.cx"
+            src.write_text(
+                f"""module main;
+import {imp};
+
+fn main(): i32 {{
+    let d: u8 = b'7';
+    if (!d.is_ascii_digit() || d.is_ascii_alphabetic()) {{ return 1; }}
+    if (!b'f'.is_ascii_hexdigit() || !b' '.is_ascii_whitespace()) {{ return 2; }}
+    if (!b'Q'.is_ascii_alphanumeric()) {{ return 3; }}
+    if (b'A'.to_ascii_lowercase() != b'a' || b'z'.to_ascii_uppercase() != b'Z') {{ return 4; }}
+    return 0;
+}}
+""",
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                [str(clynxc), "run", str(src)],
+                cwd=self.root,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(res.returncode, 0, (imp, res.stdout + res.stderr))
+
+        no_imp = self.root / "u8_ascii_missing_import.cx"
+        no_imp.write_text(
+            "module main;\nfn main(): i32 { return if (b'7'.is_ascii_digit()) { 0 } else { 1 }; }\n",
+            encoding="utf-8",
+        )
+        chk = subprocess.run(
+            [str(clynxc), "check", str(no_imp), "--format", "json"],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(chk.returncode, 0)
+        self.assertIn("E0102", chk.stdout + chk.stderr)
+
 
 if __name__ == "__main__":
     CLYNX = Path(sys.argv.pop(1)).resolve(strict=True)

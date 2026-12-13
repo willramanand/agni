@@ -23,7 +23,7 @@ import std::string::utf8;
 /// A failure already reported on stderr (exit 2).
 enum Stop {
     reported,
-    io wraps io::Error,
+    io wraps io::IoError,
 }
 
 /// One input file: its absolute, normalized (logical) path in `Tool.names`, its canonical path in
@@ -179,7 +179,7 @@ fn absolute(given: Slice<u8>): Path fails Stop {
 }
 
 fn read_all(path: &Path, what: StringView): ArrayList<u8> fails Stop {
-    match fs::read_file(path, AllocRef.heap()) {
+    match fs::read_file(path) {
         ok(bytes) => {
             return ok(move bytes);
         },
@@ -874,7 +874,7 @@ fn run_files(
                 let path = PathView.from_bytes(
                     tool.names.as_slice()[e.name_start..e.name_end]
                 ).to_path();
-                let same_bytes = match fs::read_file(&path, AllocRef.heap()) {
+                let same_bytes = match fs::read_file(&path) {
                     ok(now) => slice::eq<u8>(
                         now.as_slice(),
                         tool.ins.as_slice()[e.in_start..e.in_end]
@@ -1026,7 +1026,7 @@ fn run(args: &ArrayList<OsString>): i32 fails Stop {
     return run_files(&mut tool, &mut p, &mut f, &mut c);
 }
 
-fn main(): i32 fails io::Error {
+fn main(): i32 fails io::IoError {
     let args = env::args();
     let code = match run(&args) {
         ok(n) => n,
