@@ -280,7 +280,7 @@ class Lc7DBucketTests(unittest.TestCase):
         self.assertTrue(hook_row["effective"])
         self.assertEqual(
             hook_row["choices"],
-            ["args", "ignore_sigpipe", "main_thread", "executable"],
+            ["args", "ignore_sigpipe", "main_thread", "executable", "async_main"],
         )
 
         with tempfile.TemporaryDirectory(prefix="lc7-hook-") as td:

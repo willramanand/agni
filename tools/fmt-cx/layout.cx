@@ -1157,7 +1157,7 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
         return;
     }
     p.directives |= row_bit(row);
-    if (lex::text_equals(src, space, "task") || lex::text_equals(src, space, "codegen")) {
+    if (spells(src, space, "task") || spells(src, space, "codegen")) {
         p.task_or_codegen = true;
     }
     let argument = directive_row(row) >> 32;
@@ -1364,6 +1364,10 @@ fn attach(p: &mut Layout, target: u64) {
             }
         }
         row += 1;
+    }
+    if (((p.directives & row_bit(22)) != 0 && (p.directives & row_bit(23)) != 0) ||
+        ((p.directives & row_bit(29)) != 0 && (p.directives & row_bit(30)) != 0)) {
+        fail(p); // C++ E0803: task::local vs no_share, codegen::inline vs noinline
     }
     p.directives = 0;
     p.task_or_codegen = false;
@@ -1781,7 +1785,12 @@ fn annotation_stack(src: StringView, p: &mut Layout, ends_conds: bool, ends_user
         ) || spells(src, word, "test"));
         if (at(src, p, "target") == false && build == false) {
             identifier(src, p);
-            if (p.failed == 0 && reserved_namespace(src, space)) {
+            let task_builtin = spells(src, space, "task") && at(src, p, "::") && is(
+                src,
+                lex::next(src, following(src, p).end),
+                "::"
+            ) == false && directive(src, space, following(src, p)) != 0;
+            if (p.failed == 0 && (reserved_namespace(src, space) || task_builtin)) {
                 builtin_annotation(src, p, space);
                 if (ends_conds && p.failed == 0) {
                     add_end(p); // C++ `annotation_ends`: a directive ends its line too

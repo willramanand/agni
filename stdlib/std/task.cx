@@ -1493,21 +1493,18 @@ pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): 
 
 struct AsyncMainOp impl Operation {
     op_addr: u8*;
-    poll_step: fn(u8*, &mut Cx): bool;
+    poll_step: fn(u8*, &mut Cx): Poll<i32>;
 }
 
 type AsyncMainOp.Output = i32;
 
 fn AsyncMainOp.poll(pin self: &mut Self, cx: &mut Cx): Poll<i32> {
-    if ((self.poll_step)(self.op_addr, cx)) {
-        return Poll<i32>.ready { value: 0 };
-    }
-    return Poll<i32>.pending;
+    return (self.poll_step)(self.op_addr, cx);
 }
 
 /// Runtime entry hook invoked by compiled `async fn main` trampolines (`@runtime::hook("async_main")`).
 @runtime::hook("async_main")
-pub fn async_main_entry(op_addr: u8*, poll_step: fn(u8*, &mut Cx): bool): i32 {
+pub fn async_main_entry(op_addr: u8*, poll_step: fn(u8*, &mut Cx): Poll<i32>): i32 {
     return block_on(AsyncMainOp { op_addr: op_addr, poll_step: poll_step });
 }
 
