@@ -423,3 +423,110 @@ after the call, including on unrelated variables. For example, change
 `let r = &a; discard label(null); discard *r; a = 4;` if the read should
 see the old value. If it should see the new value, take the borrow after
 the write. Rebuild and test the empty and populated cases.
+
+## LC1 — Settle recursive generic instances before publishing capabilities
+
+Revision `23763f138` settles recursive generic types first formed inside a
+function body as a dependency group before running storage checks or publishing
+traits. Previously, if `struct A<T> { next: own B<T>?; v: T; }` and
+`struct B<T> { back: A<T>; }` were first instantiated in a body via `A<u8>`
+rather than in a signature, `B<u8>` could read provisional traits from
+unfinished `A<u8>`. That let `B<u8>` pass a `Copy` bound, skip `A<u8>`'s
+destructor, omit `<linear X>` on generic wrappers, or bypass `Result` array
+checks. The checker now rejects those copies and invalid containers, and runs
+the destructor once.
+
+Search for recursive generic definitions and their callers with
+`rg -n -g '*.cx' ':\s*Copy\b|own\s+\w+<|\[\d+\]'`. Check mutually recursive
+`struct`, `enum`, and tuple types instantiated in bodies rather than function
+signatures.
+
+For example, this code previously satisfied `Copy` when `A<u8>` was first
+instantiated in `main`, and now reports `E0102`:
+
+~~~cx
+struct A<T> { next: own B<T>?; v: T; }
+struct B<T> { back: A<T>; }
+fn need<T: Copy>() {}
+
+fn main() {
+    let start: A<u8>? = null;
+    need<B<u8>>();
+}
+~~~
+
+To migrate:
+
+- Borrow `B<u8>` as `&B<u8>` instead of requiring `T: Copy` when ownership stays
+  with the caller. If `B<T>` only needs a non-owning pointer back to `A<T>`,
+  change `back: A<T>;` to `back: A<T>*;` (and check pointer validity in
+  `unsafe`).
+- If `A<T>` holds a `linear` field and a generic wrapper `Box<X>` holds `B<u8>`,
+  update the wrapper parameter to `<linear X>` (`E0126`).
+- If `A<T>` holds a `Result<..., E>` field, replace fixed arrays such as
+  `B<u8>[1]` (`E0301`) with `ArrayList<B<u8>>` or handle the `Result` before
+  storing.
+
+Run `cruxc check` and `cruxc build` with both `CLYNX_STD_SNAPSHOT=on` and
+`CLYNX_STD_SNAPSHOT=off`. Verify that signature-first and body-first
+instantiation orders produce the same diagnostics and that custom destructors
+execute once on scope exit. See [capability derivation](../architecture/capability-derivation.md#instances-first-formed-after-signatures).
+
+## L3.7 — Match conditional equality bounds against their operand types
+
+Changes from `996be77e5` through `e99359f8d` enforce `Eq<Self>` for
+`std::ops::Order` bounds and check each conditional `Eq` conformance against its
+declared operand type. Previously, implementing `ops::Eq<i32>` on a type `P`
+could satisfy an unqualified `ops::Eq` condition on `Box<T: ops::Eq>` or
+`ops::Reverse<T>`. The checker now substitutes owner arguments and isolates each
+conditional specialization's operand requirements.
+
+Search conformances and generic bounds with
+`rg -n -g '*.cx' '\bimpl\s+[^;]*\b(Eq|Order)\b|<[^>]*:\s*[^>]*(Eq|Order)\b'`.
+
+For example, `P` below implements equality only against `i32`, not `Self`, so
+`need<Box<P>>()` now reports `E0414` and `a < a` reports `E0102` (`Order requires Eq`):
+
+~~~cx
+import std::ops;
+struct P impl ops::Eq<i32> { n: u32; }
+fn P.eq(self: &Self, other: &i32): bool { return true; }
+struct Box<T> impl ops::Order { v: T; }
+Box<T: ops::Eq> impl ops::Eq;
+fn Box<T: ops::Eq>.eq(self: &Self, other: &Self): bool { return true; }
+fn Box.compare(self: &Self, other: &Self): ops::Ordering { return .equal; }
+~~~
+
+If `P` supports same-type equality, add `P impl ops::Eq;` and
+`fn P.eq(self: &Self, other: &Self): bool`. If `Box<T>` is intended to bridge a
+specific cross-type equality operand, write that operand on both the condition
+and the method bound (`Box<T: ops::Eq<i32>> impl ops::Eq<i32>;`).
+
+Run `cruxc check` and `cruxc build` with `CLYNX_STD_SNAPSHOT=on` and `off`, and
+exercise both `==` and `<` on the affected generic instances. See
+[equality in an ordering bound](../architecture/order-equality-bound.md).
+
+## L3.3 — Check mutable return variants against the declared source field
+
+Revision `43c61ddb9` checks mutable return variants against the specific field
+named in a `from` clause rather than letting a mutable sibling field satisfy
+an exclusive return path from a shared-only field.
+
+Search field-projected return origins with `rg -n -g '*.cx' '\bfrom\s+\w+\.\w+'`.
+
+For example, when `P` holds both a shared optional field and a mutable sibling,
+returning `&mut u8?` from `p.x` now reports `E0204` ("exclusive input"):
+
+~~~cx
+ref struct P { x: &u8?; y: &mut u8; }
+fn g(p: P): &mut u8? from p.x { return null; }
+~~~
+
+If the returned mutable loan comes from `y`, update the origin to `from p.y`
+or `from p`. If `x` is the intended mutable source, change `x: &u8?` to
+`x: &mut u8?`. If the return only needs shared access, change the return type to
+`&u8?`.
+
+Check callers with `cruxc check` on both empty and populated variants, and
+verify that writing to the source target while the returned loan remains live
+reports `E0202`.
