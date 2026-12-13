@@ -1392,37 +1392,8 @@ class FunctionPinChecker {
             std::vector<TrackedPlace> scrutinee_places;
             if (!e.args.empty() && e.args[0]) {
                 const ExprValue scrut_val = eval_expr_ext(*e.args[0], state, emit_diags);
-                scrutinee_pin = scrut_val.is_pin_ref;
-                scrutinee_must_pin = scrut_val.must_pin_ref;
-                const Expr* target =
-                    (e.args[0]->kind == Expr::Borrow && !e.args[0]->args.empty() &&
-                     e.args[0]->args[0])
-                        ? e.args[0]->args[0].get()
-                        : e.args[0].get();
-                TrackedPlace scrutinee_place;
-                const bool has_scrutinee_place =
-                    extract_tracked_place(*target, state, scrutinee_place, true);
-                if (has_scrutinee_place && scrutinee_place.steps.empty() &&
-                    !scrut_val.ref_origins.empty() &&
-                    target->type.form == Type::MutableReference) {
-                    scrutinee_places = scrut_val.ref_origins;
-                } else if (has_scrutinee_place) {
-                    scrutinee_places.push_back(scrutinee_place);
-                } else if (!scrut_val.ref_origins.empty()) {
-                    scrutinee_places = scrut_val.ref_origins;
-                }
-                if (!scrutinee_places.empty()) {
-                    if (std::ranges::any_of(scrutinee_places, [&](const TrackedPlace& p) {
-                            return state.find_overlap(p) != nullptr;
-                        })) {
-                        scrutinee_pin = true;
-                    }
-                    if (std::ranges::all_of(scrutinee_places, [&](const TrackedPlace& p) {
-                            return state.find_overlap(p) != nullptr;
-                        })) {
-                        scrutinee_must_pin = true;
-                    }
-                }
+                resolve_match_scrutinee(*e.args[0], state, scrut_val, scrutinee_pin,
+                                        scrutinee_must_pin, scrutinee_places);
             }
             FlowState joined = state;
             bool have_arm = false;
@@ -1459,6 +1430,39 @@ class FunctionPinChecker {
                 }
             }
             return {};
+        }
+    }
+
+    void resolve_match_scrutinee(const Expr& scrutinee, const FlowState& state,
+                                 const ExprValue& scrut_val, bool& scrut_pin, bool& scrut_must_pin,
+                                 std::vector<TrackedPlace>& scrut_places) const {
+        scrut_pin = scrut_val.is_pin_ref;
+        scrut_must_pin = scrut_val.must_pin_ref;
+        const Expr* target =
+            (scrutinee.kind == Expr::Borrow && !scrutinee.args.empty() && scrutinee.args[0])
+                ? scrutinee.args[0].get()
+                : &scrutinee;
+        TrackedPlace scrut_place;
+        const bool has_scrut = extract_tracked_place(*target, state, scrut_place, true);
+        if (has_scrut && scrut_place.steps.empty() && !scrut_val.ref_origins.empty() &&
+            target->type.form == Type::MutableReference) {
+            scrut_places = scrut_val.ref_origins;
+        } else if (has_scrut && target->type.form != Type::MutableReference) {
+            scrut_places.push_back(scrut_place);
+        } else if (!scrut_val.ref_origins.empty()) {
+            scrut_places = scrut_val.ref_origins;
+        }
+        if (!scrut_places.empty()) {
+            if (std::ranges::any_of(scrut_places, [&](const TrackedPlace& p) {
+                    return state.find_overlap(p) != nullptr;
+                })) {
+                scrut_pin = true;
+            }
+            if (std::ranges::all_of(scrut_places, [&](const TrackedPlace& p) {
+                    return state.find_overlap(p) != nullptr;
+                })) {
+                scrut_must_pin = true;
+            }
         }
     }
 
@@ -1648,39 +1652,12 @@ class FunctionPinChecker {
                     }
                     if (scrutinee) {
                         const ExprValue scrut_val = eval_expr_ext(*scrutinee, state, emit_diags);
-                        bool scrut_pin = scrut_val.is_pin_ref;
-                        bool scrut_must_pin = scrut_val.must_pin_ref;
                         if (step.stmt->kind == Stmt::Match || step.stmt->kind == Stmt::IfLet) {
-                            const Expr* target =
-                                (scrutinee->kind == Expr::Borrow && !scrutinee->args.empty() &&
-                                 scrutinee->args[0])
-                                    ? scrutinee->args[0].get()
-                                    : scrutinee;
-                            TrackedPlace scrut_place;
-                            const bool has_scrut =
-                                extract_tracked_place(*target, state, scrut_place, true);
+                            bool scrut_pin = false;
+                            bool scrut_must_pin = false;
                             std::vector<TrackedPlace> scrut_places;
-                            if (has_scrut && scrut_place.steps.empty() &&
-                                !scrut_val.ref_origins.empty() &&
-                                target->type.form == Type::MutableReference) {
-                                scrut_places = scrut_val.ref_origins;
-                            } else if (has_scrut) {
-                                scrut_places.push_back(scrut_place);
-                            } else if (!scrut_val.ref_origins.empty()) {
-                                scrut_places = scrut_val.ref_origins;
-                            }
-                            if (!scrut_places.empty()) {
-                                if (std::ranges::any_of(scrut_places, [&](const TrackedPlace& p) {
-                                        return state.find_overlap(p) != nullptr;
-                                    })) {
-                                    scrut_pin = true;
-                                }
-                                if (std::ranges::all_of(scrut_places, [&](const TrackedPlace& p) {
-                                        return state.find_overlap(p) != nullptr;
-                                    })) {
-                                    scrut_must_pin = true;
-                                }
-                            }
+                            resolve_match_scrutinee(*scrutinee, state, scrut_val, scrut_pin,
+                                                    scrut_must_pin, scrut_places);
                             last_match_scrutinee_pin = scrut_pin;
                             last_match_scrutinee_must_pin = scrut_must_pin;
                             last_match_scrutinee_places = std::move(scrut_places);
