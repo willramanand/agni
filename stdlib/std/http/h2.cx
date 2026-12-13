@@ -1437,8 +1437,9 @@ fn build_h2_response_headers(mut_resp: &Response, no_body_status: bool, is_upgra
     return (move owned_names, move owned_vals);
 }
 
-/// SAFETY: `UpgradeCallback` originates from `ResponseBody` (`impl unsafe Transfer`) and is
-/// exclusively owned by the single upgraded stream worker executing `cb` sequentially.
+/// SAFETY: Private to `std::http::h2` and constructed solely by `spawn_h2_upgrade_worker` when
+/// dispatching an Extended CONNECT upgrade (`websocket::upgrade_or_reject` enforces `Share + Transfer`
+/// on the underlying handler; `ResponseBody` itself is `!Transfer`).
 struct H2SendUpgradeCb impl unsafe Transfer {
     cb: UpgradeCallback;
 }

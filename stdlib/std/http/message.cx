@@ -354,13 +354,62 @@ pub interface UpgradeStream {
 /// Callback executed after a transport commits a protocol upgrade (`101` / HTTP/2 `200`).
 pub type UpgradeCallback = own FnMut(&mut UpgradeStream, &Context): void;
 
+/// Thread-transferable `ChunkProducer` boxed only from a `Transfer` closure.
+pub struct TransferChunkProducer {
+    produce: ChunkProducer;
+}
+
+/// SAFETY: `TransferChunkProducer.new` requires `F: Transfer`, and `produce` is owned exclusively.
+TransferChunkProducer impl unsafe Transfer;
+
+/// Boxes a `Transfer`-safe chunk producer closure.
+pub fn TransferChunkProducer.new<F: FnMut(&mut ArrayList<u8>): ChunkPoll + Transfer>(
+    produce: F
+): Self {
+    var mut_produce = move produce;
+    let boxed: ChunkProducer = new fn [move mut_produce](buf: &mut ArrayList<u8>): ChunkPoll {
+        return mut_produce(buf);
+    };
+    return TransferChunkProducer { produce: move boxed };
+}
+
+/// Unwraps the boxed `ChunkProducer` callback.
+pub fn TransferChunkProducer.into_producer(self: Self): ChunkProducer {
+    return self.produce;
+}
+
+/// Thread-transferable `UpgradeCallback` boxed only from a `Transfer` closure.
+pub struct TransferUpgradeCallback {
+    cb: UpgradeCallback;
+}
+
+/// SAFETY: `TransferUpgradeCallback.new` requires `F: Transfer`, and `cb` is owned exclusively.
+TransferUpgradeCallback impl unsafe Transfer;
+
+/// Boxes a `Transfer`-safe upgrade callback closure.
+pub fn TransferUpgradeCallback.new<F: FnMut(&mut UpgradeStream, &Context): void + Transfer>(
+    cb: F
+): Self {
+    var mut_cb = move cb;
+    let boxed: UpgradeCallback = new fn [move mut_cb](
+        stream: &mut UpgradeStream,
+        ctx: &Context
+    ) {
+        mut_cb(stream, ctx);
+    };
+    return TransferUpgradeCallback { cb: move boxed };
+}
+
+/// Unwraps the boxed `UpgradeCallback`.
+pub fn TransferUpgradeCallback.into_callback(self: Self): UpgradeCallback {
+    return self.cb;
+}
+
 /// Outgoing HTTP response body representation (empty, buffered bytes, streamed file, chunked callback, or protocol upgrade).
 ///
-/// SAFETY: Each `ResponseBody` value is exclusively owned by a single owner at a time (`empty`,
-/// `bytes`, OS `File`, `ChunkProducer`, or `UpgradeCallback` state) and may be moved across threads between
-/// request handlers and transport I/O loops. Callers supplying `.stream` or `.upgrade` callbacks to concurrent
-/// servers should capture only thread-transferable state.
-pub enum ResponseBody impl unsafe Transfer {
+/// `.stream` and `.upgrade` hold boxed `own FnMut` callbacks and are therefore not `Transfer`;
+/// use `TransferChunkProducer` / `TransferUpgradeCallback` when thread transfer is required.
+pub enum ResponseBody {
     /// No body bytes.
     empty,
     /// In-memory byte buffer.
@@ -545,6 +594,25 @@ pub fn Response.upgrade(code: u16, on_upgrade: UpgradeCallback): Self {
     var resp = Response.new(Status.from_code(code));
     resp.body = ResponseBody.upgrade { on_upgrade: move on_upgrade };
     return move resp;
+}
+
+/// Creates a streaming response from a compile-time `Transfer`-checked producer closure.
+pub fn Response.chunked_transfer<F: FnMut(&mut ArrayList<u8>): ChunkPoll + Transfer>(
+    code: u16,
+    content_type: StringView,
+    produce: F
+): Self {
+    let wrapped = TransferChunkProducer.new(move produce);
+    return Response.chunked(code, content_type, (move wrapped).into_producer());
+}
+
+/// Creates an upgrade response from a compile-time `Transfer`-checked callback closure.
+pub fn Response.upgrade_transfer<F: FnMut(&mut UpgradeStream, &Context): void + Transfer>(
+    code: u16,
+    on_upgrade: F
+): Self {
+    let wrapped = TransferUpgradeCallback.new(move on_upgrade);
+    return Response.upgrade(code, (move wrapped).into_callback());
 }
 
 /// Sets or replaces response header `(name, value)`.

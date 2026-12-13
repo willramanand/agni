@@ -1170,7 +1170,10 @@ struct H3WorkItem {
     req: Request;
 }
 
-struct H3DoneItem {
+/// SAFETY: Private to `std::http::h3` and moved once from a worker thread back to the H3 I/O loop;
+/// callers returning `.stream` / `.upgrade` responses from multi-threaded H3 handlers must capture
+/// `Transfer` state (`Response.chunked_transfer` / `Response.upgrade_transfer`).
+struct H3DoneItem impl unsafe Transfer {
     conn: quic::ConnId;
     stream: quic::StreamId;
     is_head: bool;

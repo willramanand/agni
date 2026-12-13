@@ -106,7 +106,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::events` (6 items, `stdlib/std/http/events.cx`)
 - `std::http::h2` (4 items, `stdlib/std/http/h2.cx`)
 - `std::http::h3` (40 items, `stdlib/std/http/h3.cx`)
-- `std::http::message` (36 items, `stdlib/std/http/message.cx`)
+- `std::http::message` (44 items, `stdlib/std/http/message.cx`)
 - `std::http::multipart` (17 items, `stdlib/std/http/multipart.cx`)
 - `std::http::parser` (6 items, `stdlib/std/http/parser.cx`)
 - `std::http::qpack` (16 items, `stdlib/std/http/qpack.cx`)
@@ -119,7 +119,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::websocket::frame` (15 items, `stdlib/std/http/websocket/frame.cx`)
 - `std::http::websocket::handshake` (16 items, `stdlib/std/http/websocket/handshake.cx`)
 - `std::http::websocket::server` (12 items, `stdlib/std/http/websocket/server.cx`)
-- `std::http::websocket::transport` (43 items, `stdlib/std/http/websocket/transport.cx`)
+- `std::http::websocket::transport` (42 items, `stdlib/std/http/websocket/transport.cx`)
 - `std::io` (30 items, `stdlib/std/io.cx`)
 - `std::io::buffered` (35 items, `stdlib/std/io/buffered.cx`)
 - `std::io::error` (4 items, `stdlib/std/io/error.cx`)
@@ -3214,7 +3214,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ChunkProducer` | type | `pub type ChunkProducer = own FnMut(&mut ArrayList<u8>): ChunkPoll` | Stateful chunk producer callback for `Response.chunked`. |
 | `UpgradeStream` | interface | `pub interface UpgradeStream` | Transport-neutral bidirectional byte stream passed to upgraded connection handlers (`101 Switching Protocols` on HTTP/1.1 or `200 OK` on HTTP/2 Extended `CONNECT`). |
 | `UpgradeCallback` | type | `pub type UpgradeCallback = own FnMut(&mut UpgradeStream, &Context): void` | Callback executed after a transport commits a protocol upgrade (`101` / HTTP/2 `200`). |
-| `ResponseBody` | enum | `pub enum ResponseBody impl unsafe Transfer` | Outgoing HTTP response body representation (empty, buffered bytes, streamed file, chunked callback, or protocol upgrade). |
+| `TransferChunkProducer` | struct | `pub struct TransferChunkProducer` | Thread-transferable `ChunkProducer` boxed only from a `Transfer` closure. |
+| `TransferChunkProducer.new` | fn | `pub fn TransferChunkProducer.new<F: FnMut(&mut ArrayList<u8>): ChunkPoll + Transfer>(produce: F ): Self` | Boxes a `Transfer`-safe chunk producer closure. |
+| `TransferChunkProducer.into_producer` | fn | `pub fn TransferChunkProducer.into_producer(self: Self): ChunkProducer` | Unwraps the boxed `ChunkProducer` callback. |
+| `TransferUpgradeCallback` | struct | `pub struct TransferUpgradeCallback` | Thread-transferable `UpgradeCallback` boxed only from a `Transfer` closure. |
+| `TransferUpgradeCallback.new` | fn | `pub fn TransferUpgradeCallback.new<F: FnMut(&mut UpgradeStream, &Context): void + Transfer>(cb: F ): Self` | Boxes a `Transfer`-safe upgrade callback closure. |
+| `TransferUpgradeCallback.into_callback` | fn | `pub fn TransferUpgradeCallback.into_callback(self: Self): UpgradeCallback` | Unwraps the boxed `UpgradeCallback`. |
+| `ResponseBody` | enum | `pub enum ResponseBody` | Outgoing HTTP response body representation (empty, buffered bytes, streamed file, chunked callback, or protocol upgrade). |
 | `Response` | struct | `pub struct Response` | HTTP response value written to an `io::Write` transport stream or inspected in tests. |
 | `Response.new` | fn | `pub fn Response.new(status: Status): Self` | Creates an empty response with `status`. |
 | `Response.text` | fn | `pub fn Response.text(code: u16, body: StringView): Self` | Creates a `text/plain; charset=utf-8` response. |
@@ -3228,6 +3234,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Response.file` | fn | `pub fn Response.file(code: u16, content_type: StringView, file: File, content_len: u64): Self` | Creates a streaming response reading `content_len` bytes directly from `file` in 64 KiB chunks. |
 | `Response.chunked` | fn | `pub fn Response.chunked(code: u16, content_type: StringView, produce: ChunkProducer): Self` | Creates a streaming response driven by `produce`. |
 | `Response.upgrade` | fn | `pub fn Response.upgrade(code: u16, on_upgrade: UpgradeCallback): Self` | Creates a protocol-upgrade response (typically `101 Switching Protocols` on HTTP/1.1 or `200 OK` on HTTP/2 Extended `CONNECT`) whose transport hijack callback runs once headers are written. |
+| `Response.chunked_transfer` | fn | `pub fn Response.chunked_transfer<F: FnMut(&mut ArrayList<u8>): ChunkPoll + Transfer>(code: u16, content_type: StringView, produce: F ): Self` | Creates a streaming response from a compile-time `Transfer`-checked producer closure. |
+| `Response.upgrade_transfer` | fn | `pub fn Response.upgrade_transfer<F: FnMut(&mut UpgradeStream, &Context): void + Transfer>(code: u16, on_upgrade: F ): Self` | Creates an upgrade response from a compile-time `Transfer`-checked callback closure. |
 | `Response.with_header` | fn | `pub fn Response.with_header(self: Self, name: StringView, value: StringView): Self fails HttpError` | Sets or replaces response header `(name, value)`. |
 | `Response.set_cookie` | fn | `pub fn Response.set_cookie(self: &mut Self, cookie: &SetCookie) fails HttpError` | Appends a validated `Set-Cookie` header to `self`. |
 | `Response.body_bytes` | fn | `pub fn Response.body_bytes(self: &Self): Slice<u8> from self` | Returns in-memory response body bytes (empty slice for `.empty` or streamed `.file`). |
@@ -3579,8 +3587,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `RawUpgradeAdapter` | struct | `pub struct RawUpgradeAdapter impl unsafe Transfer` | Borrowed fat-pointer wrapper for server `&mut UpgradeStream` inside `WebSocket`. |
-| `RawUpgradeAdapter.from_ref` | fn | `pub fn RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream): Self` | Wraps a borrowed `&mut UpgradeStream` into a `RawUpgradeAdapter`. |
+| `RawUpgradeAdapter` | struct | `pub struct RawUpgradeAdapter` | Borrowed fat-pointer wrapper for server `&mut UpgradeStream` inside `WebSocket`. |
 | `RawUpgradeAdapter.read_upgraded` | fn | `pub fn RawUpgradeAdapter.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Reads upgraded bytes into `buf` and returns the count. |
 | `RawUpgradeAdapter.write_upgraded` | fn | `pub fn RawUpgradeAdapter.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Writes upgraded bytes and returns the number accepted. |
 | `RawUpgradeAdapter.flush_upgraded` | fn | `pub fn RawUpgradeAdapter.flush_upgraded(self: &mut Self) fails IoError` | Flushes pending output on the underlying stream. |

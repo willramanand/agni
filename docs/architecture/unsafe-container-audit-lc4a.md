@@ -10,25 +10,28 @@ or owned interface objects (`L-DX.6`).
 
 ## Executive summary
 
-1. **Three concrete soundness gaps found in `stdlib/std` cross-thread / lifetime contracts:**
-   - **`MySqlConnector` (`stdlib/std/sql/mysql/conn.cx:211, 659-662`) + `CompressCodecBox` (`stdlib/std/sql/mysql/packet.cx:408-418`):**
-     `MySqlConnector` asserts `impl unsafe Share` with an incorrect `/// SAFETY`
-     comment claiming `MySqlConfig` contains only `String`, `Secret`, `Duration`,
-     primitives, and `bool`. In fact `MySqlConfig.compress_codec` holds
-     `CompressCodecBox?`, whose constructor `CompressCodecBox.new<C: MySqlCompressCodec + Transfer>`
-     requires `Transfer` **without** `Share`. Sharing `MySqlConnector` across
-     threads (e.g. via `Pool`) can call `CompressCodecBox.get_ref` (`&MySqlCompressCodec`)
-     on a non-`Share` codec.
-   - **`ResponseBody` (`stdlib/std/http/message.cx:355-388`) + `H2SendUpgradeCb` (`stdlib/std/http/h2.cx:1442`):**
-     `ResponseBody` asserts `impl unsafe Transfer`, yet its `.stream`
-     (`ChunkProducer`) and `.upgrade` (`UpgradeCallback = own FnMut(&mut UpgradeStream, &Context): void`)
-     variants do not require `+ Transfer` on the boxed closure, pushing
-     thread-safety onto an unenforced doc comment (`message.cx:359-362`).
-   - **`RawUpgradeAdapter` (`stdlib/std/http/websocket/transport.cx:49-60`):**
-     `RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream)` erases a stack
-     borrow into raw `(data: u8*, table: usize*)` fields **without** `ref struct`
-     or `from stream`, and declares `impl unsafe Transfer`, allowing the raw
-     borrow to escape its scope or thread.
+1. **Three concrete soundness gaps found in `stdlib/std` cross-thread / lifetime contracts (Phase 1 remediations landed):**
+   - **`MySqlConnector` (`stdlib/std/sql/mysql/conn.cx`) + `CompressCodecBox` (`stdlib/std/sql/mysql/packet.cx:408-418`):**
+     `MySqlConnector` previously asserted `impl unsafe Share` while holding
+     `cfg.compress_codec: CompressCodecBox?` whose constructor requires
+     `Transfer` without `Share`. **Fixed in `mysql/conn.cx`:** `MySqlConnector`
+     now extracts `cfg.compress_codec` into `codec: Mutex<CompressCodecBox?>`
+     (setting `base.compress_codec = null`), locks `self.codec` during
+     `connect`, and updates `/// SAFETY` documentation.
+   - **`ResponseBody` (`stdlib/std/http/message.cx`) + `H2SendUpgradeCb` (`stdlib/std/http/h2.cx`) + `H3DoneItem` (`stdlib/std/http/h3.cx`):**
+     `ResponseBody` previously asserted `impl unsafe Transfer` despite
+     `.stream` (`ChunkProducer`) and `.upgrade` (`UpgradeCallback`) lacking `+ Transfer`.
+     **Fixed in `http/message.cx`, `http/h2.cx`, `http/h3.cx`:** Removed
+     `impl unsafe Transfer` from `ResponseBody`; added `TransferChunkProducer`,
+     `TransferUpgradeCallback` (`impl unsafe Transfer`, `.new<F: ... + Transfer>`),
+     `Response.chunked_transfer`, and `Response.upgrade_transfer`; documented
+     internal dispatch invariants on `H2SendUpgradeCb` and `H3DoneItem`
+     (`impl unsafe Transfer` for shard handoff pending caller `+ Transfer` migration).
+   - **`RawUpgradeAdapter` (`stdlib/std/http/websocket/transport.cx`):**
+     `RawUpgradeAdapter` previously declared `impl unsafe Transfer` and exposed
+     `pub fn from_ref(&mut UpgradeStream)` without lifetime binding. **Fixed in
+     `websocket/transport.cx`:** Removed `impl unsafe Transfer` (`!Transfer + !Share`)
+     and narrowed `RawUpgradeAdapter.from_ref` visibility to `pub(std) fn`.
 2. **Gate on `L-OWN.6` (`T: Owned` default flip):**
    Every generic container or erased/thread-handoff wrapper below stores `T`
    behind raw pointers (`T*`, `Slot<T>*`, `u8*`), `Uninit<T>`, or heap/atomic
@@ -79,10 +82,10 @@ or owned interface objects (`L-DX.6`).
 | `WireConnector` (`stdlib/std/sql/wire/driver.cx:497-518`) | `data: u8*`, `table: usize*`, `release: ReleaseFn` | `drop fn` calls `release(data)` | `new<C: WireConnect + Share + Transfer>` enforces `Share + Transfer`; `impl unsafe Share, unsafe Transfer` | Add `+ Owned` to `WireConnector.new<C>`. Sound today for `Share + Transfer` except when wrapping `MySqlConnector` (see below) |
 | `StreamBox` (`stdlib/std/sql/wire/transport.cx:48-85`), `AsyncStreamBox` (`async_sql/driver.cx:56-75`), `AsyncUnitBox` (`async_sql/driver.cx:513-539`) | `data: u8*`, `table` / `poll_fn`, `release: ReleaseFn` | `drop fn` calls `release(data)` | `new` enforces `+ Transfer`; `impl unsafe Transfer` | Add `+ Owned` to `new` constructors |
 | `OpaqueAsyncConnector`, `OpaqueAsyncIdle` (`stdlib/std/sql/pool.cx:100-155`) | `ptr: u8*`, `has_ptr: bool`, `drop_fn: fn(u8*)` (internal to `std::sql::pool`) | `drop fn` clears `has_ptr`, calls `drop_fn(ptr)` | `impl unsafe Transfer`; boxes `TdsConfig` / `AsyncConnection?` (`Transfer + Owned`) under `PoolState` mutex | Internal to `pool.cx`; drop-count already guarded by `has_ptr` |
-| `CompressCodecBox` (`stdlib/std/sql/mysql/packet.cx:408-453`) | `data: u8*`, `table: usize*`, `release: ReleaseFn` | `drop fn` calls `release(data)` | **`CompressCodecBox.new<C: MySqlCompressCodec + Transfer>` lacks `+ Share`**, yet `MySqlConfig` embeds it inside **`MySqlConnector impl unsafe Share`** (`mysql/conn.cx:211, 659-662`) | **BUG / LC3+LC4a fix:** Require `C: MySqlCompressCodec + Share + Transfer + Owned` in `CompressCodecBox.new` (or restrict `MySqlConnector` to `!Share`) and fix `mysql/conn.cx:659` SAFETY comment |
+| `CompressCodecBox` (`stdlib/std/sql/mysql/packet.cx:408-453`) | `data: u8*`, `table: usize*`, `release: ReleaseFn` | `drop fn` calls `release(data)` | **Fixed in `mysql/conn.cx`:** `MySqlConnector` isolates `CompressCodecBox?` inside `codec: Mutex<CompressCodecBox?>` (`base.compress_codec = null`) | **Implemented (`mysql/conn.cx`):** `MySqlConnector.of` moves `compress_codec` into `Mutex`; `connect` locks `self.codec`; `/// SAFETY` updated |
 | `ErasedMetric`, `ErasedTrace` (`stdlib/std/diag/listener.cx:47-60`) | `call: own Fn(...)` constructed solely from `AtomicShared<L>` in `Registry<L: Share + Transfer>` | `drop fn` via `own Fn` | `impl unsafe Share, unsafe Transfer`; private to `diag::listener` | Add `+ Owned` to `L` in `Registry<L: Share + Transfer + Owned>`; add negative non-`Share` / non-`Transfer` listener test |
-| `ResponseBody` (`stdlib/std/http/message.cx:363-388`) & `H2SendUpgradeCb` (`stdlib/std/http/h2.cx:1442`) | `.stream { produce: ChunkProducer }` (`own FnMut`), `.upgrade { on_upgrade: UpgradeCallback }` (`own FnMut`) | Drops enum/struct payload | **SOUNDNESS GAP:** `ResponseBody impl unsafe Transfer` accepts **non-`Transfer`** `ChunkProducer` / `UpgradeCallback` closures without a compiler bound | Require `Transfer + Owned` (or separate `SendUpgradeCallback` / `ResponseBody` bound check) or confine non-`Transfer` callbacks to `@task::local`; add negative test sending `ResponseBody.upgrade` capturing `Shared<T>` across threads |
-| `RawUpgradeAdapter` (`stdlib/std/http/websocket/transport.cx:49-85`) | `data: u8*`, `table: usize*` copied from `&mut UpgradeStream` | No destructor (non-owning raw fat ptr) | **SOUNDNESS GAP:** `from_ref` drops the borrow origin (`no ref struct`, no `from stream`) AND declares `impl unsafe Transfer` | Replace with `ref struct` borrowing `&mut UpgradeStream` (or remove `impl unsafe Transfer` and bind lifetime `from stream`); add escape negative test |
+| `ResponseBody` (`stdlib/std/http/message.cx`) & `H2SendUpgradeCb` (`http/h2.cx`), `H3DoneItem` (`http/h3.cx`) | `.stream { produce: ChunkProducer }`, `.upgrade { on_upgrade: UpgradeCallback }` (`own FnMut`) | Drops enum/struct payload | **Fixed on public `ResponseBody`:** `ResponseBody` no longer implements `Transfer`; `TransferChunkProducer` / `TransferUpgradeCallback` enforce `+ Transfer`; `H2SendUpgradeCb` & `H3DoneItem` remain internal `unsafe Transfer` wrappers | **Implemented (`http/message.cx`, `h2.cx`, `h3.cx`):** Non-`Transfer` `ResponseBody` rejected across threads; deprecate/migrate internal `Response.chunked`/`upgrade` callers later |
+| `RawUpgradeAdapter` (`stdlib/std/http/websocket/transport.cx`) | `data: u8*`, `table: usize*` copied from `&mut UpgradeStream` | No destructor (non-owning raw fat ptr) | **Fixed in `websocket/transport.cx`:** Removed `impl unsafe Transfer` (`!Transfer + !Share`) and narrowed `from_ref` to `pub(std) fn` | **Implemented (`websocket/transport.cx`):** Cross-thread capture and external `from_ref` forging rejected by compiler; full `ref struct` rewrite deferred while `WsTransport` is an ordinary enum |
 
 ---
 
@@ -104,9 +107,10 @@ or owned interface objects (`L-DX.6`).
 
 ## Required test matrix (LC4a gate before L-OWN.5 / L-OWN.6 / L-DX.6)
 
-Every row in Sections 1–3 must have the following compiler/runtime tests in
-`tests/test_compiler.py` (or a dedicated `tests/test_lc4a_containers.py`) before
-flipping the `L-OWN.6` generic borrow default:
+Every row in Sections 1–3 has an initial Phase 1 test suite in
+[`tests/test_lc4a_containers.py`](../../tests/test_lc4a_containers.py); remaining
+`Owned`/`contains_borrow` assertions wait on `L-OWN.6` (`CMakeLists.txt` CTest
+wiring deferred to Lane 3 / integration):
 
 | Category | Required negative test | Required positive test | Required drop-count test |
 | --- | --- | --- | --- |
@@ -114,3 +118,9 @@ flipping the `L-OWN.6` generic borrow default:
 | `Arena` | `Arena` fails `Share` (`thread::scope` `&Arena` rejected); `Arena.create<HasDrop>` fails `NoDrop`; `Arena.create<StringView>` fails `Owned` | `Arena` transfers (`move arena`) between scopes/threads when no loans are live; multiple `create<Plain>` mutable refs coexist | `Arena.reset` / `drop` frees all chunks without running value destructors |
 | Sync & thread handoffs (`AtomicShared`, `Shared`, `Mutex`, `RwLock`, `Once`, `mpsc`, `JoinHandle`, `MainThread`) | `AtomicShared<NonShare>` / `AtomicShared<StringView>` / `Shared<StringView>` / `thread::start` borrowing local rejected; `MainThread<NonTransfer>` rejected from `Transfer` | `Mutex<NonShareOwned>` transfers and locks; `RwLock<Share + Transfer>` shares; `thread::scope` borrows local slice | Multi-threaded `AtomicShared` / `mpsc::channel` / `JoinHandle` unclaimed result / `Once` (`COMPLETE` vs `INCOMPLETE`) drop count == 1 per value |
 | Erased owners (`AllocRef`, `WireConn`, `WireConnector`, `CompressCodecBox`, `ResponseBody`, `RawUpgradeAdapter`, `ErasedMetric`) | `MySqlConnector` with non-`Share` codec rejected from `Share`; `ResponseBody.upgrade` with `Shared<u32>` capture rejected from `Transfer`; `RawUpgradeAdapter` escape out of callback rejected | `WireConnector` / `AllocRef.shared` / `Registry<L: Share + Transfer>` pass across threads when bounds hold | Boxed value destructor runs exactly once when erased wrapper drops (`AllocRef`, `WireConn`, `AsyncWireConn`, `CompressCodecBox`, `OpaqueAsyncIdle`) |
+
+## Verification (Phase 1 LC4a batch)
+
+- `tests/test_lc4a_containers.py` (5/5 tests pass): verifies negative compile-fail for `!Transfer`/`!Share` elements, `ResponseBody`, `RawUpgradeAdapter`, `TransferChunkProducer`, and `TransferUpgradeCallback`; verifies positive runtime behavior and exact destructor drop counts across `ArrayList`, `InlineList`, `SmallList`, `Deque`, `Map`, `Arena` (`Counting`), `Mutex`, `AtomicShared`, `mpsc`, `JoinHandle`, and `MySqlConnector`.
+- `ctest --test-dir build-release -R "doc-examples-std|std-index|capability-graph"` (3/3 passed).
+- `cruxc check -j 1` passes on all 16 touched stdlib and `tests/std_os/http/*.cx` files; full native runtime linking of TLS/HTTP/MySQL binaries requires staged `lib/crux/vendor` (`aws-lc`).

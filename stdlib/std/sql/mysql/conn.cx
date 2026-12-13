@@ -83,6 +83,7 @@ import std::sql::wire::driver::WireArgs;
 import std::sql::wire::driver::WireConn;
 import std::sql::wire::driver::WireConnect;
 import std::sql::wire::driver::WireConnector;
+import std::sync::Mutex;
 import std::sql::wire::driver::WireDriver;
 import std::sql::wire::secret::Secret;
 import std::sql::wire::sqltext;
@@ -654,29 +655,46 @@ fn TlsWireStream.has_buffered_input(self: &Self): bool {
 /// Connector for `Pool.connect("mysql://...")` (`WireConnect` impl).
 pub(std) struct MySqlConnector impl WireConnect {
     cfg: MySqlConfig;
+    codec: Mutex<CompressCodecBox?>;
 }
 
-/// SAFETY: `MySqlConfig` contains only `String`, `Secret`, `Duration`, primitives, and `bool`.
+/// SAFETY: `cfg.compress_codec` is always `null` (all remaining `MySqlConfig` fields are immutable
+/// `Share + Transfer` values: `String`, `Secret`, `Duration`, enums, primitives, and `bool`), and
+/// any `CompressCodecBox` template is guarded by `codec: Mutex<CompressCodecBox?>` so concurrent
+/// `connect()` calls clone it under mutual exclusion.
 MySqlConnector impl unsafe Share;
-/// SAFETY: as above.
+/// SAFETY: `cfg` and `codec` (`Mutex<CompressCodecBox?>`) own their state exclusively (`Transfer`).
 MySqlConnector impl unsafe Transfer;
 
 /// Takes ownership of the configuration used for new MySQL connections.
 pub(std) fn MySqlConnector.of(cfg: MySqlConfig): MySqlConnector {
-    return MySqlConnector { cfg: move cfg };
+    var base = move cfg;
+    var codec: CompressCodecBox? = null;
+    if let cc = move base.compress_codec {
+        codec = move cc;
+    }
+    base.compress_codec = null;
+    return MySqlConnector { cfg: move base, codec: Mutex<CompressCodecBox?>.new(move codec) };
 }
 
 /// Opens a wire connection with the stored configuration.
 /// @fails Connection setup or authentication failed.
 pub fn MySqlConnector.connect(self: &Self): WireConn fails SqlError {
-    let conn = try MySqlConn.connect(&self.cfg);
+    var cfg_copy = self.cfg.clone();
+    {
+        let guard = self.codec.lock();
+        if let cc = guard.get() {
+            cfg_copy.compress_codec = cc.clone();
+        }
+    }
+    let conn = try MySqlConn.connect(&cfg_copy);
     return ok(WireConn.new(move conn));
 }
 
 /// Creates a `WireConnector` from a `mysql://` URL (`wire::connector_for_url`).
 pub(std) fn connector_from_url(url_str: StringView): WireConnector fails SqlError {
     let cfg = try MySqlConfig.from_url(url_str);
-    return ok(WireConnector.new(MySqlConnector { cfg: move cfg }));
+    return ok(WireConnector.new(MySqlConnector.of(move cfg)));
 }
 
 /// Cached prepared statement entry in `StmtCache`.

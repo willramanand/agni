@@ -44,15 +44,15 @@ type DynUpgradeStream = &mut UpgradeStream;
 
 /// Borrowed fat-pointer wrapper for server `&mut UpgradeStream` inside `WebSocket`.
 ///
-/// SAFETY: Used only synchronously within the stack scope of `http::server`'s
-/// `UpgradeCallback` (`(&mut UpgradeStream, &Context)`).
-pub struct RawUpgradeAdapter impl unsafe Transfer {
+/// Not `Transfer` or `Share`: the underlying `&mut UpgradeStream` is valid only synchronously
+/// within `http::server`'s `UpgradeCallback` stack scope.
+pub struct RawUpgradeAdapter {
     data: u8*;
     table: usize*;
 }
 
-/// Wraps a borrowed `&mut UpgradeStream` into a `RawUpgradeAdapter`.
-pub fn RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream): Self {
+/// Wraps a borrowed `&mut UpgradeStream` into a `RawUpgradeAdapter` for `std::http::websocket::conn`.
+pub(std) fn RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream): Self {
     unsafe {
         let parts = memory::transmute<RawIfaceParts>(move stream);
         return RawUpgradeAdapter { data: parts.data, table: parts.table };
