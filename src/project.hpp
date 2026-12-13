@@ -151,9 +151,6 @@ struct Package {
     // G0.3 Phase 2A: declarative `[c-interop]` manifest config (root or dependency package;
     // dependencies stay strictly package-confined without ${ENV} or pkg_config).
     CInteropSpec c_interop;
-    // Phase 2A temporary bridge: optional staged source root when `.cx` contains `import c`
-    // or `@import_c`, used only by source_plan() so `root` stays untouched for link/lock checks.
-    fs::path staged_root;
     fs::path root, logical_root, source_root, entry;
     // RF2.c PK.1 & G0.1: set when the package lies in a git checkout (`source = "git"` row);
     // `subdir` is its directory inside the checkout (empty at the checkout root).

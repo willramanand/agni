@@ -322,7 +322,9 @@ class G03CImportProjectTests(unittest.TestCase):
         (proj / "src" / "sub.cx").write_text(
             'module sub;\n'
             'const vd = @import_c("vdemo.h");\n'
+            '@import_c("vdemo.h") as vdir;\n'
             'pub fn vconst(): i32 {\n'
+            '    if ((vd::VDEMO_CONST as i32) != (vdir::VDEMO_CONST as i32)) { return -1; }\n'
             '    return vd::VDEMO_CONST as i32;\n'
             '}\n',
             encoding="utf-8",
@@ -331,6 +333,7 @@ class G03CImportProjectTests(unittest.TestCase):
             'module main;\n'
             'import std::string::StringView;\n'
             'import c "lmath.h" as lmath;\n'
+            'import c "vdemo.h";\n'
             'import sub;\n'
             '/* comment with import c "nonexistent_comment.h" as bogus; inside */\n'
             'fn dummy_str(take_a: bool): StringView {\n'
@@ -341,6 +344,7 @@ class G03CImportProjectTests(unittest.TestCase):
             '}\n'
             'fn main(): i32 {\n'
             '    unsafe {\n'
+            '        if ((vdemo::VDEMO_CONST as i32) != sub::vconst()) { return 1; }\n'
             '        return (lmath::lmath_double(12 as c_int) as i32) + sub::vconst();\n'
             '    }\n'
             '}\n'
@@ -354,7 +358,9 @@ class G03CImportProjectTests(unittest.TestCase):
         (proj / "tests" / "dup_prescan_test.cx").write_text(
             'module dup_prescan_test;\n'
             'import c "lmath.h" as lmath;\n'
+            '@import_c("vdemo.h");\n'
             'fn main(): i32 {\n'
+            '    if ((vdemo::VDEMO_CONST as i32) != 17) { return 2; }\n'
             '    unsafe { if (lmath::lmath_double(3 as c_int) != 6) { return 1; } }\n'
             '    return 0;\n'
             '}\n',
@@ -364,13 +370,16 @@ class G03CImportProjectTests(unittest.TestCase):
         chk = self.run_clynx(["check", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
         self.assertEqual(chk.returncode, 0, f"{chk.stdout}\n{chk.stderr}")
         cimport_dir = proj / ".clynx" / "cimport"
-        self.assertEqual(len(list(cimport_dir.glob(f"{HOST_TARGET}-*.cx"))), 2)
+        self.assertEqual(len(list(cimport_dir.glob(f"{HOST_TARGET}-*.cx"))), 4)
+        self.assertFalse((cimport_dir / "staged").exists())
 
         run = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
         self.assertEqual(run.returncode, 41, f"{run.stdout}\n{run.stderr}")
+        self.assertFalse((cimport_dir / "staged").exists())
 
         tst = self.run_clynx(["test", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
         self.assertEqual(tst.returncode, 0, f"{tst.stdout}\n{tst.stderr}")
+        self.assertFalse((cimport_dir / "staged").exists())
 
     def test_dependency_env_and_pkg_config_rejected_and_confined_dep_allowed(self) -> None:
         base = self.tmp_root / "dep_rules"

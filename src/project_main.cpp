@@ -379,7 +379,6 @@ struct CInteropPrepared {
     std::vector<fs::path> link_archives;
     std::vector<cp::CImportLock> lock_rows;
     std::set<std::string> lock_names;
-    std::map<fs::path, fs::path> staged_tests;
 };
 
 bool write_file_if_changed(const fs::path& dst, std::string_view content) {
@@ -428,19 +427,11 @@ std::string derive_c_alias_from_header(std::string_view raw_spec) {
     return alias;
 }
 
-// Scans a `.cx` source file for `import c "<h>" [as <alias>];` and `[pub ]const <alias> =
-// @import_c("<h>");`, recording every site and producing a line-preserving rewrite onto `import
-// c::<alias>;` only when at least one site exists (temporary Phase 2A bridge until Phase 2B
-// native parser support lands).
-bool scan_and_rewrite_cx_c_imports(std::string_view text, const fs::path& file_dir,
-                                   std::vector<ScannedCImportSite>& out_sites,
-                                   std::string& out_rewritten) {
-    struct EditSpan {
-        size_t start = 0;
-        size_t end = 0;
-        std::string replacement;
-    };
-    std::vector<EditSpan> edits;
+// G0.3 Phase 2B: scan `.cx` sources for `import c "<h>" [as <alias>];`, `@import_c("<h>") [as
+// <alias>];`, and `[pub] const <alias> = @import_c("<h>");` to drive `.clynx/cimport/` generation
+// before spawning `clynxc` (which now natively parses all three forms in `src/parser.cpp`).
+void scan_cx_c_imports(std::string_view text, const fs::path& file_dir,
+                       std::vector<ScannedCImportSite>& out_sites) {
     const size_t n = text.size();
     auto skip_ws = [&](size_t pos) {
         while (pos < n && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r')) {
@@ -603,15 +594,99 @@ bool scan_and_rewrite_cx_c_imports(std::string_view text, const fs::path& file_d
             at_stmt_boundary = false;
             continue;
         }
+        auto try_parse_at_import_c = [&](size_t at_pos) -> bool {
+            if (at_pos >= n || text[at_pos] != '@') {
+                return false;
+            }
+            std::string_view dir_tok;
+            size_t cur = read_ident(at_pos + 1, dir_tok);
+            if (cur == std::string::npos || dir_tok != "import_c") {
+                return false;
+            }
+            cur = skip_ws(cur);
+            if (cur >= n || text[cur] != '(') {
+                return false;
+            }
+            cur = skip_ws(cur + 1);
+            std::string header_spec;
+            cur = read_string(cur, header_spec);
+            if (cur == std::string::npos) {
+                return false;
+            }
+            cur = skip_ws(cur);
+            if (cur >= n || text[cur] != ')') {
+                return false;
+            }
+            cur = skip_ws(cur + 1);
+            std::string alias;
+            std::string_view maybe_as;
+            const size_t p_as = read_ident(cur, maybe_as);
+            if (p_as != std::string::npos && maybe_as == "as") {
+                cur = skip_ws(p_as);
+                std::string_view alias_sv;
+                const size_t p_alias = read_ident(cur, alias_sv);
+                if (p_alias == std::string::npos) {
+                    throw cp::Error("PKG0001", "expected identifier after 'as' in `@import_c` "
+                                               "declaration");
+                }
+                alias = std::string(alias_sv);
+                cur = skip_ws(p_alias);
+            } else {
+                alias = derive_c_alias_from_header(header_spec);
+            }
+            if (cur < n && text[cur] == ';') {
+                std::string herr;
+                if (!crux::bind_c::validate_header_spec(header_spec, herr)) {
+                    throw cp::Error("PKG0001", herr);
+                }
+                out_sites.push_back({header_spec, alias, file_dir});
+                i = cur + 1;
+                at_stmt_boundary = true;
+                return true;
+            }
+            return false;
+        };
+        if (at_stmt_boundary && text[i] == '@') {
+            if (try_parse_at_import_c(i)) {
+                continue;
+            }
+            // Skip `@target::os(...)` / `@build::...` prefix annotation so a trailing
+            // `import c` or `@import_c` stays at statement boundary.
+            size_t cur = i + 1;
+            while (cur < n && (valid_cx_ident_char(text[cur], false) || text[cur] == ':')) {
+                ++cur;
+            }
+            cur = skip_ws(cur);
+            if (cur < n && text[cur] == '(') {
+                int pdepth = 1;
+                ++cur;
+                while (cur < n && pdepth > 0) {
+                    if (text[cur] == '"') {
+                        std::string dummy;
+                        const size_t after = read_string(cur, dummy);
+                        cur = (after == std::string::npos) ? (cur + 1) : after;
+                        continue;
+                    }
+                    if (text[cur] == '(') {
+                        ++pdepth;
+                    } else if (text[cur] == ')') {
+                        --pdepth;
+                    }
+                    ++cur;
+                }
+            }
+            i = cur;
+            continue;
+        }
         if (at_stmt_boundary && valid_cx_ident_char(text[i], true)) {
-            const size_t stmt_start = i;
             size_t p = i;
-            bool is_pub = false;
             std::string_view tok;
             size_t next_p = read_ident(p, tok);
             if (next_p != std::string::npos && tok == "pub") {
-                is_pub = true;
                 p = skip_ws(next_p);
+                if (p < n && text[p] == '@' && try_parse_at_import_c(p)) {
+                    continue;
+                }
                 next_p = read_ident(p, tok);
             }
             if (next_p != std::string::npos && tok == "import") {
@@ -646,9 +721,6 @@ bool scan_and_rewrite_cx_c_imports(std::string_view text, const fs::path& file_d
                                 throw cp::Error("PKG0001", herr);
                             }
                             out_sites.push_back({header_spec, alias, file_dir});
-                            edits.push_back(
-                                {stmt_start, cur + 1,
-                                 std::string(is_pub ? "pub " : "") + "import c::" + alias + ";"});
                             i = cur + 1;
                             at_stmt_boundary = true;
                             continue;
@@ -679,11 +751,8 @@ bool scan_and_rewrite_cx_c_imports(std::string_view text, const fs::path& file_d
                                                                                     herr)) {
                                                 throw cp::Error("PKG0001", herr);
                                             }
-                                            std::string alias(alias_sv);
-                                            out_sites.push_back({header_spec, alias, file_dir});
-                                            edits.push_back({stmt_start, cur + 1,
-                                                             std::string(is_pub ? "pub " : "") +
-                                                                 "import c::" + alias + ";"});
+                                            out_sites.push_back(
+                                                {header_spec, std::string(alias_sv), file_dir});
                                             i = cur + 1;
                                             at_stmt_boundary = true;
                                             continue;
@@ -703,20 +772,6 @@ bool scan_and_rewrite_cx_c_imports(std::string_view text, const fs::path& file_d
         }
         ++i;
     }
-
-    if (edits.empty()) {
-        return false;
-    }
-    out_rewritten.clear();
-    out_rewritten.reserve(text.size());
-    size_t cursor = 0;
-    for (const auto& edit : edits) {
-        out_rewritten.append(text.substr(cursor, edit.start - cursor));
-        out_rewritten.append(edit.replacement);
-        cursor = edit.end;
-    }
-    out_rewritten.append(text.substr(cursor));
-    return true;
 }
 
 std::vector<fs::path> discover_vendor_stage_includes(const fs::path& pkg_root,
@@ -1100,59 +1155,23 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
         }
 
         // Scan `.cx` sources of this package (plus tests/*.cx on root) for `import c` / `@import_c`.
-        struct StagedFile {
-            fs::path original;
-            fs::path relative;
-            std::string rewritten;
-        };
-        std::vector<StagedFile> staged_files;
         std::vector<ScannedCImportSite> scanned_sites;
-        bool pkg_needs_staging = false;
-
         if (!pkg.source_root.empty() && fs::is_directory(pkg.source_root)) {
             for (const auto& src_file : cp::module_sources(pkg)) {
                 const auto read = crux::read_bounded(src_file, size_t{16} * 1024 * 1024);
                 if (read.status != crux::BoundedRead::Ok) {
                     continue;
                 }
-                const fs::path rel = src_file.lexically_relative(pkg.source_root);
-                if (!crux::bind_c::safe_relative_path(rel.generic_string())) {
-                    throw cp::Error("PKG0001", "unsafe relative path in package source tree");
-                }
-                std::vector<ScannedCImportSite> file_sites;
-                std::string rewritten;
-                if (scan_and_rewrite_cx_c_imports(read.text, src_file.parent_path(), file_sites,
-                                                  rewritten)) {
-                    pkg_needs_staging = true;
-                    scanned_sites.insert(scanned_sites.end(), file_sites.begin(), file_sites.end());
-                    staged_files.push_back({src_file, rel, std::move(rewritten)});
-                } else {
-                    staged_files.push_back({src_file, rel, read.text});
-                }
+                scan_cx_c_imports(read.text, src_file.parent_path(), scanned_sites);
             }
         }
         if (is_root) {
-            const fs::path staged_tests_root = cache_dir / "staged" / "tests";
             for (const auto& tf : test_files) {
                 const auto read = crux::read_bounded(tf, size_t{16} * 1024 * 1024);
                 if (read.status != crux::BoundedRead::Ok) {
                     continue;
                 }
-                const fs::path rel_tf = tf.lexically_relative(root);
-                if (!crux::bind_c::safe_relative_path(rel_tf.generic_string())) {
-                    throw cp::Error("PKG0001", "unsafe relative test path");
-                }
-                std::vector<ScannedCImportSite> file_sites;
-                std::string rewritten;
-                if (scan_and_rewrite_cx_c_imports(read.text, tf.parent_path(), file_sites,
-                                                  rewritten)) {
-                    scanned_sites.insert(scanned_sites.end(), file_sites.begin(), file_sites.end());
-                    crux::require_no_links(cache_dir, fs::path("staged") / "tests" / rel_tf,
-                                           "staged test file");
-                    const fs::path staged_tf = staged_tests_root / rel_tf;
-                    write_file_if_changed(staged_tf, rewritten);
-                    out.staged_tests.emplace(tf, staged_tf);
-                }
+                scan_cx_c_imports(read.text, tf.parent_path(), scanned_sites);
             }
         }
 
@@ -1510,65 +1529,6 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                 out.entry_c_imports.push_back(std::move(synth));
             } else {
                 out.per_pkg_c_imports[pkg_id].push_back(std::move(synth));
-            }
-        }
-
-        // Stage package `.cx` sources only if this package contained raw `import c` / `@import_c`.
-        if (pkg_needs_staging) {
-            const fs::path staged_rel =
-                fs::path("staged") /
-                (is_root ? std::string("entry") : ("dep_" + sanitize_pkg_id_for_dir(pkg_id)));
-            const fs::path staged_base = cache_dir / staged_rel;
-            crux::require_no_links(cache_dir, staged_rel, "staged directory");
-            const fs::path old_source_root = pkg.source_root;
-            std::set<fs::path> active_rel_files;
-            for (const auto& sf : staged_files) {
-                crux::require_no_links(cache_dir, staged_rel / sf.relative, "staged source file");
-                write_file_if_changed(staged_base / sf.relative, sf.rewritten);
-                active_rel_files.insert(sf.relative.lexically_normal());
-            }
-            if (!is_root) {
-                pkg.staged_root = staged_base;
-            }
-            pkg.source_root = staged_base;
-            if (!pkg.entry.empty()) {
-                const fs::path rel_entry = pkg.entry.lexically_relative(old_source_root);
-                if (!rel_entry.empty() && *rel_entry.begin() != "..") {
-                    pkg.entry = staged_base / rel_entry;
-                } else {
-                    const auto er = crux::read_bounded(pkg.entry, size_t{16} * 1024 * 1024);
-                    if (er.status == crux::BoundedRead::Ok) {
-                        std::vector<ScannedCImportSite> ignored;
-                        std::string rewritten;
-                        const bool changed = scan_and_rewrite_cx_c_imports(
-                            er.text, pkg.entry.parent_path(), ignored, rewritten);
-                        const fs::path rel_name = pkg.entry.filename();
-                        crux::require_no_links(cache_dir, staged_rel / rel_name,
-                                               "staged entry file");
-                        const fs::path staged_entry = staged_base / rel_name;
-                        write_file_if_changed(staged_entry, changed ? rewritten : er.text);
-                        active_rel_files.insert(rel_name.lexically_normal());
-                        pkg.entry = staged_entry;
-                    }
-                }
-            }
-            // Prune stale staged `.cx` files left over from deleted sources.
-            std::error_code prune_ec;
-            if (fs::is_directory(staged_base, prune_ec)) {
-                std::vector<fs::path> stale_files;
-                for (fs::recursive_directory_iterator it(staged_base, prune_ec), end;
-                     !prune_ec && it != end; it.increment(prune_ec)) {
-                    if (it->is_regular_file(prune_ec) && it->path().extension() == ".cx") {
-                        const fs::path rel =
-                            it->path().lexically_relative(staged_base).lexically_normal();
-                        if (!active_rel_files.contains(rel)) {
-                            stale_files.push_back(it->path());
-                        }
-                    }
-                }
-                for (const auto& sf : stale_files) {
-                    fs::remove(sf, prune_ec);
-                }
             }
         }
     }
@@ -6166,11 +6126,7 @@ int run_project(int argc, char** argv) {
                         // features kept) that also depends on the root package under its package
                         // name, so a test imports the library by name (`import rhift;`) like a
                         // downstream consumer.
-                        const auto staged_tf = interop_build.staged_tests.find(file);
-                        const fs::path& effective_file =
-                            staged_tf != interop_build.staged_tests.end() ? staged_tf->second
-                                                                          : file;
-                        auto graph = make_test_program_graph(*report.graph, effective_file,
+                        auto graph = make_test_program_graph(*report.graph, file,
                                                              import_alias, valid_import_alias);
                         const auto destination =
                             tests_dir / (file.stem().string() + executable_suffix);
@@ -6339,10 +6295,7 @@ int run_project(int argc, char** argv) {
                     report.compiler.reset();
                 }
                 for (const auto& file : test_files) {
-                    const auto staged_tf = interop_build.staged_tests.find(file);
-                    const fs::path& effective_file =
-                        staged_tf != interop_build.staged_tests.end() ? staged_tf->second : file;
-                    auto test_graph = make_test_program_graph(*report.graph, effective_file,
+                    auto test_graph = make_test_program_graph(*report.graph, file,
                                                               import_alias, valid_import_alias);
                     CompileResult res;
                     const int test_code = compile_into(test_graph, fs::path(), test_feature_sets,

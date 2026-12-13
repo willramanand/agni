@@ -7125,14 +7125,12 @@ std::string source_plan(const Graph& graph, const FeatureSets& features,
                 enabled.push_back(name);
             }
         }
-        const fs::path& eff_root =
-            package.staged_root.empty() ? package.root : package.staged_root;
         nodes.push_back(toml::table{{"id", id},
                                     {"name", package.name},
                                     {"version", package.version},
-                                    {"root", eff_root.generic_string()},
-                                    {"source_root", portable(package.source_root, eff_root)},
-                                    {"entry", portable(package.entry, eff_root)},
+                                    {"root", package.root.generic_string()},
+                                    {"source_root", portable(package.source_root, package.root)},
+                                    {"entry", portable(package.entry, package.root)},
                                     {"dependencies", std::move(dependencies)},
                                     {"declared_features", std::move(declared)},
                                     {"features", std::move(enabled)}});

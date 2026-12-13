@@ -1738,9 +1738,61 @@ class Parser {
         attach_user_annotations(result);
         return result;
     }
+    bool is_at_import_c_at(size_t idx) const {
+        return idx + 1 < ts.size() && ts[idx].text == "@" && ts[idx + 1].text == "import_c";
+    }
+    bool is_const_import_c_at(size_t idx) const {
+        return idx + 4 < ts.size() && ts[idx].text == "const" &&
+               ts[idx + 1].kind == Token::Word && ts[idx + 2].text == "=" &&
+               ts[idx + 3].text == "@" && ts[idx + 4].text == "import_c";
+    }
+    std::string parse_c_header_spec(Token& out_tok) {
+        if (peek().kind != Token::Text || peek().text.empty() || peek().text.front() != '"') {
+            s.fail("E0003", "expected string literal C header path", peek().span);
+        }
+        out_tok = take();
+        std::string header_spec = decode_text(s, out_tok);
+        if (header_spec.empty()) {
+            s.fail("E0003", "C header path must not be empty", out_tok.span);
+        }
+        return header_spec;
+    }
+    std::string derive_c_import_alias(std::string_view raw_spec, Span span) {
+        std::string_view inner = raw_spec;
+        if (inner.size() >= 2 && inner.front() == '<' && inner.back() == '>') {
+            inner = inner.substr(1, inner.size() - 2);
+        }
+        if (const size_t slash = inner.find_last_of("/\\"); slash != std::string_view::npos) {
+            inner.remove_prefix(slash + 1);
+        }
+        if (const size_t dot = inner.rfind('.'); dot != std::string_view::npos && dot > 0) {
+            inner = inner.substr(0, dot);
+        }
+        std::string alias;
+        alias.reserve(inner.size());
+        for (char c : inner) {
+            alias.push_back((alpha(c) || (!alias.empty() && digit(c))) ? c : '_');
+        }
+        if (!valid_identifier(alias)) {
+            s.fail("E0003",
+                   "cannot derive identifier alias from C header '" + std::string(raw_spec) + "'",
+                   span);
+        }
+        return alias;
+    }
+    void push_c_import(Module& m, std::string alias, Span span,
+                       std::vector<TargetPredicate> conditions, bool public_import) {
+        import_aliases.insert(alias);
+        m.imports.push_back({"c." + alias, std::move(alias), span, std::move(conditions),
+                             public_import});
+    }
     std::vector<TargetPredicate> target_annotations() {
         std::vector<TargetPredicate> result;
-        while (eat("@")) {
+        while (at("@")) {
+            if (is_at_import_c_at(pos)) {
+                break;
+            }
+            take();
             auto start = ts[pos - 1];
             mark(start, SyntaxLayout::Prefix);
             auto space = identifier();
@@ -4631,7 +4683,9 @@ class Parser {
                 pending.start = declaration_start;
                 pending.conditions = conditions;
                 const bool public_import =
-                    at("pub") && pos + 1 < ts.size() && ts[pos + 1].text == "import";
+                    at("pub") && pos + 1 < ts.size() &&
+                    (ts[pos + 1].text == "import" || is_at_import_c_at(pos + 1) ||
+                     is_const_import_c_at(pos + 1));
                 if (public_import) {
                     eat("pub");
                 }
@@ -4639,6 +4693,18 @@ class Parser {
                     if (declarations_started) {
                         s.fail("E0003", "imports must precede other declarations",
                                {declaration_start, peek().span.start});
+                    }
+                    if (at("c") && pos + 1 < ts.size() && ts[pos + 1].kind == Token::Text) {
+                        take(); // `c`
+                        Token header_tok;
+                        const std::string header_spec = parse_c_header_spec(header_tok);
+                        std::string alias = eat("as")
+                                                ? identifier().text
+                                                : derive_c_import_alias(header_spec, header_tok.span);
+                        auto end = need(";").span.end;
+                        push_c_import(m, std::move(alias), {declaration_start, end},
+                                      std::move(conditions), public_import);
+                        continue;
                     }
                     std::vector<ImportItem> items;
                     const bool grouped = import_tree({}, items);
@@ -4651,6 +4717,40 @@ class Parser {
                                              grouped ? item.span : Span{declaration_start, end},
                                              conditions, public_import});
                     }
+                    continue;
+                }
+                if (is_at_import_c_at(pos)) {
+                    if (declarations_started) {
+                        s.fail("E0003", "imports must precede other declarations",
+                               {declaration_start, peek().span.start});
+                    }
+                    mark(take(), SyntaxLayout::Prefix); // `@`
+                    identifier();                       // `import_c`
+                    mark(need("("), SyntaxLayout::Tight);
+                    Token header_tok;
+                    const std::string header_spec = parse_c_header_spec(header_tok);
+                    need(")");
+                    std::string alias = eat("as")
+                                            ? identifier().text
+                                            : derive_c_import_alias(header_spec, header_tok.span);
+                    auto end = need(";").span.end;
+                    push_c_import(m, std::move(alias), {declaration_start, end},
+                                  std::move(conditions), public_import);
+                    continue;
+                }
+                if (is_const_import_c_at(pos)) {
+                    take(); // `const`
+                    std::string alias = identifier().text;
+                    need("=");
+                    mark(take(), SyntaxLayout::Prefix); // `@`
+                    identifier();                       // `import_c`
+                    mark(need("("), SyntaxLayout::Tight);
+                    Token header_tok;
+                    (void)parse_c_header_spec(header_tok);
+                    need(")");
+                    auto end = need(";").span.end;
+                    push_c_import(m, std::move(alias), {declaration_start, end},
+                                  std::move(conditions), public_import);
                     continue;
                 }
                 declarations_started = true;
