@@ -757,8 +757,9 @@ class Parser {
             const bool field_decl = package && !std_only && ts[pos + 1].kind == Token::Word &&
                                     pos + 2 < ts.size() && ts[pos + 2].text == ":";
             if (field_decl || nxt == "fn" || nxt == "struct" || nxt == "enum" || nxt == "const" ||
-                nxt == "type" || nxt == "static" || nxt == "interface" || nxt == "unsafe" ||
-                nxt == "async" || nxt == "gen" || nxt == "c" || nxt == "reflect" || nxt == "ref" ||
+                nxt == "type" || nxt == "static" || nxt == "interface" || nxt == "distinct" ||
+                nxt == "inline" || nxt == "noinline" || nxt == "unsafe" || nxt == "async" ||
+                nxt == "gen" || nxt == "c" || nxt == "reflect" || nxt == "ref" ||
                 nxt == "linear" || nxt == "extern" || nxt == "export" || nxt == "@") {
                 auto d = diagnostic_rules::error(
                     s, diagnostic_rules::visibility_public_keyword, peek().span,

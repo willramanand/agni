@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
@@ -112,6 +113,12 @@ class L712SurfaceTests(unittest.TestCase):
              "module main;\npub struct S { public x: i32; }\nfn main() {}\n"),
             ("module main;\npub struct S { public x: i32; }\nfn main() {}\n",
              "module main;\npub struct S { pub x: i32; }\nfn main() {}\n"),
+            ("module main;\npublic distinct Meters: i32;\nfn main() {}\n",
+             "module main;\npub distinct Meters: i32;\nfn main() {}\n"),
+            ("module main;\npublic inline fn f(): i32 { return 1; }\nfn main() {}\n",
+             "module main;\n@codegen::inline pub fn f(): i32 { return 1; }\nfn main() {}\n"),
+            ("module main;\npublic noinline fn f(): i32 { return 1; }\nfn main() {}\n",
+             "module main;\n@codegen::noinline pub fn f(): i32 { return 1; }\nfn main() {}\n"),
         ):
             rc, data, raw = self.invoke_check(bad)
             self.assertEqual(rc, 1, data)
@@ -119,7 +126,12 @@ class L712SurfaceTests(unittest.TestCase):
             self.assertEqual(d["code"], "E0003")
             self.assertEqual(d.get("rule"), "visibility.public-keyword")
             self.assertEqual(d.get("migration_id"), "L7.12")
-            self.assertEqual(apply_single_fix(raw, d), expected_fixed)
+            fixed = apply_single_fix(raw, d)
+            if "inline fn" in bad:
+                rc_mid, data_mid, raw_mid = self.invoke_check(fixed)
+                self.assertEqual(rc_mid, 1, data_mid)
+                fixed = apply_single_fix(raw_mid, data_mid["diagnostics"][0])
+            self.assertEqual(fixed, expected_fixed)
 
     def test_inline_noinline_annotations_conflict_and_migration(self):
         for bad, expected_fixed in (
@@ -231,6 +243,34 @@ class L712SurfaceTests(unittest.TestCase):
         rc_u, data_u, _ = self.invoke_check("module main;\nfn main() { let x = unknown_fn<u8>(); }\n")
         self.assertEqual(rc_u, 1, data_u)
         self.assertEqual(data_u["diagnostics"][0]["code"], "E0100", data_u)
+
+    def test_daemon_std_namespace_e0116_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "main.cx"
+            env = dict(os.environ, CLYNX_DAEMON="1", CLYNX_DAEMON_ID="l712-" + uuid.uuid4().hex,
+                       CLYNX_STD_CACHE="off")
+            try:
+                src.write_text("module app;\nfn main() {}\n", encoding="utf-8")
+                warm = subprocess.run(
+                    [str(COMPILER), "check", str(src), "--daemon", "--format", "json",
+                     "--diagnostics-version", "1.2"],
+                    cwd=str(ROOT), capture_output=True, text=True, env=env, timeout=90 * SCALE,
+                )
+                self.assertEqual(warm.returncode, 0, warm.stdout + warm.stderr)
+                src.write_text("module std::shadowed;\nfn main() {}\n", encoding="utf-8")
+                bad = subprocess.run(
+                    [str(COMPILER), "check", str(src), "--daemon", "--format", "json",
+                     "--diagnostics-version", "1.2"],
+                    cwd=str(ROOT), capture_output=True, text=True, env=env, timeout=90 * SCALE,
+                )
+                self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+                payload = json.loads(bad.stdout)
+                validate(payload, SCHEMA_1_2)
+                self.assertTrue(any(d["code"] == "E0116" for d in payload["diagnostics"]), payload)
+            finally:
+                subprocess.run([str(COMPILER), "--daemon-stop"],
+                               env=env, capture_output=True, text=True, timeout=30)
 
 
 if __name__ == "__main__":

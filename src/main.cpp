@@ -1850,6 +1850,7 @@ static int run_compiler(int argc, char** argv) {
                                 install_root(*candidate->program, source, std::move(module),
                                              std::move(inactive));
                                 root_installed = true;
+                                refuse_std_only(*candidate->program->units[0]);
                                 timings.measure("resolve_and_typecheck", [&] {
                                     recheck_root(*candidate->program, is_exec, needs_full);
                                 });
