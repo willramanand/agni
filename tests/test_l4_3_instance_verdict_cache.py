@@ -108,6 +108,8 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         fail_bias: int = 2,
         closure_bias: int = 10,
         async_bias: int = 6,
+        non_gen_view: str = "x",
+        cyc_leaf_bias: int = 1,
         extra_u64_call: bool = False,
         main_nonce: int = 0,
     ) -> dict[str, str]:
@@ -121,6 +123,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
                 + vec_attr
                 + "pub struct Vec2 impl Copy { pub x: i32; pub y: u8; }\n"
                 "pub struct Plain2 impl Copy { pub x: i32; pub y: i32; }\n"
+                f"pub fn Plain2.pick_x(self: &Self.{{ {non_gen_view} }}): &i32 {{ return &self.x; }}\n"
                 "pub struct Alpha impl Score { pub v: i32; }\n"
                 f"pub fn Alpha.score(self: &Self): i32 {{ return self.v + {alpha_score}; }}\n"
                 "pub struct Beta impl Score { pub v: i32; }\n"
@@ -150,6 +153,22 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
                 "    discard tag;\n"
                 f"    return x + {async_bias};\n"
                 "}\n"
+                "pub fn use_non_gen<T: Copy>(x: T, p: &types::Plain2): i32 {\n"
+                "    discard x;\n"
+                "    return *p.pick_x();\n"
+                "}\n"
+                "pub fn cyc_leaf<T: Copy>(x: T, n: i32): i32 {\n"
+                "    discard x;\n"
+                f"    return n + {cyc_leaf_bias};\n"
+                "}\n"
+                "pub fn cyc_a<T: Copy>(x: T, n: i32): i32 {\n"
+                "    if (n <= 0) { return cyc_leaf<T>(x, n); }\n"
+                "    return cyc_b<T>(x, n - 1);\n"
+                "}\n"
+                "pub fn cyc_b<T: Copy>(x: T, n: i32): i32 {\n"
+                "    if (n <= 0) { return 0; }\n"
+                "    return cyc_a<T>(x, n - 1);\n"
+                "}\n"
             ),
             "main.cx": (
                 "module app;\n"
@@ -177,8 +196,11 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
                 "    let fn2 = fn(z: i32): i32 => z + 2;\n"
                 "    let ar2 = defs::apply_fn(&fn2, 1);\n"
                 "    let asy = task::block_on(defs::async_step<i32>(1, 2));\n"
+                "    let ng = defs::use_non_gen<i32>(1, &p2);\n"
+                "    let ca = defs::cyc_a<i32>(1, 2);\n"
+                "    let cb = defs::cyc_b<i32>(1, 2);\n"
                 + extra_line
-                + "    return (bv.v.x + bp.v.x + m1 + sa + sb + ck + cc + hf + ar1 + ar2 + asy + ex + app_nonce()) % 97;\n"
+                + "    return (bv.v.x + bp.v.x + m1 + sa + sb + ck + cc + hf + ar1 + ar2 + asy + ng + ca + cb + ex + app_nonce()) % 97;\n"
                 "}\n"
                 f"fn app_nonce(): i32 {{ return {main_nonce}; }}\n"
             ),
@@ -371,6 +393,72 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         self.assertTrue(async_st and any(v == "invalidated:template" for _, v in async_st), async_st)
         self.assertEqual(len(fn_st), 2, fn_st)
         self.assertEqual(sorted(v for _, v in fn_st), ["invalidated:substitution", "reused"], fn_st)
+
+        # 8. Non-generic callee contract edit (Plain2.pick_x receiver view): invalidates use_non_gen!
+        reset_baseline()
+        write_tree(proj, self._rich_files(non_gen_view="x, y"))
+        d_ng, _ = self._run_verdict_build(proj, cache_dir, iver_dir, exe, rep)
+        ng_st = self._find_statuses(d_ng, "use_non_gen")
+        wrap_st3 = self._find_statuses(d_ng, "defs$wrap")
+        self.assertTrue(ng_st and all(v == "invalidated:impl" for _, v in ng_st), ng_st)
+        self.assertTrue(wrap_st3 and all(v == "reused" for _, v in wrap_st3), wrap_st3)
+
+        # 9. SCC mutual recursion (cyc_a <-> cyc_b, only cyc_a calls cyc_leaf): editing cyc_leaf invalidates BOTH!
+        reset_baseline()
+        write_tree(proj, self._rich_files(cyc_leaf_bias=9))
+        d_scc, _ = self._run_verdict_build(proj, cache_dir, iver_dir, exe, rep)
+        cl_st = self._find_statuses(d_scc, "cyc_leaf")
+        ca_st = self._find_statuses(d_scc, "cyc_a")
+        cb_st = self._find_statuses(d_scc, "cyc_b")
+        self.assertTrue(cl_st and all(v == "invalidated:template" for _, v in cl_st), cl_st)
+        self.assertTrue(ca_st and all(v == "invalidated:dependency" for _, v in ca_st), ca_st)
+        self.assertTrue(cb_st and all(v == "invalidated:dependency" for _, v in cb_st), cb_st)
+        self.assertGreater(d_scc["reused"], 8, d_scc)
+
+    def test_cross_target_and_project_slot_isolation(self) -> None:
+        proj_a = self.root / "proj_a"
+        proj_b = self.root / "proj_b"
+        cache_dir = self.root / "shared_cache"
+        iver_dir = self.root / "shared_iver"
+        exe_a = self.root / f"a{EXE}"
+        exe_b = self.root / f"b{EXE}"
+        obj_linux = self.root / "linux_objs"
+        rep = self.root / "rep.json"
+
+        write_tree(proj_a, self._rich_files())
+        write_tree(proj_b, self._rich_files())
+
+        d_host, _ = self._run_verdict_build(proj_a, cache_dir, iver_dir, exe_a, rep, verify_inc=False)
+        self.assertFalse(d_host["cache_loaded"])
+        self.assertEqual(len(find_iver_files(iver_dir)), 1)
+
+        if rep.exists():
+            rep.unlink()
+        env_linux = {
+            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "CRUX_INTERNAL_INSTANCE_VERDICT_REPORT": str(rep),
+            "CRUX_INTERNAL_PARTITION_MEMO": "off",
+        }
+        run_cmd(
+            CLYNXC_EXE,
+            "build",
+            proj_a / "main.cx",
+            "--cache-root",
+            cache_dir,
+            "--target",
+            "linux-x64",
+            "--emit-obj",
+            "-o",
+            obj_linux,
+            env=env_linux,
+        )
+        d_linux = json.loads(rep.read_text(encoding="utf-8"))
+        self.assertFalse(d_linux["cache_loaded"])
+        self.assertEqual(len(find_iver_files(iver_dir)), 2)
+
+        d_proj_b, _ = self._run_verdict_build(proj_b, cache_dir, iver_dir, exe_b, rep, verify_inc=False)
+        self.assertFalse(d_proj_b["cache_loaded"])
+        self.assertEqual(len(find_iver_files(iver_dir)), 3)
 
     def test_tamper_truncation_trailing_and_oversize_fallback_heals(self) -> None:
         proj = self.root / "tamper"

@@ -3899,6 +3899,11 @@ Digest compute_instance_verdict_slot_key(const Digest& secret, const Program& pr
     field(hasher, recheck_borrows ? "1" : "0");
     field(hasher, program.executable_build ? "1" : "0");
     field(hasher, program.library_build ? "1" : "0");
+    field(hasher, program.target ? target_description_json(*program.target) : "");
+    if (!program.units.empty()) {
+        field(hasher, program.units[0]->source ? program.units[0]->source->path : "");
+        field(hasher, program.units[0]->package_id);
+    }
     return hasher.digest();
 }
 

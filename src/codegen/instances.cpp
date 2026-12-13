@@ -4016,6 +4016,22 @@ void hash_ast_structural(Hasher& h, const Stmt& root) {
     walker.hash_s(root);
 }
 
+void hash_receiver_view(Hasher& h, const ReceiverView& rv) {
+    verdict_u64(h, rv.active ? 1u : 0u);
+    verdict_u64(h, rv.entries.size());
+    for (const auto& entry : rv.entries) {
+        verdict_u64(h, entry.exclusive ? 1u : 0u);
+        verdict_u64(h, entry.field_indices.size());
+        for (const auto fi : entry.field_indices) {
+            verdict_u64(h, fi);
+        }
+        verdict_u64(h, entry.field_names.size());
+        for (const auto& fn : entry.field_names) {
+            verdict_field(h, fn);
+        }
+    }
+}
+
 void hash_fn_contract(Hasher& h, const Function& f) {
     verdict_field(h, f.link_name);
     uint64_t flags = 0;
@@ -4048,6 +4064,7 @@ void hash_fn_contract(Hasher& h, const Function& f) {
     for (const auto& rve : f.receiver_view_entries) {
         verdict_field(h, rve);
     }
+    hash_receiver_view(h, f.exported_receiver_view);
     hash_type_structural(h, f.result);
     verdict_u64(h, f.parameters.size());
     for (const auto& p : f.parameters) {
@@ -4347,12 +4364,22 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
     }
 
     std::unordered_map<std::string_view, size_t> fn_unit_map;
+    std::unordered_map<std::string_view, const Function*> non_inst_fn_map;
     for (size_t u = 0; u < program.units.size(); ++u) {
         for (const auto& fn : program.units[u]->module.functions) {
             fn_unit_map.emplace(fn.link_name, u);
+            non_inst_fn_map.emplace(fn.link_name, &fn);
         }
         for (const auto& sfn : program.units[u]->module.synthesized_methods) {
             fn_unit_map.emplace(sfn->link_name, u);
+            non_inst_fn_map.emplace(sfn->link_name, sfn.get());
+        }
+    }
+    std::unordered_set<const Function*> instance_fn_set;
+    instance_fn_set.reserve(result.instances.size());
+    for (const auto& inst_fn : result.instances) {
+        if (inst_fn) {
+            instance_fn_set.insert(inst_fn.get());
         }
     }
 
@@ -4376,7 +4403,6 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
     };
 
     std::vector<InstanceVerdictKeyInputs> key_inputs(n);
-    std::vector<Digest> local_digests(n);
 
     for (size_t i = 0; i < n; ++i) {
         const auto& f = *result.instances[i];
@@ -4478,12 +4504,26 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                 struct ImplVisit {
                     const Program& program;
                     const std::unordered_map<std::string_view, size_t>& fn_unit_map;
+                    const std::unordered_map<std::string_view, const Function*>& result_fns;
+                    const std::unordered_map<std::string_view, const Function*>& non_inst_fns;
+                    const std::unordered_set<const Function*>& instance_fns;
                     Hasher& h;
                     std::set<std::string> seen_links;
                     void operator()(const Expr& e) {
                         if (!e.link_name.empty() && e.kind != Expr::Cast &&
                             seen_links.insert(e.link_name.str()).second) {
                             verdict_field(h, e.link_name.str());
+                            const Function* callee = nullptr;
+                            if (const auto rfit = result_fns.find(e.link_name);
+                                rfit != result_fns.end() && rfit->second) {
+                                callee = rfit->second;
+                            } else if (const auto nfit = non_inst_fns.find(e.link_name);
+                                       nfit != non_inst_fns.end() && nfit->second) {
+                                callee = nfit->second;
+                            }
+                            if (callee && !instance_fns.contains(callee)) {
+                                hash_fn_contract(h, *callee);
+                            }
                         }
                         if (e.kind == Expr::Cast && e.dyn_interface) {
                             verdict_field(h, e.dyn_interface->name);
@@ -4497,7 +4537,13 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                         }
                     }
                     void operator()(const Stmt&) {}
-                } iv{program, fn_unit_map, h, {}};
+                } iv{program,
+                     fn_unit_map,
+                     result.functions,
+                     non_inst_fn_map,
+                     instance_fn_set,
+                     h,
+                     {}};
                 walk_stmt(*f.body, iv);
             }
             ki.impl_digest = h.digest();
@@ -4555,80 +4601,124 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
             verdict_u64(h, f.linear_consumer ? 1u : 0u);
             verdict_u64(h, f.fresh_loan ? 1u : 0u);
             verdict_u64(h, f.carried_view ? 1u : 0u);
-            verdict_u64(h, f.exported_receiver_view.active ? 1u : 0u);
-            for (const auto& entry : f.exported_receiver_view.entries) {
-                verdict_u64(h, entry.exclusive ? 1u : 0u);
-                verdict_u64(h, entry.field_indices.size());
-                for (const auto fi : entry.field_indices) {
-                    verdict_u64(h, fi);
-                }
-                verdict_u64(h, entry.field_names.size());
-                for (const auto& fn : entry.field_names) {
-                    verdict_field(h, fn);
-                }
-            }
+            hash_receiver_view(h, f.exported_receiver_view);
             verdict_u64(h, f.async_function ? 1u : 0u);
             verdict_field(h, f.async_op ? f.async_op->type.name.str() : std::string_view{});
             verdict_field(h, f.async_body ? f.async_body->link_name : std::string_view{});
             ki.receiver_result_digest = h.digest();
         }
-
-        local_digests[i] = ki.combined_key(secret);
     }
 
-    // Topological bottom-up propagation of callee verdict keys (cycle-safe iterative DFS).
-    std::vector<uint8_t> state(n, 0); // 0=unvisited, 1=visiting, 2=done
-    std::vector<Digest> final_keys(n);
-    std::vector<std::pair<size_t, bool>> stack;
-    stack.reserve(n);
+    // Strongly connected component condensation propagation (iterative Tarjan, reverse topo order).
+    auto sort_dedup_digests = [](std::vector<Digest>& deps) {
+        std::sort(deps.begin(), deps.end(), [](const Digest& a, const Digest& b) {
+            return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end());
+        });
+        deps.erase(std::unique(deps.begin(), deps.end(),
+                               [](const Digest& a, const Digest& b) { return digest_equal(a, b); }),
+                   deps.end());
+    };
+
+    std::vector<int64_t> disc(n, -1);
+    std::vector<int64_t> low(n, 0);
+    std::vector<uint8_t> on_stack(n, 0);
+    std::vector<size_t> tarjan_stack;
+    tarjan_stack.reserve(n);
+    std::vector<std::vector<size_t>> sccs;
+    std::vector<size_t> scc_of(n, SIZE_MAX);
+    struct TarjanFrame {
+        size_t u;
+        size_t next_edge;
+    };
+    std::vector<TarjanFrame> dfs;
+    dfs.reserve(n);
+    int64_t next_disc = 0;
+
     for (size_t root = 0; root < n; ++root) {
-        if (state[root] != 0) {
+        if (disc[root] != -1) {
             continue;
         }
-        stack.emplace_back(root, false);
-        while (!stack.empty()) {
-            const auto [u, post] = stack.back();
-            stack.pop_back();
-            if (post) {
-                if (state[u] == 2) {
+        disc[root] = low[root] = next_disc++;
+        tarjan_stack.push_back(root);
+        on_stack[root] = 1;
+        dfs.push_back({root, 0});
+
+        while (!dfs.empty()) {
+            auto& top = dfs.back();
+            const size_t u = top.u;
+            const size_t deg = u < inst.callees.size() ? inst.callees[u].size() : 0;
+            if (top.next_edge < deg) {
+                const size_t c = inst.callees[u][top.next_edge++];
+                if (c >= n || c == u) {
                     continue;
                 }
-                if (u < inst.callees.size()) {
-                    for (const size_t c : inst.callees[u]) {
-                        if (c == u || c >= n) {
-                            continue;
-                        }
-                        const Digest& cd = (state[c] == 2) ? final_keys[c] : local_digests[c];
-                        key_inputs[u].dep_keys.push_back(cd);
-                    }
-                    std::sort(key_inputs[u].dep_keys.begin(), key_inputs[u].dep_keys.end(),
-                              [](const Digest& a, const Digest& b) {
-                                  return std::lexicographical_compare(a.begin(), a.end(), b.begin(),
-                                                                      b.end());
-                              });
-                    key_inputs[u].dep_keys.erase(
-                        std::unique(key_inputs[u].dep_keys.begin(), key_inputs[u].dep_keys.end(),
-                                    [](const Digest& a, const Digest& b) {
-                                        return digest_equal(a, b);
-                                    }),
-                        key_inputs[u].dep_keys.end());
+                if (disc[c] == -1) {
+                    disc[c] = low[c] = next_disc++;
+                    tarjan_stack.push_back(c);
+                    on_stack[c] = 1;
+                    dfs.push_back({c, 0});
+                } else if (on_stack[c]) {
+                    low[u] = std::min(low[u], disc[c]);
                 }
-                final_keys[u] = key_inputs[u].combined_key(secret);
-                state[u] = 2;
                 continue;
             }
-            if (state[u] != 0) {
-                continue;
+            if (low[u] == disc[u]) {
+                const size_t cid = sccs.size();
+                sccs.emplace_back();
+                auto& comp = sccs.back();
+                while (true) {
+                    const size_t w = tarjan_stack.back();
+                    tarjan_stack.pop_back();
+                    on_stack[w] = 0;
+                    scc_of[w] = cid;
+                    comp.push_back(w);
+                    if (w == u) {
+                        break;
+                    }
+                }
             }
-            state[u] = 1;
-            stack.emplace_back(u, true);
+            dfs.pop_back();
+            if (!dfs.empty()) {
+                low[dfs.back().u] = std::min(low[dfs.back().u], low[u]);
+            }
+        }
+    }
+
+    std::vector<Digest> final_keys(n);
+    for (size_t cid = 0; cid < sccs.size(); ++cid) {
+        const auto& comp = sccs[cid];
+        for (const size_t u : comp) {
             if (u < inst.callees.size()) {
                 for (const size_t c : inst.callees[u]) {
-                    if (c < n && state[c] == 0) {
-                        stack.emplace_back(c, false);
+                    if (c < n && scc_of[c] != cid) {
+                        key_inputs[u].dep_keys.push_back(final_keys[c]);
                     }
                 }
+                sort_dedup_digests(key_inputs[u].dep_keys);
             }
+        }
+        if (comp.size() == 1) {
+            const size_t u = comp[0];
+            final_keys[u] = key_inputs[u].combined_key(secret);
+            continue;
+        }
+        std::vector<size_t> ordered = comp;
+        std::sort(ordered.begin(), ordered.end(), [&](size_t a, size_t b) {
+            return key_inputs[a].instance_id < key_inputs[b].instance_id;
+        });
+        Hasher h_scc(secret);
+        h_scc.update("iver-scc-1\n");
+        verdict_u64(h_scc, ordered.size());
+        for (const size_t u : ordered) {
+            const Digest base_u = key_inputs[u].combined_key(secret);
+            verdict_field(h_scc, key_inputs[u].instance_id);
+            h_scc.update(base_u.data(), base_u.size());
+        }
+        const Digest scc_digest = h_scc.digest();
+        for (const size_t u : comp) {
+            key_inputs[u].dep_keys.push_back(scc_digest);
+            sort_dedup_digests(key_inputs[u].dep_keys);
+            final_keys[u] = key_inputs[u].combined_key(secret);
         }
     }
 
