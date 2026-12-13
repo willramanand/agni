@@ -54,9 +54,12 @@ closure environment) across incremental invocations under `--cache-root` / daemo
 - Verify exact invalidation counts (`instances_invalidated == affected`, unchanged instances show
   `instances_reused > 0`) across plain generics, nested generics, closures, and `async fn`
   instances, with byte-identical diagnostics and codegen (`--verify-incremental`).
-- **Measured F27 verification (`5514bff1a`, `9c27d8fad`)**:
+- **Measured F27 & F30 verification (`5514bff1a`, `9c27d8fad`, `dd759619a`)**:
   - `test_l4_3_instance_verdict_cache.py` runs default-on (`!recheck_disabled()`, partition memo enabled), achieving **0** cold-to-warm stdlib `impl` invalidations (`310/310` exact reuse), `.iver` `instance_verdict_hits > 0` on generic instantiation add, and `.pmem` `[partition-memo] hit` on body-only edits.
-  - Isolated cold Vortex A/B (`clynx build --shape vortex --seed 1 --timings`): `CRUX_INTERNAL_RECHECK_INSTANCES=off` recorded `borrow_runs = 124,189`, `borrow_work = 24,116,719`, `instance_verdict_hits = 0`, `instance_verdict_misses = 32,825`, `.pmem` written `2`; `default` (recheck-on & memo-on) recorded `borrow_runs = 157,014` (`+32,825` instance rechecks), `borrow_work = 24,116,719` (`+0.0000%`), `instance_verdict_hits = 0`, `instance_verdict_misses = 32,825`, `.pmem` written `2`.
+  - F30 real instance-recheck work at `dd759619a` (with `recheck_instance_borrows` folded into `timings.counters.borrow_work`) on isolated cold Vortex (`clynx build --shape vortex --seed 1 --timings`):
+    - Arm A (`CRUX_INTERNAL_RECHECK_INSTANCES=off`): `borrow_runs = 124,189`, `borrow_work = 24,116,719`, `instance_verdict_misses = 32,825`.
+    - Arm B (`default`, recheck-on & memo-on): `borrow_runs = 157,014` (`+26.43%`, `+32,825`), `borrow_work = 28,998,544` (`+20.24%`, `+4,881,825`), `instance_verdict_misses = 32,825`.
+  - **Decision: keep default-on.** The one-time cold generic recheck cost is amortized on warm builds via `.iver` (`310/310` exact reuse) and `.pmem` hits (`CRUX_INTERNAL_RECHECK_INSTANCES=off` kill switch retained), preserving per-instance monomorphized borrow soundness.
 
 ---
 
