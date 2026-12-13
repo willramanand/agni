@@ -1,6 +1,6 @@
 # Reborrows through mutable fields and full-expression temporaries
 
-> Status — proposed. Reviewed at `45f09e703`.
+> Status — implemented. Reviewed at `45f09e703`.
 > L-OWN.3 and L-OWN.4a implemented; L-OWN.4b pending `src/checker.cpp`.
 
 ## Problem

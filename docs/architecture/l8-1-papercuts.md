@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `a28c0d71a`.
 
-Part 1 implements `check --target T --test`, `check --lint` / `lint`, formatter long-line wrapping/idempotence, and canonical LF lockfile writes. Part 2 (`slice::eq` inference, `u8` ASCII import rule) is deferred until `src/checker.cpp` and `stdlib/std/` unlock.
+Part 1 implements `check --target T --test`, `check --lint` / `lint`, formatter long-line wrapping/idempotence, and canonical LF lockfile writes (`a28c0d71a`); Part 2 adds `slice::eq` generic inference and `u8` ASCII import rules (`fb1acb7dd`).
 
 ## 1. `check --target <T> --test` (`src/project_main.cpp`)
 - **Problem**: `clynx check --target <T> --test` forwarded `--test` to the root package only and ignored integration test programs under `tests/*.cx`, allowing invalid test programs to pass `check`.

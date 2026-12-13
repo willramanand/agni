@@ -603,12 +603,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.eq` | fn | `pub fn ArrayList<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | `a == b`: both lists hold equal elements in the same order (`ops::Eq` per element; the allocators and capacities are not compared). |
 | `ArrayList.hash` | fn | `pub fn ArrayList<T: hash::Hash>.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds length followed by each element's hash into `state` (Rust `Vec::hash` parity). |
 | `ArrayList.as_slice` | fn | `pub fn ArrayList<T>.as_slice(self: &Self): Slice<T> from self` | A view of the elements, borrowing the list (any non-linear `T`; views of linear elements are staged, spec section 9): `list.as_slice()`. |
-| `ArrayList.try_extend_with` | fn | `pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(self: &mut Self, it: I, f: F ) fails AllocError` | Appends all elements from `it` mapped through `f`, returning `AllocError` if growth fails. |
-| `ArrayList.extend_with` | fn | `pub fn ArrayList<T>.extend_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(self: &mut Self, it: I, f: F )` | Appends all elements from `it` mapped through `f`; panics if allocation fails. |
-| `ArrayList.try_from_iter_in_with` | fn | `pub fn ArrayList<T>.try_from_iter_in_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(allocator: AllocRef, it: I, f: F ): ArrayList<T> fails AllocError` | Collects all items from `it` mapped through `f` into a list backed by `allocator`, returning `AllocError` if growth fails (freeing any elements already pushed). |
-| `ArrayList.from_iter_in_with` | fn | `pub fn ArrayList<T>.from_iter_in_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(allocator: AllocRef, it: I, f: F ): ArrayList<T>` | `try_from_iter_in_with`; stops the program when allocation fails. |
-| `ArrayList.try_from_iter_with` | fn | `pub fn ArrayList<T>.try_from_iter_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(it: I, f: F ): ArrayList<T> fails AllocError` | Collects all items from `it` mapped through `f` into a heap-backed `ArrayList<T>`, returning `AllocError` if growth fails. |
-| `ArrayList.from_iter_with` | fn | `pub fn ArrayList<T>.from_iter_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(it: I, f: F): ArrayList<T>` | `try_from_iter_with`; stops the program when allocation fails. |
+| `ArrayList.try_extend_with` | fn | `pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(self: &mut Self, it: I, f: F ) fails AllocError` | Appends all elements from `it` mapped through `f`, returning `AllocError` if growth fails. |
+| `ArrayList.extend_with` | fn | `pub fn ArrayList<T>.extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(self: &mut Self, it: I, f: F )` | Appends all elements from `it` mapped through `f`; panics if allocation fails. |
+| `ArrayList.try_from_iter_in_with` | fn | `pub fn ArrayList<T>.try_from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(allocator: AllocRef, it: I, f: F ): ArrayList<T> fails AllocError` | Collects all items from `it` mapped through `f` into a list backed by `allocator`, returning `AllocError` if growth fails (freeing any elements already pushed). |
+| `ArrayList.from_iter_in_with` | fn | `pub fn ArrayList<T>.from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(allocator: AllocRef, it: I, f: F ): ArrayList<T>` | `try_from_iter_in_with`; stops the program when allocation fails. |
+| `ArrayList.try_from_iter_with` | fn | `pub fn ArrayList<T>.try_from_iter_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(it: I, f: F ): ArrayList<T> fails AllocError` | Collects all items from `it` mapped through `f` into a heap-backed `ArrayList<T>`, returning `AllocError` if growth fails. |
+| `ArrayList.from_iter_with` | fn | `pub fn ArrayList<T>.from_iter_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(it: I, f: F): ArrayList<T>` | `try_from_iter_with`; stops the program when allocation fails. |
 | `ArrayList.try_freeze` | fn | `pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError` | Consumes the list and turns it into an immutable exact-size `FrozenList<T>`, returning `AllocError` if shrinking reallocation fails (leaving no elements leaked). |
 | `ArrayList.freeze` | fn | `pub fn ArrayList<T>.freeze(self: Self): FrozenList<T>` | Consumes the list and turns it into an immutable `FrozenList<T>`. |
 | `ArrayList.as_mut_slice` | fn | `pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T> from self` | A writable view of the elements, borrowing the list exclusively (any non-linear `T`). |
@@ -1179,13 +1179,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Handle` | struct | `pub struct Handle<T> impl ops::Eq, hash::Hash, Copy, Plain` | A checked, copyable identifier for one item in a `Store<T>`. |
+| `Handle` | struct | `pub struct Handle<T: Owned> impl ops::Eq, hash::Hash, Copy, Plain` | A checked, copyable identifier for one item in a `Store<T>`. |
 | `Handle.index` | fn | `pub fn Handle.index(self: Self): u32` | The slot index encoded in this handle (unique only alongside `store_id` and `generation`). |
 | `Handle.generation` | fn | `pub fn Handle.generation(self: Self): u32` | The generation counter encoded in this handle. |
 | `Handle.store_id` | fn | `pub fn Handle.store_id(self: Self): u64` | The owning `Store<T>` identity encoded in this handle. |
 | `Handle.eq` | fn | `pub fn Handle.eq(self: &Self, other: &Self): bool` | Value equality across store id, index, and generation. |
 | `Handle.hash` | fn | `pub fn Handle.hash(self: &Self, state: &mut SipHash13)` | Feeds store id, index, and generation into `state`. |
-| `Store` | struct | `pub struct Store<T>` | An owning generational slot container paired with copyable `Handle<T>` tokens (spec section 6). |
+| `Store` | struct | `pub struct Store<T: Owned>` | An owning generational slot container paired with copyable `Handle<T>` tokens (spec section 6). |
 | `Store.new` | fn | `pub fn Store.new(): Self` | An empty store on the global heap; nothing is allocated until the first insert. |
 | `Store.using` | fn | `pub fn Store.using(allocator: AllocRef): Self` | An empty store backed by `allocator` (moved in); nothing is allocated yet. |
 | `Store.with_first_generation` | fn | `pub fn Store.with_first_generation(generation: u32): Self` | An empty store on the global heap whose newly allocated slots begin at generation `generation`. |
@@ -1211,13 +1211,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Store.get_two_mut` | fn | `pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T> from self` | Returns simultaneous exclusive references to two distinct live items (`a` and `b`); panics if either handle is stale/foreign or both name the same slot. |
 | `Store.remove` | fn | `pub fn Store.remove(self: &mut Self, handle: Handle<T>): T?` | Removes and returns the item for `handle`, or `null` if stale or foreign. |
 | `Store.clear` | fn | `pub fn Store.clear(self: &mut Self)` | Removes and drops every live item, advancing (or retiring) each slot's generation so existing handles become stale. |
-| `StoreEntry` | ref struct | `pub ref struct StoreEntry<T> impl Copy` | One live `(handle, &value)` pair yielded by `Store.iter`. |
-| `StoreEntryMut` | ref struct | `pub ref struct StoreEntryMut<T>` | One live `(handle, &mut value)` pair yielded by `Store.iter_mut`. |
-| `StoreIter` | ref struct | `pub ref struct StoreIter<T> impl iter::Iterator, Copy` | Iterator over live entries `(Handle<T>, &T)` of a `Store<T>` (`Store.iter`). |
+| `StoreEntry` | ref struct | `pub ref struct StoreEntry<T: Owned> impl Copy` | One live `(handle, &value)` pair yielded by `Store.iter`. |
+| `StoreEntryMut` | ref struct | `pub ref struct StoreEntryMut<T: Owned>` | One live `(handle, &mut value)` pair yielded by `Store.iter_mut`. |
+| `StoreIter` | ref struct | `pub ref struct StoreIter<T: Owned> impl iter::Iterator, Copy` | Iterator over live entries `(Handle<T>, &T)` of a `Store<T>` (`Store.iter`). |
 | `StoreIter.next` | fn | `pub fn StoreIter.next(self: &mut Self): StoreEntry<T>? from self.slots` | Yields the next live `(handle, &value)` entry, or `null` at the end. |
-| `StoreIterMut` | ref struct | `pub ref struct StoreIterMut<T> impl iter::Iterator` | Iterator over live writable entries `(Handle<T>, &mut T)` of a `Store<T>` (`Store.iter_mut`). |
+| `StoreIterMut` | ref struct | `pub ref struct StoreIterMut<T: Owned> impl iter::Iterator` | Iterator over live writable entries `(Handle<T>, &mut T)` of a `Store<T>` (`Store.iter_mut`). |
 | `StoreIterMut.next` | fn | `pub fn StoreIterMut.next(self: &mut Self): StoreEntryMut<T>? from self.slots` | Yields the next live `(handle, &mut value)` entry, or `null` at the end. |
-| `StoreHandles` | ref struct | `pub ref struct StoreHandles<T> impl iter::Iterator, Copy` | Iterator over handles of all live items in a `Store<T>` (`Store.handles`). |
+| `StoreHandles` | ref struct | `pub ref struct StoreHandles<T: Owned> impl iter::Iterator, Copy` | Iterator over handles of all live items in a `Store<T>` (`Store.handles`). |
 | `StoreHandles.next` | fn | `pub fn StoreHandles.next(self: &mut Self): Handle<T>?` | Yields the next live `Handle<T>`, or `null` at the end. |
 | `Store.iter` | fn | `pub fn Store.iter(self: &Self): StoreIter<T> from self` | Iterates every live `(handle, &value)` entry in slot order, borrowing the store. |
 | `Store.iter_mut` | fn | `pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T> from self` | Iterates every live `(handle, &mut value)` entry in slot order, borrowing the store exclusively. |
@@ -3730,7 +3730,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BufWriter.abort` | fn | `pub fn BufWriter.abort(self: Self): W` | Discards any unwritten buffered bytes and consumes `self`, returning `inner` without flushing or retrying any writes. |
 | `BufWriter.into_inner` | fn | `pub fn BufWriter.into_inner(self: Self): W fails BufFinishError<W>` | Alias for `finish()`: flushes buffered bytes and returns `inner`, or fails with `BufFinishError` preserving the unwritten tail. |
 | `BufWriter.flush` | fn | `pub fn BufWriter.flush(self: &mut Self) fails IoError` | Writes everything held to `W`. |
-| `BufWriter.Write.write` | fn | `pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Takes all of `bytes` (buffered or written through); a failure comes from flushing or writing. |
+| `BufWriter.Write.write` | fn | `pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Takes `bytes` (buffered or written through); returns the accepted prefix on a short write followed by an inner error so caller retry never duplicates already-written bytes. |
 | `BufWriter.write_str` | fn | `pub fn BufWriter.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError` | Writes all of `text` (any `Text`, D938; into the buffer while it fits). |
 
 ## `std::io::error`
@@ -3869,21 +3869,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `step_by` | fn | `pub fn step_by<ref I: Iterator>(inner: I, step: usize): StepBy<I> from inner` | Wraps `inner` in a lazy `StepBy` adaptor yielding every `step`-th item. |
 | `chain` | fn | `pub fn chain<ref I: Iterator>(first: I, second: I): Chain<I> from first, second` | Chains two iterators of the same type lazily, yielding `first` then `second`. |
 | `rev` | fn | `pub fn rev<ref I: Iterator + DoubleEnded>(inner: I): Rev<I> from inner` | Reverses a `DoubleEnded` iterator lazily (`next` pulls from the back). |
-| `fold` | fn | `pub fn fold<ref I: Iterator, B, ref F: FnMut(B, I.Item): B>(it: I, init: B, f: F): B` | Folds all items left-to-right starting from `init` via `f(acc, item)`. |
-| `reduce` | fn | `pub fn reduce<ref I: Iterator, ref F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I.Item? from it, f` | Reduces non-empty items using `f(acc, item)`, returning `null` if the iterator is empty. |
-| `for_each` | fn | `pub fn for_each<ref I: Iterator, ref F: FnMut(I.Item)>(it: I, f: F)` | Calls `f(item)` for every remaining item in order. |
+| `fold` | fn | `pub fn fold<ref I: Iterator, B, F: FnMut(B, I.Item): B>(it: I, init: B, f: F): B` | Folds all items left-to-right starting from `init` via `f(acc, item)`. |
+| `reduce` | fn | `pub fn reduce<ref I: Iterator, F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I.Item? from it, f` | Reduces non-empty items using `f(acc, item)`, returning `null` if the iterator is empty. |
+| `for_each` | fn | `pub fn for_each<ref I: Iterator, F: FnMut(I.Item)>(it: I, f: F)` | Calls `f(item)` for every remaining item in order. |
 | `count` | fn | `pub fn count<ref I: Iterator>(it: I): usize` | Consumes the iterator and returns the total number of yielded items. |
 | `count_mut` | fn | `pub fn count_mut<ref I: Iterator>(it: &mut I): usize` | Exhausts remaining items by mutable reference and returns the count. |
 | `last` | fn | `pub fn last<ref I: Iterator>(it: I): I.Item? from it` | Consumes the iterator and returns its final item, or `null` if empty. |
 | `nth` | fn | `pub fn nth<ref I: Iterator>(it: &mut I, n: usize): I.Item? from it` | Advances and returns the `n`-th (0-indexed) remaining item, or `null` if fewer remain. |
-| `any` | fn | `pub fn any<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool` | Returns `true` if `pred(item)` returns `true` for any item (short-circuiting). |
-| `all` | fn | `pub fn all<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool` | Returns `true` if `pred(item)` returns `true` for every remaining item (or `true` when empty). |
-| `find` | fn | `pub fn find<ref I: Iterator, ref P: FnMut(&I.Item): bool>(it: &mut I, pred: P): I.Item? from it` | Returns the first item satisfying `pred(&item)` (short-circuiting), or `null` if none match. |
-| `position` | fn | `pub fn position<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): usize?` | Returns the 0-based index of the first item matching `pred(item)` (short-circuiting), or `null`. |
-| `min_by` | fn | `pub fn min_by<ref I: Iterator, ref Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it` | Consumes the iterator and returns the minimum item under comparator `cmp(&a, &b)`. |
-| `max_by` | fn | `pub fn max_by<ref I: Iterator, ref Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it` | Consumes the iterator and returns the maximum item under comparator `cmp(&a, &b)`. |
-| `min_by_key` | fn | `pub fn min_by_key<ref I: Iterator, K: ops::Eq + ops::Order, ref F: FnMut(&I.Item): K>(it: I, key: F ): I.Item? from it` | Consumes the iterator and returns the item yielding the smallest key under `key(&item)`. |
-| `max_by_key` | fn | `pub fn max_by_key<ref I: Iterator, K: ops::Eq + ops::Order, ref F: FnMut(&I.Item): K>(it: I, key: F ): I.Item? from it` | Consumes the iterator and returns the item yielding the largest key under `key(&item)`. |
+| `any` | fn | `pub fn any<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool` | Returns `true` if `pred(item)` returns `true` for any item (short-circuiting). |
+| `all` | fn | `pub fn all<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool` | Returns `true` if `pred(item)` returns `true` for every remaining item (or `true` when empty). |
+| `find` | fn | `pub fn find<ref I: Iterator, P: FnMut(&I.Item): bool>(it: &mut I, pred: P): I.Item? from it` | Returns the first item satisfying `pred(&item)` (short-circuiting), or `null` if none match. |
+| `position` | fn | `pub fn position<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): usize?` | Returns the 0-based index of the first item matching `pred(item)` (short-circuiting), or `null`. |
+| `min_by` | fn | `pub fn min_by<ref I: Iterator, Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it` | Consumes the iterator and returns the minimum item under comparator `cmp(&a, &b)`. |
+| `max_by` | fn | `pub fn max_by<ref I: Iterator, Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it` | Consumes the iterator and returns the maximum item under comparator `cmp(&a, &b)`. |
+| `min_by_key` | fn | `pub fn min_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K>(it: I, key: F ): I.Item? from it` | Consumes the iterator and returns the item yielding the smallest key under `key(&item)`. |
+| `max_by_key` | fn | `pub fn max_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K>(it: I, key: F ): I.Item? from it` | Consumes the iterator and returns the item yielding the largest key under `key(&item)`. |
 | `Iter` | ref struct | `pub ref struct Iter<ref I: Iterator> impl Iterator` | Fluent chaining wrapper around any `Iterator` (`iter::from(it).filter(...).map(...).fold(...)`). |
 | `from` | fn | `pub fn from<ref I: Iterator>(inner: I): Iter<I> from inner` | Wraps any `Iterator` in `Iter<I>` for fluent method chaining. |
 | `Iter.next` | fn | `pub fn Iter.next(self: &mut Self): I.Item? from self.inner` | Delegates `next` to the wrapped iterator. |
@@ -6370,10 +6370,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ServiceError.description` | fn | `pub fn ServiceError.description(self: &Self): StringView` | Human-readable description of a `ServiceError`. |
 | `set_preshutdown_timeout` | fn | `pub fn set_preshutdown_timeout(service_name: StringView, timeout: Duration): void fails ServiceError` | Sets how long Windows waits for `service_name` after `SERVICE_CONTROL_PRESHUTDOWN` before shutting down (`ChangeServiceConfig2W`, `SERVICE_CONFIG_PRESHUTDOWN_INFO`; the default is 10 s since Window... |
 | `run_service` | fn | `pub fn run_service(service_name: StringView, main_fn: fn(&Context): i32,): i32 fails ServiceError` | Connects to the Windows Service Control Manager (`StartServiceCtrlDispatcherW`), registers `service_name` with `RegisterServiceCtrlHandlerExW`, reports `SERVICE_RUNNING`, runs `main_fn(&ctx)`, and... |
-| `run_service_with` | fn | `pub fn run_service_with<ref F: FnOnce(&Context): i32 + Transfer>(service_name: StringView, main: F): i32 fails ServiceError` | `run_service` for a closure: `main` may borrow the caller's state (the server or host it runs). |
-| `run_service_with_options` | fn | `pub fn run_service_with_options<ref F: FnOnce(&Context): i32 + Transfer>(service_name: StringView, options: ServiceOptions, main: F): i32 fails ServiceError` | `run_service_with` with `options`: the stop wait hint (how long stopping may take) and the optional preshutdown timeout (see the module doc). |
+| `run_service_with` | fn | `pub fn run_service_with(service_name: StringView, main: &mut FnOnce(&Context): i32 + Transfer): i32 fails ServiceError` | `run_service` for a closure: `main` may borrow the caller's state (the server or host it runs). |
+| `run_service_with_options` | fn | `pub fn run_service_with_options(service_name: StringView, options: ServiceOptions, main: &mut FnOnce(&Context): i32 + Transfer): i32 fails ServiceError` | `run_service_with` with `options`: the stop wait hint (how long stopping may take) and the optional preshutdown timeout (see the module doc). |
 | `run_service_or_console` | fn | `pub fn run_service_or_console(service_name: StringView, console: bool, main_fn: fn(&Context): i32): i32 fails ServiceError` | Runs `main_fn(&ctx)` interactively in console mode when `console == true`, or via `run_service` when `console == false`. |
-| `run_service_or_console_with` | fn | `pub fn run_service_or_console_with<ref F: FnOnce(&Context): i32 + Transfer>(service_name: StringView, console: bool, main: F): i32 fails ServiceError` | `run_service_or_console` for a closure (see `run_service_with`); in console mode it runs on the calling thread. |
+| `run_service_or_console_with` | fn | `pub fn run_service_or_console_with(service_name: StringView, console: bool, main: &mut FnOnce(&Context): i32 + Transfer): i32 fails ServiceError` | `run_service_or_console` for a closure (see `run_service_with`); in console mode it runs on the calling thread. |
 
 ## `std::panic`
 
@@ -7980,8 +7980,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `retain_erased_block` | fn | `pub unsafe fn retain_erased_block(block: u8*)` | Increments the strong reference count of an erased `AtomicBlock<T>` pointer (`strong` is laid out at byte offset 0). |
-| `AtomicShared` | struct | `pub struct AtomicShared<linear T>` | One strong reference to a reference-counted `T` that several threads may hold at once: the same API as `std::shared::Shared` (`new`, `get`, `clone`, `downgrade`, counts, `ptr_eq`), with atomic coun... |
-| `AtomicWeak` | struct | `pub struct AtomicWeak<linear T>` | One weak reference: keeps the block, not the value; `upgrade` while a strong one lives. |
+| `AtomicShared` | struct | `pub struct AtomicShared<linear T: Owned>` | One strong reference to a reference-counted `T` that several threads may hold at once: the same API as `std::shared::Shared` (`new`, `get`, `clone`, `downgrade`, counts, `ptr_eq`), with atomic coun... |
+| `AtomicWeak` | struct | `pub struct AtomicWeak<linear T: Owned>` | One weak reference: keeps the block, not the value; `upgrade` while a strong one lives. |
 | `AtomicShared.new` | fn | `pub fn AtomicShared.new(value: T): Self` | Moves `value` into a new block with strong 1. |
 | `AtomicShared.get` | fn | `pub fn AtomicShared.get(self: &Self): &T from self` | A shared borrow of the value (no count change). |
 | `AtomicShared.clone` | fn | `pub fn AtomicShared.clone(self: &Self): Self` | Another strong reference to the same value (strong + 1). |
@@ -8007,16 +8007,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Sender` | struct | `pub struct Sender<T>` | The sending end: cloneable, one per producer thread (each clone keeps the channel open). |
-| `Receiver` | struct | `pub struct Receiver<T>` | The receiving end; one per channel. |
-| `Channel` | struct | `pub struct Channel<T>` | Both ends of a new channel; move them out (`move ch.sender`). |
-| `SendError` | struct | `pub struct SendError<T> impl fmt::Describe` | `send` found the receiver gone; the value comes back. |
+| `Sender` | struct | `pub struct Sender<T: Owned>` | The sending end: cloneable, one per producer thread (each clone keeps the channel open). |
+| `Receiver` | struct | `pub struct Receiver<T: Owned>` | The receiving end; one per channel. |
+| `Channel` | struct | `pub struct Channel<T: Owned>` | Both ends of a new channel; move them out (`move ch.sender`). |
+| `SendError` | struct | `pub struct SendError<T: Owned> impl fmt::Describe` | `send` found the receiver gone; the value comes back. |
 | `SendError.description` | fn | `pub fn SendError.description(self: &Self): StringView` | Human-readable description of a disconnected channel send error (`fmt::Describe`). |
-| `TrySendError` | struct | `pub struct TrySendError<T> impl fmt::Describe` | `try_send` could not queue the value now; it comes back. |
+| `TrySendError` | struct | `pub struct TrySendError<T: Owned> impl fmt::Describe` | `try_send` could not queue the value now; it comes back. |
 | `TrySendError.description` | fn | `pub fn TrySendError.description(self: &Self): StringView` | Human-readable description of a non-blocking send error (`fmt::Describe`). |
 | `TryRecvError` | enum | `pub enum TryRecvError impl fmt::Describe, Copy` | Why `try_recv` returned nothing. |
 | `TryRecvError.description` | fn | `pub fn TryRecvError.description(self: &Self): StringView` | Human-readable description of a non-blocking receive error (`fmt::Describe`). |
-| `channel` | fn | `pub fn channel<T>(capacity: usize): Channel<T>` | A bounded channel holding at most `capacity` values (at least 1; 0 stops the program): `send` blocks while it is full, `recv` while it is empty. |
+| `channel` | fn | `pub fn channel<T: Owned>(capacity: usize): Channel<T>` | A bounded channel holding at most `capacity` values (at least 1; 0 stops the program): `send` blocks while it is full, `recv` while it is empty. |
 | `Sender.send` | fn | `pub fn Sender.send(self: &Self, value: T) fails SendError<T>` | Queues `value`, blocking while the channel is full; fails with the value when the receiver is gone (then or while waiting). |
 | `Sender.try_send` | fn | `pub fn Sender.try_send(self: &Self, value: T) fails TrySendError<T>` | Queues `value` if there is room now (never blocks); fails with the value when the channel is full or the receiver is gone. |
 | `Sender.clone` | fn | `pub fn Sender.clone(self: &Self): Self` | Another sender on the same channel. |
@@ -8027,21 +8027,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Mutex` | struct | `pub struct Mutex<linear T>` | A mutual-exclusion lock owning a `T`: `lock` (or `with`) gives one thread at a time access. |
+| `Mutex` | struct | `pub struct Mutex<linear T: Owned>` | A mutual-exclusion lock owning a `T`: `lock` (or `with`) gives one thread at a time access. |
 | `fn` | const | `pub const fn Mutex.new(value: T): Self` | An unlocked mutex holding `value`. |
 | `Mutex.lock` | fn | `pub fn Mutex.lock(self: &Self): MutexGuard<T> from self` | Blocks until this thread holds the lock; the guard gives the `T` and unlocks when it drops. |
 | `Mutex.lock_if_free` | fn | `pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? from self` | The lock when it is free right now, else `null` (never blocks). |
 | `Mutex.with` | fn | `pub fn Mutex.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with the locked `T` and returns what it returned; unlocks after. |
 | `Mutex.get_mut` | fn | `pub fn Mutex.get_mut(self: &mut Self): &mut T from self` | The `T`, mutably, without locking: the `&mut` proves no other thread can reach the mutex. |
 | `Mutex.into_inner` | fn | `pub fn Mutex.into_inner(self: Self): T` | Unwraps the `T` (the owner has the mutex exclusively). |
-| `MutexGuard` | ref struct | `pub ref struct MutexGuard<linear T>` | A held `Mutex` lock: `get` / `get_mut` reach the `T`; dropping the guard unlocks. |
+| `MutexGuard` | ref struct | `pub ref struct MutexGuard<linear T: Owned>` | A held `Mutex` lock: `get` / `get_mut` reach the `T`; dropping the guard unlocks. |
 | `MutexGuard.get` | fn | `pub fn MutexGuard.get(self: &Self): &T from self` | The locked `T`. |
 | `MutexGuard.get_mut` | fn | `pub fn MutexGuard.get_mut(self: &mut Self): &mut T from self` | The locked `T`, mutably. |
 | `Condvar` | struct | `pub struct Condvar` | A condition variable: `wait` unlocks a guard's mutex and sleeps until `notify_one` / `notify_all` (or a spurious wake), then locks again. |
 | `fn` | const | `pub const fn Condvar.new(): Condvar` | A condvar nobody waits on. |
-| `Condvar.wait` | fn | `pub fn Condvar.wait<linear T>(self: &Self, guard: &mut MutexGuard<T>)` | Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again (the guard stays valid throughout, D874). |
-| `Condvar.wait_while` | fn | `pub fn Condvar.wait_while<T, F: FnMut(&mut T): bool>(self: &Self, guard: &mut MutexGuard<T>, condition: F )` | Waits (as `wait`) while `condition(&mut T)` holds; returns with the lock held and the condition false. |
-| `Condvar.wait_timeout` | fn | `pub fn Condvar.wait_timeout<linear T>(self: &Self, guard: &mut MutexGuard<T>, span: Duration ): bool` | Waits (as `wait`) at most about `span`; false when the time ran out, true on a notify or a spurious wake. |
+| `Condvar.wait` | fn | `pub fn Condvar.wait<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>)` | Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again (the guard stays valid throughout, D874). |
+| `Condvar.wait_while` | fn | `pub fn Condvar.wait_while<T: Owned, F: FnMut(&mut T): bool>(self: &Self, guard: &mut MutexGuard<T>, condition: F )` | Waits (as `wait`) while `condition(&mut T)` holds; returns with the lock held and the condition false. |
+| `Condvar.wait_timeout` | fn | `pub fn Condvar.wait_timeout<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>, span: Duration ): bool` | Waits (as `wait`) at most about `span`; false when the time ran out, true on a notify or a spurious wake. |
 | `Condvar.notify_one` | fn | `pub fn Condvar.notify_one(self: &Self)` | Wakes one waiting thread, if any. |
 | `Condvar.notify_all` | fn | `pub fn Condvar.notify_all(self: &Self)` | Wakes every waiting thread. |
 
@@ -8049,7 +8049,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Once` | struct | `pub struct Once<T>` | A value initialized once, by the first `get_or_init` call; racing callers wait for it and all get the same `&T`. |
+| `Once` | struct | `pub struct Once<T: Owned>` | A value initialized once, by the first `get_or_init` call; racing callers wait for it and all get the same `&T`. |
 | `fn` | const | `pub const fn Once.new(): Once<T>` | An empty once cell. |
 | `Once.is_completed` | fn | `pub fn Once.is_completed(self: &Self): bool` | True once a `get_or_init` has finished. |
 | `Once.get_or_init` | fn | `pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T from self` | The value: runs `f` to make it when no call has yet (other callers block meanwhile), else returns the stored one (`f` is dropped unrun). |
@@ -8064,7 +8064,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `RwLock` | struct | `pub struct RwLock<linear T>` | A writer-fair reader-writer lock owning a `T`: many threads can read at once (`read`), or one thread can write exclusively (`write`). |
+| `RwLock` | struct | `pub struct RwLock<linear T: Owned>` | A writer-fair reader-writer lock owning a `T`: many threads can read at once (`read`), or one thread can write exclusively (`write`). |
 | `RwLock.new` | fn | `pub fn RwLock.new(value: T): Self` | An unlocked reader-writer lock holding `value`. |
 | `RwLock.read` | fn | `pub fn RwLock.read(self: &Self): RwLockReadGuard<T> from self` | Blocks until a shared read lock is held; concurrent reads are allowed unless a writer holds the lock or is waiting. |
 | `RwLock.read_if_free` | fn | `pub fn RwLock.read_if_free(self: &Self): RwLockReadGuard<T>? from self` | Acquires a shared read lock if no writer holds it or is waiting, else `null` (never blocks). |
@@ -8074,9 +8074,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `RwLock.with_write` | fn | `pub fn RwLock.with_write<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with a mutable reference to the `T` under a write lock and returns what `f` returned. |
 | `RwLock.get_mut` | fn | `pub fn RwLock.get_mut(self: &mut Self): &mut T from self` | The `T`, mutably, without locking: the `&mut` proves no other thread can reach the lock. |
 | `RwLock.into_inner` | fn | `pub fn RwLock.into_inner(self: Self): T` | Unwraps the `T` (the owner has the lock exclusively). |
-| `RwLockReadGuard` | ref struct | `pub ref struct RwLockReadGuard<linear T>` | A held shared read lock on `RwLock`: `get` borrows `&T`; dropping the guard unlocks. |
+| `RwLockReadGuard` | ref struct | `pub ref struct RwLockReadGuard<linear T: Owned>` | A held shared read lock on `RwLock`: `get` borrows `&T`; dropping the guard unlocks. |
 | `RwLockReadGuard.get` | fn | `pub fn RwLockReadGuard.get(self: &Self): &T from self` | The locked `T`, shared. |
-| `RwLockWriteGuard` | ref struct | `pub ref struct RwLockWriteGuard<linear T>` | A held exclusive write lock on `RwLock`: `get` / `get_mut` borrow `T`; dropping the guard unlocks. |
+| `RwLockWriteGuard` | ref struct | `pub ref struct RwLockWriteGuard<linear T: Owned>` | A held exclusive write lock on `RwLock`: `get` / `get_mut` borrow `T`; dropping the guard unlocks. |
 | `RwLockWriteGuard.get` | fn | `pub fn RwLockWriteGuard.get(self: &Self): &T from self` | The locked `T`, shared. |
 | `RwLockWriteGuard.get_mut` | fn | `pub fn RwLockWriteGuard.get_mut(self: &mut Self): &mut T from self` | The locked `T`, mutably. |
 
@@ -8500,7 +8500,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Group.len` | fn | `pub fn Group.len(self: &Self): usize` | Returns total occupied slots (both active children and finished results waiting for `next`). |
 | `Group.is_cancelled` | fn | `pub fn Group.is_cancelled(self: &Self): bool` | True if this group's `CancelScope` has been cancelled. |
 | `Group.cancel` | fn | `pub fn Group.cancel(self: &Self)` | Cancels this group's `CancelScope` and propagates cancellation to all spawned children without cancelling the parent scope. |
-| `Group.try_spawn` | fn | `pub fn Group.try_spawn(self: &mut Self, op: O): O? from op` | Attempts to place `op` in a free slot synchronously without waiting; returns `op` back if full. |
+| `Group.try_spawn` | fn | `pub fn Group.try_spawn(self: &mut Self, op: O): void fails O from op` | Attempts to place `op` in a free slot synchronously without waiting; fails with `op` if full. |
 | `GroupSpawn` | ref struct | `pub ref struct GroupSpawn<ref O: task::Operation> impl task::Operation, not Transfer` | Operation spawning `op` onto `group`, waiting cleanly for a free slot if `group` is at capacity. |
 | `GroupSpawn.poll` | fn | `pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Polls until `pending` is claimed into a group slot and scheduled via `cx.spawner` (or inline). |
 | `Group.spawn` | fn | `pub fn Group.spawn(self: &mut Self, op: O): GroupSpawn<O> from op` | Spawns `op` into this group (waiting when the slot table is full for backpressure). |
@@ -8519,7 +8519,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Task` | struct | `pub struct Task<O: task::Operation>` | One spawned operation, in caller storage: the operation, its output once ready, and the link to the executor entry driving it. |
-| `LocalExecutor` | struct | `pub struct LocalExecutor` | The executor: a fixed table of entries driven by an O(ready) FIFO queue. |
+| `LocalExecutor` | struct | `pub struct LocalExecutor impl not Transfer, not Share` | The executor: a fixed table of entries driven by an O(ready) FIFO queue. |
 | `Task.new` | fn | `pub fn Task.new(op: O): Self` | A task over `op`, not yet spawned, using root `Scope.none()`. |
 | `Task.with_scope` | fn | `pub fn Task.with_scope(op: O, scope: task::Scope): Self` | A task over `op` running under ambient cancellation/deadline `scope`. |
 | `Task.scope` | fn | `pub fn Task.scope(self: &Self): &task::Scope from self` | Returns a borrowed view of this task's cancellation scope. |
@@ -8792,8 +8792,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `JoinHandle` | struct | `pub struct JoinHandle<linear R>` | A running (or finished, not yet joined) thread. |
-| `start` | fn | `pub fn start<linear R: Transfer, F: FnOnce(): R + Transfer>(f: F): JoinHandle<R>` | Runs `f` on a new thread (unnamed, 2 MiB stack). |
+| `JoinHandle` | struct | `pub struct JoinHandle<linear R: Owned>` | A running (or finished, not yet joined) thread. |
+| `start` | fn | `pub fn start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(f: F): JoinHandle<R>` | Runs `f` on a new thread (unnamed, 2 MiB stack). |
 | `JoinHandle.join` | fn | `pub fn JoinHandle.join(self: Self): R` | Waits for the thread to end and returns what its closure returned. |
 | `ThreadId` | struct | `pub struct ThreadId impl Eq, Copy` | A thread's identity: unique among live threads (the OS may reuse it after one ends). |
 | `ThreadId.eq` | fn | `pub fn ThreadId.eq(self: &Self, other: &ThreadId): bool` | `a == b`: the same thread. |
@@ -8806,12 +8806,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Builder.new` | fn | `pub fn Builder.new(): Builder` | No name, the default 2 MiB stack. |
 | `Builder.name` | fn | `pub fn Builder.name<ref T: Text>(self: Self, name: T): Builder` | Names the thread (debuggers and `current_name` show it). |
 | `Builder.stack_size` | fn | `pub fn Builder.stack_size(self: Self, bytes: usize): Builder` | The thread's stack, in bytes: at least 64 KiB (0 included), rounded up to a 16 KiB multiple on every OS (the OS may round further). |
-| `Builder.start` | fn | `pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError` | Runs `f` on a new thread with these settings; the OS error when it cannot start one. |
+| `Builder.start` | fn | `pub fn Builder.start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError` | Runs `f` on a new thread with these settings; the OS error when it cannot start one. |
 | `available_parallelism` | fn | `pub fn available_parallelism(): usize` | How many threads can run at once (online processors), at least 1. |
 | `Scope` | struct | `pub struct Scope` | A thread scope (R8.3, history.md#concurrency section 2): `scope(f)` hands `f` a `&Scope`; every thread `Scope.start` starts inside it has ended before `scope` returns, so those threads may borrow w... |
 | `scope` | fn | `pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R` | Runs `f` with a fresh scope, then waits for every thread started in it (also those its threads started), and returns what `f` returned. |
-| `Scope.start` | fn | `pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R>` | Runs `f` on a new thread of this scope (unnamed, 2 MiB stack); it may borrow what lives outside the scope body (see `scope`). |
-| `MainThread` | struct | `pub struct MainThread<T>` | State only the main thread may touch (R8.5, D-C128 / D-C129, history.md#game-ergonomics GE.1): a `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or `Transfer`... |
+| `Scope.start` | fn | `pub fn Scope.start<linear R: Owned + Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R>` | Runs `f` on a new thread of this scope (unnamed, 2 MiB stack); it may borrow what lives outside the scope body (see `scope`). |
+| `MainThread` | struct | `pub struct MainThread<T: Owned>` | State only the main thread may touch (R8.5, D-C128 / D-C129, history.md#game-ergonomics GE.1): a `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or `Transfer`... |
 | `fn` | const | `pub const fn MainThread.new(value: T): Self` | A main-thread cell holding `value` (const: fits a `static`). |
 | `MainThread.with` | fn | `pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with `&mut T`. |
 | `adopt_current` | fn | `pub fn adopt_current<ref T: Text>(name: T)` | Adopts a foreign-created OS thread into Crux runtime diagnostics: sets OS thread name (when non-empty) and initializes per-thread stack guard / sigaltstack if `std::crash` is active. |

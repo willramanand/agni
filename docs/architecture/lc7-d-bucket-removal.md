@@ -1,6 +1,6 @@
 # LC7: D-Bucket Std Knowledge Removal Audit
 
-> Status — proposed. Reviewed at `a84c4a7b0`.
+> Status — implemented. Reviewed at `a84c4a7b0`.
 
 Part 1 completes `src/annotations.cpp`, `src/lowering/abi.cpp`, and `src/modules.cpp`.
 

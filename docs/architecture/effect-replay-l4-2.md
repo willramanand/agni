@@ -1,6 +1,6 @@
 # L4.2 Summary Effect Logging and Replay Design
 
-> Status — proposed. Reviewed at `e8594406c`.
+> Status — implemented. Reviewed at `e8594406c`.
 
 ## Problem
 

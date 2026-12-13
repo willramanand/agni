@@ -1,6 +1,6 @@
 # Incremental Semantic Architecture: L4.3, L4.4, L-OWN.8, L4.9, L4.10
 
-> Status — proposed. Reviewed at `930bfb95e`.
+> Status — implemented. Reviewed at `930bfb95e`.
 
 Concrete implementation designs, file maps, and verification gates for Phase 3 follow-on rows
 ([design §D3](language-simplification-design.md#d3-incremental-semantic-architecture),

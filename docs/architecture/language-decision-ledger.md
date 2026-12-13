@@ -64,7 +64,7 @@ remain proposals unless a dated decision explicitly covers them.
 | LD-014 | Allow Transfer of interior-mutable values whose contents can transfer, while withholding structural Share | M-17. First mark every thread-affine type explicitly and prove that `MainThread` still fails handoff |
 | LD-015 | Rename the poll context to `task::Cx` and separate its waker | D6.8. The module already identifies the polling domain. `PollCx` repeats that distinction at every use. Migrate signatures and verify that cancellation context stays distinct |
 | LD-016 | Keep typed error causes with exact `wraps` and Result adapters | M-12, M-34. A generic allocating `context(msg)` hides storage policy. Check a typed cause through an adapter and `try` |
-| LD-019 | Use contextual `fn` literals, exit-time `defer`, and explicit stable-place rules | M-08, M-11, M-14. Each has its own roadmap gate. Preserve capture ownership, drop order and cancellation traces |
+| LD-019 | Use contextual `fn` literals, exit-time `defer`, and explicit stable-place rules | Contextual closure typing approved on 2026-12-12 (`L7.3`); capture ownership, exit-time `defer` (`L7.7`), and `pin` stable-place rules (`L10.4`) have separate roadmap gates (M-08, M-11, M-14) |
 
 ## Alternatives the review recommends rejecting
 
@@ -133,3 +133,10 @@ external contract with a private field edit. An API diff in CI catches changes o
 while requiring explicit assertions even on private types adds noise. Preview migration on generic and concrete
 exports, listing current inferred facts separately. Let maintainers select promises so a mechanical rewrite
 does not make incidental Plain eligibility a permanent public commitment.
+
+## Scenario baseline clarifications (F18)
+
+In `tests/test_scenarios.py` (`ergonomics-scenarios`, 49/49 passing):
+- `s08_iteration`: `main.cx` passes with exclusive `for` over `SliceMut<T>`, while `fail_iter_mut_slice.cx` retains its expected `E0414` rejection (`filter` taking `fn(&i32)` against `FnMut(&&i32)`).
+- `s18_scoped_concurrency`: `main.cx` passes, while `fail_first_try.cx` (`E0102` on shared `split_at_mut` receiver) and `fail_void_task.cx` (`E0102`) remain negative regression cases.
+- `s22_event_dispatch`: `main.cx` passes, while `fail_first_try.cx` retains its expected `E0110` negative check for an unresolved legacy `HashMap` import.

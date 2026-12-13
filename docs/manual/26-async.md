@@ -259,7 +259,7 @@ fn main() {}
 
 ### Structured children (`async let`, `Group`) and async cleanup (`defer await`)
 
-Within an `async fn`, `async let name = expr;` spawns a child operation into an implicit local scope that can safely borrow disjoint locals from the enclosing frame, joining or cancelling-and-draining in LIFO order before leaving the block. Dynamic sets of borrowing children use `std::task::Group<ref O>`.
+Within an `async fn`, `async let name = expr;` spawns a child operation into an implicit local scope that can safely borrow disjoint locals from the enclosing frame, joining or cancelling-and-draining in LIFO order before leaving the block. Dynamic sets of borrowing children use `std::task::Group<ref O>` (`try_spawn(op: O): void fails O from op` returns `err(move op)` synchronously when full so callers recover the unspawned operation).
 
 Inside an `async fn`, `defer await expr;` (or `defer { ... await ...; }`) registers asynchronous cleanup that runs shielded under executor grace on completion, early return, `try` error, and cooperative cancellation — such as flushing `AsyncTlsStream.close_notify()` before closing a connection:
 

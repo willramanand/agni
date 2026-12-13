@@ -1,6 +1,6 @@
 # L10.10 — Async Ergonomics and Lending Callables
 
-> Status — proposed. Reviewed at `8b2be8fcf`.
+> Status — implemented. Reviewed at `8b2be8fcf`.
 
 Part 1 delivers parser, AST, codec, formatter (`fmt-cx`), and lowering prep; Part 2 (`src/checker.cpp`, `stdlib/std/task`) is deferred until checker/task locks clear.
 

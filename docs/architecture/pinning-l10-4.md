@@ -1,6 +1,6 @@
 # L10.4 Design Note & Proof Sketch: Flow-Based Pinning (D1127 + P1–P5)
 
-> Status — proposed. Reviewed at `d2d054169`.
+> Status — implemented. Reviewed at `d2d054169`.
 
 Tracks: [language-simplification-roadmap.md](language-simplification-roadmap.md) (`L10.4`), [language-simplification-design.md](language-simplification-design.md) (`D6.3`), [04-async-concurrency.md](lang-review/04-async-concurrency.md) (`§C3` 20-row audit), [async.md](async.md) (`§2.1`).
 
