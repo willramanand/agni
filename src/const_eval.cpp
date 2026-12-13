@@ -242,14 +242,19 @@ struct Machine {
                 }
                 if (prog.enumerations) {
                     if (const auto it = prog.enumerations->find(t.name);
-                        it != prog.enumerations->end() && !it->second->variants.empty()) {
-                        Value out{0};
-                        const Variant& v0 = it->second->variants[0];
-                        out.parts.reserve(v0.fields.size());
-                        for (const auto& fld : v0.fields) {
-                            out.parts.push_back(zero_value(fld.type, at));
+                        it != prog.enumerations->end()) {
+                        const auto& variants = it->second->variants;
+                        for (size_t vi = 0; vi < variants.size(); ++vi) {
+                            if (variants[vi].inactive) {
+                                continue;
+                            }
+                            Value out{static_cast<Wide>(vi)};
+                            out.parts.reserve(variants[vi].fields.size());
+                            for (const auto& fld : variants[vi].fields) {
+                                out.parts.push_back(zero_value(fld.type, at));
+                            }
+                            return out;
                         }
-                        return out;
                     }
                 }
             }

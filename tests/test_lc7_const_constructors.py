@@ -62,6 +62,12 @@ struct Pair<T> {
     pub y: T;
 }
 
+enum TargetTag {
+    @target::os("macos")
+    never_tag { pub p: i32* },
+    live_tag { pub v: i32 },
+}
+
 pub const fn Pair.new(a: T, b: T): Self {
     return Pair<T> { x: move a, y: move b };
 }
@@ -74,6 +80,7 @@ const K_ONCE: Once<i32> = Once<i32>.new();
 const K_MAIN: MainThread<i32> = MainThread<i32>.new(6);
 const K_IM: InteriorMut<i32> = InteriorMut<i32>.new(2);
 const K_UNINIT: Uninit<i32> = Uninit<i32>.new();
+const K_ENUM_ONCE: Once<TargetTag> = Once<TargetTag>.new();
 const K_PAIR: Pair<i32> = Pair<i32>.new(7, 7);
 
 static S_ATOMIC: Atomic<u32> = Atomic<u32>.new(1);
@@ -109,6 +116,11 @@ fn main(): i32 {
         total += u.assume_init();
     }
     total += K_PAIR.x + K_PAIR.y - 7;
+    let eo = K_ENUM_ONCE;
+    match eo.get_or_init(fn(): TargetTag { return TargetTag.live_tag { v: 1 }; }) {
+        .live_tag { v } => { total += *v - 1; },
+        _ => { return 98; },
+    }
 
     // 3 + 4 + 5 + 5 + 6 + 2 + 4 + 7 = 36; add statics -> 42.
     total += S_ATOMIC.load() as i32;
@@ -175,6 +187,25 @@ fn main(): i32 {
             timeout=60,
         )
         self.assertNotEqual(r2.returncode, 0)
+
+        # Enum with no active variant for current target fails uninit_value evaluation cleanly.
+        inactive_os = "macos" if sys.platform != "darwin" else "linux"
+        all_inactive = self.tmp / "all_inactive.cx"
+        all_inactive.write_text(
+            "module main;\nimport std::memory::core::Uninit;\n"
+            f'enum EmptyForHost {{ @target::os("{inactive_os}") only }}\n'
+            "const BAD: Uninit<EmptyForHost> = Uninit<EmptyForHost>.new();\n"
+            "fn main() {}\n",
+            encoding="utf-8",
+        )
+        r3 = subprocess.run(
+            [str(CLYNXC_EXE), "check", str(all_inactive), "--format", "json"],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            timeout=60,
+        )
+        self.assertNotEqual(r3.returncode, 0)
 
 
 if __name__ == "__main__":
