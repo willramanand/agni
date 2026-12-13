@@ -799,7 +799,7 @@ struct AstEncoder {
             w.str(b);
         }
         write_opt_type(g.const_type);
-        uint16_t flags = 0;
+        uint32_t flags = 0;
         if (g.linear) {
             flags |= (1u << 0);
         }
@@ -848,7 +848,10 @@ struct AstEncoder {
         if (g.owned_bound) {
             flags |= (1u << 15);
         }
-        w.u16(flags);
+        if (g.fn_bound_lending) {
+            flags |= (1u << 16);
+        }
+        w.u32(flags);
         write_opt_type(g.default_type);
         write_type(g.type);
         w.vec_size(g.bound_args.size());
@@ -2185,7 +2188,7 @@ struct AstDecoder {
             g.bounds[i] = r.str();
         }
         read_opt_type(g.const_type);
-        const uint16_t flags = r.u16();
+        const uint32_t flags = r.u32();
         g.linear = (flags & (1u << 0)) != 0;
         g.ref = (flags & (1u << 1)) != 0;
         g.copy_bound = (flags & (1u << 2)) != 0;
@@ -2202,6 +2205,7 @@ struct AstDecoder {
         g.requires_shared_borrows = (flags & (1u << 13)) != 0;
         g.no_drop_bound = (flags & (1u << 14)) != 0;
         g.owned_bound = (flags & (1u << 15)) != 0;
+        g.fn_bound_lending = (flags & (1u << 16)) != 0;
         read_opt_type(g.default_type);
         read_type(g.type);
         const size_t ban = r.count(ast_codec_max_vec_items, 1);
@@ -3824,6 +3828,7 @@ struct EquivChecker {
                 x.record_bound != y.record_bound || x.enum_bound != y.enum_bound ||
                 x.no_drop_bound != y.no_drop_bound || x.owned_bound != y.owned_bound ||
                 x.fn_bound_mutable != y.fn_bound_mutable || x.fn_bound_once != y.fn_bound_once ||
+                x.fn_bound_lending != y.fn_bound_lending ||
                 x.requires_result_free != y.requires_result_free ||
                 x.requires_shared_borrows != y.requires_shared_borrows ||
                 !eq_opt_type(x.fn_bound, y.fn_bound) ||

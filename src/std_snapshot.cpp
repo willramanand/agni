@@ -1000,6 +1000,9 @@ struct AstWriter {
         if (g.requires_value) {
             flags |= (1u << 14);
         }
+        if (g.fn_bound_lending) {
+            flags |= (1u << 15);
+        }
         w.u16(flags);
         if (g.requires_value) {
             write_unit_ref(g.requires_value->unit);
@@ -2941,6 +2944,7 @@ struct AstReader {
         g.fn_bound_once = (flags & (1u << 11)) != 0;
         g.requires_result_free = (flags & (1u << 12)) != 0;
         g.requires_shared_borrows = (flags & (1u << 13)) != 0;
+        g.fn_bound_lending = (flags & (1u << 15)) != 0;
         if (flags & (1u << 14)) {
             auto unit = read_unit_ref();
             auto site = std::make_shared<ValueRequirement>();

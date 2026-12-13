@@ -361,7 +361,7 @@ class Instantiator {
             return;
         }
         for (size_t u = 0; u < program.units.size(); ++u) {
-            for (const auto& f : program.units[u]->module.functions) {
+            const auto register_fn = [&](const Function& f) {
                 unit_of.emplace(&f, u);
                 unit_of_link.emplace(f.link_name, u);
                 if (f.async_poll) {
@@ -370,10 +370,12 @@ class Instantiator {
                     unit_of.emplace(f.async_poll, u);
                     unit_of_link.emplace(f.async_poll->link_name, u);
                 }
+            };
+            for (const auto& f : program.units[u]->module.functions) {
+                register_fn(f);
             }
             for (const auto& fp : program.units[u]->module.synthesized_methods) {
-                unit_of.emplace(fp.get(), u);
-                unit_of_link.emplace(fp->link_name, u);
+                register_fn(*fp);
             }
         }
     }
@@ -788,6 +790,40 @@ class Instantiator {
             }
             return projected;
         };
+        if (argument.form != Type::Parameter) {
+            for (const auto& [_, interface] : owner.interfaces) {
+                if (!interface) {
+                    continue;
+                }
+                for (const auto& r : interface->requirements) {
+                    if (!r.async_function || r.generator) {
+                        continue;
+                    }
+                    const std::string op_member = r.name + ".Op";
+                    if (path == op_member) {
+                        return project_associated(program, owner, argument, t);
+                    }
+                    if (path.starts_with(op_member + ".")) {
+                        const Type op_type = project_associated(
+                            program, owner, argument,
+                            projection_type(owner.type, op_member, t.borrow_parameter(),
+                                            t.copyable()));
+                        if (op_type.form == Type::Parameter) {
+                            return projection_type(op_type, path.substr(op_member.size() + 1),
+                                                   t.borrow_parameter(), t.copyable());
+                        }
+                        if (const auto* operation = program.lang_interface(LangItem::Operation)) {
+                            GenericParam op_bound;
+                            op_bound.name = "O";
+                            op_bound.interfaces.push_back({nullptr, operation});
+                            return project_members(op_bound, op_type,
+                                                   path.substr(op_member.size() + 1), step)
+                                .value_or(t);
+                        }
+                    }
+                }
+            }
+        }
         return project_members(owner, argument, path, step).value_or(t);
     }
     Type substitute_in(const Type& t, const Function* g, const std::vector<Type>* args,
@@ -2648,6 +2684,38 @@ class Instantiator {
         } else if (e.link_name.starts_with("crux_bound$") && !c->args.empty()) {
             c->link_name = concrete_method(e, c->args[0]->type);
             note_callee(c->link_name);
+        } else if (e.kind == Expr::Await && e.link_name.empty() && !e.instance_call &&
+                   !c->args.empty()) {
+            const Type& op_type = c->args[0]->type;
+            if (const Structure* s =
+                    op_type.form == Type::Named ? find_structure(op_type.name) : nullptr) {
+                if (s->instance_of && s->instance_of->async_fn &&
+                    s->instance_of->async_fn->async_poll &&
+                    !s->instance_of->async_fn->generator) {
+                    auto call = std::make_shared<InstanceCall>();
+                    call->generic = s->instance_of->async_fn->async_poll;
+                    call->args = s->instance_args;
+                    c->link_name = instance_link_name(call->generic->link_name, call->args);
+                    c->instance_call = call;
+                    queue_callee(call, e.span);
+                } else if (s->async_fn && s->async_fn->async_poll) {
+                    c->link_name = s->async_fn->async_poll->link_name;
+                    note_callee(c->link_name);
+                } else if (const auto* op_iface = program.lang_interface(LangItem::Operation)) {
+                    Expr probe;
+                    probe.span = e.span;
+                    probe.text = "poll";
+                    probe.bound_interface = op_iface;
+                    if (auto call = template_method(probe, op_type)) {
+                        c->link_name = instance_link_name(call->generic->link_name, call->args);
+                        c->instance_call = call;
+                        queue_callee(call, e.span);
+                    } else {
+                        c->link_name = concrete_method(probe, op_type);
+                        note_callee(c->link_name);
+                    }
+                }
+            }
         } else if (e.kind == Expr::Call || e.kind == Expr::MethodCall) {
             note_callee(e.link_name);
         }
@@ -3734,11 +3802,17 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
                 for (const auto& g : program.units[u]->module.functions) {
                     if (g.generics.empty()) {
                         result.exported.insert(&g);
+                        if (g.async_poll) {
+                            result.exported.insert(g.async_poll);
+                        }
                     }
                 }
                 for (const auto& gp : program.units[u]->module.synthesized_methods) {
                     if (gp->generics.empty()) {
                         result.exported.insert(gp.get());
+                        if (gp->async_poll) {
+                            result.exported.insert(gp->async_poll);
+                        }
                     }
                 }
                 break;
@@ -5565,6 +5639,10 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
             for (const auto& fp : mod.synthesized_methods) {
                 if (!fp->generics.empty()) {
                     tmpl_by_link.emplace(fp->link_name, std::pair{u, fp.get()});
+                    if (fp->async_poll) {
+                        tmpl_by_link.emplace(fp->async_poll->link_name,
+                                             std::pair{u, fp->async_poll});
+                    }
                 }
             }
         }

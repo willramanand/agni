@@ -306,6 +306,9 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
                     continue;
                 }
                 whole.fns.push_back({index, fn_ptr(*fp)});
+                if (fp->async_poll) {
+                    whole.fns.push_back({index, fp->async_poll});
+                }
             }
         }
         result.cgus.push_back(std::move(whole));

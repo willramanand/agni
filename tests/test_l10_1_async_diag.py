@@ -57,11 +57,12 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
         validate(payload, SCHEMA)
         return r_json.returncode, payload, r_human.stderr
 
-    def test_p03_async_fn_in_interface_emits_e0901_not_e0003(self):
-        # Signature-only, default-body, unsafe, and async gen inside interfaces -> E0901.
-        cases = [
+    def test_p03_async_fn_in_interface(self):
+        # Signature-only, default-body, and unsafe async fn inside interfaces work (with std::task);
+        # async gen inside interfaces still emits E0901 (not E0003).
+        accepted = [
             (
-                "module main;\n"
+                "module main;\nimport std::task;\n"
                 "pub interface AsyncService {\n"
                 "    async fn handle(self: &Self, req: i32): i32;\n"
                 "}\n"
@@ -70,7 +71,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 "async fn",
             ),
             (
-                "module main;\n"
+                "module main;\nimport std::task;\n"
                 "async fn helper(x: i32): i32 { return x + 1; }\n"
                 "pub interface AsyncDefault {\n"
                 "    async fn handle(self: &Self, req: i32): i32 {\n"
@@ -78,16 +79,23 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 "    }\n"
                 "}\n"
                 "fn main(): void {}\n",
-                "async fn",
+                "async fn default",
             ),
             (
-                "module main;\n"
+                "module main;\nimport std::task;\n"
                 "pub interface AsyncUnsafe {\n"
                 "    unsafe async fn step(self: &Self): i32;\n"
                 "}\n"
                 "fn main(): void {}\n",
-                "async fn",
+                "unsafe async fn",
             ),
+        ]
+        for src, label in accepted:
+            with self.subTest(label=label):
+                rc, payload, _ = self.check_src(src)
+                self.assertEqual(rc, 0, payload)
+
+        deferred = [
             (
                 "module main;\n"
                 "pub interface AsyncStream {\n"
@@ -108,7 +116,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 "async gen fn default body",
             ),
         ]
-        for src, label in cases:
+        for src, label in deferred:
             with self.subTest(label=label, src=src):
                 rc, payload, stderr = self.check_src(src)
                 self.assertNotEqual(rc, 0)
@@ -121,30 +129,40 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 )
                 self.assertIn("E0901", stderr)
 
-    def test_p05_async_closure_emits_e0901_not_e0003(self):
-        cases = [
+    def test_p05_async_closure(self):
+        accepted = [
             (
-                "module main;\n"
+                "module main;\nimport std::task;\n"
                 "fn main(): void {\n"
                 "    let f = async fn(x: i32): i32 { return x + 1; };\n"
+                "    discard f;\n"
                 "}\n",
                 "block async closure",
             ),
             (
-                "module main;\n"
+                "module main;\nimport std::task;\n"
                 "fn main(): void {\n"
                 "    let base: i32 = 5;\n"
                 "    let f = async fn [move base](x: i32): i32 => base + x;\n"
+                "    discard f;\n"
                 "}\n",
                 "move-capture arrow async closure",
             ),
             (
-                "module main;\n"
+                "module main;\nimport std::task;\n"
                 "fn main(): void {\n"
                 "    let f = new async fn(x: i32): i32 { return x; };\n"
+                "    discard f;\n"
                 "}\n",
                 "boxed new async closure",
             ),
+        ]
+        for src, label in accepted:
+            with self.subTest(label=label):
+                rc, payload, _ = self.check_src(src)
+                self.assertEqual(rc, 0, payload)
+
+        deferred = [
             (
                 "module main;\n"
                 "fn main(): void {\n"
@@ -153,7 +171,7 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 "async gen closure",
             ),
         ]
-        for src, label in cases:
+        for src, label in deferred:
             with self.subTest(label=label):
                 rc, payload, stderr = self.check_src(src)
                 self.assertNotEqual(rc, 0)

@@ -2099,8 +2099,22 @@ class Parser {
                         }
                         need(")");
                         auto result = callable_result(FailsOwner::Callable);
+                        bool lending = false;
+                        if (eat("from")) {
+                            const auto src = identifier();
+                            if (src.text != "self") {
+                                diagnostic_rules::fail(
+                                    s, diagnostic_rules::borrow_invalid_input, src.span,
+                                    "a callable bound 'from' clause only names `self`",
+                                    "declare-source",
+                                    "Write `from self` to tie the returned borrow to the "
+                                    "callable.");
+                            }
+                            lending = true;
+                        }
                         param.fn_bound =
                             Type::function_pointer(std::move(inputs), std::move(result), false);
+                        param.fn_bound_lending = lending;
                         param.bound_args.push_back(nullptr);
                         continue;
                     }
@@ -5184,13 +5198,11 @@ class Parser {
                                 type_parameter_names.push_back(g.name);
                             }
                             interface.requirements.push_back(std::move(requirement));
-                            if ((req_async && !layout) || req_gen) {
+                            if (req_gen) {
                                 s.fail("E0901",
                                        req_async && req_gen
                                            ? "`async gen fn` in an interface is not yet supported"
-                                           : (req_async
-                                                  ? "`async fn` in an interface is not yet supported"
-                                                  : "`gen fn` in an interface is not yet supported"),
+                                           : "`gen fn` in an interface is not yet supported",
                                        *async_req_span);
                             }
                         } catch (const Stop&) {
@@ -5760,12 +5772,9 @@ class Parser {
             throw;
         }
         generator_body = saved_gen;
-        if (is_gen || !layout) {
+        if (is_gen) {
             closures.resize(saved_closures);
-            s.fail("E0901",
-                   is_gen ? "async generator closures are not yet supported"
-                          : "async closures are not yet supported",
-                   err_span);
+            s.fail("E0901", "async generator closures are not yet supported", err_span);
         }
         return result;
     }
@@ -6040,6 +6049,17 @@ class Parser {
                     gp.bounds.push_back(std::move(kind));
                     gp.bound_args.push_back(nullptr);
                     gp.fn_bound = Type::function_pointer(*ty.params, *ty.element, false);
+                    if (eat("from")) {
+                        const auto src = identifier();
+                        if (src.text != "self") {
+                            diagnostic_rules::fail(
+                                s, diagnostic_rules::borrow_invalid_input, src.span,
+                                "a callable bound 'from' clause only names `self`",
+                                "declare-source",
+                                "Write `from self` to tie the returned borrow to the callable.");
+                        }
+                        gp.fn_bound_lending = true;
+                    }
                     f.generics.push_back(std::move(gp));
                     enclosing_generics.push_back(f.generics.back());
                     type_parameter_names.push_back(f.generics.back().name);
@@ -6507,7 +6527,8 @@ namespace {
 void failing_main(Module& m, bool& text_literals) {
     auto user = std::ranges::find_if(m.functions, [](const Function& f) {
         return f.name == "main" && f.result.form == Type::Result && f.parameters.empty() &&
-               f.generics.empty() && !f.receiver && !f.poisoned && f.result.element &&
+               f.generics.empty() && !f.receiver && !f.generator && !f.poisoned &&
+               f.result.element &&
                (f.result.element->name == "void" ||
                 (f.result.element->form == Type::Named && f.result.element->integer()));
     });
@@ -6517,6 +6538,7 @@ void failing_main(Module& m, bool& text_literals) {
     const Span span = user->span;
     const Type result = *user->result.element;
     const bool status = result.name != "void";
+    const bool is_async = user->async_function;
     user->name = "$main";
     m.imports.push_back({"std.io", "$io", span, {}, false});
     const auto node = [&](Expr::Kind kind, std::string text) {
@@ -6569,7 +6591,15 @@ void failing_main(Module& m, bool& text_literals) {
     done.push_back(
         statement(Stmt::Return, status ? node(Expr::Name, "$v") : node(Expr::Integer, "0")));
     auto match = node(Expr::Match, "");
-    match->args.push_back(node(Expr::Call, "$main"));
+    auto call = node(Expr::Call, "$main");
+    if (is_async) {
+        auto awaited = make_expr();
+        awaited->kind = Expr::Await;
+        awaited->span = span;
+        awaited->args.push_back(std::move(call));
+        call = std::move(awaited);
+    }
+    match->args.push_back(std::move(call));
     match->arms.push_back(arm(".ok", status ? "$v" : nullptr, block(std::move(done))));
     match->arms.push_back(arm(".err", "$e", block(std::move(failed))));
     std::vector<S> body;
@@ -6577,8 +6607,79 @@ void failing_main(Module& m, bool& text_literals) {
     Function wrapper;
     wrapper.name = "main";
     wrapper.span = span;
+    wrapper.async_function = is_async;
     wrapper.result = status ? result : Type{"i32"};
     wrapper.body = block(std::move(body));
+    m.functions.push_back(std::move(wrapper));
+}
+// L10.10 (D1142): ensure `std::task` (`@runtime::hook("async_main")`) is loaded for every
+// `async fn main`, and adapt non-`i32` valid exit types (`void` or non-`i32` integers) to the
+// `Poll<i32>` runtime hook contract.
+void async_main_wrapper(Module& m) {
+    auto user = std::ranges::find_if(m.functions, [](const Function& f) {
+        return f.name == "main" && f.async_function && !f.generator && f.parameters.empty() &&
+               f.generics.empty() && !f.receiver && !f.poisoned &&
+               (f.result.name == "void" ||
+                (f.result.form == Type::Named && f.result.integer()));
+    });
+    if (user == m.functions.end()) {
+        return;
+    }
+    const Span span = user->span;
+    if (m.name != "std.task") {
+        m.imports.push_back({"std.task", "$task", span, {}, false});
+    }
+    if (user->result.form == Type::Named && user->result.name == "i32") {
+        return;
+    }
+    const bool returns_void = user->result.name == "void";
+    user->name = "$main_op";
+    auto call = make_expr();
+    call->kind = Expr::Call;
+    call->text = "$main_op";
+    call->span = span;
+    auto awaited = make_expr();
+    awaited->kind = Expr::Await;
+    awaited->span = span;
+    awaited->args.push_back(std::move(call));
+    std::vector<S> stmts;
+    if (returns_void) {
+        auto disc = make_stmt();
+        disc->kind = Stmt::Discard;
+        disc->span = span;
+        disc->expr = std::move(awaited);
+        stmts.push_back(std::move(disc));
+        auto zero = make_expr();
+        zero->kind = Expr::Integer;
+        zero->text = "0";
+        zero->span = span;
+        auto ret = make_stmt();
+        ret->kind = Stmt::Return;
+        ret->span = span;
+        ret->expr = std::move(zero);
+        stmts.push_back(std::move(ret));
+    } else {
+        auto cast = make_expr();
+        cast->kind = Expr::Cast;
+        cast->span = span;
+        cast->cast_type = Type{"i32"};
+        cast->args.push_back(std::move(awaited));
+        auto ret = make_stmt();
+        ret->kind = Stmt::Return;
+        ret->span = span;
+        ret->expr = std::move(cast);
+        stmts.push_back(std::move(ret));
+    }
+    auto blk = make_stmt();
+    blk->kind = Stmt::Block;
+    blk->span = span;
+    blk->statements = std::move(stmts);
+    Function wrapper;
+    wrapper.name = "main";
+    wrapper.span = span;
+    wrapper.async_function = true;
+    wrapper.result = Type{"i32"};
+    wrapper.body = std::move(blk);
     m.functions.push_back(std::move(wrapper));
 }
 // The post-pass of every parse: the `fn main(): T fails E` wrapper (not for a `layout` parse)
@@ -6589,6 +6690,7 @@ void finish_module(Module& m, const std::vector<Token>& tokens, bool text_litera
     // whose nodes span `main` and would add a statement end there.
     if (!layout) {
         failing_main(m, text_literals);
+        async_main_wrapper(m);
     }
     // D780: a StringView text literal (plain, `$"..."` pieces, `@build::embed_text`) or the
     // name `StringView` loads the lang item's leaf module by a hidden import (like `$Range`).

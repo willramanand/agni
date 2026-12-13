@@ -151,23 +151,29 @@ return 0;
                     fmt_res = self.fmt(src, engine, f"{name}.cx")
                     self.assertNotEqual(fmt_res.returncode, 0, (name, engine, fmt_res.stdout))
 
-    def test_deferred_e0901_preserved_for_async_gen_and_part2_forms(self):
+    def test_deferred_e0901_preserved_for_async_gen(self):
         # LD-030: `async gen` stays unsupported (E0901) everywhere.
-        # Part 1 option (A): `clynxc check` keeps E0901 until Part 2 unlocks checker.cpp.
-        cases = [
+        deferred = [
             ("async_gen_decl", "module m;\nasync gen fn stream(): i32 { yield 1; return; }\nfn main(): void {}\n", "E0901"),
             ("async_gen_iface", "module m;\ninterface S { async gen fn next(self: &Self): i32; }\nfn main(): void {}\n", "E0901"),
             ("async_gen_closure", "module m;\nfn main(): void { let s = async gen fn(): i32 { yield 1; return; }; }\n", "E0901"),
-            ("async_iface_check", "module m;\npub interface H { async fn handle(self: &Self): i32; }\nfn main(): void {}\n", "E0901"),
-            ("async_closure_check", "module m;\nfn main(): void { let f = async fn(x: i32): i32 => x + 1; }\n", "E0901"),
-            ("async_main_check", "module m;\nasync fn main(): i32 { return 0; }\n", "E0901"),
         ]
-        for name, src, expected_code in cases:
+        for name, src, expected_code in deferred:
             with self.subTest(name=name):
                 rc, report, _ = self.check_json(name, src)
                 self.assertNotEqual(rc, 0, (name, report))
                 codes = [d["code"] for d in report["diagnostics"] if d["severity"] == "error"]
                 self.assertIn(expected_code, codes, (name, report))
+
+        accepted = [
+            ("async_iface_check", "module m;\nimport std::task;\npub interface H { async fn handle(self: &Self): i32; }\nfn main(): void {}\n"),
+            ("async_closure_check", "module m;\nimport std::task;\nfn main(): void { let f = async fn(x: i32): i32 => x + 1; discard f; }\n"),
+            ("async_main_check", "module m;\nasync fn main(): i32 { return 0; }\n"),
+        ]
+        for name, src in accepted:
+            with self.subTest(name=name):
+                rc, report, _ = self.check_json(name, src)
+                self.assertEqual(rc, 0, (name, report))
 
 
 if __name__ == "__main__":

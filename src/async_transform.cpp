@@ -1445,27 +1445,35 @@ void transform_bodies(Program& program, bool root_only) {
     const size_t limit =
         root_only ? std::min<size_t>(1, program.units.size()) : program.units.size();
     bool failed = false;
+    const auto transform_one = [&](Unit& unit, Function& f) {
+        if (!concrete_body(f)) {
+            return; // R9 s5: a generic body transforms per instance
+                    // (async_transform_instance)
+        }
+        if (unit.snapshot_hydrated) {
+            // G5.0: std.cxmod carries the transformed body and laid-out frame (and its
+            // layout); transforming again would re-lift the lifted awaits.
+            if (!program.nominal_layouts->contains(f.async_op->type.name.str())) {
+                measure_async_frame(program, *f.async_op, *unit.source);
+            }
+            return;
+        }
+        if (!recover(*unit.source, [&] { Transform(program, *unit.source, f).run(); })) {
+            failed = true;
+            return;
+        }
+        done.emplace_back(&unit, &f);
+    };
     for (size_t ui = 0; ui < limit; ++ui) {
         auto& unit = program.units[ui];
         AstArenaScope arena_scope(ensure_arena(unit->module).get());
         for (auto& f : unit->module.functions) {
-            if (!concrete_body(f)) {
-                continue; // R9 s5: a generic body transforms per instance
-                          // (async_transform_instance)
+            transform_one(*unit, f);
+        }
+        for (auto& fp : unit->module.synthesized_methods) {
+            if (fp) {
+                transform_one(*unit, *fp);
             }
-            if (unit->snapshot_hydrated) {
-                // G5.0: std.cxmod carries the transformed body and laid-out frame (and its
-                // layout); transforming again would re-lift the lifted awaits.
-                if (!program.nominal_layouts->contains(f.async_op->type.name.str())) {
-                    measure_async_frame(program, *f.async_op, *unit->source);
-                }
-                continue;
-            }
-            if (!recover(*unit->source, [&] { Transform(program, *unit->source, f).run(); })) {
-                failed = true;
-                continue;
-            }
-            done.emplace_back(unit.get(), &f);
         }
     }
     if (failed) {

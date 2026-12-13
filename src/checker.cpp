@@ -5817,18 +5817,27 @@ std::optional<FnConformance> closure_fn_conformance(const Program& program, cons
         }
         return FnConformance{argument};
     }
-    const auto found = program.structures->find(argument.name.str());
-    if (argument.form != Type::Named || found == program.structures->end() ||
-        !found->second->closure) {
-        return std::nullopt;
+    if (const auto found = program.structures->find(argument.name.str());
+        argument.form == Type::Named && found != program.structures->end() &&
+        found->second->closure) {
+        const Function& closure = *found->second->closure;
+        std::vector<Type> params;
+        for (size_t i = 1; i < closure.parameters.size(); ++i) {
+            params.push_back(closure.parameters[i].type);
+        }
+        Type returned = closure.result;
+        if (closure.async_function) {
+            if (closure.generics.empty() && closure.async_op) {
+                returned = closure.async_op->type;
+            } else if (!closure.generics.empty() && closure.async_op && found->second->instance_of) {
+                returned = make_instance(const_cast<Program&>(program), closure.async_op, nullptr,
+                                         found->second->instance_args);
+            }
+        }
+        return FnConformance{Type::function_pointer(std::move(params), std::move(returned), false),
+                             found->second->closure_mutable, found->second->closure_once, &closure};
     }
-    const Function& closure = *found->second->closure;
-    std::vector<Type> params;
-    for (size_t i = 1; i < closure.parameters.size(); ++i) {
-        params.push_back(closure.parameters[i].type);
-    }
-    return FnConformance{Type::function_pointer(std::move(params), closure.result, false),
-                         found->second->closure_mutable, found->second->closure_once, &closure};
+    return std::nullopt;
 }
 bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Type& sig,
                         const Type& argument, const GenericParam* own = nullptr) {
@@ -5846,11 +5855,32 @@ bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Typ
     const auto kind_meets = [&](bool mutable_closure, bool once_closure) {
         return p.fn_bound_once || (!once_closure && (p.fn_bound_mutable || !mutable_closure));
     };
+    const auto closure_lends_env = [&](const Function& lit) {
+        if (lit.parameters.empty() || lit.parameters[0].name != "$env" ||
+            !lit.parameters[0].type.contains_borrow()) {
+            return false;
+        }
+        if (lit.async_function && !lit.generator && !lit.closure_captures.empty()) {
+            return true;
+        }
+        if (lit.borrow_source == 0) {
+            return true;
+        }
+        return lit.borrow_sources_more &&
+               std::ranges::find(*lit.borrow_sources_more, size_t{0}) !=
+                   lit.borrow_sources_more->end();
+    };
     if (const auto conforms = closure_fn_conformance(program, argument)) {
+        if (!p.fn_bound_lending && conforms->literal && closure_lends_env(*conforms->literal)) {
+            return false;
+        }
         return kind_meets(conforms->mutable_body, conforms->once_body) &&
                same(*conforms->signature.params, *conforms->signature.element);
     }
     if (argument.interface_reference() && argument.element->fn_interface()) {
+        if (p.fn_bound_lending) {
+            return false;
+        }
         const auto& fn = *argument.element;
         // A shared FnMut view cannot be called directly. Moving the view into an
         // FnMut or FnOnce parameter cannot grant exclusive access to its captures.
@@ -5864,6 +5894,9 @@ bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Typ
         const GenericParam* resolved = own ? own : scope_type_parameter(program, argument);
         if (resolved && !resolved->fn_signature) {
             resolved = nullptr;
+        }
+        if (resolved && resolved->fn_bound_lending && !p.fn_bound_lending) {
+            return false;
         }
         return resolved && kind_meets(resolved->fn_bound_mutable, resolved->fn_bound_once) &&
                same(*resolved->fn_signature->params, *resolved->fn_signature->element);
@@ -6835,6 +6868,51 @@ void abi_supported(const Program& program, Source& source, Abi abi, const std::v
                     span);
     }
 }
+bool async_requirement_borrows(const Interface& interface, const Function& r) {
+    for (const auto& rp : r.parameters) {
+        if (rp.type.contains_borrow() ||
+            (rp.type.form == Type::Named && rp.type.name == "StringView")) {
+            return true;
+        }
+        if (rp.type.form == Type::Named && rp.type.name.starts_with("Self.")) {
+            const auto aname = rp.type.name.str().substr(5);
+            if (aname.ends_with(".Op") ||
+                std::ranges::any_of(interface.types,
+                                    [&](const auto& a) { return a.name == aname && a.ref; })) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+void append_async_op_projections(const Program& program, GenericParam& owner_param,
+                                 const Type& self_type, const Interface& interface, Span span,
+                                 const std::string& prefix) {
+    const auto* operation = program.lang_interface(LangItem::Operation);
+    Unit* op_unit = nullptr;
+    if (operation) {
+        for (const auto& u : program.units) {
+            if (u->module.name == operation->module_name) {
+                op_unit = u.get();
+                break;
+            }
+        }
+    }
+    for (const auto& req : interface.requirements) {
+        if (!req.async_function || req.generator) {
+            continue;
+        }
+        GenericParam q;
+        q.name = prefix + req.name + ".Op";
+        q.span = span;
+        q.type = projection_type(self_type, req.name + ".Op",
+                                 async_requirement_borrows(interface, req));
+        if (operation && op_unit) {
+            q.interfaces.emplace_back(op_unit, operation);
+        }
+        owner_param.projections.push_back(std::move(q));
+    }
+}
 Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span span,
                         const LocalNames* locals) {
     if (type.fn_pointer()) {
@@ -7149,6 +7227,16 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                             share_proj = share_proj || b->share_bound;
                             transfer_proj = transfer_proj || b->transfer_bound;
                             reload_safe_proj = reload_safe_proj || b->reload_safe_bound;
+                        }
+                    }
+                }
+                if (!declared && name.ends_with(".Op")) {
+                    const auto method = std::string_view(name).substr(0, name.size() - 3);
+                    for (const auto& r : interface->requirements) {
+                        if (r.name == method && r.async_function && !r.generator) {
+                            declared = true;
+                            borrows = borrows || async_requirement_borrows(*interface, r);
+                            break;
                         }
                     }
                 }
@@ -7757,6 +7845,87 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
         return projection;
     }
     if (argument.form == Type::Parameter) {
+        if (parts->second == "Output") {
+            if (const auto arg_parts = projection_parts(argument);
+                arg_parts && arg_parts->second.ends_with(".Op")) {
+                const auto method = arg_parts->second.substr(0, arg_parts->second.size() - 3);
+                Type resolved;
+                bool found_op = false;
+                each_named_parameter(
+                    active_type_parameters(program), arg_parts->first,
+                    [&](const GenericParam& base) {
+                        for (size_t j = 0; j < base.interfaces.size() && !found_op; ++j) {
+                            const auto& [owner, interface] = base.interfaces[j];
+                            const std::vector<Type>* written =
+                                j < base.interface_args.size() ? &base.interface_args[j] : nullptr;
+                            for (const auto& r : interface->requirements) {
+                                if (r.name != method || !r.async_function || r.generator) {
+                                    continue;
+                                }
+                                auto map_assoc = [&](const auto& self, const Type& t) -> Type {
+                                    if (t.form == Type::Named) {
+                                        if (t.name == "Self") {
+                                            return base.type;
+                                        }
+                                        if (t.name.starts_with("Self.")) {
+                                            const auto sub = t.name.str().substr(5);
+                                            const auto q = std::ranges::find_if(
+                                                base.projections, [&](const GenericParam& qp) {
+                                                    return qp.name == base.name + "." + sub;
+                                                });
+                                            if (q != base.projections.end()) {
+                                                return q->type;
+                                            }
+                                            const bool is_ref = std::ranges::any_of(
+                                                interface->types, [&](const auto& a) {
+                                                    return a.name == sub && a.ref;
+                                                });
+                                            const bool is_cp = std::ranges::any_of(
+                                                interface->types, [&](const auto& a) {
+                                                    return a.name == sub && associated_copies(a);
+                                                });
+                                            return projection_type(base.type, sub, is_ref, is_cp);
+                                        }
+                                        for (size_t gi = 0; gi < interface->generics.size(); ++gi) {
+                                            if (t.name == interface->generics[gi].name) {
+                                                if (written && gi < written->size()) {
+                                                    return (*written)[gi];
+                                                }
+                                                if (interface->generics[gi].default_type) {
+                                                    return self(self,
+                                                                *interface->generics[gi].default_type);
+                                                }
+                                            }
+                                        }
+                                        return owner ? resolve_type(const_cast<Program&>(program),
+                                                                    *owner, t, base.span)
+                                                     : t;
+                                    }
+                                    if (!t.element || t.signature_leaf()) {
+                                        return t;
+                                    }
+                                    auto elem = self(self, *t.element);
+                                    if (t.form == Type::Result) {
+                                        return Type::result(std::move(elem),
+                                                            self(self, *t.error));
+                                    }
+                                    if (t.form == Type::Array) {
+                                        return Type::array(std::move(elem), t.length,
+                                                           t.length_text);
+                                    }
+                                    return Type::compose(t.form, std::move(elem));
+                                };
+                                resolved = map_assoc(map_assoc, r.result);
+                                found_op = true;
+                                break;
+                            }
+                        }
+                    });
+                if (found_op) {
+                    return resolved;
+                }
+            }
+        }
         const Caps pc = projection.caps();
         return projection_type(argument, parts->second, projection.borrow_parameter(),
                                projection.copyable(), pc.plain, pc.share, pc.transfer,
@@ -9360,9 +9529,16 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                 for (const auto& t : *p.fn_bound->params) {
                     params.push_back(resolve_type(program, unit, t, p.span));
                 }
-                p.fn_signature = Type::function_pointer(
-                    std::move(params), resolve_type(program, unit, *p.fn_bound->element, p.span),
-                    false);
+                const Type fn_res = resolve_type(program, unit, *p.fn_bound->element, p.span);
+                if (p.fn_bound_lending && !fn_res.contains_borrow()) {
+                    diagnostic_rules::fail(source, diagnostic_rules::borrow_source_without_borrow,
+                                           p.span, "'from' requires a borrowed result",
+                                           "declare-source",
+                                           "Remove `from self` when the callable result owns its "
+                                           "data.",
+                                           "self");
+                }
+                p.fn_signature = Type::function_pointer(std::move(params), fn_res, false);
                 p.fn_bound_mutable = path == "FnMut";
                 p.fn_bound_once = path == "FnOnce";
                 continue;
@@ -9531,6 +9707,8 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                     q.reload_safe_bound = bound->reload_safe_bound;
                     p.projections.push_back(std::move(q));
                 }
+                append_async_op_projections(program, p, p.type, *interface, p.span,
+                                            p.name + ".");
             }
         }
         sync_parameter_traits(p);
@@ -13137,6 +13315,15 @@ class Checker {
             if (name == "Output" && output_is_self(program, bound)) {
                 return self; // D740: an operator bound's Output is T
             }
+            if (name.ends_with(".Op") && bound) {
+                const auto method = std::string_view(name).substr(0, name.size() - 3);
+                for (const auto& r : bound->requirements) {
+                    if (r.name == method && r.async_function && !r.generator) {
+                        return projection_type(self, name,
+                                               async_requirement_borrows(*bound, r));
+                    }
+                }
+            }
             const bool borrows = bound && std::ranges::any_of(bound->types, [&](const auto& a) {
                                      return a.name == name && a.ref;
                                  });
@@ -13203,7 +13390,7 @@ class Checker {
         return parts && parts->first == param && result.borrow_parameter();
     }
     static void requirement_borrow_sources(Function& f, const Function& requirement) {
-        if (!f.result.contains_borrow()) {
+        if (!f.result.contains_borrow() && !requirement.async_function) {
             return;
         }
         const auto index_of = [&](const std::string& name) -> std::optional<size_t> {
@@ -13230,9 +13417,11 @@ class Checker {
         if (f.borrow_source) {
             return;
         }
-        // L-OWN.7: without `from`, methods default to `self`, and non-receiver requirements
-        // default to the union of all borrowed parameters.
-        if (f.receiver && !f.parameters.empty() && f.parameters[0].type.contains_borrow()) {
+        // L-OWN.7: without `from`, methods default to `self` (except async requirements, whose
+        // operation frame holds every borrowed input), and non-receiver requirements default to
+        // the union of all borrowed parameters.
+        if (!requirement.async_function && f.receiver && !f.parameters.empty() &&
+            f.parameters[0].type.contains_borrow()) {
             f.borrow_source = 0;
             return;
         }
@@ -13394,7 +13583,13 @@ class Checker {
                 copy.type = defaults(p.type);
                 f->parameters.push_back(std::move(copy));
             }
-            f->result = bound_signature_type(requirement->result, param->type, *owner, span, bound);
+            if (requirement->async_function && !requirement->generator) {
+                const bool op_borrows = bound && async_requirement_borrows(*bound, *requirement);
+                f->result = projection_type(param->type, requirement->name + ".Op", op_borrows);
+            } else {
+                f->result =
+                    bound_signature_type(requirement->result, param->type, *owner, span, bound);
+            }
         }
         // c7 slice 4: a returned borrow (`index(self: &Self, ..): &Self.Output`) comes from
         // the requirement's `from` or its borrowed receiver, like a module fn's (E0204 rule).
@@ -13402,8 +13597,8 @@ class Checker {
         // DF.3b slice 8 (D770): a `Self.X` (X `ref`) result of a `&Self` / `&mut Self` receiver
         // lies in the loans the receiver's referent holds: D761 makes every impl `from
         // self.field` (never the receiver borrow), so two live items need no receiver loan.
-        if (f->borrow_source == 0 && f->receiver && !f->borrow_sources_more &&
-            f->parameters[0].type.reference() &&
+        if (!requirement->async_function && f->borrow_source == 0 && f->receiver &&
+            !f->borrow_sources_more && f->parameters[0].type.reference() &&
             f->parameters[0].type.element->form == Type::Parameter &&
             carried_projection(f->result, f->parameters[0].type.element->name.str())) {
             f->borrow_carried = true;
@@ -13417,6 +13612,12 @@ class Checker {
     // interface reference, or "" when it is. Callable = a `self: &Self` / `&mut Self`
     // receiver, no generics of its own, no other `Self` in the signature.
     static std::string dyn_refusal(const Function& r) {
+        if (r.async_function) {
+            return r.generator
+                       ? "is `async gen` (returns a stream whose type varies per implementor)"
+                       : "is `async fn` (returns an unboxed operation type per implementor; "
+                         "use a generic bound or `std::task::erased::ErasedOp`)";
+        }
         if (r.parameters.empty() || r.parameters[0].name != "self") {
             return "has no `self` receiver (call it on a type: `T.Iface." + r.name + "(..)`)";
         }
@@ -14534,6 +14735,11 @@ class Checker {
                     message += " with signature ";
                     message += kind;
                     message += display_type(callback->signature).substr(2);
+                    if (callback->literal->borrow_from == "self" ||
+                        (callback->literal->async_function && !callback->literal->generator &&
+                         !callback->literal->closure_captures.empty())) {
+                        message += " from self";
+                    }
                 }
                 message += " does not implement ";
                 message += bound_name;
@@ -14603,7 +14809,8 @@ class Checker {
                     unmet(std::string(p.fn_bound_once      ? "FnOnce"
                                       : p.fn_bound_mutable ? "FnMut"
                                                            : "Fn") +
-                              display_type(required).substr(2),
+                              display_type(required).substr(2) +
+                              (p.fn_bound_lending ? " from self" : ""),
                           "E0414", {}, callback ? &*callback : nullptr);
                 }
             }
@@ -15643,7 +15850,21 @@ class Checker {
             }
             s.fail(std::move(diagnostic));
         }
-        const Type returned = bound ? substitute(f, f.result, *bound) : f.result;
+        Type returned = f.result;
+        if (bound) {
+            if (f.async_function) {
+                std::vector<Type> iargs;
+                iargs.reserve(bound->size());
+                for (const auto& b : *bound) {
+                    iargs.push_back(b.value_or(Type{}));
+                }
+                returned = async_operation_instance(f, iargs, span);
+            } else {
+                returned = substitute(f, f.result, *bound);
+            }
+        } else if (f.async_function) {
+            returned = async_operation(f);
+        }
         if (returned.contains_borrow() || f.borrow_source) {
             s.fail("E0901", "a function pointer returning a borrow is not implemented", span);
         }
@@ -15660,7 +15881,7 @@ class Checker {
     // A Fn-family bound erases the closure's 'from' clause. The generic body must
     // hold every possible input until the result dies. Slot zero is the callee,
     // including when an instance will call through a borrowed closure.
-    void check_closure_bound_call(E& e, const Type& sig) {
+    void check_closure_bound_call(E& e, const Type& sig, bool lending = false) {
         for (size_t i = 0; i < sig.params->size(); ++i) {
             expression(e->args[i + 1], (*sig.params)[i]);
         }
@@ -15681,6 +15902,10 @@ class Checker {
             });
         bool exclusive = false;
         std::vector<size_t> more;
+        if (lending && !e->args.empty() && e->args[0]->type.contains_borrow()) {
+            exclusive = e->args[0]->type.contains_mutable_borrow();
+            e->borrow_source = 0;
+        }
         for (size_t i = 0; i < sig.params->size(); ++i) {
             if ((*sig.params)[i].contains_borrow()) {
                 exclusive = exclusive || (*sig.params)[i].contains_mutable_borrow();
@@ -15744,22 +15969,24 @@ class Checker {
         // R4-5 slice 3b (finding 4): `r(x)` on `r: &mut C` / `&C` of a closure type C (an
         // `arena.create(fn ..)` result) calls `(*r)(x)`: the closure-value call below.
         const auto closure_referent = [&](const Type& held) {
-            if (!held.reference() || !held.element || held.element->form != Type::Named ||
-                held.element->fn_pointer()) {
+            if ((!held.reference() && held.form != Type::Owner) || !held.element ||
+                held.element->form != Type::Named || held.element->fn_pointer()) {
                 return false;
             }
             const auto found = program.structures->find(held.element->name.str());
             return found != program.structures->end() && found->second->closure;
         };
         if (const Type& held = e->args[0]->type;
-            held.reference() && held.element &&
+            (held.reference() || held.form == Type::Owner) && held.element &&
             (held.element->owned_closure() || closure_referent(held))) {
             auto dereference = make_expr();
             dereference->kind = Expr::Dereference;
             dereference->span = e->args[0]->span;
             dereference->type = *held.element;
             dereference->is_place = true;
-            dereference->mutable_place = held.form == Type::MutableReference;
+            dereference->mutable_place =
+                held.form == Type::MutableReference ||
+                (held.form == Type::Owner && e->args[0]->mutable_place);
             dereference->args.push_back(std::move(e->args[0]));
             e->args[0] = std::move(dereference);
         }
@@ -15825,7 +16052,7 @@ class Checker {
                 e->args[0] = std::move(borrow);
                 expression(e->args[0]);
             }
-            check_closure_bound_call(e, sig);
+            check_closure_bound_call(e, sig, bound->fn_bound_lending);
             return true;
         }
         // R4d d3: calling a closure value calls its fn with `&v` (Fn) / `&mut v` (FnMut).
@@ -15900,7 +16127,7 @@ class Checker {
                            std::to_string(e->args.size() - 1),
                        e->span);
             }
-            check_closure_bound_call(e, sig);
+            check_closure_bound_call(e, sig, bound->fn_bound_lending);
             return true;
         }
         // R4d d4 slice 3 (D753): `f(a)` on `f: own Fn(..)` / `own FnMut(..)` calls through a
@@ -16794,12 +17021,16 @@ class Checker {
                 {{"contract", diagnostic_rules::signature(f),
                   "this closure would return a reference carrying other loans"}});
         }
-        // Only a user parameter can carry the returned loan, never the inserted `$env`.
+        // Only a user parameter (or `self` -> inserted `$env` under `from self`) can supply a
+        // closure's returned loan.
+        const auto match_name = [&](const std::string& name, size_t i) {
+            return name == "self" ? f.parameters[i].name == "$env"
+                                  : (f.parameters[i].name != "$env" && f.parameters[i].name == name);
+        };
         if (!f.borrow_source) {
             if (!f.borrow_from.empty()) {
                 for (size_t i = 0; i < f.parameters.size(); ++i) {
-                    if (f.parameters[i].name != "$env" &&
-                        f.parameters[i].name == f.borrow_from) {
+                    if (match_name(f.borrow_from, i)) {
                         f.borrow_source = i;
                         break;
                     }
@@ -16818,7 +17049,7 @@ class Checker {
                     for (const auto& name : f.borrow_from_more) {
                         std::optional<size_t> index;
                         for (size_t i = 0; i < f.parameters.size(); ++i) {
-                            if (f.parameters[i].name != "$env" && f.parameters[i].name == name) {
+                            if (match_name(name, i)) {
                                 index = i;
                                 break;
                             }
@@ -17287,6 +17518,31 @@ class Checker {
             }
         } else {
             closure.parameters[0].type = param_type;
+        }
+        if (closure.async_function && !closure.result.contains_borrow() &&
+            closure.borrow_from.empty()) {
+            auto more = std::make_shared<std::vector<size_t>>();
+            closure.borrow_source.reset();
+            for (size_t i = 0; i < closure.parameters.size(); ++i) {
+                if (!closure.parameters[i].type.contains_borrow()) {
+                    continue;
+                }
+                if (!closure.borrow_source) {
+                    closure.borrow_source = i;
+                } else {
+                    more->push_back(i);
+                }
+            }
+            closure.borrow_sources_more = more->empty() ? nullptr : std::move(more);
+        }
+        if (closure.result.contains_borrow() && !closure.borrow_source &&
+            !closure.infer_closure_result) {
+            validate_closure_borrow_result(closure, closure.result);
+        }
+        if (closure.async_function && !closure.async_op &&
+            !(closure.infer_closure_result ||
+              (closure.result.form == Type::Named && closure.result.name.empty()))) {
+            async_signature(closure);
         }
         infer_closure(closure, inferred_out, filled_params);
         e->kind = Expr::Initializer;
@@ -21432,12 +21688,8 @@ class Checker {
     // transform handles it; its body checks like a sync body with `result` = the declared one.
     void async_signature(const Function& f) {
         const std::string form = f.generator ? "`gen fn`" : "`async fn`";
-        if (f.name == "main") {
-            s.fail("E0901",
-                   f.generator ? std::string("`main` cannot be a `gen fn`")
-                               : std::string("an async entry point is a later extension (spec "
-                                             "2); write `fn main()` that runs `block_on(run())`"),
-                   f.span);
+        if (f.name == "main" && f.generator) {
+            s.fail("E0901", "`main` cannot be a `gen fn`", f.span);
         }
         if (!f.generics.empty() && f.generator) {
             s.fail("E0901", "a generic " + form + " is not implemented yet", f.span);
@@ -21471,6 +21723,11 @@ class Checker {
         const std::string suffix = f.generator ? "$gen" : "$op";
         const std::string name = home + "." + f.name + suffix;
         if (auto found = program.structures->find(name); found != program.structures->end()) {
+            if (f.generics.empty() && program.nominal_layouts &&
+                !program.nominal_layouts->contains(name)) {
+                measure_async_frame(program, *found->second, s);
+                settle_fields(*found->second);
+            }
             return found->second->type;
         }
         if (active_body_ctx && active_body_ctx->speculative) {
@@ -21522,7 +21779,7 @@ class Checker {
         // A generic field such as T* validates its pointee before the async
         // transform. Give a non-generic operation the same provisional layout
         // as an operation instance. The transform remeasures the actual frame.
-        if (f.generics.empty()) {
+        if (f.generics.empty() && program.nominal_layouts) {
             measure_async_frame(program, op, s);
             settle_fields(op);
         } else {
@@ -21735,6 +21992,19 @@ class Checker {
                                expr_span);
                     }
                 }
+                GenericParam bound;
+                bound.name = "O";
+                bound.interfaces.push_back({&unit, operation});
+                Type parameter{"O"};
+                parameter.form = Type::Parameter;
+                out_type = project_associated(program, bound, op,
+                                              projection_type(parameter, "Output", false));
+                return;
+            }
+        }
+        if (op.form == Type::Parameter) {
+            if (const auto* operation = program.lang_interface(LangItem::Operation);
+                operation && satisfies_interface(program, op, operation)) {
                 GenericParam bound;
                 bound.name = "O";
                 bound.interfaces.push_back({&unit, operation});
@@ -24066,6 +24336,14 @@ class Checker {
                     infer_closure(*named,
                                   ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{},
                                   filled_params);
+                    if (named->async_function && !(expected && expected->fn_pointer()) &&
+                        async_operation(*named).contains_borrow()) {
+                        closure_value(e, *named, expected, callback_result);
+                        return;
+                    }
+                    if (named->result.contains_borrow() && !named->borrow_source) {
+                        validate_closure_borrow_result(*named, named->result);
+                    }
                 } else {
                     infer_closure(*named, expected && expected->fn_pointer()
                                               ? ExpectedType(expected->element.get())
@@ -29807,7 +30085,9 @@ class Checker {
                         canonical_current_fn(f).default_body_template
                             ? default_interface_self_params(unit, canonical_current_fn(f))
                             : std::unordered_set<std::string>{});
-        if (f.async_function) {
+        if (f.async_function && !f.async_op &&
+            !(f.closure && (f.infer_closure_result ||
+                            (f.result.form == Type::Named && f.result.name.empty())))) {
             async_signature(f);
         }
         // An unsafe fn body is not an unsafe block (D556); the caller's depth comes back after.
@@ -29817,6 +30097,12 @@ class Checker {
         }
         const auto first_edge = generic_call_edges.size();
         bool returns = statement(*f.body, false);
+        if (f.async_function && f.closure && !f.async_op) {
+            if (f.result.form == Type::Named && f.result.name.empty()) {
+                f.result = canonical_type("void");
+            }
+            async_signature(f);
+        }
         current_function = nullptr;
         if (!f.generics.empty() && !program.navigating && !active_body_ctx) {
             value_requirements.record(program, unit, f,
@@ -33099,6 +33385,8 @@ class Phases {
                     tmpl->span = r.span;
                     tmpl->public_symbol = interface.public_symbol;
                     tmpl->unsafe_function = r.unsafe_function;
+                    tmpl->async_function = r.async_function;
+                    tmpl->generator = r.generator;
                     tmpl->receiver = !r.parameters.empty() && r.parameters[0].name == "self";
                     tmpl->default_body_template = true;
                     tmpl->target_conditions = interface.target_conditions;
@@ -33137,6 +33425,8 @@ class Phases {
                         q.reload_safe_bound = bound->reload_safe_bound;
                         self_p.projections.push_back(std::move(q));
                     }
+                    append_async_op_projections(program, self_p, self_p.type, interface,
+                                                interface.span, "Self.");
                     tmpl->generics.push_back(std::move(self_p));
                     for (const auto& g : interface.generics) {
                         GenericParam gp = g;
@@ -33631,10 +33921,14 @@ class Phases {
                         }
                         return;
                     }
-                    if (f.closure && std::ranges::any_of(f.parameters, [](const Parameter& p) {
-                            return p.type.form == Type::Named && p.type.name.empty();
-                        })) {
-                        return; // Omitted params are filled first; borrow source checks follow in infer_closure.
+                    if (f.closure &&
+                        (f.borrow_from == "self" ||
+                         std::ranges::find(f.borrow_from_more, "self") !=
+                             f.borrow_from_more.end() ||
+                         std::ranges::any_of(f.parameters, [](const Parameter& p) {
+                             return p.type.form == Type::Named && p.type.name.empty();
+                         }))) {
+                        return; // `$env` / omitted params are resolved in closure_value / infer_closure.
                     }
                     if (f.borrow_from.empty() &&
                         ((program.builtin_family(f) == BuiltinFamily::Meta &&
@@ -33896,6 +34190,9 @@ class Phases {
             for (auto& fp : unit->module.synthesized_methods) {
                 if (fp->default_body_template) {
                     resolve_fn_signature(*fp);
+                    if (fp->async_function && checkers[index]) {
+                        checkers[index]->replay_async_operation(*fp);
+                    }
                 }
             }
             for (auto& global : unit->module.globals) {
@@ -34199,9 +34496,16 @@ class Phases {
                     for (const auto& t : *p.fn_bound->params) {
                         params.push_back(resolve_type(program, unit, t, p.span));
                     }
-                    p.fn_signature = Type::function_pointer(
-                        std::move(params),
-                        resolve_type(program, unit, *p.fn_bound->element, p.span), false);
+                    const Type fn_res = resolve_type(program, unit, *p.fn_bound->element, p.span);
+                    if (p.fn_bound_lending && !fn_res.contains_borrow()) {
+                        diagnostic_rules::fail(source, diagnostic_rules::borrow_source_without_borrow,
+                                               p.span, "'from' requires a borrowed result",
+                                               "declare-source",
+                                               "Remove `from self` when the callable result owns its "
+                                               "data.",
+                                               "self");
+                    }
+                    p.fn_signature = Type::function_pointer(std::move(params), fn_res, false);
                     p.fn_bound_mutable = path == "FnMut";
                     p.fn_bound_once = path == "FnOnce";
                     continue;
@@ -34388,6 +34692,8 @@ class Phases {
                         q.reload_safe_bound = bound->reload_safe_bound;
                         p.projections.push_back(std::move(q));
                     }
+                    append_async_op_projections(program, p, p.type, *interface, p.span,
+                                                p.name + ".");
                 }
             }
             // R8.1 (D861): `F: FnOnce(): R + Transfer` may outlive the caller's frame (another
@@ -34512,6 +34818,14 @@ class Phases {
             for (const auto& a : interface.types) {
                 if (a.name == name) {
                     return;
+                }
+            }
+            if (name.ends_with(".Op")) {
+                const auto method = std::string_view(name).substr(0, name.size() - 3);
+                for (const auto& req : interface.requirements) {
+                    if (req.name == method && req.async_function && !req.generator) {
+                        return;
+                    }
                 }
             }
             unit.source->fail("E0102", "interface has no associated type '" + name + "'", span);
@@ -35128,6 +35442,7 @@ class Phases {
                     f.generics.size() - std::min(f.owner_generics, f.generics.size()) ==
                         r.generics.size() &&
                     r.unsafe_function == f.unsafe_function &&
+                    r.async_function == f.async_function && r.generator == f.generator &&
                     requirement_matches(r.result, f.result, c, r.span);
         for (size_t i = 0; same && i < f.parameters.size(); ++i) {
             same = requirement_matches(r.parameters[i].type, f.parameters[i].type, c,
@@ -36122,6 +36437,31 @@ class Phases {
             });
         }
     }
+    Checker* checker_for_unit(const Unit& unit) {
+        for (size_t i = 0; i < program.units.size() && i < checkers.size(); ++i) {
+            if (program.units[i].get() == &unit) {
+                return checkers[i].get();
+            }
+        }
+        return nullptr;
+    }
+    void record_async_op_associated_type(Unit& unit, const Function& fn, const std::string& method,
+                                         std::map<std::string, Type>& types) {
+        Checker* ch = checker_for_unit(unit);
+        if (!ch) {
+            return;
+        }
+        Type op_type = ch->replay_async_operation(fn);
+        if (!fn.generics.empty() && fn.async_op) {
+            std::vector<Type> identity;
+            identity.reserve(fn.generics.size());
+            for (const auto& g : fn.generics) {
+                identity.push_back(g.type);
+            }
+            op_type = make_instance(program, fn.async_op, nullptr, identity, &unit, fn.span);
+        }
+        types[method + ".Op"] = std::move(op_type);
+    }
     void check_statements(Unit& unit) {
         auto& module = unit.module;
         auto& source = *unit.source;
@@ -36341,6 +36681,9 @@ class Phases {
                     // (a qualified member has no `T.m` link name).
                     program.conformance_methods[{interface, key, arguments_text, method}] = {
                         &f, &module};
+                    if (r->async_function && !r->generator) {
+                        record_async_op_associated_type(unit, f, r->name, c.types);
+                    }
                 }
                 for (const auto& r : interface->requirements) {
                     if (!implemented.contains(r.name)) {
@@ -36356,6 +36699,9 @@ class Phases {
                                 lists.back(), c.types, index);
                             program.conformance_methods[{interface, key, arguments_text, r.name}] =
                                 {fn, &module};
+                            if (r.async_function && !r.generator) {
+                                record_async_op_associated_type(unit, *fn, r.name, c.types);
+                            }
                             if (auto st_it = program.structures->find(key);
                                 st_it != program.structures->end()) {
                                 if (!st_it->second->interface_methods) {
@@ -36371,6 +36717,12 @@ class Phases {
                             MissingRequirement::Kind::Method, r.name,
                             what + " is missing method '" + r.name + "'", impl.span));
                     }
+                }
+                program.associated_types[{interface, target_key}] = c.types;
+                if (!interface->generics.empty()) {
+                    const std::string with_args =
+                        std::string(target_key).append(1, '|').append(arguments_text);
+                    program.associated_types[{interface, with_args}] = c.types;
                 }
             });
         }
@@ -36521,6 +36873,8 @@ class Phases {
         made->span = conformance_span;
         made->public_symbol = exposed;
         made->unsafe_function = r.unsafe_function;
+        made->async_function = r.async_function;
+        made->generator = r.generator;
         made->receiver = !r.parameters.empty() && r.parameters[0].name == "self";
         made->method_type = target;
         made->conformance_statement = conformance_statement;
@@ -36569,7 +36923,10 @@ class Phases {
         call->kind = Expr::Call;
         call->span = conformance_span;
         call->text = tmpl->name;
-        call->type = made->result;
+        call->type = r.async_function && tmpl->async_op
+                         ? make_instance(program, tmpl->async_op, nullptr, ic_args, &unit,
+                                         conformance_span)
+                         : made->result;
         auto ic = std::make_shared<InstanceCall>();
         ic->generic = tmpl;
         ic->args = ic_args;
@@ -36597,10 +36954,29 @@ class Phases {
                 call->args.push_back(std::move(arg));
             }
         }
+        E body_expr = std::move(call);
+        if (r.async_function && !r.generator) {
+            auto awaited = make_expr();
+            awaited->kind = Expr::Await;
+            awaited->span = conformance_span;
+            awaited->type = made->result;
+            if (tmpl->async_poll) {
+                auto poll_ic = std::make_shared<InstanceCall>();
+                poll_ic->generic = tmpl->async_poll;
+                poll_ic->args = std::move(ic_args);
+                if (!type_mentions_parameter(target)) {
+                    awaited->link_name =
+                        instance_link_name(tmpl->async_poll->link_name, poll_ic->args);
+                }
+                awaited->instance_call = std::move(poll_ic);
+            }
+            awaited->args.push_back(std::move(body_expr));
+            body_expr = std::move(awaited);
+        }
         auto stmt = make_stmt();
         stmt->kind = made->result.name == "void" ? Stmt::Expression : Stmt::Return;
         stmt->span = conformance_span;
-        stmt->expr = std::move(call);
+        stmt->expr = std::move(body_expr);
         auto blk = make_stmt();
         blk->kind = Stmt::Block;
         blk->span = conformance_span;
@@ -36975,6 +37351,9 @@ class Phases {
                         }
                         program.conformance_methods[{&interface, entry.key, entry.arguments,
                                                      r.name}] = {f, &module};
+                        if (r.async_function && !r.generator) {
+                            record_async_op_associated_type(unit, *f, r.name, entry.c.types);
+                        }
                         continue;
                     }
                     if (!f) {
@@ -37033,6 +37412,14 @@ class Phases {
                     }
                     program.conformance_methods[{&interface, entry.key, entry.arguments, r.name}] =
                         {f, &module};
+                    if (r.async_function && !r.generator) {
+                        record_async_op_associated_type(unit, *f, r.name, entry.c.types);
+                    }
+                }
+                program.associated_types[{&interface, entry.key}] = entry.c.types;
+                if (!interface.generics.empty()) {
+                    const std::string with_args = entry.key + '|' + entry.arguments;
+                    program.associated_types[{&interface, with_args}] = entry.c.types;
                 }
             });
         }
@@ -39279,7 +39666,10 @@ class Phases {
                         }
                         if (use.synthesized->body && !use.synthesized->body->statements.empty() &&
                             use.synthesized->body->statements[0]->expr) {
-                            Expr& call = *use.synthesized->body->statements[0]->expr;
+                            auto& top = use.synthesized->body->statements[0]->expr;
+                            Expr& call =
+                                top->kind == Expr::Await && !top->args.empty() ? *top->args[0]
+                                                                               : *top;
                             call.text = spec_slot->name;
                             if (call.instance_call) {
                                 auto next_ic = std::make_shared<InstanceCall>(*call.instance_call);
@@ -39290,13 +39680,25 @@ class Phases {
                                 }
                                 call.instance_call = std::move(next_ic);
                             }
+                            if (top->kind == Expr::Await && spec_slot->async_poll &&
+                                top->instance_call) {
+                                auto poll_ic = std::make_shared<InstanceCall>(*top->instance_call);
+                                poll_ic->generic = spec_slot->async_poll;
+                                if (!type_mentions_parameter(use.target)) {
+                                    top->link_name = instance_link_name(
+                                        spec_slot->async_poll->link_name, poll_ic->args);
+                                }
+                                top->instance_call = std::move(poll_ic);
+                            }
                         }
                     }
                 }
                 if (!use.synthesized->generics.empty() && use.synthesized->body &&
                     !use.synthesized->body->statements.empty() &&
                     use.synthesized->body->statements[0]->expr) {
-                    Expr& call = *use.synthesized->body->statements[0]->expr;
+                    const auto& top = use.synthesized->body->statements[0]->expr;
+                    Expr& call =
+                        top->kind == Expr::Await && !top->args.empty() ? *top->args[0] : *top;
                     if (call.instance_call && call.instance_call->generic) {
                         Checker::GenericCallEdge edge{
                             use.synthesized, call.instance_call->generic, call.instance_call->args};
@@ -41678,6 +42080,9 @@ void append_generic_names(std::string& out, const std::vector<GenericParam>& gen
             }
             if (g.fn_bound_once) {
                 out += "once";
+            }
+            if (g.fn_bound_lending) {
+                out += "+lending";
             }
             out.push_back('=');
             out += g.fn_bound->name.str();

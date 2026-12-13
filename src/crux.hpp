@@ -1607,6 +1607,9 @@ struct GenericParam {
     bool fn_bound_mutable = false;
     // R4d d4 slice 2 (D752): `F: FnOnce(A): R`: `f(a)` passes `move f` (one call).
     bool fn_bound_once = false;
+    // L10.10 (LD-037): `F: Fn(A): R from self` / `FnMut(A): R from self`: returned borrow or
+    // operation borrows the callable (`args[0]`).
+    bool fn_bound_lending = false;
     // Inferred by ownership checking for a generic function. The body can
     // abandon a value of this parameter without handling its results.
     bool requires_result_free = false;

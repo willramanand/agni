@@ -463,6 +463,9 @@ Reachability compute_reachability(const Program& program, Partition& partition,
         }
         for (const auto& fp : program.units[u]->module.synthesized_methods) {
             fn_unit.emplace(fp.get(), u);
+            if (fp->async_poll) {
+                fn_unit.emplace(fp->async_poll, u);
+            }
         }
         for (const auto& g : program.units[u]->module.globals) {
             if (g.c_extern) {

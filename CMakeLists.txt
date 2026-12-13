@@ -1434,6 +1434,9 @@ if(BUILD_TESTING)
   set_tests_properties(l10-8-tls-close-notify PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-10-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_10_parser.py")
   set_tests_properties(l10-10-parser PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-10-async-ergonomics COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_10_async_ergonomics.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l10-10-async-ergonomics PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l4-4-split-surface COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_4_split_surface.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l4-4-split-surface PROPERTIES LABELS fast TIMEOUT 300)
