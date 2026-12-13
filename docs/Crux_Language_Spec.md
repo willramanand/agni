@@ -16,13 +16,56 @@ The words MUST, MUST NOT, SHOULD, and MAY express requirements on a conforming i
 2. Raw-pointer dereferencing, unchecked memory operations, and foreign contracts belong behind explicit unsafe boundaries.
 3. Safety does not promise freedom from deadlocks, logical errors, starvation, resource leaks, process failure, or resource exhaustion.
 4. Development and release builds MUST preserve language semantics and required safety checks. A check may disappear only when its failure is proved impossible.
-5. Ordinary code SHOULD require mostly local compiler analysis. Public signatures state their types and error behavior.
+5. Ordinary code SHOULD require mostly local compiler analysis; see the [Complexity and Inference Principle](#complexity-and-inference-principle). Public signatures state their types and error behavior.
 6. No arbitrary syntax macros, textual preprocessor, implicit numeric narrowing, user-defined implicit conversions, class inheritance, or mandatory garbage collector.
 7. Ordinary values MUST NOT acquire automatic reference counting. Shared ownership is explicit.
 8. Platform support includes compiler hosts, runtime/library support, linking, and executable tests, not merely object-code generation.
 9. A readable implementation with an explicit limitation is preferable to a complex feature presented as complete.
 10. The native-runtime and compilation-performance requirements above are acceptance requirements. Neither permits hidden costs, unproved optimizer attributes, removed safety checks, altered arithmetic, or a substantially slower implementation accepted without investigation.
 11. Feature filter (user 2026-11-21). Crux is a low-level language: simple, safe, modern. A new language feature MUST pass every test, else it is redesigned or becomes a library: (a) no hidden allocation - allocation and allocator choice are visible at the call; (b) works freestanding - no required runtime, scheduler, GC or OS; optional runtime pieces are libraries a program opts into; (c) lowers to code a C programmer could write by hand; (d) cost is visible at the use site; (e) what you see runs - no evaluation silently skipped or reordered; laziness only where the construct's name says so; (f) one obvious way; (g) worth its parser / checker / tooling complexity. High-level capability is welcome when it passes: async (section 12) = compiler-generated state machines with library executors, nothing linked by synchronous or freestanding programs; reflection (section 13) = compile-time queries, no runtime metadata unless a program asks for it.
+
+### Complexity and Inference Principle
+
+A Clynx program states ownership, external contracts, and actions with observable
+runtime costs—including heap allocation, synchronization, suspension, and
+failure—explicitly at declarations and call sites. The compiler MAY infer facts
+that follow predictably and safely from local code or declared contracts,
+provided inference introduces no hidden runtime work and weakens no safety
+diagnostics. An inferred fact read by any consumer outside the defining body
+MUST be published in the defining item's interface fingerprint (or package-internal
+summary for package-scoped facts); inference MUST NOT inspect another unit's body.
+
+Language rules prefer a general structural mechanism, capability rule, or library
+operation over a new special case, and assign each concept one canonical
+spelling. Sealed annotations under reserved compiler namespaces carry compiler
+contracts; user-defined annotations carry explicit policy and metadata hints.
+
+*Note on ownership visibility:* Return position supplies the visible transfer
+context for implicit legal return moves (Section 5). For a legal transfer in
+return position, `return value;` is the canonical spelling and `return move value;`
+remains valid; ordinary calls and assignments continue to require explicit
+`move`.
+
+### Feature-evaluation criteria (F1–F8)
+
+Every language or compiler simplification proposal MUST compare four alternatives—keeping
+the current rule, composing existing rules, a library solution, and the proposed
+compiler change—and record impacts on allocation, copying, reference counting,
+synchronization, dispatch, runtime dependencies, generic instantiation, incremental
+invalidation, diagnostics, freestanding execution, and teachability. Each proposal
+MUST be evaluated against all eight criteria below; measured timing and work
+budgets are set in the active engineering roadmap.
+
+| Criterion | Requirement | Acceptance measure |
+| --- | --- | --- |
+| **F1 Non-negotiables** | Passes all non-negotiable language invariants: no GC, no automatic refcounting, no implicit heap allocation, no hidden ownership transfer, no hidden synchronization, no mandatory async runtime, no textual preprocessor, no unrestricted implicit conversions, no class inheritance, no exceptions, no weakened safety, no checks dropped in optimized builds, no whole-program analysis for ordinary code, C ABI and freestanding preservation, and no unmeasured build-time cost. | Checklist verified against Section 1 and Section 21. |
+| **F2 Simplification** | Justifies its concept and token count through measured source simplification or a required soundness repair. | Site and token counts measured across `std`, packages, and representative workloads (excluding generated outputs). |
+| **F3 Local reasoning** | A reader can predict program behavior from the local body and the declared signatures it calls. | No body-to-caller inference edges across package boundaries. |
+| **F4 Build cost** | Incremental edit and borrow-checking costs are measured by paired A/B benchmarking. | Matched A/B runs on the benchmark harness within the roadmap budget (default: ≤ 1% synthetic edit time; ≤ 5% borrow-heavy checking time). |
+| **F5 Diagnostics** | Diagnostics exist before the feature ships: every new rejection has a registered error code, rule name, and—when mechanical—a reviewed fix-it. | Diagnostic registry entry and parity fixtures present prior to first emission. |
+| **F6 Migration** | Breaking changes have a documented migration path and mechanical tool support where automatable. | Migration guide entry (ID, revision, reason, examples, search, rewrite, diagnostic, verification) plus mechanical fix-it when unambiguous. |
+| **F7 Single implementation** | Exactly one compiler implementation exists; shared tables are generated rather than hand-ported. | Single C++ frontend/checker path and generated registries verified. |
+| **F8 Evidence of demand** | Demand is backed by real consumer counts, failing scenario fixtures, or a soundness requirement. | Measured consumer corpus counts, scenario regressions, or soundness proof attached. |
 
 ### Systems tenet tags
 
@@ -1875,6 +1918,28 @@ Recommended bootstrap implementation: disciplined C++20 with CMake/Ninja and a p
 Compilation work should be staged into parse, name resolution, interface checking, body/ownership checking, cleanup lowering, LLVM IR, code generation, and linking. Emit timing data for every stage. A compiled module interface contains exported declarations, constraints, copy/transfer properties, destructor presence, layout dependencies, and borrow summaries needed by callers.
 
 Cache keys include compiler/IR/schema versions, target/ABI configuration, compiler options, source hash, dependency interface hashes, generic arguments, and inlined-body dependencies. Private changes should not invalidate non-inlined callers unless they change a relevant interface/layout contract. No fabricated universal cache stability is promised for generic or inlined code.
+
+### Inference-Publication Rule
+
+Inference MUST NOT create cross-unit body dependencies. Any inferred fact read
+outside its defining body MUST be bound to a declared contract or published in an
+explicit, versioned boundary artifact that participates in incremental cache keys:
+
+| Inferred fact | Permitted reader scope | Publication channel |
+| --- | --- | --- |
+| Instance borrowedness (`ref`) | Any caller | Field types and generic arguments in the published module interface fingerprint (no new cross-unit edge). |
+| Generic parameter borrow admission (`Owned` / defaults) | Any caller | Declared generic parameter bounds in the published signature. |
+| Returned borrow origin defaults (`from`) | Any caller | Declared parameter and return signature only. |
+| Inferred receiver field views | Same package only | Package-internal summary section excluded from the external package interface fingerprint; cross-package callers use written views. |
+| Closure parameter/return/capture inference | Enclosing body only | Body-local; escaping callable values use explicit `Fn`/`FnMut`/`FnOnce` bounds or a nameable environment. |
+| Async operation frame layout | Any caller holding the operation by value | Published layout record in the module interface. |
+| Async operation `Transfer` / `Share` guarantees | Any caller | Determined by the declared signature and `@task::local` / `@task::no_share` policy; checked against frame slots locally. |
+| Structural capabilities (`Copy`, `Plain`, `Zeroable`, markers) | Any caller | Computed once per canonical type/formula and published in the interface fingerprint and verified standard-library snapshot. |
+
+Private body edits that leave published interface facts and inlined bodies
+unchanged MUST NOT invalidate downstream units outside the permitted scope. Cache
+diagnostics (`--explain-cache`) MUST name the changed published fact when an
+interface fingerprint invalidates an importer.
 
 Development builds minimize optimization, preserve debugging, and retain safety. Release builds use a more extensive LLVM pipeline and retain safety. LTO is an explicit additional option. Independent modules may compile in parallel. Dependency metadata must distinguish build-host executables from target libraries.
 

@@ -170,6 +170,66 @@ function is not followed. A line without a reason, or a name that is no function
 is `E0005`, so a stale allowlist fails instead of hiding a panic. The check reads the code before
 LLVM optimization: a check that the optimizer would remove still counts.
 
+The wrapper below uses a `fails` error helper with explicit bounds checks and wrapping arithmetic
+(`-%`, `+%`), converting null pointers and overflow into C status codes without reaching any panic
+(`clynxc check --deny-panic-from=c_safe_add`):
+
+```crux run expect-exit=0
+module interop::fallible_c_api;
+
+enum ApiErr {
+    overflow,
+}
+
+fn checked_add(a: i32, b: i32): i32 fails ApiErr {
+    if (b > 0 && a > 2147483647 -% b) {
+        return err(.overflow);
+    }
+    if (b < 0 && a < -2147483648 -% b) {
+        return err(.overflow);
+    }
+    return ok(a +% b);
+}
+
+export C unsafe fn c_safe_add(a: c_int, b: c_int, out: c_int*?): c_int {
+    if let p = out {
+        match checked_add(a, b) {
+            ok(sum) => {
+                unsafe {
+                    *p = sum;
+                }
+                return 0;
+            },
+            err(e) => {
+                match e {
+                    .overflow => { return -2; },
+                }
+            },
+        }
+    }
+    return -1;
+}
+
+fn main(): i32 {
+    var dst: c_int = 0;
+    var ok_rc: c_int = -1;
+    var err_null: c_int = 0;
+    var err_ovf: c_int = 0;
+    unsafe {
+        ok_rc = c_safe_add(20, 22, &raw mut dst);
+        err_null = c_safe_add(20, 22, null);
+        err_ovf = c_safe_add(2147483640, 100, &raw mut dst);
+    }
+    if (ok_rc != 0 || dst != 42) {
+        return 1;
+    }
+    if (err_null != -1 || err_ovf != -2) {
+        return 2;
+    }
+    return 0;
+}
+```
+
 ### Building a C library: `[lib]`
 
 A package with a `[lib]` table builds a shared or static library a C (or C++) host links, instead

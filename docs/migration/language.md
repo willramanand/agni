@@ -539,3 +539,228 @@ or `from p`. If `x` is the intended mutable source, change `x: &u8?` to
 Check callers with `cruxc check` on both empty and populated variants, and
 verify that writing to the source target while the returned loan remains live
 reports `E0202`.
+
+## L6.6 — Adopt canonical Clynx naming over legacy Crux aliases
+
+Revision `e16da0495` makes **Clynx** the canonical name across CLI binaries
+(`clynx`, `clynxc`), project manifests and lockfiles (`clynx.toml`,
+`clynx.lock`), formatter configs (`clynx-fmt.toml`), workspace directories
+(`.clynx/`), environment variables (`CLYNX_*`), JSON diagnostic reports
+(`"component": "clynx"` / `urn:clynx:diagnostics:1.2`), and LSP methods/settings
+(`clynx/stats`, `clynx/dumpAnalysis`, `clynx.*`). Legacy `crux` / `cruxc`
+invocations and `CRUX_*` aliases remain backwards-compatible for now to avoid
+breaking existing scripts, with TTY/`CLYNX_DEPRECATION_WARNINGS=always`
+warnings ahead of eventual alias removal. See
+[Clynx naming sweep](../architecture/clynx-naming-sweep.md).
+
+Search affected manifests, scripts, CI configs, and editor settings:
+
+~~~sh
+rg -n --hidden -g '!.git' '\b(crux|cruxc|crux-lsp)\b|CRUX_[A-Z0-9_]+|crux\.toml|crux\.lock|crux-fmt\.toml|\.crux/'
+~~~
+
+Before (legacy `Crux` names):
+
+~~~toml
+# cruxc / crux.toml / CRUX_STD_CACHE / crux-fmt.toml
+~~~
+
+~~~sh
+CRUX_STD_CACHE=/tmp/cache cruxc build src/main.cx -o app
+crux check --format json
+~~~
+
+After (canonical `Clynx` names):
+
+~~~sh
+CLYNX_STD_CACHE=/tmp/cache clynxc build src/main.cx -o app
+clynx check --format json
+~~~
+
+To migrate:
+
+- Run `clynx migrate --dry-run` and then `clynx migrate` in package roots to
+  rename `crux.toml` -> `clynx.toml`, `crux.lock` -> `clynx.lock`, `.crux/` ->
+  `.clynx/`, and `/.crux/` gitignore rules -> `/.clynx/`.
+- Rename `crux-fmt.toml` to `clynx-fmt.toml` and switch `CRUX_*` environment
+  variables (e.g. `CLYNX_DAEMON`, `CLYNX_STD_CACHE`, `CLYNX_STD_SNAPSHOT`) and
+  LSP settings (`clynx.*`) to `CLYNX_*` / `clynx.*`.
+
+Diagnostics: placing both `clynx.toml` and `crux.toml` in the same package
+directory fails with `PKG0001`. Legacy `crux` / `cruxc` CLI invocations emit a
+deprecation warning when `stderr` is a TTY or `CLYNX_DEPRECATION_WARNINGS=always`
+is set.
+
+Verify with `clynx check`, `clynx build`, and `tests/test_clynx_migration.py`.
+
+## LC4a — Enforce Transfer wrappers on HTTP ResponseBody callbacks and Mutex protection on MySqlConnector
+
+Revision `8e1c23815` fixes cross-thread capability soundness in `std::http`
+and `std::sql::mysql`:
+- `ResponseBody` (`stdlib/std/http/message.cx`) previously declared
+  `impl unsafe Transfer` despite holding bare `ChunkProducer` / `UpgradeCallback`
+  closures without `+ Transfer`; its `.stream` and `.upgrade` payloads now hold
+  `TransferChunkProducer` and `TransferUpgradeCallback`, and `H2SendUpgradeCb` /
+  `H3DoneItem` no longer carry `impl unsafe Transfer`.
+- `MySqlConnector` (`stdlib/std/sql/mysql/conn.cx`) previously asserted
+  `impl unsafe Share` over a `CompressCodecBox?` (`Transfer + !Share`); it now
+  extracts `compress_codec` into `codec: Mutex<CompressCodecBox?>`.
+- `RawUpgradeAdapter` (`stdlib/std/http/websocket/transport.cx`) removes
+  `impl unsafe Transfer` and restricts `from_ref` to `pub(std)`.
+
+Search HTTP streaming/upgrade callers and unsafe adapter uses:
+
+~~~sh
+rg -n -g '*.cx' '\b(ChunkProducer|UpgradeCallback|ResponseBody\.(stream|upgrade)|RawUpgradeAdapter\.from_ref)\b'
+~~~
+
+Before (bare callback lacking `Transfer` inside `ResponseBody`):
+
+~~~cx
+let body = http::ResponseBody.stream {
+    produce: ChunkProducer.new(fn(buf: &mut ArrayList<u8>): ChunkPoll { return .done; }),
+};
+~~~
+
+After (using `TransferChunkProducer` / `TransferUpgradeCallback`):
+
+~~~cx
+let body = http::ResponseBody.stream {
+    produce: TransferChunkProducer.new(fn(buf: &mut ArrayList<u8>): ChunkPoll { return .done; }),
+};
+~~~
+
+To migrate:
+
+- Wrap streaming response callbacks in `TransferChunkProducer.new(...)` (or use
+  `Response.chunked_transfer`) and upgrade callbacks in
+  `TransferUpgradeCallback.new(...)` (or `Response.upgrade_transfer`).
+- Ensure closures passed to `TransferChunkProducer.new` /
+  `TransferUpgradeCallback.new` satisfy `Transfer` (for example using
+  `AtomicShared` rather than `!Transfer` `Shared` / local pointers).
+- Use `.next(&mut buf)` / `.call(&mut stream, &ctx)` or `.into_producer()` /
+  `.into_callback()` when invoking or unwrapping `Transfer*` wrappers.
+
+Diagnostics: passing a non-`Transfer` closure to `TransferChunkProducer.new`
+or `TransferUpgradeCallback.new` fails with `E0414` / `E0864`; calling `ResponseBody.stream`
+with an unwrapped `ChunkProducer` fails type checking (`E0102`); external calls
+to `RawUpgradeAdapter.from_ref` fail visibility checks (`E0100` / visibility error).
+
+Verify by checking and running HTTP/TLS/WebSocket streaming callers and
+`tests/test_lc4a_containers.py` under `cruxc check` and `cruxc build`.
+
+## L10.2 — Park default task::block_on and return ErrorKind.unsupported from blocking leaves
+
+Revisions `90b5f32af` through `5659bcffc` replace `task::block_on`'s busy-spin
+loop with OS futex parking, split explicit spinning and custom parking into
+`block_on_spin` and `block_on_with`, and make reactor-dependent stdlib leaves
+fail fast with `io::ErrorKind.unsupported` instead of blocking synchronously
+inside `Operation.poll` when no reactor/timer is attached.
+
+Search callers of `block_on` and no-reactor leaf operations:
+
+~~~sh
+rg -n -g '*.cx' '\b(task::block_on|block_on|timer::sleep|Watcher\.changed|SignalListener\.next|Child\.exited)\b'
+~~~
+
+Before (busy-polling loop without OS parking, or custom operation expecting spin):
+
+~~~cx
+// Old assumption: task::block_on polled continuously without waking `cx.waker()`,
+// and `timer::sleep` or `TcpListener.readable` blocked inside `poll()` without a reactor.
+let out = task::block_on(move op);
+~~~
+
+After (parked default executor, explicit spin/custom parker, and reactor errors):
+
+~~~cx
+// Standard tasks wake `cx.waker()` (or sleep on timers under `block_on`).
+let out = task::block_on(move op);
+
+// Intentional busy-polling or freestanding WFI/interrupt parking:
+let spun = task::block_on_spin(move spin_op);
+let embedded = task::block_on_with(&mut custom_park, move hw_op);
+~~~
+
+To migrate:
+
+- Ensure any custom `Operation` run under `task::block_on` calls `cx.waker().wake()`
+  (or registers a timer/reactor source) before returning `Poll.pending`; operations
+  that never wake `cx.waker()` will park rather than busy-poll.
+- Switch freestanding or intentional spin-loop callers to `task::block_on_spin`
+  or `task::block_on_with(&mut parker, move op)` implementing `task::Park`.
+- Handle `io::ErrorKind.unsupported` when polling `TcpListener.readable`,
+  `TcpStream.readable`, `UdpSocket.readable`, `fs::watch::Watcher.changed`,
+  `os::signal::SignalListener.next`, or `process::Child.exited` under a
+  `task::Context` without an attached `OsReactor` (and for `timer::sleep` under
+  an isolated no-timer `Context`).
+
+Diagnostics: there is no compile-time error for a missing `wake()`, which will
+stall `block_on`; reactor-less async leaves return `err(io::Error { kind: ErrorKind.unsupported, ... })`
+at run time instead of blocking the executor thread.
+
+Verify with `tests/test_l10_2_block_on.py` (confirming `<= 3` polls and `0 ms`
+waiting-thread CPU on parked waits, plus `.unsupported` on no-reactor leaves).
+
+## LD-035 — Consume linear BufWriter via recoverable finish or explicit abort
+
+Revisions `bb898754a` and `9d045aef7` make `std::io::BufWriter<W>` a `linear`
+struct (`D4.6` / `LD-035`) whose destructor (`drop fn BufWriter`) only clears
+the buffer on error/cancellation rollback and never flushes implicitly. Normal
+control-flow exits must consume every `BufWriter` explicitly via `.finish()`,
+`.into_inner()`, or `.abort()`, while `finish()` / `into_inner()` fail with
+`std::io::BufFinishError<W>` containing both `error: io::Error` and the
+unconsumed `writer: BufWriter<W>` with its exact unwritten tail intact. `io::write_all`
+now accepts `<linear ref W: Write>`.
+
+Search all `BufWriter` constructions and `into_inner` / `flush` callers:
+
+~~~sh
+rg -n -g '*.cx' '\b(BufWriter|BufFinishError|into_inner)\b'
+~~~
+
+Before (relying on `drop` to flush silently or failing `into_inner` with `io::Error`):
+
+~~~cx
+var out = io::BufWriter.new(io::stdout());
+try out.write_str("row\n");
+let inner = try (move out).into_inner();
+discard move inner;
+~~~
+
+After (consuming via recoverable `finish` / `into_inner` or explicit `abort`):
+
+~~~cx
+var out = io::BufWriter.new(io::stdout());
+try out.write_str("row\n");
+match (move out).finish() {
+    ok(inner) => {
+        // Call durability ops (e.g., sync_all) on `inner` if needed.
+        discard move inner;
+    },
+    err(e) => {
+        // Retry with `(move e).into_writer()`, or abandon without extra writes:
+        return err((move e).abort());
+    },
+}
+~~~
+
+To migrate:
+
+- On every normal exit (`return ok(...)`, falling off function end, or loop break),
+  consume each live `BufWriter` with `(move bw).finish()`, `(move bw).into_inner()`,
+  or `(move bw).abort()`.
+- When handling `err(e)` from `finish()` / `into_inner()`, consume `BufFinishError<W>`
+  either by calling `(move e).into_writer()` to inspect `e.error` and retry `(move w).finish()`,
+  or `(move e).abort()` to discard buffered bytes without retrying writes and obtain `io::Error`.
+- Do not rely on `try` error cleanup, `process::exit`, or async `await` cancellation
+  to flush buffered bytes; rollback drops `held` without writing.
+
+Diagnostics: leaving `BufWriter` or `BufFinishError` unconsumed on any normal
+control-flow exit fails ownership checking with `E0208` ("a linear value is not
+consumed before this exit"). Passing `&mut BufWriter` to custom generic helpers
+lacking `<linear W>` reports `E0126`.
+
+Verify with `tests/test_ld035_bufwriter.py` (partial short-write failure + exact
+tail retry, zero-retry abort/error/cancel, and `E0208` rejections) and
+`tests/test_manual.py` on `docs/manual/20-io.md`.
