@@ -98,6 +98,7 @@ fn kind_code(kind: DumpKind): c_int {
 }
 
 /// Installs the process-wide crash dump/report handler (executable-only).
+@runtime::hook("executable")
 pub fn install(config: CrashConfig): CrashGuard fails io_error::IoError {
     let bytes = config.dir.as_bytes();
     var rc: c_int = 0;

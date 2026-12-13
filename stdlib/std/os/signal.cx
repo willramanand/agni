@@ -138,6 +138,7 @@ pub fn SignalListener.listen(): Self fails io_error::IoError {
 
 /// The listener for the signals in `mask` (BIT_* above, not 0 on POSIX); the others keep their
 /// disposition. Windows has no hangup.
+@runtime::hook("executable")
 fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
     /// SAFETY(ffi): Queries runtime `crux_rt_is_executable` flag with no arguments.
     unsafe {

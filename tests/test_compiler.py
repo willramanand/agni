@@ -25016,13 +25016,15 @@ fn main(): i32 {
             "var n = 1; let d = Doc { p: &raw n }; need_share(&d); need_transfer(&d);",
             "let k = 3; let b = ByRef { r: &k }; share_ref(&b); transfer_ref(&b);",
             "let n = Node { v: 1, next: null }; need_share(&n); need_transfer(&n);",
+            "let c = Cell.new(1); need_transfer(&c);",
+            "let a: Cell<i32>[1] = [Cell.new(1)]; need_transfer(&a);",
+            "let c = Cell.new(1); let f = fn [move c](): i32 => c.get(); need_transfer(&f);",
         ]
         for body in accepts:
             with self.subTest(accept=body):
                 self.accept(prelude + "fn main() {" + body + "}")
         rejects = [
             ("let c = Cell.new(1); need_share(&c);", "InteriorMut"),
-            ("let c = Cell.new(1); need_transfer(&c);", "InteriorMut"),
             ("let j = Job { id: 1, counter: Cell.new(0) }; need_share(&j);",
              "Job.counter"),
             ("var n = 1; let r = Raw { p: &raw n }; need_share(&r);", "raw pointer"),
@@ -25030,15 +25032,14 @@ fn main(): i32 {
             ("let w = Wrap<Cell<i32>> { v: Cell.new(1) }; need_share(&w);", "Wrap<"),
             ("let e = E.a; need_share(&e);", "E.b.c"),
             ("let o: Cell<i32>? = null; need_share(&o);", "InteriorMut"),
-            ("let a: Cell<i32>[1] = [Cell.new(1)]; need_transfer(&a);", "InteriorMut"),
             ("let b = BadNode { next: null, c: Cell.new(1) }; need_share(&b);", "BadNode.c"),
             ("let m = InteriorMut<i32>.new(1); need_share(&m);", "InteriorMut"),
-            # `&Cell` is neither: a shared reference to a non-Share referent moves no safer.
+            # `&Cell` is still non-Share: a shared reference to a non-Share referent cannot move.
             ("let c = Cell.new(1); let r = CRef { c: &c }; transfer_ref(&r);", "referent"),
             # a closure is the struct of its captures (`&Cell<i32>` here).
             ("let c = Cell.new(1); let f = fn(): i32 => c.get(); share_ref(&f);",
              "InteriorMut"),
-            ("let c = Cell.new(1); let f = fn [move c](): i32 => c.get(); need_transfer(&f);",
+            ("var n = 1; let mc = InteriorMut<Raw>.new(Raw { p: &raw n }); need_transfer(&mc);",
              "InteriorMut"),
         ]
         for body, part in rejects:
@@ -25056,8 +25057,10 @@ fn main(): i32 {
         # A struct bound carries too.
         self.accept(prelude + "struct Box2<T: Transfer> { v: T; } fn main() {"
                     " let b = Box2<i32> { v: 1 }; }")
+        self.accept(prelude + "struct Box2<T: Transfer> { v: T; } fn main() {"
+                    " let b = Box2<Cell<i32>> { v: Cell.new(1) }; }")
         self.reject(prelude + "struct Box2<T: Transfer> { v: T; } fn main() {"
-                    " let b = Box2<Cell<i32>> { v: Cell.new(1) }; }", "E0863")
+                    " var n = 1; let b = Box2<Raw> { v: Raw { p: &raw n } }; }", "E0863")
         # HX1.6 (R5.3a debt): Shared<T> / Weak<T> count without atomics: neither Share nor
         # Transfer, even over an i32.
         shared = prelude.replace("module main; ", "module main; import std::shared::Shared; ", 1)
@@ -25085,13 +25088,14 @@ fn main(): i32 {
             "let s = Set<u64>.new(); need_share(&s); need_transfer(&s);",
             "let m = Map<i32, Map<u32, f32>>.new(); need_share(&m); need_transfer(&m);",
             "let a = Arena.new(AllocRef.heap()); need_transfer(&a);",
+            "let m = Map<i32, Cell<i32>>.new(); need_transfer(&m);",
         ]
         for body in accepts:
             with self.subTest(accept=body):
                 self.accept(prelude + "fn main() {" + body + "}")
         rejects = [
             "let m = Map<i32, Cell<i32>>.new(); need_share(&m);",
-            "let m = Map<i32, Cell<i32>>.new(); need_transfer(&m);",
+            "let m = Map<i32, Cell<Shared<i32>>>.new(); need_transfer(&m);",
             "let m = Map<i32, Shared<i32>>.new(); need_transfer(&m);",
             "let m = Map<i32, Shared<i32>>.new(); need_share(&m);",
             "let m = Map<i32, Raw>.new(); need_share(&m);",
@@ -25625,7 +25629,7 @@ fn main(): i32 {
         # H4.1b (D-H4.2): `Mx<T: Transfer> impl unsafe Share;` in the type's own module grants
         # Share to the instances whose argument is Transfer; generic bodies check parametric
         # instances on their substituted fields.
-        prelude = ("module main; import std::cell::Cell;\n"
+        prelude = ("module main; import std::cell::Cell; import std::shared::Shared;\n"
                    "fn s<T: Share>(x: &T) {} fn t<T: Transfer>(x: &T) {}\n"
                    "struct Mx<T> { p: T*?; }\n"
                    "/// Invariant: every access to `p` goes through a lock.\n"
@@ -25635,17 +25639,18 @@ fn main(): i32 {
                    "struct Wrap<T> { v: T; }\n")
         mx = "let m = Mx<i32> { p: null };"
         for body in [mx + " s(&m); t(&m);",
-                     "let m = Mx<Wrap<f64>> { p: null }; s(&m);"]:
+                     "let m = Mx<Wrap<f64>> { p: null }; s(&m);",
+                     "let m = Mx<Cell<i32>> { p: null }; s(&m); t(&m);"]:
             with self.subTest(accept=body):
                 self.accept(prelude + "fn main() {" + body + "}")
-        data = self.reject(prelude + "fn main() { let m = Mx<Cell<i32>> { p: null }; s(&m); }",
+        data = self.reject(prelude + "fn main() { let m = Mx<Cell<Shared<i32>>> { p: null }; s(&m); }",
                            "E0863")
         self.assertTrue(any("'T' is Transfer" in d["message"] and "InteriorMut" in d["message"]
                             for d in data["diagnostics"]), data)
         # A field path through a struct argument.
-        data = self.reject(prelude + "struct J { c: Cell<i32>; }\n"
+        data = self.reject(prelude + "struct J { s: Shared<i32>; }\n"
                            "fn main() { let m = Mx<J> { p: null }; t(&m); }", "E0863")
-        self.assertTrue(any("J.c" in d["message"] for d in data["diagnostics"]), data)
+        self.assertTrue(any("J.s" in d["message"] for d in data["diagnostics"]), data)
         # Generic bodies: `Wrap<T>` / `Mx<T>` hold the marker through T's bound.
         self.accept(prelude + "fn g<T: Share>(x: &Wrap<T>) { s(x); }\n"
                     "fn h<T: Transfer>(x: &Mx<T>) { s(x); t(x); }\n"
@@ -25773,8 +25778,8 @@ fn main(): i32 {
         rejects = [
             ("fn main() { let x: i32 = 1; let r = &x;"
              " let h = thread::start(fn (): i32 { return *r; }); }", "E0204", "outlive"),
-            ("fn main() { let c = Cell.new(1);"
-             " let h = thread::start(fn [move c](): i32 { return c.get(); }); }", "E0863",
+            ("fn main() { let c = Cell.new(Shared.new(1));"
+             " let h = thread::start(fn [move c](): i32 { return 0; }); }", "E0863",
              "InteriorMut"),
             ("fn main() { let h = thread::start(fn (): Shared<i32> { return Shared.new(1); }); }",
              "E0863", "raw pointer"),
@@ -28550,7 +28555,7 @@ pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
         self.accept(head + "fn f<linear T: Transfer, F: FnOnce(): T + Transfer>"
                     "(s: &thread::Scope, g: F): T { return (s.start<T, F>(move g)).join(); }\n"
                     "fn main() {}\n")
-        prelude = "module main; import std::thread; import std::cell::Cell;\n"
+        prelude = "module main; import std::thread; import std::cell::Cell; import std::shared::Shared;\n"
         rejects = [
             # S1: a body local dies before the join.
             ("fn main() { thread::scope(fn(s: &thread::Scope) { let x: u64 = 5;"
@@ -28584,7 +28589,7 @@ pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
              " let a = s.start(fn(): i32 { return c.get(); }); (move a).join(); }); }",
              "E0863", "InteriorMut"),
             ("fn main() { thread::scope(fn(s: &thread::Scope) {"
-             " let a = s.start(fn(): Cell<i32> { return Cell.new(1); });"
+             " let a = s.start(fn(): Cell<Shared<i32>> { return Cell.new(Shared.new(1)); });"
              " let c = (move a).join(); }); }", "E0863", "bound of 'R' in 'start'"),
         ]
         for text, code, needle in rejects:
@@ -28730,7 +28735,7 @@ fn main(): i32 {
         self.accept(head + "fn f<linear T: Transfer, F: FnOnce(): T + Transfer>"
                     "(s: &jobs::Scope, g: F): T { return (s.start<T, F>(move g)).join(); }\n"
                     "fn main() {}\n")
-        prelude = "module main; import std::jobs; import std::cell::Cell;\n"
+        prelude = "module main; import std::jobs; import std::cell::Cell; import std::shared::Shared;\n"
         rejects = [
             # S1: a body local dies before the scope ends (both entry points).
             ("fn main() { jobs::scope(fn(s: &jobs::Scope) { let x: u64 = 5;"
@@ -28757,7 +28762,7 @@ fn main(): i32 {
              " let a = s.start(fn(): i32 { return c.get(); }); (move a).join(); }); }",
              "E0863", "InteriorMut"),
             ("fn main() { jobs::scope(fn(s: &jobs::Scope) {"
-             " let a = s.start(fn(): Cell<i32> { return Cell.new(1); });"
+             " let a = s.start(fn(): Cell<Shared<i32>> { return Cell.new(Shared.new(1)); });"
              " let c = (move a).join(); }); }", "E0863", "bound of 'R' in 'start'"),
         ]
         for text, code, needle in rejects:
@@ -29463,12 +29468,13 @@ fn main(): i32 {
                                     "--format", "json")
                 self.assertEqual(other.returncode, 0, self.envelope(other))
         # Builder.start keeps start's rules: owned Transfer captures only.
-        prelude = ("module main; import std::thread::Builder; import std::cell::Cell;\n")
+        prelude = ("module main; import std::thread::Builder; import std::cell::Cell;"
+                   " import std::shared::Shared;\n")
         rejects = [
             ("fn main() { let x: i32 = 1; let r = &x;"
              " let h = Builder.new().start(fn (): i32 { return *r; }); }", "E0204"),
-            ("fn main() { let c = Cell.new(1);"
-             " let h = Builder.new().start(fn [move c](): i32 { return c.get(); }); }", "E0863"),
+            ("fn main() { let c = Cell.new(Shared.new(1));"
+             " let h = Builder.new().start(fn [move c](): i32 { return 0; }); }", "E0863"),
         ]
         for text, code in rejects:
             with self.subTest(reject=text):

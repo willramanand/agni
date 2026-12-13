@@ -609,6 +609,7 @@ extern C fn crux_rt_claim_main_thread(id: u64): u64;
 
 /// Whether the calling thread is the main thread: the one the entry shim recorded, else (a
 /// library build) the first caller claims it.
+@runtime::hook("main_thread")
 fn on_main_thread(): bool {
     let me = sys::current_thread_id();
     var main: u64 = 0;

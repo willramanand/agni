@@ -207,8 +207,9 @@ struct ServiceHostContext {
     // Read-only after setup.
     stop_wait_hint_ms: u32;
     preshutdown_ms: u32?;
-    // Taken (run once) on the SCM's service thread.
-    main: (own FnOnce(&Context): i32)?;
+    // Caller-owned `F?` slot pointer + monomorphized one-shot invoker run once on the SCM thread.
+    main_slot: usize;
+    main_call: (fn(usize, &Context): i32)?;
     // SCM stop / shutdown cancels it; `main` gets its context.
     stop: CancelSource;
     status: Mutex<ServiceStatusState>;
@@ -473,8 +474,8 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
             err(_) => null,
         };
         var code: i32 = 0;
-        if let main = memory::replace(&mut (*ctx).main, null) {
-            code = main(&scope);
+        if let call_fn = memory::replace(&mut (*ctx).main_call, null) {
+            code = call_fn((*ctx).main_slot, &scope);
         }
         finish.cancel();
         wake.cancel();
@@ -541,10 +542,6 @@ pub fn run_service(service_name: StringView, main_fn: fn(&Context): i32,): i32 f
     return run_service_with(service_name, main_fn);
 }
 
-/// Spelling for the `transmute` type argument (fmt-cx cannot parse a pointer type argument).
-type MainSlotPtr<ref F> = (F?)*;
-type ConstMainSlotPtr<ref F> = const (F?)*;
-
 /// `run_service` for a closure: `main` may borrow the caller's state (the server or host it
 /// runs). It runs once, on the SCM's service thread, while this call blocks, so its loans stay
 /// valid for the whole run (`Transfer` lets them cross to that thread). Not run (and dropped
@@ -557,6 +554,31 @@ pub fn run_service_with<ref F: FnOnce(&Context): i32 + Transfer>(
     return run_service_with_options(service_name, ServiceOptions.new(), move main);
 }
 
+type MainSlotPtr<ref F> = (F?)*;
+type ConstMainSlotPtr<ref F> = const (F?)*;
+
+fn call_slot_once<ref F: FnOnce(&Context): i32 + Transfer>(slot: usize, scope: &Context): i32 {
+    var taken: F? = null;
+    let empty: F? = null;
+    /// SAFETY(carried): `slot` points to caller stack `F?` kept live and exclusive across `StartServiceCtrlDispatcherW`; moves `F?` out once and writes `null`.
+    unsafe {
+        memory::copy_nonoverlapping(
+            memory::transmute<ConstMainSlotPtr<F>>(slot),
+            &raw mut taken,
+            1
+        );
+        memory::copy_nonoverlapping(
+            &raw empty,
+            memory::transmute<MainSlotPtr<F>>(slot),
+            1
+        );
+    }
+    if let f = move taken {
+        return f(scope);
+    }
+    return 0;
+}
+
 /// `run_service_with` with `options`: the stop wait hint (how long stopping may take) and the
 /// optional preshutdown timeout (see the module doc).
 /// @fails ServiceError as `run_service`.
@@ -566,62 +588,19 @@ pub fn run_service_with_options<ref F: FnOnce(&Context): i32 + Transfer>(
     main: F,
 ): i32 fails ServiceError {
     var held: F? = move main;
-    // This frame outlives the run (StartServiceCtrlDispatcherW returns after it), and the
-    // box is dropped inside `run_service_boxed`, before `held`.
-    var boxed: (own FnOnce(&Context): i32)? = null;
-    /// SAFETY(carried): `held` outlives `run_service_boxed` dispatch on this stack and runs at most once.
-    unsafe {
-        boxed = erase_borrowed_once(&raw mut held);
-    }
-    if let b = move boxed {
-        return run_service_boxed(service_name, &options, move b);
-    }
-    return ok(0);
-}
-
-/// Type-erases a closure that may borrow (so cannot be boxed itself) into an owned box. The
-/// box runs it at most once: the call takes it out of `*held` and leaves null behind, so
-/// `held` later drops only a closure that never ran; dropping the box without calling it
-/// leaves `*held` untouched. The console host runs the same box, so tests of
-/// `run_service_or_console_with` cover the erasure the SCM path uses.
-///
-/// SAFETY: `*held` must stay alive and unmoved until the box was called or dropped, and must
-/// not be read or written meanwhile (the box may run on another thread: `F: Transfer`).
-pub(pkg) unsafe fn erase_borrowed_once<ref F: FnOnce(&Context): i32 + Transfer>(
-    held: MainSlotPtr<F>,
-): own FnOnce(&Context): i32 {
     var slot: usize = 0;
-    /// SAFETY(pun): Encodes live `&mut F?` pointer provenance as `usize` for non-capturing SCM thunk.
+    /// SAFETY(pun): Encodes live `&mut F?` stack slot provenance while `run_service_boxed` blocks on SCM dispatch.
     unsafe {
-        slot = memory::transmute<usize>(held);
+        slot = memory::transmute<usize>(&raw mut held);
     }
-    return new fn [move slot](scope: &Context): i32 {
-        var taken: F? = null;
-        let empty: F? = null;
-        /// SAFETY(carried): Moves `F?` out of caller-live stack slot and overwrites it with `null` once.
-        unsafe {
-            memory::copy_nonoverlapping(
-                memory::transmute<ConstMainSlotPtr<F>>(slot),
-                &raw mut taken,
-                1
-            );
-            memory::copy_nonoverlapping(
-                &raw empty,
-                memory::transmute<MainSlotPtr<F>>(slot),
-                1
-            );
-        }
-        if let f = move taken {
-            return f(scope);
-        }
-        return 0;
-    };
+    return run_service_boxed(service_name, &options, slot, call_slot_once<F>);
 }
 
 fn run_service_boxed(
     service_name: StringView,
     options: &ServiceOptions,
-    main: own FnOnce(&Context): i32,
+    main_slot: usize,
+    main_call: fn(usize, &Context): i32,
 ): i32 fails ServiceError {
     match SERVICE_ACTIVE.compare_exchange(0 as u64, 1 as u64) {
         ok(_) => {},
@@ -645,7 +624,8 @@ fn run_service_boxed(
         wname_ptr: wname.as_slice().as_ptr(),
         stop_wait_hint_ms: duration_ms_u32(options.stop_wait_hint),
         preshutdown_ms: preshutdown_ms,
-        main: move main,
+        main_slot: main_slot,
+        main_call: main_call,
         stop: CancelSource.new(),
         status: Mutex<ServiceStatusState>.new(
             ServiceStatusState {
@@ -760,16 +740,7 @@ pub fn run_service_or_console_with<ref F: FnOnce(&Context): i32 + Transfer>(
         },
     };
     let scope = stop.context();
-    var held: F? = move main;
-    var boxed: (own FnOnce(&Context): i32)? = null;
-    /// SAFETY(carried): `held` outlives `b(&scope)` invocation on this stack and runs at most once.
-    unsafe {
-        boxed = erase_borrowed_once(&raw mut held);
-    }
-    var code: i32 = 0;
-    if let b = move boxed {
-        code = b(&scope);
-    }
+    let code = main(&scope);
     discard move hook;
     discard move host_guard;
     return ok(code);

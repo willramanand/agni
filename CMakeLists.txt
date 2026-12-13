@@ -1377,6 +1377,9 @@ if(BUILD_TESTING)
   add_test(NAME lc7-d-bucket COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc7_d_bucket.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(lc7-d-bucket PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME lc8-interior-mut COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc8_interior_mut.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(lc8-interior-mut PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and

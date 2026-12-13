@@ -111,6 +111,7 @@ pub(pkg) fn os_error(code: i32): IoError {
 
 /// The error for OS error number `code` (errno on POSIX, a Win32 error on Windows); its kind
 /// comes from the same per-OS map the streams use.
+@runtime::hook("ignore_sigpipe")
 pub fn IoError.from_os(code: i32): IoError {
     return os_error(code);
 }
