@@ -6626,8 +6626,9 @@ void async_main_wrapper(Module& m) {
         return;
     }
     const Span span = user->span;
-    if (m.name != "std.task") {
-        m.imports.push_back({"std.task", "$task", span, {}, false});
+    const std::string task_module(lang_item_spec(LangItem::Operation).module());
+    if (m.name != task_module) {
+        m.imports.push_back({task_module, "$task", span, {}, false});
     }
     if (user->result.form == Type::Named && user->result.name == "i32") {
         return;

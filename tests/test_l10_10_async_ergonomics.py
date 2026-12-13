@@ -205,6 +205,24 @@ fn main(): void {}
 """,
             "E0204",
         )
+        self.check_reject(
+            "lending_fnonce_generic_reject",
+            """module main;
+fn bad<F: FnOnce(): &i32 from self>(f: F): i32 { discard f; return 0; }
+fn main(): void {}
+""",
+            "E0204",
+            "FnOnce",
+        )
+        self.check_reject(
+            "lending_fnonce_sugar_reject",
+            """module main;
+fn bad(f: FnOnce(): &i32 from self): i32 { discard f; return 0; }
+fn main(): void {}
+""",
+            "E0204",
+            "FnOnce",
+        )
 
     def test_async_fn_in_interfaces(self):
         # 1. Static H.m.Op dispatch, default async fn bodies, generic struct impl, borrowed arg, ErasedOp.
@@ -276,7 +294,8 @@ fn main(): i32 {
             expected_exit=0,
         )
 
-        # 2. Borrow tracking across H.m.Op prevents mutating borrowed argument before await finishes.
+        # 2. Borrow tracking across H.m.Op prevents mutating borrowed argument (direct ref and
+        # unresolved ref struct) before await finishes.
         self.check_reject(
             "async_iface_borrow_overlap",
             """module main;
@@ -287,6 +306,26 @@ interface Reader {
 async fn bad<H: Reader>(h: &H): i32 {
     var x: i32 = 1;
     let op = h.read_val(&x);
+    x = 2;
+    return await op;
+}
+fn main(): void {}
+""",
+            "E0202",
+        )
+        self.check_reject(
+            "async_iface_ref_struct_borrow_overlap",
+            """module main;
+import std::task;
+interface UseHandle {
+    async fn peek(self: &Self, h: Handle): i32;
+}
+ref struct Handle {
+    r: &i32;
+}
+async fn bad<H: UseHandle>(svc: &H): i32 {
+    var x: i32 = 1;
+    let op = svc.peek(Handle { r: &x });
     x = 2;
     return await op;
 }
