@@ -97,6 +97,14 @@ pub fn Field.has<ref A>(self: Self): bool;
 @runtime::builtin
 pub fn Field.is<ref X>(self: Self): bool;
 
+/// Returns `true` if the struct field declares a default value.
+@runtime::builtin
+pub fn Field.has_default(self: Self): bool;
+
+/// Returns the field's declared default value, failing compilation if none is declared.
+@runtime::builtin
+pub fn Field.default(self: Self): F;
+
 /// Projects a shared reference to this field from `&T`.
 @runtime::builtin
 pub fn Field.get(self: Self, v: &T): &F;

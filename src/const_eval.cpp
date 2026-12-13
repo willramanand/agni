@@ -735,6 +735,38 @@ struct Machine {
                 const Type ann = concrete(e.instance_call->args[2]);
                 return annotation_lookup(&fld.user_annotations, ann, method == "Field.has");
             }
+            if (method == "Field.has_default" || method == "Field.default") {
+                const Structure* own =
+                    scope->structure
+                        ? (scope->structure->instance_of ? scope->structure->instance_of
+                                                         : scope->structure)
+                        : nullptr;
+                const bool has_def = scope->kind == MetaScope::Kind::StructField && own != nullptr &&
+                                     scope->index < own->fields.size() &&
+                                     own->fields[scope->index].has_default;
+                if (method == "Field.has_default") {
+                    return Value{Wide{has_def ? 1 : 0}};
+                }
+                if (!has_def) {
+                    fail("`meta::Field.default` called on field '" + fld.name +
+                             "' which has no default value",
+                         e.span);
+                }
+                const std::string cname = default_constant_name(own->name, fld.name);
+                for (const auto& u : prog.units) {
+                    if (u->module.name != own->module_name) {
+                        continue;
+                    }
+                    for (const auto& c : u->module.constants) {
+                        if (c.name == cname && c.expr) {
+                            return eval(*c.expr);
+                        }
+                    }
+                }
+                fail("`meta::Field.default` could not resolve default value for field '" +
+                         fld.name + "'",
+                     e.span);
+            }
             fail("borrow method `" + method + "` cannot run inside a `const fn`", e.span);
         }
         if (method.starts_with("Variant.")) {
@@ -1170,6 +1202,7 @@ struct Subset {
                 const std::string& method = e.instance_call->generic->name;
                 if (method == "Field.name" || method == "Field.index" || method == "Field.offset" ||
                     method == "Field.annotation" || method == "Field.has" || method == "Field.is" ||
+                    method == "Field.has_default" || method == "Field.default" ||
                     method == "Variant.name" || method == "Variant.tag" ||
                     method == "Variant.annotation" || method == "Variant.has" ||
                     method == "Method.name" || method == "Method.index" ||

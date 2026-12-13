@@ -183,6 +183,21 @@ AstPtr<MatchArm> clone_arm_heap(const MatchArm& src, size_t depth, size_t max_de
     out->terminates = src.terminates;
     out->positional = src.positional;
     out->is_struct_pattern = src.is_struct_pattern;
+    out->or_group = src.or_group;
+    out->alternatives.reserve(src.alternatives.size());
+    for (const auto& alt : src.alternatives) {
+        MatchArm::PatternAlternative copy;
+        copy.span = alt.span;
+        copy.variant = alt.variant;
+        copy.fields = alt.fields;
+        copy.bindings = alt.bindings;
+        copy.positional = alt.positional;
+        copy.payload_patterns.reserve(alt.payload_patterns.size());
+        for (const auto& pp : alt.payload_patterns) {
+            copy.payload_patterns.push_back(clone_pattern_heap(pp.get(), depth + 1, max_depth));
+        }
+        out->alternatives.push_back(std::move(copy));
+    }
     out->values.reserve(src.values.size());
     for (const auto& vp : src.values) {
         MatchValuePattern copy;
@@ -325,6 +340,14 @@ S clone_stmt_heap(const Stmt& src, size_t depth, size_t max_depth) {
 
 S clone_editor_body(const Stmt& body) {
     return clone_stmt_heap(body, 0, max_clone_depth());
+}
+
+E clone_ast_expr(const Expr& e) {
+    return clone_expr_heap(e, 0, max_clone_depth());
+}
+
+S clone_ast_stmt(const Stmt& s) {
+    return clone_stmt_heap(s, 0, max_clone_depth());
 }
 
 std::shared_ptr<Expr> to_shared_expr(AstPtr<Expr>&& root) {

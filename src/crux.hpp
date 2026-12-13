@@ -2160,6 +2160,15 @@ struct MatchArm {
     bool wildcard = false, terminates = false;
     bool positional = false;
     bool is_struct_pattern = false;
+    uint32_t or_group = 0;
+    struct PatternAlternative {
+        Span span;
+        std::string variant;
+        std::vector<std::string> fields, bindings;
+        std::vector<std::shared_ptr<MatchPattern>> payload_patterns;
+        bool positional = false;
+    };
+    std::vector<PatternAlternative> alternatives;
     // Integer / char arm (R2.2): `low` alone = literal, `low..=high` = inclusive range; several
     // = an or-pattern. The checker folds both bounds into `constant`. No bindings.
     // L8 (D-C220): `low..high` is half-open (`exclusive`); `last()` is the inclusive last matched
@@ -4009,4 +4018,6 @@ bool meta_has_hidden(const Program& program, const Type& type, const std::string
 // Expr::Boolean keeping args = {condition, message}); the instantiator folds it per instance.
 inline constexpr std::string_view deferred_static_assert_mark = "crux.deferred_static_assert";
 E clone_constant_expr(const Expr& e, Span span);
+E clone_ast_expr(const Expr& e);
+S clone_ast_stmt(const Stmt& s);
 } // namespace crux

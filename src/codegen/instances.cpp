@@ -1762,6 +1762,41 @@ class Instantiator {
             const Type want = substitute(e.instance_call->args[2]);
             return make_bool(scope.field_type == want);
         }
+        if (method == "Field.has_default" || method == "Field.default") {
+            const Structure* own =
+                scope.structure
+                    ? (scope.structure->instance_of ? scope.structure->instance_of : scope.structure)
+                    : nullptr;
+            const bool has_def = scope.kind == MetaScope::Kind::StructField && own != nullptr &&
+                                 scope.field_index < own->fields.size() &&
+                                 own->fields[scope.field_index].has_default;
+            if (method == "Field.has_default") {
+                return make_bool(has_def);
+            }
+            if (!has_def) {
+                fail(current_unit, "E0102",
+                     "`meta::Field.default` called on field '" + fld.name +
+                         "' which has no default value",
+                     e.span);
+            }
+            const std::string cname = default_constant_name(own->name, fld.name);
+            for (const auto& u : program.units) {
+                if (u->module.name != own->module_name) {
+                    continue;
+                }
+                for (const auto& c : u->module.constants) {
+                    if (c.name == cname && c.expr) {
+                        auto out = clone_constant_expr(*c.expr, e.span);
+                        out->type = substitute(e.type);
+                        return out;
+                    }
+                }
+            }
+            fail(current_unit, "E0102",
+                 "`meta::Field.default` could not resolve default value for field '" + fld.name +
+                     "'",
+                 e.span);
+        }
         if (method == "Field.get" || method == "Field.get_mut") {
             const bool is_mut = method == "Field.get_mut";
             return make_borrow(is_mut, substitute(e.type));
@@ -2793,6 +2828,7 @@ class Instantiator {
             c->types.push_back(substitute(t));
         }
         c->variant_index = arm.variant_index;
+        c->or_group = arm.or_group;
         c->target_conditions = arm.target_conditions;
         c->wildcard = arm.wildcard;
         c->terminates = arm.terminates;

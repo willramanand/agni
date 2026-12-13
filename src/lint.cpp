@@ -1131,6 +1131,48 @@ struct Linter {
             "non-fatal", "nonfatal", "fallback", "harmless",    "benign",      "suppress",
             "swallow",   "silent",   "shutdown", "cleanup",     "teardown",
         };
+        const auto stmt_diverges = [&](auto& self, const Stmt* st) -> bool {
+            if (!st) {
+                return false;
+            }
+            switch (st->kind) {
+            case Stmt::Return:
+            case Stmt::Break:
+            case Stmt::Continue:
+                return true;
+            case Stmt::Expression:
+                return st->expr && st->expr->terminates;
+            case Stmt::Match:
+                return st->expr && st->expr->terminates;
+            case Stmt::Block:
+                for (const auto& sub : st->statements) {
+                    if (self(self, sub.get())) {
+                        return true;
+                    }
+                }
+                return false;
+            case Stmt::If:
+            case Stmt::IfLet:
+                return self(self, st->body.get()) && self(self, st->otherwise.get());
+            default:
+                return false;
+            }
+        };
+        const auto arm_diverges_or_returns_err = [&](const MatchArm& arm) -> bool {
+            if (arm.terminates) {
+                return true;
+            }
+            if (arm.expr) {
+                if (arm.expr->terminates) {
+                    return true;
+                }
+                if (arm.expr->kind == Expr::Variant && arm.expr->result_constructor &&
+                    (arm.expr->text == ".err" || arm.expr->text == "err")) {
+                    return true;
+                }
+            }
+            return stmt_diverges(stmt_diverges, arm.body.get());
+        };
         for (const auto& arm : e.arms) {
             if (!arm || !arm->positional || (arm->variant != ".err" && arm->variant != "err")) {
                 continue;
@@ -1146,7 +1188,7 @@ struct Linter {
                     discarded = true;
                 }
             }
-            if (!discarded) {
+            if (!discarded || arm_diverges_or_returns_err(*arm)) {
                 continue;
             }
             if (has_intentional_comment(source, index, arm->span, "W0928", "discarded_error",

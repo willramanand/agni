@@ -3206,32 +3206,25 @@ class Parser {
         return p;
     }
     // One match arm's pattern (shared by `match` and the `if let` pattern form, D-C221).
-    void match_pattern(MatchArm& arm) {
-        if (eat("_")) {
-            arm.wildcard = true;
-        } else if (at("ok") || at("err")) {
-            arm.positional = true;
-            arm.variant = '.' + take().text;
+    template <typename Target>
+    void parse_variant_arm_pattern(Target& out) {
+        out.span.start = peek().span.start;
+        if (at("ok") || at("err")) {
+            out.positional = true;
+            out.variant = '.' + take().text;
             mark(need("("), SyntaxLayout::Tight);
             if (!at(")")) {
-                arm.fields.push_back("payload");
+                out.fields.push_back("payload");
                 if (sub_pattern_follows()) {
-                    arm.payload_patterns.push_back(parse_match_pattern(arm.bindings));
+                    out.payload_patterns.push_back(parse_match_pattern(out.bindings));
                 } else {
-                    arm.bindings.push_back(identifier().text);
+                    out.bindings.push_back(identifier().text);
                 }
             }
             need(")");
-        } else if (at("(") || at("{") || typed_struct_pattern_follows()) {
-            arm.is_struct_pattern = true;
-            arm.pattern = parse_match_pattern(arm.bindings);
-        } else if (!at(".")) {
-            // Integer / char literal, `a..=b` and half-open `a..b` (D-C220) range patterns,
-            // `|`-separated (D650).
-            arm.values = parse_value_patterns();
         } else {
             mark(need("."), SyntaxLayout::Prefix);
-            arm.variant = '.' + identifier().text;
+            out.variant = '.' + identifier().text;
             if (eat("{")) {
                 mark_previous(SyntaxLayout::List);
                 bool has_sub = false;
@@ -3239,15 +3232,15 @@ class Parser {
                 if (!at("}")) {
                     do {
                         const auto field = identifier();
-                        arm.fields.push_back(field.text);
+                        out.fields.push_back(field.text);
                         if (eat(":")) {
                             if (sub_pattern_follows()) {
                                 has_sub = true;
-                                auto sub = parse_match_pattern(arm.bindings);
+                                auto sub = parse_match_pattern(out.bindings);
                                 sub_pats.push_back(std::move(sub));
                             } else {
                                 auto b = identifier();
-                                arm.bindings.push_back(b.text);
+                                out.bindings.push_back(b.text);
                                 auto leaf = std::make_shared<MatchPattern>();
                                 if (b.text == "_") {
                                     leaf->kind = MatchPattern::Kind::Wildcard;
@@ -3259,7 +3252,7 @@ class Parser {
                                 sub_pats.push_back(std::move(leaf));
                             }
                         } else {
-                            arm.bindings.push_back(field.text);
+                            out.bindings.push_back(field.text);
                             auto leaf = std::make_shared<MatchPattern>();
                             leaf->kind = MatchPattern::Kind::Binding;
                             leaf->name = field.text;
@@ -3270,9 +3263,75 @@ class Parser {
                 }
                 need("}");
                 if (has_sub) {
-                    arm.payload_patterns = std::move(sub_pats);
+                    out.payload_patterns = std::move(sub_pats);
                 }
             }
+        }
+        out.span.end = ts[pos - 1].span.end;
+    }
+    static std::vector<std::string> sorted_binding_names(const std::vector<std::string>& raw,
+                                                         bool& has_duplicate) {
+        std::vector<std::string> names;
+        has_duplicate = false;
+        for (const auto& b : raw) {
+            if (b != "_") {
+                names.push_back(b);
+            }
+        }
+        std::sort(names.begin(), names.end());
+        for (size_t i = 1; i < names.size(); ++i) {
+            if (names[i] == names[i - 1]) {
+                has_duplicate = true;
+            }
+        }
+        return names;
+    }
+    void match_pattern(MatchArm& arm) {
+        if (eat("_")) {
+            arm.wildcard = true;
+            if (at("|")) {
+                s.fail("E0003", "alternative `|` patterns cannot follow `_`", peek().span);
+            }
+        } else if (at("ok") || at("err") || at(".")) {
+            parse_variant_arm_pattern(arm);
+            if (at("|")) {
+                bool dup0 = false;
+                const auto base_names = sorted_binding_names(arm.bindings, dup0);
+                if (dup0) {
+                    s.fail("E0101", "duplicate binding name in `|` match pattern", arm.span);
+                }
+                while (eat("|")) {
+                    if (!at("ok") && !at("err") && !at(".")) {
+                        s.fail("E0003",
+                               "alternative `|` patterns after a variant must name `.variant`, "
+                               "`ok(...)`, or `err(...)`",
+                               peek().span);
+                    }
+                    MatchArm::PatternAlternative alt;
+                    parse_variant_arm_pattern(alt);
+                    bool dup_alt = false;
+                    const auto alt_names = sorted_binding_names(alt.bindings, dup_alt);
+                    if (dup_alt) {
+                        s.fail("E0101", "duplicate binding name in `|` match pattern", alt.span);
+                    }
+                    if (alt_names != base_names) {
+                        s.fail("E0102", "alternative patterns in `|` must bind the same names",
+                               alt.span);
+                    }
+                    arm.alternatives.push_back(std::move(alt));
+                }
+            }
+        } else if (at("(") || at("{") || typed_struct_pattern_follows()) {
+            arm.is_struct_pattern = true;
+            arm.pattern = parse_match_pattern(arm.bindings);
+            if (at("|")) {
+                s.fail("E0003", "alternative `|` patterns are not supported on tuple/struct patterns",
+                       peek().span);
+            }
+        } else {
+            // Integer / char literal, `a..=b` and half-open `a..b` (D-C220) range patterns,
+            // `|`-separated (D650).
+            arm.values = parse_value_patterns();
         }
     }
     E pattern_literal() {

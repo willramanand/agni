@@ -6807,6 +6807,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                         instance.fields.push_back({field.name, map(field.type), field.span,
                                                    field.public_symbol, field.package_only,
                                                    field.doc, field.annotations});
+                        instance.fields.back().has_default = field.has_default;
                     }
                     return;
                 }
@@ -6825,6 +6826,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                     instance.fields.push_back({field.name, std::move(resolved), field.span,
                                                field.public_symbol, field.package_only, field.doc,
                                                field.annotations});
+                    instance.fields.back().has_default = field.has_default;
                 }
                 compute_instance_borrows(instance);
             },
@@ -10217,6 +10219,7 @@ class Checker {
     bool infer_hint = false;
     // Unsized `T[]` places exist only as the base of an index, length, slice or borrow.
     bool allow_unsized = false;
+    bool allow_index_widening = false;
     bool generic_operator = false; // generic_call on an operator's method (`a == b`, generic owner)
 
   public:
@@ -11897,6 +11900,49 @@ class Checker {
         expression(e.args[0]);
         const bool borrowed = e.args[0]->type.reference();
         const auto& type = borrowed ? *e.args[0]->type.element : e.args[0]->type;
+        if (std::ranges::any_of(e.arms, [](const auto& a) { return a && !a->alternatives.empty(); })) {
+            std::vector<AstPtr<MatchArm>> expanded;
+            expanded.reserve(e.arms.size() * 2);
+            uint32_t next_or_group = 1;
+            for (auto& arm : e.arms) {
+                if (!arm || arm->alternatives.empty()) {
+                    expanded.push_back(std::move(arm));
+                    continue;
+                }
+                const uint32_t gid = next_or_group++;
+                auto alts = std::move(arm->alternatives);
+                arm->alternatives.clear();
+                arm->or_group = gid;
+                std::vector<AstPtr<MatchArm>> cloned_alts;
+                cloned_alts.reserve(alts.size());
+                for (const auto& alt : alts) {
+                    auto copy = make_match_arm();
+                    copy->span = alt.span;
+                    copy->variant = alt.variant;
+                    copy->fields = alt.fields;
+                    copy->bindings = alt.bindings;
+                    copy->payload_patterns = alt.payload_patterns;
+                    copy->positional = alt.positional;
+                    copy->or_group = gid;
+                    copy->target_conditions = arm->target_conditions;
+                    if (arm->guard) {
+                        copy->guard = clone_ast_expr(*arm->guard);
+                    }
+                    if (arm->expr) {
+                        copy->expr = clone_ast_expr(*arm->expr);
+                    }
+                    if (arm->body) {
+                        copy->body = clone_ast_stmt(*arm->body);
+                    }
+                    cloned_alts.push_back(std::move(copy));
+                }
+                expanded.push_back(std::move(arm));
+                for (auto& copy : cloned_alts) {
+                    expanded.push_back(std::move(copy));
+                }
+            }
+            e.arms = std::move(expanded);
+        }
         if (type.integer() || type.character()) {
             check_value_match(e, type, std::move(expected), statement_context);
             return;
@@ -11974,6 +12020,7 @@ class Checker {
         bool wildcard = false;
         bool all_return = true;
         std::optional<Type> common = std::move(expected);
+        std::unordered_map<uint32_t, std::map<std::string, Type>> or_group_bindings;
         for (auto& arm : e.arms) {
             if (wildcard) {
                 s.fail("E0311", "a match arm after the catch-all is unreachable", arm->span);
@@ -12133,6 +12180,41 @@ class Checker {
                 }
                 if (!arm->guard) {
                     rows.push_back({std::move(arm_pattern)});
+                }
+                if (arm->or_group != 0) {
+                    std::map<std::string, Type> cur_bindings;
+                    for (size_t i = 0; i < arm->bindings.size() && i < arm->symbols.size() &&
+                                       i < arm->types.size();
+                         ++i) {
+                        if (arm->symbols[i] >= 0 && arm->bindings[i] != "_") {
+                            cur_bindings.emplace(arm->bindings[i], arm->types[i]);
+                        }
+                    }
+                    auto [git, inserted] = or_group_bindings.emplace(arm->or_group, cur_bindings);
+                    if (!inserted) {
+                        if (git->second.size() != cur_bindings.size()) {
+                            s.fail("E0102",
+                                   "alternative patterns in `|` must bind the same names",
+                                   arm->span);
+                        }
+                        for (const auto& [bname, bty] : cur_bindings) {
+                            const auto fit = git->second.find(bname);
+                            if (fit == git->second.end()) {
+                                s.fail("E0102",
+                                       "alternative patterns in `|` bind mismatched name '" +
+                                           bname + "'",
+                                       arm->span);
+                            }
+                            if (fit->second != bty) {
+                                s.fail("E0102",
+                                       "alternative patterns in `|` bind '" + bname +
+                                           "' with mismatched types (`" +
+                                           display_type(fit->second) + "` vs `" +
+                                           display_type(bty) + "`)",
+                                       arm->span);
+                            }
+                        }
+                    }
                 }
             }
             match_guard(*arm);
@@ -15822,7 +15904,28 @@ class Checker {
                 if (f.name != name) {
                     continue;
                 }
-                if (f.type.fn_pointer() && callable_field_probe) {
+                auto is_callable_field = [&](Type ft) {
+                    while (ft.reference() || ft.form == Type::Owner) {
+                        if (ft.interface_reference() && ft.element->fn_interface()) {
+                            return true;
+                        }
+                        if (!ft.element) {
+                            break;
+                        }
+                        ft = *ft.element;
+                    }
+                    if (ft.fn_pointer() || ft.owned_closure() || fn_bounded(ft) != nullptr) {
+                        return true;
+                    }
+                    if (ft.form == Type::Named) {
+                        if (const auto st = program.structures->find(ft.name.str());
+                            st != program.structures->end() && st->second->closure) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (callable_field_probe && is_callable_field(f.type)) {
                     *callable_field_probe = &f; // D-CI3-2: the caller calls through it
                     return nullptr;
                 }
@@ -16318,19 +16421,60 @@ class Checker {
             const auto found = program.structures->find(held.element->name.str());
             return found != program.structures->end() && found->second->closure;
         };
-        if (const Type& held = e->args[0]->type;
-            (held.reference() || held.form == Type::Owner) && held.element &&
-            (held.element->owned_closure() || closure_referent(held))) {
-            auto dereference = make_expr();
-            dereference->kind = Expr::Dereference;
-            dereference->span = e->args[0]->span;
-            dereference->type = *held.element;
-            dereference->is_place = true;
-            dereference->mutable_place =
-                held.form == Type::MutableReference ||
-                (held.form == Type::Owner && e->args[0]->mutable_place);
-            dereference->args.push_back(std::move(e->args[0]));
-            e->args[0] = std::move(dereference);
+        const auto unwrap_callable_refs = [&]() {
+            for (;;) {
+                const Type& held = e->args[0]->type;
+                if (!(held.reference() || held.form == Type::Owner) || !held.element) {
+                    break;
+                }
+                if (held.interface_reference() && held.element->fn_interface()) {
+                    break;
+                }
+                if (held.reference() && fn_bounded(*held.element)) {
+                    break;
+                }
+                const Type& elem = *held.element;
+                const bool should_deref =
+                    elem.fn_pointer() || elem.owned_closure() || closure_referent(held) ||
+                    elem.reference() || elem.form == Type::Owner ||
+                    (elem.interface_reference() && elem.element &&
+                     elem.element->fn_interface()) ||
+                    fn_bounded(elem) != nullptr;
+                if (!should_deref) {
+                    break;
+                }
+                auto dereference = make_expr();
+                dereference->kind = Expr::Dereference;
+                dereference->span = e->args[0]->span;
+                dereference->type = elem;
+                dereference->is_place = true;
+                dereference->mutable_place =
+                    (held.form == Type::MutableReference && !through_shared(*e->args[0])) ||
+                    (held.form == Type::Owner && e->args[0]->mutable_place);
+                dereference->args.push_back(std::move(e->args[0]));
+                e->args[0] = std::move(dereference);
+            }
+        };
+        const auto is_callable_now = [&](const Type& p) {
+            if (fn_bounded(p) || p.owned_closure() || p.fn_pointer() ||
+                (p.interface_reference() && p.element->fn_interface())) {
+                return true;
+            }
+            if (!p.fn_pointer() && p.form == Type::Named) {
+                if (const auto f = program.structures->find(p.name.str());
+                    f != program.structures->end() && f->second->closure) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        unwrap_callable_refs();
+        for (size_t deref_steps = 0;
+             !is_callable_now(e->args[0]->type) && deref_steps < max_deref_steps; ++deref_steps) {
+            if (!try_deref_step(e->args[0], e->span)) {
+                break;
+            }
+            unwrap_callable_refs();
         }
         const Type pointer = e->args[0]->type;
         // R4d d3 slice 2 (D747): `f(a)` on `f: F` with `F: Fn(A): R` passes `&f` (`&mut f`
@@ -18040,6 +18184,21 @@ class Checker {
         return from.integer() && to.integer() && from.bits() < to.bits() &&
                (from.signed_int() == to.signed_int() || to.signed_int());
     }
+    static bool index_widens(const Type& from, const Type& to) {
+        return to.form == Type::Named && to.name == "usize" && from.form == Type::Named &&
+               (from.name == "u8" || from.name == "u16" || from.name == "u32");
+    }
+    void check_index_operand(E& idx) {
+        struct Guard {
+            bool& flag;
+            bool prev;
+            ~Guard() {
+                flag = prev;
+            }
+        } guard{allow_index_widening, allow_index_widening};
+        allow_index_widening = true;
+        expression(idx, Type{"usize"});
+    }
     // This diagnostic precedes payload checking. Inspect literals and existing
     // bindings without invoking expression() or committing another diagnostic.
     bool field_may_match(const Expr& value, const Type& field) const {
@@ -18286,7 +18445,7 @@ class Checker {
         if (e->type == target || match_default_self_types(e->type, target)) {
             return;
         }
-        if (widens(e->type, target)) {
+        if (widens(e->type, target) || (allow_index_widening && index_widens(e->type, target))) {
             auto cast = make_expr();
             cast->kind = Expr::Cast;
             cast->type = target;
@@ -21670,9 +21829,9 @@ class Checker {
                 s.fail("E0104", "an exclusive view requires a mutable place", e->span);
             }
         }
-        expression(e->args[1], Type{"usize"});
+        check_index_operand(e->args[1]);
         if (e->args.size() > 2) {
-            expression(e->args[2], Type{"usize"});
+            check_index_operand(e->args[2]);
         }
         if (base.length != Type::unsized) {
             const auto length = static_cast<Wide>(base.length);
@@ -21713,9 +21872,9 @@ class Checker {
         bytes->args.push_back(std::move(e->args[0]));
         e->args[0] = std::move(bytes);
         dereference_one(e->args[0]);
-        expression(e->args[1], Type{"usize"});
+        check_index_operand(e->args[1]);
         if (e->args.size() > 2) {
-            expression(e->args[2], Type{"usize"});
+            check_index_operand(e->args[2]);
         }
         e->kind = Expr::Subslice;
         e->text = "utf8";
@@ -21820,11 +21979,16 @@ class Checker {
         e->type = Type::compose(Type::SharedReference, Type::array(*element, Type::unsized));
     }
     void array_place(E& e) {
-        dereference(e);
-        // H7.3: `v[i]` reads / writes lane i of a Simd (spec SIMD rule 2).
-        if (e->type.form != Type::Array && !e->type.simd()) {
-            s.fail("E0102", "type '" + display_type(e->type) + "' is not an array or slice",
-                   e->span);
+        for (size_t deref_steps = 0;; ++deref_steps) {
+            dereference(e);
+            // H7.3: `v[i]` reads / writes lane i of a Simd (spec SIMD rule 2).
+            if (e->type.form == Type::Array || e->type.simd()) {
+                break;
+            }
+            if (deref_steps >= max_deref_steps || !try_deref_step(e, e->span)) {
+                s.fail("E0102", "type '" + display_type(e->type) + "' is not an array or slice",
+                       e->span);
+            }
         }
         if (!e->is_place) {
             auto temporary = make_expr();
@@ -22918,11 +23082,15 @@ class Checker {
         const bool literal =
             !given && operand->kind == Expr::Integer && operand->literal == Expr::Literal::Number;
         Function* chosen = nullptr;
+        Function* widened = nullptr;
         Function* integral = nullptr;
         for (auto* f : candidates) {
             const Type& want = f->parameters[1].type;
             if (given && *given == want) {
                 chosen = f;
+            }
+            if (given && !widened && index_widens(*given, want)) {
+                widened = f;
             }
             if (literal && want.integer() && (!negated || want.signed_int())) {
                 if (want.name == (negated ? "isize" : "usize")) {
@@ -22930,6 +23098,9 @@ class Checker {
                 }
                 integral = integral ? integral : f;
             }
+        }
+        if (!chosen && widened) {
+            chosen = widened;
         }
         if (!chosen && literal) {
             chosen = integral;
@@ -22945,19 +23116,47 @@ class Checker {
     }
     bool index_operator(E& e, const std::optional<Type>& expected) {
         auto base = hint(e->args[0]);
-        while (base && base->reference()) {
-            base = *base->element;
+        if (!base && e->args[0]->kind != Expr::ArrayLiteral &&
+            e->args[0]->kind != Expr::ArrayRepeat && e->args[0]->kind != Expr::Null) {
+            {
+                PlaceMark operand{place_operands, e->args[0].get()};
+                expression(e->args[0]);
+            }
+            e->args[0]->prechecked = true;
+            base = e->args[0]->type;
         }
-        if (!base || (base->form != Type::Parameter &&
-                      (!user_operand(*base) || distinct_structure(program, *base)))) {
-            return false;
-        }
-        Function* read = index_method(*base, LangItem::Index, "index", e->args[1]);
-        if (!read) {
-            s.fail("E0102",
-                   "indexing needs " + display_type(*base) +
-                       " to implement ops::Index (spec 11 Operators)",
-                   e->span);
+        Function* read = nullptr;
+        for (size_t deref_steps = 0;; ++deref_steps) {
+            while (base && (base->reference() || base->form == Type::Owner)) {
+                base = *base->element;
+            }
+            if (!base || (base->form != Type::Parameter &&
+                          (!user_operand(*base) || distinct_structure(program, *base)))) {
+                return false;
+            }
+            read = index_method(*base, LangItem::Index, "index", e->args[1]);
+            if (read) {
+                break;
+            }
+            if (deref_steps >= max_deref_steps ||
+                !lookup_deref_fn(*base, LangItem::Deref, "deref", e->span)) {
+                s.fail("E0102",
+                       "indexing needs " + display_type(*base) +
+                           " to implement ops::Index (spec 11 Operators)",
+                       e->span);
+            }
+            if (!e->args[0]->prechecked) {
+                {
+                    PlaceMark operand{place_operands, e->args[0].get()};
+                    expression(e->args[0]);
+                }
+                e->args[0]->prechecked = true;
+            }
+            if (!try_deref_step(e->args[0], e->span)) {
+                return false;
+            }
+            e->args[0]->prechecked = true;
+            base = e->args[0]->type;
         }
         Function* write = index_method(*base, LangItem::IndexMut, "index_mut", e->args[1]);
         if (write && base->form != Type::Parameter && read->result.element &&
@@ -22971,6 +23170,10 @@ class Checker {
         call->text = "index";
         call->span = e->span;
         call->args = std::move(e->args);
+        if (read->parameters.size() == 2 && read->parameters[1].type == Type{"usize"}) {
+            check_index_operand(call->args[1]);
+            call->args[1]->prechecked = true;
+        }
         operator_methods[call.get()] = read;
         // The Index node itself becomes the Dereference, so place marks on it stay valid.
         e->args.clear();
@@ -23108,6 +23311,44 @@ class Checker {
                    "ambiguous " + interface->name + " conformance on " + display_type(base), span);
         }
         return candidates.empty() ? nullptr : candidates[0];
+    }
+
+    bool try_raw_pointer_deref_step(E& expr, Span span, const std::string& context) {
+        while (expr->type.reference() && expr->type.element && expr->type.element->pointer()) {
+            dereference_one(expr);
+        }
+        if (!expr->type.pointer() || !expr->type.element) {
+            return false;
+        }
+        if (expr->type.element->form == Type::Named && expr->type.element->name == "void") {
+            return false;
+        }
+        if (unsafe_depth == 0) {
+            diagnostic_rules::require_unsafe(
+                s,
+                "dereferencing a raw pointer for " + context +
+                    " requires an `unsafe { }` block (the pointer must be valid, aligned and "
+                    "point to a live value)",
+                span);
+        }
+        if (const auto opaque = program.structures->find(expr->type.element->name);
+            expr->type.element->form == Type::Named && opaque != program.structures->end() &&
+            opaque->second->c_opaque) {
+            s.fail("E0607",
+                   "dereferencing needs a sized pointee; c opaque type '" +
+                       opaque->second->name + "' has no size or value",
+                   span);
+        }
+        auto deref = make_expr();
+        deref->kind = Expr::Dereference;
+        deref->span = expr->span;
+        deref->type = *expr->type.element;
+        deref->is_place = true;
+        deref->mutable_place = (expr->type.form == Type::Pointer);
+        deref->args.push_back(std::move(expr));
+        raw_value_check(*deref);
+        expr = std::move(deref);
+        return true;
     }
 
     bool try_deref_step(E& receiver_expr, Span span) {
@@ -24303,8 +24544,11 @@ class Checker {
     void expression_value(E& e, ExpectedType expected, ExpectedType callback_result = {}) {
         if (e->prechecked) {
             allow_unsized = false;
+            allow_index_widening = false;
             return;
         }
+        const bool index_widening = allow_index_widening;
+        allow_index_widening = false;
         if ((e->kind == Expr::MethodCall || e->kind == Expr::Call) && !e->args.empty() &&
             interpolation_handler(e)) {
             expression_value(e, expected);
@@ -24523,7 +24767,7 @@ class Checker {
                 PlaceMark base{place_operands, e->args[0].get()};
                 array_base(e->args[0]);
             }
-            expression(e->args[1], Type{"usize"});
+            check_index_operand(e->args[1]);
             const auto& base = e->args[0]->type;
             if (e->args[1]->constant && !base.length_expr && base.length != Type::unsized &&
                 *e->args[1]->constant >= static_cast<Wide>(base.length)) {
@@ -25511,7 +25755,9 @@ class Checker {
                                    ") reached while looking up method '" + e->text + "'",
                                e->span);
                     }
-                    if (!try_deref_step(e->args[0], e->span)) {
+                    if (!try_deref_step(e->args[0], e->span) &&
+                        !try_raw_pointer_deref_step(e->args[0], e->span,
+                                                    "method call '" + e->text + "'")) {
                         function =
                             method_or_field(e->args[0]->type, e->text, e->span, &callee, true);
                         break;
@@ -26264,7 +26510,9 @@ class Checker {
                    e->span);
         }
         if (expected) {
+            allow_index_widening = index_widening;
             coerce(e, *expected);
+            allow_index_widening = false;
         }
     }
     // R6a.4e (D850): the statement `[try] io::println($"..");` (any `@runtime::print` fn;
@@ -26802,6 +27050,140 @@ class Checker {
                 }
             } guard_restore{feature_guards, feature_guards.size()};
             bool returned = false;
+            if (st.range_for && st.statements.size() >= 3 &&
+                st.statements[0]->kind == Stmt::Binding &&
+                st.statements[1]->kind == Stmt::Binding && !st.statements[0]->annotation &&
+                !st.statements[1]->annotation && st.statements.back()->kind == Stmt::For &&
+                st.statements.back()->body && st.statements.back()->body->statements.size() >= 2 &&
+                st.statements.back()->body->statements[0]->kind == Stmt::Binding) {
+                auto is_nonneg_untyped_lit = [](const Expr* ex) {
+                    return ex && ex->kind == Expr::Integer && ex->literal == Expr::Literal::Number &&
+                           !ex->constant;
+                };
+                if (is_nonneg_untyped_lit(st.statements[0]->expr.get()) &&
+                    is_nonneg_untyped_lit(st.statements[1]->expr.get())) {
+                    const std::string& loop_var = st.statements.back()->body->statements[0]->name;
+                    const auto expr_has_var = [&](auto& self, const Expr* ex) -> bool {
+                        if (!ex || ex->kind == Expr::Cast) {
+                            return false;
+                        }
+                        if (ex->kind == Expr::Name && ex->text == loop_var) {
+                            return true;
+                        }
+                        for (const auto& a : ex->args) {
+                            if (self(self, a.get())) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    std::function<bool(const Expr*)> expr_uses_idx;
+                    std::function<bool(const Stmt*)> stmt_uses_idx;
+                    expr_uses_idx = [&](const Expr* ex) -> bool {
+                        if (!ex) {
+                            return false;
+                        }
+                        if (ex->kind == Expr::Index && ex->args.size() >= 2) {
+                            bool idx_type_usize = true;
+                            if (const auto base_hint = hint(ex->args[0])) {
+                                Type base = *base_hint;
+                                while (base.reference() || base.form == Type::Owner) {
+                                    base = *base.element;
+                                }
+                                if (user_operand(base) && !distinct_structure(program, base)) {
+                                    idx_type_usize = false;
+                                    if (const Interface* iface =
+                                            program.lang_interface(LangItem::Index)) {
+                                        const auto key = conformance_key(program, base);
+                                        for (auto it = program.conformance_methods.lower_bound(
+                                                 {iface, key, "", ""});
+                                             it != program.conformance_methods.end() &&
+                                             std::get<0>(it->first) == iface &&
+                                             std::get<1>(it->first) == key;
+                                             ++it) {
+                                            if (std::get<3>(it->first) == "index" &&
+                                                it->second.first &&
+                                                it->second.first->parameters.size() >= 2 &&
+                                                it->second.first->parameters[1].type ==
+                                                    Type{"usize"}) {
+                                                idx_type_usize = true;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (idx_type_usize) {
+                                for (size_t k = 1; k < ex->args.size(); ++k) {
+                                    if (expr_has_var(expr_has_var, ex->args[k].get())) {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                        for (const auto& a : ex->args) {
+                            if (expr_uses_idx(a.get())) {
+                                return true;
+                            }
+                        }
+                        for (const auto& arm : ex->arms) {
+                            if (!arm) {
+                                continue;
+                            }
+                            if (std::ranges::find(arm->bindings, loop_var) !=
+                                arm->bindings.end()) {
+                                continue;
+                            }
+                            if (expr_uses_idx(arm->guard.get()) || expr_uses_idx(arm->expr.get()) ||
+                                stmt_uses_idx(arm->body.get())) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    stmt_uses_idx = [&](const Stmt* snode) -> bool {
+                        if (!snode) {
+                            return false;
+                        }
+                        if (snode->kind == Stmt::Block) {
+                            for (const auto& sub : snode->statements) {
+                                if (!sub) {
+                                    continue;
+                                }
+                                if (sub->kind == Stmt::Binding) {
+                                    if (expr_uses_idx(sub->expr.get())) {
+                                        return true;
+                                    }
+                                    if (sub->name == loop_var) {
+                                        break;
+                                    }
+                                    continue;
+                                }
+                                if (stmt_uses_idx(sub.get())) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        }
+                        if (expr_uses_idx(snode->expr.get()) ||
+                            expr_uses_idx(snode->condition.get()) ||
+                            expr_uses_idx(snode->place.get())) {
+                            return true;
+                        }
+                        if (snode->kind == Stmt::IfLet && snode->name == loop_var) {
+                            return stmt_uses_idx(snode->otherwise.get());
+                        }
+                        return stmt_uses_idx(snode->init.get()) ||
+                               stmt_uses_idx(snode->body.get()) ||
+                               stmt_uses_idx(snode->otherwise.get()) ||
+                               stmt_uses_idx(snode->increment.get());
+                    };
+                    if (stmt_uses_idx(st.statements.back()->body->statements[1].get())) {
+                        st.statements[0]->annotation = Type{"usize"};
+                        st.statements[1]->annotation = Type{"usize"};
+                    }
+                }
+            }
             for (size_t i = 0; i < st.statements.size(); ++i) {
                 if (st.for_in && i == 0 && !st.statements[0]->name.starts_with("$a")) {
                     for_in_form(st, 0, hint(st.statements[0]->expr->args[0]->args[0]));
@@ -28243,7 +28625,9 @@ class Checker {
                            ") reached while looking up field '" + e->text + "'",
                        e->span);
             }
-            if (!try_deref_step(e->args[0], e->span)) {
+            if (!try_deref_step(e->args[0], e->span) &&
+                !try_raw_pointer_deref_step(e->args[0], e->span,
+                                            "field access '" + e->text + "'")) {
                 std::tie(f, index) = field(e->args[0]->type, e->text, e->span, true);
                 break;
             }
@@ -34970,8 +35354,11 @@ class Phases {
                             f.borrow_sources_more =
                                 std::make_shared<const std::vector<size_t>>(std::move(more));
                         }
-                        if (!f.borrow_source && static_text_result(f.result)) {
-                            // D776: no borrowed input -> only static text can be returned.
+                        if (!f.borrow_source &&
+                            (static_text_result(f.result) ||
+                             (program.builtin_family(f) == BuiltinFamily::Meta &&
+                              f.name == "Field.default"))) {
+                            // D776: no borrowed input -> only static text (or Field.default constants) can be returned.
                             return;
                         }
                         if (!f.borrow_source) {
@@ -40302,6 +40689,7 @@ class Phases {
                     a->terminates = arm->terminates;
                     a->positional = arm->positional;
                     a->is_struct_pattern = arm->is_struct_pattern;
+                    a->or_group = arm->or_group;
                     a->values.reserve(arm->values.size());
                     for (const auto& vp : arm->values) {
                         MatchValuePattern copy;

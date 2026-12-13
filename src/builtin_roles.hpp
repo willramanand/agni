@@ -75,6 +75,8 @@ inline constexpr auto builtin_roles = std::to_array<BuiltinRole>({
     {BuiltinFamily::Meta, "Field.annotation"},
     {BuiltinFamily::Meta, "Field.has"},
     {BuiltinFamily::Meta, "Field.is"},
+    {BuiltinFamily::Meta, "Field.has_default"},
+    {BuiltinFamily::Meta, "Field.default"},
     {BuiltinFamily::Meta, "Field.get"},
     {BuiltinFamily::Meta, "Field.get_mut"},
     {BuiltinFamily::Meta, "Field.get_if"},
