@@ -1679,6 +1679,144 @@ class L49PackageSnapshotTests(unittest.TestCase):
             pkg_snaps = list((bad_cache / "packages").glob("*.cxpkgmod")) if (bad_cache / "packages").exists() else []
             self.assertEqual(pkg_snaps, [], f"broken non-entry module must not cache: {pkg_snaps}")
 
+    def test_pkg_snapshot_parametric_entry_methods_and_tuples(self) -> None:
+        """Cross-package hydration must preserve entry-module parametric instances (e.g. Handle<R>)
+        and primitive/stdlib tuples + std instances (e.g. (u16, u16), (ArrayList<String?>, i32))."""
+        clynx = BUILD_DIR / f"clynx{EXE}"
+        self.assertTrue(clynx.is_file(), f"missing {clynx}")
+        with tempfile.TemporaryDirectory(prefix="l4_9_entry_tup_") as tmp:
+            ws = Path(tmp)
+            dep_dir = ws / "dep"
+            app_dir = ws / "app"
+            cache_dir = ws / "cache"
+            (dep_dir / "src").mkdir(parents=True)
+            (app_dir / "src").mkdir(parents=True)
+
+            (dep_dir / "clynx.toml").write_text(
+                '[package]\nname = "dep"\nversion = "0.1.0"\nedition = "2026"\n',
+                encoding="utf-8",
+            )
+            dep_lib = dep_dir / "src" / "lib.cx"
+            dep_lib.write_text(
+                "module lib;\n"
+                "import std::collection::ArrayList;\n"
+                "import std::string::String;\n\n"
+                "pub struct Handle<linear R> {\n"
+                "    value: R;\n"
+                "}\n\n"
+                "pub fn Handle.join(self: Self): R {\n"
+                "    return self.value;\n"
+                "}\n\n"
+                "pub fn make_handle<linear R>(v: R): Handle<R> {\n"
+                "    return Handle<R> { value: move v };\n"
+                "}\n\n"
+                "pub fn bounds(): (u16, u16) {\n"
+                "    return (10, 27);\n"
+                "}\n\n"
+                "pub fn pair_list(): (ArrayList<String?>, i32) {\n"
+                "    var xs = ArrayList<String?>.new();\n"
+                "    xs.push(null);\n"
+                "    return (move xs, 5);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (app_dir / "clynx.toml").write_text(
+                '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\n\n'
+                '[dependencies]\ndep = { path = "../dep" }\n',
+                encoding="utf-8",
+            )
+            app_main = app_dir / "src" / "main.cx"
+            app_main.write_text(
+                "module main;\nimport dep;\nfn main(): i32 { return 0; }\n",
+                encoding="utf-8",
+            )
+
+            env = {
+                **os.environ,
+                "CLYNX_DAEMON": "0",
+                "CLYNX_STD_CACHE": "off",
+                "CLYNX_PKG_SNAPSHOT": "on",
+            }
+            fetch_res = subprocess.run(
+                [str(clynx), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(fetch_res.returncode, 0, fetch_res.stdout + fetch_res.stderr)
+
+            old_ns = time.time_ns() - 5_000_000_000
+            for p in (dep_lib, app_main):
+                os.utime(p, ns=(old_ns, old_ns))
+
+            def run_cmd(subcmd: str, step: str) -> dict:
+                tim_path = ws / f"timings_{subcmd}_{step}.json"
+                res = subprocess.run(
+                    [
+                        str(clynx),
+                        subcmd,
+                        "--manifest-path",
+                        str(app_dir / "clynx.toml"),
+                        "--offline",
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--timings",
+                        str(tim_path),
+                    ],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    res.returncode, 0, f"{subcmd}/{step} failed:\n{res.stdout}\n{res.stderr}"
+                )
+                return json.loads(tim_path.read_text(encoding="utf-8"))["counters"]
+
+            c1 = run_cmd("check", "cold")
+            self.assertEqual(c1["pkg_snapshot_misses"], 1, c1)
+
+            # Edit app so `check` and `build` run fresh against hydrated `dep.cxpkgmod`:
+            # - generic wrapper calls `.join()` on entry-unit parametric `Handle<R>`
+            # - tuple destructuring consumes `(u16, u16)` and `(ArrayList<String?>, i32)`
+            app_main.write_text(
+                "module main;\n"
+                "import dep;\n\n"
+                "fn relay<linear T>(v: T): T {\n"
+                "    return (dep::make_handle<T>(move v)).join();\n"
+                "}\n\n"
+                "fn main(): i32 {\n"
+                "    let (a, b) = dep::bounds();\n"
+                "    let (xs, k) = dep::pair_list();\n"
+                "    discard move xs;\n"
+                "    return relay<i32>((a as i32) + (b as i32) + k);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            c2 = run_cmd("check", "warm")
+            self.assertEqual(c2["pkg_snapshot_hits"], 1, c2)
+            self.assertGreaterEqual(c2["pkg_snapshot_hydrated_modules"], 1, c2)
+
+            b1 = run_cmd("build", "warm_build")
+            self.assertEqual(b1["pkg_snapshot_hits"], 1, b1)
+            self.assertGreaterEqual(b1["pkg_snapshot_hydrated_modules"], 1, b1)
+            run_exe = subprocess.run(
+                [
+                    str(clynx),
+                    "run",
+                    "--manifest-path",
+                    str(app_dir / "clynx.toml"),
+                    "--offline",
+                    "--cache-dir",
+                    str(cache_dir),
+                ],
+                env=env,
+                capture_output=True,
+                timeout=30,
+            )
+            self.assertEqual(run_exe.returncode, 42)
+
 
 if __name__ == "__main__":
     unittest.main()

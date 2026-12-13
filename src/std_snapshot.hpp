@@ -304,7 +304,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
 
 // L4.9: Generalized per-package checked snapshots (`.cxpkgmod`).
 inline constexpr char pkg_snapshot_magic[8] = {'C', 'X', 'P', 'K', '0', '1', '\0', '\0'};
-inline constexpr uint32_t pkg_snapshot_version = 1;
+inline constexpr uint32_t pkg_snapshot_version = 2;
 inline constexpr size_t pkg_snapshot_max_deps = 4096;
 
 struct PackageSnapshot {

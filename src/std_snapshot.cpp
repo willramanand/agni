@@ -2184,9 +2184,10 @@ struct AstWriter {
         write_opt_type(c.resolved);
     }
 
-    void write_unit_blob(const Unit& u) {
+    void write_unit_blob(const Unit& u, bool allow_bypassed_hops = false) {
         const auto& m = u.module;
-        if (!m.embeds.empty() || !u.embedded.empty() || !m.condition_blocks.empty()) {
+        if (!m.embeds.empty() || (!allow_bypassed_hops && !u.embedded.empty()) ||
+            !m.condition_blocks.empty()) {
             ok = false;
             return;
         }
@@ -6397,6 +6398,9 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
             if (br.failed || br.remaining() != 0) {
                 return false;
             }
+            if (program.structures->contains(made->type.name)) {
+                continue;
+            }
             if (count_name_bytes) {
                 program.instance_name_bytes += made->type.name.str().size();
             }
@@ -6425,10 +6429,13 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
             if (key_by_name && fallback_std_unit && !live_by_mod.contains(made->module_name)) {
                 made->module_name = fallback_std_unit->module.name;
             }
+            const auto& ekey = key_by_name ? TypeName(made->name) : made->type.name;
+            if (program.enumerations->contains(ekey)) {
+                continue;
+            }
             if (count_name_bytes) {
                 program.instance_name_bytes += made->type.name.str().size();
             }
-            const auto& ekey = key_by_name ? TypeName(made->name) : made->type.name;
             save_map_write(*program.enumerations, ekey, made.get());
             dst.push_back(std::move(made));
         }
@@ -6895,9 +6902,17 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                         const fs::path& root_dir, const PtrLookup& ptrs,
                         const std::vector<size_t>& owned_unit_indices,
                         const StdSnapshot* existing_to_merge, bool is_pkg_mode) {
+    const bool trace_pkg = is_pkg_mode && environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+                                              std::optional<std::string>("1");
+    auto fail_snap = [&](const char* why) -> std::optional<std::string> {
+        if (trace_pkg) {
+            std::fprintf(stderr, "[pkg-snap] fail_snap: %s\n", why);
+        }
+        return std::nullopt;
+    };
     if (ptrs.std_modules.empty() || owned_unit_indices.empty() ||
         owned_unit_indices.size() > std_snapshot_max_units) {
-        return std::nullopt;
+        return fail_snap("empty_or_too_many_units");
     }
 
     const bool strict_std_audit =
@@ -6911,8 +6926,9 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     for (const size_t i : owned_unit_indices) {
         const auto& u = *program.units[i];
         if (!u.source || !u.source->diagnostics.empty() || !u.source->warnings.empty() ||
-            !u.embedded.empty() || !u.module.embeds.empty() || !u.module.condition_blocks.empty()) {
-            return std::nullopt;
+            (!is_pkg_mode && !u.embedded.empty()) || !u.module.embeds.empty() ||
+            !u.module.condition_blocks.empty()) {
+            return fail_snap("unit_not_clean_or_embeds");
         }
         const auto refuse_async = [&](const Function& f, const char* why) {
             if (strict_std_audit) {
@@ -6925,7 +6941,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         };
         for (const auto& f : u.module.functions) {
             if (f.summary_skipped || f.lazy_body.end != 0) {
-                return std::nullopt;
+                return fail_snap("lazy_or_skipped_fn");
             }
             if (f.async_body || (f.async_function != (f.async_op && f.async_poll)) ||
                 (f.generator && !f.async_function)) {
@@ -6934,7 +6950,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         }
         for (const auto& fp : u.module.synthesized_methods) {
             if (fp && (fp->summary_skipped || fp->lazy_body.end != 0)) {
-                return std::nullopt;
+                return fail_snap("lazy_synth");
             }
             if (fp && (fp->async_function || fp->generator)) {
                 return refuse_async(*fp, "synthesized async method");
@@ -6969,7 +6985,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         std::error_code ec;
         const fs::path rel = fs::path(u.source->path).lexically_relative(root_dir);
         if (rel.empty() || *rel.begin() == "..") {
-            return std::nullopt;
+            return fail_snap("bad_rel_path");
         }
         FileStatMeta st{};
         if (u.read_stat) {
@@ -6977,16 +6993,20 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         } else if (auto q = query_file_stat(fs::path(u.source->path))) {
             st = *q;
         } else {
-            return std::nullopt;
+            return fail_snap("no_stat");
         }
         if (st.size != u.source->text.size()) {
-            return std::nullopt;
+            return fail_snap("stat_size_mismatch");
         }
 
         BinWriter bw;
         AstWriter aw{bw, ptrs, true};
-        aw.write_unit_blob(u);
+        aw.write_unit_blob(u, is_pkg_mode);
         if (!aw.ok || bw.failed) {
+            if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+                std::optional<std::string>("1")) {
+                std::fprintf(stderr, "[pkg-snap] drop unit blob: %s\n", u.module.name.c_str());
+            }
             return std::nullopt;
         }
 
@@ -7052,7 +7072,8 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                 continue;
             }
             const bool parametric = s->type.traits && s->type.traits->parametric;
-            if (parametric && s->root_made && !s->non_root_used) {
+            // In package mode `units[0]` is the package's entry module, not an ephemeral root.
+            if (!is_pkg_mode && parametric && s->root_made && !s->non_root_used) {
                 continue;
             }
             std::set<std::string> deps;
@@ -7086,7 +7107,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                 continue;
             }
             const bool parametric = e->type.traits && e->type.traits->parametric;
-            if (parametric && e->root_made && !e->non_root_used) {
+            if (!is_pkg_mode && parametric && e->root_made && !e->non_root_used) {
                 continue;
             }
             std::set<std::string> deps;
@@ -7112,7 +7133,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                 continue;
             }
             const bool parametric = t->type.traits && t->type.traits->parametric;
-            if (parametric && t->root_made && !t->non_root_used) {
+            if (!is_pkg_mode && parametric && t->root_made && !t->non_root_used) {
                 continue;
             }
             std::set<std::string> deps;
@@ -7187,7 +7208,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                                     const std::string& template_module, bool parametric,
                                     bool root_made, bool non_root_used,
                                     const std::vector<Type>& args) {
-        if (added.contains(inst) || (parametric && root_made && !non_root_used) ||
+        if (added.contains(inst) || (!is_pkg_mode && parametric && root_made && !non_root_used) ||
             !ptrs.std_modules.contains(template_module)) {
             return;
         }
@@ -7316,7 +7337,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
             continue;
         }
         std::set<std::string> deps = instance_deps[s->type.name.str()];
-        if (!touches_owned(deps)) {
+        if (is_pkg_mode ? s->snapshot_hydrated : !touches_owned(deps)) {
             continue;
         }
         BinWriter bw;
@@ -7332,7 +7353,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     }
     for (const Enumeration* e : keep_enum_insts) {
         std::set<std::string> deps = instance_deps[e->type.name.str()];
-        if (!touches_owned(deps)) {
+        if (is_pkg_mode ? e->snapshot_hydrated : !touches_owned(deps)) {
             continue;
         }
         BinWriter bw;
@@ -7348,7 +7369,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     }
     for (const Structure* s : keep_tuples) {
         std::set<std::string> deps = instance_deps[s->type.name.str()];
-        if (!touches_owned(deps)) {
+        if (is_pkg_mode ? s->snapshot_hydrated : !touches_owned(deps)) {
             continue;
         }
         BinWriter bw;
@@ -7375,12 +7396,14 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     }
     for (const Enumeration* rs : keep_results) {
         std::set<std::string> deps = instance_deps[rs->name];
-        if (!touches_owned(deps)) {
+        if (is_pkg_mode ? rs->snapshot_hydrated : !touches_owned(deps)) {
             continue;
         }
-        const std::string norm_mod = ptrs.std_modules.contains(rs->module_name)
-                                         ? rs->module_name
-                                         : (deps.empty() ? std::string("std") : *deps.begin());
+        const std::string norm_mod =
+            ptrs.std_modules.contains(rs->module_name)
+                ? rs->module_name
+                : (deps.empty() ? (is_pkg_mode ? *ptrs.std_modules.begin() : std::string("std"))
+                                : *deps.begin());
         BinWriter bw;
         AstWriter aw{bw, ptrs, true, &deps};
         aw.write_enumeration(*rs, true, &norm_mod);
@@ -7527,6 +7550,11 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                             })) {
                             continue;
                         }
+                        if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+                            std::optional<std::string>("1")) {
+                            std::fprintf(stderr, "[pkg-snap] drop conf head missing owner: %s|%s\n",
+                                         target.c_str(), head.first.c_str());
+                        }
                         return std::nullopt;
                     }
                     if (owner->second == home_mod) {
@@ -7551,6 +7579,11 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                         for (const auto& argument : arguments) {
                             if (!collect_type_std_modules(argument, program, ptrs, pure_nominals,
                                                           instance_deps, deps)) {
+                                if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+                                    std::optional<std::string>("1")) {
+                                    std::fprintf(stderr, "[pkg-snap] drop conf arg collect: %s\n",
+                                                 target.c_str());
+                                }
                                 return std::nullopt;
                             }
                             aw.write_type(argument);
@@ -7559,6 +7592,10 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
                 }
             }
             if (!aw.ok || bw.failed) {
+                if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") ==
+                    std::optional<std::string>("1")) {
+                    std::fprintf(stderr, "[pkg-snap] drop conf aw: %s\n", target.c_str());
+                }
                 return std::nullopt;
             }
             std::string k = iit->second.module_name + "#" + std::to_string(iit->second.iface_idx) +
@@ -7837,13 +7874,19 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         }
     }
     for (const Structure* s : keep_struct_insts) {
-        emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        if (!is_pkg_mode || owned_nominals.contains(s->type.name.str())) {
+            emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        }
     }
     for (const Structure* s : keep_tuples) {
-        emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        if (!is_pkg_mode || owned_nominals.contains(s->type.name.str())) {
+            emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        }
     }
     for (const Structure* s : keep_closures) {
-        emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        if (!is_pkg_mode || owned_nominals.contains(s->type.name.str())) {
+            emit_struct_iface_methods(*s, instance_deps[s->type.name.str()]);
+        }
     }
 
     if (program.non_root_body_checks) {
@@ -8142,7 +8185,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
 
     uint64_t cursor = std_snapshot_header_bytes + dry_index.size();
     if (cursor + prog_blob.size() > std_snapshot_max_bytes) {
-        return std::nullopt;
+        return fail_snap("prog_blob_too_big");
     }
     const auto prog_off = static_cast<uint32_t>(cursor);
     cursor += prog_blob.size();
@@ -8150,7 +8193,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
         const auto ssz = ordered[i]->source_bytes.size();
         const auto bsz = ordered[i]->blob_bytes.size();
         if (cursor + ssz + bsz > std_snapshot_max_bytes) {
-            return std::nullopt;
+            return fail_snap("unit_blob_too_big");
         }
         src_offs[i] = {static_cast<uint32_t>(cursor), static_cast<uint32_t>(ssz)};
         cursor += ssz;
@@ -8159,7 +8202,7 @@ serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, cons
     }
     const std::string final_index = build_index_body(prog_off, src_offs, blob_offs);
     if (final_index.size() != dry_index.size()) {
-        return std::nullopt;
+        return fail_snap("index_size_drift");
     }
 
     std::string out;
@@ -8268,6 +8311,11 @@ std::optional<std::string> serialize_package_snapshot(
     const auto inner_bundle = serialize_snapshot_impl(secret, context_digest, program, package_root,
                                                       ptrs, owned_indices, nullptr, true);
     if (!inner_bundle || inner_bundle->size() > std_snapshot_max_bytes) {
+        if (environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
+            std::fprintf(stderr, "[pkg-snap] serialize_snapshot_impl failed for %.*s (ok=%d)\n",
+                         static_cast<int>(package_id.size()), package_id.data(),
+                         inner_bundle ? 1 : 0);
+        }
         return std::nullopt;
     }
 
