@@ -10625,8 +10625,9 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
         const progress::Step step(&unit.module.name);
         const bool skipped = summaries && summaries->skips(index);
         auto check_fn = [&](Function& function) {
-            if (function.c_abi == Function::CAbi::Extern || function.builtin) {
-                // R6a.1: no body; C never replaces a Crux owner through a parameter.
+            if (function.c_abi == Function::CAbi::Extern || function.builtin ||
+                (unit.shipped_std && function.lazy_body.end != 0)) {
+                // R6a.1 / L5.3: no body; declaration-only std bodies leave lazy_body unparsed.
                 function.replaces_parameters.assign(function.parameters.size(), false);
                 function.replacement_spans.assign(function.parameters.size(), Span{});
                 return;

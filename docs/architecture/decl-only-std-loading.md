@@ -1,12 +1,10 @@
 # L5.3 — Declaration-Only Std Loading
 
-> Status — accepted. Reviewed at `743e78f5b`.
+> Status — implemented. Reviewed at `a6b621128`.
 
-Part 1 frontend hooks (`parser.cpp`, `modules.cpp`, `std_snapshot.{hpp,cpp}`); Part 2 `BuildConfig` / `main.cpp` / `checker.cpp` wiring deferred until those files unlock.
+[The parser](../../src/parser.cpp), [the module loader](../../src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](../../src/borrowing.cpp), [the CLI driver](../../src/main.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `clynxc check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
 
-[The parser](../../src/parser.cpp), [the module loader](../../src/modules.cpp), and [the stdlib snapshot](../../src/std_snapshot.cpp) support declaration-only parsing of non-root `shipped_std` modules so `check`-mode frontends can skip full AST construction for unreached, non-generic, non-`const` std bodies. This starts L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
-
-## Mechanism (Part 1)
+## Mechanism
 
 1. **Balanced `{..}` body skipping in the parser (`src/parser.cpp`).**
    - `parse_decl_only(Source&, const std::vector<Token>&, SyntaxLayout*)` enables `decl_only_bodies` inside `Parser`.
@@ -14,24 +12,21 @@ Part 1 frontend hooks (`parser.cpp`, `modules.cpp`, `std_snapshot.{hpp,cpp}`); P
    - While scanning skipped tokens, `try_skip_decl_only_body` preserves synthetic import flags (`layout_query_used`, `text_literals`, `c_text_literals`) and falls back cleanly to normal `block()` parsing if braces are unbalanced, `..` / `..=` range operators appear (avoiding spurious `$Range` / `$RangeInclusive` imports or cycles), closure literals (`fn(` / `fn[` / `fn<`) appear (preserving `$closureN` lifting), `$"..."` interpolated strings appear, or `@build` / `@target` directives appear inside the body.
    - `Parser::lazy_body` / `parse_lazy_body` handles re-parsing `decl_only` skipped bodies (`!f.body_portable`) via `body_module_side_effects_clear(mark)` while preserving existing strict `body_unchanged(mark)` validation for `BodySkips` (`f.body_portable == true`).
 2. **Non-root `shipped_std` gating & daemon cache isolation (`src/modules.cpp`).**
-   - `load_program_decl_only_std(...)` (declared alongside `parse_decl_only` in [the snapshot header](../../src/std_snapshot.hpp) for Part 1 before Part 2 promotes it into `crux.hpp` / `BuildConfig`) enables `Loader::decl_only_std`.
+   - `load_program(..., bool decl_only_std)` (declared in [crux.hpp](../../src/crux.hpp)) and `load_program_decl_only_std(...)` set `Loader::decl_only_std`.
    - In `Loader::lex_and_parse`, `Loader::fetch`, `Loader::open_unit`, and `Loader::peek_export_summary`, `decl_only` applies strictly when `decl_only_std && shipped_std` (`candidate.is_std` / `req.shipped_std`), leaving the user entry module (`program.units[0]`) and non-std package units full-parsed.
    - Decl-only ASTs are never written to `daemon_store_module_ast` (`!decl_only` guard), ensuring cached daemon ASTs remain complete for full builds.
-3. **Snapshot serialization guard (`src/std_snapshot.cpp`).**
+3. **Checker, borrow checker, and CLI driver wiring (`src/checker.cpp`, `src/borrowing.cpp`, `src/main.cpp`).**
+   - In [the CLI driver](../../src/main.cpp), `decl_only_std` is enabled for `command == "check"` when `!doc_check && !doc_command && !check_conventions && !lint_check && std_root.empty() && layout_path.empty() && panic_gate.entries.empty() && panic_gate.allowlist_path.empty()`, and kept `false` for `build`, `--std-root`, lint/doc/layout/panic modes, and `std.cxmod` snapshot publishing. `timings.counters.bodies_unparsed` is populated in `check` as well as `build`.
+   - In [the typechecker](../../src/checker.cpp), `check_body` and `check_plain_body` return early when `unit.shipped_std && f.lazy_body.end != 0`, keeping `const fn`, generic functions/methods, `async fn`, `gen fn`, and destructors checked while avoiding `bodies_checked` increments on skipped std bodies.
+   - In [the borrow checker](../../src/borrowing.cpp), `check_borrows`'s `check_fn` skips `unit.shipped_std && function.lazy_body.end != 0` cleanly (clearing `replaces_parameters` / `replacement_spans`), matching `rv_eligible_method`.
+4. **Snapshot serialization guard (`src/std_snapshot.cpp`).**
    - `serialize_std_snapshot` refuses any unit whose `Module::functions` or `Module::synthesized_methods` still contains `f.lazy_body.end != 0` alongside `f.summary_skipped`, preventing partial decl-only units from being published to `std.cxmod`.
 
-## Measured Part 1 Verification
+## Measured Results
 
-Verified against Release `crux_frontend.lib` in [the L5.3 test suite](../../tests/test_l5_3_decl_only_std.py):
+Measured cold with `clynxc check|build --no-incremental --no-daemon --timings` and `CLYNX_STD_SNAPSHOT=off` on `import std::uuid::Uuid;`:
 
-- `parse_decl_only` falls back cleanly on `..` / `..=` range operators, closures (`fn(` / `fn[` / `fn<`), interpolated strings (`$"..."`), `@build` / `@target`, and keeps `const fn` / generic owners / destructors full-parsed.
-- `load_program_decl_only_std` on `std::uuid::Uuid` (`25` units) preserves exact `Module::imports` and function-count parity across all units (`0` spurious `$Range` imports, `0` dropped `$closureN` functions), skips `> 100` `shipped_std` function bodies (`entry` unit `0` unparsed = `0`) with `100%` `parse_lazy_body` reparse success, and `serialize_std_snapshot` returns `std::nullopt`.
-- Cold baseline `clynxc check` / `build` with `CLYNX_STD_SNAPSHOT=off` currently parses & checks all `880` bodies (`879` `std_bodies_checked`, `25` `modules_checked`) until Part 2 lands.
-
-## Deferred Scope (Part 2)
-
-Requires editing `src/crux.hpp`, `src/main.cpp`, and `src/checker.cpp` (locked by other lanes during Part 1):
-
-1. Add `bool decl_only_std = false` to `BuildConfig` (in `src/crux.hpp`) and set it in `main.cpp` for `check` (`clynxc check`) while leaving `build` full-parsed (`--no-incremental check` populates `timings.counters.bodies_unparsed` too).
-2. In `src/checker.cpp`, skip checking/borrow-checking non-generic `shipped_std` functions when `f.lazy_body.end != 0` (keeping `const fn`, generics, async/gen, destructors, `@runtime::builtin`, and `extern C` checked or lazily parsed on demand).
-3. Promote `parse_decl_only` / `load_program_decl_only_std` declarations from `std_snapshot.hpp` into `crux.hpp` and add strict `bodies_unparsed > 0` & `std_bodies_checked` regression assertions to [the L5.3 test suite](../../tests/test_l5_3_decl_only_std.py) plus unit tests in `tests/`.
+- `clynxc build` (full parse & check): `modules_checked = 25`, `bodies_unparsed = 0`, `bodies_checked = 882`, `std_bodies_checked = 881`, `std_borrow_runs = 881`, `borrow_work = 392440`.
+- `clynxc check` (decl-only std): `modules_checked = 25`, **`bodies_unparsed = 497`**, `bodies_checked = 385`, **`std_bodies_checked = 384`** (`-56.4%`), **`std_borrow_runs = 384`**, **`borrow_work = 178492`** (`-54.5%`).
+- `clynxc build` warm snapshot: `std_snapshot_hit = 1`, `modules_checked = 1`, `std_bodies_checked = 0`.
+- C++ frontend closure check (`load_program_decl_only_std` on `std::uuid::Uuid`): exact `Module::imports` and function-count parity across all `25` units (`0` spurious `$Range` imports, `0` dropped `$closureN` functions), `100%` `parse_lazy_body` reparse success across skipped std bodies, and `serialize_std_snapshot` refusal verified in [the L5.3 test suite](../../tests/test_l5_3_decl_only_std.py).

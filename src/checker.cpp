@@ -26912,6 +26912,9 @@ class Checker {
             if (f.poisoned || f.partial_body || f.c_abi == Function::CAbi::Extern || f.builtin) {
                 return; // R6a.1: an `extern C fn` (or a builtin) has no body to check
             }
+            if (unit.shipped_std && f.lazy_body.end != 0) {
+                return; // L5.3 Part 2: declaration-only std body left unparsed
+            }
             // const fn bodies always check: constants outside the focus run them.
             if (focused && !f.const_fn &&
                 !(f.body && f.body->span.start <= *index->probe_focus &&
@@ -27702,6 +27705,9 @@ class Checker {
         }
         if (f.poisoned || f.partial_body || f.c_abi == Function::CAbi::Extern || f.builtin) {
             return;
+        }
+        if (unit.shipped_std && f.lazy_body.end != 0) {
+            return; // L5.3 Part 2: declaration-only std body left unparsed
         }
         const Unwind restore(*this);
         recover(s, [&] { body(f); });

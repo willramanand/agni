@@ -3514,7 +3514,8 @@ struct BodySkips {
 };
 Program load_program(Source& entry, Module module, const std::filesystem::path& root,
                      const SourcePlan* source_plan, const BuildConfig& build,
-                     const BodySkips* skips, const StdSnapshot* std_snapshot = nullptr);
+                     const BodySkips* skips, const StdSnapshot* std_snapshot = nullptr,
+                     bool decl_only_std = false);
 // The tokens of `source` with each span of `skips` (sorted, disjoint, each a `{..}`) replaced by
 // one lazy_body_text token; nothing when a span is out of order or bounds or does not end the
 // tokens before it exactly (a comment or literal across its start).

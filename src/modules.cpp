@@ -2513,8 +2513,10 @@ Program load_program(Source& entry, Module module, const fs::path& root,
 }
 Program load_program(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const BuildConfig& build,
-                     const BodySkips* skips, const StdSnapshot* std_snapshot) {
-    return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot);
+                     const BodySkips* skips, const StdSnapshot* std_snapshot,
+                     bool decl_only_std) {
+    return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot,
+                      decl_only_std);
 }
 Program load_program_decl_only_std(Source& entry, Module module, const fs::path& root,
                                    const SourcePlan* source_plan, const BuildConfig& build,

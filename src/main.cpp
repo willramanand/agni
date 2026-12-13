@@ -2045,6 +2045,10 @@ static int run_compiler(int argc, char** argv) {
         }
         Program program;
         size_t std_hydrated_units = 0;
+        const bool decl_only_std =
+            command == "check" && !doc_check && !doc_command && !check_conventions && !lint_check &&
+            std_root.empty() && layout_path.empty() && panic_gate.entries.empty() &&
+            panic_gate.allowlist_path.empty();
         if (used_warm_program) {
             timings.counters.daemon_program_hit = 1;
             program = std::move(*warm_entry->program);
@@ -2053,7 +2057,8 @@ static int run_compiler(int argc, char** argv) {
                 Program loaded = load_program(source, std::move(module), module_root,
                                               source_plan ? &*source_plan : nullptr, build,
                                               summaries ? &*summaries : nullptr,
-                                              std_snapshot ? &*std_snapshot : nullptr);
+                                              std_snapshot ? &*std_snapshot : nullptr,
+                                              decl_only_std);
                 if (std_snapshot) {
                     const bool any_attempted = std::ranges::any_of(
                         loaded.units, [](const auto& u) { return u && u->snapshot_hydrated; });
@@ -2079,7 +2084,8 @@ static int run_compiler(int argc, char** argv) {
                         }
                         loaded = load_program(source, std::move(fresh_root), module_root,
                                               source_plan ? &*source_plan : nullptr, build,
-                                              summaries ? &*summaries : nullptr, nullptr);
+                                              summaries ? &*summaries : nullptr, nullptr,
+                                              decl_only_std);
                     } else if (std_hydrated_units > 0) {
                         timings.counters.std_snapshot_hit = 1;
                     }
@@ -2291,7 +2297,8 @@ static int run_compiler(int argc, char** argv) {
                 program = timings.measure("load_modules", [&] {
                     return load_program(source, std::move(fresh_root), module_root,
                                         source_plan ? &*source_plan : nullptr, build,
-                                        summaries ? &*summaries : nullptr, nullptr);
+                                        summaries ? &*summaries : nullptr, nullptr,
+                                        decl_only_std);
                 });
                 if (summaries) {
                     summaries->begin(program);
@@ -2352,9 +2359,9 @@ static int run_compiler(int argc, char** argv) {
             // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units into
             // `<std_cache>/snapshot/<ctx_key>.cxmod` whenever any `shipped_std` unit was checked
             // fresh (zero write cost when all imported stdlib units hit the snapshot!).
-            if (std_snapshot_want && !std_root_canon.empty() && std_cache && std_cache->enabled() &&
-                program.phases_complete && program.borrows_checked && !program.units.empty() &&
-                !program.units[0]->shipped_std) {
+            if (std_snapshot_want && !decl_only_std && !std_root_canon.empty() && std_cache &&
+                std_cache->enabled() && program.phases_complete && program.borrows_checked &&
+                !program.units.empty() && !program.units[0]->shipped_std) {
                 size_t total_std = 0;
                 for (size_t i = 1; i < program.units.size(); ++i) {
                     if (program.units[i]->shipped_std) {
@@ -2472,6 +2479,11 @@ static int run_compiler(int argc, char** argv) {
             const bool denied_warnings = deny_warnings && !source.warnings.empty();
             source.report(json, checks, "check", target, std::cout, std::cerr, deny_warnings,
                           version);
+            for (const auto& unit : program.units) {
+                for (const auto& f : unit->module.functions) {
+                    timings.counters.bodies_unparsed += f.lazy_body.end != 0 ? 1 : 0;
+                }
+            }
             if (!timings_path.empty()) {
                 write_file(timings_path, timings.json(llvm_loaded()));
             }

@@ -95,8 +95,6 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                 [
                     "check",
                     str(src),
-                    "--std-root",
-                    str(STDLIB_ROOT),
                     "--cache-root",
                     str(td_path / "cache_cold"),
                     "--no-incremental",
@@ -108,8 +106,9 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                 env_extra={"CLYNX_STD_SNAPSHOT": "off"},
             )
             self.assertEqual(check_res.returncode, 0, check_res.stderr or check_res.stdout)
-            check_data = json.loads(check_timings.read_text(encoding="utf-8"))
-            self.assertEqual(check_data["counters"]["modules_checked"], 25)
+            check_counters = json.loads(check_timings.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(check_counters["modules_checked"], 25)
+            self.assertGreaterEqual(check_counters["bodies_unparsed"], 400, check_counters)
 
             build_timings = td_path / "build_cold.json"
             exe_path = td_path / f"uuid_app{EXE}"
@@ -119,8 +118,6 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                     str(src),
                     "-o",
                     str(exe_path),
-                    "--std-root",
-                    str(STDLIB_ROOT),
                     "--cache-root",
                     str(td_path / "cache_cold"),
                     "--no-incremental",
@@ -132,10 +129,44 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                 env_extra={"CLYNX_STD_SNAPSHOT": "off"},
             )
             self.assertEqual(build_res.returncode, 0, build_res.stderr or build_res.stdout)
-            build_data = json.loads(build_timings.read_text(encoding="utf-8"))
-            self.assertEqual(build_data["counters"]["modules_checked"], 25)
+            build_counters = json.loads(build_timings.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(build_counters["modules_checked"], 25)
+            self.assertEqual(build_counters["bodies_unparsed"], 0, build_counters)
+            self.assertLess(
+                check_counters["std_bodies_checked"],
+                build_counters["std_bodies_checked"] // 2 + 100,
+                (check_counters, build_counters),
+            )
+            self.assertLess(
+                check_counters["borrow_work"],
+                build_counters["borrow_work"],
+                (check_counters, build_counters),
+            )
 
-            # Warm std snapshot still hydrates cleanly after cold build (using shipped stdlib).
+            # Explicit --std-root, --lint, and --doc-check disable decl_only_std so full std bodies check.
+            stdroot_timings = td_path / "check_stdroot.json"
+            stdroot_res = run_clynxc(
+                [
+                    "check",
+                    str(src),
+                    "--std-root",
+                    str(STDLIB_ROOT),
+                    "--cache-root",
+                    str(td_path / "cache_stdroot"),
+                    "--no-incremental",
+                    "--no-daemon",
+                    "--timings",
+                    str(stdroot_timings),
+                ],
+                cwd=td_path,
+                env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+            )
+            self.assertEqual(stdroot_res.returncode, 0, stdroot_res.stderr or stdroot_res.stdout)
+            stdroot_counters = json.loads(stdroot_timings.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(stdroot_counters["bodies_unparsed"], 0, stdroot_counters)
+
+            # Build seeds complete std.cxmod (decl-only check never corrupts snapshot), and warm
+            # build hits std_snapshot cleanly.
             warm_cache = td_path / "cache_warm"
             env_warm = {
                 "CLYNX_STD_CACHE": str(warm_cache),
@@ -144,8 +175,10 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             }
             seed_res = run_clynxc(
                 [
-                    "check",
+                    "build",
                     str(src),
+                    "-o",
+                    str(td_path / f"uuid_seed{EXE}"),
                     "--cache-root",
                     str(td_path / "cache_seed"),
                     "--no-daemon",
@@ -155,13 +188,15 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             )
             self.assertEqual(seed_res.returncode, 0, seed_res.stderr or seed_res.stdout)
 
-            warm_timings = td_path / "check_warm.json"
+            warm_timings = td_path / "build_warm.json"
             warm_res = run_clynxc(
                 [
-                    "check",
+                    "build",
                     str(src),
+                    "-o",
+                    str(td_path / f"uuid_warm{EXE}"),
                     "--cache-root",
-                    str(td_path / "cache_warm_check"),
+                    str(td_path / "cache_warm_build"),
                     "--no-daemon",
                     "--timings",
                     str(warm_timings),
@@ -207,8 +242,6 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                         mode,
                         str(ok_src),
                         *extra,
-                        "--std-root",
-                        str(STDLIB_ROOT),
                         "--cache-root",
                         str(td_path / f"cache_{mode}"),
                         "--no-incremental",
@@ -231,8 +264,6 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                         mode,
                         str(bad_src),
                         *extra,
-                        "--std-root",
-                        str(STDLIB_ROOT),
                         "--cache-root",
                         str(td_path / f"cache_bad_{mode}"),
                         "--no-incremental",
@@ -278,8 +309,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                     [
                         mode,
                         str(src),
-                        "--std-root",
-                        str(STDLIB_ROOT),
+                        *extra,
                         "--cache-root",
                         str(td_path / f"cache_{mode}"),
                         "--no-incremental",

@@ -1320,6 +1320,27 @@ if(BUILD_TESTING)
   add_test(NAME l4-2-effect-replay COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_2_effect_replay.py"
     "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-2-effect-replay-work")
   set_tests_properties(l4-2-effect-replay PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l5-1a-import-hygiene COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_1a_import_hygiene.py")
+  set_tests_properties(l5-1a-import-hygiene PROPERTIES LABELS fast TIMEOUT 180
+    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+  add_test(NAME l5-2-export-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_2_export_index.py")
+  set_tests_properties(l5-2-export-index PROPERTIES LABELS fast TIMEOUT 240
+    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+  add_test(NAME l5-3-decl-only-std COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_3_decl_only_std.py")
+  set_tests_properties(l5-3-decl-only-std PROPERTIES LABELS fast TIMEOUT 240
+    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+  add_test(NAME l7-6-cleanup-hovers COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_6_cleanup_and_hovers.py")
+  set_tests_properties(l7-6-cleanup-hovers PROPERTIES LABELS fast TIMEOUT 240
+    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+  add_test(NAME l10-3-task-cx COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_3_task_cx.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l10-3-task-cx PROPERTIES LABELS fast TIMEOUT 240)
+  add_test(NAME l10-9-not-across-await COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_9_not_across_await.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l10-9-not-across-await PROPERTIES LABELS fast TIMEOUT 240)
+  add_test(NAME ld039-borrowed-errors COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ld039_borrowed_errors.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(ld039-borrowed-errors PROPERTIES LABELS fast TIMEOUT 240)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
