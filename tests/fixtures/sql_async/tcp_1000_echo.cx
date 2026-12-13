@@ -378,14 +378,18 @@ fn test_1000_echo(reactor: &mut OsReactor): i32 {
 
         i = 0;
         while (i < BATCH_SIZE) {
-            if let ok_c = client_tasks[i].take() {
+            var opt_c: bool? = null;
+            unsafe { opt_c = client_tasks[i].take_slot(); }
+            if let ok_c = opt_c {
                 if (!ok_c) {
                     return 9;
                 }
             } else {
                 return 10;
             }
-            if let ok_s = server_tasks[i].take() {
+            var opt_s: bool? = null;
+            unsafe { opt_s = server_tasks[i].take_slot(); }
+            if let ok_s = opt_s {
                 if (!ok_s) {
                     return 11;
                 }
@@ -524,7 +528,9 @@ fn test_simultaneous_200_and_cancel(reactor: &mut OsReactor): i32 {
     }
     i = 0;
     while (i < 100) {
-        if let ok_r = read_tasks[i].take() {
+        var opt_r: bool? = null;
+        unsafe { opt_r = read_tasks[i].take_slot(); }
+        if let ok_r = opt_r {
             if (!ok_r) {
                 return 32;
             }

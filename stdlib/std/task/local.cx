@@ -221,6 +221,13 @@ pub fn Task.take(pin self: &mut Self): O.Output? {
     return memory_core::replace(&mut self.output, null);
 }
 
+/// The output once the operation finished, moved out from an unpinned `spawn_slot` location.
+///
+/// SAFETY: Caller upholds non-aliased access after completion or unlinking (paired with `spawn_slot`).
+pub unsafe fn Task.take_slot(self: &mut Self): O.Output? {
+    return memory_core::replace(&mut self.output, null);
+}
+
 drop fn Task(self: &mut Self) {
     if (self.link.owner != 0) {
         /// SAFETY(confined): `link.owner` points to live `ExecCore` whose `alive` flag is cleared by `drop fn LocalExecutor`.

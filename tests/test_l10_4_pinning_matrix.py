@@ -370,11 +370,13 @@ fn main(): i32 {
         self.assertEqual(data["error_count"], 0, data)
         # `Group` stores children in heap-allocated `GroupCore` slots; `loan_anchor: O?` is a
         # phantom D1023 borrow anchor and `g` must stay movable for `(move g).close()`.
+        # `Task.take_slot` is `pub unsafe fn` intentionally paired with `unsafe spawn_slot`.
         allowed_anchors = {
             "std.task.group::Group.next",
             "std.task.group::Group.spawn",
             "std.task.group::Group.try_spawn",
             "std.task.group::Group.wait",
+            "std.task.local::Task.take_slot",
         }
         bad = [
             entry
@@ -1301,6 +1303,116 @@ fn main(): i32 { return 0; }
         self.assert_pin_reject("c30_p2", src_p2_unbox, "E0211", "own")
         self.assert_pin_reject("c30_move", src_p2_move, "E0211", "pinned")
         self.assert_pin_reject("c30_p3", src_p3, "E0211", "non-pin parameter")
+
+    def test_case31_clynxc_cli_rejects_e0211_end_to_end(self):
+        bad_single = """module c31_bad;
+import std::memory::core as memory;
+
+@task::fixed
+struct FixedBox { v: i32; }
+
+fn bad_replace(pin x: &mut FixedBox, y: FixedBox) {
+    discard memory::replace(x, move y);
+}
+
+fn main(): i32 { return 0; }
+"""
+        bad_src = self.root / "c31_bad.cx"
+        bad_src.write_text(bad_single, encoding="utf-8")
+        cache_dir = self.root / "c31_cache"
+
+        chk = subprocess.run(
+            [
+                str(COMPILER),
+                "check",
+                "-j",
+                "1",
+                "--no-daemon",
+                str(bad_src),
+                "--cache-root",
+                str(cache_dir),
+            ],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(chk.returncode, 0, (chk.stdout, chk.stderr))
+        self.assertIn("E0211", chk.stdout + chk.stderr)
+
+        bld = subprocess.run(
+            [
+                str(COMPILER),
+                "build",
+                "-j",
+                "1",
+                "--no-daemon",
+                str(bad_src),
+                "-o",
+                str(self.root / f"c31_bad{EXE}"),
+                "--cache-root",
+                str(cache_dir),
+            ],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(bld.returncode, 0, (bld.stdout, bld.stderr))
+        self.assertIn("E0211", bld.stdout + bld.stderr)
+
+        # Imported module `E0211` must also surface cleanly through `clynxc check`.
+        mod_dir = self.root / "c31_pkg"
+        mod_dir.mkdir(exist_ok=True)
+        (mod_dir / "helper.cx").write_text(
+            """module helper;
+
+@task::fixed
+struct PinnedCell { x: i32; }
+
+fn pin_once(pin _p: &mut PinnedCell) {}
+
+pub fn bad_import(): i32 {
+    var c = PinnedCell { x: 7 };
+    pin_once(&mut c);
+    let moved = move c;
+    return moved.x;
+}
+""",
+            encoding="utf-8",
+        )
+        root_mod = mod_dir / "main.cx"
+        root_mod.write_text(
+            """module main;
+import helper;
+
+fn main(): i32 {
+    return helper::bad_import();
+}
+""",
+            encoding="utf-8",
+        )
+        mod_chk = subprocess.run(
+            [
+                str(COMPILER),
+                "check",
+                "-j",
+                "1",
+                "--no-daemon",
+                str(root_mod),
+                "--cache-root",
+                str(cache_dir),
+            ],
+            cwd=mod_dir,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(mod_chk.returncode, 0, (mod_chk.stdout, mod_chk.stderr))
+        self.assertIn("E0211", mod_chk.stdout + mod_chk.stderr)
 
 
 if __name__ == "__main__":

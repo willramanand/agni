@@ -1068,7 +1068,10 @@ fn main(): void {
         assert(exec.len() == 0, "all 4 cross-thread tasks finished cleanly with no lost wakes");
         k = 0;
         while (k < 4) {
-            let res_opt = tasks[k].take();
+            var res_opt: u64? = null;
+            unsafe {
+                res_opt = tasks[k].take_slot();
+            }
             if let r = res_opt {
                 assert(r >= 25, "task completed >= 25 polls");
             } else {

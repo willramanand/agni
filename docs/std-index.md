@@ -91,7 +91,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::encoding::xml::reader` (23 items, `stdlib/std/encoding/xml/reader.cx`)
 - `std::encoding::xml::writer` (19 items, `stdlib/std/encoding/xml/writer.cx`)
 - `std::env` (9 items, `stdlib/std/env.cx`)
-- `std::ffi` (38 items, `stdlib/std/ffi.cx`)
+- `std::ffi` (46 items, `stdlib/std/ffi.cx`)
+- `std::ffi::callback` (29 items, `stdlib/std/ffi/callback.cx`)
 - `std::ffi::cstr` (13 items, `stdlib/std/ffi/cstr.cx`)
 - `std::flags` (14 items, `stdlib/std/flags.cx`)
 - `std::fmt` (30 items, `stdlib/std/fmt.cx`)
@@ -147,14 +148,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::memory::alloc_ref` (8 items, `stdlib/std/memory/alloc_ref.cx`)
 - `std::memory::arena` (13 items, `stdlib/std/memory/arena.cx`)
 - `std::memory::cleansing` (9 items, `stdlib/std/memory/cleansing.cx`)
-- `std::memory::core` (52 items, `stdlib/std/memory/core.cx`)
+- `std::memory::core` (54 items, `stdlib/std/memory/core.cx`)
 - `std::memory::secret` (24 items, `stdlib/std/memory/secret.cx`)
 - `std::memory::testing` (19 items, `stdlib/std/memory/testing.cx`)
 - `std::meta` (46 items, `stdlib/std/meta.cx`)
 - `std::net` (42 items, `stdlib/std/net.cx`)
 - `std::net::addr` (59 items, `stdlib/std/net/addr.cx`)
 - `std::net::async_tcp` (45 items, `stdlib/std/net/async_tcp.cx`)
-- `std::net::async_tls` (24 items, `stdlib/std/net/async_tls.cx`)
+- `std::net::async_tls` (25 items, `stdlib/std/net/async_tls.cx`)
 - `std::net::dns` (36 items, `stdlib/std/net/dns.cx`)
 - `std::net::dns::config` (15 items, `stdlib/std/net/dns/config.cx`)
 - `std::net::dns::error` (30 items, `stdlib/std/net/dns/error.cx`)
@@ -243,7 +244,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::task::channel` (21 items, `stdlib/std/task/channel.cx`)
 - `std::task::erased` (11 items, `stdlib/std/task/erased.cx`)
 - `std::task::group` (21 items, `stdlib/std/task/group.cx`)
-- `std::task::local` (19 items, `stdlib/std/task/local.cx`)
+- `std::task::local` (21 items, `stdlib/std/task/local.cx`)
 - `std::task::notify` (8 items, `stdlib/std/task/notify.cx`)
 - `std::task::poll` (16 items, `stdlib/std/task/poll.cx`)
 - `std::task::reactor` (11 items, `stdlib/std/task/reactor.cx`)
@@ -2749,6 +2750,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `Callback` | re-export | `pub import std::ffi::callback::Callback` |  |
+| `CallbackBox` | re-export | `pub import std::ffi::callback::CallbackBox` |  |
+| `CallbackContext` | re-export | `pub import std::ffi::callback::CallbackContext` |  |
+| `ctx_raw` | re-export | `pub import std::ffi::callback::ctx_raw` |  |
+| `LocalStatusCallback` | re-export | `pub import std::ffi::callback::LocalStatusCallback` |  |
+| `LocalVoidCallback` | re-export | `pub import std::ffi::callback::LocalVoidCallback` |  |
+| `StatusCallback` | re-export | `pub import std::ffi::callback::StatusCallback` |  |
+| `VoidCallback` | re-export | `pub import std::ffi::callback::VoidCallback` |  |
 | `OsString` | struct | `pub struct OsString` | An owned OS string (POSIX bytes / Windows WTF-8). |
 | `OsStr` | ref struct | `pub ref struct OsStr impl Copy` | A borrowed OS string. |
 | `OsString.new` | fn | `pub fn OsString.new(): Self` | An empty OS string. |
@@ -2783,10 +2792,44 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WString.as_wstr` | fn | `pub fn WString.as_wstr(self: &Self): WStr from self` | A borrowed `WStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`. |
 | `StringView.to_cstring` | fn | `pub fn StringView.to_cstring(self: Self): CString fails NulError` | The text copied into an owned `CString` (`CString.from`): where the first NUL sits when the text holds one; stops the program when the allocator fails. |
 | `StringView.to_wstring` | fn | `pub fn StringView.to_wstring(self: Self): WString fails NulError` | The text as an owned UTF-16 `WString` (`WString.from`). |
-| `UserData` | struct | `pub struct UserData<T: Share>` | Owned heap-allocated callback context for passing `&T` across C FFI / foreign threads (RO.4). |
+| `UserData` | struct | `pub struct UserData<T: Share> impl CallbackContext` | Owned heap-allocated callback context for passing `&T` across C FFI / foreign threads (RO.4). |
 | `UserData.new` | fn | `pub fn UserData.new(value: T): Self` | Boxes `value` on the global heap (`std::memory::alloc`). |
 | `UserData.as_raw` | fn | `pub fn UserData.as_raw(self: &Self): void*` | Raw opaque pointer to pass as the `void*` context argument of a C callback. |
 | `UserData.borrow_raw` | fn | `pub unsafe fn UserData.borrow_raw(raw: void*): &T` | Re-borrows `&T` inside a C callback from a `raw` pointer produced by `UserData.as_raw`. |
+
+## `std::ffi::callback`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `CallbackContext` | interface | `pub interface CallbackContext` | Owned heap context handle yielding an opaque `void*` pointer for C callbacks. |
+| `CallbackBox` | struct | `pub struct CallbackBox<T> impl CallbackContext, not Transfer` | Thread-pinned owned heap-allocated context for single-threaded C callbacks (`!Transfer`). |
+| `CallbackBox.new` | fn | `pub fn CallbackBox.new(value: T): Self` | Boxes `value` on the global heap for single-threaded C callback context use. |
+| `CallbackBox.as_raw` | fn | `pub fn CallbackBox.as_raw(self: &Self): void*` | Raw opaque pointer to pass as the `void*` user-data argument of a C callback. |
+| `CallbackBox.borrow_raw` | fn | `pub unsafe fn CallbackBox.borrow_raw(raw: void*): &T` | Re-borrows `&T` inside a C callback from a `raw` pointer produced by `CallbackBox.as_raw`. |
+| `CallbackBox.as_ptr` | fn | `pub unsafe fn CallbackBox.as_ptr(raw: void*): T*` | Casts `raw` produced by `CallbackBox.as_raw` back to `T*` for exclusive same-thread mutation. |
+| `Callback` | struct | `pub struct Callback<F: Copy, Ctx>` | Pairs an `extern C fn(...)` function pointer `F` with an owned context `Ctx`, ensuring `Ctx` stays alive while the wrapper lives and drops once when released. |
+| `Callback.new` | fn | `pub fn Callback.new(func: F, ctx: Ctx): Self` | Pairs C callback function pointer `func` with owned context `ctx`. |
+| `Callback.fn_ptr` | fn | `pub fn Callback.fn_ptr(self: &Self): F` | Returns the C-ABI function pointer. |
+| `Callback.ctx_ref` | fn | `pub fn Callback.ctx_ref(self: &Self): &Ctx from self` | Shared reference to the owned context. |
+| `Callback.ctx_mut` | fn | `pub fn Callback.ctx_mut(self: &mut Self): &mut Ctx from self` | Mutable reference to the owned context. |
+| `Callback.into_ctx` | fn | `pub fn Callback.into_ctx(self: Self): Ctx` | Consumes the pair and returns the owned context. |
+| `ctx_raw` | fn | `pub fn ctx_raw<F: Copy, Ctx: CallbackContext>(cb: &Callback<F, Ctx>): void*` | Returns the opaque `void*` pointer from any `Ctx: CallbackContext` (`UserData` or `CallbackBox`). |
+| `VoidCallback` | struct | `pub struct VoidCallback` | Thread-safe (`Transfer + Share`) heap-boxed C callback closure for `extern C fn(void*)`. |
+| `VoidCallback.new` | fn | `pub fn VoidCallback.new<F: Fn() + Share + Transfer>(f: F): Self` | Boxes thread-safe callable `f` behind a stable heap `void*` usable with `fn_ptr()`. |
+| `VoidCallback.fn_ptr` | fn | `pub fn VoidCallback.fn_ptr(self: &Self): extern C fn(void*)` | C-ABI trampoline function pointer (`extern C fn(void*)`) expecting `self.ctx_ptr()`. |
+| `VoidCallback.ctx_ptr` | fn | `pub fn VoidCallback.ctx_ptr(self: &Self): void*` | Stable heap context pointer (`void*`) to pass alongside `self.fn_ptr()`. |
+| `LocalVoidCallback` | struct | `pub struct LocalVoidCallback impl not Transfer` | Thread-pinned (`!Transfer`) heap-boxed C callback closure (`own FnMut()`) for `extern C fn(void*)`. |
+| `LocalVoidCallback.new` | fn | `pub fn LocalVoidCallback.new(f: own FnMut()): Self` | Boxes owned mutable callable `f` behind a stable heap `void*` for same-thread C callbacks. |
+| `LocalVoidCallback.fn_ptr` | fn | `pub fn LocalVoidCallback.fn_ptr(self: &Self): extern C fn(void*)` | C-ABI trampoline function pointer (`extern C fn(void*)`) expecting `self.ctx_ptr()`. |
+| `LocalVoidCallback.ctx_ptr` | fn | `pub fn LocalVoidCallback.ctx_ptr(self: &Self): void*` | Stable heap context pointer (`void*`) to pass alongside `self.fn_ptr()`. |
+| `StatusCallback` | struct | `pub struct StatusCallback` | Thread-safe (`Transfer + Share`) heap-boxed C callback closure for `extern C fn(void*, c_int): c_int`. |
+| `StatusCallback.new` | fn | `pub fn StatusCallback.new<F: Fn(c_int): c_int + Share + Transfer>(f: F): Self` | Boxes thread-safe callable `f` behind a stable heap `void*` usable with `fn_ptr()`. |
+| `StatusCallback.fn_ptr` | fn | `pub fn StatusCallback.fn_ptr(self: &Self): extern C fn(void*, c_int): c_int` | C-ABI trampoline function pointer (`extern C fn(void*, c_int): c_int`) expecting `self.ctx_ptr()`. |
+| `StatusCallback.ctx_ptr` | fn | `pub fn StatusCallback.ctx_ptr(self: &Self): void*` | Stable heap context pointer (`void*`) to pass alongside `self.fn_ptr()`. |
+| `LocalStatusCallback` | struct | `pub struct LocalStatusCallback impl not Transfer` | Thread-pinned (`!Transfer`) heap-boxed C callback closure (`own FnMut(c_int): c_int`). |
+| `LocalStatusCallback.new` | fn | `pub fn LocalStatusCallback.new(f: own FnMut(c_int): c_int): Self` | Boxes owned mutable callable `f` behind a stable heap `void*` for same-thread C callbacks. |
+| `LocalStatusCallback.fn_ptr` | fn | `pub fn LocalStatusCallback.fn_ptr(self: &Self): extern C fn(void*, c_int): c_int` | C-ABI trampoline function pointer (`extern C fn(void*, c_int): c_int`) expecting `self.ctx_ptr()`. |
+| `LocalStatusCallback.ctx_ptr` | fn | `pub fn LocalStatusCallback.ctx_ptr(self: &Self): void*` | Stable heap context pointer (`void*`) to pass alongside `self.fn_ptr()`. |
 
 ## `std::ffi::cstr`
 
@@ -5314,8 +5357,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Arena` | struct | `pub struct Arena impl unsafe Region` | A region allocator over an owned `AllocRef`. |
 | `Arena.new` | fn | `pub fn Arena.new(alloc: AllocRef): Arena` | An empty arena that allocates from `alloc` (no chunk until the first `create`). |
 | `Arena.alloc_raw` | fn | `pub unsafe fn Arena.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError` | Allocates an uninitialized block for `layout` inside the arena; never moves or invalidates earlier slots across `&Arena`. |
-| `Arena.create` | fn | `pub fn Arena.create<ref T>(self: &Arena, value: T): &mut T` | Moves `value` into the arena; the result lives as long as the arena. |
-| `Arena.try_create` | fn | `pub fn Arena.try_create<ref T>(self: &Arena, value: T): &mut T fails AllocError` | Moves `value` into the arena, or returns the allocator's error (the value is dropped). |
+| `Arena.create` | fn | `pub fn Arena.create<ref T: NoDrop>(self: &Arena, value: T): &mut T` | Moves `value` into the arena; the result lives as long as the arena. |
+| `Arena.try_create` | fn | `pub fn Arena.try_create<ref T: NoDrop>(self: &Arena, value: T): &mut T fails AllocError` | Moves `value` into the arena, or returns the allocator's error (the value is dropped). |
 | `Arena.reset` | fn | `pub fn Arena.reset(self: &mut Arena)` | Clears the arena: every value created so far is gone. |
 | `Arena.chunk_bytes` | fn | `pub fn Arena.chunk_bytes(self: &Arena): usize` | Bytes held in chunks (bump chunks and own chunks), for tests and tuning. |
 | `ArenaList` | ref struct | `pub ref struct ArenaList<ref T> impl Copy, unsafe StableList` | A growable list whose element block lives in an arena (Rhift R4-5, D1018-D1021). |
@@ -5394,6 +5437,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Unique.set_raw` | fn | `pub unsafe fn Unique.set_raw(self: &mut Self, ptr: T*): T*` | Replaces the wrapped raw pointer with `ptr`, returning the previous pointer without dropping. |
 | `Unique.into_raw` | fn | `pub fn Unique.into_raw(self: Self): T*` | Unwraps the inner raw pointer, consuming this `Unique<T>`. |
 | `Region` | interface | `pub unsafe interface Region` | Sealed contract shape for region allocators (`Arena`, user pools/slabs, LC5). |
+| `region_create` | fn | `pub fn region_create<R: Region, ref T: NoDrop>(region: &R, value: T): &mut T` | Allocates and moves `value` into `region`, returning a mutable reference loaned from `region`. |
+| `region_try_create` | fn | `pub fn region_try_create<R: Region, ref T: NoDrop>(region: &R, value: T): &mut T fails AllocError` | Allocates and moves `value` into `region`, or returns `AllocError`. |
 | `StableList` | interface | `pub unsafe interface StableList` | Sealed contract shape for append-only containers whose element slots never relocate or invalidate existing borrows across `&self` queries or `&mut self` appends until cleared or dropped (`ArenaList... |
 
 ## `std::memory::secret`
@@ -5618,13 +5663,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncRead` | interface | `pub interface AsyncRead` | An asynchronous byte source driven by `task::Cx` / `task::Poll`. |
 | `AsyncWrite` | interface | `pub interface AsyncWrite` | An asynchronous byte sink driven by `task::Cx` / `task::Poll`. |
 | `AsyncReadOp` | ref struct | `pub ref struct AsyncReadOp<R: AsyncRead> impl task::Operation` | Generic `Operation` leaf driving `AsyncRead.poll_read`. |
-| `AsyncReadOp.poll` | fn | `pub fn AsyncReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<usize, io_error::IoError>>` | Polls the underlying `AsyncRead` once. |
+| `AsyncReadOp.poll` | fn | `pub fn AsyncReadOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<usize, io_error::IoError>>` | Polls the underlying `AsyncRead` once. |
 | `AsyncWriteOp` | ref struct | `pub ref struct AsyncWriteOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_write`. |
-| `AsyncWriteOp.poll` | fn | `pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<usize, io_error::IoError>>` | Polls the underlying `AsyncWrite` once. |
+| `AsyncWriteOp.poll` | fn | `pub fn AsyncWriteOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<usize, io_error::IoError>>` | Polls the underlying `AsyncWrite` once. |
 | `AsyncFlushOp` | ref struct | `pub ref struct AsyncFlushOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_flush`. |
-| `AsyncFlushOp.poll` | fn | `pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Polls `AsyncWrite.poll_flush` once. |
+| `AsyncFlushOp.poll` | fn | `pub fn AsyncFlushOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Polls `AsyncWrite.poll_flush` once. |
 | `AsyncShutdownOp` | ref struct | `pub ref struct AsyncShutdownOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_shutdown`. |
-| `AsyncShutdownOp.poll` | fn | `pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Polls `AsyncWrite.poll_shutdown` once. |
+| `AsyncShutdownOp.poll` | fn | `pub fn AsyncShutdownOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Polls `AsyncWrite.poll_shutdown` once. |
 | `AsyncTcpStream` | struct | `pub struct AsyncTcpStream impl AsyncRead, AsyncWrite` | An asynchronous TCP stream backed by a non-blocking `tcp::TcpStream` and `OsReactor` socket readiness (`SOCKET_READABLE` / `SOCKET_WRITABLE`). |
 | `AsyncTcpStream.from_std` | fn | `pub fn AsyncTcpStream.from_std(stream: tcp::TcpStream): Self fails io_error::IoError` | Wraps an existing `tcp::TcpStream` and switches it to non-blocking mode. |
 | `AsyncTcpStream.raw_socket` | fn | `pub fn AsyncTcpStream.raw_socket(self: &Self): usize` | The underlying OS socket (`SOCKET` on Windows, fd on POSIX). |
@@ -5641,13 +5686,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTcpStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Drops any pending write reactor registration on this stream. |
 | `TcpConnectOp` | struct | `pub struct TcpConnectOp impl task::Operation` | Operation leaf for a non-blocking TCP connect to `addr`, bounded by `ctx`. |
 | `TcpConnectOp.new` | fn | `pub fn TcpConnectOp.new(ctx: &Context, addr: SocketAddr): Self` | Creates a `TcpConnectOp` connecting to `addr`, bounded by `ctx`. |
-| `TcpConnectOp.poll` | fn | `pub fn TcpConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::IoError>>` | Polls non-blocking connect completion, checking `ctx` and registering `SOCKET_WRITABLE` alongside `ctx.done()` when pending. |
+| `TcpConnectOp.poll` | fn | `pub fn TcpConnectOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::IoError>>` | Polls non-blocking connect completion, checking `ctx` and registering `SOCKET_WRITABLE` alongside `ctx.done()` when pending. |
 | `AsyncConnectOp` | struct | `pub struct AsyncConnectOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect(&ctx, addr)`. |
-| `AsyncConnectOp.poll` | fn | `pub fn AsyncConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::IoError>>` | Polls the single-address async TCP connect to completion. |
+| `AsyncConnectOp.poll` | fn | `pub fn AsyncConnectOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::IoError>>` | Polls the single-address async TCP connect to completion. |
 | `AsyncConnectAddrsOp` | struct | `pub struct AsyncConnectAddrsOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_addrs(&ctx, addrs)`. |
-| `AsyncConnectAddrsOp.poll` | fn | `pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::IoError>>` | Polls the multi-address async TCP connect with per-attempt deadline sharing and immediate stop on context cancellation. |
+| `AsyncConnectAddrsOp.poll` | fn | `pub fn AsyncConnectAddrsOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::IoError>>` | Polls the multi-address async TCP connect with per-attempt deadline sharing and immediate stop on context cancellation. |
 | `AsyncConnectHostOp` | struct | `pub struct AsyncConnectHostOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_host(&ctx, host, port)` and `connect_host_on`. |
-| `AsyncConnectHostOp.poll` | fn | `pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::IoError>>` | Resolves `host` off the polling thread via `std::task::blocking::Pool` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`. |
+| `AsyncConnectHostOp.poll` | fn | `pub fn AsyncConnectHostOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::IoError>>` | Resolves `host` off the polling thread via `std::task::blocking::Pool` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`. |
 | `AsyncTcpStream.connect` | fn | `pub fn AsyncTcpStream.connect(ctx: &Context, addr: SocketAddr): AsyncConnectOp` | Opens an async TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
 | `AsyncTcpStream.connect_addrs` | fn | `pub fn AsyncTcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): AsyncConnectAddrsOp` | Connects asynchronously to the first address in `addrs` that accepts, all under `ctx`. |
 | `AsyncTcpStream.connect_host` | fn | `pub fn AsyncTcpStream.connect_host(ctx: &Context, host: StringView, port: u16): AsyncConnectHostOp` | Resolves `host` and connects asynchronously like `connect_addrs` on `port` under `ctx`. |
@@ -5665,15 +5710,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `DEFAULT_CLOSE_NOTIFY_GRACE_MS:` | const | `pub const DEFAULT_CLOSE_NOTIFY_GRACE_MS: u64 = 2000` | Default shielded grace timeout (in milliseconds) for `AsyncTlsStream.close_notify`. |
 | `AsyncTlsStream` | struct | `pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite> impl AsyncRead, AsyncWrite` | Asynchronous TLS stream wrapping an underlying async byte stream `S: AsyncRead + AsyncWrite` and a sans-IO `tls::TlsSession`. |
 | `AsyncTlsStream.unstarted` | fn | `pub fn AsyncTlsStream.unstarted(stream: S, session: tls::TlsSession): Self` | Wraps `stream` and `session` without running the handshake yet (call `handshake()` to drive it). |
 | `TlsHandshakeOp` | ref struct | `pub ref struct TlsHandshakeOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Operation leaf driving `AsyncTlsStream.handshake` to completion without busy-spinning. |
-| `TlsHandshakeOp.poll` | fn | `pub fn TlsHandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?>` | Polls the TLS handshake, flushing alerts/records on `WANT_WRITE` and reading on `WANT_READ`. |
+| `TlsHandshakeOp.poll` | fn | `pub fn TlsHandshakeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?>` | Polls the TLS handshake, flushing alerts/records on `WANT_WRITE` and reading on `WANT_READ`. |
 | `TlsConnectOp` | struct | `pub struct TlsConnectOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Owning operation leaf driving a TLS handshake and returning the ready `AsyncTlsStream<S>`. |
 | `TlsConnectOp.new` | fn | `pub fn TlsConnectOp.new(stream: AsyncTlsStream<S>): Self` | Creates an owning `TlsConnectOp<S>` over an unstarted `AsyncTlsStream<S>`. |
-| `TlsConnectOp.poll` | fn | `pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>` | Polls the TLS handshake until ready or failed, moving the connected stream out on success. |
+| `TlsConnectOp.poll` | fn | `pub fn TlsConnectOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>` | Polls the TLS handshake until ready or failed, moving the connected stream out on success. |
 | `TlsShutdownOp` | ref struct | `pub ref struct TlsShutdownOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Operation leaf sending and flushing TLS `close_notify`. |
-| `TlsShutdownOp.poll` | fn | `pub fn TlsShutdownOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?>` | Polls TLS `close_notify` generation and flushes outgoing alert bytes. |
+| `TlsShutdownOp.poll` | fn | `pub fn TlsShutdownOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?>` | Polls TLS `close_notify` generation and flushes outgoing alert bytes. |
 | `AsyncTlsStream.AsyncRead.poll_read` | fn | `pub fn AsyncTlsStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<Result<usize, io_error::IoError>>` | Polls decrypted plaintext into `buf` (`0` on peer `close_notify`, `unexpected_eof` on raw EOF). |
 | `AsyncTlsStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTlsStream.AsyncRead.clear_read_watch(self: &mut Self)` | Clears any underlying reactor registrations left pending by a cancelled read. |
 | `AsyncTlsStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<Result<usize, io_error::IoError>>` | Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream. |
@@ -7028,22 +7074,22 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `async_io_send_into_io` | fn | `pub fn async_io_send_into_io(reply: AsyncIoSendReply): AsyncIoPair` | Unwraps `io` out of `AsyncIoSendReply` cleanly outside `async fn`. |
 | `AsyncIoRecvOp` | struct | `pub struct AsyncIoRecvOp impl task::Operation` | Reads at least one chunk from `io.tr` and feeds it into `io.recv`. |
 | `AsyncIoRecvOp.new` | fn | `pub fn AsyncIoRecvOp.new(io: AsyncIoPair): AsyncIoRecvOp` | Takes ownership of the transport and buffer for a read. |
-| `AsyncIoRecvOp.poll` | fn | `pub fn AsyncIoRecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoRecvReply>` | Reads into the receive buffer and returns the pair with the read result when ready. |
+| `AsyncIoRecvOp.poll` | fn | `pub fn AsyncIoRecvOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoRecvReply>` | Reads into the receive buffer and returns the pair with the read result when ready. |
 | `AsyncIoSendOp` | struct | `pub struct AsyncIoSendOp impl task::Operation` | Writes all of `bytes` and flushes on `io.tr`, returning `AsyncIoSendReply`. |
 | `AsyncIoSendOp.new` | fn | `pub fn AsyncIoSendOp.new(io: AsyncIoPair, bytes: ArrayList<u8>): AsyncIoSendOp` | Takes ownership of the transport, buffer and bytes to send. |
-| `AsyncIoSendOp.poll` | fn | `pub fn AsyncIoSendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoSendReply>` | Advances the write and returns the pair with any I/O error when ready. |
+| `AsyncIoSendOp.poll` | fn | `pub fn AsyncIoSendOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoSendReply>` | Advances the write and returns the pair with any I/O error when ready. |
 | `TcpSslReply` | struct | `pub struct TcpSslReply` | Stream and server response from the PostgreSQL SSLRequest exchange. |
 | `TcpSslExchangeOp` | struct | `pub struct TcpSslExchangeOp impl task::Operation` | Sends `req` bytes on `tcp`, flushes, and reads a single reply byte (for PG SSLRequest). |
 | `TcpSslExchangeOp.new` | fn | `pub fn TcpSslExchangeOp.new(tcp: AsyncTcpStream, req: ArrayList<u8>): TcpSslExchangeOp` | Takes ownership of the stream and SSLRequest bytes for the exchange. |
-| `TcpSslExchangeOp.poll` | fn | `pub fn TcpSslExchangeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TcpSslReply>` | Advances the request and reads the one-byte server response. |
+| `TcpSslExchangeOp.poll` | fn | `pub fn TcpSslExchangeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<TcpSslReply>` | Advances the request and reads the one-byte server response. |
 | `AsyncReadChunkOp` | ref struct | `pub ref struct AsyncReadChunkOp impl task::Operation` | Operation leaf reading a chunk from `&mut AsyncTransport` (for `async fn` with `&mut` parameter). |
-| `AsyncReadChunkOp.poll` | fn | `pub fn AsyncReadChunkOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<ArrayList<u8>, io_error::IoError>>` | Reads one chunk, returning an empty buffer at end of stream. |
+| `AsyncReadChunkOp.poll` | fn | `pub fn AsyncReadChunkOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<ArrayList<u8>, io_error::IoError>>` | Reads one chunk, returning an empty buffer at end of stream. |
 | `make_read_chunk_op` | fn | `pub fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp from tr` | Borrows the transport exclusively for one asynchronous read. |
 | `AsyncOp` | struct | `pub struct AsyncOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning value type `T` without borrowing `self` across `await`. |
-| `AsyncOp.poll` | fn | `pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Advances the erased operation until its output is ready or it needs a wakeup. |
+| `AsyncOp.poll` | fn | `pub fn AsyncOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Advances the erased operation until its output is ready or it needs a wakeup. |
 | `erase_op` | fn | `pub fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output>` | Boxes a transferable operation while preserving its output type. |
 | `AsyncResultOp` | struct | `pub struct AsyncResultOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning `Result<T, SqlError>`. |
-| `AsyncResultOp.poll` | fn | `pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>>` | Polls for completion with either the result value or a SQL error. |
+| `AsyncResultOp.poll` | fn | `pub fn AsyncResultOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>>` | Polls for completion with either the result value or a SQL error. |
 | `into_result_op` | fn | `pub fn into_result_op<T: Transfer>(var op: AsyncOp<Result<T, SqlError>>): AsyncResultOp<T>` | Transfers the operation and its cleanup callback into a SQL result handle. |
 | `AsyncWireConnect` | interface | `pub interface AsyncWireConnect` | Opens new asynchronous `AsyncWireConn` connections to one server (`Pool` async backend). |
 | `AsyncConnector` | struct | `pub struct AsyncConnector impl unsafe Share, unsafe Transfer` | An owned, thread-safe (`Share + Transfer`) type-erased `AsyncWireConnect` factory. |
@@ -7880,28 +7926,28 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StringView.byte_len` | fn | `pub fn StringView.byte_len(self: Self): usize` | The text's length in bytes (not scalars). |
 | `StringView.is_empty` | fn | `pub fn StringView.is_empty(self: Self): bool` | True when the text is empty (`byte_len() == 0`). |
 | `Text` | interface | `pub interface Text` | Anything that reads as borrowed UTF-8 text: `StringView` and `std::string::String` (D938). |
-| `StringView.view` | fn | `pub fn StringView.view(self: &Self): StringView from self` | Itself. |
+| `StringView.view` | fn | `pub fn StringView.view(self: &Self): StringView` | Itself. |
 | `StringView.starts_with` | fn | `pub fn StringView.starts_with(self: Self, prefix: StringView): bool` | True when `self` begins with `prefix` (Rust `str::starts_with`, byte compare). |
 | `StringView.ends_with` | fn | `pub fn StringView.ends_with(self: Self, suffix: StringView): bool` | True when `self` ends with `suffix` (Rust `str::ends_with`, byte compare). |
 | `StringView.starts_with_ignore_ascii_case` | fn | `pub fn StringView.starts_with_ignore_ascii_case(self: Self, prefix: StringView): bool` | True when `self` begins with `prefix`, ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 | `StringView.ends_with_ignore_ascii_case` | fn | `pub fn StringView.ends_with_ignore_ascii_case(self: Self, suffix: StringView): bool` | True when `self` ends with `suffix`, ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 | `StringView.find` | fn | `pub fn StringView.find(self: Self, needle: StringView): usize?` | The byte offset of the first occurrence of `needle` in `self`, or `null` (Rust `str::find` with a `&str` pattern); an empty needle is found at 0. |
 | `StringView.is_char_boundary` | fn | `pub fn StringView.is_char_boundary(self: Self, index: usize): bool` | True when `index` lies on a UTF-8 scalar boundary (including `0` and `byte_len()`). |
-| `StringView.get` | fn | `pub fn StringView.get(self: Self, start: usize, end: usize): StringView? from self` | Returns the subview `start..end`, or `null` when out of bounds or not on scalar boundaries. |
-| `StringView.slice` | fn | `pub fn StringView.slice(self: Self, start: usize, end: usize): StringView from self` | Returns the subview `start..end`; panics unless `start <= end <= byte_len()` and both endpoints lie on UTF-8 scalar boundaries. |
-| `StringView.split_at` | fn | `pub fn StringView.split_at(self: Self, mid: usize): (StringView, StringView) from self` | Splits `self` at byte offset `mid` into `(0..mid, mid..byte_len())`; panics unless `mid <= byte_len()` and `mid` lies on a UTF-8 scalar boundary. |
-| `StringView.trim_start` | fn | `pub fn StringView.trim_start(self: Self): StringView from self` | Returns a subview with leading Unicode whitespace (`White_Space`) removed. |
-| `StringView.trim_end` | fn | `pub fn StringView.trim_end(self: Self): StringView from self` | Returns a subview with trailing Unicode whitespace (`White_Space`) removed. |
-| `StringView.trim` | fn | `pub fn StringView.trim(self: Self): StringView from self` | Returns a subview with leading and trailing Unicode whitespace removed. |
-| `StringView.trim_ascii_start` | fn | `pub fn StringView.trim_ascii_start(self: Self): StringView from self` | Returns a subview with leading ASCII whitespace (`ascii::is_whitespace`) removed. |
-| `StringView.trim_ascii_end` | fn | `pub fn StringView.trim_ascii_end(self: Self): StringView from self` | Returns a subview with trailing ASCII whitespace (`ascii::is_whitespace`) removed. |
-| `StringView.trim_ascii` | fn | `pub fn StringView.trim_ascii(self: Self): StringView from self` | Returns a subview with leading and trailing ASCII whitespace removed. |
-| `StringView.strip_prefix` | fn | `pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView? from self` | Returns the subview after `prefix` when `self.starts_with(prefix)`, else `null`. |
-| `StringView.strip_suffix` | fn | `pub fn StringView.strip_suffix(self: Self, suffix: StringView): StringView? from self` | Returns the subview before `suffix` when `self.ends_with(suffix)`, else `null`. |
+| `StringView.get` | fn | `pub fn StringView.get(self: Self, start: usize, end: usize): StringView?` | Returns the subview `start..end`, or `null` when out of bounds or not on scalar boundaries. |
+| `StringView.slice` | fn | `pub fn StringView.slice(self: Self, start: usize, end: usize): StringView` | Returns the subview `start..end`; panics unless `start <= end <= byte_len()` and both endpoints lie on UTF-8 scalar boundaries. |
+| `StringView.split_at` | fn | `pub fn StringView.split_at(self: Self, mid: usize): (StringView, StringView)` | Splits `self` at byte offset `mid` into `(0..mid, mid..byte_len())`; panics unless `mid <= byte_len()` and `mid` lies on a UTF-8 scalar boundary. |
+| `StringView.trim_start` | fn | `pub fn StringView.trim_start(self: Self): StringView` | Returns a subview with leading Unicode whitespace (`White_Space`) removed. |
+| `StringView.trim_end` | fn | `pub fn StringView.trim_end(self: Self): StringView` | Returns a subview with trailing Unicode whitespace (`White_Space`) removed. |
+| `StringView.trim` | fn | `pub fn StringView.trim(self: Self): StringView` | Returns a subview with leading and trailing Unicode whitespace removed. |
+| `StringView.trim_ascii_start` | fn | `pub fn StringView.trim_ascii_start(self: Self): StringView` | Returns a subview with leading ASCII whitespace (`ascii::is_whitespace`) removed. |
+| `StringView.trim_ascii_end` | fn | `pub fn StringView.trim_ascii_end(self: Self): StringView` | Returns a subview with trailing ASCII whitespace (`ascii::is_whitespace`) removed. |
+| `StringView.trim_ascii` | fn | `pub fn StringView.trim_ascii(self: Self): StringView` | Returns a subview with leading and trailing ASCII whitespace removed. |
+| `StringView.strip_prefix` | fn | `pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView?` | Returns the subview after `prefix` when `self.starts_with(prefix)`, else `null`. |
+| `StringView.strip_suffix` | fn | `pub fn StringView.strip_suffix(self: Self, suffix: StringView): StringView?` | Returns the subview before `suffix` when `self.ends_with(suffix)`, else `null`. |
 | `StringView.contains` | fn | `pub fn StringView.contains(self: Self, needle: StringView): bool` | True when `needle` occurs anywhere in `self` (an empty needle always matches). |
 | `StringView.rfind` | fn | `pub fn StringView.rfind(self: Self, needle: StringView): usize?` | The byte offset of the last occurrence of `needle` in `self`, or `null` (Rust `str::rfind`); an empty needle is found at `byte_len()`. |
-| `StringView.split_once` | fn | `pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringView)? from self` | Splits `self` on the first occurrence of `sep`, returning `(before, after)`, or `null` if `sep` is not found (Rust `str::split_once`). |
-| `StringView.rsplit_once` | fn | `pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringView)? from self` | Splits `self` on the last occurrence of `sep`, returning `(before, after)`, or `null` if `sep` is not found (Rust `str::rsplit_once`). |
+| `StringView.split_once` | fn | `pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringView)?` | Splits `self` on the first occurrence of `sep`, returning `(before, after)`, or `null` if `sep` is not found (Rust `str::split_once`). |
+| `StringView.rsplit_once` | fn | `pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringView)?` | Splits `self` on the last occurrence of `sep`, returning `(before, after)`, or `null` if `sep` is not found (Rust `str::rsplit_once`). |
 | `StringView.eq_ignore_ascii_case` | fn | `pub fn StringView.eq_ignore_ascii_case(self: Self, other: StringView): bool` | True when `self` and `other` match byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 | `StringView.contains_ignore_ascii_case` | fn | `pub fn StringView.contains_ignore_ascii_case(self: Self, needle: StringView): bool` | True when `self` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 
@@ -8351,37 +8397,37 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Either.is_left` | fn | `pub fn Either.is_left(self: &Self): bool` | True when `self` holds the `left` variant. |
 | `Either.is_right` | fn | `pub fn Either.is_right(self: &Self): bool` | True when `self` holds the `right` variant. |
 | `Join` | ref struct | `pub ref struct Join<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that polls `a` and `b` concurrently on the caller's task until both complete. |
-| `Join.poll` | fn | `pub fn Join.poll(self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`. |
+| `Join.poll` | fn | `pub fn Join.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`. |
 | `join` | fn | `pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B> from a, b` | Joins two owned operations concurrently on the current task, returning `(A.Output, B.Output)`. |
 | `Join3` | ref struct | `pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation> impl Operation` | Inline operation that polls `a`, `b`, and `c` concurrently on the caller's task until all complete. |
-| `Join3.poll` | fn | `pub fn Join3.poll(self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`. |
+| `Join3.poll` | fn | `pub fn Join3.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`. |
 | `join3` | fn | `pub fn join3<ref A: Operation, ref B: Operation, ref C: Operation>(a: A, b: B, c: C): Join3<A, B, C> from a, b, c` | Joins three owned operations concurrently on the current task, returning `(A.Output, B.Output, C.Output)`. |
 | `Select` | ref struct | `pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that races two owned operations and cancels (drops) the losing branch on completion. |
-| `Select.poll` | fn | `pub fn Select.poll(self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>>` | Polls branches in alternating order, returning the first ready result and immediately dropping both branches. |
+| `Select.poll` | fn | `pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>>` | Polls branches in alternating order, returning the first ready result and immediately dropping both branches. |
 | `select` | fn | `pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from a, b` | Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted). |
 | `YieldOnce` | struct | `pub struct YieldOnce impl Operation` | One-shot cooperative yield returning `Poll.pending` once after waking `cx.waker()`, then `Poll.ready`. |
-| `YieldOnce.poll` | fn | `pub fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<bool>` | Polls once as pending (unless already cancelled), then completes with `!cx.is_cancelled()`. |
+| `YieldOnce.poll` | fn | `pub fn YieldOnce.poll(pin self: &mut Self, cx: &mut Cx): Poll<bool>` | Polls once as pending (unless already cancelled), then completes with `!cx.is_cancelled()`. |
 | `yield_now` | fn | `pub fn yield_now(): YieldOnce` | Yields control back to the executor once before resuming, returning `false` when cancelled. |
 | `YieldCheck` | struct | `pub struct YieldCheck impl Operation` | Cooperative yield operation that fails with `io::ErrorKind.cancelled` / `.timed_out` if cancelled before or during the yield. |
-| `YieldCheck.poll` | fn | `pub fn YieldCheck.poll(self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>>` | Checks cancellation, yields once while live, then re-checks cancellation on resume. |
+| `YieldCheck.poll` | fn | `pub fn YieldCheck.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>>` | Checks cancellation, yields once while live, then re-checks cancellation on resume. |
 | `yield_check` | fn | `pub fn yield_check(): YieldCheck` | Cooperatively yields once and checks ambient cancellation, returning `IoError` when cancelled/expired. |
 | `Checkpoint` | struct | `pub struct Checkpoint impl Operation` | Synchronous checkpoint leaf checking `cx.reason()` without yielding (`L10.7`). |
-| `Checkpoint.poll` | fn | `pub fn Checkpoint.poll(self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>>` | Immediately returns `ok()` while active, or `err(IoError { kind: .cancelled / .timed_out })` once done. |
+| `Checkpoint.poll` | fn | `pub fn Checkpoint.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>>` | Immediately returns `ok()` while active, or `err(IoError { kind: .cancelled / .timed_out })` once done. |
 | `checkpoint` | fn | `pub fn checkpoint(): Checkpoint` | Returns an immediate cancellation checkpoint failing with `.cancelled` / `.timed_out` when `Cx.scope` is done. |
 | `CurrentScope` | struct | `pub struct CurrentScope impl Operation` | Leaf operation that clones and returns the current ambient cancellation `Scope` (`Cx.scope`). |
-| `CurrentScope.poll` | fn | `pub fn CurrentScope.poll(self: &mut Self, cx: &mut Cx): Poll<Scope>` | Immediately resolves to a clone of `cx.scope`. |
+| `CurrentScope.poll` | fn | `pub fn CurrentScope.poll(pin self: &mut Self, cx: &mut Cx): Poll<Scope>` | Immediately resolves to a clone of `cx.scope`. |
 | `current_scope` | fn | `pub fn current_scope(): CurrentScope` | Returns a cloned handle to the current ambient cancellation `Scope`. |
 | `Timeout` | ref struct | `pub ref struct Timeout<ref O: Operation> impl Operation` | Wrapper operation bounding `inner` with an explicit relative deadline (`timeout(d, op)`). |
-| `Timeout.poll` | fn | `pub fn Timeout.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` under a narrowed deadline, returning `err(.timed_out)` once expired (unless an inner `shield` is active). |
+| `Timeout.poll` | fn | `pub fn Timeout.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` under a narrowed deadline, returning `err(.timed_out)` once expired (unless an inner `shield` is active). |
 | `timeout` | fn | `pub fn timeout<ref O: Operation>(span: Duration, op: O): Timeout<O> from op` | Runs `op` with at most `span` remaining until it completes or fails with `io::ErrorKind.timed_out`. |
 | `CancelScoped` | ref struct | `pub ref struct CancelScoped<ref O: Operation> impl Operation` | Wrapper operation running `inner` inside a child `CancelScope` that responds to its `Canceller` or parent cancel. |
-| `CancelScoped.poll` | fn | `pub fn CancelScoped.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` under the child cancel scope, waking immediately on cancel and dropping `inner` once when aborted. |
+| `CancelScoped.poll` | fn | `pub fn CancelScoped.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` under the child cancel scope, waking immediately on cancel and dropping `inner` once when aborted. |
 | `cancel_scope` | fn | `pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) from op` | Runs `op` in a child cancellation scope, returning `(scoped_op, canceller)`. |
 | `Shield` | ref struct | `pub ref struct Shield<ref O: Operation> impl Operation` | Wrapper operation that shields `inner` from outer cancellation and outer deadlines while preserving any pending outer cancellation on exit (`L10.7`). |
-| `Shield.poll` | fn | `pub fn Shield.poll(self: &mut Self, cx: &mut Cx): Poll<O.Output>` | Polls `inner` under uncancelled `Scope.none()`, restoring the outer `Cx.scope` before returning. |
+| `Shield.poll` | fn | `pub fn Shield.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output>` | Polls `inner` under uncancelled `Scope.none()`, restoring the outer `Cx.scope` before returning. |
 | `shield` | fn | `pub fn shield<ref O: Operation>(op: O): Shield<O> from op` | Runs `op` shielded from outer cancellation and deadlines while preserving outer cancellation state on return. |
 | `ShieldFor` | ref struct | `pub ref struct ShieldFor<ref O: Operation> impl Operation` | Wrapper operation shielding `inner` from outer cancellation while enforcing its own relative deadline `span`. |
-| `ShieldFor.poll` | fn | `pub fn ShieldFor.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` shielded from outer cancel under its own `span` deadline, returning `.timed_out` if `span` expires first. |
+| `ShieldFor.poll` | fn | `pub fn ShieldFor.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` shielded from outer cancel under its own `span` deadline, returning `.timed_out` if `span` expires first. |
 | `shield_for` | fn | `pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O> from op` | Runs `op` shielded from outer cancellation with an independent deadline `span`. |
 
 ## `std::task::blocking`
@@ -8395,7 +8441,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Pool.max_threads` | fn | `pub fn Pool.max_threads(self: &Self): usize` | Upper bound on worker threads this pool will spawn. |
 | `Pool.active_threads` | fn | `pub fn Pool.active_threads(self: &Self): usize` | Number of worker threads spawned so far by this pool. |
 | `Pool.run` | fn | `pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): BlockingOp<T>` | Submits `f` to run on the blocking pool and returns an `Operation` producing its result. |
-| `BlockingOp.poll` | fn | `pub fn BlockingOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Polls completion of the submitted blocking job. |
+| `BlockingOp.poll` | fn | `pub fn BlockingOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Polls completion of the submitted blocking job. |
 
 ## `std::task::channel`
 
@@ -8420,8 +8466,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Sender.clone` | fn | `pub fn Sender.clone(self: &Self): Self` | Clones this sender handle, keeping the channel open while any clone remains live. |
 | `Receiver.try_recv` | fn | `pub fn Receiver.try_recv(self: &Self): T fails ChannelTryRecvError` | Attempts to dequeue the oldest message without suspending. |
 | `Receiver.recv` | fn | `pub fn Receiver.recv(self: &Self): RecvOp<T>` | Returns an `Operation` receiving the next message, or `null` once empty and disconnected. |
-| `SendOp.poll` | fn | `pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSendError<T>?>` | Polls send readiness; wakes a waiting receiver once on enqueue. |
-| `RecvOp.poll` | fn | `pub fn RecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T?>` | Polls receive readiness, returning `null` once empty and all senders are dropped. |
+| `SendOp.poll` | fn | `pub fn SendOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSendError<T>?>` | Polls send readiness; wakes a waiting receiver once on enqueue. |
+| `RecvOp.poll` | fn | `pub fn RecvOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T?>` | Polls receive readiness, returning `null` once empty and all senders are dropped. |
 
 ## `std::task::erased`
 
@@ -8437,7 +8483,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `in_buffer` | fn | `pub fn in_buffer<ref O: task::Operation>(op: O, buf: SliceMut<u8>): ErasedOp<O.Output> from op, buf` | Places `op` directly into caller-owned slice `buf` with zero heap allocation. |
 | `ErasedOp.boxed` | fn | `pub fn ErasedOp.boxed<ref O: task::Operation>(op: O): ErasedOp<O.Output> from op` | Heap-allocates and type-erases `op` via `AllocRef.heap()`. |
 | `boxed` | fn | `pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O.Output> from op` | Convenience wrapper for heap-erasing an operation (`await task::erased::boxed(op)`). |
-| `ErasedOp.poll` | fn | `pub fn ErasedOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Polls the erased concrete operation and drops it immediately upon returning `Poll.ready`. |
+| `ErasedOp.poll` | fn | `pub fn ErasedOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Polls the erased concrete operation and drops it immediately upon returning `Poll.ready`. |
 
 ## `std::task::group`
 
@@ -8453,16 +8499,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Group.cancel` | fn | `pub fn Group.cancel(self: &Self)` | Cancels this group's `CancelScope` and propagates cancellation to all spawned children without cancelling the parent scope. |
 | `Group.try_spawn` | fn | `pub fn Group.try_spawn(self: &mut Self, op: O): O? from op` | Attempts to place `op` in a free slot synchronously without waiting; returns `op` back if full. |
 | `GroupSpawn` | ref struct | `pub ref struct GroupSpawn<ref O: task::Operation> impl task::Operation, not Transfer` | Operation spawning `op` onto `group`, waiting cleanly for a free slot if `group` is at capacity. |
-| `GroupSpawn.poll` | fn | `pub fn GroupSpawn.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Polls until `pending` is claimed into a group slot and scheduled via `cx.spawner` (or inline). |
+| `GroupSpawn.poll` | fn | `pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Polls until `pending` is claimed into a group slot and scheduled via `cx.spawner` (or inline). |
 | `Group.spawn` | fn | `pub fn Group.spawn(self: &mut Self, op: O): GroupSpawn<O> from op` | Spawns `op` into this group (waiting when the slot table is full for backpressure). |
 | `GroupNext` | struct | `pub struct GroupNext<ref O: task::Operation> impl task::Operation, not Transfer` | Operation returning the next completed child output in completion order, or `null` when empty. |
-| `GroupNext.poll` | fn | `pub fn GroupNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output?>` | Polls for a completed child output; awaits children or drives inline ones when pending. |
+| `GroupNext.poll` | fn | `pub fn GroupNext.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output?>` | Polls for a completed child output; awaits children or drives inline ones when pending. |
 | `Group.next` | fn | `pub fn Group.next(self: &mut Self): GroupNext<O>` | Awaits the next completed child output in completion order (`null` once all children finished). |
 | `GroupWait` | struct | `pub struct GroupWait<ref O: task::Operation> impl task::Operation, not Transfer` | Operation joining all currently spawned children without cancelling, draining their results. |
-| `GroupWait.poll` | fn | `pub fn GroupWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<usize>` | Polls until every child currently in the group completes, returning total outputs drained. |
+| `GroupWait.poll` | fn | `pub fn GroupWait.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<usize>` | Polls until every child currently in the group completes, returning total outputs drained. |
 | `Group.wait` | fn | `pub fn Group.wait(self: &mut Self): GroupWait<O>` | Awaits and drains all active children cleanly without cancelling them first. |
 | `GroupClose` | ref struct | `pub ref struct GroupClose<ref O: task::Operation> impl task::Operation, not Transfer` | Consuming shutdown operation for `Group`: cancels remaining unfinished children, awaits and drains all running tasks before exit, and releases slot storage cleanly (`await (move g).close()`). |
-| `GroupClose.poll` | fn | `pub fn GroupClose.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Unobserved<O.Output>>` | Cancels any unfinished children, waits for all running children to drain cleanly, and frees slot storage. |
+| `GroupClose.poll` | fn | `pub fn GroupClose.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Unobserved<O.Output>>` | Cancels any unfinished children, waits for all running children to drain cleanly, and frees slot storage. |
 | `Group.close` | fn | `pub fn Group.close(var self: Self): GroupClose<O> from self` | Consumes `self`, cancels any still-running children, awaits all remaining children cleanly, and returns `Unobserved<O.Output>`. |
 
 ## `std::task::local`
@@ -8476,11 +8522,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Task.scope` | fn | `pub fn Task.scope(self: &Self): &task::Scope from self` | Returns a borrowed view of this task's cancellation scope. |
 | `Task.is_spawned` | fn | `pub fn Task.is_spawned(self: &Self): bool` | True while an executor drives this task. |
 | `Task.operation` | fn | `pub fn Task.operation(self: &Self): &O from self` | The operation (finished or not). |
-| `Task.take` | fn | `pub fn Task.take(self: &mut Self): O.Output?` | The output once the operation finished, moved out (null before, and after a take). |
+| `Task.take` | fn | `pub fn Task.take(pin self: &mut Self): O.Output?` | The output once the operation finished, moved out (null before, and after a take). |
+| `Task.take_slot` | fn | `pub unsafe fn Task.take_slot(self: &mut Self): O.Output?` | The output once the operation finished, moved out from an unpinned `spawn_slot` location. |
 | `LocalExecutor.new` | fn | `pub fn LocalExecutor.new(capacity: usize): Self` | An executor with room for `capacity` tasks, its tables from the heap. |
 | `LocalExecutor.using` | fn | `pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self` | An executor with room for `capacity` tasks, its tables from `allocator` (allocated here, once; nothing else allocates). |
 | `LocalExecutor.capacity` | fn | `pub fn LocalExecutor.capacity(self: &Self): usize` | The most tasks spawned at once. |
 | `LocalExecutor.len` | fn | `pub fn LocalExecutor.len(self: &Self): usize` | The tasks spawned and not yet finished. |
+| `LocalExecutor.spawn_in` | fn | `pub fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, pin slot: &mut Task<O> ): bool` | Safely spawns a flow-pinned `slot` and schedules its first poll. |
 | `LocalExecutor.spawn_slot` | fn | `pub unsafe fn LocalExecutor.spawn_slot<O: task::Operation>(self: &mut Self, slot: &mut Task<O> ): bool` | Spawns `slot` and schedules its first poll. |
 | `LocalExecutor.run_until_stalled` | fn | `pub fn LocalExecutor.run_until_stalled(self: &mut Self): usize` | Polls every woken task once (a task woken during its own poll waits for the next call). |
 | `LocalExecutor.run_until_stalled_with` | fn | `pub fn LocalExecutor.run_until_stalled_with(self: &mut Self, reactor: &mut task::Reactor): usize` | Polls every woken task once with `reactor` in its context (so tasks awaiting timers or reactor-backed sockets can register and wake cleanly). |
@@ -8500,7 +8548,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Notify.notified` | fn | `pub fn Notify.notified(self: &Self): Notified` | Returns an `Operation` that completes on the next permit or notification. |
 | `Notify.notify_one` | fn | `pub fn Notify.notify_one(self: &Self)` | Wakes one registered waiter (at most once), or stores one permit if none is waiting. |
 | `Notify.notify_all` | fn | `pub fn Notify.notify_all(self: &Self)` | Wakes every currently registered un-notified waiter once. |
-| `Notified.poll` | fn | `pub fn Notified.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Polls readiness of this notification operation, registering `cx.waker()` while pending. |
+| `Notified.poll` | fn | `pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Polls readiness of this notification operation, registering `cx.waker()` while pending. |
 
 ## `std::task::poll`
 
@@ -8581,7 +8629,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Sleep` | struct | `pub struct Sleep impl task::Operation` | A one-shot timer armed on the first poll. |
 | `sleep` | fn | `pub fn sleep(span: Duration): Sleep` | An operation that finishes `span` after its first poll. |
-| `Sleep.poll` | fn | `pub fn Sleep.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | A new poll replaces the registered waker and preserves the original deadline. |
+| `Sleep.poll` | fn | `pub fn Sleep.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | A new poll replaces the registered waker and preserves the original deadline. |
 
 ## `std::task::waker`
 

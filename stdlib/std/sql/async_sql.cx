@@ -1607,7 +1607,7 @@ drop fn QueryOneOp(self: &mut QueryOneOp<T>) {
 }
 
 fn QueryOneOp.finish_err(
-    self: &mut Self,
+    pin self: &mut Self,
     bx: &AsyncConnBox,
     st: &mut AsyncConnState,
     e: SqlError
@@ -1627,7 +1627,7 @@ fn QueryOneOp.finish_err(
     return task::Poll<Result<T, SqlError>>.ready { value: err(move e) };
 }
 
-fn QueryOneOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>> {
+fn QueryOneOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>> {
     if (self.done) {
         return task::Poll<Result<T, SqlError>>.ready { value: err(conn_err_busy()), };
     }
@@ -1931,7 +1931,11 @@ fn QueryOneOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, Sql
                             bx.release();
                             self.acquired = false;
                             self.done = true;
-                            let val_opt = memory::replace(&mut self.first_val, null);
+                            var val_opt: T? = null;
+                            /// SAFETY(owner): `first_val` is an unpinned `meta::Record` result slot moved out once on completion.
+                            unsafe {
+                                val_opt = memory::replace(&mut self.first_val, null);
+                            }
                             if let val = move val_opt {
                                 return task::Poll<Result<T, SqlError>>.ready {
                                     value: ok(move val)
@@ -1978,7 +1982,11 @@ fn QueryOneOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, Sql
                 bx.release();
                 self.acquired = false;
                 self.done = true;
-                let val_opt = memory::replace(&mut self.first_val, null);
+                var val_opt: T? = null;
+                /// SAFETY(owner): `first_val` is an unpinned `meta::Record` result slot moved out once on completion.
+                unsafe {
+                    val_opt = memory::replace(&mut self.first_val, null);
+                }
                 if let val = move val_opt {
                     return task::Poll<Result<T, SqlError>>.ready { value: ok(move val) };
                 }
