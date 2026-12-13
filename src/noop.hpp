@@ -62,6 +62,12 @@ struct Counters {
     // Phase 8A: 1 when precompiled binary `std.cxmod` hydrated `shipped_std` units this build.
     uint64_t std_snapshot_hit = 0;
     uint64_t daemon_program_hit = 0;
+    // L4.3 Part 2 / L4.4 Part 2 / L-OWN.8 incremental semantic counters.
+    uint64_t instance_verdict_hits = 0;
+    uint64_t instance_verdict_misses = 0;
+    uint64_t split_surface_cutoffs = 0;
+    uint64_t split_surface_invalidations = 0;
+    uint64_t summary_view_edges = 0;
     BuildWork work;
     void count_ir(const std::string& ir);
     [[nodiscard]] std::string explain_objects() const;

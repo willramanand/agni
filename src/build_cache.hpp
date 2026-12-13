@@ -126,7 +126,8 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
 // the callees recorded last time (CopyRecord) equals that build's key exactly when every answer
 // is unchanged: a body edit rebuilds only the CGUs that copied from its unit. Single thread.
 Digest copy_key(const Digest& secret, const Digest& base, const Program& program,
-                const Partition& cgus, const std::vector<std::string>& callees, UnitInputs& inputs);
+                const Partition& cgus, const std::vector<std::string>& callees, UnitInputs& inputs,
+                size_t cgu_unit = SIZE_MAX);
 
 // P2 a4 (D-P2.31) copy records, one file per slot (`<slot>/copies`) beside the manifest:
 //   "crux-cgu-copies 1\n" "mac <hex64>\n" ("base <hex64> <count>\n" ("fn <name>\n"){count})*

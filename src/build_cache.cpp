@@ -368,6 +368,54 @@ std::string layout_text(const Program& program, const std::vector<std::string>& 
 }
 } // namespace
 
+namespace {
+void append_imported_surfaces(Hasher& hasher, const Program& program, size_t index) {
+    if (index < program.units.size() && program.units[index] &&
+        !program.units[index]->shipped_std && index < program.consumed_surfaces.size() &&
+        !program.consumed_surfaces[index].empty()) {
+        std::vector<size_t> deps = deep_import_order(program, index);
+        for (const auto& [dep_idx, mask] : program.consumed_surfaces[index]) {
+            (void)mask;
+            if (dep_idx != index && dep_idx < program.units.size()) {
+                deps.push_back(dep_idx);
+            }
+        }
+        std::sort(deps.begin(), deps.end());
+        deps.erase(std::unique(deps.begin(), deps.end()), deps.end());
+        std::sort(deps.begin(), deps.end(), [&](size_t a, size_t b) {
+            const auto& left = *program.units[a];
+            const auto& right = *program.units[b];
+            return std::tie(left.module.name, left.package_id, left.source->path) <
+                   std::tie(right.module.name, right.package_id, right.source->path);
+        });
+        field(hasher, std::to_string(deps.size()));
+        const auto& masks = program.consumed_surfaces[index];
+        for (const size_t import : deps) {
+            const auto& imported = *program.units[import];
+            field(hasher, imported.module.name);
+            field(hasher, imported.package_id);
+            const auto mit = masks.find(import);
+            const uint8_t mask = (mit != masks.end() && valid_surface_mask(mit->second))
+                                     ? mit->second
+                                     : surface_facet_mask(SurfaceFacet::Decl);
+            const Digest dep_digest = consumed_surface_digest(
+                {}, unit_surface_key(program, import), mask, unit_has_replace_bit(program, import),
+                unit_split_surface_hash(program, import));
+            field(hasher, dep_digest);
+        }
+        return;
+    }
+    const auto imports = deep_import_order(program, index);
+    field(hasher, std::to_string(imports.size()));
+    for (auto import : imports) {
+        const auto& imported = *program.units[import];
+        field(hasher, imported.module.name);
+        field(hasher, imported.package_id);
+        field(hasher, interface_surface_hash(program, import));
+    }
+}
+} // namespace
+
 std::string unit_input_digest(const Program& program, size_t index, uint64_t* source_bytes_hashed) {
     const auto& unit = *program.units.at(index);
     const auto& text = unit.source->text;
@@ -404,14 +452,7 @@ std::string unit_input_digest(const Program& program, size_t index, uint64_t* so
     // R5.3d: what each symbol import resolves to (a facade rebinding changes it while
     // the importer's text and every imported interface stay the same).
     field(hasher, imported_symbol_identities(program, index, false));
-    const auto imports = deep_import_order(program, index);
-    field(hasher, std::to_string(imports.size()));
-    for (auto import : imports) {
-        const auto& imported = *program.units[import];
-        field(hasher, imported.module.name);
-        field(hasher, imported.package_id);
-        field(hasher, interface_surface_hash(program, import));
-    }
+    append_imported_surfaces(hasher, program, index);
     const auto digest = hasher.digest();
     return {reinterpret_cast<const char*>(digest.data()), digest.size()};
 }
@@ -487,14 +528,7 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
         }
     }
     field(hasher, imported_symbol_identities(program, index, false));
-    const auto imports = deep_import_order(program, index);
-    field(hasher, std::to_string(imports.size()));
-    for (const auto import : imports) {
-        const auto& imported = *program.units[import];
-        field(hasher, imported.module.name);
-        field(hasher, imported.package_id);
-        field(hasher, interface_surface_hash(program, import));
-    }
+    append_imported_surfaces(hasher, program, index);
     std::vector<Span> closure_spans;
     for (const auto& cf : unit.module.functions) {
         if (cf.closure && cf.span.start < cf.span.end) {
@@ -1074,7 +1108,7 @@ std::string copied_function_digest(const Program& program, const Partition& cgus
 
 Digest copy_key(const Digest& secret, const Digest& base, const Program& program,
                 const Partition& cgus, const std::vector<std::string>& callees,
-                UnitInputs& inputs) {
+                UnitInputs& inputs, size_t cgu_unit) {
     Hasher hasher(secret);
     hasher.update("crux-cgu-copy-3\n");
     field(hasher, base);
@@ -1096,9 +1130,23 @@ Digest copy_key(const Digest& secret, const Digest& base, const Program& program
         const auto from = copied_from(cgus, f, loop_hot, 0);
         if (!from) {
             // A call to the external symbol: only its signature (and the callee's flags the
-            // call reads) is lowered here, all on the unit's interface surface.
+            // call reads) is lowered here, masked by the consumer's split surface facets when known.
             field(hasher, "call");
-            field(hasher, interface_surface_hash(program, unit->second));
+            if (cgu_unit < program.units.size() && program.units[cgu_unit] &&
+                !program.units[cgu_unit]->shipped_std &&
+                cgu_unit < program.consumed_surfaces.size() &&
+                !program.consumed_surfaces[cgu_unit].empty()) {
+                const auto mit = program.consumed_surfaces[cgu_unit].find(unit->second);
+                const uint8_t mask = (mit != program.consumed_surfaces[cgu_unit].end() &&
+                                      valid_surface_mask(mit->second))
+                                         ? mit->second
+                                         : surface_facet_mask(SurfaceFacet::Decl);
+                field(hasher, consumed_surface_digest({}, unit_surface_key(program, unit->second),
+                                                      mask, unit_has_replace_bit(program, unit->second),
+                                                      unit_split_surface_hash(program, unit->second)));
+            } else {
+                field(hasher, interface_surface_hash(program, unit->second));
+            }
             continue;
         }
         // G0.3 A5: hash the copied callee's per-fn body closure + provider unit context instead

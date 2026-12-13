@@ -7,6 +7,7 @@
 #include "codegen/cgu.hpp"
 #include "codegen/emit.hpp"
 #include "codegen/fast_x64.hpp"
+#include "codegen/instances.hpp"
 #include "codegen/link.hpp"
 #include "codegen/llvm_api.hpp"
 #include "codegen/llvm_sink.hpp"
@@ -2693,6 +2694,29 @@ static int run_compiler(int argc, char** argv) {
         if (!used_warm_program) {
             active = "types";
             program.library_build = library;
+            program.executable_build = is_exec;
+            if (summaries && summaries->read && instance_verdict_cache_enabled() &&
+                !program.units.empty()) {
+                if (const auto dir = instance_verdict_cache_directory()) {
+                    const bool wp = optimize && o2_cgus() == O2Cgus::whole;
+                    const bool cui = opt_level >= 2 && o2_cgus() == O2Cgus::module;
+                    const bool recheck =
+                        !environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("").empty();
+                    const Digest slot_key = compute_instance_verdict_slot_key(
+                        summaries->secret, program, wp, cui, recheck);
+                    const fs::path iver_file = *dir / (to_hex(slot_key) + ".iver");
+                    if (auto prev = read_instance_verdict_cache(summaries->secret, iver_file,
+                                                                instance_verdict_max_bytes);
+                        prev && digest_equal(prev->slot_key, slot_key)) {
+                        program.verified_instance_verdicts.reserve(prev->entries.size());
+                        for (const auto& verdict_entry : prev->entries) {
+                            if (verdict_entry.passed) {
+                                program.verified_instance_verdicts.emplace(verdict_entry.instance_id, true);
+                            }
+                        }
+                    }
+                }
+            }
             try {
                 timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
             } catch (const Stop&) {
@@ -2783,6 +2807,7 @@ static int run_compiler(int argc, char** argv) {
                 }
                 write();
             });
+            verify_post_borrow_surfaces(program);
             // R9 step 4: the async state-machine layout needs the checked, borrow-checked bodies.
             check_pinning_or_stop(program, source);
             async_transform(program);
@@ -2916,6 +2941,13 @@ static int run_compiler(int argc, char** argv) {
                 }
             }
             if (!timings_path.empty()) {
+                timings.counters.instance_verdict_hits = program.instance_verdict_checker_hits;
+                timings.counters.instance_verdict_misses = program.instance_verdict_checker_misses;
+                timings.counters.split_surface_cutoffs =
+                    summaries ? summaries->split_surface_cutoffs : 0;
+                timings.counters.split_surface_invalidations =
+                    summaries ? summaries->split_surface_invalidations : 0;
+                timings.counters.summary_view_edges = program.summary_view_edges;
                 write_file(timings_path,
                            format_timings_json(timings.json(llvm_loaded()), pkg_snapshot_hits,
                                                pkg_snapshot_misses, pkg_snapshot_hydrated_modules));
@@ -3131,6 +3163,13 @@ static int run_compiler(int argc, char** argv) {
             }
             checks["code_generation"] = "passed";
             if (!timings_path.empty()) {
+                timings.counters.instance_verdict_hits = program.instance_verdict_checker_hits;
+                timings.counters.instance_verdict_misses = program.instance_verdict_checker_misses;
+                timings.counters.split_surface_cutoffs =
+                    summaries ? summaries->split_surface_cutoffs : 0;
+                timings.counters.split_surface_invalidations =
+                    summaries ? summaries->split_surface_invalidations : 0;
+                timings.counters.summary_view_edges = program.summary_view_edges;
                 write_file(timings_path,
                            format_timings_json(timings.json(llvm_loaded()), pkg_snapshot_hits,
                                                pkg_snapshot_misses, pkg_snapshot_hydrated_modules));
@@ -3264,6 +3303,26 @@ static int run_compiler(int argc, char** argv) {
                     }
                 }
             }
+            if (summary_reach) {
+                for (size_t u = 0; u < program.units.size(); ++u) {
+                    if (!summaries->skips(u) || u >= summaries->predict.size() ||
+                        !summaries->used[u]) {
+                        continue;
+                    }
+                    const std::string cur_key(
+                        reinterpret_cast<const char*>(summaries->predict[u].data()), hash_size);
+                    if (summary_reach->units.contains(cur_key)) {
+                        continue;
+                    }
+                    const std::string used_key(
+                        reinterpret_cast<const char*>(summaries->used[u]->predict.data()),
+                        hash_size);
+                    if (const auto found = summary_reach->units.find(used_key);
+                        found != summary_reach->units.end()) {
+                        summary_reach->units.emplace(cur_key, found->second);
+                    }
+                }
+            }
         }
         const auto make_reach_options = [&]() {
             ReachabilityOptions opts;
@@ -3285,6 +3344,16 @@ static int run_compiler(int argc, char** argv) {
         });
         timings.counters.instances = cgus.instances.size();        // R4c c4 (D117)
         timings.counters.instances_placed = cgus.instances_placed; // P2 b7
+        {
+            const auto vstats = last_instance_verdict_stats();
+            timings.counters.instance_verdict_hits = vstats.reused_count;
+            timings.counters.instance_verdict_misses =
+                vstats.new_count + vstats.invalidated_count;
+        }
+        timings.counters.split_surface_cutoffs = summaries ? summaries->split_surface_cutoffs : 0;
+        timings.counters.split_surface_invalidations =
+            summaries ? summaries->split_surface_invalidations : 0;
+        timings.counters.summary_view_edges = program.summary_view_edges;
         const size_t cgu_count = cgus.cgus.size();
         const auto object_name = [](size_t i) { return "cgu-" + std::to_string(i) + ".o"; };
         const auto ir_name = [](size_t i) { return std::to_string(i) + ".ll"; };
@@ -3397,14 +3466,21 @@ static int run_compiler(int argc, char** argv) {
                 for (size_t i = 0; i < cgu_count; ++i) {
                     if (const auto found = by_base.find(base_keys[i]); found != by_base.end()) {
                         callees[i] = found->second->callees;
-                        keys[i] =
-                            copy_key(secret, base_keys[i], program, cgus, *callees[i], unit_input);
+                        const size_t cgu_unit =
+                            (cgus.cgus[i].whole_program || cgus.cgus[i].instances) ? SIZE_MAX
+                                                                                   : cgus.cgus[i].unit;
+                        keys[i] = copy_key(secret, base_keys[i], program, cgus, *callees[i],
+                                           unit_input, cgu_unit);
                     } else if (use_store && !no_incremental && std_cache && std_cache->enabled() &&
                                is_std_cache_eligible(program, cgus, i)) {
                         if (auto std_callees = std_cache->get_callees(base_keys[i])) {
                             callees[i] = std::move(*std_callees);
+                            const size_t cgu_unit =
+                                (cgus.cgus[i].whole_program || cgus.cgus[i].instances)
+                                    ? SIZE_MAX
+                                    : cgus.cgus[i].unit;
                             keys[i] = copy_key(secret, base_keys[i], program, cgus, *callees[i],
-                                               unit_input);
+                                               unit_input, cgu_unit);
                         }
                     }
                 }
@@ -4074,8 +4150,12 @@ static int run_compiler(int argc, char** argv) {
                     if (copying) {
                         // What this lowering referenced, answered against this program state.
                         callees[cgu] = outcome.counts.cross_unit_callees;
+                        const size_t cgu_unit =
+                            (cgus.cgus[cgu].whole_program || cgus.cgus[cgu].instances)
+                                ? SIZE_MAX
+                                : cgus.cgus[cgu].unit;
                         keys[cgu] = copy_key(secret, base_keys[cgu], program, cgus, *callees[cgu],
-                                             unit_input);
+                                             unit_input, cgu_unit);
                     }
                 }
                 if (explain_cache) {

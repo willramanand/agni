@@ -72,6 +72,11 @@ constexpr uint64_t summary_offset_limit = UINT32_MAX;
 // The size sidecar's own read bound (one short line).
 constexpr size_t summary_size_file_bound = 256;
 
+struct SummaryReceiverView {
+    uint32_t fn_index = 0;
+    bool is_synthesized = false;
+    ReceiverView view;
+};
 struct SummaryFunction {
     uint32_t index = 0; // position in module.functions
     std::string name;   // link name (checked on use)
@@ -93,6 +98,9 @@ struct UnitSummary {
     std::vector<RecordedEffect> effects;
     // L4.4 (crux-summary-5): upstream split surface deps consumed by this unit for early cutoff.
     std::vector<SurfaceDependency> surface_deps;
+    // L-OWN.8 (crux-summary-5): package-internal inferred receiver views (local summary only;
+    // excluded from external `interface_surface_hash` / `SplitSurfaceHash`).
+    std::vector<SummaryReceiverView> inferred_views;
 };
 struct SummaryFile {
     std::vector<UnitSummary> units;
@@ -237,6 +245,10 @@ struct BodySummaries final : BodySkips {
     std::function<bool(const RecordedEffect&)> replay_effect;
     // Optional L4.4 upstream split surface + replace-bit snapshot keyed by raw unit_key bytes.
     std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> current_surface_states;
+    std::unordered_map<std::string, size_t> unit_by_skey;
+    uint64_t split_surface_cutoffs = 0;
+    uint64_t split_surface_invalidations = 0;
+    std::vector<std::vector<SurfaceDependency>> recorded_surface_deps;
     // L4.2 effect capture & replay state (serially mutated per plain body).
     std::vector<std::vector<RecordedEffect>> recorded;
     std::vector<std::unordered_set<std::string>> recorded_keys;
@@ -272,6 +284,9 @@ struct BodySummaries final : BodySkips {
 };
 // Applies the skipped units' recorded replacement bits (before the borrow check's fixpoint).
 void apply_summary_bits(Program& program);
+// L4.4 / L-OWN.8: verifies after check_borrows that skipped units' consumed split surfaces and
+// package-internal inferred receiver views still match non-skipped upstream units (else SummaryStale).
+void verify_post_borrow_surfaces(const Program& program);
 // P2 a4b (D-P2.32): what O2 per-module CGUs copied this build (Partition::cross_unit_inline):
 // the copied functions (left out of their unit's summary, so always checked) and per unit the
 // other units its CGUs copied from (recorded as deps).

@@ -1943,6 +1943,8 @@ struct Expr {
     bool params_pack = false;
     // L7.8: move synthetic node created for an inferred body-move closure capture.
     bool inferred_capture = false;
+    // L-OWN.8: implicit method receiver borrow (`&`/`&mut`) inserted by checker::receiver().
+    bool autoref = false;
     size_t tree_depth = 1;
     size_t module_segments = 0;
     // `size_of<T>()`, `ArrayList<u8>.create()`: explicit type arguments on a Name (spec section
@@ -3433,12 +3435,26 @@ struct Program {
     // module name; same single-thread rule as deep_interface_hashes.
     struct InterfaceSurfaces {
         std::vector<std::string> hashes;
+        // L4.4: 4-facet split hashes (`decl`, `layout`, `borrow_export`, `inline_body`) and
+        // per-unit replace bits indexed alongside `hashes`.
+        std::vector<SplitSurfaceHash> split_hashes;
+        std::vector<uint8_t> replace_bits;
         // P2 b1: fingerprint() of each hashed unit's interface_text and that text's size
         // ("" = not computed), so metadata.json need not format the interfaces again.
         std::vector<std::pair<std::string, size_t>> interface_fingerprints;
         StringUnorderedMap<std::vector<size_t>> units_by_module;
     };
     mutable std::unique_ptr<InterfaceSurfaces> interface_surfaces;
+    // L4.4: per-unit consumed facet masks (`consumed_surfaces[importer][imported] -> bitmask`),
+    // persisted across `interface_surfaces.reset()` and populated by checker/summary replay.
+    mutable std::vector<std::unordered_map<size_t, uint8_t>> consumed_surfaces;
+    // L-OWN.8: package-internal inferred receiver-view summary edges verified across modules.
+    mutable uint64_t summary_view_edges = 0;
+    // L4.3 Part 2: checker-phase concrete generic instance verdict hits and misses, and preloaded
+    // `.iver` pass/fail verdicts (`instance_id -> passed`).
+    mutable uint64_t instance_verdict_checker_hits = 0;
+    mutable uint64_t instance_verdict_checker_misses = 0;
+    std::unordered_map<std::string, bool> verified_instance_verdicts;
     // P2 b4 (src/summary.hpp): the build's module summaries (owned by the driver; null = off)
     // and a count of program-wide effects a body check made (instances, closure environments,
     // result shapes, async frames); a plain body that changes it is never summarized.
@@ -3800,6 +3816,13 @@ const std::string& deep_interface_hash(const Program& program, size_t unit);
 // edit stops at its direct importers. Memoized in program.interface_surfaces (not thread-safe);
 // an import cycle throws std::logic_error.
 const std::string& interface_surface_hash(const Program& program, size_t unit);
+// L4.4: per-unit split surface hashes, replace bits, stable unit surface key, and consumed mask
+// recording.
+SplitSurfaceHash unit_split_surface_hash(const Program& program, size_t unit);
+bool unit_has_replace_bit(const Program& program, size_t unit);
+Digest unit_surface_key(const Program& program, size_t unit);
+void record_consumed_surface(const Program& program, size_t importer, size_t imported,
+                             uint8_t mask);
 // Phase 5B: fills program.interface_surfaces for all units in parallel across `workers` threads
 // before concurrent unit_input_digest calls read it. Exact match with serial
 // interface_surface_hash.

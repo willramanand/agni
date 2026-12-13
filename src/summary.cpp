@@ -241,6 +241,7 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
     for (const auto& unit : file.units) {
         if (unit.effects.size() > summary_effect_limit ||
             unit.surface_deps.size() > summary_unit_limit ||
+            unit.inferred_views.size() > summary_function_limit ||
             !std::all_of(unit.effects.begin(), unit.effects.end(), validate_recorded_effect)) {
             continue;
         }
@@ -257,7 +258,7 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
         if (!sdeps_ok) {
             continue;
         }
-        if (!unit.surface_deps.empty()) {
+        if (!unit.surface_deps.empty() || !unit.inferred_views.empty()) {
             has_surface_deps = true;
         }
         body += "unit " + to_hex(unit.predict) + ' ' + to_hex(unit.input) + ' ' +
@@ -298,6 +299,19 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
                     (sd.replace_bit ? '1' : '0') + ' ' + to_hex(sd.surface.decl) + ' ' +
                     to_hex(sd.surface.layout) + ' ' + to_hex(sd.surface.borrow_export) + ' ' +
                     to_hex(sd.surface.inline_body) + '\n';
+        }
+        for (const auto& iv : unit.inferred_views) {
+            body += "irv " + std::to_string(iv.fn_index) + ' ' +
+                    (iv.is_synthesized ? '1' : '0') + ' ' + (iv.view.active ? '1' : '0') + ' ' +
+                    std::to_string(iv.view.entries.size());
+            for (const auto& e : iv.view.entries) {
+                body += ' ' + std::to_string(e.exclusive ? 1 : 0) + ' ' +
+                        std::to_string(e.field_indices.size());
+                for (const size_t idx : e.field_indices) {
+                    body += ' ' + std::to_string(idx);
+                }
+            }
+            body += '\n';
         }
     }
     const std::string_view hdr = has_surface_deps ? summary_header_v5 : summary_header_v4;
@@ -375,7 +389,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             !seen_source.emplace(digest_bytes(*source), true).second) {
             return std::nullopt;
         }
-        UnitSummary unit{*predict, *input, *source, {}, {}, {}, {}};
+        UnitSummary unit{*predict, *input, *source, {}, {}, {}, {}, {}};
         for (size_t i = 0; i < *count; ++i) {
             auto fn = next_line(bytes);
             if (!fn || !fn->starts_with("fn ")) {
@@ -536,6 +550,78 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             sd.replace_bit = (*rep_tok == "1");
             sd.surface = {*decl, *layout, *borrow_export, *inline_body};
             unit.surface_deps.push_back(sd);
+        }
+        // L-OWN.8 (v5 only): package-internal inferred receiver views (never hashed externally).
+        auto next_tok = [](std::string_view& cur) -> std::optional<std::string_view> {
+            while (!cur.empty() && cur.front() == ' ') {
+                cur.remove_prefix(1);
+            }
+            if (cur.empty()) {
+                return std::nullopt;
+            }
+            const auto sp = cur.find(' ');
+            const auto tok = sp == std::string_view::npos ? cur : cur.substr(0, sp);
+            cur.remove_prefix(sp == std::string_view::npos ? cur.size() : sp + 1);
+            return tok;
+        };
+        constexpr std::string_view irv_tag = "irv ";
+        while (bytes.starts_with(irv_tag)) {
+            if (!allow_surface_deps || unit.inferred_views.size() >= summary_function_limit) {
+                return std::nullopt;
+            }
+            auto iv_line = next_line(bytes);
+            if (!iv_line) {
+                return std::nullopt;
+            }
+            iv_line->remove_prefix(irv_tag.size());
+            const auto fn_tok = next_tok(*iv_line);
+            const auto synth_tok = next_tok(*iv_line);
+            const auto act_tok = next_tok(*iv_line);
+            const auto cnt_tok = next_tok(*iv_line);
+            if (!fn_tok || !synth_tok || !act_tok || !cnt_tok) {
+                return std::nullopt;
+            }
+            const auto fn_idx = parse_count(*fn_tok, summary_function_limit - 1);
+            const auto cnt = parse_count(*cnt_tok, summary_parameter_limit);
+            if (!fn_idx || (*synth_tok != "0" && *synth_tok != "1") ||
+                (*act_tok != "0" && *act_tok != "1") || !cnt) {
+                return std::nullopt;
+            }
+            SummaryReceiverView iv;
+            iv.fn_index = static_cast<uint32_t>(*fn_idx);
+            iv.is_synthesized = (*synth_tok == "1");
+            iv.view.active = (*act_tok == "1");
+            iv.view.entries.reserve(*cnt);
+            for (size_t ei = 0; ei < *cnt; ++ei) {
+                const auto excl_tok = next_tok(*iv_line);
+                const auto plen_tok = next_tok(*iv_line);
+                if (!excl_tok || !plen_tok || (*excl_tok != "0" && *excl_tok != "1")) {
+                    return std::nullopt;
+                }
+                const auto plen = parse_count(*plen_tok, summary_parameter_limit);
+                if (!plen || *plen == 0) {
+                    return std::nullopt;
+                }
+                ReceiverViewEntry entry;
+                entry.exclusive = (*excl_tok == "1");
+                entry.field_indices.reserve(*plen);
+                for (size_t pi = 0; pi < *plen; ++pi) {
+                    const auto idx_tok = next_tok(*iv_line);
+                    if (!idx_tok) {
+                        return std::nullopt;
+                    }
+                    const auto fidx = parse_count(*idx_tok, summary_parameter_limit);
+                    if (!fidx) {
+                        return std::nullopt;
+                    }
+                    entry.field_indices.push_back(*fidx);
+                }
+                iv.view.entries.push_back(std::move(entry));
+            }
+            if (!iv_line->empty()) {
+                return std::nullopt;
+            }
+            unit.inferred_views.push_back(std::move(iv));
         }
         file.units.push_back(std::move(unit));
     }
@@ -759,6 +845,86 @@ void BodySummaries::index() {
     }
 }
 
+namespace {
+Digest unit_self_ctx_key(const Digest& secret, const Unit& unit) {
+    Hasher hasher(secret);
+    hasher.update("crux-sdep-self-key-1\n");
+    const std::string& p = unit.source ? unit.source->path : std::string{};
+    hasher.update(std::to_string(p.size()) + '\n').update(p);
+    return hasher.digest();
+}
+
+Digest unit_self_inputs_val(const Program& program, size_t index) {
+    const auto& unit = *program.units[index];
+    Hasher hasher;
+    hasher.update("crux-sdep-self-val-1\n");
+    auto put = [&](std::string_view sv) {
+        hasher.update(std::to_string(sv.size()) + '\n').update(sv);
+    };
+    put(unit.source ? unit.source->path : std::string_view{});
+    put(unit.package_id);
+    put(unit.runtime_path);
+    put(unit.module.name);
+    hasher.update(std::to_string(unit.embedded.size()) + '\n');
+    for (const auto& f : unit.embedded) {
+        put(f.path);
+        const Digest d = hash_bytes(f.bytes);
+        hasher.update(d.data(), d.size());
+    }
+    hasher.update(std::to_string(unit.module.condition_inputs.size()) + '\n');
+    for (const auto& cond : unit.module.condition_inputs) {
+        put(cond);
+    }
+    put(imported_symbol_identities(program, index, false));
+    return hasher.digest();
+}
+
+bool receiver_views_equal_entries(const ReceiverView& a, const ReceiverView& b) {
+    if (a.active != b.active || a.entries.size() != b.entries.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.entries.size(); ++i) {
+        if (a.entries[i].exclusive != b.entries[i].exclusive ||
+            a.entries[i].field_indices != b.entries[i].field_indices) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<SummaryReceiverView> collect_unit_inferred_views(const Unit& unit) {
+    std::vector<SummaryReceiverView> out;
+    for (size_t i = 0; i < unit.module.functions.size(); ++i) {
+        const auto& f = unit.module.functions[i];
+        if (f.inferred_receiver_view.active) {
+            out.push_back({static_cast<uint32_t>(i), false, f.inferred_receiver_view});
+        }
+    }
+    for (size_t i = 0; i < unit.module.synthesized_methods.size(); ++i) {
+        const auto& fp = unit.module.synthesized_methods[i];
+        if (fp && fp->inferred_receiver_view.active) {
+            out.push_back({static_cast<uint32_t>(i), true, fp->inferred_receiver_view});
+        }
+    }
+    return out;
+}
+
+void refresh_unit_surface_state(BodySummaries& summaries, const Program& program, size_t u) {
+    if (u >= program.units.size() || !program.units[u]) {
+        return;
+    }
+    const Digest skey = unit_surface_key(program, u);
+    const std::string raw_skey = digest_bytes(skey);
+    summaries.unit_by_skey[raw_skey] = u;
+    summaries.current_surface_states[raw_skey] = {unit_split_surface_hash(program, u),
+                                                   unit_has_replace_bit(program, u)};
+    const Digest self_key = unit_self_ctx_key(summaries.secret, *program.units[u]);
+    const Digest self_val = unit_self_inputs_val(program, u);
+    summaries.current_surface_states[digest_bytes(self_key)] = {
+        SplitSurfaceHash{self_val, {}, {}, {}}, false};
+}
+} // namespace
+
 void BodySummaries::begin(const Program& program) {
     observations.clear();
     if (trace) {
@@ -771,6 +937,7 @@ void BodySummaries::begin(const Program& program) {
     tainted.assign(program.units.size(), 0);
     recorded.assign(program.units.size(), {});
     recorded_keys.assign(program.units.size(), {});
+    recorded_surface_deps.assign(program.units.size(), {});
     replayed_instance_calls.assign(program.units.size(), {});
     replayed_fn_instance_calls.clear();
     pending_effects.clear();
@@ -783,9 +950,12 @@ void BodySummaries::begin(const Program& program) {
     scope_reg_delta = 0;
     skipped_units = 0;
     std_skipped_units = 0;
+    split_surface_cutoffs = 0;
+    split_surface_invalidations = 0;
     lazy_parsed = 0;
     taken.clear();
     std_taken.clear();
+    unit_by_skey.clear();
 }
 
 const Digest& BodySummaries::source_key(const Source& source) const {
@@ -945,8 +1115,10 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
     if (!read) {
         return;
     }
+    bool last_surface_miss = false;
     auto try_apply = [&](const UnitSummary* candidate,
                          const std::unordered_set<std::string>& taken_set, bool from_std) -> bool {
+        last_surface_miss = false;
         if (!candidate) {
             return false;
         }
@@ -978,6 +1150,7 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
         }
         if (!candidate->surface_deps.empty() &&
             !surface_deps_satisfied(*candidate, current_surface_states)) {
+            last_surface_miss = true;
             if (observed) {
                 observed->lookup = "surface_miss";
             }
@@ -1002,6 +1175,15 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
         if (index < recorded.size()) {
             recorded[index] = candidate->effects;
         }
+        if (index < recorded_surface_deps.size()) {
+            recorded_surface_deps[index] = candidate->surface_deps;
+        }
+        for (const auto& sd : candidate->surface_deps) {
+            if (const auto sit = unit_by_skey.find(digest_bytes(sd.unit_key));
+                sit != unit_by_skey.end()) {
+                record_consumed_surface(program, index, sit->second, sd.consumed_mask);
+            }
+        }
         used[index] = candidate;
         if (observed) {
             observed->lookup = from_std ? "std_hit" : "local_hit";
@@ -1020,15 +1202,70 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
         }
         return true;
     };
+    bool states_refreshed = false;
+    auto refresh_surface_states = [&] {
+        if (states_refreshed) {
+            return;
+        }
+        states_refreshed = true;
+        for (size_t u = 0; u < program.units.size(); ++u) {
+            if (u == index) {
+                const Digest self_key = unit_self_ctx_key(secret, *program.units[u]);
+                const Digest self_val = unit_self_inputs_val(program, u);
+                current_surface_states[digest_bytes(self_key)] = {
+                    SplitSurfaceHash{self_val, {}, {}, {}}, false};
+            } else {
+                refresh_unit_surface_state(*this, program, u);
+            }
+        }
+    };
+    auto any_upstream_facet_changed = [&](const UnitSummary& s) -> bool {
+        for (const auto& sd : s.surface_deps) {
+            const std::string key = digest_bytes(sd.unit_key);
+            if (!unit_by_skey.contains(key)) {
+                continue;
+            }
+            const auto it = current_surface_states.find(key);
+            if (it != current_surface_states.end() &&
+                (sd.replace_bit != it->second.second ||
+                 split_surface_changed_mask(sd.surface, it->second.first) != 0)) {
+                return true;
+            }
+        }
+        return false;
+    };
     if (const auto found = by_predict.find(digest_bytes(predict[index]));
         found != by_predict.end()) {
+        if (found->second && !found->second->surface_deps.empty()) {
+            refresh_surface_states();
+        }
         if (try_apply(found->second, taken, false)) {
+            if (found->second && any_upstream_facet_changed(*found->second)) {
+                ++split_surface_cutoffs;
+            }
             return;
+        }
+    }
+    if (!by_source.empty() && index < program.units.size() && program.units[index]->source) {
+        if (const auto found =
+                by_source.find(digest_bytes(source_key(*program.units[index]->source)));
+            found != by_source.end() && found->second && !found->second->surface_deps.empty()) {
+            refresh_surface_states();
+            if (try_apply(found->second, taken, false)) {
+                ++split_surface_cutoffs;
+                return;
+            }
+            if (last_surface_miss) {
+                ++split_surface_invalidations;
+            }
         }
     }
     if (is_std && !std_context.empty() && !std_by_predict.empty()) {
         if (const auto found = std_by_predict.find(digest_bytes(std_predict[index]));
             found != std_by_predict.end()) {
+            if (found->second && !found->second->surface_deps.empty()) {
+                refresh_surface_states();
+            }
             (void)try_apply(found->second, std_taken, true);
         }
     }
@@ -1052,6 +1289,88 @@ void apply_summary_bits(Program& program) {
             }
             f.replacement_spans.assign(f.parameters.size(), Span{});
             f.replacement_calls.clear();
+        }
+        auto& synth = program.units[index]->module.synthesized_methods;
+        for (const auto& iv : summaries->used[index]->inferred_views) {
+            if (!iv.is_synthesized && iv.fn_index < functions.size()) {
+                functions[iv.fn_index].inferred_receiver_view = iv.view;
+            } else if (iv.is_synthesized && iv.fn_index < synth.size() && synth[iv.fn_index]) {
+                synth[iv.fn_index]->inferred_receiver_view = iv.view;
+            }
+        }
+    }
+}
+
+void verify_post_borrow_surfaces(const Program& program) {
+    auto* summaries = program.body_summaries;
+    if (!summaries || summaries->skipped_units == 0) {
+        return;
+    }
+    for (size_t u = 0; u < program.units.size(); ++u) {
+        refresh_unit_surface_state(*summaries, program, u);
+    }
+    std::unordered_set<std::string_view> skipped_packages;
+    for (size_t u = 0; u < program.units.size(); ++u) {
+        if (!summaries->skips(u)) {
+            continue;
+        }
+        skipped_packages.insert(program.units[u]->package_id);
+        const auto* used = summaries->used[u];
+        if (used && !used->surface_deps.empty() &&
+            !surface_deps_satisfied(*used, summaries->current_surface_states)) {
+            throw SummaryStale{};
+        }
+    }
+    for (size_t u = 0; u < program.units.size(); ++u) {
+        if (summaries->skips(u) || !skipped_packages.contains(program.units[u]->package_id) ||
+            !program.units[u]->source) {
+            continue;
+        }
+        const auto found =
+            summaries->by_source.find(digest_bytes(summaries->source_key(*program.units[u]->source)));
+        if (found == summaries->by_source.end() || !found->second) {
+            // Non-skipped unit changed text (or wasn't summarized): check if any inferred view changed
+            // vs by_predict/by_source? Wait: when a unit is edited, its `by_source` key misses, so
+            // check ALL loaded units matching module/path (or check `irv` against `prev_source`?)
+            continue;
+        }
+    }
+    // Check if ANY non-skipped unit in a package with skipped dependents had an inferred view
+    // edit (`unit_by_source` missed because body changed) vs recorded summaries in `loaded.units`:
+    for (size_t u = 0; u < program.units.size(); ++u) {
+        if (summaries->skips(u) || !skipped_packages.contains(program.units[u]->package_id) ||
+            !program.units[u]->source) {
+            continue;
+        }
+        const auto& unit = *program.units[u];
+        for (const auto& prev_u : summaries->loaded.units) {
+            if (prev_u.functions.empty() || prev_u.functions.size() > unit.module.functions.size()) {
+                continue;
+            }
+            bool same_unit = false;
+            if (!unit.module.functions.empty() &&
+                prev_u.functions[0].index < unit.module.functions.size() &&
+                prev_u.functions[0].name == unit.module.functions[prev_u.functions[0].index].link_name) {
+                same_unit = true;
+            }
+            if (!same_unit) {
+                continue;
+            }
+            // Compare every active inferred view recorded previously vs current inferred view.
+            std::unordered_map<uint64_t, ReceiverView> prev_map;
+            for (const auto& iv : prev_u.inferred_views) {
+                const uint64_t k = (static_cast<uint64_t>(iv.is_synthesized ? 1u : 0u) << 32) | iv.fn_index;
+                prev_map.emplace(k, iv.view);
+            }
+            for (size_t fi = 0; fi < unit.module.functions.size(); ++fi) {
+                const uint64_t k = static_cast<uint64_t>(fi);
+                const auto it = prev_map.find(k);
+                const ReceiverView empty_rv{};
+                const ReceiverView& old_rv = (it != prev_map.end()) ? it->second : empty_rv;
+                if (!receiver_views_equal_entries(unit.module.functions[fi].inferred_receiver_view, old_rv)) {
+                    throw SummaryStale{};
+                }
+            }
         }
     }
 }
@@ -1206,6 +1525,63 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
             }
         }
         if (fits) {
+            if (summaries->skips(index) && index < summaries->recorded_surface_deps.size() &&
+                !summaries->recorded_surface_deps[index].empty()) {
+                unit.surface_deps = summaries->recorded_surface_deps[index];
+                // Refresh upstream split surfaces/replace_bits in case non-skipped upstream had
+                // non-invalidating edits (e.g. non-inline fn body edit).
+                std::unordered_map<std::string, size_t> s_to_idx;
+                for (size_t u = 0; u < program.units.size(); ++u) {
+                    s_to_idx.emplace(digest_bytes(unit_surface_key(program, u)), u);
+                }
+                const Digest self_key =
+                    unit_self_ctx_key(summaries->secret, *program.units[index]);
+                for (auto& sd : unit.surface_deps) {
+                    if (digest_equal(sd.unit_key, self_key)) {
+                        sd.surface = {unit_self_inputs_val(program, index), {}, {}, {}};
+                    } else if (const auto it = s_to_idx.find(digest_bytes(sd.unit_key));
+                               it != s_to_idx.end()) {
+                        sd.surface = unit_split_surface_hash(program, it->second);
+                        sd.replace_bit = unit_has_replace_bit(program, it->second);
+                    }
+                }
+            } else if (index < program.consumed_surfaces.size() &&
+                       !program.consumed_surfaces[index].empty()) {
+                unit.surface_deps.reserve(program.consumed_surfaces[index].size() + 1);
+                for (const auto& [imp, mask] : program.consumed_surfaces[index]) {
+                    if (imp == index || imp >= program.units.size() ||
+                        !valid_surface_mask(mask)) {
+                        continue;
+                    }
+                    SurfaceDependency sd;
+                    sd.unit_key = unit_surface_key(program, imp);
+                    sd.consumed_mask = mask;
+                    sd.replace_bit = unit_has_replace_bit(program, imp);
+                    sd.surface = unit_split_surface_hash(program, imp);
+                    if (!digest_equal(sd.unit_key, unit.predict)) {
+                        unit.surface_deps.push_back(std::move(sd));
+                    }
+                }
+                SurfaceDependency self_sd;
+                self_sd.unit_key = unit_self_ctx_key(summaries->secret, *program.units[index]);
+                self_sd.consumed_mask = surface_facet_mask(SurfaceFacet::Decl);
+                self_sd.replace_bit = false;
+                self_sd.surface = {unit_self_inputs_val(program, index), {}, {}, {}};
+                if (!digest_equal(self_sd.unit_key, unit.predict)) {
+                    unit.surface_deps.push_back(std::move(self_sd));
+                }
+                std::sort(unit.surface_deps.begin(), unit.surface_deps.end(),
+                          [](const SurfaceDependency& a, const SurfaceDependency& b) {
+                              return a.unit_key < b.unit_key;
+                          });
+            }
+            if (unit.surface_deps.size() > summary_unit_limit) {
+                fits = false;
+                reject("limit");
+            }
+        }
+        if (fits) {
+            unit.inferred_views = collect_unit_inferred_views(*program.units[index]);
             file.units.push_back(std::move(unit));
         }
     }

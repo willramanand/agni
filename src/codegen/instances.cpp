@@ -2487,6 +2487,7 @@ class Instantiator {
         }
         c->raw_value_read = e.raw_value_read;
         c->range_index = e.range_index;
+        c->autoref = e.autoref;
         c->constant = e.constant;
         c->floating_constant = e.floating_constant;
         c->symbol = e.kind == Expr::Temporary ? declare_remapped_symbol(e.symbol)
@@ -6044,6 +6045,14 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
 
         result.instances_placed = static_cast<size_t>(memo.instances_placed);
         result.reachability_pruned = memo.reachability_pruned;
+        {
+            InstanceVerdictStats memo_stats;
+            memo_stats.total_instances = result.instances.size();
+            memo_stats.reused_count = result.instances.size();
+            memo_stats.cache_loaded = true;
+            std::lock_guard<std::mutex> lock(g_verdict_stats_mu);
+            g_last_verdict_stats = memo_stats;
+        }
         const auto mt3 = trace_mat ? std::chrono::steady_clock::now()
                                    : std::chrono::steady_clock::time_point{};
         if (trace_mat) {

@@ -2287,6 +2287,55 @@ struct ReceiverViewLookup {
     }
 };
 
+struct ResolvedCallReceiverView {
+    const ReceiverView* view = nullptr;
+    const Function* callee = nullptr;
+    size_t callee_unit = SIZE_MAX;
+    bool same_package = false;
+};
+
+static bool same_package_units(const Program& program, size_t unit_a, size_t unit_b) {
+    return unit_a < program.units.size() && unit_b < program.units.size() &&
+           program.units[unit_a] && program.units[unit_b] &&
+           program.units[unit_a]->package_id == program.units[unit_b]->package_id;
+}
+
+// L-OWN.8: unified call-site receiver-view resolution shared by borrow checking and diagnostics.
+// Same-package callers see package-inferred receiver views (falling back to explicit
+// `exported_receiver_view` when inactive); cross-package callers strictly see `exported_receiver_view`.
+static ResolvedCallReceiverView resolve_call_receiver_view(const Program& program,
+                                                           const ReceiverViewLookup* receiver_views,
+                                                           size_t current_unit, const Expr& call) {
+    ResolvedCallReceiverView out;
+    if (!receiver_views || call.dyn_slot != -1 || call.args.empty() || !call.args[0]) {
+        return out;
+    }
+    const auto [callee_unit, callee] = receiver_views->callee(call);
+    out.callee = callee;
+    out.callee_unit = callee_unit;
+    if (!callee || callee_unit == SIZE_MAX || callee_unit >= program.units.size() ||
+        current_unit >= program.units.size()) {
+        return out;
+    }
+    out.same_package = same_package_units(program, callee_unit, current_unit);
+    if (!call.args[0]->type.reference() || !call.args[0]->type.element ||
+        call.args[0]->type.element->contains_borrow() ||
+        call.args[0]->type.element->contains_result()) {
+        return out;
+    }
+    const ReceiverView* candidate = nullptr;
+    if (callee->exported_receiver_view.active) {
+        candidate = &callee->exported_receiver_view;
+    } else if (out.same_package && callee->inferred_receiver_view.active) {
+        candidate = &callee->inferred_receiver_view;
+    }
+    if (candidate && !(call.borrow_source == 0 && call.type.contains_borrow() &&
+                       candidate->entries.empty())) {
+        out.view = candidate;
+    }
+    return out;
+}
+
 struct PermitEntry {
     uint64_t generation;
     IdSet permits;
@@ -3753,8 +3802,7 @@ class BorrowChecker {
     // follow and the call has none of the shapes the reservation does not model. Autoref only
     // (the checker gives it its operand's span): an explicit `f(&mut x, x)` stays one phase.
     static bool autoref_two_phase(const Expr& call, const Expr& arg, bool capture) {
-        const Span& operand = arg.args[0]->span;
-        return arg.span.start == operand.start && arg.span.end == operand.end &&
+        return arg.kind == Expr::Borrow && arg.autoref && !arg.args.empty() && arg.args[0] &&
                call.args.size() > 1 && !call.operands_first && !capture && !call.store_into &&
                !call.scoped_spawn && arg.type.element && !arg.type.element->contains_borrow() &&
                !arg.type.element->contains_result();
@@ -5100,22 +5148,48 @@ class BorrowChecker {
     }
     // Only the actual receiver's access can be attributed to the imported contract.
     // A nested expression inside an argument may fail for an unrelated reason.
-    void receiver_contract(DiagnosticFacts& facts, const Expr* site) const {
+    void receiver_contract(Diagnostic& diagnostic, DiagnosticFacts& facts,
+                           const Expr* site) const {
         if (!site || !current_call || !receiver_views || current_call->dyn_slot != -1 ||
-            current_call->args.empty() || current_call->args.front().get() != site) {
+            current_call->args.empty() || !current_call->args.front()) {
             return;
         }
-        const auto [unit, method] = receiver_views->callee(*current_call);
-        if (!method || !method->receiver || unit == current_unit || unit >= program.units.size() ||
+        const Expr* front = current_call->args.front().get();
+        if (site != front && (front->args.empty() || site != front->args.front().get())) {
+            return;
+        }
+        const auto rv = resolve_call_receiver_view(program, receiver_views, current_unit, *current_call);
+        const Function* method = rv.callee;
+        const size_t unit = rv.callee_unit;
+        if (!method || !method->receiver || rv.same_package || unit >= program.units.size() ||
             method->parameters.empty() || method->exported_receiver_view.active ||
-            method->parameters.front().type.form != Type::MutableReference) {
+            !method->parameters.front().type.reference()) {
             return;
         }
         const auto* declaration = program.units[unit]->source;
         const auto span = method->parameters.front().span;
-        if (declaration && span.start < span.end && span.end <= declaration->text.size()) {
-            facts.origin.push_back({"contract", declaration->locate(span),
-                                    "this method requires exclusive access to the whole receiver"});
+        const bool is_mut = method->parameters.front().type.form == Type::MutableReference;
+        const bool has_decl_loc =
+            declaration && span.start < span.end && span.end <= declaration->text.size();
+        if (has_decl_loc) {
+            const std::string contract_msg =
+                is_mut ? "this method requires exclusive access to the whole receiver"
+                       : "this method borrows the whole receiver";
+            facts.origin.push_back({"contract", declaration->locate(span), contract_msg});
+            diagnostic.related.emplace_back(declaration->locate(span), contract_msg);
+        }
+        if (method->inferred_receiver_view.active && !method->inferred_receiver_view.entries.empty()) {
+            const std::string suggested =
+                format_receiver_view(program, *method, method->inferred_receiver_view);
+            if (!suggested.empty()) {
+                std::string fixit = "receiver view inference is package-scoped; write `" +
+                                    suggested + "` on `self` of `" + method->name +
+                                    "` to export its field-scoped borrow across packages";
+                facts.notes.push_back(fixit);
+                diagnostic.related.emplace_back(
+                    has_decl_loc ? declaration->locate(span) : source.locate(site->span),
+                    std::move(fixit));
+            }
         }
     }
     // D109: every may-conflict is E0202 (a borrow error, not "unsupported"); the message says
@@ -5159,9 +5233,7 @@ class BorrowChecker {
             }
         }
         related("loan", loan.span, std::move(loan_note));
-        if (write) {
-            receiver_contract(facts, site);
-        }
+        receiver_contract(diagnostic, facts, site);
         if (drop_use_note) {
             related("drop", span,
                     "the value holding this loan runs a destructor where its scope ends or it is "
@@ -7374,24 +7446,8 @@ class BorrowChecker {
                 receiver_views && !capture ? receiver_views->task_effect(e) : TaskEffect::None;
             const int receiver = effect == TaskEffect::None ? -1 : borrowed_local(*e.args[0]);
             int spawned_task = -1;
-            const ReceiverView* arg0_view = nullptr;
-            if (receiver_views && e.dyn_slot == -1 && !e.args.empty() && e.args[0] &&
-                e.args[0]->type.reference() && e.args[0]->type.element &&
-                !e.args[0]->type.element->contains_borrow() &&
-                !e.args[0]->type.element->contains_result()) {
-                const auto [callee_unit, callee] = receiver_views->callee(e);
-                if (callee && callee_unit != SIZE_MAX) {
-                    const ReceiverView& candidate = (callee_unit == current_unit)
-                                                        ? callee->inferred_receiver_view
-                                                        : callee->exported_receiver_view;
-                    // F4: a borrowed result `from self` holds the view's loans; a view with no
-                    // field (the result reached through a global, say) would leave it none.
-                    if (candidate.active && !(e.borrow_source == 0 && e.type.contains_borrow() &&
-                                              candidate.entries.empty())) {
-                        arg0_view = &candidate;
-                    }
-                }
-            }
+            const auto rv = resolve_call_receiver_view(program, receiver_views, current_unit, e);
+            const ReceiverView* arg0_view = rv.view;
             // F4: a `&mut` result `from self` may lie behind any field the view reads, not only
             // its exclusive ones: `&mut *self.ptr.add(i)` reads `ptr` shared. Its view loans are
             // all exclusive, or the result would hold no `&mut` loan at all.
@@ -10554,7 +10610,7 @@ struct RvMethodWalk {
                 }
                 if (callee && callee_st == st) {
                     start_arg = 1;
-                    if (callee_unit == unit_idx) {
+                    if (same_package_units(program, callee_unit, unit_idx)) {
                         info.edges.emplace_back(callee, e.span);
                     } else if (callee->exported_receiver_view.active) {
                         for (auto ce : callee->exported_receiver_view.entries) {
@@ -10664,6 +10720,9 @@ void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
         auto& unit = *program.units[unit_idx];
         auto& out = per_unit[oi];
         auto register_fn = [&](Function& f) {
+            if (f.summary_skipped) {
+                return;
+            }
             f.inferred_receiver_view = {};
             const Structure* st = nullptr;
             if (!rv_eligible_method(program, f, st)) {
@@ -10731,17 +10790,31 @@ void infer_receiver_views(Program& program, const ReceiverViewLookup& lookup,
             }
             for (const auto& [callee, call_span] : caller_info.edges) {
                 auto callee_it = info_map.find(const_cast<Function*>(callee));
-                if (callee_it == info_map.end() || callee_it->second.whole) {
+                if (callee_it != info_map.end()) {
+                    if (callee_it->second.whole) {
+                        caller_info.whole = true;
+                        caller_info.whole_span = call_span;
+                        changed = true;
+                        break;
+                    }
+                    for (auto ce : callee_it->second.entries) {
+                        ce.span = call_span;
+                        if (rv_merge_entry(caller_info.entries, ce)) {
+                            changed = true;
+                        }
+                    }
+                } else if (callee->inferred_receiver_view.active) {
+                    for (auto ce : callee->inferred_receiver_view.entries) {
+                        ce.span = call_span;
+                        if (rv_merge_entry(caller_info.entries, ce)) {
+                            changed = true;
+                        }
+                    }
+                } else {
                     caller_info.whole = true;
                     caller_info.whole_span = call_span;
                     changed = true;
                     break;
-                }
-                for (auto ce : callee_it->second.entries) {
-                    ce.span = call_span;
-                    if (rv_merge_entry(caller_info.entries, ce)) {
-                        changed = true;
-                    }
                 }
             }
         }
@@ -10876,6 +10949,19 @@ void check_borrow_functions(Program& program, uint64_t& work, bool root_only,
     const ReceiverViewLookup rv_lookup(program);
     const size_t rv_workers = frontend_workers(order.size());
     infer_receiver_views(program, rv_lookup, order, rv_workers);
+    if (!root_only && !only_units) {
+        // Count package-internal cross-unit receiver-view edges deterministically.
+        uint64_t pkg_edges = 0;
+        for (size_t u : order) {
+            const auto& unit = *program.units[u];
+            for (const auto& f : unit.module.functions) {
+                if (f.inferred_receiver_view.active) {
+                    ++pkg_edges;
+                }
+            }
+        }
+        program.summary_view_edges = pkg_edges;
+    }
     // One unit's bodies in order; `spent` sums their meter readings (saturating).
     std::vector<borrow_results::Edges> result_calls(program.units.size());
     const auto check_unit = [&](size_t index, uint64_t& spent) {

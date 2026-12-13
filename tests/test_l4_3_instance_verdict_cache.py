@@ -287,6 +287,8 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         self.assertTrue(d0["written"], d0)
         self.assertEqual(len(find_iver_files(iver_dir)), 1)
         c0 = json.loads(t0.read_text(encoding="utf-8"))["counters"]
+        self.assertEqual(c0["instance_verdict_hits"], 0, c0)
+        self.assertEqual(c0["instance_verdict_misses"], d0["total_instances"], c0)
         base_out = run_cmd(exe, expected=None).returncode
 
         # Add one new instantiation wrap<u64>; all user instances reuse & skip borrow recheck.
@@ -315,11 +317,14 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         self.assertGreater(d1["reused"], d0["total_instances"] // 2, d1)
         self.assertIn("new=1 reused=", res1.stderr)
         c1 = json.loads(t1.read_text(encoding="utf-8"))["counters"]
+        self.assertEqual(c1["instance_verdict_hits"], d1["reused"], c1)
+        self.assertEqual(c1["instance_verdict_misses"], d1["new"] + d1["invalidated"], c1)
         self.assertLess(c1["borrow_runs"], c0["borrow_runs"], (c0, c1))
         self.assertEqual(run_cmd(exe, expected=None).returncode, (base_out + 2) % 97)
 
         # Follow-up warm->warm edit must reuse 100% of cached verdicts cleanly.
         rep2 = self.root / "rep2.json"
+        t2 = self.root / "t2.json"
         write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=1))
         d2, res2 = self._run_verdict_build(
             proj,
@@ -327,6 +332,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             iver_dir,
             exe,
             rep2,
+            timings=t2,
             extra_env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"},
             verify_inc=False,
         )
@@ -335,6 +341,9 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         self.assertEqual(d2["reused"], d1["total_instances"], d2)
         self.assertEqual(d2["invalidated"], 0, d2)
         self.assertIn("new=0 reused=", res2.stderr)
+        c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
+        self.assertEqual(c2["instance_verdict_hits"], d2["total_instances"], c2)
+        self.assertEqual(c2["instance_verdict_misses"], 0, c2)
 
     def test_single_input_invalidations_per_axis(self) -> None:
         proj = self.root / "axes"
