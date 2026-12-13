@@ -14285,6 +14285,44 @@ fn Ticket.finish(self: Ticket) {}
         self.reject(head + "fn shared_bad(self: &Session) { self.conn.bump(); }\nfn main(): i32 { return 0; }\n",
                     "E0205")
 
+        # Review 1 (D1123): reborrowing through `&mut` (`r.conn`) must preserve exclusive holder
+        # access before prune and across two-phase activation (`&*r`, `&r.conn`, `&r`,
+        # `take_two(r, r.conn)`, `take_two_rev(r.conn, r)`, `r.conn.bump_with(r)` -> E0202), while
+        # disjoint fields on `*r` (`&r.tag`) stay usable.
+        alias_head = (
+            "module tests::l_own3_holder_alias;\n"
+            "struct Conn { n: i32; }\n"
+            "fn Conn.bump(self: &mut Conn) { self.n += 1; }\n"
+            "ref struct Session { conn: &mut Conn; tag: i32; }\n"
+            "fn Conn.bump_with(self: &mut Conn, s: &mut Session) { self.n += s.conn.n; }\n"
+            "fn Conn.bump_shared(self: &mut Conn, s: &Session) { self.n += s.tag; }\n"
+            "fn take_two(s: &mut Session, c: &mut Conn) { c.n += s.conn.n; }\n"
+            "fn take_two_rev(c: &mut Conn, s: &mut Session) { c.n += s.conn.n; }\n"
+        )
+        alias_rejects = {
+            "deref": "fn bad(r: &mut Session): i32 { let a = &*r; r.conn.bump(); return a.tag; }",
+            "holder_field": "fn bad(r: &mut Session): i32 { let a = &r.conn; r.conn.bump(); return a.n; }",
+            "take_two_r_first": "fn bad(r: &mut Session) { take_two(r, r.conn); }",
+            "take_two_conn_first": "fn bad(r: &mut Session) { take_two_rev(r.conn, r); }",
+            "two_phase_holder_mut": "fn bad(r: &mut Session) { r.conn.bump_with(r); }",
+            "two_phase_holder_shared": "fn bad(r: &mut Session) { r.conn.bump_shared(&*r); }",
+        }
+        for label, body in alias_rejects.items():
+            for env in (None, dense, crosscheck):
+                with self.subTest(holder_alias=label, dense=env is dense, crosscheck=env is crosscheck):
+                    self.reject(alias_head + body + "\nfn main(): i32 { return 0; }\n", "E0202", env=env)
+        disjoint_ok = alias_head + (
+            "fn ok_disjoint(r: &mut Session): i32 {\n"
+            "    let t = &r.tag;\n"
+            "    r.conn.bump();\n"
+            "    return *t;\n"
+            "}\n"
+            "fn main(): i32 { return 0; }\n"
+        )
+        for env in (None, dense, crosscheck):
+            with self.subTest(holder_disjoint=True, dense=env is dense, crosscheck=env is crosscheck):
+                self.accept(disjoint_ok, env=env)
+
     def test_l_own4a_p06_same_full_expr_temporaries(self):
         # D2.6 (L-OWN.4a): temporary owners in the same full expression (`temp().view() == "x"`)
         # drop after later temporaries in that expression; named locals and cross-arm escapes

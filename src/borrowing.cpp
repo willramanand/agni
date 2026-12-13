@@ -2523,6 +2523,13 @@ class BorrowChecker {
     // R4-5 slice 3 (D1031): per fresh arena place dereferenced by the current place walk, the
     // loans its pointer carried (marker stripped). Cleared around each value read / reborrow.
     std::vector<std::pair<Path, std::vector<Reference>>> deref_carried;
+    struct ReborrowHolders {
+        std::vector<Access> places;
+        size_t held_limit = 0;
+        Span span{};
+        const Expr* site = nullptr;
+    };
+    ReborrowHolders* reborrow_holders = nullptr;
     // test hook counters (forward-work line)
     uint64_t forward_runs = 0, forward_steps = 0, forward_scans = 0, prune_scans = 0;
     uint64_t exit_hits = 0, exit_misses = 0, addressed_misses = 0;
@@ -6912,7 +6919,15 @@ class BorrowChecker {
         }
         case Expr::Name: {
             for (const auto& place : places(e, state)) {
-                access(place, false, state, e.span);
+                if (reborrow_holders && e.type.reference()) {
+                    Access holder = place;
+                    holder.mut = true;
+                    holder.held_limit = reborrow_holders->held_limit;
+                    access(holder, true, state, reborrow_holders->span, reborrow_holders->site);
+                    reborrow_holders->places.push_back(std::move(holder));
+                } else {
+                    access(place, false, state, e.span);
+                }
             }
             if (!e.link_name.empty()) {
                 // HX1.4 (H4.3): a module-level value is never copied out unless Copy (a
@@ -7101,7 +7116,15 @@ class BorrowChecker {
                 }
                 std::optional<Value> result;
                 for (const auto& place : accessed) {
-                    access(place, false, state, e.span);
+                    if (reborrow_holders) {
+                        Access holder = place;
+                        holder.mut = true;
+                        holder.held_limit = reborrow_holders->held_limit;
+                        access(holder, true, state, reborrow_holders->span, reborrow_holders->site);
+                        reborrow_holders->places.push_back(std::move(holder));
+                    } else {
+                        access(place, false, state, e.span);
+                    }
                     if (generic_results.tracks(e.type) || e.type.contains_borrow()) {
                         // A copy out of a reference parameter's referent starts fresh
                         // obligations; the referent's stay with the caller (D148).
@@ -7354,10 +7377,12 @@ class BorrowChecker {
                         }
                     }
                 }
-                auto reserve_receiver = [&](const std::vector<Access>& base_paths, bool two_phase) {
+                auto reserve_receiver = [&](const std::vector<Access>& base_paths, bool two_phase,
+                                            const std::vector<Access>& extra_places = {}) {
                     static const std::vector<ReceiverViewEntry> whole_view{
                         ReceiverViewEntry{{}, {}, true, {}}};
-                    const auto& entries = arg0_view ? arg0_view->entries : whole_view;
+                    const auto& entries =
+                        (argument_index == 0 && arg0_view) ? arg0_view->entries : whole_view;
                     const size_t own_end = state.held().size();
                     std::vector<Access> reserve_places;
                     Value reservation;
@@ -7366,7 +7391,8 @@ class BorrowChecker {
                             Access fp = base_place;
                             fp.path.fields.insert(fp.path.fields.end(), entry.field_indices.begin(),
                                                   entry.field_indices.end());
-                            fp.mut = entry.exclusive || view_all_exclusive || !arg0_view;
+                            fp.mut = entry.exclusive || view_all_exclusive ||
+                                     !(argument_index == 0 && arg0_view);
                             const auto taken = borrow(*arg, fp, fp.mut, state);
                             argument.references.add(taken);
                             if (two_phase && fp.mut) {
@@ -7378,6 +7404,12 @@ class BorrowChecker {
                                 // borrowed while the later arguments run (no `&mut` / move).
                                 reservation.references.add(taken);
                             }
+                        }
+                    }
+                    if (two_phase) {
+                        for (auto place : extra_places) {
+                            place.held_limit = argument_start;
+                            reserve_places.push_back(std::move(place));
                         }
                     }
                     if (!reserve_places.empty()) {
@@ -7392,23 +7424,33 @@ class BorrowChecker {
                     // D2.6 (L-OWN.3): canonicalize an implicit `&mut` place reborrow through
                     // `&mut` / `own` dereference (`self.conn`, `s.conn.bump()`) to `&mut *place`,
                     // evaluating the base once while keeping `arg->span` and receiver sites.
-                    const bool is_receiver = receiver_views && receiver_views->callee(e).second &&
-                                             receiver_views->callee(e).second->receiver;
                     const bool two_phase =
-                        argument_index == 0 && is_receiver && e.args.size() > 1 &&
-                        !e.operands_first && !capture && !e.store_into && !e.scoped_spawn &&
-                        arg->type.element && !arg->type.element->contains_borrow() &&
+                        argument_index + 1 < e.args.size() && !e.operands_first && !capture &&
+                        !e.store_into && !e.scoped_spawn && arg->type.element &&
+                        !arg->type.element->contains_borrow() &&
                         !arg->type.element->contains_result();
+                    ReborrowHolders holders{{}, argument_start, arg->span, arg.get()};
+                    struct HolderScope {
+                        ReborrowHolders*& active;
+                        ReborrowHolders* previous;
+                        ~HolderScope() { active = previous; }
+                    } holder_scope{reborrow_holders, std::exchange(reborrow_holders, &holders)};
                     deref_carried.clear();
                     const auto base_paths = deref_places(*arg, *arg->type.element, arg->span, state);
                     if (!state.reachable()) {
                         return result;
                     }
-                    if (argument_index == 0 && (arg0_view || two_phase)) {
-                        reserve_receiver(base_paths, two_phase);
+                    if ((argument_index == 0 && arg0_view) || two_phase) {
+                        reserve_receiver(base_paths, two_phase, holders.places);
                     } else {
                         argument = borrow_places(*arg, *arg->type.element, base_paths, true, state);
                         retain(state, argument);
+                    }
+                    if (!two_phase && step + 1 < e.args.size()) {
+                        for (auto place : holders.places) {
+                            place.held_limit = argument_start;
+                            state.hold({borrow(*arg, place, true, state, false), place.certain});
+                        }
                     }
                     deref_carried.clear();
                 } else if (reborrow_root) {
