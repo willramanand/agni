@@ -1122,15 +1122,15 @@ const Interface* reference_interface(Program& program, Unit& unit, const Type& w
             continue;
         }
         if (home != &unit.module && !candidate.public_symbol) {
-            unit.source->fail("E0111",
-                              "interface '" + written.name + "' is private to module " + home->name,
-                              span);
+            active_unit_source(unit).fail(
+                "E0111", "interface '" + written.name + "' is private to module " + home->name,
+                span);
         }
         if (!candidate.generics.empty() || written.args) {
-            unit.source->fail("E0901",
-                              "a reference to generic interface '" + written.name +
-                                  "' (dynamic dispatch) is not implemented",
-                              span);
+            active_unit_source(unit).fail("E0901",
+                                          "a reference to generic interface '" + written.name +
+                                              "' (dynamic dispatch) is not implemented",
+                                          span);
         }
         return &candidate;
     }
@@ -1293,9 +1293,9 @@ static void refuse_package_internal(const Program& program, const Unit& from, co
         return;
     }
     if (const auto* home = unit_of(program, target); home && !same_package(*home, from)) {
-        from.source->fail("E0111",
-                          "'" + shown + "' is package-internal (pub(pkg)) in module " + target.name,
-                          span);
+        active_unit_source(from).fail(
+            "E0111", "'" + shown + "' is package-internal (pub(pkg)) in module " + target.name,
+            span);
     }
 }
 // D1106: a `pub(pkg)` field of a struct declared in another package's module.
@@ -1321,10 +1321,10 @@ static bool package_hidden(const Program& program, const Unit& from, const Field
 static void refuse_std_internal(const Program& program, const Unit& from, const Module& target,
                                 std::string_view member, const std::string& shown, Span span) {
     if (!from.shipped_std && &target != &from.module && target.is_std_only(member)) {
-        from.source->fail("E0111",
-                          "'" + shown + "' is std-internal (pub(std)) in module " + target.name +
-                              "; use the public std API",
-                          span);
+        active_unit_source(from).fail("E0111",
+                                      "'" + shown + "' is std-internal (pub(std)) in module " +
+                                          target.name + "; use the public std API",
+                                      span);
     }
     refuse_package_internal(program, from, target, member, shown, span);
 }
@@ -1335,7 +1335,7 @@ static const BuiltinAnnotation* lang_item_marker(const Unit& unit, const auto& d
     for (const auto& a : decl.annotations) {
         if (a.space == "runtime" && a.name == "lang_item") {
             if (!unit.shipped_std) {
-                unit.source->fail(
+                active_unit_source(unit).fail(
                     "E0801", "@runtime::lang_item requires a declaration in shipped std", a.span);
             }
             if (marker) {
@@ -6000,15 +6000,16 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
     }
     const auto unmet = [&](const std::string& bound_name, const char* code,
                            const std::string& hint = {}) {
+        auto& err_src = active_unit_source(use);
         auto message = instance_bound_message(program, argument, bound_name, p.name, name);
         if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864") {
-            reject_marker_bound(program, *use.source, span, argument, p,
+            reject_marker_bound(program, err_src, span, argument, p,
                                 bound_owner(program, generics), bound_name, "instantiate-type",
                                 std::move(message), hint);
         }
         message += bound_failure_tail(program, bound_name, argument);
         message += hint;
-        use.source->fail(code, message, span);
+        err_src.fail(code, message, span);
     };
     const bool defer_copy = allow_defer && p.copy_bound && !declared && reads_nominal_copy(argument);
     const bool defer_plain =
@@ -6070,7 +6071,7 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
                   missing_bound_hint(program, argument, interface));
         }
         check_output_is_self(program, p, j, argument, display_diagnostic_type(program, Type{name}),
-                             *use.source, span);
+                             active_unit_source(use), span);
     }
 }
 
@@ -6842,7 +6843,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         for (const auto& param : *type.params) {
             auto resolved = resolve_type(program, unit, param, span, locals);
             if (resolved.name == "void") {
-                VoidResultUse::fail(program, *unit.source, span,
+                VoidResultUse::fail(program, active_unit_source(unit), span,
                                     ValueRequirement::FunctionParameter);
             }
             params.push_back(std::move(resolved));
@@ -6942,7 +6943,7 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             for (const auto& elem : *type.params) {
                 auto part = resolve_type(program, unit, elem, span, locals);
                 if (part.name == "void") {
-                    VoidResultUse::fail(program, *unit.source, span,
+                    VoidResultUse::fail(program, active_unit_source(unit), span,
                                         ValueRequirement::TupleElement);
                 }
                 resolved.push_back(std::move(part));
@@ -6954,7 +6955,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         auto value = resolve_type(program, unit, *type.element, span, locals);
         auto error = resolve_type(program, unit, *type.error, span, locals);
         if (error.name == "void") {
-            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::ResultError);
+            VoidResultUse::fail(program, active_unit_source(unit), span,
+                                ValueRequirement::ResultError);
         }
         auto result = Type::result(std::move(value), std::move(error));
         return result_shape(program, unit, result, span);
@@ -6962,7 +6964,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (type.form == Type::Array) {
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::ArrayElement);
+            VoidResultUse::fail(program, active_unit_source(unit), span,
+                                ValueRequirement::ArrayElement);
         }
         // PF1.b (D1036): arrays and slices of borrowed elements (`StringView[N]`,
         // `Slice<StringView>`) are values whose loans are the join of their elements' loans;
@@ -6979,7 +6982,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
     if (type.form == Type::Optional) {
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::OptionalPayload);
+            VoidResultUse::fail(program, active_unit_source(unit), span,
+                                ValueRequirement::OptionalPayload);
         }
         return Type::compose(Type::Optional, std::move(element));
     }
@@ -7032,7 +7036,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         }
         auto element = resolve_type(program, unit, *type.element, span, locals);
         if (element.name == "void") {
-            VoidResultUse::fail(program, *unit.source, span, ValueRequirement::ReferencePayload);
+            VoidResultUse::fail(program, active_unit_source(unit), span,
+                                ValueRequirement::ReferencePayload);
         }
         // R4b b7 (D745) + DF.3b slice 3 (D765, spec 6): a reference to any borrow-carrying
         // value (`& &T`, `&Slice<T>`, `&mut &T`, a ref struct) carries two-level loans;
@@ -8320,7 +8325,8 @@ TypeFacts& type_facts(const Program& program, const Type& type, TypeFacts& ephem
         const uint64_t key = type.name.memo_key();
         if (program.type_facts) {
             if (auto found = program.type_facts->find(key); found != program.type_facts->end()) {
-                if (found->second.layout.has_value() && found->second.storage_valid) {
+                if (found->second.layout.has_value() && found->second.storage_valid &&
+                    found->second.nominal_results.has_value()) {
                     return found->second;
                 }
                 return ctx->local_type_facts.emplace(key, found->second).first->second;
@@ -9299,7 +9305,7 @@ void imply_order_equality(const Program& program, Source& source, GenericParam& 
 }
 void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& generics,
                        bool function_bounds) {
-    auto& source = *unit.source;
+    auto& source = active_unit_source(unit);
     prepare_parameter_traits(generics);
     for (auto& p : generics) {
         if (!p.interfaces.empty() && p.bounds.empty()) {
@@ -26285,6 +26291,9 @@ class Checker {
             if (!st.const_for) {
                 return false;
             }
+            if (active_body_ctx && active_body_ctx->speculative) {
+                st.const_for = std::make_shared<Stmt::ConstForInfo>(*st.const_for);
+            }
             std::optional<Binding> found_var;
             bool is_variant_fields = false;
             int match_fn_arity = -1;
@@ -27353,6 +27362,8 @@ class Checker {
         cached_reexport_homes_ = parent.reexport_homes();
         cached_reexport_homes_ready_ = true;
         user_annotations_checked = parent.user_annotations_checked;
+        foreign_symbols = parent.foreign_symbols;
+        static_symbols = parent.static_symbols;
         next_id = parent.next_id;
     }
     int max_symbol_id() const noexcept {
@@ -38140,7 +38151,7 @@ class Phases {
             }
         }
         const bool allow_parallel =
-            !program.navigating && !any_focused && !thread_scopes_bound() &&
+            !program.navigating && !any_focused && !program.resolutions && !thread_scopes_bound() &&
             parallel_bodies_enabled() && frontend_workers(order.size() * 8 + 16) > 1;
         std::vector<BodyTaskKey> planned_tasks;
         size_t planned_workers = 1;
@@ -38599,6 +38610,13 @@ class Phases {
                 }
             };
 
+            // Index planned task slots by unit_index in exact decl order before deferred rounds
+            // so materialization runs in topological batch order and never unit_index order.
+            std::vector<std::vector<size_t>> unit_slots(program.units.size());
+            for (size_t slot = 0; slot < keys.size(); ++slot) {
+                unit_slots[keys[slot].unit_index].push_back(slot);
+            }
+
             total_stats.tasks += keys.size();
             const size_t batch_workers = body_check_workers(keys.size(), 0);
             total_stats.workers = std::max(total_stats.workers, batch_workers);
@@ -38606,66 +38624,116 @@ class Phases {
             if (!run_batch_serial) {
                 run_wave(keys, total_stats);
 
-                // Materialize unique safe DeferredInstanceRequests in TaskKey order across up to 4
-                // rounds so nested misses (e.g. Box<i32> then (i32, i32)) stay parallel.
+                // Materialize unique safe DeferredInstanceRequests in topological batch + decl
+                // order across up to 4 rounds. Failed/diagnostic materializations roll back and
+                // defer to serial Step 3 so nothing leaks pre-commit or swallows Stop{}.
                 std::set<std::string> materialized_keys;
+                std::set<std::string> failed_keys;
                 for (size_t round = 0; round < 4; ++round) {
                     std::vector<BodyTaskKey> next_keys;
-                    for (size_t slot = 0; slot < keys.size(); ++slot) {
-                        const auto& out = outcomes[slot];
-                        if (!out.deferred || out.defer_non_instance || !out.miss_request) {
-                            continue;
-                        }
-                        const auto& req = *out.miss_request;
-                        if (materialized_keys.insert(req.canonical_key).second) {
-                            auto& u = *program.units[keys[slot].unit_index];
-                            const Visiting visiting(program, &u);
-                            try {
-                                switch (req.kind) {
-                                case DeferredInstanceRequest::Kind::Tuple:
-                                    (void)make_tuple(program, &u, req.args, req.use_span);
-                                    break;
-                                case DeferredInstanceRequest::Kind::ResultShape:
-                                    if (req.args.size() == 2) {
-                                        (void)result_shape(
-                                            program, u, Type::result(req.args[0], req.args[1]),
-                                            req.use_span);
-                                    }
-                                    break;
-                                case DeferredInstanceRequest::Kind::StructureInstance: {
-                                    auto it = program.structures->find(req.template_name);
-                                    if (it != program.structures->end()) {
-                                        (void)make_instance(program, it->second, nullptr, req.args,
-                                                            &u, req.use_span);
-                                    }
-                                    break;
-                                }
-                                case DeferredInstanceRequest::Kind::EnumerationInstance: {
-                                    auto it = program.enumerations->find(req.template_name);
-                                    if (it != program.enumerations->end()) {
-                                        (void)make_instance(program, nullptr, it->second, req.args,
-                                                            &u, req.use_span);
-                                    }
-                                    break;
-                                }
-                                }
-                            } catch (...) {
+                    for (const size_t ui : batch) {
+                        for (const size_t slot : unit_slots[ui]) {
+                            auto& out = outcomes[slot];
+                            if (!out.deferred || out.defer_non_instance || !out.miss_request) {
+                                continue;
                             }
+                            const std::string req_key = out.miss_request->canonical_key;
+                            if (failed_keys.contains(req_key)) {
+                                out.defer_non_instance = true;
+                                out.miss_request.reset();
+                                continue;
+                            }
+                            if (materialized_keys.insert(req_key).second) {
+                                const auto& req = *out.miss_request;
+                                auto& u = *program.units[ui];
+                                const Visiting visiting(program, &u);
+                                const size_t diag0 =
+                                    u.source ? u.source->diagnostics.size() : 0;
+                                const size_t warn0 = u.source ? u.source->warnings.size() : 0;
+                                const bool existed_before = [&] {
+                                    switch (req.kind) {
+                                    case DeferredInstanceRequest::Kind::Tuple:
+                                    case DeferredInstanceRequest::Kind::StructureInstance:
+                                        return program.structures &&
+                                               program.structures->contains(req_key);
+                                    case DeferredInstanceRequest::Kind::ResultShape:
+                                    case DeferredInstanceRequest::Kind::EnumerationInstance:
+                                        return program.enumerations &&
+                                               program.enumerations->contains(req_key);
+                                    }
+                                    return false;
+                                }();
+                                bool mat_failed = false;
+                                try {
+                                    switch (req.kind) {
+                                    case DeferredInstanceRequest::Kind::Tuple:
+                                        (void)make_tuple(program, &u, req.args, req.use_span);
+                                        break;
+                                    case DeferredInstanceRequest::Kind::ResultShape:
+                                        if (req.args.size() == 2) {
+                                            (void)result_shape(
+                                                program, u, Type::result(req.args[0], req.args[1]),
+                                                req.use_span);
+                                        }
+                                        break;
+                                    case DeferredInstanceRequest::Kind::StructureInstance: {
+                                        auto it = program.structures->find(req.template_name);
+                                        if (it != program.structures->end()) {
+                                            (void)make_instance(program, it->second, nullptr,
+                                                                req.args, &u, req.use_span);
+                                        }
+                                        break;
+                                    }
+                                    case DeferredInstanceRequest::Kind::EnumerationInstance: {
+                                        auto it = program.enumerations->find(req.template_name);
+                                        if (it != program.enumerations->end()) {
+                                            (void)make_instance(program, nullptr, it->second,
+                                                                req.args, &u, req.use_span);
+                                        }
+                                        break;
+                                    }
+                                    }
+                                } catch (...) {
+                                    mat_failed = true;
+                                }
+                                const bool emitted =
+                                    u.source && (u.source->diagnostics.size() > diag0 ||
+                                                 u.source->warnings.size() > warn0);
+                                if (mat_failed || emitted) {
+                                    if (u.source) {
+                                        u.source->diagnostics.resize(diag0);
+                                        u.source->warnings.resize(warn0);
+                                    }
+                                    if (!existed_before) {
+                                        if ((req.kind == DeferredInstanceRequest::Kind::Tuple ||
+                                             req.kind ==
+                                                 DeferredInstanceRequest::Kind::StructureInstance) &&
+                                            program.structures) {
+                                            program.structures->erase(req_key);
+                                        } else if ((req.kind ==
+                                                        DeferredInstanceRequest::Kind::ResultShape ||
+                                                    req.kind == DeferredInstanceRequest::Kind::
+                                                                    EnumerationInstance) &&
+                                                   program.enumerations) {
+                                            program.enumerations->erase(req_key);
+                                        }
+                                    }
+                                    failed_keys.insert(req_key);
+                                    out.defer_non_instance = true;
+                                    out.miss_request.reset();
+                                    continue;
+                                }
+                            }
+                            next_keys.push_back(keys[slot]);
                         }
-                        next_keys.push_back(keys[slot]);
                     }
                     if (next_keys.empty()) {
                         break;
                     }
+                    std::stable_sort(next_keys.begin(), next_keys.end());
                     ++total_stats.deferred_waves;
                     run_wave(next_keys, total_stats);
                 }
-            }
-
-            // Index planned task slots by unit_index in exact decl order for Step 3 merge.
-            std::vector<std::vector<size_t>> unit_slots(program.units.size());
-            for (size_t slot = 0; slot < keys.size(); ++slot) {
-                unit_slots[keys[slot].unit_index].push_back(slot);
             }
 
             for (size_t index : batch) {
