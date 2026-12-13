@@ -282,6 +282,11 @@ pub fn H1ServerCore.has_pending_bytes(self: &Self): bool {
     return self.reader.has_pending_bytes();
 }
 
+/// Returns `true` when the active request's body has been completely consumed.
+pub fn H1ServerCore.is_body_complete(self: &Self): bool {
+    return self.reader.is_body_complete();
+}
+
 /// Extracts all remaining unparsed bytes after an HTTP/1.1 protocol upgrade (`101`).
 pub fn H1ServerCore.take_pending(self: &mut Self): ArrayList<u8> {
     return self.reader.take_pending();

@@ -1,0 +1,1775 @@
+/// Async-native HTTP/1.1 and HTTP/2 (`h2` over TLS ALPN) client (`AsyncClient`) sharing
+/// `std::http::core::{h1, h2}` and `ClientConfig`/`ClientRequest`/`ClientResponse`/`RedirectPolicy`.
+///
+/// Layer: os.
+module std::http::async_client;
+
+import std::collection::array_list::ArrayList;
+import std::context::Context;
+import std::context::Reason;
+import std::http::client::ClientConfig;
+import std::http::client::ClientRequest;
+import std::http::client::ClientResponse;
+import std::http::client::RedirectPolicy;
+import std::http::core::h1 as h1_core;
+import std::http::core::h2 as h2_core;
+import std::http::types::Headers;
+import std::http::types::HttpError;
+import std::http::types::HttpErrorKind;
+import std::http::types::Method;
+import std::http::types::Status;
+import std::io::error as io_error;
+import std::json::typed as json_typed;
+import std::memory::core as memory;
+import std::net::addr as net_addr;
+import std::net::async_tcp;
+import std::net::async_tls;
+import std::net::tls;
+import std::slice;
+import std::string::String;
+import std::string::StringView;
+import std::string::ascii;
+import std::sync::mutex::Mutex;
+import std::task;
+import std::task::scope;
+import std::task::timer;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
+
+const READ_CHUNK_BYTES: usize = 8192;
+const MAX_POOL_CONNS: usize = 64;
+
+struct ParsedUrl {
+    scheme: String;
+    host: String;
+    port: u16;
+    is_ipv6: bool;
+    authority: String;
+    path_and_query: String;
+}
+
+fn bytes_to_list(raw: Slice<u8>): ArrayList<u8> {
+    var out = ArrayList<u8>.new();
+    out.extend_from_slice(raw);
+    return move out;
+}
+
+fn push_u64_dec(dst: &mut ArrayList<u8>, value: u64) {
+    var digits: u8[24] = [0; 24];
+    var count: usize = 0;
+    var v = value;
+    if (v == 0) {
+        dst.push(48);
+        return;
+    }
+    while (v > 0) {
+        digits[count] = 48 + ((v % 10) as u8);
+        v = v / 10;
+        count += 1;
+    }
+    while (count > 0) {
+        count -= 1;
+        dst.push(digits[count]);
+    }
+}
+
+fn parse_port_slice(raw: Slice<u8>): u16 fails HttpError {
+    if (raw.len() == 0 || raw.len() > 5) {
+        return err(HttpError.with_detail(.invalid_uri, "invalid URL port"));
+    }
+    var acc: u32 = 0;
+    var i: usize = 0;
+    while (i < raw.len()) {
+        let b = raw[i];
+        if (b < 48 || b > 57) {
+            return err(HttpError.with_detail(.invalid_uri, "non-digit in URL port"));
+        }
+        acc = acc * 10 + ((b - 48) as u32);
+        i += 1;
+    }
+    if (acc == 0 || acc > 65535) {
+        return err(HttpError.with_detail(.invalid_uri, "URL port out of range 1..=65535"));
+    }
+    return ok(acc as u16); // bounded: 1..=65535 checked above
+}
+
+fn is_valid_host_byte(b: u8): bool {
+    if (b <= 32 || b == 127) {
+        return false;
+    }
+    return b != 47 && b != 63 && b != 35 && b != 64 && b != 91 && b != 93 && b != 92;
+}
+
+fn parse_url(raw_url: StringView): ParsedUrl fails HttpError {
+    let bytes = raw_url.bytes();
+    if (bytes.len() == 0) {
+        return err(HttpError.with_detail(.invalid_uri, "empty URL"));
+    }
+    var i: usize = 0;
+    while (i < bytes.len()) {
+        let b = bytes[i];
+        if (b <= 32 || b == 127) {
+            return err(HttpError.with_detail(.invalid_uri, "control or whitespace byte in URL"));
+        }
+        i += 1;
+    }
+
+    var scheme = String.new();
+    var default_port: u16 = 80;
+    var auth_start: usize = 0;
+    if (bytes.len() >= 7 && ascii::bytes_eq_ignore_ascii_case(bytes[0..7], "http://".bytes())) {
+        scheme = String.from("http");
+        default_port = 80;
+        auth_start = 7;
+    } else if (bytes.len() >= 8 && ascii::bytes_eq_ignore_ascii_case(bytes[0..8], "https://".bytes())) {
+        scheme = String.from("https");
+        default_port = 443;
+        auth_start = 8;
+    } else {
+        return err(HttpError.with_detail(.invalid_uri, "URL must start with http:// or https://"));
+    }
+
+    var auth_end = bytes.len();
+    i = auth_start;
+    while (i < bytes.len()) {
+        let b = bytes[i];
+        if (b == 47 || b == 63 || b == 35) {
+            auth_end = i;
+            break;
+        }
+        i += 1;
+    }
+
+    let auth_slice = bytes[auth_start..auth_end];
+    if (auth_slice.len() == 0) {
+        return err(HttpError.with_detail(.invalid_uri, "missing host in URL"));
+    }
+    i = 0;
+    while (i < auth_slice.len()) {
+        if (auth_slice[i] == 64) {
+            return err(HttpError.with_detail(.invalid_uri, "userinfo '@' not permitted in URL"));
+        }
+        i += 1;
+    }
+
+    var host_bytes = ArrayList<u8>.new();
+    var port = default_port;
+    var is_ipv6 = false;
+
+    if (auth_slice[0] == 91) {
+        var close_idx: usize = 0;
+        var found_close = false;
+        i = 1;
+        while (i < auth_slice.len()) {
+            if (auth_slice[i] == 93) {
+                close_idx = i;
+                found_close = true;
+                break;
+            }
+            i += 1;
+        }
+        if (!found_close || close_idx <= 1) {
+            return err(HttpError.with_detail(.invalid_uri, "malformed IPv6 host in URL"));
+        }
+        let v6_slice = auth_slice[1..close_idx];
+        var v6_str = String.new();
+        match String.from_utf8(bytes_to_list(v6_slice)) {
+            ok(s) => { v6_str = move s; },
+            err(_) => { return err(HttpError.with_detail(.invalid_uri, "non-UTF-8 IPv6 host")); },
+        }
+        match net_addr::Ipv6Addr.parse(v6_str.view()) {
+            ok(ip6) => {
+                let canon = ip6.to_string();
+                host_bytes.extend_from_slice(canon.view().bytes());
+            },
+            err(_) => { return err(HttpError.with_detail(.invalid_uri, "invalid IPv6 address in URL")); },
+        }
+        is_ipv6 = true;
+        if (close_idx + 1 < auth_slice.len()) {
+            if (auth_slice[close_idx + 1] != 58) {
+                return err(HttpError.with_detail(.invalid_uri, "unexpected characters after IPv6 host"));
+            }
+            port = try parse_port_slice(auth_slice[(close_idx + 2)..auth_slice.len()]);
+        }
+    } else {
+        var colon_idx: usize? = null;
+        i = 0;
+        while (i < auth_slice.len()) {
+            if (auth_slice[i] == 58) {
+                if (colon_idx != null) {
+                    return err(HttpError.with_detail(.invalid_uri, "unbracketed IPv6 host or extra ':' in URL"));
+                }
+                colon_idx = i;
+            }
+            i += 1;
+        }
+        var host_end = auth_slice.len();
+        if let ci = colon_idx {
+            host_end = ci;
+            port = try parse_port_slice(auth_slice[(ci + 1)..auth_slice.len()]);
+        }
+        let h_slice = auth_slice[0..host_end];
+        if (h_slice.len() == 0) {
+            return err(HttpError.with_detail(.invalid_uri, "empty host in URL"));
+        }
+        i = 0;
+        while (i < h_slice.len()) {
+            var ch = h_slice[i];
+            if (!is_valid_host_byte(ch)) {
+                return err(HttpError.with_detail(.invalid_uri, "invalid character in URL host"));
+            }
+            if (ch >= 65 && ch <= 90) {
+                ch = ch + 32;
+            }
+            host_bytes.push(ch);
+            i += 1;
+        }
+    }
+
+    var host_str = String.new();
+    match String.from_utf8(move host_bytes) {
+        ok(s) => { host_str = move s; },
+        err(_) => { return err(HttpError.with_detail(.invalid_uri, "non-UTF-8 host in URL")); },
+    }
+
+    var auth_out = ArrayList<u8>.new();
+    if (is_ipv6) {
+        auth_out.push(91);
+        auth_out.extend_from_slice(host_str.view().bytes());
+        auth_out.push(93);
+    } else {
+        auth_out.extend_from_slice(host_str.view().bytes());
+    }
+    if (port != default_port) {
+        auth_out.push(58);
+        push_u64_dec(&mut auth_out, port as u64);
+    }
+    let authority = String.from_utf8_lossy(auth_out.as_slice());
+
+    var frag_end = bytes.len();
+    i = auth_end;
+    while (i < bytes.len()) {
+        if (bytes[i] == 35) {
+            frag_end = i;
+            break;
+        }
+        i += 1;
+    }
+    let tail = bytes[auth_end..frag_end];
+    var pq_bytes = ArrayList<u8>.new();
+    if (tail.len() == 0) {
+        pq_bytes.push(47);
+    } else if (tail[0] == 63) {
+        pq_bytes.push(47);
+        pq_bytes.extend_from_slice(tail);
+    } else if (tail[0] == 47) {
+        pq_bytes.extend_from_slice(tail);
+    } else {
+        return err(HttpError.with_detail(.invalid_uri, "URL path must start with '/'"));
+    }
+
+    var path_and_query = String.new();
+    match String.from_utf8(move pq_bytes) {
+        ok(s) => { path_and_query = move s; },
+        err(_) => { return err(HttpError.with_detail(.invalid_uri, "non-UTF-8 path or query in URL")); },
+    }
+
+    return ok(
+        ParsedUrl {
+            scheme: move scheme,
+            host: move host_str,
+            port: port,
+            is_ipv6: is_ipv6,
+            authority: move authority,
+            path_and_query: move path_and_query,
+        }
+    );
+}
+
+fn same_origin(a: &ParsedUrl, b: &ParsedUrl): bool {
+    return (*a).port == (*b).port && (*a).scheme.view() == (*b).scheme.view() && (*a).host.view() == (*b).host.view();
+}
+
+fn path_part(pq: StringView): StringView {
+    let b = pq.bytes();
+    var i: usize = 0;
+    while (i < b.len()) {
+        if (b[i] == 63) {
+            /// SAFETY(pun): `b` is UTF-8 `StringView` split at ASCII `?` (`63`).
+            unsafe {
+                return StringView.from_utf8_unchecked(b[0..i]);
+            }
+        }
+        i += 1;
+    }
+    return pq;
+}
+
+fn normalize_dot_segments(raw_path: StringView): String {
+    let b = raw_path.bytes();
+    var segs = ArrayList<ArrayList<u8>>.new();
+    var trailing = false;
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= b.len()) {
+        if (i == b.len() || b[i] == 47) {
+            let seg = b[start..i];
+            let is_last = i == b.len();
+            if (seg.len() == 2 && seg[0] == 46 && seg[1] == 46) {
+                if (!segs.is_empty()) {
+                    discard segs.pop();
+                }
+                trailing = is_last;
+            } else if (seg.len() == 0 || (seg.len() == 1 && seg[0] == 46)) {
+                trailing = is_last;
+            } else {
+                segs.push(bytes_to_list(seg));
+                trailing = false;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    var out = ArrayList<u8>.new();
+    var k: usize = 0;
+    while (k < segs.len()) {
+        out.push(47);
+        out.extend_from_slice(segs[k].as_slice());
+        k += 1;
+    }
+    if (out.is_empty() || trailing) {
+        out.push(47);
+    }
+    return String.from_utf8_lossy(out.as_slice());
+}
+
+fn has_scheme_prefix(lb: Slice<u8>): usize? {
+    if (lb.len() == 0) {
+        return null;
+    }
+    let b0 = lb[0];
+    if (!((b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122))) {
+        return null;
+    }
+    var i: usize = 1;
+    while (i < lb.len()) {
+        let b = lb[i];
+        if (b == 58) {
+            return i;
+        }
+        if (b == 47 || b == 63 || b == 35) {
+            return null;
+        }
+        let ok_s = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46;
+        if (!ok_s) {
+            return null;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn append_normalized_path_and_query(out: &mut String, base_prefix: Slice<u8>, tail: Slice<u8>) {
+    var rel_path_end = tail.len();
+    var has_q_or_frag = false;
+    var i: usize = 0;
+    while (i < tail.len()) {
+        if (tail[i] == 63 || tail[i] == 35) {
+            rel_path_end = i;
+            has_q_or_frag = true;
+            break;
+        }
+        i += 1;
+    }
+    var combined = ArrayList<u8>.new();
+    combined.extend_from_slice(base_prefix);
+    combined.extend_from_slice(tail[0..rel_path_end]);
+    let combined_sv = String.from_utf8_lossy(combined.as_slice());
+    let norm = normalize_dot_segments(combined_sv.view());
+    out.push_str(norm.view());
+    if (has_q_or_frag) {
+        var frag_at = tail.len();
+        i = rel_path_end;
+        while (i < tail.len()) {
+            if (tail[i] == 35) {
+                frag_at = i;
+                break;
+            }
+            i += 1;
+        }
+        if (frag_at > rel_path_end) {
+            let q_sv = String.from_utf8_lossy(tail[rel_path_end..frag_at]);
+            out.push_str(q_sv.view());
+        }
+    }
+}
+
+fn resolve_location(base: &ParsedUrl, location: StringView): String fails HttpError {
+    let lb = location.bytes();
+    if (lb.len() == 0) {
+        return err(HttpError.with_detail(.invalid_uri, "empty redirect Location header"));
+    }
+    var i: usize = 0;
+    while (i < lb.len()) {
+        let b = lb[i];
+        if (b <= 32 || b == 127) {
+            return err(HttpError.with_detail(.invalid_uri, "control byte or whitespace in Location header"));
+        }
+        i += 1;
+    }
+    if let colon_at = has_scheme_prefix(lb) {
+        if ((colon_at == 4 && lb.len() >= 7 && ascii::bytes_eq_ignore_ascii_case(lb[0..7], "http://".bytes())) ||
+            (colon_at == 5 && lb.len() >= 8 && ascii::bytes_eq_ignore_ascii_case(lb[0..8], "https://".bytes()))) {
+            return ok(String.from(location));
+        }
+        return err(HttpError.with_detail(.invalid_uri, "redirect Location must use http:// or https:// scheme"));
+    }
+    if (lb.len() >= 2 && lb[0] == 47 && lb[1] == 47) {
+        var out = String.from((*base).scheme.view());
+        out.push_str(":");
+        out.push_str(location);
+        return ok(move out);
+    }
+    var out = String.from((*base).scheme.view());
+    out.push_str("://");
+    out.push_str((*base).authority.view());
+    if (lb[0] == 47) {
+        var empty_prefix: u8[0] = [];
+        append_normalized_path_and_query(&mut out, &empty_prefix[..], lb);
+        return ok(move out);
+    }
+    if (lb[0] == 63) {
+        out.push_str(path_part((*base).path_and_query.view()));
+        var frag_at = lb.len();
+        i = 0;
+        while (i < lb.len()) {
+            if (lb[i] == 35) {
+                frag_at = i;
+                break;
+            }
+            i += 1;
+        }
+        out.push_str(String.from_utf8_lossy(lb[0..frag_at]).view());
+        return ok(move out);
+    }
+    if (lb[0] == 35) {
+        out.push_str((*base).path_and_query.view());
+        return ok(move out);
+    }
+    let base_p = path_part((*base).path_and_query.view());
+    let pb = base_p.bytes();
+    var last_slash: usize = 0;
+    i = 0;
+    while (i < pb.len()) {
+        if (pb[i] == 47) {
+            last_slash = i;
+        }
+        i += 1;
+    }
+    append_normalized_path_and_query(&mut out, pb[0..(last_slash + 1)], lb);
+    return ok(move out);
+}
+
+// ---------- Error & Timeout helpers ----------
+
+fn io_err_to_http(e: io_error::IoError): HttpError {
+    return match e.kind {
+        .cancelled => HttpError.of(.cancelled),
+        .timed_out => HttpError.with_detail(.timeout, "HTTP socket operation timed out"),
+        _ => HttpError.from_io(e),
+    };
+}
+
+fn tls_err_to_http(e: tls::TlsError): HttpError {
+    if let ik = e.io_kind {
+        match ik {
+            .cancelled => { return HttpError.of(.cancelled); },
+            .timed_out => { return HttpError.with_detail(.timeout, "TLS operation timed out"); },
+            _ => {},
+        }
+    }
+    let is_io = match e.kind {
+        .io => true,
+        _ => false,
+    };
+    if (is_io) {
+        return HttpError.with_detail(.io, e.description());
+    }
+    return HttpError.with_detail(.protocol, e.description());
+}
+
+fn check_deadline_and_scope(dl: Instant?, sc: &task::Scope): void fails HttpError {
+    if let r = (*sc).reason() {
+        return err(
+            match r {
+                .cancelled => HttpError.of(.cancelled),
+                .deadline_exceeded => HttpError.of(.timeout),
+            }
+        );
+    }
+    if let at = dl {
+        if (Instant.now() >= at) {
+            return err(HttpError.of(.timeout));
+        }
+    }
+    return ok();
+}
+
+fn effective_step_timeout(step: Duration, dl: Instant?): Duration {
+    var eff = step;
+    if let at = dl {
+        let now = Instant.now();
+        if (now >= at) {
+            return Duration.from_millis(1);
+        }
+        let rem = at.duration_since(now);
+        if (eff.as_micros() == 0 || rem < eff) {
+            eff = rem;
+        }
+    }
+    return eff;
+}
+
+// ---------- Wire abstraction & TLS connect helper ----------
+
+enum ClientWire impl async_tcp::AsyncRead, async_tcp::AsyncWrite {
+    tcp { pub s: async_tcp::AsyncTcpStream },
+    tls { pub s: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream> },
+}
+
+fn ClientWire.alpn_protocol(self: &Self): String? {
+    return match self {
+        .tcp { s: _ } => null,
+        .tls { s } => (*s).alpn_protocol(),
+    };
+}
+
+fn ClientWire.poll_read(
+    self: &mut Self,
+    cx: &mut task::Cx,
+    buf: SliceMut<u8>
+): task::Poll<Result<usize, io_error::IoError>> {
+    return match self {
+        .tcp { s } => (*s).poll_read(cx, buf),
+        .tls { s } => (*s).poll_read(cx, buf),
+    };
+}
+
+fn ClientWire.clear_read_watch(self: &mut Self) {
+    match self {
+        .tcp { s } => { (*s).clear_read_watch(); },
+        .tls { s } => { (*s).clear_read_watch(); },
+    }
+}
+
+fn ClientWire.poll_write(
+    self: &mut Self,
+    cx: &mut task::Cx,
+    bytes: Slice<u8>
+): task::Poll<Result<usize, io_error::IoError>> {
+    return match self {
+        .tcp { s } => (*s).poll_write(cx, bytes),
+        .tls { s } => (*s).poll_write(cx, bytes),
+    };
+}
+
+fn ClientWire.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?> {
+    return match self {
+        .tcp { s } => (*s).poll_flush(cx),
+        .tls { s } => (*s).poll_flush(cx),
+    };
+}
+
+fn ClientWire.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?> {
+    return match self {
+        .tcp { s } => (*s).poll_shutdown(cx),
+        .tls { s } => (*s).poll_shutdown(cx),
+    };
+}
+
+fn ClientWire.clear_write_watch(self: &mut Self) {
+    match self {
+        .tcp { s } => { (*s).clear_write_watch(); },
+        .tls { s } => { (*s).clear_write_watch(); },
+    }
+}
+
+fn ClientWire.is_clean_idle(self: &mut Self): bool {
+    var empty_tls = true;
+    match self {
+        .tls { s } => {
+            if ((*s).has_buffered_input()) {
+                empty_tls = false;
+            }
+        },
+        _ => {},
+    }
+    if (!empty_tls) {
+        return false;
+    }
+    return match self {
+        .tcp { s } => async_tcp_is_clean_idle(s),
+        .tls { s } => async_tcp_is_clean_idle_const((*s).get_ref()),
+    };
+}
+
+fn noop_wake(_data: usize) {}
+fn noop_clone(data: usize): usize { return data; }
+fn noop_release(_data: usize) {}
+
+fn noop_waker(): task::Waker {
+    /// SAFETY(handle): Static no-op waker vtable used only for immediate non-blocking idle probes.
+    unsafe {
+        return task::Waker.from_raw(
+            0,
+            task::WakerVtable {
+                wake: noop_wake,
+                clone: noop_clone,
+                release: noop_release,
+            }
+        );
+    }
+}
+
+fn async_tcp_is_clean_idle(s: &mut async_tcp::AsyncTcpStream): bool {
+    let nw = noop_waker();
+    var cx = task::Cx.from_waker(&nw);
+    var probe: u8[1] = [0; 1];
+    let res = (*s).poll_read(&mut cx, &mut probe[..]);
+    (*s).clear_read_watch();
+    var clean = false;
+    match res {
+        .pending => { clean = true; },
+        .ready { value } => {
+            match value {
+                ok(_) => { clean = false; },
+                err(e) => {
+                    match e.kind {
+                        .would_block => { clean = true; },
+                        _ => { clean = false; },
+                    }
+                },
+            }
+        },
+    }
+    return clean;
+}
+
+fn async_tcp_is_clean_idle_const(s: &async_tcp::AsyncTcpStream): bool {
+    var probe: u8[1] = [0; 1];
+    match (*s).get_ref().peek(&mut probe[..]) {
+        ok(n) => { return n > 0; },
+        err(e) => {
+            return match e.kind {
+                .would_block => true,
+                _ => false,
+            };
+        },
+    }
+}
+
+fn make_tls_client_connect_op(
+    ctx: &tls::ClientContext,
+    host: StringView,
+    tcp: async_tcp::AsyncTcpStream
+): async_tls::TlsConnectOp<async_tcp::AsyncTcpStream> fails tls::TlsError {
+    let sess = try (*ctx).new_session(host);
+    let st = async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>.unstarted(move tcp, move sess);
+    return ok(async_tls::TlsConnectOp<async_tcp::AsyncTcpStream>.new(move st));
+}
+
+async fn read_wire_timed(
+    wire: &mut ClientWire,
+    buf: SliceMut<u8>,
+    to: Duration
+): usize fails HttpError {
+    if (to.as_micros() == 0) {
+        match await async_tcp::read(wire, buf) {
+            ok(n) => { return ok(n); },
+            err(e) => { return err(io_err_to_http(e)); },
+        }
+    }
+    let rop = async_tcp::read(wire, buf);
+    match await task::select(move rop, timer::sleep(to)) {
+        .left { value } => {
+            match value {
+                ok(n) => { return ok(n); },
+                err(e) => { return err(io_err_to_http(e)); },
+            }
+        },
+        .right { value } => {
+            if let e = value {
+                return err(io_err_to_http(e));
+            }
+            return err(HttpError.with_detail(.timeout, "HTTP read timed out"));
+        },
+    }
+}
+
+async fn write_all_wire_timed(
+    wire: &mut ClientWire,
+    bytes: Slice<u8>,
+    to: Duration
+): HttpError? {
+    if (to.as_micros() == 0) {
+        match await async_tcp::write_all(wire, bytes) {
+            ok() => { return null; },
+            err(e) => { return io_err_to_http(e); },
+        }
+    }
+    let wop = async_tcp::write_all(wire, bytes);
+    match await task::select(move wop, timer::sleep(to)) {
+        .left { value } => {
+            match value {
+                ok() => { return null; },
+                err(e) => { return io_err_to_http(e); },
+            }
+        },
+        .right { value } => {
+            if let e = value {
+                return io_err_to_http(e);
+            }
+            return HttpError.with_detail(.timeout, "HTTP write timed out");
+        },
+    }
+}
+
+async fn flush_wire_timed(wire: &mut ClientWire, to: Duration): HttpError? {
+    if (to.as_micros() == 0) {
+        match await async_tcp::flush(wire) {
+            ok() => { return null; },
+            err(e) => { return io_err_to_http(e); },
+        }
+    }
+    let fop = async_tcp::flush(wire);
+    match await task::select(move fop, timer::sleep(to)) {
+        .left { value } => {
+            match value {
+                ok() => { return null; },
+                err(e) => { return io_err_to_http(e); },
+            }
+        },
+        .right { value } => {
+            if let e = value {
+                return io_err_to_http(e);
+            }
+            return HttpError.with_detail(.timeout, "HTTP flush timed out");
+        },
+    }
+}
+
+// ---------- Connection Pool & H2 ----------
+
+struct AsyncPoolKey {
+    pub scheme: String;
+    pub host: String;
+    pub port: u16;
+}
+
+fn make_pool_key(p: &ParsedUrl): AsyncPoolKey {
+    return AsyncPoolKey {
+        scheme: String.from((*p).scheme.view()),
+        host: String.from((*p).host.view()),
+        port: (*p).port,
+    };
+}
+
+fn pool_key_eq(a: &AsyncPoolKey, b: &AsyncPoolKey): bool {
+    return (*a).port == (*b).port && (*a).scheme.view() == (*b).scheme.view() && (*a).host.view() == (*b).host.view();
+}
+
+struct AsyncH2Conn {
+    tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>;
+    core: h2_core::H2SessionCore;
+}
+
+/// SAFETY(carried): `AsyncH2Conn` wraps exclusive TLS socket + `nghttp2_session*` touched only by the checkout owner.
+AsyncH2Conn impl unsafe Transfer;
+
+fn AsyncH2Conn.new(
+    tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>,
+    cfg: &ClientConfig
+): Self fails HttpError {
+    var h2_cfg = h2_core::H2Config.default(true);
+    h2_cfg.limits.max_header_bytes = (*cfg).max_header_bytes;
+    h2_cfg.limits.max_header_count = (*cfg).max_header_count;
+    h2_cfg.limits.max_body_bytes = (*cfg).max_response_bytes;
+    let core = try h2_core::H2SessionCore.client(h2_cfg);
+    return ok(AsyncH2Conn { tls: move tls, core: move core });
+}
+
+fn AsyncH2Conn.is_reusable(self: &Self): bool {
+    if (self.core.goaway_last_stream_id() != null) {
+        return false;
+    }
+    return self.core.wants_read() || self.core.wants_write();
+}
+
+enum AsyncPooledTransport {
+    h1_tcp { pub stream: async_tcp::AsyncTcpStream },
+    h1_tls { pub stream: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream> },
+    h2_tls { pub conn: AsyncH2Conn },
+}
+
+struct IdleAsyncConn {
+    pub key: AsyncPoolKey;
+    pub transport: AsyncPooledTransport;
+}
+
+struct AsyncConnPool {
+    conns: ArrayList<IdleAsyncConn>;
+}
+
+fn take_tls_from_wire(w: ClientWire): async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? {
+    return match move w {
+        .tls { s } => move s,
+        _ => null,
+    };
+}
+
+fn take_tcp_from_wire(w: ClientWire): async_tcp::AsyncTcpStream? {
+    return match move w {
+        .tcp { s } => move s,
+        _ => null,
+    };
+}
+
+// ---------- H1 & H2 async exchanges ----------
+
+struct H1ExchangeOut {
+    pub resp: ClientResponse;
+    pub keep_alive: bool;
+    pub wire: ClientWire;
+}
+
+fn serialize_h1_request(req: &ClientRequest, parsed: &ParsedUrl, keep_alive: bool): ArrayList<u8> fails HttpError {
+    var out = ArrayList<u8>.new();
+    let body_len: usize? = if (!(*req).body.is_empty() || (*req).method == Method.post || (*req).method == Method.put || (*req).method == Method.patch) {
+        (*req).body.len()
+    } else {
+        null
+    };
+    try h1_core::encode_request_head(
+        &mut out,
+        (*req).method,
+        (*parsed).path_and_query.view(),
+        (*parsed).authority.view(),
+        &(*req).headers,
+        body_len,
+        false,
+        keep_alive
+    );
+    if (!(*req).body.is_empty()) {
+        out.extend_from_slice((*req).body.as_slice());
+    }
+    return ok(move out);
+}
+
+fn finish_h1_out(
+    head: h1_core::H1ResponseHead,
+    body: ArrayList<u8>,
+    wire: ClientWire,
+    ka: bool
+): H1ExchangeOut {
+    let h1_core::H1ResponseHead {
+        status,
+        reason: _,
+        version_major: _,
+        version_minor,
+        headers,
+        keep_alive: _,
+        has_body: _,
+    } = move head;
+    let ver = if (version_minor == 0) { String.from("HTTP/1.0") } else { String.from("HTTP/1.1") };
+    return H1ExchangeOut {
+        resp: ClientResponse {
+            status: status,
+            headers: move headers,
+            body: move body,
+            http_version: move ver,
+        },
+        keep_alive: ka,
+        wire: move wire,
+    };
+}
+
+@task::local
+async fn run_h1_async_exchange(
+    var wire: ClientWire,
+    req_bytes: Slice<u8>,
+    is_head: bool,
+    cfg: &ClientConfig,
+    dl: Instant?,
+    sc: &task::Scope,
+    saw_resp: &mut bool
+): H1ExchangeOut fails HttpError {
+    let wto = effective_step_timeout((*cfg).read_timeout, dl);
+    if let we = await write_all_wire_timed(&mut wire, req_bytes, wto) {
+        return err(move we);
+    }
+    if let fe = await flush_wire_timed(&mut wire, wto) {
+        return err(move fe);
+    }
+
+    var core = h1_core::H1ClientCore.new(
+        (*cfg).max_header_bytes,
+        (*cfg).max_header_count,
+        (*cfg).max_response_bytes
+    );
+    var rx_buf = ArrayList<u8>.new();
+    rx_buf.resize(READ_CHUNK_BYTES, 0);
+    var chunk_out = ArrayList<u8>.new();
+    chunk_out.resize(READ_CHUNK_BYTES, 0);
+
+    var head_opt: h1_core::H1ResponseHead? = null;
+    while (true) {
+        try check_deadline_and_scope(dl, sc);
+        var ph_err: HttpError? = null;
+        match core.poll_head(is_head) {
+            ok(ho) => {
+                if let h = move ho {
+                    head_opt = move h;
+                    break;
+                }
+            },
+            err(he) => { ph_err = move he; },
+        }
+        if let e = move ph_err {
+            return err(move e);
+        }
+        let rto = effective_step_timeout((*cfg).read_timeout, dl);
+        let n = try await read_wire_timed(&mut wire, rx_buf.as_mut_slice(), rto);
+        if (n == 0) {
+            if let fe = core.finish_eof() {
+                return err(move fe);
+            }
+            return err(HttpError.with_detail(.protocol, "unexpected EOF reading response headers"));
+        }
+        *saw_resp = true;
+        core.feed(rx_buf.as_slice()[0..n]);
+    }
+
+    let head = if let h = move head_opt { move h } else {
+        return err(HttpError.of(.protocol));
+    };
+    var body = ArrayList<u8>.new();
+    if (head.has_body) {
+        while (true) {
+            try check_deadline_and_scope(dl, sc);
+            var step_got: usize = 0;
+            var step_done = false;
+            var step_err: HttpError? = null;
+            match core.poll_body_chunk(chunk_out.as_mut_slice()) {
+                ok(pair) => {
+                    step_got = pair.0;
+                    step_done = pair.1;
+                },
+                err(be) => { step_err = move be; },
+            }
+            if let e = move step_err {
+                return err(move e);
+            }
+            if (step_got > 0) {
+                if (step_got > (*cfg).max_response_bytes || body.len() > (*cfg).max_response_bytes - step_got) {
+                    return err(HttpError.with_detail(.body_too_large, "response body exceeded max_response_bytes"));
+                }
+                body.extend_from_slice(chunk_out.as_slice()[0..step_got]);
+            }
+            if (step_done) {
+                break;
+            }
+            if (step_got == 0) {
+                let rto = effective_step_timeout((*cfg).read_timeout, dl);
+                let n = try await read_wire_timed(&mut wire, rx_buf.as_mut_slice(), rto);
+                if (n == 0) {
+                    if let fe = core.finish_eof() {
+                        return err(move fe);
+                    }
+                    break;
+                }
+                core.feed(rx_buf.as_slice()[0..n]);
+            }
+        }
+    }
+
+    let ka = head.keep_alive && (*cfg).max_idle_per_host > 0;
+    return ok(finish_h1_out(move head, move body, move wire, ka));
+}
+
+struct H2ExchangeOut {
+    pub resp: ClientResponse;
+    pub conn: AsyncH2Conn;
+}
+
+struct H2Split {
+    tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>?;
+    core: h2_core::H2SessionCore?;
+}
+
+fn split_h2_conn(c: AsyncH2Conn): H2Split {
+    let AsyncH2Conn { tls, core } = move c;
+    return H2Split { tls: move tls, core: move core };
+}
+
+fn H2Split.take_tls(self: &mut Self): async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? {
+    return memory::replace(&mut self.tls, null);
+}
+
+fn H2Split.take_core(self: &mut Self): h2_core::H2SessionCore? {
+    return memory::replace(&mut self.core, null);
+}
+
+fn finish_h2_out(
+    status: u16,
+    headers: Headers,
+    body: ArrayList<u8>,
+    tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>,
+    core: h2_core::H2SessionCore
+): H2ExchangeOut {
+    return H2ExchangeOut {
+        resp: ClientResponse {
+            status: Status.from_code(status),
+            headers: move headers,
+            body: move body,
+            http_version: String.from("HTTP/2"),
+        },
+        conn: AsyncH2Conn { tls: move tls, core: move core },
+    };
+}
+
+fn h2_drain_events_sync(
+    core: &mut h2_core::H2SessionCore,
+    sid: i32,
+    max_resp_bytes: usize,
+    got_status: &mut u16,
+    got_headers: &mut Headers,
+    body: &mut ArrayList<u8>,
+    done: &mut bool,
+    saw_resp: &mut bool
+): HttpError? {
+    while (true) {
+        if let he = (*core).pop_head() {
+            let h2_core::H2HeadEvent {
+                stream_id,
+                status,
+                method: _,
+                scheme: _,
+                authority: _,
+                path: _,
+                protocol: _,
+                headers,
+                end_stream,
+                err_status: _,
+                err_detail: _,
+            } = move he;
+            if (stream_id == sid) {
+                *saw_resp = true;
+                *got_status = status;
+                *got_headers = move headers;
+                if (end_stream) {
+                    *done = true;
+                }
+            }
+        } else {
+            break;
+        }
+    }
+    while (true) {
+        if let de = (*core).pop_data() {
+            if (de.stream_id == sid) {
+                *saw_resp = true;
+                if (!de.data.is_empty()) {
+                    let dlen = de.data.len();
+                    if (dlen > max_resp_bytes || (*body).len() > max_resp_bytes - dlen) {
+                        return HttpError.with_detail(.body_too_large, "HTTP/2 response body exceeded max_response_bytes");
+                    }
+                    (*body).extend_from_slice(de.data.as_slice());
+                    (*core).consume_recv(sid, dlen);
+                }
+                if (de.end_stream) {
+                    *done = true;
+                }
+            }
+        } else {
+            break;
+        }
+    }
+    while (true) {
+        if let ce = (*core).pop_closed() {
+            if (ce.stream_id == sid) {
+                if (ce.error_code != 0) {
+                    return HttpError.with_detail(.protocol, "HTTP/2 stream reset by peer");
+                }
+                *done = true;
+            }
+        } else {
+            break;
+        }
+    }
+    return null;
+}
+
+@task::local
+async fn run_h2_async_exchange(
+    var conn: AsyncH2Conn,
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    cfg: &ClientConfig,
+    dl: Instant?,
+    sc: &task::Scope,
+    saw_resp: &mut bool
+): H2ExchangeOut fails HttpError {
+    var split = split_h2_conn(move conn);
+    let split_tls = if let t = split.take_tls() { move t } else { return err(HttpError.of(.io)); };
+    var core = if let c = split.take_core() { move c } else { return err(HttpError.of(.io)); };
+    discard move split;
+    var wire = ClientWire.tls { s: move split_tls };
+    let sid = try core.submit_request(
+        (*req).method.as_str(),
+        (*parsed).scheme.view(),
+        (*parsed).authority.view(),
+        (*parsed).path_and_query.view(),
+        &(*req).headers,
+        (*req).body.as_slice(),
+        true
+    );
+
+    var tx_buf = ArrayList<u8>.new();
+    var rx_buf = ArrayList<u8>.new();
+    rx_buf.resize(READ_CHUNK_BYTES, 0);
+
+    var got_status: u16 = 0;
+    var got_headers = Headers.new();
+    var body = ArrayList<u8>.new();
+    var done = false;
+
+    while (!done) {
+        try check_deadline_and_scope(dl, sc);
+        tx_buf.clear();
+        discard core.drain_tx(&mut tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP);
+        if (!tx_buf.is_empty()) {
+            let wto = effective_step_timeout((*cfg).read_timeout, dl);
+            if let we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
+                return err(move we);
+            }
+            if let fe = await flush_wire_timed(&mut wire, wto) {
+                return err(move fe);
+            }
+        }
+
+        if let ev_err = h2_drain_events_sync(
+            &mut core,
+            sid,
+            (*cfg).max_response_bytes,
+            &mut got_status,
+            &mut got_headers,
+            &mut body,
+            &mut done,
+            saw_resp
+        ) {
+            return err(move ev_err);
+        }
+        if (done) {
+            break;
+        }
+
+        tx_buf.clear();
+        discard core.drain_tx(&mut tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP);
+        if (!tx_buf.is_empty()) {
+            let wto = effective_step_timeout((*cfg).read_timeout, dl);
+            if let we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
+                return err(move we);
+            }
+            if let fe = await flush_wire_timed(&mut wire, wto) {
+                return err(move fe);
+            }
+        }
+
+        let rto = effective_step_timeout((*cfg).read_timeout, dl);
+        let n = try await read_wire_timed(&mut wire, rx_buf.as_mut_slice(), rto);
+        if (n == 0) {
+            if (!done) {
+                return err(HttpError.with_detail(.protocol, "unexpected EOF on HTTP/2 connection"));
+            }
+            break;
+        }
+        discard try core.feed(rx_buf.as_slice()[0..n]);
+    }
+
+    // Drain any trailing WINDOW_UPDATE/PING ACKs queued by nghttp2 before returning connection to pool.
+    tx_buf.clear();
+    discard core.drain_tx(&mut tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP);
+    if (!tx_buf.is_empty()) {
+        let wto = effective_step_timeout((*cfg).read_timeout, dl);
+        discard await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto);
+        discard await flush_wire_timed(&mut wire, wto);
+    }
+
+    let out_tls = if let s = take_tls_from_wire(move wire) { move s } else {
+        return err(HttpError.of(.io));
+    };
+    return ok(finish_h2_out(got_status, move got_headers, move body, move out_tls, move core));
+}
+
+// ---------- `Context` scope helper ----------
+
+ref struct ClientScopeOp<ref O: task::Operation> impl task::Operation {
+    inner: O;
+    scope: task::Scope;
+}
+
+type ClientScopeOp.Output = O.Output;
+
+fn ClientScopeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output> {
+    var prev = memory::replace(&mut (*cx).scope, self.scope.clone());
+    let res = self.inner.poll(cx);
+    let prev_taken = memory::replace(&mut prev, task::Scope.none());
+    discard memory::replace(&mut (*cx).scope, move prev_taken);
+    return res;
+}
+
+// ---------- Public `AsyncClient` ----------
+
+/// Async-native HTTP/1.1 and HTTP/2 (`h2` over TLS ALPN) client with connection pooling,
+/// redirect handling, timeouts, and ambient `task::Scope` / `&Context` cancellation.
+pub struct AsyncClient {
+    config: ClientConfig;
+    tls_ctx: tls::ClientContext;
+    pool: Mutex<AsyncConnPool>;
+}
+
+fn build_effective_tls_config(cfg: &ClientConfig, tls_cfg: tls::ClientConfig): tls::ClientConfig fails tls::TlsError {
+    var eff = move tls_cfg;
+    if (eff.alpn.is_empty()) {
+        if ((*cfg).allow_http2) {
+            let alpns: StringView[2] = ["h2", "http/1.1"];
+            return (move eff).with_alpn(&alpns[..]);
+        } else {
+            let alpns: StringView[1] = ["http/1.1"];
+            return (move eff).with_alpn(&alpns[..]);
+        }
+    }
+    if (!(*cfg).allow_http2) {
+        var i: usize = 0;
+        while (i < eff.alpn.len()) {
+            if (eff.alpn[i].view() == "h2") {
+                discard eff.alpn.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        if (eff.alpn.is_empty()) {
+            let alpns: StringView[1] = ["http/1.1"];
+            return (move eff).with_alpn(&alpns[..]);
+        }
+    }
+    return ok(move eff);
+}
+
+/// Creates an `AsyncClient` using `ClientConfig.default()` and system root certificates.
+///
+/// @fails Returns `tls::TlsError` if OS trust store or TLS context creation fails.
+pub fn AsyncClient.new(): Self fails tls::TlsError {
+    return AsyncClient.with_config(ClientConfig.default());
+}
+
+/// Creates an `AsyncClient` with `cfg` and system root certificates.
+///
+/// @fails Returns `tls::TlsError` if OS trust store or TLS context creation fails.
+pub fn AsyncClient.with_config(cfg: ClientConfig): Self fails tls::TlsError {
+    let alpns: StringView[2] = ["h2", "http/1.1"];
+    let tls_cfg = try tls::ClientConfig.system().with_alpn(&alpns[..]);
+    return AsyncClient.with_tls(move cfg, move tls_cfg);
+}
+
+/// Creates an `AsyncClient` with `cfg` and custom `tls_cfg` (for custom CAs or cert pinning).
+///
+/// @fails Returns `tls::TlsError` if TLS context creation fails.
+pub fn AsyncClient.with_tls(cfg: ClientConfig, tls_cfg: tls::ClientConfig): Self fails tls::TlsError {
+    let eff_tls = try build_effective_tls_config(&cfg, move tls_cfg);
+    let ctx = try tls::ClientContext.new(move eff_tls);
+    return ok(
+        AsyncClient {
+            config: move cfg,
+            tls_ctx: move ctx,
+            pool: Mutex<AsyncConnPool>.new(AsyncConnPool { conns: ArrayList<IdleAsyncConn>.new() }),
+        }
+    );
+}
+
+fn AsyncClient.checkout_transport(self: &Self, key: &AsyncPoolKey, is_https: bool): AsyncPooledTransport? {
+    if (self.config.max_idle_per_host == 0) {
+        return null;
+    }
+    while (true) {
+        var found: AsyncPooledTransport? = null;
+        {
+            var guard = self.pool.lock();
+            let conns = &mut guard.get_mut().conns;
+            if (is_https && self.config.allow_http2 && conns.len() > 0) {
+                var idx = conns.len();
+                while (idx > 0) {
+                    idx -= 1;
+                    if (pool_key_eq(&(*conns)[idx].key, key)) {
+                        let is_h2 = match &(*conns)[idx].transport {
+                            .h2_tls { conn: _ } => true,
+                            _ => false,
+                        };
+                        if (is_h2) {
+                            let item = conns.remove(idx);
+                            found = move item.transport;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (found == null && conns.len() > 0) {
+                var idx = conns.len();
+                while (idx > 0) {
+                    idx -= 1;
+                    if (pool_key_eq(&(*conns)[idx].key, key)) {
+                        let item = conns.remove(idx);
+                        found = move item.transport;
+                        break;
+                    }
+                }
+            }
+        }
+        if let tr = move found {
+            var mut_tr = move tr;
+            let alive = match &mut mut_tr {
+                .h1_tcp { stream } => async_tcp_is_clean_idle(stream),
+                .h1_tls { stream } => !(*stream).has_buffered_input() && async_tcp_is_clean_idle_const((*stream).get_ref()),
+                .h2_tls { conn } => (*conn).is_reusable() && async_tcp_is_clean_idle_const((*conn).tls.get_ref()),
+            };
+            if (alive) {
+                return move mut_tr;
+            }
+            continue;
+        }
+        return null;
+    }
+}
+
+fn AsyncClient.checkin_transport(self: &Self, key: AsyncPoolKey, transport: AsyncPooledTransport) {
+    if (self.config.max_idle_per_host == 0) {
+        return;
+    }
+    var evicted: AsyncPooledTransport? = null;
+    {
+        var guard = self.pool.lock();
+        let conns = &mut guard.get_mut().conns;
+        var host_count: usize = 0;
+        var first_host_idx: usize? = null;
+        var i: usize = 0;
+        while (i < conns.len()) {
+            if (pool_key_eq(&(*conns)[i].key, &key)) {
+                if (first_host_idx == null) {
+                    first_host_idx = i;
+                }
+                host_count += 1;
+            }
+            i += 1;
+        }
+        if (host_count >= self.config.max_idle_per_host) {
+            if let ev_idx = first_host_idx {
+                let old = conns.remove(ev_idx);
+                evicted = move old.transport;
+            }
+        } else if (conns.len() >= MAX_POOL_CONNS) {
+            let old = conns.remove(0);
+            evicted = move old.transport;
+        }
+        conns.push(IdleAsyncConn { key: move key, transport: move transport });
+    }
+    discard move evicted;
+}
+
+@task::local
+async fn AsyncClient.open_transport(
+    self: &Self,
+    parsed: &ParsedUrl,
+    dl: Instant?,
+    sc: &task::Scope
+): AsyncPooledTransport fails HttpError {
+    try check_deadline_and_scope(dl, sc);
+    let cto = effective_step_timeout(self.config.connect_timeout, dl);
+    let cctx = Context.none();
+    var tcp_res: Result<async_tcp::AsyncTcpStream, io_error::IoError>? = null;
+    if (cto.as_micros() > 0) {
+        let cop = async_tcp::AsyncTcpStream.connect_host(&cctx, (*parsed).host.view(), (*parsed).port);
+        match await task::select(move cop, timer::sleep(cto)) {
+            .left { value } => { tcp_res = move value; },
+            .right { value } => {
+                if let e = value {
+                    return err(io_err_to_http(e));
+                }
+                return err(HttpError.with_detail(.timeout, "TCP connect timed out"));
+            },
+        }
+    } else {
+        tcp_res = await async_tcp::AsyncTcpStream.connect_host(&cctx, (*parsed).host.view(), (*parsed).port);
+    }
+    var tcp_opt: async_tcp::AsyncTcpStream? = null;
+    if let r = move tcp_res {
+        match move r {
+            ok(s) => { tcp_opt = move s; },
+            err(e) => { return err(io_err_to_http(e)); },
+        }
+    }
+    let tcp = if let s = move tcp_opt { move s } else { return err(HttpError.of(.io)); };
+    discard tcp.set_nodelay(true);
+
+    if ((*parsed).scheme.view() == "http") {
+        return ok(AsyncPooledTransport.h1_tcp { stream: move tcp });
+    }
+
+    let op_res = make_tls_client_connect_op(&self.tls_ctx, (*parsed).host.view(), move tcp);
+    var tls_op_opt: async_tls::TlsConnectOp<async_tcp::AsyncTcpStream>? = null;
+    var op_err: tls::TlsError? = null;
+    match move op_res {
+        ok(op) => { tls_op_opt = move op; },
+        err(te) => { op_err = move te; },
+    }
+    if let te = move op_err {
+        return err(tls_err_to_http(move te));
+    }
+    let tls_op = if let o = move tls_op_opt { move o } else { return err(HttpError.of(.protocol)); };
+    let hto = effective_step_timeout(self.config.connect_timeout, dl);
+    var hs_res: Result<async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>, tls::TlsError>? = null;
+    if (hto.as_micros() > 0) {
+        match await task::select(move tls_op, timer::sleep(hto)) {
+            .left { value } => { hs_res = move value; },
+            .right { value } => {
+                if let e = value {
+                    return err(io_err_to_http(e));
+                }
+                return err(HttpError.with_detail(.timeout, "TLS handshake timed out"));
+            },
+        }
+    } else {
+        hs_res = await move tls_op;
+    }
+    var tls_opt: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? = null;
+    if let hr = move hs_res {
+        match move hr {
+            ok(ts) => { tls_opt = move ts; },
+            err(te) => { return err(tls_err_to_http(move te)); },
+        }
+    }
+    var tls_stream = if let s = move tls_opt { move s } else { return err(HttpError.of(.protocol)); };
+
+    try check_deadline_and_scope(dl, sc);
+    var use_h2 = false;
+    if (self.config.allow_http2) {
+        if let proto = tls_stream.alpn_protocol() {
+            use_h2 = proto.view() == "h2";
+        }
+    }
+    if (use_h2) {
+        let h2 = try AsyncH2Conn.new(move tls_stream, &self.config);
+        return ok(AsyncPooledTransport.h2_tls { conn: move h2 });
+    }
+    return ok(AsyncPooledTransport.h1_tls { stream: move tls_stream });
+}
+
+fn complete_h1_tcp_attempt(
+    client: &AsyncClient,
+    key: AsyncPoolKey,
+    out: H1ExchangeOut
+): ClientResponse {
+    let H1ExchangeOut { resp, keep_alive, wire } = move out;
+    if (keep_alive) {
+        if let ts = take_tcp_from_wire(move wire) {
+            (*client).checkin_transport(move key, AsyncPooledTransport.h1_tcp { stream: move ts });
+        }
+    }
+    return move resp;
+}
+
+fn complete_h1_tls_attempt(
+    client: &AsyncClient,
+    key: AsyncPoolKey,
+    out: H1ExchangeOut
+): ClientResponse {
+    let H1ExchangeOut { resp, keep_alive, wire } = move out;
+    if (keep_alive) {
+        if let ts = take_tls_from_wire(move wire) {
+            (*client).checkin_transport(move key, AsyncPooledTransport.h1_tls { stream: move ts });
+        }
+    }
+    return move resp;
+}
+
+fn complete_h2_attempt(
+    client: &AsyncClient,
+    key: AsyncPoolKey,
+    out: H2ExchangeOut
+): ClientResponse {
+    let H2ExchangeOut { resp, conn } = move out;
+    if (conn.is_reusable()) {
+        (*client).checkin_transport(move key, AsyncPooledTransport.h2_tls { conn: move conn });
+    }
+    return move resp;
+}
+
+@task::local
+async fn AsyncClient.send_single_attempt(
+    self: &Self,
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    transport: AsyncPooledTransport,
+    dl: Instant?,
+    sc: &task::Scope,
+    saw_resp: &mut bool
+): ClientResponse fails HttpError {
+    var tr = move transport;
+    let is_head = (*req).method == Method.head;
+    let want_ka = self.config.max_idle_per_host > 0;
+    let key = make_pool_key(parsed);
+
+    var h1_tcp_opt: async_tcp::AsyncTcpStream? = null;
+    var h1_tls_opt: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? = null;
+    var h2_opt: AsyncH2Conn? = null;
+    match move tr {
+        .h1_tcp { stream } => { h1_tcp_opt = move stream; },
+        .h1_tls { stream } => { h1_tls_opt = move stream; },
+        .h2_tls { conn } => { h2_opt = move conn; },
+    }
+
+    if let s = move h1_tcp_opt {
+        let req_wire = try serialize_h1_request(req, parsed, want_ka);
+        let out = try await run_h1_async_exchange(
+            ClientWire.tcp { s: move s },
+            req_wire.as_slice(),
+            is_head,
+            &self.config,
+            dl,
+            sc,
+            saw_resp
+        );
+        return ok(complete_h1_tcp_attempt(self, move key, move out));
+    }
+
+    if let s = move h1_tls_opt {
+        let req_wire = try serialize_h1_request(req, parsed, want_ka);
+        let out = try await run_h1_async_exchange(
+            ClientWire.tls { s: move s },
+            req_wire.as_slice(),
+            is_head,
+            &self.config,
+            dl,
+            sc,
+            saw_resp
+        );
+        return ok(complete_h1_tls_attempt(self, move key, move out));
+    }
+
+    if let c = move h2_opt {
+        let out = try await run_h2_async_exchange(move c, req, parsed, &self.config, dl, sc, saw_resp);
+        return ok(complete_h2_attempt(self, move key, move out));
+    }
+
+    return err(HttpError.of(.io));
+}
+
+@task::local
+async fn AsyncClient.send_once(
+    self: &Self,
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    dl: Instant?,
+    sc: &task::Scope
+): ClientResponse fails HttpError {
+    let key = make_pool_key(parsed);
+    let is_https = (*parsed).scheme.view() == "https";
+
+    if let pooled = self.checkout_transport(&key, is_https) {
+        var saw_resp = false;
+        var attempt_err: HttpError? = null;
+        match await self.send_single_attempt(req, parsed, move pooled, dl, sc, &mut saw_resp) {
+            ok(resp) => { return ok(move resp); },
+            err(e) => { attempt_err = move e; },
+        }
+        if let e = move attempt_err {
+            if (saw_resp || e.kind == HttpErrorKind.cancelled || e.kind == HttpErrorKind.timeout || e.kind == HttpErrorKind.invalid_header || e.kind == HttpErrorKind.invalid_uri) {
+                return err(move e);
+            }
+            try check_deadline_and_scope(dl, sc);
+        }
+    }
+
+    try check_deadline_and_scope(dl, sc);
+    let fresh = try await self.open_transport(parsed, dl, sc);
+    var saw_resp_fresh = false;
+    return await self.send_single_attempt(req, parsed, move fresh, dl, sc, &mut saw_resp_fresh);
+}
+
+fn is_redirect_status(code: u16): bool {
+    return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+}
+
+@task::local
+async fn AsyncClient.send_with_scope(
+    self: &Self,
+    req: ClientRequest,
+    sc: task::Scope
+): ClientResponse fails HttpError {
+    var dl: Instant? = sc.deadline();
+    if (self.config.total_timeout.as_micros() > 0) {
+        if let tot = Instant.now().checked_add(self.config.total_timeout) {
+            if let cur = dl {
+                if (tot < cur) {
+                    dl = tot;
+                }
+            } else {
+                dl = tot;
+            }
+        }
+    }
+    try check_deadline_and_scope(dl, &sc);
+
+    var cur_req = move req;
+    var hops: usize = 0;
+
+    while (true) {
+        try check_deadline_and_scope(dl, &sc);
+        let parsed = try parse_url(cur_req.url.view());
+        let resp = try await self.send_once(&cur_req, &parsed, dl, &sc);
+
+        if (!is_redirect_status(resp.status.code)) {
+            return ok(move resp);
+        }
+
+        let loc_opt = resp.headers.get("location");
+        if (loc_opt == null) {
+            return ok(move resp);
+        }
+        var loc_str = String.new();
+        if let loc = loc_opt {
+            loc_str = String.from(loc);
+        }
+
+        var max_hops: usize = 0;
+        var strip_cross_origin = false;
+        var same_origin_only = false;
+        match self.config.redirect {
+            .none => { return ok(move resp); },
+            .follow_strip_auth { max_hops: mh } => {
+                max_hops = mh;
+                strip_cross_origin = true;
+            },
+            .follow_same_origin { max_hops: mh } => {
+                max_hops = mh;
+                same_origin_only = true;
+            },
+        }
+
+        if (hops >= max_hops) {
+            return err(HttpError.with_detail(.protocol, "exceeded maximum redirect hops"));
+        }
+        hops += 1;
+
+        let next_url_str = try resolve_location(&parsed, loc_str.view());
+        let next_parsed = try parse_url(next_url_str.view());
+        let is_same = same_origin(&parsed, &next_parsed);
+
+        if (same_origin_only && !is_same) {
+            return err(HttpError.with_detail(.protocol, "cross-origin redirect disallowed by RedirectPolicy.follow_same_origin"));
+        }
+
+        let code = resp.status.code;
+        cur_req.url = move next_url_str;
+        cur_req.headers.remove("host");
+        if (strip_cross_origin && !is_same) {
+            cur_req.headers.remove("authorization");
+            cur_req.headers.remove("proxy-authorization");
+            cur_req.headers.remove("cookie");
+        }
+
+        let rewrite_get = (code == 303 && cur_req.method != Method.get && cur_req.method != Method.head) ||
+            ((code == 301 || code == 302) && cur_req.method == Method.post);
+        if (rewrite_get) {
+            cur_req.method = Method.get;
+            cur_req.body.clear();
+            cur_req.headers.remove("content-length");
+            cur_req.headers.remove("content-type");
+            cur_req.headers.remove("transfer-encoding");
+        }
+    }
+}
+
+@task::local
+async fn send_client_scope_impl(
+    client: &AsyncClient,
+    req: ClientRequest,
+    sc: task::Scope
+): ClientResponse fails HttpError {
+    return await client.send_with_scope(move req, move sc);
+}
+
+/// Sends `req` asynchronously under the ambient `task::Scope`, following redirects and enforcing
+/// `ClientConfig` timeouts and limits.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, invalid URL/headers, TLS/protocol failure, or I/O error.
+@task::local
+pub async fn AsyncClient.send(self: &Self, req: ClientRequest): ClientResponse fails HttpError {
+    let sc = await task::current_scope();
+    return await self.send_with_scope(move req, move sc);
+}
+
+/// Sends `req` asynchronously bounded by explicit `ctx`, ambient `task::Scope`, and `total_timeout`.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, invalid URL/headers, TLS/protocol failure, or I/O error.
+@task::local
+pub async fn AsyncClient.send_ctx(self: &Self, ctx: &Context, req: ClientRequest): ClientResponse fails HttpError {
+    let sc = scope::from_context(ctx);
+    let op = ClientScopeOp {
+        inner: send_client_scope_impl(self, move req, sc.clone()),
+        scope: move sc,
+    };
+    return await move op;
+}
+
+/// Sends an asynchronous HTTP `GET` request to `url` under the ambient `task::Scope`.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, invalid URL, protocol failure, or I/O error.
+@task::local
+pub async fn AsyncClient.get(self: &Self, url: StringView): ClientResponse fails HttpError {
+    return await self.send(ClientRequest.get(url));
+}
+
+/// Sends an asynchronous HTTP `GET` request to `url` bounded by `ctx`.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, invalid URL, protocol failure, or I/O error.
+@task::local
+pub async fn AsyncClient.get_ctx(self: &Self, ctx: &Context, url: StringView): ClientResponse fails HttpError {
+    return await self.send_ctx(ctx, ClientRequest.get(url));
+}
+
+/// Sends an asynchronous HTTP `POST` request with raw `body` bytes and `Content-Type: content_type`.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, invalid URL/content_type, protocol failure, or I/O error.
+@task::local
+pub async fn AsyncClient.post_bytes(
+    self: &Self,
+    url: StringView,
+    content_type: StringView,
+    body: Slice<u8>
+): ClientResponse fails HttpError {
+    var req = ClientRequest.post(url).body_bytes(body);
+    try req.headers.set("Content-Type", content_type);
+    return await self.send(move req);
+}
+
+/// Sends an asynchronous HTTP `POST` request with JSON-encoded `val` and `Content-Type: application/json`.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, invalid URL, protocol failure, or I/O error.
+@task::local
+pub async fn AsyncClient.post_json<T: json_typed::Encode>(
+    self: &Self,
+    url: StringView,
+    val: &T
+): ClientResponse fails HttpError {
+    return await self.send(ClientRequest.post(url).body_json<T>(val));
+}
