@@ -1296,6 +1296,15 @@ if(BUILD_TESTING)
   add_test(NAME l1-4-emit-deps COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l1_4_emit_deps.py"
     "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l1-4-emit-deps-work")
   set_tests_properties(l1-4-emit-deps PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME ld033-error-trace COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ld033_error_trace.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-ld033-error-trace-work")
+  set_tests_properties(ld033-error-trace PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l5-4-contract-cards COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_4_contract_cards.py"
+    "$<TARGET_FILE:clynx>")
+  set_tests_properties(l5-4-contract-cards PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l8-2-discard-lint COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l8_2_discard_lint.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l8-2-discard-lint-work")
+  set_tests_properties(l8-2-discard-lint PROPERTIES LABELS fast TIMEOUT 180)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and

@@ -994,12 +994,61 @@ struct Linter {
         }
     }
 
+    void check_needless_discard(const Stmt& st) {
+        if (st.destructure_end || !st.expr || is_inactive(st.span)) {
+            return;
+        }
+        const auto whole = text_of(source, st.span);
+        if (!whole.starts_with("discard") || (whole.size() > 7 && word_byte(whole[7]))) {
+            return;
+        }
+        const Type& type = st.expr->type;
+        if (type.name.empty() || type.contains_result() || type.contains_linear()) {
+            return;
+        }
+        // Explicit early destruction (`discard move x`) and borrow/view termination
+        // (`discard r`) are intentional lifetime boundaries rather than ignored results.
+        if (st.expr->kind == Expr::Move && (!type.copyable() || type.needs_cleanup())) {
+            return;
+        }
+        if (st.expr->kind == Expr::Name && (type.reference() || type.contains_borrow())) {
+            return;
+        }
+        static constexpr std::initializer_list<std::string_view> kNeedlessDiscardWords = {
+            "ignore", "ignored", "silent", "suppress", "keep", "placeholder", "todo", "fixme",
+        };
+        if (has_intentional_comment(source, index, st.span, "W0928", "needless_discard",
+                                    kNeedlessDiscardWords)) {
+            return;
+        }
+        const std::string_view text = source.text;
+        size_t remove_end = st.span.start + 7;
+        while (remove_end < st.expr->span.start && remove_end < text.size() &&
+               (text[remove_end] == ' ' || text[remove_end] == '\t' || text[remove_end] == '\r' ||
+                text[remove_end] == '\n')) {
+            ++remove_end;
+        }
+        std::optional<std::string> fix;
+        Span span = {st.span.start, st.span.start + 7};
+        if (remove_end == st.expr->span.start) {
+            span = {st.span.start, remove_end};
+            fix = std::string{};
+        }
+        std::string msg = type.name == "void"
+                              ? "needless `discard` on `void` expression; drop `discard`"
+                              : "needless `discard` on non-result value of type `" +
+                                    display_diagnostic_type(program, type) + "`; drop `discard`";
+        emit("W0928", std::move(msg), span, std::move(fix));
+    }
+
     void stmt(const Stmt* st) {
         if (!st) {
             return;
         }
         if (st->kind == Stmt::For) {
             counting_for(*st);
+        } else if (st->kind == Stmt::Discard) {
+            check_needless_discard(*st);
         } else if (st->kind == Stmt::Binding && !st->destructure_end) {
             Span search = st->span;
             if (st->expr && st->expr->span.start > search.start &&
