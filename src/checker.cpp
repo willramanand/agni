@@ -9288,6 +9288,79 @@ class Checker {
     };
     std::vector<VoidCall> void_calls;
     ValueRequirements value_requirements;
+    std::unordered_set<std::string> default_self_eq_params;
+    static std::unordered_set<std::string> default_interface_self_params(const Unit& u,
+                                                                         const Function& fn) {
+        std::unordered_set<std::string> names;
+        for (const auto& iface : u.module.interfaces) {
+            for (const auto& req : iface.requirements) {
+                if (req.default_template == &fn) {
+                    for (const auto& gp : iface.generics) {
+                        if (gp.default_type && gp.default_type->name == "Self") {
+                            names.insert(gp.name);
+                        }
+                    }
+                    return names;
+                }
+            }
+        }
+        return names;
+    }
+    static bool default_self_types_match(const Type& a, const Type& b,
+                                         const std::unordered_set<std::string>& self_eq_params) {
+        if (self_eq_params.empty()) {
+            return false;
+        }
+        if (a == b) {
+            return true;
+        }
+        if (a.form == Type::Parameter && b.form == Type::Parameter) {
+            return (a.name == "Self" && self_eq_params.contains(b.name.str())) ||
+                   (b.name == "Self" && self_eq_params.contains(a.name.str()));
+        }
+        if (a.form != b.form || a.length != b.length) {
+            return false;
+        }
+        if ((a.form == Type::Named || a.form == Type::Parameter) && a.name != b.name) {
+            return false;
+        }
+        if ((a.element != nullptr) != (b.element != nullptr) ||
+            (a.element && !default_self_types_match(*a.element, *b.element, self_eq_params))) {
+            return false;
+        }
+        if ((a.error != nullptr) != (b.error != nullptr) ||
+            (a.error && !default_self_types_match(*a.error, *b.error, self_eq_params))) {
+            return false;
+        }
+        if ((a.args != nullptr) != (b.args != nullptr)) {
+            return false;
+        }
+        if (a.args) {
+            if (a.args->size() != b.args->size()) {
+                return false;
+            }
+            for (size_t i = 0; i < a.args->size(); ++i) {
+                if (!default_self_types_match((*a.args)[i].type, (*b.args)[i].type,
+                                              self_eq_params)) {
+                    return false;
+                }
+            }
+        }
+        if ((a.params != nullptr) != (b.params != nullptr)) {
+            return false;
+        }
+        if (a.params) {
+            if (a.params->size() != b.params->size()) {
+                return false;
+            }
+            for (size_t i = 0; i < a.params->size(); ++i) {
+                if (!default_self_types_match((*a.params)[i], (*b.params)[i], self_eq_params)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
     bool is_self_record_ok(const Type& t) {
         if (current_function && current_function->default_body_template &&
             t.form == Type::Parameter && t.name == "Self") {
@@ -13393,7 +13466,8 @@ class Checker {
                 bound[*index] = actual;
                 return true;
             }
-            return *bound[*index] == actual;
+            return *bound[*index] == actual ||
+                   default_self_types_match(*bound[*index], actual, default_self_eq_params);
         }
         if (!mentions_parameter(pattern)) {
             return true; // checked against the argument by the ordinary rules
@@ -16988,7 +17062,7 @@ class Checker {
             (e->args[0]->type == target || widens(e->args[0]->type, target))) {
             e->redundant_cast = true;
         }
-        if (e->type == target) {
+        if (e->type == target || default_self_types_match(e->type, target, default_self_eq_params)) {
             return;
         }
         if (widens(e->type, target)) {
@@ -28492,6 +28566,19 @@ class Checker {
         scopes.emplace_back();
         result = f.generator ? Type{"void"} : f.result; // a `gen fn` yields its result type
         current_function = &f;
+        struct SelfEqGuard {
+            std::unordered_set<std::string>& set;
+            std::unordered_set<std::string> prev;
+            SelfEqGuard(std::unordered_set<std::string>& s, std::unordered_set<std::string> next)
+                : set(s), prev(std::move(s)) {
+                set = std::move(next);
+            }
+            ~SelfEqGuard() {
+                set = std::move(prev);
+            }
+        } self_eq_guard(default_self_eq_params, f.default_body_template
+                                                    ? default_interface_self_params(unit, f)
+                                                    : std::unordered_set<std::string>{});
         if (f.async_function) {
             async_signature(f);
         }
@@ -34699,6 +34786,7 @@ class Phases {
         std::string method;
         Function* default_template = nullptr;
         std::vector<Type> interface_args;
+        Function* synthesized = nullptr;
     };
     std::vector<DefaultConformanceUse> default_conformance_uses;
 
@@ -34817,7 +34905,7 @@ class Phases {
         Function* raw = made.get();
         unit.module.synthesized_methods.push_back(std::move(made));
         default_conformance_uses.push_back(
-            {&unit, conformance_span, target, &interface, r.name, tmpl, interface_args});
+            {&unit, conformance_span, target, &interface, r.name, tmpl, interface_args, raw});
         return raw;
     }
 
@@ -35185,179 +35273,6 @@ class Phases {
                         continue;
                     }
                     if (!f) {
-                        if (const auto* backed = backed_enumeration(program, target);
-                            backed && program.is_lang_item(LangItem::Hash, &interface) &&
-                            r.name == "hash" && r.parameters.size() == 2) {
-                            const Type& repr = *backed->repr_type;
-                            const Function* int_hash = nullptr;
-                            const std::string want = repr.name.str() + ".hash";
-                            for (const auto& fn : entry.interface.home->functions) {
-                                if (fn.name == want) {
-                                    int_hash = &fn;
-                                    break;
-                                }
-                            }
-                            if (int_hash) {
-                                AstArenaScope arena_scope(ensure_arena(unit.module).get());
-                                auto made = std::make_unique<Function>();
-                                made->name = decl.target.name.str() + ".hash";
-                                made->link_name = "crux_fn_" + unit.module.name + '$' +
-                                                  decl.target.name.str() + ".hash";
-                                made->span = decl.span;
-                                made->public_symbol = exposed;
-                                made->receiver = true;
-                                made->method_type = target;
-                                made->inline_hint = "inline";
-                                made->parameters = int_hash->parameters;
-                                made->parameters[0].type =
-                                    Type::compose(Type::SharedReference, target);
-                                made->parameters[0].symbol = 0;
-                                made->parameters[1].symbol = 1;
-                                made->result = int_hash->result;
-                                made->store_into = store_plan(program, *made);
-
-                                auto self_ref = make_expr();
-                                self_ref->kind = Expr::Name;
-                                self_ref->span = decl.span;
-                                self_ref->text = made->parameters[0].name;
-                                self_ref->type = made->parameters[0].type;
-                                self_ref->symbol = 0;
-                                self_ref->is_place = true;
-
-                                auto deref = make_expr();
-                                deref->kind = Expr::Dereference;
-                                deref->span = decl.span;
-                                deref->type = target;
-                                deref->is_place = true;
-                                deref->args.push_back(std::move(self_ref));
-
-                                auto raw_val = make_expr();
-                                raw_val->kind = Expr::PointerMethod;
-                                raw_val->text = "distinct_repr";
-                                raw_val->span = decl.span;
-                                raw_val->type = repr;
-                                raw_val->args.push_back(std::move(deref));
-
-                                auto tmp = make_expr();
-                                tmp->kind = Expr::Temporary;
-                                tmp->span = decl.span;
-                                tmp->type = repr;
-                                tmp->symbol = 2;
-                                tmp->is_place = true;
-                                tmp->args.push_back(std::move(raw_val));
-
-                                auto borrow_raw = make_expr();
-                                borrow_raw->kind = Expr::Borrow;
-                                borrow_raw->text = "&";
-                                borrow_raw->span = decl.span;
-                                borrow_raw->type = Type::compose(Type::SharedReference, repr);
-                                borrow_raw->args.push_back(std::move(tmp));
-
-                                auto state_arg = make_expr();
-                                state_arg->kind = Expr::Name;
-                                state_arg->span = decl.span;
-                                state_arg->text = made->parameters[1].name;
-                                state_arg->type = made->parameters[1].type;
-                                state_arg->symbol = 1;
-                                state_arg->is_place = true;
-
-                                auto call = make_expr();
-                                call->kind = Expr::Call;
-                                call->span = decl.span;
-                                call->text = int_hash->name;
-                                call->link_name = int_hash->link_name;
-                                call->type = int_hash->result;
-                                call->args.push_back(std::move(borrow_raw));
-                                call->args.push_back(std::move(state_arg));
-
-                                auto st = make_stmt();
-                                st->kind = Stmt::Expression;
-                                st->span = decl.span;
-                                st->expr = std::move(call);
-
-                                auto blk = make_stmt();
-                                blk->kind = Stmt::Block;
-                                blk->span = decl.span;
-                                blk->statements.push_back(std::move(st));
-                                made->body = std::move(blk);
-
-                                Function* synthesized = made.get();
-                                unit.module.synthesized_methods.push_back(std::move(made));
-                                program.conformance_methods[{&interface, entry.key, entry.arguments,
-                                                             r.name}] = {synthesized, &module};
-                                continue;
-                            }
-                        }
-                        if (const auto* backed = backed_enumeration(program, target);
-                            backed && program.is_lang_item(LangItem::Eq, &interface) &&
-                            r.name == "eq" && r.parameters.size() == 2) {
-                            const Type& repr = *backed->repr_type;
-                            auto made = std::make_unique<Function>();
-                            made->name = decl.target.name.str() + ".eq";
-                            made->link_name = "crux_fn_" + unit.module.name + '$' +
-                                              decl.target.name.str() + ".eq";
-                            made->span = decl.span;
-                            made->public_symbol = exposed;
-                            made->receiver = true;
-                            made->method_type = target;
-                            made->inline_hint = "inline";
-                            made->parameters = r.parameters;
-                            made->parameters[0].type = Type::compose(Type::SharedReference, target);
-                            made->parameters[0].symbol = 0;
-                            made->parameters[1].type = Type::compose(Type::SharedReference, target);
-                            made->parameters[1].symbol = 1;
-                            made->result = Type{"bool"};
-                            made->store_into = store_plan(program, *made);
-
-                            auto wrap_arg = [&](int sym, const std::string& pname) {
-                                auto ref = make_expr();
-                                ref->kind = Expr::Name;
-                                ref->span = decl.span;
-                                ref->text = pname;
-                                ref->type = made->parameters[static_cast<size_t>(sym)].type;
-                                ref->symbol = sym;
-                                ref->is_place = true;
-
-                                auto deref = make_expr();
-                                deref->kind = Expr::Dereference;
-                                deref->span = decl.span;
-                                deref->type = target;
-                                deref->is_place = true;
-                                deref->args.push_back(std::move(ref));
-
-                                auto raw = make_expr();
-                                raw->kind = Expr::PointerMethod;
-                                raw->text = "distinct_repr";
-                                raw->span = decl.span;
-                                raw->type = repr;
-                                raw->args.push_back(std::move(deref));
-                                return raw;
-                            };
-                            auto cmp = make_expr();
-                            cmp->kind = Expr::Binary;
-                            cmp->text = "==";
-                            cmp->span = decl.span;
-                            cmp->type = Type{"bool"};
-                            cmp->args.push_back(wrap_arg(0, made->parameters[0].name));
-                            cmp->args.push_back(wrap_arg(1, made->parameters[1].name));
-
-                            auto ret = make_stmt();
-                            ret->kind = Stmt::Return;
-                            ret->span = decl.span;
-                            ret->expr = std::move(cmp);
-
-                            auto blk = make_stmt();
-                            blk->kind = Stmt::Block;
-                            blk->span = decl.span;
-                            blk->statements.push_back(std::move(ret));
-                            made->body = std::move(blk);
-
-                            Function* synthesized = made.get();
-                            unit.module.synthesized_methods.push_back(std::move(made));
-                            program.conformance_methods[{&interface, entry.key, entry.arguments,
-                                                         r.name}] = {synthesized, &module};
-                            continue;
-                        }
                         requirement_site(
                             missing_requirement(source, interface, decl.target.name.str(),
                                                 MissingRequirement::Kind::Method, r.name,
@@ -36667,6 +36582,341 @@ class Phases {
                 });
             }
         }
+        // Specialize any dual-kind (`Record` + `Enum`) default body per conformance unit into
+        // single-kind helper templates so instantiation sees only matching `const for` arms and
+        // private struct fields of `Self` remain visible to `T`'s own module.
+        if (!default_conformance_uses.empty()) {
+            const auto matches_target_kind = [](Stmt::ConstForInfo::Kind k, bool keep_record) {
+                const bool enum_kind = k == Stmt::ConstForInfo::Kind::Variants ||
+                                       k == Stmt::ConstForInfo::Kind::VariantFields;
+                return keep_record ? !enum_kind : enum_kind;
+            };
+            std::function<std::shared_ptr<MatchPattern>(const MatchPattern*)> clone_pat =
+                [&](const MatchPattern* src) -> std::shared_ptr<MatchPattern> {
+                if (!src) {
+                    return nullptr;
+                }
+                auto out = std::make_shared<MatchPattern>();
+                out->kind = src->kind;
+                out->span = src->span;
+                out->name = src->name;
+                out->struct_type = src->struct_type;
+                out->entries.reserve(src->entries.size());
+                for (const auto& entry : src->entries) {
+                    out->entries.push_back(
+                        MatchPattern::Entry{entry.key, entry.span, clone_pat(entry.sub.get())});
+                }
+                out->bool_val = src->bool_val;
+                out->arity = src->arity;
+                out->rest = src->rest;
+                return out;
+            };
+            std::function<E(const Expr&, bool)> clone_expr = [&](const Expr& src,
+                                                                 bool keep_record) -> E {
+                auto out = make_expr();
+                out->kind = src.kind;
+                out->span = src.span;
+                out->text = src.text;
+                out->args.reserve(src.args.size());
+                for (const auto& a : src.args) {
+                    out->args.push_back(a ? clone_expr(*a, keep_record) : nullptr);
+                }
+                out->arms.reserve(src.arms.size());
+                std::function<S(const Stmt&, bool)> clone_stmt_ref;
+                for (const auto& arm : src.arms) {
+                    if (!arm) {
+                        out->arms.push_back(nullptr);
+                        continue;
+                    }
+                    auto a = make_match_arm();
+                    a->span = arm->span;
+                    a->variant = arm->variant;
+                    a->fields = arm->fields;
+                    a->bindings = arm->bindings;
+                    a->field_indices = arm->field_indices;
+                    a->symbols = arm->symbols;
+                    a->types = arm->types;
+                    a->variant_index = arm->variant_index;
+                    a->wildcard = arm->wildcard;
+                    a->terminates = arm->terminates;
+                    a->positional = arm->positional;
+                    a->is_struct_pattern = arm->is_struct_pattern;
+                    a->values.reserve(arm->values.size());
+                    for (const auto& vp : arm->values) {
+                        MatchValuePattern copy;
+                        copy.low = vp.low ? clone_expr(*vp.low, keep_record) : nullptr;
+                        copy.high = vp.high ? clone_expr(*vp.high, keep_record) : nullptr;
+                        copy.span = vp.span;
+                        copy.exclusive = vp.exclusive;
+                        a->values.push_back(std::move(copy));
+                    }
+                    a->pattern = clone_pat(arm->pattern.get());
+                    a->payload_patterns.reserve(arm->payload_patterns.size());
+                    for (const auto& pp : arm->payload_patterns) {
+                        a->payload_patterns.push_back(clone_pat(pp.get()));
+                    }
+                    a->field_paths = arm->field_paths;
+                    a->field_tests = arm->field_tests;
+                    a->drop_paths = arm->drop_paths;
+                    a->target_conditions = arm->target_conditions;
+                    a->guard = arm->guard ? clone_expr(*arm->guard, keep_record) : nullptr;
+                    a->expr = arm->expr ? clone_expr(*arm->expr, keep_record) : nullptr;
+                    out->arms.push_back(std::move(a));
+                }
+                out->count = src.count;
+                out->type = src.type;
+                out->cast_type = src.cast_type;
+                out->constant = src.constant;
+                out->floating_constant = src.floating_constant;
+                out->symbol = src.symbol;
+                out->dyn_slot = src.dyn_slot;
+                out->parenthesized = src.parenthesized;
+                out->raw_value_read = src.raw_value_read;
+                out->range_index = src.range_index;
+                out->rest_defaults = src.rest_defaults;
+                out->literal = src.literal;
+                out->type_args_on_type = src.type_args_on_type;
+                out->self_spelled = src.self_spelled;
+                out->params_pack = src.params_pack;
+                out->tree_depth = src.tree_depth;
+                out->module_segments = src.module_segments;
+                out->type_args = src.type_args;
+                out->instance_call = src.instance_call;
+                out->link_name = src.link_name;
+                out->bound_interface = src.bound_interface;
+                out->dyn_interface = src.dyn_interface;
+                out->dyn_slot_calls = src.dyn_slot_calls;
+                out->bound_arguments = src.bound_arguments;
+                out->borrow_source = src.borrow_source;
+                out->borrow_field = src.borrow_field;
+                out->borrow_sources_more = src.borrow_sources_more;
+                out->packed_align = src.packed_align;
+                out->bit_width = src.bit_width;
+                out->store_into = src.store_into;
+                out->wrap = src.wrap;
+                out->borrow_carried = src.borrow_carried;
+                out->is_place = src.is_place;
+                out->mutable_place = src.mutable_place;
+                out->yield_value = src.yield_value;
+                out->redundant_cast = src.redundant_cast;
+                out->union_member = src.union_member;
+                out->terminates = src.terminates;
+                out->statement_match = src.statement_match;
+                out->operands_first = src.operands_first;
+                out->fresh_loan = src.fresh_loan;
+                out->carried_view = src.carried_view;
+                out->store_result = src.store_result;
+                out->moves_opaque_inputs = src.moves_opaque_inputs;
+                out->scoped_spawn = src.scoped_spawn;
+                out->interpolation = src.interpolation;
+                out->prechecked = src.prechecked;
+                out->result_constructor = src.result_constructor;
+                out->layout_query = src.layout_query;
+                out->embed_pending = src.embed_pending;
+                out->field_names = src.field_names;
+                out->field_indices = src.field_indices;
+                return out;
+            };
+            std::function<S(const Stmt&, bool)> clone_stmt = [&](const Stmt& src,
+                                                                 bool keep_record) -> S {
+                auto out = make_stmt();
+                out->kind = src.kind;
+                out->mutable_binding = src.mutable_binding;
+                out->value_first = src.value_first;
+                out->unsafe_block = src.unsafe_block;
+                out->if_let_pattern = src.if_let_pattern;
+                out->range_for = src.range_for;
+                out->for_in = src.for_in;
+                out->for_exclusive = src.for_exclusive;
+                out->for_enumerate = src.for_enumerate;
+                out->destructure_part = src.destructure_part;
+                out->destructure_end = src.destructure_end;
+                out->consume_self = src.consume_self;
+                out->async_let = src.async_let;
+                out->symbol = src.symbol;
+                out->loop_depth = src.loop_depth;
+                out->span = src.span;
+                out->name = src.name;
+                out->op = src.op;
+                out->label = src.label;
+                out->destructure = src.destructure;
+                out->const_for = src.const_for;
+                out->annotation = src.annotation;
+                out->type = src.type;
+                out->expr = src.expr ? clone_expr(*src.expr, keep_record) : nullptr;
+                out->condition = src.condition ? clone_expr(*src.condition, keep_record) : nullptr;
+                out->place = src.place ? clone_expr(*src.place, keep_record) : nullptr;
+                if (out->expr && !src.expr->arms.empty()) {
+                    for (size_t i = 0; i < src.expr->arms.size(); ++i) {
+                        if (src.expr->arms[i] && src.expr->arms[i]->body && out->expr->arms[i]) {
+                            out->expr->arms[i]->body =
+                                clone_stmt(*src.expr->arms[i]->body, keep_record);
+                        }
+                    }
+                }
+                out->statements.reserve(src.statements.size());
+                for (const auto& sub : src.statements) {
+                    if (!sub) {
+                        continue;
+                    }
+                    if (sub->kind == Stmt::ConstFor && sub->const_for &&
+                        !matches_target_kind(sub->const_for->kind, keep_record)) {
+                        continue;
+                    }
+                    out->statements.push_back(clone_stmt(*sub, keep_record));
+                }
+                auto clone_sub = [&](const S& child) -> S {
+                    if (!child) {
+                        return nullptr;
+                    }
+                    if (child->kind == Stmt::ConstFor && child->const_for &&
+                        !matches_target_kind(child->const_for->kind, keep_record)) {
+                        auto empty = make_stmt();
+                        empty->kind = Stmt::Block;
+                        empty->span = child->span;
+                        empty->type = Type{"void"};
+                        return empty;
+                    }
+                    return clone_stmt(*child, keep_record);
+                };
+                out->body = clone_sub(src.body);
+                out->otherwise = clone_sub(src.otherwise);
+                out->init = clone_sub(src.init);
+                out->increment = clone_sub(src.increment);
+                return out;
+            };
+            // Fix MatchArm::body cloning for MatchPattern value lists and nested expressions if
+            // MatchArm appears inside expr->arms of any statement's expr/condition/place:
+            std::function<void(Expr&, const Expr&, bool)> fix_match_bodies =
+                [&](Expr& dst, const Expr& src, bool keep_record) {
+                    for (size_t i = 0; i < src.args.size() && i < dst.args.size(); ++i) {
+                        if (src.args[i] && dst.args[i]) {
+                            fix_match_bodies(*dst.args[i], *src.args[i], keep_record);
+                        }
+                    }
+                    for (size_t i = 0; i < src.arms.size() && i < dst.arms.size(); ++i) {
+                        if (src.arms[i] && dst.arms[i]) {
+                            if (src.arms[i]->guard && dst.arms[i]->guard) {
+                                fix_match_bodies(*dst.arms[i]->guard, *src.arms[i]->guard,
+                                                 keep_record);
+                            }
+                            if (src.arms[i]->expr && dst.arms[i]->expr) {
+                                fix_match_bodies(*dst.arms[i]->expr, *src.arms[i]->expr,
+                                                 keep_record);
+                            }
+                            if (src.arms[i]->body && !dst.arms[i]->body) {
+                                dst.arms[i]->body = clone_stmt(*src.arms[i]->body, keep_record);
+                            }
+                        }
+                    }
+                };
+            std::function<void(Stmt&, const Stmt&, bool)> fix_stmt_matches =
+                [&](Stmt& dst, const Stmt& src, bool keep_record) {
+                    if (src.expr && dst.expr) {
+                        fix_match_bodies(*dst.expr, *src.expr, keep_record);
+                    }
+                    if (src.condition && dst.condition) {
+                        fix_match_bodies(*dst.condition, *src.condition, keep_record);
+                    }
+                    if (src.place && dst.place) {
+                        fix_match_bodies(*dst.place, *src.place, keep_record);
+                    }
+                    size_t di = 0;
+                    for (const auto& sub : src.statements) {
+                        if (!sub || (sub->kind == Stmt::ConstFor && sub->const_for &&
+                                     !matches_target_kind(sub->const_for->kind, keep_record))) {
+                            continue;
+                        }
+                        if (di < dst.statements.size() && dst.statements[di]) {
+                            fix_stmt_matches(*dst.statements[di], *sub, keep_record);
+                        }
+                        ++di;
+                    }
+                    if (src.body && dst.body &&
+                        !(src.body->kind == Stmt::ConstFor && src.body->const_for &&
+                          !matches_target_kind(src.body->const_for->kind, keep_record))) {
+                        fix_stmt_matches(*dst.body, *src.body, keep_record);
+                    }
+                    if (src.otherwise && dst.otherwise &&
+                        !(src.otherwise->kind == Stmt::ConstFor && src.otherwise->const_for &&
+                          !matches_target_kind(src.otherwise->const_for->kind, keep_record))) {
+                        fix_stmt_matches(*dst.otherwise, *src.otherwise, keep_record);
+                    }
+                };
+            struct SpecKey {
+                const Unit* unit;
+                const Function* tmpl;
+                bool keep_record;
+                bool operator==(const SpecKey&) const = default;
+            };
+            struct SpecKeyHash {
+                size_t operator()(const SpecKey& k) const {
+                    size_t h = std::hash<const void*>{}(k.unit);
+                    h ^= std::hash<const void*>{}(k.tmpl) + 0x9e3779b9 + (h << 6) + (h >> 2);
+                    return h ^ (k.keep_record ? 1u : 0u);
+                }
+            };
+            std::unordered_map<SpecKey, Function*, SpecKeyHash> specialized;
+            for (const auto& use : default_conformance_uses) {
+                Function* tmpl = use.default_template;
+                if (!tmpl || !tmpl->body || !tmpl->default_needs_record ||
+                    !tmpl->default_needs_enum || !use.synthesized || !use.unit) {
+                    continue;
+                }
+                const bool rec = is_meta_record(program, use.target);
+                const bool en = is_meta_enum(program, use.target);
+                if (!rec && !en) {
+                    continue;
+                }
+                const bool keep_record = rec;
+                auto& spec_slot = specialized[{use.unit, tmpl, keep_record}];
+                if (!spec_slot) {
+                    AstArenaScope arena_scope(ensure_arena(use.unit->module).get());
+                    auto spec = std::make_unique<Function>();
+                    spec->name = tmpl->name + (keep_record ? "$rec" : "$enum");
+                    spec->link_name = "crux_fn_" + use.unit->module.name + "$$default$" +
+                                      use.interface->name + '.' + use.method +
+                                      (keep_record ? "$rec" : "$enum");
+                    spec->public_symbol = true;
+                    spec->unsafe_function = tmpl->unsafe_function;
+                    spec->receiver = tmpl->receiver;
+                    spec->default_needs_record = keep_record;
+                    spec->default_needs_enum = !keep_record;
+                    spec->generics = tmpl->generics;
+                    spec->parameters = tmpl->parameters;
+                    spec->result = tmpl->result;
+                    spec->never_result = tmpl->never_result;
+                    spec->borrow_from = tmpl->borrow_from;
+                    spec->borrow_from_more = tmpl->borrow_from_more;
+                    spec->borrow_from_fields = tmpl->borrow_from_fields;
+                    spec->borrow_source = tmpl->borrow_source;
+                    spec->borrow_sources_more = tmpl->borrow_sources_more;
+                    spec->borrow_field = tmpl->borrow_field;
+                    spec->borrow_carried = tmpl->borrow_carried;
+                    spec->store_into = tmpl->store_into;
+                    spec->body = clone_stmt(*tmpl->body, keep_record);
+                    fix_stmt_matches(*spec->body, *tmpl->body, keep_record);
+                    spec->span = {};
+                    spec->body->span = {};
+                    spec_slot = spec.get();
+                    use.unit->module.synthesized_methods.push_back(std::move(spec));
+                }
+                if (use.synthesized->body && !use.synthesized->body->statements.empty() &&
+                    use.synthesized->body->statements[0]->expr) {
+                    Expr& call = *use.synthesized->body->statements[0]->expr;
+                    call.text = spec_slot->name;
+                    if (call.instance_call) {
+                        auto next_ic = std::make_shared<InstanceCall>(*call.instance_call);
+                        next_ic->generic = spec_slot;
+                        if (!type_mentions_parameter(use.target)) {
+                            call.link_name =
+                                instance_link_name(spec_slot->link_name, next_ic->args);
+                        }
+                        call.instance_call = std::move(next_ic);
+                    }
+                }
+            }
+        }
         // UA.2 & UA.4: eager E0806 / meta::Record check for concrete generic calls and
         // derived interface default bodies (errors reported at call / conformance site).
         std::unordered_map<const Function*, std::vector<Checker::ConstForReq>> reqs_by_fn;
@@ -36770,8 +37020,139 @@ class Phases {
                 }
             }
         };
+        auto expr_mentions_param = [](const auto& self_t, const Type& t,
+                                      std::string_view pname) -> bool {
+            if (t.form == Type::Parameter && t.name == pname) {
+                return true;
+            }
+            if ((t.element && self_t(self_t, *t.element, pname)) ||
+                (t.error && self_t(self_t, *t.error, pname))) {
+                return true;
+            }
+            if (t.args) {
+                for (const auto& a : *t.args) {
+                    if (self_t(self_t, a.type, pname)) {
+                        return true;
+                    }
+                }
+            }
+            if (t.params) {
+                for (const auto& p : *t.params) {
+                    if (self_t(self_t, p, pname)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        auto default_param_equates_self = [&](const Function& tmpl,
+                                              std::string_view pname) -> bool {
+            if (!tmpl.body) {
+                return false;
+            }
+            bool found = false;
+            std::function<void(const Expr&)> visit_ex = [&](const Expr& e) {
+                if (found) {
+                    return;
+                }
+                if (e.kind == Expr::Call && e.instance_call && e.instance_call->generic) {
+                    const Function& callee = *e.instance_call->generic;
+                    for (size_t i = 0; i < e.args.size() && i < callee.parameters.size(); ++i) {
+                        if (!e.args[i]) {
+                            continue;
+                        }
+                        if (expr_mentions_param(expr_mentions_param, e.args[i]->type, pname) &&
+                            !expr_mentions_param(expr_mentions_param, e.args[i]->type, "Self")) {
+                            const Type expected = substitute_generic(
+                                program, callee, callee.parameters[i].type,
+                                [&] {
+                                    std::vector<std::optional<Type>> b;
+                                    b.reserve(e.instance_call->args.size());
+                                    for (const auto& a : e.instance_call->args) {
+                                        b.push_back(a);
+                                    }
+                                    return b;
+                                }());
+                            if (expr_mentions_param(expr_mentions_param, expected, "Self")) {
+                                found = true;
+                                return;
+                            }
+                        }
+                    }
+                }
+                for (const auto& a : e.args) {
+                    if (a) {
+                        visit_ex(*a);
+                    }
+                }
+                for (const auto& arm : e.arms) {
+                    if (arm && arm->guard) {
+                        visit_ex(*arm->guard);
+                    }
+                    if (arm && arm->expr) {
+                        visit_ex(*arm->expr);
+                    }
+                }
+            };
+            std::function<void(const Stmt&)> visit_st = [&](const Stmt& st) {
+                if (found) {
+                    return;
+                }
+                for (const E* ep : {&st.expr, &st.condition, &st.place}) {
+                    if (*ep) {
+                        visit_ex(**ep);
+                    }
+                }
+                if (st.expr) {
+                    for (const auto& arm : st.expr->arms) {
+                        if (arm && arm->body) {
+                            visit_st(*arm->body);
+                        }
+                    }
+                }
+                for (const auto& sub : st.statements) {
+                    if (sub) {
+                        visit_st(*sub);
+                    }
+                }
+                for (const S* sp : {&st.body, &st.otherwise, &st.init, &st.increment}) {
+                    if (*sp) {
+                        visit_st(**sp);
+                    }
+                }
+            };
+            visit_st(*tmpl.body);
+            return found;
+        };
         if (!default_conformance_uses.empty()) {
             for (const auto& use : default_conformance_uses) {
+                if (use.interface && use.default_template) {
+                    bool failed_rhs_self = false;
+                    recover(*use.unit->source, [&] {
+                        for (size_t k = 0;
+                             k < use.interface->generics.size() && k < use.interface_args.size();
+                             ++k) {
+                            const auto& gp = use.interface->generics[k];
+                            if (gp.default_type && gp.default_type->name == "Self" &&
+                                use.interface_args[k] != use.target &&
+                                default_param_equates_self(*use.default_template, gp.name)) {
+                                failed_rhs_self = true;
+                                use.unit->source->fail(
+                                    "E0413",
+                                    display_type(use.target) + " impl " + use.interface->name +
+                                        "<" + display_type(use.interface_args[k]) +
+                                        "> cannot inherit default '" + use.method +
+                                        "' (requires " + gp.name + " == Self); define `fn " +
+                                        display_type(use.target) + '.' + use.method +
+                                        "` explicitly",
+                                    use.span);
+                            }
+                        }
+                    });
+                    if (failed_rhs_self) {
+                        continue;
+                    }
+                }
                 if (type_mentions_parameter(use.target)) {
                     // UA2: `Wrap<T> impl Decode` with a hidden field fails for every T.
                     std::vector<Type> open_args{use.target};
@@ -36804,27 +37185,42 @@ class Phases {
                         if (!visited.emplace(fn, args_key).second) {
                             continue;
                         }
-                        if (fn->default_needs_record && !cur_args.empty() &&
-                            !type_mentions_parameter(cur_args[0]) &&
-                            !is_meta_record(program, cur_args[0])) {
-                            use.unit->source->fail("E0102",
-                                                   "in conformance " + display_type(use.target) +
-                                                       " impl " + use.interface->name + ": type " +
-                                                       display_type(cur_args[0]) +
-                                                       " does not implement meta::Record (expected "
-                                                       "a `struct` or `c struct`)",
-                                                   use.span);
-                        }
-                        if (fn->default_needs_enum && !cur_args.empty() &&
-                            !type_mentions_parameter(cur_args[0]) &&
-                            !is_meta_enum(program, cur_args[0])) {
-                            use.unit->source->fail("E0102",
-                                                   "in conformance " + display_type(use.target) +
-                                                       " impl " + use.interface->name + ": type " +
-                                                       display_type(cur_args[0]) +
-                                                       " does not implement meta::Enum (expected "
-                                                       "an `enum`)",
-                                                   use.span);
+                        const bool both_kinds = fn->default_needs_record && fn->default_needs_enum;
+                        if (both_kinds) {
+                            if (!cur_args.empty() && !is_meta_record(program, cur_args[0]) &&
+                                !is_meta_enum(program, cur_args[0]) &&
+                                !type_mentions_parameter(cur_args[0])) {
+                                use.unit->source->fail(
+                                    "E0102",
+                                    "in conformance " + display_type(use.target) + " impl " +
+                                        use.interface->name + ": type " + display_type(cur_args[0]) +
+                                        " does not implement meta::Record or meta::Enum (expected "
+                                        "a `struct`, `c struct`, or `enum`)",
+                                    use.span);
+                            }
+                        } else {
+                            if (fn->default_needs_record && !cur_args.empty() &&
+                                !type_mentions_parameter(cur_args[0]) &&
+                                !is_meta_record(program, cur_args[0])) {
+                                use.unit->source->fail("E0102",
+                                                       "in conformance " + display_type(use.target) +
+                                                           " impl " + use.interface->name +
+                                                           ": type " + display_type(cur_args[0]) +
+                                                           " does not implement meta::Record "
+                                                           "(expected a `struct` or `c struct`)",
+                                                       use.span);
+                            }
+                            if (fn->default_needs_enum && !cur_args.empty() &&
+                                !type_mentions_parameter(cur_args[0]) &&
+                                !is_meta_enum(program, cur_args[0])) {
+                                use.unit->source->fail("E0102",
+                                                       "in conformance " + display_type(use.target) +
+                                                           " impl " + use.interface->name +
+                                                           ": type " + display_type(cur_args[0]) +
+                                                           " does not implement meta::Enum "
+                                                           "(expected an `enum`)",
+                                                       use.span);
+                            }
                         }
                         std::vector<std::optional<Type>> bound;
                         bound.reserve(cur_args.size());
@@ -36838,6 +37234,16 @@ class Phases {
                                     substitute_generic(program, *fn, req.target, bound);
                                 if (type_mentions_parameter(sub_target)) {
                                     continue;
+                                }
+                                if (both_kinds && fn == use.default_template &&
+                                    req.target.form == Type::Parameter &&
+                                    req.target.name == "Self") {
+                                    if (req.is_enum && is_meta_record(program, sub_target)) {
+                                        continue;
+                                    }
+                                    if (!req.is_enum && is_meta_enum(program, sub_target)) {
+                                        continue;
+                                    }
                                 }
                                 if (req.is_enum) {
                                     if (!is_meta_enum(program, sub_target)) {
@@ -36891,8 +37297,12 @@ class Phases {
                                 if (st == program.structures->end()) {
                                     continue;
                                 }
+                                const std::string& site_mod =
+                                    (fn->default_body_template && both_kinds && use.unit)
+                                        ? use.unit->module.name
+                                        : req.site_module;
                                 for (const auto& field : st->second->fields) {
-                                    if (!meta_field_visible(*st->second, field, req.site_module)) {
+                                    if (!meta_field_visible(*st->second, field, site_mod)) {
                                         continue;
                                     }
                                     if (const auto why =

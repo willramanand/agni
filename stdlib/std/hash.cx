@@ -14,13 +14,29 @@ module std::hash;
 import std::string::view as sv;
 import std::ops::Eq;
 import std::string::view::Text;
+import std::meta;
 
 
 /// A value that feeds its identity into a hasher: equal values (`ops::Eq`) must feed equal
-/// bytes. Structs implement it field by field (no derive).
+/// bytes. Structs and enums can opt into the derived `const for` implementation via `impl Hash`.
 @runtime::lang_item("Hash")
 pub interface Hash {
-    fn hash(self: &Self, state: &mut SipHash13);
+    fn hash(self: &Self, state: &mut SipHash13) {
+        const for <linear ref F: Hash> (f in meta::fields<Self>()) {
+            f.get(self).hash(state);
+        }
+        const for (v in meta::variants<Self>()) {
+            if (v.is(self)) {
+                v.tag().hash(state);
+                const for <linear ref F: Hash> (f in v.fields()) {
+                    if let val = f.get_in(self) {
+                        val.hash(state);
+                    }
+                }
+                return;
+            }
+        }
+    }
 }
 
 /// A streaming 64-bit hash: `write` any number of times, then `finish` (which does not reset

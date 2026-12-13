@@ -10,6 +10,7 @@
 module std::ops;
 
 import std::string::view as sv;
+import std::meta;
 
 /// `a + b`.
 @runtime::lang_item("Add")
@@ -98,7 +99,33 @@ pub interface BitNot {
 /// `a == b` and `a != b` (`!=` is `!a.eq(&b)`).
 @runtime::lang_item("Eq")
 pub interface Eq<Rhs = Self> {
-    fn eq(self: &Self, other: &Rhs): bool;
+    fn eq(self: &Self, other: &Rhs): bool {
+        const for <linear ref F: Eq> (f in meta::fields<Self>()) {
+            if (!f.get(self).eq(f.get(other))) {
+                return false;
+            }
+        }
+        const for (v in meta::variants<Self>()) {
+            let a = v.is(self);
+            let b = v.is(other);
+            if (a != b) {
+                return false;
+            }
+            if (a) {
+                const for <linear ref F: Eq> (f in v.fields()) {
+                    if let lhs = f.get_in(self) {
+                        if let rhs = f.get_in(other) {
+                            if (!lhs.eq(rhs)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+        return true;
+    }
 }
 
 sv::StringView impl Eq;
@@ -281,7 +308,38 @@ pub fn Ordering.then_with<F: Fn(): Ordering>(self: Ordering, f: F): Ordering {
 /// `Eq` (spec section 11 Operators). Floating-point types never implement `Order` (NaN).
 @runtime::lang_item("Order")
 pub interface Order {
-    fn compare(self: &Self, other: &Self): Ordering;
+    fn compare(self: &Self, other: &Self): Ordering {
+        const for <linear ref F: Order> (f in meta::fields<Self>()) {
+            let ord = f.get(self).compare(f.get(other));
+            if (!ord.is_eq()) {
+                return ord;
+            }
+        }
+        const for (v in meta::variants<Self>()) {
+            let a = v.is(self);
+            let b = v.is(other);
+            if (a && !b) {
+                return Ordering.less;
+            }
+            if (!a && b) {
+                return Ordering.greater;
+            }
+            if (a && b) {
+                const for <linear ref F: Order> (f in v.fields()) {
+                    if let lhs = f.get_in(self) {
+                        if let rhs = f.get_in(other) {
+                            let ord = lhs.compare(rhs);
+                            if (!ord.is_eq()) {
+                                return ord;
+                            }
+                        }
+                    }
+                }
+                return Ordering.equal;
+            }
+        }
+        return Ordering.equal;
+    }
 }
 
 sv::StringView impl Order;
