@@ -497,10 +497,38 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "    return self.slot;\n"
             "}\n"
             + PENDING_ONCE +
+            "enum BoxOpt {\n"
+            "    Empty,\n"
+            "    PairBox { first_num: i32, boxed_item: own OwnItem },\n"
+            "}\n"
+            "enum Mode {\n"
+            "    Fast,\n"
+            "    Tagged { first_val: i32, kept_val: i32 },\n"
+            "}\n"
+            "fn pick_box(opt: BoxOpt): i32 {\n"
+            "    match move opt {\n"
+            "        .Empty => { return 0; }\n"
+            "        .PairBox { first_num, boxed_item } => { return first_num + boxed_item.val; }\n"
+            "    }\n"
+            "}\n"
             "async fn stepper(n: i32): i32 {\n"
-            "    let saved = n + 1;\n"
+            "    let transient = n * 2;\n"
+            "    let saved = n + 1 + transient;\n"
             "    discard await PendingOnce { done: false };\n"
             "    return saved;\n"
+            "}\n"
+            "async fn stepper_match(m: Mode): i32 {\n"
+            "    match m {\n"
+            "        .Fast => {\n"
+            "            discard await PendingOnce { done: false };\n"
+            "            return 0;\n"
+            "        }\n"
+            "        .Tagged { first_val, kept_val } => {\n"
+            "            let before_await = first_val + 1;\n"
+            "            discard await PendingOnce { done: false };\n"
+            "            return before_await + kept_val;\n"
+            "        }\n"
+            "    }\n"
             "}\n"
             "fn alloc_item(v: i32): own OwnItem {\n"
             "    return new OwnItem { val: v };\n"
@@ -514,7 +542,9 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "    var px: i32 = 0;\n"
             "    let h = Holder { name: \"ok\", slot: &mut x, ptr: &raw mut px };\n"
             "    discard h.peek();\n"
+            "    discard pick_box(BoxOpt.PairBox { first_num: 2, boxed_item: alloc_item(5) });\n"
             "    discard stepper(3);\n"
+            "    discard stepper_match(Mode.Tagged { first_val: 1, kept_val: 2 });\n"
             "    return heap_obj.val + cv;\n"
             "}\n"
         )
@@ -551,8 +581,33 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             async_fn_hover = client.hover(main_path, text, "async fn stepper", inside=10)
             self.assertIn("Live across await", async_fn_hover, async_fn_hover)
             self.assertIn("saved", async_fn_hover, async_fn_hover)
+            self.assertNotIn("transient", async_fn_hover, async_fn_hover)
             saved_hover = client.hover(main_path, text, "let saved = n + 1", inside=4)
             self.assertIn("Across await: live in async frame", saved_hover, saved_hover)
+            transient_hover = client.hover(main_path, text, "let transient = n * 2", inside=4)
+            self.assertIn("Across await: not stored across await", transient_hover, transient_hover)
+            self.assertNotIn("live in async frame", transient_hover, transient_hover)
+
+            first_box_hover = client.hover(main_path, text, "first_num, boxed_item }", inside=0)
+            self.assertNotIn("Allocation: owns heap", first_box_hover, first_box_hover)
+            boxed_hover = client.hover(main_path, text, "boxed_item.val", inside=0)
+            self.assertIn("Allocation: owns heap `own main::OwnItem`", boxed_hover, boxed_hover)
+
+            match_fn_hover = client.hover(main_path, text, "async fn stepper_match", inside=10)
+            self.assertIn("Live across await", match_fn_hover, match_fn_hover)
+            self.assertIn("kept_val", match_fn_hover, match_fn_hover)
+            self.assertIn("before_await", match_fn_hover, match_fn_hover)
+            self.assertNotIn("first_val", match_fn_hover, match_fn_hover)
+
+            first_val_hover = client.hover(main_path, text, "first_val, kept_val }", inside=0)
+            self.assertIn("Across await: not stored across await", first_val_hover, first_val_hover)
+            self.assertNotIn("live in async frame", first_val_hover, first_val_hover)
+
+            kept_val_hover = client.hover(main_path, text, "kept_val;", inside=0)
+            self.assertIn("Across await: live in async frame", kept_val_hover, kept_val_hover)
+
+            arm_local_hover = client.hover(main_path, text, "let before_await", inside=4)
+            self.assertIn("Across await: live in async frame", arm_local_hover, arm_local_hover)
 
             new_hover = client.hover(main_path, text, "new OwnItem", inside=1)
             self.assertIn("allocates own", new_hover, new_hover)

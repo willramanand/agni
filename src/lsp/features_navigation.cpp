@@ -398,6 +398,7 @@ struct LocalBindingInfo {
     const Type* type = nullptr;
     int symbol = -1;
     const Expr* initializer = nullptr;
+    std::string name;
 };
 std::optional<LocalBindingInfo> find_local_binding(const Module& module, const std::string& text,
                                                    Span decl) {
@@ -419,70 +420,92 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module, const s
     const auto same_span = [](Span a, Span b) { return a.start == b.start && a.end == b.end; };
     for (const auto& p : enclosing->parameters) {
         if (p.name == name && same_span(identifier_span(text, p.span, p.name), decl)) {
-            return LocalBindingInfo{enclosing, &p.type, p.symbol, nullptr};
+            return LocalBindingInfo{enclosing, &p.type, p.symbol, nullptr, p.name};
         }
     }
-    std::optional<LocalBindingInfo> found;
-    auto visit_expr = [&](auto& self_expr, const Expr& e) -> void {
-        if (found) {
-            return;
-        }
-        for (const auto& a : e.args) {
-            if (a) {
-                self_expr(self_expr, *a);
+    struct Finder {
+        const Function* enclosing;
+        const std::string& text;
+        const std::string& name;
+        Span decl;
+        std::optional<LocalBindingInfo> found;
+        void visit_expr(const Expr& e) {
+            if (found) {
+                return;
             }
-        }
-        for (const auto& arm : e.arms) {
-            if (!arm) {
-                continue;
+            for (const auto& a : e.args) {
+                if (a) {
+                    visit_expr(*a);
+                }
             }
-            if (arm->span.start <= decl.start && decl.end <= arm->span.end) {
-                for (size_t i = 0; i < arm->symbols.size() && i < arm->types.size(); ++i) {
-                    // Check matching name inside arm pattern bindings.
-                    if (arm->symbols[i] >= 0) {
-                        found = LocalBindingInfo{enclosing, &arm->types[i], arm->symbols[i], nullptr};
+            for (const auto& arm : e.arms) {
+                if (!arm || found) {
+                    continue;
+                }
+                if (arm->span.start <= decl.start && decl.end <= arm->span.end) {
+                    if (arm->guard) {
+                        visit_expr(*arm->guard);
+                    }
+                    if (arm->expr) {
+                        visit_expr(*arm->expr);
+                    }
+                    if (arm->body) {
+                        visit_stmt(*arm->body);
+                    }
+                    if (found) {
+                        return;
+                    }
+                    const size_t n = std::min({arm->bindings.size(), arm->symbols.size(),
+                                               arm->types.size()});
+                    for (size_t i = 0; i < n; ++i) {
+                        if (arm->symbols[i] >= 0 && arm->bindings[i] == name &&
+                            identifier_span(text, arm->span, arm->bindings[i]).start == decl.start &&
+                            identifier_span(text, arm->span, arm->bindings[i]).end == decl.end) {
+                            found = LocalBindingInfo{enclosing, &arm->types[i], arm->symbols[i],
+                                                     nullptr, arm->bindings[i]};
+                            return;
+                        }
                     }
                 }
             }
         }
-    };
-    auto visit_stmt = [&](auto& self_stmt, const Stmt& st) -> void {
-        if (found) {
-            return;
-        }
-        if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet || st.kind == Stmt::For) &&
-            st.symbol >= 0 && st.name == name && st.span.start <= decl.start &&
-            decl.end <= st.span.end) {
-            if (same_span(identifier_span(text, st.span, st.name), decl)) {
-                found = LocalBindingInfo{enclosing, &st.type, st.symbol,
-                                         st.kind == Stmt::Binding ? st.expr.get() : nullptr};
+        void visit_stmt(const Stmt& st) {
+            if (found) {
                 return;
             }
-        }
-        if (st.expr) {
-            visit_expr(visit_expr, *st.expr);
-        }
-        if (st.condition) {
-            visit_expr(visit_expr, *st.condition);
-        }
-        if (st.place) {
-            visit_expr(visit_expr, *st.place);
-        }
-        for (const auto& s_inner : st.statements) {
-            if (s_inner) {
-                self_stmt(self_stmt, *s_inner);
+            if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet || st.kind == Stmt::For) &&
+                st.symbol >= 0 && st.name == name && st.span.start <= decl.start &&
+                decl.end <= st.span.end) {
+                const Span id = identifier_span(text, st.span, st.name);
+                if (id.start == decl.start && id.end == decl.end) {
+                    found = LocalBindingInfo{enclosing, &st.type, st.symbol,
+                                             st.kind == Stmt::Binding ? st.expr.get() : nullptr,
+                                             st.name};
+                    return;
+                }
             }
-        }
-        for (const auto* branch : {st.body.get(), st.otherwise.get(), st.init.get(), st.increment.get()}) {
-            if (branch) {
-                self_stmt(self_stmt, *branch);
+            for (const Expr* e : {st.expr.get(), st.condition.get(), st.place.get()}) {
+                if (e) {
+                    visit_expr(*e);
+                }
+            }
+            for (const auto& s_inner : st.statements) {
+                if (s_inner) {
+                    visit_stmt(*s_inner);
+                }
+            }
+            for (const auto* branch : {st.body.get(), st.otherwise.get(), st.init.get(), st.increment.get()}) {
+                if (branch) {
+                    visit_stmt(*branch);
+                }
             }
         }
     };
+    Finder finder{enclosing, text, name, decl, std::nullopt};
     if (enclosing->body) {
-        visit_stmt(visit_stmt, *enclosing->body);
+        finder.visit_stmt(*enclosing->body);
     }
-    return found;
+    return finder.found;
 }
 const Function* closure_from_expr(const Program& program, const Module& module, const Expr* e,
                                   int depth = 0) {
@@ -710,60 +733,80 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
     for (const auto& p : fn.parameters) {
         bindings.push_back({p.name, p.symbol, &p.type, p.span.start, p.span.end});
     }
-    auto record_use = [&](const std::string& name, int sym, size_t end_pos) {
-        for (auto it = bindings.rbegin(); it != bindings.rend(); ++it) {
-            if ((sym >= 0 && it->symbol == sym) || (sym < 0 && it->name == name)) {
-                it->last_use = std::max(it->last_use, end_pos);
-                return;
+    struct AsyncCollector {
+        std::vector<BindingSpan>& bindings;
+        std::vector<size_t>& await_positions;
+        void record_use(const std::string& name, int sym, size_t end_pos) {
+            for (auto it = bindings.rbegin(); it != bindings.rend(); ++it) {
+                if ((sym >= 0 && it->symbol == sym) || (sym < 0 && it->name == name)) {
+                    it->last_use = std::max(it->last_use, end_pos);
+                    return;
+                }
+            }
+        }
+        void visit_expr(const Expr& e) {
+            if (e.kind == Expr::Await) {
+                await_positions.push_back(e.span.start);
+            }
+            if (e.kind == Expr::Name && !e.text.empty()) {
+                record_use(e.text, e.symbol, e.span.end);
+            }
+            for (const auto& a : e.args) {
+                if (a) {
+                    visit_expr(*a);
+                }
+            }
+            for (const auto& arm : e.arms) {
+                if (!arm) {
+                    continue;
+                }
+                const size_t n = std::min({arm->bindings.size(), arm->symbols.size(),
+                                           arm->types.size()});
+                for (size_t i = 0; i < n; ++i) {
+                    if (arm->symbols[i] >= 0 && !arm->bindings[i].empty() &&
+                        arm->bindings[i] != "_" && !arm->bindings[i].starts_with('$')) {
+                        bindings.push_back({arm->bindings[i], arm->symbols[i], &arm->types[i],
+                                            arm->span.start, arm->span.start});
+                    }
+                }
+                if (arm->guard) {
+                    visit_expr(*arm->guard);
+                }
+                if (arm->body) {
+                    visit_stmt(*arm->body);
+                }
+                if (arm->expr) {
+                    visit_expr(*arm->expr);
+                }
+            }
+        }
+        void visit_stmt(const Stmt& st) {
+            if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet || st.kind == Stmt::For) &&
+                !st.name.empty() && !st.name.starts_with('$')) {
+                const size_t init_use =
+                    st.kind == Stmt::Binding ? st.span.end : st.span.start;
+                bindings.push_back({st.name, st.symbol, &st.type, st.span.start, init_use});
+            }
+            for (const Expr* e : {st.expr.get(), st.condition.get(), st.place.get()}) {
+                if (e) {
+                    visit_expr(*e);
+                }
+            }
+            for (const auto& inner : st.statements) {
+                if (inner) {
+                    visit_stmt(*inner);
+                }
+            }
+            for (const Stmt* branch :
+                 {st.body.get(), st.otherwise.get(), st.init.get(), st.increment.get()}) {
+                if (branch) {
+                    visit_stmt(*branch);
+                }
             }
         }
     };
-    auto visit_expr = [&](auto& self_expr, const Expr& e) -> void {
-        if (e.kind == Expr::Await) {
-            await_positions.push_back(e.span.start);
-        }
-        if (e.kind == Expr::Name && !e.text.empty()) {
-            record_use(e.text, e.symbol, e.span.end);
-        }
-        for (const auto& a : e.args) {
-            if (a) {
-                self_expr(self_expr, *a);
-            }
-        }
-        for (const auto& arm : e.arms) {
-            if (!arm) {
-                continue;
-            }
-            if (arm->guard) {
-                self_expr(self_expr, *arm->guard);
-            }
-            if (arm->expr) {
-                self_expr(self_expr, *arm->expr);
-            }
-        }
-    };
-    auto visit_stmt = [&](auto& self_stmt, const Stmt& st) -> void {
-        if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet || st.kind == Stmt::For) &&
-            !st.name.empty() && !st.name.starts_with('$')) {
-            bindings.push_back({st.name, st.symbol, &st.type, st.span.start, st.span.end});
-        }
-        for (const Expr* e : {st.expr.get(), st.condition.get(), st.place.get()}) {
-            if (e) {
-                visit_expr(visit_expr, *e);
-            }
-        }
-        for (const auto& inner : st.statements) {
-            if (inner) {
-                self_stmt(self_stmt, *inner);
-            }
-        }
-        for (const Stmt* branch : {st.body.get(), st.otherwise.get(), st.init.get(), st.increment.get()}) {
-            if (branch) {
-                self_stmt(self_stmt, *branch);
-            }
-        }
-    };
-    visit_stmt(visit_stmt, *fn.body);
+    AsyncCollector collector{bindings, await_positions};
+    collector.visit_stmt(*fn.body);
     summary.await_points = await_positions.size();
     for (const auto& b : bindings) {
         const bool crosses = std::ranges::any_of(await_positions, [&](size_t aw) {
@@ -991,7 +1034,7 @@ std::string ownership_hover_notes(const Analysis& analysis, const SymbolReferenc
                     live = std::ranges::any_of(summary.live_bindings, [&](const auto& entry) {
                         const auto& [bname, bsym, _bt] = entry;
                         return (info->symbol >= 0 && bsym == info->symbol) ||
-                               (!bname.empty() && info->symbol < 0);
+                               (info->symbol < 0 && !info->name.empty() && bname == info->name);
                     });
                 }
                 if (states > 0) {
