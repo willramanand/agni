@@ -664,7 +664,7 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
     // 11: entry CGU test/bench table & startup hooks (V-003), 10: user annotations (UA.1), 9:
     // owned instances (P2 b7), 8: O2 CGU strategy (P2 a3, on top of b5; a4: copies keyed by
     // copy_key), 7: early cutoff (P2 b5), 5: PF1.a layouts.
-    base.update("crux-cgu-21\n");
+    base.update("crux-cgu-22\n");
     field(base, context.build_id);
     field(base, context.llvm_identity);
     field(base, context.target_json);
@@ -898,15 +898,155 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
     return keys;
 }
 
+namespace {
+void collect_body_calls_stmt(const Stmt& st, std::vector<std::string_view>& out);
+
+void collect_body_calls_expr(const Expr& e, std::vector<std::string_view>& out) {
+    if (e.kind == Expr::Call && !e.link_name.empty()) {
+        out.push_back(e.link_name.str());
+    }
+    for (const auto& arg : e.args) {
+        if (arg) {
+            collect_body_calls_expr(*arg, out);
+        }
+    }
+    for (const auto& arm : e.arms) {
+        if (!arm) {
+            continue;
+        }
+        if (arm->guard) {
+            collect_body_calls_expr(*arm->guard, out);
+        }
+        if (arm->expr) {
+            collect_body_calls_expr(*arm->expr, out);
+        }
+        if (arm->body) {
+            collect_body_calls_stmt(*arm->body, out);
+        }
+    }
+}
+
+void collect_body_calls_stmt(const Stmt& st, std::vector<std::string_view>& out) {
+    if (st.init) {
+        collect_body_calls_stmt(*st.init, out);
+    }
+    if (st.condition) {
+        collect_body_calls_expr(*st.condition, out);
+    }
+    if (st.place) {
+        collect_body_calls_expr(*st.place, out);
+    }
+    if (st.expr) {
+        collect_body_calls_expr(*st.expr, out);
+    }
+    if (st.increment) {
+        collect_body_calls_stmt(*st.increment, out);
+    }
+    for (const auto& child : st.statements) {
+        if (child) {
+            collect_body_calls_stmt(*child, out);
+        }
+    }
+    if (st.body) {
+        collect_body_calls_stmt(*st.body, out);
+    }
+    if (st.otherwise) {
+        collect_body_calls_stmt(*st.otherwise, out);
+    }
+}
+
+// G0.3 A5: per-callee closure digest so editing an unrelated uncopied function in the provider
+// unit keeps caller CGUs cached while preserving byte-identical codegen and panic/debug lines.
+std::string copied_function_digest(const Program& program, const Partition& cgus, size_t unit_idx,
+                                   const Function& root, UnitInputs& inputs,
+                                   std::unordered_map<size_t, std::string>& provider_ctx_memo) {
+    auto& ctx = provider_ctx_memo[unit_idx];
+    if (ctx.empty()) {
+        ctx = unit_provider_context_digest(program, unit_idx);
+    }
+    const auto& unit = *program.units.at(unit_idx);
+    const auto& text = unit.source->text;
+    Hasher hasher;
+    hasher.update("crux-cgu-copied-fn-1\n");
+    field(hasher, ctx);
+
+    std::vector<const Function*> worklist{&root};
+    std::unordered_set<const Function*> visited{&root};
+    const size_t buckets = unit_idx < cgus.unit_buckets.size() ? cgus.unit_buckets[unit_idx] : 1;
+    for (size_t wi = 0; wi < worklist.size(); ++wi) {
+        const Function& cur = *worklist[wi];
+        field(hasher, cur.link_name);
+        const bool has_span = cur.span.start < cur.span.end && cur.span.end <= text.size();
+        const bool has_body = cur.body && cur.body->span.start < cur.body->span.end &&
+                              cur.body->span.end <= text.size();
+        if (!has_span || !has_body) {
+            field(hasher, "full-unit");
+            field(hasher, inputs(unit_idx));
+        } else {
+            const auto [fn_line, fn_col] = unit.source->position(cur.span.start);
+            const auto [body_line, body_col] = unit.source->position(cur.body->span.start);
+            field(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
+            field(hasher, std::to_string(body_line) + ':' + std::to_string(body_col));
+            const size_t slice_start = std::min(cur.span.start, cur.body->span.start);
+            const size_t slice_end = std::max(cur.span.end, cur.body->span.end);
+            const std::string_view slice(text.data() + slice_start, slice_end - slice_start);
+            if (auto* counter = inputs.bytes_hashed()) {
+                *counter += slice.size();
+            }
+            field(hasher, slice);
+            field(hasher, cur.inline_hint);
+            std::string rep;
+            rep.reserve(cur.replaces_parameters.size());
+            for (const bool bit : cur.replaces_parameters) {
+                rep.push_back(bit ? '1' : '0');
+            }
+            field(hasher, rep);
+            for (const auto& tf : cur.target_features) {
+                field(hasher, tf);
+            }
+        }
+        if (cur.body) {
+            std::vector<std::string_view> called;
+            collect_body_calls_stmt(*cur.body, called);
+            for (const auto callee_name : called) {
+                const auto it = cgus.functions.find(callee_name);
+                if (it == cgus.functions.end() || !it->second) {
+                    continue;
+                }
+                const Function* next = it->second;
+                const auto nu = cgus.function_units.find(next);
+                if (nu != cgus.function_units.end() && nu->second == unit_idx &&
+                    !cgu_visible(cgus, *next, buckets) && visited.insert(next).second) {
+                    worklist.push_back(next);
+                }
+            }
+        }
+        if (cur.default_template) {
+            const auto nu = cgus.function_units.find(cur.default_template);
+            if (nu != cgus.function_units.end() && nu->second == unit_idx &&
+                visited.insert(cur.default_template).second) {
+                worklist.push_back(cur.default_template);
+            }
+        }
+    }
+    const auto digest = hasher.digest();
+    return {reinterpret_cast<const char*>(digest.data()), digest.size()};
+}
+} // namespace
+
 Digest copy_key(const Digest& secret, const Digest& base, const Program& program,
                 const Partition& cgus, const std::vector<std::string>& callees,
                 UnitInputs& inputs) {
     Hasher hasher(secret);
-    hasher.update("crux-cgu-copy-2\n");
+    hasher.update("crux-cgu-copy-3\n");
     field(hasher, base);
     field(hasher, std::to_string(callees.size()));
-    for (const auto& name : callees) {
-        field(hasher, name);
+    std::unordered_map<size_t, std::string> provider_ctx_memo;
+    for (const auto& entry_name : callees) {
+        field(hasher, entry_name);
+        const bool loop_hot = !entry_name.empty() && entry_name.front() == '*';
+        const std::string_view name =
+            loop_hot ? std::string_view(entry_name).substr(1) : std::string_view(entry_name);
         const auto found = cgus.functions.find(name);
         const auto unit = found == cgus.functions.end() ? cgus.function_units.end()
                                                         : cgus.function_units.find(found->second);
@@ -915,7 +1055,7 @@ Digest copy_key(const Digest& secret, const Digest& base, const Program& program
             continue;
         }
         const Function& f = *found->second;
-        const auto from = copied_from(cgus, f);
+        const auto from = copied_from(cgus, f, loop_hot, 0);
         if (!from) {
             // A call to the external symbol: only its signature (and the callee's flags the
             // call reads) is lowered here, all on the unit's interface surface.
@@ -923,9 +1063,10 @@ Digest copy_key(const Digest& secret, const Digest& base, const Program& program
             field(hasher, interface_surface_hash(program, unit->second));
             continue;
         }
-        // A copy lowers the body with its unit's context (private items, imports' surfaces).
+        // G0.3 A5: hash the copied callee's per-fn body closure + provider unit context instead
+        // of the entire provider unit's source bytes.
         field(hasher, "copy");
-        field(hasher, inputs(*from));
+        field(hasher, copied_function_digest(program, cgus, *from, f, inputs, provider_ctx_memo));
         if (f.instance) {
             // PF1.a: the clone's code depends on its type arguments' layouts.
             const auto index = cgus.instance_indices.find(&f);

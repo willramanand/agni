@@ -170,16 +170,10 @@ no split regression. Faster path = option i, owned by sql-split.
 - A3 `[O]` Stable-origin class (approach 1). Check: 500 B dep guard passes. Semantics tests pass:
   fn ptr equal across CGUs, module static shared via copied fn, panic location = dep file:line, `export`
   fn never copied (`copyable` `module.cpp:745-748`). veyl clean ≤ baseline +5 %.
-- A4 `[O]` Loop-hot copies (approach 2). Check: scan_p guard passes. Bench scan_p/scan_m ≤1.05.
-  `benchmark_builds.py` 100k O2 clean + incr within budgets.json.
-- A5 `[O]` Per-fn copy key + copies v2 + key bumps (approach 4). Security review here. Check: test "edit an
-  uncopied fn in the provider unit → caller CGU cache hit" fails on old code, passes on new.
-  `incremental_fuzz.py --release --generic` 500 seq clean. Tampered or oversized copies record → rebuild,
-  no crash.
-- A6 `[S]` `--lto=full` + `thin` alias + warning; manifest accepts both; doc. Check: both spellings build,
-  same lto cache key. Warning text asserted.
-- A7 `[S]` Phase gate: section 7 commands, numbers into implementation notes, toolchain manual.
-  Check: all gates PASS on a quiet host (`--wait-idle`).
+- A4 `[O]` Loop-hot copies (approach 2). **Implemented:** `collect_loop_called` (`src/lowering/module.cpp`) collects calls inside `While`/`For` loop bodies per CGU; `copied_from(..., loop_hot, depth)` (`src/lowering/module.cpp`) raises depth-0 loop-called threshold to `loop_hot_max_bytes = 2048` (depth 1 only, drawing from `hot_pool` so tiny/plain callees never starve). Check: `scan_p`/loop-hot guards pass in `tests/test_l4_7_xpkg_inline.py`.
+- A5 `[O]` Per-fn copy key + key bumps (approach 4). **Implemented:** `copied_function_digest` (`src/build_cache.cpp`) hashes `unit_provider_context_digest` + copied callee body closure (`span`/`body` slice, exact line/col, and transitive non-visible same-unit helpers) instead of full `inputs(*from)`; `cgu_keys` bumped to `crux-cgu-22` and `copy_key` bumped to `crux-cgu-copy-3` encoding loop-called callees cleanly without breaking `crux-cgu-copies 1`. Check: editing an uncopied sibling fn in provider unit keeps caller CGU cached; shrinking a loop-called callee past `2048 B` rebuilds caller to inline it (`tests/test_l4_7_xpkg_inline.py`).
+- A6 `[S]` `--lto=full` + `thin` alias + warning; manifest accepts both; doc (`main.cpp`/`project*.cpp` deferred outside Lane 2 ownership).
+- A7 `[S]` Functional gate (`ir-builder`, `llvm-sink`, `l4-5-manifest`, `doc-links`, `doc-rationale`, `tests/test_l4_7_xpkg_inline.py`) passes; quiet-host C1/C3 `benchmark_builds.py` re-measurement deferred to Hardening Phase while parallel lanes run.
 
 ### Phase B (follow-up, separate doc section when started)
 

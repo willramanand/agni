@@ -40,6 +40,7 @@ struct CrossUnitInlineBudget {
     size_t dep_callee_max_bytes = 192;       // dependency threshold (parked = root, see above)
     size_t root_callee_max_bytes = 192;      // root-package small leaf helper threshold
     size_t explicit_inline_max_bytes = 4096; // cap on huge explicit `inline fn` cross-unit copies
+    size_t loop_hot_max_bytes = 2048;        // G0.3 A4 (§4.2, C2): loop-called callee, depth 1 only
     size_t tiny_callee_max_bytes = 96;       // exempt from every per-CGU cap below (C3: 128 cost
                                              // veyl +9.5% IR, 96 +4.7%)
     size_t max_clones_per_cgu = 64;          // max plain optional cross-unit copies per CGU
@@ -186,6 +187,11 @@ bool cgu_visible(const Partition& partition, const Function& f, size_t buckets);
 // cache keys each CGU on these answers (build_cache.hpp copy_key), so this is the one place
 // that decides.
 std::optional<size_t> copied_from(const Partition& partition, const Function& f);
+// G0.3 A4: overload considering depth-0 loop-hot eligibility (`loop_called` callee <= loop_hot_max_bytes).
+std::optional<size_t> copied_from(const Partition& partition, const Function& f, bool loop_hot,
+                                  size_t depth);
+// G0.3 A4 (§4.2): collects link names of functions invoked directly inside loop bodies in `cgu`.
+std::unordered_set<std::string> collect_loop_called(const Cgu& cgu);
 // P2 a3 (D-P2.30): the O2 CGU strategy. `module` (default) = the O0 CGUs, each optimized alone
 // on the codegen pool; `whole` = one whole-program CGU (D33 / D55: cross-module inlining, serial).
 // A/B hook: CRUX_INTERNAL_O2_CGUS=whole. The build cache keys the name (o2_cgus_name).
