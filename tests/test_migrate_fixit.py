@@ -896,11 +896,13 @@ class MigrateFixitTests(unittest.TestCase):
             "/// SAFETY(layout): immutable plain value.\n"
             "RedundantShare impl unsafe Share;\n"
             "fn id(p: &i32): &i32 from p { return p; }\n"
+            "fn pair_adaptor<ref F: FnMut(i32): i32, T>(f: F, v: T): (F, T) { return (move f, move v); }\n"
             "fn main(): i32 {\n"
             "    let pt = Point { x: 1, y: 2 };\n"
             "    let r = id(&pt.x);\n"
             "    let rs = RedundantShare { v: *r };\n"
-            "    return rs.v - 1;\n"
+            "    let p = pair_adaptor(fn(x: i32): i32 => x + 1, 0);\n"
+            "    return rs.v - 1 + p.1;\n"
             "}\n",
             encoding="utf-8",
         )
@@ -927,6 +929,7 @@ class MigrateFixitTests(unittest.TestCase):
         self.assertIn("W0933", by_code, diags)
         self.assertEqual(by_code["W0933"].get("rule"), "borrow.redundant-from", by_code["W0933"])
         self.assertEqual(by_code["W0933"].get("migration_id"), "L-OWN.7", by_code["W0933"])
+        self.assertNotIn("W0935", by_code, diags)
 
         # Post-L-OWN.7 migration IDs are accepted without PKG0001.
         for mid in ("L7.10", "L7.2", "L10.4", "L10.9", "LC5", "L5.5"):

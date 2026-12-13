@@ -264,6 +264,50 @@ fn main(): i32 { return 0; }
         self.assertTrue(fixes, ref_fix_diags[0])
         self.assertEqual(fixes[0]["edits"][0]["replacement"], "ref ", fixes[0])
 
+        # Opaque ref struct views (`ErasedOp<T>`, pointer-only `ref struct View<ref T>`) must
+        # stay borrowed even when instantiated with owned types (never stripped to owned).
+        self.check_reject(
+            "opaque_erased_op_stays_borrowed",
+            """module main;
+import std::task::erased::ErasedOp;
+
+struct BadErasedHolder {
+    op: ErasedOp<i32>;
+}
+
+fn main(): i32 { return 0; }
+""",
+            "E0207",
+        )
+        self.check_reject(
+            "opaque_ptr_ref_struct_view_stays_borrowed",
+            """module main;
+ref struct OpaquePtrView<ref T> {
+    ptr: T*;
+}
+
+struct BadPtrHolder {
+    v: OpaquePtrView<u32>;
+}
+
+fn main(): i32 { return 0; }
+""",
+            "E0207",
+        )
+        # `c struct` cannot carry `ref`: must not offer invalid `Add 'ref'` fix-it.
+        c_diags = self.check_reject(
+            "c_struct_borrowed_field_no_ref_fixit",
+            """module main;
+c struct BadCStruct {
+    r: &u32;
+}
+
+fn main(): i32 { return 0; }
+""",
+            "E0204",
+        )
+        self.assertEqual(c_diags[0].get("fixes", []), [], c_diags[0])
+
     def test_lown5_unified_bufreader_and_instance_borrowedness_part2(self):
         self.run_ok(
             "lown5_unified",

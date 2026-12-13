@@ -2221,6 +2221,13 @@ bool type_mentions_param(const Type& t, std::string_view param_name,
         if (program->structures) {
             if (const auto it = program->structures->find(t.name);
                 it != program->structures->end()) {
+                if (it->second->tuple) {
+                    for (const auto& f : it->second->fields) {
+                        if (type_mentions_param(f.type, param_name, program)) {
+                            return true;
+                        }
+                    }
+                }
                 for (const auto& arg : it->second->instance_args) {
                     if (type_mentions_param(arg, param_name, program)) {
                         return true;

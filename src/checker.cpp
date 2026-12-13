@@ -5949,6 +5949,61 @@ static void compute_instance_borrows(Enumeration& instance) {
     }
 }
 
+static bool type_stores_ref_param(const std::vector<GenericParam>& generics, const Type& t) {
+    if (t.pointer() || t.fn_pointer()) {
+        return false;
+    }
+    if ((t.form == Type::Parameter || t.form == Type::Named) &&
+        std::ranges::any_of(
+            generics, [&](const GenericParam& gp) { return gp.ref && gp.name == t.name.str(); })) {
+        return true;
+    }
+    if (t.element && type_stores_ref_param(generics, *t.element)) {
+        return true;
+    }
+    if (t.error && type_stores_ref_param(generics, *t.error)) {
+        return true;
+    }
+    if (t.params) {
+        for (const auto& p : *t.params) {
+            if (type_stores_ref_param(generics, p)) {
+                return true;
+            }
+        }
+    }
+    if (t.args) {
+        for (const auto& a : *t.args) {
+            if (type_stores_ref_param(generics, a.type)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool template_stores_ref_param(const Structure& s) {
+    if (!s.written_fields.empty()) {
+        return std::ranges::any_of(s.written_fields, [&](const Type& wt) {
+            return type_stores_ref_param(s.generics, wt);
+        });
+    }
+    return std::ranges::any_of(
+        s.fields, [&](const Field& f) { return type_stores_ref_param(s.generics, f.type); });
+}
+
+static bool template_stores_ref_param(const Enumeration& e) {
+    if (!e.written_fields.empty()) {
+        return std::ranges::any_of(e.written_fields, [&](const std::vector<Type>& variant) {
+            return std::ranges::any_of(
+                variant, [&](const Type& wt) { return type_stores_ref_param(e.generics, wt); });
+        });
+    }
+    return std::ranges::any_of(e.variants, [&](const Variant& v) {
+        return std::ranges::any_of(
+            v.fields, [&](const Field& f) { return type_stores_ref_param(e.generics, f.type); });
+    });
+}
+
 static bool field_literally_borrows_rec(const Program& program, const Type& type,
                                         std::unordered_set<std::string_view>& seen) {
     if (type.pointer() || type.fn_pointer() || type.form == Type::Parameter) {
@@ -5973,6 +6028,10 @@ static bool field_literally_borrows_rec(const Program& program, const Type& type
             if (!s->tuple && !s->instance_of) {
                 return s->ref_struct;
             }
+            if (s->instance_of && s->instance_of->ref_struct &&
+                !template_stores_ref_param(*s->instance_of)) {
+                return true;
+            }
             return std::ranges::any_of(s->fields, [&](const Field& f) {
                 return field_literally_borrows_rec(program, f.type, seen);
             });
@@ -5984,6 +6043,9 @@ static bool field_literally_borrows_rec(const Program& program, const Type& type
             const Enumeration* e = e_it->second;
             if (!e->instance_of) {
                 return e->ref_enum;
+            }
+            if (e->instance_of->ref_enum && !template_stores_ref_param(*e->instance_of)) {
+                return true;
             }
             return std::ranges::any_of(e->variants, [&](const Variant& v) {
                 return std::ranges::any_of(v.fields, [&](const Field& f) {
@@ -6648,7 +6710,9 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
         instance.type.traits->interior_root =
             program.is_lang_item(LangItem::InteriorMut, structure);
         instance.type.traits->destructor = structure->destructor != nullptr;
-        const bool keep_template_ref = structure->closure || structure->async_fn;
+        const bool keep_template_ref =
+            structure->closure || structure->async_fn || parametric ||
+            (structure->ref_struct && !template_stores_ref_param(*structure));
         instance.type.traits->borrows = keep_template_ref && structure->ref_struct;
         instance.ref_struct = keep_template_ref && structure->ref_struct;
         instance.closure = structure->closure;
@@ -6739,8 +6803,10 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
     instance.type.traits->enumeration = true;
     instance.type.traits->parametric = parametric;
     instance.type.traits->destructor = enumeration->destructor != nullptr;
-    instance.type.traits->borrows = false;
-    instance.ref_enum = false;
+    const bool keep_template_ref =
+        enumeration->ref_enum && (parametric || !template_stores_ref_param(*enumeration));
+    instance.type.traits->borrows = keep_template_ref;
+    instance.ref_enum = keep_template_ref;
     instance.linear = enumeration->linear;
     instance.instance_of = enumeration;
     instance.instance_args = std::move(args);
@@ -33865,26 +33931,31 @@ class Phases {
                                 facts.origin.push_back(
                                     {"declaration", unit->source->locate(structure.span),
                                      "the containing structure is declared here"});
-                                const std::string& text = unit->source->text;
-                                const size_t limit = std::min(field.span.start, structure.span.end);
-                                auto is_ident = [](unsigned char ch) {
-                                    return std::isalnum(ch) || ch == '_';
-                                };
-                                for (size_t pos = structure.span.start; pos + 6 <= limit; ++pos) {
-                                    if (text.compare(pos, 6, "struct") == 0 &&
-                                        (pos == 0 ||
-                                         !is_ident(static_cast<unsigned char>(text[pos - 1]))) &&
-                                        (pos + 6 == text.size() ||
-                                         !is_ident(static_cast<unsigned char>(text[pos + 6])))) {
-                                        const auto hash =
-                                            program.check_index
-                                                ? program.check_index->edit_hash(*unit->source)
-                                                : sha256_hex(text);
-                                        auto& fix = facts.reviews.emplace_back(
-                                            "Add 'ref' to struct declaration", unit->source->path,
-                                            hash);
-                                        fix.edits.push_back({{pos, pos}, "ref "});
-                                        break;
+                                if (!structure.c_layout) {
+                                    const std::string& text = unit->source->text;
+                                    const size_t limit =
+                                        std::min(field.span.start, structure.span.end);
+                                    auto is_ident = [](unsigned char ch) {
+                                        return std::isalnum(ch) || ch == '_';
+                                    };
+                                    for (size_t pos = structure.span.start; pos + 6 <= limit;
+                                         ++pos) {
+                                        if (text.compare(pos, 6, "struct") == 0 &&
+                                            (pos == 0 || !is_ident(static_cast<unsigned char>(
+                                                             text[pos - 1]))) &&
+                                            (pos + 6 == text.size() ||
+                                             !is_ident(
+                                                 static_cast<unsigned char>(text[pos + 6])))) {
+                                            const auto hash =
+                                                program.check_index
+                                                    ? program.check_index->edit_hash(*unit->source)
+                                                    : sha256_hex(text);
+                                            auto& fix = facts.reviews.emplace_back(
+                                                "Add 'ref' to struct declaration",
+                                                unit->source->path, hash);
+                                            fix.edits.push_back({{pos, pos}, "ref "});
+                                            break;
+                                        }
                                     }
                                 }
                             }
