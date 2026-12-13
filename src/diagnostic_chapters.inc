@@ -140,7 +140,7 @@ static constexpr DiagnosticChapter links_E0211[] = {
     {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0212[] = {
-    {"06-borrowing.md", "Borrowing and `from`", "Borrowed returns and `from`", "borrowed-returns-and-from"},
+    {"06-borrowing.md", "Borrowing and `from`", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0213[] = {
     {"06-borrowing.md", "Borrowing and `from`", "Borrowed structs (`ref struct`)", "borrowed-structs-ref-struct"},

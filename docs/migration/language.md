@@ -961,7 +961,7 @@ After (scope or drop the guard before `await`):
 
 ~~~cx
 async fn update(m: &Mutex<i32>): i32 {
-    let base: i32;
+    var base: i32 = 0;
     {
         let g = m.lock();
         base = *g.get();
@@ -995,7 +995,7 @@ Before (phantom dummy fields or redundant `impl unsafe` without invariant):
 ~~~cx
 struct Handle {
     fd: i32;
-    _no_share: *const u8; // phantom field just to suppress Share
+    _no_share: const u8*; // phantom field just to suppress Share
 }
 
 struct Wrapper impl unsafe Transfer {
