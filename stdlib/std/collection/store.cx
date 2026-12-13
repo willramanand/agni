@@ -112,15 +112,6 @@ pub struct Handle<T> impl ops::Eq, hash::Hash {
     raw_generation: u32;
 }
 
-/// Share invariant: `Handle<T>` contains only copyable integer identifiers.
-Handle<T> impl unsafe Share;
-
-/// Transfer invariant: `Handle<T>` contains only copyable integer identifiers.
-Handle<T> impl unsafe Transfer;
-
-/// ReloadSafe invariant: `Handle<T>` holds no pointers or DLL-local state.
-Handle<T> impl unsafe ReloadSafe;
-
 /// The slot index encoded in this handle (unique only alongside `store_id` and `generation`).
 pub fn Handle.index(self: Self): u32 {
     return self.raw_index;

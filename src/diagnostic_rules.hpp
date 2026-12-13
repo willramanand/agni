@@ -104,6 +104,7 @@ inline constexpr Rule try_mismatch{"E0302", "proven", "try.error-mismatch"};
 inline constexpr Rule try_allocation{"E0302", "proven", "try.missing-alloc-error"};
 inline constexpr Rule transfer_bound{"E0863", "proven", "marker.transfer-bound"};
 inline constexpr Rule share_bound{"E0863", "proven", "marker.share-bound"};
+inline constexpr Rule reload_safe_bound{"E0864", "proven", "marker.reload-safe-bound"};
 inline constexpr Rule marker_inferred{"E0863", "proven", "marker.inferred"};
 inline constexpr Rule marker_invariant{"E0863", "proven", "marker.missing-invariant"};
 inline constexpr Rule marker_condition{"E0863", "proven", "marker.invalid-condition"};

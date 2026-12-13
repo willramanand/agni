@@ -109,7 +109,7 @@ const ATTENTION_DRAIN_SECS: u64 = 5;
 const STREAM_READ_CHUNK: usize = 65536;
 
 /// Adapter exposing `Transport` as `io::Read + io::Write` for `TlsStream`.
-struct TdsRawAdapter impl io::Read, io::Write, unsafe Transfer {
+struct TdsRawAdapter impl io::Read, io::Write {
     t: Transport;
 }
 
@@ -126,7 +126,7 @@ fn TdsRawAdapter.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error
 }
 
 /// TLS stream adapter implementing `WireStream` over `TdsRawAdapter`.
-struct TdsTlsWireStream impl WireStream, unsafe Transfer {
+struct TdsTlsWireStream impl WireStream {
     tls: TlsStream<TdsRawAdapter>;
 }
 
@@ -150,11 +150,6 @@ fn TdsTlsWireStream.has_buffered_input(self: &Self): bool {
 pub(std) struct TdsConnector impl WireConnect {
     cfg: TdsConfig;
 }
-
-/// SAFETY: `TdsConfig` contains only `String`, `Secret`, `Duration`, primitives, and `bool`.
-TdsConnector impl unsafe Share;
-/// SAFETY: as above.
-TdsConnector impl unsafe Transfer;
 
 /// Opens a wire connection with the stored configuration.
 /// @fails Connection setup or authentication failed.
@@ -814,7 +809,7 @@ fn is_word_byte(c: u8): bool {
 }
 
 /// Native synchronous SQL Server connection (`WireDriver` + `ColReader`).
-pub struct TdsConn impl WireDriver, ColReader, unsafe Transfer {
+pub struct TdsConn impl WireDriver, ColReader {
     config: TdsConfig;
     transport: Transport;
     raw_socket: usize?;

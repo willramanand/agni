@@ -69,10 +69,7 @@ struct AsyncConnBox {
     inner: Mutex<AsyncConnState>;
 }
 
-/// SAFETY: `AsyncConnection` enforces `!Share` (`not_share: (const u8*)?`) and single-flight
-/// access via `busy`, so only one owner moves or mutates `AsyncConnBox` at a time.
-AsyncConnBox impl unsafe Transfer;
-
+/// `AsyncConnection` opts out of `Share` (`impl not Share;`) and enforces single-flight access via `busy`.
 fn flush_deferred_closes_locked(st: &mut AsyncConnState) {
     while (!st.deferred_stmt_closes.is_empty()) {
         if let sid = st.deferred_stmt_closes.pop() {
@@ -242,8 +239,7 @@ fn scheme_is_ci(url: StringView, scheme: StringView): bool {
 // Concrete non-ref task::Operation wrappers over AtomicShared<AsyncConnBox>
 // ---------------------------------------------------------------------------------------------
 
-/// SAFETY: holds `AtomicShared<AsyncConnBox>` which enforces single-flight `busy` access.
-struct ConnPrepareOp impl task::Operation, unsafe Transfer {
+struct ConnPrepareOp impl task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
@@ -285,8 +281,7 @@ fn ConnPrepareOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Resul
     }
 }
 
-/// SAFETY: holds `AtomicShared<AsyncConnBox>` which enforces single-flight `busy` access.
-struct ConnExecOp impl task::Operation, unsafe Transfer {
+struct ConnExecOp impl task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
@@ -328,8 +323,7 @@ fn ConnExecOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<u
     }
 }
 
-/// SAFETY: holds `AtomicShared<AsyncConnBox>` which enforces single-flight `busy` access.
-struct ConnOpenCursorOp impl task::Operation, unsafe Transfer {
+struct ConnOpenCursorOp impl task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
@@ -371,8 +365,7 @@ fn ConnOpenCursorOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Sq
     }
 }
 
-/// SAFETY: holds `AtomicShared<AsyncConnBox>` which enforces single-flight `busy` access.
-struct ConnFetchOp impl task::Operation, unsafe Transfer {
+struct ConnFetchOp impl task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
@@ -414,8 +407,7 @@ fn ConnFetchOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<
     }
 }
 
-/// SAFETY: holds `AtomicShared<AsyncConnBox>` which enforces single-flight `busy` access.
-struct ConnCloseCursorOp impl task::Operation, unsafe Transfer {
+struct ConnCloseCursorOp impl task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
@@ -466,8 +458,7 @@ fn ConnCloseCursorOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<b
     }
 }
 
-/// SAFETY: holds `AtomicShared<AsyncConnBox>` which enforces single-flight `busy` access.
-struct ConnUnitOp impl task::Operation, unsafe Transfer {
+struct ConnUnitOp impl task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
@@ -771,7 +762,6 @@ async fn finish_open_cursor(
         AsyncRows {
             state: move rs,
             header_cache: AtomicShared<RowHeader>.new(RowHeader.new(move names)),
-            not_share: null,
         }
     );
 }
@@ -1138,15 +1128,14 @@ async fn unit_rollback_async(conn: AtomicShared<AsyncConnBox>) fails SqlError {
 /// Asynchronous SQL database connection (`PostgreSQL` and `MySQL`).
 ///
 /// `Transfer` and `!Share`: safely moved between tasks, never shared across threads.
-/// SAFETY: single-flight guard (`busy`) + mutex ensure exclusive access to `AsyncWireConn`;
-/// `not_share` forbids cross-thread `&AsyncConnection` sharing.
-pub struct AsyncConnection impl unsafe Transfer {
+/// Single-flight guard (`busy`) + mutex ensure exclusive access to `AsyncWireConn`,
+/// and `impl not Share` forbids cross-thread `&AsyncConnection` sharing.
+pub struct AsyncConnection impl not Share {
     conn: AtomicShared<AsyncConnBox>;
-    not_share: (const u8*)?;
 }
 
 fn AsyncConnection.from_wire(wire: AsyncWireConn): AsyncConnection {
-    return AsyncConnection { conn: AsyncConnBox.new(move wire), not_share: null, };
+    return AsyncConnection { conn: AsyncConnBox.new(move wire), };
 }
 
 @task::no_share
@@ -1473,7 +1462,7 @@ async fn scalar_sv_owned<T: SqlDecode + Transfer>(
 async fn prepare_owned(conn: AtomicShared<AsyncConnBox>, sql: String): AsyncStatement fails SqlError {
     let id = try await prepare_owned_id(conn.clone(), move sql);
     return ok(
-        AsyncStatement { conn: move conn, stmt_id: id, closed: false, not_share: null, }
+        AsyncStatement { conn: move conn, stmt_id: id, closed: false, }
     );
 }
 
@@ -2351,11 +2340,10 @@ pub async fn AsyncConnection.transaction_with<O: task::Operation + Transfer, F: 
 /// Reusable prepared asynchronous SQL statement.
 ///
 /// Releases its driver handle when closed or dropped.
-pub struct AsyncStatement impl unsafe Transfer {
+pub struct AsyncStatement impl not Share {
     conn: AtomicShared<AsyncConnBox>;
     stmt_id: u32;
     closed: bool;
-    not_share: (const u8*)?;
 }
 
 fn stmt_close_locked_or_defer(conn: &AtomicShared<AsyncConnBox>, stmt_id: u32) {
@@ -2924,19 +2912,15 @@ struct AsyncRowsState {
     cursor_gen: u64;
 }
 
-/// SAFETY: guarded by `Mutex<AsyncRowsState>` and `!Share` on `AsyncRows`.
-AsyncRowsState impl unsafe Transfer;
-
 /// Asynchronous streaming result set (`cursor` / `cursor_args`).
 ///
 /// Dropping `AsyncRows` early attempts a non-blocking drain of buffered rows; if unread rows
 /// remain on the socket, `open_cursor_dropped` is flagged on the connection so the very next
 /// async operation drains the remainder safely before issuing any new command (preventing
 /// wire framing corruption), and `AsyncPooledConn` discards or closes dirty connections cleanly.
-pub struct AsyncRows impl unsafe Transfer {
+pub struct AsyncRows impl not Share {
     state: AtomicShared<Mutex<AsyncRowsState>>;
     header_cache: AtomicShared<RowHeader>;
-    not_share: (const u8*)?;
 }
 
 drop fn AsyncRows(self: &mut AsyncRows) {
@@ -3234,7 +3218,6 @@ async fn rows_next_ref_owned(state: AtomicShared<Mutex<AsyncRowsState>>, col_cou
                     cursor_gen: cursor_gen,
                     row_gen: row_gen,
                     col_count: col_count,
-                    not_share: null,
                 }
             );
         },
@@ -3288,12 +3271,11 @@ pub fn AsyncRows.next_as<T: meta::Record + Transfer>(self: &mut Self): AsyncResu
 ///
 /// Validates `cursor_gen` and `row_gen` before every read so stale access after advancing
 /// or closing `AsyncRows` fails cleanly instead of reading stale/wrong-row memory.
-pub struct AsyncRowRef impl unsafe Transfer {
+pub struct AsyncRowRef impl not Share {
     conn: AtomicShared<AsyncConnBox>;
     cursor_gen: u64;
     row_gen: u64;
     col_count: usize;
-    not_share: (const u8*)?;
 }
 
 /// Number of columns in the row.
@@ -3385,9 +3367,6 @@ struct AsyncTxState {
     had_error: bool;
 }
 
-/// SAFETY: guarded by `!Share` on `AsyncTx`.
-AsyncTxState impl unsafe Transfer;
-
 /// Asynchronous database transaction.
 ///
 /// **Drop policy**: if `AsyncTx` is dropped while still uncommitted (`active == true`), its
@@ -3397,10 +3376,9 @@ AsyncTxState impl unsafe Transfer;
 /// rollback) and guarantees a `Pool` NEVER returns an open uncommitted transaction to another
 /// caller. Call `await tx.commit()`, `await tx.rollback()`, `await tx.close()`, or
 /// `conn.transaction(...)` for clean connection reuse.
-pub struct AsyncTx impl unsafe Transfer {
+pub struct AsyncTx impl not Share {
     tx: AtomicShared<Mutex<AsyncTxState>>;
     is_owner: bool;
-    not_share: (const u8*)?;
 }
 
 fn AsyncTx.new_active(conn: AtomicShared<AsyncConnBox>): AsyncTx {
@@ -3410,12 +3388,11 @@ fn AsyncTx.new_active(conn: AtomicShared<AsyncConnBox>): AsyncTx {
     return AsyncTx {
         tx: AtomicShared<Mutex<AsyncTxState>>.new(move inner),
         is_owner: true,
-        not_share: null,
     };
 }
 
 fn AsyncTx.clone_watch(self: &Self): AsyncTx {
-    return AsyncTx { tx: self.tx.clone(), is_owner: false, not_share: null, };
+    return AsyncTx { tx: self.tx.clone(), is_owner: false, };
 }
 
 drop fn AsyncTx(self: &mut AsyncTx) {
@@ -3727,7 +3704,7 @@ async fn tx_prepare_owned(tx: AtomicShared<Mutex<AsyncTxState>>, sql: String): A
         },
     };
     return ok(
-        AsyncStatement { conn: move conn, stmt_id: id, closed: false, not_share: null }
+        AsyncStatement { conn: move conn, stmt_id: id, closed: false }
     );
 }
 
@@ -4022,9 +3999,6 @@ struct AsyncSavepointState {
     active: bool;
 }
 
-/// SAFETY: guarded by `!Share` on `AsyncSavepoint`.
-AsyncSavepointState impl unsafe Transfer;
-
 async fn tx_savepoint_owned(tx: AtomicShared<Mutex<AsyncTxState>>, name: String): AsyncSavepoint fails SqlError {
     try validate_savepoint_name(name.view());
     let conn = try tx_active_conn(&tx);
@@ -4060,7 +4034,7 @@ async fn tx_savepoint_owned(tx: AtomicShared<Mutex<AsyncTxState>>, name: String)
             AsyncSavepointState { tx: move tx, name: move name, active: true }
         )
     );
-    return ok(AsyncSavepoint { state: move st, not_share: null });
+    return ok(AsyncSavepoint { state: move st });
 }
 
 /// Creates an asynchronous savepoint inside this transaction.
@@ -4074,9 +4048,8 @@ pub fn AsyncTx.savepoint(self: &mut Self, name: StringView): AsyncResultOp<Async
 ///
 /// If dropped while active (`!released`), marks the enclosing `AsyncTx` failed / connection
 /// broken so partial savepoints cannot silently leak uncommitted state.
-pub struct AsyncSavepoint impl unsafe Transfer {
+pub struct AsyncSavepoint impl not Share {
     state: AtomicShared<Mutex<AsyncSavepointState>>;
-    not_share: (const u8*)?;
 }
 
 drop fn AsyncSavepoint(self: &mut AsyncSavepoint) {
@@ -4208,12 +4181,11 @@ pub(std) type AsyncPoolReleaseFn = fn(u8*, AsyncConnection?, bool);
 /// When dropped (or via `await lease.release()`), a clean connection is returned to the idle
 /// pool and wakes any waiting `acquire()` or `acquire_async()` caller; a broken connection or
 /// one dropped with an uncommitted transaction / un-drained cursor is discarded and replaced.
-pub struct AsyncPooledConn impl unsafe Transfer {
+pub struct AsyncPooledConn impl unsafe Transfer, not Share {
     inner: AsyncConnection?;
     pool_ptr: u8*;
     release_fn: AsyncPoolReleaseFn;
     discard_flag: bool;
-    not_share: (const u8*)?;
 }
 
 /// Internal constructor invoked by `Pool.acquire_async`.
@@ -4227,7 +4199,6 @@ pub(std) fn AsyncPooledConn.new_with_hook(
         pool_ptr: pool_ptr,
         release_fn: release_fn,
         discard_flag: false,
-        not_share: null,
     };
 }
 
@@ -4309,7 +4280,7 @@ fn PoolReleaseOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool>
     let f = self.release_fn;
     if (ok_clean) {
         if let bx = move c_opt {
-            f(self.pool_ptr, AsyncConnection { conn: move bx, not_share: null }, true);
+            f(self.pool_ptr, AsyncConnection { conn: move bx }, true);
             return task::Poll<bool>.ready { value: true };
         }
     }
@@ -4320,7 +4291,7 @@ fn PoolReleaseOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<bool>
 /// Explicitly resets and returns the connection asynchronously to the pool (draining any
 /// abandoned cursor or open transaction cleanly before returning it idle). Dropping the
 /// returned operation mid-flight discards the connection cleanly without leaking pool capacity.
-struct ReadyBoolOp impl task::Operation, unsafe Transfer {
+struct ReadyBoolOp impl task::Operation {
     val: bool;
 }
 

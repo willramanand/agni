@@ -5110,7 +5110,10 @@ class Parser {
                     for (size_t k = first; k < m.conformances.size(); ++k) {
                         m.conformances[k].statement_generics = bounded;
                     }
-                    need(";");
+                    const auto semi = need(";");
+                    if (m.conformances.size() == first + 1) {
+                        m.conformances[first].statement_span = {start.start, semi.span.end};
+                    }
                     continue;
                 }
                 bool written_unsafe = false;
@@ -5757,7 +5760,19 @@ class Parser {
             c.statement = statement;
             c.target_conditions = conditions;
             c.span.start = peek().span.start;
-            c.unsafe_marker = eat("unsafe");
+            const bool saw_unsafe = eat("unsafe");
+            const bool saw_not = eat("not");
+            if (saw_unsafe && saw_not) {
+                s.fail("E0003",
+                       "'impl unsafe not' is invalid; remove 'unsafe' (opting out is always safe)",
+                       {c.span.start, ts[pos - 1].span.end});
+            }
+            if (saw_not && eat("unsafe")) {
+                s.fail("E0003", "'impl not unsafe' is invalid; write `impl not <Marker>`",
+                       {c.span.start, ts[pos - 1].span.end});
+            }
+            c.unsafe_marker = saw_unsafe;
+            c.negated = saw_not;
             c.interface_span = peek().span;
             c.interface_type = type();
             c.interface_span.end = ts[pos - 1].span.end;

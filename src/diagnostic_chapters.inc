@@ -433,6 +433,12 @@ static constexpr DiagnosticChapter links_W0928[] = {
 static constexpr DiagnosticChapter links_W0929[] = {
     {"13-diagnostics.md", "Reading diagnostics", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0930[] = {
+    {"15-interior-mutability.md", "Interior mutability", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0931[] = {
+    {"13-diagnostics.md", "Reading diagnostics", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0700[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Doc checks", "doc-checks"},
     {nullptr, nullptr, nullptr, nullptr}};

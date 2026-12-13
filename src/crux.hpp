@@ -2608,10 +2608,15 @@ struct Structure {
     // H4.1 (spec 12 rule 7, history.md#memory-model E): `impl unsafe Share` / `impl unsafe
     // Transfer` in the declaration's list: every instance has the marker whatever its fields hold.
     bool unsafe_share = false, unsafe_transfer = false, unsafe_reload_safe = false;
+    bool not_share = false, not_transfer = false, not_reload_safe = false, not_copy = false;
+    Span not_share_span = {}, not_transfer_span = {}, not_reload_safe_span = {}, not_copy_span = {};
+    bool promised_copy = false, promised_plain = false;
+    Span promised_copy_span = {}, promised_plain_span = {};
     // H4.1b (D-H4.2): the conditional statement `S<T: Transfer> impl unsafe Share;` grants the
     // marker to an instance whose argument i has the markers needs[i] names (MarkerNeed bits).
     // Empty with the flag set = every instance (the list form).
     std::vector<uint8_t> share_needs = {}, transfer_needs = {}, reload_safe_needs = {};
+    std::vector<uint8_t> copy_needs = {}, plain_needs = {};
     CapFormulas cap_formulas = {};
     bool snapshot_hydrated = false;
 };
@@ -2678,15 +2683,22 @@ struct Enumeration {
     Span doc = {}; // `///` block directly above (doc::attach_doc_comments); empty = none
     // H4.1: as Structure (`enum E impl unsafe Share { .. }`); H4.1b conditions too.
     bool unsafe_share = false, unsafe_transfer = false, unsafe_reload_safe = false;
+    bool not_share = false, not_transfer = false, not_reload_safe = false, not_copy = false;
+    Span not_share_span = {}, not_transfer_span = {}, not_reload_safe_span = {}, not_copy_span = {};
+    bool promised_copy = false, promised_plain = false;
+    Span promised_copy_span = {}, promised_plain_span = {};
     std::vector<uint8_t> share_needs = {}, transfer_needs = {}, reload_safe_needs = {};
+    std::vector<uint8_t> copy_needs = {}, plain_needs = {};
     CapFormulas cap_formulas = {};
     bool snapshot_hydrated = false;
 };
-// H4.1b: the markers a conditional override needs of one type argument.
+// H4.1b: the markers a conditional override or promise needs of one type argument.
 enum MarkerNeed : uint8_t {
     marker_need_share = 1,
     marker_need_transfer = 2,
     marker_need_reload_safe = 4,
+    marker_need_copy = 8,
+    marker_need_plain = 16,
 };
 struct GlobalDeclaration {
     std::string name;
@@ -2790,7 +2802,9 @@ struct StatementRecord {
 struct ConformanceDecl {
     Type interface_type, target;
     Span span, interface_span, target_span;
+    Span statement_span = {};
     bool unsafe_marker = false;
+    bool negated = false;
     bool statement = false;
     std::vector<TargetPredicate> target_conditions = {};
     // H4.1b (D-H4.2): a bounded statement head `Mutex<T: Transfer> impl ..;` (target = `Mutex`).
@@ -3367,6 +3381,7 @@ struct Program {
     // poisoned nominal types instead of throwing Poisoned, so hover / definition still reach
     // them; checking never sees it set.
     bool navigating = false;
+    bool strict_capability_promises = false;
     static constexpr size_t minimum_alias_result_budget = size_t{1} << 22;
     size_t alias_result_budget = minimum_alias_result_budget;
     // Result positions per distinct type, by TypeName::memo_key() (the TypeName keeps LongTypeName*

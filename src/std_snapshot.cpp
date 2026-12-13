@@ -1,5 +1,6 @@
 #include "std_snapshot.hpp"
 
+#include "capability_graph.hpp"
 #include "crux.hpp"
 #include "hash.hpp"
 
@@ -1853,6 +1854,12 @@ struct AstWriter {
         set_bit(14, s.unsafe_share);
         set_bit(15, s.unsafe_transfer);
         set_bit(16, s.unsafe_reload_safe);
+        set_bit(17, s.not_share);
+        set_bit(18, s.not_transfer);
+        set_bit(19, s.not_reload_safe);
+        set_bit(20, s.not_copy);
+        set_bit(21, s.promised_copy);
+        set_bit(22, s.promised_plain);
         w.varu(flags);
         w.varu(s.share_needs.size());
         for (const uint8_t x : s.share_needs) {
@@ -1865,6 +1872,32 @@ struct AstWriter {
         w.varu(s.reload_safe_needs.size());
         for (const uint8_t x : s.reload_safe_needs) {
             w.u8(x);
+        }
+        if (s.not_share) {
+            w.span(s.not_share_span);
+        }
+        if (s.not_transfer) {
+            w.span(s.not_transfer_span);
+        }
+        if (s.not_reload_safe) {
+            w.span(s.not_reload_safe_span);
+        }
+        if (s.not_copy) {
+            w.span(s.not_copy_span);
+        }
+        if (s.promised_copy) {
+            w.span(s.promised_copy_span);
+            w.varu(s.copy_needs.size());
+            for (const uint8_t x : s.copy_needs) {
+                w.u8(x);
+            }
+        }
+        if (s.promised_plain) {
+            w.span(s.promised_plain_span);
+            w.varu(s.plain_needs.size());
+            for (const uint8_t x : s.plain_needs) {
+                w.u8(x);
+            }
         }
         write_cap_formulas(s.cap_formulas);
     }
@@ -2002,6 +2035,24 @@ struct AstWriter {
         if (e.unsafe_reload_safe) {
             flags |= (1u << 6);
         }
+        if (e.not_share) {
+            flags |= (1u << 7);
+        }
+        if (e.not_transfer) {
+            flags |= (1u << 8);
+        }
+        if (e.not_reload_safe) {
+            flags |= (1u << 9);
+        }
+        if (e.not_copy) {
+            flags |= (1u << 10);
+        }
+        if (e.promised_copy) {
+            flags |= (1u << 11);
+        }
+        if (e.promised_plain) {
+            flags |= (1u << 12);
+        }
         w.u16(flags);
         w.vari(e.import_phase);
         w.span(e.doc);
@@ -2016,6 +2067,32 @@ struct AstWriter {
         w.varu(e.reload_safe_needs.size());
         for (const uint8_t x : e.reload_safe_needs) {
             w.u8(x);
+        }
+        if (e.not_share) {
+            w.span(e.not_share_span);
+        }
+        if (e.not_transfer) {
+            w.span(e.not_transfer_span);
+        }
+        if (e.not_reload_safe) {
+            w.span(e.not_reload_safe_span);
+        }
+        if (e.not_copy) {
+            w.span(e.not_copy_span);
+        }
+        if (e.promised_copy) {
+            w.span(e.promised_copy_span);
+            w.varu(e.copy_needs.size());
+            for (const uint8_t x : e.copy_needs) {
+                w.u8(x);
+            }
+        }
+        if (e.promised_plain) {
+            w.span(e.promised_plain_span);
+            w.varu(e.plain_needs.size());
+            for (const uint8_t x : e.plain_needs) {
+                w.u8(x);
+            }
         }
         write_cap_formulas(e.cap_formulas);
     }
@@ -4201,6 +4278,12 @@ struct AstReader {
         s.unsafe_share = (flags & (1u << 14)) != 0;
         s.unsafe_transfer = (flags & (1u << 15)) != 0;
         s.unsafe_reload_safe = (flags & (1u << 16)) != 0;
+        s.not_share = (flags & (1u << 17)) != 0;
+        s.not_transfer = (flags & (1u << 18)) != 0;
+        s.not_reload_safe = (flags & (1u << 19)) != 0;
+        s.not_copy = (flags & (1u << 20)) != 0;
+        s.promised_copy = (flags & (1u << 21)) != 0;
+        s.promised_plain = (flags & (1u << 22)) != 0;
         s.root_made = false;
         s.non_root_used = true;
         auto read_u8_vec = [&](std::vector<uint8_t>& v) {
@@ -4216,6 +4299,34 @@ struct AstReader {
         read_u8_vec(s.share_needs);
         read_u8_vec(s.transfer_needs);
         read_u8_vec(s.reload_safe_needs);
+        if (s.not_share) {
+            s.not_share_span = r.span();
+        }
+        if (s.not_transfer) {
+            s.not_transfer_span = r.span();
+        }
+        if (s.not_reload_safe) {
+            s.not_reload_safe_span = r.span();
+        }
+        if (s.not_copy) {
+            s.not_copy_span = r.span();
+        }
+        if (s.promised_copy) {
+            s.promised_copy_span = r.span();
+            read_u8_vec(s.copy_needs);
+            if (!s.copy_needs.empty() && s.copy_needs.size() > s.generics.size()) {
+                r.fail();
+                return;
+            }
+        }
+        if (s.promised_plain) {
+            s.promised_plain_span = r.span();
+            read_u8_vec(s.plain_needs);
+            if (!s.plain_needs.empty() && s.plain_needs.size() > s.generics.size()) {
+                r.fail();
+                return;
+            }
+        }
         read_cap_formulas(s.cap_formulas, s.generics.size());
         s.snapshot_hydrated = true;
     }
@@ -4436,6 +4547,12 @@ struct AstReader {
         e.unsafe_share = (flags & (1u << 4)) != 0;
         e.unsafe_transfer = (flags & (1u << 5)) != 0;
         e.unsafe_reload_safe = (flags & (1u << 6)) != 0;
+        e.not_share = (flags & (1u << 7)) != 0;
+        e.not_transfer = (flags & (1u << 8)) != 0;
+        e.not_reload_safe = (flags & (1u << 9)) != 0;
+        e.not_copy = (flags & (1u << 10)) != 0;
+        e.promised_copy = (flags & (1u << 11)) != 0;
+        e.promised_plain = (flags & (1u << 12)) != 0;
         e.root_made = false;
         e.non_root_used = true;
         e.import_phase = static_cast<int>(r.vari());
@@ -4456,6 +4573,34 @@ struct AstReader {
         read_u8_vec(e.share_needs);
         read_u8_vec(e.transfer_needs);
         read_u8_vec(e.reload_safe_needs);
+        if (e.not_share) {
+            e.not_share_span = r.span();
+        }
+        if (e.not_transfer) {
+            e.not_transfer_span = r.span();
+        }
+        if (e.not_reload_safe) {
+            e.not_reload_safe_span = r.span();
+        }
+        if (e.not_copy) {
+            e.not_copy_span = r.span();
+        }
+        if (e.promised_copy) {
+            e.promised_copy_span = r.span();
+            read_u8_vec(e.copy_needs);
+            if (!e.copy_needs.empty() && e.copy_needs.size() > e.generics.size()) {
+                r.fail();
+                return;
+            }
+        }
+        if (e.promised_plain) {
+            e.promised_plain_span = r.span();
+            read_u8_vec(e.plain_needs);
+            if (!e.plain_needs.empty() && e.plain_needs.size() > e.generics.size()) {
+                r.fail();
+                return;
+            }
+        }
         read_cap_formulas(e.cap_formulas, e.generics.size());
         e.snapshot_hydrated = true;
     }
@@ -5426,6 +5571,9 @@ Digest std_snapshot_context_digest(std::string_view std_summary_context, const f
         .update("\n");
     const std::string root_str = std_root.generic_string();
     h.update(std::to_string(root_str.size())).update(":").update(root_str).update("\n");
+    if (strict_capability_promises_enabled()) {
+        h.update("strict_cap_promises=1\n");
+    }
     return h.digest();
 }
 

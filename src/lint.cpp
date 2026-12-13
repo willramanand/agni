@@ -5,6 +5,7 @@
 // W0923-W0929: bad-practice and receiver-view lints suppressed by intentionality comments/docs.
 
 #include "crux.hpp"
+#include "capability_graph.hpp"
 #include "diagnostic_render.hpp"
 
 #include <algorithm>
@@ -1438,6 +1439,103 @@ void unused_imports(const Program& program, const Unit& unit, std::vector<Diagno
         out.push_back(std::move(d));
     }
 }
+
+Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
+    if (decl.statement && decl.statement_span.start < decl.statement_span.end &&
+        decl.statement_span.end <= text.size()) {
+        return decl.statement_span;
+    }
+    if (decl.span.start >= decl.span.end || decl.span.end > text.size()) {
+        return {};
+    }
+    size_t after = decl.span.end;
+    while (after < text.size() && (text[after] == ' ' || text[after] == '\t')) {
+        ++after;
+    }
+    if (after < text.size() && text[after] == ',') {
+        ++after;
+        while (after < text.size() && (text[after] == ' ' || text[after] == '\t')) {
+            ++after;
+        }
+        return {decl.span.start, after};
+    }
+    size_t before = decl.span.start;
+    while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) {
+        --before;
+    }
+    if (before > 0 && text[before - 1] == ',') {
+        --before;
+        while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) {
+            --before;
+        }
+        return {before, decl.span.end};
+    }
+    if (before >= 4 && text.substr(before - 4, 4) == "impl" &&
+        (before == 4 || !word_byte(text[before - 5]))) {
+        size_t start = before - 4;
+        if (start > 0 && (text[start - 1] == ' ' || text[start - 1] == '\t')) {
+            --start;
+        }
+        return {start, decl.span.end};
+    }
+    return decl.span;
+}
+
+void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) {
+    const auto& module = unit.module;
+    const auto& text = unit.source->text;
+    for (const auto& decl : module.conformances) {
+        if (decl.poisoned || decl.negated || !decl.unsafe_marker || decl.interface_type.args) {
+            continue;
+        }
+        const std::string& path = decl.interface_type.name;
+        if (path != "Share" && path != "Transfer" && path != "ReloadSafe") {
+            continue;
+        }
+        const CapProp prop = path == "Share"      ? CapProp::Share
+                           : path == "Transfer"   ? CapProp::Transfer
+                                                  : CapProp::ReloadSafe;
+        const std::string target = decl.target.name.str();
+        bool redundant = false;
+        if (decl.owner && !decl.statement) {
+            if (decl.owner_enumeration && *decl.owner < module.enumerations.size()) {
+                redundant =
+                    marker_override_is_redundant(module.enumerations[*decl.owner], prop);
+            } else if (!decl.owner_enumeration && *decl.owner < module.structures.size()) {
+                redundant = marker_override_is_redundant(module.structures[*decl.owner], prop);
+            }
+        } else {
+            for (const auto& s : module.structures) {
+                if (s.name == target) {
+                    redundant = marker_override_is_redundant(s, prop);
+                    break;
+                }
+            }
+            if (!redundant) {
+                for (const auto& e : module.enumerations) {
+                    if (e.name == target) {
+                        redundant = marker_override_is_redundant(e, prop);
+                        break;
+                    }
+                }
+            }
+        }
+        if (!redundant) {
+            continue;
+        }
+        const Span fix_span = marker_removal_span(text, decl);
+        Diagnostic d;
+        d.code = "W0930";
+        d.message = "redundant `impl unsafe " + path + "` on '" + target +
+                    "' (the type satisfies `" + path + "` structurally)";
+        d.span = fix_span.start < fix_span.end ? fix_span : decl.span;
+        d.location = unit.source->locate(d.span);
+        if (fix_span.start < fix_span.end) {
+            d.fix = std::string{};
+        }
+        out.push_back(std::move(d));
+    }
+}
 } // namespace
 std::vector<Diagnostic> lint(const Program& program, const Source* only) {
     std::vector<Diagnostic> out;
@@ -1477,6 +1575,7 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         // The shipped std is linted only when it is the package being checked.
         unused_imports(program, *unit, out);
         dead_items(*unit, index, conformance_fns, out);
+        redundant_marker_overrides(*unit, out);
     }
     return out;
 }

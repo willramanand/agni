@@ -589,6 +589,8 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0927` | lint (`--lint`, editor): unused private function, constant, or global without an intentionality comment | 13 |
 | `W0928` | lint (`--lint`, editor): typed error payload discarded via `err(_)` or unused `_`-prefixed binding without an intentionality comment | 13 |
 | `W0929` | lint (`--lint`, editor): written `pub fn` field-scoped receiver view `.{...}` is wider than the method body uses without an intentionality comment; the fix narrows it | 13 |
+| `W0930` | lint (`--lint`, editor): redundant `impl unsafe` marker assertion where fields already satisfy it; the fix removes the override | [15](15-interior-mutability.md) |
+| `W0931` | capability promise preview: exported `pub` type satisfies `Copy` or `Plain` structurally without an explicit promise | 13 |
 | `W0700` | doc check: `pub` item without a `///` doc comment | 13 |
 | `E0700` | doc check: `W0700` in a `std` module (an error there) | 13 |
 | `W0701` | doc check: `///` block not directly above an item (blank line, `import`, after code) | 13 |

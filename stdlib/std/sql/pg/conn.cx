@@ -578,9 +578,6 @@ struct PgTlsStream impl WireStream {
     inner: TlsStream<TcpStream>;
 }
 
-/// SAFETY: `TlsStream<TcpStream>` is `Transfer`.
-PgTlsStream impl unsafe Transfer;
-
 fn PgTlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
     return self.inner.read(buf);
 }
@@ -2098,9 +2095,6 @@ pub struct PgConn impl WireDriver {
     cancel_dispatched: bool;
     cancel_drain_deadline: Instant?;
 }
-
-/// SAFETY: `PgConn` owns all its buffers/sockets/waiter exclusively; `ctl` is `Share + Transfer`.
-PgConn impl unsafe Transfer;
 
 drop fn PgConn(self: &mut PgConn) {
     if (!self.broken) {
@@ -6571,11 +6565,6 @@ pub fn PgConn.dropped_notifications(self: &Self): u64 {
 struct PgConnector impl WireConnect {
     cfg: PgConfig;
 }
-
-/// SAFETY: `PgConnector.cfg` is immutable after construction and only read during `connect`.
-PgConnector impl unsafe Share;
-/// SAFETY: as above.
-PgConnector impl unsafe Transfer;
 
 fn PgConnector.connect(self: &Self): WireConn fails SqlError {
     let c = try PgConn.connect(&self.cfg);

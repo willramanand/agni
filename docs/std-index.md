@@ -7205,7 +7205,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncOp.poll` | fn | `pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<T>` | Advances the erased operation until its output is ready or it needs a wakeup. |
 | `AsyncResultOp` | struct | `pub struct AsyncResultOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning `Result<T, SqlError>`. |
 | `AsyncResultOp.poll` | fn | `pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Result<T, SqlError>>` | Polls for completion with either the result value or a SQL error. |
-| `AsyncConnection` | struct | `pub struct AsyncConnection impl unsafe Transfer` | Asynchronous SQL database connection (`PostgreSQL` and `MySQL`). |
+| `AsyncConnection` | struct | `pub struct AsyncConnection impl not Share` | Asynchronous SQL database connection (`PostgreSQL` and `MySQL`). |
 | `AsyncConnection.connect` | fn | `pub fn AsyncConnection.connect(url: StringView): AsyncResultOp<AsyncConnection>` | Connects asynchronously using `url` (`postgres://` / `postgresql://` / `mysql://` / `sqlserver://`, or ADO SQL Server `Server=...;...`). |
 | `AsyncConnection.connect_pg` | fn | `pub fn AsyncConnection.connect_pg(cfg: &PgConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to PostgreSQL using `cfg`. |
 | `AsyncConnection.connect_mysql` | fn | `pub fn AsyncConnection.connect_mysql(cfg: &MySqlConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to MySQL using `cfg`. |
@@ -7240,7 +7240,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncConnection.cursor_args` | fn | `pub fn AsyncConnection.cursor_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<AsyncRows>` | Opens a streaming cursor (`AsyncRows`) asynchronously for `sql` with variadic args. |
 | `AsyncConnection.begin` | fn | `pub fn AsyncConnection.begin(self: &mut Self): AsyncResultOp<AsyncTx>` | Begins an async transaction with default options. |
 | `AsyncConnection.begin_with` | fn | `pub fn AsyncConnection.begin_with(self: &mut Self, opts: &TxOptions): AsyncResultOp<AsyncTx>` | Begins an async transaction with `opts`. |
-| `AsyncStatement` | struct | `pub struct AsyncStatement impl unsafe Transfer` | Reusable prepared asynchronous SQL statement. |
+| `AsyncStatement` | struct | `pub struct AsyncStatement impl not Share` | Reusable prepared asynchronous SQL statement. |
 | `AsyncStatement.close` | fn | `pub fn AsyncStatement.close(self: &mut Self)` | Explicitly closes this prepared statement handle. |
 | `AsyncStatement.exec` | fn | `pub fn AsyncStatement.exec(self: &mut Self, params: Slice<SqlParam>): AsyncResultOp<u64>` | Executes this prepared statement with `params`. |
 | `AsyncStatement.exec_sv` | fn | `pub fn AsyncStatement.exec_sv(self: &mut Self): AsyncResultOp<u64>` | Executes this prepared statement with no parameters. |
@@ -7257,13 +7257,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncStatement.scalar_args` | fn | `pub fn AsyncStatement.scalar_args<T: SqlDecode + Transfer>(self: &mut Self, params args: Slice<&SqlEncode> ): AsyncResultOp<T>` | Decodes the single scalar produced by this prepared statement with variadic args. |
 | `AsyncStatement.scalar_opt` | fn | `pub fn AsyncStatement.scalar_opt<T: SqlDecode + Transfer>(self: &mut Self, params: Slice<SqlParam> ): AsyncResultOp<T?>` | Decodes an optional scalar produced by this prepared statement with `params`. |
 | `AsyncStatement.scalar_opt_args` | fn | `pub fn AsyncStatement.scalar_opt_args<T: SqlDecode + Transfer>(self: &mut Self, params args: Slice<&SqlEncode> ): AsyncResultOp<T?>` | Decodes an optional scalar produced by this prepared statement with variadic args. |
-| `AsyncRows` | struct | `pub struct AsyncRows impl unsafe Transfer` | Asynchronous streaming result set (`cursor` / `cursor_args`). |
+| `AsyncRows` | struct | `pub struct AsyncRows impl not Share` | Asynchronous streaming result set (`cursor` / `cursor_args`). |
 | `AsyncRows.header` | fn | `pub fn AsyncRows.header(self: &Self): &RowHeader from self` | Column metadata header for this result set. |
 | `AsyncRows.close` | fn | `pub fn AsyncRows.close(self: &mut Self): AsyncOp<bool>` | Explicitly closes and drains remaining unread rows asynchronously so the connection is immediately clean for follow-up commands or pool return. |
 | `AsyncRows.next` | fn | `pub fn AsyncRows.next(self: &mut Self): AsyncResultOp<Row?>` | Fetches the next row as an owned `Row`, or `null` at end of results. |
 | `AsyncRows.next_ref` | fn | `pub fn AsyncRows.next_ref(self: &mut Self): AsyncResultOp<AsyncRowRef?>` | Fetches the next row as an `AsyncRowRef` reading cells zero-copy from the driver buffer (valid until the next `next*()` or `close()` call). |
 | `AsyncRows.next_as` | fn | `pub fn AsyncRows.next_as<T: meta::Record + Transfer>(self: &mut Self): AsyncResultOp<T?>` | Fetches and decodes the next row directly into `T` without intermediate `Row` allocation. |
-| `AsyncRowRef` | struct | `pub struct AsyncRowRef impl unsafe Transfer` | Current-row handle yielded by `AsyncRows.next_ref`. |
+| `AsyncRowRef` | struct | `pub struct AsyncRowRef impl not Share` | Current-row handle yielded by `AsyncRows.next_ref`. |
 | `AsyncRowRef.len` | fn | `pub fn AsyncRowRef.len(self: &Self): usize` | Number of columns in the row. |
 | `AsyncRowRef.is_valid` | fn | `pub fn AsyncRowRef.is_valid(self: &Self): bool` | True when the cursor has not yet advanced, broken, or closed since this `AsyncRowRef` was yielded. |
 | `AsyncRowRef.col_name` | fn | `pub fn AsyncRowRef.col_name(self: &Self, index: usize): String fails SqlError` | Returns the column name at 0-based `index`. |
@@ -7271,7 +7271,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncRowRef.get` | fn | `pub fn AsyncRowRef.get<T: SqlDecode + Transfer>(self: &Self, index: usize): T fails SqlError` | Decodes column `index` directly into `T` without intermediate `Row` allocation. |
 | `AsyncRowRef.to_row` | fn | `pub fn AsyncRowRef.to_row(self: &Self): Row fails SqlError` | Materializes all columns into an owned `Row`. |
 | `AsyncRowRef.decode` | fn | `pub fn AsyncRowRef.decode<T: meta::Record + Transfer>(self: &Self): T fails SqlError` | Decodes the full row directly into `T`. |
-| `AsyncTx` | struct | `pub struct AsyncTx impl unsafe Transfer` | Asynchronous database transaction. |
+| `AsyncTx` | struct | `pub struct AsyncTx impl not Share` | Asynchronous database transaction. |
 | `AsyncTx.is_active` | fn | `pub fn AsyncTx.is_active(self: &Self): bool` | True when this transaction has not yet committed or rolled back. |
 | `AsyncTx.had_error` | fn | `pub fn AsyncTx.had_error(self: &Self): bool` | True when any operation in this transaction failed or `mark_failed()` was called. |
 | `AsyncTx.mark_failed` | fn | `pub fn AsyncTx.mark_failed(self: &mut Self)` | Marks this transaction as failed so `conn.transaction(...)` rolls it back on exit. |
@@ -7295,11 +7295,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTx.cursor_args` | fn | `pub fn AsyncTx.cursor_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<AsyncRows>` | Opens a streaming result cursor with variadic arguments. |
 | `AsyncTx.prepare` | fn | `pub fn AsyncTx.prepare(self: &mut Self, sql: StringView): AsyncResultOp<AsyncStatement>` | Prepares SQL for repeated asynchronous execution. |
 | `AsyncTx.savepoint` | fn | `pub fn AsyncTx.savepoint(self: &mut Self, name: StringView): AsyncResultOp<AsyncSavepoint>` | Creates an asynchronous savepoint inside this transaction. |
-| `AsyncSavepoint` | struct | `pub struct AsyncSavepoint impl unsafe Transfer` | Asynchronous transaction savepoint. |
+| `AsyncSavepoint` | struct | `pub struct AsyncSavepoint impl not Share` | Asynchronous transaction savepoint. |
 | `AsyncSavepoint.is_active` | fn | `pub fn AsyncSavepoint.is_active(self: &Self): bool` | Reports whether the savepoint is still active. |
 | `AsyncSavepoint.release` | fn | `pub fn AsyncSavepoint.release(self: &mut Self): AsyncResultOp<bool>` | Releases the savepoint (`RELEASE SAVEPOINT name`). |
 | `AsyncSavepoint.rollback` | fn | `pub fn AsyncSavepoint.rollback(self: &mut Self): AsyncResultOp<bool>` | Rolls back to the savepoint (`ROLLBACK TO SAVEPOINT name`) and releases it. |
-| `AsyncPooledConn` | struct | `pub struct AsyncPooledConn impl unsafe Transfer` | Checked-out asynchronous connection leased from a `Pool`. |
+| `AsyncPooledConn` | struct | `pub struct AsyncPooledConn impl unsafe Transfer, not Share` | Checked-out asynchronous connection leased from a `Pool`. |
 | `AsyncPooledConn.discard_conn` | fn | `pub fn AsyncPooledConn.discard_conn(self: &mut Self)` | Marks this lease to be closed/discarded rather than returned to the idle pool. |
 | `AsyncPooledConn.release` | fn | `pub fn AsyncPooledConn.release(self: &mut Self): AsyncOp<bool>` | Relinquishes this checkout and returns an operation that completes pool cleanup. |
 | `AsyncPooledConn.conn` | fn | `pub fn AsyncPooledConn.conn(self: &mut Self): &mut AsyncConnection from self` | Mutable borrow of the underlying `AsyncConnection`. |
@@ -8578,7 +8578,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `TdsConnector.connect` | fn | `pub fn TdsConnector.connect(self: &Self): WireConn fails SqlError` | Opens a wire connection with the stored configuration. |
-| `TdsConn` | struct | `pub struct TdsConn impl WireDriver, ColReader, unsafe Transfer` | Native synchronous SQL Server connection (`WireDriver` + `ColReader`). |
+| `TdsConn` | struct | `pub struct TdsConn impl WireDriver, ColReader` | Native synchronous SQL Server connection (`WireDriver` + `ColReader`). |
 | `TdsConn.connect` | fn | `pub fn TdsConn.connect(cfg: &TdsConfig): TdsConn fails SqlError` | Opens and authenticates a native SQL Server connection from `cfg` (supporting up to 1 `ENV_ROUTING` redirect). |
 | `TdsConn.ping` | fn | `pub fn TdsConn.ping(self: &mut Self) fails SqlError` | Public ping helper for direct `as_tds()` inspection or pool health checks. |
 | `TdsConn.reset_for_reuse` | fn | `pub fn TdsConn.reset_for_reuse(self: &mut Self) fails SqlError` | Public pool-return cleanup helper: closes any open cursor, clears controls, rolls back any open transaction, and makes the next request reset the server session (`RESETCONNECTION`). |

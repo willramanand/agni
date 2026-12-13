@@ -1557,6 +1557,19 @@ Caps type_caps(const Program& program, const Type& type);
 // views, void. Inferred from the layout the interface already carries (D673).
 // Explain why `t` is not Plain for E0832 (D-C99, editors show it on hover); valid subtrees
 // short-circuit in O(1) via type_caps().
+std::string locate_decl_span(const Program& program, const std::string& module, Span span) {
+    if (span.start >= span.end) {
+        return {};
+    }
+    for (const auto& unit : program.units) {
+        if (unit && unit->module.name == module && span.end <= unit->source->text.size()) {
+            const Location loc = unit->source->locate(span);
+            return loc.file + ":" + std::to_string(loc.start.first) + ":" +
+                   std::to_string(loc.start.second);
+        }
+    }
+    return {};
+}
 bool plain_rule(const Program& program, const Type& t, std::set<std::string>& open,
                 std::string* why) {
     if (type_caps(program, t).plain) {
@@ -1655,6 +1668,17 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
         });
     }
     const auto& structure = *program.structures->find(name)->second;
+    const auto* root = structure.instance_of ? structure.instance_of : &structure;
+    if (root->not_copy) {
+        return fail([&] {
+            const std::string at =
+                locate_decl_span(program, root->module_name, root->not_copy_span);
+            return shown() + " opted out of Copy" + (at.empty() ? std::string() : " at " + at);
+        });
+    }
+    if (program.strict_capability_promises && root->public_symbol && !root->promised_plain) {
+        return fail([&] { return shown() + " is a public type without `impl Plain`"; });
+    }
     if (structure.destructor) {
         return fail([&] { return shown() + " has a destructor"; });
     }
@@ -2117,6 +2141,21 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
                 }
                 return true;
             }
+            const bool negated = kind == MarkerKind::Share      ? root->not_share
+                                 : kind == MarkerKind::Transfer ? root->not_transfer
+                                                                : root->not_reload_safe;
+            if (negated) {
+                const Span opt_span = kind == MarkerKind::Share      ? root->not_share_span
+                                      : kind == MarkerKind::Transfer ? root->not_transfer_span
+                                                                     : root->not_reload_safe_span;
+                return fail([&] {
+                    walk.origin(program, root->module_name, opt_span, "opt-out",
+                                "opted out of " + std::string(marker) + " here");
+                    const std::string at = locate_decl_span(program, root->module_name, opt_span);
+                    return shown() + " opted out of " + marker +
+                           (at.empty() ? std::string() : " at " + at);
+                });
+            }
             const bool opted = kind == MarkerKind::Share      ? root->unsafe_share
                                : kind == MarkerKind::Transfer ? root->unsafe_transfer
                                                               : root->unsafe_reload_safe;
@@ -2137,6 +2176,21 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
             }
             const auto& e = *found->second;
             const auto* root = e.instance_of ? e.instance_of : &e;
+            const bool negated = kind == MarkerKind::Share      ? root->not_share
+                                 : kind == MarkerKind::Transfer ? root->not_transfer
+                                                                : root->not_reload_safe;
+            if (negated) {
+                const Span opt_span = kind == MarkerKind::Share      ? root->not_share_span
+                                      : kind == MarkerKind::Transfer ? root->not_transfer_span
+                                                                     : root->not_reload_safe_span;
+                return fail([&] {
+                    walk.origin(program, root->module_name, opt_span, "opt-out",
+                                "opted out of " + std::string(marker) + " here");
+                    const std::string at = locate_decl_span(program, root->module_name, opt_span);
+                    return shown() + " opted out of " + marker +
+                           (at.empty() ? std::string() : " at " + at);
+                });
+            }
             const bool opted = kind == MarkerKind::Share      ? root->unsafe_share
                                : kind == MarkerKind::Transfer ? root->unsafe_transfer
                                                               : root->unsafe_reload_safe;
@@ -2225,16 +2279,25 @@ const Unit* bound_owner(const Program& program, const std::vector<GenericParam>&
                                       std::string operation, std::string message,
                                       const std::string& hint) {
     const bool share = bound == "Share";
+    const bool reload_safe = bound == "ReloadSafe";
     auto diagnostic = diagnostic_rules::error(
-        source, share ? diagnostic_rules::share_bound : diagnostic_rules::transfer_bound, span,
-        std::move(message), std::move(operation),
-        share ? "Use data that can be shared or keep access local to one thread."
-              : "Pass transferable data or keep the owner on its original thread.");
+        source,
+        share         ? diagnostic_rules::share_bound
+        : reload_safe ? diagnostic_rules::reload_safe_bound
+                      : diagnostic_rules::transfer_bound,
+        span, std::move(message), std::move(operation),
+        share         ? "Use data that can be shared or keep access local to one thread."
+        : reload_safe ? "Keep reload-unsafe state outside reload-persistent values."
+                      : "Pass transferable data or keep the owner on its original thread.");
     auto& origins = diagnostic.facts->origin;
     MarkerWalk walk;
     walk.origins = &origins;
     std::string why;
-    marker_rule(program, argument, share ? MarkerKind::Share : MarkerKind::Transfer, walk, &why);
+    marker_rule(program, argument,
+                share         ? MarkerKind::Share
+                : reload_safe ? MarkerKind::ReloadSafe
+                              : MarkerKind::Transfer,
+                walk, &why);
     if (!why.empty()) {
         diagnostic.message += ": " + why;
     }
@@ -2288,6 +2351,15 @@ std::string copy_reason(const Program& program, const Type& t, int depth = 0) {
     }
     const std::vector<Field>* fields = nullptr;
     if (auto s = program.structures->find(t.name); s != program.structures->end()) {
+        const auto* root = s->second->instance_of ? s->second->instance_of : s->second;
+        if (root->not_copy) {
+            const std::string at =
+                locate_decl_span(program, root->module_name, root->not_copy_span);
+            return shown + " opted out of Copy" + (at.empty() ? std::string() : " at " + at);
+        }
+        if (program.strict_capability_promises && root->public_symbol && !root->promised_copy) {
+            return shown + " is a public type without `impl Copy`";
+        }
         if (s->second->has_destructor()) {
             return shown + " has a destructor";
         }
@@ -2302,6 +2374,15 @@ std::string copy_reason(const Program& program, const Type& t, int depth = 0) {
         }
     }
     if (auto e = program.enumerations->find(t.name); e != program.enumerations->end()) {
+        const auto* root = e->second->instance_of ? e->second->instance_of : e->second;
+        if (root->not_copy) {
+            const std::string at =
+                locate_decl_span(program, root->module_name, root->not_copy_span);
+            return shown + " opted out of Copy" + (at.empty() ? std::string() : " at " + at);
+        }
+        if (program.strict_capability_promises && root->public_symbol && !root->promised_copy) {
+            return shown + " is a public type without `impl Copy`";
+        }
         if (e->second->has_destructor()) {
             return shown + " has a destructor";
         }
@@ -5188,7 +5269,7 @@ void check_instance_bound_param(Program& program, const std::vector<GenericParam
     const auto unmet = [&](const std::string& bound_name, const char* code,
                            const std::string& hint = {}) {
         auto message = instance_bound_message(program, argument, bound_name, p.name, name);
-        if (std::string_view(code) == "E0863") {
+        if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864") {
             reject_marker_bound(program, *use.source, span, argument, p,
                                 bound_owner(program, generics), bound_name, "instantiate-type",
                                 std::move(message), hint);
@@ -5689,7 +5770,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
             },
             [&] {
                 instance.linear = structure->linear;
-                settle_instance_traits(instance);
+                settle_instance_traits(instance, false, program.strict_capability_promises);
             });
         copy_instance_annotations(instance, *structure);
         return instance.type;
@@ -5734,7 +5815,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                 instance.variants.push_back(std::move(copy));
             }
         },
-        [&] { settle_instance_traits(instance); });
+        [&] { settle_instance_traits(instance, program.strict_capability_promises); });
     copy_instance_annotations(instance, *enumeration);
     return instance.type;
 }
@@ -7753,6 +7834,7 @@ void settle_pending_instances(Program& program) {
     try {
         std::set<std::string> active;
         CapabilityGraph graph;
+        graph.set_strict_promises(program.strict_capability_promises);
         std::vector<Structure*> pending_structs;
         for (const auto& name : names) {
             const Type* type = nullptr;
@@ -7790,9 +7872,9 @@ void settle_pending_instances(Program& program) {
             for (Structure* s : pending_structs) {
                 const bool no_pad = structure_has_no_padding(program, *s);
                 if (s->tuple) {
-                    settle_fields(*s, no_pad);
+                    settle_fields(*s, no_pad, program.strict_capability_promises);
                 } else if (s->instance_of) {
-                    settle_instance_traits(*s, no_pad);
+                    settle_instance_traits(*s, no_pad, program.strict_capability_promises);
                 }
             }
         }
@@ -13107,7 +13189,7 @@ class Checker {
                 message += "' in '";
                 message += e->text;
                 message += '\'';
-                if (std::string_view(code) == "E0863") {
+                if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864") {
                     reject_marker_bound(program, s, e->span, argument, p,
                                         unit_owning(f, &Module::functions), bound_name, "call",
                                         std::move(message), hint + declared_bound_help(program, f));
@@ -14188,10 +14270,22 @@ class Checker {
                 "Return an owned value or borrow from an input that lives long enough.");
         }
         if (e->type.contains_mutable_borrow() && !exclusive) {
+            std::string place;
+            Span contract_span{};
+            if (e->borrow_source && *e->borrow_source < e->args.size() &&
+                e->args[*e->borrow_source]) {
+                const auto& bs_arg = *e->args[*e->borrow_source];
+                if (bs_arg.kind == Expr::Name) {
+                    place = bs_arg.text;
+                }
+                contract_span = bs_arg.span;
+            }
             diagnostic_rules::fail(
                 s, diagnostic_rules::borrow_exclusive_input, e->span,
                 "a mutable returned borrow requires an exclusive input", "call",
-                "Return a shared view for read-only access or borrow from an exclusive input.");
+                "Return a shared view for read-only access or borrow from an exclusive input.",
+                std::move(place),
+                {{"contract", contract_span, "the result borrows from this input"}});
         }
     }
     // R4d d2: `f(x)` through a local fn pointer, `(e)(x)` / `a[i](x)` (parser: text "", args[0]
@@ -15190,11 +15284,22 @@ class Checker {
                 if (output->contains_mutable_borrow() &&
                     (!f.borrow_source ||
                      !f.parameters[*f.borrow_source].type.contains_mutable_borrow())) {
+                    std::string place;
+                    Span contract_span = f.span;
+                    const char* contract_msg = "the closure returns a mutable borrow here";
+                    if (f.borrow_source && *f.borrow_source < f.parameters.size()) {
+                        const auto& bp = f.parameters[*f.borrow_source];
+                        place = bp.name;
+                        contract_span = bp.span;
+                        contract_msg = "the result borrows from this input";
+                    }
                     diagnostic_rules::fail(s, diagnostic_rules::borrow_exclusive_input, f.span,
                                            "a mutable returned borrow requires an exclusive input",
                                            "declare-result",
                                            "Return a shared view for read-only access or borrow "
-                                           "from an exclusive input.");
+                                           "from an exclusive input.",
+                                           std::move(place),
+                                           {{"contract", contract_span, contract_msg}});
                 }
             }
             f.result = *output;
@@ -27083,6 +27188,817 @@ class Checker {
 namespace {
 using NonRootBodyChecksData = ProgramBodyChecks;
 } // namespace
+namespace {
+
+const GenericParam* find_template_param(const std::vector<GenericParam>& generics,
+                                        std::string_view name, size_t* index_out = nullptr) {
+    for (size_t i = 0; i < generics.size(); ++i) {
+        if (generics[i].name == name) {
+            if (index_out) {
+                *index_out = i;
+            }
+            return &generics[i];
+        }
+    }
+    return nullptr;
+}
+
+bool param_assumed_copy(const std::vector<GenericParam>& generics,
+                        const std::vector<uint8_t>& needs, std::string_view name) {
+    size_t idx = 0;
+    const auto* p = find_template_param(generics, name, &idx);
+    if (!p) {
+        return false;
+    }
+    return p->copy_bound || p->plain_bound ||
+           (idx < needs.size() && (needs[idx] & (marker_need_copy | marker_need_plain)) != 0);
+}
+
+bool param_assumed_plain(const std::vector<GenericParam>& generics,
+                         const std::vector<uint8_t>& needs, std::string_view name) {
+    size_t idx = 0;
+    const auto* p = find_template_param(generics, name, &idx);
+    if (!p) {
+        return false;
+    }
+    return p->plain_bound || (idx < needs.size() && (needs[idx] & marker_need_plain) != 0);
+}
+
+bool verify_copy_promise_type(const Program& program, const Type& t,
+                              const std::vector<GenericParam>& generics,
+                              const std::vector<uint8_t>& needs, std::set<std::string>& open,
+                              std::string& why) {
+    if (!type_mentions_parameter(t)) {
+        if (t.copyable()) {
+            return true;
+        }
+        why = copy_reason(program, t);
+        if (why.empty()) {
+            why = "`" + display_diagnostic_type(program, t) + "` does not copy";
+        }
+        return false;
+    }
+    const auto shown = [&] { return "`" + display_diagnostic_type(program, t) + "`"; };
+    switch (t.form) {
+    case Type::Parameter:
+        if (param_assumed_copy(generics, needs, t.name.str())) {
+            return true;
+        }
+        why = shown() + " has no `" + display_diagnostic_type(program, t) + ": Copy` bound";
+        return false;
+    case Type::Owner:
+        why = shown() + " is an owner (it moves)";
+        return false;
+    case Type::MutableReference:
+        why = shown() + " is an exclusive reference";
+        return false;
+    case Type::Array:
+    case Type::Optional: {
+        std::string inner;
+        if (!t.element ||
+            verify_copy_promise_type(program, *t.element, generics, needs, open, inner)) {
+            return true;
+        }
+        why = "its element " + inner;
+        return false;
+    }
+    case Type::Result: {
+        std::string inner;
+        if (t.element &&
+            !verify_copy_promise_type(program, *t.element, generics, needs, open, inner)) {
+            why = "its value " + inner;
+            return false;
+        }
+        if (t.error && !verify_copy_promise_type(program, *t.error, generics, needs, open, inner)) {
+            why = "its error " + inner;
+            return false;
+        }
+        return true;
+    }
+    case Type::Tuple:
+        if (t.params) {
+            for (const auto& elem : *t.params) {
+                if (!verify_copy_promise_type(program, elem, generics, needs, open, why)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    case Type::Named:
+        break;
+    default:
+        return true;
+    }
+    const std::string key = t.name.str();
+    if (!open.insert(key).second) {
+        return true;
+    }
+    const auto cleanup_open = [&] { open.erase(key); };
+    if (program.structures) {
+        if (const auto found = program.structures->find(key); found != program.structures->end()) {
+            const auto& inst = *found->second;
+            const auto* root = inst.instance_of ? inst.instance_of : &inst;
+            if (root->not_copy) {
+                cleanup_open();
+                why = shown() + " opted out of Copy";
+                return false;
+            }
+            if (inst.has_destructor()) {
+                cleanup_open();
+                why = shown() + " has a destructor";
+                return false;
+            }
+            if (inst.linear) {
+                cleanup_open();
+                why = shown() + " is linear";
+                return false;
+            }
+            if (program.strict_capability_promises && root->public_symbol && !root->promised_copy) {
+                cleanup_open();
+                why = shown() + " is a public type without `impl Copy`";
+                return false;
+            }
+            if (inst.instance_of && root->promised_copy && !root->copy_needs.empty()) {
+                for (size_t i = 0; i < root->copy_needs.size() && i < inst.instance_args.size();
+                     ++i) {
+                    const uint8_t req = root->copy_needs[i];
+                    if ((req & (marker_need_copy | marker_need_plain)) == 0) {
+                        continue;
+                    }
+                    std::string inner;
+                    if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
+                                                  open, inner)) {
+                        cleanup_open();
+                        why = inner;
+                        return false;
+                    }
+                }
+                cleanup_open();
+                return true;
+            }
+            const auto& subst_generics = root->generics;
+            std::vector<uint8_t> subst_needs;
+            if (inst.instance_of) {
+                subst_needs.resize(subst_generics.size(), 0);
+                for (size_t i = 0; i < subst_generics.size() && i < inst.instance_args.size(); ++i) {
+                    std::string dummy;
+                    if (verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
+                                                 open, dummy)) {
+                        subst_needs[i] |= marker_need_copy;
+                    }
+                }
+            }
+            for (const auto& field : inst.fields) {
+                std::string inner;
+                if (!verify_copy_promise_type(
+                        program, field.type, inst.instance_of ? subst_generics : generics,
+                        inst.instance_of ? subst_needs : needs, open, inner)) {
+                    cleanup_open();
+                    why = "field `" + field.name + ": " +
+                          display_diagnostic_type(program, field.type) + "`: " + inner;
+                    return false;
+                }
+            }
+            cleanup_open();
+            return true;
+        }
+    }
+    if (program.enumerations) {
+        if (const auto found = program.enumerations->find(key);
+            found != program.enumerations->end()) {
+            const auto& inst = *found->second;
+            const auto* root = inst.instance_of ? inst.instance_of : &inst;
+            if (root->not_copy) {
+                cleanup_open();
+                why = shown() + " opted out of Copy";
+                return false;
+            }
+            if (inst.has_destructor()) {
+                cleanup_open();
+                why = shown() + " has a destructor";
+                return false;
+            }
+            if (inst.linear) {
+                cleanup_open();
+                why = shown() + " is linear";
+                return false;
+            }
+            if (program.strict_capability_promises && root->public_symbol && !root->promised_copy) {
+                cleanup_open();
+                why = shown() + " is a public type without `impl Copy`";
+                return false;
+            }
+            const auto& subst_generics = root->generics;
+            std::vector<uint8_t> subst_needs;
+            if (inst.instance_of) {
+                subst_needs.resize(subst_generics.size(), 0);
+                for (size_t i = 0; i < subst_generics.size() && i < inst.instance_args.size(); ++i) {
+                    std::string dummy;
+                    if (verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
+                                                 open, dummy)) {
+                        subst_needs[i] |= marker_need_copy;
+                    }
+                }
+            }
+            for (const auto& variant : inst.variants) {
+                for (const auto& field : variant.fields) {
+                    std::string inner;
+                    if (!verify_copy_promise_type(
+                            program, field.type, inst.instance_of ? subst_generics : generics,
+                            inst.instance_of ? subst_needs : needs, open, inner)) {
+                        cleanup_open();
+                        why = "variant `" + variant.name + "` payload `" +
+                              display_diagnostic_type(program, field.type) + "`: " + inner;
+                        return false;
+                    }
+                }
+            }
+            cleanup_open();
+            return true;
+        }
+    }
+    cleanup_open();
+    return true;
+}
+
+std::string verify_copy_promise(const Program& program, const Structure& decl) {
+    if (decl.not_copy) {
+        return "`" + decl.name + "` opted out of Copy";
+    }
+    if (decl.has_destructor()) {
+        return "`" + decl.name + "` has a destructor";
+    }
+    if (decl.linear) {
+        return "`" + decl.name + "` is linear";
+    }
+    if (decl.generics.empty()) {
+        for (const auto& field : decl.fields) {
+            if (!field.type.copyable()) {
+                std::string inner = copy_reason(program, field.type);
+                if (inner.empty()) {
+                    inner = "`" + display_diagnostic_type(program, field.type) + "` does not copy";
+                }
+                return "field `" + field.name + ": " +
+                       display_diagnostic_type(program, field.type) + "`: " + inner;
+            }
+        }
+        return {};
+    }
+    std::set<std::string> open;
+    open.insert(decl.type.name.str());
+    for (const auto& field : decl.fields) {
+        std::string inner;
+        if (!verify_copy_promise_type(program, field.type, decl.generics, decl.copy_needs, open,
+                                      inner)) {
+            return "field `" + field.name + ": " + display_diagnostic_type(program, field.type) +
+                   "`: " + inner;
+        }
+    }
+    return {};
+}
+
+std::string verify_copy_promise(const Program& program, const Enumeration& decl) {
+    if (decl.not_copy) {
+        return "`" + decl.name + "` opted out of Copy";
+    }
+    if (decl.has_destructor()) {
+        return "`" + decl.name + "` has a destructor";
+    }
+    if (decl.linear) {
+        return "`" + decl.name + "` is linear";
+    }
+    if (decl.generics.empty()) {
+        for (const auto& variant : decl.variants) {
+            for (const auto& field : variant.fields) {
+                if (!field.type.copyable()) {
+                    std::string inner = copy_reason(program, field.type);
+                    if (inner.empty()) {
+                        inner =
+                            "`" + display_diagnostic_type(program, field.type) + "` does not copy";
+                    }
+                    return "variant `" + variant.name + "` payload `" +
+                           display_diagnostic_type(program, field.type) + "`: " + inner;
+                }
+            }
+        }
+        return {};
+    }
+    std::set<std::string> open;
+    open.insert(decl.type.name.str());
+    for (const auto& variant : decl.variants) {
+        for (const auto& field : variant.fields) {
+            std::string inner;
+            if (!verify_copy_promise_type(program, field.type, decl.generics, decl.copy_needs,
+                                          open, inner)) {
+                return "variant `" + variant.name + "` payload `" +
+                       display_diagnostic_type(program, field.type) + "`: " + inner;
+            }
+        }
+    }
+    return {};
+}
+
+uint64_t probe_append_field(StorageLayout& record, StorageLayout field) {
+    const auto align = std::max<uint64_t>(field.align, 1);
+    const auto offset = (record.size + align - 1) / align * align;
+    record.size = offset + field.size;
+    record.align = std::max(record.align, align);
+    return offset;
+}
+
+StorageLayout probe_finish_record(StorageLayout record) {
+    record.align = std::max<uint64_t>(record.align, 1);
+    record.size = (record.size + record.align - 1) / record.align * record.align;
+    return record;
+}
+
+std::optional<StorageLayout> probe_type_layout(const Program& program, const Type& t,
+                                               const std::vector<GenericParam>& generics,
+                                               const std::vector<StorageLayout>& param_layouts,
+                                               uint64_t symbolic_array_len,
+                                               std::set<std::string>& active) {
+    switch (t.form) {
+    case Type::Parameter: {
+        size_t idx = 0;
+        if (!find_template_param(generics, t.name.str(), &idx) || idx >= param_layouts.size()) {
+            return std::nullopt;
+        }
+        return param_layouts[idx];
+    }
+    case Type::Array: {
+        if (t.length == Type::unsized || !t.element) {
+            return std::nullopt;
+        }
+        const auto elem = probe_type_layout(program, *t.element, generics, param_layouts,
+                                            symbolic_array_len, active);
+        if (!elem) {
+            return std::nullopt;
+        }
+        const uint64_t count =
+            (t.length == 0 && !t.length_text.empty()) ? symbolic_array_len : t.length;
+        return StorageLayout{elem->size * count, elem->align};
+    }
+    case Type::Tuple: {
+        if (!t.params) {
+            return std::nullopt;
+        }
+        StorageLayout running;
+        for (const auto& elem : *t.params) {
+            const auto part = probe_type_layout(program, elem, generics, param_layouts,
+                                                symbolic_array_len, active);
+            if (!part) {
+                return std::nullopt;
+            }
+            probe_append_field(running, *part);
+        }
+        return probe_finish_record(running);
+    }
+    case Type::Named:
+        break;
+    default:
+        return std::nullopt;
+    }
+    if (auto bits = static_cast<uint64_t>(t.bits())) {
+        const auto bytes = (bits + 7) / 8;
+        return StorageLayout{bytes, bytes};
+    }
+    if (t.simd()) {
+        return simd_layout(t);
+    }
+    if (!t.traits || !t.traits->parametric) {
+        if (!program.nominal_layouts) {
+            return std::nullopt;
+        }
+        const auto found = program.nominal_layouts->find(t.name.str());
+        if (found == program.nominal_layouts->end()) {
+            return std::nullopt;
+        }
+        return found->second;
+    }
+    if (!program.structures) {
+        return std::nullopt;
+    }
+    const auto sfound = program.structures->find(t.name.str());
+    if (sfound == program.structures->end() || !sfound->second->instance_of) {
+        return std::nullopt;
+    }
+    const auto& inst = *sfound->second;
+    const auto* root = inst.instance_of;
+    if (!active.insert(root->name).second) {
+        return std::nullopt;
+    }
+    std::vector<StorageLayout> child_layouts;
+    child_layouts.reserve(inst.instance_args.size());
+    for (const auto& arg : inst.instance_args) {
+        const auto part =
+            probe_type_layout(program, arg, generics, param_layouts, symbolic_array_len, active);
+        if (!part) {
+            active.erase(root->name);
+            return std::nullopt;
+        }
+        child_layouts.push_back(*part);
+    }
+    StorageLayout running;
+    std::vector<StorageLayout> owns;
+    owns.reserve(root->fields.size());
+    for (const auto& field : root->fields) {
+        const auto part = probe_type_layout(program, field.type, root->generics, child_layouts,
+                                            symbolic_array_len, active);
+        if (!part) {
+            active.erase(root->name);
+            return std::nullopt;
+        }
+        owns.push_back(layout::field_layout(*part, *root, field, *program.target));
+        probe_append_field(running, owns.back());
+    }
+    active.erase(root->name);
+    const StorageLayout natural =
+        layout::has_bitfields(*root) ? layout::c_struct_places(*root, owns, *program.target).whole
+                                     : probe_finish_record(running);
+    return layout::aligned(natural, layout::record_alignment(root->annotations));
+}
+
+std::string check_probe_padding(const Program& program, const Structure& decl,
+                                const std::vector<StorageLayout>& param_layouts,
+                                uint64_t symbolic_array_len) {
+    std::vector<StorageLayout> owns;
+    std::vector<uint64_t> offsets;
+    owns.reserve(decl.fields.size());
+    offsets.reserve(decl.fields.size());
+    StorageLayout running;
+    uint64_t packed = 0;
+    std::set<std::string> active;
+    active.insert(decl.name);
+    for (const auto& field : decl.fields) {
+        const auto base = probe_type_layout(program, field.type, decl.generics, param_layouts,
+                                            symbolic_array_len, active);
+        if (!base) {
+            return {};
+        }
+        const StorageLayout fl = layout::field_layout(*base, decl, field, *program.target);
+        owns.push_back(fl);
+        offsets.push_back(probe_append_field(running, fl));
+        packed += base->size;
+    }
+    const bool bitfields = layout::has_bitfields(decl);
+    const StorageLayout natural = bitfields
+                                      ? layout::c_struct_places(decl, owns, *program.target).whole
+                                      : probe_finish_record(running);
+    const StorageLayout whole =
+        layout::aligned(natural, layout::record_alignment(decl.annotations));
+    if (bitfields) {
+        uint64_t bits = 0;
+        for (size_t i = 0; i < decl.fields.size(); ++i) {
+            const auto width = layout::bit_width(decl.fields[i]);
+            bits += width != 0 ? width : owns[i].size * 8;
+        }
+        if (bits == whole.size * 8) {
+            return {};
+        }
+        return std::to_string(whole.size * 8 - bits) + " padding bits (bitfield record)";
+    }
+    if (whole.size == packed) {
+        return {};
+    }
+    std::vector<std::pair<uint64_t, size_t>> placed;
+    placed.reserve(decl.fields.size());
+    for (size_t i = 0; i < decl.fields.size(); ++i) {
+        placed.emplace_back(offsets[i], i);
+    }
+    std::sort(placed.begin(), placed.end());
+    uint64_t end = 0;
+    for (const auto& [offset, index] : placed) {
+        if (offset > end) {
+            return "padding at offset " + std::to_string(end) + " (" +
+                   std::to_string(offset - end) + " bytes before field `" +
+                   decl.fields[index].name + "`)";
+        }
+        end = std::max(end, offset + owns[index].size);
+    }
+    return "padding at offset " + std::to_string(end) + " (" +
+           std::to_string(whole.size - end) + " trailing bytes)";
+}
+
+std::string generic_plain_padding_reason(const Program& program, const Structure& decl) {
+    static constexpr StorageLayout kCandidates[] = {
+        {1, 1}, {2, 2}, {3, 1}, {4, 4}, {8, 8},
+    };
+    std::vector<size_t> type_indices;
+    for (size_t i = 0; i < decl.generics.size(); ++i) {
+        if (!decl.generics[i].const_type) {
+            type_indices.push_back(i);
+        }
+    }
+    std::vector<StorageLayout> probe(decl.generics.size(), {8, 8});
+    const auto check_array_lens = [&](const std::vector<StorageLayout>& cur) -> std::string {
+        for (const uint64_t n : {uint64_t{1}, uint64_t{3}}) {
+            if (auto msg = check_probe_padding(program, decl, cur, n); !msg.empty()) {
+                return msg;
+            }
+        }
+        return {};
+    };
+    if (type_indices.empty()) {
+        return check_array_lens(probe);
+    }
+    if (type_indices.size() <= 2) {
+        std::string found;
+        auto rec = [&](auto& self, size_t pos) -> bool {
+            if (pos == type_indices.size()) {
+                found = check_array_lens(probe);
+                return !found.empty();
+            }
+            for (const auto& cand : kCandidates) {
+                probe[type_indices[pos]] = cand;
+                if (self(self, pos + 1)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        rec(rec, 0);
+        return found;
+    }
+    for (const auto& cand : kCandidates) {
+        for (const size_t idx : type_indices) {
+            probe[idx] = cand;
+        }
+        if (auto msg = check_array_lens(probe); !msg.empty()) {
+            return msg;
+        }
+    }
+    for (const size_t pivot : type_indices) {
+        for (const auto& pivot_cand : kCandidates) {
+            for (const auto& rest_cand : {StorageLayout{1, 1}, StorageLayout{8, 8}}) {
+                for (const size_t idx : type_indices) {
+                    probe[idx] = idx == pivot ? pivot_cand : rest_cand;
+                }
+                if (auto msg = check_array_lens(probe); !msg.empty()) {
+                    return msg;
+                }
+            }
+        }
+    }
+    return {};
+}
+
+bool verify_plain_promise_type(const Program& program, const Type& t,
+                               const std::vector<GenericParam>& generics,
+                               const std::vector<uint8_t>& needs, std::set<std::string>& open,
+                               std::string& why) {
+    if (!type_mentions_parameter(t)) {
+        if (plain_type(program, t)) {
+            return true;
+        }
+        why = plain_failure(program, t);
+        if (why.empty()) {
+            why = "`" + display_diagnostic_type(program, t) + "` is not Plain";
+        }
+        return false;
+    }
+    const auto shown = [&] { return "`" + display_diagnostic_type(program, t) + "`"; };
+    switch (t.form) {
+    case Type::Parameter:
+        if (param_assumed_plain(generics, needs, t.name.str())) {
+            return true;
+        }
+        why = shown() + " has no `" + display_diagnostic_type(program, t) + ": Plain` bound";
+        return false;
+    case Type::Array: {
+        if (t.length == Type::unsized || !t.element) {
+            why = "an unsized array view";
+            return false;
+        }
+        std::string inner;
+        if (verify_plain_promise_type(program, *t.element, generics, needs, open, inner)) {
+            return true;
+        }
+        why = "its element " + inner;
+        return false;
+    }
+    case Type::Pointer:
+    case Type::ConstPointer:
+        why = shown() + " is a pointer (not every address is valid)";
+        return false;
+    case Type::SharedReference:
+    case Type::MutableReference:
+        why = shown() + " is a reference";
+        return false;
+    case Type::Interface:
+        why = shown() + " is an interface";
+        return false;
+    case Type::FnPointer:
+        why = shown() + " is a function pointer";
+        return false;
+    case Type::Owner:
+        why = shown() + " is an owner";
+        return false;
+    case Type::Optional:
+        why = shown() + " is an optional (its tag has invalid bit patterns)";
+        return false;
+    case Type::Result:
+        why = shown() + " is a result";
+        return false;
+    case Type::Tuple:
+        why = shown() + " is not Plain";
+        return false;
+    case Type::Named:
+        break;
+    }
+    const std::string key = t.name.str();
+    if (!open.insert(key).second) {
+        why = shown() + " contains itself by value";
+        return false;
+    }
+    const auto cleanup_open = [&] { open.erase(key); };
+    if (!program.structures || program.structures->find(key) == program.structures->end()) {
+        cleanup_open();
+        why = shown() + " is not a struct of Plain fields";
+        return false;
+    }
+    const auto& inst = *program.structures->find(key)->second;
+    const auto* root = inst.instance_of ? inst.instance_of : &inst;
+    if (inst.has_destructor()) {
+        cleanup_open();
+        why = shown() + " has a destructor";
+        return false;
+    }
+    if (inst.c_union) {
+        cleanup_open();
+        why = shown() + " is a c union (members overlap)";
+        return false;
+    }
+    if (program.is_lang_item(LangItem::Uninit, root)) {
+        cleanup_open();
+        why = shown() + " may hold uninitialized bytes until assume_init";
+        return false;
+    }
+    if (root->not_copy) {
+        cleanup_open();
+        why = shown() + " opted out of Copy";
+        return false;
+    }
+    if (program.strict_capability_promises && root->public_symbol && !root->promised_plain) {
+        cleanup_open();
+        why = shown() + " is a public type without `impl Plain`";
+        return false;
+    }
+    if (inst.instance_of && root->promised_plain && !root->plain_needs.empty()) {
+        for (size_t i = 0; i < root->plain_needs.size() && i < inst.instance_args.size(); ++i) {
+            if ((root->plain_needs[i] & marker_need_plain) == 0) {
+                continue;
+            }
+            std::string inner;
+            if (!verify_plain_promise_type(program, inst.instance_args[i], generics, needs, open,
+                                           inner)) {
+                cleanup_open();
+                why = inner;
+                return false;
+            }
+        }
+        cleanup_open();
+        return true;
+    }
+    const auto& subst_generics = root->generics;
+    std::vector<uint8_t> subst_needs(subst_generics.size(), 0);
+    if (inst.instance_of) {
+        for (size_t i = 0; i < subst_generics.size() && i < inst.instance_args.size(); ++i) {
+            std::string dummy;
+            if (verify_plain_promise_type(program, inst.instance_args[i], generics, needs, open,
+                                          dummy)) {
+                subst_needs[i] |= marker_need_plain;
+            }
+        }
+    }
+    for (const auto& field : inst.fields) {
+        std::string inner;
+        if (!verify_plain_promise_type(
+                program, field.type, inst.instance_of ? subst_generics : generics,
+                inst.instance_of ? subst_needs : needs, open, inner)) {
+            cleanup_open();
+            why = "field `" + field.name + ": " +
+                  display_diagnostic_type(program, field.type) + "`: " + inner;
+            return false;
+        }
+    }
+    if (inst.instance_of) {
+        if (auto pad = generic_plain_padding_reason(program, *root); !pad.empty()) {
+            cleanup_open();
+            why = pad;
+            return false;
+        }
+    }
+    cleanup_open();
+    return true;
+}
+
+std::string verify_plain_promise(const Program& program, const Structure& decl) {
+    if (decl.not_copy) {
+        return "`" + decl.name + "` opted out of Copy";
+    }
+    if (decl.has_destructor()) {
+        return "`" + decl.name + "` has a destructor";
+    }
+    if (decl.c_union) {
+        return "`" + decl.name + "` is a c union (members overlap)";
+    }
+    if (decl.c_opaque) {
+        return "`" + decl.name + "` is a c opaque struct";
+    }
+    if (program.is_lang_item(LangItem::Uninit, &decl)) {
+        return "`" + decl.name + "` may hold uninitialized bytes until assume_init";
+    }
+    if (decl.generics.empty()) {
+        for (const auto& field : decl.fields) {
+            if (!plain_type(program, field.type)) {
+                std::string inner = plain_failure(program, field.type);
+                if (inner.empty()) {
+                    inner = "`" + display_diagnostic_type(program, field.type) + "` is not Plain";
+                }
+                return "field `" + field.name + ": " +
+                       display_diagnostic_type(program, field.type) + "`: " + inner;
+            }
+        }
+        if (!structure_has_no_padding(program, decl)) {
+            std::set<std::string> open;
+            std::string why;
+            plain_rule(program, decl.type, open, &why);
+            return why.empty() ? "has layout padding bytes" : why;
+        }
+        return {};
+    }
+    std::set<std::string> open;
+    open.insert(decl.type.name.str());
+    for (const auto& field : decl.fields) {
+        std::string inner;
+        if (!verify_plain_promise_type(program, field.type, decl.generics, decl.plain_needs, open,
+                                       inner)) {
+            return "field `" + field.name + ": " + display_diagnostic_type(program, field.type) +
+                   "`: " + inner;
+        }
+    }
+    return generic_plain_padding_reason(program, decl);
+}
+
+void preview_capability_promises(Program& program) {
+    if (!preview_capability_promises_enabled()) {
+        return;
+    }
+    for (const auto& unit : program.units) {
+        if (!unit || unit->shipped_std) {
+            continue;
+        }
+        const auto emit_preview = [&](const std::string& name, Span span, std::string_view cap) {
+            Diagnostic d;
+            d.code = "W0931";
+            d.message = "public type '" + name + "' is structurally `" + std::string(cap) +
+                        "` but has no `impl " + std::string(cap) +
+                        "` promise; external callers will lose `" + std::string(cap) +
+                        "` when public promise enforcement turns on";
+            d.span = span;
+            d.location = unit->source->locate(span);
+            unit->source->warnings.push_back(std::move(d));
+        };
+        for (const auto& s : unit->module.structures) {
+            if (!s.public_symbol || s.snapshot_hydrated || s.poisoned || s.closure || s.async_fn ||
+                s.c_opaque) {
+                continue;
+            }
+            if (!s.promised_copy && !s.not_copy) {
+                const bool copy_ok = s.generics.empty()
+                                         ? s.type.copyable()
+                                         : verify_copy_promise(program, s).empty();
+                if (copy_ok) {
+                    emit_preview(s.name, s.span, "Copy");
+                }
+            }
+            if (!s.promised_plain) {
+                const bool plain_ok = s.generics.empty()
+                                          ? s.type.caps().plain
+                                          : verify_plain_promise(program, s).empty();
+                if (plain_ok) {
+                    emit_preview(s.name, s.span, "Plain");
+                }
+            }
+        }
+        for (const auto& e : unit->module.enumerations) {
+            if (!e.public_symbol || e.snapshot_hydrated || e.poisoned) {
+                continue;
+            }
+            if (!e.promised_copy && !e.not_copy) {
+                const bool copy_ok = e.generics.empty()
+                                         ? e.type.copyable()
+                                         : verify_copy_promise(program, e).empty();
+                if (copy_ok) {
+                    emit_preview(e.name, e.span, "Copy");
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
 // The semantic phases of check(), in order. Each walks every unit (declaration order or
 // dependency order) before the next starts.
 class Phases {
@@ -29719,11 +30635,13 @@ class Phases {
         }
         return false;
     }
-    // H4.1: a conformance to the builtin marker `Share` / `Transfer` (not a user item so named).
+    // H4.1 / LC3 / LC6: conformance to builtin marker or capability (`Share`, `Transfer`,
+    // `ReloadSafe`, `Copy`, `Plain`, not a user item so named).
     static bool marker_override(const Unit& unit, const ConformanceDecl& decl) {
         const std::string path = decl.interface_type.name;
-        return (path == "Share" || path == "Transfer" || path == "ReloadSafe") &&
-               !decl.interface_type.args && !scope_item(unit, path);
+        return (path == "Share" || path == "Transfer" || path == "ReloadSafe" || path == "Copy" ||
+                path == "Plain") &&
+               !scope_item(unit, path);
     }
     void resolve_bounds(Unit& unit, std::vector<GenericParam>& generics,
                         bool function_bounds = false, bool allow_fn_bounds = false) {
@@ -30920,10 +31838,20 @@ class Phases {
     void register_marker_overrides(Unit& unit) {
         auto& module = unit.module;
         auto& source = *unit.source;
-        std::set<std::pair<std::string, uint8_t>> seen; // (type, marker) already opted in
+        std::set<std::pair<std::string, uint8_t>> seen; // (type, capability) already declared
         for (auto& decl : module.conformances) {
             const std::string path = decl.interface_type.name;
             if (!marker_override(unit, decl)) {
+                if (decl.negated) {
+                    each(source, decl, [&] {
+                        source.fail("E0863",
+                                    "`impl not " + path +
+                                        "` is not supported; `impl not ...` supports only `Share`, "
+                                        "`Transfer`, `ReloadSafe`, and `Copy`",
+                                    decl.interface_span);
+                    });
+                    continue;
+                }
                 if (!decl.statement_generics.empty() && !conditional_conformance(module, decl)) {
                     const bool may_be_foreign_or_opt =
                         (decl.target.name == "Option" && !decl.target.args &&
@@ -30938,8 +31866,8 @@ class Phases {
                                 "a bounded statement head (`Box<T: ops::Eq> impl ops::Eq;`) "
                                 "names a generic struct / enum of this module and all its "
                                 "parameters in order, or `Option<T: ...>` / a module-qualified "
-                                "foreign generic type, or is `impl unsafe Share` / "
-                                "`impl unsafe Transfer` / `impl unsafe ReloadSafe`",
+                                "foreign generic type, or a conditional capability promise / "
+                                "marker statement",
                                 decl.target_span);
                         });
                     }
@@ -30947,14 +31875,31 @@ class Phases {
                 continue;
             }
             each(source, decl, [&] {
-                if (!decl.unsafe_marker) {
+                const bool is_copy = path == "Copy";
+                const bool is_plain = path == "Plain";
+                const bool is_reload_safe = path == "ReloadSafe";
+                const char* cap_code = is_plain       ? "E0832"
+                                     : is_copy        ? "E0102"
+                                     : is_reload_safe ? "E0864"
+                                                      : "E0863";
+                if (decl.interface_type.args) {
+                    source.fail(cap_code, "'" + path + "' takes no type arguments",
+                                decl.interface_span);
+                }
+                if (decl.negated && is_plain) {
+                    source.fail("E0863",
+                                "`impl not Plain` is not supported; `impl not ...` supports only "
+                                "`Share`, `Transfer`, `ReloadSafe`, and `Copy`",
+                                decl.interface_span);
+                }
+                if (!decl.negated && !decl.unsafe_marker && !is_copy && !is_plain) {
                     std::string message = "'";
                     message += path;
                     message += "' is inferred from the type's parts; a type whose invariant makes "
                                "it safe anyway writes `impl unsafe ";
                     message += path;
                     message += "` with a `///` comment stating that invariant";
-                    if (path == "ReloadSafe") {
+                    if (is_reload_safe) {
                         source.fail("E0864", message, decl.interface_span);
                     }
                     diagnostic_rules::fail(
@@ -30964,7 +31909,17 @@ class Phases {
                         {},
                         {{"declaration", decl.interface_span, path + " is inferred structurally"}});
                 }
-                const uint8_t kind_id = path == "Share" ? 0 : path == "Transfer" ? 1 : 2;
+                if ((is_copy || is_plain) && decl.unsafe_marker) {
+                    source.fail(cap_code,
+                                "'" + path +
+                                    "' is structurally checked and cannot be asserted unsafely",
+                                decl.span);
+                }
+                const uint8_t kind_id = path == "Share"        ? 0
+                                      : path == "Transfer"   ? 1
+                                      : path == "ReloadSafe" ? 2
+                                      : is_copy              ? 3
+                                                             : 4;
                 const std::string target = decl.target.name.str();
                 Structure* structure = nullptr;
                 Enumeration* enumeration = nullptr;
@@ -30981,12 +31936,26 @@ class Phases {
                         }
                     }
                     if (decl.target.form != Type::Named || (!structure && !enumeration)) {
-                        // D-H4.2: the marker-only exception to E0415 is the type's own module.
-                        std::string message = "a marker statement `";
-                        message += qualifier_text(decl.target);
-                        message += " impl unsafe ";
-                        message += path;
-                        message += ";` belongs in the module that declares the type";
+                        const bool is_builtin =
+                            decl.target.form == Type::Named && !decl.target.args &&
+                            (decl.target.integer() || decl.target.floating() ||
+                             target == "bool" || target == "char" || target == "void");
+                        if ((is_copy || is_plain) && !decl.negated && is_builtin) {
+                            source.fail(cap_code,
+                                        "'" + path + "' on primitive type '" + target +
+                                            "' is built in and cannot be declared",
+                                        decl.target_span);
+                        }
+                        std::string message =
+                            decl.negated
+                                ? "a capability opt-out `" + qualifier_text(decl.target) +
+                                      " impl not " + path + ";`"
+                            : (is_copy || is_plain)
+                                ? "a capability promise `" + qualifier_text(decl.target) +
+                                      " impl " + path + ";`"
+                                : "a marker statement `" + qualifier_text(decl.target) +
+                                      " impl unsafe " + path + ";`";
+                        message += " belongs in the module that declares the type";
                         source.fail("E0415", message, decl.target_span);
                     }
                     owner_span = decl.target_span;
@@ -30997,17 +31966,33 @@ class Phases {
                     structure = &module.structures[*decl.owner];
                     owner_span = structure->span;
                 }
+                if ((is_copy || is_plain) && !decl.negated) {
+                    const bool is_public =
+                        structure ? structure->public_symbol : enumeration->public_symbol;
+                    if (!is_public) {
+                        source.fail(cap_code,
+                                    "'" + target + "' is private; `" + path +
+                                        "` is inferred privately and only `pub` types declare "
+                                        "`impl " +
+                                        path + "`",
+                                    decl.span);
+                    }
+                }
                 if (!seen.insert({target, kind_id}).second) {
                     std::string message = "'";
                     message += target;
-                    message += "' already opts in to ";
+                    message += "' already declares ";
                     message += path;
-                    message += "; one `impl unsafe ";
-                    message += path;
-                    message += "` per type (list or statement)";
+                    message += "; at most one `";
+                    message += decl.negated   ? "impl not " + path
+                             : decl.unsafe_marker ? "impl unsafe " + path
+                                                  : "impl " + path;
+                    message += "` per type (list or statement), and opt-in cannot conflict with "
+                               "opt-out";
                     source.fail("E0418", message, decl.span);
                 }
-                if (!doc_comment_above(source.text, owner_span.start)) {
+                if (!decl.negated && !is_copy && !is_plain &&
+                    !doc_comment_above(source.text, owner_span.start)) {
                     std::string message = "`impl unsafe ";
                     message += path;
                     message += "` on '";
@@ -31016,7 +32001,7 @@ class Phases {
                     message += decl.statement ? "statement" : "declaration";
                     message += " stating the invariant that makes it ";
                     message += path;
-                    if (path == "ReloadSafe") {
+                    if (is_reload_safe) {
                         source.fail("E0864", message, decl.span);
                     }
                     diagnostic_rules::fail(
@@ -31031,68 +32016,126 @@ class Phases {
                 const auto& generics = structure ? structure->generics : enumeration->generics;
                 std::vector<uint8_t> needs;
                 if (decl.statement) {
-                    needs = marker_needs(unit, decl, generics);
+                    const uint8_t need_mode = decl.negated ? 3
+                                            : is_copy      ? 1
+                                            : is_plain     ? 2
+                                                           : 0;
+                    needs = marker_needs(unit, decl, generics, need_mode);
                 }
+                const auto apply_target = [&](auto* item) {
+                    if (decl.negated) {
+                        if (kind_id == 0) {
+                            item->not_share = true;
+                            item->not_share_span = decl.span;
+                        } else if (kind_id == 1) {
+                            item->not_transfer = true;
+                            item->not_transfer_span = decl.span;
+                        } else if (kind_id == 2) {
+                            item->not_reload_safe = true;
+                            item->not_reload_safe_span = decl.span;
+                        } else {
+                            item->not_copy = true;
+                            item->not_copy_span = decl.span;
+                        }
+                        return;
+                    }
+                    if (kind_id == 0) {
+                        item->unsafe_share = true;
+                        item->share_needs = std::move(needs);
+                    } else if (kind_id == 1) {
+                        item->unsafe_transfer = true;
+                        item->transfer_needs = std::move(needs);
+                    } else if (kind_id == 2) {
+                        item->unsafe_reload_safe = true;
+                        item->reload_safe_needs = std::move(needs);
+                    } else if (kind_id == 3) {
+                        item->promised_copy = true;
+                        item->promised_copy_span = decl.span;
+                        item->copy_needs = std::move(needs);
+                    } else {
+                        item->promised_plain = true;
+                        item->promised_plain_span = decl.span;
+                        item->plain_needs = std::move(needs);
+                    }
+                };
                 if (structure) {
-                    if (kind_id == 0) {
-                        structure->unsafe_share = true;
-                        structure->share_needs = std::move(needs);
-                    } else if (kind_id == 1) {
-                        structure->unsafe_transfer = true;
-                        structure->transfer_needs = std::move(needs);
-                    } else {
-                        structure->unsafe_reload_safe = true;
-                        structure->reload_safe_needs = std::move(needs);
-                    }
+                    apply_target(structure);
                 } else {
-                    if (kind_id == 0) {
-                        enumeration->unsafe_share = true;
-                        enumeration->share_needs = std::move(needs);
-                    } else if (kind_id == 1) {
-                        enumeration->unsafe_transfer = true;
-                        enumeration->transfer_needs = std::move(needs);
-                    } else {
-                        enumeration->unsafe_reload_safe = true;
-                        enumeration->reload_safe_needs = std::move(needs);
-                    }
+                    apply_target(enumeration);
                 }
             });
         }
     }
-    // H4.1b (D-H4.2): the statement head's per-parameter marker needs (MarkerNeed bits), all
-    // zero when no head parameter has a bound. The head names every type parameter of the type
-    // by its declared name, in order (`Mutex<T: Transfer>` or plain `Wrap<T>`, D858), so a head
-    // never reads as one instance (`Wrap<i32>`); bounds are Share / Transfer only.
+    // H4.1b / LC3 / LC6: per-parameter needs for statement forms (`need_mode`: 0=markers,
+    // 1=Copy promise, 2=Plain promise, 3=opt-out).
     std::vector<uint8_t> marker_needs(Unit& unit, const ConformanceDecl& decl,
-                                      const std::vector<GenericParam>& generics) {
+                                      const std::vector<GenericParam>& generics,
+                                      uint8_t need_mode = 0) {
         auto& source = *unit.source;
+        const std::string& path = decl.interface_type.name;
+        const char* cond_code = need_mode == 1 ? "E0102"
+                              : need_mode == 2 ? "E0832"
+                              : path == "ReloadSafe" ? "E0864"
+                                                     : "E0863";
         std::vector<uint8_t> needs;
         std::vector<std::pair<std::string, Span>> names;
         bool any = false;
         if (!decl.statement_generics.empty()) {
             for (const auto& p : decl.statement_generics) {
+                if (need_mode == 3 && !p.bounds.empty()) {
+                    source.fail(cond_code,
+                                "`impl not " + path +
+                                    "` cannot have conditional type-parameter bounds",
+                                p.span);
+                }
                 names.emplace_back(p.name, p.span);
                 uint8_t need = 0;
                 for (const auto& bound : p.bounds) {
-                    if ((bound != "Share" && bound != "Transfer" && bound != "ReloadSafe") ||
-                        scope_item(unit, bound) || p.const_type) {
-                        std::string message = "a marker statement bounds its parameters by "
-                                              "`Share` / `Transfer` / `ReloadSafe` only; '";
-                        message += p.name;
-                        message += ": ";
-                        message += bound;
-                        message += "' is not a marker condition";
-                        diagnostic_rules::fail(
-                            source, diagnostic_rules::marker_condition, p.span, std::move(message),
-                            "constrain-marker",
-                            "Review the declaration and restrict its conditions to marker bounds.",
-                            p.name,
-                            {{"contract", decl.interface_span,
-                              "this marker depends on the condition"}});
+                    if (scope_item(unit, bound) || p.const_type) {
+                        source.fail(cond_code,
+                                    "unsupported conditional parameter bound '" + p.name + ": " +
+                                        bound + "' on `" + path + "`",
+                                    p.span);
                     }
-                    need |= bound == "Share"      ? marker_need_share
-                            : bound == "Transfer" ? marker_need_transfer
-                                                  : marker_need_reload_safe;
+                    if (need_mode == 1) {
+                        if (bound != "Copy" && bound != "Plain") {
+                            source.fail("E0102",
+                                        "a `Copy` promise bounds its parameters by `Copy` or "
+                                        "`Plain` only; '" +
+                                            p.name + ": " + bound + "' is not allowed",
+                                        p.span);
+                        }
+                        need |= bound == "Copy" ? marker_need_copy : marker_need_plain;
+                    } else if (need_mode == 2) {
+                        if (bound != "Plain") {
+                            source.fail("E0832",
+                                        "a `Plain` promise bounds its parameters by `Plain` "
+                                        "only; '" +
+                                            p.name + ": " + bound + "' is not allowed",
+                                        p.span);
+                        }
+                        need |= marker_need_plain;
+                    } else {
+                        if (bound != "Share" && bound != "Transfer" && bound != "ReloadSafe") {
+                            std::string message = "a marker statement bounds its parameters by "
+                                                  "`Share` / `Transfer` / `ReloadSafe` only; '";
+                            message += p.name;
+                            message += ": ";
+                            message += bound;
+                            message += "' is not a marker condition";
+                            diagnostic_rules::fail(
+                                source, diagnostic_rules::marker_condition, p.span,
+                                std::move(message), "constrain-marker",
+                                "Review the declaration and restrict its conditions to marker "
+                                "bounds.",
+                                p.name,
+                                {{"contract", decl.interface_span,
+                                  "this marker depends on the condition"}});
+                        }
+                        need |= bound == "Share"      ? marker_need_share
+                                : bound == "Transfer" ? marker_need_transfer
+                                                      : marker_need_reload_safe;
+                    }
                 }
                 any = any || need != 0;
                 needs.push_back(need);
@@ -31103,10 +32146,10 @@ class Phases {
                     argument.type.name.str().find("::") != std::string::npos) {
                     diagnostic_rules::fail(
                         source, diagnostic_rules::marker_arguments, decl.target_span,
-                        "a marker statement names the type's parameters "
-                        "(`Wrap<T: Share> impl unsafe Share;`), not type arguments",
+                        "a capability statement names the type's parameters "
+                        "(`Wrap<T: Copy> impl Copy;`), not type arguments",
                         "declare-marker",
-                        "Review the assertion for every instance before naming the declared "
+                        "Review the declaration for every instance before naming the declared "
                         "parameters.",
                         {},
                         {{"expression", argument.span, "this argument is not a parameter name"}});
@@ -31120,13 +32163,13 @@ class Phases {
             message += decl.target.name.str();
             message += "' has ";
             message += std::to_string(generics.size());
-            message += " type parameter(s); the marker statement names ";
+            message += " type parameter(s); the statement names ";
             message += std::to_string(needs.size());
             source.fail("E0102", message, decl.target_span);
         }
         for (size_t i = 0; i < names.size(); ++i) {
             if (names[i].first != generics[i].name) {
-                std::string message = "a marker statement names the type's parameters as "
+                std::string message = "a capability statement names the type's parameters as "
                                       "declared: '";
                 message += generics[i].name;
                 message += "', not '";
@@ -31135,7 +32178,8 @@ class Phases {
                 diagnostic_rules::fail(
                     source, diagnostic_rules::marker_parameters, names[i].second,
                     std::move(message), "declare-marker",
-                    "Use the declared parameter names in order after reviewing the assertion.", {},
+                    "Use the declared parameter names in order after reviewing the declaration.",
+                    {},
                     {{"declaration", generics[i].span,
                       "parameter '" + generics[i].name + "' is declared here"}});
             }
@@ -31165,8 +32209,8 @@ class Phases {
             }
             each(source, decl, [&] {
                 const std::string path = decl.interface_type.name;
-                if (marker_override(unit, decl)) {
-                    return; // H4.1: a marker override (register_marker_overrides)
+                if (decl.negated || marker_override(unit, decl)) {
+                    return; // H4.1 / LC3 / LC6: capability override or opt-out
                 }
                 if (path == "Plain" && !written_interface(program, unit, decl.interface_type)) {
                     // D575: the same refusal as the list form, before placement rules.
@@ -32139,8 +33183,8 @@ class Phases {
             };
             each(source, decl, [&] {
                 const std::string path = decl.interface_type.name;
-                if (marker_override(unit, decl)) {
-                    return; // H4.1: a marker override (register_marker_overrides)
+                if (decl.negated || marker_override(unit, decl)) {
+                    return; // H4.1 / LC3 / LC6: capability override or opt-out
                 }
                 resolving = true;
                 // is1-c3b: `struct Wrap<T> impl Tag<T>` / `enum E<T> impl I<T>` -> the
@@ -32808,7 +33852,9 @@ class Phases {
     }
     // Nominal traits are shared by every resolved use, including forward signatures.
     void traits() {
+        program.strict_capability_promises = strict_capability_promises_enabled();
         CapabilityGraph graph;
+        graph.set_strict_promises(program.strict_capability_promises);
         if (!program.cap_formulas) {
             program.cap_formulas = std::make_shared<CapFormulaGraph>();
         }
@@ -32850,6 +33896,125 @@ class Phases {
         }
         graph.settle();
         program.traits_final = true;
+        for (size_t index : units_in_index_order()) {
+            auto& unit = program.units[index];
+            if (unit->shipped_std) {
+                for (auto& decl : unit->module.conformances) {
+                    const std::string& path = decl.interface_type.name;
+                    if (decl.poisoned || decl.negated || !decl.unsafe_marker ||
+                        decl.interface_type.args ||
+                        (path != "Share" && path != "Transfer" && path != "ReloadSafe") ||
+                        scope_item(*unit, path)) {
+                        continue;
+                    }
+                    const CapProp prop = path == "Share"      ? CapProp::Share
+                                       : path == "Transfer"   ? CapProp::Transfer
+                                                              : CapProp::ReloadSafe;
+                    const std::string target = decl.target.name.str();
+                    bool redundant = false;
+                    bool hydrated = false;
+                    if (decl.owner && !decl.statement) {
+                        if (decl.owner_enumeration &&
+                            *decl.owner < unit->module.enumerations.size()) {
+                            const auto& e = unit->module.enumerations[*decl.owner];
+                            hydrated = e.snapshot_hydrated;
+                            redundant = !hydrated && marker_override_is_redundant(e, prop);
+                        } else if (!decl.owner_enumeration &&
+                                   *decl.owner < unit->module.structures.size()) {
+                            const auto& s = unit->module.structures[*decl.owner];
+                            hydrated = s.snapshot_hydrated;
+                            redundant = !hydrated && marker_override_is_redundant(s, prop);
+                        }
+                    } else {
+                        for (const auto& s : unit->module.structures) {
+                            if (s.name == target) {
+                                hydrated = s.snapshot_hydrated;
+                                redundant = !hydrated && marker_override_is_redundant(s, prop);
+                                break;
+                            }
+                        }
+                        if (!hydrated && !redundant) {
+                            for (const auto& e : unit->module.enumerations) {
+                                if (e.name == target) {
+                                    hydrated = e.snapshot_hydrated;
+                                    redundant = !hydrated && marker_override_is_redundant(e, prop);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (redundant && (program.strict_capability_promises ||
+                                      (!program.units.empty() && program.units[0]->shipped_std))) {
+                        const std::string msg = "`impl unsafe " + path + "` on '" + target +
+                                                "' is redundant: the type already satisfies `" +
+                                                path + "` structurally";
+                        if (program.strict_capability_promises) {
+                            each(*unit->source, decl, [&] {
+                                unit->source->fail(path == "ReloadSafe" ? "E0864" : "E0863", msg,
+                                                   decl.span);
+                            });
+                        } else {
+                            Diagnostic d;
+                            d.code = "W0930";
+                            d.message = msg;
+                            d.span = decl.span;
+                            d.location = unit->source->locate(decl.span);
+                            unit->source->warnings.push_back(std::move(d));
+                        }
+                    }
+                }
+            }
+            for (const auto& structure : unit->module.structures) {
+                if (structure.poisoned || structure.snapshot_hydrated) {
+                    continue;
+                }
+                if (structure.promised_copy) {
+                    if (const auto err = verify_copy_promise(program, structure); !err.empty()) {
+                        recover(*unit->source, [&] {
+                            unit->source->fail("E0102",
+                                               "'" + structure.name +
+                                                   "' cannot satisfy `impl Copy`: " + err,
+                                               structure.promised_copy_span);
+                        });
+                    }
+                }
+                if (structure.promised_plain) {
+                    if (const auto err = verify_plain_promise(program, structure); !err.empty()) {
+                        recover(*unit->source, [&] {
+                            unit->source->fail("E0832",
+                                               "'" + structure.name +
+                                                   "' cannot satisfy `impl Plain`: " + err,
+                                               structure.promised_plain_span);
+                        });
+                    }
+                }
+            }
+            for (const auto& enumeration : unit->module.enumerations) {
+                if (enumeration.poisoned || enumeration.snapshot_hydrated) {
+                    continue;
+                }
+                if (enumeration.promised_copy) {
+                    if (const auto err = verify_copy_promise(program, enumeration); !err.empty()) {
+                        recover(*unit->source, [&] {
+                            unit->source->fail("E0102",
+                                               "'" + enumeration.name +
+                                                   "' cannot satisfy `impl Copy`: " + err,
+                                               enumeration.promised_copy_span);
+                        });
+                    }
+                }
+                if (enumeration.promised_plain) {
+                    recover(*unit->source, [&] {
+                        unit->source->fail("E0832",
+                                           "'" + enumeration.name +
+                                               "' cannot satisfy `impl Plain` (enums have invalid "
+                                               "bit patterns)",
+                                           enumeration.promised_plain_span);
+                    });
+                }
+            }
+        }
+        preview_capability_promises(program);
         if (program.type_facts) {
             program.type_facts->clear();
         }
@@ -35918,9 +37083,47 @@ std::string interface_text(const Module& module) {
         append_bool(out, storage.plain);
         out += " zero_valid=";
         append_bool(out, storage.zero_valid);
+        out += " strict_promises=";
+        append_bool(out, strict_capability_promises_enabled());
         if (is_generic && formulas.valid) {
             out += " formulas=";
             out += formulas.canonical_text();
+        }
+    };
+    const auto cap_contracts = [&](const auto& decl) {
+        if (decl.not_share) {
+            out += " !share";
+        }
+        if (decl.not_transfer) {
+            out += " !transfer";
+        }
+        if (decl.not_reload_safe) {
+            out += " !reload_safe";
+        }
+        if (decl.not_copy) {
+            out += " !copy";
+        }
+        if (decl.promised_copy) {
+            out += " promised_copy";
+            if (!decl.copy_needs.empty()) {
+                out.push_back('[');
+                for (const uint8_t need : decl.copy_needs) {
+                    append_int(out, need);
+                    out.push_back(',');
+                }
+                out.push_back(']');
+            }
+        }
+        if (decl.promised_plain) {
+            out += " promised_plain";
+            if (!decl.plain_needs.empty()) {
+                out.push_back('[');
+                for (const uint8_t need : decl.plain_needs) {
+                    append_int(out, need);
+                    out.push_back(',');
+                }
+                out.push_back(']');
+            }
         }
     };
     for (const auto& enumeration : module.enumerations) {
@@ -35931,6 +37134,7 @@ std::string interface_text(const Module& module) {
         append_bool(out, enumeration.public_symbol);
         caps_summary(enumeration.type.caps(), enumeration.type, enumeration.cap_formulas,
                      !enumeration.generics.empty());
+        cap_contracts(enumeration);
         // D-P2.20 audit: `linear` (E0208) / `ref` (E0207) decide an importer's check.
         if (enumeration.linear) {
             out += " linear";
@@ -35979,6 +37183,7 @@ std::string interface_text(const Module& module) {
         append_bool(out, structure.c_union);
         out += " linear="; // DF.4a: must-consume (crux-deep-12)
         append_bool(out, structure.linear);
+        cap_contracts(structure);
         if (structure.distinct) {
             out += " distinct"; // H3.1c: D is T's ABI, and no fields / initializer (D705)
         }

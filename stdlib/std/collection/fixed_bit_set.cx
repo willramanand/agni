@@ -11,15 +11,6 @@ pub struct FixedBitSet<const BITS: usize> impl ops::Eq {
     words: u64[(BITS + 63) / 64];
 }
 
-/// Share invariant: `FixedBitSet` stores only `u64` words with no interior mutability.
-FixedBitSet<const BITS: usize> impl unsafe Share;
-
-/// Transfer invariant: `FixedBitSet` owns its inline `u64` words by value.
-FixedBitSet<const BITS: usize> impl unsafe Transfer;
-
-/// ReloadSafe invariant: `FixedBitSet` holds only `u64` words with no code pointers.
-FixedBitSet<const BITS: usize> impl unsafe ReloadSafe;
-
 /// An empty fixed-capacity bitset with all `BITS` bits cleared.
 pub fn FixedBitSet.new(): Self {
     return FixedBitSet<BITS> { words: [0 as u64; (BITS + 63) / 64] };
