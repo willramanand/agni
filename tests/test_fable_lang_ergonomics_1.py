@@ -256,6 +256,10 @@ fn Table.index(self: &Self, idx: usize): &i32 from self {
     return &self.data[idx];
 }
 
+fn fn_i32(x: i32): usize {
+    return x as usize;
+}
+
 fn sum_slice(s: Slice<i32>, a: u8, b: u16): i32 {
     let part = &s[a..b];
     return part[0] + s[b];
@@ -269,6 +273,10 @@ fn main(): i32 {
     for (i in 0..=7) {
         raw[i] = raw[i] + 1;
     }
+    var fn_idx_sum: i32 = 0;
+    for (i in 0..4) {
+        fn_idx_sum += raw[fn_i32(i)];
+    }
 
     let i8u: u8 = 1;
     let i16u: u16 = 3;
@@ -278,7 +286,7 @@ fn main(): i32 {
     let total = raw[i8u] + raw[i16u] + tbl[i32u] + sum_slice(&raw[..], i8u, i16u);
     // raw = [1, 3, 5, 7, 9, 11, 13, 15]
     // raw[1]=3, raw[3]=7, tbl[7]=15, part[0]=raw[1]=3, s[3]=7 => 35
-    if (total != 35) {
+    if (total != 35 || fn_idx_sum != 16) {
         return 1;
     }
     return 0;
@@ -359,6 +367,14 @@ fn Client.read_count(self: &Self): i32 {
     return self.count;
 }
 
+ref struct RefHolder {
+    pub view: &i32;
+    pub len: i32;
+}
+fn RefHolder.read_val(self: &Self): i32 {
+    return *self.view + self.len;
+}
+
 fn add2(a: i32, b: i32): i32 {
     return a + b;
 }
@@ -413,6 +429,15 @@ fn main(): i32 {
         }
     }
     if (!cl.closed || got != 15) { return 11; }
+    let sl: Slice<i32> = &p.vals[..];
+    let rsl: &Slice<i32> = &sl;
+    if ((*rsl)[1] != 20) { return 12; }
+    let base_v: i32 = 77;
+    let rh = RefHolder { view: &base_v, len: 5 };
+    let prh: const RefHolder* = &raw rh;
+    unsafe {
+        if (prh.len != 5 || prh.read_val() != 82) { return 13; }
+    }
     return 0;
 }
 '''
@@ -463,6 +488,20 @@ fn main(): i32 {
 '''
         self._expect_check_error("p1_2_ptr_index", bad_ptr_index, code="E0830")
 
+        bad_raw_by_val_borrow = r'''module main;
+ref struct Holder { pub view: &i32; }
+fn Holder.consume(self: Self): i32 { return *self.view; }
+fn main(): i32 {
+    let x: i32 = 5;
+    let h = Holder { view: &x };
+    let p: const Holder* = &raw h;
+    unsafe {
+        return p.consume();
+    }
+}
+'''
+        self._expect_check_error("p1_2_raw_by_val_borrow", bad_raw_by_val_borrow, code="E0102")
+
     def test_p1_7_enum_variant_or_patterns(self) -> None:
         src = r'''module main;
 
@@ -471,6 +510,19 @@ enum Blend {
     One,
     Src1Color,
     OneMinusSrc1Color,
+}
+
+interface DefaultOrMatcher {
+    fn is_dual_default(self: &Self): bool {
+        return match (Blend.Src1Color) {
+            .Src1Color | .OneMinusSrc1Color => true,
+            .Zero | .One => false,
+        };
+    }
+}
+
+struct BlendHarness impl DefaultOrMatcher {
+    pub dummy: i32;
 }
 
 enum Msg {
@@ -521,6 +573,10 @@ fn main(): i32 {
     }
     if (unwrap_both(ok(9)) != 9 || unwrap_both(err(12)) != 12) {
         return 7;
+    }
+    let bh = BlendHarness { dummy: 0 };
+    if (!bh.is_dual_default()) {
+        return 9;
     }
     if let .Zero | .One = Blend.One {
         return 0;

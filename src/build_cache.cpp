@@ -270,6 +270,41 @@ std::string layout_text(const Program& program, const std::vector<std::string>& 
             }
         }
     };
+    auto wide_str = [](Wide v) {
+        if (v == 0) {
+            return std::string("0");
+        }
+        const bool neg = v < 0;
+        std::string digits;
+        for (; v != 0; v /= 10) {
+            auto d = static_cast<int>(v % 10);
+            digits.push_back(static_cast<char>('0' + (d < 0 ? -d : d)));
+        }
+        if (neg) {
+            digits.push_back('-');
+        }
+        return std::string(digits.rbegin(), digits.rend());
+    };
+    const auto append_const_expr = [&](auto& self, const Expr& e) -> void {
+        out += '(' + std::to_string(static_cast<int>(e.kind)) + ':' +
+               std::to_string(static_cast<int>(e.literal)) + ':' + e.type.name.str() + ':' +
+               std::to_string(e.text.size()) + ':' + e.text;
+        if (e.constant) {
+            out += ':' + wide_str(*e.constant);
+        }
+        if (e.floating_constant) {
+            out += ':' + floating_bits(*e.floating_constant);
+        }
+        for (const auto& a : e.args) {
+            if (a) {
+                self(self, *a);
+            }
+        }
+        if (e.count) {
+            self(self, *e.count);
+        }
+        out += ')';
+    };
     while (!work.empty()) {
         const std::string_view name = work.back();
         work.pop_back();
@@ -293,12 +328,25 @@ std::string layout_text(const Program& program, const std::vector<std::string>& 
             user_annotations(structure.user_annotations);
             out += " {";
             const size_t mark = work.size();
-            // Field defaults stay out: each is a hidden module constant (default_constant_name)
-            // read by the literal that omits the field, so it is a callee / interface_text input
-            // of the unit naming it; a generic body cannot name a type argument's defaults
-            // (docs/history.md#2026-11-19-p1c-cache-security row 29 addendum, "Consts").
+            // Include field defaults (`has_default` + resolved default constant) because
+            // `meta::Field.has_default()` / `meta::Field.default()` inspect them across units.
             for (const auto& field : structure.fields) {
                 out += field.name + ':' + field.type.name.str();
+                if (field.has_default) {
+                    out += "=default";
+                    const std::string cname = default_constant_name(structure.name, field.name);
+                    for (const auto& u : program.units) {
+                        if (u->module.name != structure.module_name) {
+                            continue;
+                        }
+                        for (const auto& c : u->module.constants) {
+                            if (c.name == cname && c.expr) {
+                                append_const_expr(append_const_expr, *c.expr);
+                                break;
+                            }
+                        }
+                    }
+                }
                 directives(field.annotations);
                 user_annotations(field.user_annotations);
                 out += ';';
@@ -312,21 +360,6 @@ std::string layout_text(const Program& program, const std::vector<std::string>& 
         } else if (const auto e = program.enumerations->find(key);
                    e != program.enumerations->end()) {
             const auto& enumeration = *e->second;
-            auto wide_str = [](Wide v) {
-                if (v == 0) {
-                    return std::string("0");
-                }
-                const bool neg = v < 0;
-                std::string digits;
-                for (; v != 0; v /= 10) {
-                    auto d = static_cast<int>(v % 10);
-                    digits.push_back(static_cast<char>('0' + (d < 0 ? -d : d)));
-                }
-                if (neg) {
-                    digits.push_back('-');
-                }
-                return std::string(digits.rbegin(), digits.rend());
-            };
             out += "enum " + key + " linear=" + std::to_string(enumeration.linear) +
                    " ref=" + std::to_string(enumeration.ref_enum) +
                    " drop=" + std::to_string(enumeration.has_destructor());

@@ -20,7 +20,7 @@ static_assert(sizeof(Expr) == 640,
               "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
 static_assert(sizeof(Stmt) == 312,
               "Stmt changed: copy new fields in clone_stmt_heap and update sizeof pins");
-static_assert(sizeof(MatchArm) == 464,
+static_assert(sizeof(MatchArm) == 496,
               "MatchArm changed: copy new fields in clone_arm_heap and update sizeof pins");
 #endif
 
@@ -82,6 +82,13 @@ bool expr_has_arena_nodes(const Expr* e, size_t depth, size_t max_depth) {
         for (const auto& pp : arm->payload_patterns) {
             if (pattern_has_arena_nodes(pp.get(), depth + 1, max_depth)) {
                 return true;
+            }
+        }
+        for (const auto& alt : arm->alternatives) {
+            for (const auto& pp : alt.payload_patterns) {
+                if (pattern_has_arena_nodes(pp.get(), depth + 1, max_depth)) {
+                    return true;
+                }
             }
         }
         if (arm->guard.is_arena() || expr_has_arena_nodes(arm->guard.get(), depth + 1, max_depth) ||

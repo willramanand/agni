@@ -988,6 +988,28 @@ struct AstEncoder {
                 write_match_pattern(*pp);
             }
         }
+        w.varu(arm.or_group);
+        w.vec_size(arm.alternatives.size());
+        for (const auto& alt : arm.alternatives) {
+            w.span(alt.span);
+            w.str(alt.variant);
+            w.vec_size(alt.fields.size());
+            for (const auto& f : alt.fields) {
+                w.str(f);
+            }
+            w.vec_size(alt.bindings.size());
+            for (const auto& b : alt.bindings) {
+                w.str(b);
+            }
+            w.vec_size(alt.payload_patterns.size());
+            for (const auto& pp : alt.payload_patterns) {
+                w.b(pp != nullptr);
+                if (pp) {
+                    write_match_pattern(*pp);
+                }
+            }
+            w.b(alt.positional);
+        }
         write_opt_expr(arm.guard.get());
         write_opt_expr(arm.expr.get());
         write_opt_stmt(arm.body.get());
@@ -2403,6 +2425,48 @@ struct AstDecoder {
             if (r.b()) {
                 arm.payload_patterns[i] = std::make_shared<MatchPattern>();
                 read_match_pattern(*arm.payload_patterns[i]);
+            }
+        }
+        arm.or_group = static_cast<uint32_t>(r.varu());
+        const size_t altn = r.count(ast_codec_max_vec_items, 4);
+        if (r.failed) {
+            return;
+        }
+        arm.alternatives.resize(altn);
+        for (size_t i = 0; i < altn; ++i) {
+            auto& alt = arm.alternatives[i];
+            alt.span = r.span();
+            alt.variant = r.str();
+            const size_t afn = r.count(ast_codec_max_vec_items, 1);
+            if (r.failed) {
+                return;
+            }
+            alt.fields.resize(afn);
+            for (size_t j = 0; j < afn; ++j) {
+                alt.fields[j] = r.str();
+            }
+            const size_t abn = r.count(ast_codec_max_vec_items, 1);
+            if (r.failed) {
+                return;
+            }
+            alt.bindings.resize(abn);
+            for (size_t j = 0; j < abn; ++j) {
+                alt.bindings[j] = r.str();
+            }
+            const size_t apn = r.count(ast_codec_max_vec_items, 1);
+            if (r.failed) {
+                return;
+            }
+            alt.payload_patterns.resize(apn);
+            for (size_t j = 0; j < apn; ++j) {
+                if (r.b()) {
+                    alt.payload_patterns[j] = std::make_shared<MatchPattern>();
+                    read_match_pattern(*alt.payload_patterns[j]);
+                }
+            }
+            alt.positional = r.b();
+            if (r.failed) {
+                return;
             }
         }
         arm.guard = read_opt_expr();
@@ -3895,6 +3959,7 @@ struct EquivChecker {
             x.types.size() != y.types.size() || x.variant_index != y.variant_index ||
             x.wildcard != y.wildcard || x.terminates != y.terminates ||
             x.positional != y.positional || x.is_struct_pattern != y.is_struct_pattern ||
+            x.or_group != y.or_group || x.alternatives.size() != y.alternatives.size() ||
             x.values.size() != y.values.size() ||
             (x.pattern == nullptr) != (y.pattern == nullptr) ||
             x.payload_patterns.size() != y.payload_patterns.size()) {
@@ -3921,6 +3986,23 @@ struct EquivChecker {
                 (x.payload_patterns[i] &&
                  !eq_match_pattern(*x.payload_patterns[i], *y.payload_patterns[i]))) {
                 return fail("MatchArm.payload_pattern mismatch");
+            }
+        }
+        for (size_t i = 0; i < x.alternatives.size(); ++i) {
+            const auto& ax = x.alternatives[i];
+            const auto& ay = y.alternatives[i];
+            if (!eq_span(ax.span, ay.span, "MatchArm.alt.span") || ax.variant != ay.variant ||
+                ax.fields != ay.fields || ax.bindings != ay.bindings ||
+                ax.positional != ay.positional ||
+                ax.payload_patterns.size() != ay.payload_patterns.size()) {
+                return fail("MatchArm.alternative mismatch");
+            }
+            for (size_t j = 0; j < ax.payload_patterns.size(); ++j) {
+                if ((ax.payload_patterns[j] == nullptr) != (ay.payload_patterns[j] == nullptr) ||
+                    (ax.payload_patterns[j] &&
+                     !eq_match_pattern(*ax.payload_patterns[j], *ay.payload_patterns[j]))) {
+                    return fail("MatchArm.alt.payload_pattern mismatch");
+                }
             }
         }
         return eq_opt_expr(x.guard.get(), y.guard.get()) &&

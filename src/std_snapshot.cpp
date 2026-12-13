@@ -1189,6 +1189,28 @@ struct AstWriter {
                 write_match_pattern(*pp);
             }
         }
+        w.varu(arm.or_group);
+        w.varu(arm.alternatives.size());
+        for (const auto& alt : arm.alternatives) {
+            w.span(alt.span);
+            w.str(alt.variant);
+            w.varu(alt.fields.size());
+            for (const auto& f : alt.fields) {
+                w.str(f);
+            }
+            w.varu(alt.bindings.size());
+            for (const auto& b : alt.bindings) {
+                w.str(b);
+            }
+            w.varu(alt.payload_patterns.size());
+            for (const auto& pp : alt.payload_patterns) {
+                w.b(pp != nullptr);
+                if (pp) {
+                    write_match_pattern(*pp);
+                }
+            }
+            w.b(alt.positional);
+        }
         w.varu(arm.field_paths.size());
         for (const auto& fp : arm.field_paths) {
             w.varu(fp.size());
@@ -3265,6 +3287,38 @@ struct AstReader {
                     if (r.failed) {
                         return;
                     }
+                }
+            }
+        }
+        arm.or_group = static_cast<uint32_t>(r.varu());
+        {
+            const size_t altn = r.count(max_vec_items, 4);
+            if (r.failed) {
+                return;
+            }
+            arm.alternatives.resize(altn);
+            for (size_t i = 0; i < altn; ++i) {
+                auto& alt = arm.alternatives[i];
+                alt.span = r.span();
+                alt.variant = r.str();
+                read_strs(alt.fields);
+                read_strs(alt.bindings);
+                const size_t apn = r.count(max_vec_items, 1);
+                if (r.failed) {
+                    return;
+                }
+                alt.payload_patterns.resize(apn);
+                for (size_t j = 0; j < apn; ++j) {
+                    if (r.b()) {
+                        alt.payload_patterns[j] = read_match_pattern();
+                        if (r.failed) {
+                            return;
+                        }
+                    }
+                }
+                alt.positional = r.b();
+                if (r.failed) {
+                    return;
                 }
             }
         }

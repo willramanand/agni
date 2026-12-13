@@ -16146,6 +16146,7 @@ class Checker {
             dereference(e);
         }
         if (!expected.reference()) {
+            raw_value_check(*e);
             dereference(e);
             coerce(e, expected);
             return;
@@ -23119,8 +23120,11 @@ class Checker {
         if (!base && e->args[0]->kind != Expr::ArrayLiteral &&
             e->args[0]->kind != Expr::ArrayRepeat && e->args[0]->kind != Expr::Null) {
             {
+                const bool prev_unsized = allow_unsized;
+                allow_unsized = true;
                 PlaceMark operand{place_operands, e->args[0].get()};
                 expression(e->args[0]);
+                allow_unsized = prev_unsized;
             }
             e->args[0]->prechecked = true;
             base = e->args[0]->type;
@@ -23147,8 +23151,11 @@ class Checker {
             }
             if (!e->args[0]->prechecked) {
                 {
+                    const bool prev_unsized = allow_unsized;
+                    allow_unsized = true;
                     PlaceMark operand{place_operands, e->args[0].get()};
                     expression(e->args[0]);
+                    allow_unsized = prev_unsized;
                 }
                 e->args[0]->prechecked = true;
             }
@@ -23346,7 +23353,6 @@ class Checker {
         deref->is_place = true;
         deref->mutable_place = (expr->type.form == Type::Pointer);
         deref->args.push_back(std::move(expr));
-        raw_value_check(*deref);
         expr = std::move(deref);
         return true;
     }
@@ -27070,10 +27076,17 @@ class Checker {
                         if (ex->kind == Expr::Name && ex->text == loop_var) {
                             return true;
                         }
-                        for (const auto& a : ex->args) {
-                            if (self(self, a.get())) {
-                                return true;
-                            }
+                        if (ex->kind == Expr::Unary &&
+                            (ex->text == "-" || ex->text == "+" || ex->text == "~")) {
+                            return !ex->args.empty() && self(self, ex->args[0].get());
+                        }
+                        if (ex->kind == Expr::Binary &&
+                            (ex->text == "+" || ex->text == "-" || ex->text == "*" ||
+                             ex->text == "/" || ex->text == "%" || ex->text == "&" ||
+                             ex->text == "|" || ex->text == "^" || ex->text == "<<" ||
+                             ex->text == ">>")) {
+                            return ex->args.size() >= 2 &&
+                                   (self(self, ex->args[0].get()) || self(self, ex->args[1].get()));
                         }
                         return false;
                     };
@@ -40690,6 +40703,20 @@ class Phases {
                     a->positional = arm->positional;
                     a->is_struct_pattern = arm->is_struct_pattern;
                     a->or_group = arm->or_group;
+                    a->alternatives.reserve(arm->alternatives.size());
+                    for (const auto& alt : arm->alternatives) {
+                        MatchArm::PatternAlternative copy;
+                        copy.span = alt.span;
+                        copy.variant = alt.variant;
+                        copy.fields = alt.fields;
+                        copy.bindings = alt.bindings;
+                        copy.positional = alt.positional;
+                        copy.payload_patterns.reserve(alt.payload_patterns.size());
+                        for (const auto& pp : alt.payload_patterns) {
+                            copy.payload_patterns.push_back(clone_pat(pp.get()));
+                        }
+                        a->alternatives.push_back(std::move(copy));
+                    }
                     a->values.reserve(arm->values.size());
                     for (const auto& vp : arm->values) {
                         MatchValuePattern copy;
