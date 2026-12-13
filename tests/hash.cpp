@@ -1165,7 +1165,10 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     u.functions.push_back({0, "mod::plain", {true, false}, 10, 42});
     u.deps.push_back(test_key(20));
     u.effects = {
-        {SummaryEffect::TypeInstance, "std::vec", "Vec", {"Result<ArrayList<Option<i32>>, io::Error>"}},
+        {SummaryEffect::TypeInstance,
+         "std::vec",
+         "Vec",
+         {"Result<ArrayList<Option<i32>>, io::Error>"}},
         {SummaryEffect::Tuple, "", "", {"i32", "fn(i32, &mut StringView) -> bool"}},
         {SummaryEffect::ResultShape, "", "", {"String", "io::Error"}},
         {SummaryEffect::DynamicCall, "pkg::Logger", "log", {"pkg::FileSink"}},
@@ -1203,7 +1206,8 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
     fs::remove_all(directory);
 
     // Wrong key, byte-level tamper, truncation, and read bound overflow -> SummaryStale.
-    expect_stale("foreign key", [&] { (void)parse_summaries_checked(test_key(77), text, text.size()); });
+    expect_stale("foreign key",
+                 [&] { (void)parse_summaries_checked(test_key(77), text, text.size()); });
     for (size_t at = 0; at < text.size(); ++at) {
         auto damaged = text;
         damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
@@ -1211,25 +1215,30 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
                      [&] { (void)parse_summaries_checked(secret, damaged, text.size()); });
     }
     for (size_t keep = 0; keep < text.size(); ++keep) {
-        expect_stale("truncated to " + std::to_string(keep),
-                     [&] { (void)parse_summaries_checked(secret, text.substr(0, keep), text.size()); });
+        expect_stale("truncated to " + std::to_string(keep), [&] {
+            (void)parse_summaries_checked(secret, text.substr(0, keep), text.size());
+        });
     }
     expect_stale("read bound exceeded",
                  [&] { (void)parse_summaries_checked(secret, text, text.size() - 1); });
 
-    // Version compatibility: v3 & v4 read cleanly without sdep; cross-version MAC & unsupported headers fail.
+    // Version compatibility: v3 & v4 read cleanly without sdep; cross-version MAC & unsupported
+    // headers fail.
     const auto p = to_hex(test_key(30));
     const auto i = to_hex(test_key(31)) + ' ' + to_hex(test_key(32));
-    const auto v3_ok = parse_summaries_checked(secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\n"), 1 << 20);
+    const auto v3_ok = parse_summaries_checked(
+        secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\n"), 1 << 20);
     require(v3_ok.units.size() == 1 && v3_ok.units[0].effects.empty(), "v3 compat without fx");
     const auto v4_ok = parse_summaries_checked(
-        secret, signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"), 1 << 20);
+        secret, signed_summary_v4(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"),
+        1 << 20);
     require(v4_ok.units.size() == 1 && v4_ok.units[0].effects.size() == 1 &&
                 v4_ok.units[0].surface_deps.empty(),
             "v4 compat without sdep");
     expect_stale("v3 with fx rejected", [&] {
         (void)parse_summaries_checked(
-            secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"), 1 << 20);
+            secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"),
+            1 << 20);
     });
     expect_stale("v4 with sdep rejected", [&] {
         const auto k = to_hex(test_key(34));
@@ -1243,26 +1252,30 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.update("crux-summary-mac-4\n").update(body);
-        (void)parse_summaries_checked(secret, "crux-summary-3\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+        (void)parse_summaries_checked(
+            secret, "crux-summary-3\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
     });
     expect_stale("v4 mac on v5 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.update("crux-summary-mac-4\n").update(body);
-        (void)parse_summaries_checked(secret, "crux-summary-5\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+        (void)parse_summaries_checked(
+            secret, "crux-summary-5\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
     });
     expect_stale("unknown v6 header", [&] {
         Hasher mac(secret);
         const std::string body = "unit " + p + ' ' + i + " 0\n";
         mac.update("crux-summary-mac-5\n").update(body);
-        (void)parse_summaries_checked(secret, "crux-summary-6\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+        (void)parse_summaries_checked(
+            secret, "crux-summary-6\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
     });
 
     // Authenticated malformed, oversized, unbalanced, and misordered fx lines -> SummaryStale.
     const std::string deep_ok(summary_effect_depth_limit, '<');
     const std::string deep_ok_close(summary_effect_depth_limit, '>');
-    require(validate_recorded_effect({SummaryEffect::Tuple, "", "", {deep_ok + "T" + deep_ok_close}}),
-            "depth at exact limit allowed");
+    require(
+        validate_recorded_effect({SummaryEffect::Tuple, "", "", {deep_ok + "T" + deep_ok_close}}),
+        "depth at exact limit allowed");
     const std::string over_deep = std::string(summary_effect_depth_limit + 1, '<') + "T" +
                                   std::string(summary_effect_depth_limit + 1, '>');
     require(!validate_recorded_effect({SummaryEffect::Tuple, "", "", {over_deep}}),
@@ -1288,8 +1301,7 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
          base_u + "fx tuple 0: 0: 1 " + std::to_string(over_deep.size()) + ':' + over_deep + '\n'},
         {"oversized string",
          base_u + "fx tuple " + std::to_string(over_str.size()) + ':' + over_str + " 0: 0\n"},
-        {"embedded nul",
-         base_u + "fx tuple 0: 0: 1 3:" + std::string("a\0b", 3) + '\n'},
+        {"embedded nul", base_u + "fx tuple 0: 0: 1 3:" + std::string("a\0b", 3) + '\n'},
         {"too many args",
          base_u + "fx tuple 0: 0: " + std::to_string(summary_effect_arg_limit + 1) + '\n'},
         {"fx before fn", "unit " + p + ' ' + i + " 1\nfx tuple 0: 0: 0\nfn 0 - - 1:a\n"},
@@ -1297,11 +1309,13 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         {"fx without unit", "fx tuple 0: 0: 0\n"},
     };
     for (const auto& [name, body] : bad_fx) {
-        expect_stale("fx grammar: " + name,
-                     [&] { (void)parse_summaries_checked(secret, signed_summary_v4(secret, body), 1 << 20); });
+        expect_stale("fx grammar: " + name, [&] {
+            (void)parse_summaries_checked(secret, signed_summary_v4(secret, body), 1 << 20);
+        });
     }
 
-    // format_summaries skips the entire unit (never signs a partial fx log) if any effect is invalid/oversized.
+    // format_summaries skips the entire unit (never signs a partial fx log) if any effect is
+    // invalid/oversized.
     {
         SummaryFile partial;
         UnitSummary bad_kind = u;
@@ -1515,8 +1529,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         require((make_key(m_decl | m_borrow, false, probe.edited) == base_k_borrow) ==
                     probe.expect_borrow,
                 "borrow key cutoff mismatch for " + probe.name);
-        require((make_key(m_inline, false, probe.edited) == base_k_inline) ==
-                    probe.expect_inline,
+        require((make_key(m_inline, false, probe.edited) == base_k_inline) == probe.expect_inline,
                 "inline key cutoff mismatch for " + probe.name);
     }
 
@@ -1581,9 +1594,11 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         {"over mask 16", unit_hdr + "sdep " + uk + " 16 0 " + d4 + '\n'},
         {"leading zero mask", unit_hdr + "sdep " + uk + " 01 0 " + d4 + '\n'},
         {"bad replace bit", unit_hdr + "sdep " + uk + " 1 2 " + d4 + '\n'},
-        {"missing inline digest", unit_hdr + "sdep " + uk + " 1 0 " + uk + ' ' + uk + ' ' + uk + '\n'},
+        {"missing inline digest",
+         unit_hdr + "sdep " + uk + " 1 0 " + uk + ' ' + uk + ' ' + uk + '\n'},
         {"extra token", unit_hdr + "sdep " + uk + " 1 0 " + d4 + " deadbeef\n"},
-        {"upper hex digest", unit_hdr + "sdep " + uk + " 1 0 " + d4.substr(0, d4.size() - 1) + "A\n"},
+        {"upper hex digest",
+         unit_hdr + "sdep " + uk + " 1 0 " + d4.substr(0, d4.size() - 1) + "A\n"},
         {"self dep", unit_hdr + "sdep " + p + " 1 0 " + d4 + '\n'},
         {"duplicate dep",
          unit_hdr + "sdep " + uk + " 1 0 " + d4 + "\nsdep " + uk + " 2 0 " + d4 + '\n'},
@@ -1604,8 +1619,7 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
         bad_u.surface_deps = {{test_key(63), 0, false, base}};
         invalid_sf.units.push_back(bad_u);
         const auto clean_bytes = format_summaries(secret, invalid_sf);
-        const auto clean_parsed =
-            parse_summaries_checked(secret, clean_bytes, clean_bytes.size());
+        const auto clean_parsed = parse_summaries_checked(secret, clean_bytes, clean_bytes.size());
         require(clean_parsed.units.empty(), "format_summaries drops invalid sdep mask=0");
     }
 
@@ -1671,9 +1685,9 @@ void split_surface_format(const Digest& secret, const fs::path& directory) {
             "SurfaceDepManifest wrong secret rejected");
     require(!parse_surface_deps(secret, *sdm_bytes + "x", sdm_bytes->size() + 1),
             "SurfaceDepManifest trailing rejected");
-    require(!parse_surface_deps(secret, sdm_bytes->substr(0, sdm_bytes->size() - 1),
-                                sdm_bytes->size()),
-            "SurfaceDepManifest truncation rejected");
+    require(
+        !parse_surface_deps(secret, sdm_bytes->substr(0, sdm_bytes->size() - 1), sdm_bytes->size()),
+        "SurfaceDepManifest truncation rejected");
     require(!parse_surface_deps(secret, *sdm_bytes, sdm_bytes->size() - 1),
             "SurfaceDepManifest oversize bound rejected");
     {
@@ -3629,8 +3643,9 @@ int fast_x64_tests(const fs::path&) {
                 saw_debug_s = true;
             }
         }
-        require(saw_debug_t && saw_debug_s && saw_assoc_debug_s,
-                "COFF --debug=lines has .debug$T, primary .debug$S, and associative COMDAT .debug$S");
+        require(
+            saw_debug_t && saw_debug_s && saw_assoc_debug_s,
+            "COFF --debug=lines has .debug$T, primary .debug$S, and associative COMDAT .debug$S");
         require(has_f1 && has_f2 && has_f3 && has_f4,
                 "COFF .debug$S has Symbols, Lines, StringTable, FileChecksums");
     }
@@ -3700,7 +3715,8 @@ int fast_x64_tests(const fs::path&) {
         const uint32_t nsym = rd32(bo, 52);
         require(nsec == 66000U && sym_off >= 56U + nsec * 40U && nsym >= nsec * 2U,
                 "BigObj 32-bit section & symbol table bounds valid");
-        const size_t last_assoc_aux = static_cast<size_t>(sym_off) + static_cast<size_t>(nsec * 2U - 1U) * 20U;
+        const size_t last_assoc_aux =
+            static_cast<size_t>(sym_off) + static_cast<size_t>(nsec * 2U - 1U) * 20U;
         require(last_assoc_aux + 20U <= bo.size(), "BigObj last aux entry in bounds");
         const uint16_t lo_assoc = rd16(bo, last_assoc_aux + 12U);
         const uint16_t hi_assoc = rd16(bo, last_assoc_aux + 16U);
@@ -3741,7 +3757,8 @@ int fast_x64_tests(const fs::path&) {
         const uint64_t n_ex_syms = symtab_sz_ex / 24ULL;
         bool saw_zero_shndx = false, saw_high_shndx = false;
         for (uint64_t s = 0; s < n_ex_syms; ++s) {
-            const uint16_t st_shndx = rd16(ex, static_cast<size_t>(symtab_off_ex + s * 24ULL + 6ULL));
+            const uint16_t st_shndx =
+                rd16(ex, static_cast<size_t>(symtab_off_ex + s * 24ULL + 6ULL));
             const uint32_t ext_idx = rd32(ex, static_cast<size_t>(shndx_off_ex + s * 4ULL));
             if (st_shndx == 0xFFFFU) {
                 require(ext_idx >= 0xFF00U && ext_idx < real_shnum,

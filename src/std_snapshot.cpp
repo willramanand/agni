@@ -4430,20 +4430,18 @@ struct AstReader {
             const auto node_op = static_cast<CapFormulaNode::Op>(op);
             switch (node_op) {
             case CapFormulaNode::Param:
-                if (param_idx >= param_count ||
-                    param_idx > std::numeric_limits<uint16_t>::max() ||
+                if (param_idx >= param_count || param_idx > std::numeric_limits<uint16_t>::max() ||
                     prop >= kCapPropCount || lhs != 0 || rhs != 0) {
                     r.fail();
                     return;
                 }
-                local_to_id[i] = g->make_param(static_cast<uint16_t>(param_idx),
-                                               static_cast<CapProp>(prop));
+                local_to_id[i] =
+                    g->make_param(static_cast<uint16_t>(param_idx), static_cast<CapProp>(prop));
                 break;
             case CapFormulaNode::ParamIsOptional:
             case CapFormulaNode::ParamNotOptional:
-                if (param_idx >= param_count ||
-                    param_idx > std::numeric_limits<uint16_t>::max() || prop != 0 || lhs != 0 ||
-                    rhs != 0) {
+                if (param_idx >= param_count || param_idx > std::numeric_limits<uint16_t>::max() ||
+                    prop != 0 || lhs != 0 || rhs != 0) {
                     r.fail();
                     return;
                 }
@@ -4451,9 +4449,8 @@ struct AstReader {
                                                    node_op == CapFormulaNode::ParamIsOptional);
                 break;
             case CapFormulaNode::ParamNotLinear:
-                if (param_idx >= param_count ||
-                    param_idx > std::numeric_limits<uint16_t>::max() || prop != 0 || lhs != 0 ||
-                    rhs != 0) {
+                if (param_idx >= param_count || param_idx > std::numeric_limits<uint16_t>::max() ||
+                    prop != 0 || lhs != 0 || rhs != 0) {
                     r.fail();
                     return;
                 }
@@ -5903,9 +5900,9 @@ std::optional<StdSnapshot> parse_std_snapshot(const Digest& secret,
     return snap;
 }
 
-bool verify_std_snapshot_file_fresh(const Digest& expected_blake3, const FileStatMeta& expected_stat,
-                                    uint32_t expected_size, int64_t stored_at_ns,
-                                    const fs::path& full_path, int64_t now_ns,
+bool verify_std_snapshot_file_fresh(const Digest& expected_blake3,
+                                    const FileStatMeta& expected_stat, uint32_t expected_size,
+                                    int64_t stored_at_ns, const fs::path& full_path, int64_t now_ns,
                                     FileStatMeta& out_stat) {
     const auto st = query_file_stat(full_path);
     if (!st) {
@@ -5946,7 +5943,7 @@ bool attach_std_async_poll(Program& program, StdSnapshotUnitFixups::AsyncFnFixup
 }
 
 size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
-                              std::string_view pkg_id_filter, bool strict_completeness) {
+                             std::string_view pkg_id_filter, bool strict_completeness) {
     auto hydration = std::move(program.snapshot_hydration);
     program.snapshot_hydration.reset();
 
@@ -6025,9 +6022,9 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
                 u->snapshot_hydrated = false;
             }
         }
-        program.has_snapshot_hydrated = std::any_of(
-            program.units.begin(), program.units.end(),
-            [](const auto& u) { return u && u->snapshot_hydrated; });
+        program.has_snapshot_hydrated =
+            std::any_of(program.units.begin(), program.units.end(),
+                        [](const auto& u) { return u && u->snapshot_hydrated; });
         if (pkg_mode && program.has_snapshot_hydrated && hydration) {
             program.snapshot_hydration = std::move(hydration);
         }
@@ -6148,9 +6145,8 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
             mp.emplace(key, std::move(new_val));
         } else {
             auto prev = it->second;
-            undo_steps.emplace_back([&mp, key, prev = std::move(prev)]() mutable {
-                mp[key] = std::move(prev);
-            });
+            undo_steps.emplace_back(
+                [&mp, key, prev = std::move(prev)]() mutable { mp[key] = std::move(prev); });
             it->second = std::move(new_val);
         }
     };
@@ -6542,9 +6538,8 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
             const auto ckey = std::pair{iface, target};
             const auto cit = program.conformance_conditions.find(ckey);
             if (cit == program.conformance_conditions.end()) {
-                undo_steps.emplace_back([&program, ckey]() {
-                    program.conformance_conditions.erase(ckey);
-                });
+                undo_steps.emplace_back(
+                    [&program, ckey]() { program.conformance_conditions.erase(ckey); });
             } else {
                 auto prev_heads = cit->second;
                 undo_steps.emplace_back(
@@ -6579,10 +6574,9 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
             undo_steps.emplace_back([&program, akey]() { program.associated_types.erase(akey); });
         } else {
             auto prev_mp = ait->second;
-            undo_steps.emplace_back(
-                [&program, akey, prev_mp = std::move(prev_mp)]() mutable {
-                    program.associated_types[akey] = std::move(prev_mp);
-                });
+            undo_steps.emplace_back([&program, akey, prev_mp = std::move(prev_mp)]() mutable {
+                program.associated_types[akey] = std::move(prev_mp);
+            });
         }
         auto& mp = program.associated_types[akey];
         for (size_t i = 0; i < n; ++i) {
@@ -6613,13 +6607,13 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         const auto ackey = std::pair{iface, target};
         const auto acit = program.associated_consts.find(ackey);
         if (acit == program.associated_consts.end()) {
-            undo_steps.emplace_back([&program, ackey]() { program.associated_consts.erase(ackey); });
+            undo_steps.emplace_back(
+                [&program, ackey]() { program.associated_consts.erase(ackey); });
         } else {
             auto prev_mp = acit->second;
-            undo_steps.emplace_back(
-                [&program, ackey, prev_mp = std::move(prev_mp)]() mutable {
-                    program.associated_consts[ackey] = std::move(prev_mp);
-                });
+            undo_steps.emplace_back([&program, ackey, prev_mp = std::move(prev_mp)]() mutable {
+                program.associated_consts[ackey] = std::move(prev_mp);
+            });
         }
         auto& mp = program.associated_consts[ackey];
         for (size_t i = 0; i < n; ++i) {
@@ -6856,8 +6850,8 @@ size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
         }
         for (const auto& [key, _] : program.conformance_homes) {
             const auto& [iface, tgt, args_text] = key;
-            const bool found =
-                has_conf(iface, tgt) || (!args_text.empty() && has_conf(iface, tgt + "|" + args_text));
+            const bool found = has_conf(iface, tgt) ||
+                               (!args_text.empty() && has_conf(iface, tgt + "|" + args_text));
             if (!found) {
                 return abort_all(("missing_conf_for_home:" + tgt + "|" + args_text).c_str());
             }
@@ -6896,11 +6890,11 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
     return hydrate_snapshot_impl(program, snapshot, {}, false);
 }
 
-std::optional<std::string> serialize_snapshot_impl(
-    const Digest& secret, const Digest& context_digest, const Program& program,
-    const fs::path& root_dir, const PtrLookup& ptrs,
-    const std::vector<size_t>& owned_unit_indices, const StdSnapshot* existing_to_merge,
-    bool is_pkg_mode) {
+std::optional<std::string>
+serialize_snapshot_impl(const Digest& secret, const Digest& context_digest, const Program& program,
+                        const fs::path& root_dir, const PtrLookup& ptrs,
+                        const std::vector<size_t>& owned_unit_indices,
+                        const StdSnapshot* existing_to_merge, bool is_pkg_mode) {
     if (ptrs.std_modules.empty() || owned_unit_indices.empty() ||
         owned_unit_indices.size() > std_snapshot_max_units) {
         return std::nullopt;
@@ -8061,16 +8055,16 @@ std::optional<std::string> serialize_snapshot_impl(
     std::map<std::pair<std::string, std::string>, StdSnapshotExportRoute> merged_routes;
     if (program.snapshot_hydration) {
         for (const auto& route : program.snapshot_hydration->export_routes) {
-            if (merged_units.contains(route.target_module) &&
-                !route.hops.empty() && route.hops.size() <= std_snapshot_max_export_hops) {
+            if (merged_units.contains(route.target_module) && !route.hops.empty() &&
+                route.hops.size() <= std_snapshot_max_export_hops) {
                 merged_routes.insert_or_assign({route.from_module, route.symbol_name}, route);
             }
         }
     }
     if (existing_to_merge) {
         for (const auto& route : existing_to_merge->export_routes) {
-            if (merged_units.contains(route.target_module) &&
-                !route.hops.empty() && route.hops.size() <= std_snapshot_max_export_hops) {
+            if (merged_units.contains(route.target_module) && !route.hops.empty() &&
+                route.hops.size() <= std_snapshot_max_export_hops) {
                 merged_routes.try_emplace({route.from_module, route.symbol_name}, route);
             }
         }
@@ -8228,8 +8222,8 @@ Digest package_snapshot_context_digest(std::string_view summary_context,
     if (strict_capability_promises_enabled()) {
         h.update("strict_cap_promises=1\n");
     }
-    const Digest surface_ctx = package_surface_context_digest(
-        Digest{}, summary_context, package_id, package_root, upstream_deps);
+    const Digest surface_ctx = package_surface_context_digest(Digest{}, summary_context, package_id,
+                                                              package_root, upstream_deps);
     h.update(surface_ctx.data(), surface_ctx.size());
     return h.digest();
 }
@@ -8239,7 +8233,8 @@ std::optional<std::string> serialize_package_snapshot(
     const fs::path& package_root, const SplitSurfaceHash& package_surface,
     const std::vector<PackageSnapshotDep>& upstream_deps, const Program& program) {
     if (!program.phases_complete || !program.borrows_checked || program.units.empty() ||
-        package_id.empty() || package_root.empty() || upstream_deps.size() > pkg_snapshot_max_deps) {
+        package_id.empty() || package_root.empty() ||
+        upstream_deps.size() > pkg_snapshot_max_deps) {
         return std::nullopt;
     }
     std::vector<PackageSnapshotDep> sorted_deps = upstream_deps;
@@ -8248,7 +8243,8 @@ std::optional<std::string> serialize_package_snapshot(
                   return a.package_id < b.package_id;
               });
     for (size_t i = 0; i < sorted_deps.size(); ++i) {
-        if (sorted_deps[i].package_id.empty() || !valid_surface_mask(sorted_deps[i].consumed_mask) ||
+        if (sorted_deps[i].package_id.empty() ||
+            !valid_surface_mask(sorted_deps[i].consumed_mask) ||
             sorted_deps[i].package_id == package_id ||
             (i > 0 && sorted_deps[i - 1].package_id == sorted_deps[i].package_id)) {
             return std::nullopt;
@@ -8269,8 +8265,8 @@ std::optional<std::string> serialize_package_snapshot(
     }
 
     const PtrLookup ptrs = PtrLookup::build_filtered(program, owned_set, true);
-    const auto inner_bundle = serialize_snapshot_impl(
-        secret, context_digest, program, package_root, ptrs, owned_indices, nullptr, true);
+    const auto inner_bundle = serialize_snapshot_impl(secret, context_digest, program, package_root,
+                                                      ptrs, owned_indices, nullptr, true);
     if (!inner_bundle || inner_bundle->size() > std_snapshot_max_bytes) {
         return std::nullopt;
     }
@@ -8449,9 +8445,9 @@ bool hydrate_package_snapshot_units(
         program.units.resize(base_units);
         program.order.resize(base_order);
         program.snapshot_hydration = std::move(prev_hydration);
-        program.has_snapshot_hydrated = std::any_of(
-            program.units.begin(), program.units.end(),
-            [](const auto& u) { return u && u->snapshot_hydrated; });
+        program.has_snapshot_hydrated =
+            std::any_of(program.units.begin(), program.units.end(),
+                        [](const auto& u) { return u && u->snapshot_hydrated; });
         return false;
     };
 
@@ -8556,8 +8552,8 @@ bool hydrate_package_snapshot_units(
     }
 
     program.snapshot_hydration = std::move(hydration);
-    const size_t hydrated = hydrate_package_snapshot_program(program, snapshot, upstream_states,
-                                                             require_surface_match);
+    const size_t hydrated =
+        hydrate_package_snapshot_program(program, snapshot, upstream_states, require_surface_match);
     if (hydrated != snapshot.bundle.units.size()) {
         return rollback();
     }
@@ -8784,8 +8780,8 @@ void write_enum_layout_surface(BinWriter& w, AstWriter& aw, const Program& progr
 }
 
 bool fn_contributes_inline_body(const Function& f) {
-    return !f.inline_hint.empty() || f.const_fn || !f.generics.empty() ||
-           f.default_body_template || f.has_default_body || f.async_function;
+    return !f.inline_hint.empty() || f.const_fn || !f.generics.empty() || f.default_body_template ||
+           f.has_default_body || f.async_function;
 }
 
 void scan_ast_deps(
@@ -8794,9 +8790,9 @@ void scan_ast_deps(
     const std::unordered_map<std::string, std::pair<std::string, bool>>& link_to_pkg_inline,
     std::string_view self_pkg, std::unordered_map<std::string, uint8_t>& masks);
 
-void scan_type_deps(const Type& t, const std::unordered_map<std::string, std::string>& nominal_to_pkg,
-                    std::string_view self_pkg,
-                    std::unordered_map<std::string, uint8_t>& masks,
+void scan_type_deps(const Type& t,
+                    const std::unordered_map<std::string, std::string>& nominal_to_pkg,
+                    std::string_view self_pkg, std::unordered_map<std::string, uint8_t>& masks,
                     bool by_value) {
     auto note_pkg = [&](std::string_view pkg, uint8_t bits) {
         if (!pkg.empty() && pkg != self_pkg) {
@@ -8815,8 +8811,7 @@ void scan_type_deps(const Type& t, const std::unordered_map<std::string, std::st
             note_pkg(it->second, bits);
         }
     }
-    const bool elem_by_value =
-        by_value && !t.reference() && t.form != Type::Pointer;
+    const bool elem_by_value = by_value && !t.reference() && t.form != Type::Pointer;
     if (t.element) {
         scan_type_deps(*t.element, nominal_to_pkg, self_pkg, masks, elem_by_value);
     }
@@ -8890,8 +8885,8 @@ void scan_ast_deps(
         }
     }
     if (e.layout_query && !e.type.name.empty()) {
-        if (const auto it = nominal_to_pkg.find(e.type.name.str()); it != nominal_to_pkg.end() &&
-            it->second != self_pkg) {
+        if (const auto it = nominal_to_pkg.find(e.type.name.str());
+            it != nominal_to_pkg.end() && it->second != self_pkg) {
             masks[it->second] |= surface_facet_mask(SurfaceFacet::Layout);
         }
     }
@@ -9004,7 +8999,8 @@ struct PkgReachState {
         if (!s || !visited_structs.insert(s).second) {
             return;
         }
-        const bool exported = m ? is_pkg_exported_name(*m, s->public_symbol, s->name) : s->public_symbol;
+        const bool exported =
+            m ? is_pkg_exported_name(*m, s->public_symbol, s->name) : s->public_symbol;
         if (!exported) {
             extra_private_structs.push_back(s);
         }
@@ -9016,7 +9012,8 @@ struct PkgReachState {
         if (!e || !visited_enums.insert(e).second) {
             return;
         }
-        const bool exported = m ? is_pkg_exported_name(*m, e->public_symbol, e->name) : e->public_symbol;
+        const bool exported =
+            m ? is_pkg_exported_name(*m, e->public_symbol, e->name) : e->public_symbol;
         if (!exported) {
             extra_private_enums.push_back(e);
         }
@@ -9035,7 +9032,8 @@ void PkgReachState::mark_const(const Constant* c, const Module* m) {
     if (!c || !visited_consts.insert(c).second) {
         return;
     }
-    const bool exported = m ? is_pkg_exported_name(*m, c->public_symbol, c->name) : c->public_symbol;
+    const bool exported =
+        m ? is_pkg_exported_name(*m, c->public_symbol, c->name) : c->public_symbol;
     if (!exported && !c->name.starts_with("$default$")) {
         extra_private_consts.push_back(c);
     }
@@ -9200,7 +9198,8 @@ void PkgReachState::mark_stmt(const Stmt& s) {
 
 } // namespace
 
-SplitSurfaceHash compute_package_split_surface(const Program& program, std::string_view package_id) {
+SplitSurfaceHash compute_package_split_surface(const Program& program,
+                                               std::string_view package_id) {
     std::unordered_set<size_t> owned_set;
     std::vector<size_t> owned_indices;
     for (size_t i = 0; i < program.units.size(); ++i) {
@@ -9301,8 +9300,7 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
                     daw.write_builtin_anns(fld.annotations);
                     daw.write_user_anns(fld.user_annotations);
                     if (fld.has_default) {
-                        const auto dkey =
-                            m.name + "::" + default_constant_name(s.name, fld.name);
+                        const auto dkey = m.name + "::" + default_constant_name(s.name, fld.name);
                         if (const auto cit = pkg_default_consts.find(dkey);
                             cit != pkg_default_consts.end() && cit->second) {
                             dw.b(true);
@@ -9625,8 +9623,8 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
         if (mit != ptrs.mod_to_name.end() && ptrs.std_modules.contains(mit->second)) {
             const auto iit = ptrs.iface_to_ref.find(iface);
             conf_keys.push_back((iit != ptrs.iface_to_ref.end() ? iit->second.module_name : "") +
-                                "|" + (iface ? iface->name : "") + "|" + target + "|" +
-                                args_text + "|@" + mit->second);
+                                "|" + (iface ? iface->name : "") + "|" + target + "|" + args_text +
+                                "|@" + mit->second);
         }
     }
     std::sort(conf_keys.begin(), conf_keys.end());
@@ -9687,8 +9685,8 @@ std::vector<PackageSnapshotDep> compute_package_snapshot_deps(
         for (const auto& f : u->module.functions) {
             exported_fns.emplace(u->module.name + "::" + f.name, &f);
             if (!f.link_name.empty()) {
-                link_to_pkg_inline.emplace(
-                    f.link_name, std::pair{u->package_id, fn_contributes_inline_body(f)});
+                link_to_pkg_inline.emplace(f.link_name,
+                                           std::pair{u->package_id, fn_contributes_inline_body(f)});
             }
         }
     }
@@ -9769,8 +9767,8 @@ std::vector<PackageSnapshotDep> compute_package_snapshot_deps(
             }
             scan_type_deps(sm->result, nominal_to_pkg, package_id, dep_masks, true);
             if (sm->body) {
-                scan_stmt_deps(*sm->body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline, package_id,
-                               dep_masks);
+                scan_stmt_deps(*sm->body, mod_to_pkg, nominal_to_pkg, link_to_pkg_inline,
+                               package_id, dep_masks);
             }
         }
         for (const auto& iface : u->module.interfaces) {
@@ -9824,7 +9822,8 @@ std::vector<PackageSnapshotDep> compute_package_snapshot_deps(
         }
     }
 
-    // Note any call expr whose resolved callee in `exported_fns` / unit functions contributes inline.
+    // Note any call expr whose resolved callee in `exported_fns` / unit functions contributes
+    // inline.
     std::vector<PackageSnapshotDep> out;
     out.reserve(dep_masks.size());
     for (const auto& [dep_id, mask] : dep_masks) {

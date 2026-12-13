@@ -402,8 +402,7 @@ bool generic_param_is_allocator(const GenericParam& gp) {
 
 bool is_allocator_type(const Function& fn, const Type& raw) {
     const Type* cur = &raw;
-    while (cur && (cur->reference() || cur->form == Type::Optional ||
-                   cur->form == Type::Owner)) {
+    while (cur && (cur->reference() || cur->form == Type::Optional || cur->form == Type::Owner)) {
         cur = cur->element.get();
     }
     if (!cur) {
@@ -411,9 +410,8 @@ bool is_allocator_type(const Function& fn, const Type& raw) {
     }
     if (cur->form == Type::Named) {
         const auto name = cur->name.str();
-        if (name == "AllocRef" || name == "std.memory.alloc_ref.AllocRef" ||
-            name == "Allocator" || name == "std.memory.Allocator" ||
-            name.ends_with("Allocator")) {
+        if (name == "AllocRef" || name == "std.memory.alloc_ref.AllocRef" || name == "Allocator" ||
+            name == "std.memory.Allocator" || name.ends_with("Allocator")) {
             return true;
         }
     }
@@ -496,10 +494,12 @@ std::vector<Diagnostic> check_conventions(const Program& program,
                 out.push_back(Diagnostic{
                     "LD040",
                     unit->source->path + ":" + std::to_string(loc.start.first) + ":" +
-                        std::to_string(loc.start.second) + ": hidden heap allocation in constructor '" +
-                        fn.name + "' (alloc=" + std::string(contract_level_name(card.alloc)) +
+                        std::to_string(loc.start.second) +
+                        ": hidden heap allocation in constructor '" + fn.name +
+                        "' (alloc=" + std::string(contract_level_name(card.alloc)) +
                         "): `T.new()` should not hide allocation; use explicit `new T`, pass an "
-                        "`AllocRef`/`Allocator` parameter (`_in`), or initialize without allocating",
+                        "`AllocRef`/`Allocator` parameter (`_in`), or initialize without "
+                        "allocating",
                     fn.span, loc});
             }
         }

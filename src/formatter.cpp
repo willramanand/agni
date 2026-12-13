@@ -439,8 +439,7 @@ class Formatter {
                 k = nested_end;
             }
         }
-        if (!saw_comma_or_stop && parent_multi &&
-            options.commas == FormatOptions::Multiline &&
+        if (!saw_comma_or_stop && parent_multi && options.commas == FormatOptions::Multiline &&
             (parent_context == SyntaxLayout::List || parent_context == SyntaxLayout::Enum)) {
             ++tail;
         }
@@ -517,10 +516,9 @@ class Formatter {
             values = items[k].comment || items[k].text != ";";
         }
         const auto width = values ? flat_width(first, last) : std::nullopt;
-        const size_t tail =
-            options.wrapping == FormatOptions::Width
-                ? inline_tail_width(last, limit_end, parent_multi, parent_context)
-                : 0;
+        const size_t tail = options.wrapping == FormatOptions::Width
+                                ? inline_tail_width(last, limit_end, parent_multi, parent_context)
+                                : 0;
         const char layout = width && out.fits(*width + tail) ? 1 : 2;
         for (const size_t arm : arms) {
             items[arm].arm_layout = layout;

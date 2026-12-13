@@ -737,9 +737,9 @@ void Backend::emit_entry_point() {
                 if (f.async_op && f.async_poll && async_main_runner) {
                     const auto ctor = module.callee(f.link_name);
                     const auto runner = module.callee(async_main_runner->link_name);
-                    const auto status_ty =
-                        (f.result.form == Type::Named && f.result.integer()) ? ir(f.result)
-                                                                             : types.void_type();
+                    const auto status_ty = (f.result.form == Type::Named && f.result.integer())
+                                               ? ir(f.result)
+                                               : types.void_type();
                     Callee wrapper{"$async.main", status_ty, {}, {}, {}};
                     module.declare(wrapper);
                     fn.define("internal", wrapper, {}, {});

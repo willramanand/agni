@@ -348,10 +348,9 @@ class StatIndex {
                                                 bool* hit = nullptr, uint64_t* streamed = nullptr);
     // Stat-only cache lookup (read-only): returns a cached regular-file digest iff `!bypass_`,
     // current stat matches a recorded clean entry outside the 2-second racily-clean window.
-    std::optional<FileDigest> cached_product_digest(const std::filesystem::path& file,
-                                                    uint64_t limit,
-                                                    std::optional<FileStatMeta>* observed_stat =
-                                                        nullptr) const;
+    std::optional<FileDigest>
+    cached_product_digest(const std::filesystem::path& file, uint64_t limit,
+                          std::optional<FileStatMeta>* observed_stat = nullptr) const;
     // Records an already-verified file digest into the stat index after matching pre/post stats.
     void seed_if_clean(const std::filesystem::path& file,
                        const std::optional<FileStatMeta>& st_before, std::string_view bytes,
@@ -500,9 +499,8 @@ PartitionMemoKeyInfo compute_partition_memo_key(const Digest& secret, const Prog
 std::optional<std::string> format_partition_memo(const Digest& secret, const PartitionMemo& memo);
 std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::string_view bytes,
                                                   size_t max_bytes = partition_memo_max_bytes);
-std::optional<PartitionMemo> read_partition_memo(const Digest& secret,
-                                                 const std::filesystem::path& file,
-                                                 size_t max_bytes);
+std::optional<PartitionMemo>
+read_partition_memo(const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
 bool write_partition_memo(const Digest& secret, const std::filesystem::path& dir,
                           const PartitionMemo& memo);
 
@@ -588,9 +586,9 @@ std::optional<std::string> format_instance_verdict_cache(const Digest& secret,
 std::optional<InstanceVerdictCache>
 parse_instance_verdict_cache(const Digest& secret, std::string_view bytes,
                              size_t max_bytes = instance_verdict_max_bytes);
-std::optional<InstanceVerdictCache>
-read_instance_verdict_cache(const Digest& secret, const std::filesystem::path& file,
-                            size_t max_bytes);
+std::optional<InstanceVerdictCache> read_instance_verdict_cache(const Digest& secret,
+                                                                const std::filesystem::path& file,
+                                                                size_t max_bytes);
 bool write_instance_verdict_cache(const Digest& secret, const std::filesystem::path& dir,
                                   const InstanceVerdictCache& cache);
 
@@ -652,12 +650,10 @@ Digest combine_consumed_surface_key(const Digest& secret,
 
 std::optional<std::string> format_surface_deps(const Digest& secret,
                                                const SurfaceDepManifest& manifest);
+std::optional<SurfaceDepManifest> parse_surface_deps(const Digest& secret, std::string_view bytes,
+                                                     size_t max_bytes = surface_dep_max_bytes);
 std::optional<SurfaceDepManifest>
-parse_surface_deps(const Digest& secret, std::string_view bytes,
-                   size_t max_bytes = surface_dep_max_bytes);
-std::optional<SurfaceDepManifest> read_surface_deps(const Digest& secret,
-                                                    const std::filesystem::path& file,
-                                                    size_t max_bytes);
+read_surface_deps(const Digest& secret, const std::filesystem::path& file, size_t max_bytes);
 bool write_surface_deps(const Digest& secret, const std::filesystem::path& dir,
                         const SurfaceDepManifest& manifest);
 

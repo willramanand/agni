@@ -4,8 +4,8 @@
 // W0922 (D1105): unused explicit `import`.
 // W0923-W0929: bad-practice and receiver-view lints suppressed by intentionality comments/docs.
 
-#include "crux.hpp"
 #include "capability_graph.hpp"
+#include "crux.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
 
@@ -819,11 +819,9 @@ SafetyVerdict inspect_safety_comment(std::string_view text, Span cspan) {
         const bool is_doc = line.starts_with("///");
         const size_t safety_pos = line.find("SAFETY");
         if (safety_pos != std::string_view::npos) {
-            const bool boundary_ok =
-                safety_pos == 0 || !word_byte(line[safety_pos - 1]);
+            const bool boundary_ok = safety_pos == 0 || !word_byte(line[safety_pos - 1]);
             const size_t after_kw = safety_pos + 6;
-            const bool after_ok =
-                after_kw == line.size() || !word_byte(line[after_kw]);
+            const bool after_ok = after_kw == line.size() || !word_byte(line[after_kw]);
             if (boundary_ok && after_ok) {
                 if (!is_doc) {
                     if (verdict.kind == SafetyParse::Missing) {
@@ -1711,8 +1709,7 @@ std::string dotted_to_scoped(std::string_view dotted) {
     return out;
 }
 
-void std_facade_imports(const Unit& unit,
-                        const std::unordered_set<std::string_view>& facade_names,
+void std_facade_imports(const Unit& unit, const std::unordered_set<std::string_view>& facade_names,
                         const std::unordered_set<std::string_view>& unit_names,
                         std::vector<Diagnostic>& out) {
     if (!unit.source) {
@@ -1839,14 +1836,13 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
             continue;
         }
         const CapProp prop = path == "Share"      ? CapProp::Share
-                           : path == "Transfer"   ? CapProp::Transfer
+                             : path == "Transfer" ? CapProp::Transfer
                                                   : CapProp::ReloadSafe;
         const std::string target = decl.target.name.str();
         bool redundant = false;
         if (decl.owner && !decl.statement) {
             if (decl.owner_enumeration && *decl.owner < module.enumerations.size()) {
-                redundant =
-                    marker_override_is_redundant(module.enumerations[*decl.owner], prop);
+                redundant = marker_override_is_redundant(module.enumerations[*decl.owner], prop);
             } else if (!decl.owner_enumeration && *decl.owner < module.structures.size()) {
                 redundant = marker_override_is_redundant(module.structures[*decl.owner], prop);
             }
@@ -2082,9 +2078,8 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
     auto check_fn = [&](const Function& f) {
         if (f.poisoned || f.placeholder || f.instance || f.async_body != nullptr ||
             f.default_body_template || f.default_template != nullptr ||
-            f.dyn_interface != nullptr || !f.destructor_target.empty() ||
-            f.borrow_from.empty() || !f.borrow_from_fields.empty() ||
-            !f.result.contains_borrow()) {
+            f.dyn_interface != nullptr || !f.destructor_target.empty() || f.borrow_from.empty() ||
+            !f.borrow_from_fields.empty() || !f.result.contains_borrow()) {
             return;
         }
         if (std::ranges::any_of(f.borrow_from_more, [](const std::string& name) {
@@ -2098,9 +2093,9 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         explicit_names.insert(explicit_names.end(), f.borrow_from_more.begin(),
                               f.borrow_from_more.end());
 
-        const bool has_borrowed_self =
-            f.receiver && !f.parameters.empty() && f.parameters[0].name == "self" &&
-            f.parameters[0].type.contains_borrow();
+        const bool has_borrowed_self = f.receiver && !f.parameters.empty() &&
+                                       f.parameters[0].name == "self" &&
+                                       f.parameters[0].type.contains_borrow();
         bool redundant = false;
         if (has_borrowed_self) {
             redundant = explicit_names.size() == 1 && explicit_names[0] == "self" &&
@@ -2170,11 +2165,11 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         facts.rule = diagnostic_rules::borrow_redundant_from.name;
         facts.operation = "declare-source";
         facts.place = clause;
-        facts.notes.push_back("Remove `from " + clause + "`; this borrowed result already defaults to " +
-                              (f.borrow_from_more.empty()
-                                   ? ("`" + clause + "`")
-                                   : std::string("the union of all borrowed inputs")) +
-                              ".");
+        facts.notes.push_back(
+            "Remove `from " + clause + "`; this borrowed result already defaults to " +
+            (f.borrow_from_more.empty() ? ("`" + clause + "`")
+                                        : std::string("the union of all borrowed inputs")) +
+            ".");
         out.push_back(std::move(d));
     };
 
@@ -2242,7 +2237,7 @@ std::optional<Span> find_generic_ref_span(const std::string& text, const Generic
 }
 
 std::optional<Span> find_fn_bound_token_span(const std::string& text, const GenericParam& gp,
-                                               size_t limit, std::string_view expected) {
+                                             size_t limit, std::string_view expected) {
     if (gp.span.end >= limit || limit > text.size()) {
         return std::nullopt;
     }
@@ -2535,9 +2530,9 @@ void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out)
                             continue;
                         }
                         const uint8_t guard_c = self(self, arm->guard.get());
-                        const uint8_t body_c =
-                            sat_add(self(self, arm->expr.get()),
-                                    arm->body ? stmt_calls(arm->body.get()).max_calls() : uint8_t{0});
+                        const uint8_t body_c = sat_add(
+                            self(self, arm->expr.get()),
+                            arm->body ? stmt_calls(arm->body.get()).max_calls() : uint8_t{0});
                         const uint8_t arm_total = sat_add(prior_guards, sat_add(guard_c, body_c));
                         arm_max = std::max(arm_max, arm_total);
                         prior_guards = sat_add(prior_guards, guard_c);
@@ -2582,8 +2577,8 @@ void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out)
                 if (st->kind == Stmt::If || st->kind == Stmt::IfLet) {
                     const uint8_t cond_c = expr_calls(expr_calls, st->condition.get());
                     const FlowResult t = stmt_calls(st->body.get());
-                    const FlowResult oth = st->otherwise ? stmt_calls(st->otherwise.get())
-                                                         : FlowResult{};
+                    const FlowResult oth =
+                        st->otherwise ? stmt_calls(st->otherwise.get()) : FlowResult{};
                     const bool all_exits = t.exits && oth.exits;
                     uint8_t exit_c = 0;
                     if (t.exits || t.exit_calls > 0) {
@@ -2592,19 +2587,18 @@ void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out)
                     if (oth.exits || oth.exit_calls > 0) {
                         exit_c = std::max(exit_c, sat_add(cond_c, oth.exit_calls));
                     }
-                    const uint8_t branch_fall =
-                        std::max(t.exits ? uint8_t{0} : t.fallthrough,
-                                 oth.exits ? uint8_t{0} : oth.fallthrough);
+                    const uint8_t branch_fall = std::max(t.exits ? uint8_t{0} : t.fallthrough,
+                                                         oth.exits ? uint8_t{0} : oth.fallthrough);
                     const uint8_t fall_c = all_exits ? uint8_t{0} : sat_add(cond_c, branch_fall);
                     return {fall_c, exit_c, all_exits};
                 }
                 if (st->kind == Stmt::While || st->kind == Stmt::For ||
                     st->kind == Stmt::ConstFor) {
                     const FlowResult init_r = stmt_calls(st->init.get());
-                    const uint8_t loop_c = sat_add(
-                        expr_calls(expr_calls, st->condition.get()),
-                        sat_add(stmt_calls(st->increment.get()).max_calls(),
-                                stmt_calls(st->body.get()).max_calls()));
+                    const uint8_t loop_c =
+                        sat_add(expr_calls(expr_calls, st->condition.get()),
+                                sat_add(stmt_calls(st->increment.get()).max_calls(),
+                                        stmt_calls(st->body.get()).max_calls()));
                     if (init_r.exits) {
                         return {0, init_r.exit_calls, true};
                     }
@@ -2714,15 +2708,8 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         SourceIndex index;
         scan_source(unit->source->text, index);
         const std::vector<Span> merged_inactive = merge_inactive_spans(unit->inactive_spans);
-        Linter linter{program,
-                      *unit->source,
-                      index,
-                      conformance_fns,
-                      merged_inactive,
-                      out,
-                      {},
-                      {},
-                      check_safety};
+        Linter linter{program, *unit->source, index, conformance_fns, merged_inactive, out, {},
+                      {},      check_safety};
         for (const auto& f : unit->module.functions) {
             linter.check_function(f);
         }

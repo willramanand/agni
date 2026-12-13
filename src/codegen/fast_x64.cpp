@@ -449,10 +449,9 @@ struct ObjBuilder {
             append_le16(symtab, static_cast<uint16_t>(sec.associative_section & 0xFFFFU));
             const uint8_t sel = sec.associative_section != 0
                                     ? 5U /* IMAGE_COMDAT_SELECT_ASSOCIATIVE */
-                                : sec.coff_comdat_select != 0
-                                    ? sec.coff_comdat_select
-                                : sec.is_comdat ? 2U /* IMAGE_COMDAT_SELECT_ANY */
-                                                : 0U;
+                                : sec.coff_comdat_select != 0 ? sec.coff_comdat_select
+                                : sec.is_comdat               ? 2U /* IMAGE_COMDAT_SELECT_ANY */
+                                                              : 0U;
             symtab.push_back(sel);
             symtab.push_back(0); // bReserved
             if (bigobj) {
@@ -836,8 +835,8 @@ struct ObjBuilder {
         std::vector<uint32_t> sec_sym_idx(sections.size(), 0);
         // Local section symbols
         for (size_t s = 0; s < sections.size(); ++s) {
-            sec_sym_idx[s] = push_elf_sym(0, 0 /* LOCAL */, 3 /* STT_SECTION */, 0,
-                                          obj_to_elf_sec[s], 0, 0);
+            sec_sym_idx[s] =
+                push_elf_sym(0, 0 /* LOCAL */, 3 /* STT_SECTION */, 0, obj_to_elf_sec[s], 0, 0);
         }
         // Local defined symbols
         for (const auto& def : symbols) {
@@ -6541,8 +6540,8 @@ FastObjTestResult fast_x64_selftest_objects() {
 
     auto build_large_sections = [](bool is_windows) {
         ObjBuilder obj;
-        // 33000 functions * 2 sections (.text$fn + associative .pdata on Win, or 65400 .text$fn on ELF)
-        // crosses both COFF 65279 (BigObj) and ELF64 0xFF00 (e_shnum=0 / SHN_XINDEX) limits.
+        // 33000 functions * 2 sections (.text$fn + associative .pdata on Win, or 65400 .text$fn on
+        // ELF) crosses both COFF 65279 (BigObj) and ELF64 0xFF00 (e_shnum=0 / SHN_XINDEX) limits.
         const uint32_t count = is_windows ? 33000U : 65400U;
         for (uint32_t i = 0; i < count; ++i) {
             const std::string sym = "f" + std::to_string(i);

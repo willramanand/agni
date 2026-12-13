@@ -132,8 +132,9 @@ std::string not_across_await_reason(const Program& program, const Type& type,
         });
     };
     if (type.form == Type::Optional || type.form == Type::Array || type.form == Type::Owner) {
-        return type.element ? not_across_await_reason(program, *type.element, seen_structs, seen_enums)
-                            : std::string{};
+        return type.element
+                   ? not_across_await_reason(program, *type.element, seen_structs, seen_enums)
+                   : std::string{};
     }
     if (type.form == Type::Result) {
         if (type.element) {
@@ -160,16 +161,18 @@ std::string not_across_await_reason(const Program& program, const Type& type,
     if (program.structures) {
         if (auto it = program.structures->find(type.name); it != program.structures->end()) {
             const Structure* s = it->second;
-            if (has_attr(s->annotations) || (s->instance_of && has_attr(s->instance_of->annotations))) {
+            if (has_attr(s->annotations) ||
+                (s->instance_of && has_attr(s->instance_of->annotations))) {
                 return display_diagnostic_type(program, type);
             }
             if (seen_structs.insert(s).second) {
-                const Function* afn =
-                    s->async_fn ? s->async_fn : (s->instance_of ? s->instance_of->async_fn : nullptr);
+                const Function* afn = s->async_fn
+                                          ? s->async_fn
+                                          : (s->instance_of ? s->instance_of->async_fn : nullptr);
                 if (afn) {
                     for (const auto& p : afn->parameters) {
-                        if (auto r = not_across_await_reason(program, p.type, seen_structs,
-                                                             seen_enums);
+                        if (auto r =
+                                not_across_await_reason(program, p.type, seen_structs, seen_enums);
                             !r.empty()) {
                             return r;
                         }
@@ -784,8 +787,9 @@ class Transform {
             }
             if (root && root->kind == Expr::Name && root->symbol >= 0 &&
                 !not_across_await_type(program, root->type).empty()) {
-                const bool active = std::ranges::any_of(
-                    guard_bindings, [&](const GuardBinding& b) { return b.symbol == root->symbol; });
+                const bool active = std::ranges::any_of(guard_bindings, [&](const GuardBinding& b) {
+                    return b.symbol == root->symbol;
+                });
                 if (!active) {
                     const std::string vname =
                         root->text.empty() ? std::string("value") : root->text;
@@ -835,8 +839,8 @@ class Transform {
         }
     }
     void collect(const Expr& e) {
-        if (e.kind == Expr::Binary &&
-            (e.text == "&&" || e.text == "||" || e.text == "??") && e.args.size() == 2) {
+        if (e.kind == Expr::Binary && (e.text == "&&" || e.text == "||" || e.text == "??") &&
+            e.args.size() == 2) {
             if (e.args[0]) {
                 collect(*e.args[0]);
             }
@@ -1328,8 +1332,8 @@ class Transform {
             state_slot.value = field("$al_state$" + std::to_string(al->symbol), Type{"u8"});
             state_slot.flag = SIZE_MAX;
             op.async_slots.push_back(state_slot);
-            if (al->condition && !(al->condition->type.form == Type::Named &&
-                                   al->condition->type.name == "void")) {
+            if (al->condition &&
+                !(al->condition->type.form == Type::Named && al->condition->type.name == "void")) {
                 Structure::AsyncSlot res_slot;
                 res_slot.symbol = -1;
                 res_slot.value =

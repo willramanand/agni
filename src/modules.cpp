@@ -1,5 +1,5 @@
-#include "codegen/link.hpp"
 #include "codegen/cgu.hpp"
+#include "codegen/link.hpp"
 #include "codegen/pool.hpp"
 #include "config.hpp"
 #include "crux.hpp"
@@ -319,7 +319,8 @@ class Loader final {
             stale_on_disk = true;
             return false;
         }
-        if (!bundle->decode_unit(*snap_idx, canonical, out_src, out_mod, out_inactive, out_fixups)) {
+        if (!bundle->decode_unit(*snap_idx, canonical, out_src, out_mod, out_inactive,
+                                 out_fixups)) {
             stale_on_disk = true;
             return false;
         }
@@ -445,8 +446,8 @@ class Loader final {
         const bool decl_only = decl_only_std && fetched.candidate.is_std;
         std::vector<Span> used_skips;
         try {
-            ast_reused = try_reuse_module_ast(fetched.canonical, cached, *fetched.source,
-                                              fetched.module);
+            ast_reused =
+                try_reuse_module_ast(fetched.canonical, cached, *fetched.source, fetched.module);
             if (!ast_reused) {
                 if (!source_cached) {
                     fetched.source->validate();
@@ -679,9 +680,8 @@ class Loader final {
             };
             return has(mod.structures) || has(mod.enumerations) || has(mod.functions) ||
                    has(mod.constants) || has(mod.aliases) || has(mod.interfaces) ||
-                   std::ranges::any_of(mod.globals, [&](const auto& g) {
-                       return g.is_static && g.name == sym;
-                   });
+                   std::ranges::any_of(mod.globals,
+                                       [&](const auto& g) { return g.is_static && g.name == sym; });
         };
         queue(program.units[0]->module, program.units[0]->package_id,
               !program.units[0]->shipped_std);
@@ -1440,7 +1440,8 @@ class Loader final {
         if (hit && hit->from_snapshot && !snapshot_allowed) {
             hit.reset();
         }
-        // Phase 8A / L4.9: also check `std.cxmod` or `<pkg>.cxpkgmod` directly here (covers `-j 1`).
+        // Phase 8A / L4.9: also check `std.cxmod` or `<pkg>.cxpkgmod` directly here (covers `-j
+        // 1`).
         if (!hit && !open && snapshot_allowed) {
             auto snap_src = std::make_unique<Source>();
             Module snap_mod;
@@ -1805,8 +1806,7 @@ class Loader final {
         if (req.package_entry || req.path.empty()) {
             return nullptr;
         }
-        const std::string cache_key =
-            req.key + "|" + req.package_id + "|" + req.path.string();
+        const std::string cache_key = req.key + "|" + req.package_id + "|" + req.path.string();
         if (const auto it = export_summary_cache.find(cache_key);
             it != export_summary_cache.end()) {
             return &it->second;
@@ -1917,7 +1917,8 @@ class Loader final {
                         return &export_summary_cache.emplace(cache_key, std::move(summary))
                                     .first->second;
                     }
-                    auto src = std::make_unique<Source>(Source{path.string(), std::move(read.text), {}});
+                    auto src =
+                        std::make_unique<Source>(Source{path.string(), std::move(read.text), {}});
                     if (source_cached) {
                         src->line_starts = std::move(cached.line_starts);
                         src->indexed_size = src->text.size();
@@ -1939,8 +1940,15 @@ class Loader final {
                     } catch (const Stop&) {
                         stopped = true;
                     }
-                    fresh.emplace(Parsed{std::move(src), std::move(mod), cached.stat, stopped,
-                                         false, {}, {}, false, {}});
+                    fresh.emplace(Parsed{std::move(src),
+                                         std::move(mod),
+                                         cached.stat,
+                                         stopped,
+                                         false,
+                                         {},
+                                         {},
+                                         false,
+                                         {}});
                 }
                 p_it = prefetched.emplace(pkey, std::move(*fresh)).first;
             }
@@ -1969,13 +1977,12 @@ class Loader final {
         }
 
         const Module& mod = *mod_ptr;
-        if (!req.shipped_std &&
-            (mod.declared_std_root.end != 0 || !mod.std_only.empty())) {
+        if (!req.shipped_std && (mod.declared_std_root.end != 0 || !mod.std_only.empty())) {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
         }
-        const bool pkg_snap_prefixed =
-            !req.shipped_std && pkg_snapshots && pkg_snapshots->contains(req.package_id) &&
-            mod.name == req.package_id + '.' + req.logical_name;
+        const bool pkg_snap_prefixed = !req.shipped_std && pkg_snapshots &&
+                                       pkg_snapshots->contains(req.package_id) &&
+                                       mod.name == req.package_id + '.' + req.logical_name;
         if (mod.name != req.logical_name && !pkg_snap_prefixed) {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
         }
@@ -2074,8 +2081,8 @@ class Loader final {
                     }
                     FileStatMeta out_stat{};
                     if (!verify_std_snapshot_file_fresh(hop.source_blake3, hop.stat,
-                                                        hop.source_size, hop.stored_at_ns,
-                                                        hop_path, now_ns, out_stat)) {
+                                                        hop.source_size, hop.stored_at_ns, hop_path,
+                                                        now_ns, out_stat)) {
                         hops_fresh = false;
                         break;
                     }
@@ -2141,16 +2148,16 @@ class Loader final {
                     return false;
                 }
                 auto has_decl = [&](const auto& decls) {
-                    return std::ranges::any_of(
-                        decls, [&](const auto& d) { return d.name == cur_sym; });
+                    return std::ranges::any_of(decls,
+                                               [&](const auto& d) { return d.name == cur_sym; });
                 };
                 const auto& m = loaded_unit.module;
-                const bool declared =
-                    has_decl(m.structures) || has_decl(m.enumerations) ||
-                    has_decl(m.functions) || has_decl(m.constants) || has_decl(m.aliases) ||
-                    has_decl(m.interfaces) ||
-                    std::ranges::any_of(
-                        m.globals, [&](const auto& g) { return g.is_static && g.name == cur_sym; });
+                const bool declared = has_decl(m.structures) || has_decl(m.enumerations) ||
+                                      has_decl(m.functions) || has_decl(m.constants) ||
+                                      has_decl(m.aliases) || has_decl(m.interfaces) ||
+                                      std::ranges::any_of(m.globals, [&](const auto& g) {
+                                          return g.is_static && g.name == cur_sym;
+                                      });
                 if (!declared) {
                     return false;
                 }
@@ -2199,8 +2206,8 @@ class Loader final {
                 return false;
             }
             const std::string& next_import_path = re_it->second;
-            if (next_import_path == Type::string_view_path ||
-                next_import_path == Type::cstr_path || next_import_path == Type::wstr_path) {
+            if (next_import_path == Type::string_view_path || next_import_path == Type::cstr_path ||
+                next_import_path == Type::wstr_path) {
                 return false;
             }
             Request whole_mod_check;
@@ -2583,8 +2590,7 @@ Program load_program(Source& entry, Module module, const fs::path& root,
 }
 Program load_program(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const BuildConfig& build,
-                     const BodySkips* skips, const StdSnapshot* std_snapshot,
-                     bool decl_only_std) {
+                     const BodySkips* skips, const StdSnapshot* std_snapshot, bool decl_only_std) {
     return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot,
                       decl_only_std);
 }
@@ -2711,10 +2717,10 @@ void validate_declared_link_libraries(const Program& program) {
         for (const auto& a : anns) {
             if (a.space == "link" && a.name == "vendor") {
                 if (!allow_extern) {
-                    fail_at(
-                        unit,
-                        "'@link::vendor' attaches only to an 'extern' function or 'extern' variable",
-                        a.span);
+                    fail_at(unit,
+                            "'@link::vendor' attaches only to an 'extern' function or 'extern' "
+                            "variable",
+                            a.span);
                 }
                 vendor_span = a.span;
                 continue;
@@ -2771,8 +2777,8 @@ void validate_declared_link_libraries(const Program& program) {
     for (const auto& unit : program.units) {
         std::set<std::string, std::less<>> mod_libs;
         for (const auto& f : unit->module.functions) {
-            check_annotations(*unit, f.annotations,
-                              f.c_abi == Function::CAbi::Extern && !f.builtin, mod_libs);
+            check_annotations(*unit, f.annotations, f.c_abi == Function::CAbi::Extern && !f.builtin,
+                              mod_libs);
         }
         for (const auto& g : unit->module.globals) {
             check_annotations(*unit, g.annotations, g.c_extern, mod_libs);
@@ -2791,7 +2797,7 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
         return *resolved_vendor_dir;
     };
     auto record_from_annotations = [&](size_t unit_idx,
-                                     const std::vector<BuiltinAnnotation>& anns) {
+                                       const std::vector<BuiltinAnnotation>& anns) {
         if (unit_idx >= program.units.size()) {
             return;
         }
@@ -2817,8 +2823,7 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
                 if (!is_vendor) {
                     std::error_code ec;
                     const auto& vdir = vendor_dir();
-                    is_vendor =
-                        !vdir.empty() && fs::is_regular_file(vdir / name / "DEPS", ec);
+                    is_vendor = !vdir.empty() && fs::is_regular_file(vdir / name / "DEPS", ec);
                 }
                 if (is_vendor) {
                     append_unique(out.vendor_needed, name);

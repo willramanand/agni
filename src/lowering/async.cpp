@@ -396,8 +396,7 @@ void Backend::poll_async_let_step(int symbol) {
     auto& frame = *async_frame;
     const auto& al = frame.async_lets.at(symbol);
     const auto active = label(), ready = label(), after = label();
-    const auto is_running =
-        fn.icmp(Pred::Eq, fn.load(al.state_slot), fn.integer(types.i8(), "1"));
+    const auto is_running = fn.icmp(Pred::Eq, fn.load(al.state_slot), fn.integer(types.i8(), "1"));
     fn.br(is_running, active, after);
     begin(active);
     const auto& poll_fn = *partition.functions.at(al.poll_link);
@@ -797,14 +796,15 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
         collect_defers_stmt(*op.async_fn->body, defers);
     }
     const bool has_defers =
-        !defers.empty() &&
-        std::any_of(op.async_slots.begin(), op.async_slots.end(), [&](const Structure::AsyncSlot& s) {
-            if (s.symbol > -2 || s.flag == SIZE_MAX) {
-                return false;
-            }
-            const size_t idx = static_cast<size_t>(-2 - s.symbol);
-            return idx < defers.size() && !is_async_defer(*defers[idx]);
-        });
+        !defers.empty() && std::any_of(op.async_slots.begin(), op.async_slots.end(),
+                                       [&](const Structure::AsyncSlot& s) {
+                                           if (s.symbol > -2 || s.flag == SIZE_MAX) {
+                                               return false;
+                                           }
+                                           const size_t idx = static_cast<size_t>(-2 - s.symbol);
+                                           return idx < defers.size() &&
+                                                  !is_async_defer(*defers[idx]);
+                                       });
     if (has_defers) {
         const auto saved_frame = std::move(async_frame);
         const auto saved_locals = std::move(locals);
@@ -834,15 +834,15 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
             source = unit.source;
             auto& drop_file = drop_sources[op_unit];
             if (!drop_file) {
-                const auto path = remap_path(
-                    unit.runtime_path.empty() ? unit.source->path : unit.runtime_path,
-                    options.remap);
+                const auto path =
+                    remap_path(unit.runtime_path.empty() ? unit.source->path : unit.runtime_path,
+                               options.remap);
                 const std::string src_sym = (cgu.std_instances || unit.shipped_std)
                                                 ? "@.source.drop." + unit.module.name
                                                 : "@.source.drop." + std::to_string(op_unit);
-                drop_file = module.global(src_sym, "private unnamed_addr constant",
-                                          types.array(path.size() + 1, types.i8()),
-                                          Init::bytes(path));
+                drop_file =
+                    module.global(src_sym, "private unnamed_addr constant",
+                                  types.array(path.size() + 1, types.i8()), Init::bytes(path));
             }
             source_global = drop_file;
         }

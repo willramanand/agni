@@ -61,7 +61,8 @@ Callee make_env_thunk_callee(const Callee& target, const std::string& name, cons
 // G0.3 A3 (C5): appended to the symbol of an optional cross-unit copy (import_body).
 constexpr char copy_suffix[] = ".copy";
 std::atomic<bool> g_error_traces_enabled{false};
-// G0.3 A4: passes loop-hot / depth context from resolve() into import_body() on the active CGU worker.
+// G0.3 A4: passes loop-hot / depth context from resolve() into import_body() on the active CGU
+// worker.
 thread_local bool tl_resolve_loop_hot = false;
 thread_local size_t tl_resolve_depth = 0;
 
@@ -89,9 +90,8 @@ void set_error_traces_enabled(bool enabled) {
 }
 std::string Backend::fn_pointer_thunk(const Type& pointer) {
     auto target = signature(fn_pointer_shape(pointer, "fnptr"));
-    const std::string name =
-        mangle_fn_thunk(target, "crux_fnthunk$", types,
-                        [&](const Attributes& a) { return attributes_text(a); });
+    const std::string name = mangle_fn_thunk(
+        target, "crux_fnthunk$", types, [&](const Attributes& a) { return attributes_text(a); });
     if (fn_thunks.insert(name).second) {
         module.declare(make_env_thunk_callee(target, name, types));
         fn_thunk_queue.emplace_back(name, target);
@@ -133,8 +133,8 @@ std::string Backend::once_thunk(const Type& env, const std::string& closure) {
     if (closure == "$refonce_own0" || closure == "$refonce_own1") {
         const Callee target = signature(fn_pointer_shape(env, "refonce_own"));
         const std::string name = mangle_fn_thunk(
-            target, closure == "$refonce_own1" ? "crux_refonce_own1$" : "crux_refonce_own0$",
-            types, [&](const Attributes& a) { return attributes_text(a); });
+            target, closure == "$refonce_own1" ? "crux_refonce_own1$" : "crux_refonce_own0$", types,
+            [&](const Attributes& a) { return attributes_text(a); });
         if (once_thunks.insert(name).second) {
             module.declare(make_env_thunk_callee(target, name, types));
             once_thunk_queue.push_back({name, closure, env});
@@ -314,7 +314,8 @@ void Backend::emit_once_thunk(const OnceThunk& thunk) {
         jump(call_block);
         begin(call_block);
     }
-    const Addr env{pointer.ref, ir(thunk.env), pointer.ref}; // the box or caller slot holding the env
+    const Addr env{pointer.ref, ir(thunk.env),
+                   pointer.ref}; // the box or caller slot holding the env
     const auto found = program.structures->find(thunk.env.name.str());
     const bool once = found != program.structures->end() && found->second->closure_once;
     std::vector<Arg> arguments;
@@ -422,8 +423,7 @@ void Backend::emit_drop(const Type& type) {
     };
     if (type.owned_closure()) {
         release_owned_closure(fn.load(object));
-    } else if (type.form == Type::Owner && type.element &&
-               type.element->form == Type::Interface) {
+    } else if (type.form == Type::Owner && type.element && type.element->form == Type::Interface) {
         std::size_t slots = 0;
         for (const auto& u : program.units) {
             for (const auto& iface : u->module.interfaces) {
@@ -641,13 +641,12 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
                     for (size_t u = 0; u < this->program.units.size(); ++u) {
                         const auto& src_unit = *this->program.units[u];
                         const bool in_fns =
-                            std::ranges::any_of(src_unit.module.functions, [&](const auto& cand) {
-                                return &cand == found->second;
-                            }) ||
-                            std::ranges::any_of(src_unit.module.synthesized_methods,
-                                                [&](const auto& cand) {
-                                                    return cand.get() == found->second;
-                                                });
+                            std::ranges::any_of(
+                                src_unit.module.functions,
+                                [&](const auto& cand) { return &cand == found->second; }) ||
+                            std::ranges::any_of(
+                                src_unit.module.synthesized_methods,
+                                [&](const auto& cand) { return cand.get() == found->second; });
                         if (in_fns) {
                             fn_unit = u;
                             const size_t bytes = src_unit.source->text.size();
@@ -848,8 +847,8 @@ void Backend::run() {
                         const CopyPool* pool = pool_of(f, loop_hot_copy);
                         const size_t clone_cap = use_hot_pool ? budget.hot_max_clones_per_cgu
                                                               : budget.max_clones_per_cgu;
-                        const size_t byte_cap = use_hot_pool ? budget.hot_max_bytes_per_cgu
-                                                             : budget.max_bytes_per_cgu;
+                        const size_t byte_cap =
+                            use_hot_pool ? budget.hot_max_bytes_per_cgu : budget.max_bytes_per_cgu;
                         const bool over_depth = !explicit_inline && current_depth >= max_depth;
                         const bool over_budget = pool && (pool->clones >= clone_cap ||
                                                           pool->bytes + fn_bytes > byte_cap);
@@ -879,9 +878,10 @@ void Backend::run() {
                 const CopyOrigin origin = imported_unit < partition.unit_origins.size()
                                               ? partition.unit_origins[imported_unit]
                                               : CopyOrigin::root;
-                const bool loop_hot_copy =
-                    imported.inline_hint != "inline" && loop_hot && current_depth == 0 &&
-                    function_source_bytes(imported) > partition.cross_unit_budget.callee_max_bytes(origin);
+                const bool loop_hot_copy = imported.inline_hint != "inline" && loop_hot &&
+                                           current_depth == 0 &&
+                                           function_source_bytes(imported) >
+                                               partition.cross_unit_budget.callee_max_bytes(origin);
                 if (CopyPool* pool = pool_of(imported, loop_hot_copy);
                     pool && !must_copy_internal && !must_copy_instance) {
                     ++pool->clones;

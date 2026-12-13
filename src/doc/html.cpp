@@ -677,10 +677,10 @@ class Renderer {
         const auto& c = *item.contract;
         return "<div class=\"contract-card\"><span class=\"contract-label\">Contract</span>"
                "<span class=\"contract-pill\">alloc: " +
-               escape(c.alloc) + "</span><span class=\"contract-pill\">panics: " +
-               escape(c.panics) + "</span><span class=\"contract-pill\">blocks: " +
-               escape(c.blocks) + "</span><span class=\"contract-pill\">thread: " +
-               escape(c.thread) + "</span></div>";
+               escape(c.alloc) +
+               "</span><span class=\"contract-pill\">panics: " + escape(c.panics) +
+               "</span><span class=\"contract-pill\">blocks: " + escape(c.blocks) +
+               "</span><span class=\"contract-pill\">thread: " + escape(c.thread) + "</span></div>";
     }
 
     std::string detail(const Item& item, std::string_view anchor, std::string_view module,
@@ -936,10 +936,9 @@ Site render_site(std::string_view doc_json, const SourceTexts& sources) {
                                   std::nullopt};
                         if (const auto* contract = value.get("contract");
                             contract && contract->is_object()) {
-                            item.contract = ContractInfo{str(*contract, "alloc"),
-                                                         str(*contract, "panics"),
-                                                         str(*contract, "blocks"),
-                                                         str(*contract, "thread")};
+                            item.contract =
+                                ContractInfo{str(*contract, "alloc"), str(*contract, "panics"),
+                                             str(*contract, "blocks"), str(*contract, "thread")};
                         }
                         if (const auto* targets = value.get("targets");
                             targets && targets->is_array()) {

@@ -390,11 +390,10 @@ class Instantiator {
         const void* owner_decl = nullptr;
         int single_arg_idx = -1;
     };
-    void prewarm_memo_types(const Function& g, const std::vector<Type>& args, size_t owner_unit,
-                            const std::vector<ParamWarmSpec>& specs,
-                            const std::vector<std::string>& encoded_args,
-                            std::unordered_map<const void*, std::unordered_set<std::string_view>>&
-                                warmed_single) {
+    void prewarm_memo_types(
+        const Function& g, const std::vector<Type>& args, size_t owner_unit,
+        const std::vector<ParamWarmSpec>& specs, const std::vector<std::string>& encoded_args,
+        std::unordered_map<const void*, std::unordered_set<std::string_view>>& warmed_single) {
         if (specs.empty()) {
             return;
         }
@@ -783,8 +782,7 @@ class Instantiator {
                                  : project_associated(program, bound, receiver,
                                                       projection_type(owner.type, member));
             // D1014: check template-dependent definitions at each concrete step.
-            if (const auto why =
-                    associated_bound_miss(program, bound, receiver, member, projected);
+            if (const auto why = associated_bound_miss(program, bound, receiver, member, projected);
                 !why.empty()) {
                 fail(request_unit, "E0414", why, request_span);
             }
@@ -804,10 +802,10 @@ class Instantiator {
                         return project_associated(program, owner, argument, t);
                     }
                     if (path.starts_with(op_member + ".")) {
-                        const Type op_type = project_associated(
-                            program, owner, argument,
-                            projection_type(owner.type, op_member, t.borrow_parameter(),
-                                            t.copyable()));
+                        const Type op_type =
+                            project_associated(program, owner, argument,
+                                               projection_type(owner.type, op_member,
+                                                               t.borrow_parameter(), t.copyable()));
                         if (op_type.form == Type::Parameter) {
                             return projection_type(op_type, path.substr(op_member.size() + 1),
                                                    t.borrow_parameter(), t.copyable());
@@ -877,9 +875,9 @@ class Instantiator {
         if (t.traits && t.traits->parametric) {
             if (memo_bail_on_write) {
                 auto try_read_only = [&]() -> std::optional<Type> {
-                    const auto try_existing_args =
-                        [&](const std::vector<Type>& inst_args, std::string_view base,
-                            bool tuple) -> std::optional<Type> {
+                    const auto try_existing_args = [&](const std::vector<Type>& inst_args,
+                                                       std::string_view base,
+                                                       bool tuple) -> std::optional<Type> {
                         if (tuple && inst_args.size() < 2) {
                             return std::nullopt;
                         }
@@ -975,27 +973,26 @@ class Instantiator {
             return made;
         }
         if (t.form == Type::Array) {
-            Type made = !t.length_expr
-                            ? Type::array(std::move(element), t.length, t.length_text)
-                            : [&] {
-                                  if (memo_bail_on_write) {
-                                      throw MemoNeedsSerial{"arr"};
-                                  }
-                                  return substitute_array_length(
-                                      program, std::move(element), t,
-                                      [&](std::string_view param_name) -> const Type* {
-                                          if (g && args) {
-                                              for (size_t i = 0;
-                                                   i < g->generics.size() && i < args->size(); ++i) {
-                                                  if (g->generics[i].name == param_name) {
-                                                      return &(*args)[i];
-                                                  }
-                                              }
-                                          }
-                                          return nullptr;
-                                      },
-                                      program.units[request_unit]->source, request_span);
-                              }();
+            Type made =
+                !t.length_expr ? Type::array(std::move(element), t.length, t.length_text) : [&] {
+                    if (memo_bail_on_write) {
+                        throw MemoNeedsSerial{"arr"};
+                    }
+                    return substitute_array_length(
+                        program, std::move(element), t,
+                        [&](std::string_view param_name) -> const Type* {
+                            if (g && args) {
+                                for (size_t i = 0; i < g->generics.size() && i < args->size();
+                                     ++i) {
+                                    if (g->generics[i].name == param_name) {
+                                        return &(*args)[i];
+                                    }
+                                }
+                            }
+                            return nullptr;
+                        },
+                        program.units[request_unit]->source, request_span);
+                }();
             if (!made.length_expr && made.length != Type::unsized) {
                 check_storage(made, request_unit, request_span);
                 remember_storage(made);
@@ -2361,9 +2358,8 @@ class Instantiator {
         if (by_value && !found->closure_once) {
             c.args[0]->kind = Expr::Borrow;
             c.args[0]->text = found->closure_mutable ? "&mut" : "&";
-            c.args[0]->type = found->closure_mutable
-                                  ? Type::compose(Type::MutableReference, target)
-                                  : Type::compose(Type::SharedReference, target);
+            c.args[0]->type = found->closure_mutable ? Type::compose(Type::MutableReference, target)
+                                                     : Type::compose(Type::SharedReference, target);
             // The FnOnce bound gave up `f` (owned here, its last use), so an FnMut env's
             // `&mut f` is fine on an immutable binding (`f: F`): the D115 recheck borrows it.
             if (found->closure_mutable) {
@@ -2690,8 +2686,7 @@ class Instantiator {
             if (const Structure* s =
                     op_type.form == Type::Named ? find_structure(op_type.name) : nullptr) {
                 if (s->instance_of && s->instance_of->async_fn &&
-                    s->instance_of->async_fn->async_poll &&
-                    !s->instance_of->async_fn->generator) {
+                    s->instance_of->async_fn->async_poll && !s->instance_of->async_fn->generator) {
                     auto call = std::make_shared<InstanceCall>();
                     call->generic = s->instance_of->async_fn->async_poll;
                     call->args = s->instance_args;
@@ -4178,12 +4173,10 @@ void hash_fn_contract(Hasher& h, const Function& f) {
 }
 
 void hash_fn_source_or_ast(const Program& program, size_t unit, const Function& f, Hasher& h) {
-    if (unit < program.units.size() && program.units[unit]->source &&
-        f.span.start < f.span.end && f.span.end <= program.units[unit]->source->text.size() &&
-        !f.closure) {
-        verdict_field(
-            h, std::string_view(program.units[unit]->source->text)
-                   .substr(f.span.start, f.span.end - f.span.start));
+    if (unit < program.units.size() && program.units[unit]->source && f.span.start < f.span.end &&
+        f.span.end <= program.units[unit]->source->text.size() && !f.closure) {
+        verdict_field(h, std::string_view(program.units[unit]->source->text)
+                             .substr(f.span.start, f.span.end - f.span.start));
     }
     if (f.body) {
         hash_ast_structural(h, *f.body);
@@ -4218,8 +4211,7 @@ bool can_query_storage_layout(const Program& program, const Type& t, int depth =
         return t.element && can_query_storage_layout(program, *t.element, depth + 1);
     }
     if (t.form == Type::Result) {
-        return t.element && t.error &&
-               can_query_storage_layout(program, *t.element, depth + 1) &&
+        return t.element && t.error && can_query_storage_layout(program, *t.element, depth + 1) &&
                can_query_storage_layout(program, *t.error, depth + 1);
     }
     if (t.form == Type::Parameter) {
@@ -4362,10 +4354,10 @@ void hash_conformance_for(const Program& program, const Interface& iface, const 
         }
         for (const auto& req : iface.requirements) {
             auto lo = program.conformance_methods.lower_bound(
-                std::tuple<const Interface*, std::string, std::string, std::string>{
-                    &iface, ckey, "", req.name});
+                std::tuple<const Interface*, std::string, std::string, std::string>{&iface, ckey,
+                                                                                    "", req.name});
             for (auto it = lo; it != program.conformance_methods.end() &&
-                              std::get<0>(it->first) == &iface && std::get<1>(it->first) == ckey;
+                               std::get<0>(it->first) == &iface && std::get<1>(it->first) == ckey;
                  ++it) {
                 if (std::get<3>(it->first) != req.name) {
                     continue;
@@ -4397,14 +4389,12 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
     out_status_labels.assign(n, "new");
 
     if (n == 0 || program.units.empty() || !instance_verdict_cache_enabled() ||
-        recheck_mode() == "fault" ||
-        (program.body_summaries && !program.body_summaries->read)) {
+        recheck_mode() == "fault" || (program.body_summaries && !program.body_summaries->read)) {
         stats.new_count = n;
         return;
     }
 
-    const Digest secret =
-        program.body_summaries ? program.body_summaries->secret : cache_secret();
+    const Digest secret = program.body_summaries ? program.body_summaries->secret : cache_secret();
     const bool whole_program = result.cgus.size() == 1 && result.cgus[0].whole_program;
     const Digest slot_key = compute_instance_verdict_slot_key(
         secret, program, whole_program, result.cross_unit_inline, !recheck_mode().empty());
@@ -4424,8 +4414,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
             if (existed) {
                 stats.tamper_fallback = true;
                 if (environment_value("CRUX_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
-                    std::cerr << "[instance-verdict] invalid_or_tampered " << file.string()
-                              << "\n";
+                    std::cerr << "[instance-verdict] invalid_or_tampered " << file.string() << "\n";
                 }
             }
             prev_cache.reset();
@@ -4485,8 +4474,7 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
         const auto& f = *result.instances[i];
         const Function* tmpl =
             i < inst.templates.size() && inst.templates[i] ? inst.templates[i] : &f;
-        const size_t tmpl_unit =
-            i < inst.owners.size() ? inst.owners[i] : result.instance_units[i];
+        const size_t tmpl_unit = i < inst.owners.size() ? inst.owners[i] : result.instance_units[i];
         static const std::vector<Type> empty_args;
         const auto& args = i < inst.args_of.size() ? inst.args_of[i] : empty_args;
         const bool is_poll = f.async_body != nullptr;
@@ -4614,13 +4602,8 @@ void evaluate_instance_verdicts(const Program& program, const Instantiator& inst
                         }
                     }
                     void operator()(const Stmt&) {}
-                } iv{program,
-                     fn_unit_map,
-                     result.functions,
-                     non_inst_fn_map,
-                     instance_fn_set,
-                     h,
-                     {}};
+                } iv{program, fn_unit_map, result.functions, non_inst_fn_map, instance_fn_set,
+                     h,       {}};
                 walk_stmt(*f.body, iv);
             }
             ki.impl_digest = h.digest();
@@ -4897,8 +4880,8 @@ void write_verdict_json_report(const fs::path& path, const InstanceVerdictStats&
     body += "  \"reused\": " + std::to_string(stats.reused_count) + ",\n";
     body += "  \"invalidated\": " + std::to_string(stats.invalidated_count) + ",\n";
     body += "  \"cache_loaded\": " + std::string(stats.cache_loaded ? "true" : "false") + ",\n";
-    body += "  \"tamper_fallback\": " + std::string(stats.tamper_fallback ? "true" : "false") +
-            ",\n";
+    body +=
+        "  \"tamper_fallback\": " + std::string(stats.tamper_fallback ? "true" : "false") + ",\n";
     body += "  \"written\": " + std::string(stats.written ? "true" : "false") + ",\n";
     body += "  \"invalidated_by_reason\": {";
     body += "\"template\": " + std::to_string(stats.inv_template) + ", ";
@@ -4941,14 +4924,14 @@ void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
                                labels);
     run_recheck_mode(program, result, need_recheck.empty() ? nullptr : &need_recheck);
 
-    const bool has_errors = std::any_of(program.units.begin(), program.units.end(),
-                                        [](const auto& u) {
-                                            return u && u->source && !u->source->diagnostics.empty();
-                                        });
+    const bool has_errors =
+        std::any_of(program.units.begin(), program.units.end(), [](const auto& u) {
+            return u && u->source && !u->source->diagnostics.empty();
+        });
     if (!has_errors && next_cache && slot_key) {
         if (const auto dir = instance_verdict_cache_directory()) {
-            if (const Digest secret = program.body_summaries ? program.body_summaries->secret
-                                                             : cache_secret();
+            if (const Digest secret =
+                    program.body_summaries ? program.body_summaries->secret : cache_secret();
                 write_instance_verdict_cache(secret, *dir, *next_cache)) {
                 stats.written = true;
             }
@@ -4967,8 +4950,8 @@ void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
     }
     if (const auto report = environment_value("CRUX_INTERNAL_INSTANCE_VERDICT_REPORT");
         report && !report->empty()) {
-        write_verdict_json_report(fs::path(*report), stats,
-                                  next_cache ? &*next_cache : nullptr, labels);
+        write_verdict_json_report(fs::path(*report), stats, next_cache ? &*next_cache : nullptr,
+                                  labels);
     }
     {
         std::lock_guard<std::mutex> lock(g_verdict_stats_mu);
@@ -5520,8 +5503,7 @@ bool capture_partition_memo(const Program& program, const Partition& result,
             if (uit == expanded_unit_of.end()) {
                 continue;
             }
-            memo.const_for_fns.push_back(
-                {static_cast<uint32_t>(uit->second), orig->link_name});
+            memo.const_for_fns.push_back({static_cast<uint32_t>(uit->second), orig->link_name});
         }
         std::sort(memo.const_for_fns.begin(), memo.const_for_fns.end(),
                   [](const MemoFnRef& a, const MemoFnRef& b) {
@@ -5603,8 +5585,7 @@ bool capture_partition_memo(const Program& program, const Partition& result,
             if (!tmpl || tmpl->link_name.empty()) {
                 return false;
             }
-            mc.generic_providers.push_back(
-                {static_cast<uint32_t>(gu), tmpl->link_name});
+            mc.generic_providers.push_back({static_cast<uint32_t>(gu), tmpl->link_name});
         }
         mc.layout_types = cgu.layout_types;
         memo.cgus.push_back(std::move(mc));
@@ -5615,8 +5596,7 @@ bool capture_partition_memo(const Program& program, const Partition& result,
 bool materialize_partition_memo(const Program& program, const PartitionMemo& memo,
                                 Partition& result) {
     const size_t n_units = program.units.size();
-    if (memo.unit_placements.size() != n_units ||
-        memo.instances_owned != result.instances_owned ||
+    if (memo.unit_placements.size() != n_units || memo.instances_owned != result.instances_owned ||
         memo.cross_unit_inline != result.cross_unit_inline) {
         return false;
     }
@@ -5726,8 +5706,8 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
 
         const bool trace_mat = environment_value("CRUX_INTERNAL_TRACE_PARTITION_MEMO") == "1";
         const size_t k = memo.instances.size();
-        const auto mt0 = trace_mat ? std::chrono::steady_clock::now()
-                                   : std::chrono::steady_clock::time_point{};
+        const auto mt0 =
+            trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         result.instances.reserve(k);
         result.instance_units.reserve(k);
         result.instance_layout_types.resize(k);
@@ -5928,7 +5908,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                 const auto& meta = get_tmpl_meta(*tmpl);
                 if (meta.safe && !meta.param_types.empty()) {
                     instantiator.prewarm_memo_types(*tmpl, args, spec.unit, meta.param_types,
-                                                      spec.encoded_args, warmed_single);
+                                                    spec.encoded_args, warmed_single);
                 }
                 result.instances.push_back(nullptr);
                 result.instance_units.push_back(spec.unit);
@@ -5957,8 +5937,8 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
         if (result.instances.size() != k) {
             return;
         }
-        const auto mt1 = trace_mat ? std::chrono::steady_clock::now()
-                                   : std::chrono::steady_clock::time_point{};
+        const auto mt1 =
+            trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         size_t par_workers = 0;
         if (!parallel_jobs.empty()) {
             const size_t max_w = std::max<size_t>(1, physical_cpus());
@@ -6033,22 +6013,22 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                 }
             }
         }
-        const auto mt_par = trace_mat ? std::chrono::steady_clock::now()
-                                        : std::chrono::steady_clock::time_point{};
+        const auto mt_par =
+            trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         for (const auto& job : serial_jobs) {
             auto f = instantiator.create_memo_shell(*job.tmpl, job.args, job.unit, job.link_name);
             instantiator.clone_memo_body(*f, *job.tmpl, job.args, job.unit, job.next_sym);
             result.instances[job.idx] = std::move(f);
         }
-        const auto mt_ser = trace_mat ? std::chrono::steady_clock::now()
-                                        : std::chrono::steady_clock::time_point{};
+        const auto mt_ser =
+            trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         instantiator.finish_frame_layouts();
         result.functions.reserve(result.functions.size() + result.instances.size());
         for (const auto& f : result.instances) {
             result.functions.emplace(f->link_name, f.get());
         }
-        const auto mt2 = trace_mat ? std::chrono::steady_clock::now()
-                                   : std::chrono::steady_clock::time_point{};
+        const auto mt2 =
+            trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         if (trace_mat) {
             create_ms += std::chrono::duration<double, std::milli>(mt2 - mt1).count();
         }
@@ -6082,7 +6062,8 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
             cgu.statics = mc.statics;
             cgu.instances = mc.instances;
             cgu.std_instances = mc.std_instances;
-            if (result.cross_unit_inline && !cgu.instances && cgu.unit < result.unit_buckets.size()) {
+            if (result.cross_unit_inline && !cgu.instances &&
+                cgu.unit < result.unit_buckets.size()) {
                 result.unit_buckets[cgu.unit] = std::max<size_t>(1, mc.buckets);
             }
             cgu.fns.reserve(mc.non_generic_fns.size() + mc.placed_instances.size());
@@ -6131,8 +6112,8 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
             std::lock_guard<std::mutex> lock(g_verdict_stats_mu);
             g_last_verdict_stats = memo_stats;
         }
-        const auto mt3 = trace_mat ? std::chrono::steady_clock::now()
-                                   : std::chrono::steady_clock::time_point{};
+        const auto mt3 =
+            trace_mat ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         if (trace_mat) {
             auto ms = [](auto a, auto b) {
                 return std::chrono::duration<double, std::milli>(b - a).count();

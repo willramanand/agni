@@ -21,8 +21,10 @@
 #ifndef PSAPI_VERSION
 #define PSAPI_VERSION 2
 #endif
+// clang-format off
 #include <windows.h>
 #include <psapi.h>
+// clang-format on
 #else
 #include <cstdio>
 #include <dlfcn.h>
@@ -961,16 +963,16 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             return true;
         }
         if (!request.source_plan_path.empty() && same_path(dest, request.source_plan_path)) {
-            note(std::string(label) + " path conflicts with build input or output: " +
-                 dest.string());
+            note(std::string(label) +
+                 " path conflicts with build input or output: " + dest.string());
             return false;
         }
         if (request.source_plan) {
             for (const auto& [id, package] : request.source_plan->packages) {
                 (void)id;
                 if (!package.entry.empty() && same_path(dest, package.entry)) {
-                    note(std::string(label) + " path conflicts with build input or output: " +
-                         dest.string());
+                    note(std::string(label) +
+                         " path conflicts with build input or output: " + dest.string());
                     return false;
                 }
             }
@@ -980,8 +982,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
         if (!absent) {
             for (const auto& file : recorded->files) {
                 if (file.size == dest_size && same_path(dest, file.path)) {
-                    note(std::string(label) + " path conflicts with build input or output: " +
-                         dest.string());
+                    note(std::string(label) +
+                         " path conflicts with build input or output: " + dest.string());
                     return false;
                 }
             }
@@ -991,8 +993,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             return false;
         }
         if (same_path(recorded_output, dest)) {
-            note(std::string(label) + " path conflicts with build input or output: " +
-                 dest.string());
+            note(std::string(label) +
+                 " path conflicts with build input or output: " + dest.string());
             return false;
         }
         return true;
@@ -1044,7 +1046,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     std::vector<std::string> dep_inputs;
     dep_inputs.reserve(recorded->files.size() + request.link_archives.size() + 2);
     const std::string notices_file =
-        (recorded_output.parent_path() / (recorded_output.filename().string() + ".THIRD_PARTY_NOTICES.txt"))
+        (recorded_output.parent_path() /
+         (recorded_output.filename().string() + ".THIRD_PARTY_NOTICES.txt"))
             .string();
     for (const auto& file : recorded->files) {
         if (file.path != notices_file) {

@@ -31,13 +31,14 @@ namespace crux {
 inline constexpr char ast_codec_magic[8] = {'C', 'L', 'X', 'A', '0', '1', '\0', '\0'};
 inline constexpr uint32_t ast_codec_version = 2;
 inline constexpr size_t ast_codec_prefix_bytes = 20;
-inline constexpr size_t ast_codec_header_bytes = 52; // 8 magic + 4 ver + 4 flags + 4 len + 32 BLAKE3
+inline constexpr size_t ast_codec_header_bytes =
+    52; // 8 magic + 4 ver + 4 flags + 4 len + 32 BLAKE3
 
-inline constexpr size_t ast_codec_max_bytes = size_t{32} << 20;      // 32 MiB encoded payload
-inline constexpr size_t ast_codec_max_nodes = 2000000;               // Expr + Stmt + MatchArm + Type
-inline constexpr size_t ast_codec_max_strings = size_t{1} << 20;     // 1M interned strings
+inline constexpr size_t ast_codec_max_bytes = size_t{32} << 20;  // 32 MiB encoded payload
+inline constexpr size_t ast_codec_max_nodes = 2000000;           // Expr + Stmt + MatchArm + Type
+inline constexpr size_t ast_codec_max_strings = size_t{1} << 20; // 1M interned strings
 inline constexpr size_t ast_codec_max_string_bytes = size_t{16} << 20; // 16 MiB per string
-inline constexpr size_t ast_codec_max_vec_items = size_t{256} << 10; // 256K elements per vector
+inline constexpr size_t ast_codec_max_vec_items = size_t{256} << 10;   // 256K elements per vector
 inline constexpr size_t ast_codec_max_depth = 512;
 
 struct EncodedModuleAst {

@@ -927,7 +927,8 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
             write_facts(out, *facts);
         }
         if (structured) {
-            const std::string_view rule = facts ? std::string_view(facts->rule) : std::string_view{};
+            const std::string_view rule =
+                facts ? std::string_view(facts->rule) : std::string_view{};
             if (const auto* guide = diagnostic_rules::migration_guide_for(rule, d.code)) {
                 out << ",\"migration_id\":" << json_string(guide->id());
             }
@@ -1544,7 +1545,8 @@ Type Type::fn_interface_type(const std::string& kind, std::vector<Type> params, 
                              bool transfer) {
     Type made = function_pointer(std::move(params), std::move(result));
     made.form = Interface;
-    made.name = kind + made.name.str().substr(2) + (transfer ? "+Transfer" : ""); // `fn(..)` -> `Fn(..)`
+    made.name =
+        kind + made.name.str().substr(2) + (transfer ? "+Transfer" : ""); // `fn(..)` -> `Fn(..)`
     return made;
 }
 Type Type::tuple(std::vector<Type> elements) {

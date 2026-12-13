@@ -183,8 +183,7 @@ bool stat_cache_trustworthy(const FileStatMeta& st, int64_t now_ns) {
 
 void store_module_source_impl(const fs::path& canonical_path, const FileStatMeta& stat,
                               const Source& source, std::vector<Span> skip_spans,
-                              std::shared_ptr<const std::string> encoded_ast,
-                              uint64_t node_count) {
+                              std::shared_ptr<const std::string> encoded_ast, uint64_t node_count) {
     if (!daemon_is_server_process() || !source.diagnostics.empty() || !source.warnings.empty()) {
         return;
     }
@@ -203,17 +202,16 @@ void store_module_source_impl(const fs::path& canonical_path, const FileStatMeta
     entry.line_starts = source.line_starts;
     entry.skip_spans = std::move(skip_spans);
     entry.encoded_ast = std::move(encoded_ast);
-    const size_t bytes = entry.source_text.size() +
-                         entry.line_starts.size() * sizeof(uint32_t) + skip_bytes + ast_bytes + 128;
+    const size_t bytes = entry.source_text.size() + entry.line_starts.size() * sizeof(uint32_t) +
+                         skip_bytes + ast_bytes + 128;
     const bool has_ast = (ast_bytes > 0);
     {
         const std::lock_guard<std::mutex> lock(state().sources_mu);
         state().sources.put(canonical_path.generic_string(), std::move(entry), bytes);
     }
     if (has_ast) {
-        trace_ast_line("daemon-ast store path=" + canonical_path.generic_string() +
-                       " bytes=" + std::to_string(ast_bytes) +
-                       " nodes=" + std::to_string(node_count));
+        trace_ast_line("daemon-ast store path=" + canonical_path.generic_string() + " bytes=" +
+                       std::to_string(ast_bytes) + " nodes=" + std::to_string(node_count));
     }
 }
 } // namespace
@@ -317,8 +315,8 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
         }
     }
     const uint64_t misses = g_ast_miss_count.fetch_add(1, std::memory_order_relaxed) + 1;
-    trace_ast_line("daemon-ast miss path=" + key + " reason=content_changed misses=" +
-                   std::to_string(misses));
+    trace_ast_line("daemon-ast miss path=" + key +
+                   " reason=content_changed misses=" + std::to_string(misses));
     out.source_text = std::move(read.text);
     return false;
 }

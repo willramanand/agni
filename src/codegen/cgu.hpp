@@ -187,7 +187,8 @@ bool cgu_visible(const Partition& partition, const Function& f, size_t buckets);
 // cache keys each CGU on these answers (build_cache.hpp copy_key), so this is the one place
 // that decides.
 std::optional<size_t> copied_from(const Partition& partition, const Function& f);
-// G0.3 A4: overload considering depth-0 loop-hot eligibility (`loop_called` callee <= loop_hot_max_bytes).
+// G0.3 A4: overload considering depth-0 loop-hot eligibility (`loop_called` callee <=
+// loop_hot_max_bytes).
 std::optional<size_t> copied_from(const Partition& partition, const Function& f, bool loop_hot,
                                   size_t depth);
 // G0.3 A4 (§4.2): collects link names of functions invoked directly inside loop bodies in `cgu`.

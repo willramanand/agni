@@ -549,8 +549,7 @@ class ContractAnalyzer {
 
         if (fn.builtin) {
             const auto family = program_.builtin_family(fn);
-            if (family == BuiltinFamily::Memory &&
-                (fn.name == "alloc" || fn.name == "realloc")) {
+            if (family == BuiltinFamily::Memory && (fn.name == "alloc" || fn.name == "realloc")) {
                 card.alloc = ContractLevel::Yes;
             }
         } else if (fn.c_abi != Function::CAbi::Extern) {
@@ -610,7 +609,8 @@ class ContractAnalyzer {
             break;
         case Expr::Call:
         case Expr::MethodCall: {
-            const std::string_view link = e.link_name.empty() ? std::string_view{} : e.link_name.str();
+            const std::string_view link =
+                e.link_name.empty() ? std::string_view{} : e.link_name.str();
             if (!link.empty()) {
                 const std::string sym = normalize_symbol_name(link);
                 if (is_allocating_symbol(sym)) {
@@ -679,7 +679,8 @@ class ContractAnalyzer {
                             call_text == "alloc" || call_text == "realloc" ||
                             call_text.ends_with(".alloc") || call_text.ends_with("::alloc") ||
                             call_text.ends_with(".realloc") || call_text.ends_with("::realloc");
-                        merge_level(card.alloc, direct_alloc ? ContractLevel::Yes : ContractLevel::May,
+                        merge_level(card.alloc,
+                                    direct_alloc ? ContractLevel::Yes : ContractLevel::May,
                                     conditional);
                     }
                     if (call_text == "panic" || call_text == "unreachable" ||
@@ -893,10 +894,10 @@ const char* thread_contract_name(ThreadContract thread) {
 }
 
 std::string contract_summary_text(const ContractCard& card) {
-    return std::string("`alloc=") + contract_level_name(card.alloc) + "` · `panics=" +
-           contract_level_name(card.panics) + "` · `blocks=" +
-           contract_level_name(card.blocks) + "` · `thread=" +
-           thread_contract_name(card.thread) + "`";
+    return std::string("`alloc=") + contract_level_name(card.alloc) +
+           "` · `panics=" + contract_level_name(card.panics) +
+           "` · `blocks=" + contract_level_name(card.blocks) +
+           "` · `thread=" + thread_contract_name(card.thread) + "`";
 }
 
 } // namespace crux::doc

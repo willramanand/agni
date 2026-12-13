@@ -16,8 +16,8 @@ constexpr std::array<std::string_view, 4> gpu_rules = {"std140", "std430", "scal
                                                        "hlsl_cbuffer"};
 // Sealed standard library declarations, in registry order.
 constexpr auto lang_items = [] {
-    std::array<std::string_view, lang_item_specs.size() + reflect_items.size() +
-                                     contract_items.size()>
+    std::array<std::string_view,
+               lang_item_specs.size() + reflect_items.size() + contract_items.size()>
         names{};
     for (size_t i = 0; i < lang_item_specs.size(); ++i) {
         names[i] = lang_item_specs[i].name();

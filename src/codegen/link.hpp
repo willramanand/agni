@@ -244,8 +244,9 @@ struct ProgramLinkDemands {
 // `cgus` (plus test-only `CRUX_INTERNAL_VENDOR_LINKS` fixture overrides on loaded units).
 // `resolve_vendor_root` (optional) supplies `vendor_root()` lazily without coupling `crux_frontend`
 // to `crux_codegen`.
-ProgramLinkDemands collect_program_link_demands(const Program& program, const Partition& cgus,
-                                                std::filesystem::path (*resolve_vendor_root)() = nullptr);
+ProgramLinkDemands
+collect_program_link_demands(const Program& program, const Partition& cgus,
+                             std::filesystem::path (*resolve_vendor_root)() = nullptr);
 
 // L5.1b: OS system import libraries required by a linked vendored C static archive.
 std::vector<std::string_view> vendor_archive_system_links(std::string_view vendor_lib,

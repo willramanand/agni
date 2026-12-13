@@ -19,7 +19,8 @@ bool has_task_fixed_ann(const std::vector<BuiltinAnnotation>& annotations) {
     return false;
 }
 
-bool is_fixed_step(const Program& program, const std::unordered_set<const Structure*>& fixed_structs,
+bool is_fixed_step(const Program& program,
+                   const std::unordered_set<const Structure*>& fixed_structs,
                    const std::unordered_set<const Enumeration*>& fixed_enums, const Type& t,
                    size_t depth = 0) {
     if (depth > 128) {
@@ -45,7 +46,8 @@ bool is_fixed_step(const Program& program, const std::unordered_set<const Struct
         return false;
     }
     case Type::Optional:
-        return t.element && is_fixed_step(program, fixed_structs, fixed_enums, *t.element, depth + 1);
+        return t.element &&
+               is_fixed_step(program, fixed_structs, fixed_enums, *t.element, depth + 1);
     case Type::Array:
         if (t.length == Type::unsized || !t.element) {
             return false;
@@ -89,9 +91,8 @@ const GenericParam* find_generic_param(const Program& program, const Function* f
     const auto dot = fn->name.find('.');
     if (dot != std::string::npos) {
         if (fn->receiver && !fn->parameters.empty()) {
-            const Type* recv = fn->parameters[0].type.element
-                                   ? fn->parameters[0].type.element.get()
-                                   : &fn->parameters[0].type;
+            const Type* recv = fn->parameters[0].type.element ? fn->parameters[0].type.element.get()
+                                                              : &fn->parameters[0].type;
             if (recv && recv->form == Type::Named) {
                 const std::string key = recv->name.str();
                 if (program.structures) {
@@ -275,9 +276,9 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
         return false;
     }
     case Type::Optional:
-        return t.element && contains_maybe_fixed_param(program, index, *t.element, current_fn,
-                                                       decl_generics, subst, visiting, depth + 1,
-                                                       operation_only);
+        return t.element &&
+               contains_maybe_fixed_param(program, index, *t.element, current_fn, decl_generics,
+                                          subst, visiting, depth + 1, operation_only);
     case Type::Array:
         if (t.length == Type::unsized || !t.element) {
             return false;
@@ -285,12 +286,12 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
         return contains_maybe_fixed_param(program, index, *t.element, current_fn, decl_generics,
                                           subst, visiting, depth + 1, operation_only);
     case Type::Result:
-        return (t.element && contains_maybe_fixed_param(program, index, *t.element, current_fn,
-                                                        decl_generics, subst, visiting,
-                                                        depth + 1, operation_only)) ||
-               (t.error && contains_maybe_fixed_param(program, index, *t.error, current_fn,
-                                                      decl_generics, subst, visiting, depth + 1,
-                                                      operation_only));
+        return (t.element &&
+                contains_maybe_fixed_param(program, index, *t.element, current_fn, decl_generics,
+                                           subst, visiting, depth + 1, operation_only)) ||
+               (t.error &&
+                contains_maybe_fixed_param(program, index, *t.error, current_fn, decl_generics,
+                                           subst, visiting, depth + 1, operation_only));
     case Type::Tuple:
         if (!t.params) {
             return false;
@@ -408,7 +409,8 @@ struct FlowState {
         return true;
     }
 
-    static void merge_origins(std::vector<TrackedPlace>& dst, const std::vector<TrackedPlace>& src) {
+    static void merge_origins(std::vector<TrackedPlace>& dst,
+                              const std::vector<TrackedPlace>& src) {
         for (const auto& p : src) {
             const bool dup = std::ranges::any_of(dst, [&](const TrackedPlace& ex) {
                 return ex.symbol == p.symbol && ex.steps == p.steps;
@@ -484,7 +486,8 @@ struct FlowState {
         std::erase_if(must_pin_refs,
                       [&](int sym) { return !incoming.must_pin_refs.contains(sym); });
         // Intersect tracked origin keys so an untracked path invalidates the ref's origin;
-        // for keys tracked on all paths, unite origin targets so pinning pins every possible target.
+        // for keys tracked on all paths, unite origin targets so pinning pins every possible
+        // target.
         for (auto it = ref_origins.begin(); it != ref_origins.end();) {
             const auto inc = incoming.ref_origins.find(it->first);
             if (inc == incoming.ref_origins.end()) {
@@ -613,7 +616,8 @@ bool is_operation_poll_fn(const Program& program, const FnLookup& lookup, const 
         f->parameters[0].type.form != Type::MutableReference) {
         return false;
     }
-    if (f->conformance_qualifier && lookup.op_iface && f->conformance_qualifier->name == "Operation") {
+    if (f->conformance_qualifier && lookup.op_iface &&
+        f->conformance_qualifier->name == "Operation") {
         return f->name.ends_with(".poll");
     }
     if (lookup.op_poll_fns.contains(f)) {
@@ -645,8 +649,9 @@ bool is_operation_poll_fn(const Program& program, const FnLookup& lookup, const 
     return false;
 }
 
-bool is_pin_parameter(const Program& program, const FnLookup& lookup, const PinParamOverride* overrides,
-                      const Function* callee, size_t idx, const Expr* call_expr = nullptr) {
+bool is_pin_parameter(const Program& program, const FnLookup& lookup,
+                      const PinParamOverride* overrides, const Function* callee, size_t idx,
+                      const Expr* call_expr = nullptr) {
     if (callee && idx < callee->parameters.size() && callee->parameters[idx].pinning) {
         return true;
     }
@@ -777,8 +782,7 @@ class FunctionPinChecker {
                                                  blk_match_must_pin[edge.from],
                                                  blk_match_places[edge.from], edge_state);
                         } else if (pred.branch == borrow_cfg::ForwardBlock::Match && pred.stmt &&
-                                   pred.stmt->expr &&
-                                   edge.index < pred.stmt->expr->arms.size() &&
+                                   pred.stmt->expr && edge.index < pred.stmt->expr->arms.size() &&
                                    pred.stmt->expr->arms[edge.index]) {
                             bind_arm_patterns(*pred.stmt->expr->arms[edge.index],
                                               blk_match_pin[edge.from],
@@ -841,9 +845,9 @@ class FunctionPinChecker {
     void emit(const diagnostic_rules::Rule& rule, Span span, std::string msg, std::string op,
               std::string note, std::string place, Span origin_span = {},
               std::string origin_msg = {}) {
-        const uint64_t key =
-            (static_cast<uint64_t>(span.start) << 32) ^ static_cast<uint64_t>(span.end) ^
-            std::hash<std::string_view>{}(rule.name);
+        const uint64_t key = (static_cast<uint64_t>(span.start) << 32) ^
+                             static_cast<uint64_t>(span.end) ^
+                             std::hash<std::string_view>{}(rule.name);
         if (!emitted_keys.insert(key).second) {
             return;
         }
@@ -936,10 +940,9 @@ class FunctionPinChecker {
                 }
                 if (ptr_type.form == Type::MutableReference && ptr.kind == Expr::Name &&
                     ptr.symbol >= 0 &&
-                    (allow_ref_origin
-                         ? (state.must_pin_refs.contains(ptr.symbol) ||
-                            state.ref_origins.contains(ptr.symbol))
-                         : state.pin_refs.contains(ptr.symbol))) {
+                    (allow_ref_origin ? (state.must_pin_refs.contains(ptr.symbol) ||
+                                         state.ref_origins.contains(ptr.symbol))
+                                      : state.pin_refs.contains(ptr.symbol))) {
                     out.symbol = ptr.symbol;
                     out.steps = {{PlaceStep::Kind::DerefPinRef, ""}};
                     out.pinned_at = e.span;
@@ -948,7 +951,7 @@ class FunctionPinChecker {
                 if (allow_unpinned_raw_in_unsafe && state.unsafe_depth > 0 &&
                     (ptr_type.form == Type::Pointer || ptr_type.form == Type::ConstPointer)) {
                     if (extract_tracked_place(ptr, state, out, allow_unpinned_raw_in_unsafe,
-                                               allow_ref_origin)) {
+                                              allow_ref_origin)) {
                         out.steps.push_back({PlaceStep::Kind::DerefPinRef, "raw"});
                         out.pinned_at = e.span;
                         return true;
@@ -1019,16 +1022,15 @@ class FunctionPinChecker {
                     ref_it != state.pin_refs.end() ? ref_it->second.pinned_at : Span{};
                 emit(diagnostic_rules::pin_move, diag_span,
                      "cannot move pinned value through reference", "pin.move",
-                     "Values behind a pinned '&mut' cannot be moved or swapped out.",
-                     target.text, orig_span, orig_span.end > orig_span.start ? "pinned here" : "");
+                     "Values behind a pinned '&mut' cannot be moved or swapped out.", target.text,
+                     orig_span, orig_span.end > orig_span.start ? "pinned here" : "");
             }
             return;
         }
         const TrackedPlace* pinned = state.find_overlap(p);
         if (!pinned && p.symbol >= 0 && !p.steps.empty() &&
             p.steps[0].kind == PlaceStep::Kind::DerefPinRef) {
-            if (const auto it = state.ref_origins.find(p.symbol);
-                it != state.ref_origins.end()) {
+            if (const auto it = state.ref_origins.find(p.symbol); it != state.ref_origins.end()) {
                 for (const auto& base : it->second) {
                     TrackedPlace resolved = base;
                     resolved.steps.insert(resolved.steps.end(), p.steps.begin() + 1, p.steps.end());
@@ -1041,8 +1043,7 @@ class FunctionPinChecker {
         }
         if (pinned && emit_diags) {
             const auto name_it = symbol_names.find(p.symbol);
-            const std::string label =
-                name_it != symbol_names.end() ? name_it->second : target.text;
+            const std::string label = name_it != symbol_names.end() ? name_it->second : target.text;
             emit(diagnostic_rules::pin_move, diag_span,
                  "cannot move '" + label + "' after it has been pinned", "pin.move",
                  "A pinned value must remain at its address until overwritten or "
@@ -1082,8 +1083,9 @@ class FunctionPinChecker {
             if (e.args.empty() || !e.args[0]) {
                 return {};
             }
-            const bool is_mut = e.type.form == Type::MutableReference ||
-                                (e.type.form == Type::Named && e.type.name.empty() && e.text == "&mut");
+            const bool is_mut =
+                e.type.form == Type::MutableReference ||
+                (e.type.form == Type::Named && e.type.name.empty() && e.text == "&mut");
             const Expr& target = *e.args[0];
             if (!is_mut) {
                 eval_expr_ext(target, state, emit_diags);
@@ -1190,8 +1192,8 @@ class FunctionPinChecker {
             }
             // Dereference through pin-ref expression `*get_pin_ref()` or `(*get_pin_ref()).op`.
             const Expr* cur = &target;
-            while ((cur->kind == Expr::Member || cur->kind == Expr::Index) &&
-                   !cur->args.empty() && cur->args[0]) {
+            while ((cur->kind == Expr::Member || cur->kind == Expr::Index) && !cur->args.empty() &&
+                   cur->args[0]) {
                 for (size_t k = 1; k < cur->args.size(); ++k) {
                     if (cur->args[k]) {
                         eval_expr_ext(*cur->args[k], state, emit_diags);
@@ -1328,9 +1330,9 @@ class FunctionPinChecker {
                         arg_vals[i] = {true, true, val.ref_origins};
                         return;
                     }
-                    if (emit_diags &&
-                        is_pin_kind_unsafe_for_move(classify_type(
-                            program, fixed, arg.type.element ? *arg.type.element : arg.type, &fn))) {
+                    if (emit_diags && is_pin_kind_unsafe_for_move(classify_type(
+                                          program, fixed,
+                                          arg.type.element ? *arg.type.element : arg.type, &fn))) {
                         emit(diagnostic_rules::pin_untracked, arg.span,
                              "cannot pin value reached through non-tracked place (indexing, "
                              "interior cell, or unpinned '&mut')",
@@ -1387,17 +1389,18 @@ class FunctionPinChecker {
                     return;
                 }
 
-                // Base no-move: passing a pin-ref to a non-`pin` `&mut` parameter (`memory::replace`).
-                // Inside `unsafe` blocks, library primitives (e.g. `GroupSpawn.poll` moving
-                // unpolled `pending`) uphold the pinning invariant explicitly.
+                // Base no-move: passing a pin-ref to a non-`pin` `&mut` parameter
+                // (`memory::replace`). Inside `unsafe` blocks, library primitives (e.g.
+                // `GroupSpawn.poll` moving unpolled `pending`) uphold the pinning invariant
+                // explicitly.
                 if (val.is_pin_ref && state.unsafe_depth == 0 &&
                     arg.type.form == Type::MutableReference && arg.type.element &&
                     is_pin_kind_unsafe_for_move(
                         classify_type(program, fixed, *arg.type.element, &fn))) {
                     if (emit_diags) {
-                        const std::string param_name =
-                            callee && i < callee->parameters.size() ? callee->parameters[i].name
-                                                                    : std::to_string(i);
+                        const std::string param_name = callee && i < callee->parameters.size()
+                                                           ? callee->parameters[i].name
+                                                           : std::to_string(i);
                         emit(diagnostic_rules::pin_non_pin_mut, arg.span,
                              "cannot pass pinned '&mut " + arg.type.element->name.str() +
                                  "' to non-pin parameter '" + param_name +
@@ -1428,7 +1431,8 @@ class FunctionPinChecker {
                 ret_mut = ret_mut->element.get();
             }
             if (ret_mut->form == Type::MutableReference && ret_mut->element &&
-                is_pin_kind_unsafe_for_move(classify_type(program, fixed, *ret_mut->element, &fn))) {
+                is_pin_kind_unsafe_for_move(
+                    classify_type(program, fixed, *ret_mut->element, &fn))) {
                 auto src_pinned = [&](size_t idx) {
                     return idx < arg_vals.size() && arg_vals[idx].is_pin_ref;
                 };
@@ -1486,8 +1490,8 @@ class FunctionPinChecker {
                         emit(diagnostic_rules::pin_store_ref, a->span,
                              "cannot store a pinned reference inside a struct, enum, closure, or "
                              "generic value argument",
-                             "pin.store-ref",
-                             "Closures cannot capture pinned '&mut' references.", a->text);
+                             "pin.store-ref", "Closures cannot capture pinned '&mut' references.",
+                             a->text);
                     }
                 }
             }
@@ -1581,8 +1585,7 @@ class FunctionPinChecker {
         symbol_types[st.symbol] = st.type;
         symbol_names[st.symbol] = st.name.str();
         if (st.type.form == Type::MutableReference && st.type.element &&
-            is_pin_kind_unsafe_for_move(
-                classify_type(program, fixed, *st.type.element, &fn))) {
+            is_pin_kind_unsafe_for_move(classify_type(program, fixed, *st.type.element, &fn))) {
             if (scrutinee_pin) {
                 state.pin_refs.try_emplace(st.symbol, PinRefInfo{st.span});
             }
@@ -1660,9 +1663,9 @@ class FunctionPinChecker {
         case Stmt::Assign: {
             auto finish_assign = [&](bool has_lhs, const TrackedPlace& lhs,
                                      const ExprValue& rhs_val) {
-                const bool local_mut_ref =
-                    st.place && st.place->kind == Expr::Name && st.place->symbol >= 0 &&
-                    st.place->type.form == Type::MutableReference;
+                const bool local_mut_ref = st.place && st.place->kind == Expr::Name &&
+                                           st.place->symbol >= 0 &&
+                                           st.place->type.form == Type::MutableReference;
                 if (local_mut_ref) {
                     const int sym = st.place->symbol;
                     if (rhs_val.is_pin_ref) {
@@ -1780,8 +1783,8 @@ class FunctionPinChecker {
                 if (step.arm) {
                     in_unsafe_block = state.unsafe_depth > 0;
                     bind_arm_patterns(*step.arm, last_match_scrutinee_pin,
-                                      last_match_scrutinee_must_pin,
-                                      last_match_scrutinee_places, state);
+                                      last_match_scrutinee_must_pin, last_match_scrutinee_places,
+                                      state);
                     if (step.arm->guard) {
                         eval_expr(*step.arm->guard, state, emit_diags);
                     }
@@ -1791,8 +1794,8 @@ class FunctionPinChecker {
                 if (step.arm) {
                     in_unsafe_block = state.unsafe_depth > 0;
                     bind_arm_patterns(*step.arm, last_match_scrutinee_pin,
-                                      last_match_scrutinee_must_pin,
-                                      last_match_scrutinee_places, state);
+                                      last_match_scrutinee_must_pin, last_match_scrutinee_places,
+                                      state);
                     if (step.arm->expr) {
                         eval_expr(*step.arm->expr, state, emit_diags);
                     }
@@ -1843,8 +1846,8 @@ FixedIndex compute_fixed_types(const Program& program) {
             return;
         }
         all_structs.push_back(st);
-        const Function* async_src = st->async_fn ? st->async_fn
-                                                 : (st->instance_of ? st->instance_of->async_fn : nullptr);
+        const Function* async_src =
+            st->async_fn ? st->async_fn : (st->instance_of ? st->instance_of->async_fn : nullptr);
         if ((async_src && !async_src->generator) || has_task_fixed_ann(st->annotations) ||
             (st->instance_of && has_task_fixed_ann(st->instance_of->annotations))) {
             index.fixed_structs.insert(st);
@@ -1983,10 +1986,11 @@ namespace {
 void check_fn_pin_signature(Source& src, const FnLookup& lookup, const Function& fn) {
     for (const auto& p : fn.parameters) {
         if (p.pinning && p.type.form != Type::MutableReference) {
-            auto d = diagnostic_rules::error(
-                src, diagnostic_rules::pin_non_pin_mut, p.span.start < p.span.end ? p.span : fn.span,
-                "pin parameter '" + p.name + "' must have '&mut' type", "pin.signature",
-                "Pin parameters accept '&mut T' references only.");
+            auto d = diagnostic_rules::error(src, diagnostic_rules::pin_non_pin_mut,
+                                             p.span.start < p.span.end ? p.span : fn.span,
+                                             "pin parameter '" + p.name + "' must have '&mut' type",
+                                             "pin.signature",
+                                             "Pin parameters accept '&mut T' references only.");
             src.diagnostics.push_back(std::move(d));
         }
     }

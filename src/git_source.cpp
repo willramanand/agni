@@ -603,7 +603,8 @@ fs::path git_checkout(const std::string& url, const std::string& rev, GitFetch f
         }
         if (fetch == GitFetch::unprepared) {
             fail("PKG0007", "dependencies are not prepared; run " +
-                                std::string(invoked_brand_cli()) + " fetch explicitly before checking");
+                                std::string(invoked_brand_cli()) +
+                                " fetch explicitly before checking");
         }
         fs::create_directories(cache, error);
         const auto scratch = cache / (key + ".tmp-" + temporary_suffix());

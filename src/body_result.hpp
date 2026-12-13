@@ -150,9 +150,9 @@ struct BodyResult {
             symbol_budget_exhausted = true;
             return -1;
         }
-        const int64_t limit = std::min<int64_t>(
-            static_cast<int64_t>(INT32_MAX),
-            static_cast<int64_t>(key.base_symbol) + static_cast<int64_t>(key.symbol_stride));
+        const int64_t limit = std::min<int64_t>(static_cast<int64_t>(INT32_MAX),
+                                                static_cast<int64_t>(key.base_symbol) +
+                                                    static_cast<int64_t>(key.symbol_stride));
         if (static_cast<int64_t>(next_local_symbol) >= limit) {
             symbol_budget_exhausted = true;
             return -1;
@@ -196,11 +196,14 @@ struct BodyMergeStats {
 
 // Assigns non-overlapping local symbol intervals `[base_symbol, base_symbol + stride)` in fixed
 // `(unit_index, is_synthesized, decl_index)` order for all eligible functions in `unit_order`.
-inline std::vector<BodyTaskKey> plan_body_tasks(
-    const Program& program, const std::vector<size_t>& unit_order, int32_t initial_base_symbol,
-    int32_t symbol_stride = 1 << 16, bool include_synthesized = true) {
+inline std::vector<BodyTaskKey> plan_body_tasks(const Program& program,
+                                                const std::vector<size_t>& unit_order,
+                                                int32_t initial_base_symbol,
+                                                int32_t symbol_stride = 1 << 16,
+                                                bool include_synthesized = true) {
     if (initial_base_symbol < 0 || symbol_stride <= 0) {
-        throw std::invalid_argument("plan_body_tasks: initial_base_symbol must be >= 0 and symbol_stride > 0");
+        throw std::invalid_argument(
+            "plan_body_tasks: initial_base_symbol must be >= 0 and symbol_stride > 0");
     }
     std::vector<size_t> ordered_units = unit_order;
     if (ordered_units.empty()) {
@@ -269,14 +272,12 @@ inline void sort_body_results(std::vector<BodyResult>& results) {
     std::stable_sort(results.begin(), results.end(),
                      [](const BodyResult& a, const BodyResult& b) { return a.key < b.key; });
     for (auto& r : results) {
-        std::stable_sort(r.diagnostics.begin(), r.diagnostics.end(),
-                         [](const Diagnostic& a, const Diagnostic& b) {
-                             return a.sequence < b.sequence;
-                         });
-        std::stable_sort(r.warnings.begin(), r.warnings.end(),
-                         [](const Diagnostic& a, const Diagnostic& b) {
-                             return a.sequence < b.sequence;
-                         });
+        std::stable_sort(
+            r.diagnostics.begin(), r.diagnostics.end(),
+            [](const Diagnostic& a, const Diagnostic& b) { return a.sequence < b.sequence; });
+        std::stable_sort(
+            r.warnings.begin(), r.warnings.end(),
+            [](const Diagnostic& a, const Diagnostic& b) { return a.sequence < b.sequence; });
     }
 }
 
@@ -284,11 +285,11 @@ inline std::string canonical_instance_request_id(const DeferredInstanceRequest& 
     return std::to_string(static_cast<unsigned>(req.kind)) + ":" + req.canonical_key;
 }
 
-inline BodyMergeStats merge_body_results(
-    Program& program, std::vector<BodyResult>& results,
-    const std::function<void(const BodyResult&, const DeferredInstanceRequest&)>&
-        on_unique_instance = {},
-    const std::function<void(const BodyResult&)>& on_unit_effects = {}) {
+inline BodyMergeStats
+merge_body_results(Program& program, std::vector<BodyResult>& results,
+                   const std::function<void(const BodyResult&, const DeferredInstanceRequest&)>&
+                       on_unique_instance = {},
+                   const std::function<void(const BodyResult&)>& on_unit_effects = {}) {
     sort_body_results(results);
 
     uint64_t next_diag_seq = 0;
@@ -421,8 +422,8 @@ BodyMergeStats run_parallel_body_checks(
     }
 
     const size_t workers = body_check_workers(keys.size(), explicit_jobs);
-    const std::vector<std::exception_ptr> exceptions = run_frontend_pool(
-        workers, keys.size(), [&](size_t idx) -> bool {
+    const std::vector<std::exception_ptr> exceptions =
+        run_frontend_pool(workers, keys.size(), [&](size_t idx) -> bool {
             try {
                 run_one(local_results[idx]);
             } catch (const Stop&) {

@@ -212,9 +212,10 @@ std::vector<std::string> dead_strip_link_arguments(std::string_view os, bool deb
             }
             return true;
         };
-        const bool has_opt_ref = std::any_of(std::begin(base), std::end(base) - 1, [&](const char* a) {
-            return ascii_iequals(a, "/OPT:REF") || ascii_iequals(a, "-OPT:REF");
-        });
+        const bool has_opt_ref =
+            std::any_of(std::begin(base), std::end(base) - 1, [&](const char* a) {
+                return ascii_iequals(a, "/OPT:REF") || ascii_iequals(a, "-OPT:REF");
+            });
         if (debug_enabled || !has_opt_ref) {
             return {"/OPT:REF"};
         }

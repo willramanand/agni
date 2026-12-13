@@ -182,8 +182,8 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
         if (memo_dir) {
             try {
                 const auto t0 = std::chrono::steady_clock::now();
-                memo_secret = program.body_summaries ? program.body_summaries->secret
-                                                     : cache_secret();
+                memo_secret =
+                    program.body_summaries ? program.body_summaries->secret : cache_secret();
                 const Digest slot_key =
                     compute_partition_slot_key(*memo_secret, program, opt_level, reach_opts);
                 const fs::path memo_file = *memo_dir / (to_hex(slot_key) + ".pmem");

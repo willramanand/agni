@@ -46,9 +46,9 @@ void replace(FileEdit& edit) {
     fs::path directory, temporary;
     std::random_device random;
     for (size_t attempt = 0; attempt < 16; ++attempt) {
-        auto candidate = edit.target.parent_path() /
-                         ((invoked_as_legacy_crux() ? ".crux-fmt-" : ".clynx-fmt-") +
-                          std::to_string(random()) + '-' + std::to_string(random()));
+        auto candidate =
+            edit.target.parent_path() / ((invoked_as_legacy_crux() ? ".crux-fmt-" : ".clynx-fmt-") +
+                                         std::to_string(random()) + '-' + std::to_string(random()));
         if (fs::create_directory(candidate)) {
             directory = std::move(candidate);
             temporary = directory / "source";
@@ -180,7 +180,8 @@ void report(int code, bool check, const std::vector<FileEdit>& files,
             const std::string& diagnostic = {}, const std::string& message = {},
             const std::vector<Diagnostic>& syntax_diagnostics = {}, bool stdin_mode = false) {
     std::cout << "{\"schema_version\":\"1.0\",\"component\":"
-              << json_string(std::string(invoked_brand_cli())) << ",\"tool_version\":"
+              << json_string(std::string(invoked_brand_cli()))
+              << ",\"tool_version\":"
                  "\"" CRUX_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
               << json_string(code == 0   ? "success"
                              : code == 1 ? "needs_formatting"
@@ -265,9 +266,11 @@ int run_formatter(int argc, char** argv) {
             } else if (argument == "--help" || argument == "-h") {
                 const auto cli = invoked_brand_cli();
                 std::cout
-                    << cli << " fmt [FILE|DIR|@LIST]... [--check] [--config PATH] "
+                    << cli
+                    << " fmt [FILE|DIR|@LIST]... [--check] [--config PATH] "
                        "[--format human|json]\n"
-                    << cli << " fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
+                    << cli
+                    << " fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
                        "No operand: every .cx source of the package around the current "
                        "directory.\n"
                        "DIR: every .cx file below it (links skipped). @LIST: one UTF-8 path per "

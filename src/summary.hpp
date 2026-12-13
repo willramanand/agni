@@ -132,8 +132,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
 // Strict checked parse/read variants throwing `SummaryStale` on any tampered, malformed,
 // oversized, truncated, or unsupported summary input.
 bool validate_recorded_effect(const RecordedEffect& effect);
-SummaryFile parse_summaries_checked(const Digest& secret, std::string_view bytes,
-                                    size_t max_bytes);
+SummaryFile parse_summaries_checked(const Digest& secret, std::string_view bytes, size_t max_bytes);
 SummaryFile read_summaries_checked(const Digest& secret, const std::filesystem::path& file,
                                    const std::filesystem::path& size_file);
 // Slice 2: the summary file is read before the sources load (its spans steer the lexer), so its
@@ -286,7 +285,8 @@ struct BodySummaries final : BodySkips {
 // Applies the skipped units' recorded replacement bits (before the borrow check's fixpoint).
 void apply_summary_bits(Program& program);
 // L4.4 / L-OWN.8: verifies after check_borrows that skipped units' consumed split surfaces and
-// package-internal inferred receiver views still match non-skipped upstream units (else SummaryStale).
+// package-internal inferred receiver views still match non-skipped upstream units (else
+// SummaryStale).
 void verify_post_borrow_surfaces(const Program& program);
 // P2 a4b (D-P2.32): what O2 per-module CGUs copied this build (Partition::cross_unit_inline):
 // the copied functions (left out of their unit's summary, so always checked) and per unit the

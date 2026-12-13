@@ -469,8 +469,8 @@ Reachability compute_reachability(const Program& program, Partition& partition,
         }
         for (const auto& g : program.units[u]->module.globals) {
             if (g.c_extern) {
-                const std::string_view sym = g.link_name.empty() ? std::string_view(g.name)
-                                                                 : std::string_view(g.link_name);
+                const std::string_view sym =
+                    g.link_name.empty() ? std::string_view(g.name) : std::string_view(g.link_name);
                 if (!sym.empty()) {
                     unit_extern_globals[u].emplace(sym, &g);
                 }
@@ -730,8 +730,7 @@ Reachability compute_reachability(const Program& program, Partition& partition,
             if (!replayed_unit_insts[unit_idx] &&
                 unit_idx < program.body_summaries->replayed_instance_calls.size()) {
                 replayed_unit_insts[unit_idx] = 1;
-                for (const auto& call :
-                     program.body_summaries->replayed_instance_calls[unit_idx]) {
+                for (const auto& call : program.body_summaries->replayed_instance_calls[unit_idx]) {
                     if (call && call->generic && !call->generic->builtin) {
                         queue_instance(call, call->generic->span, unit_idx);
                     }

@@ -158,8 +158,8 @@ bool daemon_lookup_module_ast(const std::filesystem::path& canonical_path, size_
 
 // Validates and decodes an encoded AST blob into a fresh `Module`. Returns false safely on any
 // corruption/bound violation without modifying `out` or bumping reuse counters.
-bool daemon_decode_module_ast(const std::filesystem::path& canonical_path,
-                              const std::string& bytes, size_t source_size, Module& out);
+bool daemon_decode_module_ast(const std::filesystem::path& canonical_path, const std::string& bytes,
+                              size_t source_size, Module& out);
 
 // Cache only validated sources that parsed without diagnostics or warnings.
 void daemon_store_module_source(const std::filesystem::path& canonical_path,

@@ -806,7 +806,8 @@ class Generator {
                     : std::string();
             if (name.starts_with("crux_")) {
                 // The generator's own names (`crux_bind_c_macro_N`) never come from a header.
-                skip("variable", name, "name reserved by the " + std::string(brand_title()) + " runtime");
+                skip("variable", name,
+                     "name reserved by the " + std::string(brand_title()) + " runtime");
             } else if (literal.empty() || !ascii_c_identifier(name)) {
                 skip("variable", name, "C globals are not bound yet");
             } else {
@@ -1348,10 +1349,12 @@ class Generator {
             if (auto lanes = vector_alias(type)) {
                 return lanes;
             }
-            reason = "C vector " + clang_type(type) + " has no same-layout " + std::string(brand_title()) + " Simd alias";
+            reason = "C vector " + clang_type(type) + " has no same-layout " +
+                     std::string(brand_title()) + " Simd alias";
             return std::nullopt;
         default:
-            reason = "C type " + clang_type(type) + " has no " + std::string(brand_title()) + " binding yet";
+            reason = "C type " + clang_type(type) + " has no " + std::string(brand_title()) +
+                     " binding yet";
             return std::nullopt;
         }
     }
@@ -1405,7 +1408,8 @@ class Generator {
         }
         const char* abi = c_convention(written);
         if (!abi) {
-            reason = std::string("function pointer convention has no ") + std::string(brand_title()) + " ABI name";
+            reason = std::string("function pointer convention has no ") +
+                     std::string(brand_title()) + " ABI name";
             return std::nullopt;
         }
         std::string result = std::string("extern ") + abi + " fn(";
@@ -1550,7 +1554,8 @@ class Generator {
         const char* repr = scalar(integer.kind);
         if (!repr || integer.kind == CXType_Bool || integer.kind == CXType_Int128 ||
             integer.kind == CXType_UInt128) {
-            reason = std::string("enum integer type has no ") + std::string(brand_title()) + " c enum form";
+            reason = std::string("enum integer type has no ") + std::string(brand_title()) +
+                     " c enum form";
             return std::nullopt;
         }
         const bool is_unsigned = integer.kind == CXType_UChar || integer.kind == CXType_UShort ||
@@ -1631,7 +1636,8 @@ class Generator {
             logical = logical.substr(strip_prefix_.size());
         }
         if (logical == "main" || logical.starts_with("crux_")) {
-            skip("function", name, "symbol reserved by the " + std::string(brand_title()) + " runtime");
+            skip("function", name,
+                 "symbol reserved by the " + std::string(brand_title()) + " runtime");
             return;
         }
         // unwrap: a calling-convention attribute (`__cdecl`, `ms_abi`) makes libclang report an
@@ -1647,7 +1653,8 @@ class Generator {
         }
         const char* abi = c_convention(type);
         if (!abi) {
-            skip("function", name, "calling convention has no " + std::string(brand_title()) + " ABI name");
+            skip("function", name,
+                 "calling convention has no " + std::string(brand_title()) + " ABI name");
             return;
         }
         std::string reason;
@@ -1948,7 +1955,8 @@ class Generator {
                     if (integer && std::string_view(integer) != "c_bool") {
                         mapped = integer;
                     } else {
-                        state.reason = "an enum bit-field has no " + std::string(brand_title()) + " integer type";
+                        state.reason = "an enum bit-field has no " + std::string(brand_title()) +
+                                       " integer type";
                     }
                 } else if (!state.vtbl_of.empty() && canonical.kind == CXType_Pointer &&
                            g.clang_.clang_getCanonicalType(g.clang_.clang_getPointeeType(canonical))
@@ -2031,7 +2039,8 @@ class Generator {
                 }
                 const std::string name = crux_name(field);
                 if (!state.names.insert(name).second) {
-                    state.reason = "field " + field + " maps to a " + std::string(brand_title()) + " name already taken";
+                    state.reason = "field " + field + " maps to a " + std::string(brand_title()) +
+                                   " name already taken";
                     state.ok = false;
                     return CXChildVisit_Break;
                 }
@@ -2454,7 +2463,9 @@ class Generator {
                                              methods, reason)) {
                     items_.push_back(std::move(*server));
                 } else {
-                    skip("interface", iface, "no " + std::string(brand_title()) + " implementation (X.implement): " + reason);
+                    skip("interface", iface,
+                         "no " + std::string(brand_title()) +
+                             " implementation (X.implement): " + reason);
                 }
             }
         }
@@ -2574,8 +2585,8 @@ class Generator {
         const std::string bound = "<T: " + impl + " + Share + Transfer>";
         const std::string object = "com::Object<" + vtbl + ", T>";
         std::string out =
-            cat("/// `", iface,
-                "` implemented in ", brand_title(), ": one method per vtable slot after "
+            cat("/// `", iface, "` implemented in ", brand_title(),
+                ": one method per vtable slot after "
                 "IUnknown's, with\n/// the slot's raw C parameters (the callers are "
                 "foreign code: check every pointer).\n/// `",
                 iface, ".implement(value)` makes an object.\npub interface ", impl, " {\n");

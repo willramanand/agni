@@ -12,6 +12,7 @@
 #include "build_cache.hpp"
 #include "daemon.hpp"
 #include "daemon_cache.hpp"
+
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -386,8 +387,7 @@ class CodecReader {
 
     CodecReader(const char* data, size_t size, size_t src_size) noexcept
         : ptr(reinterpret_cast<const uint8_t*>(data)),
-          end(reinterpret_cast<const uint8_t*>(data) + size),
-          source_size(src_size) {}
+          end(reinterpret_cast<const uint8_t*>(data) + size), source_size(src_size) {}
 
     [[nodiscard]] size_t remaining() const noexcept {
         return static_cast<size_t>(end - ptr);
@@ -3718,8 +3718,7 @@ struct EquivChecker {
         return true;
     }
 
-    bool eq_user_anns(const std::vector<UserAnnotation>& x,
-                      const std::vector<UserAnnotation>& y) {
+    bool eq_user_anns(const std::vector<UserAnnotation>& x, const std::vector<UserAnnotation>& y) {
         if (x.size() != y.size()) {
             return fail("UserAnnotation size mismatch");
         }
@@ -3814,8 +3813,7 @@ struct EquivChecker {
         return !a || eq_type(*a, *b);
     }
 
-    bool eq_generic_params(const std::vector<GenericParam>& a,
-                           const std::vector<GenericParam>& b) {
+    bool eq_generic_params(const std::vector<GenericParam>& a, const std::vector<GenericParam>& b) {
         if (a.size() != b.size()) {
             return fail("GenericParams size mismatch");
         }
@@ -3828,11 +3826,11 @@ struct EquivChecker {
                 !eq_opt_type(x.default_type, y.default_type) || !eq_type(x.type, y.type) ||
                 x.copy_bound != y.copy_bound || x.linear_bound != y.linear_bound ||
                 x.plain_bound != y.plain_bound || x.share_bound != y.share_bound ||
-                x.transfer_bound != y.transfer_bound || x.reload_safe_bound != y.reload_safe_bound ||
-                x.record_bound != y.record_bound || x.enum_bound != y.enum_bound ||
-                x.no_drop_bound != y.no_drop_bound || x.owned_bound != y.owned_bound ||
-                x.fn_bound_mutable != y.fn_bound_mutable || x.fn_bound_once != y.fn_bound_once ||
-                x.fn_bound_lending != y.fn_bound_lending ||
+                x.transfer_bound != y.transfer_bound ||
+                x.reload_safe_bound != y.reload_safe_bound || x.record_bound != y.record_bound ||
+                x.enum_bound != y.enum_bound || x.no_drop_bound != y.no_drop_bound ||
+                x.owned_bound != y.owned_bound || x.fn_bound_mutable != y.fn_bound_mutable ||
+                x.fn_bound_once != y.fn_bound_once || x.fn_bound_lending != y.fn_bound_lending ||
                 x.requires_result_free != y.requires_result_free ||
                 x.requires_shared_borrows != y.requires_shared_borrows ||
                 !eq_opt_type(x.fn_bound, y.fn_bound) ||
@@ -3862,10 +3860,10 @@ struct EquivChecker {
     }
 
     bool eq_match_pattern(const MatchPattern& x, const MatchPattern& y) {
-        if (x.kind != y.kind || !eq_span(x.span, y.span, "MatchPattern.span") ||
-            x.name != y.name || !eq_opt_type(x.struct_type, y.struct_type) ||
-            x.entries.size() != y.entries.size() || x.values.size() != y.values.size() ||
-            x.bool_val != y.bool_val || x.arity != y.arity || x.rest != y.rest) {
+        if (x.kind != y.kind || !eq_span(x.span, y.span, "MatchPattern.span") || x.name != y.name ||
+            !eq_opt_type(x.struct_type, y.struct_type) || x.entries.size() != y.entries.size() ||
+            x.values.size() != y.values.size() || x.bool_val != y.bool_val || x.arity != y.arity ||
+            x.rest != y.rest) {
             return fail("MatchPattern mismatch");
         }
         for (size_t i = 0; i < x.entries.size(); ++i) {
@@ -3897,7 +3895,8 @@ struct EquivChecker {
             x.types.size() != y.types.size() || x.variant_index != y.variant_index ||
             x.wildcard != y.wildcard || x.terminates != y.terminates ||
             x.positional != y.positional || x.is_struct_pattern != y.is_struct_pattern ||
-            x.values.size() != y.values.size() || (x.pattern == nullptr) != (y.pattern == nullptr) ||
+            x.values.size() != y.values.size() ||
+            (x.pattern == nullptr) != (y.pattern == nullptr) ||
             x.payload_patterns.size() != y.payload_patterns.size()) {
             return fail("MatchArm mismatch");
         }
@@ -3979,8 +3978,7 @@ struct EquivChecker {
                 return fail("Expr.floating_constant bits mismatch");
             }
         }
-        if (!eq_type(x->type, y->type) ||
-            x->cast_type.present() != y->cast_type.present() ||
+        if (!eq_type(x->type, y->type) || x->cast_type.present() != y->cast_type.present() ||
             (x->cast_type.present() && !eq_type(x->cast_type.get(), y->cast_type.get())) ||
             !eq_type_args(x->type_args.get(), y->type_args.get()) ||
             !eq_opt_expr(x->count.get(), y->count.get())) {
@@ -4096,12 +4094,10 @@ struct EquivChecker {
             a.panic_hook != b.panic_hook || a.test_name != b.test_name ||
             a.test_panics != b.test_panics || a.test_tags != b.test_tags ||
             !eq_span(a.lazy_body, b.lazy_body, "fn.lazy_body") ||
-            !eq_span(a.doc, b.doc, "fn.doc") ||
-            !eq_generic_params(a.generics, b.generics) ||
+            !eq_span(a.doc, b.doc, "fn.doc") || !eq_generic_params(a.generics, b.generics) ||
             !eq_generic_params(a.owner_bounds, b.owner_bounds) ||
             !eq_span(a.owner_bounds_span, b.owner_bounds_span, "fn.ob_span") ||
-            a.owner_generics != b.owner_generics ||
-            !eq_opt_type(a.method_type, b.method_type) ||
+            a.owner_generics != b.owner_generics || !eq_opt_type(a.method_type, b.method_type) ||
             !eq_opt_type(a.receiver_path, b.receiver_path) ||
             !eq_opt_type(a.conformance_qualifier, b.conformance_qualifier) ||
             !eq_type(a.result, b.result) || a.parameters.size() != b.parameters.size() ||
@@ -4162,7 +4158,8 @@ struct EquivChecker {
             if (x.name != y.name || x.link_name != y.link_name || !eq_type(x.type, y.type) ||
                 !eq_opt_expr(x.expr.get(), y.expr.get()) ||
                 !eq_span(x.span, y.span, "Constant.span") || x.public_symbol != y.public_symbol ||
-                x.symbol != y.symbol || !eq_target_preds(x.target_conditions, y.target_conditions) ||
+                x.symbol != y.symbol ||
+                !eq_target_preds(x.target_conditions, y.target_conditions) ||
                 x.poisoned != y.poisoned || x.placeholder != y.placeholder || x.late != y.late ||
                 !eq_span(x.doc, y.doc, "Constant.doc")) {
                 return fail("Constant mismatch");
@@ -4175,16 +4172,14 @@ struct EquivChecker {
                 !eq_span(x.span, y.span, "TypeAlias.span") || x.public_symbol != y.public_symbol ||
                 !eq_target_preds(x.target_conditions, y.target_conditions) ||
                 !eq_generic_params(x.generics, y.generics) ||
-                !eq_opt_type(x.resolved, y.resolved) ||
-                !eq_span(x.doc, y.doc, "TypeAlias.doc")) {
+                !eq_opt_type(x.resolved, y.resolved) || !eq_span(x.doc, y.doc, "TypeAlias.doc")) {
                 return fail("TypeAlias mismatch");
             }
         }
         for (size_t i = 0; i < a.imports.size(); ++i) {
             const auto& x = a.imports[i];
             const auto& y = b.imports[i];
-            if (x.path != y.path || x.alias != y.alias ||
-                !eq_span(x.span, y.span, "Import.span") ||
+            if (x.path != y.path || x.alias != y.alias || !eq_span(x.span, y.span, "Import.span") ||
                 !eq_target_preds(x.target_conditions, y.target_conditions) ||
                 x.public_symbol != y.public_symbol) {
                 return fail("Import mismatch");
@@ -4196,15 +4191,14 @@ struct EquivChecker {
             if (x.name != y.name || x.module_name != y.module_name ||
                 !eq_span(x.span, y.span, "Structure.span") ||
                 !eq_span(x.doc, y.doc, "Structure.doc") || !eq_type(x.type, y.type) ||
-                x.fields.size() != y.fields.size() ||
-                !eq_generic_params(x.generics, y.generics) ||
+                x.fields.size() != y.fields.size() || !eq_generic_params(x.generics, y.generics) ||
                 !eq_target_preds(x.target_conditions, y.target_conditions) ||
                 !eq_builtin_anns(x.annotations, y.annotations) ||
                 !eq_user_anns(x.user_annotations, y.user_annotations) ||
                 x.public_symbol != y.public_symbol || x.c_layout != y.c_layout ||
-                x.reflect != y.reflect || x.c_union != y.c_union ||
-                x.ref_struct != y.ref_struct || x.tuple != y.tuple || x.linear != y.linear ||
-                x.distinct != y.distinct || x.c_enum != y.c_enum || x.c_opaque != y.c_opaque ||
+                x.reflect != y.reflect || x.c_union != y.c_union || x.ref_struct != y.ref_struct ||
+                x.tuple != y.tuple || x.linear != y.linear || x.distinct != y.distinct ||
+                x.c_enum != y.c_enum || x.c_opaque != y.c_opaque ||
                 x.unsafe_share != y.unsafe_share || x.unsafe_transfer != y.unsafe_transfer ||
                 x.unsafe_reload_safe != y.unsafe_reload_safe ||
                 x.c_enum_members.size() != y.c_enum_members.size()) {
@@ -4226,10 +4220,9 @@ struct EquivChecker {
         for (size_t i = 0; i < a.enumerations.size(); ++i) {
             const auto& x = a.enumerations[i];
             const auto& y = b.enumerations[i];
-            if (x.name != y.name || x.module_name != y.module_name ||
-                !eq_type(x.type, y.type) || !eq_span(x.span, y.span, "Enum.span") ||
-                x.public_symbol != y.public_symbol || !eq_opt_type(x.repr_type, y.repr_type) ||
-                x.variants.size() != y.variants.size() ||
+            if (x.name != y.name || x.module_name != y.module_name || !eq_type(x.type, y.type) ||
+                !eq_span(x.span, y.span, "Enum.span") || x.public_symbol != y.public_symbol ||
+                !eq_opt_type(x.repr_type, y.repr_type) || x.variants.size() != y.variants.size() ||
                 !eq_builtin_anns(x.annotations, y.annotations) ||
                 !eq_user_anns(x.user_annotations, y.user_annotations) ||
                 !eq_generic_params(x.generics, y.generics) ||
@@ -4282,8 +4275,7 @@ struct EquivChecker {
             const auto& x = a.interfaces[i];
             const auto& y = b.interfaces[i];
             if (x.name != y.name || x.module_name != y.module_name ||
-                !eq_span(x.span, y.span, "Interface.span") ||
-                x.public_symbol != y.public_symbol ||
+                !eq_span(x.span, y.span, "Interface.span") || x.public_symbol != y.public_symbol ||
                 !eq_generic_params(x.generics, y.generics) ||
                 x.requirements.size() != y.requirements.size() ||
                 x.types.size() != y.types.size() || x.constants.size() != y.constants.size() ||
@@ -4344,8 +4336,7 @@ struct EquivChecker {
         for (size_t i = 0; i < a.static_asserts.size(); ++i) {
             const auto& x = a.static_asserts[i];
             const auto& y = b.static_asserts[i];
-            if (!eq_opt_expr(x.expr.get(), y.expr.get()) ||
-                !eq_span(x.span, y.span, "sa.span") ||
+            if (!eq_opt_expr(x.expr.get(), y.expr.get()) || !eq_span(x.span, y.span, "sa.span") ||
                 !eq_target_preds(x.target_conditions, y.target_conditions)) {
                 return fail("StaticAssertion mismatch");
             }
@@ -4825,7 +4816,8 @@ bool test_reject_malformed_and_bounds() {
             return false;
         }
     }
-    // 10. Crafted nested TargetPredicate > ast_codec_max_depth with valid checksum rejected on decode
+    // 10. Crafted nested TargetPredicate > ast_codec_max_depth with valid checksum rejected on
+    // decode
     {
         std::string p;
         // String table: 1 empty string

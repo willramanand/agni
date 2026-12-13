@@ -98,17 +98,17 @@ int chain_root(const Expr& e);
 // Each block runs its steps in order, then its branch decides which successors get a state.
 struct Step {
     enum Kind : uint8_t {
-        Enter,     // `stmt` starts: one work unit, prune at its Before point
-        Simple,    // `stmt` is a binding / assignment / expression / discard / defer
-        Close,     // scope `level` ends: drops scopes[scope][0, count) and checks their loans
-        Prune,     // a compound `stmt` joined: prune at its After point
-        ClearHeld, // a jump or back edge drops the temporaries' loans
-        ArmExpr,   // a `match` statement arm without a block: evaluate arm->expr
-        ArmGuard,  // L8 (D649): a `match` statement arm's guard, after its bindings
-        Return,     // `stmt` returns: no successor
-        ReturnEval, // L7.7: evaluate return value before running active `defer`s
+        Enter,        // `stmt` starts: one work unit, prune at its Before point
+        Simple,       // `stmt` is a binding / assignment / expression / discard / defer
+        Close,        // scope `level` ends: drops scopes[scope][0, count) and checks their loans
+        Prune,        // a compound `stmt` joined: prune at its After point
+        ClearHeld,    // a jump or back edge drops the temporaries' loans
+        ArmExpr,      // a `match` statement arm without a block: evaluate arm->expr
+        ArmGuard,     // L8 (D649): a `match` statement arm's guard, after its bindings
+        Return,       // `stmt` returns: no successor
+        ReturnEval,   // L7.7: evaluate return value before running active `defer`s
         ReturnFinish, // L7.7: finish return after closing scopes and `defer`s
-        End         // the body falls off its end: results must be handled
+        End           // the body falls off its end: results must be handled
     } kind;
     int level = 0; // scope level the step runs at
     const Stmt* stmt = nullptr;

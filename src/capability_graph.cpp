@@ -34,8 +34,7 @@ uint32_t CapFormulaGraph::intern_node(const CapFormulaNode& node) {
 }
 
 uint32_t CapFormulaGraph::make_param(uint16_t param_index, CapProp prop) {
-    return intern_node(
-        {CapFormulaNode::Param, static_cast<uint8_t>(prop), param_index, 0, 0});
+    return intern_node({CapFormulaNode::Param, static_cast<uint8_t>(prop), param_index, 0, 0});
 }
 
 uint32_t CapFormulaGraph::make_param_opt(uint16_t param_index, bool is_opt) {
@@ -169,11 +168,12 @@ uint32_t invert_formula(CapFormulaGraph& graph, uint32_t root_id,
     return out != memo.end() ? out->second : CapFormulaGraph::kTrue;
 }
 
-uint32_t CapFormulaGraph::substitute(
-    const CapFormulaGraph& src, uint32_t root_id,
-    const std::vector<std::array<uint32_t, kCapPropCount>>& arg_formulas,
-    const std::vector<uint32_t>& arg_is_opt, const std::vector<uint32_t>& arg_not_opt,
-    std::unordered_map<uint32_t, uint32_t>& memo) {
+uint32_t
+CapFormulaGraph::substitute(const CapFormulaGraph& src, uint32_t root_id,
+                            const std::vector<std::array<uint32_t, kCapPropCount>>& arg_formulas,
+                            const std::vector<uint32_t>& arg_is_opt,
+                            const std::vector<uint32_t>& arg_not_opt,
+                            std::unordered_map<uint32_t, uint32_t>& memo) {
     if (root_id == kFalse || root_id == kTrue) {
         return root_id;
     }
@@ -676,8 +676,7 @@ template <typename Decl> bool is_tuple_decl(const Decl& decl) {
     return false;
 }
 
-template <typename Decl>
-bool copy_promise_holds(const Decl& decl, const std::vector<Type>& args) {
+template <typename Decl> bool copy_promise_holds(const Decl& decl, const std::vector<Type>& args) {
     if (is_tuple_decl(decl) || !decl.public_symbol) {
         return true;
     }
@@ -690,8 +689,7 @@ bool copy_promise_holds(const Decl& decl, const std::vector<Type>& args) {
     return false;
 }
 
-template <typename Decl>
-bool plain_promise_holds(const Decl& decl, const std::vector<Type>& args) {
+template <typename Decl> bool plain_promise_holds(const Decl& decl, const std::vector<Type>& args) {
     if (is_tuple_decl(decl) || !decl.public_symbol) {
         return true;
     }
@@ -699,8 +697,7 @@ bool plain_promise_holds(const Decl& decl, const std::vector<Type>& args) {
            (decl.plain_needs.empty() || override_satisfied(decl, decl.plain_needs, args));
 }
 
-template <typename Item>
-bool async_marker_satisfied(const Item& item, CapProp prop) {
+template <typename Item> bool async_marker_satisfied(const Item& item, CapProp prop) {
     if constexpr (requires { item.async_fn; }) {
         const auto* root = root_decl(item);
         const auto* fn = root->async_fn;
@@ -790,8 +787,8 @@ void settle_traits_direct(TypeTraits& traits, const Item& item, bool interior, b
     bool plain = !is_enum && !traits.parametric && !traits.never_drops && !traits.destructor &&
                  !is_c_union && !is_c_opaque && !is_closure && !is_async && no_padding;
     bool zero_valid =
-        !is_enum && (is_c_enum || (!traits.parametric && !traits.never_drops && !traits.destructor &&
-                                   !is_c_opaque && !is_closure && !is_async));
+        !is_enum && (is_c_enum || (!traits.parametric && !traits.never_drops &&
+                                   !traits.destructor && !is_c_opaque && !is_closure && !is_async));
 
     each_field(item, [&](const Type& t) {
         const Caps fc = t.caps();
@@ -1104,8 +1101,8 @@ bool evaluate_prop(Item& item, CapProp prop, bool interior, bool no_padding, boo
     case CapProp::Borrows:
         if constexpr (requires { item.tuple; }) {
             if (item.tuple) {
-                next = std::ranges::any_of(
-                    item.fields, [](const Field& f) { return f.type.contains_borrow(); });
+                next = std::ranges::any_of(item.fields,
+                                           [](const Field& f) { return f.type.contains_borrow(); });
                 item.ref_struct = next;
             } else {
                 next = traits.borrows;
@@ -1377,10 +1374,9 @@ constexpr size_t prop_vertex(size_t item_id, CapProp prop) noexcept {
 }
 
 // Build shared generic CapFormulas for templates after concrete declarations settle.
-void build_template_formulas(
-    const std::vector<std::variant<Structure*, Enumeration*>>& items,
-    const std::unordered_map<const TypeTraits*, size_t>& writers,
-    const std::shared_ptr<CapFormulaGraph>& graph, bool strict_promises) {
+void build_template_formulas(const std::vector<std::variant<Structure*, Enumeration*>>& items,
+                             const std::unordered_map<const TypeTraits*, size_t>& writers,
+                             const std::shared_ptr<CapFormulaGraph>& graph, bool strict_promises) {
     struct TmplInfo {
         size_t entry_id = 0;
         const void* decl_ptr = nullptr;
@@ -1628,11 +1624,11 @@ void build_template_formulas(
         return false;
     };
 
-    // Helper: construct a formula for `type` & `prop` inside `enclosing_item` (which has `generics`).
-    auto build_type_formula = [&](auto&& self, const auto& enclosing_item, const Type& type,
-                                  CapProp prop,
-                                  const std::unordered_map<const void*, const CapFormulas*>&
-                                      scc_overrides) -> uint32_t {
+    // Helper: construct a formula for `type` & `prop` inside `enclosing_item` (which has
+    // `generics`).
+    auto build_type_formula =
+        [&](auto&& self, const auto& enclosing_item, const Type& type, CapProp prop,
+            const std::unordered_map<const void*, const CapFormulas*>& scc_overrides) -> uint32_t {
         switch (cap_leaf_rule(type.form)) {
         case CapLeafRule::Parameter:
             if (const auto idx = find_param_index(enclosing_item.generics, type)) {
@@ -1687,8 +1683,8 @@ void build_template_formulas(
             if (prop == CapProp::Cleanup) {
                 return CapFormulaGraph::kTrue;
             }
-            if (prop == CapProp::Copyable || prop == CapProp::Plain ||
-                prop == CapProp::ZeroValid || prop == CapProp::NullableZeroValid) {
+            if (prop == CapProp::Copyable || prop == CapProp::Plain || prop == CapProp::ZeroValid ||
+                prop == CapProp::NullableZeroValid) {
                 return CapFormulaGraph::kFalse;
             }
             if (prop == CapProp::ReleasedLinear && type.owned_closure()) {
@@ -1731,26 +1727,22 @@ void build_template_formulas(
             }
             if (is_universal_prop(prop)) {
                 const uint32_t l =
-                    type.element
-                        ? self(self, enclosing_item, *type.element, prop, scc_overrides)
-                        : CapFormulaGraph::kTrue;
+                    type.element ? self(self, enclosing_item, *type.element, prop, scc_overrides)
+                                 : CapFormulaGraph::kTrue;
                 const uint32_t r =
-                    type.error
-                        ? self(self, enclosing_item, *type.error, prop, scc_overrides)
-                        : CapFormulaGraph::kTrue;
+                    type.error ? self(self, enclosing_item, *type.error, prop, scc_overrides)
+                               : CapFormulaGraph::kTrue;
                 if (l == UINT32_MAX || r == UINT32_MAX) {
                     return UINT32_MAX;
                 }
                 return graph->make_and(l, r);
             } else {
                 const uint32_t l =
-                    type.element
-                        ? self(self, enclosing_item, *type.element, prop, scc_overrides)
-                        : CapFormulaGraph::kFalse;
+                    type.element ? self(self, enclosing_item, *type.element, prop, scc_overrides)
+                                 : CapFormulaGraph::kFalse;
                 const uint32_t r =
-                    type.error
-                        ? self(self, enclosing_item, *type.error, prop, scc_overrides)
-                        : CapFormulaGraph::kFalse;
+                    type.error ? self(self, enclosing_item, *type.error, prop, scc_overrides)
+                               : CapFormulaGraph::kFalse;
                 if (l == UINT32_MAX || r == UINT32_MAX) {
                     return UINT32_MAX;
                 }
@@ -1831,15 +1823,15 @@ void build_template_formulas(
                                         }
                                     }
                                     std::unordered_map<uint32_t, uint32_t> memo;
-                                    out = graph->substitute(
-                                        *tf->graph, tf->props[static_cast<size_t>(prop)], arg_f,
-                                        arg_is_opt, arg_not_opt, memo);
+                                    out = graph->substitute(*tf->graph,
+                                                            tf->props[static_cast<size_t>(prop)],
+                                                            arg_f, arg_is_opt, arg_not_opt, memo);
                                     if (prop == CapProp::LoanDrop &&
                                         target->instance_of->destructor != nullptr) {
                                         const uint32_t target_borrows = graph->substitute(
                                             *tf->graph,
-                                            tf->props[static_cast<size_t>(CapProp::Borrows)],
-                                            arg_f, arg_is_opt, arg_not_opt, memo);
+                                            tf->props[static_cast<size_t>(CapProp::Borrows)], arg_f,
+                                            arg_is_opt, arg_not_opt, memo);
                                         out = graph->make_or(out, target_borrows);
                                     }
                                 }
@@ -1863,10 +1855,9 @@ void build_template_formulas(
         return CapFormulaGraph::kFalse;
     };
 
-    auto eval_template_prop = [&](const auto& item, CapProp prop,
-                                  const std::array<uint32_t, kCapPropCount>& cur_props,
-                                  const std::unordered_map<const void*, const CapFormulas*>&
-                                      scc_overrides) -> uint32_t {
+    auto eval_template_prop =
+        [&](const auto& item, CapProp prop, const std::array<uint32_t, kCapPropCount>& cur_props,
+            const std::unordered_map<const void*, const CapFormulas*>& scc_overrides) -> uint32_t {
         const auto* traits_ptr = item.type.traits.get();
         const bool is_enum = !std::is_same_v<std::decay_t<decltype(item)>, Structure>;
         bool is_closure = false;
@@ -2212,8 +2203,7 @@ void build_template_formulas(
                         std::array<uint32_t, kCapPropCount> next = working[mi].props;
                         // Evaluate LinearRoot first, then remaining props.
                         const auto update_p = [&](CapProp prop) {
-                            const uint32_t f =
-                                eval_template_prop(*item, prop, next, scc_overrides);
+                            const uint32_t f = eval_template_prop(*item, prop, next, scc_overrides);
                             if (f == UINT32_MAX) {
                                 ok = false;
                                 return;
@@ -2358,9 +2348,8 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
                         nm.back() != '>') {
                         return false;
                     }
-                    const std::string_view inside =
-                        std::string_view{nm}.substr(self_name.size() + 1,
-                                                    nm.size() - self_name.size() - 2);
+                    const std::string_view inside = std::string_view{nm}.substr(
+                        self_name.size() + 1, nm.size() - self_name.size() - 2);
                     std::string cleaned;
                     cleaned.reserve(inside.size());
                     for (size_t i = 0; i < inside.size();) {
@@ -2437,7 +2426,8 @@ template <typename Item> bool marker_override_is_redundant_impl(const Item& item
     }
     bool ok = true;
     each_field(item, [&](const Type& f) {
-        if (ok && !type_holds_structural_marker(f, prop, item.generics, *needs, item.type.name.str())) {
+        if (ok &&
+            !type_holds_structural_marker(f, prop, item.generics, *needs, item.type.name.str())) {
             ok = false;
         }
     });
@@ -2582,8 +2572,7 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 // LinearRoot & ReleasedLinear instance_args edges.
                 if (item->instance_of) {
                     const auto& declared = item->instance_of->generics;
-                    for (size_t i = 0; i < declared.size() && i < item->instance_args.size();
-                         ++i) {
+                    for (size_t i = 0; i < declared.size() && i < item->instance_args.size(); ++i) {
                         if (declared[i].linear) {
                             add_type_edges(item->instance_args[i], id, CapProp::LinearRoot,
                                            CapProp::Linear);
@@ -2771,7 +2760,8 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                 entry.item);
             if (changed) {
                 for (const size_t reader : pnodes[v].readers) {
-                    if (pnodes[reader].component == work.prop_components && !pnodes[reader].queued) {
+                    if (pnodes[reader].component == work.prop_components &&
+                        !pnodes[reader].queued) {
                         const size_t rw = (reader / kSolverProps == id) ? w : (w + 1);
                         enqueue(reader, rw);
                     }

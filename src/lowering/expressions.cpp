@@ -113,9 +113,9 @@ Value Backend::interface_reference(const Expr& coercion) {
         const Expr* target_expr = coercion.args[0]->args[0].get();
         const int target_sym = target_expr->symbol;
         const bool owns_cleanup = target_sym >= 0 && target_expr->type.needs_cleanup();
-        const Value flag_ptr =
-            owns_cleanup ? local_resource(target_sym, target_expr->type).flag.value(types)
-                         : fn.null_pointer();
+        const Value flag_ptr = owns_cleanup
+                                   ? local_resource(target_sym, target_expr->type).flag.value(types)
+                                   : fn.null_pointer();
         const IrType wrapper_type = types.literal({types.ptr(), types.ptr()}, false);
         const Addr wrapper = fn.stack_slot(
             "%refonce$" + std::to_string(reinterpret_cast<uintptr_t>(&coercion)), wrapper_type);
@@ -167,7 +167,8 @@ Value Backend::interface_reference(const Expr& coercion) {
             words = {0, 1};
         } else {
             const Type& concrete = *coercion.args[0]->type.element;
-            slots.push_back(concrete.needs_cleanup() ? module.callee(drop_name(concrete)) : Callee{});
+            slots.push_back(concrete.needs_cleanup() ? module.callee(drop_name(concrete))
+                                                     : Callee{});
             const auto held = ir(concrete);
             words = {types.alloc_size(held), types.alignment(held)};
         }
@@ -204,9 +205,9 @@ void Backend::release_owned_closure(const Value& fat, bool drop, std::size_t met
     fn.br(fn.icmp(Pred::Ne, size, fn.integer(types.i64(), "0")), nonzero, released);
     begin(nonzero);
     const auto align = fn.cast(CastOp::PtrToInt, slot(method_slots + 2), types.i64());
-    fn.call(module.callee("crux_deallocate"),
-            {data, size, align,
-             type_label(label_type ? *label_type : Type{"closure"}).value(types)});
+    fn.call(
+        module.callee("crux_deallocate"),
+        {data, size, align, type_label(label_type ? *label_type : Type{"closure"}).value(types)});
     jump(released);
     begin(released);
 }
@@ -1340,16 +1341,14 @@ Value Backend::expression_value(const Expr& e) {
     case Expr::Cast:
         if (e.type.interface_reference() && e.link_name != ref_once_vtable &&
             e.args[0]->type.reference() && e.args[0]->type.element &&
-            e.args[0]->type.element->form == Type::Owner &&
-            e.args[0]->type.element->element &&
+            e.args[0]->type.element->form == Type::Owner && e.args[0]->type.element->element &&
             e.args[0]->type.element->element->form == Type::Interface) {
             // d4 slice 3 (D753) + L-DX.6: `&f` of an `own Fn(..)` / `own I` viewed as `&Fn(..)` /
             // `&I`: the same {data, vtable} fat pair loaded from the owner slot.
             return fn.load(referent(*e.args[0], *e.args[0]->type.element));
         }
-        if (e.type.interface_reference() ||
-            (e.type.form == Type::Owner && e.type.element &&
-             e.type.element->form == Type::Interface)) {
+        if (e.type.interface_reference() || (e.type.form == Type::Owner && e.type.element &&
+                                             e.type.element->form == Type::Interface)) {
             return interface_reference(e);
         }
         if (e.args[0]->type.string_view()) {

@@ -305,17 +305,18 @@ void Server::publish(Document& document) {
 }
 void Server::publish_refused(Document& document) {
     document.published = document.version;
-    send(notification(
-        "textDocument/publishDiagnostics",
-        Json::object()
-            .set("uri", Json::string(document.uri))
-            .set("version", Json::number(document.version))
-            .set("diagnostics",
-                 Json::array().push(Json::object()
-                                        .set("range", LineIndex(document.text).range({0, 0}, utf8))
-                                        .set("severity", Json::number(1))
-                                        .set("code", Json::string("E0002"))
-                                        .set("source", Json::string(std::string(invoked_brand_cli())))
-                                        .set("message", Json::string(document.refused))))));
+    send(
+        notification("textDocument/publishDiagnostics",
+                     Json::object()
+                         .set("uri", Json::string(document.uri))
+                         .set("version", Json::number(document.version))
+                         .set("diagnostics",
+                              Json::array().push(
+                                  Json::object()
+                                      .set("range", LineIndex(document.text).range({0, 0}, utf8))
+                                      .set("severity", Json::number(1))
+                                      .set("code", Json::string("E0002"))
+                                      .set("source", Json::string(std::string(invoked_brand_cli())))
+                                      .set("message", Json::string(document.refused))))));
 }
 } // namespace crux::lsp

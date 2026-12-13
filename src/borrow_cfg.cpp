@@ -250,9 +250,8 @@ class Builder {
             if (level < defers.size()) {
                 for (auto it = defers[level].rbegin(); it != defers[level].rend(); ++it) {
                     const Stmt* defer_st = *it;
-                    if (defer_st->body &&
-                        std::find(active_defers.begin(), active_defers.end(), defer_st) ==
-                            active_defers.end()) {
+                    if (defer_st->body && std::find(active_defers.begin(), active_defers.end(),
+                                                    defer_st) == active_defers.end()) {
                         active_defers.push_back(defer_st);
                         ++defer_eval_depth;
                         const size_t saved_floor = defer_drops_floor;
@@ -516,8 +515,7 @@ class Builder {
         case Stmt::Binding:
             value(st.expr);
             emit({Instruction::Kill, st.symbol});
-            if (!drops.empty() && st.symbol >= 0 &&
-                (st.async_let || drop_reads_loans(st.type))) {
+            if (!drops.empty() && st.symbol >= 0 && (st.async_let || drop_reads_loans(st.type))) {
                 drops.back().push_back(st.symbol);
             }
             break;
@@ -749,7 +747,8 @@ class ForwardBuilder {
     Forward& graph;
     uint32_t current = 0;
     int level = -1;
-    std::vector<std::vector<DeferItem>> scope_items; // interleaved scope segments & defers per level
+    std::vector<std::vector<DeferItem>>
+        scope_items; // interleaved scope segments & defers per level
     std::vector<uint32_t> scope_counts;
     std::vector<std::pair<uint32_t, int>> staged_scopes;
     std::vector<std::pair<uint32_t, Step>> staged_steps;
@@ -764,9 +763,8 @@ class ForwardBuilder {
     bool has_active_defers() const {
         for (int i = 0; i <= level; ++i) {
             for (const auto& item : scope_items[static_cast<size_t>(i)]) {
-                if (item.is_defer &&
-                    std::find(active_defers.begin(), active_defers.end(), item.defer_st) ==
-                        active_defers.end()) {
+                if (item.is_defer && std::find(active_defers.begin(), active_defers.end(),
+                                               item.defer_st) == active_defers.end()) {
                     return true;
                 }
             }
@@ -1010,9 +1008,8 @@ class ForwardBuilder {
         case Stmt::Block: {
             open();
             statements(st);
-            const bool had_defer = std::any_of(
-                scope_items.back().begin(), scope_items.back().end(),
-                [](const DeferItem& item) { return item.is_defer; });
+            const bool had_defer = std::any_of(scope_items.back().begin(), scope_items.back().end(),
+                                               [](const DeferItem& item) { return item.is_defer; });
             close();
             if (had_defer) {
                 emit({Step::Prune, 0, &st});

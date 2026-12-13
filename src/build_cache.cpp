@@ -749,8 +749,8 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
         auto it = layout_digest_memo.find(key);
         if (it == layout_digest_memo.end()) {
             const auto layouts = layout_text(program, types);
-            it = layout_digest_memo.emplace(std::move(key),
-                                            std::pair{hash_bytes(layouts), layouts.size()})
+            it = layout_digest_memo
+                     .emplace(std::move(key), std::pair{hash_bytes(layouts), layouts.size()})
                      .first;
         }
         if (auto* counter = unit_input.bytes_hashed()) {
@@ -759,7 +759,8 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
         field(hasher, "layouts");
         field(hasher, it->second.first);
     };
-    auto cached_generic_template_digest = [&](size_t u, const Function& tmpl) -> const std::string& {
+    auto cached_generic_template_digest = [&](size_t u,
+                                              const Function& tmpl) -> const std::string& {
         auto it = generic_tmpl_memo.find(&tmpl);
         if (it == generic_tmpl_memo.end()) {
             it = generic_tmpl_memo
@@ -1107,8 +1108,8 @@ std::string copied_function_digest(const Program& program, const Partition& cgus
 } // namespace
 
 Digest copy_key(const Digest& secret, const Digest& base, const Program& program,
-                const Partition& cgus, const std::vector<std::string>& callees,
-                UnitInputs& inputs, size_t cgu_unit) {
+                const Partition& cgus, const std::vector<std::string>& callees, UnitInputs& inputs,
+                size_t cgu_unit) {
     Hasher hasher(secret);
     hasher.update("crux-cgu-copy-3\n");
     field(hasher, base);
@@ -1130,7 +1131,8 @@ Digest copy_key(const Digest& secret, const Digest& base, const Program& program
         const auto from = copied_from(cgus, f, loop_hot, 0);
         if (!from) {
             // A call to the external symbol: only its signature (and the callee's flags the
-            // call reads) is lowered here, masked by the consumer's split surface facets when known.
+            // call reads) is lowered here, masked by the consumer's split surface facets when
+            // known.
             field(hasher, "call");
             if (cgu_unit < program.units.size() && program.units[cgu_unit] &&
                 !program.units[cgu_unit]->shipped_std &&
@@ -1141,9 +1143,10 @@ Digest copy_key(const Digest& secret, const Digest& base, const Program& program
                                       valid_surface_mask(mit->second))
                                          ? mit->second
                                          : surface_facet_mask(SurfaceFacet::Decl);
-                field(hasher, consumed_surface_digest({}, unit_surface_key(program, unit->second),
-                                                      mask, unit_has_replace_bit(program, unit->second),
-                                                      unit_split_surface_hash(program, unit->second)));
+                field(hasher,
+                      consumed_surface_digest({}, unit_surface_key(program, unit->second), mask,
+                                              unit_has_replace_bit(program, unit->second),
+                                              unit_split_surface_hash(program, unit->second)));
             } else {
                 field(hasher, interface_surface_hash(program, unit->second));
             }
@@ -2916,8 +2919,7 @@ std::string encode_recorded_effect_token(const RecordedEffect& fx) {
     return out;
 }
 
-template <class OnName>
-bool collect_memo_concrete_nominals(const Type& t, OnName&& on_name) {
+template <class OnName> bool collect_memo_concrete_nominals(const Type& t, OnName&& on_name) {
     if (t.form == Type::Named && !t.element && !t.error && !t.params) {
         const std::string_view sv = t.name.str();
         if (sv.empty() || (sv[0] != '(' && sv.find('.') == std::string_view::npos)) {
@@ -3053,7 +3055,8 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
                     for (const auto& slot : e.field_names) {
                         record_link(slot);
                     }
-                    if (e.dyn_interface && !e.args.empty() && e.args[0] && e.args[0]->type.element) {
+                    if (e.dyn_interface && !e.args.empty() && e.args[0] &&
+                        e.args[0]->type.element) {
                         const Type& concrete = *e.args[0]->type.element;
                         std::string_view key = concrete.name.str();
                         if (program.structures) {
@@ -3096,8 +3099,7 @@ Digest unit_effect_multiset_digest(const Program& program, size_t index,
         std::function<void(const Expr&)> walk_expr;
         auto on_type = [&](const Type& t) { add_type_nominals("nom:", t); };
         walk_expr = [&](const Expr& e) {
-            if (e.instance_call && e.instance_call->generic &&
-                !e.instance_call->generic->builtin) {
+            if (e.instance_call && e.instance_call->generic && !e.instance_call->generic->builtin) {
                 add_call("inst:", *e.instance_call);
             }
             if (!e.link_name.empty() && e.kind != Expr::Cast) {
@@ -3322,8 +3324,8 @@ PartitionMemoKeyInfo compute_partition_memo_key(const Digest& secret, const Prog
     }
     if (!missing_units.empty()) {
         precompute_interface_surfaces(program, default_workers(missing_units.size()));
-        const auto escaped = run_pool(
-            default_workers(missing_units.size()), missing_units.size(), [&](size_t idx) {
+        const auto escaped =
+            run_pool(default_workers(missing_units.size()), missing_units.size(), [&](size_t idx) {
                 const size_t u = missing_units[idx];
                 info.unit_placements[u] = unit_placement_digest(secret, program, u, summary_reach);
                 return true;
@@ -3460,8 +3462,8 @@ std::optional<std::string> format_partition_memo(const Digest& secret, const Par
     if (partition_memo_header.size() + 69 + body.size() > partition_memo_max_bytes) {
         return std::nullopt;
     }
-    return std::string(partition_memo_header) + "mac " +
-           to_hex(partition_memo_mac(secret, body)) + '\n' + body;
+    return std::string(partition_memo_header) + "mac " + to_hex(partition_memo_mac(secret, body)) +
+           '\n' + body;
 }
 
 std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::string_view bytes,
@@ -3597,8 +3599,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::str
     auto l_exp = next_line();
     uint64_t exp_count = 0;
     if (!l_exp || !l_exp->starts_with("exports ") ||
-        !parse_u64_decimal(l_exp->substr(8), exp_count) ||
-        exp_count > partition_memo_fn_limit) {
+        !parse_u64_decimal(l_exp->substr(8), exp_count) || exp_count > partition_memo_fn_limit) {
         return std::nullopt;
     }
     memo.exported_fns.reserve(static_cast<size_t>(exp_count));
@@ -3619,10 +3620,8 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::str
                          std::vector<MemoFnRef>& out) -> bool {
         auto lh = next_line();
         uint64_t cnt = 0;
-        if (!lh || !lh->starts_with(sec) || lh->size() <= sec.size() ||
-            (*lh)[sec.size()] != ' ' ||
-            !parse_u64_decimal(lh->substr(sec.size() + 1), cnt) ||
-            cnt > partition_memo_fn_limit) {
+        if (!lh || !lh->starts_with(sec) || lh->size() <= sec.size() || (*lh)[sec.size()] != ' ' ||
+            !parse_u64_decimal(lh->substr(sec.size() + 1), cnt) || cnt > partition_memo_fn_limit) {
             return false;
         }
         out.reserve(static_cast<size_t>(cnt));
@@ -3684,8 +3683,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::str
         }
         auto lc_tok = next_token(sv);
         uint64_t layoutc = 0;
-        if (!lc_tok || !parse_u64_decimal(*lc_tok, layoutc) ||
-            layoutc > partition_memo_fn_limit) {
+        if (!lc_tok || !parse_u64_decimal(*lc_tok, layoutc) || layoutc > partition_memo_fn_limit) {
             return std::nullopt;
         }
         spec.layout_types.resize(static_cast<size_t>(layoutc));
@@ -3703,8 +3701,7 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::str
     auto l_cgus = next_line();
     uint64_t cgu_count = 0;
     if (!l_cgus || !l_cgus->starts_with("cgus ") ||
-        !parse_u64_decimal(l_cgus->substr(5), cgu_count) ||
-        cgu_count > partition_memo_cgu_limit) {
+        !parse_u64_decimal(l_cgus->substr(5), cgu_count) || cgu_count > partition_memo_cgu_limit) {
         return std::nullopt;
     }
     memo.cgus.reserve(static_cast<size_t>(cgu_count));
@@ -3721,8 +3718,8 @@ std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::str
         auto tok_ng = next_token(sv), tok_pi = next_token(sv), tok_pv = next_token(sv);
         auto tok_gp = next_token(sv), tok_lt = next_token(sv);
         uint64_t ngc = 0, pic = 0, pvc = 0, gpc = 0, ltc = 0;
-        if (!tok_u || !tok_b || !tok_bs || !tok_en || !tok_wh || !tok_st || !tok_in ||
-            !tok_si || !tok_ng || !tok_pi || !tok_pv || !tok_gp || !tok_lt || next_token(sv) ||
+        if (!tok_u || !tok_b || !tok_bs || !tok_en || !tok_wh || !tok_st || !tok_in || !tok_si ||
+            !tok_ng || !tok_pi || !tok_pv || !tok_gp || !tok_lt || next_token(sv) ||
             !parse_u32_tok(*tok_u, cgu.unit) || (unit_count > 0 && cgu.unit >= unit_count) ||
             !parse_u32_tok(*tok_b, cgu.bucket) || !parse_u32_tok(*tok_bs, cgu.buckets) ||
             !parse_bool_tok(*tok_en, cgu.entry) || !parse_bool_tok(*tok_wh, cgu.whole_program) ||
@@ -4005,9 +4002,8 @@ std::optional<std::string> format_instance_verdict_cache(const Digest& secret,
            body;
 }
 
-std::optional<InstanceVerdictCache> parse_instance_verdict_cache(const Digest& secret,
-                                                               std::string_view bytes,
-                                                               size_t max_bytes) {
+std::optional<InstanceVerdictCache>
+parse_instance_verdict_cache(const Digest& secret, std::string_view bytes, size_t max_bytes) {
     if (bytes.size() > max_bytes || bytes.size() > instance_verdict_max_bytes ||
         !bytes.starts_with(instance_verdict_header)) {
         return std::nullopt;
@@ -4157,9 +4153,8 @@ std::optional<InstanceVerdictCache> parse_instance_verdict_cache(const Digest& s
     return cache;
 }
 
-std::optional<InstanceVerdictCache> read_instance_verdict_cache(const Digest& secret,
-                                                                const fs::path& file,
-                                                                size_t max_bytes) {
+std::optional<InstanceVerdictCache>
+read_instance_verdict_cache(const Digest& secret, const fs::path& file, size_t max_bytes) {
     max_bytes = std::min(max_bytes, instance_verdict_max_bytes);
     try {
         if (file.empty()) {

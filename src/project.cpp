@@ -146,8 +146,9 @@ std::string text(const toml::table& table) {
 }
 toml::table document(const fs::path& path) {
     if (!fs::is_regular_file(path)) {
-        fail("PKG0002", "missing input: " + path.string() + "; prepare declared dependencies with " +
-                              std::string(invoked_brand_cli()) + " fetch");
+        fail("PKG0002", "missing input: " + path.string() +
+                            "; prepare declared dependencies with " +
+                            std::string(invoked_brand_cli()) + " fetch");
     }
     // The limit is enforced on the bytes read, not the stat size, which can understate a
     // growing file or a /proc-style file that reports 0.
@@ -343,8 +344,7 @@ fs::path resolve_build_path(const fs::path& root, const std::string& raw, const 
     if (!raw.starts_with("${")) {
         return resolve_relative_manifest_path(
             root, raw, where, false, true,
-            where + " in " +
-                std::string(is_clynx_project(root) ? "clynx.toml" : "crux.toml") +
+            where + " in " + std::string(is_clynx_project(root) ? "clynx.toml" : "crux.toml") +
                 " must be a relative path or ${ENV_VAR}/...; use --build-dir / "
                 "--copy-to or CLYNX_BUILD_DIR for absolute paths");
     }
@@ -1059,8 +1059,8 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                 if (field.str() == "lto") {
                     // R10.3 / L4.7 A6: `"off"`, `"full"`, or alias `"thin"`; value never echoed.
                     const auto* text = value.as_string();
-                    if (!text || (text->get() != "off" && text->get() != "full" &&
-                                  text->get() != "thin")) {
+                    if (!text ||
+                        (text->get() != "off" && text->get() != "full" && text->get() != "thin")) {
                         fail("PKG0001", "[profile." + std::string(name.str()) +
                                             "] lto must be \"off\", \"full\" or \"thin\"");
                     }
@@ -3245,11 +3245,10 @@ bool valid_alias(const std::string& value) {
         return false;
     }
     static const std::set<std::string> reserved = {
-        "module",   "import", "as",        "fn",   "struct", "enum",  "let",
-        "var",      "return", "if",        "else", "while",  "for",   "break",
-        "continue", "move",   "own",       "new",  "drop",   "defer", "discard",
-        "try",      "fails",  "match",     "pub",  "true",     "false",
-        "null",     "unsafe", "interface", "impl", "const",  "std"};
+        "module", "import", "as",        "fn",   "struct", "enum",     "let",  "var",  "return",
+        "if",     "else",   "while",     "for",  "break",  "continue", "move", "own",  "new",
+        "drop",   "defer",  "discard",   "try",  "fails",  "match",    "pub",  "true", "false",
+        "null",   "unsafe", "interface", "impl", "const",  "std"};
     return !reserved.contains(value) && std::all_of(value.begin(), value.end(), [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
                c == '_';
@@ -6062,8 +6061,8 @@ Graph update(const fs::path& root, const std::string& alias, bool offline,
                 found->second != package.checksum) {
                 fail("PKG0007", "git dependency content changed under its locked rev (history "
                                 "rewritten or cache tampered); " +
-                                    lock.filename().string() + " was not changed: " +
-                                    package.git + " " + package.rev);
+                                    lock.filename().string() + " was not changed: " + package.git +
+                                    " " + package.rev);
             }
             if (!package.git.empty()) {
                 for (const auto& tag : package.git_tags) {

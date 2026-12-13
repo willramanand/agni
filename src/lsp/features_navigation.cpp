@@ -409,7 +409,8 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module, const s
     const Function* enclosing = nullptr;
     for (const auto& f : module.functions) {
         if (f.span.start <= decl.start && decl.end <= f.span.end) {
-            if (!enclosing || (f.span.end - f.span.start) < (enclosing->span.end - enclosing->span.start)) {
+            if (!enclosing ||
+                (f.span.end - f.span.start) < (enclosing->span.end - enclosing->span.start)) {
                 enclosing = &f;
             }
         }
@@ -455,11 +456,12 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module, const s
                     if (found) {
                         return;
                     }
-                    const size_t n = std::min({arm->bindings.size(), arm->symbols.size(),
-                                               arm->types.size()});
+                    const size_t n =
+                        std::min({arm->bindings.size(), arm->symbols.size(), arm->types.size()});
                     for (size_t i = 0; i < n; ++i) {
                         if (arm->symbols[i] >= 0 && arm->bindings[i] == name &&
-                            identifier_span(text, arm->span, arm->bindings[i]).start == decl.start &&
+                            identifier_span(text, arm->span, arm->bindings[i]).start ==
+                                decl.start &&
                             identifier_span(text, arm->span, arm->bindings[i]).end == decl.end) {
                             found = LocalBindingInfo{enclosing, &arm->types[i], arm->symbols[i],
                                                      nullptr, arm->bindings[i]};
@@ -494,7 +496,8 @@ std::optional<LocalBindingInfo> find_local_binding(const Module& module, const s
                     visit_stmt(*s_inner);
                 }
             }
-            for (const auto* branch : {st.body.get(), st.otherwise.get(), st.init.get(), st.increment.get()}) {
+            for (const auto* branch :
+                 {st.body.get(), st.otherwise.get(), st.init.get(), st.increment.get()}) {
                 if (branch) {
                     visit_stmt(*branch);
                 }
@@ -574,11 +577,13 @@ std::string cap_failing_path(const Program& program, const Type& t, CapQuery que
         return t.element ? cap_failing_path(program, *t.element, query, seen, depth + 1) : shown;
     case Type::Result: {
         if (t.element) {
-            if (auto w = cap_failing_path(program, *t.element, query, seen, depth + 1); !w.empty()) {
+            if (auto w = cap_failing_path(program, *t.element, query, seen, depth + 1);
+                !w.empty()) {
                 return w;
             }
         }
-        return t.error ? cap_failing_path(program, *t.error, query, seen, depth + 1) : std::string();
+        return t.error ? cap_failing_path(program, *t.error, query, seen, depth + 1)
+                       : std::string();
     }
     case Type::Named: {
         if (!seen.insert(t.name.str()).second) {
@@ -639,8 +644,8 @@ std::string cap_failing_path(const Program& program, const Type& t, CapQuery que
                     for (const auto& f : v.fields) {
                         if (auto w = cap_failing_path(program, f.type, query, seen, depth + 1);
                             !w.empty()) {
-                            return "variant `" + v.name + "." + f.name + ": " + display_type(f.type) +
-                                   "` (" + w + ")";
+                            return "variant `" + v.name + "." + f.name + ": " +
+                                   display_type(f.type) + "` (" + w + ")";
                         }
                     }
                 }
@@ -700,11 +705,10 @@ std::string format_captures_line(const Function& closure_fn) {
     std::string out = "Closure captures: ";
     for (size_t i = 0; i < closure_fn.closure_captures.size(); ++i) {
         const auto& cap = closure_fn.closure_captures[i];
-        const char* mode = cap.moved     ? (cap.consumed ? "move, once" : "move")
-                           : (cap.reborrow == 2 || cap.assigned || cap.receiver ||
-                              cap.written_through)
-                               ? "&mut"
-                               : "&";
+        const char* mode =
+            cap.moved ? (cap.consumed ? "move, once" : "move")
+            : (cap.reborrow == 2 || cap.assigned || cap.receiver || cap.written_through) ? "&mut"
+                                                                                         : "&";
         if (i > 0) {
             out += ", ";
         }
@@ -760,8 +764,8 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
                 if (!arm) {
                     continue;
                 }
-                const size_t n = std::min({arm->bindings.size(), arm->symbols.size(),
-                                           arm->types.size()});
+                const size_t n =
+                    std::min({arm->bindings.size(), arm->symbols.size(), arm->types.size()});
                 for (size_t i = 0; i < n; ++i) {
                     if (arm->symbols[i] >= 0 && !arm->bindings[i].empty() &&
                         arm->bindings[i] != "_" && !arm->bindings[i].starts_with('$')) {
@@ -783,8 +787,7 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
         void visit_stmt(const Stmt& st) {
             if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet || st.kind == Stmt::For) &&
                 !st.name.empty() && !st.name.starts_with('$')) {
-                const size_t init_use =
-                    st.kind == Stmt::Binding ? st.span.end : st.span.start;
+                const size_t init_use = st.kind == Stmt::Binding ? st.span.end : st.span.start;
                 bindings.push_back({st.name, st.symbol, &st.type, st.span.start, init_use});
             }
             for (const Expr* e : {st.expr.get(), st.condition.get(), st.place.get()}) {
@@ -809,9 +812,8 @@ AsyncAwaitSummary collect_async_live_vars(const Function& fn) {
     collector.visit_stmt(*fn.body);
     summary.await_points = await_positions.size();
     for (const auto& b : bindings) {
-        const bool crosses = std::ranges::any_of(await_positions, [&](size_t aw) {
-            return b.first_def < aw && aw < b.last_use;
-        });
+        const bool crosses = std::ranges::any_of(
+            await_positions, [&](size_t aw) { return b.first_def < aw && aw < b.last_use; });
         if (crosses) {
             summary.live_bindings.emplace_back(b.name, b.symbol, b.type);
         }
@@ -832,9 +834,9 @@ std::string format_async_frame_line(const Function& fn) {
             }
             const auto& field = op.fields[slot.value];
             const auto dollar = field.name.find('$');
-            const std::string_view bare =
-                dollar == std::string::npos ? std::string_view(field.name)
-                                            : std::string_view(field.name).substr(0, dollar);
+            const std::string_view bare = dollar == std::string::npos
+                                              ? std::string_view(field.name)
+                                              : std::string_view(field.name).substr(0, dollar);
             if (bare.empty() || bare.starts_with('$')) {
                 continue;
             }
@@ -844,7 +846,8 @@ std::string format_async_frame_line(const Function& fn) {
         const auto summary = collect_async_live_vars(fn);
         states = summary.await_points;
         for (const auto& [bname, _sym, btype] : summary.live_bindings) {
-            held.push_back("`" + bname + (btype ? ": " + display_type(*btype) : std::string()) + "`");
+            held.push_back("`" + bname + (btype ? ": " + display_type(*btype) : std::string()) +
+                           "`");
         }
     }
     std::string out = "Live across await (" + std::to_string(states) +
@@ -1002,10 +1005,11 @@ std::string ownership_hover_notes(const Analysis& analysis, const SymbolReferenc
             info && info->type) {
             const Type& local_type = *info->type;
             if (local_type.form == Type::Owner && local_type.element) {
-                lines.push_back("Allocation: owns heap `own " +
-                                display_type(*local_type.element) + "`");
+                lines.push_back("Allocation: owns heap `own " + display_type(*local_type.element) +
+                                "`");
             }
-            const Function* closure_fn = closure_from_expr(program, unit->module, info->initializer);
+            const Function* closure_fn =
+                closure_from_expr(program, unit->module, info->initializer);
             if (!closure_fn && local_type.form == Type::Named && program.structures) {
                 if (auto st = program.structures->find(local_type.name);
                     st != program.structures->end()) {
@@ -1025,9 +1029,10 @@ std::string ownership_hover_notes(const Analysis& analysis, const SymbolReferenc
                 bool live = false;
                 if (states > 0 && info->fn->async_op && !info->fn->async_op->async_slots.empty() &&
                     info->symbol >= 0) {
-                    live = std::ranges::any_of(
-                        info->fn->async_op->async_slots,
-                        [&](const Structure::AsyncSlot& slot) { return slot.symbol == info->symbol; });
+                    live = std::ranges::any_of(info->fn->async_op->async_slots,
+                                               [&](const Structure::AsyncSlot& slot) {
+                                                   return slot.symbol == info->symbol;
+                                               });
                 } else {
                     const auto summary = collect_async_live_vars(*info->fn);
                     states = summary.await_points;
@@ -2261,7 +2266,8 @@ Json Server::hover(Document& document, const Json& params) {
                     }
                     for (const auto& req : iface.requirements) {
                         const auto at = describe(*unit, req).declaration;
-                        if (at.start == found->declaration.start && at.end == found->declaration.end) {
+                        if (at.start == found->declaration.start &&
+                            at.end == found->declaration.end) {
                             auto card = doc::derive_signature_contract(*analysis->program, req);
                             if (iface.name == "Allocator") {
                                 card.alloc = doc::ContractLevel::May;
@@ -2304,7 +2310,7 @@ Json Server::hover(Document& document, const Json& params) {
             const auto cli = invoked_brand_cli();
             std::string marker = "C import (" + std::string(cli) + " bind-c).";
             const std::string_view prefix =
-                text.starts_with(bind_c::banner_clynx) ? bind_c::banner_clynx
+                text.starts_with(bind_c::banner_clynx)  ? bind_c::banner_clynx
                 : text.starts_with(bind_c::banner_crux) ? bind_c::banner_crux
                                                         : std::string_view{};
             const auto start = prefix.size() + bind_c::banner_from.size();

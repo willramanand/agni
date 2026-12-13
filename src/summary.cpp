@@ -57,7 +57,8 @@ bool valid_effect_string(std::string_view value) {
             if (++depth > summary_effect_depth_limit) {
                 return false;
             }
-        } else if (c == ')' || c == ']' || c == '}' || (c == '>' && (i == 0 || value[i - 1] != '-'))) {
+        } else if (c == ')' || c == ']' || c == '}' ||
+                   (c == '>' && (i == 0 || value[i - 1] != '-'))) {
             if (depth == 0) {
                 return false;
             }
@@ -451,7 +452,8 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             }
             unit.deps.push_back(*digest);
         }
-        // L4.2 (v4 only): bounded "fx <kind> <plen>:<primary> <mlen>:<member> <arg_count> [<alen>:<arg>...]\n".
+        // L4.2 (v4 only): bounded "fx <kind> <plen>:<primary> <mlen>:<member> <arg_count>
+        // [<alen>:<arg>...]\n".
         constexpr std::string_view fx_tag = "fx ";
         while (bytes.starts_with(fx_tag)) {
             if (!allow_effects) {
@@ -529,8 +531,8 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             const auto decl_tok = word(*sd_line);
             const auto layout_tok = word(*sd_line);
             const auto borrow_tok = word(*sd_line);
-            if (!unit_key_tok || !mask_tok || !rep_tok || !decl_tok || !layout_tok ||
-                !borrow_tok || sd_line->empty()) {
+            if (!unit_key_tok || !mask_tok || !rep_tok || !decl_tok || !layout_tok || !borrow_tok ||
+                sd_line->empty()) {
                 return std::nullopt;
             }
             const auto unit_key = parse_digest(*unit_key_tok);
@@ -585,14 +587,13 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             }
             const auto fn_idx = parse_count(*fn_tok, summary_function_limit - 1);
             const auto colon = name_tok->find(':');
-            const auto name_len =
-                colon == std::string_view::npos
-                    ? std::nullopt
-                    : parse_count(name_tok->substr(0, colon), summary_name_limit);
+            const auto name_len = colon == std::string_view::npos
+                                      ? std::nullopt
+                                      : parse_count(name_tok->substr(0, colon), summary_name_limit);
             const auto cnt = parse_count(*cnt_tok, summary_parameter_limit);
             if (!fn_idx || !name_len || name_tok->size() != colon + 1 + *name_len ||
-                (*synth_tok != "0" && *synth_tok != "1") ||
-                (*act_tok != "0" && *act_tok != "1") || !cnt) {
+                (*synth_tok != "0" && *synth_tok != "1") || (*act_tok != "0" && *act_tok != "1") ||
+                !cnt) {
                 return std::nullopt;
             }
             SummaryReceiverView iv;
@@ -927,7 +928,7 @@ void refresh_unit_surface_state(BodySummaries& summaries, const Program& program
     const std::string raw_skey = digest_bytes(skey);
     summaries.unit_by_skey[raw_skey] = u;
     summaries.current_surface_states[raw_skey] = {unit_split_surface_hash(program, u),
-                                                   unit_has_replace_bit(program, u)};
+                                                  unit_has_replace_bit(program, u)};
     const Digest self_key = unit_self_ctx_key(summaries.secret, *program.units[u]);
     const Digest self_val = unit_self_inputs_val(program, u);
     summaries.current_surface_states[digest_bytes(self_key)] = {
@@ -1306,8 +1307,7 @@ void apply_summary_bits(Program& program) {
                 (iv.link_name.empty() || functions[iv.fn_index].link_name == iv.link_name)) {
                 functions[iv.fn_index].inferred_receiver_view = iv.view;
             } else if (iv.is_synthesized && iv.fn_index < synth.size() && synth[iv.fn_index] &&
-                       (iv.link_name.empty() ||
-                        synth[iv.fn_index]->link_name == iv.link_name)) {
+                       (iv.link_name.empty() || synth[iv.fn_index]->link_name == iv.link_name)) {
                 synth[iv.fn_index]->inferred_receiver_view = iv.view;
             }
         }
@@ -1580,8 +1580,7 @@ SummaryFile collect_summaries(const Program& program, const std::vector<std::str
                 for (size_t u = 0; u < program.units.size(); ++u) {
                     s_to_idx.emplace(digest_bytes(unit_surface_key(program, u)), u);
                 }
-                const Digest self_key =
-                    unit_self_ctx_key(summaries->secret, *program.units[index]);
+                const Digest self_key = unit_self_ctx_key(summaries->secret, *program.units[index]);
                 for (auto& sd : unit.surface_deps) {
                     if (digest_equal(sd.unit_key, self_key)) {
                         sd.surface = {unit_self_inputs_val(program, index), {}, {}, {}};

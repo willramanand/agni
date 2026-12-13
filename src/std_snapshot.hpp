@@ -225,8 +225,8 @@ struct StdSnapshot {
     uint32_t prog_offset = 0;
     uint32_t prog_size = 0;
 
-    [[nodiscard]] const StdSnapshotExportRoute* find_export_route(std::string_view from_module,
-                                                                  std::string_view symbol_name) const {
+    [[nodiscard]] const StdSnapshotExportRoute*
+    find_export_route(std::string_view from_module, std::string_view symbol_name) const {
         std::string key;
         key.reserve(from_module.size() + 1 + symbol_name.size());
         key.append(from_module);
@@ -269,10 +269,10 @@ std::optional<StdSnapshot> parse_std_snapshot(const Digest& secret,
 
 // Verifies that on-disk `full_path` still matches `entry` (stat match outside 2s racily-clean
 // window, or full BLAKE3 verification inside the 2s window).
-bool verify_std_snapshot_file_fresh(const Digest& expected_blake3, const FileStatMeta& expected_stat,
-                                    uint32_t expected_size, int64_t stored_at_ns,
-                                    const std::filesystem::path& full_path, int64_t now_ns,
-                                    FileStatMeta& out_stat);
+bool verify_std_snapshot_file_fresh(const Digest& expected_blake3,
+                                    const FileStatMeta& expected_stat, uint32_t expected_size,
+                                    int64_t stored_at_ns, const std::filesystem::path& full_path,
+                                    int64_t now_ns, FileStatMeta& out_stat);
 bool verify_std_snapshot_unit_fresh(const StdSnapshotUnitIndex& entry,
                                     const std::filesystem::path& full_path, int64_t now_ns,
                                     FileStatMeta& out_stat);
@@ -319,22 +319,22 @@ Digest package_snapshot_context_digest(std::string_view summary_context,
                                        const std::filesystem::path& package_root,
                                        const std::vector<PackageSnapshotDep>& upstream_deps = {});
 
-std::optional<std::string>
-serialize_package_snapshot(const Digest& secret, const Digest& context_digest,
-                           std::string_view package_id, const std::filesystem::path& package_root,
-                           const SplitSurfaceHash& package_surface,
-                           const std::vector<PackageSnapshotDep>& upstream_deps,
-                           const Program& program);
+std::optional<std::string> serialize_package_snapshot(
+    const Digest& secret, const Digest& context_digest, std::string_view package_id,
+    const std::filesystem::path& package_root, const SplitSurfaceHash& package_surface,
+    const std::vector<PackageSnapshotDep>& upstream_deps, const Program& program);
 
-std::optional<PackageSnapshot> parse_package_snapshot(
-    const Digest& secret, std::string_view expected_package_id,
-    const Digest& expected_context_digest, std::string bytes,
-    size_t max_bytes = std_snapshot_max_bytes);
+std::optional<PackageSnapshot> parse_package_snapshot(const Digest& secret,
+                                                      std::string_view expected_package_id,
+                                                      const Digest& expected_context_digest,
+                                                      std::string bytes,
+                                                      size_t max_bytes = std_snapshot_max_bytes);
 
-std::optional<PackageSnapshot> read_package_snapshot(
-    const Digest& secret, std::string_view expected_package_id,
-    const Digest& expected_context_digest, const std::filesystem::path& file,
-    size_t max_bytes = std_snapshot_max_bytes);
+std::optional<PackageSnapshot> read_package_snapshot(const Digest& secret,
+                                                     std::string_view expected_package_id,
+                                                     const Digest& expected_context_digest,
+                                                     const std::filesystem::path& file,
+                                                     size_t max_bytes = std_snapshot_max_bytes);
 
 bool write_package_snapshot(const std::filesystem::path& dir, std::string_view filename,
                             const std::string& bytes);

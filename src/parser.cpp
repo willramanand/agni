@@ -25,11 +25,11 @@ static bool digit(char c) {
 // std module path `std::reflect` is a plain name.
 bool reserved_word(std::string_view word) {
     static const std::set<std::string, std::less<>> reserved = {
-        "fn",     "pub",    "module",   "import", "let",      "var",    "const", "type",
-        "if",     "else",   "while",    "for",    "return",   "break",  "continue", "true",
-        "false",  "null",   "as",       "mut",    "own",      "move",   "new",   "struct",
-        "enum",   "match",  "fails",    "try",    "defer",    "drop",   "unsafe", "extern",
-        "export", "async",  "await",    "interface", "impl",  "distinct", "discard", "static"};
+        "fn",     "pub",   "module", "import",    "let",    "var",      "const",    "type",
+        "if",     "else",  "while",  "for",       "return", "break",    "continue", "true",
+        "false",  "null",  "as",     "mut",       "own",    "move",     "new",      "struct",
+        "enum",   "match", "fails",  "try",       "defer",  "drop",     "unsafe",   "extern",
+        "export", "async", "await",  "interface", "impl",   "distinct", "discard",  "static"};
     return reserved.contains(word);
 }
 bool valid_identifier(std::string_view word) {
@@ -530,9 +530,9 @@ class Parser {
     // hidden import (`$Range` / `$RangeInclusive`), added once per module that writes one.
     bool range_value_used = false;
     bool inclusive_range_used = false;
-    bool text_literals = false;   // D780: a StringView text literal was parsed
-    bool c_text_literals = false; // SA.5: a `c"..."` / `w"..."` literal was parsed
-    bool generator_used = false;  // L7.12: `gen fn` needs `std::iter::Iterator`
+    bool text_literals = false;     // D780: a StringView text literal was parsed
+    bool c_text_literals = false;   // SA.5: a `c"..."` / `w"..."` literal was parsed
+    bool generator_used = false;    // L7.12: `gen fn` needs `std::iter::Iterator`
     bool layout_query_used = false; // L7.12: `size_of`/`align_of`/`offset_of` without import
     // Parsing the type after `as`: a `*` there is multiplication, not a pointer suffix (D591).
     bool in_cast_type = false;
@@ -850,12 +850,12 @@ class Parser {
             if (field_decl || nxt == "fn" || nxt == "struct" || nxt == "enum" || nxt == "const" ||
                 nxt == "type" || nxt == "static" || nxt == "interface" || nxt == "distinct" ||
                 nxt == "inline" || nxt == "noinline" || nxt == "unsafe" || nxt == "async" ||
-                nxt == "gen" || nxt == "c" || nxt == "reflect" || nxt == "ref" ||
-                nxt == "linear" || nxt == "extern" || nxt == "export" || nxt == "@") {
-                auto d = diagnostic_rules::error(
-                    s, diagnostic_rules::visibility_public_keyword, peek().span,
-                    "use 'pub' to expose a declaration", "declare-visibility",
-                    "Replace `public` with `pub`.");
+                nxt == "gen" || nxt == "c" || nxt == "reflect" || nxt == "ref" || nxt == "linear" ||
+                nxt == "extern" || nxt == "export" || nxt == "@") {
+                auto d =
+                    diagnostic_rules::error(s, diagnostic_rules::visibility_public_keyword,
+                                            peek().span, "use 'pub' to expose a declaration",
+                                            "declare-visibility", "Replace `public` with `pub`.");
                 d.fix = "pub";
                 s.fail(std::move(d));
             }
@@ -1149,10 +1149,9 @@ class Parser {
             "break", "continue", "match", "defer", "discard"};
         while (peek().kind != Token::End) {
             if (braces == 0) {
-                if (declaration &&
-                    (at("fn") || at("pub") || at("const") || at("type") ||
-                     at("struct") || at("enum") || at("drop") || at("interface") || at("impl") ||
-                     conformance_statement_start())) {
+                if (declaration && (at("fn") || at("pub") || at("const") || at("type") ||
+                                    at("struct") || at("enum") || at("drop") || at("interface") ||
+                                    at("impl") || conformance_statement_start())) {
                     return;
                 }
                 if (!declaration && (at("}") || statement_starts.contains(peek().text))) {
@@ -2262,8 +2261,8 @@ class Parser {
                        (x == "." && ts[i + 1].kind == Token::Word &&
                         ((before == "Self" || std::ranges::find(type_parameter_names, before) !=
                                                   type_parameter_names.end()) ||
-                         (ts[i + 1].text == "Op" && i >= from + 3 && ts[i - 1].kind == Token::Word &&
-                          ts[i - 2].text == "." &&
+                         (ts[i + 1].text == "Op" && i >= from + 3 &&
+                          ts[i - 1].kind == Token::Word && ts[i - 2].text == "." &&
                           (ts[i - 3].text == "Self" ||
                            std::ranges::find(type_parameter_names, ts[i - 3].text) !=
                                type_parameter_names.end()))))) {
@@ -4208,8 +4207,7 @@ class Parser {
                 s.fail("E0003", "`async let` is only allowed as a block statement", async_span);
             }
             if (at("var")) {
-                s.fail("E0003", "`async let` bindings are immutable; use `async let`",
-                       peek().span);
+                s.fail("E0003", "`async let` bindings are immutable; use `async let`", peek().span);
             }
             is_async_let = true;
         }
@@ -4532,7 +4530,8 @@ class Parser {
             layout_query_used = true;
         const auto mark = body_mark();
         auto body = block();
-        const bool ok = f.body_portable ? body_unchanged(mark) : body_module_side_effects_clear(mark);
+        const bool ok =
+            f.body_portable ? body_unchanged(mark) : body_module_side_effects_clear(mark);
         if (peek().kind != Token::End || !ok) {
             return nullptr;
         }
@@ -4649,12 +4648,12 @@ class Parser {
                 };
                 if ((at("inline") || at("noinline")) && inline_fn_follows()) {
                     const auto kw = take();
-                    std::string prefix = modifiers_start < kw.span.start
-                                             ? s.text.substr(modifiers_start, kw.span.start - modifiers_start)
-                                             : std::string{};
-                    while (!prefix.empty() &&
-                           (prefix.back() == ' ' || prefix.back() == '\t' ||
-                            prefix.back() == '\r' || prefix.back() == '\n')) {
+                    std::string prefix =
+                        modifiers_start < kw.span.start
+                            ? s.text.substr(modifiers_start, kw.span.start - modifiers_start)
+                            : std::string{};
+                    while (!prefix.empty() && (prefix.back() == ' ' || prefix.back() == '\t' ||
+                                               prefix.back() == '\r' || prefix.back() == '\n')) {
                         prefix.pop_back();
                     }
                     const Span fix_span =
@@ -5456,10 +5455,10 @@ class Parser {
                             }
                             task_policy = true;
                         }
-                        if (a.space == "codegen" &&
-                            (a.name == "inline" || a.name == "noinline")) {
+                        if (a.space == "codegen" && (a.name == "inline" || a.name == "noinline")) {
                             if (!f.inline_hint.empty() && f.inline_hint != a.name) {
-                                s.fail("E0803", "choose either @codegen::inline or @codegen::noinline",
+                                s.fail("E0803",
+                                       "choose either @codegen::inline or @codegen::noinline",
                                        a.span);
                             }
                             f.inline_hint = a.name;
@@ -5594,9 +5593,9 @@ class Parser {
                 if (async_generator) {
                     diagnostic_rules::fail(
                         s, diagnostic_rules::async_generator, async_gen_span,
-                        "`async gen fn` (async generators) is not yet supported",
-                        "async-generator",
-                        "Use `gen fn` for synchronous generators or `async fn` to await operations.",
+                        "`async gen fn` (async generators) is not yet supported", "async-generator",
+                        "Use `gen fn` for synchronous generators or `async fn` to await "
+                        "operations.",
                         "async gen",
                         {{"syntax", async_gen_span, "async generators combine await and yield"}});
                 }
@@ -6619,8 +6618,7 @@ void async_main_wrapper(Module& m) {
     auto user = std::ranges::find_if(m.functions, [](const Function& f) {
         return f.name == "main" && f.async_function && !f.generator && f.parameters.empty() &&
                f.generics.empty() && !f.receiver && !f.poisoned &&
-               (f.result.name == "void" ||
-                (f.result.form == Type::Named && f.result.integer()));
+               (f.result.name == "void" || (f.result.form == Type::Named && f.result.integer()));
     });
     if (user == m.functions.end()) {
         return;

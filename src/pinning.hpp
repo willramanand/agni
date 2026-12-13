@@ -49,7 +49,8 @@ std::vector<std::string> audit_fixed_mut_methods(const Program& program,
 
 // Runs P5 trait checks, parameter/conformance signature checks, and per-function flow-sensitive
 // P1-P4 / base no-move pinning checks across all non-hydrated units of `program`. Emits `E0211`
-// diagnostics directly onto each offending unit's `Source` and returns the number of emitted diagnostics.
+// diagnostics directly onto each offending unit's `Source` and returns the number of emitted
+// diagnostics.
 size_t check_pinning(Program& program, Source& root_source,
                      const PinParamOverride* overrides = nullptr);
 

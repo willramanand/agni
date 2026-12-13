@@ -197,7 +197,8 @@ void per_property_and_formulas() {
     marker_graph.add(holder);
     marker_graph.add(inner);
     auto w1 = marker_graph.settle();
-    require(holder.type.caps().share && holder.type.caps().transfer && !holder.type.caps().reload_safe,
+    require(holder.type.caps().share && holder.type.caps().transfer &&
+                !holder.type.caps().reload_safe,
             "cyclic &T markers must remain Share and Transfer");
     require(w1.prop_edges > 0, "per-property dependency edges must be recorded");
 
@@ -362,9 +363,9 @@ void review_regressions() {
     inst_a_t.instance_of = &scc_a;
     inst_a_t.instance_args = {gp_t.type};
     scc_a.fields = {{"b", Type::compose(Type::Owner, inst_b_t.type), {}}};
-    scc_b.fields = {{"a", Type::compose(Type::Optional, Type::compose(Type::Owner, inst_a_t.type)),
-                     {}},
-                    {"v", gp_t.type, {}}};
+    scc_b.fields = {
+        {"a", Type::compose(Type::Optional, Type::compose(Type::Owner, inst_a_t.type)), {}},
+        {"v", gp_t.type, {}}};
     inst_b_t.fields = scc_b.fields;
     inst_a_t.fields = scc_a.fields;
 
@@ -385,7 +386,8 @@ void review_regressions() {
                 b_tok[static_cast<size_t>(CapProp::Linear)],
             "multi-member SCC must propagate Linear from SccB to SccA");
 
-    // 3. Unmatched Parameter (e.g. T.Item projection) and non-formula parametric nominal must abort.
+    // 3. Unmatched Parameter (e.g. T.Item projection) and non-formula parametric nominal must
+    // abort.
     Structure proj_box;
     proj_box.type = nominal("ProjBox");
     proj_box.generics = {gp_t};
