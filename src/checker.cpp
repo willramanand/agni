@@ -38042,6 +38042,9 @@ class Phases {
                     }
                 }
                 for (size_t index : units_in_order()) {
+                    if (!checkers[index]) {
+                        continue;
+                    }
                     auto& unit = *program.units[index];
                     for (const auto& f : unit.module.functions) {
                         if (generic_c_exports.contains(&f) && !seen_c_exports.contains(&f)) {
