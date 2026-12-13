@@ -47,6 +47,18 @@ constexpr size_t summary_unit_limit = size_t{1} << 20;
 constexpr size_t summary_function_limit = size_t{1} << 24; // per unit
 constexpr size_t summary_parameter_limit = size_t{1} << 16;
 constexpr size_t summary_name_limit = size_t{1} << 16;
+constexpr size_t summary_effect_limit = size_t{1} << 20;     // L4.2: max fx records per unit
+constexpr size_t summary_effect_arg_limit = size_t{1} << 12; // L4.2: max args per fx record
+constexpr size_t summary_effect_str_limit = size_t{1} << 16; // L4.2: max string/key bytes per field
+constexpr size_t summary_effect_depth_limit = 32;            // L4.2: max bracket nesting depth
+enum class SummaryEffect;
+struct RecordedEffect {
+    SummaryEffect kind{};
+    std::string primary;
+    std::string member;
+    std::vector<std::string> args;
+    bool operator==(const RecordedEffect&) const = default;
+};
 constexpr size_t summary_size_bound(uint64_t source_bytes) {
     const uint64_t floor = uint64_t{16} << 20;
     const uint64_t scaled =
@@ -76,23 +88,33 @@ struct UnitSummary {
     // P2 a4b: the predictions of the units this unit's O2 CGUs copied bodies from; each must be
     // taken by a skipped unit of this build, else this unit's CGUs would miss (copy keys).
     std::vector<Digest> deps;
+    // L4.2 (crux-summary-4): deterministic replayable effects recorded for this unit's plain fns.
+    std::vector<RecordedEffect> effects;
 };
 struct SummaryFile {
     std::vector<UnitSummary> units;
 };
 
-// "crux-summary-3\n" "mac <hex64>\n" then per unit
-// "unit <predict hex64> <input hex64> <source hex64> <count>\n", `count` lines
+// "crux-summary-4\n" "mac <hex64>\n" (and reads legacy "crux-summary-3\n" without `fx` lines) then
+// per unit "unit <predict hex64> <input hex64> <source hex64> <count>\n", `count` lines
 // "fn <index> <bits|-> <start>:<end>|- <name bytes>:<name>\n" (bits = one 0/1 per parameter;
 // start < end <= summary_offset_limit), then a4b's "dep <hex64>\n" lines (strictly ascending, at
-// most summary_unit_limit). MAC = keyed BLAKE3 of "crux-summary-mac-3\n" + the bytes after the
-// mac line.
+// most summary_unit_limit), then L4.2's "fx <kind> <plen>:<primary> <mlen>:<member> <arg_count>
+// [<alen>:<arg>...]\n" lines (bounded by summary_effect_* limits). MAC = keyed BLAKE3 of
+// "crux-summary-mac-4\n" + the bytes after the mac line.
 std::string format_summaries(const Digest& secret, const SummaryFile& file);
 // Nothing unless `bytes` is exactly a summary file MAC'd under `secret` (size <= max_bytes, MAC
 // checked in constant time before parsing, strict grammar, bounds above, distinct predictions,
-// distinct source keys, increasing function indices). Never throws on content.
+// distinct source keys, increasing function indices, bounded effects). Never throws on content.
 std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_view bytes,
                                            size_t max_bytes);
+// Strict checked parse/read variants throwing `SummaryStale` on any tampered, malformed,
+// oversized, truncated, or unsupported summary input.
+bool validate_recorded_effect(const RecordedEffect& effect);
+SummaryFile parse_summaries_checked(const Digest& secret, std::string_view bytes,
+                                    size_t max_bytes);
+SummaryFile read_summaries_checked(const Digest& secret, const std::filesystem::path& file,
+                                   const std::filesystem::path& size_file);
 // Slice 2: the summary file is read before the sources load (its spans steer the lexer), so its
 // read bound comes from a MAC'd size sidecar ("crux-summary-size-1 <bytes> <mac hex64>\n", MAC =
 // keyed BLAKE3 of "crux-summary-size-mac-1\n<bytes>"), and the file must be exactly that size.
@@ -199,6 +221,8 @@ struct BodySummaries final : BodySkips {
     BodySummaries(const BodySummaries&) = delete;
     BodySummaries& operator=(const BodySummaries&) = delete;
     ~BodySummaries() = default;
+    // Optional L4.2 effect replay hook invoked per recorded effect when applying a unit summary.
+    std::function<bool(const RecordedEffect&)> replay_effect;
     // After `loaded` (and optional `std_loaded`) is read (before the load): the lookup tables.
     void index();
     void begin(const Program& program);

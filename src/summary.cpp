@@ -14,15 +14,60 @@
 
 namespace crux {
 namespace {
-constexpr std::string_view summary_header = "crux-summary-3\n";
-constexpr std::string_view summary_mac_domain = "crux-summary-mac-3\n";
+constexpr std::string_view summary_header_v3 = "crux-summary-3\n";
+constexpr std::string_view summary_mac_domain_v3 = "crux-summary-mac-3\n";
+constexpr std::string_view summary_header_v4 = "crux-summary-4\n";
+constexpr std::string_view summary_mac_domain_v4 = "crux-summary-mac-4\n";
 constexpr std::string_view size_header = "crux-summary-size-1 ";
 constexpr std::string_view size_mac_domain = "crux-summary-size-mac-1\n";
 constexpr size_t hex_digits = 2 * hash_size;
 
-Digest summary_mac(const Digest& secret, std::string_view body) {
+constexpr std::array<std::string_view, 13> summary_effect_wire_names{
+    "type_instance", "tuple",           "result_shape",     "dynamic_call",   "generic_call",
+    "closure",       "async_operation", "async_poll",       "operation_poll", "write_instance",
+    "diagnostic",    "registry",        "borrow_diagnostic"};
+static_assert(summary_effect_wire_names.size() == static_cast<size_t>(SummaryEffect::Count));
+
+bool replayable_effect_kind(SummaryEffect kind) {
+    return static_cast<size_t>(kind) <= static_cast<size_t>(SummaryEffect::WriteInstance);
+}
+
+std::optional<SummaryEffect> parse_effect_kind(std::string_view name) {
+    for (size_t i = 0; i <= static_cast<size_t>(SummaryEffect::WriteInstance); ++i) {
+        if (summary_effect_wire_names[i] == name) {
+            return static_cast<SummaryEffect>(i);
+        }
+    }
+    return std::nullopt;
+}
+
+bool valid_effect_string(std::string_view value) {
+    if (value.size() > summary_effect_str_limit) {
+        return false;
+    }
+    size_t depth = 0;
+    for (size_t i = 0; i < value.size(); ++i) {
+        const char c = value[i];
+        if (c == '\0' || c == '\n' || c == '\r') {
+            return false;
+        }
+        if (c == '(' || c == '[' || c == '{' || c == '<') {
+            if (++depth > summary_effect_depth_limit) {
+                return false;
+            }
+        } else if (c == ')' || c == ']' || c == '}' || (c == '>' && (i == 0 || value[i - 1] != '-'))) {
+            if (depth == 0) {
+                return false;
+            }
+            --depth;
+        }
+    }
+    return depth == 0;
+}
+
+Digest summary_mac(const Digest& secret, std::string_view domain, std::string_view body) {
     Hasher hasher(secret);
-    hasher.update(summary_mac_domain).update(body);
+    hasher.update(domain).update(body);
     return hasher.digest();
 }
 std::optional<Digest> parse_digest(std::string_view text) {
@@ -105,6 +150,26 @@ bool parse_body_span(std::string_view text, SummaryFunction& function) {
     function.body_start = static_cast<uint32_t>(*start);
     function.body_end = static_cast<uint32_t>(*end);
     return true;
+}
+std::optional<std::string_view> parse_sized_field(std::string_view& line, size_t max_len,
+                                                  bool require_trailing_space) {
+    const auto colon = line.find(':');
+    if (colon == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto len = parse_count(line.substr(0, colon), max_len);
+    if (!len || line.size() - colon - 1 < *len) {
+        return std::nullopt;
+    }
+    const auto value = line.substr(colon + 1, *len);
+    line.remove_prefix(colon + 1 + *len);
+    if (require_trailing_space) {
+        if (line.empty() || line[0] != ' ') {
+            return std::nullopt;
+        }
+        line.remove_prefix(1);
+    }
+    return value;
 }
 } // namespace
 
@@ -191,16 +256,52 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
         for (const auto& dep : unit.deps) {
             body += "dep " + to_hex(dep) + '\n';
         }
+        for (const auto& fx : unit.effects) {
+            if (!validate_recorded_effect(fx)) {
+                continue;
+            }
+            const auto kind_name = summary_effect_wire_names[static_cast<size_t>(fx.kind)];
+            body += "fx ";
+            body.append(kind_name);
+            body += ' ' + std::to_string(fx.primary.size()) + ':' + fx.primary + ' ' +
+                    std::to_string(fx.member.size()) + ':' + fx.member + ' ' +
+                    std::to_string(fx.args.size());
+            for (const auto& arg : fx.args) {
+                body += ' ' + std::to_string(arg.size()) + ':' + arg;
+            }
+            body += '\n';
+        }
     }
-    return std::string(summary_header) + "mac " + to_hex(summary_mac(secret, body)) + '\n' + body;
+    return std::string(summary_header_v4) + "mac " +
+           to_hex(summary_mac(secret, summary_mac_domain_v4, body)) + '\n' + body;
+}
+
+bool validate_recorded_effect(const RecordedEffect& effect) {
+    if (!replayable_effect_kind(effect.kind) || effect.args.size() > summary_effect_arg_limit ||
+        !valid_effect_string(effect.primary) || !valid_effect_string(effect.member)) {
+        return false;
+    }
+    return std::all_of(effect.args.begin(), effect.args.end(),
+                       [](const std::string& arg) { return valid_effect_string(arg); });
 }
 
 std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_view bytes,
                                            size_t max_bytes) {
-    if (bytes.size() > max_bytes || !bytes.starts_with(summary_header)) {
+    if (bytes.size() > max_bytes) {
         return std::nullopt;
     }
-    bytes.remove_prefix(summary_header.size());
+    bool allow_effects = false;
+    std::string_view mac_domain;
+    if (bytes.starts_with(summary_header_v4)) {
+        bytes.remove_prefix(summary_header_v4.size());
+        mac_domain = summary_mac_domain_v4;
+        allow_effects = true;
+    } else if (bytes.starts_with(summary_header_v3)) {
+        bytes.remove_prefix(summary_header_v3.size());
+        mac_domain = summary_mac_domain_v3;
+    } else {
+        return std::nullopt;
+    }
     constexpr std::string_view mac_tag = "mac ";
     if (bytes.size() < mac_tag.size() + hex_digits + 1 || !bytes.starts_with(mac_tag) ||
         bytes[mac_tag.size() + hex_digits] != '\n') {
@@ -212,7 +313,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
     }
     bytes.remove_prefix(mac_tag.size() + hex_digits + 1);
     // Authenticate before parsing: an unauthenticated body is never interpreted.
-    if (!digest_equal(*recorded, summary_mac(secret, bytes))) {
+    if (!digest_equal(*recorded, summary_mac(secret, mac_domain, bytes))) {
         return std::nullopt;
     }
     SummaryFile file;
@@ -238,7 +339,7 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             !seen_source.emplace(digest_bytes(*source), true).second) {
             return std::nullopt;
         }
-        UnitSummary unit{*predict, *input, *source, {}, {}};
+        UnitSummary unit{*predict, *input, *source, {}, {}, {}};
         for (size_t i = 0; i < *count; ++i) {
             auto fn = next_line(bytes);
             if (!fn || !fn->starts_with("fn ")) {
@@ -299,9 +400,87 @@ std::optional<SummaryFile> parse_summaries(const Digest& secret, std::string_vie
             }
             unit.deps.push_back(*digest);
         }
+        // L4.2 (v4 only): bounded "fx <kind> <plen>:<primary> <mlen>:<member> <arg_count> [<alen>:<arg>...]\n".
+        constexpr std::string_view fx_tag = "fx ";
+        while (bytes.starts_with(fx_tag)) {
+            if (!allow_effects) {
+                return std::nullopt;
+            }
+            auto fx = next_line(bytes);
+            if (!fx || unit.effects.size() >= summary_effect_limit) {
+                return std::nullopt;
+            }
+            fx->remove_prefix(fx_tag.size());
+            const auto kind_text = word(*fx);
+            if (!kind_text) {
+                return std::nullopt;
+            }
+            const auto kind = parse_effect_kind(*kind_text);
+            if (!kind) {
+                return std::nullopt;
+            }
+            const auto primary = parse_sized_field(*fx, summary_effect_str_limit, true);
+            const auto member = parse_sized_field(*fx, summary_effect_str_limit, true);
+            if (!primary || !member) {
+                return std::nullopt;
+            }
+            std::optional<size_t> arg_count;
+            const auto space = fx->find(' ');
+            if (space == std::string_view::npos) {
+                arg_count = parse_count(*fx, summary_effect_arg_limit);
+                fx->remove_prefix(fx->size());
+            } else {
+                arg_count = parse_count(fx->substr(0, space), summary_effect_arg_limit);
+                if (!arg_count || *arg_count == 0) {
+                    return std::nullopt;
+                }
+                fx->remove_prefix(space + 1);
+            }
+            if (!arg_count || *arg_count > fx->size() / 2) {
+                return std::nullopt;
+            }
+            if (*arg_count == 0 && !fx->empty()) {
+                return std::nullopt;
+            }
+            RecordedEffect effect;
+            effect.kind = *kind;
+            effect.primary = std::string(*primary);
+            effect.member = std::string(*member);
+            effect.args.reserve(*arg_count);
+            for (size_t a = 0; a < *arg_count; ++a) {
+                const bool need_space = (a + 1 < *arg_count);
+                const auto arg = parse_sized_field(*fx, summary_effect_str_limit, need_space);
+                if (!arg) {
+                    return std::nullopt;
+                }
+                effect.args.emplace_back(*arg);
+            }
+            if (!fx->empty() || !validate_recorded_effect(effect)) {
+                return std::nullopt;
+            }
+            unit.effects.push_back(std::move(effect));
+        }
         file.units.push_back(std::move(unit));
     }
     return file;
+}
+
+SummaryFile parse_summaries_checked(const Digest& secret, std::string_view bytes,
+                                    size_t max_bytes) {
+    auto parsed = parse_summaries(secret, bytes, max_bytes);
+    if (!parsed) {
+        throw SummaryStale{};
+    }
+    return *parsed;
+}
+
+SummaryFile read_summaries_checked(const Digest& secret, const std::filesystem::path& file,
+                                   const std::filesystem::path& size_file) {
+    auto read = read_summaries(secret, file, size_file);
+    if (!read) {
+        throw SummaryStale{};
+    }
+    return *read;
 }
 
 std::string format_summary_size(const Digest& secret, uint64_t size) {
@@ -643,6 +822,14 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
                     observed->lookup = "dependency_miss";
                 }
                 return false;
+            }
+        }
+        if (candidate->effects.size() > summary_effect_limit) {
+            throw SummaryStale{};
+        }
+        for (const auto& fx : candidate->effects) {
+            if (!validate_recorded_effect(fx) || (replay_effect && !replay_effect(fx))) {
+                throw SummaryStale{};
             }
         }
         used[index] = candidate;

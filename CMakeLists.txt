@@ -1269,6 +1269,9 @@ if(BUILD_TESTING)
   add_test(NAME l4-6-sqluuid-snapshot COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_6_sqluuid_snapshot.py"
     "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-6-sqluuid-snapshot-work")
   set_tests_properties(l4-6-sqluuid-snapshot PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l4-7-xpkg-inline COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_7_xpkg_inline.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-7-xpkg-inline-work")
+  set_tests_properties(l4-7-xpkg-inline PROPERTIES LABELS fast TIMEOUT 180)
   add_test(NAME l0-4-daemon-ast COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l0_4_daemon_ast.py"
     "$<TARGET_FILE:crux-ast-codec-tests>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l0-4-daemon-ast-work")
   set_tests_properties(l0-4-daemon-ast PROPERTIES LABELS fast TIMEOUT 180)
@@ -1295,6 +1298,9 @@ if(BUILD_TESTING)
   set_tests_properties(l9-3-backend-matrix PROPERTIES LABELS fast TIMEOUT 240)
   add_test(NAME lc3-lc6 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc3_lc6.py")
   set_tests_properties(lc3-lc6 PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+  add_test(NAME l7-12-surface COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_12_surface.py")
+  set_tests_properties(l7-12-surface PROPERTIES LABELS fast TIMEOUT 300
     ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
   add_test(NAME l1-4-emit-deps COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l1_4_emit_deps.py"
     "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l1-4-emit-deps-work")

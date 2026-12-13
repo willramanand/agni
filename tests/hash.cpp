@@ -1004,6 +1004,11 @@ std::string signed_summary(const Digest& secret, const std::string& body) {
     mac.update("crux-summary-mac-3\n").update(body);
     return "crux-summary-3\nmac " + mac.hex_digest() + '\n' + body;
 }
+std::string signed_summary_v4(const Digest& secret, const std::string& body) {
+    Hasher mac(secret);
+    mac.update("crux-summary-mac-4\n").update(body);
+    return "crux-summary-4\nmac " + mac.hex_digest() + '\n' + body;
+}
 
 // P2 b4 slice 2: the size sidecar bounds the pre-load read; it is MAC'd like the file.
 void summary_size_format(const Digest& secret, const fs::path& directory) {
@@ -1024,7 +1029,7 @@ void summary_size_format(const Digest& secret, const fs::path& directory) {
     fs::remove_all(directory);
     fs::create_directories(directory);
     SummaryFile one;
-    one.units.push_back({test_key(1), test_key(2), test_key(3), {}, {}});
+    one.units.push_back({test_key(1), test_key(2), test_key(3), {}, {}, {}});
     const auto body = format_summaries(secret, one);
     const auto write = [&](const fs::path& path, const std::string& bytes) {
         std::ofstream(path, std::ios::binary) << bytes;
@@ -1048,9 +1053,9 @@ void summary_format(const Digest& secret) {
     SummaryFunction lazy{3, "b c:d", {true, false}};
     lazy.body_start = 7;
     lazy.body_end = 19;
-    written.units.push_back({test_key(1), test_key(2), test_key(8), {{0, "a", {}}, lazy}, {}});
+    written.units.push_back({test_key(1), test_key(2), test_key(8), {{0, "a", {}}, lazy}, {}, {}});
     written.units.push_back(
-        {test_key(3), test_key(4), test_key(9), {}, {test_key(1), test_key(5)}});
+        {test_key(3), test_key(4), test_key(9), {}, {test_key(1), test_key(5)}, {}});
     const auto text = format_summaries(secret, written);
     const auto read = parse_summaries(secret, text, text.size());
     require(read && read->units.size() == 2 && read->units[0].predict == test_key(1) &&
@@ -1135,6 +1140,145 @@ void summary_format(const Digest& secret) {
     std::printf("ok summary format: %zu bytes, %zu grammar cases\n", text.size(), bad.size());
 }
 
+void summary_fx_format(const Digest& secret, const fs::path& directory) {
+    const auto expect_stale = [&](const std::string& label, auto&& fn) {
+        bool caught = false;
+        try {
+            fn();
+        } catch (const SummaryStale&) {
+            caught = true;
+        }
+        require(caught, "expected SummaryStale for " + label);
+    };
+
+    SummaryFile written;
+    UnitSummary u;
+    u.predict = test_key(21);
+    u.input = test_key(22);
+    u.source = test_key(23);
+    u.functions.push_back({0, "mod::plain", {true, false}, 10, 42});
+    u.deps.push_back(test_key(20));
+    u.effects = {
+        {SummaryEffect::TypeInstance, "std::vec", "Vec", {"Result<ArrayList<Option<i32>>, io::Error>"}},
+        {SummaryEffect::Tuple, "", "", {"i32", "fn(i32, &mut StringView) -> bool"}},
+        {SummaryEffect::ResultShape, "", "", {"String", "io::Error"}},
+        {SummaryEffect::DynamicCall, "pkg::Logger", "log", {"pkg::FileSink"}},
+        {SummaryEffect::GenericCall, "mod::helper", "", {"u64", "StringView"}},
+        {SummaryEffect::Closure, "mod::caller#0", "cap:a,b", {"i32", "&u8"}},
+        {SummaryEffect::AsyncOperation, "mod::fetch", "", {"String"}},
+        {SummaryEffect::AsyncPoll, "mod::fetch#op", "", {}},
+        {SummaryEffect::OperationPoll, "mod::fetch#poll", "", {}},
+        {SummaryEffect::WriteInstance, "std::fmt::write", "", {"pkg::Buf"}},
+    };
+    written.units.push_back(u);
+    const auto text = format_summaries(secret, written);
+    require(text.starts_with("crux-summary-4\n"), "v4 header written");
+
+    const auto read = parse_summaries_checked(secret, text, text.size());
+    require(read.units.size() == 1 && read.units[0].effects == u.effects, "v4 fx round trip");
+
+    fs::remove_all(directory);
+    fs::create_directories(directory);
+    {
+        std::ofstream(directory / "s4", std::ios::binary) << text;
+        std::ofstream(directory / "s4.size", std::ios::binary)
+            << format_summary_size(secret, text.size());
+    }
+    const auto disk_read = read_summaries_checked(secret, directory / "s4", directory / "s4.size");
+    require(disk_read.units.size() == 1 && disk_read.units[0].effects == u.effects,
+            "v4 fx checked disk read");
+    {
+        std::ofstream(directory / "s4.size", std::ios::binary)
+            << format_summary_size(secret, text.size() - 1);
+    }
+    expect_stale("oversize disk read", [&] {
+        (void)read_summaries_checked(secret, directory / "s4", directory / "s4.size");
+    });
+    fs::remove_all(directory);
+
+    // Wrong key, byte-level tamper, truncation, and read bound overflow -> SummaryStale.
+    expect_stale("foreign key", [&] { (void)parse_summaries_checked(test_key(77), text, text.size()); });
+    for (size_t at = 0; at < text.size(); ++at) {
+        auto damaged = text;
+        damaged[at] = static_cast<char>(damaged[at] ^ 0x01);
+        expect_stale("tampered byte " + std::to_string(at),
+                     [&] { (void)parse_summaries_checked(secret, damaged, text.size()); });
+    }
+    for (size_t keep = 0; keep < text.size(); ++keep) {
+        expect_stale("truncated to " + std::to_string(keep),
+                     [&] { (void)parse_summaries_checked(secret, text.substr(0, keep), text.size()); });
+    }
+    expect_stale("read bound exceeded",
+                 [&] { (void)parse_summaries_checked(secret, text, text.size() - 1); });
+
+    // Version compatibility: v3 reads cleanly without fx; cross-version MAC & unsupported headers fail.
+    const auto p = to_hex(test_key(30));
+    const auto i = to_hex(test_key(31)) + ' ' + to_hex(test_key(32));
+    const auto v3_ok = parse_summaries_checked(secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\n"), 1 << 20);
+    require(v3_ok.units.size() == 1 && v3_ok.units[0].effects.empty(), "v3 compat without fx");
+    expect_stale("v3 with fx rejected", [&] {
+        (void)parse_summaries_checked(
+            secret, signed_summary(secret, "unit " + p + ' ' + i + " 0\nfx tuple 0: 0: 0\n"), 1 << 20);
+    });
+    expect_stale("v4 mac on v3 header", [&] {
+        Hasher mac(secret);
+        const std::string body = "unit " + p + ' ' + i + " 0\n";
+        mac.update("crux-summary-mac-4\n").update(body);
+        (void)parse_summaries_checked(secret, "crux-summary-3\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+    });
+    expect_stale("unknown v5 header", [&] {
+        Hasher mac(secret);
+        const std::string body = "unit " + p + ' ' + i + " 0\n";
+        mac.update("crux-summary-mac-4\n").update(body);
+        (void)parse_summaries_checked(secret, "crux-summary-5\nmac " + mac.hex_digest() + '\n' + body, 1 << 20);
+    });
+
+    // Authenticated malformed, oversized, unbalanced, and misordered fx lines -> SummaryStale.
+    const std::string deep_ok(summary_effect_depth_limit, '<');
+    const std::string deep_ok_close(summary_effect_depth_limit, '>');
+    require(validate_recorded_effect({SummaryEffect::Tuple, "", "", {deep_ok + "T" + deep_ok_close}}),
+            "depth at exact limit allowed");
+    const std::string over_deep = std::string(summary_effect_depth_limit + 1, '<') + "T" +
+                                  std::string(summary_effect_depth_limit + 1, '>');
+    require(!validate_recorded_effect({SummaryEffect::Tuple, "", "", {over_deep}}),
+            "over-deep nesting rejected");
+    require(!validate_recorded_effect({SummaryEffect::Diagnostic, "x", "", {}}),
+            "non-replayable effect rejected");
+    const std::string over_str(summary_effect_str_limit + 1, 'a');
+    require(!validate_recorded_effect({SummaryEffect::GenericCall, over_str, "", {}}),
+            "oversized primary rejected");
+
+    const std::string base_u = "unit " + p + ' ' + i + " 0\n";
+    const std::map<std::string, std::string> bad_fx = {
+        {"unknown fx kind", base_u + "fx bogus 0: 0: 0\n"},
+        {"non-replayable kind diagnostic", base_u + "fx diagnostic 1:a 0: 0\n"},
+        {"missing newline", base_u + "fx tuple 0: 0: 0"},
+        {"trailing space", base_u + "fx tuple 0: 0: 0 \n"},
+        {"extra arg after zero", base_u + "fx tuple 0: 0: 0 1:a\n"},
+        {"arg count mismatch", base_u + "fx tuple 0: 0: 2 1:a\n"},
+        {"bad primary len", base_u + "fx tuple 2:a 0: 0\n"},
+        {"leading zero arg count", base_u + "fx tuple 0: 0: 01 1:a\n"},
+        {"unbalanced angle", base_u + "fx tuple 0: 0: 1 7:Vec<i32\n"},
+        {"over-deep nesting",
+         base_u + "fx tuple 0: 0: 1 " + std::to_string(over_deep.size()) + ':' + over_deep + '\n'},
+        {"oversized string",
+         base_u + "fx tuple " + std::to_string(over_str.size()) + ':' + over_str + " 0: 0\n"},
+        {"embedded nul",
+         base_u + "fx tuple 0: 0: 1 3:" + std::string("a\0b", 3) + '\n'},
+        {"too many args",
+         base_u + "fx tuple 0: 0: " + std::to_string(summary_effect_arg_limit + 1) + '\n'},
+        {"fx before fn", "unit " + p + ' ' + i + " 1\nfx tuple 0: 0: 0\nfn 0 - - 1:a\n"},
+        {"dep after fx", base_u + "fx tuple 0: 0: 0\ndep " + to_hex(test_key(33)) + '\n'},
+        {"fx without unit", "fx tuple 0: 0: 0\n"},
+    };
+    for (const auto& [name, body] : bad_fx) {
+        expect_stale("fx grammar: " + name,
+                     [&] { (void)parse_summaries_checked(secret, signed_summary_v4(secret, body), 1 << 20); });
+    }
+    std::printf("ok summary fx format: %zu bytes, %zu tamper/grammar cases\n", text.size(),
+                bad_fx.size());
+}
+
 void summary_reach_format(const Digest& secret, const fs::path& directory) {
     fs::create_directories(directory);
     auto signed_reach = [&](const std::string& body) {
@@ -1194,6 +1338,7 @@ void summary_reach_format(const Digest& secret, const fs::path& directory) {
 int manifest(const fs::path& directory) {
     const auto secret = test_key(11);
     summary_format(secret);
+    summary_fx_format(secret, directory / "summary-fx");
     summary_size_format(secret, directory / "summary-size");
     summary_reach_format(secret, directory / "summary-reach");
     manifest_format(secret);
