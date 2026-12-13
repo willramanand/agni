@@ -5888,6 +5888,8 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
         for (const auto& mod_name : fx.implicit_import_modules) {
             if (Unit* im = resolve_unit({mod_name})) {
                 u.implicit_import_uses.push_back(&im->module);
+            } else {
+                return abort_all();
             }
         }
         for (const auto& f : fx.struct_destructors) {
@@ -6320,15 +6322,16 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
         if (br.failed || !fn || !home) {
             return abort_all();
         }
-        if (const auto sit = program.structures->find(struct_name);
-            sit != program.structures->end() && sit->second) {
-            auto& st = *sit->second;
-            if (!st.interface_methods) {
-                st.interface_methods =
-                    std::make_unique<std::map<std::string, std::pair<Function*, const Module*>>>();
-            }
-            (*st.interface_methods)[std::move(method_name)] = {fn, &home->module};
+        const auto sit = program.structures->find(struct_name);
+        if (sit == program.structures->end() || !sit->second) {
+            return abort_all();
         }
+        auto& st = *sit->second;
+        if (!st.interface_methods) {
+            st.interface_methods =
+                std::make_unique<std::map<std::string, std::pair<Function*, const Module*>>>();
+        }
+        (*st.interface_methods)[std::move(method_name)] = {fn, &home->module};
     }
 
     // Non-root body checks (`const for`, generic call edges, deferred `static_assert`).

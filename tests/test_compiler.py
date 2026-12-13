@@ -27010,7 +27010,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
                   "type Later.Output = u32;\n"
                   "fn Later.poll(self: &mut Self, cx: &mut task::Context): task::Poll<u32> {\n"
                   "    self.polls = self.polls + 1;\n"
-                  "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
+                  "    if (self.polls < 3) { cx.waker().wake(); return task::Poll<u32>.pending; }\n"
                   "    return task::Poll<u32>.ready { value: self.value };\n}\n"
                   "interface Id { fn ident(self: &Self): u32; }\n"
                   "struct Noisy impl Id { id: u32; }\n"
