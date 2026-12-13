@@ -735,7 +735,7 @@ struct ReturnedInputs {
         }
     }
 };
-[[noreturn]] void ambiguous_result(Source& source, const Function& function, const Type& result,
+[[maybe_unused]] [[noreturn]] void ambiguous_result(Source& source, const Function& function, const Type& result,
                                    std::string message) {
     auto diagnostic = diagnostic_rules::error(
         source,
@@ -12500,17 +12500,25 @@ class Checker {
         if (f.borrow_source) {
             return;
         }
-        // No borrowed input (`fn mk(): &Item;`): leave the source unset so the call site reports
-        // the result's missing source instead of tying it to a parameter that holds no loan.
+        // L-OWN.7: without `from`, methods default to `self`, and non-receiver requirements
+        // default to the union of all borrowed parameters.
         if (f.receiver && !f.parameters.empty() && f.parameters[0].type.contains_borrow()) {
             f.borrow_source = 0;
             return;
         }
+        std::vector<size_t> more;
         for (size_t i = 0; i < f.parameters.size(); ++i) {
             if (f.parameters[i].type.contains_borrow()) {
-                f.borrow_source = i;
-                return;
+                if (!f.borrow_source) {
+                    f.borrow_source = i;
+                } else {
+                    more.push_back(i);
+                }
             }
+        }
+        if (!more.empty()) {
+            f.borrow_sources_more =
+                std::make_shared<const std::vector<size_t>>(std::move(more));
         }
     }
     // `qualified` = "I.name" for a static `T.I.name(..)` call (R4-1): only bound I counts,
@@ -16018,17 +16026,54 @@ class Checker {
                         {{"declaration", f.borrow_source ? f.parameters[*f.borrow_source].span : Span{},
                           "this parameter does not carry a borrow"}});
                 }
+                if (!f.borrow_from_more.empty()) {
+                    auto more = std::make_shared<std::vector<size_t>>();
+                    for (const auto& name : f.borrow_from_more) {
+                        std::optional<size_t> index;
+                        for (size_t i = 0; i < f.parameters.size(); ++i) {
+                            if (f.parameters[i].name != "$env" && f.parameters[i].name == name) {
+                                index = i;
+                                break;
+                            }
+                        }
+                        if (!index || !f.parameters[*index].type.contains_borrow()) {
+                            diagnostic_rules::fail(
+                                s, diagnostic_rules::borrow_invalid_input, f.span,
+                                "'from' must name a borrowed input", "declare-source",
+                                "Name a borrowed parameter that can supply the returned "
+                                "reference.",
+                                name,
+                                {{"declaration", index ? f.parameters[*index].span : Span{},
+                                  "this parameter does not carry a borrow"}});
+                        }
+                        if (*index == *f.borrow_source ||
+                            std::find(more->begin(), more->end(), *index) != more->end()) {
+                            diagnostic_rules::fail(
+                                s, diagnostic_rules::borrow_duplicate_input, f.span,
+                                "'from' names an input more than once", "declare-source",
+                                "List each borrowed input only once.", name,
+                                {{"declaration", f.parameters[*index].span,
+                                  "this input was already listed"}});
+                        }
+                        more->push_back(*index);
+                    }
+                    f.borrow_sources_more = std::move(more);
+                }
             } else {
+                std::vector<size_t> more;
                 for (size_t i = 0; i < f.parameters.size(); ++i) {
                     const auto& p = f.parameters[i];
                     if (p.name != "$env" && p.type.contains_borrow()) {
-                        if (f.borrow_source) {
-                            ambiguous_result(s, f, out,
-                                             "ambiguous returned borrow; write the closure result "
-                                             "type and 'from NAME'");
+                        if (!f.borrow_source) {
+                            f.borrow_source = i;
+                        } else {
+                            more.push_back(i);
                         }
-                        f.borrow_source = i;
                     }
+                }
+                if (!more.empty()) {
+                    f.borrow_sources_more =
+                        std::make_shared<const std::vector<size_t>>(std::move(more));
                 }
             }
         }
@@ -16038,8 +16083,15 @@ class Checker {
                 "a returned borrow requires a borrowed input", "declare-result",
                 "Return an owned value or borrow from an input that lives long enough.");
         }
-        if (out.contains_mutable_borrow() &&
-            (!f.borrow_source || !f.parameters[*f.borrow_source].type.contains_mutable_borrow())) {
+        bool exclusive_source =
+            f.borrow_source && f.parameters[*f.borrow_source].type.contains_mutable_borrow();
+        if (f.borrow_sources_more) {
+            for (const size_t i : *f.borrow_sources_more) {
+                exclusive_source =
+                    exclusive_source || f.parameters[i].type.contains_mutable_borrow();
+            }
+        }
+        if (out.contains_mutable_borrow() && !exclusive_source) {
             std::string place;
             Span contract_span = f.span;
             const char* contract_msg = "the closure returns a mutable borrow here";
@@ -31484,15 +31536,21 @@ class Phases {
                     } else if (f.receiver && f.parameters[0].type.contains_borrow()) {
                         f.borrow_source = 0;
                     } else {
+                        // L-OWN.7 (D2.3): omitted `from` on non-receiver functions defaults to
+                        // the union of all borrowed inputs; explicit `from` narrows.
+                        std::vector<size_t> more;
                         for (size_t i = 0; i < f.parameters.size(); ++i) {
                             if (f.parameters[i].type.contains_borrow()) {
-                                if (f.borrow_source) {
-                                    ambiguous_result(
-                                        *unit->source, f, f.result,
-                                        "ambiguous returned borrow; specify 'from NAME'");
+                                if (!f.borrow_source) {
+                                    f.borrow_source = i;
+                                } else {
+                                    more.push_back(i);
                                 }
-                                f.borrow_source = i;
                             }
+                        }
+                        if (!more.empty()) {
+                            f.borrow_sources_more =
+                                std::make_shared<const std::vector<size_t>>(std::move(more));
                         }
                         if (!f.borrow_source && static_text_result(f.result)) {
                             // D776: no borrowed input -> only static text can be returned.

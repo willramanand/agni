@@ -2527,6 +2527,14 @@ class BorrowChecker {
     // R4-5 slice 3 (D1031): per fresh arena place dereferenced by the current place walk, the
     // loans its pointer carried (marker stripped). Cleared around each value read / reborrow.
     std::vector<std::pair<Path, std::vector<Reference>>> deref_carried;
+    struct DefaultUnionOrigin {
+        std::string callee_name;
+        std::vector<std::string> borrowed_params;
+        std::string conflicting_param;
+        size_t callee_unit = SIZE_MAX;
+        Span callee_span{};
+    };
+    std::unordered_map<int, DefaultUnionOrigin> default_union_loans;
     struct ReborrowHolders {
         std::vector<Access> places;
         size_t held_limit = 0;
@@ -5172,6 +5180,80 @@ class BorrowChecker {
         if (auto note = iterator_note(loan.span)) {
             related("iterator", loan.span, std::move(*note));
         }
+        const DefaultUnionOrigin* union_info = nullptr;
+        bool non_union_holder = false;
+        const auto inspect_holder = [&](const Reference& ref) {
+            if (!ref.permits.contains(id)) {
+                return;
+            }
+            if (const auto union_it = default_union_loans.find(ref.loan);
+                union_it != default_union_loans.end()) {
+                if (!union_info) {
+                    union_info = &union_it->second;
+                }
+            } else {
+                non_union_holder = true;
+            }
+        };
+        for (const int holder_id : state.borrowers()) {
+            const auto* local = state.local(holder_id);
+            if (!local || local->status == Local::Moved) {
+                continue;
+            }
+            for (const auto& ref : local->value.references.check()) {
+                inspect_holder(ref);
+            }
+        }
+        for (const auto& action : state.deferred()) {
+            for (const auto& value : action.arguments) {
+                for (const auto& ref : value.references.check()) {
+                    inspect_holder(ref);
+                }
+            }
+        }
+        for (const auto& held : state.held()) {
+            if (!held.value) {
+                inspect_holder(held.reference);
+                continue;
+            }
+            for (const auto& ref : held.value->references.check()) {
+                inspect_holder(ref);
+            }
+        }
+        if (union_info && !non_union_holder && union_info->borrowed_params.size() >= 2) {
+            const auto& info = *union_info;
+            std::string all_inputs;
+            std::string narrow_targets;
+            for (size_t i = 0; i < info.borrowed_params.size(); ++i) {
+                if (i > 0) {
+                    all_inputs += i + 1 == info.borrowed_params.size() ? " and " : ", ";
+                }
+                all_inputs += "'" + info.borrowed_params[i] + "'";
+                if (!info.conflicting_param.empty() &&
+                    info.borrowed_params[i] != info.conflicting_param) {
+                    if (!narrow_targets.empty()) {
+                        narrow_targets += ", ";
+                    }
+                    narrow_targets += info.borrowed_params[i];
+                }
+            }
+            std::string note = "result may borrow " + all_inputs + " (default: every borrowed input); ";
+            if (!narrow_targets.empty()) {
+                note += "write `from " + narrow_targets + "` on `" + info.callee_name + "` to narrow";
+            } else {
+                note += "write a `from` clause on `" + info.callee_name + "` to narrow";
+            }
+            facts.notes.push_back(std::move(note));
+            if (info.callee_unit < program.units.size() && program.units[info.callee_unit]->source) {
+                const auto* callee_src = program.units[info.callee_unit]->source;
+                if (info.callee_span.start < info.callee_span.end &&
+                    info.callee_span.end <= callee_src->text.size()) {
+                    facts.origin.push_back(
+                        {"contract", callee_src->locate(info.callee_span),
+                         "this function defaults to borrowing every borrowed input"});
+                }
+            }
+        }
         source.fail(std::move(diagnostic));
     }
     // R5c.1 slice 3 (X2): a loan taken by `xs.iter()` / `xs.iter_mut()` (the receiver's span, or
@@ -7320,6 +7402,15 @@ class BorrowChecker {
             Value returned_input;
             LoanSet more_input_refs;
             LoanSet fresh_carried;
+            std::unordered_map<int, size_t> loan_param_index;
+            auto record_input_loans = [&](size_t param_index, const LoanSet& refs) {
+                for (const auto& ref : refs) {
+                    const auto [it, added] = loan_param_index.try_emplace(ref.loan, param_index);
+                    if (!added && it->second != param_index) {
+                        it->second = SIZE_MAX;
+                    }
+                }
+            };
             bool more_absences = false;
             bool more_can_be_empty = true;
             // `&mut` arguments into result-bearing storage, reinstated once the call runs (D149).
@@ -7709,7 +7800,9 @@ class BorrowChecker {
                 if (e.borrow_sources_more &&
                     std::find(e.borrow_sources_more->begin(), e.borrow_sources_more->end(),
                               argument_index) != e.borrow_sources_more->end()) {
-                    more_input_refs.merge(argument.references.def());
+                    const LoanSet arg_refs = argument.references.def();
+                    record_input_loans(argument_index, arg_refs);
+                    more_input_refs.merge(arg_refs);
                     more_absences = more_absences || !argument.absences.empty();
                     if (argument.references.empty()) {
                         auto input = argument;
@@ -7880,7 +7973,33 @@ class BorrowChecker {
                 if (store_borrows) {
                     returned_input_refs.merge(result_stored);
                 }
+                record_input_loans(*e.borrow_source, returned_input_refs);
                 returned_input_refs.merge(more_input_refs);
+                std::optional<DefaultUnionOrigin> default_union_info;
+                if (e.borrow_sources_more && !e.borrow_sources_more->empty() && receiver_views) {
+                    const auto [callee_unit, callee] = receiver_views->callee(e);
+                    if (callee && callee->borrow_from.empty() && callee->result.contains_borrow() &&
+                        !callee->closure && callee->borrow_sources_more &&
+                        !callee->borrow_sources_more->empty()) {
+                        DefaultUnionOrigin info;
+                        info.callee_name = callee->name;
+                        info.callee_unit = callee_unit;
+                        info.callee_span = callee->span;
+                        for (size_t i = 0; i < callee->parameters.size(); ++i) {
+                            if (i == *callee->borrow_source ||
+                                std::find(callee->borrow_sources_more->begin(),
+                                          callee->borrow_sources_more->end(),
+                                          i) != callee->borrow_sources_more->end()) {
+                                if (valid_identifier(callee->parameters[i].name)) {
+                                    info.borrowed_params.push_back(callee->parameters[i].name);
+                                }
+                            }
+                        }
+                        if (info.borrowed_params.size() >= 2) {
+                            default_union_info = std::move(info);
+                        }
+                    }
+                }
                 // Fn(T, .., T): T can consume whole opaque values (e.g. an
                 // iterator reduction). A non-Copy ref parameter has one loan
                 // position. Keep every moved loan there, including its split
@@ -7960,6 +8079,26 @@ class BorrowChecker {
                         }
                         auto output = borrow(e, place, exclusive, state, !from_field);
                         output.at = at;
+                        if (default_union_info) {
+                            std::string source_param;
+                            if (const auto src_it = loan_param_index.find(reference.loan);
+                                src_it != loan_param_index.end() &&
+                                src_it->second != SIZE_MAX) {
+                                const auto [callee_u, callee_fn] = receiver_views->callee(e);
+                                (void)callee_u;
+                                if (callee_fn && src_it->second < callee_fn->parameters.size() &&
+                                    valid_identifier(callee_fn->parameters[src_it->second].name)) {
+                                    source_param = callee_fn->parameters[src_it->second].name;
+                                }
+                            }
+                            auto [union_slot, union_inserted] =
+                                default_union_loans.try_emplace(output.loan, *default_union_info);
+                            if (union_inserted) {
+                                union_slot->second.conflicting_param = std::move(source_param);
+                            } else if (union_slot->second.conflicting_param != source_param) {
+                                union_slot->second.conflicting_param.clear();
+                            }
+                        }
                         if (!e.fresh_loan) {
                             auto [slot, added] =
                                 returned_input_of.try_emplace(output.loan, reference.loan);
