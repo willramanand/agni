@@ -2039,13 +2039,37 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
                         ++pos;
                     }
                     if (text.compare(id_start, pos - id_start, f.borrow_from) == 0) {
-                        size_t rm_start = kw_start;
-                        while (rm_start > f.span.start &&
-                               (text[rm_start - 1] == ' ' || text[rm_start - 1] == '\t')) {
-                            --rm_start;
+                        bool all_matched = true;
+                        for (const auto& extra_name : f.borrow_from_more) {
+                            skip_ws_and_trivia();
+                            if (pos >= limit || text[pos] != ',') {
+                                all_matched = false;
+                                break;
+                            }
+                            ++pos;
+                            skip_ws_and_trivia();
+                            if (pos >= limit || !is_ident_start(text[pos])) {
+                                all_matched = false;
+                                break;
+                            }
+                            const size_t extra_start = pos;
+                            while (pos < limit && is_ident_cont(text[pos])) {
+                                ++pos;
+                            }
+                            if (text.compare(extra_start, pos - extra_start, extra_name) != 0) {
+                                all_matched = false;
+                                break;
+                            }
                         }
-                        found = Span{rm_start, pos};
-                        continue;
+                        if (all_matched) {
+                            size_t rm_start = kw_start;
+                            while (rm_start > f.span.start &&
+                                   (text[rm_start - 1] == ' ' || text[rm_start - 1] == '\t')) {
+                                --rm_start;
+                            }
+                            found = Span{rm_start, pos};
+                            continue;
+                        }
                     }
                 }
                 pos = saved;
@@ -2060,26 +2084,61 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
             f.default_body_template || f.default_template != nullptr ||
             f.dyn_interface != nullptr || !f.destructor_target.empty() ||
             f.borrow_from.empty() || !f.borrow_from_fields.empty() ||
-            !f.borrow_from_more.empty() || !f.result.contains_borrow()) {
+            !f.result.contains_borrow()) {
             return;
         }
+        if (std::ranges::any_of(f.borrow_from_more, [](const std::string& name) {
+                return name.find('.') != std::string::npos;
+            })) {
+            return;
+        }
+        std::vector<std::string> explicit_names;
+        explicit_names.reserve(1 + f.borrow_from_more.size());
+        explicit_names.push_back(f.borrow_from);
+        explicit_names.insert(explicit_names.end(), f.borrow_from_more.begin(),
+                              f.borrow_from_more.end());
+
+        const bool has_borrowed_self =
+            f.receiver && !f.parameters.empty() && f.parameters[0].name == "self" &&
+            f.parameters[0].type.contains_borrow();
         bool redundant = false;
-        if (f.receiver) {
-            redundant = !f.parameters.empty() && f.parameters[0].name == "self" &&
-                        f.parameters[0].type.contains_borrow() && f.borrow_from == "self" &&
+        if (has_borrowed_self) {
+            redundant = explicit_names.size() == 1 && explicit_names[0] == "self" &&
                         (!f.borrow_source || *f.borrow_source == 0);
         } else {
-            size_t borrowed_count = 0;
-            size_t only_borrowed = 0;
+            std::vector<size_t> borrowed_indices;
             for (size_t idx = 0; idx < f.parameters.size(); ++idx) {
                 if (f.parameters[idx].type.contains_borrow()) {
-                    ++borrowed_count;
-                    only_borrowed = idx;
+                    borrowed_indices.push_back(idx);
                 }
             }
-            redundant = (borrowed_count == 1) &&
-                        f.parameters[only_borrowed].name == f.borrow_from &&
-                        (!f.borrow_source || *f.borrow_source == only_borrowed);
+            if (explicit_names.size() == 1) {
+                redundant = (borrowed_indices.size() == 1) &&
+                            f.parameters[borrowed_indices[0]].name == f.borrow_from &&
+                            (!f.borrow_source || *f.borrow_source == borrowed_indices[0]);
+            } else if (!borrowed_indices.empty() &&
+                       explicit_names.size() == borrowed_indices.size()) {
+                // L-OWN.7 union default: multi-input `from a, b, ...` is redundant when the
+                // explicit parameter set equals all borrowed inputs of `f`.
+                std::set<size_t> expected_set(borrowed_indices.begin(), borrowed_indices.end());
+                std::set<size_t> explicit_set;
+                bool all_matched = true;
+                for (const auto& name : explicit_names) {
+                    bool matched = false;
+                    for (const size_t bi : borrowed_indices) {
+                        if (f.parameters[bi].name == name) {
+                            explicit_set.insert(bi);
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (!matched) {
+                        all_matched = false;
+                        break;
+                    }
+                }
+                redundant = all_matched && explicit_set == expected_set;
+            }
         }
         if (!redundant) {
             return;
@@ -2094,9 +2153,15 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         }
         seen_spans.push_back(key);
 
+        std::string clause = f.borrow_from;
+        for (const auto& extra : f.borrow_from_more) {
+            clause += ", ";
+            clause += extra;
+        }
+
         Diagnostic d;
         d.code = diagnostic_rules::borrow_redundant_from.code;
-        d.message = "redundant `from " + f.borrow_from + "` matches the default borrowed source";
+        d.message = "redundant `from " + clause + "` matches the default borrowed source";
         d.span = *rm;
         d.location = source.locate(d.span);
         d.fix = std::string{};
@@ -2104,10 +2169,12 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
         facts.kind = diagnostic_rules::borrow_redundant_from.kind;
         facts.rule = diagnostic_rules::borrow_redundant_from.name;
         facts.operation = "declare-source";
-        facts.place = f.borrow_from;
-        facts.notes.push_back("Remove `from " + f.borrow_from +
-                              "`; this borrowed result already defaults to `" + f.borrow_from +
-                              "`.");
+        facts.place = clause;
+        facts.notes.push_back("Remove `from " + clause + "`; this borrowed result already defaults to " +
+                              (f.borrow_from_more.empty()
+                                   ? ("`" + clause + "`")
+                                   : std::string("the union of all borrowed inputs")) +
+                              ".");
         out.push_back(std::move(d));
     };
 

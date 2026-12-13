@@ -47,7 +47,7 @@ pub interface Text {
 }
 
 /// Itself.
-pub fn StringView.view(self: &Self): StringView from self {
+pub fn StringView.view(self: &Self): StringView {
     return *self;
 }
 
@@ -173,7 +173,7 @@ pub fn StringView.is_char_boundary(self: Self, index: usize): bool {
 }
 
 /// Returns the subview `start..end`, or `null` when out of bounds or not on scalar boundaries.
-pub fn StringView.get(self: Self, start: usize, end: usize): StringView? from self {
+pub fn StringView.get(self: Self, start: usize, end: usize): StringView? {
     let bytes = self.bytes();
     let len = bytes.len();
     if (start > end || end > len || !self.is_char_boundary(start) || !self.is_char_boundary(end)) {
@@ -187,7 +187,7 @@ pub fn StringView.get(self: Self, start: usize, end: usize): StringView? from se
 
 /// Returns the subview `start..end`; panics unless `start <= end <= byte_len()` and both
 /// endpoints lie on UTF-8 scalar boundaries.
-pub fn StringView.slice(self: Self, start: usize, end: usize): StringView from self {
+pub fn StringView.slice(self: Self, start: usize, end: usize): StringView {
     let bytes = self.bytes();
     let len = bytes.len();
     assert(
@@ -202,7 +202,7 @@ pub fn StringView.slice(self: Self, start: usize, end: usize): StringView from s
 
 /// Splits `self` at byte offset `mid` into `(0..mid, mid..byte_len())`; panics unless
 /// `mid <= byte_len()` and `mid` lies on a UTF-8 scalar boundary.
-pub fn StringView.split_at(self: Self, mid: usize): (StringView, StringView) from self {
+pub fn StringView.split_at(self: Self, mid: usize): (StringView, StringView) {
     let len = self.bytes().len();
     assert(
         mid <= len && self.is_char_boundary(mid),
@@ -212,14 +212,14 @@ pub fn StringView.split_at(self: Self, mid: usize): (StringView, StringView) fro
 }
 
 /// Returns a subview with leading Unicode whitespace (`White_Space`) removed.
-pub fn StringView.trim_start(self: Self): StringView from self {
+pub fn StringView.trim_start(self: Self): StringView {
     let bytes = self.bytes();
     let len = bytes.len();
     var at: usize = 0;
     while (at < len) {
         let b = bytes[at];
         if (b < 0x80) {
-            if (!is_unicode_whitespace(b as u32)) {
+            if (!is_unicode_whitespace(b)) {
                 break;
             }
             at += 1;
@@ -238,13 +238,13 @@ pub fn StringView.trim_start(self: Self): StringView from self {
 }
 
 /// Returns a subview with trailing Unicode whitespace (`White_Space`) removed.
-pub fn StringView.trim_end(self: Self): StringView from self {
+pub fn StringView.trim_end(self: Self): StringView {
     let bytes = self.bytes();
     var end = bytes.len();
     while (end > 0) {
         let last = bytes[end - 1];
         if (last < 0x80) {
-            if (!is_unicode_whitespace(last as u32)) {
+            if (!is_unicode_whitespace(last)) {
                 break;
             }
             end -= 1;
@@ -267,12 +267,12 @@ pub fn StringView.trim_end(self: Self): StringView from self {
 }
 
 /// Returns a subview with leading and trailing Unicode whitespace removed.
-pub fn StringView.trim(self: Self): StringView from self {
+pub fn StringView.trim(self: Self): StringView {
     return self.trim_start().trim_end();
 }
 
 /// Returns a subview with leading ASCII whitespace (`ascii::is_whitespace`) removed.
-pub fn StringView.trim_ascii_start(self: Self): StringView from self {
+pub fn StringView.trim_ascii_start(self: Self): StringView {
     let bytes = self.bytes();
     let len = bytes.len();
     var at: usize = 0;
@@ -286,7 +286,7 @@ pub fn StringView.trim_ascii_start(self: Self): StringView from self {
 }
 
 /// Returns a subview with trailing ASCII whitespace (`ascii::is_whitespace`) removed.
-pub fn StringView.trim_ascii_end(self: Self): StringView from self {
+pub fn StringView.trim_ascii_end(self: Self): StringView {
     let bytes = self.bytes();
     var end = bytes.len();
     while (end > 0 && ascii::is_whitespace(bytes[end - 1])) {
@@ -299,12 +299,12 @@ pub fn StringView.trim_ascii_end(self: Self): StringView from self {
 }
 
 /// Returns a subview with leading and trailing ASCII whitespace removed.
-pub fn StringView.trim_ascii(self: Self): StringView from self {
+pub fn StringView.trim_ascii(self: Self): StringView {
     return self.trim_ascii_start().trim_ascii_end();
 }
 
 /// Returns the subview after `prefix` when `self.starts_with(prefix)`, else `null`.
-pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView? from self {
+pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView? {
     if (!self.starts_with(prefix)) {
         return null;
     }
@@ -316,7 +316,7 @@ pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView? from
 }
 
 /// Returns the subview before `suffix` when `self.ends_with(suffix)`, else `null`.
-pub fn StringView.strip_suffix(self: Self, suffix: StringView): StringView? from self {
+pub fn StringView.strip_suffix(self: Self, suffix: StringView): StringView? {
     if (!self.ends_with(suffix)) {
         return null;
     }
@@ -355,7 +355,7 @@ pub fn StringView.rfind(self: Self, needle: StringView): usize? {
     return null;
 }
 
-fn StringView.split_at_match(self: Self, at: usize, sep_len: usize): (StringView, StringView) from self {
+fn StringView.split_at_match(self: Self, at: usize, sep_len: usize): (StringView, StringView) {
     let bytes = self.bytes();
     let after = at + sep_len;
     /// SAFETY(pun): Pattern `find` guarantees `at` and `at + sep_len` are UTF-8 scalar boundaries.
@@ -369,7 +369,7 @@ fn StringView.split_at_match(self: Self, at: usize, sep_len: usize): (StringView
 
 /// Splits `self` on the first occurrence of `sep`, returning `(before, after)`, or `null` if
 /// `sep` is not found (Rust `str::split_once`).
-pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringView)? from self {
+pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringView)? {
     if let at = self.find(sep) {
         return self.split_at_match(at, sep.byte_len());
     }
@@ -378,7 +378,7 @@ pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringVi
 
 /// Splits `self` on the last occurrence of `sep`, returning `(before, after)`, or `null` if
 /// `sep` is not found (Rust `str::rsplit_once`).
-pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringView)? from self {
+pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringView)? {
     if let at = self.rfind(sep) {
         return self.split_at_match(at, sep.byte_len());
     }

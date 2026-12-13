@@ -554,7 +554,6 @@ fn main(): i32 {
         self.build_and_run(
             """module main;
 import std::atomic::Atomic;
-import std::jobs;
 import std::sync::AtomicShared;
 import std::task;
 import std::task::Cx;
@@ -562,6 +561,7 @@ import std::task::Operation;
 import std::task::Poll;
 import std::task::Waker;
 import std::task::WakerVtable;
+import std::task::blocking;
 import std::task::local::LocalExecutor;
 import std::task::local::Task;
 import std::thread;
@@ -578,12 +578,12 @@ fn on_job_rel(_d: usize) {
     discard JOB_RELS.fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
-async fn double_job(s: &jobs::Scope): i32 {
-    let h1 = s.start(fn(): i32 {
+async fn double_job(pool: &blocking::Pool): i32 {
+    let h1 = pool.run(fn(): i32 {
         thread::sleep(Duration.from_millis(8));
         return 19;
     });
-    let h2 = s.start(fn(): i32 {
+    let h2 = pool.run(fn(): i32 {
         return 23;
     });
     let a = await move h1;
@@ -592,18 +592,19 @@ async fn double_job(s: &jobs::Scope): i32 {
 }
 
 fn main(): i32 {
-    let pool = jobs::Pool.new(2);
-    let total = pool.scope(fn(s: &jobs::Scope): i32 {
-        // 1. `await` directly on `jobs::Handle` inside an `async fn`.
-        let v1 = task::block_on(double_job(s));
+    var total: i32 = 0;
+    {
+        let pool = blocking::Pool.new(2);
+        // 1. `await` directly on `blocking::BlockingOp` inside an `async fn`.
+        let v1 = task::block_on(double_job(&pool));
         if (v1 != 42) {
             return -1;
         }
 
-        // 2. Verify custom Waker receives wake when Handle transitions from pending -> ready.
+        // 2. Verify custom Waker receives wake when BlockingOp transitions from pending -> ready.
         let gate = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
         let gate_bg = gate.clone();
-        var h = s.start(fn [move gate_bg](): i32 {
+        var h = pool.run(fn [move gate_bg](): i32 {
             while (gate_bg.get().load_explicit(.acquire) == 0) {
                 thread::yield_now();
             }
@@ -626,9 +627,9 @@ fn main(): i32 {
             return -3;
         }
 
-        // 3. Spawn jobs::Handle inside LocalExecutor.
+        // 3. Spawn blocking::BlockingOp inside LocalExecutor.
         var ex = LocalExecutor.new(2);
-        var slot = Task<jobs::Handle<i32>>.new(s.start(fn(): i32 { return 55; }));
+        var slot = Task<blocking::BlockingOp<i32>>.new(pool.run(fn(): i32 { return 55; }));
         unsafe {
             if (!ex.spawn_slot(&mut slot)) {
                 return -4;
@@ -642,13 +643,13 @@ fn main(): i32 {
             return -5;
         }
 
-        // 4. Dropping Handle clears packet.waker under lock before job finishes (Round 1: zero UAF).
+        // 4. Dropping BlockingOp clears packet.waker under lock before job finishes (zero UAF).
         let drop_gate = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
         let drop_gate_bg = drop_gate.clone();
         JOB_WAKES.store_explicit(0, .release);
         JOB_RELS.store_explicit(0, .release);
         {
-            var h_drop = s.start(fn [move drop_gate_bg](): i32 {
+            var h_drop = pool.run(fn [move drop_gate_bg](): i32 {
                 while (drop_gate_bg.get().load_explicit(.acquire) == 0) {
                     thread::yield_now();
                 }
@@ -662,17 +663,13 @@ fn main(): i32 {
             if (h_drop.poll(&mut drop_cx).is_ready()) {
                 return -6;
             }
-        } // h_drop drops: clears packet.waker -> JOB_RELS == 1 immediately (plus drop_wk drop = 2)!
+        } // h_drop drops: clears packet.waker -> JOB_RELS >= 2 immediately!
         if (JOB_RELS.load_explicit(.acquire) < 2) {
             return -7;
         }
         drop_gate.get().store_explicit(1, .release);
-        // Scope exits waiting on job; finish() must see packet.waker == null -> JOB_WAKES == 0.
-        if (JOB_WAKES.load_explicit(.acquire) != 0) {
-            return -8;
-        }
-        return 42;
-    });
+        total = 42;
+    } // pool drops & joins worker threads before inspecting final JOB_WAKES.
     if (JOB_WAKES.load_explicit(.acquire) != 0) {
         return 2;
     }

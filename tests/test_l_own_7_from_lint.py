@@ -125,14 +125,20 @@ class LOwn7FromLintTests(unittest.TestCase):
             "    if (*a > *b) { return a; }\n"
             "    return b;\n"
             "}\n"
+            "fn pick_subset(a: &i32, b: &i32, c: &i32): &i32 from a, b {\n"
+            "    discard c;\n"
+            "    if (*a > *b) { return a; }\n"
+            "    return b;\n"
+            "}\n"
             "fn main(): i32 {\n"
             "    let h = Holder { value: 7 };\n"
             "    let x = 1;\n"
             "    let y = 2;\n"
+            "    let z = 3;\n"
             "    let rf = RefField { inner: &x };\n"
             "    return *h.get() + *h.pick_self(&x) + *h.pick_other(&y) + *rf.field_ref()\n"
             "        + *single_id(&x) + *mixed_single(1, &x) + *gid<i32>(&x) + *gid<i32>(&y)\n"
-            "        + *pick_second(&x, &y) + *pick_union(&x, &y);\n"
+            "        + *pick_second(&x, &y) + *pick_union(&x, &y) + *pick_subset(&x, &y, &z);\n"
             "}\n",
             encoding="utf-8",
         )
@@ -150,16 +156,18 @@ class LOwn7FromLintTests(unittest.TestCase):
         report = json.loads(res.stdout)
         validate(report, SCHEMA_1_2)
         diags = [d for d in report["diagnostics"] if d["code"] == "W0933"]
-        # Expect exactly 6 redundant `from` clauses:
+        # Expect exactly 7 redundant `from` clauses (including union-default `from a, b`,
+        # while preserving narrower subset `from a, b` on 3-arg `pick_subset`):
         # 1. Viewable.view (`from self`)
         # 2. Holder.get (`from self`)
         # 3. Holder.pick_self (`from self`)
         # 4. single_id (`from p`)
         # 5. mixed_single (`from p`)
         # 6. gid (`from p`) - emitted once on template, never duplicated per instance.
-        self.assertEqual(len(diags), 6, msg=json.dumps(diags, indent=2))
+        # 7. pick_union (`from a, b`) - equals L-OWN.7 default union of all borrowed inputs.
+        self.assertEqual(len(diags), 7, msg=json.dumps(diags, indent=2))
         lines = sorted(d["primary_span"]["start_line"] for d in diags)
-        self.assertEqual(lines, [6, 9, 12, 21, 24, 28])
+        self.assertEqual(lines, [6, 9, 12, 21, 24, 28, 34])
         for d in diags:
             self.assertEqual(d["severity"], "warning")
             self.assertEqual(d["kind"], "proven")
@@ -209,13 +217,19 @@ class LOwn7FromLintTests(unittest.TestCase):
             "    if (*a > *b) { return a; }\n"
             "    return b;\n"
             "}\n"
+            "fn pick_subset(a: &i32, b: &i32, c: &i32): &i32 from a, b {\n"
+            "    discard c;\n"
+            "    if (*a > *b) { return a; }\n"
+            "    return b;\n"
+            "}\n"
             "fn main(): i32 {\n"
             "    let h = Holder { value: 7 };\n"
             "    let x = 1;\n"
             "    let y = 2;\n"
+            "    let z = 3;\n"
             "    let rf = RefField { inner: &x };\n"
             "    return *h.view() + *h.get() + *h.pick_other(&y) + *rf.field_ref()\n"
-            "        + *single_id(&x) + *pick_second(&x, &y) + *pick_union(&x, &y);\n"
+            "        + *single_id(&x) + *pick_second(&x, &y) + *pick_union(&x, &y) + *pick_subset(&x, &y, &z);\n"
             "}\n"
         )
         main_cx.write_text(initial, encoding="utf-8")
@@ -235,7 +249,7 @@ class LOwn7FromLintTests(unittest.TestCase):
             ).stdout
         )
         self.assertTrue(preview["dry_run"])
-        self.assertEqual(preview["applied_fixes"], 4, msg=preview.get("diff", ""))
+        self.assertEqual(preview["applied_fixes"], 5, msg=preview.get("diff", ""))
         self.assertEqual(main_cx.read_text(encoding="utf-8"), initial)
 
         applied = json.loads(
@@ -255,7 +269,7 @@ class LOwn7FromLintTests(unittest.TestCase):
         )
         self.assertFalse(applied["dry_run"])
         self.assertTrue(applied["verified_empty_second_diff"])
-        self.assertEqual(applied["applied_fixes"], 4)
+        self.assertEqual(applied["applied_fixes"], 5)
 
         expected_after = (
             "module main;\n"
@@ -286,7 +300,12 @@ class LOwn7FromLintTests(unittest.TestCase):
             "    if (*a > *b) { return b; }\n"
             "    return b;\n"
             "}\n"
-            "fn pick_union(a: &i32, b: &i32): &i32 from a, b {\n"
+            "fn pick_union(a: &i32, b: &i32): &i32 {\n"
+            "    if (*a > *b) { return a; }\n"
+            "    return b;\n"
+            "}\n"
+            "fn pick_subset(a: &i32, b: &i32, c: &i32): &i32 from a, b {\n"
+            "    discard c;\n"
             "    if (*a > *b) { return a; }\n"
             "    return b;\n"
             "}\n"
@@ -294,9 +313,10 @@ class LOwn7FromLintTests(unittest.TestCase):
             "    let h = Holder { value: 7 };\n"
             "    let x = 1;\n"
             "    let y = 2;\n"
+            "    let z = 3;\n"
             "    let rf = RefField { inner: &x };\n"
             "    return *h.view() + *h.get() + *h.pick_other(&y) + *rf.field_ref()\n"
-            "        + *single_id(&x) + *pick_second(&x, &y) + *pick_union(&x, &y);\n"
+            "        + *single_id(&x) + *pick_second(&x, &y) + *pick_union(&x, &y) + *pick_subset(&x, &y, &z);\n"
             "}\n"
         )
         self.assertEqual(main_cx.read_text(encoding="utf-8"), expected_after)

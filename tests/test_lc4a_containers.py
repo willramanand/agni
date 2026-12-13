@@ -499,19 +499,18 @@ fn main() {}
 """,
             "E0111",
         )
-        # 5. Check Pool.connect_mysql + compress::enable_zlib + MySqlConfig.clone (typecheck/borrow check)
+        # 5. Check FakeServer + Dialect + Pool (post-L5.7 std::sql decoupling)
         self.check_ok(
             """module main;
-import std::sql::mysql::compress;
-import std::sql::mysql::conn::MySqlConfig;
+import std::sql::dialect::Dialect;
 import std::sql::pool::Pool;
 import std::sql::pool::PoolConfig;
+import std::sql::testing::FakeServer;
 
 fn main() {
-    var cfg = MySqlConfig.default();
-    compress::enable_zlib(&mut cfg);
-    let cloned = cfg.clone();
-    discard Pool.connect_mysql(&cloned, PoolConfig.default());
+    let srv = FakeServer.new(Dialect.mysql);
+    let cloned = srv.clone();
+    discard cloned.pool(PoolConfig.default());
 }
 """
         )
