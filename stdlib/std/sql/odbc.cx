@@ -5,12 +5,12 @@
 module std::sql::odbc;
 
 import std::collection::array_list::ArrayList;
+import std::context::Context;
 import std::dylib::Library;
 import std::memory::core as memory;
 import std::meta;
 import std::sql::control;
 import std::sql::control::QueryControl;
-import std::sql::control::SqlCancel;
 import std::sql::error;
 import std::sql::error::SqlError;
 
@@ -545,7 +545,7 @@ pub struct OdbcConn impl unsafe Transfer {
     restore_isolation: usize;
     /// SQL Server: `SQL_ATTR_ACCESS_MODE` was set read-only for the transaction.
     restore_access: bool;
-    /// Timeout / cancel state, made on first `cancel_handle` (`api.ctl` points at it).
+    /// Timeout / cancel state, created on first `set_context` (`api.ctl` points at it).
     ctl: AtomicShared<QueryControl>?;
 }
 
@@ -567,8 +567,8 @@ fn OdbcConn.clear_stmt_cache(self: &mut Self) {
 }
 
 drop fn OdbcConn(self: &mut OdbcConn) {
-    // A statement is registered only inside a driver call; clear anyway so a surviving
-    // `SqlCancel` can never reach a handle freed below.
+    // A statement is registered only inside a driver call; clear anyway so an outstanding
+    // context cancel can never reach a handle freed below.
     if let c = &self.ctl {
         c.get().end_odbc_call();
     }
@@ -710,26 +710,7 @@ pub fn OdbcConn.dialect(self: &Self): Dialect {
 }
 
 fn contains_ascii_ci(hay: StringView, needle_lower: StringView): bool {
-    let h = hay.bytes();
-    let n = needle_lower.bytes();
-    if (n.len() == 0) {
-        return true;
-    }
-    if (n.len() > h.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i + n.len() <= h.len()) {
-        var j: usize = 0;
-        while (j < n.len() && h[i + j].to_ascii_lowercase() == n[j]) {
-            j += 1;
-        }
-        if (j == n.len()) {
-            return true;
-        }
-        i += 1;
-    }
-    return false;
+    return hay.contains_ignore_ascii_case(needle_lower);
 }
 
 /// Maps an ODBC `SQL_DBMS_NAME` (e.g. `"Microsoft SQL Server"`, `"PostgreSQL"`, `"MySQL"`,
@@ -818,7 +799,7 @@ fn apply_query_timeout(conn: &OdbcConn, handle: void*?) fails SqlError {
     return ok();
 }
 
-/// `f(handle)` (`SQLExecute` / `SQLFetch`), registered for `SqlCancel` while it runs.
+/// `f(handle)` (`SQLExecute` / `SQLFetch`), registered for context cancellation while it runs.
 fn odbc_call(api: &OdbcApi, handle: void*?, f: SqlExecuteFn): c_short {
     unsafe {
         if (api.ctl == 0) {
@@ -833,7 +814,7 @@ fn odbc_call(api: &OdbcApi, handle: void*?, f: SqlExecuteFn): c_short {
     }
 }
 
-/// `SQLExecDirectW`, registered for `SqlCancel` while it runs.
+/// `SQLExecDirectW`, registered for context cancellation while it runs.
 fn exec_direct_call(api: &OdbcApi, handle: void*?, wsql: (const u16*)?): c_short {
     unsafe {
         if (api.ctl == 0) {
@@ -869,18 +850,26 @@ pub fn OdbcConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails Sql
     return ok();
 }
 
-/// A handle that cancels this connection's running statement (`SQLCancel`) from another thread.
-pub fn OdbcConn.cancel_handle(self: &mut Self): SqlCancel {
-    if let c = &self.ctl {
-        return SqlCancel.of(c);
+/// Binds `ctx` for cross-thread cancellation (`SQLCancel`) on active and subsequent calls.
+pub fn OdbcConn.set_context(self: &mut Self, ctx: &Context) {
+    let c = if let cur = &self.ctl {
+        cur.clone()
+    } else {
+        let created = QueryControl.new();
+        unsafe {
+            self.api.ctl = memory::transmute<usize>(created.get());
+        }
+        self.ctl = created.clone();
+        move created
+    };
+    QueryControl.set_context(&c, ctx);
+}
+
+/// Detaches any previously bound cancellation `Context` from this connection.
+pub fn OdbcConn.clear_context(self: &mut Self) {
+    if let cur = &self.ctl {
+        QueryControl.clear_context(cur);
     }
-    let c = QueryControl.new();
-    unsafe {
-        self.api.ctl = memory::transmute<usize>(c.get());
-    }
-    let h = SqlCancel.of(&c);
-    self.ctl = move c;
-    return move h;
 }
 
 fn prepare_stmt_handle(conn: &OdbcConn, sql: StringView): void*? fails SqlError {
@@ -1559,7 +1548,7 @@ fn describe_result_cols(
         }
         var mrc: c_short = SQL_SUCCESS;
         unsafe {
-            // Registered for SqlCancel: SQLMoreResults runs the batch's later statements.
+            // Registered for context cancellation: SQLMoreResults runs the batch's later statements.
             mrc = odbc_call(api, handle, api.more_results);
         }
         if (mrc == SQL_NO_DATA) {
@@ -2128,10 +2117,10 @@ fn OdbcConn.note_error(self: &mut Self, e: SqlError): SqlError {
     return move out;
 }
 
-/// Detaches the timeout and every `SqlCancel` handed out so far (pool return): old handles then
-/// reach nothing, and the next borrower starts without a limit.
+/// Detaches the timeout and any bound cancellation `Context` (pool return).
 pub(pkg) fn OdbcConn.reset_controls(self: &mut Self) {
     discard self.set_query_timeout(null);
+    self.clear_context();
     if (self.ctl != null) {
         self.api.ctl = 0;
         self.ctl = null;

@@ -14,7 +14,7 @@
 ///   `sp_unprepare`, `sp_describe_undeclared_parameters` for `NULL` parameter typing, and
 ///   `581`/DDL cache invalidation.
 /// - `TMRequest` (`0x0E`) transactions (`SNAPSHOT` `0x05`, tx descriptor tracking), cross-thread
-///   `SqlCancel` & query timeout via `ATTENTION` (`0x06`) draining to `DONE_ATTN` (`0x0020`), and
+///   `Context` cancellation & query timeout via `ATTENTION` (`0x06`) draining to `DONE_ATTN` (`0x0020`), and
 ///   streaming `BulkLoadBCP` (`0x07`).
 ///
 /// Layer: os.
@@ -40,7 +40,6 @@ import std::net::wait::Interrupter;
 import std::net::wait::Waiter;
 import std::sql::control;
 import std::sql::control::QueryControl;
-import std::sql::control::SqlCancel;
 import std::sql::dialect::Dialect;
 import std::sql::error::native_cause;
 import std::sql::error::SqlCause;
@@ -3351,13 +3350,19 @@ pub fn TdsConn.WireDriver.set_query_timeout(self: &mut Self, timeout: Duration?)
     return ok();
 }
 
-/// Returns a handle for cancelling the active operation from another thread.
-pub fn TdsConn.WireDriver.cancel_handle(self: &mut Self): SqlCancel {
-    return SqlCancel.of(&self.ctl);
+/// Binds `ctx` for cross-thread cancellation on active and subsequent calls.
+pub fn TdsConn.WireDriver.set_context(self: &mut Self, ctx: &Context) {
+    QueryControl.set_context(&self.ctl, ctx);
 }
 
-/// Clears the query timeout and detaches previously issued cancellation handles.
+/// Detaches any previously bound cancellation `Context`.
+pub fn TdsConn.WireDriver.clear_context(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
+}
+
+/// Clears the query timeout and detaches any bound cancellation `Context`.
 pub fn TdsConn.WireDriver.reset_controls(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
     self.ctl = QueryControl.new();
 }
 

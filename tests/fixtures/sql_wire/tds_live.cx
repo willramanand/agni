@@ -6,6 +6,7 @@
 module t::sql_wire_tds_live;
 
 import std::collection::ArrayList;
+import std::context::CancelSource;
 import std::env;
 import std::fmt;
 import std::fs;
@@ -321,7 +322,9 @@ fn run_checks(t: &mut T) fails SqlError {
         "conn healthy after early cursor close"
     );
 
-    let ch = conn.cancel_handle();
+    let cancel_src = CancelSource.new();
+    conn.set_context(&cancel_src.context());
+    let ch = cancel_src.canceller();
     let cancel_th = thread::start(
         fn [move ch](): i32 {
             thread::sleep(Duration.from_millis(120));

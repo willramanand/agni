@@ -9,6 +9,7 @@ import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::diag::value::OwnedTag;
 import std::diag::value::Tag;
+import std::encoding::hex;
 import std::fmt;
 import std::hash;
 import std::io::error as io_error;
@@ -24,37 +25,15 @@ import std::sync::arc::AtomicShared;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 
-const HEX_LOWER: StringView = "0123456789abcdef";
-
 /// W3C Trace Context `sampled` flag bit (`0x01`).
 pub const TRACE_FLAG_SAMPLED: u8 = 1;
 
-fn hex_nibble_any(b: u8): u8? {
-    if (b.is_ascii_digit()) {
-        return b - b'0';
-    }
-    if (b >= b'a' && b <= b'f') {
-        return b - b'a' + 10;
-    }
-    if (b >= b'A' && b <= b'F') {
-        return b - b'A' + 10;
-    }
-    return null;
-}
-
-fn hex_nibble_lower(b: u8): u8? {
-    if (b.is_ascii_digit()) {
-        return b - b'0';
-    }
-    if (b >= b'a' && b <= b'f') {
-        return b - b'a' + 10;
-    }
-    return null;
-}
-
 fn parse_hex_byte(hi: u8, lo: u8, lower_only: bool): u8? {
-    let h = if (lower_only) { hex_nibble_lower(hi) } else { hex_nibble_any(hi) };
-    let l = if (lower_only) { hex_nibble_lower(lo) } else { hex_nibble_any(lo) };
+    if (lower_only && ((hi >= b'A' && hi <= b'F') || (lo >= b'A' && lo <= b'F'))) {
+        return null;
+    }
+    let h = hi.hex_value();
+    let l = lo.hex_value();
     if let hv = h {
         if let lv = l {
             return (hv << 4) | lv;
@@ -75,46 +54,42 @@ fn all_zero(bytes: Slice<u8>): bool {
 }
 
 fn write_hex_bytes<ref W: io_stream::Write>(bytes: Slice<u8>, w: &mut W) fails io_error::Error {
-    let hex = HEX_LOWER.bytes();
     var buf: u8[32] = [0; 32];
-    var pos: usize = 0;
+    let n = bytes.len() * 2;
+    if (n <= 32) {
+        match hex::encode_to(bytes, (&mut buf)[0..n]) {
+            ok(written) => {
+                return io_stream::write_all(w, buf[0..written]);
+            },
+            err(_) => {
+                return ok();
+            },
+        }
+    }
     var i: usize = 0;
     while (i < bytes.len()) {
-        let b = bytes[i];
-        buf[pos] = hex[((b >> 4) & 0x0F) as usize];
-        buf[pos + 1] = hex[(b & 0x0F) as usize];
-        pos += 2;
-        if (pos == 32) {
-            try io_stream::write_all(w, buf[0..pos]);
-            pos = 0;
-        }
-        i += 1;
-    }
-    if (pos > 0) {
-        try io_stream::write_all(w, buf[0..pos]);
+        let rem = bytes.len() - i;
+        let take: usize = if (rem > 16) { 16 } else { rem };
+        discard hex::encode_to(bytes[i..i + take], (&mut buf)[0..take * 2]);
+        try io_stream::write_all(w, buf[0..take * 2]);
+        i += take;
     }
     return ok();
 }
 
 fn write_hex_to_buf(dst: SliceMut<u8>, bytes: Slice<u8>): usize {
-    let hex = HEX_LOWER.bytes();
-    var i: usize = 0;
-    while (i < bytes.len()) {
-        let b = bytes[i];
-        dst[i * 2] = hex[((b >> 4) & 0x0F) as usize];
-        dst[i * 2 + 1] = hex[(b & 0x0F) as usize];
-        i += 1;
+    match hex::encode_to(bytes, move dst) {
+        ok(n) => {
+            return n;
+        },
+        err(_) => {
+            return 0;
+        },
     }
-    return bytes.len() * 2;
 }
 
 fn hex_string(bytes: Slice<u8>): String {
-    var buf: u8[32] = [0; 32];
-    let n = write_hex_to_buf(&mut buf[..], bytes);
-    // SAFETY: `HEX_LOWER` produces strictly ASCII hexadecimal bytes (`0-9`, `a-f`).
-    unsafe {
-        return String.from(StringView.from_utf8_unchecked(buf[0..n]));
-    }
+    return hex::encode(bytes);
 }
 
 /// 16-byte W3C Trace Context trace identifier.

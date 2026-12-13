@@ -10,6 +10,7 @@ pub import std::encoding::base64::decode_nopad;
 pub import std::encoding::base64::decode_url;
 pub import std::encoding::base64::decode_url_nopad;
 pub import std::encoding::base64::encode;
+pub import std::encoding::base64::encode_to;
 pub import std::encoding::base64::encode_nopad;
 pub import std::encoding::base64::encode_url;
 pub import std::encoding::base64::encode_url_nopad;

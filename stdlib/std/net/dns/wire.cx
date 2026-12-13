@@ -21,6 +21,7 @@ import std::net::dns::error::clone_bytes;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::utf8;
 
 /// Mail exchange (`MX`) record data (RFC 1035 §3.3.9).
@@ -200,10 +201,6 @@ fn read_u32_be(pkt: Slice<u8>, at: usize): u32 {
 
 fn is_valid_input_byte(b: u8): bool {
     return b > 32 && b != 127;
-}
-
-fn is_ascii_alnum(b: u8): bool {
-    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
 }
 
 /// Validates a domain name and strips any optional trailing `.` (preserving root `"."`).
@@ -522,7 +519,7 @@ fn decode_rdata(
             var i: usize = 0;
             while (i < tag_len) {
                 let tb = pkt[rdata_start + 2 + i];
-                if (!is_ascii_alnum(tb)) {
+                if (!tb.is_ascii_alphanumeric()) {
                     return err(DnsError.with_detail(.malformed_packet, "invalid character in CAA tag"));
                 }
                 tag_bytes.push(tb);
@@ -697,13 +694,6 @@ fn push_dec_u8_bytes(out: &mut ArrayList<u8>, v: u8) {
     }
 }
 
-fn hex_ascii(n: u8): u8 {
-    if (n < 10) {
-        return 48 + n;
-    }
-    return 87 + n; // 'a'..'f'
-}
-
 /// Builds the `.in-addr.arpa` / `.ip6.arpa` reverse-lookup domain name for `ip`.
 pub(pkg) fn build_reverse_ptr_name(ip: IpAddr): String {
     var out = ArrayList<u8>.new();
@@ -730,9 +720,9 @@ pub(pkg) fn build_reverse_ptr_name(ip: IpAddr): String {
             while (idx > 0) {
                 idx -= 1;
                 let b = o[idx];
-                out.push(hex_ascii(b & 0x0F));
+                out.push((b & 0x0F).to_hex_lower());
                 out.push(46);
-                out.push(hex_ascii((b >> 4) & 0x0F));
+                out.push(((b >> 4) & 0x0F).to_hex_lower());
                 out.push(46);
             }
             let suf = "ip6.arpa".bytes();

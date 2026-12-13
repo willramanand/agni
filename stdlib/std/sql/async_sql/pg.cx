@@ -16,9 +16,7 @@ import std::memory::core as memory;
 import std::memory::alloc_ref::AllocRef;
 import std::net::addr::SocketAddr;
 import std::net::async_tcp;
-import std::net::async_tcp::AsyncIoResult;
 import std::net::async_tcp::AsyncTcpStream;
-import std::net::async_tls::AsyncTlsResult;
 import std::net::async_tls::AsyncTlsStream;
 import std::net::async_tls::TlsConnectOp;
 import std::net::tcp;
@@ -43,7 +41,6 @@ import std::sql::async_sql::driver::TcpSslExchangeOp;
 import std::sql::async_sql::driver::TcpSslReply;
 import std::sql::control;
 import std::sql::control::QueryControl;
-import std::sql::control::SqlCancel;
 import std::sql::dialect::Dialect;
 import std::sql::error::SqlCause;
 import std::sql::error::SqlError;
@@ -144,7 +141,7 @@ fn AsyncPgTlsStream.poll_read(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: SliceMut<u8>
-): task::Poll<AsyncIoResult<usize>> {
+): task::Poll<Result<usize, io_error_::Error>> {
     return self.inner.poll_read(cx, move buf);
 }
 
@@ -152,7 +149,7 @@ fn AsyncPgTlsStream.poll_write(
     self: &mut Self,
     cx: &mut task::Cx,
     bytes: Slice<u8>
-): task::Poll<AsyncIoResult<usize>> {
+): task::Poll<Result<usize, io_error_::Error>> {
     return self.inner.poll_write(cx, bytes);
 }
 
@@ -507,7 +504,9 @@ async fn upgrade_async_tls(
 }
 
 fn ssl_reply_into_tcp(reply: TcpSslReply): AsyncTcpStream {
-    return move reply.tcp;
+    let TcpSslReply { tcp, res } = move reply;
+    discard res;
+    return move tcp;
 }
 
 @task::no_share
@@ -566,7 +565,7 @@ async fn open_async_state_owned(var cfg: PgConfig): PgConnectState fails SqlErro
     var ai: usize = 0;
     while (ai < addrs.len()) {
         match await async_tcp::TcpConnectOp.new(&conn_ctx, addrs[ai]) {
-            .ok { value: s } => {
+            ok(s) => {
                 if (ai > 0) {
                     let connected = addrs[ai];
                     addrs[ai] = addrs[0];
@@ -575,7 +574,7 @@ async fn open_async_state_owned(var cfg: PgConfig): PgConnectState fails SqlErro
                 tcp_opt = move s;
                 break;
             },
-            .err { error: e } => {
+            err(e) => {
                 last_err = e;
             },
         }
@@ -622,10 +621,10 @@ async fn open_async_state_owned(var cfg: PgConfig): PgConnectState fails SqlErro
             let reply = await TcpSslExchangeOp.new(move tcp, move req);
             var rep_byte: u8 = 0;
             match reply.res {
-                .ok { value: b } => {
+                ok(b) => {
                     rep_byte = b;
                 },
-                .err { error: e } => {
+                err(e) => {
                     return err(io_err("PostgreSQL SSLRequest exchange failed", e.code));
                 },
             }
@@ -1982,7 +1981,7 @@ async fn run_startup_async(var st: PgConnectState): AsyncPgConn fails SqlError {
                 let rr = await AsyncIoRecvOp.new(move io);
                 var read_err_opt: SqlError? = null;
                 match rr.res {
-                    .ok { value: n } => {
+                    ok(n) => {
                         if (n == 0) {
                             var se = io_err(
                                 "PostgreSQL server closed connection during startup",
@@ -1992,7 +1991,7 @@ async fn run_startup_async(var st: PgConnectState): AsyncPgConn fails SqlError {
                             read_err_opt = move se;
                         }
                     },
-                    .err { error: e } => {
+                    err(e) => {
                         var se = io_err("PostgreSQL startup read error", e.code);
                         se.cause = .connection_lost;
                         read_err_opt = move se;
@@ -2243,7 +2242,7 @@ fn AsyncPgConn.check_cancel_and_timeout(self: &mut Self, cx: &mut task::Cx) {
 fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.io_phase == IO_CANCEL_CONNECT) {
-            var res_opt: AsyncIoResult<AsyncTcpStream>? = null;
+            var res_opt: Result<AsyncTcpStream, io_error_::Error>? = null;
             if let cop = &mut self.cancel_connect_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -2257,7 +2256,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
             self.cancel_connect_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: s } => {
+                    ok(s) => {
                         discard s.set_nodelay(true);
                         if (!self.tls_active) {
                             self.cancel_tr = AsyncTransport.tcp { s: move s };
@@ -2315,7 +2314,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                             },
                         }
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         let next_idx = self.cancel_addr_idx + 1;
                         let dl = self.cancel_deadline;
                         let can_retry = if let d = dl { Instant.now() < d } else { true };
@@ -2351,7 +2350,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     self.cancel_tcp = null;
                                     self.io_phase = IO_CANCEL_DRAIN;
@@ -2360,7 +2359,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                                 self.cancel_ssl_pos += n;
                                 continue;
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 self.cancel_tcp = null;
                                 self.io_phase = IO_CANCEL_DRAIN;
                                 return task::Poll<bool>.ready { value: true };
@@ -2380,7 +2379,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 1 && self.cancel_ssl_rep[0] == b'S') {
                                     let sock = memory::replace(&mut self.cancel_tcp, null);
                                     if let tcp_s = move sock {
@@ -2417,7 +2416,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                                 self.io_phase = IO_CANCEL_DRAIN;
                                 return task::Poll<bool>.ready { value: true };
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 self.cancel_tcp = null;
                                 self.io_phase = IO_CANCEL_DRAIN;
                                 return task::Poll<bool>.ready { value: true };
@@ -2430,7 +2429,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                 return task::Poll<bool>.ready { value: true };
             }
         } else if (self.io_phase == IO_CANCEL_TLS) {
-            var res_opt: AsyncTlsResult<AsyncTlsStream<AsyncTcpStream>>? = null;
+            var res_opt: Result<AsyncTlsStream<AsyncTcpStream>, TlsError>? = null;
             if let top = &mut self.cancel_tls_op {
                 match top.poll(cx) {
                     .pending => {
@@ -2444,7 +2443,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
             self.cancel_tls_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: ts } => {
+                    ok(ts) => {
                         self.cancel_tr = AsyncTransport.of_stream(
                             AsyncPgTlsStream { inner: move ts }
                         );
@@ -2452,7 +2451,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                         self.io_phase = IO_CANCEL_WRITE;
                         continue;
                     },
-                    .err { error: _ } => {},
+                    err(_) => {},
                 }
             }
             self.io_phase = IO_CANCEL_DRAIN;
@@ -2470,7 +2469,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     if (self.cancel_pos > 0) {
                                         self.mark_broken_internal();
@@ -2482,7 +2481,7 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
                                 self.cancel_pos += n;
                                 continue;
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 if (self.cancel_pos > 0) {
                                     self.mark_broken_internal();
                                 }
@@ -2531,7 +2530,7 @@ fn AsyncPgConn.poll_write_buf(self: &mut Self, cx: &mut task::Cx): task::Poll<Sq
             },
             .ready { value } => {
                 match value {
-                    .ok { value: n } => {
+                    ok(n) => {
                         if (n == 0) {
                             self.mark_broken_internal();
                             return task::Poll<SqlError?>.ready {
@@ -2540,7 +2539,7 @@ fn AsyncPgConn.poll_write_buf(self: &mut Self, cx: &mut task::Cx): task::Poll<Sq
                         }
                         self.write_pos += n;
                     },
-                    .err { error: e } => {
+                    err(e) => {
                         self.mark_broken_internal();
                         var se = io_err("PostgreSQL write error", e.code);
                         se.cause = .connection_lost;
@@ -2639,7 +2638,7 @@ fn AsyncPgConn.poll_next_msg(self: &mut Self, cx: &mut task::Cx, keep_data_row: 
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     self.mark_broken_internal();
                                     var se = io_err(
@@ -2667,7 +2666,7 @@ fn AsyncPgConn.poll_next_msg(self: &mut Self, cx: &mut task::Cx, keep_data_row: 
                                     },
                                 }
                             },
-                            .err { error: e } => {
+                            err(e) => {
                                 self.mark_broken_internal();
                                 var se = io_err("PostgreSQL read error", e.code);
                                 se.cause = .connection_lost;
@@ -4195,13 +4194,19 @@ pub fn AsyncPgConn.AsyncDriver.set_query_timeout(self: &mut Self, timeout: Durat
     return ok();
 }
 
-/// Returns a handle for cancelling the active operation from another thread.
-pub fn AsyncPgConn.AsyncDriver.cancel_handle(self: &mut Self): SqlCancel {
-    return SqlCancel.of(&self.ctl);
+/// Binds `ctx` for cross-thread cancellation on active and subsequent operations.
+pub fn AsyncPgConn.AsyncDriver.set_context(self: &mut Self, ctx: &Context) {
+    QueryControl.set_context(&self.ctl, ctx);
 }
 
-/// Clears the query timeout and detaches previously issued cancellation handles.
+/// Detaches any previously bound cancellation `Context`.
+pub fn AsyncPgConn.AsyncDriver.clear_context(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
+}
+
+/// Clears the query timeout and detaches any bound cancellation `Context`.
 pub fn AsyncPgConn.AsyncDriver.reset_controls(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
     self.ctl.get().end_wire_call();
     self.ctl = QueryControl.new();
 }

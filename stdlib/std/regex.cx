@@ -226,19 +226,6 @@ fn ascii_to_lower_cp(cp: u32): u32 {
     return cp;
 }
 
-fn hex_val(b: u8): u32? {
-    if (b.is_ascii_digit()) {
-        return (b - b'0') as u32;
-    }
-    if (b >= b'a' && b <= b'f') {
-        return (b - b'a' + 10) as u32;
-    }
-    if (b >= b'A' && b <= b'F') {
-        return (b - b'A' + 10) as u32;
-    }
-    return null;
-}
-
 fn is_quant_start(b: u8): bool {
     return b == b'*' || b == b'+' || b == b'?' || b == b'{';
 }
@@ -415,12 +402,12 @@ fn Compiler.parse_hex_escape(self: &mut Self): u32 fails RegexError {
     if (self.pos + 2 > self.bytes.len()) {
         return err(RegexError.invalid_escape);
     }
-    let d0 = hex_val(self.bytes[self.pos]);
-    let d1 = hex_val(self.bytes[self.pos + 1]);
+    let d0 = self.bytes[self.pos].hex_value();
+    let d1 = self.bytes[self.pos + 1].hex_value();
     if let v0 = d0 {
         if let v1 = d1 {
             self.pos += 2;
-            return ok((v0 << 4) | v1);
+            return ok(((v0 as u32) << 4) | (v1 as u32));
         }
     }
     return err(RegexError.invalid_escape);
@@ -442,11 +429,11 @@ fn Compiler.parse_unicode_escape(self: &mut Self): u32 fails RegexError {
             }
             return ok(val);
         }
-        if let d = hex_val(b) {
+        if let d = b.hex_value() {
             if (digits >= 6) {
                 return err(RegexError.invalid_escape);
             }
-            val = (val << 4) | d;
+            val = (val << 4) | (d as u32);
             digits += 1;
             self.pos += 1;
         } else {

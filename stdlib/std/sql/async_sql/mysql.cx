@@ -16,9 +16,7 @@ import std::memory::core as memory;
 import std::memory::alloc_ref::AllocRef;
 import std::net::addr::SocketAddr;
 import std::net::async_tcp;
-import std::net::async_tcp::AsyncIoResult;
 import std::net::async_tcp::AsyncTcpStream;
-import std::net::async_tls::AsyncTlsResult;
 import std::net::async_tls::AsyncTlsStream;
 import std::net::tcp;
 import std::net::tls;
@@ -42,7 +40,6 @@ import std::sql::async_sql::driver::AsyncWakeSlot;
 import std::sql::async_sql::driver::AsyncWireConn;
 import std::sql::control;
 import std::sql::control::QueryControl;
-import std::sql::control::SqlCancel;
 import std::sql::dialect::Dialect;
 import std::sql::error::sqlstate_cause;
 import std::sql::error::SqlCause;
@@ -158,7 +155,7 @@ fn AsyncMySqlTlsStream.poll_read(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: SliceMut<u8>
-): task::Poll<AsyncIoResult<usize>> {
+): task::Poll<Result<usize, io_error_::Error>> {
     return self.inner.poll_read(cx, buf);
 }
 
@@ -166,7 +163,7 @@ fn AsyncMySqlTlsStream.poll_write(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: Slice<u8>
-): task::Poll<AsyncIoResult<usize>> {
+): task::Poll<Result<usize, io_error_::Error>> {
     return self.inner.poll_write(cx, buf);
 }
 
@@ -631,14 +628,14 @@ async fn mysql_run_startup_query_async(
             let rr = await AsyncIoRecvOp.new(move io);
             var read_err: SqlError? = null;
             match rr.res {
-                .ok { value: n } => {
+                ok(n) => {
                     if (n == 0) {
                         var se = io_err("MySQL server closed connection during session init", 0);
                         se.cause = .connection_lost;
                         read_err = move se;
                     }
                 },
-                .err { error: e } => {
+                err(e) => {
                     var se = io_err("MySQL session init read error", e.code);
                     se.cause = .connection_lost;
                     read_err = move se;
@@ -736,11 +733,11 @@ async fn open_and_handshake_state(var cfg: MySqlConfig): MySqlConnectState fails
     var ai: usize = 0;
     while (ai < addrs.len()) {
         match await async_tcp::TcpConnectOp.new(&conn_ctx, addrs[ai]) {
-            .ok { value: s } => {
+            ok(s) => {
                 tcp_opt = move s;
                 break;
             },
-            .err { error: e } => {
+            err(e) => {
                 last_err = e;
             },
         }
@@ -800,14 +797,14 @@ async fn open_and_handshake_state(var cfg: MySqlConfig): MySqlConnectState fails
             let rr = await AsyncIoRecvOp.new(move io);
             var read_err: SqlError? = null;
             match rr.res {
-                .ok { value: n } => {
+                ok(n) => {
                     if (n == 0) {
                         var se = io_err("MySQL server closed connection during handshake", 0);
                         se.cause = .connection_lost;
                         read_err = move se;
                     }
                 },
-                .err { error: e } => {
+                err(e) => {
                     var se = io_err("MySQL handshake read error", e.code);
                     se.cause = .connection_lost;
                     read_err = move se;
@@ -976,14 +973,14 @@ async fn open_and_handshake_state(var cfg: MySqlConfig): MySqlConnectState fails
                 let rr = await AsyncIoRecvOp.new(move io);
                 var read_err: SqlError? = null;
                 match rr.res {
-                    .ok { value: n } => {
+                    ok(n) => {
                         if (n == 0) {
                             var se = io_err("MySQL server closed connection during auth", 0);
                             se.cause = .connection_lost;
                             read_err = move se;
                         }
                     },
-                    .err { error: e } => {
+                    err(e) => {
                         var se = io_err("MySQL auth read error", e.code);
                         se.cause = .connection_lost;
                         read_err = move se;
@@ -1142,12 +1139,12 @@ async fn mysql_kill_query_async(cfg: MySqlConfig, target_conn_id: u32) {
             let rr = await AsyncIoRecvOp.new(move io);
             var ok_read = true;
             match rr.res {
-                .ok { value: n } => {
+                ok(n) => {
                     if (n == 0) {
                         ok_read = false;
                     }
                 },
-                .err { error: _ } => {
+                err(_) => {
                     ok_read = false;
                 },
             }
@@ -1305,7 +1302,7 @@ fn AsyncMySqlConn.flush_write_step(self: &mut Self, cx: &mut task::Cx): i32 {
             },
             .ready { value } => {
                 match value {
-                    .ok { value: n } => {
+                    ok(n) => {
                         if (n == 0) {
                             self.mark_broken();
                             self.op_err = io_err("MySQL write returned 0 bytes", 0);
@@ -1314,7 +1311,7 @@ fn AsyncMySqlConn.flush_write_step(self: &mut Self, cx: &mut task::Cx): i32 {
                         self.write_pos += n;
                         self.in_flight_closes.clear();
                     },
-                    .err { error: e } => {
+                    err(e) => {
                         self.mark_broken();
                         var se = io_err("MySQL socket write error", e.code);
                         se.cause = .connection_lost;
@@ -1376,7 +1373,7 @@ fn AsyncMySqlConn.poll_next_pkt_step(self: &mut Self, cx: &mut task::Cx): i32 {
             },
             .ready { value } => {
                 match value {
-                    .ok { value: n } => {
+                    ok(n) => {
                         if (n == 0) {
                             self.mark_broken();
                             var se = io_err("MySQL server closed connection", 0);
@@ -1393,7 +1390,7 @@ fn AsyncMySqlConn.poll_next_pkt_step(self: &mut Self, cx: &mut task::Cx): i32 {
                             },
                         }
                     },
-                    .err { error: e } => {
+                    err(e) => {
                         self.mark_broken();
                         var se = io_err("MySQL socket read error", e.code);
                         se.cause = .connection_lost;
@@ -3121,13 +3118,19 @@ pub fn AsyncMySqlConn.AsyncDriver.set_query_timeout(self: &mut Self, timeout: Du
     return ok();
 }
 
-/// Returns a handle for cancelling the active operation from another thread.
-pub fn AsyncMySqlConn.AsyncDriver.cancel_handle(self: &mut Self): SqlCancel {
-    return SqlCancel.of(&self.ctl);
+/// Binds `ctx` for cross-thread cancellation on active and subsequent operations.
+pub fn AsyncMySqlConn.AsyncDriver.set_context(self: &mut Self, ctx: &Context) {
+    QueryControl.set_context(&self.ctl, ctx);
 }
 
-/// Clears the query timeout and detaches previously issued cancellation handles.
+/// Detaches any previously bound cancellation `Context`.
+pub fn AsyncMySqlConn.AsyncDriver.clear_context(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
+}
+
+/// Clears the query timeout and detaches any bound cancellation `Context`.
 pub fn AsyncMySqlConn.AsyncDriver.reset_controls(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
     self.ctl.get().end_wire_call();
     self.ctl = QueryControl.new();
 }

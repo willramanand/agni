@@ -12,6 +12,7 @@ module std::sql::async_sql;
 
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
+import std::context::Context;
 import std::memory::core as memory;
 import std::meta;
 import std::sql::async_sql::driver::AsyncDriver;
@@ -19,7 +20,6 @@ import std::sql::async_sql::driver::AsyncWireConn;
 import std::sql::async_sql::mysql as async_mysql;
 import std::sql::async_sql::pg as async_pg;
 import std::sql::async_sql::tds as async_tds;
-import std::sql::control::SqlCancel;
 import std::sql::dialect::Dialect;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
@@ -1302,12 +1302,19 @@ pub fn AsyncConnection.set_query_timeout(self: &mut Self, timeout: Duration?) fa
     return st.wire.driver().set_query_timeout(timeout);
 }
 
-/// Returns a thread-safe `SqlCancel` handle for cancelling active queries on this connection.
-pub fn AsyncConnection.cancel_handle(self: &mut Self): SqlCancel {
+/// Binds `ctx` for cross-thread cancellation on active and subsequent operations on this connection.
+pub fn AsyncConnection.set_context(self: &mut Self, ctx: &Context) {
     var g = self.conn.get().inner.lock();
     let st = g.get_mut();
     st.controls_dirty = true;
-    return st.wire.driver().cancel_handle();
+    st.wire.driver().set_context(ctx);
+}
+
+/// Detaches any previously bound cancellation `Context` from this connection.
+pub fn AsyncConnection.clear_context(self: &mut Self) {
+    var g = self.conn.get().inner.lock();
+    let st = g.get_mut();
+    st.wire.driver().clear_context();
 }
 
 /// Returns true when the underlying transport uses TLS.
@@ -4384,9 +4391,14 @@ pub fn AsyncPooledConn.set_query_timeout(self: &mut Self, timeout: Duration?) fa
     return self.conn().set_query_timeout(timeout);
 }
 
-/// Returns a handle for cancelling the active operation from another thread.
-pub fn AsyncPooledConn.cancel_handle(self: &mut Self): SqlCancel {
-    return self.conn().cancel_handle();
+/// Binds `ctx` for cross-thread cancellation on active and subsequent operations.
+pub fn AsyncPooledConn.set_context(self: &mut Self, ctx: &Context) {
+    self.conn().set_context(ctx);
+}
+
+/// Detaches any previously bound cancellation `Context`.
+pub fn AsyncPooledConn.clear_context(self: &mut Self) {
+    self.conn().clear_context();
 }
 
 /// Executes SQL with bound parameters and yields the affected row count.

@@ -16,6 +16,7 @@ import std::memory::core as memory;
 import std::slice;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 
 const MULTIPART_BUF_CAP: usize = 32768;
 const MULTIPART_READ_CHUNK: usize = 8192;
@@ -23,19 +24,11 @@ const MAX_TRANSPORT_PADDING: usize = 256;
 const MAX_PART_HEADERS: usize = 64;
 
 fn is_ows(b: u8): bool {
-    return b == 32 || b == 9;
+    return ascii::is_ows(b);
 }
 
 fn trim_ows_bounds(b: Slice<u8>, start_in: usize, end_in: usize): (usize, usize) {
-    var start = start_in;
-    var end = end_in;
-    while (start < end && is_ows(b[start])) {
-        start += 1;
-    }
-    while (end > start && is_ows(b[end - 1])) {
-        end -= 1;
-    }
-    return (start, end);
+    return ascii::trim_ows_range(b, start_in, end_in);
 }
 
 fn is_valid_boundary_bytes(raw: Slice<u8>): bool {

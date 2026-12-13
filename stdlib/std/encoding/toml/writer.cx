@@ -61,13 +61,6 @@ fn is_bare_key(s: StringView): bool {
     return true;
 }
 
-fn hex_lower(n: u8): u8 {
-    if (n < 10) {
-        return b'0' + n;
-    }
-    return b'a' + (n - 10);
-}
-
 fn write_quoted_str(w: &mut WriteRef, s: StringView) fails TomlError {
     let bytes = s.bytes();
     try write_byte(w, b'"');
@@ -99,8 +92,8 @@ fn write_quoted_str(w: &mut WriteRef, s: StringView) fails TomlError {
                     b'u',
                     b'0',
                     b'0',
-                    hex_lower((b >> 4) & 0xF),
-                    hex_lower(b & 0xF),
+                    ((b >> 4) & 0xF).to_hex_lower(),
+                    (b & 0xF).to_hex_lower(),
                 ];
                 try write_raw(w, (&esc)[0..6]);
             }

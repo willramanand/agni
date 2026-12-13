@@ -67249,6 +67249,7 @@ fn main(): i32 {
         code = r'''module t::sql_wire_fake;
 import std::atomic::Atomic;
 import std::collection::ArrayList;
+import std::context as ctx_mod;
 import std::io::stdio;
 import std::sql;
 import std::sql::testing::FakeCell;
@@ -67350,11 +67351,11 @@ fn one_col(name: StringView, c: FakeCell): FakeResult {
     return move r;
 }
 
-fn cancel_until(h: sql::SqlCancel, done: AtomicShared<Atomic<u32>>): i32 {
+fn cancel_until(c: ctx_mod::Canceller, done: AtomicShared<Atomic<u32>>): i32 {
     var n: i32 = 0;
     while (done.get().load() == 0 && n < 500) {
         thread::sleep(time::Duration.from_millis(10));
-        h.cancel();
+        c.cancel();
         n += 1;
     }
     return n;
@@ -67513,16 +67514,20 @@ fn run_main(): i32 fails sql::SqlError {
     }
 
     // 8. Cancel from another thread: the blocked call fails with cause cancelled.
-    let idle = db.cancel_handle();
-    idle.cancel();
+    let idle_src = ctx_mod::CancelSource.new();
+    idle_src.cancel();
     if ((try db.scalar<i64>("SELECT n", &empty)) != 42) { return ok(40); }
     let done = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-    let h = db.cancel_handle();
+    let cancel_src = ctx_mod::CancelSource.new();
+    let cancel_ctx = cancel_src.context();
+    db.set_context(&cancel_ctx);
+    let canceller = cancel_src.canceller();
     let d2 = done.clone();
-    let th = thread::start(fn [move h, move d2](): i32 {
-        return cancel_until(move h, move d2);
+    let th = thread::start(fn [move canceller, move d2](): i32 {
+        return cancel_until(move canceller, move d2);
     });
     let r = db.query_rows("SELECT pg_sleep(60)", &empty);
+    db.clear_context();
     done.get().store(1);
     discard (move th).join();
     if let e = err_of(move r) {
@@ -82033,24 +82038,23 @@ fn main(): i32 {
                   "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         program = (
             "module main; import std::io; import std::task; import std::net::async_tcp;\n"
-            "import std::net::async_tcp::AsyncIoResult;\n"
             "import std::net::async_tcp::AsyncRead; import std::net::async_tcp::AsyncWrite;\n"
             "struct Mem impl AsyncRead, AsyncWrite { data: u8[8]; len: usize; pos: usize; }\n"
             "fn Mem.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8>):"
-            " task::Poll<AsyncIoResult<usize>> {\n"
+            " task::Poll<Result<usize, io::Error>> {\n"
             "    var n: usize = 0;\n"
             "    while (n < buf.len() && self.pos < self.len) {"
             " buf[n] = self.data[self.pos]; n += 1; self.pos += 1; }\n"
-            "    return task::Poll<AsyncIoResult<usize>>.ready"
-            " { value: AsyncIoResult<usize>.ok { value: n } }; }\n"
+            "    return task::Poll<Result<usize, io::Error>>.ready"
+            " { value: ok(n) }; }\n"
             "fn Mem.clear_read_watch(self: &mut Self) {}\n"
             "fn Mem.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8>):"
-            " task::Poll<AsyncIoResult<usize>> {\n"
-            "    if (bytes.len() == 0 || self.len >= 8) { return task::Poll<AsyncIoResult<usize>>"
-            ".ready { value: AsyncIoResult<usize>.ok { value: 0 } }; }\n"
+            " task::Poll<Result<usize, io::Error>> {\n"
+            "    if (bytes.len() == 0 || self.len >= 8) { return task::Poll<Result<usize, io::Error>>"
+            ".ready { value: ok(0) }; }\n"
             "    self.data[self.len] = bytes[0]; self.len += 1;\n"
-            "    return task::Poll<AsyncIoResult<usize>>.ready"
-            " { value: AsyncIoResult<usize>.ok { value: 1 } }; }\n"
+            "    return task::Poll<Result<usize, io::Error>>.ready"
+            " { value: ok(1) }; }\n"
             "fn Mem.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {"
             " return task::Poll<io::Error?>.ready { value: null }; }\n"
             "fn Mem.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {"

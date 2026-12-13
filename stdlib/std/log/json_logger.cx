@@ -14,6 +14,7 @@ import std::ops::Eq;
 import std::path::Path;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Mutex;
 @target::os("windows")
@@ -100,13 +101,6 @@ fn push_i64_dec(dst: &mut ArrayList<u8>, value: i64) {
     push_u64_dec(dst, value as u64);
 }
 
-fn hex_lower(n: u8): u8 {
-    if (n < 10) {
-        return b'0' + n;
-    }
-    return b'a' + (n - 10);
-}
-
 fn push_json_escaped_str(dst: &mut ArrayList<u8>, sv: StringView) {
     dst.push(b'"');
     let bytes = sv.bytes();
@@ -134,8 +128,8 @@ fn push_json_escaped_str(dst: &mut ArrayList<u8>, sv: StringView) {
                 dst.extend_from_slice("\\r".bytes());
             } else {
                 dst.extend_from_slice("\\u00".bytes());
-                dst.push(hex_lower((b >> 4) & 0xF));
-                dst.push(hex_lower(b & 0xF));
+                dst.push(((b >> 4) & 0xF).to_hex_lower());
+                dst.push((b & 0xF).to_hex_lower());
             }
             i += 1;
             run_start = i;

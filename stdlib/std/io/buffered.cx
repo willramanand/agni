@@ -12,6 +12,7 @@ import std::string::String;
 import std::string::view::Text;
 import std::io::error::ErrorKind;
 import std::io::error::Error;
+import std::io::stream::BufRead;
 import std::io::stream::Flush;
 import std::io::stream::Read;
 import std::io::stream::Write;
@@ -127,7 +128,7 @@ pub fn ByteWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Er
 /// OS overhead.
 ///
 /// Owns `inner`; extract it with `into_inner()` or access it via `get_ref()` / `get_mut()`.
-pub struct BufReader<R: Read> impl Read {
+pub struct BufReader<R: Read> impl Read, BufRead {
     inner: R;
     buf: ArrayList<u8>;
     cap: usize;
@@ -140,19 +141,34 @@ pub fn BufReader.new(inner: R): Self {
     return BufReader.with_capacity(8192, move inner);
 }
 
+/// A buffered reader over `inner` backed by `allocator` with the default 8 KiB buffer.
+pub fn BufReader.using(inner: R, allocator: AllocRef): Self {
+    return BufReader.with_capacity_in(8192, move inner, move allocator);
+}
+
 /// A buffered reader over `inner` holding up to `size` bytes (at least 1).
 pub fn BufReader.with_capacity(size: usize, inner: R): Self {
+    return BufReader.with_capacity_in(size, move inner, AllocRef.heap());
+}
+
+/// A buffered reader over `inner` backed by `allocator` holding up to `size` bytes (at least 1).
+pub fn BufReader.with_capacity_in(size: usize, inner: R, allocator: AllocRef): Self {
     var cap = size;
     if (cap == 0) {
         cap = 1;
     }
     return BufReader<R> {
         inner: move inner,
-        buf: ArrayList<u8>.new(),
+        buf: ArrayList<u8>.using(move allocator),
         cap: cap,
         pos: 0,
         filled: 0,
     };
+}
+
+/// Returns a reference to the backing allocator.
+pub fn BufReader.allocator(self: &Self): &AllocRef from self {
+    return self.buf.allocator();
 }
 
 /// The configured buffer capacity in bytes.
@@ -181,7 +197,8 @@ pub fn BufReader.into_inner(self: Self): R {
     return move self.inner;
 }
 
-fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self {
+/// Implements `std::io::BufRead.fill_buf`, returning the unread buffered slice (empty on EOF).
+pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self {
     if (self.pos >= self.filled) {
         if (self.buf.len() < self.cap) {
             match self.buf.try_resize_zeroed(self.cap) {
@@ -214,6 +231,16 @@ fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self {
         }
     }
     return ok(self.buf.as_slice()[self.pos..self.filled]);
+}
+
+/// Implements `std::io::BufRead.consume`, advancing past up to `amt` buffered bytes.
+pub fn BufReader.consume(self: &mut Self, amt: usize) {
+    let avail = self.filled - self.pos;
+    if (amt >= avail) {
+        self.pos = self.filled;
+    } else {
+        self.pos += amt;
+    }
 }
 
 /// Implements `std::io::Read`, serving from the internal buffer or passing large reads straight
@@ -261,12 +288,46 @@ pub fn BufReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Erro
     return ok(n);
 }
 
-/// Appends one line (through `\n` if present, or to EOF) into `out` and returns the byte count
-/// added (0 means EOF). Ill-formed UTF-8 bytes are replaced with U+FFFD cleanly per chunk.
-pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails Error {
+/// Reads bytes from any `BufRead` until `delim` is found (included) or EOF, appending into `out`
+/// and returning total bytes appended (`0` means EOF).
+pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>): usize fails Error {
     var total: usize = 0;
     while (true) {
-        let chunk = try self.fill_buf();
+        let chunk = try r.fill_buf();
+        if (chunk.len() == 0) {
+            return ok(total);
+        }
+        var cut: usize = 0;
+        var found = false;
+        while (cut < chunk.len()) {
+            if (chunk[cut] == delim) {
+                cut += 1;
+                found = true;
+                break;
+            }
+            cut += 1;
+        }
+        let n = if (found) { cut } else { chunk.len() };
+        match collection_array_list::try_extend_from_slice(out, chunk[0..n]) {
+            ok() => {},
+            err(_) => { // fallback: error translated to domain error type
+                return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+            },
+        }
+        r.consume(n);
+        total += n;
+        if (found) {
+            return ok(total);
+        }
+    }
+}
+
+/// Appends one line (through `\n` if present, or to EOF) from any `BufRead` into `out` and returns
+/// the byte count added (`0` means EOF). Ill-formed UTF-8 bytes are replaced with U+FFFD per chunk.
+pub fn read_line<ref R: BufRead>(r: &mut R, out: &mut String): usize fails Error {
+    var total: usize = 0;
+    while (true) {
+        let chunk = try r.fill_buf();
         if (chunk.len() == 0) {
             return ok(total);
         }
@@ -280,20 +341,31 @@ pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails Error
             }
             nl += 1;
         }
-        let consume = if (found) { nl } else { chunk.len() };
-        let piece = chunk[0..consume];
+        let consume_n = if (found) { nl } else { chunk.len() };
+        let piece = chunk[0..consume_n];
         match out.try_push_utf8_lossy(piece) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
                 return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
             },
         }
-        self.pos += consume;
-        total += consume;
+        r.consume(consume_n);
+        total += consume_n;
         if (found) {
             return ok(total);
         }
     }
+}
+
+/// Appends one line (through `\n` if present, or to EOF) into `out` and returns the byte count
+/// added (0 means EOF). Ill-formed UTF-8 bytes are replaced with U+FFFD cleanly per chunk.
+pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails Error {
+    return read_line(self, out);
+}
+
+/// Reads bytes until `delim` (included) or EOF into `out` and returns the byte count added (`0` means EOF).
+pub fn BufReader.read_until(self: &mut Self, delim: u8, out: &mut ArrayList<u8>): usize fails Error {
+    return read_until(self, delim, out);
 }
 
 // ---- BufWriter / read_line (R6a.4e slice 2, D851). ----

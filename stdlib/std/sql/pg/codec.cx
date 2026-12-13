@@ -1398,17 +1398,10 @@ fn parse_bytea_text_bytes(sv: StringView): ArrayList<u8> fails SqlError {
 }
 
 fn format_bytea_hex_string(bytes: Slice<u8>): String {
-    let hex = "0123456789abcdef".bytes();
     var out = ArrayList<u8>.with_capacity(2 + bytes.len() * 2);
     out.push(b'\\');
     out.push(b'x');
-    var i: usize = 0;
-    while (i < bytes.len()) {
-        let v = bytes[i];
-        out.push(hex[((v >> 4) & 0x0F) as usize]);
-        out.push(hex[(v & 0x0F) as usize]);
-        i += 1;
-    }
+    hex::append_lower(&mut out, bytes);
     return String.from_utf8_lossy(out.as_slice());
 }
 

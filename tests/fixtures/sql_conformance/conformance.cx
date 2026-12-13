@@ -7,6 +7,8 @@ module t::sql_conformance;
 
 import std::atomic::Atomic;
 import std::collection::ArrayList;
+import std::context::CancelSource;
+import std::context::Canceller;
 import std::env;
 import std::fmt;
 import std::io::stdio;
@@ -1239,8 +1241,8 @@ fn slow_sql(ctx: &Ctx): StringView {
     };
 }
 
-/// Cancels through `h` every 100 ms until `done` is set (covers a statement that starts late).
-fn cancel_until(h: sql::SqlCancel, done: AtomicShared<Atomic<u32>>): i32 {
+/// Cancels through `h` every 100 ms until `done` is set.
+fn cancel_until(h: Canceller, done: AtomicShared<Atomic<u32>>): i32 {
     var n: i32 = 0;
     while (done.get().load() == 0 && n < 300) {
         thread::sleep(time::Duration.from_millis(100));
@@ -1253,9 +1255,11 @@ fn cancel_until(h: sql::SqlCancel, done: AtomicShared<Atomic<u32>>): i32 {
 fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     var c = try connect(ctx);
-    // A cancel while nothing runs does nothing.
-    let idle = c.cancel_handle();
-    idle.cancel();
+    // A cancel while nothing runs does nothing once cleared.
+    let idle_src = CancelSource.new();
+    c.set_context(&idle_src.context());
+    idle_src.cancel();
+    c.clear_context();
     if ((try c.scalar<i64>("SELECT 1", &empty)) != 1) {
         return ok(1);
     }
@@ -1281,7 +1285,9 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
     try c.set_query_timeout(null);
 
     let done = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-    let h = c.cancel_handle();
+    let cancel_src = CancelSource.new();
+    c.set_context(&cancel_src.context());
+    let h = cancel_src.canceller();
     let d2 = done.clone();
     let th = thread::start(
         fn [move h, move d2](): i32 {
@@ -1290,6 +1296,7 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
     );
     let t1 = time::Instant.now();
     let r = c.query_rows(slow_sql(ctx), &empty);
+    c.clear_context();
     done.get().store(1);
     discard (move th).join();
     if let e = err_of(move r) {
@@ -1311,7 +1318,9 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
         // A cancel reaches a later statement of a batch (run by SQLMoreResults). RAISERROR ...
         // WITH NOWAIT flushes the server's output, so SQLExecDirect returns before the WAITFOR.
         let done2 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
-        let h2 = c.cancel_handle();
+        let cancel_src2 = CancelSource.new();
+        c.set_context(&cancel_src2.context());
+        let h2 = cancel_src2.canceller();
         let d3 = done2.clone();
         let th2 = thread::start(
             fn [move h2, move d3](): i32 {
@@ -1323,6 +1332,7 @@ fn case_timeout_cancel(ctx: &Ctx): i32 fails sql::SqlError {
             "SELECT 1 AS a INTO #crux_conf_mr; RAISERROR('crux', 0, 1) WITH NOWAIT; WAITFOR DELAY '00:00:20'; SELECT 2 AS b",
             &empty
         );
+        c.clear_context();
         done2.get().store(1);
         discard (move th2).join();
         if let e = err_of(move r2) {
@@ -1744,11 +1754,13 @@ fn medium_sql(ctx: &Ctx): StringView {
 fn case_pool_reset(ctx: &Ctx): i32 fails sql::SqlError {
     let empty: sql::SqlParam[0] = [];
     let pool = try pool_of(ctx, 1);
-    var old: sql::SqlCancel? = null;
+    var old: Canceller? = null;
     {
         var pc = try pool.acquire();
         try pc.conn().set_query_timeout(time::Duration.from_millis(300));
-        old = pc.conn().cancel_handle();
+        let old_src = CancelSource.new();
+        pc.conn().set_context(&old_src.context());
+        old = old_src.canceller();
     }
     var pc = try pool.acquire();
     let t0 = time::Instant.now();

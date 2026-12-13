@@ -17,7 +17,6 @@ import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
 
-const HEX_UPPER: StringView = "0123456789ABCDEF";
 const BASE64_WRAP_COLS: usize = 76;
 const QP_MAX_LINE_COLS: usize = 76;
 const RFC2047_MAX_RAW_CHUNK: usize = 36;
@@ -444,7 +443,6 @@ pub(pkg) fn push_filename_param(out: &mut ArrayList<u8>, filename: StringView) {
         i += 1;
     }
     push_str(out, "\"; filename*=UTF-8''");
-    let hex = HEX_UPPER.bytes();
     var j: usize = 0;
     while (j < b.len()) {
         let ch = b[j];
@@ -456,18 +454,17 @@ pub(pkg) fn push_filename_param(out: &mut ArrayList<u8>, filename: StringView) {
             out.push(ch);
         } else {
             out.push(b'%');
-            out.push(hex[((ch >> 4) & 0x0F) as usize]);
-            out.push(hex[(ch & 0x0F) as usize]);
+            out.push(((ch >> 4) & 0x0F).to_hex_upper());
+            out.push((ch & 0x0F).to_hex_upper());
         }
         j += 1;
     }
 }
 
 fn push_qp_hex(out: &mut ArrayList<u8>, byte_val: u8) {
-    let hex = HEX_UPPER.bytes();
     out.push(b'=');
-    out.push(hex[((byte_val >> 4) & 0x0F) as usize]);
-    out.push(hex[(byte_val & 0x0F) as usize]);
+    out.push(((byte_val >> 4) & 0x0F).to_hex_upper());
+    out.push((byte_val & 0x0F).to_hex_upper());
 }
 
 /// Encodes `input` using RFC 2045 Quoted-Printable with CRLF normalization, 76-char soft wraps,
@@ -882,24 +879,7 @@ pub fn ServerCapabilities.empty(): Self {
 }
 
 fn parse_u64_ascii(s: StringView): u64? {
-    let b = s.bytes();
-    if (b.len() == 0) {
-        return null;
-    }
-    var acc: u64 = 0;
-    var i: usize = 0;
-    while (i < b.len()) {
-        if (!ascii::is_digit(b[i])) {
-            return null;
-        }
-        let d = (b[i] - b'0') as u64;
-        if (acc > (18446744073709551615 - d) / 10) {
-            return null;
-        }
-        acc = acc * 10 + d;
-        i += 1;
-    }
-    return acc;
+    return ascii::parse_u64_strict(s.bytes());
 }
 
 fn apply_auth_token(caps: &mut ServerCapabilities, tok: StringView) {

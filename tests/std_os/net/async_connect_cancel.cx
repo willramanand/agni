@@ -12,7 +12,6 @@ import std::env;
 import std::io;
 import std::net::addr as addr;
 import std::net::async_tcp;
-import std::net::async_tcp::AsyncIoResult;
 import std::net::async_tcp::AsyncTcpStream;
 import std::net::async_tcp::TcpConnectOp;
 import std::net::tcp;
@@ -71,17 +70,6 @@ fn res_kind(r: Result<AsyncTcpStream, io::Error>): u8 {
         },
         err(e) => {
             return kind_id(&e);
-        },
-    }
-}
-
-fn op_kind(r: AsyncIoResult<AsyncTcpStream>): u8 {
-    match move r {
-        .ok { value: _ } => {
-            return 0;
-        },
-        .err { error } => {
-            return kind_id(&error);
         },
     }
 }
@@ -156,6 +144,21 @@ fn cancel_later(src: &CancelSource, delay_ms: u64): thread::JoinHandle<Instant> 
     );
 }
 
+// Wraps `TcpConnectOp` so `Task<ConnectKindOp>` carries a `u8` status instead of `Result`
+// on early unspawned exit paths.
+struct ConnectKindOp impl task::Operation {
+    inner: TcpConnectOp;
+}
+
+type ConnectKindOp.Output = u8;
+
+fn ConnectKindOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u8> {
+    return match self.inner.poll(cx) {
+        .pending => task::Poll<u8>.pending,
+        .ready { value } => task::Poll<u8>.ready { value: res_kind(move value) },
+    };
+}
+
 // Bit 1: cross-thread cancel ends a pending AsyncTcpStream.connect / TcpConnectOp to the black
 // hole with `cancelled` within 50 ms (scaled), 20 runs (`block_on` + `LocalExecutor.run_local`).
 fn check_async_cancel_during_connect(bh: &Blackhole, reactor: &mut OsReactor): bool {
@@ -180,7 +183,7 @@ fn check_async_cancel_during_connect(bh: &Blackhole, reactor: &mut OsReactor): b
             }
         } else {
             var ex = LocalExecutor.new(2);
-            var t = Task.new(TcpConnectOp.new(&ctx, bh.at));
+            var t = Task.new(ConnectKindOp { inner: TcpConnectOp.new(&ctx, bh.at) });
             unsafe {
                 if (!ex.spawn_in(&mut t)) {
                     discard (move h).join();
@@ -189,8 +192,8 @@ fn check_async_cancel_during_connect(bh: &Blackhole, reactor: &mut OsReactor): b
             }
             match reactor.run_local(&mut ex) {
                 ok() => {
-                    if let res = t.take() {
-                        got = op_kind(move res);
+                    if let k = t.take() {
+                        got = k;
                     } else {
                         got = 97;
                     }
@@ -273,7 +276,7 @@ fn check_async_done_before(reactor: &mut OsReactor): bool {
         err(_) => 99 as u8,
     };
     let f = match reactor.block_on(TcpConnectOp.new(&src.context(), pair.1)) {
-        ok(res) => op_kind(move res),
+        ok(res) => res_kind(move res),
         err(_) => 99 as u8,
     };
     let took = t0.elapsed().as_millis();
@@ -451,7 +454,8 @@ fn check_async_live_and_drop(bh: &Blackhole, reactor: &mut OsReactor): bool {
         var cx = task::Cx.with_reactor(&rw, &mut *reactor);
         match op.poll(&mut cx) {
             .pending => {},
-            .ready { value: _ } => {
+            .ready { value: r } => {
+                discard move r;
                 return false;
             },
         }

@@ -9,7 +9,7 @@
 ///   `Describe` / `Bind` / `Execute` / `Sync` / `Close`) with `?` -> `$n` rewrite, binary
 ///   `ParamSink`, zero-copy `PgRowReader` (`ColReader`), and LRU 128 statement cache.
 /// - Transactions (`ReadyForQuery` I/T/E), `begin_with`, `reset_for_reuse`, query timeout &
-///   cross-thread `SqlCancel` (`Waiter` + side-conn `CancelRequest` + drain to `ReadyForQuery`).
+///   cross-thread `Context` cancellation (`Waiter` + side-conn `CancelRequest` + drain to `ReadyForQuery`).
 ///
 /// Layer: os.
 module std::sql::pg::conn;
@@ -38,7 +38,6 @@ import std::net::wait::Waiter;
 import std::net::wait::WaitOutcome;
 import std::sql::control;
 import std::sql::control::QueryControl;
-import std::sql::control::SqlCancel;
 import std::sql::dialect::Dialect;
 import std::sql::error;
 import std::sql::error::SqlCause;
@@ -257,25 +256,10 @@ fn parse_sslnegotiation(s: StringView): SslNegotiation fails SqlError {
 }
 
 fn parse_usize_strict(s: StringView): usize? {
-    let b = s.bytes();
-    if (b.is_empty()) {
-        return null;
+    if let v = ascii::parse_u64_strict(s.bytes()) {
+        return v as usize;
     }
-    var v: usize = 0;
-    var i: usize = 0;
-    while (i < b.len()) {
-        let c = b[i];
-        if (c < b'0' || c > b'9') {
-            return null;
-        }
-        let d = (c - b'0') as usize;
-        if (v > (18446744073709551615 - d) / 10) {
-            return null;
-        }
-        v = v * 10 + d;
-        i += 1;
-    }
-    return v;
+    return null;
 }
 
 /// Parses a `postgres://` or `postgresql://` URL into a `PgConfig`.
@@ -2328,33 +2312,7 @@ fn PgConn.wait_socket(self: &mut Self, interest: Interest, deadline: Instant?) f
     }
 }
 
-fn PgConn.write_all_nonblocking(self: &mut Self, bytes: Slice<u8>, deadline: Instant?) fails SqlError {
-    var at: usize = 0;
-    while (at < bytes.len()) {
-        match self.transport.write_some(bytes[at..bytes.len()]) {
-            ok(n) => {
-                if (n == 0) {
-                    self.mark_broken();
-                    return err(io_err("PostgreSQL socket closed on write", 0));
-                }
-                at += n;
-            },
-            err(e) => {
-                match e.kind {
-                    .would_block => {
-                        try self.wait_socket(.writable, deadline);
-                    },
-                    .interrupted => {},
-                    _ => {
-                        self.mark_broken();
-                        var se = io_err("PostgreSQL write error", e.code);
-                        se.cause = .connection_lost;
-                        return err(move se);
-                    },
-                }
-            },
-        }
-    }
+fn PgConn.flush_nonblocking(self: &mut Self, deadline: Instant?) fails SqlError {
     while (true) {
         match self.transport.flush() {
             ok() => {
@@ -2376,6 +2334,58 @@ fn PgConn.write_all_nonblocking(self: &mut Self, bytes: Slice<u8>, deadline: Ins
             },
         }
     }
+}
+
+fn PgConn.write_chunk_result(
+    self: &mut Self,
+    res: Result<usize, io_error_::Error>,
+    deadline: Instant?
+): usize fails SqlError {
+    match move res {
+        ok(n) => {
+            if (n == 0) {
+                self.mark_broken();
+                return err(io_err("PostgreSQL socket closed on write", 0));
+            }
+            return ok(n);
+        },
+        err(e) => {
+            match e.kind {
+                .would_block => {
+                    try self.wait_socket(.writable, deadline);
+                    return ok(0);
+                },
+                .interrupted => {
+                    return ok(0);
+                },
+                _ => {
+                    self.mark_broken();
+                    var se = io_err("PostgreSQL write error", e.code);
+                    se.cause = .connection_lost;
+                    return err(move se);
+                },
+            }
+        },
+    }
+}
+
+fn PgConn.write_all_nonblocking(self: &mut Self, bytes: Slice<u8>, deadline: Instant?) fails SqlError {
+    var at: usize = 0;
+    while (at < bytes.len()) {
+        let w = self.transport.write_some(bytes[at..bytes.len()]);
+        at += try self.write_chunk_result(move w, deadline);
+    }
+    return self.flush_nonblocking(deadline);
+}
+
+fn PgConn.write_buf_nonblocking(self: &mut Self, deadline: Instant?) fails SqlError {
+    var at: usize = 0;
+    let total = self.write_buf.len();
+    while (at < total) {
+        let w = self.transport.write_some(self.write_buf.as_slice()[at..total]);
+        at += try self.write_chunk_result(move w, deadline);
+    }
+    return self.flush_nonblocking(deadline);
 }
 
 fn PgConn.read_more(self: &mut Self, deadline: Instant?) fails SqlError {
@@ -3834,13 +3844,19 @@ pub fn PgConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlEr
     return ok();
 }
 
-/// Returns a handle for cancelling the active operation from another thread.
-pub fn PgConn.cancel_handle(self: &mut Self): SqlCancel {
-    return SqlCancel.of(&self.ctl);
+/// Binds `ctx` for cross-thread cancellation on active and subsequent operations.
+pub fn PgConn.set_context(self: &mut Self, ctx: &Context) {
+    QueryControl.set_context(&self.ctl, ctx);
 }
 
-/// Clears the query timeout and detaches previously issued cancellation handles.
+/// Detaches any previously bound cancellation `Context`.
+pub fn PgConn.clear_context(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
+}
+
+/// Clears the query timeout and detaches any bound cancellation `Context`.
 pub fn PgConn.reset_controls(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
     self.ctl = QueryControl.new();
 }
 
@@ -5083,7 +5099,7 @@ pub fn PgConn.copy_in<ref S: Text>(self: &mut Self, copy_sql: S): PgCopyIn fails
             return err(move e);
         },
     }
-    match self.write_all_nonblocking(self.write_buf.as_slice(), deadline) {
+    match self.write_buf_nonblocking(deadline) {
         ok() => {},
         err(e) => {
             self.end_call();
@@ -5377,7 +5393,7 @@ pub fn PgConn.copy_out<ref S: Text>(self: &mut Self, copy_sql: S): PgCopyOut fai
             return err(move e);
         },
     }
-    match self.write_all_nonblocking(self.write_buf.as_slice(), deadline) {
+    match self.write_buf_nonblocking(deadline) {
         ok() => {},
         err(e) => {
             self.end_call();
@@ -6520,7 +6536,7 @@ pub fn PgConn.poll_notification(self: &mut Self): PgNotification? fails SqlError
 
 /// Waits up to `timeout` for the next PostgreSQL `NotificationResponse`.
 /// Returns `null` if `timeout` elapses with no notification (connection remains healthy).
-/// @fails SqlError on socket/protocol failure or cancellation via `SqlCancel`.
+/// @fails SqlError on socket/protocol failure or cancellation via `Context`.
 pub fn PgConn.wait_notification(self: &mut Self, timeout: Duration): PgNotification? fails SqlError {
     if let queued = self.pop_queued_notification() {
         return ok(move queued);

@@ -39,6 +39,7 @@ import std::time::system::DateTime;
 import std::time::system::SystemTime;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 
 const STREAM_CHUNK_BYTES: usize = 65536;
 
@@ -74,12 +75,7 @@ fn push_usize_hex(dst: &mut ArrayList<u8>, value: usize) {
         return;
     }
     while (v > 0) {
-        let nib = (v & 15) as u8;
-        if (nib < 10) {
-            digits[count] = 48 + nib;
-        } else {
-            digits[count] = 87 + nib;
-        }
+        digits[count] = ((v & 15) as u8).to_hex_lower();
         v = v >> 4;
         count += 1;
     }
@@ -259,26 +255,7 @@ pub fn Request.cookie(self: &Self, name: StringView): StringView? from self {
 }
 
 fn eq_bytes_ascii_icase(a: Slice<u8>, b: StringView): bool {
-    let bb = b.bytes();
-    if (a.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        var ca = a[i];
-        var cb = bb[i];
-        if (ca >= 65 && ca <= 90) {
-            ca = ca + 32;
-        }
-        if (cb >= 65 && cb <= 90) {
-            cb = cb + 32;
-        }
-        if (ca != cb) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
+    return ascii::bytes_eq_ignore_ascii_case(a, b.bytes());
 }
 
 /// Returns `true` when `Content-Type` is `application/json` or `application/*+json` (ignoring `; ...` parameters).

@@ -8,6 +8,7 @@ module std::net::smtp::auth;
 import std::collection::array_list::ArrayList;
 import std::crypto::legacy::Md5;
 import std::encoding::base64;
+import std::encoding::hex;
 import std::fmt;
 import std::memory::cleansing;
 import std::net::smtp::error::SmtpError;
@@ -18,10 +19,8 @@ import std::net::smtp::protocol::push_str;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::view::Text;
-
-const B64_STD: StringView = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const HEX_LOWER: StringView = "0123456789abcdef";
 
 /// SASL authentication mechanism selection for `Credentials`.
 pub enum AuthMechanism: u8 impl Eq, Copy {
@@ -178,34 +177,7 @@ pub(pkg) fn Credentials.is_oauth(self: &Self): bool {
 
 /// Encodes `src` as standard RFC 4648 padded Base64 directly into `out` (avoiding unwiped intermediate Strings).
 pub(pkg) fn append_base64_into(out: &mut ArrayList<u8>, src: Slice<u8>) {
-    if (src.len() == 0) {
-        return;
-    }
-    let alpha = B64_STD.bytes();
-    out.reserve(((src.len() + 2) / 3) * 4);
-    var i: usize = 0;
-    while (i + 3 <= src.len()) {
-        let v = ((src[i] as u32) << 16) | ((src[i + 1] as u32) << 8) | (src[i + 2] as u32);
-        out.push(alpha[((v >> 18) & 0x3F) as usize]);
-        out.push(alpha[((v >> 12) & 0x3F) as usize]);
-        out.push(alpha[((v >> 6) & 0x3F) as usize]);
-        out.push(alpha[(v & 0x3F) as usize]);
-        i += 3;
-    }
-    let rem = src.len() - i;
-    if (rem == 1) {
-        let b0 = src[i] as u32;
-        out.push(alpha[((b0 >> 2) & 0x3F) as usize]);
-        out.push(alpha[((b0 & 0x03) << 4) as usize]);
-        out.push(b'=');
-        out.push(b'=');
-    } else if (rem == 2) {
-        let v = ((src[i] as u32) << 8) | (src[i + 1] as u32);
-        out.push(alpha[((v >> 10) & 0x3F) as usize]);
-        out.push(alpha[((v >> 4) & 0x3F) as usize]);
-        out.push(alpha[((v & 0x0F) << 2) as usize]);
-        out.push(b'=');
-    }
+    base64::encode_bytes_to(out, src);
 }
 
 /// Computes RFC 2104 HMAC-MD5 over `msg` with `key`, wiping all intermediate key/pad buffers via `secure_zero`.
@@ -387,16 +359,8 @@ pub(pkg) fn build_cram_md5_response_line(
     challenge_b64: StringView
 ): ArrayList<u8> fails SmtpError {
     var trimmed = challenge_b64;
-    let cb = trimmed.bytes();
-    var start: usize = 0;
-    while (start < cb.len() && (cb[start] == b' ' || cb[start] == b'\t')) {
-        start += 1;
-    }
-    var end = cb.len();
-    while (end > start && (cb[end - 1] == b' ' || cb[end - 1] == b'\t')) {
-        end -= 1;
-    }
-    trimmed = trimmed.slice(start, end);
+    let (start_off, end_off) = ascii::trim_ows_range(trimmed.bytes(), 0, trimmed.byte_len());
+    trimmed = trimmed.slice(start_off, end_off);
     if (trimmed.byte_len() == 0) {
         return err(SmtpError.with_detail(.auth_failed, "empty CRAM-MD5 challenge"));
     }
@@ -411,14 +375,7 @@ pub(pkg) fn build_cram_md5_response_line(
     var raw = ArrayList<u8>.with_capacity(u.len() + 33);
     push_bytes(&mut raw, u);
     raw.push(b' ');
-    let hex = HEX_LOWER.bytes();
-    var i: usize = 0;
-    while (i < 16) {
-        let v = digest[i];
-        raw.push(hex[((v >> 4) & 0x0F) as usize]);
-        raw.push(hex[(v & 0x0F) as usize]);
-        i += 1;
-    }
+    hex::append_lower(&mut raw, &digest[..]);
     cleansing::secure_zero(&mut digest[..]);
 
     var line = ArrayList<u8>.with_capacity(((raw.len() + 2) / 3) * 4 + 4);

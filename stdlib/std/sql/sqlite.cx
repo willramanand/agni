@@ -4,13 +4,13 @@
 module std::sql::sqlite;
 
 import std::collection::array_list::ArrayList;
+import std::context::Context;
 import std::ffi::CString;
 import std::memory::core as memory;
 import std::path::PathLike;
 import std::sql::error;
 import std::sql::control;
 import std::sql::control::QueryControl;
-import std::sql::control::SqlCancel;
 import std::sql::error::SqlError;
 import std::sync::arc::AtomicShared;
 import std::time::duration::Duration;
@@ -161,7 +161,7 @@ pub struct SqliteConn impl unsafe Transfer {
     cache_cap: usize;
     /// LRU clock for `stmt_cache`.
     tick: u32;
-    /// Timeout / cancel state, made on first `set_query_timeout` / `cancel_handle`.
+    /// Timeout / cancel state, made on first `set_query_timeout` / `set_context`.
     ctl: AtomicShared<QueryControl>?;
     /// A read-only transaction set `PRAGMA query_only`; cleared at its end.
     ro_tx: bool;
@@ -290,7 +290,7 @@ fn SqliteConn.clear_stmt_cache(self: &mut Self) {
 drop fn SqliteConn(self: &mut SqliteConn) {
     self.clear_stmt_cache();
     if let c = &self.ctl {
-        // Outstanding SqlCancel handles must stop reaching the handle before it closes.
+        // Outstanding context cancellations must stop reaching the handle before it closes.
         c.get().set_sqlite_db(0, interrupt_db);
         c.get().set_sqlite_timeout_ns(0);
     }
@@ -331,8 +331,11 @@ fn sqlite_errmsg(db: sys::sqlite3*?, code: c_int): SqlError {
             e.extended_code = ext;
         }
         e.cause = error::sqlite_cause(e.extended_code);
+        if (code == sys::SQLITE_INTERRUPT) {
+            e.cause = .cancelled;
+        }
         if (e.cause == .cancelled) {
-            // The progress handler's deadline and SqlCancel both end in SQLITE_INTERRUPT.
+            // Both deadline expiry and bound Context cancellation map through SQLITE_INTERRUPT.
             let ctx = sys::sqlite3_get_clientdata(db, ctl_key());
             if (ctx != null) {
                 let cp = memory::transmute<const QueryControl*>(ctx);
@@ -377,6 +380,18 @@ fn SqliteConn.control(self: &mut Self): AtomicShared<QueryControl> {
     return move c;
 }
 
+fn SqliteConn.sync_progress_handler(self: &mut Self, ctl: &AtomicShared<QueryControl>) {
+    let db = self.db;
+    unsafe {
+        let ptr = memory::transmute<void*?>(ctl.get());
+        if (ctl.get().sqlite_handler_needed()) {
+            sys::sqlite3_progress_handler(db, 1000, control::sqlite_progress_cb, ptr);
+        } else {
+            sys::sqlite3_progress_handler(db, 0, null, null);
+        }
+    }
+}
+
 /// Limits each statement's run time (`null` / zero: no limit). A statement past it fails with
 /// cause `timeout`. Checked every 1000 VM steps from statement start (SQLite progress handler).
 /// @fails never; returns `Result` for parity with ODBC.
@@ -385,27 +400,20 @@ pub fn SqliteConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails S
     if let d = timeout {
         ns = control::duration_ns(d);
     }
-    let db = self.db;
     let c = self.control();
     c.get().set_sqlite_timeout_ns(ns);
-    unsafe {
-        let ptr = memory::transmute<void*?>(c.get());
-        if (ns == 0) {
-            sys::sqlite3_progress_handler(db, 0, null, null);
-        } else {
-            sys::sqlite3_progress_handler(db, 1000, control::sqlite_progress_cb, ptr);
-        }
-    }
+    self.sync_progress_handler(&c);
     return ok();
 }
 
-/// Detaches the timeout and every `SqlCancel` handed out so far (pool return): old handles
-/// then reach nothing, and the next borrower starts without a limit.
+/// Detaches the timeout and any bound cancellation `Context` (pool return): the next borrower
+/// starts without a limit or inherited context.
 pub(pkg) fn SqliteConn.reset_controls(self: &mut Self) {
     if (self.ctl == null) {
         return;
     }
     discard self.set_query_timeout(null);
+    self.clear_context();
     if let c = &self.ctl {
         c.get().set_sqlite_db(0, interrupt_db);
     }
@@ -416,8 +424,7 @@ pub(pkg) fn SqliteConn.reset_controls(self: &mut Self) {
 }
 
 /// Arms the connection's query deadline for one statement call; returns the control to disarm
-/// after it (null without a timeout). Disarmed between calls, so a prepare's schema load never
-/// meets a stale deadline.
+/// after it (null without a timeout or bound context).
 fn arm_deadline(db: sys::sqlite3*?): (const QueryControl*)? {
     if (!control::sqlite_timeouts_active()) {
         return null;
@@ -441,9 +448,17 @@ fn disarm_deadline(ctl: (const QueryControl*)?) {
     }
 }
 
-/// `sqlite3_step` under the query deadline: each step gets the whole limit.
+/// `sqlite3_step` under the query deadline and bound context: each step gets the whole limit.
 unsafe fn timed_step(db: sys::sqlite3*?, stmt: sys::sqlite3_stmt*?): c_int {
     let ctl = arm_deadline(db);
+    if let cp = ctl {
+        unsafe {
+            if ((&*cp).is_bound_cancelled()) {
+                disarm_deadline(ctl);
+                return sys::SQLITE_INTERRUPT;
+            }
+        }
+    }
     var rc: c_int = 0;
     unsafe {
         rc = sys::sqlite3_step(stmt);
@@ -452,10 +467,22 @@ unsafe fn timed_step(db: sys::sqlite3*?, stmt: sys::sqlite3_stmt*?): c_int {
     return rc;
 }
 
-/// A handle that interrupts this connection's running statement from another thread.
-pub fn SqliteConn.cancel_handle(self: &mut Self): SqlCancel {
+/// Binds `ctx` for cross-thread cancellation on active and subsequent statements.
+pub fn SqliteConn.set_context(self: &mut Self, ctx: &Context) {
     let c = self.control();
-    return SqlCancel.of(&c);
+    QueryControl.set_context(&c, ctx);
+    c.get().set_sqlite_ctx_active(true);
+    self.sync_progress_handler(&c);
+}
+
+/// Detaches any previously bound cancellation `Context` from this connection.
+pub fn SqliteConn.clear_context(self: &mut Self) {
+    if let c = &self.ctl {
+        QueryControl.clear_context(c);
+        c.get().set_sqlite_ctx_active(false);
+        let c_ref = c.clone();
+        self.sync_progress_handler(&c_ref);
+    }
 }
 
 fn open_with_cpath(cpath: &CString, flags: c_int, opts: &SqliteOptions): SqliteConn fails SqlError {
@@ -2173,7 +2200,18 @@ fn SqliteConn.scalar_opt_input<T: SqlDecode>(
 pub fn SqliteConn.exec_raw(self: &mut Self, csql: &CString) fails SqlError {
     unsafe {
         let ctl = arm_deadline(self.db);
-        let rc = sys::sqlite3_exec(self.db, csql.ptr(), null, null, null);
+        var rc: c_int = 0;
+        var cancelled_pre = false;
+        if let cp = ctl {
+            if ((&*cp).is_bound_cancelled()) {
+                cancelled_pre = true;
+            }
+        }
+        if (cancelled_pre) {
+            rc = sys::SQLITE_INTERRUPT;
+        } else {
+            rc = sys::sqlite3_exec(self.db, csql.ptr(), null, null, null);
+        }
         disarm_deadline(ctl);
         if (rc != sys::SQLITE_OK) {
             return err(sqlite_errmsg(self.db, rc));

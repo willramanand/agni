@@ -9,6 +9,7 @@ import std::http::types::HttpError;
 import std::http::types::is_valid_header_name;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 
 /// A parsed `Cookie` request name/value pair.
 pub struct Cookie {
@@ -47,10 +48,6 @@ pub struct SetCookie {
     http_only_val: bool;
     secure_val: bool;
     same_site_val: SameSite?;
-}
-
-fn is_ows(b: u8): bool {
-    return b == 32 || b == 9;
 }
 
 // RFC 6265 §4.1.1 cookie-octet: US-ASCII excluding CTLs, whitespace, DQUOTE, comma, `;`, `\`.
@@ -157,10 +154,10 @@ fn sv_from_ascii_slice(raw: Slice<u8>): StringView {
 pub(pkg) fn parse_cookie_pair_bounds(raw: Slice<u8>, seg_start: usize, seg_end: usize): (usize, usize, usize, usize)? {
     var s = seg_start;
     var e = seg_end;
-    while (s < e && is_ows(raw[s])) {
+    while (s < e && ascii::is_ows(raw[s])) {
         s += 1;
     }
-    while (e > s && is_ows(raw[e - 1])) {
+    while (e > s && ascii::is_ows(raw[e - 1])) {
         e -= 1;
     }
     if (s >= e) {
@@ -179,7 +176,7 @@ pub(pkg) fn parse_cookie_pair_bounds(raw: Slice<u8>, seg_start: usize, seg_end: 
         return null;
     }
     var name_end = eq_at;
-    while (name_end > s && is_ows(raw[name_end - 1])) {
+    while (name_end > s && ascii::is_ows(raw[name_end - 1])) {
         name_end -= 1;
     }
     let name_sv = sv_from_ascii_slice(raw[s..name_end]);
@@ -188,10 +185,10 @@ pub(pkg) fn parse_cookie_pair_bounds(raw: Slice<u8>, seg_start: usize, seg_end: 
     }
     var vs = eq_at + 1;
     var ve = e;
-    while (vs < ve && is_ows(raw[vs])) {
+    while (vs < ve && ascii::is_ows(raw[vs])) {
         vs += 1;
     }
-    while (ve > vs && is_ows(raw[ve - 1])) {
+    while (ve > vs && ascii::is_ows(raw[ve - 1])) {
         ve -= 1;
     }
     if (ve - vs >= 2 && raw[vs] == 34 && raw[ve - 1] == 34) {

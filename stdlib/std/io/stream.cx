@@ -30,6 +30,14 @@ pub interface Flush {
     fn flush(self: &mut Self) fails Error;
 }
 
+/// A buffered byte source supporting zero-copy buffer inspection and consumption.
+pub interface BufRead {
+    /// Returns the buffered bytes, filling from the underlying source if empty (0 bytes = EOF).
+    fn fill_buf(self: &mut Self): Slice<u8> fails Error from self;
+    /// Marks `amt` buffered bytes as read (clamped to the currently buffered byte count).
+    fn consume(self: &mut Self, amt: usize);
+}
+
 /// Where to seek from in a `Seek` stream.
 pub enum SeekFrom impl Copy {
     /// Byte offset from the start of the stream.
@@ -46,8 +54,8 @@ pub interface Seek {
     fn seek(self: &mut Self, pos: SeekFrom): u64 fails Error;
 }
 
-/// An in-memory `Read` and `Seek` adapter over an immutable byte slice `Slice<u8>`.
-pub ref struct SliceReader impl Read, Seek, Copy {
+/// An in-memory `Read`, `BufRead`, and `Seek` adapter over an immutable byte slice `Slice<u8>`.
+pub ref struct SliceReader impl Read, BufRead, Seek, Copy {
     bytes: Slice<u8>;
     pos: usize;
 }
@@ -73,6 +81,24 @@ pub fn SliceReader.position(self: &Self): usize {
 /// Returns `true` when no unread bytes remain.
 pub fn SliceReader.is_empty(self: &Self): bool {
     return self.pos >= self.bytes.len();
+}
+
+/// Implements `std::io::BufRead` without allocating by returning the unread slice tail.
+pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self {
+    return ok(self.remaining());
+}
+
+/// Implements `std::io::BufRead` by advancing the cursor by up to `amt` unread bytes.
+pub fn SliceReader.consume(self: &mut Self, amt: usize) {
+    if (self.pos >= self.bytes.len()) {
+        return;
+    }
+    let rem = self.bytes.len() - self.pos;
+    if (amt >= rem) {
+        self.pos = self.bytes.len();
+    } else {
+        self.pos += amt;
+    }
 }
 
 /// Implements `std::io::Read` by copying from the slice without allocating.

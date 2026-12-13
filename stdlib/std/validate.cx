@@ -17,6 +17,7 @@ import std::meta;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 
 /// Enforces minimum and maximum Unicode scalar length on a string field (`String`, `StringView`,
 /// `String?`, or `StringView?`).
@@ -78,14 +79,11 @@ pub struct FloatRange impl Copy {
     pub max: f64;
 }
 
-fn is_ascii_ws(b: u8): bool {
-    return b == 32 || b == 9 || b == 10 || b == 11 || b == 12 || b == 13;
-}
-
 fn is_blank_bytes(raw: Slice<u8>): bool {
     var i: usize = 0;
     while (i < raw.len()) {
-        if (!is_ascii_ws(raw[i])) {
+        let b = raw[i];
+        if (!b.is_ascii_whitespace() && b != 11) {
             return false;
         }
         i += 1;
@@ -302,16 +300,8 @@ fn matches_one_of(sv: StringView, values: StringView): bool {
     return false;
 }
 
-fn is_ascii_alpha(b: u8): bool {
-    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
-}
-
-fn is_ascii_digit(b: u8): bool {
-    return b >= 48 && b <= 57;
-}
-
 fn is_email_local_atext(b: u8): bool {
-    if (is_ascii_alpha(b) || is_ascii_digit(b)) {
+    if (b.is_ascii_alphanumeric()) {
         return true;
     }
     return b == 33 || b == 35 || b == 36 || b == 37 || b == 38 || b == 39 || b == 42 || b == 43 || b == 45 || b == 47 || b == 61 || b == 63 || b == 94 || b == 95 || b == 96 || b == 123 || b == 124 || b == 125 || b == 126;
@@ -369,9 +359,9 @@ fn is_valid_email_domain(domain: Slice<u8>): bool {
             label_start = i + 1;
         } else {
             let b = domain[i];
-            if (is_ascii_alpha(b)) {
+            if (b.is_ascii_alphabetic()) {
                 cur_has_alpha = true;
-            } else if (!is_ascii_digit(b) && b != 45) {
+            } else if (!b.is_ascii_digit() && b != 45) {
                 return false;
             }
         }

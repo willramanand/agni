@@ -6,6 +6,7 @@
 module t::sql_wire_batch_unit;
 
 import std::collection::ArrayList;
+import std::context::CancelSource;
 import std::io::stdio;
 import std::net::addr::SocketAddr;
 import std::net::tcp::TcpListener;
@@ -564,7 +565,9 @@ fn test_batch_timeout_and_cancel(): i32 {
                 return 108;
             },
         };
-        let cancel = conn2.cancel_handle();
+        let cancel_src = CancelSource.new();
+        conn2.set_context(&cancel_src.context());
+        let cancel = cancel_src.canceller();
         let cth = thread::start(
             fn [move cancel](): i32 {
                 thread::sleep(Duration.from_millis(30));
@@ -576,10 +579,12 @@ fn test_batch_timeout_and_cancel(): i32 {
         b2.push_exec("SELECT 2", &empty);
         match b2.execute() {
             ok(_) => {
+                conn2.clear_context();
                 discard (move cth).join();
                 return 109;
             },
             err(e) => {
+                conn2.clear_context();
                 if (e.cause != .cancelled) {
                     discard (move cth).join();
                     return 110;

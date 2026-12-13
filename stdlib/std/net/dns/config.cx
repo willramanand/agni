@@ -25,6 +25,7 @@ import std::net::dns::hosts::read_file_capped;
 import std::net::dns::wire::normalize_name;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::utf16;
 import std::string::utf8;
 import std::time::duration::Duration;
@@ -187,38 +188,16 @@ fn next_resolv_tok(line: Slice<u8>, pos: &mut usize): Slice<u8>? from line {
 }
 
 fn tok_eq_ascii(tok: Slice<u8>, lit: StringView): bool {
-    let lb = lit.bytes();
-    if (tok.len() != lb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < tok.len()) {
-        if (tok[i].to_ascii_lowercase() != lb[i].to_ascii_lowercase()) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
+    return ascii::bytes_eq_ignore_ascii_case(tok, lit.bytes());
 }
 
 fn parse_u64_slice(raw: Slice<u8>): u64? {
-    if (raw.len() == 0) {
-        return null;
-    }
-    var acc: u64 = 0;
-    var i: usize = 0;
-    while (i < raw.len()) {
-        let ch = raw[i];
-        if (ch < 48 || ch > 57) {
-            return null;
+    if let acc = ascii::parse_u64_strict(raw) {
+        if (acc <= 1000000) {
+            return acc;
         }
-        acc = acc * 10 + ((ch - 48) as u64);
-        if (acc > 1000000) {
-            return null;
-        }
-        i += 1;
     }
-    return acc;
+    return null;
 }
 
 fn parse_resolv_ip(tok: Slice<u8>): IpAddr? {

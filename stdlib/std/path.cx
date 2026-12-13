@@ -21,6 +21,7 @@ import std::ops::Eq;
 import std::slice;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::view as sv;
 import std::string::view::Text;
 import std::string;
@@ -660,13 +661,6 @@ fn PathView.name_range(self: &Self): Component {
     return Component { kind: ComponentKind.normal, start: 0, end: 0 };
 }
 
-fn ascii_upper(b: u8): u8 {
-    if (b >= 97 && b <= 122) {
-        return b - 32;
-    }
-    return b;
-}
-
 fn component_kind_eq(a: ComponentKind, b: ComponentKind): bool {
     match (a) {
         .prefix => {
@@ -813,10 +807,10 @@ fn bytes_eq_norm_sep(a: Slice<u8>, b: Slice<u8>): bool {
 fn disk_letter(kind: PrefixKind, p: Slice<u8>): u8 {
     match (kind) {
         .disk => {
-            return ascii_upper(p[0]);
+            return p[0].to_ascii_uppercase();
         },
         .verbatim_disk => {
-            return ascii_upper(p[4]);
+            return p[4].to_ascii_uppercase();
         },
         _ => {
             return 0;
@@ -915,10 +909,10 @@ fn prefix_eq(a_path: PathView, a: Slice<u8>, b_path: PathView, b: Slice<u8>): bo
     }
     match (ak) {
         .disk => {
-            return ascii_upper(a[0]) == ascii_upper(b[0]) && a[1] == b[1];
+            return a[0].to_ascii_uppercase() == b[0].to_ascii_uppercase() && a[1] == b[1];
         },
         .verbatim_disk => {
-            return ascii_upper(a[4]) == ascii_upper(b[4]) && slice::eq<u8>(
+            return a[4].to_ascii_uppercase() == b[4].to_ascii_uppercase() && slice::eq<u8>(
                 a[0..4],
                 b[0..4]
             ) && a[5] == b[5];

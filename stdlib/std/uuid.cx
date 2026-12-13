@@ -179,19 +179,6 @@ pub struct Uuid impl ops::Eq, ops::Order, Hash, Parse, Copy, Plain {
 
 type Uuid.Error = UuidError;
 
-fn hex_val(c: u8): u8? {
-    if (c.is_ascii_digit()) {
-        return c - b'0';
-    }
-    if (c >= b'a' && c <= b'f') {
-        return c - b'a' + 10;
-    }
-    if (c >= b'A' && c <= b'F') {
-        return c - b'A' + 10;
-    }
-    return null;
-}
-
 /// The nil UUID (`00000000-0000-0000-0000-000000000000`).
 pub fn Uuid.nil(): Uuid {
     return Uuid { bytes: [0; 16] };
@@ -404,8 +391,8 @@ pub fn Uuid.parse(text: StringView): Uuid fails UuidError {
             i += 1;
             continue;
         }
-        let hi = hex_val(b[i]);
-        let lo = hex_val(b[i + 1]);
+        let hi = b[i].hex_value();
+        let lo = b[i + 1].hex_value();
         if (hi == null || lo == null) {
             return err(UuidError.invalid_hex);
         }

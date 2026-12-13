@@ -10,6 +10,7 @@ import std::io::error as io_error;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::time::duration::Duration;
 
 /// HTTP request methods defined by RFC 9110.
@@ -423,19 +424,6 @@ pub struct QueryParam {
     pub value: String;
 }
 
-fn hex_val(b: u8): u8? {
-    if (b >= 48 && b <= 57) {
-        return b - 48;
-    }
-    if (b >= 65 && b <= 70) {
-        return b - 55;
-    }
-    if (b >= 97 && b <= 102) {
-        return b - 87;
-    }
-    return null;
-}
-
 /// Percent-decodes `raw` (treating `+` as space when `plus_as_space == true`), failing on invalid `%XX` or NUL.
 pub fn percent_decode(raw: Slice<u8>, plus_as_space: bool): String fails HttpError {
     var out = ArrayList<u8>.new();
@@ -453,8 +441,8 @@ pub fn percent_decode(raw: Slice<u8>, plus_as_space: bool): String fails HttpErr
             if (i + 2 >= raw.len()) {
                 return err(HttpError.with_detail(.invalid_uri, "truncated percent escape"));
             }
-            let hi = hex_val(raw[i + 1]);
-            let lo = hex_val(raw[i + 2]);
+            let hi = raw[i + 1].hex_value();
+            let lo = raw[i + 2].hex_value();
             if (hi == null || lo == null) {
                 return err(HttpError.with_detail(.invalid_uri, "invalid hex escape in URI"));
             }
@@ -488,13 +476,6 @@ fn is_unreserved(b: u8): bool {
     return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46 || b == 95 || b == 126;
 }
 
-fn hex_upper(nibble: u8): u8 {
-    if (nibble < 10) {
-        return 48 + nibble;
-    }
-    return 55 + nibble;
-}
-
 fn append_percent_encoded(raw: StringView, out: &mut ArrayList<u8>) {
     let bytes = raw.bytes();
     var i: usize = 0;
@@ -504,8 +485,8 @@ fn append_percent_encoded(raw: StringView, out: &mut ArrayList<u8>) {
             out.push(b);
         } else {
             out.push(37);
-            out.push(hex_upper((b >> 4) & 0x0F));
-            out.push(hex_upper(b & 0x0F));
+            out.push(((b >> 4) & 0x0F).to_hex_upper());
+            out.push((b & 0x0F).to_hex_upper());
         }
         i += 1;
     }
@@ -576,8 +557,8 @@ fn decode_path_segment(raw: Slice<u8>, out: &mut ArrayList<u8>) fails HttpError 
             return err(HttpError.with_detail(.invalid_uri, "truncated percent escape"));
         }
         var decoded: u8 = 0;
-        if let h = hex_val(raw[i + 1]) {
-            if let l = hex_val(raw[i + 2]) {
+        if let h = raw[i + 1].hex_value() {
+            if let l = raw[i + 2].hex_value() {
                 decoded = (h << 4) | l;
             } else {
                 return err(HttpError.with_detail(.invalid_uri, "invalid hex escape in URI"));
@@ -899,26 +880,7 @@ pub fn ServerLimits.default(): Self {
 }
 
 fn eq_bytes_icase(a: Slice<u8>, b: StringView): bool {
-    let bb = b.bytes();
-    if (a.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        var ca = a[i];
-        var cb = bb[i];
-        if (ca >= 65 && ca <= 90) {
-            ca += 32;
-        }
-        if (cb >= 65 && cb <= 90) {
-            cb += 32;
-        }
-        if (ca != cb) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
+    return ascii::bytes_eq_ignore_ascii_case(a, b.bytes());
 }
 
 /// Returns the MIME `Content-Type` string for `path` based on its file extension.

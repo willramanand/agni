@@ -13,6 +13,7 @@ import std::io::stream::write_all;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::view::Text;
 
 /// Error returned when parsing an IP or socket address string fails.
@@ -118,20 +119,12 @@ fn parse_u8_dec(raw: Slice<u8>): u8 fails AddrParseError {
     if (raw.len() > 1 && raw[0] == 48) {
         return err(AddrParseError.invalid_ip);
     }
-    var acc: u16 = 0;
-    var i: usize = 0;
-    while (i < raw.len()) {
-        let ch = raw[i];
-        if (ch < 48 || ch > 57) {
-            return err(AddrParseError.invalid_ip);
+    if let val = ascii::parse_u64_strict(raw) {
+        if (val <= 255) {
+            return ok(val as u8); // bounded: range checked above
         }
-        acc = acc * 10 + ((ch - 48) as u16);
-        i += 1;
     }
-    if (acc > 255) {
-        return err(AddrParseError.invalid_ip);
-    }
-    return ok(acc as u8); // ffi: range checked for C ABI / wire boundary
+    return err(AddrParseError.invalid_ip);
 }
 
 fn parse_v4_slice(raw: Slice<u8>): Ipv4Addr fails AddrParseError {
@@ -351,19 +344,6 @@ pub fn Ipv6Addr.Hash.hash(self: &Self, state: &mut SipHash13) {
     state.write(&self.bytes[..]);
 }
 
-fn hex_val(ch: u8): i32 {
-    if (ch >= 48 && ch <= 57) {
-        return (ch - 48);
-    }
-    if (ch >= 65 && ch <= 70) {
-        return (ch - 55);
-    }
-    if (ch >= 97 && ch <= 102) {
-        return (ch - 87);
-    }
-    return -1;
-}
-
 fn parse_u16_hex(raw: Slice<u8>): u16 fails AddrParseError {
     if (raw.len() == 0 || raw.len() > 4) {
         return err(AddrParseError.invalid_ip);
@@ -371,11 +351,11 @@ fn parse_u16_hex(raw: Slice<u8>): u16 fails AddrParseError {
     var acc: u16 = 0;
     var i: usize = 0;
     while (i < raw.len()) {
-        let d = hex_val(raw[i]);
-        if (d < 0) {
+        if let d = raw[i].hex_value() {
+            acc = (acc << 4) | (d as u16); // bounded: nibble fits in 4 bits
+        } else {
             return err(AddrParseError.invalid_ip);
         }
-        acc = (acc << 4) | (d as u16); // ffi: range checked for C ABI / wire boundary
         i += 1;
     }
     return ok(acc);
@@ -502,7 +482,6 @@ fn ipv6_parse_view(text: StringView): Ipv6Addr fails AddrParseError {
 }
 
 fn push_u16_hex_buf(out: SliceMut<u8>, pos: &mut usize, v: u16) {
-    let hex = "0123456789abcdef".bytes();
     if (v == 0) {
         out[*pos] = 48;
         *pos += 1;
@@ -511,9 +490,9 @@ fn push_u16_hex_buf(out: SliceMut<u8>, pos: &mut usize, v: u16) {
     var started = false;
     var shift: u16 = 12;
     while (true) {
-        let nib = ((v >> shift) & 15) as usize;
+        let nib = ((v >> shift) & 15) as u8;
         if (started || nib != 0) {
-            out[*pos] = hex[nib];
+            out[*pos] = nib.to_hex_lower();
             *pos += 1;
             started = true;
         }

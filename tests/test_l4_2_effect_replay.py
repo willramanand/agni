@@ -140,7 +140,7 @@ class L42EffectReplayTests(unittest.TestCase):
         return {
             "shared.cx": (
                 "module shared;\n"
-                "import std::task::Context;\n"
+                "import std::task::Cx;\n"
                 "import std::task::Operation;\n"
                 "import std::task::Poll;\n"
                 "pub struct Err { pub code: i32; }\n"
@@ -150,7 +150,7 @@ class L42EffectReplayTests(unittest.TestCase):
                 "pub enum Choice<T> { one { pub v: T }, empty }\n"
                 "pub struct ReadyOp<T: Copy> impl Operation { pub val: T; }\n"
                 "type ReadyOp.Output = T;\n"
-                "pub fn ReadyOp.poll(self: &mut Self, _cx: &mut Context): Poll<T> {\n"
+                "pub fn ReadyOp.poll(self: &mut Self, _cx: &mut Cx): Poll<T> {\n"
                 "    return Poll<T>.ready { value: self.val };\n"
                 "}\n"
                 "pub async fn async_add<T>(a: i32, b: i32, _tag: T): i32 {\n"

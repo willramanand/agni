@@ -17,6 +17,7 @@ import std::json::document::Value;
 import std::memory::core as memory;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::float;
 import std::string::view::Text;
 
@@ -216,21 +217,14 @@ fn Writer.prepare_value(self: &mut Self) fails WriteError<IoError> {
     return err(.misuse);
 }
 
-fn hex_lower(n: u8): u8 {
-    if (n < 10) {
-        return b'0' + n;
-    }
-    return b'a' + (n - 10);
-}
-
 fn Writer.write_u16_escape(self: &mut Self, code: u32) fails WriteError<IoError> {
     var esc: u8[6] = [
         b'\\',
         b'u',
-        hex_lower(((code >> 12) & 0xF) as u8),
-        hex_lower(((code >> 8) & 0xF) as u8),
-        hex_lower(((code >> 4) & 0xF) as u8),
-        hex_lower((code & 0xF) as u8),
+        (((code >> 12) & 0xF) as u8).to_hex_lower(),
+        (((code >> 8) & 0xF) as u8).to_hex_lower(),
+        (((code >> 4) & 0xF) as u8).to_hex_lower(),
+        ((code & 0xF) as u8).to_hex_lower(),
     ];
     return self.write_raw((&esc)[0..6]);
 }

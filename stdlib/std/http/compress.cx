@@ -12,6 +12,7 @@ import std::http::message::Response;
 import std::http::message::ResponseBody;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 
 /// Configuration for `compress_response`.
 pub struct CompressConfig impl Copy {
@@ -41,43 +42,12 @@ pub fn CompressConfig.default(): Self {
     };
 }
 
-fn is_ows(b: u8): bool {
-    return b == 32 || b == 9;
-}
-
 fn trim_ows(s: Slice<u8>): Slice<u8> {
-    var start: usize = 0;
-    var end = s.len();
-    while (start < end && is_ows(s[start])) {
-        start += 1;
-    }
-    while (end > start && is_ows(s[end - 1])) {
-        end -= 1;
-    }
-    return s[start..end];
+    return ascii::trim_ows(s);
 }
 
 fn eq_bytes_icase(a: Slice<u8>, b: StringView): bool {
-    let bb = b.bytes();
-    if (a.len() != bb.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        var ca = a[i];
-        var cb = bb[i];
-        if (ca >= 65 && ca <= 90) {
-            ca += 32;
-        }
-        if (cb >= 65 && cb <= 90) {
-            cb += 32;
-        }
-        if (ca != cb) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
+    return ascii::bytes_eq_ignore_ascii_case(a, b.bytes());
 }
 
 fn starts_with_icase(hay: Slice<u8>, prefix: StringView): bool {

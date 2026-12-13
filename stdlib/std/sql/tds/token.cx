@@ -26,6 +26,7 @@ import std::sql::wire::buf::BufError;
 import std::sql::wire::buf::Reader;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::utf8;
 
 /// Maximum columns allowed in a `COLMETADATA` token.
@@ -1221,24 +1222,16 @@ fn parse_diag(r: &mut Reader, is_error: bool): TokenStep fails TokenError {
 }
 
 fn parse_ascii_uint(s: StringView): usize fails TokenError {
-    let b = s.bytes();
-    if (b.len() == 0) {
+    if (s.byte_len() == 0) {
         return err(proto_err("empty integer in TDS ENVCHANGE"));
     }
-    var v: usize = 0;
-    var i: usize = 0;
-    while (i < b.len()) {
-        if (b[i] < b'0' || b[i] > b'9') {
-            return err(proto_err("invalid integer in TDS ENVCHANGE"));
+    if let v = ascii::parse_u64_strict(s.bytes()) {
+        if (v <= 0xFFFFFFFF) {
+            return ok(v as usize); // bounded: <= 0xFFFFFFFF
         }
-        let d = (b[i] - b'0') as usize;
-        if (v > (0xFFFFFFFF - d) / 10) {
-            return err(proto_err("integer overflow in TDS ENVCHANGE"));
-        }
-        v = v * 10 + d;
-        i += 1;
+        return err(proto_err("integer overflow in TDS ENVCHANGE"));
     }
-    return ok(v);
+    return err(proto_err("invalid integer in TDS ENVCHANGE"));
 }
 
 fn parse_envchange(r: &mut Reader): TokenStep fails TokenError {

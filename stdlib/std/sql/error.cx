@@ -118,7 +118,7 @@ pub enum SqlCause: u8 impl Copy {
     /// Statement or lock wait timed out (SQLSTATE `HYT00` / `HYT01`, MSSQL 1222, MySQL 1205,
     /// a `set_query_timeout` limit).
     timeout,
-    /// Statement cancelled through `SqlCancel` (SQLSTATE `HY008`, `SQLITE_INTERRUPT`).
+    /// Statement cancelled through a bound `std::context::Context` (SQLSTATE `HY008`, `SQLITE_INTERRUPT`).
     cancelled,
     /// Write attempted in a read-only transaction or database (SQLSTATE `25006`,
     /// `SQLITE_READONLY`).

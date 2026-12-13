@@ -6,6 +6,7 @@
 module t::sql_wire_tds_conn;
 
 import std::collection::ArrayList;
+import std::context::CancelSource;
 import std::io;
 import std::io::stdio;
 import std::net::addr::SocketAddr;
@@ -614,11 +615,13 @@ fn check_batch_lru_cancel_bcp(t: &mut T) {
     t.ok(b581_ok, "B 8179 auto re-prepare");
 
     // 7. ATTENTION cancel
-    let cancel_h = conn.cancel_handle();
+    let cs = CancelSource.new();
+    let ctx = cs.context();
+    conn.set_context(&ctx);
     let cth = thread::start(
-        fn [move cancel_h](): i32 {
+        fn [move cs](): i32 {
             thread::sleep(Duration.from_millis(80));
-            cancel_h.cancel();
+            cs.cancel();
             return 0;
         }
     );
@@ -633,6 +636,7 @@ fn check_batch_lru_cancel_bcp(t: &mut T) {
             cancel_res = (e.cause == SqlCause.cancelled && !is_broken);
         },
     }
+    conn.clear_context();
     discard (move cth).join();
     t.ok(cancel_res, "ATTENTION cancel leaves conn healthy");
 
@@ -1460,11 +1464,13 @@ fn check_cancel_exec_mid_split_row(t: &mut T) {
             return;
         },
     };
-    let cancel_h = conn.cancel_handle();
+    let cs = CancelSource.new();
+    let ctx = cs.context();
+    conn.set_context(&ctx);
     let cth = thread::start(
-        fn [move cancel_h](): i32 {
+        fn [move cs](): i32 {
             thread::sleep(Duration.from_millis(80));
-            cancel_h.cancel();
+            cs.cancel();
             return 0;
         }
     );
@@ -1492,6 +1498,7 @@ fn check_cancel_exec_mid_split_row(t: &mut T) {
             }
         },
     }
+    conn.clear_context();
     discard (move cth).join();
     t.ok(cancelled_ok, "cancel exec mid-split-ROW keeps cols and conn healthy");
     let srv_rc = (move th).join();

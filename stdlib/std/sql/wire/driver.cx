@@ -11,11 +11,11 @@
 module std::sql::wire::driver;
 
 import std::collection::array_list::ArrayList;
+import std::context::Context;
 import std::memory::core as memory;
 import std::meta;
 import std::reflect;
 import std::reflect::TypeId;
-import std::sql::control::SqlCancel;
 import std::sql::dialect::Dialect;
 import std::sql::error::SqlError;
 import std::sql::value;
@@ -152,7 +152,7 @@ fn wire_savepoint_rollback<ref D: WireDriver>(drv: &mut D) fails SqlError {
 /// One native protocol connection. Statements are server-side prepared statements named by the
 /// driver's `u32` ids; at most one result cursor is open at a time (`open_cursor` ..
 /// `close_cursor`), matching the wire protocols. Every call that waits on the server honours
-/// the connection's query timeout and its `SqlCancel` handles (`std::sql::control`, A5).
+/// the connection's query timeout and bound `std::context::Context` (`std::sql::control`, A5).
 pub(pkg) interface WireDriver {
     /// Driver identity tag (`0` = test/other, `1` = pg, `2` = mysql, `3` = tds).
     fn driver_tag(self: &Self): u32 {
@@ -204,9 +204,11 @@ pub(pkg) interface WireDriver {
     /// Limits each later call to `timeout` (`null`: none).
     /// @fails SqlError when the driver rejects the value.
     fn set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError;
-    /// A handle that cancels the call running on this connection from another thread.
-    fn cancel_handle(self: &mut Self): SqlCancel;
-    /// Clears the timeout and detaches the handed-out `SqlCancel`s (pool return).
+    /// Binds `ctx` for cross-thread cancellation on active and subsequent calls.
+    fn set_context(self: &mut Self, ctx: &Context);
+    /// Detaches any previously bound cancellation `Context`.
+    fn clear_context(self: &mut Self);
+    /// Clears the timeout and detaches any bound cancellation `Context` (pool return).
     fn reset_controls(self: &mut Self);
     /// The connection goes to a new owner (pool return): the next request resets the server
     /// session (SET options, temp tables, session context) where the protocol can do that

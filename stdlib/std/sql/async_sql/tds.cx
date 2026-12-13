@@ -27,7 +27,6 @@ import std::encoding::hex;
 import std::io::error as io_error_;
 import std::memory::core as memory;
 import std::net::async_tcp;
-import std::net::async_tcp::AsyncIoResult;
 import std::net::async_tcp::AsyncTcpStream;
 import std::net::async_tls::AsyncTlsStream;
 import std::net::tcp;
@@ -54,7 +53,6 @@ import std::sql::async_sql::driver::AsyncWakeSlot;
 import std::sql::async_sql::driver::AsyncWireConn;
 import std::sql::control;
 import std::sql::control::QueryControl;
-import std::sql::control::SqlCancel;
 import std::sql::dialect::Dialect;
 import std::sql::error::native_cause;
 import std::sql::error::SqlCause;
@@ -159,7 +157,7 @@ fn AsyncTdsTlsStream.poll_read(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: SliceMut<u8>
-): task::Poll<AsyncIoResult<usize>> {
+): task::Poll<Result<usize, io_error_::Error>> {
     return self.inner.poll_read(cx, move buf);
 }
 
@@ -167,7 +165,7 @@ fn AsyncTdsTlsStream.poll_write(
     self: &mut Self,
     cx: &mut task::Cx,
     bytes: Slice<u8>
-): task::Poll<AsyncIoResult<usize>> {
+): task::Poll<Result<usize, io_error_::Error>> {
     return self.inner.poll_write(cx, bytes);
 }
 
@@ -480,7 +478,7 @@ fn TdsSecretSendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TdsSecre
                     .ready { value } => {
                         self.pending = false;
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     err_out = io_error_::Error { kind: .write_zero, code: 0 };
                                     done = true;
@@ -491,7 +489,7 @@ fn TdsSecretSendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TdsSecre
                                     self.pos += n;
                                 }
                             },
-                            .err { error: e } => {
+                            err(e) => {
                                 err_out = e;
                                 done = true;
                             },
@@ -636,7 +634,7 @@ fn TdsTls8HandshakeOp.flush_out_step(self: &mut Self, cx: &mut task::Cx): i32 {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     self.saved_io_err = io_error_::Error { kind: .write_zero, code: 0 };
                                     return -1;
@@ -647,7 +645,7 @@ fn TdsTls8HandshakeOp.flush_out_step(self: &mut Self, cx: &mut task::Cx): i32 {
                                 }
                                 self.out_pos += n;
                             },
-                            .err { error: e } => {
+                            err(e) => {
                                 self.saved_io_err = e;
                                 return -1;
                             },
@@ -818,7 +816,7 @@ fn TdsTls8HandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TdsTl
             want = room;
         }
         var scratch: u8[STREAM_READ_CHUNK] = [0; STREAM_READ_CHUNK];
-        var read_res: AsyncIoResult<usize>? = null;
+        var read_res: Result<usize, io_error_::Error>? = null;
         if let tcp = &mut self.tcp {
             match tcp.poll_read(cx, (&mut scratch)[0..want]) {
                 .pending => {
@@ -836,7 +834,7 @@ fn TdsTls8HandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TdsTl
         }
         if let rr = move read_res {
             match rr {
-                .ok { value: n } => {
+                ok(n) => {
                     if (n == 0) {
                         self.saved_io_err = io_error_::Error { kind: .unexpected_eof, code: 0 };
                         return self.finish_reply();
@@ -856,7 +854,7 @@ fn TdsTls8HandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<TdsTl
                         }
                     }
                 },
-                .err { error: e } => {
+                err(e) => {
                     self.saved_io_err = e;
                     return self.finish_reply();
                 },
@@ -1013,12 +1011,12 @@ async fn recv_async_deadlined(var io: AsyncIoPair, deadline: Instant?, what: Str
         .done { reply: rr } => {
             var err_opt: SqlError? = null;
             match rr.res {
-                .ok { value: n } => {
+                ok(n) => {
                     if (n == 0) {
                         err_opt = io_lost_err("SQL Server closed connection during handshake");
                     }
                 },
-                .err { error: e } => {
+                err(e) => {
                     err_opt = io_err_from(e, what);
                 },
             }
@@ -1988,11 +1986,11 @@ async fn connect_tds_owned_async(var cfg: TdsConfig): AsyncTdsConn fails SqlErro
         var ai: usize = 0;
         while (ai < addrs.len()) {
             match await async_tcp::TcpConnectOp.new(&conn_ctx, addrs[ai]) {
-                .ok { value: s } => {
+                ok(s) => {
                     tcp_opt = move s;
                     break;
                 },
-                .err { error: e } => {
+                err(e) => {
                     last_err = e;
                 },
             }
@@ -2369,7 +2367,7 @@ fn AsyncTdsConn.flush_write_step(
             },
             .ready { value } => {
                 match value {
-                    .ok { value: n } => {
+                    ok(n) => {
                         if (n == 0) {
                             self.mark_broken();
                             self.op_err = io_lost_err("SQL Server socket accepted 0 bytes");
@@ -2380,7 +2378,7 @@ fn AsyncTdsConn.flush_write_step(
                             self.resp_phase = RESP_PARTIAL_WRITE;
                         }
                     },
-                    .err { error: e } => {
+                    err(e) => {
                         self.mark_broken();
                         self.op_err = io_err_from(e, "SQL Server socket write failed");
                         return -1;
@@ -2528,7 +2526,7 @@ fn AsyncTdsConn.poll_next_token_step(
                 },
                 .ready { value } => {
                     match value {
-                        .ok { value: n } => {
+                        ok(n) => {
                             if (n == 0) {
                                 self.mark_broken();
                                 self.op_err = io_lost_err("SQL Server closed connection");
@@ -2547,7 +2545,7 @@ fn AsyncTdsConn.poll_next_token_step(
                                 },
                             }
                         },
-                        .err { error: e } => {
+                        err(e) => {
                             self.mark_broken();
                             self.op_err = io_err_from(e, "SQL Server socket read failed");
                             return -1;
@@ -4377,13 +4375,19 @@ pub fn AsyncTdsConn.AsyncDriver.set_query_timeout(self: &mut Self, timeout: Dura
     return ok();
 }
 
-/// Returns a handle for cancelling the active operation from another thread.
-pub fn AsyncTdsConn.AsyncDriver.cancel_handle(self: &mut Self): SqlCancel {
-    return SqlCancel.of(&self.ctl);
+/// Binds `ctx` for cross-thread cancellation on active and subsequent operations.
+pub fn AsyncTdsConn.AsyncDriver.set_context(self: &mut Self, ctx: &Context) {
+    QueryControl.set_context(&self.ctl, ctx);
 }
 
-/// Clears the query timeout and detaches previously issued cancellation handles.
+/// Detaches any previously bound cancellation `Context`.
+pub fn AsyncTdsConn.AsyncDriver.clear_context(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
+}
+
+/// Clears the query timeout and detaches any bound cancellation `Context`.
 pub fn AsyncTdsConn.AsyncDriver.reset_controls(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
     self.ctl.get().end_wire_call();
     self.ctl = QueryControl.new();
 }

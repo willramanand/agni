@@ -4,6 +4,7 @@ module t::sql_wire_mysql_conn;
 
 import std::atomic::Atomic;
 import std::collection::ArrayList;
+import std::context::CancelSource;
 import std::fmt;
 import std::io;
 import std::io::stdio;
@@ -1252,7 +1253,9 @@ fn test_row_phase_interrupt_and_prepare_race(t: &mut T) {
         },
     };
     let empty: sql::SqlParam[0] = [];
-    let ch = c1.cancel_handle();
+    let cancel_src1 = CancelSource.new();
+    c1.set_context(&cancel_src1.context());
+    let ch = cancel_src1.canceller();
     {
         var st = match c1.prepare("SELECT v FROM t") {
             ok(x) => move x,
@@ -1351,7 +1354,9 @@ fn test_row_phase_interrupt_and_prepare_race(t: &mut T) {
             return;
         },
     };
-    let ch2 = c2.cancel_handle();
+    let cancel_src2 = CancelSource.new();
+    c2.set_context(&cancel_src2.context());
+    let ch2 = cancel_src2.canceller();
     let cth2 = thread::start(
         fn [move ch2](): i32 {
             thread::sleep(Duration.from_millis(50));

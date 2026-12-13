@@ -426,19 +426,7 @@ unsafe fn string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
 }
 
 fn ascii_lower_string(s: StringView): String {
-    let b = s.bytes();
-    var out = ArrayList<u8>.new();
-    out.reserve(b.len());
-    var i: usize = 0;
-    while (i < b.len()) {
-        var c = b[i];
-        if (c >= 65 && c <= 90) {
-            c = c + 32;
-        }
-        out.push(c);
-        i += 1;
-    }
-    return String.from_utf8_lossy(out.as_slice());
+    return s.to_ascii_lowercase();
 }
 
 fn has_uppercase_ascii(sv: StringView): bool {

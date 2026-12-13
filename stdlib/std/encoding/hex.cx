@@ -46,19 +46,6 @@ pub fn HexError.description(self: &Self): StringView {
     };
 }
 
-fn nibble_val(b: u8): u8? {
-    if (b.is_ascii_digit()) {
-        return b - b'0';
-    }
-    if (b >= b'a' && b <= b'f') {
-        return b - b'a' + 10;
-    }
-    if (b >= b'A' && b <= b'F') {
-        return b - b'A' + 10;
-    }
-    return null;
-}
-
 fn encode_with(src: Slice<u8>, alphabet: Slice<u8>): String {
     if (src.len() == 0) {
         return String.new();
@@ -79,6 +66,38 @@ fn encode_with(src: Slice<u8>, alphabet: Slice<u8>): String {
             assert(false, "unreachable: hex ASCII is valid UTF-8");
             return String.new();
         },
+    }
+}
+
+/// Appends lowercase hexadecimal text for `src` directly to `out` (zero extra `String` allocation).
+pub fn append_lower(out: &mut ArrayList<u8>, src: Slice<u8>) {
+    out.reserve(src.len() * 2);
+    var i: usize = 0;
+    while (i < src.len()) {
+        let b = src[i];
+        out.push(((b >> 4) & 0x0F).to_hex_lower());
+        out.push((b & 0x0F).to_hex_lower());
+        i += 1;
+    }
+}
+
+/// Appends lowercase hexadecimal text for `src` onto `out`.
+pub fn encode_to_string(out: &mut String, src: Slice<u8>) {
+    if (src.len() == 0) {
+        return;
+    }
+    var buf: u8[64] = [0; 64];
+    var i: usize = 0;
+    while (i < src.len()) {
+        var n: usize = 0;
+        while (n < 64 && i < src.len()) {
+            let b = src[i];
+            buf[n] = ((b >> 4) & 0x0F).to_hex_lower();
+            buf[n + 1] = (b & 0x0F).to_hex_lower();
+            n += 2;
+            i += 1;
+        }
+        discard out.try_push_utf8_lossy(buf[0..n]);
     }
 }
 
@@ -109,13 +128,13 @@ fn decode_view(src: StringView): ArrayList<u8> fails HexError {
     var i: usize = 0;
     while (i < n) {
         var hi: u8 = 0;
-        if let v = nibble_val(bytes[i]) {
+        if let v = bytes[i].hex_value() {
             hi = v;
         } else {
             return err(HexError.invalid_byte);
         }
         var lo: u8 = 0;
-        if let v = nibble_val(bytes[i + 1]) {
+        if let v = bytes[i + 1].hex_value() {
             lo = v;
         } else {
             return err(HexError.invalid_byte);
@@ -138,7 +157,7 @@ fn decode_view_to(src: StringView, dst: SliceMut<u8>): usize fails HexError {
     }
     var i: usize = 0;
     while (i < n) {
-        if (nibble_val(bytes[i]) == null || nibble_val(bytes[i + 1]) == null) {
+        if (bytes[i].hex_value() == null || bytes[i + 1].hex_value() == null) {
             return err(HexError.invalid_byte);
         }
         i += 2;
@@ -148,10 +167,10 @@ fn decode_view_to(src: StringView, dst: SliceMut<u8>): usize fails HexError {
     while (i < n) {
         var hi: u8 = 0;
         var lo: u8 = 0;
-        if let v = nibble_val(bytes[i]) {
+        if let v = bytes[i].hex_value() {
             hi = v;
         }
-        if let v = nibble_val(bytes[i + 1]) {
+        if let v = bytes[i + 1].hex_value() {
             lo = v;
         }
         dst[j] = (hi << 4) | lo;

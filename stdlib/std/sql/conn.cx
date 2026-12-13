@@ -6,10 +6,10 @@
 module std::sql::conn;
 
 import std::collection::array_list::ArrayList;
+import std::context::Context;
 import std::memory::core as memory;
 import std::meta;
 import std::path::PathLike;
-import std::sql::control::SqlCancel;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
 import std::sql::mysql::conn::MYSQL_DRIVER_TAG;
@@ -282,18 +282,33 @@ pub fn Connection.set_query_timeout(self: &mut Self, timeout: Duration?) fails S
     }
 }
 
-/// A `Share` handle that cancels the statement running on this connection from another
-/// thread; the cancelled call fails with cause `cancelled`.
-pub fn Connection.cancel_handle(self: &mut Self): SqlCancel {
+/// Binds `ctx` so cancelling it from any thread interrupts active or subsequent statements on this
+/// connection; the cancelled call fails with cause `cancelled`.
+pub fn Connection.set_context(self: &mut Self, ctx: &Context) {
     match &mut self.backend {
         .sqlite { conn } => {
-            return conn.cancel_handle();
+            conn.set_context(ctx);
         },
         .odbc { conn } => {
-            return conn.cancel_handle();
+            conn.set_context(ctx);
         },
         .wire { conn } => {
-            return conn.driver().cancel_handle();
+            conn.driver().set_context(ctx);
+        },
+    }
+}
+
+/// Detaches any previously bound cancellation `Context` from this connection.
+pub fn Connection.clear_context(self: &mut Self) {
+    match &mut self.backend {
+        .sqlite { conn } => {
+            conn.clear_context();
+        },
+        .odbc { conn } => {
+            conn.clear_context();
+        },
+        .wire { conn } => {
+            conn.driver().clear_context();
         },
     }
 }
@@ -367,8 +382,7 @@ pub fn Connection.mark_broken(self: &mut Self) {
 /// isolation level is restored separately). Returns `false` when the connection must be
 /// discarded instead (broken, or the transaction could not be closed).
 pub fn Connection.reset_for_reuse(self: &mut Self): bool {
-    // A pooled connection must not carry the last borrower's timeout, nor stay reachable by
-    // the SqlCancel handles it handed out.
+    // A pooled connection must not carry the last borrower's timeout or cancellation Context.
     match &mut self.backend {
         .sqlite { conn } => {
             conn.reset_controls();

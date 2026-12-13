@@ -33,9 +33,9 @@ pub fn Base64Error.description(self: &Self): StringView {
     };
 }
 
-fn encode_with(src: Slice<u8>, alphabet: Slice<u8>, padded: bool): String {
+fn append_with(out: &mut ArrayList<u8>, src: Slice<u8>, alphabet: Slice<u8>, padded: bool) {
     if (src.len() == 0) {
-        return String.new();
+        return;
     }
     let full_chunks = src.len() / 3;
     let rem = src.len() % 3;
@@ -47,7 +47,7 @@ fn encode_with(src: Slice<u8>, alphabet: Slice<u8>, padded: bool): String {
             cap += rem + 1;
         }
     }
-    var out = ArrayList<u8>.with_capacity(cap);
+    out.reserve(cap);
     var i: usize = 0;
     while (i + 3 <= src.len()) {
         let b0 = src[i] as u32;
@@ -79,6 +79,14 @@ fn encode_with(src: Slice<u8>, alphabet: Slice<u8>, padded: bool): String {
             out.push(61);
         }
     }
+}
+
+fn encode_with(src: Slice<u8>, alphabet: Slice<u8>, padded: bool): String {
+    if (src.len() == 0) {
+        return String.new();
+    }
+    var out = ArrayList<u8>.new();
+    append_with(&mut out, src, alphabet, padded);
     match String.from_utf8(move out) {
         ok(s) => {
             return move s;
@@ -215,6 +223,20 @@ fn decode_with(src: StringView, is_url: bool, padded: bool): ArrayList<u8> fails
 /// Encodes `src` using standard Base64 (RFC 4648 section 4) with `=` padding.
 pub fn encode(src: Slice<u8>): String {
     return encode_with(src, STD_ALPHABET.bytes(), true);
+}
+
+/// Appends standard RFC 4648 padded Base64 text for `src` directly onto `out`.
+pub fn encode_to(out: &mut String, src: Slice<u8>) {
+    if (src.len() == 0) {
+        return;
+    }
+    let s = encode(src);
+    out.push_str(s.view());
+}
+
+/// Appends standard RFC 4648 padded Base64 ASCII bytes for `src` directly onto `out`.
+pub fn encode_bytes_to(out: &mut ArrayList<u8>, src: Slice<u8>) {
+    append_with(out, src, STD_ALPHABET.bytes(), true);
 }
 
 /// Encodes `src` using standard Base64 (RFC 4648 section 4) without `=` padding.

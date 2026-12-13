@@ -9,7 +9,6 @@ import std::io;
 import std::memory;
 import std::net::addr::SocketAddr;
 import std::net::async_tcp;
-import std::net::async_tcp::AsyncIoResult;
 import std::net::async_tcp::AsyncRead;
 import std::net::async_tcp::AsyncTcpListener;
 import std::net::async_tcp::AsyncTcpStream;
@@ -63,14 +62,14 @@ fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                 },
                 .ready { value } => {
                     match value {
-                        .ok { value: n } => {
+                        ok(n) => {
                             if (n == 0) {
                                 self.failed = true;
                                 return task::Poll<bool>.ready { value: false };
                             }
                             self.read_pos += n;
                         },
-                        .err { error: _ } => {
+                        err(_) => {
                             self.failed = true;
                             return task::Poll<bool>.ready { value: false };
                         },
@@ -88,14 +87,14 @@ fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                 },
                 .ready { value } => {
                     match value {
-                        .ok { value: n } => {
+                        ok(n) => {
                             if (n == 0) {
                                 self.failed = true;
                                 return task::Poll<bool>.ready { value: false };
                             }
                             self.write_pos += n;
                         },
-                        .err { error: _ } => {
+                        err(_) => {
                             self.failed = true;
                             return task::Poll<bool>.ready { value: false };
                         },
@@ -110,14 +109,14 @@ fn ServerEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                 },
                 .ready { value } => {
                     match value {
-                        .ok { value: n } => {
+                        ok(n) => {
                             if (n == 0) {
                                 return task::Poll<bool>.ready { value: true };
                             }
                             self.failed = true;
                             return task::Poll<bool>.ready { value: false };
                         },
-                        .err { error: _ } => {
+                        err(_) => {
                             self.failed = true;
                             return task::Poll<bool>.ready { value: false };
                         },
@@ -163,7 +162,7 @@ fn ClientEchoOp.new(addr: SocketAddr, idx: usize): Self {
 fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.phase == 0) {
-            var res_opt: AsyncIoResult<AsyncTcpStream>? = null;
+            var res_opt: Result<AsyncTcpStream, io::Error>? = null;
             if let cop = &mut self.connect_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -177,12 +176,12 @@ fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             self.connect_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: s } => {
+                    ok(s) => {
                         self.stream = move s;
                         self.phase = 1;
                         continue;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<bool>.ready { value: false };
                     },
                 }
@@ -200,13 +199,13 @@ fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     return task::Poll<bool>.ready { value: false };
                                 }
                                 self.tx_pos += n;
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<bool>.ready { value: false };
                             },
                         }
@@ -234,13 +233,13 @@ fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     return task::Poll<bool>.ready { value: false };
                                 }
                                 self.rx_pos += n;
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<bool>.ready { value: false };
                             },
                         }
@@ -270,7 +269,7 @@ fn AcceptLoopOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             },
             .ready { value } => {
                 match move value {
-                    .ok { value: pair } => {
+                    ok(pair) => {
                         let stream = move pair.0;
                         unsafe {
                             let slot_idx = (*self.server_tasks).len();
@@ -294,7 +293,7 @@ fn AcceptLoopOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                         }
                         self.accepted += 1;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<bool>.ready { value: false };
                     },
                 }
@@ -422,10 +421,10 @@ fn WaitReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
         },
         .ready { value } => {
             match value {
-                .ok { value: n } => {
+                ok(n) => {
                     return task::Poll<bool>.ready { value: n == 4 };
                 },
-                .err { error: _ } => {
+                err(_) => {
                     return task::Poll<bool>.ready { value: false };
                 },
             }
@@ -741,7 +740,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         match listener.poll_accept(&mut ncx) {
             .ready { value } => {
                 match move value {
-                    .err { error } => {
+                    err(error) => {
                         match error.kind {
                             .would_block => {},
                             _ => {
@@ -749,7 +748,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
                             },
                         }
                     },
-                    .ok { value: _ } => {
+                    ok(_) => {
                         return 52;
                     },
                 }
@@ -776,7 +775,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
         match cli.poll_read(&mut ncx, (&mut buf)[0..8]) {
             .ready { value } => {
                 match value {
-                    .err { error } => {
+                    err(error) => {
                         match error.kind {
                             .would_block => {},
                             _ => {
@@ -784,7 +783,7 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
                             },
                         }
                     },
-                    .ok { value: _ } => {
+                    ok(_) => {
                         return 54;
                     },
                 }
@@ -835,7 +834,8 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
             var rcx = task::Cx.with_reactor(&rw, &mut temp_rx);
             match cli.poll_read(&mut rcx, (&mut buf)[0..8]) {
                 .pending => {},
-                .ready { value: _ } => {
+                .ready { value: r } => {
+                    discard r;
                     return 60;
                 },
             }
@@ -868,7 +868,8 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
             var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
             match cli.poll_read(&mut rcx, (&mut buf)[0..8]) {
                 .pending => {},
-                .ready { value: _ } => {
+                .ready { value: r } => {
+                    discard r;
                     return 64;
                 },
             }
@@ -920,13 +921,13 @@ fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {
                 },
                 .ready { value } => {
                     match value {
-                        .ok { value: n } => {
+                        ok(n) => {
                             if (n == 0) {
                                 return 69;
                             }
                             sent += n;
                         },
-                        .err { error: _ } => {
+                        err(_) => {
                             return 69;
                         },
                     }

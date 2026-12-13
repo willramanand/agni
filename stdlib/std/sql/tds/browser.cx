@@ -21,6 +21,7 @@ import std::sql::error::SqlCause;
 import std::sql::error::SqlError;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::utf8;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
@@ -124,8 +125,7 @@ pub fn build_browser_request(instance: StringView): ArrayList<u8> fails SqlError
 }
 
 fn parse_browser_port(s: StringView): u16 fails SqlError {
-    let b = s.bytes();
-    if (b.is_empty() || b.len() > 5) {
+    if (s.byte_len() == 0 || s.byte_len() > 5) {
         return err(
             SqlError.with_detail(
                 .protocol_error,
@@ -134,31 +134,25 @@ fn parse_browser_port(s: StringView): u16 fails SqlError {
             )
         );
     }
-    var v: u32 = 0;
-    var i: usize = 0;
-    while (i < b.len()) {
-        if (b[i] < b'0' || b[i] > b'9') {
+    if let v = ascii::parse_u64_strict(s.bytes()) {
+        if (v == 0 || v > 65535) {
             return err(
                 SqlError.with_detail(
                     .protocol_error,
                     0,
-                    "non-numeric TCP port in SQL Server Browser response"
+                    "SQL Server Browser TCP port out of 1..=65535 range"
                 )
             );
         }
-        v = v * 10 + ((b[i] - b'0') as u32);
-        i += 1;
+        return ok(v as u16); // bounded: 1..=65535 checked above
     }
-    if (v == 0 || v > 65535) {
-        return err(
-            SqlError.with_detail(
-                .protocol_error,
-                0,
-                "SQL Server Browser TCP port out of 1..=65535 range"
-            )
-        );
-    }
-    return ok(v as u16); // bounded: 1..=65535 checked above
+    return err(
+        SqlError.with_detail(
+            .protocol_error,
+            0,
+            "non-numeric TCP port in SQL Server Browser response"
+        )
+    );
 }
 
 /// Parses a `[MC-SQLR]` `SVR_RESP` (`0x05`) UDP response packet and returns the validated TCP

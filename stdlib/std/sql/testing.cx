@@ -1,7 +1,7 @@
 /// Test doubles for `std::sql` (like `std::memory::testing`): `FakeServer`, an in-memory server
 /// behind the native-driver seam (`std::sql::wire::conn::WireDriver`). Its connections are real
 /// `Connection`s / `Pool`s on the `wire` backend, so a test drives `Statement`, `Rows`,
-/// `next_as`, `RowRef`, `Tx`, `Pool`, query timeouts and `SqlCancel` without a database.
+/// `next_as`, `RowRef`, `Tx`, `Pool`, query timeouts and `Context` cancellation without a database.
 ///
 /// The server answers scripted SQL (exact text match): a row count (`on_exec`), a result set
 /// with any cell kind a native driver yields, typed ones included (`on_query`), a server error
@@ -14,11 +14,11 @@
 module std::sql::testing;
 
 import std::collection::array_list::ArrayList;
+import std::context::Context;
 import std::io::error as io_error_;
 import std::sql::conn::Connection;
 import std::sql::control;
 import std::sql::control::QueryControl;
-import std::sql::control::SqlCancel;
 import std::sql::dialect::Dialect;
 import std::sql::error::SqlError;
 import std::sql::pool::Pool;
@@ -269,7 +269,7 @@ pub fn FakeServer.on_error(
     );
 }
 
-/// `sql` blocks until a `SqlCancel` cancels it (cause `cancelled`) or the connection's query
+/// `sql` blocks until a bound `Context` cancels it (cause `cancelled`) or the connection's query
 /// timeout passes (cause `timeout`); 10 s without either fails it with cause `other`.
 pub fn FakeServer.on_block(self: &Self, sql: StringView) {
     self.script(sql, Reply.block);
@@ -1021,11 +1021,16 @@ fn FakeDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlEr
     return ok();
 }
 
-fn FakeDriver.cancel_handle(self: &mut Self): SqlCancel {
-    return SqlCancel.of(&self.ctl);
+fn FakeDriver.set_context(self: &mut Self, ctx: &Context) {
+    QueryControl.set_context(&self.ctl, ctx);
+}
+
+fn FakeDriver.clear_context(self: &mut Self) {
+    QueryControl.clear_context(&self.ctl);
 }
 
 fn FakeDriver.reset_controls(self: &mut Self) {
-    // A fresh control detaches every SqlCancel handed out and drops the timeout.
+    // Detach any bound Context / hook and reset timeout state.
+    QueryControl.clear_context(&self.ctl);
     self.ctl = QueryControl.new();
 }

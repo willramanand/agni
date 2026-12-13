@@ -78,19 +78,6 @@ pub fn Str.view(self: Self): StringView? {
     }
 }
 
-fn hex_val(b: u8): u32? {
-    if (b.is_ascii_digit()) {
-        return (b - b'0');
-    }
-    if (b >= b'a' && b <= b'f') {
-        return ((b - b'a') + 10);
-    }
-    if (b >= b'A' && b <= b'F') {
-        return ((b - b'A') + 10);
-    }
-    return null;
-}
-
 fn parse_hex4(bytes: Slice<u8>, at: usize): u32? {
     if (at + 4 > bytes.len()) {
         return null;
@@ -98,8 +85,8 @@ fn parse_hex4(bytes: Slice<u8>, at: usize): u32? {
     var acc: u32 = 0;
     var k: usize = 0;
     while (k < 4) {
-        if let d = hex_val(bytes[at + k]) {
-            acc = (acc << 4) | d;
+        if let d = bytes[at + k].hex_value() {
+            acc = (acc << 4) | (d as u32);
         } else {
             return null;
         }

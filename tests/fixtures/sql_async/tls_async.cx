@@ -11,12 +11,10 @@ import std::memory;
 import std::memory::core::InteriorMut;
 import std::net::addr::SocketAddr;
 import std::net::async_tcp;
-import std::net::async_tcp::AsyncIoResult;
 import std::net::async_tcp::AsyncRead;
 import std::net::async_tcp::AsyncTcpListener;
 import std::net::async_tcp::AsyncTcpStream;
 import std::net::async_tcp::AsyncWrite;
-import std::net::async_tls::AsyncTlsResult;
 import std::net::async_tls::AsyncTlsStream;
 import std::net::async_tls::TlsConnectOp;
 import std::net::tls;
@@ -66,7 +64,7 @@ fn make_pattern(len: usize): ArrayList<u8> {
 fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
-            var res_opt: AsyncIoResult<AsyncTcpStream>? = null;
+            var res_opt: Result<AsyncTcpStream, io::Error>? = null;
             if let cop = &mut self.connect_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -80,7 +78,7 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
             self.connect_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: tcp_s } => {
+                    ok(tcp_s) => {
                         let sess = match self.ctx.new_session("localhost") {
                             ok(s) => move s,
                             err(_) => {
@@ -93,14 +91,14 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                         self.phase = 1;
                         continue;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<i32>.ready { value: 2 };
                     },
                 }
             }
             return task::Poll<i32>.ready { value: 2 };
         } else if (self.phase == 1) {
-            var res_opt: AsyncTlsResult<AsyncTlsStream<AsyncTcpStream>>? = null;
+            var res_opt: Result<AsyncTlsStream<AsyncTcpStream>, tls::TlsError>? = null;
             if let top = &mut self.tls_conn_op {
                 match top.poll(cx) {
                     .pending => {
@@ -114,7 +112,7 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
             self.tls_conn_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: s } => {
+                    ok(s) => {
                         if let alpn = s.alpn_protocol() {
                             if (alpn.view() != "http/1.1") {
                                 return task::Poll<i32>.ready { value: 3 };
@@ -152,7 +150,7 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                         self.phase = 2;
                         continue;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<i32>.ready { value: 11 };
                     },
                 }
@@ -181,14 +179,14 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                         },
                         .ready { value } => {
                             match value {
-                                .ok { value: n } => {
+                                ok(n) => {
                                     if (n == 0) {
                                         return task::Poll<i32>.ready { value: 13 };
                                     }
                                     self.tx_pos += n;
                                     made_progress = true;
                                 },
-                                .err { error: _ } => {
+                                err(_) => {
                                     return task::Poll<i32>.ready { value: 14 };
                                 },
                             }
@@ -221,7 +219,7 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                         },
                         .ready { value } => {
                             match value {
-                                .ok { value: n } => {
+                                ok(n) => {
                                     if (n == 0) {
                                         return task::Poll<i32>.ready { value: 16 };
                                     }
@@ -233,7 +231,7 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                                     self.rx_pos += n;
                                     made_progress = true;
                                 },
-                                .err { error: _ } => {
+                                err(_) => {
                                     return task::Poll<i32>.ready { value: 17 };
                                 },
                             }
@@ -267,13 +265,13 @@ fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     return task::Poll<i32>.ready { value: 0 };
                                 }
                                 return task::Poll<i32>.ready { value: 19 };
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<i32>.ready { value: 20 };
                             },
                         }
@@ -306,7 +304,7 @@ fn TlsTcpServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                 },
                 .ready { value } => {
                     match move value {
-                        .ok { value: pair } => {
+                        ok(pair) => {
                             let tcp_s = move pair.0;
                             let sess = match self.ctx.new_session() {
                                 ok(s) => move s,
@@ -320,14 +318,14 @@ fn TlsTcpServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                             self.phase = 1;
                             continue;
                         },
-                        .err { error: _ } => {
+                        err(_) => {
                             return task::Poll<i32>.ready { value: 22 };
                         },
                     }
                 },
             }
         } else if (self.phase == 1) {
-            var res_opt: AsyncTlsResult<AsyncTlsStream<AsyncTcpStream>>? = null;
+            var res_opt: Result<AsyncTlsStream<AsyncTcpStream>, tls::TlsError>? = null;
             if let top = &mut self.tls_conn_op {
                 match top.poll(cx) {
                     .pending => {
@@ -341,12 +339,12 @@ fn TlsTcpServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
             self.tls_conn_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: s } => {
+                    ok(s) => {
                         self.tls = move s;
                         self.phase = 2;
                         continue;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<i32>.ready { value: 23 };
                     },
                 }
@@ -366,7 +364,7 @@ fn TlsTcpServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                         .pending => {},
                         .ready { value } => {
                             match value {
-                                .ok { value: n } => {
+                                ok(n) => {
                                     if (n == 0) {
                                         self.eof_seen = true;
                                     } else {
@@ -378,7 +376,7 @@ fn TlsTcpServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                                     }
                                     made_progress = true;
                                 },
-                                .err { error: _ } => {
+                                err(_) => {
                                     return task::Poll<i32>.ready { value: 24 };
                                 },
                             }
@@ -395,14 +393,14 @@ fn TlsTcpServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                         },
                         .ready { value } => {
                             match value {
-                                .ok { value: n } => {
+                                ok(n) => {
                                     if (n == 0) {
                                         return task::Poll<i32>.ready { value: 25 };
                                     }
                                     self.sent += n;
                                     made_progress = true;
                                 },
-                                .err { error: _ } => {
+                                err(_) => {
                                     return task::Poll<i32>.ready { value: 26 };
                                 },
                             }
@@ -640,9 +638,9 @@ pub fn FragPipeStream.AsyncRead.poll_read(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: SliceMut<u8>
-): task::Poll<AsyncIoResult<usize>> {
+): task::Poll<Result<usize, io::Error>> {
     if (buf.len() == 0) {
-        return task::Poll<AsyncIoResult<usize>>.ready { value: .ok { value: 0 } };
+        return task::Poll<Result<usize, io::Error>>.ready { value: ok(0) };
     }
     unsafe {
         let c = self.core.get().get_ptr();
@@ -650,10 +648,10 @@ pub fn FragPipeStream.AsyncRead.poll_read(
             let avail = (*c).s2c.len() - (*c).s2c_pos;
             if (avail == 0) {
                 if ((*c).s_closed) {
-                    return task::Poll<AsyncIoResult<usize>>.ready { value: .ok { value: 0 } };
+                    return task::Poll<Result<usize, io::Error>>.ready { value: ok(0) };
                 }
                 (*c).c_read_waker = cx.waker().clone();
-                return task::Poll<AsyncIoResult<usize>>.pending;
+                return task::Poll<Result<usize, io::Error>>.pending;
             }
             var take = avail;
             if (take > buf.len()) {
@@ -670,15 +668,15 @@ pub fn FragPipeStream.AsyncRead.poll_read(
             (*c).s2c_pos += take;
             compact_if_empty(&mut (*c).s2c, &mut (*c).s2c_pos);
             wake_opt(&mut (*c).s_write_waker);
-            return task::Poll<AsyncIoResult<usize>>.ready { value: .ok { value: take } };
+            return task::Poll<Result<usize, io::Error>>.ready { value: ok(take) };
         } else {
             let avail = (*c).c2s.len() - (*c).c2s_pos;
             if (avail == 0) {
                 if ((*c).c_closed) {
-                    return task::Poll<AsyncIoResult<usize>>.ready { value: .ok { value: 0 } };
+                    return task::Poll<Result<usize, io::Error>>.ready { value: ok(0) };
                 }
                 (*c).s_read_waker = cx.waker().clone();
-                return task::Poll<AsyncIoResult<usize>>.pending;
+                return task::Poll<Result<usize, io::Error>>.pending;
             }
             var take = avail;
             if (take > buf.len()) {
@@ -695,7 +693,7 @@ pub fn FragPipeStream.AsyncRead.poll_read(
             (*c).c2s_pos += take;
             compact_if_empty(&mut (*c).c2s, &mut (*c).c2s_pos);
             wake_opt(&mut (*c).c_write_waker);
-            return task::Poll<AsyncIoResult<usize>>.ready { value: .ok { value: take } };
+            return task::Poll<Result<usize, io::Error>>.ready { value: ok(take) };
         }
     }
 }
@@ -715,22 +713,22 @@ pub fn FragPipeStream.AsyncWrite.poll_write(
     self: &mut Self,
     cx: &mut task::Cx,
     bytes: Slice<u8>
-): task::Poll<AsyncIoResult<usize>> {
+): task::Poll<Result<usize, io::Error>> {
     if (bytes.len() == 0) {
-        return task::Poll<AsyncIoResult<usize>>.ready { value: .ok { value: 0 } };
+        return task::Poll<Result<usize, io::Error>>.ready { value: ok(0) };
     }
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
             if ((*c).c_closed) {
-                return task::Poll<AsyncIoResult<usize>>.ready {
-                    value: .err { error: io::Error { kind: .broken_pipe, code: 0 } },
+                return task::Poll<Result<usize, io::Error>>.ready {
+                    value: err(io::Error { kind: .broken_pipe, code: 0 }),
                 };
             }
             let used = (*c).c2s.len() - (*c).c2s_pos;
             if (used >= (*c).cap) {
                 (*c).c_write_waker = cx.waker().clone();
-                return task::Poll<AsyncIoResult<usize>>.pending;
+                return task::Poll<Result<usize, io::Error>>.pending;
             }
             var put = (*c).cap - used;
             if (put > bytes.len()) {
@@ -745,17 +743,17 @@ pub fn FragPipeStream.AsyncWrite.poll_write(
                 i += 1;
             }
             wake_opt(&mut (*c).s_read_waker);
-            return task::Poll<AsyncIoResult<usize>>.ready { value: .ok { value: put } };
+            return task::Poll<Result<usize, io::Error>>.ready { value: ok(put) };
         } else {
             if ((*c).s_closed) {
-                return task::Poll<AsyncIoResult<usize>>.ready {
-                    value: .err { error: io::Error { kind: .broken_pipe, code: 0 } },
+                return task::Poll<Result<usize, io::Error>>.ready {
+                    value: err(io::Error { kind: .broken_pipe, code: 0 }),
                 };
             }
             let used = (*c).s2c.len() - (*c).s2c_pos;
             if (used >= (*c).cap) {
                 (*c).s_write_waker = cx.waker().clone();
-                return task::Poll<AsyncIoResult<usize>>.pending;
+                return task::Poll<Result<usize, io::Error>>.pending;
             }
             var put = (*c).cap - used;
             if (put > bytes.len()) {
@@ -770,7 +768,7 @@ pub fn FragPipeStream.AsyncWrite.poll_write(
                 i += 1;
             }
             wake_opt(&mut (*c).c_read_waker);
-            return task::Poll<AsyncIoResult<usize>>.ready { value: .ok { value: put } };
+            return task::Poll<Result<usize, io::Error>>.ready { value: ok(put) };
         }
     }
 }
@@ -826,7 +824,7 @@ type FragClientOp.Output = FragClientOut;
 fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientOut> {
     while (true) {
         if (self.phase == 0) {
-            var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
+            var res_opt: Result<AsyncTlsStream<FragPipeStream>, tls::TlsError>? = null;
             if let cop = &mut self.conn_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -840,12 +838,12 @@ fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientO
             self.conn_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: s } => {
+                    ok(s) => {
                         self.tls = move s;
                         self.phase = 1;
                         continue;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<FragClientOut>.ready {
                             value: FragClientOut {
                                 code: 1,
@@ -878,7 +876,7 @@ fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientO
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     return task::Poll<FragClientOut>.ready {
                                         value: FragClientOut {
@@ -890,7 +888,7 @@ fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientO
                                 }
                                 self.tx_pos += n;
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<FragClientOut>.ready {
                                     value: FragClientOut {
                                         code: 3,
@@ -964,7 +962,7 @@ fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientO
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     return task::Poll<FragClientOut>.ready {
                                         value: FragClientOut {
@@ -980,7 +978,7 @@ fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientO
                                     i += 1;
                                 }
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<FragClientOut>.ready {
                                     value: FragClientOut {
                                         code: 7,
@@ -1002,7 +1000,7 @@ fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientO
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     return task::Poll<FragClientOut>.ready {
                                         value: FragClientOut {
@@ -1024,7 +1022,7 @@ fn FragClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<FragClientO
                                     i += 1;
                                 }
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<FragClientOut>.ready {
                                     value: FragClientOut {
                                         code: 8,
@@ -1055,7 +1053,7 @@ type FragServerOp.Output = i32;
 fn FragServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
-            var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
+            var res_opt: Result<AsyncTlsStream<FragPipeStream>, tls::TlsError>? = null;
             if let cop = &mut self.conn_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -1069,12 +1067,12 @@ fn FragServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
             self.conn_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: s } => {
+                    ok(s) => {
                         self.tls = move s;
                         self.phase = 1;
                         continue;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<i32>.ready { value: 11 };
                     },
                 }
@@ -1089,7 +1087,7 @@ fn FragServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     self.phase = 2;
                                     continue;
@@ -1100,7 +1098,7 @@ fn FragServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                                     i += 1;
                                 }
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<i32>.ready { value: 12 };
                             },
                         }
@@ -1122,13 +1120,13 @@ fn FragServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     return task::Poll<i32>.ready { value: 13 };
                                 }
                                 self.sent += n;
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<i32>.ready { value: 14 };
                             },
                         }
@@ -1148,13 +1146,13 @@ fn FragServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     return task::Poll<i32>.ready { value: 15 };
                                 }
                                 self.tail_sent += n;
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<i32>.ready { value: 15 };
                             },
                         }
@@ -1301,7 +1299,7 @@ type RawEofClientOp.Output = i32;
 fn RawEofClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
-            var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
+            var res_opt: Result<AsyncTlsStream<FragPipeStream>, tls::TlsError>? = null;
             if let cop = &mut self.conn_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -1315,12 +1313,12 @@ fn RawEofClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
             self.conn_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: s } => {
+                    ok(s) => {
                         self.tls = move s;
                         self.phase = 1;
                         continue;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<i32>.ready { value: 1 };
                     },
                 }
@@ -1335,10 +1333,10 @@ fn RawEofClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: _ } => {
+                            ok(_) => {
                                 return task::Poll<i32>.ready { value: 2 };
                             },
-                            .err { error } => {
+                            err(error) => {
                                 match error.kind {
                                     .unexpected_eof => {
                                         return task::Poll<i32>.ready { value: 0 };
@@ -1367,7 +1365,7 @@ type RawEofServerOp.Output = i32;
 fn RawEofServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
-            var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
+            var res_opt: Result<AsyncTlsStream<FragPipeStream>, tls::TlsError>? = null;
             if let cop = &mut self.conn_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -1381,12 +1379,12 @@ fn RawEofServerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
             self.conn_op = null;
             if let res = move res_opt {
                 match move res {
-                    .ok { value: s } => {
+                    ok(s) => {
                         self.tls = move s;
                         self.phase = 1;
                         continue;
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<i32>.ready { value: 11 };
                     },
                 }
@@ -1443,7 +1441,8 @@ fn CloseMidHandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32>
         .pending => {
             return task::Poll<i32>.pending;
         },
-        .ready { value: _ } => {
+        .ready { value: r } => {
+            discard r;
             discard self.pipe.poll_shutdown(cx);
             return task::Poll<i32>.ready { value: 0 };
         },
@@ -1711,12 +1710,12 @@ fn ServerAcceptTlsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncT
                 .ready { value } => {
                     self.conn_op = null;
                     match move value {
-                        .ok { value: s } => {
+                        ok(s) => {
                             return task::Poll<AsyncTlsStream<AsyncTcpStream>?>.ready {
                                 value: move s
                             };
                         },
-                        .err { error: _ } => {
+                        err(_) => {
                             return task::Poll<AsyncTlsStream<AsyncTcpStream>?>.ready { value: null };
                         },
                     }
@@ -1729,7 +1728,7 @@ fn ServerAcceptTlsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncT
             },
             .ready { value } => {
                 match move value {
-                    .ok { value: (tcp_s, _) } => {
+                    ok((tcp_s, _)) => {
                         match self.srv_ctx.new_session() {
                             ok(sess) => {
                                 self.conn_op = TlsConnectOp<AsyncTcpStream>.new(
@@ -1747,7 +1746,7 @@ fn ServerAcceptTlsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncT
                             },
                         }
                     },
-                    .err { error: _ } => {
+                    err(_) => {
                         return task::Poll<AsyncTlsStream<AsyncTcpStream>?>.ready { value: null };
                     },
                 }
@@ -2081,7 +2080,7 @@ type DuplexPeerOp.Output = i32;
 
 fn DuplexPeerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     if (self.tls == null) {
-        var res_opt: AsyncTlsResult<AsyncTlsStream<FragPipeStream>>? = null;
+        var res_opt: Result<AsyncTlsStream<FragPipeStream>, tls::TlsError>? = null;
         if let cop = &mut self.conn_op {
             match cop.poll(cx) {
                 .pending => {
@@ -2095,10 +2094,10 @@ fn DuplexPeerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
         self.conn_op = null;
         if let res = move res_opt {
             match move res {
-                .ok { value: s } => {
+                ok(s) => {
                     self.tls = move s;
                 },
-                .err { error: _ } => {
+                err(_) => {
                     return task::Poll<i32>.ready { value: 101 };
                 },
             }
@@ -2126,14 +2125,14 @@ fn DuplexPeerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                         },
                         .ready { value } => {
                             match value {
-                                .ok { value: n } => {
+                                ok(n) => {
                                     if (n == 0) {
                                         return task::Poll<i32>.ready { value: 102 };
                                     }
                                     self.tx_off += n;
                                     progressed = true;
                                 },
-                                .err { error: _ } => {
+                                err(_) => {
                                     return task::Poll<i32>.ready { value: 103 };
                                 },
                             }
@@ -2162,7 +2161,7 @@ fn DuplexPeerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                     },
                     .ready { value } => {
                         match value {
-                            .ok { value: n } => {
+                            ok(n) => {
                                 if (n == 0) {
                                     if (self.rx_off != self.tx.len()) {
                                         return task::Poll<i32>.ready { value: 105 };
@@ -2181,7 +2180,7 @@ fn DuplexPeerOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
                                 }
                                 progressed = true;
                             },
-                            .err { error: _ } => {
+                            err(_) => {
                                 return task::Poll<i32>.ready { value: 107 };
                             },
                         }
@@ -2467,7 +2466,9 @@ fn test_tls_drop_cancel_and_halfclose(reactor: &mut OsReactor): i32 {
             let rw = reactor.waker();
             var rcx = task::Cx.with_reactor(&rw, &mut *reactor);
             match cli_tls.poll_write(&mut rcx, (&sample)[0..8]) {
-                .ready { value: _ } => {},
+                .ready { value: r } => {
+                    discard r;
+                },
                 .pending => {
                     return 119;
                 },
@@ -2621,8 +2622,8 @@ fn test_tls_drop_cancel_and_halfclose(reactor: &mut OsReactor): i32 {
                 },
                 .ready { value } => {
                     match value {
-                        .ok { value: _ } => {},
-                        .err { error: _ } => {
+                        ok(_) => {},
+                        err(_) => {
                             break;
                         },
                     }

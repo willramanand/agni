@@ -22,6 +22,7 @@ import std::path::PathView;
 import std::slice;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::time::system::SystemTime;
 @target::os("windows")
 import std::sys::windows as sys;
@@ -75,7 +76,7 @@ pub fn OpenOptions.new(): Self {
 
 /// An open file. `read` / `write` are single OS calls (short counts possible: use
 /// `io::read_to_end` / `io::write_all`); the handle closes when the `File` is dropped.
-pub struct File impl io_stream::Read, io_stream::Write, io_stream::Seek {
+pub struct File impl io_stream::Read, io_stream::Write, io_stream::Flush, io_stream::Seek {
     handle: usize;
 }
 
@@ -251,6 +252,12 @@ pub fn File.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Erro
             return err(io_error::Error.from_os(code));
         },
     }
+}
+
+/// Flushes user-space write buffers for `self` (no-op for unbuffered `File`; use `sync_data` / `sync_all` for disk durability).
+pub fn File.flush(self: &mut Self) fails io_error::Error {
+    discard &*self;
+    return ok();
 }
 
 /// Moves the file cursor to `pos` and returns the new byte offset from the start.
@@ -518,13 +525,6 @@ fn mix(x: u64): u64 {
     return z;
 }
 
-fn hex_digit(v: u64): u8 {
-    if (v < 10) {
-        return 48 + v as u8; // bounded: value range validated by invariant
-    }
-    return 87 + v as u8; // bounded: value range validated by invariant
-}
-
 // `<dir>/.<name>.<16 hex>.tmp` beside `path` (`name` = its file name).
 fn temp_beside(path: PathView, name: PathView, salt: u64): Path {
     var file = ArrayList<u8>.new();
@@ -533,7 +533,7 @@ fn temp_beside(path: PathView, name: PathView, salt: u64): Path {
     file.push(46);
     let value = mix(sys::name_entropy(salt));
     for (var i: u64 = 0; i < 16; i += 1) {
-        file.push(hex_digit((value >> (60 - 4 * i)) & 15));
+        file.push((((value >> (60 - 4 * i)) & 15) as u8).to_hex_lower());
     }
     collection_array_list::extend_from_slice(&mut file, ".tmp".bytes());
     let leaf = PathView.with_style_bytes(file.as_slice(), path.style());
@@ -861,16 +861,7 @@ fn canonical_view(path: PathView): Path fails io_error::Error {
 }
 
 fn same_ascii(name: Slice<u8>, text: StringView): bool {
-    let want = text.bytes();
-    if (name.len() != want.len()) {
-        return false;
-    }
-    for (i in 0..name.len()) {
-        if (name[i].to_ascii_lowercase() != want[i]) {
-            return false;
-        }
-    }
-    return true;
+    return ascii::bytes_eq_ignore_ascii_case(name, text.bytes());
 }
 
 // A Win32 reserved device name: the part before the first `.`, trailing spaces dropped, is

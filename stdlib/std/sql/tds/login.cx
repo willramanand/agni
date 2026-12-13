@@ -254,30 +254,22 @@ fn parse_bool_param(val: StringView, key: StringView): bool fails SqlError {
 }
 
 fn parse_uint_param(val: StringView, key: StringView): usize fails SqlError {
-    let b = val.bytes();
-    if (b.len() == 0) {
+    if (val.byte_len() == 0) {
         var msg = String.from("empty integer for SQL Server parameter ");
         msg.push_str(key);
         return err(SqlError.with_detail(.invalid_argument, 0, msg.view()));
     }
-    var n: usize = 0;
-    var i: usize = 0;
-    while (i < b.len()) {
-        if (b[i] < b'0' || b[i] > b'9') {
-            var msg = String.from("invalid integer for SQL Server parameter ");
-            msg.push_str(key);
-            return err(SqlError.with_detail(.invalid_argument, 0, msg.view()));
+    if let n = ascii::parse_u64_strict(val.bytes()) {
+        if (n <= 0xFFFFFFFF) {
+            return ok(n as usize); // bounded: <= 0xFFFFFFFF
         }
-        let d = (b[i] - b'0') as usize;
-        if (n > (0xFFFFFFFF - d) / 10) {
-            var msg = String.from("integer overflow for SQL Server parameter ");
-            msg.push_str(key);
-            return err(SqlError.with_detail(.invalid_argument, 0, msg.view()));
-        }
-        n = n * 10 + d;
-        i += 1;
+        var msg = String.from("integer overflow for SQL Server parameter ");
+        msg.push_str(key);
+        return err(SqlError.with_detail(.invalid_argument, 0, msg.view()));
     }
-    return ok(n);
+    var msg = String.from("invalid integer for SQL Server parameter ");
+    msg.push_str(key);
+    return err(SqlError.with_detail(.invalid_argument, 0, msg.view()));
 }
 
 fn parse_encrypt_param(val: StringView): TdsEncrypt fails SqlError {
@@ -310,35 +302,11 @@ fn parse_encrypt_param(val: StringView): TdsEncrypt fails SqlError {
     );
 }
 
-fn hex_nibble(b: u8): u8? {
-    if (b.is_ascii_digit()) {
-        return b - b'0';
-    }
-    if (b >= b'a' && b <= b'f') {
-        return b - b'a' + 10;
-    }
-    if (b >= b'A' && b <= b'F') {
-        return b - b'A' + 10;
-    }
-    return null;
-}
-
 fn bytes_starts_with_ci(b: Slice<u8>, prefix: Slice<u8>): bool {
     if (b.len() < prefix.len()) {
         return false;
     }
-    var i: usize = 0;
-    while (i < prefix.len()) {
-        var c = b[i];
-        if (c >= b'A' && c <= b'Z') {
-            c += 32;
-        }
-        if (c != prefix[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
+    return ascii::bytes_eq_ignore_ascii_case(b[0..prefix.len()], prefix);
 }
 
 /// Parses a 64-hex-digit SHA-256 certificate fingerprint (optional `sha256:` prefix and `:`/`-` separators).
@@ -357,7 +325,7 @@ pub fn parse_sha256_hex(raw: StringView): u8[32] fails SqlError {
             i += 1;
             continue;
         }
-        if let v = hex_nibble(ch) {
+        if let v = ch.hex_value() {
             if (nibbles.len() >= 64) {
                 return err(
                     SqlError.with_detail(

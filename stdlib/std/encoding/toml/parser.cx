@@ -80,33 +80,16 @@ fn Parser.leave_depth(self: &mut Self) {
     }
 }
 
-fn is_ws(b: u8): bool {
-    return b == b' ' || b == b'\t';
-}
-
 fn is_bare_key_byte(b: u8): bool {
     return b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
 }
 
 fn is_value_terminator(b: u8): bool {
-    return is_ws(b) || b == b',' || b == b']' || b == b'}' || b == b'#' || b == b'\r' || b == b'\n';
-}
-
-fn hex_val(b: u8): u32? {
-    if (b.is_ascii_digit()) {
-        return (b - b'0') as u32;
-    }
-    if (b >= b'a' && b <= b'f') {
-        return ((b - b'a') + 10) as u32;
-    }
-    if (b >= b'A' && b <= b'F') {
-        return ((b - b'A') + 10) as u32;
-    }
-    return null;
+    return ascii::is_ows(b) || b == b',' || b == b']' || b == b'}' || b == b'#' || b == b'\r' || b == b'\n';
 }
 
 fn Parser.skip_ws(self: &mut Self) {
-    while (self.pos < self.bytes.len() && is_ws(self.bytes[self.pos])) {
+    while (self.pos < self.bytes.len() && ascii::is_ows(self.bytes[self.pos])) {
         self.pos += 1;
     }
 }
@@ -264,8 +247,8 @@ fn Parser.parse_hex_escape(self: &mut Self, digits: usize, esc_pos: usize): u32 
     var cp: u32 = 0;
     var i: usize = 0;
     while (i < digits) {
-        if let d = hex_val(self.bytes[self.pos + i]) {
-            cp = (cp << 4) | d;
+        if let d = self.bytes[self.pos + i].hex_value() {
+            cp = (cp << 4) | (d as u32);
         } else {
             return err(self.error_at(.invalid_escape, self.pos + i));
         }
@@ -914,7 +897,7 @@ fn parse_based_int(tok: Slice<u8>, base: u64, bytes: Slice<u8>, tok_start: usize
         prev_underscore = false;
         var digit: u64 = 99;
         if (base == 16) {
-            if let hv = hex_val(b) {
+            if let hv = b.hex_value() {
                 digit = hv as u64;
             }
         } else if (base == 8) {

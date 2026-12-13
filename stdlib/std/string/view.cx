@@ -65,20 +65,6 @@ fn bytes_eq(a: Slice<u8>, b: Slice<u8>): bool {
     return true;
 }
 
-fn bytes_eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool {
-    if (a.len() != b.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        if (ascii::to_lower(a[i]) != ascii::to_lower(b[i])) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
 /// True when `cp` is one of the 25 UAX #44 `White_Space` code points (std-internal).
 pub(pkg) fn is_unicode_whitespace(cp: u32): bool {
     if (cp <= 0x20) {
@@ -144,7 +130,7 @@ pub fn StringView.starts_with_ignore_ascii_case(self: Self, prefix: StringView):
     if (want.len() > hay.len()) {
         return false;
     }
-    return bytes_eq_ignore_ascii_case(hay[0..want.len()], want);
+    return ascii::bytes_eq_ignore_ascii_case(hay[0..want.len()], want);
 }
 
 /// True when `self` ends with `suffix`, ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
@@ -154,7 +140,7 @@ pub fn StringView.ends_with_ignore_ascii_case(self: Self, suffix: StringView): b
     if (want.len() > hay.len()) {
         return false;
     }
-    return bytes_eq_ignore_ascii_case(
+    return ascii::bytes_eq_ignore_ascii_case(
         hay[hay.len() - want.len()..hay.len()],
         want
     );
@@ -403,6 +389,27 @@ pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringV
 
 /// True when `self` and `other` match byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
 pub fn StringView.eq_ignore_ascii_case(self: Self, other: StringView): bool {
-    return bytes_eq_ignore_ascii_case(self.bytes(), other.bytes());
+    return ascii::bytes_eq_ignore_ascii_case(self.bytes(), other.bytes());
+}
+
+/// True when `self` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
+pub fn StringView.contains_ignore_ascii_case(self: Self, needle: StringView): bool {
+    let h = self.bytes();
+    let n = needle.bytes();
+    if (n.len() == 0) {
+        return true;
+    }
+    if (n.len() > h.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    let limit = h.len() - n.len();
+    while (i <= limit) {
+        if (ascii::bytes_eq_ignore_ascii_case(h[i..i + n.len()], n)) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
 }
 

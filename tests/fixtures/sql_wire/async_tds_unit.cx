@@ -12,6 +12,8 @@
 module t::sql_wire_async_tds_unit;
 
 import std::collection::ArrayList;
+import std::context::CancelSource;
+import std::context::Canceller;
 import std::io;
 import std::io::stdio;
 import std::memory::core as memory;
@@ -1606,9 +1608,9 @@ fn check_batch_lru_reprepare_null_and_errors(t: &mut T, rx: &mut OsReactor) {
     t.ok(exec_srv_rc == 0, "exec/lru/err server rc == 0");
 }
 
-/// SAFETY: `SqlCancel` is `Share + Transfer` and `timer::Sleep` is `Transfer`.
+/// SAFETY: `Canceller` is `Share + Transfer` and `timer::Sleep` is `Transfer`.
 struct DelayedCancelOp impl task::Operation, unsafe Transfer {
-    cancel_h: sql::SqlCancel;
+    cancel_h: Canceller;
     delay_ms: u64;
     sleep: timer::Sleep?;
     done: bool;
@@ -1837,7 +1839,9 @@ fn check_attention_mid_row_timeout_and_unknown_token(t: &mut T, rx: &mut OsReact
     };
 
     // Single-thread concurrent query + delayed cancel task on LocalExecutor
-    let cancel_h = conn.cancel_handle();
+    let cancel_src = CancelSource.new();
+    conn.set_context(&cancel_src.context());
+    let cancel_h = cancel_src.canceller();
     var t_q = Task.new(QueryUnitTaskOp { op: conn.exec_sv("SELECT v FROM split") });
     var t_c = Task.new(
         DelayedCancelOp { cancel_h: move cancel_h, delay_ms: 80, sleep: null, done: false }
@@ -1848,6 +1852,7 @@ fn check_attention_mid_row_timeout_and_unknown_token(t: &mut T, rx: &mut OsReact
         discard ex.spawn_in(&mut t_c);
     }
     discard rx.run_local(&mut ex);
+    conn.clear_context();
     let cancelled = if let r = t_q.take() { r.cancelled } else { false };
     var mid_ok = false;
     if (cancelled && !conn.is_broken()) {
@@ -2594,7 +2599,9 @@ fn check_reset_preserved_on_presend_cancel(t: &mut T, rx: &mut OsReactor) {
     };
 
     conn.mark_session_reset();
-    let cancel_h = conn.cancel_handle();
+    let cancel_src = CancelSource.new();
+    conn.set_context(&cancel_src.context());
+    let cancel_h = cancel_src.canceller();
     let start1 = match conn.start_begin(&TxOptions.default()) {
         ok() => true,
         err(_) => false,
@@ -2603,6 +2610,7 @@ fn check_reset_preserved_on_presend_cancel(t: &mut T, rx: &mut OsReactor) {
     cancel_h.cancel();
     var r1 = wait_op(rx, TdsPollUnitOp { conn: move conn });
     conn = move r1.conn;
+    conn.clear_context();
     var cancel_ok = false;
     if let e = move r1.err {
         cancel_ok = e.cause == SqlCause.cancelled && !conn.is_broken();

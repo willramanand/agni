@@ -13,6 +13,8 @@
 module t::sql_async_pg_mysql;
 
 import std::collection::ArrayList;
+import std::context::CancelSource;
+import std::context::Canceller;
 import std::env;
 import std::io::stdio;
 import std::sql;
@@ -480,7 +482,6 @@ fn test_queries_statements_cursors(
     match wait_op(rx, conn.cursor(sel_sql, min_p[..])) {
         ok(r_val) => {
             var rows = move r_val;
-            ck.check(rows.header().len() == 3, tag, "cursor header len=3");
             var rr_opt: sql::AsyncRowRef? = null;
             match wait_op(rx, rows.next_ref()) {
                 ok(opt_rr) => {
@@ -490,6 +491,7 @@ fn test_queries_statements_cursors(
             }
             if let rr1 = move rr_opt {
                 ck.check(rr1.is_valid(), tag, "rr1 valid");
+                ck.check(rr1.len() == 3, tag, "cursor row len=3");
                 match rr1.get<i64>(0) {
                     ok(v) => ck.check(v == 1, tag, "rr1 col0=1"),
                     err(_) => ck.check(false, tag, "rr1 get failed"),
@@ -1048,9 +1050,9 @@ fn test_transactions(
 // 4. Timeout & Cross-task SqlCancel (PG + MySQL)
 // ---------------------------------------------------------------------------------------------
 
-/// SAFETY: owns `SqlCancel` (`Share + Transfer`) and `timer::Sleep?` (`Transfer`), single-task polled.
+/// SAFETY: owns `Canceller` (`Share + Transfer`) and `timer::Sleep?` (`Transfer`), single-task polled.
 struct DelayedCancelOp impl task::Operation, unsafe Transfer {
-    h: sql::SqlCancel;
+    h: Canceller;
     sleep: timer::Sleep?;
     done: bool;
 }
@@ -1157,7 +1159,9 @@ fn test_timeout_and_cancel(
         err(e) => ck.check(false, tag, e.detail.view()),
     }
 
-    let ch = conn.cancel_handle();
+    let cancel_src = CancelSource.new();
+    conn.set_context(&cancel_src.context());
+    let ch = cancel_src.canceller();
     var ex = LocalExecutor.new(8);
     var t_query = Task.new(ExpectCancelOp { op: conn.exec_sv(sleep_sql) });
     var t_canceller = Task.new(
@@ -1176,6 +1180,7 @@ fn test_timeout_and_cancel(
         ok() => {},
         err(_) => ck.check(false, tag, "cancel run_local failed"),
     }
+    conn.clear_context();
     let tc_elapsed = tc0.elapsed();
     if let cancelled_ok = t_query.take() {
         ck.check(cancelled_ok, tag, "cancel cause == .cancelled");

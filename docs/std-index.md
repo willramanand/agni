@@ -72,12 +72,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::diag::value` (35 items, `stdlib/std/diag/value.cx`)
 - `std::dylib` (14 items, `stdlib/std/dylib.cx`)
 - `std::dylib::reload` (10 items, `stdlib/std/dylib/reload.cx`)
-- `std::encoding` (41 items, `stdlib/std/encoding.cx`)
+- `std::encoding` (42 items, `stdlib/std/encoding.cx`)
 - `std::encoding::base32` (25 items, `stdlib/std/encoding/base32.cx`)
-- `std::encoding::base64` (10 items, `stdlib/std/encoding/base64.cx`)
+- `std::encoding::base64` (12 items, `stdlib/std/encoding/base64.cx`)
 - `std::encoding::csv` (123 items, `stdlib/std/encoding/csv.cx`)
 - `std::encoding::escape` (15 items, `stdlib/std/encoding/escape.cx`)
-- `std::encoding::hex` (10 items, `stdlib/std/encoding/hex.cx`)
+- `std::encoding::hex` (12 items, `stdlib/std/encoding/hex.cx`)
 - `std::encoding::pem` (25 items, `stdlib/std/encoding/pem.cx`)
 - `std::encoding::toml` (44 items, `stdlib/std/encoding/toml.cx`)
 - `std::encoding::toml::error` (17 items, `stdlib/std/encoding/toml/error.cx`)
@@ -95,7 +95,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::ffi::cstr` (13 items, `stdlib/std/ffi/cstr.cx`)
 - `std::flags` (14 items, `stdlib/std/flags.cx`)
 - `std::fmt` (26 items, `stdlib/std/fmt.cx`)
-- `std::fs` (52 items, `stdlib/std/fs.cx`)
+- `std::fs` (53 items, `stdlib/std/fs.cx`)
 - `std::fs::debounce` (6 items, `stdlib/std/fs/debounce.cx`)
 - `std::fs::watch` (13 items, `stdlib/std/fs/watch.cx`)
 - `std::hash` (36 items, `stdlib/std/hash.cx`)
@@ -123,13 +123,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::websocket::handshake` (16 items, `stdlib/std/http/websocket/handshake.cx`)
 - `std::http::websocket::server` (12 items, `stdlib/std/http/websocket/server.cx`)
 - `std::http::websocket::transport` (42 items, `stdlib/std/http/websocket/transport.cx`)
-- `std::io` (31 items, `stdlib/std/io.cx`)
-- `std::io::buffered` (38 items, `stdlib/std/io/buffered.cx`)
+- `std::io` (34 items, `stdlib/std/io.cx`)
+- `std::io::buffered` (46 items, `stdlib/std/io/buffered.cx`)
 - `std::io::error` (4 items, `stdlib/std/io/error.cx`)
 - `std::io::stdio` (33 items, `stdlib/std/io/stdio.cx`)
-- `std::io::stream` (23 items, `stdlib/std/io/stream.cx`)
+- `std::io::stream` (26 items, `stdlib/std/io/stream.cx`)
 - `std::iter` (98 items, `stdlib/std/iter.cx`)
-- `std::jobs` (9 items, `stdlib/std/jobs.cx`)
+- `std::jobs` (10 items, `stdlib/std/jobs.cx`)
 - `std::json` (45 items, `stdlib/std/json.cx`)
 - `std::json::document` (27 items, `stdlib/std/json/document.cx`)
 - `std::json::error` (13 items, `stdlib/std/json/error.cx`)
@@ -154,10 +154,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::memory::secret` (24 items, `stdlib/std/memory/secret.cx`)
 - `std::memory::testing` (17 items, `stdlib/std/memory/testing.cx`)
 - `std::meta` (46 items, `stdlib/std/meta.cx`)
-- `std::net` (43 items, `stdlib/std/net.cx`)
+- `std::net` (42 items, `stdlib/std/net.cx`)
 - `std::net::addr` (59 items, `stdlib/std/net/addr.cx`)
 - `std::net::async_tcp` (45 items, `stdlib/std/net/async_tcp.cx`)
-- `std::net::async_tls` (25 items, `stdlib/std/net/async_tls.cx`)
+- `std::net::async_tls` (24 items, `stdlib/std/net/async_tls.cx`)
 - `std::net::dns` (36 items, `stdlib/std/net/dns.cx`)
 - `std::net::dns::config` (15 items, `stdlib/std/net/dns/config.cx`)
 - `std::net::dns::error` (30 items, `stdlib/std/net/dns/error.cx`)
@@ -211,33 +211,32 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::slice` (100 items, `stdlib/std/slice.cx`)
 - `std::slice::sort` (9 items, `stdlib/std/slice/sort.cx`)
 - `std::source` (10 items, `stdlib/std/source.cx`)
-- `std::sql` (95 items, `stdlib/std/sql.cx`)
-- `std::sql::async_sql` (130 items, `stdlib/std/sql/async_sql.cx`)
-- `std::sql::async_sql::mysql` (47 items, `stdlib/std/sql/async_sql/mysql.cx`)
-- `std::sql::async_sql::pg` (37 items, `stdlib/std/sql/async_sql/pg.cx`)
-- `std::sql::async_sql::tds` (49 items, `stdlib/std/sql/async_sql/tds.cx`)
-- `std::sql::conn` (164 items, `stdlib/std/sql/conn.cx`)
-- `std::sql::control` (3 items, `stdlib/std/sql/control.cx`)
+- `std::sql` (94 items, `stdlib/std/sql.cx`)
+- `std::sql::async_sql` (132 items, `stdlib/std/sql/async_sql.cx`)
+- `std::sql::async_sql::mysql` (48 items, `stdlib/std/sql/async_sql/mysql.cx`)
+- `std::sql::async_sql::pg` (38 items, `stdlib/std/sql/async_sql/pg.cx`)
+- `std::sql::async_sql::tds` (50 items, `stdlib/std/sql/async_sql/tds.cx`)
+- `std::sql::conn` (165 items, `stdlib/std/sql/conn.cx`)
 - `std::sql::dialect` (2 items, `stdlib/std/sql/dialect.cx`)
 - `std::sql::error` (18 items, `stdlib/std/sql/error.cx`)
 - `std::sql::mysql::auth` (10 items, `stdlib/std/sql/mysql/auth.cx`)
 - `std::sql::mysql::codec` (19 items, `stdlib/std/sql/mysql/codec.cx`)
 - `std::sql::mysql::compress` (11 items, `stdlib/std/sql/mysql/compress.cx`)
-- `std::sql::mysql::conn` (54 items, `stdlib/std/sql/mysql/conn.cx`)
+- `std::sql::mysql::conn` (55 items, `stdlib/std/sql/mysql/conn.cx`)
 - `std::sql::mysql::packet` (24 items, `stdlib/std/sql/mysql/packet.cx`)
 - `std::sql::mysql::proto` (144 items, `stdlib/std/sql/mysql/proto.cx`)
-- `std::sql::odbc` (32 items, `stdlib/std/sql/odbc.cx`)
+- `std::sql::odbc` (33 items, `stdlib/std/sql/odbc.cx`)
 - `std::sql::pg::auth` (19 items, `stdlib/std/sql/pg/auth.cx`)
 - `std::sql::pg::codec` (156 items, `stdlib/std/sql/pg/codec.cx`)
-- `std::sql::pg::conn` (64 items, `stdlib/std/sql/pg/conn.cx`)
+- `std::sql::pg::conn` (65 items, `stdlib/std/sql/pg/conn.cx`)
 - `std::sql::pg::proto` (61 items, `stdlib/std/sql/pg/proto.cx`)
 - `std::sql::pool` (35 items, `stdlib/std/sql/pool.cx`)
-- `std::sql::sqlite` (60 items, `stdlib/std/sql/sqlite.cx`)
+- `std::sql::sqlite` (61 items, `stdlib/std/sql/sqlite.cx`)
 - `std::sql::table` (61 items, `stdlib/std/sql/table.cx`)
 - `std::sql::tds::browser` (8 items, `stdlib/std/sql/tds/browser.cx`)
 - `std::sql::tds::bulk` (5 items, `stdlib/std/sql/tds/bulk.cx`)
 - `std::sql::tds::codec` (38 items, `stdlib/std/sql/tds/codec.cx`)
-- `std::sql::tds::conn` (42 items, `stdlib/std/sql/tds/conn.cx`)
+- `std::sql::tds::conn` (43 items, `stdlib/std/sql/tds/conn.cx`)
 - `std::sql::tds::login` (34 items, `stdlib/std/sql/tds/login.cx`)
 - `std::sql::tds::ntlm` (51 items, `stdlib/std/sql/tds/ntlm.cx`)
 - `std::sql::tds::packet` (45 items, `stdlib/std/sql/tds/packet.cx`)
@@ -253,12 +252,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sql::wire::sqltext` (8 items, `stdlib/std/sql/wire/sqltext.cx`)
 - `std::sql::wire::url` (13 items, `stdlib/std/sql/wire/url.cx`)
 - `std::string` (78 items, `stdlib/std/string.cx`)
-- `std::string::ascii` (14 items, `stdlib/std/string/ascii.cx`)
+- `std::string::ascii` (23 items, `stdlib/std/string/ascii.cx`)
 - `std::string::float` (10 items, `stdlib/std/string/float.cx`)
 - `std::string::unicode` (15 items, `stdlib/std/string/unicode.cx`)
 - `std::string::utf16` (24 items, `stdlib/std/string/utf16.cx`)
 - `std::string::utf8` (11 items, `stdlib/std/string/utf8.cx`)
-- `std::string::view` (29 items, `stdlib/std/string/view.cx`)
+- `std::string::view` (30 items, `stdlib/std/string/view.cx`)
 - `std::sync` (17 items, `stdlib/std/sync.cx`)
 - `std::sync::arc` (15 items, `stdlib/std/sync/arc.cx`)
 - `std::sync::barrier` (3 items, `stdlib/std/sync/barrier.cx`)
@@ -277,8 +276,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sys::vendor::zlib` (25 items, `stdlib/std/sys/vendor/zlib.cx`)
 - `std::sys::vendor::zstd` (9 items, `stdlib/std/sys/vendor/zstd.cx`)
 - `std::sys::windows::cmdline` (2 items, `stdlib/std/sys/windows/cmdline.cx`)
-- `std::task` (33 items, `stdlib/std/task.cx`)
-- `std::task::local` (14 items, `stdlib/std/task/local.cx`)
+- `std::task` (36 items, `stdlib/std/task.cx`)
+- `std::task::blocking` (8 items, `stdlib/std/task/blocking.cx`)
+- `std::task::channel` (18 items, `stdlib/std/task/channel.cx`)
+- `std::task::local` (17 items, `stdlib/std/task/local.cx`)
+- `std::task::notify` (8 items, `stdlib/std/task/notify.cx`)
 - `std::task::poll` (16 items, `stdlib/std/task/poll.cx`)
 - `std::task::reactor` (10 items, `stdlib/std/task/reactor.cx`)
 - `std::task::timer` (3 items, `stdlib/std/task/timer.cx`)
@@ -2090,6 +2092,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `decode_url` | re-export | `pub import std::encoding::base64::decode_url` |  |
 | `decode_url_nopad` | re-export | `pub import std::encoding::base64::decode_url_nopad` |  |
 | `encode` | re-export | `pub import std::encoding::base64::encode` |  |
+| `encode_to` | re-export | `pub import std::encoding::base64::encode_to` |  |
 | `encode_nopad` | re-export | `pub import std::encoding::base64::encode_nopad` |  |
 | `encode_url` | re-export | `pub import std::encoding::base64::encode_url` |  |
 | `encode_url_nopad` | re-export | `pub import std::encoding::base64::encode_url_nopad` |  |
@@ -2162,6 +2165,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Base64Error` | enum | `pub enum Base64Error impl fmt::Describe, Copy` | Error returned when decoding Base64 or Base64URL input fails strict RFC 4648 validation. |
 | `Base64Error.description` | fn | `pub fn Base64Error.description(self: &Self): StringView` | Human-readable description of a `Base64Error`. |
 | `encode` | fn | `pub fn encode(src: Slice<u8>): String` | Encodes `src` using standard Base64 (RFC 4648 section 4) with `=` padding. |
+| `encode_to` | fn | `pub fn encode_to(out: &mut String, src: Slice<u8>)` | Appends standard RFC 4648 padded Base64 text for `src` directly onto `out`. |
+| `encode_bytes_to` | fn | `pub fn encode_bytes_to(out: &mut ArrayList<u8>, src: Slice<u8>)` | Appends standard RFC 4648 padded Base64 ASCII bytes for `src` directly onto `out`. |
 | `encode_nopad` | fn | `pub fn encode_nopad(src: Slice<u8>): String` | Encodes `src` using standard Base64 (RFC 4648 section 4) without `=` padding. |
 | `decode` | fn | `pub fn decode(src: StringView): ArrayList<u8> fails Base64Error` | Decodes `src` using strict padded standard Base64 (RFC 4648 section 4). |
 | `decode_nopad` | fn | `pub fn decode_nopad(src: StringView): ArrayList<u8> fails Base64Error` | Decodes `src` using strict unpadded standard Base64 (RFC 4648 section 4). |
@@ -2325,6 +2330,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `HexError` | enum | `pub enum HexError impl Eq, fmt::Describe, Copy` | Error returned when encoding to a caller buffer or decoding hexadecimal text fails. |
 | `HexError.Eq.eq` | fn | `pub fn HexError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `HexError`. |
 | `HexError.description` | fn | `pub fn HexError.description(self: &Self): StringView` | Human-readable description of a `HexError`. |
+| `append_lower` | fn | `pub fn append_lower(out: &mut ArrayList<u8>, src: Slice<u8>)` | Appends lowercase hexadecimal text for `src` directly to `out` (zero extra `String` allocation). |
+| `encode_to_string` | fn | `pub fn encode_to_string(out: &mut String, src: Slice<u8>)` | Appends lowercase hexadecimal text for `src` onto `out`. |
 | `encode` | fn | `pub fn encode(src: Slice<u8>): String` | Encodes `src` as lowercase hexadecimal text (`0-9`, `a-f`). |
 | `encode_lower` | fn | `pub fn encode_lower(src: Slice<u8>): String` | Alias for `encode`: encodes `src` as lowercase hexadecimal text (`0-9`, `a-f`). |
 | `encode_upper` | fn | `pub fn encode_upper(src: Slice<u8>): String` | Encodes `src` as uppercase hexadecimal text (`0-9`, `A-F`). |
@@ -2886,12 +2893,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Watcher` | re-export | `pub import std::fs::watch::Watcher` |  |
 | `OpenOptions` | struct | `pub struct OpenOptions impl Copy` | How `File.open_with` opens a file (all false from `OpenOptions.new()`). |
 | `OpenOptions.new` | fn | `pub fn OpenOptions.new(): Self` | No access, no creation. |
-| `File` | struct | `pub struct File impl io_stream::Read, io_stream::Write, io_stream::Seek` | An open file. |
+| `File` | struct | `pub struct File impl io_stream::Read, io_stream::Write, io_stream::Flush, io_stream::Seek` | An open file. |
 | `File.open` | fn | `pub fn File.open<ref P: PathLike>(path: P): File fails io_error::Error` | Opens an existing file for reading. |
 | `File.create` | fn | `pub fn File.create<ref P: PathLike>(path: P): File fails io_error::Error` | Creates a file for writing, or truncates the existing one. |
 | `File.open_with` | fn | `pub fn File.open_with<ref P: PathLike>(path: P, options: &OpenOptions): File fails io_error::Error` | Opens `path` as `options` say. |
 | `File.read` | fn | `pub fn File.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error` | One OS read (0 = end of file). |
 | `File.write` | fn | `pub fn File.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error` | One OS write (may be short). |
+| `File.flush` | fn | `pub fn File.flush(self: &mut Self) fails io_error::Error` | Flushes user-space write buffers for `self` (no-op for unbuffered `File`; use `sync_data` / `sync_all` for disk durability). |
 | `File.seek` | fn | `pub fn File.seek(self: &mut Self, pos: io_stream::SeekFrom): u64 fails io_error::Error` | Moves the file cursor to `pos` and returns the new byte offset from the start. |
 | `File.stream_position` | fn | `pub fn File.stream_position(self: &mut Self): u64 fails io_error::Error` | Returns the current byte offset of the file cursor without moving it. |
 | `File.sync_all` | fn | `pub fn File.sync_all(self: &Self) fails io_error::Error` | Flushes all modified file data and metadata to the underlying storage device. |
@@ -3670,6 +3678,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Read` | re-export | `pub import std::io::stream::Read` |  |
 | `Write` | re-export | `pub import std::io::stream::Write` |  |
 | `Flush` | re-export | `pub import std::io::stream::Flush` |  |
+| `BufRead` | re-export | `pub import std::io::stream::BufRead` |  |
 | `SeekFrom` | re-export | `pub import std::io::stream::SeekFrom` |  |
 | `Seek` | re-export | `pub import std::io::stream::Seek` |  |
 | `SliceReader` | re-export | `pub import std::io::stream::SliceReader` |  |
@@ -3680,6 +3689,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `copy` | re-export | `pub import std::io::stream::copy` |  |
 | `write_str` | re-export | `pub import std::io::stream::write_str` |  |
 | `read_to_end` | re-export | `pub import std::io::buffered::read_to_end` |  |
+| `read_line` | re-export | `pub import std::io::buffered::read_line` |  |
+| `read_until` | re-export | `pub import std::io::buffered::read_until` |  |
 | `ByteWriter` | re-export | `pub import std::io::buffered::ByteWriter` |  |
 | `BufReader` | re-export | `pub import std::io::buffered::BufReader` |  |
 | `BufFinishError` | re-export | `pub import std::io::buffered::BufFinishError` |  |
@@ -3714,16 +3725,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ByteWriter.allocator` | fn | `pub fn ByteWriter.allocator(self: &Self): &AllocRef from self` | Returns a reference to the backing allocator. |
 | `ByteWriter.into_bytes` | fn | `pub fn ByteWriter.into_bytes(self: Self): ArrayList<u8>` | Consumes the writer and returns the underlying `ArrayList<u8>`. |
 | `ByteWriter.Write.write` | fn | `pub fn ByteWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error` | Implements `std::io::Write` by appending to the internal buffer (maps OOM to `out_of_memory`). |
-| `BufReader` | struct | `pub struct BufReader<R: Read> impl Read` | Buffers reads from any `R: Read` so repeated small `read` or `read_line` calls avoid per-call OS overhead. |
+| `BufReader` | struct | `pub struct BufReader<R: Read> impl Read, BufRead` | Buffers reads from any `R: Read` so repeated small `read` or `read_line` calls avoid per-call OS overhead. |
 | `BufReader.new` | fn | `pub fn BufReader.new(inner: R): Self` | A buffered reader over `inner` with the default 8 KiB buffer. |
+| `BufReader.using` | fn | `pub fn BufReader.using(inner: R, allocator: AllocRef): Self` | A buffered reader over `inner` backed by `allocator` with the default 8 KiB buffer. |
 | `BufReader.with_capacity` | fn | `pub fn BufReader.with_capacity(size: usize, inner: R): Self` | A buffered reader over `inner` holding up to `size` bytes (at least 1). |
+| `BufReader.with_capacity_in` | fn | `pub fn BufReader.with_capacity_in(size: usize, inner: R, allocator: AllocRef): Self` | A buffered reader over `inner` backed by `allocator` holding up to `size` bytes (at least 1). |
+| `BufReader.allocator` | fn | `pub fn BufReader.allocator(self: &Self): &AllocRef from self` | Returns a reference to the backing allocator. |
 | `BufReader.capacity` | fn | `pub fn BufReader.capacity(self: &Self): usize` | The configured buffer capacity in bytes. |
 | `BufReader.buffered` | fn | `pub fn BufReader.buffered(self: &Self): usize` | How many unread bytes are currently held in the internal buffer. |
 | `BufReader.get_ref` | fn | `pub fn BufReader.get_ref(self: &Self): &R from self` | Shared reference to the underlying reader. |
 | `BufReader.get_mut` | fn | `pub fn BufReader.get_mut(self: &mut Self): &mut R from self` | Mutable reference to the underlying reader. |
 | `BufReader.into_inner` | fn | `pub fn BufReader.into_inner(self: Self): R` | Unwraps and returns the underlying reader, discarding any buffered unread bytes. |
+| `BufReader.fill_buf` | fn | `pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self` | Implements `std::io::BufRead.fill_buf`, returning the unread buffered slice (empty on EOF). |
+| `BufReader.consume` | fn | `pub fn BufReader.consume(self: &mut Self, amt: usize)` | Implements `std::io::BufRead.consume`, advancing past up to `amt` buffered bytes. |
 | `BufReader.Read.read` | fn | `pub fn BufReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error` | Implements `std::io::Read`, serving from the internal buffer or passing large reads straight to `inner` when empty. |
+| `read_until` | fn | `pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>): usize fails Error` | Reads bytes from any `BufRead` until `delim` is found (included) or EOF, appending into `out` and returning total bytes appended (`0` means EOF). |
+| `read_line` | fn | `pub fn read_line<ref R: BufRead>(r: &mut R, out: &mut String): usize fails Error` | Appends one line (through `\n` if present, or to EOF) from any `BufRead` into `out` and returns the byte count added (`0` means EOF). |
 | `BufReader.read_line` | fn | `pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails Error` | Appends one line (through `\n` if present, or to EOF) into `out` and returns the byte count added (0 means EOF). |
+| `BufReader.read_until` | fn | `pub fn BufReader.read_until(self: &mut Self, delim: u8, out: &mut ArrayList<u8>): usize fails Error` | Reads bytes until `delim` (included) or EOF into `out` and returns the byte count added (`0` means EOF). |
 | `BufFinishError.into_writer` | fn | `pub fn BufFinishError.into_writer(self: Self): BufWriter<W>` | Extracts the unconsumed `BufWriter` from a failed completion so the caller can retry or `abort`. |
 | `BufFinishError.abort` | fn | `pub fn BufFinishError.abort(self: Self): Error` | Aborts the failed `BufWriter` (dropping buffered bytes without retrying writes) and returns `error`. |
 | `BufWriter.new` | fn | `pub fn BufWriter.new(inner: W): Self` | A writer over `inner` with the default 8 KiB buffer. |
@@ -3794,13 +3813,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Read` | interface | `pub interface Read` | A byte source. |
 | `Write` | interface | `pub interface Write` | A byte sink. |
 | `Flush` | interface | `pub interface Flush` | A buffered sink that can flush pending bytes to its backing destination. |
+| `BufRead` | interface | `pub interface BufRead` | A buffered byte source supporting zero-copy buffer inspection and consumption. |
 | `SeekFrom` | enum | `pub enum SeekFrom impl Copy` | Where to seek from in a `Seek` stream. |
 | `Seek` | interface | `pub interface Seek` | A stream with a byte cursor that can move and report its position. |
-| `SliceReader` | ref struct | `pub ref struct SliceReader impl Read, Seek, Copy` | An in-memory `Read` and `Seek` adapter over an immutable byte slice `Slice<u8>`. |
+| `SliceReader` | ref struct | `pub ref struct SliceReader impl Read, BufRead, Seek, Copy` | An in-memory `Read`, `BufRead`, and `Seek` adapter over an immutable byte slice `Slice<u8>`. |
 | `SliceReader.new` | fn | `pub fn SliceReader.new(bytes: Slice<u8>): Self from bytes` | Creates a `SliceReader` starting at index 0 of `bytes`. |
 | `SliceReader.remaining` | fn | `pub fn SliceReader.remaining(self: &Self): Slice<u8> from self` | Returns the unread tail of the underlying byte slice. |
 | `SliceReader.position` | fn | `pub fn SliceReader.position(self: &Self): usize` | Returns the number of bytes read so far. |
 | `SliceReader.is_empty` | fn | `pub fn SliceReader.is_empty(self: &Self): bool` | Returns `true` when no unread bytes remain. |
+| `SliceReader.fill_buf` | fn | `pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self` | Implements `std::io::BufRead` without allocating by returning the unread slice tail. |
+| `SliceReader.consume` | fn | `pub fn SliceReader.consume(self: &mut Self, amt: usize)` | Implements `std::io::BufRead` by advancing the cursor by up to `amt` unread bytes. |
 | `SliceReader.Read.read` | fn | `pub fn SliceReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error` | Implements `std::io::Read` by copying from the slice without allocating. |
 | `SliceReader.Seek.seek` | fn | `pub fn SliceReader.Seek.seek(self: &mut Self, pos: SeekFrom): u64 fails Error` | Implements `std::io::Seek`, allowing seeking to or past the end and failing `invalid_input` on negative positions or `usize` overflow. |
 | `WriteRef` | ref struct | `pub ref struct WriteRef impl Write, Copy` | Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or single-instantiation codecs such as `json::Encode` stream to any `Write`). |
@@ -3928,9 +3950,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Pool.scope` | fn | `pub fn Pool.scope<linear R, F: FnOnce(&Scope): R>(self: &Self, f: F): R` | Runs `f` with a fresh scope on this pool, then waits for every job started in it (also those its jobs started; the waiting thread runs queued jobs meanwhile), and returns what `f` returned. |
 | `scope` | fn | `pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R` | `Pool.scope` on the shared pool (built by the first call, one worker per processor). |
 | `Scope` | struct | `pub struct Scope` | A job scope: `Scope.start` queues jobs that may borrow what lives outside the scope body. |
-| `Handle` | struct | `pub struct Handle<linear R>` | A started job: `join` waits for it (running queued jobs meanwhile) and returns its result; dropping it lets the job finish on its own (its scope still waits for it, and drops an unclaimed result). |
+| `Handle` | struct | `pub struct Handle<linear R> impl task::Operation` | A started job: `join` waits for it (running queued jobs meanwhile) and returns its result; dropping it lets the job finish on its own (its scope still waits for it, and drops an unclaimed result). |
 | `Scope.start` | fn | `pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): Handle<R>` | Queues `f` as a job of this scope; it may borrow what lives outside the scope body (see `scope`). |
 | `Handle.join` | fn | `pub fn Handle.join(self: Self): R` | Waits for the job (running queued jobs meanwhile) and returns what its closure returned. |
+| `Handle.poll` | fn | `pub fn Handle.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<R>` | Polls completion asynchronously (`Operation`), registering `cx.waker()` while pending. |
 
 ## `std::json`
 
@@ -5577,7 +5600,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Ipv4Addr` | re-export | `pub import std::net::addr::Ipv4Addr` |  |
 | `Ipv6Addr` | re-export | `pub import std::net::addr::Ipv6Addr` |  |
 | `SocketAddr` | re-export | `pub import std::net::addr::SocketAddr` |  |
-| `AsyncIoResult` | re-export | `pub import std::net::async_tcp::AsyncIoResult` |  |
 | `AsyncRead` | re-export | `pub import std::net::async_tcp::AsyncRead` |  |
 | `AsyncTcpListener` | re-export | `pub import std::net::async_tcp::AsyncTcpListener` |  |
 | `AsyncTcpStream` | re-export | `pub import std::net::async_tcp::AsyncTcpStream` |  |
@@ -5684,13 +5706,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `AsyncIoResult` | enum | `pub enum AsyncIoResult<T>` | Outcome of one non-blocking async I/O poll (`ok` with value or `err` with `io::Error`). |
 | `AsyncRead` | interface | `pub interface AsyncRead` | An asynchronous byte source driven by `task::Cx` / `task::Poll`. |
 | `AsyncWrite` | interface | `pub interface AsyncWrite` | An asynchronous byte sink driven by `task::Cx` / `task::Poll`. |
 | `AsyncReadOp` | ref struct | `pub ref struct AsyncReadOp<R: AsyncRead> impl task::Operation` | Generic `Operation` leaf driving `AsyncRead.poll_read`. |
-| `AsyncReadOp.poll` | fn | `pub fn AsyncReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<usize>>` | Polls the underlying `AsyncRead` once. |
+| `AsyncReadOp.poll` | fn | `pub fn AsyncReadOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<usize, io_error::Error>>` | Polls the underlying `AsyncRead` once. |
 | `AsyncWriteOp` | ref struct | `pub ref struct AsyncWriteOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_write`. |
-| `AsyncWriteOp.poll` | fn | `pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<usize>>` | Polls the underlying `AsyncWrite` once. |
+| `AsyncWriteOp.poll` | fn | `pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<usize, io_error::Error>>` | Polls the underlying `AsyncWrite` once. |
 | `AsyncFlushOp` | ref struct | `pub ref struct AsyncFlushOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_flush`. |
 | `AsyncFlushOp.poll` | fn | `pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Polls `AsyncWrite.poll_flush` once. |
 | `AsyncShutdownOp` | ref struct | `pub ref struct AsyncShutdownOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_shutdown`. |
@@ -5703,24 +5724,25 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpStream.set_nodelay` | fn | `pub fn AsyncTcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::Error` | Enables or disables `TCP_NODELAY` (disabling Nagle coalescing). |
 | `AsyncTcpStream.get_ref` | fn | `pub fn AsyncTcpStream.get_ref(self: &Self): &tcp::TcpStream from self` | Returns a shared reference to the underlying `tcp::TcpStream`. |
 | `AsyncTcpStream.get_mut` | fn | `pub fn AsyncTcpStream.get_mut(self: &mut Self): &mut tcp::TcpStream from self` | Returns a mutable reference to the underlying `tcp::TcpStream`. |
-| `AsyncTcpStream.AsyncRead.poll_read` | fn | `pub fn AsyncTcpStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<AsyncIoResult<usize>>` | Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`. |
+| `AsyncTcpStream.AsyncRead.poll_read` | fn | `pub fn AsyncTcpStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<Result<usize, io_error::Error>>` | Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 | `AsyncTcpStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTcpStream.AsyncRead.clear_read_watch(self: &mut Self)` | Drops any pending read reactor registration on this stream. |
-| `AsyncTcpStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<AsyncIoResult<usize>>` | Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`. |
+| `AsyncTcpStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<Result<usize, io_error::Error>>` | Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`. |
 | `AsyncTcpStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::Error?>` | Flushes kernel TCP socket (immediate no-op). |
 | `AsyncTcpStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::Error?>` | Shuts down the write half of the TCP stream. |
 | `AsyncTcpStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTcpStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Drops any pending write reactor registration on this stream. |
 | `TcpConnectOp` | struct | `pub struct TcpConnectOp impl task::Operation` | Operation leaf for a non-blocking TCP connect to `addr`, bounded by `ctx`. |
 | `TcpConnectOp.new` | fn | `pub fn TcpConnectOp.new(ctx: &Context, addr: SocketAddr): Self` | Creates a `TcpConnectOp` connecting to `addr`, bounded by `ctx`. |
-| `TcpConnectOp.poll` | fn | `pub fn TcpConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<AsyncTcpStream>>` | Polls non-blocking connect completion, checking `ctx` and registering `SOCKET_WRITABLE` alongside `ctx.done()` when pending. |
+| `TcpConnectOp.poll` | fn | `pub fn TcpConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls non-blocking connect completion, checking `ctx` and registering `SOCKET_WRITABLE` alongside `ctx.done()` when pending. |
 | `AsyncConnectOp` | struct | `pub struct AsyncConnectOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect(&ctx, addr)`. |
 | `AsyncConnectOp.poll` | fn | `pub fn AsyncConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls the single-address async TCP connect to completion. |
 | `AsyncConnectAddrsOp` | struct | `pub struct AsyncConnectAddrsOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_addrs(&ctx, addrs)`. |
 | `AsyncConnectAddrsOp.poll` | fn | `pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Polls the multi-address async TCP connect with per-attempt deadline sharing and immediate stop on context cancellation. |
-| `AsyncConnectHostOp` | struct | `pub struct AsyncConnectHostOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_host(&ctx, host, port)`. |
-| `AsyncConnectHostOp.poll` | fn | `pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Resolves `host` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`. |
+| `AsyncConnectHostOp` | struct | `pub struct AsyncConnectHostOp impl task::Operation` | Operation leaf backing `AsyncTcpStream.connect_host(&ctx, host, port)` and `connect_host_on`. |
+| `AsyncConnectHostOp.poll` | fn | `pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>>` | Resolves `host` off the polling thread via `std::task::blocking::Pool` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`. |
 | `AsyncTcpStream.connect` | fn | `pub fn AsyncTcpStream.connect(ctx: &Context, addr: SocketAddr): AsyncConnectOp` | Opens an async TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
 | `AsyncTcpStream.connect_addrs` | fn | `pub fn AsyncTcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): AsyncConnectAddrsOp` | Connects asynchronously to the first address in `addrs` that accepts, all under `ctx`. |
 | `AsyncTcpStream.connect_host` | fn | `pub fn AsyncTcpStream.connect_host(ctx: &Context, host: StringView, port: u16): AsyncConnectHostOp` | Resolves `host` and connects asynchronously like `connect_addrs` on `port` under `ctx`. |
+| `AsyncTcpStream.connect_host_on` | fn | `pub fn AsyncTcpStream.connect_host_on(ctx: &Context, pool: &blocking::Pool, host: StringView, port: u16 ): AsyncConnectHostOp` | Variant of `connect_host` submitting DNS resolution immediately onto caller-owned `pool`. |
 | `AsyncTcpListener` | struct | `pub struct AsyncTcpListener` | An asynchronous TCP listening socket accepting `AsyncTcpStream` connections via `OsReactor`. |
 | `AsyncTcpListener.bind` | fn | `pub fn AsyncTcpListener.bind(addr: SocketAddr): Self fails io_error::Error` | Binds a non-blocking async TCP listener to `addr` with `tcp::TcpOptions.default()`. |
 | `AsyncTcpListener.bind_with` | fn | `pub fn AsyncTcpListener.bind_with(addr: SocketAddr, options: tcp::TcpOptions): Self fails io_error::Error` | Binds a non-blocking async TCP listener to `addr` configured with `options`. |
@@ -5728,7 +5750,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpListener.raw_socket` | fn | `pub fn AsyncTcpListener.raw_socket(self: &Self): usize` | The underlying OS socket (`SOCKET` on Windows, fd on POSIX). |
 | `AsyncTcpListener.local_addr` | fn | `pub fn AsyncTcpListener.local_addr(self: &Self): SocketAddr fails io_error::Error` | Returns the local bound `SocketAddr` of this listener. |
 | `AsyncTcpListener.get_ref` | fn | `pub fn AsyncTcpListener.get_ref(self: &Self): &tcp::TcpListener from self` | Returns a shared reference to the underlying `tcp::TcpListener`. |
-| `AsyncTcpListener.poll_accept` | fn | `pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncIoResult<(AsyncTcpStream, SocketAddr)>>` | Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`. |
+| `AsyncTcpListener.poll_accept` | fn | `pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<(AsyncTcpStream, SocketAddr), io_error::Error>>` | Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 
 ## `std::net::async_tls`
 
@@ -5736,17 +5758,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `AsyncTlsStream` | struct | `pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite> impl AsyncRead, AsyncWrite` | Asynchronous TLS stream wrapping an underlying async byte stream `S: AsyncRead + AsyncWrite` and a sans-IO `tls::TlsSession`. |
 | `AsyncTlsStream.unstarted` | fn | `pub fn AsyncTlsStream.unstarted(stream: S, session: tls::TlsSession): Self` | Wraps `stream` and `session` without running the handshake yet (call `handshake()` to drive it). |
-| `AsyncTlsResult` | enum | `pub enum AsyncTlsResult<T>` | Outcome of an owning async TLS connect / accept operation. |
 | `TlsHandshakeOp` | ref struct | `pub ref struct TlsHandshakeOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Operation leaf driving `AsyncTlsStream.handshake` to completion without busy-spinning. |
 | `TlsHandshakeOp.poll` | fn | `pub fn TlsHandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?>` | Polls the TLS handshake, flushing alerts/records on `WANT_WRITE` and reading on `WANT_READ`. |
 | `TlsConnectOp` | struct | `pub struct TlsConnectOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Owning operation leaf driving a TLS handshake and returning the ready `AsyncTlsStream<S>`. |
 | `TlsConnectOp.new` | fn | `pub fn TlsConnectOp.new(stream: AsyncTlsStream<S>): Self` | Creates an owning `TlsConnectOp<S>` over an unstarted `AsyncTlsStream<S>`. |
-| `TlsConnectOp.poll` | fn | `pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<AsyncTlsResult<AsyncTlsStream<S>>>` | Polls the TLS handshake until ready or failed, moving the connected stream out on success. |
+| `TlsConnectOp.poll` | fn | `pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>` | Polls the TLS handshake until ready or failed, moving the connected stream out on success. |
 | `TlsShutdownOp` | ref struct | `pub ref struct TlsShutdownOp<S: AsyncRead + AsyncWrite> impl task::Operation` | Operation leaf sending and flushing TLS `close_notify`. |
 | `TlsShutdownOp.poll` | fn | `pub fn TlsShutdownOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?>` | Polls TLS `close_notify` generation and flushes outgoing alert bytes. |
-| `AsyncTlsStream.AsyncRead.poll_read` | fn | `pub fn AsyncTlsStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<AsyncIoResult<usize>>` | Polls decrypted plaintext into `buf` (`0` on peer `close_notify`, `unexpected_eof` on raw EOF). |
+| `AsyncTlsStream.AsyncRead.poll_read` | fn | `pub fn AsyncTlsStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<Result<usize, io_error::Error>>` | Polls decrypted plaintext into `buf` (`0` on peer `close_notify`, `unexpected_eof` on raw EOF). |
 | `AsyncTlsStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTlsStream.AsyncRead.clear_read_watch(self: &mut Self)` | Clears any underlying reactor registrations left pending by a cancelled read. |
-| `AsyncTlsStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<AsyncIoResult<usize>>` | Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream. |
+| `AsyncTlsStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<Result<usize, io_error::Error>>` | Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream. |
 | `AsyncTlsStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Flushes any queued encrypted TLS records and the underlying stream. |
 | `AsyncTlsStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::Error?>` | Sends TLS `close_notify` and flushes it to the underlying stream. |
 | `AsyncTlsStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTlsStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Clears any underlying reactor registrations left pending by a cancelled write/flush/shutdown. |
@@ -7140,7 +7161,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SqlError` | re-export | `pub import std::sql::error::SqlError` |  |
 | `SqlErrorKind` | re-export | `pub import std::sql::error::SqlErrorKind` |  |
 | `SqlCause` | re-export | `pub import std::sql::error::SqlCause` |  |
-| `SqlCancel` | re-export | `pub import std::sql::control::SqlCancel` |  |
 | `Date` | re-export | `pub import std::sql::types::Date` |  |
 | `Decimal` | re-export | `pub import std::sql::types::Decimal` |  |
 | `RoundingMode` | re-export | `pub import std::sql::types::RoundingMode` |  |
@@ -7252,7 +7272,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncConnection.mark_broken` | fn | `pub fn AsyncConnection.mark_broken(self: &mut Self)` | Marks this connection as broken so it will not execute more queries or be pooled. |
 | `AsyncConnection.in_transaction` | fn | `pub fn AsyncConnection.in_transaction(self: &Self): bool` | True when the wire session currently has an open server transaction. |
 | `AsyncConnection.set_query_timeout` | fn | `pub fn AsyncConnection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets the per-operation / cursor fetch-step timeout (`null` disables timeout). |
-| `AsyncConnection.cancel_handle` | fn | `pub fn AsyncConnection.cancel_handle(self: &mut Self): SqlCancel` | Returns a thread-safe `SqlCancel` handle for cancelling active queries on this connection. |
+| `AsyncConnection.set_context` | fn | `pub fn AsyncConnection.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent operations on this connection. |
+| `AsyncConnection.clear_context` | fn | `pub fn AsyncConnection.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context` from this connection. |
 | `AsyncConnection.is_tls` | fn | `pub fn AsyncConnection.is_tls(self: &Self): bool` | Returns true when the underlying transport uses TLS. |
 | `AsyncConnection.stmt_cache_len` | fn | `pub fn AsyncConnection.stmt_cache_len(self: &Self): usize` | Returns the number of cached prepared statements currently retained by the driver's LRU cache. |
 | `AsyncConnection.is_clean_for_idle_sync` | fn | `pub fn AsyncConnection.is_clean_for_idle_sync(self: &Self): bool` | Fast synchronous check whether this connection can return directly to an idle pool slot. |
@@ -7346,7 +7367,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPooledConn.stmt_cache_len` | fn | `pub fn AsyncPooledConn.stmt_cache_len(self: &mut Self): usize` | Returns the number of cached prepared statements. |
 | `AsyncPooledConn.mark_broken` | fn | `pub fn AsyncPooledConn.mark_broken(self: &mut Self)` | Marks the connection unusable so it cannot return to service. |
 | `AsyncPooledConn.set_query_timeout` | fn | `pub fn AsyncPooledConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets a time limit for subsequent queries. |
-| `AsyncPooledConn.cancel_handle` | fn | `pub fn AsyncPooledConn.cancel_handle(self: &mut Self): SqlCancel` | Returns a handle for cancelling the active operation from another thread. |
+| `AsyncPooledConn.set_context` | fn | `pub fn AsyncPooledConn.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent operations. |
+| `AsyncPooledConn.clear_context` | fn | `pub fn AsyncPooledConn.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
 | `AsyncPooledConn.exec` | fn | `pub fn AsyncPooledConn.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): AsyncResultOp<u64>` | Executes SQL with bound parameters and yields the affected row count. |
 | `AsyncPooledConn.exec_sv` | fn | `pub fn AsyncPooledConn.exec_sv(self: &mut Self, sql: StringView): AsyncResultOp<u64>` | Executes SQL without parameters and yields the affected row count. |
 | `AsyncPooledConn.exec_args` | fn | `pub fn AsyncPooledConn.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): AsyncResultOp<u64>` | Executes SQL with variadic `SqlEncode` arguments and yields the affected row count. |
@@ -7416,8 +7438,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncMySqlConn.AsyncDriver.is_broken` | fn | `pub fn AsyncMySqlConn.AsyncDriver.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `AsyncMySqlConn.AsyncDriver.mark_broken` | fn | `pub fn AsyncMySqlConn.AsyncDriver.mark_broken(self: &mut Self)` | Marks the connection unusable so it cannot return to service. |
 | `AsyncMySqlConn.AsyncDriver.set_query_timeout` | fn | `pub fn AsyncMySqlConn.AsyncDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets a time limit for subsequent queries. |
-| `AsyncMySqlConn.AsyncDriver.cancel_handle` | fn | `pub fn AsyncMySqlConn.AsyncDriver.cancel_handle(self: &mut Self): SqlCancel` | Returns a handle for cancelling the active operation from another thread. |
-| `AsyncMySqlConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncMySqlConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches previously issued cancellation handles. |
+| `AsyncMySqlConn.AsyncDriver.set_context` | fn | `pub fn AsyncMySqlConn.AsyncDriver.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent operations. |
+| `AsyncMySqlConn.AsyncDriver.clear_context` | fn | `pub fn AsyncMySqlConn.AsyncDriver.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
+| `AsyncMySqlConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncMySqlConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `AsyncMySqlConn.AsyncDriver.abort_inflight` | fn | `pub fn AsyncMySqlConn.AsyncDriver.abort_inflight(self: &mut Self)` | Clears pending I/O watches and marks the connection broken if the protocol is mid-operation. |
 
 ## `std::sql::async_sql::pg`
@@ -7458,8 +7481,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPgConn.AsyncDriver.is_broken` | fn | `pub fn AsyncPgConn.AsyncDriver.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `AsyncPgConn.AsyncDriver.mark_broken` | fn | `pub fn AsyncPgConn.AsyncDriver.mark_broken(self: &mut Self)` | Marks the connection unusable so it cannot return to service. |
 | `AsyncPgConn.AsyncDriver.set_query_timeout` | fn | `pub fn AsyncPgConn.AsyncDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets a time limit for subsequent queries. |
-| `AsyncPgConn.AsyncDriver.cancel_handle` | fn | `pub fn AsyncPgConn.AsyncDriver.cancel_handle(self: &mut Self): SqlCancel` | Returns a handle for cancelling the active operation from another thread. |
-| `AsyncPgConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncPgConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches previously issued cancellation handles. |
+| `AsyncPgConn.AsyncDriver.set_context` | fn | `pub fn AsyncPgConn.AsyncDriver.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent operations. |
+| `AsyncPgConn.AsyncDriver.clear_context` | fn | `pub fn AsyncPgConn.AsyncDriver.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
+| `AsyncPgConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncPgConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `AsyncPgConn.AsyncDriver.abort_inflight` | fn | `pub fn AsyncPgConn.AsyncDriver.abort_inflight(self: &mut Self)` | Clears pending I/O watches and marks the connection broken if the protocol is mid-operation. |
 
 ## `std::sql::async_sql::tds`
@@ -7511,8 +7535,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTdsConn.AsyncDriver.is_broken` | fn | `pub fn AsyncTdsConn.AsyncDriver.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `AsyncTdsConn.AsyncDriver.mark_broken` | fn | `pub fn AsyncTdsConn.AsyncDriver.mark_broken(self: &mut Self)` | Marks the connection unusable so it cannot return to service. |
 | `AsyncTdsConn.AsyncDriver.set_query_timeout` | fn | `pub fn AsyncTdsConn.AsyncDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets a time limit for subsequent queries. |
-| `AsyncTdsConn.AsyncDriver.cancel_handle` | fn | `pub fn AsyncTdsConn.AsyncDriver.cancel_handle(self: &mut Self): SqlCancel` | Returns a handle for cancelling the active operation from another thread. |
-| `AsyncTdsConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncTdsConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches previously issued cancellation handles. |
+| `AsyncTdsConn.AsyncDriver.set_context` | fn | `pub fn AsyncTdsConn.AsyncDriver.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent operations. |
+| `AsyncTdsConn.AsyncDriver.clear_context` | fn | `pub fn AsyncTdsConn.AsyncDriver.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
+| `AsyncTdsConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncTdsConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `AsyncTdsConn.AsyncDriver.mark_session_reset` | fn | `pub fn AsyncTdsConn.AsyncDriver.mark_session_reset(self: &mut Self)` | Requests a session reset on the next eligible packet before reuse. |
 | `AsyncTdsConn.AsyncDriver.abort_inflight` | fn | `pub fn AsyncTdsConn.AsyncDriver.abort_inflight(self: &mut Self)` | Clears pending I/O watches and marks the connection broken if the protocol is mid-operation. |
 
@@ -7539,7 +7564,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Connection.dialect` | fn | `pub fn Connection.dialect(self: &Self): Dialect` | Returns the active SQL dialect (`sqlite`, `mssql`, `postgres`, or `mysql`). |
 | `Connection.set_busy_timeout_ms` | fn | `pub fn Connection.set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError` | Configures SQLite's lock-wait timeout in milliseconds; no-op for ODBC and native connections. |
 | `Connection.set_query_timeout` | fn | `pub fn Connection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Limits each later statement call to `timeout` (`null`: none); past it the call fails with cause `timeout` and the connection stays usable. |
-| `Connection.cancel_handle` | fn | `pub fn Connection.cancel_handle(self: &mut Self): SqlCancel` | A `Share` handle that cancels the statement running on this connection from another thread; the cancelled call fails with cause `cancelled`. |
+| `Connection.set_context` | fn | `pub fn Connection.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` so cancelling it from any thread interrupts active or subsequent statements on this connection; the cancelled call fails with cause `cancelled`. |
+| `Connection.clear_context` | fn | `pub fn Connection.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context` from this connection. |
 | `Connection.last_insert_rowid` | fn | `pub fn Connection.last_insert_rowid(self: &Self): i64?` | Returns SQLite `last_insert_rowid()`, or `null` when backed by ODBC or a native driver. |
 | `Connection.in_transaction` | fn | `pub fn Connection.in_transaction(self: &Self): bool` | Returns `true` while the connection has an open transaction: SQLite asks the engine (`sqlite3_get_autocommit`, so raw `BEGIN` counts too); ODBC reports autocommit-off state set by `begin`. |
 | `Connection.is_broken` | fn | `pub fn Connection.is_broken(self: &Self): bool` | Returns `true` once the connection is broken (explicitly marked broken, connection lost, or ODBC rollback / autocommit restore failed). |
@@ -7685,14 +7711,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SqlBatch.execute` | fn | `pub fn SqlBatch.execute(self: &mut Self): BatchResults fails SqlError` | Executes all queued statements atomically in order and clears the queue. |
 | `SqlBatch.send` | fn | `pub fn SqlBatch.send(self: &mut Self): BatchResults fails SqlError` | Alias for `SqlBatch.execute()`. |
 
-## `std::sql::control`
-
-| Item | Kind | Signature | Doc |
-|---|---|---|---|
-| `SqlCancel` | struct | `pub struct SqlCancel` | A handle that cancels the statement running on its connection from any thread: `let c = db.cancel_handle(); thread::spawn(move \|\| c.cancel())`. |
-| `SqlCancel.cancel` | fn | `pub fn SqlCancel.cancel(self: &Self)` | Cancels the statement running on the connection now (no-op when none runs). |
-| `SqlCancel.clone` | fn | `pub fn SqlCancel.clone(self: &Self): SqlCancel` | Another handle to the same connection. |
-
 ## `std::sql::dialect`
 
 | Item | Kind | Signature | Doc |
@@ -7819,8 +7837,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MySqlConn.WireDriver.in_transaction` | fn | `pub fn MySqlConn.WireDriver.in_transaction(self: &Self): bool` | Reports whether a transaction is open on this connection. |
 | `MySqlConn.WireDriver.is_broken` | fn | `pub fn MySqlConn.WireDriver.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `MySqlConn.WireDriver.set_query_timeout` | fn | `pub fn MySqlConn.WireDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets a time limit for subsequent queries. |
-| `MySqlConn.WireDriver.cancel_handle` | fn | `pub fn MySqlConn.WireDriver.cancel_handle(self: &mut Self): SqlCancel` | Returns a handle for cancelling the active operation from another thread. |
-| `MySqlConn.WireDriver.reset_controls` | fn | `pub fn MySqlConn.WireDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches previously issued cancellation handles. |
+| `MySqlConn.WireDriver.set_context` | fn | `pub fn MySqlConn.WireDriver.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent calls. |
+| `MySqlConn.WireDriver.clear_context` | fn | `pub fn MySqlConn.WireDriver.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
+| `MySqlConn.WireDriver.reset_controls` | fn | `pub fn MySqlConn.WireDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `MySqlConn.execute_batch` | fn | `pub fn MySqlConn.execute_batch(self: &mut Self, ops: Slice<BatchOp>): ArrayList<BatchResult> fails SqlError` | Executes a batch of SQL operations in order using pipelined MySQL wire commands with interleaved non-blocking write-drain and response-reading (preventing >4 MiB deadlocks). |
 | `MySqlConn.WireDriver.execute_batch` | fn | `pub fn MySqlConn.WireDriver.execute_batch(self: &mut Self, ops: Slice<BatchOp>): ArrayList<BatchResult> fails SqlError` | Runs the batch in order and collects one result per operation. |
 | `MySqlConn.ColReader.col_type` | fn | `pub fn MySqlConn.ColReader.col_type(self: &Self, idx: usize): i32` | Returns the current row's `COL_*` storage tag for column `idx`. |
@@ -8029,7 +8048,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OdbcConn.dbms_name` | fn | `pub fn OdbcConn.dbms_name(self: &Self): String fails SqlError` | Returns the server product name reported by the driver (`SQLGetInfo(SQL_DBMS_NAME)`). |
 | `OdbcConn.connect_auto` | fn | `pub fn OdbcConn.connect_auto<ref S: Text>(conn_str: S): OdbcConn fails SqlError` | Connects like `OdbcConn.connect` and picks the dialect from the server's `SQL_DBMS_NAME`. |
 | `OdbcConn.set_query_timeout` | fn | `pub fn OdbcConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Limits each statement call (execute / fetch) to `timeout`, rounded up to whole seconds (`SQL_ATTR_QUERY_TIMEOUT`; `null` / zero: none). |
-| `OdbcConn.cancel_handle` | fn | `pub fn OdbcConn.cancel_handle(self: &mut Self): SqlCancel` | A handle that cancels this connection's running statement (`SQLCancel`) from another thread. |
+| `OdbcConn.set_context` | fn | `pub fn OdbcConn.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation (`SQLCancel`) on active and subsequent calls. |
+| `OdbcConn.clear_context` | fn | `pub fn OdbcConn.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context` from this connection. |
 | `stmt_cache_allowed` | fn | `pub fn stmt_cache_allowed(cache_dies_at_tx_end: bool, in_tx: bool): bool` | Whether a prepared handle may be kept for reuse. |
 | `OdbcConn.cached_stmt_count` | fn | `pub fn OdbcConn.cached_stmt_count(self: &Self): usize` | Returns the number of prepared statement handles currently cached on this connection. |
 | `OdbcConn.exec` | fn | `pub fn OdbcConn.exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized ODBC statement and returns affected row count (`SQLRowCount`). |
@@ -8276,8 +8296,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PgConn.in_transaction` | fn | `pub fn PgConn.in_transaction(self: &Self): bool` | Reports whether a transaction is open on this connection. |
 | `PgConn.is_broken` | fn | `pub fn PgConn.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `PgConn.set_query_timeout` | fn | `pub fn PgConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets a time limit for subsequent queries. |
-| `PgConn.cancel_handle` | fn | `pub fn PgConn.cancel_handle(self: &mut Self): SqlCancel` | Returns a handle for cancelling the active operation from another thread. |
-| `PgConn.reset_controls` | fn | `pub fn PgConn.reset_controls(self: &mut Self)` | Clears the query timeout and detaches previously issued cancellation handles. |
+| `PgConn.set_context` | fn | `pub fn PgConn.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent operations. |
+| `PgConn.clear_context` | fn | `pub fn PgConn.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
+| `PgConn.reset_controls` | fn | `pub fn PgConn.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `PgConn.execute_batch` | fn | `pub fn PgConn.execute_batch(self: &mut Self, ops: Slice<BatchOp>): ArrayList<BatchResult> fails SqlError` | Executes `ops` atomically using PostgreSQL extended-query pipelining. |
 | `PgCopyIn` | ref struct | `pub ref struct PgCopyIn` | Active PostgreSQL `COPY ... |
 | `PgCopyIn.format_code` | fn | `pub fn PgCopyIn.format_code(self: &Self): u8` | Overall COPY format (`0` = text/csv, `1` = binary). |
@@ -8421,7 +8442,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SqliteOptions` | struct | `pub struct SqliteOptions impl Copy` | Settings applied when a SQLite connection opens (`Connection.open_sqlite_with`, `Connection.open_sqlite_memory_with`). |
 | `SqliteOptions.default` | fn | `pub fn SqliteOptions.default(): SqliteOptions` | The defaults of `open_sqlite`: read/write, 5s busy timeout, foreign keys on, rollback journal, SQLite's default sync / cache / mmap, 32 cached statements. |
 | `SqliteConn.set_query_timeout` | fn | `pub fn SqliteConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Limits each statement's run time (`null` / zero: no limit). |
-| `SqliteConn.cancel_handle` | fn | `pub fn SqliteConn.cancel_handle(self: &mut Self): SqlCancel` | A handle that interrupts this connection's running statement from another thread. |
+| `SqliteConn.set_context` | fn | `pub fn SqliteConn.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent statements. |
+| `SqliteConn.clear_context` | fn | `pub fn SqliteConn.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context` from this connection. |
 | `SqliteConn.open_memory` | fn | `pub fn SqliteConn.open_memory(): SqliteConn fails SqlError` | Opens a fresh isolated in-memory SQLite3 database with foreign keys enabled and a 5s busy timeout. |
 | `SqliteConn.open_memory_with` | fn | `pub fn SqliteConn.open_memory_with(opts: &SqliteOptions): SqliteConn fails SqlError` | `open_memory` with `opts` (`read_only` and `wal` do not apply to a fresh memory database). |
 | `SqliteConn.open` | fn | `pub fn SqliteConn.open<ref P: PathLike>(path: P): SqliteConn fails SqlError` | Opens or creates a SQLite3 database file at `path` (read/write, 5s busy timeout). |
@@ -8635,8 +8657,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TdsConn.WireDriver.in_transaction` | fn | `pub fn TdsConn.WireDriver.in_transaction(self: &Self): bool` | Reports whether a transaction is open on this connection. |
 | `TdsConn.WireDriver.is_broken` | fn | `pub fn TdsConn.WireDriver.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `TdsConn.WireDriver.set_query_timeout` | fn | `pub fn TdsConn.WireDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets a time limit for subsequent queries. |
-| `TdsConn.WireDriver.cancel_handle` | fn | `pub fn TdsConn.WireDriver.cancel_handle(self: &mut Self): SqlCancel` | Returns a handle for cancelling the active operation from another thread. |
-| `TdsConn.WireDriver.reset_controls` | fn | `pub fn TdsConn.WireDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches previously issued cancellation handles. |
+| `TdsConn.WireDriver.set_context` | fn | `pub fn TdsConn.WireDriver.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` for cross-thread cancellation on active and subsequent calls. |
+| `TdsConn.WireDriver.clear_context` | fn | `pub fn TdsConn.WireDriver.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
+| `TdsConn.WireDriver.reset_controls` | fn | `pub fn TdsConn.WireDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `TdsConn.WireDriver.mark_session_reset` | fn | `pub fn TdsConn.WireDriver.mark_session_reset(self: &mut Self)` | Requests a session reset on the next eligible packet before reuse. |
 | `TdsConn.WireDriver.supports_bulk_copy` | fn | `pub fn TdsConn.WireDriver.supports_bulk_copy(self: &Self): bool` | Reports whether the driver implements native streaming bulk copy. |
 | `TdsConn.WireDriver.bulk_copy_begin` | fn | `pub fn TdsConn.WireDriver.bulk_copy_begin(self: &mut Self, quoted_table: StringView, cols: Slice<String> ) fails SqlError` | Starts a bulk load into the named columns of the quoted table. |
@@ -8998,7 +9021,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FakeServer.on_exec` | fn | `pub fn FakeServer.on_exec(self: &Self, sql: StringView, affected: u64)` | `sql` affects `affected` rows. |
 | `FakeServer.on_query` | fn | `pub fn FakeServer.on_query(self: &Self, sql: StringView, result: FakeResult)` | `sql` returns `result`. |
 | `FakeServer.on_error` | fn | `pub fn FakeServer.on_error(self: &Self, sql: StringView, sqlstate: StringView, code: i32, message: StringView )` | `sql` fails with a server error: `sqlstate` (5 chars, or empty), the server's `code`, and `message` (classified like a native driver's error, `SqlError.cause`). |
-| `FakeServer.on_block` | fn | `pub fn FakeServer.on_block(self: &Self, sql: StringView)` | `sql` blocks until a `SqlCancel` cancels it (cause `cancelled`) or the connection's query timeout passes (cause `timeout`); 10 s without either fails it with cause `other`. |
+| `FakeServer.on_block` | fn | `pub fn FakeServer.on_block(self: &Self, sql: StringView)` | `sql` blocks until a bound `Context` cancels it (cause `cancelled`) or the connection's query timeout passes (cause `timeout`); 10 s without either fails it with cause `other`. |
 | `FakeServer.take_log` | fn | `pub fn FakeServer.take_log(self: &Self): String` | The request log since the last `take_log`, one request per line, and clears it. |
 | `FakeServer.connect_count` | fn | `pub fn FakeServer.connect_count(self: &Self): usize` | Connections made so far. |
 | `FakeServer.set_connect_error` | fn | `pub fn FakeServer.set_connect_error(self: &Self, message: StringView?)` | Configures subsequent `Pool` / `WireConnector` connects to fail with `message` (`null` clears). |
@@ -9405,6 +9428,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `u8.is_ascii_whitespace` | fn | `pub fn u8.is_ascii_whitespace(self: Self): bool` | Space, tab, line feed, form feed or carriage return (not vertical tab). |
 | `u8.to_ascii_lowercase` | fn | `pub fn u8.to_ascii_lowercase(self: Self): u8` | `A`..=`Z` mapped to `a`..=`z`; every other byte unchanged. |
 | `u8.to_ascii_uppercase` | fn | `pub fn u8.to_ascii_uppercase(self: Self): u8` | `a`..=`z` mapped to `A`..=`Z`; every other byte unchanged. |
+| `is_ows` | fn | `pub fn is_ows(b: u8): bool` | Optional HTTP whitespace (`SP` `0x20` or `HTAB` `0x09`). |
+| `u8.is_ascii_ows` | fn | `pub fn u8.is_ascii_ows(self: Self): bool` | Optional HTTP whitespace (`SP` `0x20` or `HTAB` `0x09`). |
+| `trim_ows_range` | fn | `pub fn trim_ows_range(b: Slice<u8>, start_in: usize, end_in: usize): (usize, usize)` | Trims leading and trailing optional HTTP whitespace (`SP` / `HTAB`) within `b[start_in..end_in]`. |
+| `trim_ows` | fn | `pub fn trim_ows(s: Slice<u8>): Slice<u8>` | Trims leading and trailing optional HTTP whitespace (`SP` / `HTAB`) from `s`. |
+| `bytes_eq_ignore_ascii_case` | fn | `pub fn bytes_eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool` | Bytewise ASCII case-insensitive equality (`A`..=`Z` matches `a`..=`z`). |
+| `u8.hex_value` | fn | `pub fn u8.hex_value(self: Self): u8?` | Hexadecimal digit value (`0..=15`) for ASCII `0-9`, `a-f`, `A-F`, or `null`. |
+| `u8.to_hex_lower` | fn | `pub fn u8.to_hex_lower(self: Self): u8` | Lowercase hexadecimal digit character (`0-9`, `a-f`) for the low 4 bits of `self`. |
+| `u8.to_hex_upper` | fn | `pub fn u8.to_hex_upper(self: Self): u8` | Uppercase hexadecimal digit character (`0-9`, `A-F`) for the low 4 bits of `self`. |
+| `parse_u64_strict` | fn | `pub fn parse_u64_strict(bytes: Slice<u8>): u64?` | Strict unsigned decimal parser over raw ASCII bytes (`0-9` only, non-empty, overflow-checked). |
 
 ## `std::string::float`
 
@@ -9519,6 +9551,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StringView.split_once` | fn | `pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringView)? from self` | Splits `self` on the first occurrence of `sep`, returning `(before, after)`, or `null` if `sep` is not found (Rust `str::split_once`). |
 | `StringView.rsplit_once` | fn | `pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringView)? from self` | Splits `self` on the last occurrence of `sep`, returning `(before, after)`, or `null` if `sep` is not found (Rust `str::rsplit_once`). |
 | `StringView.eq_ignore_ascii_case` | fn | `pub fn StringView.eq_ignore_ascii_case(self: Self, other: StringView): bool` | True when `self` and `other` match byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
+| `StringView.contains_ignore_ascii_case` | fn | `pub fn StringView.contains_ignore_ascii_case(self: Self, needle: StringView): bool` | True when `self` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 
 ## `std::sync`
 
@@ -10042,7 +10075,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Waker` | re-export | `pub import std::task::waker::Waker` | Re-exported waker handle from `std::task::waker`. |
 | `WakerVtable` | re-export | `pub import std::task::waker::WakerVtable` | Re-exported waker vtable type from `std::task::waker`. |
-| `Poll` | enum | `pub enum Poll<T>` | One poll's outcome. |
+| `Poll` | enum | `pub enum Poll<linear T>` | One poll's outcome. |
 | `Poll.is_ready` | fn | `pub fn Poll.is_ready(self: &Poll<T>): bool` | True when the operation finished. |
 | `Park` | interface | `pub interface Park` | Custom parking strategy for `block_on_with` (embedded `WFI`, interrupt park, or tests). |
 | `Cx` | ref struct | `pub ref struct Cx` | What one `poll` sees: the waker of the task being polled and, under a reactor executor, the reactor native wake sources register with (D1059: reached through `Cx`, never a global; leaves never name... |
@@ -10073,6 +10106,45 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Select` | ref struct | `pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that races two owned operations and cancels (drops) the losing branch on completion. |
 | `Select.poll` | fn | `pub fn Select.poll(self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>>` | Polls branches in alternating order, returning the first ready result and immediately dropping both branches. |
 | `select` | fn | `pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from a, b` | Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted). |
+| `YieldOnce` | struct | `pub struct YieldOnce impl Operation` | One-shot cooperative yield returning `Poll.pending` once after waking `cx.waker()`, then `Poll.ready`. |
+| `YieldOnce.poll` | fn | `pub fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<bool>` | Polls once as pending (re-scheduling immediately via `cx.waker()`), then finishes. |
+| `yield_now` | fn | `pub fn yield_now(): YieldOnce` | Yields control back to the executor once before resuming. |
+
+## `std::task::blocking`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Pool` | struct | `pub struct Pool` | An explicit blocking thread pool (`D1145`): elastic worker count up to `max_threads`. |
+| `BlockingOp` | struct | `pub struct BlockingOp<T: Transfer> impl task::Operation` | Async operation awaiting completion of a job submitted to `Pool.run`. |
+| `Pool.new` | fn | `pub fn Pool.new(max_threads: usize): Pool` | Creates an elastic blocking pool spawning at most `max_threads` worker threads (`>= 1`). |
+| `Pool.with_defaults` | fn | `pub fn Pool.with_defaults(): Pool` | Creates a blocking pool sized for I/O-bound work (`max(4, min(64, cpus * 4))`). |
+| `Pool.max_threads` | fn | `pub fn Pool.max_threads(self: &Self): usize` | Upper bound on worker threads this pool will spawn. |
+| `Pool.active_threads` | fn | `pub fn Pool.active_threads(self: &Self): usize` | Number of worker threads spawned so far by this pool. |
+| `Pool.run` | fn | `pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): BlockingOp<T>` | Submits `f` to run on the blocking pool and returns an `Operation` producing its result. |
+| `BlockingOp.poll` | fn | `pub fn BlockingOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Polls completion of the submitted blocking job. |
+
+## `std::task::channel`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Sender` | struct | `pub struct Sender<T: Transfer>` | Sending end of an async MPSC channel; cloneable across tasks and threads. |
+| `Receiver` | struct | `pub struct Receiver<T: Transfer>` | Receiving end of an async MPSC channel. |
+| `Channel` | struct | `pub struct Channel<T: Transfer>` | Paired channel ends returned by `bounded` / `channel` / `unbounded`. |
+| `SendError` | struct | `pub struct SendError<T>` | `send` / `try_send` found the receiver closed; returns the unsent value. |
+| `TrySendError` | struct | `pub struct TrySendError<T>` | `try_send` failed because the channel is full or closed. |
+| `TryRecvError` | enum | `pub enum TryRecvError impl Copy` | Non-blocking receive failure reason. |
+| `SendOp` | struct | `pub struct SendOp<T: Transfer> impl task::Operation` | Async send operation (`Operation<Output = SendError<T>?>`, `null` on success). |
+| `RecvOp` | struct | `pub struct RecvOp<T: Transfer> impl task::Operation` | Async receive operation (`Operation<Output = T?>`). |
+| `bounded` | fn | `pub fn bounded<T: Transfer>(capacity: usize): Channel<T>` | Creates a bounded async MPSC channel holding at most `capacity` messages (`>= 1`). |
+| `channel` | fn | `pub fn channel<T: Transfer>(capacity: usize): Channel<T>` | Alias for `bounded(capacity)` matching `std::sync::mpsc::channel`. |
+| `unbounded` | fn | `pub fn unbounded<T: Transfer>(): Channel<T>` | Creates an unbounded async MPSC channel (`capacity == 0` internally). |
+| `Sender.try_send` | fn | `pub fn Sender.try_send(self: &Self, value: T) fails TrySendError<T>` | Attempts to enqueue `value` without suspending; wakes the receiver once if waiting. |
+| `Sender.send` | fn | `pub fn Sender.send(self: &Self, value: T): SendOp<T>` | Returns an `Operation` sending `value` asynchronously (waiting for buffer room if bounded). |
+| `Sender.clone` | fn | `pub fn Sender.clone(self: &Self): Self` | Clones this sender handle, keeping the channel open while any clone remains live. |
+| `Receiver.try_recv` | fn | `pub fn Receiver.try_recv(self: &Self): T fails TryRecvError` | Attempts to dequeue the oldest message without suspending. |
+| `Receiver.recv` | fn | `pub fn Receiver.recv(self: &Self): RecvOp<T>` | Returns an `Operation` receiving the next message, or `null` once empty and disconnected. |
+| `SendOp.poll` | fn | `pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SendError<T>?>` | Polls send readiness; wakes a waiting receiver once on enqueue. |
+| `RecvOp.poll` | fn | `pub fn RecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T?>` | Polls receive readiness, returning `null` once empty and all senders are dropped. |
 
 ## `std::task::local`
 
@@ -10091,7 +10163,23 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `LocalExecutor.spawn_in` | fn | `pub unsafe fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, slot: &mut Task<O> ): bool` | Spawns `slot` and schedules its first poll. |
 | `LocalExecutor.run_until_stalled` | fn | `pub fn LocalExecutor.run_until_stalled(self: &mut Self): usize` | Polls every woken task once (a task woken during its own poll waits for the next call). |
 | `LocalExecutor.run_until_stalled_with` | fn | `pub fn LocalExecutor.run_until_stalled_with(self: &mut Self, reactor: &mut task::Reactor): usize` | Polls every woken task once with `reactor` in its context (so tasks awaiting timers or reactor-backed sockets can register and wake cleanly). |
+| `LocalExecutor.run_for` | fn | `pub fn LocalExecutor.run_for(self: &mut Self, budget: Duration): usize` | Polls woken tasks until idle or `budget` elapses; returns total polls executed. |
+| `LocalExecutor.run_for_with` | fn | `pub fn LocalExecutor.run_for_with(self: &mut Self, budget: Duration, reactor: &mut task::Reactor ): usize` | Polls woken tasks with `reactor` until idle or `budget` elapses; returns total polls executed. |
+| `LocalExecutor.run_polls` | fn | `pub fn LocalExecutor.run_polls(self: &mut Self, max_polls: usize): usize` | Polls at most `max_polls` woken tasks (stopping early if stalled); returns total polls executed. |
 | `LocalExecutor.run` | fn | `pub fn LocalExecutor.run(self: &mut Self)` | Polls woken tasks until none is spawned (spinning while all are pending: leaves that wait on the OS belong under a reactor executor). |
+
+## `std::task::notify`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Notify` | struct | `pub struct Notify` | Async notification handle shared across tasks and threads. |
+| `Notified` | struct | `pub struct Notified impl task::Operation` | Operation returned by `Notify.notified()` completing once woken or claiming a stored permit. |
+| `Notify.new` | fn | `pub fn Notify.new(): Notify` | Creates a new `Notify` with no stored permits. |
+| `Notify.clone` | fn | `pub fn Notify.clone(self: &Self): Notify` | Returns another handle sharing the same underlying notification state. |
+| `Notify.notified` | fn | `pub fn Notify.notified(self: &Self): Notified` | Returns an `Operation` that completes on the next permit or notification. |
+| `Notify.notify_one` | fn | `pub fn Notify.notify_one(self: &Self)` | Wakes one registered waiter (at most once), or stores one permit if none is waiting. |
+| `Notify.notify_all` | fn | `pub fn Notify.notify_all(self: &Self)` | Wakes every currently registered un-notified waiter once. |
+| `Notified.poll` | fn | `pub fn Notified.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Polls readiness of this notification operation, registering `cx.waker()` while pending. |
 
 ## `std::task::poll`
 
