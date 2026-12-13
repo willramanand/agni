@@ -964,3 +964,37 @@ pub fn Response.write_to<ref W: io_stream::Write>(
         },
     }
 }
+
+fn alt_svc_push_u64_dec(dst: &mut ArrayList<u8>, val: u64) {
+    var v = val;
+    if (v == 0) {
+        dst.push(48);
+        return;
+    }
+    var digits: u8[20] = [0; 20];
+    var count: usize = 0;
+    while (v > 0) {
+        digits[count] = (48 + (v % 10)) as u8;
+        v /= 10;
+        count += 1;
+    }
+    while (count > 0) {
+        count -= 1;
+        dst.push(digits[count]);
+    }
+}
+
+fn alt_svc_u64_to_string(v: u64): String {
+    var buf = ArrayList<u8>.new();
+    alt_svc_push_u64_dec(&mut buf, v);
+    return String.from_utf8_lossy(buf.as_slice());
+}
+
+/// Formats an HTTP `Alt-Svc` header value advertising HTTP/3 on UDP `port` (e.g. `h3=":443"; ma=86400`).
+pub fn alt_svc_value(port: u16, max_age: Duration): String {
+    var s = String.from("h3=\":");
+    s.push_str(alt_svc_u64_to_string(port).view());
+    s.push_str("\"; ma=");
+    s.push_str(alt_svc_u64_to_string(max_age.as_secs()).view());
+    return move s;
+}

@@ -32,6 +32,7 @@ import std::net::wait::Interrupter;
 import std::net::wait::WaitOutcome;
 import std::net::wait::Waiter;
 import std::ops::Eq;
+import std::sql::conn::Connection;
 import std::sql::control;
 import std::sql::control::QueryControl;
 import std::sql::dialect::Dialect;
@@ -39,6 +40,9 @@ import std::sql::error::native_cause;
 import std::sql::error::SqlCause;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
+import std::sql::wire::driver::WireConfig;
 import std::sql::mysql::auth;
 import std::sql::mysql::auth::AuthAction;
 import std::sql::mysql::auth::AuthMachine;
@@ -173,8 +177,8 @@ pub fn MySqlCompressMode.eq(self: &Self, other: &Self): bool {
     return compress_mode_id(self) == compress_mode_id(other);
 }
 
-/// Configuration for a native MySQL connection (`Connection.connect_mysql`).
-pub struct MySqlConfig {
+/// Configuration for a native MySQL connection (`mysql::connect_conn` / `Pool.connect_mysql`).
+pub struct MySqlConfig impl WireConfig {
     /// Hostname or IP address (default `"127.0.0.1"`).
     pub host: String;
     /// TCP port (default `3306`).
@@ -667,6 +671,13 @@ pub(pkg) fn MySqlConnector.of(cfg: MySqlConfig): MySqlConnector {
 /// Opens a wire connection with the stored configuration.
 /// @fails Connection setup or authentication failed.
 pub fn MySqlConnector.connect(self: &Self): WireConn fails SqlError {
+    var cfg_copy = self.clone_config();
+    let conn = try MySqlConn.connect(&cfg_copy);
+    return ok(WireConn.new(move conn));
+}
+
+/// Clones the stored `MySqlConfig` (including any optional compression codec) under `self`'s mutex.
+pub(pkg) fn MySqlConnector.clone_config(self: &Self): MySqlConfig {
     var cfg_copy = self.cfg.clone();
     {
         let guard = self.codec.lock();
@@ -674,8 +685,7 @@ pub fn MySqlConnector.connect(self: &Self): WireConn fails SqlError {
             cfg_copy.compress_codec = cc.clone();
         }
     }
-    let conn = try MySqlConn.connect(&cfg_copy);
-    return ok(WireConn.new(move conn));
+    return move cfg_copy;
 }
 
 /// Creates a `WireConnector` from a `mysql://` URL (`wire::connector_for_url`).
@@ -5004,4 +5014,35 @@ pub fn MySqlConn.ColReader.col_uuid(self: &Self, idx: usize): Uuid {
 /// Returns the packet size limit for batched inserts.
 pub fn MySqlConn.max_bulk_packet_bytes(self: &Self): usize {
     return self.config.max_packet;
+}
+
+/// Converts `&self` into an erased `WireConnector` for `Pool.connect_with` / `Pool.connect_mysql`.
+pub fn MySqlConfig.WireConfig.into_wire_connector(self: &Self): WireConnector {
+    return WireConnector.new(MySqlConnector.of(self.clone()));
+}
+
+type MySqlConnPtr = MySqlConn*;
+
+/// Connects to a MySQL server using typed configuration `cfg`, returning a `Connection`.
+/// @fails SqlError on TCP, TLS, authentication, or session setup failure.
+pub fn connect_conn(cfg: &MySqlConfig): Connection fails SqlError {
+    let mc = try MySqlConn.connect(cfg);
+    return ok(Connection.from_wire(WireConn.new(move mc)));
+}
+
+/// Downcasts `conn` to `&mut MySqlConn` when backed by MySQL (`null` otherwise).
+pub fn as_mysql(conn: &mut Connection): &mut MySqlConn? from conn {
+    if let raw = conn.wire_mut().as_driver_ptr(MYSQL_DRIVER_TAG) {
+        /// SAFETY(pun): `as_driver_ptr(MYSQL_DRIVER_TAG)` matched the MySQL type tag, so `raw` points to a live `MySqlConn` owned by `conn`.
+        unsafe {
+            return &mut *memory::transmute<MySqlConnPtr>(raw);
+        }
+    }
+    return null;
+}
+
+/// Opens a synchronous MySQL connection pool using `cfg`.
+/// @fails SqlError on initial connection failure.
+pub fn open_pool(cfg: &MySqlConfig, pool_cfg: PoolConfig): Pool fails SqlError {
+    return Pool.connect_with(cfg, pool_cfg);
 }

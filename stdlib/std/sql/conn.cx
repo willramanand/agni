@@ -9,26 +9,8 @@ import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::memory::core as memory;
 import std::meta;
-import std::path::PathLike;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
-import std::sql::mysql::conn::MYSQL_DRIVER_TAG;
-import std::sql::mysql::conn::MySqlConfig;
-import std::sql::mysql::conn::MySqlConn;
-import std::sql::odbc::OdbcConn;
-import std::sql::odbc::OdbcRows;
-import std::sql::odbc::OdbcStmt;
-import std::sql::pg::conn as pg;
-import std::sql::pg::conn::PgConfig;
-import std::sql::pg::conn::PgConn;
-import std::sql::sqlite::SqliteConn;
-import std::sql::sqlite::SqliteOptions;
-import std::sql::sqlite::SqliteRowRef;
-import std::sql::sqlite::SqliteRows;
-import std::sql::sqlite::SqliteStmt;
-import std::sql::tds::conn::TDS_DRIVER_TAG;
-import std::sql::tds::conn::TdsConn;
-import std::sql::tds::login::TdsConfig;
 import std::sql::value::AutoIncrement;
 import std::sql::value::Column;
 import std::sql::value::Dialect;
@@ -44,14 +26,11 @@ import std::sql::value::SqlStatement;
 import std::sql::value::Table;
 import std::sql::value::TxOptions;
 import std::sql::value::bind_named;
-import std::sql::value::decode_row;
 import std::sql::value::decode_row_take;
-import std::sql::wire::conn as wire;
 import std::sql::wire::driver::BatchOp;
 import std::sql::wire::driver::BatchResult;
 import std::sql::wire::driver::WireArgs;
 import std::sql::wire::driver::WireConn;
-import std::sql::wire::driver::WireConnector;
 import std::sql::wire::driver::WireRowRef;
 import std::sql::wire::driver::WireRows;
 import std::sql::wire::driver::WireStmt;
@@ -61,13 +40,6 @@ import std::string::ascii;
 import std::string::utf8;
 import std::string::view::Text;
 import std::time::duration::Duration;
-
-enum Backend {
-    sqlite { conn: SqliteConn },
-    odbc { conn: OdbcConn },
-    /// A native wire driver (PostgreSQL, MySQL, SQL Server), erased behind `WireDriver`.
-    wire { conn: WireConn },
-}
 
 /// Shared execution contract implemented by `Connection`, `Tx`, and `Savepoint`.
 /// Functions accepting `<ref E: SqlExecutor>` operate uniformly across connections, transactions, and savepoints.
@@ -80,322 +52,77 @@ pub interface SqlExecutor {
     fn query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError;
 }
 
-/// Unified database connection over embedded SQLite3, dynamic ODBC (SQL Server, PostgreSQL,
-/// MySQL), or a native wire driver.
+/// Unified database connection over any driver implementing `WireDriver` (type-erased behind `WireConn`).
 ///
-/// SAFETY: `Connection` owns its underlying `SqliteConn` (`SQLITE_OPEN_NOMUTEX`, see its invariant:
-/// not `Share`, so only one thread at a time), `OdbcConn` or `WireConn` (`Transfer`)
-/// exclusively (`&mut self`), so transferring ownership across threads or pooling is race-free.
+/// SAFETY: `Connection` owns its `WireConn` (`Transfer` and not `Share`) exclusively (`&mut self`),
+/// so transferring ownership across threads or pooling is race-free.
 pub struct Connection impl SqlExecutor {
-    backend: Backend;
+    conn: WireConn;
     broken: bool;
 }
 
-/// Opens a fresh isolated in-memory SQLite3 database.
-/// @fails SqlError if SQLite fails to allocate or initialize the database handle.
-pub fn Connection.open_sqlite_memory(): Connection fails SqlError {
-    let c = try SqliteConn.open_memory();
-    return ok(Connection { backend: Backend.sqlite { conn: move c }, broken: false });
+/// Wraps an already connected type-erased `WireConn` in a `Connection`.
+pub fn Connection.from_wire(conn: WireConn): Connection {
+    return Connection { conn: move conn, broken: false };
 }
 
-/// Opens or creates a SQLite3 database file at `path`.
-/// @fails SqlError on invalid `path` or SQLite open failure.
-pub fn Connection.open_sqlite<ref P: PathLike>(path: P): Connection fails SqlError {
-    let c = try SqliteConn.open(move path);
-    return ok(Connection { backend: Backend.sqlite { conn: move c }, broken: false });
-}
-
-/// Opens (or, unless `opts.read_only`, creates) the SQLite3 database file at `path` with `opts`:
-/// `var o = SqliteOptions.default(); o.wal = true; o.synchronous = .normal;` then
-/// `Connection.open_sqlite_with("app.db", &o)`.
-/// @fails SqlError on invalid `path`, SQLite open failure, or a rejected setting.
-pub fn Connection.open_sqlite_with<ref P: PathLike>(path: P, opts: &SqliteOptions): Connection fails SqlError {
-    let c = try SqliteConn.open_with(move path, opts);
-    return ok(Connection { backend: Backend.sqlite { conn: move c }, broken: false });
-}
-
-/// Opens a fresh in-memory SQLite3 database with `opts`.
-/// @fails SqlError if SQLite fails to initialize the database or rejects a setting.
-pub fn Connection.open_sqlite_memory_with(opts: &SqliteOptions): Connection fails SqlError {
-    let c = try SqliteConn.open_memory_with(opts);
-    return ok(Connection { backend: Backend.sqlite { conn: move c }, broken: false });
-}
-
-/// Opens an existing SQLite3 database file at `path` in read-only mode.
-/// @fails SqlError on invalid `path` or SQLite open failure.
-pub fn Connection.open_sqlite_readonly<ref P: PathLike>(path: P): Connection fails SqlError {
-    let c = try SqliteConn.open_readonly(move path);
-    return ok(Connection { backend: Backend.sqlite { conn: move c }, broken: false });
-}
-
-/// Connects to SQL Server, PostgreSQL, MySQL, or another ODBC 3.8 driver at `conn_str`.
-/// @fails SqlError with `driver_unavailable` or `odbc_error` on connection failure.
-pub fn Connection.connect_odbc<ref S: Text>(conn_str: S, dialect: Dialect): Connection fails SqlError {
-    let c = try OdbcConn.connect(move conn_str, dialect);
-    return ok(Connection { backend: Backend.odbc { conn: move c }, broken: false });
-}
-
-/// Connects like `connect_odbc` and detects the dialect from the server's `SQL_DBMS_NAME`.
-/// @fails SqlError on connection failure, or `unsupported_dialect_feature` for an unknown DBMS.
-pub fn Connection.connect_odbc_auto<ref S: Text>(conn_str: S): Connection fails SqlError {
-    let c = try OdbcConn.connect_auto(move conn_str);
-    return ok(Connection { backend: Backend.odbc { conn: move c }, broken: false });
-}
-
-/// Connects to the server named by `url` with its native driver: `postgres://` /
-/// `postgresql://`, `mysql://`, `sqlserver://` (scheme case-insensitive).
-/// @fails SqlError `driver_unavailable` for an unbuilt scheme, `invalid_argument` for another URL,
-/// or the driver's connect / authentication error.
-pub fn Connection.connect<ref S: Text>(url: S): Connection fails SqlError {
-    let connector = try wire::connector_for_url(url.view());
-    let c = try connector.connect();
-    return ok(Connection.from_wire(move c));
-}
-
-/// A connection over an already connected native driver.
-pub(pkg) fn Connection.from_wire(conn: WireConn): Connection {
-    return Connection { backend: Backend.wire { conn: move conn }, broken: false };
-}
-
-/// Connects to PostgreSQL using an explicit `PgConfig` (native driver).
-/// @fails SqlError on TCP, TLS, authentication, or protocol error.
-pub fn Connection.connect_pg(cfg: &PgConfig): Connection fails SqlError {
-    let wc = try pg::connect_wire(cfg);
-    return ok(Connection.from_wire(move wc));
-}
-
-/// Downcasts to `&mut PgConn` when this connection uses the native PostgreSQL driver (`null` otherwise).
-pub fn Connection.as_pg(self: &mut Self): &mut PgConn? from self {
-    match &mut self.backend {
-        .wire { conn } => {
-            return pg::as_pg_mut(conn);
-        },
-        _ => {
-            return null;
-        },
-    }
-}
-
-type MySqlConnPtr = MySqlConn*;
-
-/// Connects to a MySQL server using typed configuration `cfg`.
-/// @fails SqlError on TCP, TLS, authentication, or session setup failure.
-pub fn Connection.connect_mysql(cfg: &MySqlConfig): Connection fails SqlError {
-    let mc = try MySqlConn.connect(cfg);
-    return ok(Connection.from_wire(WireConn.new(move mc)));
-}
-
-/// Returns a mutable reference to the underlying `MySqlConn` when backed by the native MySQL
-/// driver, else `null`.
-pub fn Connection.as_mysql(self: &mut Self): &mut MySqlConn? from self {
-    match &mut self.backend {
-        .wire { conn } => {
-            if let raw = conn.as_driver_ptr(MYSQL_DRIVER_TAG) {
-                /// SAFETY(pun): `as_driver_ptr(MYSQL_DRIVER_TAG)` matched the MySQL type tag, so `raw` points to a live `MySqlConn` owned by `self`.
-                unsafe {
-                    return &mut *memory::transmute<MySqlConnPtr>(raw);
-                }
-            }
-            return null;
-        },
-        _ => {
-            return null;
-        },
-    }
-}
-
-type TdsConnPtr = TdsConn*;
-
-/// Connects to a SQL Server database using typed configuration `cfg`.
-/// @fails SqlError on TCP, TLS, authentication, or session setup failure.
-pub fn Connection.connect_tds(cfg: &TdsConfig): Connection fails SqlError {
-    let tc = try TdsConn.connect(cfg);
-    return ok(Connection.from_wire(WireConn.new(move tc)));
-}
-
-/// Returns a mutable reference to the underlying `TdsConn` when backed by the native SQL Server
-/// driver, else `null`.
-pub fn Connection.as_tds(self: &mut Self): &mut TdsConn? from self {
-    match &mut self.backend {
-        .wire { conn } => {
-            if let raw = conn.as_driver_ptr(TDS_DRIVER_TAG) {
-                /// SAFETY(pun): `as_driver_ptr(TDS_DRIVER_TAG)` matched the TDS type tag, so `raw` points to a live `TdsConn` owned by `self`.
-                unsafe {
-                    return &mut *memory::transmute<TdsConnPtr>(raw);
-                }
-            }
-            return null;
-        },
-        _ => {
-            return null;
-        },
-    }
+/// Exposes `&mut WireConn` within `std` for driver-module downcasts (`as_pg`, `as_mysql`, `as_tds`, etc.).
+pub(pkg) fn Connection.wire_mut(self: &mut Self): &mut WireConn from self {
+    return &mut self.conn;
 }
 
 /// Returns the active SQL dialect (`sqlite`, `mssql`, `postgres`, or `mysql`).
 pub fn Connection.dialect(self: &Self): Dialect {
-    match &self.backend {
-        .sqlite { conn: _ } => {
-            return Dialect.sqlite;
-        },
-        .odbc { conn } => {
-            return conn.dialect();
-        },
-        .wire { conn } => {
-            return conn.driver_ref().dialect();
-        },
-    }
+    return self.conn.driver_ref().dialect();
 }
 
-/// Configures SQLite's lock-wait timeout in milliseconds; no-op for ODBC and native connections.
-/// @fails SqlError when SQLite rejects the timeout value.
+/// Configures SQLite's lock-wait timeout in milliseconds; no-op for other backends.
+/// @fails SqlError when the driver rejects the timeout value.
 pub fn Connection.set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.set_busy_timeout_ms(ms);
-        },
-        .odbc { conn: _ } => {
-            return ok();
-        },
-        .wire { conn: _ } => {
-            return ok();
-        },
-    }
+    return self.conn.driver().set_busy_timeout_ms(ms);
 }
 
-/// Limits each later statement call to `timeout` (`null`: none); past it the call fails with
-/// cause `timeout` and the connection stays usable. The limit is per call, not per statement:
-/// SQLite gives every step (one row of a cursor) and every exec the whole limit, checked each
-/// 1000 VM steps, so time spent between steps does not count; ODBC sets
-/// `SQL_ATTR_QUERY_TIMEOUT` (whole seconds, rounded up), enforced by the driver. Cleared when a
-/// pooled connection goes back to its pool.
+/// Limits each later statement call to `timeout` (`null`: none). Cleared when returned to a pool.
 /// @fails SqlError when the backend rejects the setting.
 pub fn Connection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.set_query_timeout(timeout);
-        },
-        .odbc { conn } => {
-            return conn.set_query_timeout(timeout);
-        },
-        .wire { conn } => {
-            return conn.driver().set_query_timeout(timeout);
-        },
-    }
+    return self.conn.driver().set_query_timeout(timeout);
 }
 
-/// Binds `ctx` so cancelling it from any thread interrupts active or subsequent statements on this
-/// connection; the cancelled call fails with cause `cancelled`.
+/// Binds `ctx` so cancelling it from any thread interrupts active or subsequent statements.
 pub fn Connection.set_context(self: &mut Self, ctx: &Context) {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            conn.set_context(ctx);
-        },
-        .odbc { conn } => {
-            conn.set_context(ctx);
-        },
-        .wire { conn } => {
-            conn.driver().set_context(ctx);
-        },
-    }
+    self.conn.driver().set_context(ctx);
 }
 
 /// Detaches any previously bound cancellation `Context` from this connection.
 pub fn Connection.clear_context(self: &mut Self) {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            conn.clear_context();
-        },
-        .odbc { conn } => {
-            conn.clear_context();
-        },
-        .wire { conn } => {
-            conn.driver().clear_context();
-        },
-    }
+    self.conn.driver().clear_context();
 }
 
-/// Returns SQLite `last_insert_rowid()`, or `null` when backed by ODBC or a native driver.
+/// Returns SQLite `last_insert_rowid()`, or `null` when backed by another driver.
 pub fn Connection.last_insert_rowid(self: &Self): i64? {
-    match &self.backend {
-        .sqlite { conn } => {
-            return conn.last_insert_rowid();
-        },
-        .odbc { conn: _ } => {
-            return null;
-        },
-        .wire { conn: _ } => {
-            return null;
-        },
-    }
+    return self.conn.driver_ref().last_insert_rowid();
 }
 
-/// Returns `true` while the connection has an open transaction: SQLite asks the engine
-/// (`sqlite3_get_autocommit`, so raw `BEGIN` counts too); ODBC reports autocommit-off state set by `begin`.
+/// Returns `true` while the connection has an open transaction.
 pub fn Connection.in_transaction(self: &Self): bool {
-    match &self.backend {
-        .sqlite { conn } => {
-            return conn.in_transaction();
-        },
-        .odbc { conn } => {
-            return conn.in_transaction();
-        },
-        .wire { conn } => {
-            return conn.driver_ref().in_transaction();
-        },
-    }
+    return self.conn.driver_ref().in_transaction();
 }
 
-/// Returns `true` once the connection is broken (explicitly marked broken, connection lost,
-/// or ODBC rollback / autocommit restore failed). A broken connection must be discarded.
+/// Returns `true` once the connection is broken and must be discarded.
 pub fn Connection.is_broken(self: &Self): bool {
-    if (self.broken) {
-        return true;
-    }
-    match &self.backend {
-        .sqlite { conn: _ } => {
-            return false;
-        },
-        .odbc { conn } => {
-            return conn.is_broken();
-        },
-        .wire { conn } => {
-            return conn.driver_ref().is_broken();
-        },
-    }
+    return self.broken || self.conn.driver_ref().is_broken();
 }
 
-/// Marks this connection as broken so `reset_for_reuse()` returns `false` and pools discard it
-/// rather than returning it to the idle queue.
+/// Marks this connection as broken so `reset_for_reuse()` returns `false` and pools discard it.
 pub fn Connection.mark_broken(self: &mut Self) {
     self.broken = true;
-    match &mut self.backend {
-        .sqlite { conn: _ } => {},
-        .odbc { conn } => {
-            conn.mark_broken();
-        },
-        .wire { conn: _ } => {},
-    }
+    self.conn.driver().set_broken();
 }
 
-/// Prepares the connection for reuse by another owner (pool return): rolls back any open
-/// transaction, and on SQL Server makes the next request reset the server session
-/// (`RESETCONNECTION`: SET options, temp tables, `CONTEXT_INFO`, `SESSION_CONTEXT`; the
-/// isolation level is restored separately). Returns `false` when the connection must be
-/// discarded instead (broken, or the transaction could not be closed).
+/// Prepares the connection for reuse by another owner (pool return). Returns `false` when the
+/// connection must be discarded instead.
 pub fn Connection.reset_for_reuse(self: &mut Self): bool {
-    // A pooled connection must not carry the last borrower's timeout or cancellation Context.
-    match &mut self.backend {
-        .sqlite { conn } => {
-            conn.reset_controls();
-        },
-        .odbc { conn } => {
-            conn.reset_controls();
-        },
-        .wire { conn } => {
-            conn.driver().reset_controls();
-        },
-    }
+    self.conn.driver().reset_controls();
     if (self.is_broken()) {
         return false;
     }
@@ -405,52 +132,24 @@ pub fn Connection.reset_for_reuse(self: &mut Self): bool {
     if (self.is_broken() || self.in_transaction()) {
         return false;
     }
-    // The next owner must not inherit this owner's session state (SQL Server: the next
-    // request carries RESETCONNECTION).
-    match &mut self.backend {
-        .sqlite { conn: _ } => {},
-        .odbc { conn: _ } => {},
-        .wire { conn } => {
-            conn.driver().mark_session_reset();
-        },
-    }
+    self.conn.driver().mark_session_reset();
     return true;
 }
 
 /// Executes raw SQL (`exec_sv` conformance for `SqlExecutor`).
 /// @fails SqlError when prepare, bind, or execution fails.
 pub fn Connection.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.exec(sql, params);
-        },
-        .odbc { conn } => {
-            return conn.exec(sql, params);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.params { p: params };
-            return st.exec(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.params { p: params };
+    return st.exec(&a);
 }
 
 /// Queries raw rows (`query_rows_sv` conformance for `SqlExecutor`).
 /// @fails SqlError when prepare, bind, execution, or column decoding fails.
 pub fn Connection.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.query_rows(sql, params);
-        },
-        .odbc { conn } => {
-            return conn.query_rows(sql, params);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.params { p: params };
-            return st.query_rows(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.params { p: params };
+    return st.query_rows(&a);
 }
 
 /// Executes a parameterized SQL statement (`INSERT`, `UPDATE`, `DELETE`, DDL) and returns affected rows.
@@ -479,20 +178,9 @@ pub fn Connection.exec_args(
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.exec_args(sql, args);
-        },
-        .odbc { conn } => {
-            let p = try args_to_params(args);
-            return conn.exec(sql, p.as_slice());
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.args { a: args };
-            return st.exec(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.args { a: args };
+    return st.exec(&a);
 }
 
 /// Executes an inspectable `SqlStatement` and returns affected rows.
@@ -561,19 +249,9 @@ pub fn Connection.query<T: meta::Record>(
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.query_as<T>(sql, params);
-        },
-        .odbc { conn } => {
-            return conn.query_as<T>(sql, params);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.params { p: params };
-            return st.query_as<T>(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.params { p: params };
+    return st.query_as<T>(&a);
 }
 
 /// Executes a SQL query with borrowed typed arguments (`params args: Slice<&SqlEncode>`)
@@ -584,20 +262,9 @@ pub fn Connection.query_args<T: meta::Record>(
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.query_as_args<T>(sql, args);
-        },
-        .odbc { conn } => {
-            let p = try args_to_params(args);
-            return conn.query_as<T>(sql, p.as_slice());
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.args { a: args };
-            return st.query_as<T>(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.args { a: args };
+    return st.query_as<T>(&a);
 }
 
 fn find_sql_for_pk<T: meta::Record>(dialect: Dialect): String fails SqlError {
@@ -674,20 +341,9 @@ pub fn Connection.query_one<T: meta::Record>(
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.query_one_as<T>(sql, params);
-        },
-        .odbc { conn } => {
-            var rows = try conn.query_rows(sql, params);
-            return one_from_rows<T>(&mut rows);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.params { p: params };
-            return st.query_one_as<T>(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.params { p: params };
+    return st.query_one_as<T>(&a);
 }
 
 /// Executes a query with borrowed typed arguments expecting 0 or 1 row (`null` if empty,
@@ -698,21 +354,9 @@ pub fn Connection.query_one_args<T: meta::Record>(
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.query_one_as_args<T>(sql, args);
-        },
-        .odbc { conn } => {
-            let p = try args_to_params(args);
-            var rows = try conn.query_rows(sql, p.as_slice());
-            return one_from_rows<T>(&mut rows);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.args { a: args };
-            return st.query_one_as<T>(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.args { a: args };
+    return st.query_one_as<T>(&a);
 }
 
 /// Executes a single-column scalar query (0 rows -> `not_found`, >1 rows -> `multiple_rows`).
@@ -722,20 +366,9 @@ pub fn Connection.scalar<T: SqlDecode>(
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.scalar<T>(sql, params);
-        },
-        .odbc { conn } => {
-            let rows = try conn.query_rows(sql, params);
-            return scalar_from_rows<T>(&rows);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.params { p: params };
-            return st.scalar<T>(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.params { p: params };
+    return st.scalar<T>(&a);
 }
 
 /// Executes a single-column scalar query with borrowed typed arguments.
@@ -745,21 +378,9 @@ pub fn Connection.scalar_args<T: SqlDecode>(
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.scalar_args<T>(sql, args);
-        },
-        .odbc { conn } => {
-            let p = try args_to_params(args);
-            let rows = try conn.query_rows(sql, p.as_slice());
-            return scalar_from_rows<T>(&rows);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.args { a: args };
-            return st.scalar<T>(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.args { a: args };
+    return st.scalar<T>(&a);
 }
 
 /// Executes an optional single-column scalar query (`null` if 0 rows or scalar value is `NULL`).
@@ -769,20 +390,9 @@ pub fn Connection.scalar_opt<T: SqlDecode>(
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.scalar_opt<T>(sql, params);
-        },
-        .odbc { conn } => {
-            let rows = try conn.query_rows(sql, params);
-            return scalar_opt_from_rows<T>(&rows);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.params { p: params };
-            return st.scalar_opt<T>(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.params { p: params };
+    return st.scalar_opt<T>(&a);
 }
 
 /// Decodes column 0 of every row as `T`.
@@ -806,21 +416,9 @@ pub fn Connection.scalar_opt_args<T: SqlDecode>(
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
-    match &mut self.backend {
-        .sqlite { conn } => {
-            return conn.scalar_opt_args<T>(sql, args);
-        },
-        .odbc { conn } => {
-            let p = try args_to_params(args);
-            let rows = try conn.query_rows(sql, p.as_slice());
-            return scalar_opt_from_rows<T>(&rows);
-        },
-        .wire { conn } => {
-            var st = try WireStmt.prepare(conn, sql);
-            let a = WireArgs.args { a: args };
-            return st.scalar_opt<T>(&a);
-        },
-    }
+    var st = try WireStmt.prepare(&mut self.conn, sql);
+    let a = WireArgs.args { a: args };
+    return st.scalar_opt<T>(&a);
 }
 
 /// Executes a SQL query and decodes column 0 of every returned row into `T`.
@@ -931,16 +529,11 @@ pub fn Connection.insert_returning_id(
         if ((try self.exec_sv(sql, params)) == 0) {
             return err(no_row_inserted());
         }
-        match &self.backend {
-            .wire { conn } => {
-                if let id = conn.driver_ref().last_insert_id() {
-                    if (id <= 9223372036854775807) {
-                        return ok(id as i64); // bounded: checked above
-                    }
-                    return err(SqlError.of(.narrowing_overflow));
-                }
-            },
-            _ => {},
+        if let id = self.conn.driver_ref().last_insert_id() {
+            if (id <= 9223372036854775807) {
+                return ok(id as i64); // bounded: checked above
+            }
+            return err(SqlError.of(.narrowing_overflow));
         }
         let empty: SqlParam[0] = [];
         let rows = try self.query_rows_sv("SELECT CAST(LAST_INSERT_ID() AS SIGNED)", &empty);
@@ -969,16 +562,11 @@ pub fn Connection.insert_returning_id_args(
             if ((try self.exec_args(sql, args)) == 0) {
                 return err(no_row_inserted());
             }
-            match &self.backend {
-                .wire { conn } => {
-                    if let id = conn.driver_ref().last_insert_id() {
-                        if (id <= 9223372036854775807) {
-                            return ok(id as i64); // bounded: checked above
-                        }
-                        return err(SqlError.of(.narrowing_overflow));
-                    }
-                },
-                _ => {},
+            if let id = self.conn.driver_ref().last_insert_id() {
+                if (id <= 9223372036854775807) {
+                    return ok(id as i64); // bounded: checked above
+                }
+                return err(SqlError.of(.narrowing_overflow));
             }
             return self.scalar<i64>("SELECT CAST(LAST_INSERT_ID() AS SIGNED)", &empty);
         },
@@ -1085,75 +673,24 @@ pub fn insert_returning_id<ref E: SqlExecutor>(
 }
 
 fn backend_begin(conn: &mut Connection) fails SqlError {
-    match &mut conn.backend {
-        .sqlite { conn: sc } => {
-            return sc.begin_tx();
-        },
-        .odbc { conn: oc } => {
-            return oc.begin_tx();
-        },
-        .wire { conn: wc } => {
-            let o = TxOptions.default();
-            return wc.driver().begin(&o);
-        },
-    }
+    let o = TxOptions.default();
+    return conn.conn.driver().begin(&o);
 }
 
 fn backend_begin_deferred(conn: &mut Connection) fails SqlError {
-    match &mut conn.backend {
-        .sqlite { conn: sc } => {
-            return sc.begin_deferred_tx();
-        },
-        .odbc { conn: oc } => {
-            return oc.begin_tx();
-        },
-        .wire { conn: wc } => {
-            let o = TxOptions.default();
-            return wc.driver().begin(&o);
-        },
-    }
+    return conn.conn.driver().begin_deferred();
 }
 
 fn backend_begin_with(conn: &mut Connection, opts: &TxOptions) fails SqlError {
-    match &mut conn.backend {
-        .sqlite { conn: sc } => {
-            return sc.begin_tx_with(opts);
-        },
-        .odbc { conn: oc } => {
-            return oc.begin_tx_with(opts);
-        },
-        .wire { conn: wc } => {
-            return wc.driver().begin(opts);
-        },
-    }
+    return conn.conn.driver().begin(opts);
 }
 
 fn backend_commit(conn: &mut Connection) fails SqlError {
-    match &mut conn.backend {
-        .sqlite { conn: sc } => {
-            return sc.commit_tx();
-        },
-        .odbc { conn: oc } => {
-            return oc.commit_tx();
-        },
-        .wire { conn: wc } => {
-            return wc.driver().commit();
-        },
-    }
+    return conn.conn.driver().commit();
 }
 
 fn backend_rollback(conn: &mut Connection) fails SqlError {
-    match &mut conn.backend {
-        .sqlite { conn: sc } => {
-            return sc.rollback_tx();
-        },
-        .odbc { conn: oc } => {
-            return oc.rollback_tx();
-        },
-        .wire { conn: wc } => {
-            return wc.driver().rollback();
-        },
-    }
+    return conn.conn.driver().rollback();
 }
 
 /// RAII database transaction handle borrowing its `Connection`.
@@ -1894,40 +1431,31 @@ fn bulk_insert_on<T: meta::Record>(
         return ok(0);
     }
 
-    let use_wire_copy = match &conn.backend {
-        .wire { conn: wconn } => wconn.driver_ref().supports_bulk_copy(),
-        _ => false,
-    };
-    if (use_wire_copy) {
-        match &mut conn.backend {
-            .wire { conn: wconn } => {
-                let drv = wconn.driver();
-                try drv.bulk_copy_begin(quoted_table.view(), col_names.as_slice());
-                var row_params = ArrayList<SqlParam>.with_capacity(col_names.len());
-                var ri: usize = 0;
-                while (ri < values.len()) {
-                    row_params.clear();
-                    match push_insert_params<T>(&values[ri], skip_auto_inc, &mut row_params) {
-                        ok() => {},
-                        err(e) => {
-                            drv.bulk_copy_abort("COPY row bind error");
-                            return err(move e);
-                        },
-                    }
-                    let args = WireArgs.params { p: row_params.as_slice() };
-                    match drv.bulk_copy_row(&args) {
-                        ok() => {},
-                        err(e) => {
-                            drv.bulk_copy_abort("COPY row encoding error");
-                            return err(move e);
-                        },
-                    }
-                    ri += 1;
-                }
-                return drv.bulk_copy_finish();
-            },
-            _ => {},
+    if (conn.conn.driver_ref().supports_bulk_copy()) {
+        let drv = conn.conn.driver();
+        try drv.bulk_copy_begin(quoted_table.view(), col_names.as_slice());
+        var row_params = ArrayList<SqlParam>.with_capacity(col_names.len());
+        var ri: usize = 0;
+        while (ri < values.len()) {
+            row_params.clear();
+            match push_insert_params<T>(&values[ri], skip_auto_inc, &mut row_params) {
+                ok() => {},
+                err(e) => {
+                    drv.bulk_copy_abort("COPY row bind error");
+                    return err(move e);
+                },
+            }
+            let args = WireArgs.params { p: row_params.as_slice() };
+            match drv.bulk_copy_row(&args) {
+                ok() => {},
+                err(e) => {
+                    drv.bulk_copy_abort("COPY row encoding error");
+                    return err(move e);
+                },
+            }
+            ri += 1;
         }
+        return drv.bulk_copy_finish();
     }
 
     let head = try insert_head_for_table<T>(
@@ -1947,10 +1475,7 @@ fn bulk_insert_on<T: meta::Record>(
             my_per = 1;
         }
         per = my_per;
-        let drv_max = match &conn.backend {
-            .wire { conn: wconn } => wconn.driver_ref().max_bulk_packet_bytes(),
-            _ => BULK_MYSQL_MAX_CHUNK_BYTES,
-        };
+        let drv_max = conn.conn.driver_ref().max_bulk_packet_bytes();
         let overhead = 4096 + head.ncols * 4;
         let safe_cap = if (drv_max > overhead + 1024) {
             drv_max - overhead
@@ -2045,65 +1570,31 @@ pub fn Tx.bulk_insert_auto<T: meta::Record>(
     return bulk_insert_on<T>(try self.live_conn(), table, rows, true);
 }
 
-ref enum StmtBackend {
-    sqlite { stmt: SqliteStmt },
-    odbc { stmt: OdbcStmt },
-    wire { stmt: WireStmt },
-}
-
-ref enum RowsBackend {
-    sqlite { rows: SqliteRows },
-    odbc { rows: OdbcRows },
-    wire { rows: WireRows },
-}
-
 /// Reusable compiled SQL statement borrowing its `Connection`, `Tx`, or `Savepoint`.
 /// Prepare once and call `.exec`, `.query`, `.query_one`, `.scalar`, `.scalar_opt`, or `.cursor`
 /// repeatedly with different bound parameter slices.
 pub ref struct Statement {
-    backend: StmtBackend;
+    stmt: WireStmt;
 }
 
 /// Streaming forward-only row cursor borrowing a prepared `Statement`.
 /// Automatically resets/closes the underlying cursor when dropped or exhausted.
 pub ref struct Rows {
-    backend: RowsBackend;
-    /// Row buffer `next_ref` lends out on backends without a native row view (ODBC).
-    buf: Row?;
-}
-
-ref enum RowRefBackend {
-    sqlite { r: SqliteRowRef },
-    owned { row: &Row },
-    wire { r: WireRowRef },
+    rows: WireRows;
 }
 
 /// Borrowed view of the current row of a `Rows` cursor, from `Rows.next_ref`. It borrows the
 /// cursor, so the cursor cannot advance while the view or any `text` / `bytes` slice taken from it
-/// lives (compile error, not a runtime check). On SQLite and native drivers nothing is copied per row: `text` and
-/// `bytes` point into SQLite's row buffer, numbers are read in place. Use `to_row` / `decode` for
-/// an owned copy.
+/// lives (compile error, not a runtime check).
 pub ref struct RowRef impl Copy {
-    backend: RowRefBackend;
+    r: WireRowRef;
 }
 
 /// Compiles `sql` into a reusable `Statement` borrowing `self`.
 /// @fails SqlError if preparing the SQL fails on the active backend.
 pub fn Connection.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self {
-    match &mut self.backend {
-        .sqlite { conn: sc } => {
-            let st = try sc.prepare(sql);
-            return ok(Statement { backend: StmtBackend.sqlite { stmt: move st } });
-        },
-        .odbc { conn: oc } => {
-            let st = try oc.prepare(sql);
-            return ok(Statement { backend: StmtBackend.odbc { stmt: move st } });
-        },
-        .wire { conn: wc } => {
-            let st = try WireStmt.prepare(wc, sql);
-            return ok(Statement { backend: StmtBackend.wire { stmt: move st } });
-        },
-    }
+    let st = try WireStmt.prepare(&mut self.conn, sql);
+    return ok(Statement { stmt: move st });
 }
 
 /// Compiles `sql` into a reusable `Statement` inside this active transaction.
@@ -2118,125 +1609,51 @@ pub fn Tx.prepare(self: &mut Self, sql: StringView): Statement fails SqlError fr
 /// Executes this prepared statement with `params` and returns affected row count.
 /// @fails SqlError on parameter mismatch or backend execution error.
 pub fn Statement.exec(self: &mut Self, params: Slice<SqlParam>): u64 fails SqlError {
-    match &mut self.backend {
-        .sqlite { stmt: st } => {
-            return st.exec(params);
-        },
-        .odbc { stmt: st } => {
-            return st.exec(params);
-        },
-        .wire { stmt: st } => {
-            let a = WireArgs.params { p: params };
-            return st.exec(&a);
-        },
-    }
+    let a = WireArgs.params { p: params };
+    return self.stmt.exec(&a);
 }
 
 /// Executes this prepared statement with typed arguments, no parameter array:
 /// `st.exec_args(&id, &name, &score)` (see `Connection.exec_args`). Returns affected rows.
 /// @fails SqlError on parameter mismatch or backend execution error.
 pub fn Statement.exec_args(self: &mut Self, params args: Slice<&SqlEncode>): u64 fails SqlError {
-    match &mut self.backend {
-        .sqlite { stmt: st } => {
-            return st.exec_args(args);
-        },
-        .odbc { stmt: st } => {
-            let p = try args_to_params(args);
-            return st.exec(p.as_slice());
-        },
-        .wire { stmt: st } => {
-            let a = WireArgs.args { a: args };
-            return st.exec(&a);
-        },
-    }
+    let a = WireArgs.args { a: args };
+    return self.stmt.exec(&a);
 }
 
 /// Executes this prepared statement and materializes all returned rows.
 /// @fails SqlError on parameter mismatch, execution, or value decoding error.
 pub fn Statement.query_rows(self: &mut Self, params: Slice<SqlParam>): ArrayList<Row> fails SqlError {
-    match &mut self.backend {
-        .sqlite { stmt: st } => {
-            return st.query_rows(params);
-        },
-        .odbc { stmt: st } => {
-            return st.query_rows(params);
-        },
-        .wire { stmt: st } => {
-            let a = WireArgs.params { p: params };
-            return st.query_rows(&a);
-        },
-    }
+    let a = WireArgs.params { p: params };
+    return self.stmt.query_rows(&a);
 }
 
 /// Executes this prepared statement and maps all returned rows into `T`.
 /// @fails SqlError on execution or row-mapping error.
 pub fn Statement.query<T: meta::Record>(self: &mut Self, params: Slice<SqlParam>): ArrayList<T> fails SqlError {
-    match &mut self.backend {
-        .sqlite { stmt: st } => {
-            return st.query_as<T>(params);
-        },
-        .odbc { stmt: st } => {
-            return st.query_as<T>(params);
-        },
-        .wire { stmt: st } => {
-            let a = WireArgs.params { p: params };
-            return st.query_as<T>(&a);
-        },
-    }
+    let a = WireArgs.params { p: params };
+    return self.stmt.query_as<T>(&a);
 }
 
 /// Executes this prepared statement expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1).
 /// @fails SqlError on execution, >1 rows, or row-mapping error.
 pub fn Statement.query_one<T: meta::Record>(self: &mut Self, params: Slice<SqlParam>): T? fails SqlError {
-    match &mut self.backend {
-        .sqlite { stmt: st } => {
-            return st.query_one_as<T>(params);
-        },
-        .odbc { stmt: st } => {
-            var rows = try st.query_rows(params);
-            return one_from_rows<T>(&mut rows);
-        },
-        .wire { stmt: st } => {
-            let a = WireArgs.params { p: params };
-            return st.query_one_as<T>(&a);
-        },
-    }
+    let a = WireArgs.params { p: params };
+    return self.stmt.query_one_as<T>(&a);
 }
 
 /// Executes this prepared statement expecting 1 row with 1 column decoded as `T`.
 /// @fails SqlError on execution, wrong row/column count, or decoding error.
 pub fn Statement.scalar<T: SqlDecode>(self: &mut Self, params: Slice<SqlParam>): T fails SqlError {
-    match &mut self.backend {
-        .sqlite { stmt: st } => {
-            return st.scalar<T>(params);
-        },
-        .odbc { stmt: st } => {
-            let rows = try st.query_rows(params);
-            return scalar_from_rows<T>(&rows);
-        },
-        .wire { stmt: st } => {
-            let a = WireArgs.params { p: params };
-            return st.scalar<T>(&a);
-        },
-    }
+    let a = WireArgs.params { p: params };
+    return self.stmt.scalar<T>(&a);
 }
 
 /// Executes this prepared statement expecting 0 or 1 row with 1 nullable column decoded as `T?`.
 /// @fails SqlError on execution, >1 rows, or decoding error.
 pub fn Statement.scalar_opt<T: SqlDecode>(self: &mut Self, params: Slice<SqlParam>): T? fails SqlError {
-    match &mut self.backend {
-        .sqlite { stmt: st } => {
-            return st.scalar_opt<T>(params);
-        },
-        .odbc { stmt: st } => {
-            let rows = try st.query_rows(params);
-            return scalar_opt_from_rows<T>(&rows);
-        },
-        .wire { stmt: st } => {
-            let a = WireArgs.params { p: params };
-            return st.scalar_opt<T>(&a);
-        },
-    }
+    let a = WireArgs.params { p: params };
+    return self.stmt.scalar_opt<T>(&a);
 }
 
 /// Executes this prepared statement and decodes column 0 of every returned row as `T`.
@@ -2260,267 +1677,77 @@ pub fn Statement.query_column_args<T: SqlDecode>(
 /// Binds `params` and opens a streaming `Rows` cursor borrowing `self`.
 /// @fails SqlError on parameter binding or query execution failure.
 pub fn Statement.cursor(self: &mut Self, params: Slice<SqlParam>): Rows fails SqlError from self {
-    match &mut self.backend {
-        .sqlite { stmt: st } => {
-            let r = try st.cursor(params);
-            return ok(Rows { backend: RowsBackend.sqlite { rows: move r }, buf: null });
-        },
-        .odbc { stmt: st } => {
-            let r = try st.cursor(params);
-            return ok(Rows { backend: RowsBackend.odbc { rows: move r }, buf: null });
-        },
-        .wire { stmt: st } => {
-            let a = WireArgs.params { p: params };
-            let r = try st.cursor(&a);
-            return ok(Rows { backend: RowsBackend.wire { rows: move r }, buf: null });
-        },
-    }
+    let a = WireArgs.params { p: params };
+    let r = try self.stmt.cursor(&a);
+    return ok(Rows { rows: move r });
 }
 
 /// Fetches the next row from the streaming cursor (`null` when exhausted).
 /// @fails SqlError on backend fetch or UTF-8 decoding failure.
 pub fn Rows.next(self: &mut Self): Row? fails SqlError {
-    match &mut self.backend {
-        .sqlite { rows: r } => {
-            return r.next();
-        },
-        .odbc { rows: r } => {
-            return r.next();
-        },
-        .wire { rows: r } => {
-            return r.next();
-        },
-    }
+    return self.rows.next();
 }
 
 /// Fetches the next row from the streaming cursor and decodes it directly into `T`.
-/// @fails SqlError on backend fetch failure or `decode_row<T>` mismatch.
+/// @fails SqlError on backend fetch failure or decoding mismatch.
 pub fn Rows.next_as<T: meta::Record>(self: &mut Self): T? fails SqlError {
-    match &mut self.backend {
-        .sqlite { rows: r } => {
-            return r.next_as<T>();
-        },
-        .odbc { rows: r } => {
-            return r.next_as<T>();
-        },
-        .wire { rows: r } => {
-            return r.next_as<T>();
-        },
-    }
+    return self.rows.next_as<T>();
 }
 
 /// Fetches the next row as a borrowed view (`null` when exhausted); see `RowRef`.
 /// @fails SqlError on backend fetch failure.
 pub fn Rows.next_ref(self: &mut Self): RowRef? fails SqlError from self {
-    match &mut self.backend {
-        .sqlite { rows: r } => {
-            if let v = try r.next_ref() {
-                return ok(RowRef { backend: RowRefBackend.sqlite { r: move v } });
-            }
-            return ok(null);
-        },
-        .odbc { rows: r } => {
-            // One row buffer per cursor, refilled in place (names shared, value buffer reused).
-            if let row = &mut self.buf {
-                if (!(try r.next_into(row))) {
-                    return ok(null);
-                }
-            } else {
-                var row = r.new_row();
-                if (!(try r.next_into(&mut row))) {
-                    return ok(null);
-                }
-                self.buf = move row;
-            }
-        },
-        .wire { rows: r } => {
-            if let v = try r.next_ref() {
-                return ok(RowRef { backend: RowRefBackend.wire { r: move v } });
-            }
-            return ok(null);
-        },
-    }
-    if let row = &self.buf {
-        return ok(RowRef { backend: RowRefBackend.owned { row: row } });
+    if let v = try self.rows.next_ref() {
+        return ok(RowRef { r: move v });
     }
     return ok(null);
 }
 
-fn cell_error(val: &SqlValue): SqlError {
-    match val {
-        .null_val => {
-            return SqlError.of(.unexpected_null);
-        },
-        _ => {
-            return SqlError.of(.type_mismatch);
-        },
-    }
-}
-
-fn index_error(): SqlError {
-    return SqlError.with_detail(.invalid_argument, 0, "column index out of range");
-}
-
 /// Number of columns.
 pub fn RowRef.len(self: &Self): usize {
-    match &self.backend {
-        .sqlite { r } => {
-            return r.len();
-        },
-        .owned { row } => {
-            return row.len();
-        },
-        .wire { r } => {
-            return r.len();
-        },
-    }
+    return self.r.len();
 }
 
 /// Name of column `idx` (panics when out of range, like `Row.col_name`).
 pub fn RowRef.name(self: &Self, idx: usize): StringView from self {
-    match &self.backend {
-        .sqlite { r } => {
-            return r.name(idx);
-        },
-        .owned { row } => {
-            return row.col_name(idx);
-        },
-        .wire { r } => {
-            return r.name(idx);
-        },
-    }
+    return self.r.name(idx);
 }
 
 /// True when column `idx` is SQL NULL (or out of range).
 pub fn RowRef.is_null(self: &Self, idx: usize): bool {
-    match &self.backend {
-        .sqlite { r } => {
-            return r.is_null(idx);
-        },
-        .owned { row } => {
-            if (idx >= row.len()) {
-                return true;
-            }
-            match row.get_at(idx) {
-                .null_val => {
-                    return true;
-                },
-                _ => {
-                    return false;
-                },
-            }
-        },
-        .wire { r } => {
-            return r.is_null(idx);
-        },
-    }
+    return self.r.is_null(idx);
 }
 
 /// Text of TEXT column `idx` without copying. NULL -> `unexpected_null`, non-text ->
 /// `type_mismatch`, out of range -> `invalid_argument`.
 /// @fails SqlError on NULL, a non-text cell, or a bad index.
 pub fn RowRef.text(self: &Self, idx: usize): StringView fails SqlError from self {
-    match &self.backend {
-        .sqlite { r } => {
-            return r.text(idx);
-        },
-        .owned { row } => {
-            if (idx >= row.len()) {
-                return err(index_error());
-            }
-            let cell = row.get_at(idx);
-            match cell {
-                .text_val { v } => {
-                    return ok(v.view());
-                },
-                _ => {
-                    return err(cell_error(cell));
-                },
-            }
-        },
-        .wire { r } => {
-            return r.text(idx);
-        },
-    }
+    return self.r.text(idx);
 }
 
 /// Bytes of BLOB column `idx` without copying. NULL -> `unexpected_null`, non-blob ->
 /// `type_mismatch`, out of range -> `invalid_argument`.
 /// @fails SqlError on NULL, a non-blob cell, or a bad index.
 pub fn RowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError from self {
-    match &self.backend {
-        .sqlite { r } => {
-            return r.bytes(idx);
-        },
-        .owned { row } => {
-            if (idx >= row.len()) {
-                return err(index_error());
-            }
-            let cell = row.get_at(idx);
-            match cell {
-                .bytes_val { v } => {
-                    return ok(v.as_slice());
-                },
-                _ => {
-                    return err(cell_error(cell));
-                },
-            }
-        },
-        .wire { r } => {
-            return r.bytes(idx);
-        },
-    }
+    return self.r.bytes(idx);
 }
 
 /// Decodes column `idx` as `T` (same rules as `T.from_sql` on the owned cell).
 /// @fails SqlError on a bad index or a value `T` cannot hold.
 pub fn RowRef.get<T: SqlDecode>(self: &Self, idx: usize): T fails SqlError {
-    match &self.backend {
-        .sqlite { r } => {
-            return r.get<T>(idx);
-        },
-        .owned { row } => {
-            if (idx >= row.len()) {
-                return err(index_error());
-            }
-            return T.from_sql(row.get_at(idx));
-        },
-        .wire { r } => {
-            return r.get<T>(idx);
-        },
-    }
+    return self.r.get<T>(idx);
 }
 
 /// Owned copy of the whole row.
 /// @fails SqlError when a TEXT cell is not valid UTF-8.
 pub fn RowRef.to_row(self: &Self): Row fails SqlError {
-    match &self.backend {
-        .sqlite { r } => {
-            return r.to_row();
-        },
-        .owned { row } => {
-            return ok(row.copy());
-        },
-        .wire { r } => {
-            return r.to_row();
-        },
-    }
+    return self.r.to_row();
 }
 
 /// Decodes the row into `T` by field name (same rules and errors as `Rows.next_as`).
 /// @fails SqlError on a missing / mistyped / NULL column.
 pub fn RowRef.decode<T: meta::Record>(self: &Self): T fails SqlError {
-    match &self.backend {
-        .sqlite { r } => {
-            return r.decode<T>();
-        },
-        .owned { row } => {
-            return decode_row<T>(*row);
-        },
-        .wire { r } => {
-            return r.decode<T>();
-        },
-    }
+    return self.r.decode<T>();
 }
 
 fn is_valid_savepoint_name(name: StringView): bool {
@@ -3072,111 +2299,6 @@ fn mark_batch_op_aborted(out: &mut ArrayList<BatchResult>, err: SqlError) {
     out.push(BatchResult.failed { err: move err });
 }
 
-fn Connection.execute_batch_sequential(self: &mut Self, ops: Slice<BatchOp>): ArrayList<BatchResult> fails SqlError {
-    if (ops.is_empty()) {
-        return ok(ArrayList<BatchResult>.new());
-    }
-    let in_tx = self.in_transaction();
-    let started_tx = !in_tx;
-    let used_savepoint = in_tx;
-    if (started_tx) {
-        try backend_begin_with(self, &TxOptions.default());
-    } else {
-        try exec_savepoint_begin(self, "crux_batch_sp");
-    }
-    var out = ArrayList<BatchResult>.with_capacity(ops.len());
-    var i: usize = 0;
-    var aborted = false;
-    while (i < ops.len()) {
-        if (aborted) {
-            out.push(
-                BatchResult.failed {
-                    err: SqlError.with_detail(
-                        .batch_aborted,
-                        0,
-                        "batch command aborted by earlier error"
-                    ),
-                }
-            );
-            i += 1;
-            continue;
-        }
-        let op = &ops[i];
-        if (op.is_query) {
-            match self.query_rows_sv(op.sql.view(), op.params.as_slice()) {
-                ok(rows) => {
-                    out.push(BatchResult.rows { r: move rows });
-                },
-                err(e) => {
-                    if (e.cause == .cancelled || e.cause == .timeout || self.is_broken()) {
-                        if (!self.is_broken()) {
-                            if (started_tx) {
-                                discard backend_rollback(self);
-                            } else if (used_savepoint) {
-                                discard exec_savepoint_rollback(self, "crux_batch_sp");
-                            }
-                        }
-                        return err(move e);
-                    }
-                    mark_batch_op_aborted(&mut out, move e);
-                    aborted = true;
-                },
-            }
-        } else {
-            match self.exec_sv(op.sql.view(), op.params.as_slice()) {
-                ok(n) => {
-                    out.push(BatchResult.affected { n: n });
-                },
-                err(e) => {
-                    if (e.cause == .cancelled || e.cause == .timeout || self.is_broken()) {
-                        if (!self.is_broken()) {
-                            if (started_tx) {
-                                discard backend_rollback(self);
-                            } else if (used_savepoint) {
-                                discard exec_savepoint_rollback(self, "crux_batch_sp");
-                            }
-                        }
-                        return err(move e);
-                    }
-                    mark_batch_op_aborted(&mut out, move e);
-                    aborted = true;
-                },
-            }
-        }
-        i += 1;
-    }
-    if (started_tx) {
-        if (aborted) {
-            try backend_rollback(self);
-        } else {
-            match backend_commit(self) {
-                ok() => {},
-                err(ce) => {
-                    if (!self.is_broken()) {
-                        discard backend_rollback(self);
-                    }
-                    return err(move ce);
-                },
-            }
-        }
-    } else if (used_savepoint) {
-        if (aborted) {
-            try exec_savepoint_rollback(self, "crux_batch_sp");
-        } else {
-            match exec_savepoint_release(self, "crux_batch_sp") {
-                ok() => {},
-                err(re) => {
-                    if (!self.is_broken()) {
-                        discard exec_savepoint_rollback(self, "crux_batch_sp");
-                    }
-                    return err(move re);
-                },
-            }
-        }
-    }
-    return ok(move out);
-}
-
 /// Executes all queued statements atomically in order and clears the queue.
 /// Outside a transaction, statements run in an implicit transaction; inside an open `Tx` or
 /// `Savepoint`, they run in an internal savepoint so a batch failure preserves prior transaction
@@ -3191,10 +2313,7 @@ pub fn SqlBatch.execute(self: &mut Self): BatchResults fails SqlError {
         return ok(BatchResults { items: ArrayList<BatchResult>.new(), pos: 0 });
     }
     let ops = memory::replace(&mut self.items, ArrayList<BatchOp>.new());
-    let results = match &mut (*self.conn).backend {
-        .wire { conn } => try conn.driver().execute_batch(ops.as_slice()),
-        _ => try (*self.conn).execute_batch_sequential(ops.as_slice()),
-    };
+    let results = try (*self.conn).conn.driver().execute_batch(ops.as_slice());
     return ok(BatchResults { items: move results, pos: 0 });
 }
 

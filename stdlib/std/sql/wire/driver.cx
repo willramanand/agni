@@ -149,12 +149,12 @@ fn wire_savepoint_rollback<ref D: WireDriver>(drv: &mut D) fails SqlError {
     return ok();
 }
 
-/// One native protocol connection. Statements are server-side prepared statements named by the
-/// driver's `u32` ids; at most one result cursor is open at a time (`open_cursor` ..
-/// `close_cursor`), matching the wire protocols. Every call that waits on the server honours
+/// One native protocol or embedded connection (`pg`, `mysql`, `tds`, `sqlite`, `odbc`).
+/// Statements are prepared statements named by `u32` ids; at most one result cursor is open at a
+/// time (`open_cursor` .. `close_cursor`). Every call that waits on the server or engine honours
 /// the connection's query timeout and bound `std::context::Context` (`std::sql::control`, A5).
 pub(pkg) interface WireDriver {
-    /// Driver identity tag (`0` = test/other, `1` = pg, `2` = mysql, `3` = tds).
+    /// Driver identity tag (`0` = test/other, `1` = pg, `2` = mysql, `3` = tds, `4` = sqlite, `5` = odbc).
     fn driver_tag(self: &Self): u32 {
         discard self;
         return 0;
@@ -210,6 +210,28 @@ pub(pkg) interface WireDriver {
     fn clear_context(self: &mut Self);
     /// Clears the timeout and detaches any bound cancellation `Context` (pool return).
     fn reset_controls(self: &mut Self);
+    /// Sets the SQLite lock-wait busy timeout in milliseconds; no-op on other drivers.
+    /// @fails SqlError when the driver rejects the value.
+    fn set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError {
+        discard move self;
+        discard ms;
+        return ok();
+    }
+    /// Returns SQLite `last_insert_rowid()`, or `null` on other drivers.
+    fn last_insert_rowid(self: &Self): i64? {
+        discard self;
+        return null;
+    }
+    /// Marks this connection broken so further statements fail and pools discard it.
+    fn set_broken(self: &mut Self) {
+        discard move self;
+    }
+    /// Begins a deferred/read-light transaction (SQLite `BEGIN DEFERRED`; others default to `begin`).
+    /// @fails SqlError when starting the transaction fails.
+    fn begin_deferred(self: &mut Self) fails SqlError {
+        let o = TxOptions.default();
+        return self.begin(&o);
+    }
     /// The connection goes to a new owner (pool return): the next request resets the server
     /// session (SET options, temp tables, session context) where the protocol can do that
     /// without an extra round trip. Default: nothing.
@@ -427,12 +449,12 @@ type DynDriver = &WireDriver;
 type DynDriverMut = &mut WireDriver;
 type DynConnect = &WireConnect;
 
-/// An owned native driver behind `WireDriver`.
+/// An owned database driver behind `WireDriver`.
 ///
 /// Invariant (what every unsafe block below relies on): `data` is the heap block `box_value<D>`
 /// made for the driver `D` given to `new`, owned by this `WireConn` alone; `table` is the
 /// `&WireDriver` vtable of `D`; `release` is `release_boxed<D>`.
-pub(pkg) struct WireConn {
+pub struct WireConn {
     data: u8*;
     table: usize*;
     release: ReleaseFn;
@@ -485,15 +507,21 @@ drop fn WireConn(self: &mut WireConn) {
     f(self.data);
 }
 
-/// Opens new connections to one server (`Pool`'s wire backend): a driver's parsed config.
-pub(pkg) interface WireConnect {
+/// Opens new connections to one server or embedded engine (`Pool`'s sync driver seam).
+pub interface WireConnect {
     /// A new connection.
     /// @fails SqlError when connecting or authenticating fails.
     fn connect(self: &Self): WireConn fails SqlError;
 }
 
+/// Trait implemented by driver config types (`MySqlConfig`, `PgConfig`) to construct a `WireConnector`.
+pub interface WireConfig {
+    /// Converts `&self` into a type-erased `WireConnector` for `Pool.connect_with`.
+    fn into_wire_connector(self: &Self): WireConnector;
+}
+
 /// An owned `WireConnect`, erased like `WireConn` (same invariant, over `WireConnect`).
-pub(pkg) struct WireConnector {
+pub struct WireConnector {
     data: u8*;
     table: usize*;
     release: ReleaseFn;
@@ -505,7 +533,7 @@ WireConnector impl unsafe Share;
 WireConnector impl unsafe Transfer;
 
 /// Takes ownership of `connector`.
-pub(pkg) fn WireConnector.new<C: WireConnect + Share + Transfer>(connector: C): WireConnector {
+pub fn WireConnector.new<C: WireConnect + Share + Transfer>(connector: C): WireConnector {
     let raw = box_value<C>(move connector);
     /// SAFETY(pun): `raw` is a fresh `box_value<C>` allocation transmuted to `&WireConnect` to capture fat-pointer parts.
     unsafe {
@@ -519,7 +547,7 @@ pub(pkg) fn WireConnector.new<C: WireConnect + Share + Transfer>(connector: C): 
 
 /// A new connection from the held connector.
 /// @fails SqlError when connecting fails.
-pub(pkg) fn WireConnector.connect(self: &Self): WireConn fails SqlError {
+pub fn WireConnector.connect(self: &Self): WireConn fails SqlError {
     /// SAFETY(pun): `&self` borrows the live `C: Share` at `self.data` with matching vtable `self.table` for `connect()`.
     unsafe {
         return memory::transmute<DynConnect>(

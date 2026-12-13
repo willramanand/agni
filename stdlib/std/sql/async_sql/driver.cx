@@ -440,7 +440,7 @@ type DynAsyncDriver = &AsyncDriver;
 type DynAsyncDriverMut = &mut AsyncDriver;
 
 /// Owned type-erased `AsyncDriver`.
-pub(pkg) struct AsyncWireConn {
+pub struct AsyncWireConn {
     data: u8*;
     table: usize*;
     release: ReleaseFn;
@@ -927,4 +927,131 @@ pub(pkg) async fn recv_feed_async(tr: &mut AsyncTransport, recv: &mut RecvBuf): 
             return err(error);
         },
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Type-erased Transfer async operation & connector seam
+// ---------------------------------------------------------------------------------------------
+
+/// Type-erased `Transfer` async operation handle returning value type `T` without borrowing `self` across `await`.
+/// SAFETY(owner): `erase_op` requires `O: Transfer`, and `AsyncOp<T>` exclusively owns the boxed `O` at `ptr` until `drop_fn` frees it.
+pub struct AsyncOp<T: Transfer> impl task::Operation, unsafe Transfer {
+    ptr: u8*;
+    has_ptr: bool;
+    poll_fn: fn(u8*, &mut task::Cx): task::Poll<T>;
+    drop_fn: fn(u8*);
+}
+
+type AsyncOp.Output = T;
+
+drop fn AsyncOp(self: &mut Self) {
+    if (self.has_ptr) {
+        self.has_ptr = false;
+        let p = self.ptr;
+        (self.drop_fn)(p);
+    }
+}
+
+/// Advances the erased operation until its output is ready or it needs a wakeup.
+pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
+    return (self.poll_fn)(self.ptr, cx);
+}
+
+fn async_op_poll_impl<O: task::Operation>(raw: u8*, cx: &mut task::Cx): task::Poll<O.Output> {
+    /// SAFETY(pun): `raw` was boxed by `box_value<O>` in `erase_op` and remains exclusively owned until `AsyncOp` drops.
+    unsafe {
+        let typed = memory::transmute<BoxPtr<O>>(raw);
+        return (*typed).poll(cx);
+    }
+}
+
+fn async_op_drop_impl<O: task::Operation>(raw: u8*) {
+    release_boxed<O>(raw);
+}
+
+/// Boxes a transferable operation while preserving its output type.
+pub fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output> {
+    let raw = box_value<O>(move op);
+    let pf: fn(u8*, &mut task::Cx): task::Poll<O.Output> = async_op_poll_impl<O>;
+    let df: fn(u8*) = async_op_drop_impl<O>;
+    return AsyncOp { ptr: raw, has_ptr: true, poll_fn: pf, drop_fn: df, };
+}
+
+/// Type-erased `Transfer` async operation handle returning `Result<T, SqlError>`.
+/// SAFETY(owner): constructed via `into_result_op` from `AsyncOp<Result<T, SqlError>>`, exclusively owning boxed `O: Transfer` at `ptr`.
+pub struct AsyncResultOp<T: Transfer> impl task::Operation, unsafe Transfer {
+    ptr: u8*;
+    has_ptr: bool;
+    poll_fn: fn(u8*, &mut task::Cx): task::Poll<Result<T, SqlError>>;
+    drop_fn: fn(u8*);
+}
+
+type AsyncResultOp.Output = Result<T, SqlError>;
+
+drop fn AsyncResultOp(self: &mut Self) {
+    if (self.has_ptr) {
+        self.has_ptr = false;
+        let p = self.ptr;
+        (self.drop_fn)(p);
+    }
+}
+
+/// Polls for completion with either the result value or a SQL error.
+pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>> {
+    return (self.poll_fn)(self.ptr, cx);
+}
+
+/// Transfers the operation and its cleanup callback into a SQL result handle.
+pub fn into_result_op<T: Transfer>(var op: AsyncOp<Result<T, SqlError>>): AsyncResultOp<T> {
+    let p = op.ptr;
+    let h = op.has_ptr;
+    let pf = op.poll_fn;
+    let df = op.drop_fn;
+    op.has_ptr = false;
+    return AsyncResultOp<T> { ptr: p, has_ptr: h, poll_fn: pf, drop_fn: df, };
+}
+
+/// Opens new asynchronous `AsyncWireConn` connections to one server (`Pool` async backend).
+pub interface AsyncWireConnect {
+    /// Starts an asynchronous connect operation.
+    fn connect_wire(self: &Self): AsyncResultOp<AsyncWireConn>;
+}
+
+type DynAsyncConnect = &AsyncWireConnect;
+
+/// An owned, thread-safe (`Share + Transfer`) type-erased `AsyncWireConnect` factory.
+/// SAFETY(owner): `new` requires `C: Share + Transfer` and `AsyncConnector` exclusively owns the `box_value<C>` block until drop.
+/// SAFETY(sync): `new` requires `C: Share + Transfer` and `connect_wire()` only borrows `C` shared read-only.
+pub struct AsyncConnector impl unsafe Share, unsafe Transfer {
+    data: u8*;
+    table: usize*;
+    release: ReleaseFn;
+}
+
+/// Takes ownership of an `AsyncWireConnect` factory behind `AsyncConnector`.
+pub fn AsyncConnector.new<C: AsyncWireConnect + Share + Transfer>(connector: C): AsyncConnector {
+    let raw = box_value<C>(move connector);
+    /// SAFETY(pun): `raw` is a fresh `box_value<C>` allocation transmuted to `&AsyncWireConnect` to capture fat-pointer parts.
+    unsafe {
+        let typed = memory::transmute<BoxPtr<C>>(raw);
+        let erased: &AsyncWireConnect = &*typed;
+        let parts = memory::transmute<RawParts>(erased);
+        let rel: ReleaseFn = release_boxed<C>;
+        return AsyncConnector { data: raw, table: parts.table, release: rel };
+    }
+}
+
+/// Starts a new asynchronous connection from the held connector.
+pub fn AsyncConnector.connect_wire(self: &Self): AsyncResultOp<AsyncWireConn> {
+    /// SAFETY(pun): `&self` borrows the live `C: Share` at `self.data` with matching vtable `self.table` for `connect_wire()`.
+    unsafe {
+        return memory::transmute<DynAsyncConnect>(
+            RawParts { data: self.data, table: self.table }
+        ).connect_wire();
+    }
+}
+
+drop fn AsyncConnector(self: &mut AsyncConnector) {
+    let f = self.release;
+    f(self.data);
 }

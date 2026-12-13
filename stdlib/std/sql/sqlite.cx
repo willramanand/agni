@@ -8,10 +8,19 @@ import std::context::Context;
 import std::ffi::CString;
 import std::memory::core as memory;
 import std::path::PathLike;
-import std::sql::error;
+import std::sql::conn::Connection;
 import std::sql::control;
 import std::sql::control::QueryControl;
+import std::sql::dialect::Dialect;
+import std::sql::error;
 import std::sql::error::SqlError;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
+import std::sql::wire::driver::WireArgs;
+import std::sql::wire::driver::WireConn;
+import std::sql::wire::driver::WireConnect;
+import std::sql::wire::driver::WireConnector;
+import std::sql::wire::driver::WireDriver;
 import std::sync::arc::AtomicShared;
 import std::time::duration::Duration;
 
@@ -148,6 +157,13 @@ drop fn StmtGuard(self: &mut StmtGuard) {
     }
 }
 
+struct ActiveSqliteWireStmt {
+    id: u32;
+    stmt: sys::sqlite3_stmt*?;
+    slot: usize;
+    meta: StmtMeta;
+}
+
 /// Safe RAII SQLite3 database connection (single handle; closed on drop via `sqlite3_close_v2`).
 ///
 /// SAFETY(handle): Opened with `SQLITE_OPEN_NOMUTEX` (SQLite "multi-thread" mode: a handle and its statements
@@ -157,7 +173,7 @@ drop fn StmtGuard(self: &mut StmtGuard) {
 /// reach another thread (E0863) and moving it hands the whole handle over; statements and cursors
 /// borrow it (`from self`). Never add `impl unsafe Share` here or on `Connection`, and never hand the
 /// raw `db` / statement pointers to another thread. Guarded by `test_std_sql_connection_not_share`.
-pub struct SqliteConn impl unsafe Transfer {
+pub struct SqliteConn impl WireDriver, ColReader, unsafe Transfer {
     db: sys::sqlite3*?;
     stmt_cache: ArrayList<CachedSqliteStmt>;
     /// Slot limit of `stmt_cache` (`SqliteOptions.stmt_cache_size`).
@@ -168,6 +184,13 @@ pub struct SqliteConn impl unsafe Transfer {
     ctl: AtomicShared<QueryControl>?;
     /// A read-only transaction set `PRAGMA query_only`; cleared at its end.
     ro_tx: bool;
+    /// Active `WireDriver` prepared statements.
+    wire_stmts: ArrayList<ActiveSqliteWireStmt>;
+    next_wire_id: u32;
+    cur_stmt_id: u32;
+    cur_stmt: sys::sqlite3_stmt*?;
+    cur_header: RowHeader;
+    cur_reprepare: c_int;
 }
 
 /// `PRAGMA synchronous` level (`SqliteOptions.synchronous`).
@@ -291,7 +314,35 @@ fn SqliteConn.clear_stmt_cache(self: &mut Self) {
     self.stmt_cache.clear();
 }
 
+fn SqliteConn.close_wire_cursor(self: &mut Self) {
+    if (self.cur_stmt != null) {
+        /// SAFETY(ffi): `self.cur_stmt` is a live statement exclusively held by `&mut self` for `sqlite3_reset`.
+        unsafe {
+            discard sys::sqlite3_reset(self.cur_stmt);
+        }
+        self.cur_stmt = null;
+    }
+    self.cur_stmt_id = 0;
+}
+
+fn SqliteConn.clear_wire_stmts(self: &mut Self) {
+    self.close_wire_cursor();
+    var i: usize = 0;
+    while (i < self.wire_stmts.len()) {
+        if (self.wire_stmts[i].stmt != null) {
+            let s = self.wire_stmts[i].stmt;
+            let slot = self.wire_stmts[i].slot;
+            let meta = memory::replace(&mut self.wire_stmts[i].meta, StmtMeta.new());
+            self.wire_stmts[i].stmt = null;
+            self.release_stmt(slot, s, move meta);
+        }
+        i += 1;
+    }
+    self.wire_stmts.clear();
+}
+
 drop fn SqliteConn(self: &mut SqliteConn) {
+    self.clear_wire_stmts();
     self.clear_stmt_cache();
     self.clear_context();
     if let c = &self.ctl {
@@ -541,6 +592,12 @@ fn open_with_cpath(cpath: &CString, flags: c_int, opts: &SqliteOptions): SqliteC
             tick: 0,
             ctl: null,
             ro_tx: false,
+            wire_stmts: ArrayList<ActiveSqliteWireStmt>.new(),
+            next_wire_id: 1,
+            cur_stmt_id: 0,
+            cur_stmt: null,
+            cur_header: RowHeader.new(ArrayList<String>.new()),
+            cur_reprepare: -1,
         }
     );
 }
@@ -2341,4 +2398,380 @@ pub fn SqliteConn.in_transaction(self: &Self): bool {
     unsafe {
         return sys::sqlite3_get_autocommit(self.db) == 0;
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// WireDriver + ColReader implementation & driver-owned Connection/Pool constructors
+// ---------------------------------------------------------------------------------------------
+
+fn SqliteConn.find_wire_stmt_idx(self: &Self, id: u32): usize? {
+    var i: usize = 0;
+    while (i < self.wire_stmts.len()) {
+        if (self.wire_stmts[i].id == id) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Driver identity tag (`4` = sqlite).
+pub fn SqliteConn.WireDriver.driver_tag(self: &Self): u32 {
+    discard self;
+    return 4;
+}
+
+/// Returns `Dialect.sqlite`.
+pub fn SqliteConn.WireDriver.dialect(self: &Self): Dialect {
+    discard self;
+    return Dialect.sqlite;
+}
+
+/// Returns SQLite `last_insert_rowid()`.
+pub fn SqliteConn.WireDriver.last_insert_rowid(self: &Self): i64? {
+    return self.last_insert_rowid();
+}
+
+/// Configures SQLite busy timeout in milliseconds.
+/// @fails SqlError when SQLite rejects the timeout.
+pub fn SqliteConn.WireDriver.set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError {
+    return self.set_busy_timeout_ms(ms);
+}
+
+/// Prepares `sql` against this SQLite connection (`WireDriver` seam).
+/// @fails SqlError when SQLite fails to compile `sql`.
+pub fn SqliteConn.WireDriver.prepare(self: &mut Self, sql: StringView): u32 fails SqlError {
+    let h = sql_hash(sql.bytes());
+    let hit = self.find_idle(sql, h);
+    var raw: sys::sqlite3_stmt*? = null;
+    var slot: usize = NO_SLOT;
+    var meta = StmtMeta.new();
+    if (hit != NO_SLOT) {
+        let t = self.next_tick();
+        let e = &mut self.stmt_cache[hit];
+        raw = e.stmt;
+        e.stmt = null;
+        e.in_use = true;
+        e.tick = t;
+        meta = memory::replace(&mut e.meta, StmtMeta.new());
+        slot = hit;
+    } else {
+        var guard = try prepare_stmt(self.db, sql);
+        raw = guard.stmt;
+        guard.stmt = null;
+        slot = self.reserve_slot(sql, h);
+    }
+    let id = self.next_wire_id;
+    self.next_wire_id += 1;
+    self.wire_stmts.push(ActiveSqliteWireStmt { id: id, stmt: raw, slot: slot, meta: move meta });
+    return ok(id);
+}
+
+/// Releases prepared wire statement `id` back to the connection's statement cache.
+pub fn SqliteConn.WireDriver.close_stmt(self: &mut Self, id: u32) {
+    if let idx = self.find_wire_stmt_idx(id) {
+        var entry = self.wire_stmts.remove(idx);
+        if (self.cur_stmt_id == id) {
+            self.close_wire_cursor();
+        }
+        self.release_stmt(entry.slot, entry.stmt, move entry.meta);
+    }
+}
+
+/// Executes wire statement `id` with `args`.
+/// @fails SqlError on binding or stepping failure.
+pub fn SqliteConn.WireDriver.execute(self: &mut Self, id: u32, args: &WireArgs): u64 fails SqlError {
+    let idx = if let found = self.find_wire_stmt_idx(id) {
+        found
+    } else {
+        return err(SqlError.with_detail(.invalid_argument, 0, "invalid statement handle"));
+    };
+    let raw = self.wire_stmts[idx].stmt;
+    ready_for_bind(raw);
+    match args {
+        .params { p } => {
+            try bind_params(self.db, raw, *p, true);
+        },
+        .args { a } => {
+            try bind_args(self.db, raw, *a);
+        },
+    }
+    return step_to_done(self.db, raw);
+}
+
+fn wire_args_to_owned_params(args: Slice<&SqlEncode>): ArrayList<SqlParam> fails SqlError {
+    var out = ArrayList<SqlParam>.with_capacity(args.len());
+    var i: usize = 0;
+    while (i < args.len()) {
+        out.push(try args[i].to_sql_param());
+        i += 1;
+    }
+    return ok(move out);
+}
+
+/// Opens a cursor over wire statement `id` with `args`.
+/// @fails SqlError on binding failure.
+pub fn SqliteConn.WireDriver.open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError {
+    self.close_wire_cursor();
+    let idx = if let found = self.find_wire_stmt_idx(id) {
+        found
+    } else {
+        return err(SqlError.with_detail(.invalid_argument, 0, "invalid statement handle"));
+    };
+    let raw = self.wire_stmts[idx].stmt;
+    ready_for_bind(raw);
+    match args {
+        .params { p } => {
+            try bind_params(self.db, raw, *p, false);
+        },
+        .args { a } => {
+            let owned = try wire_args_to_owned_params(*a);
+            try bind_params(self.db, raw, owned.as_slice(), false);
+        },
+    }
+    self.cur_stmt_id = id;
+    self.cur_stmt = raw;
+    self.cur_header = build_header(raw);
+    self.cur_reprepare = -1;
+    return ok();
+}
+
+/// Column names of the open SQLite cursor.
+pub fn SqliteConn.WireDriver.header(self: &Self): &RowHeader from self {
+    return &self.cur_header;
+}
+
+/// Advances the open SQLite cursor to the next row.
+/// @fails SqlError on step failure.
+pub fn SqliteConn.WireDriver.fetch(self: &mut Self): bool fails SqlError {
+    if (self.cur_stmt == null) {
+        return ok(false);
+    }
+    let has = try step_row(self.db, self.cur_stmt);
+    if (has) {
+        var rp: c_int = 0;
+        /// SAFETY(ffi): `self.cur_stmt` is a live `sqlite3_stmt*` owned by this connection.
+        unsafe {
+            rp = sys::sqlite3_stmt_status(self.cur_stmt, sys::SQLITE_STMTSTATUS_REPREPARE, 0);
+        }
+        if (rp != self.cur_reprepare) {
+            self.cur_header = build_header(self.cur_stmt);
+            self.cur_reprepare = rp;
+        }
+    }
+    return ok(has);
+}
+
+/// Returns the `ColReader` for the current SQLite row.
+pub fn SqliteConn.WireDriver.row(self: &Self): &ColReader from self {
+    return self;
+}
+
+/// Resets and detaches the open SQLite cursor.
+pub fn SqliteConn.WireDriver.close_cursor(self: &mut Self) {
+    self.close_wire_cursor();
+}
+
+/// Begins a transaction with `opts`.
+/// @fails SqlError on transaction error.
+pub fn SqliteConn.WireDriver.begin(self: &mut Self, opts: &TxOptions) fails SqlError {
+    return self.begin_tx_with(opts);
+}
+
+/// Begins a deferred SQLite transaction (`BEGIN DEFERRED`).
+/// @fails SqlError on transaction error.
+pub fn SqliteConn.WireDriver.begin_deferred(self: &mut Self) fails SqlError {
+    return self.begin_deferred_tx();
+}
+
+/// Commits the open SQLite transaction.
+/// @fails SqlError on commit failure.
+pub fn SqliteConn.WireDriver.commit(self: &mut Self) fails SqlError {
+    return self.commit_tx();
+}
+
+/// Rolls back the open SQLite transaction.
+/// @fails SqlError on rollback failure.
+pub fn SqliteConn.WireDriver.rollback(self: &mut Self) fails SqlError {
+    return self.rollback_tx();
+}
+
+/// True while a transaction is active on this connection.
+pub fn SqliteConn.WireDriver.in_transaction(self: &Self): bool {
+    return self.in_transaction();
+}
+
+/// True when the SQLite handle is closed.
+pub fn SqliteConn.WireDriver.is_broken(self: &Self): bool {
+    return self.db == null;
+}
+
+/// Sets per-call query timeout.
+/// @fails SqlError when SQLite rejects the setting.
+pub fn SqliteConn.WireDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError {
+    return self.set_query_timeout(timeout);
+}
+
+/// Binds a cancellation `Context`.
+pub fn SqliteConn.WireDriver.set_context(self: &mut Self, ctx: &Context) {
+    self.set_context(ctx);
+}
+
+/// Clears any bound cancellation `Context`.
+pub fn SqliteConn.WireDriver.clear_context(self: &mut Self) {
+    self.clear_context();
+}
+
+/// Clears timeout and cancellation controls (pool return).
+pub fn SqliteConn.WireDriver.reset_controls(self: &mut Self) {
+    self.reset_controls();
+}
+
+/// Storage class of column `idx`.
+pub fn SqliteConn.ColReader.col_type(self: &Self, idx: usize): i32 {
+    return StmtCells { stmt: self.cur_stmt }.col_type(idx);
+}
+
+/// Integer value of column `idx`.
+pub fn SqliteConn.ColReader.col_int64(self: &Self, idx: usize): i64 {
+    return StmtCells { stmt: self.cur_stmt }.col_int64(idx);
+}
+
+/// Floating-point value of column `idx`.
+pub fn SqliteConn.ColReader.col_double(self: &Self, idx: usize): f64 {
+    return StmtCells { stmt: self.cur_stmt }.col_double(idx);
+}
+
+/// Validated UTF-8 text of column `idx`.
+/// @fails SqlError when text is invalid UTF-8.
+pub fn SqliteConn.ColReader.col_text(self: &Self, idx: usize): StringView fails SqlError from self {
+    /// SAFETY(ffi): `self.cur_stmt` is on `SQLITE_ROW` (`from self` borrows `&self`), keeping the column buffer valid until the cursor moves.
+    unsafe {
+        let c = idx as c_int; // ffi: idx < column count
+        let p = sys::sqlite3_column_text(self.cur_stmt, c);
+        let n = sys::sqlite3_column_bytes(self.cur_stmt, c);
+        if (p == null || n <= 0) {
+            return ok("");
+        }
+        let bytes = Slice.from_raw_parts(
+            self,
+            memory::transmute<const u8*>(p),
+            n as usize
+        ); // ffi: n > 0
+        match utf8::view(bytes) {
+            ok(v) => {
+                return ok(v);
+            },
+            err(_) => {
+                return err(
+                    SqlError.with_detail(
+                        .sqlite_error,
+                        0,
+                        "invalid UTF-8 returned from SQLite TEXT column"
+                    )
+                );
+            },
+        }
+    }
+}
+
+/// Blob bytes of column `idx`.
+pub fn SqliteConn.ColReader.col_blob(self: &Self, idx: usize): Slice<u8> from self {
+    /// SAFETY(ffi): `self.cur_stmt` is on `SQLITE_ROW` (`from self` borrows `&self`), keeping the column buffer valid until the cursor moves.
+    unsafe {
+        let c = idx as c_int; // ffi: idx < column count
+        let p = sys::sqlite3_column_blob(self.cur_stmt, c);
+        let n = sys::sqlite3_column_bytes(self.cur_stmt, c);
+        if (p == null || n <= 0) {
+            return Slice.from_raw_parts(self, &raw EMPTY_CELL, 0);
+        }
+        return Slice.from_raw_parts(self, memory::transmute<const u8*>(p), n as usize); // ffi: n > 0
+    }
+}
+
+/// Reusable `WireConnect` factory opening file-backed or in-memory SQLite connections.
+pub struct SqliteConnector impl WireConnect {
+    path: String?;
+    opts: SqliteOptions;
+}
+
+/// Builds a connector for a file-backed SQLite database at `path`.
+pub fn SqliteConnector.file(path: StringView, opts: SqliteOptions): SqliteConnector {
+    return SqliteConnector { path: String.from(path), opts: opts };
+}
+
+/// Builds a connector for an in-memory SQLite database.
+pub fn SqliteConnector.memory(opts: SqliteOptions): SqliteConnector {
+    return SqliteConnector { path: null, opts: opts };
+}
+
+/// Opens a new `WireConn` from this connector.
+/// @fails SqlError if SQLite fails to open or configure the connection.
+pub fn SqliteConnector.connect(self: &Self): WireConn fails SqlError {
+    if let p = &self.path {
+        let c = try SqliteConn.open_with(p.view(), &self.opts);
+        return ok(WireConn.new(move c));
+    }
+    let c = try SqliteConn.open_memory_with(&self.opts);
+    return ok(WireConn.new(move c));
+}
+
+/// Opens an isolated in-memory SQLite `Connection`.
+/// @fails SqlError if SQLite initialization fails.
+pub fn open_memory(): Connection fails SqlError {
+    let c = try SqliteConn.open_memory();
+    return ok(Connection.from_wire(WireConn.new(move c)));
+}
+
+/// Opens an isolated in-memory SQLite `Connection` with `opts`.
+/// @fails SqlError if SQLite rejects a setting or fails to initialize.
+pub fn open_memory_with(opts: &SqliteOptions): Connection fails SqlError {
+    let c = try SqliteConn.open_memory_with(opts);
+    return ok(Connection.from_wire(WireConn.new(move c)));
+}
+
+/// Opens or creates a SQLite `Connection` at `path`.
+/// @fails SqlError if opening fails.
+pub fn open<ref P: PathLike>(path: P): Connection fails SqlError {
+    let c = try SqliteConn.open(move path);
+    return ok(Connection.from_wire(WireConn.new(move c)));
+}
+
+/// Opens or creates a SQLite `Connection` at `path` with `opts`.
+/// @fails SqlError if opening or pragma setup fails.
+pub fn open_with<ref P: PathLike>(path: P, opts: &SqliteOptions): Connection fails SqlError {
+    let c = try SqliteConn.open_with(move path, opts);
+    return ok(Connection.from_wire(WireConn.new(move c)));
+}
+
+/// Opens an existing SQLite database at `path` read-only.
+/// @fails SqlError if the file is missing or cannot be opened read-only.
+pub fn open_readonly<ref P: PathLike>(path: P): Connection fails SqlError {
+    let c = try SqliteConn.open_readonly(move path);
+    return ok(Connection.from_wire(WireConn.new(move c)));
+}
+
+fn sqlite_pool_opts(cfg: &PoolConfig, is_mem: bool): SqliteOptions {
+    var opts = SqliteOptions.default();
+    if (cfg.sqlite_busy_timeout.as_millis() > 0) {
+        opts.busy_timeout = cfg.sqlite_busy_timeout;
+    }
+    opts.wal = if (is_mem) { false } else { cfg.sqlite_wal };
+    return move opts;
+}
+
+/// Opens a thread-safe SQLite connection pool backed by database file `path`.
+/// @fails SqlError if opening the initial connection fails.
+pub fn open_pool(path: StringView, cfg: PoolConfig): Pool fails SqlError {
+    let opts = sqlite_pool_opts(&cfg, false);
+    let connector = WireConnector.new(SqliteConnector.file(path, opts));
+    return Pool.from_connector(move connector, cfg);
+}
+
+/// Opens a single-connection pool backed by a shared `:memory:` SQLite database.
+/// @fails SqlError if initialization fails.
+pub fn open_memory_pool(cfg: PoolConfig): Pool fails SqlError {
+    let opts = sqlite_pool_opts(&cfg, true);
+    let connector = WireConnector.new(SqliteConnector.memory(opts));
+    return Pool.from_single_connector(move connector, cfg);
 }

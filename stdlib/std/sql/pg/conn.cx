@@ -36,6 +36,7 @@ import std::net::wait::Interest;
 import std::net::wait::Interrupter;
 import std::net::wait::Waiter;
 import std::net::wait::WaitOutcome;
+import std::sql::conn::Connection;
 import std::sql::control;
 import std::sql::control::QueryControl;
 import std::sql::dialect::Dialect;
@@ -43,6 +44,8 @@ import std::sql::error;
 import std::sql::error::SqlCause;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
 import std::sql::pg::auth::AuthPolicy;
 import std::sql::pg::auth::AuthSession;
 import std::sql::pg::auth::ChannelBinding;
@@ -92,6 +95,7 @@ import std::sql::wire::driver;
 import std::sql::wire::driver::BatchOp;
 import std::sql::wire::driver::BatchResult;
 import std::sql::wire::driver::WireArgs;
+import std::sql::wire::driver::WireConfig;
 import std::sql::wire::driver::WireConn;
 import std::sql::wire::driver::WireConnect;
 import std::sql::wire::driver::WireConnector;
@@ -140,8 +144,8 @@ pub enum SslNegotiation: u8 impl Copy {
 /// Optional callback invoked when the server sends a `NoticeResponse`.
 pub type PgNoticeFn = fn(&ErrorFields);
 
-/// Configuration for connecting to a PostgreSQL server via `Connection.connect_pg` or URL.
-pub struct PgConfig {
+/// Configuration for connecting to a PostgreSQL server via `pg::connect_conn` or URL.
+pub struct PgConfig impl WireConfig {
     /// Server host name or address.
     pub host: String;
     /// Server TCP port.
@@ -6614,4 +6618,27 @@ pub(pkg) fn as_pg_mut(wc: &mut WireConn): &mut PgConn? from wc {
         }
     }
     return null;
+}
+
+/// Converts `&self` into an erased `WireConnector` for `Pool.connect_with` / `Pool.from_connector`.
+pub fn PgConfig.WireConfig.into_wire_connector(self: &Self): WireConnector {
+    return WireConnector.new(PgConnector { cfg: self.clone() });
+}
+
+/// Opens a unified `Connection` to PostgreSQL using `cfg`.
+/// @fails SqlError on TCP, TLS, authentication, or protocol error.
+pub fn connect_conn(cfg: &PgConfig): Connection fails SqlError {
+    let wc = try connect_wire(cfg);
+    return ok(Connection.from_wire(move wc));
+}
+
+/// Downcasts `conn` to `&mut PgConn` when backed by PostgreSQL (`null` otherwise).
+pub fn as_pg(conn: &mut Connection): &mut PgConn? from conn {
+    return as_pg_mut(conn.wire_mut());
+}
+
+/// Opens a synchronous PostgreSQL connection pool using `cfg`.
+/// @fails SqlError on initial connection failure.
+pub fn open_pool(cfg: &PgConfig, pool_cfg: PoolConfig): Pool fails SqlError {
+    return Pool.connect_with(cfg, pool_cfg);
 }

@@ -17,6 +17,7 @@ import std::context::Context;
 import std::context::DoneHook;
 import std::context::Reason;
 import std::fs::File;
+pub import std::http::message::alt_svc_value;
 import std::http::message::ChunkPoll;
 import std::http::message::Request;
 import std::http::message::Response;
@@ -109,14 +110,7 @@ pub const H3_VERSION_FALLBACK: u64 = 0x0110;
 /// RFC 9204 §8 QPACK decompression failure (`QPACK_DECOMPRESSION_FAILED`).
 pub const QPACK_DECOMPRESSION_FAILED: u64 = 0x0200;
 
-/// Formats an HTTP `Alt-Svc` header value advertising HTTP/3 on UDP `port` (e.g. `h3=":443"; ma=86400`).
-pub fn alt_svc_value(port: u16, max_age: Duration): String {
-    var s = String.from("h3=\":");
-    s.push_str(u64_to_string(port).view());
-    s.push_str("\"; ma=");
-    s.push_str(u64_to_string(max_age.as_secs()).view());
-    return move s;
-}
+// `alt_svc_value` lives in `std::http::message` and is re-exported above.
 
 /// Builds a `quic::ServerConfig` advertising the `"h3"` ALPN protocol.
 ///

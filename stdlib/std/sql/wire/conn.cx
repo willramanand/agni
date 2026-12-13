@@ -3,9 +3,12 @@
 /// Layer: os.
 module std::sql::wire::conn;
 
+import std::sql::conn::Connection;
 import std::sql::error::SqlError;
 import std::sql::mysql::conn as mysql_conn;
 import std::sql::pg::conn as pg_conn;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
 import std::sql::tds::conn as tds_conn;
 import std::sql::wire::driver::WireConnector;
 import std::string::StringView;
@@ -69,4 +72,19 @@ fn not_built(server: StringView): SqlError {
     e.detail.push_str(server);
     e.detail.push_str(" driver is not built yet; use Connection.connect_odbc");
     return move e;
+}
+
+/// Connects to the server named by `url` (`postgres://`, `postgresql://`, `mysql://`, `sqlserver://`).
+/// @fails SqlError on unknown scheme, connect error, or authentication error.
+pub fn connect(url: StringView): Connection fails SqlError {
+    let c_maker = try connector_for_url(url);
+    let wc = try c_maker.connect();
+    return ok(Connection.from_wire(move wc));
+}
+
+/// Opens a synchronous native wire connection pool for `url`.
+/// @fails SqlError on unknown scheme or initial connection failure.
+pub fn open_pool(url: StringView, cfg: PoolConfig): Pool fails SqlError {
+    let c_maker = try connector_for_url(url);
+    return Pool.from_connector(move c_maker, cfg);
 }

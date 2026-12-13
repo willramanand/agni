@@ -26,19 +26,27 @@ import std::net::tls::ClientContext;
 import std::net::tls::Identity;
 import std::net::tls::TlsError;
 import std::net::tls::Trust;
+import std::sql::async_sql::AsyncConnection;
 import std::sql::async_sql::driver::async_wire_wake;
 import std::sql::async_sql::driver::async_io_recv_into_io;
 import std::sql::async_sql::driver::async_io_send_into_io;
+import std::sql::async_sql::driver::AsyncConnector;
 import std::sql::async_sql::driver::AsyncDriver;
 import std::sql::async_sql::driver::AsyncIoPair;
 import std::sql::async_sql::driver::AsyncIoRecvOp;
 import std::sql::async_sql::driver::AsyncIoSendOp;
+import std::sql::async_sql::driver::AsyncResultOp;
 import std::sql::async_sql::driver::AsyncStream;
 import std::sql::async_sql::driver::AsyncTransport;
 import std::sql::async_sql::driver::AsyncWakeSlot;
 import std::sql::async_sql::driver::AsyncWireConn;
+import std::sql::async_sql::driver::AsyncWireConnect;
+import std::sql::async_sql::driver::erase_op;
+import std::sql::async_sql::driver::into_result_op;
 import std::sql::async_sql::driver::TcpSslExchangeOp;
 import std::sql::async_sql::driver::TcpSslReply;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
 import std::sql::control;
 import std::sql::control::QueryControl;
 import std::sql::dialect::Dialect;
@@ -4224,4 +4232,29 @@ pub fn AsyncPgConn.AsyncDriver.abort_inflight(self: &mut Self) {
         self.mark_broken_internal();
     }
     self.end_call_controls();
+}
+
+/// Asynchronous PostgreSQL connector (`AsyncWireConnect` impl).
+pub struct AsyncPgConnector impl AsyncWireConnect {
+    cfg: PgConfig;
+}
+
+/// Starts an asynchronous wire connection using this PostgreSQL configuration.
+pub fn AsyncPgConnector.connect_wire(self: &Self): AsyncResultOp<AsyncWireConn> {
+    return into_result_op(erase_op(connect_wire_cfg_owned_async(self.cfg.clone())));
+}
+
+/// Builds a type-erased `AsyncConnector` for PostgreSQL `cfg`.
+pub fn connector(cfg: &PgConfig): AsyncConnector {
+    return AsyncConnector.new(AsyncPgConnector { cfg: cfg.clone() });
+}
+
+/// Connects asynchronously to PostgreSQL using `cfg`, yielding an `AsyncConnection`.
+pub fn connect(cfg: &PgConfig): AsyncResultOp<AsyncConnection> {
+    return AsyncConnection.connect_with(connector(cfg));
+}
+
+/// Opens an asynchronous PostgreSQL connection pool using `cfg`.
+pub fn open_pool(cfg: &PgConfig, pool_cfg: PoolConfig): AsyncResultOp<Pool> {
+    return Pool.from_async_connector(connector(cfg), null, pool_cfg);
 }

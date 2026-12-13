@@ -109,7 +109,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::events` (6 items, `stdlib/std/http/events.cx`)
 - `std::http::h2` (4 items, `stdlib/std/http/h2.cx`)
 - `std::http::h3` (40 items, `stdlib/std/http/h3.cx`)
-- `std::http::message` (46 items, `stdlib/std/http/message.cx`)
+- `std::http::message` (47 items, `stdlib/std/http/message.cx`)
 - `std::http::multipart` (17 items, `stdlib/std/http/multipart.cx`)
 - `std::http::parser` (6 items, `stdlib/std/http/parser.cx`)
 - `std::http::qpack` (16 items, `stdlib/std/http/qpack.cx`)
@@ -213,31 +213,32 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::slice::sort` (9 items, `stdlib/std/slice/sort.cx`)
 - `std::source` (10 items, `stdlib/std/source.cx`)
 - `std::sql` (94 items, `stdlib/std/sql.cx`)
-- `std::sql::async_sql` (132 items, `stdlib/std/sql/async_sql.cx`)
-- `std::sql::async_sql::mysql` (48 items, `stdlib/std/sql/async_sql/mysql.cx`)
-- `std::sql::async_sql::pg` (38 items, `stdlib/std/sql/async_sql/pg.cx`)
-- `std::sql::async_sql::tds` (50 items, `stdlib/std/sql/async_sql/tds.cx`)
-- `std::sql::conn` (165 items, `stdlib/std/sql/conn.cx`)
+- `std::sql::async_sql` (130 items, `stdlib/std/sql/async_sql.cx`)
+- `std::sql::async_sql::driver` (11 items, `stdlib/std/sql/async_sql/driver.cx`)
+- `std::sql::async_sql::mysql` (54 items, `stdlib/std/sql/async_sql/mysql.cx`)
+- `std::sql::async_sql::pg` (43 items, `stdlib/std/sql/async_sql/pg.cx`)
+- `std::sql::async_sql::tds` (55 items, `stdlib/std/sql/async_sql/tds.cx`)
+- `std::sql::conn` (152 items, `stdlib/std/sql/conn.cx`)
 - `std::sql::dialect` (2 items, `stdlib/std/sql/dialect.cx`)
 - `std::sql::error` (18 items, `stdlib/std/sql/error.cx`)
 - `std::sql::mysql::auth` (10 items, `stdlib/std/sql/mysql/auth.cx`)
 - `std::sql::mysql::codec` (19 items, `stdlib/std/sql/mysql/codec.cx`)
 - `std::sql::mysql::compress` (11 items, `stdlib/std/sql/mysql/compress.cx`)
-- `std::sql::mysql::conn` (55 items, `stdlib/std/sql/mysql/conn.cx`)
+- `std::sql::mysql::conn` (59 items, `stdlib/std/sql/mysql/conn.cx`)
 - `std::sql::mysql::packet` (24 items, `stdlib/std/sql/mysql/packet.cx`)
 - `std::sql::mysql::proto` (144 items, `stdlib/std/sql/mysql/proto.cx`)
-- `std::sql::odbc` (33 items, `stdlib/std/sql/odbc.cx`)
+- `std::sql::odbc` (68 items, `stdlib/std/sql/odbc.cx`)
 - `std::sql::pg::auth` (19 items, `stdlib/std/sql/pg/auth.cx`)
 - `std::sql::pg::codec` (156 items, `stdlib/std/sql/pg/codec.cx`)
-- `std::sql::pg::conn` (65 items, `stdlib/std/sql/pg/conn.cx`)
+- `std::sql::pg::conn` (69 items, `stdlib/std/sql/pg/conn.cx`)
 - `std::sql::pg::proto` (61 items, `stdlib/std/sql/pg/proto.cx`)
-- `std::sql::pool` (35 items, `stdlib/std/sql/pool.cx`)
-- `std::sql::sqlite` (61 items, `stdlib/std/sql/sqlite.cx`)
+- `std::sql::pool` (30 items, `stdlib/std/sql/pool.cx`)
+- `std::sql::sqlite` (99 items, `stdlib/std/sql/sqlite.cx`)
 - `std::sql::table` (61 items, `stdlib/std/sql/table.cx`)
 - `std::sql::tds::browser` (8 items, `stdlib/std/sql/tds/browser.cx`)
 - `std::sql::tds::bulk` (5 items, `stdlib/std/sql/tds/bulk.cx`)
 - `std::sql::tds::codec` (38 items, `stdlib/std/sql/tds/codec.cx`)
-- `std::sql::tds::conn` (43 items, `stdlib/std/sql/tds/conn.cx`)
+- `std::sql::tds::conn` (47 items, `stdlib/std/sql/tds/conn.cx`)
 - `std::sql::tds::login` (34 items, `stdlib/std/sql/tds/login.cx`)
 - `std::sql::tds::ntlm` (51 items, `stdlib/std/sql/tds/ntlm.cx`)
 - `std::sql::tds::packet` (45 items, `stdlib/std/sql/tds/packet.cx`)
@@ -249,6 +250,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sql::value` (121 items, `stdlib/std/sql/value.cx`)
 - `std::sql::wire::buf` (81 items, `stdlib/std/sql/wire/buf.cx`)
 - `std::sql::wire::cache` (11 items, `stdlib/std/sql/wire/cache.cx`)
+- `std::sql::wire::conn` (2 items, `stdlib/std/sql/wire/conn.cx`)
+- `std::sql::wire::driver` (6 items, `stdlib/std/sql/wire/driver.cx`)
 - `std::sql::wire::secret` (11 items, `stdlib/std/sql/wire/secret.cx`)
 - `std::sql::wire::sqltext` (8 items, `stdlib/std/sql/wire/sqltext.cx`)
 - `std::sql::wire::url` (13 items, `stdlib/std/sql/wire/url.cx`)
@@ -3206,6 +3209,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `alt_svc_value` | re-export | `pub import std::http::message::alt_svc_value` |  |
 | `H3_ALPN:` | const | `pub const H3_ALPN: StringView = "h3"` | ALPN identifier negotiated for HTTP/3 over QUIC v1 (RFC 9114 §3.1). |
 | `H3_NO_ERROR:` | const | `pub const H3_NO_ERROR: u64 = 0x0100` | RFC 9114 §8.1 Graceful shutdown (`H3_NO_ERROR`). |
 | `H3_GENERAL_PROTOCOL_ERROR:` | const | `pub const H3_GENERAL_PROTOCOL_ERROR: u64 = 0x0101` | RFC 9114 §8.1 Protocol violation (`H3_GENERAL_PROTOCOL_ERROR`). |
@@ -3225,7 +3229,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `H3_CONNECT_ERROR:` | const | `pub const H3_CONNECT_ERROR: u64 = 0x010f` | RFC 9114 §8.1 CONNECT failure (`H3_CONNECT_ERROR`). |
 | `H3_VERSION_FALLBACK:` | const | `pub const H3_VERSION_FALLBACK: u64 = 0x0110` | RFC 9114 §8.1 Client should retry over HTTP/1.1 (`H3_VERSION_FALLBACK`). |
 | `QPACK_DECOMPRESSION_FAILED:` | const | `pub const QPACK_DECOMPRESSION_FAILED: u64 = 0x0200` | RFC 9204 §8 QPACK decompression failure (`QPACK_DECOMPRESSION_FAILED`). |
-| `alt_svc_value` | fn | `pub fn alt_svc_value(port: u16, max_age: Duration): String` | Formats an HTTP `Alt-Svc` header value advertising HTTP/3 on UDP `port` (e.g. |
 | `server_config` | fn | `pub fn server_config(identity: quic_tls::Identity): quic_tls::ServerConfig fails quic_error::QuicError` | Builds a `quic::ServerConfig` advertising the `"h3"` ALPN protocol. |
 | `client_config` | fn | `pub fn client_config(trust: quic_tls::Trust): quic_tls::ClientConfig fails quic_error::QuicError` | Builds a `quic::ClientConfig` advertising the `"h3"` ALPN protocol with `trust`. |
 | `serve_handler_endpoint_with_drain` | fn | `pub fn serve_handler_endpoint_with_drain<F: Fn(Request): Response + Share + Transfer>(handler: F, limits: ServerLimits, endpoint: &mut quic_endpoint::Endpoint, ctx: &Context, drain_timeout: Duration ): bool fails quic_error::QuicError` | Runs the HTTP/3 server loop over an already-bound QUIC server `endpoint`, calling `handler` for every request (body = `req.body_buf`, buffered up to `limits.max_body_bytes`), until `ctx` is done; t... |
@@ -3297,6 +3300,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Response.body_bytes` | fn | `pub fn Response.body_bytes(self: &Self): Slice<u8> from self` | Returns in-memory response body bytes (empty slice for `.empty` or streamed `.file`). |
 | `Response.content_length` | fn | `pub fn Response.content_length(self: &Self): u64` | Returns the content byte length declared by `self.body` (`0` for `.empty`, `.stream`, or `.upgrade`). |
 | `Response.write_to` | fn | `pub fn Response.write_to<ref W: io_stream::Write>(self: &mut Self, w: &mut W, keep_alive: bool, is_head: bool ) fails IoError` | Serializes the HTTP/1.1 status line, sanitized headers, and response body (or headers-only for `HEAD`) to `w`. |
+| `alt_svc_value` | fn | `pub fn alt_svc_value(port: u16, max_age: Duration): String` | Formats an HTTP `Alt-Svc` header value advertising HTTP/3 on UDP `port` (e.g. |
 
 ## `std::http::multipart`
 
@@ -7293,15 +7297,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `AsyncOp` | struct | `pub struct AsyncOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning value type `T` without borrowing `self` across `await`. |
-| `AsyncOp.poll` | fn | `pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Advances the erased operation until its output is ready or it needs a wakeup. |
-| `AsyncResultOp` | struct | `pub struct AsyncResultOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning `Result<T, SqlError>`. |
-| `AsyncResultOp.poll` | fn | `pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>>` | Polls for completion with either the result value or a SQL error. |
+| `AsyncOp` | re-export | `pub import std::sql::async_sql::driver::AsyncOp` |  |
+| `AsyncResultOp` | re-export | `pub import std::sql::async_sql::driver::AsyncResultOp` |  |
+| `erase_op` | re-export | `pub import std::sql::async_sql::driver::erase_op` |  |
+| `into_result_op` | re-export | `pub import std::sql::async_sql::driver::into_result_op` |  |
 | `AsyncConnection` | struct | `pub struct AsyncConnection impl not Share` | Asynchronous SQL database connection (`PostgreSQL` and `MySQL`). |
-| `AsyncConnection.connect` | fn | `pub fn AsyncConnection.connect(url: StringView): AsyncResultOp<AsyncConnection>` | Connects asynchronously using `url` (`postgres://` / `postgresql://` / `mysql://` / `sqlserver://`, or ADO SQL Server `Server=...;...`). |
-| `AsyncConnection.connect_pg` | fn | `pub fn AsyncConnection.connect_pg(cfg: &PgConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to PostgreSQL using `cfg`. |
-| `AsyncConnection.connect_mysql` | fn | `pub fn AsyncConnection.connect_mysql(cfg: &MySqlConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to MySQL using `cfg`. |
-| `AsyncConnection.connect_tds` | fn | `pub fn AsyncConnection.connect_tds(cfg: &TdsConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to SQL Server using `cfg`. |
+| `AsyncConnection.from_wire` | fn | `pub fn AsyncConnection.from_wire(wire: AsyncWireConn): AsyncConnection` | Wraps an already connected type-erased `AsyncWireConn` in an `AsyncConnection`. |
+| `AsyncConnection.connect_with` | fn | `pub fn AsyncConnection.connect_with(connector: AsyncConnector): AsyncResultOp<AsyncConnection>` | Connects asynchronously through a driver-agnostic `AsyncConnector` factory. |
 | `AsyncConnection.dialect` | fn | `pub fn AsyncConnection.dialect(self: &Self): Dialect` | Returns the dialect of this connection. |
 | `AsyncConnection.last_insert_id` | fn | `pub fn AsyncConnection.last_insert_id(self: &Self): u64?` | Returns the last auto-generated insert ID (MySQL), if available. |
 | `AsyncConnection.is_broken` | fn | `pub fn AsyncConnection.is_broken(self: &Self): bool` | True when the connection has entered a broken/unusable state. |
@@ -7426,6 +7428,22 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPooledConn.begin` | fn | `pub fn AsyncPooledConn.begin(self: &mut Self): AsyncResultOp<AsyncTx>` | Begins a transaction with the default options. |
 | `AsyncPooledConn.begin_with` | fn | `pub fn AsyncPooledConn.begin_with(self: &mut Self, opts: &TxOptions): AsyncResultOp<AsyncTx>` | Begins a transaction with the supplied options. |
 
+## `std::sql::async_sql::driver`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `AsyncWireConn` | struct | `pub struct AsyncWireConn` | Owned type-erased `AsyncDriver`. |
+| `AsyncOp` | struct | `pub struct AsyncOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning value type `T` without borrowing `self` across `await`. |
+| `AsyncOp.poll` | fn | `pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Advances the erased operation until its output is ready or it needs a wakeup. |
+| `erase_op` | fn | `pub fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output>` | Boxes a transferable operation while preserving its output type. |
+| `AsyncResultOp` | struct | `pub struct AsyncResultOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning `Result<T, SqlError>`. |
+| `AsyncResultOp.poll` | fn | `pub fn AsyncResultOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<T, SqlError>>` | Polls for completion with either the result value or a SQL error. |
+| `into_result_op` | fn | `pub fn into_result_op<T: Transfer>(var op: AsyncOp<Result<T, SqlError>>): AsyncResultOp<T>` | Transfers the operation and its cleanup callback into a SQL result handle. |
+| `AsyncWireConnect` | interface | `pub interface AsyncWireConnect` | Opens new asynchronous `AsyncWireConn` connections to one server (`Pool` async backend). |
+| `AsyncConnector` | struct | `pub struct AsyncConnector impl unsafe Share, unsafe Transfer` | An owned, thread-safe (`Share + Transfer`) type-erased `AsyncWireConnect` factory. |
+| `AsyncConnector.new` | fn | `pub fn AsyncConnector.new<C: AsyncWireConnect + Share + Transfer>(connector: C): AsyncConnector` | Takes ownership of an `AsyncWireConnect` factory behind `AsyncConnector`. |
+| `AsyncConnector.connect_wire` | fn | `pub fn AsyncConnector.connect_wire(self: &Self): AsyncResultOp<AsyncWireConn>` | Starts a new asynchronous connection from the held connector. |
+
 ## `std::sql::async_sql::mysql`
 
 | Item | Kind | Signature | Doc |
@@ -7478,6 +7496,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncMySqlConn.AsyncDriver.clear_context` | fn | `pub fn AsyncMySqlConn.AsyncDriver.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
 | `AsyncMySqlConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncMySqlConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `AsyncMySqlConn.AsyncDriver.abort_inflight` | fn | `pub fn AsyncMySqlConn.AsyncDriver.abort_inflight(self: &mut Self)` | Clears pending I/O watches and marks the connection broken if the protocol is mid-operation. |
+| `AsyncMySqlConnector` | struct | `pub struct AsyncMySqlConnector impl AsyncWireConnect` | Asynchronous MySQL connector (`AsyncWireConnect` impl). |
+| `AsyncMySqlConnector.of` | fn | `pub fn AsyncMySqlConnector.of(cfg: MySqlConfig): AsyncMySqlConnector` | Captures `cfg` (including any optional compression codec) for repeated async connects. |
+| `AsyncMySqlConnector.connect_wire` | fn | `pub fn AsyncMySqlConnector.connect_wire(self: &Self): AsyncResultOp<AsyncWireConn>` | Starts an asynchronous wire connection using this MySQL configuration. |
+| `connector` | fn | `pub fn connector(cfg: &MySqlConfig): AsyncConnector` | Builds a type-erased `AsyncConnector` for MySQL `cfg`. |
+| `connect` | fn | `pub fn connect(cfg: &MySqlConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to MySQL using `cfg`, yielding an `AsyncConnection`. |
+| `open_pool` | fn | `pub fn open_pool(cfg: &MySqlConfig, pool_cfg: PoolConfig): AsyncResultOp<Pool>` | Opens an asynchronous MySQL connection pool using `cfg`. |
 
 ## `std::sql::async_sql::pg`
 
@@ -7521,6 +7545,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPgConn.AsyncDriver.clear_context` | fn | `pub fn AsyncPgConn.AsyncDriver.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context`. |
 | `AsyncPgConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncPgConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `AsyncPgConn.AsyncDriver.abort_inflight` | fn | `pub fn AsyncPgConn.AsyncDriver.abort_inflight(self: &mut Self)` | Clears pending I/O watches and marks the connection broken if the protocol is mid-operation. |
+| `AsyncPgConnector` | struct | `pub struct AsyncPgConnector impl AsyncWireConnect` | Asynchronous PostgreSQL connector (`AsyncWireConnect` impl). |
+| `AsyncPgConnector.connect_wire` | fn | `pub fn AsyncPgConnector.connect_wire(self: &Self): AsyncResultOp<AsyncWireConn>` | Starts an asynchronous wire connection using this PostgreSQL configuration. |
+| `connector` | fn | `pub fn connector(cfg: &PgConfig): AsyncConnector` | Builds a type-erased `AsyncConnector` for PostgreSQL `cfg`. |
+| `connect` | fn | `pub fn connect(cfg: &PgConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to PostgreSQL using `cfg`, yielding an `AsyncConnection`. |
+| `open_pool` | fn | `pub fn open_pool(cfg: &PgConfig, pool_cfg: PoolConfig): AsyncResultOp<Pool>` | Opens an asynchronous PostgreSQL connection pool using `cfg`. |
 
 ## `std::sql::async_sql::tds`
 
@@ -7576,37 +7605,29 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTdsConn.AsyncDriver.reset_controls` | fn | `pub fn AsyncTdsConn.AsyncDriver.reset_controls(self: &mut Self)` | Clears the query timeout and detaches any bound cancellation `Context`. |
 | `AsyncTdsConn.AsyncDriver.mark_session_reset` | fn | `pub fn AsyncTdsConn.AsyncDriver.mark_session_reset(self: &mut Self)` | Requests a session reset on the next eligible packet before reuse. |
 | `AsyncTdsConn.AsyncDriver.abort_inflight` | fn | `pub fn AsyncTdsConn.AsyncDriver.abort_inflight(self: &mut Self)` | Clears pending I/O watches and marks the connection broken if the protocol is mid-operation. |
+| `AsyncTdsConnector` | struct | `pub struct AsyncTdsConnector impl AsyncWireConnect` | Asynchronous SQL Server connector (`AsyncWireConnect` impl). |
+| `AsyncTdsConnector.connect_wire` | fn | `pub fn AsyncTdsConnector.connect_wire(self: &Self): AsyncResultOp<AsyncWireConn>` | Starts an asynchronous wire connection using this SQL Server configuration. |
+| `connector` | fn | `pub fn connector(cfg: &TdsConfig): AsyncConnector` | Builds a type-erased `AsyncConnector` for SQL Server `cfg`. |
+| `connect` | fn | `pub fn connect(cfg: &TdsConfig): AsyncResultOp<AsyncConnection>` | Connects asynchronously to SQL Server using `cfg`, yielding an `AsyncConnection`. |
+| `open_pool` | fn | `pub fn open_pool(cfg: &TdsConfig, pool_cfg: PoolConfig): AsyncResultOp<Pool>` | Opens an asynchronous SQL Server connection pool using `cfg`. |
 
 ## `std::sql::conn`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `SqlExecutor` | interface | `pub interface SqlExecutor` | Shared execution contract implemented by `Connection`, `Tx`, and `Savepoint`. |
-| `Connection` | struct | `pub struct Connection impl SqlExecutor` | Unified database connection over embedded SQLite3, dynamic ODBC (SQL Server, PostgreSQL, MySQL), or a native wire driver. |
-| `Connection.open_sqlite_memory` | fn | `pub fn Connection.open_sqlite_memory(): Connection fails SqlError` | Opens a fresh isolated in-memory SQLite3 database. |
-| `Connection.open_sqlite` | fn | `pub fn Connection.open_sqlite<ref P: PathLike>(path: P): Connection fails SqlError` | Opens or creates a SQLite3 database file at `path`. |
-| `Connection.open_sqlite_with` | fn | `pub fn Connection.open_sqlite_with<ref P: PathLike>(path: P, opts: &SqliteOptions): Connection fails SqlError` | Opens (or, unless `opts.read_only`, creates) the SQLite3 database file at `path` with `opts`: `var o = SqliteOptions.default(); o.wal = true; o.synchronous = .normal;` then `Connection.open_sqlite_... |
-| `Connection.open_sqlite_memory_with` | fn | `pub fn Connection.open_sqlite_memory_with(opts: &SqliteOptions): Connection fails SqlError` | Opens a fresh in-memory SQLite3 database with `opts`. |
-| `Connection.open_sqlite_readonly` | fn | `pub fn Connection.open_sqlite_readonly<ref P: PathLike>(path: P): Connection fails SqlError` | Opens an existing SQLite3 database file at `path` in read-only mode. |
-| `Connection.connect_odbc` | fn | `pub fn Connection.connect_odbc<ref S: Text>(conn_str: S, dialect: Dialect): Connection fails SqlError` | Connects to SQL Server, PostgreSQL, MySQL, or another ODBC 3.8 driver at `conn_str`. |
-| `Connection.connect_odbc_auto` | fn | `pub fn Connection.connect_odbc_auto<ref S: Text>(conn_str: S): Connection fails SqlError` | Connects like `connect_odbc` and detects the dialect from the server's `SQL_DBMS_NAME`. |
-| `Connection.connect` | fn | `pub fn Connection.connect<ref S: Text>(url: S): Connection fails SqlError` | Connects to the server named by `url` with its native driver: `postgres://` / `postgresql://`, `mysql://`, `sqlserver://` (scheme case-insensitive). |
-| `Connection.connect_pg` | fn | `pub fn Connection.connect_pg(cfg: &PgConfig): Connection fails SqlError` | Connects to PostgreSQL using an explicit `PgConfig` (native driver). |
-| `Connection.as_pg` | fn | `pub fn Connection.as_pg(self: &mut Self): &mut PgConn? from self` | Downcasts to `&mut PgConn` when this connection uses the native PostgreSQL driver (`null` otherwise). |
-| `Connection.connect_mysql` | fn | `pub fn Connection.connect_mysql(cfg: &MySqlConfig): Connection fails SqlError` | Connects to a MySQL server using typed configuration `cfg`. |
-| `Connection.as_mysql` | fn | `pub fn Connection.as_mysql(self: &mut Self): &mut MySqlConn? from self` | Returns a mutable reference to the underlying `MySqlConn` when backed by the native MySQL driver, else `null`. |
-| `Connection.connect_tds` | fn | `pub fn Connection.connect_tds(cfg: &TdsConfig): Connection fails SqlError` | Connects to a SQL Server database using typed configuration `cfg`. |
-| `Connection.as_tds` | fn | `pub fn Connection.as_tds(self: &mut Self): &mut TdsConn? from self` | Returns a mutable reference to the underlying `TdsConn` when backed by the native SQL Server driver, else `null`. |
+| `Connection` | struct | `pub struct Connection impl SqlExecutor` | Unified database connection over any driver implementing `WireDriver` (type-erased behind `WireConn`). |
+| `Connection.from_wire` | fn | `pub fn Connection.from_wire(conn: WireConn): Connection` | Wraps an already connected type-erased `WireConn` in a `Connection`. |
 | `Connection.dialect` | fn | `pub fn Connection.dialect(self: &Self): Dialect` | Returns the active SQL dialect (`sqlite`, `mssql`, `postgres`, or `mysql`). |
-| `Connection.set_busy_timeout_ms` | fn | `pub fn Connection.set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError` | Configures SQLite's lock-wait timeout in milliseconds; no-op for ODBC and native connections. |
-| `Connection.set_query_timeout` | fn | `pub fn Connection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Limits each later statement call to `timeout` (`null`: none); past it the call fails with cause `timeout` and the connection stays usable. |
-| `Connection.set_context` | fn | `pub fn Connection.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` so cancelling it from any thread interrupts active or subsequent statements on this connection; the cancelled call fails with cause `cancelled`. |
+| `Connection.set_busy_timeout_ms` | fn | `pub fn Connection.set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError` | Configures SQLite's lock-wait timeout in milliseconds; no-op for other backends. |
+| `Connection.set_query_timeout` | fn | `pub fn Connection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Limits each later statement call to `timeout` (`null`: none). |
+| `Connection.set_context` | fn | `pub fn Connection.set_context(self: &mut Self, ctx: &Context)` | Binds `ctx` so cancelling it from any thread interrupts active or subsequent statements. |
 | `Connection.clear_context` | fn | `pub fn Connection.clear_context(self: &mut Self)` | Detaches any previously bound cancellation `Context` from this connection. |
-| `Connection.last_insert_rowid` | fn | `pub fn Connection.last_insert_rowid(self: &Self): i64?` | Returns SQLite `last_insert_rowid()`, or `null` when backed by ODBC or a native driver. |
-| `Connection.in_transaction` | fn | `pub fn Connection.in_transaction(self: &Self): bool` | Returns `true` while the connection has an open transaction: SQLite asks the engine (`sqlite3_get_autocommit`, so raw `BEGIN` counts too); ODBC reports autocommit-off state set by `begin`. |
-| `Connection.is_broken` | fn | `pub fn Connection.is_broken(self: &Self): bool` | Returns `true` once the connection is broken (explicitly marked broken, connection lost, or ODBC rollback / autocommit restore failed). |
-| `Connection.mark_broken` | fn | `pub fn Connection.mark_broken(self: &mut Self)` | Marks this connection as broken so `reset_for_reuse()` returns `false` and pools discard it rather than returning it to the idle queue. |
-| `Connection.reset_for_reuse` | fn | `pub fn Connection.reset_for_reuse(self: &mut Self): bool` | Prepares the connection for reuse by another owner (pool return): rolls back any open transaction, and on SQL Server makes the next request reset the server session (`RESETCONNECTION`: SET options,... |
+| `Connection.last_insert_rowid` | fn | `pub fn Connection.last_insert_rowid(self: &Self): i64?` | Returns SQLite `last_insert_rowid()`, or `null` when backed by another driver. |
+| `Connection.in_transaction` | fn | `pub fn Connection.in_transaction(self: &Self): bool` | Returns `true` while the connection has an open transaction. |
+| `Connection.is_broken` | fn | `pub fn Connection.is_broken(self: &Self): bool` | Returns `true` once the connection is broken and must be discarded. |
+| `Connection.mark_broken` | fn | `pub fn Connection.mark_broken(self: &mut Self)` | Marks this connection as broken so `reset_for_reuse()` returns `false` and pools discard it. |
+| `Connection.reset_for_reuse` | fn | `pub fn Connection.reset_for_reuse(self: &mut Self): bool` | Prepares the connection for reuse by another owner (pool return). |
 | `Connection.exec_sv` | fn | `pub fn Connection.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes raw SQL (`exec_sv` conformance for `SqlExecutor`). |
 | `Connection.query_rows_sv` | fn | `pub fn Connection.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw rows (`query_rows_sv` conformance for `SqlExecutor`). |
 | `Connection.exec` | fn | `pub fn Connection.exec<ref S: Text>(self: &mut Self, sql: S, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement (`INSERT`, `UPDATE`, `DELETE`, DDL) and returns affected rows. |
@@ -7840,7 +7861,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MySqlSslMode.eq` | fn | `pub fn MySqlSslMode.eq(self: &Self, other: &Self): bool` | Equality check for `MySqlSslMode`. |
 | `MySqlCompressMode` | enum | `pub enum MySqlCompressMode impl Eq, Copy` | Wire compression mode for native MySQL connections (`compress` URL parameter). |
 | `MySqlCompressMode.eq` | fn | `pub fn MySqlCompressMode.eq(self: &Self, other: &Self): bool` | Equality check for `MySqlCompressMode`. |
-| `MySqlConfig` | struct | `pub struct MySqlConfig` | Configuration for a native MySQL connection (`Connection.connect_mysql`). |
+| `MySqlConfig` | struct | `pub struct MySqlConfig impl WireConfig` | Configuration for a native MySQL connection (`mysql::connect_conn` / `Pool.connect_mysql`). |
 | `MySqlConfig.default` | fn | `pub fn MySqlConfig.default(): MySqlConfig` | Returns default `MySqlConfig` targeting `127.0.0.1:3306`. |
 | `MySqlConfig.clone` | fn | `pub fn MySqlConfig.clone(self: &Self): MySqlConfig` | Deep copy of `MySqlConfig` (cloning secrets). |
 | `MySqlConfig.from_url` | fn | `pub fn MySqlConfig.from_url(url_str: StringView): MySqlConfig fails SqlError` | Parses a `mysql://` URL into `MySqlConfig`. |
@@ -7891,6 +7912,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MySqlConn.ColReader.col_decimal` | fn | `pub fn MySqlConn.ColReader.col_decimal(self: &Self, idx: usize): StringView from self` | Borrows the decimal text at `idx` after a `COL_DECIMAL` check. |
 | `MySqlConn.ColReader.col_uuid` | fn | `pub fn MySqlConn.ColReader.col_uuid(self: &Self, idx: usize): Uuid` | Reserved by the column reader interface. |
 | `MySqlConn.max_bulk_packet_bytes` | fn | `pub fn MySqlConn.max_bulk_packet_bytes(self: &Self): usize` | Returns the packet size limit for batched inserts. |
+| `MySqlConfig.WireConfig.into_wire_connector` | fn | `pub fn MySqlConfig.WireConfig.into_wire_connector(self: &Self): WireConnector` | Converts `&self` into an erased `WireConnector` for `Pool.connect_with` / `Pool.connect_mysql`. |
+| `connect_conn` | fn | `pub fn connect_conn(cfg: &MySqlConfig): Connection fails SqlError` | Connects to a MySQL server using typed configuration `cfg`, returning a `Connection`. |
+| `as_mysql` | fn | `pub fn as_mysql(conn: &mut Connection): &mut MySqlConn? from conn` | Downcasts `conn` to `&mut MySqlConn` when backed by MySQL (`null` otherwise). |
+| `open_pool` | fn | `pub fn open_pool(cfg: &MySqlConfig, pool_cfg: PoolConfig): Pool fails SqlError` | Opens a synchronous MySQL connection pool using `cfg`. |
 
 ## `std::sql::mysql::packet`
 
@@ -8077,7 +8102,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `is_odbc_available` | fn | `pub fn is_odbc_available(): bool` | Returns `true` when an OS ODBC driver manager (`odbc32.dll` / `libodbc.so.2`) can be loaded and exports the ODBC 3.8 wide-character API. |
 | `encode_wide` | fn | `pub fn encode_wide(text: StringView): ArrayList<u16> fails SqlError` | Encodes UTF-8 `text` as UTF-16 units (no terminator) for ODBC wide-character (`*W`) calls. |
 | `decode_wide` | fn | `pub fn decode_wide(units: Slice<u16>): String fails SqlError` | Decodes UTF-16 units returned by an ODBC `*W` call (or `SQL_C_WCHAR` data) to UTF-8. |
-| `OdbcConn` | struct | `pub struct OdbcConn impl unsafe Transfer` | Dynamic ODBC 3.8 connection for SQL Server, PostgreSQL, MySQL, and compatible drivers. |
+| `OdbcConn` | struct | `pub struct OdbcConn impl WireDriver, ColReader, unsafe Transfer` | Dynamic ODBC 3.8 connection for SQL Server, PostgreSQL, MySQL, and compatible drivers. |
 | `OdbcConn.connect` | fn | `pub fn OdbcConn.connect<ref S: Text>(conn_str: S, dialect: Dialect): OdbcConn fails SqlError` | Connects to an ODBC data source with connection string `conn_str` and SQL `dialect`. |
 | `OdbcConn.dialect` | fn | `pub fn OdbcConn.dialect(self: &Self): Dialect` | Returns the configured SQL dialect of this ODBC connection. |
 | `dialect_from_dbms_name` | fn | `pub fn dialect_from_dbms_name(name: StringView): Dialect?` | Maps an ODBC `SQL_DBMS_NAME` (e.g. |
@@ -8107,6 +8132,41 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OdbcConn.begin_tx_with` | fn | `pub fn OdbcConn.begin_tx_with(self: &mut Self, opts: &TxOptions) fails SqlError` | Begins a transaction with `opts` (see `TxOptions` for what each dialect does). |
 | `OdbcConn.commit_tx` | fn | `pub fn OdbcConn.commit_tx(self: &mut Self) fails SqlError` | Commits the current ODBC transaction, then re-enables autocommit. |
 | `OdbcConn.rollback_tx` | fn | `pub fn OdbcConn.rollback_tx(self: &mut Self) fails SqlError` | Rolls back the current ODBC transaction, then re-enables autocommit. |
+| `OdbcConn.WireDriver.driver_tag` | fn | `pub fn OdbcConn.WireDriver.driver_tag(self: &Self): u32` | Driver identity tag (`5` = odbc). |
+| `OdbcConn.WireDriver.dialect` | fn | `pub fn OdbcConn.WireDriver.dialect(self: &Self): Dialect` | Returns this connection's SQL dialect. |
+| `OdbcConn.WireDriver.prepare` | fn | `pub fn OdbcConn.WireDriver.prepare(self: &mut Self, sql: StringView): u32 fails SqlError` | Prepares `sql` via ODBC (`WireDriver` seam). |
+| `OdbcConn.WireDriver.close_stmt` | fn | `pub fn OdbcConn.WireDriver.close_stmt(self: &mut Self, id: u32)` | Releases wire statement `id` back to the cache or frees it. |
+| `OdbcConn.WireDriver.execute` | fn | `pub fn OdbcConn.WireDriver.execute(self: &mut Self, id: u32, args: &WireArgs): u64 fails SqlError` | Executes wire statement `id` with `args`. |
+| `OdbcConn.WireDriver.open_cursor` | fn | `pub fn OdbcConn.WireDriver.open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError` | Executes wire statement `id` and opens its ODBC result cursor. |
+| `OdbcConn.WireDriver.header` | fn | `pub fn OdbcConn.WireDriver.header(self: &Self): &RowHeader from self` | Column names of the open ODBC cursor. |
+| `OdbcConn.WireDriver.fetch` | fn | `pub fn OdbcConn.WireDriver.fetch(self: &mut Self): bool fails SqlError` | Fetches the next ODBC row into the cursor's reusable buffer. |
+| `OdbcConn.WireDriver.row` | fn | `pub fn OdbcConn.WireDriver.row(self: &Self): &ColReader from self` | Returns the `ColReader` for the current ODBC row. |
+| `OdbcConn.WireDriver.close_cursor` | fn | `pub fn OdbcConn.WireDriver.close_cursor(self: &mut Self)` | Closes the active ODBC cursor (`SQLFreeStmt(SQL_CLOSE)`). |
+| `OdbcConn.WireDriver.begin` | fn | `pub fn OdbcConn.WireDriver.begin(self: &mut Self, opts: &TxOptions) fails SqlError` | Begins a transaction with `opts`. |
+| `OdbcConn.WireDriver.commit` | fn | `pub fn OdbcConn.WireDriver.commit(self: &mut Self) fails SqlError` | Commits the active ODBC transaction. |
+| `OdbcConn.WireDriver.rollback` | fn | `pub fn OdbcConn.WireDriver.rollback(self: &mut Self) fails SqlError` | Rolls back the active ODBC transaction. |
+| `OdbcConn.WireDriver.in_transaction` | fn | `pub fn OdbcConn.WireDriver.in_transaction(self: &Self): bool` | True while an explicit ODBC transaction is open. |
+| `OdbcConn.WireDriver.is_broken` | fn | `pub fn OdbcConn.WireDriver.is_broken(self: &Self): bool` | True when the ODBC connection is broken. |
+| `OdbcConn.WireDriver.set_broken` | fn | `pub fn OdbcConn.WireDriver.set_broken(self: &mut Self)` | Marks this ODBC connection broken. |
+| `OdbcConn.WireDriver.set_query_timeout` | fn | `pub fn OdbcConn.WireDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets `SQL_ATTR_QUERY_TIMEOUT`. |
+| `OdbcConn.WireDriver.set_context` | fn | `pub fn OdbcConn.WireDriver.set_context(self: &mut Self, ctx: &Context)` | Binds a cancellation `Context`. |
+| `OdbcConn.WireDriver.clear_context` | fn | `pub fn OdbcConn.WireDriver.clear_context(self: &mut Self)` | Detaches any bound cancellation `Context`. |
+| `OdbcConn.WireDriver.reset_controls` | fn | `pub fn OdbcConn.WireDriver.reset_controls(self: &mut Self)` | Resets timeout and cancellation controls (pool return). |
+| `OdbcConn.ColReader.col_type` | fn | `pub fn OdbcConn.ColReader.col_type(self: &Self, idx: usize): i32` | Storage class of column `idx`. |
+| `OdbcConn.ColReader.col_int64` | fn | `pub fn OdbcConn.ColReader.col_int64(self: &Self, idx: usize): i64` | Integer value of column `idx`. |
+| `OdbcConn.ColReader.col_double` | fn | `pub fn OdbcConn.ColReader.col_double(self: &Self, idx: usize): f64` | Floating-point value of column `idx`. |
+| `OdbcConn.ColReader.col_text` | fn | `pub fn OdbcConn.ColReader.col_text(self: &Self, idx: usize): StringView fails SqlError from self` | UTF-8 text of column `idx`. |
+| `OdbcConn.ColReader.col_blob` | fn | `pub fn OdbcConn.ColReader.col_blob(self: &Self, idx: usize): Slice<u8> from self` | Binary bytes of column `idx`. |
+| `OdbcConn.ColReader.col_typed_value` | fn | `pub fn OdbcConn.ColReader.col_typed_value(self: &Self, idx: usize): SqlValue` | Typed `SqlValue` representation for boolean cells. |
+| `OdbcConn.ColReader.col_bool` | fn | `pub fn OdbcConn.ColReader.col_bool(self: &Self, idx: usize): bool` | Boolean value of column `idx`. |
+| `OdbcConnector` | struct | `pub struct OdbcConnector impl WireConnect` | Reusable `WireConnect` factory opening dynamic ODBC connections. |
+| `OdbcConnector.with_dialect` | fn | `pub fn OdbcConnector.with_dialect(conn_str: StringView, dialect: Dialect): OdbcConnector` | Builds a connector with explicit `dialect`. |
+| `OdbcConnector.auto` | fn | `pub fn OdbcConnector.auto(conn_str: StringView): OdbcConnector` | Builds a connector that auto-detects the dialect from `SQL_DBMS_NAME`. |
+| `OdbcConnector.connect` | fn | `pub fn OdbcConnector.connect(self: &Self): WireConn fails SqlError` | Opens a new `WireConn` from this ODBC connector. |
+| `connect` | fn | `pub fn connect<ref S: Text>(conn_str: S, dialect: Dialect): Connection fails SqlError` | Connects to an ODBC data source via connection string with explicit SQL `dialect`. |
+| `connect_auto` | fn | `pub fn connect_auto<ref S: Text>(conn_str: S): Connection fails SqlError` | Connects like `connect` and detects dialect from the server's `SQL_DBMS_NAME`. |
+| `open_pool` | fn | `pub fn open_pool(conn_str: StringView, dialect: Dialect, cfg: PoolConfig): Pool fails SqlError` | Opens an ODBC connection pool with explicit `dialect`. |
+| `open_pool_auto` | fn | `pub fn open_pool_auto(conn_str: StringView, cfg: PoolConfig): Pool fails SqlError` | Opens an ODBC connection pool with automatic DBMS dialect detection. |
 
 ## `std::sql::pg::auth`
 
@@ -8300,7 +8360,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SslMode:` | enum | `pub enum SslMode: u8 impl Copy` | PostgreSQL TLS verification mode (`sslmode`). |
 | `SslNegotiation:` | enum | `pub enum SslNegotiation: u8 impl Copy` | PostgreSQL TLS negotiation style (`sslnegotiation`). |
 | `PgNoticeFn` | type | `pub type PgNoticeFn = fn(&ErrorFields)` | Optional callback invoked when the server sends a `NoticeResponse`. |
-| `PgConfig` | struct | `pub struct PgConfig` | Configuration for connecting to a PostgreSQL server via `Connection.connect_pg` or URL. |
+| `PgConfig` | struct | `pub struct PgConfig impl WireConfig` | Configuration for connecting to a PostgreSQL server via `pg::connect_conn` or URL. |
 | `PgConfig.new` | fn | `pub fn PgConfig.new(host: StringView, user: StringView): PgConfig` | Creates a `PgConfig` with secure defaults for `host` and `user`. |
 | `PgConfig.clone` | fn | `pub fn PgConfig.clone(self: &Self): PgConfig` | Clones a `PgConfig`. |
 | `PgConfig.from_url` | fn | `pub fn PgConfig.from_url(raw_url: StringView): PgConfig fails SqlError` | Parses a `postgres://` or `postgresql://` URL into a `PgConfig`. |
@@ -8362,6 +8422,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PgConn.poll_notification` | fn | `pub fn PgConn.poll_notification(self: &mut Self): PgNotification? fails SqlError` | Returns the next queued notification, or polls the socket non-blockingly for one. |
 | `PgConn.wait_notification` | fn | `pub fn PgConn.wait_notification(self: &mut Self, timeout: Duration): PgNotification? fails SqlError` | Waits up to `timeout` for the next PostgreSQL `NotificationResponse`. |
 | `PgConn.dropped_notifications` | fn | `pub fn PgConn.dropped_notifications(self: &Self): u64` | Number of incoming `NotificationResponse` messages dropped because the bounded queue (`MAX_NOTIFY_COUNT = 1024` / `MAX_NOTIFY_BYTES = 1 MiB`) was full. |
+| `PgConfig.WireConfig.into_wire_connector` | fn | `pub fn PgConfig.WireConfig.into_wire_connector(self: &Self): WireConnector` | Converts `&self` into an erased `WireConnector` for `Pool.connect_with` / `Pool.from_connector`. |
+| `connect_conn` | fn | `pub fn connect_conn(cfg: &PgConfig): Connection fails SqlError` | Opens a unified `Connection` to PostgreSQL using `cfg`. |
+| `as_pg` | fn | `pub fn as_pg(conn: &mut Connection): &mut PgConn? from conn` | Downcasts `conn` to `&mut PgConn` when backed by PostgreSQL (`null` otherwise). |
+| `open_pool` | fn | `pub fn open_pool(cfg: &PgConfig, pool_cfg: PoolConfig): Pool fails SqlError` | Opens a synchronous PostgreSQL connection pool using `cfg`. |
 
 ## `std::sql::pg::proto`
 
@@ -8438,16 +8502,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PoolMetrics` | struct | `pub struct PoolMetrics impl Copy, Plain` | Point-in-time snapshot of `Pool` utilization and lifecycle counters. |
 | `Pool` | struct | `pub struct Pool` | Thread-safe, clonable handle to a bounded pool of SQL `Connection`s. |
 | `PooledConn` | struct | `pub struct PooledConn impl SqlExecutor` | Checked-out connection lease returned by `Pool.acquire()`. |
-| `Pool.sqlite` | fn | `pub fn Pool.sqlite(path: StringView, cfg: PoolConfig): Pool fails SqlError` | Opens a thread-safe SQLite connection pool backed by database file `path`. |
-| `Pool.sqlite_memory` | fn | `pub fn Pool.sqlite_memory(cfg: PoolConfig): Pool fails SqlError` | Opens an in-memory SQLite connection pool backed by a single shared `:memory:` database. |
-| `Pool.odbc` | fn | `pub fn Pool.odbc(conn_str: StringView, dialect: Dialect, cfg: PoolConfig): Pool fails SqlError` | Opens a thread-safe ODBC connection pool for `conn_str` and `dialect`. |
-| `Pool.odbc_auto` | fn | `pub fn Pool.odbc_auto(conn_str: StringView, cfg: PoolConfig): Pool fails SqlError` | Opens an ODBC connection pool for `conn_str` whose dialect is detected from the server's `SQL_DBMS_NAME` (see `Connection.connect_odbc_auto`). |
-| `Pool.connect` | fn | `pub fn Pool.connect(url: StringView, cfg: PoolConfig): Pool fails SqlError` | Opens a synchronous/wire connection pool to the server named by `url` (see `Connection.connect`). |
-| `Pool.connect_mysql` | fn | `pub fn Pool.connect_mysql(mysql_cfg: &MySqlConfig, cfg: PoolConfig): Pool fails SqlError` | Opens a synchronous connection pool to MySQL using `mysql_cfg` (supporting `compress::enable_zlib` / `compress::enable_zstd` while preserving A6 link isolation for callers that do not use compressi... |
-| `Pool.connect_pg_async` | fn | `pub fn Pool.connect_pg_async(pg_cfg: &PgConfig, cfg: PoolConfig): AsyncResultOp<Pool>` | Opens a pool of PostgreSQL connections asynchronously from typed `pg_cfg` for `acquire_async()` without blocking the executor thread or linking other SQL drivers (preserving A6). |
-| `Pool.connect_mysql_async` | fn | `pub fn Pool.connect_mysql_async(mysql_cfg: &MySqlConfig, cfg: PoolConfig): AsyncResultOp<Pool>` | Opens a pool of MySQL connections asynchronously from typed `mysql_cfg` for `acquire_async()` without blocking the executor thread or linking other SQL drivers (preserving A6). |
-| `Pool.connect_tds_async` | fn | `pub fn Pool.connect_tds_async(tds_cfg: &TdsConfig, cfg: PoolConfig): AsyncResultOp<Pool>` | Opens a pool of SQL Server connections asynchronously from typed `tds_cfg` for `acquire_async()` without blocking the executor thread or linking other SQL drivers (preserving A6). |
-| `Pool.connect_async` | fn | `pub fn Pool.connect_async(url: StringView, cfg: PoolConfig): AsyncResultOp<Pool>` | Opens a pool of native-driver connections asynchronously from `url` without blocking the executor thread, supporting both `Pool.acquire_async()` and synchronous `Pool.acquire()`. |
+| `Pool.connect_with` | fn | `pub fn Pool.connect_with<C: WireConfig>(drv_cfg: &C, cfg: PoolConfig): Pool fails SqlError` | Opens a synchronous connection pool from any driver config implementing `WireConfig` (`MySqlConfig`, `PgConfig`, etc.) while keeping `std::sql::pool` free of concrete drivers. |
+| `Pool.connect_mysql` | fn | `pub fn Pool.connect_mysql<C: WireConfig>(mysql_cfg: &C, cfg: PoolConfig): Pool fails SqlError` | Opens a synchronous connection pool to MySQL using `mysql_cfg` (or any `WireConfig`), preserving A6 link isolation for callers that do not use other drivers or compression. |
+| `Pool.from_async_connector` | fn | `pub fn Pool.from_async_connector(connector: AsyncConnector, sync_connector: WireConnector?, cfg: PoolConfig ): AsyncResultOp<Pool>` | Opens an asynchronous connection pool from a driver-agnostic `AsyncConnector` (and optional `WireConnector` for synchronous `acquire()`). |
+| `Pool.from_connector` | fn | `pub fn Pool.from_connector(connector: WireConnector, cfg: PoolConfig): Pool fails SqlError` | Opens a pool whose connections come from `connector` (synchronous `acquire()` only). |
+| `Pool.from_single_connector` | fn | `pub fn Pool.from_single_connector(connector: WireConnector, cfg: PoolConfig): Pool fails SqlError` | Opens a single-connection pool whose connections come from `connector` (`max_size` clamped to `1`, e.g. |
 | `Pool.clone` | fn | `pub fn Pool.clone(self: &Self): Pool` | Clones a handle pointing to the same underlying connection pool. |
 | `Pool.acquire` | fn | `pub fn Pool.acquire(self: &Self): PooledConn fails SqlError` | Acquires a pooled `Connection`, creating one up to `max_size` or waiting up to `acquire_timeout`. |
 | `Pool.acquire_async` | fn | `pub fn Pool.acquire_async(self: &Self): AsyncResultOp<AsyncPooledConn>` | Acquires an asynchronous pooled connection (`AsyncPooledConn`) without blocking the async executor thread (`Condvar` is never awaited). |
@@ -8473,7 +8532,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `SqliteConn` | struct | `pub struct SqliteConn impl unsafe Transfer` | Safe RAII SQLite3 database connection (single handle; closed on drop via `sqlite3_close_v2`). |
+| `SqliteConn` | struct | `pub struct SqliteConn impl WireDriver, ColReader, unsafe Transfer` | Safe RAII SQLite3 database connection (single handle; closed on drop via `sqlite3_close_v2`). |
 | `SqliteSync:` | enum | `pub enum SqliteSync: u8 impl Copy` | `PRAGMA synchronous` level (`SqliteOptions.synchronous`). |
 | `SqliteOptions` | struct | `pub struct SqliteOptions impl Copy` | Settings applied when a SQLite connection opens (`Connection.open_sqlite_with`, `Connection.open_sqlite_memory_with`). |
 | `SqliteOptions.default` | fn | `pub fn SqliteOptions.default(): SqliteOptions` | The defaults of `open_sqlite`: read/write, 5s busy timeout, foreign keys on, rollback journal, SQLite's default sync / cache / mmap, 32 cached statements. |
@@ -8534,6 +8593,44 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SqliteConn.commit_tx` | fn | `pub fn SqliteConn.commit_tx(self: &mut Self) fails SqlError` | Commits an active SQLite transaction (`COMMIT`). |
 | `SqliteConn.rollback_tx` | fn | `pub fn SqliteConn.rollback_tx(self: &mut Self) fails SqlError` | Rolls back an active SQLite transaction (`ROLLBACK`). |
 | `SqliteConn.in_transaction` | fn | `pub fn SqliteConn.in_transaction(self: &Self): bool` | Returns `true` while the connection has an open transaction (`sqlite3_get_autocommit == 0`). |
+| `SqliteConn.WireDriver.driver_tag` | fn | `pub fn SqliteConn.WireDriver.driver_tag(self: &Self): u32` | Driver identity tag (`4` = sqlite). |
+| `SqliteConn.WireDriver.dialect` | fn | `pub fn SqliteConn.WireDriver.dialect(self: &Self): Dialect` | Returns `Dialect.sqlite`. |
+| `SqliteConn.WireDriver.last_insert_rowid` | fn | `pub fn SqliteConn.WireDriver.last_insert_rowid(self: &Self): i64?` | Returns SQLite `last_insert_rowid()`. |
+| `SqliteConn.WireDriver.set_busy_timeout_ms` | fn | `pub fn SqliteConn.WireDriver.set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError` | Configures SQLite busy timeout in milliseconds. |
+| `SqliteConn.WireDriver.prepare` | fn | `pub fn SqliteConn.WireDriver.prepare(self: &mut Self, sql: StringView): u32 fails SqlError` | Prepares `sql` against this SQLite connection (`WireDriver` seam). |
+| `SqliteConn.WireDriver.close_stmt` | fn | `pub fn SqliteConn.WireDriver.close_stmt(self: &mut Self, id: u32)` | Releases prepared wire statement `id` back to the connection's statement cache. |
+| `SqliteConn.WireDriver.execute` | fn | `pub fn SqliteConn.WireDriver.execute(self: &mut Self, id: u32, args: &WireArgs): u64 fails SqlError` | Executes wire statement `id` with `args`. |
+| `SqliteConn.WireDriver.open_cursor` | fn | `pub fn SqliteConn.WireDriver.open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError` | Opens a cursor over wire statement `id` with `args`. |
+| `SqliteConn.WireDriver.header` | fn | `pub fn SqliteConn.WireDriver.header(self: &Self): &RowHeader from self` | Column names of the open SQLite cursor. |
+| `SqliteConn.WireDriver.fetch` | fn | `pub fn SqliteConn.WireDriver.fetch(self: &mut Self): bool fails SqlError` | Advances the open SQLite cursor to the next row. |
+| `SqliteConn.WireDriver.row` | fn | `pub fn SqliteConn.WireDriver.row(self: &Self): &ColReader from self` | Returns the `ColReader` for the current SQLite row. |
+| `SqliteConn.WireDriver.close_cursor` | fn | `pub fn SqliteConn.WireDriver.close_cursor(self: &mut Self)` | Resets and detaches the open SQLite cursor. |
+| `SqliteConn.WireDriver.begin` | fn | `pub fn SqliteConn.WireDriver.begin(self: &mut Self, opts: &TxOptions) fails SqlError` | Begins a transaction with `opts`. |
+| `SqliteConn.WireDriver.begin_deferred` | fn | `pub fn SqliteConn.WireDriver.begin_deferred(self: &mut Self) fails SqlError` | Begins a deferred SQLite transaction (`BEGIN DEFERRED`). |
+| `SqliteConn.WireDriver.commit` | fn | `pub fn SqliteConn.WireDriver.commit(self: &mut Self) fails SqlError` | Commits the open SQLite transaction. |
+| `SqliteConn.WireDriver.rollback` | fn | `pub fn SqliteConn.WireDriver.rollback(self: &mut Self) fails SqlError` | Rolls back the open SQLite transaction. |
+| `SqliteConn.WireDriver.in_transaction` | fn | `pub fn SqliteConn.WireDriver.in_transaction(self: &Self): bool` | True while a transaction is active on this connection. |
+| `SqliteConn.WireDriver.is_broken` | fn | `pub fn SqliteConn.WireDriver.is_broken(self: &Self): bool` | True when the SQLite handle is closed. |
+| `SqliteConn.WireDriver.set_query_timeout` | fn | `pub fn SqliteConn.WireDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Sets per-call query timeout. |
+| `SqliteConn.WireDriver.set_context` | fn | `pub fn SqliteConn.WireDriver.set_context(self: &mut Self, ctx: &Context)` | Binds a cancellation `Context`. |
+| `SqliteConn.WireDriver.clear_context` | fn | `pub fn SqliteConn.WireDriver.clear_context(self: &mut Self)` | Clears any bound cancellation `Context`. |
+| `SqliteConn.WireDriver.reset_controls` | fn | `pub fn SqliteConn.WireDriver.reset_controls(self: &mut Self)` | Clears timeout and cancellation controls (pool return). |
+| `SqliteConn.ColReader.col_type` | fn | `pub fn SqliteConn.ColReader.col_type(self: &Self, idx: usize): i32` | Storage class of column `idx`. |
+| `SqliteConn.ColReader.col_int64` | fn | `pub fn SqliteConn.ColReader.col_int64(self: &Self, idx: usize): i64` | Integer value of column `idx`. |
+| `SqliteConn.ColReader.col_double` | fn | `pub fn SqliteConn.ColReader.col_double(self: &Self, idx: usize): f64` | Floating-point value of column `idx`. |
+| `SqliteConn.ColReader.col_text` | fn | `pub fn SqliteConn.ColReader.col_text(self: &Self, idx: usize): StringView fails SqlError from self` | Validated UTF-8 text of column `idx`. |
+| `SqliteConn.ColReader.col_blob` | fn | `pub fn SqliteConn.ColReader.col_blob(self: &Self, idx: usize): Slice<u8> from self` | Blob bytes of column `idx`. |
+| `SqliteConnector` | struct | `pub struct SqliteConnector impl WireConnect` | Reusable `WireConnect` factory opening file-backed or in-memory SQLite connections. |
+| `SqliteConnector.file` | fn | `pub fn SqliteConnector.file(path: StringView, opts: SqliteOptions): SqliteConnector` | Builds a connector for a file-backed SQLite database at `path`. |
+| `SqliteConnector.memory` | fn | `pub fn SqliteConnector.memory(opts: SqliteOptions): SqliteConnector` | Builds a connector for an in-memory SQLite database. |
+| `SqliteConnector.connect` | fn | `pub fn SqliteConnector.connect(self: &Self): WireConn fails SqlError` | Opens a new `WireConn` from this connector. |
+| `open_memory` | fn | `pub fn open_memory(): Connection fails SqlError` | Opens an isolated in-memory SQLite `Connection`. |
+| `open_memory_with` | fn | `pub fn open_memory_with(opts: &SqliteOptions): Connection fails SqlError` | Opens an isolated in-memory SQLite `Connection` with `opts`. |
+| `open` | fn | `pub fn open<ref P: PathLike>(path: P): Connection fails SqlError` | Opens or creates a SQLite `Connection` at `path`. |
+| `open_with` | fn | `pub fn open_with<ref P: PathLike>(path: P, opts: &SqliteOptions): Connection fails SqlError` | Opens or creates a SQLite `Connection` at `path` with `opts`. |
+| `open_readonly` | fn | `pub fn open_readonly<ref P: PathLike>(path: P): Connection fails SqlError` | Opens an existing SQLite database at `path` read-only. |
+| `open_pool` | fn | `pub fn open_pool(path: StringView, cfg: PoolConfig): Pool fails SqlError` | Opens a thread-safe SQLite connection pool backed by database file `path`. |
+| `open_memory_pool` | fn | `pub fn open_memory_pool(cfg: PoolConfig): Pool fails SqlError` | Opens a single-connection pool backed by a shared `:memory:` SQLite database. |
 
 ## `std::sql::table`
 
@@ -8714,6 +8811,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TdsConn.ColReader.col_timestamp` | fn | `pub fn TdsConn.ColReader.col_timestamp(self: &Self, idx: usize): Timestamp` | Reads the timestamp without a time zone at `idx` after a `COL_TIMESTAMP` check. |
 | `TdsConn.ColReader.col_decimal` | fn | `pub fn TdsConn.ColReader.col_decimal(self: &Self, idx: usize): StringView from self` | Borrows the decimal text at `idx` after a `COL_DECIMAL` check. |
 | `TdsConn.ColReader.col_uuid` | fn | `pub fn TdsConn.ColReader.col_uuid(self: &Self, idx: usize): Uuid` | Reads the UUID at `idx` after a `COL_UUID` check. |
+| `connector` | fn | `pub fn connector(cfg: &TdsConfig): WireConnector` | Builds a type-erased `WireConnector` for SQL Server using `cfg`. |
+| `connect_conn` | fn | `pub fn connect_conn(cfg: &TdsConfig): Connection fails SqlError` | Connects to a SQL Server database using typed configuration `cfg`, returning a `Connection`. |
+| `as_tds` | fn | `pub fn as_tds(conn: &mut Connection): &mut TdsConn? from conn` | Downcasts `conn` to `&mut TdsConn` when backed by SQL Server (`null` otherwise). |
+| `open_pool` | fn | `pub fn open_pool(cfg: &TdsConfig, pool_cfg: PoolConfig): Pool fails SqlError` | Opens a synchronous SQL Server connection pool using `cfg`. |
 
 ## `std::sql::tds::login`
 
@@ -9315,6 +9416,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StmtCache.insert` | fn | `pub fn StmtCache.insert(self: &mut Self, sql: StringView, value: V): Evicted<V>?` | Stores `value` for `sql` as most recently used and returns the entry this displaced, if any: the previous value of the same key, or the least recently used entry when the cache was full, or `value`... |
 | `StmtCache.remove` | fn | `pub fn StmtCache.remove(self: &mut Self, sql: StringView): V?` | Removes `sql` (the server invalidated the statement, or the driver is closing it) and returns its value for the driver to close. |
 | `StmtCache.drain` | fn | `pub fn StmtCache.drain(self: &mut Self): ArrayList<Evicted<V>>` | Removes every entry, least recently used first, for the driver to close (connection close, DDL invalidation, reconnect). |
+
+## `std::sql::wire::conn`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `connect` | fn | `pub fn connect(url: StringView): Connection fails SqlError` | Connects to the server named by `url` (`postgres://`, `postgresql://`, `mysql://`, `sqlserver://`). |
+| `open_pool` | fn | `pub fn open_pool(url: StringView, cfg: PoolConfig): Pool fails SqlError` | Opens a synchronous native wire connection pool for `url`. |
+
+## `std::sql::wire::driver`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `WireConn` | struct | `pub struct WireConn` | An owned database driver behind `WireDriver`. |
+| `WireConnect` | interface | `pub interface WireConnect` | Opens new connections to one server or embedded engine (`Pool`'s sync driver seam). |
+| `WireConfig` | interface | `pub interface WireConfig` | Trait implemented by driver config types (`MySqlConfig`, `PgConfig`) to construct a `WireConnector`. |
+| `WireConnector` | struct | `pub struct WireConnector` | An owned `WireConnect`, erased like `WireConn` (same invariant, over `WireConnect`). |
+| `WireConnector.new` | fn | `pub fn WireConnector.new<C: WireConnect + Share + Transfer>(connector: C): WireConnector` | Takes ownership of `connector`. |
+| `WireConnector.connect` | fn | `pub fn WireConnector.connect(self: &Self): WireConn fails SqlError` | A new connection from the held connector. |
 
 ## `std::sql::wire::secret`
 

@@ -9,19 +9,36 @@ import std::context::Context;
 import std::dylib::Library;
 import std::memory::core as memory;
 import std::meta;
+import std::sql::conn::Connection;
 import std::sql::control;
 import std::sql::control::QueryControl;
 import std::sql::error;
 import std::sql::error::SqlError;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
 
+import std::sql::value;
+import std::sql::value::COL_BLOB;
+import std::sql::value::COL_BOOL;
+import std::sql::value::COL_FLOAT;
+import std::sql::value::COL_INTEGER;
+import std::sql::value::COL_NULL;
+import std::sql::value::COL_TEXT;
+import std::sql::value::ColReader;
 import std::sql::value::decode_row_take;
 import std::sql::value::Dialect;
 import std::sql::value::IsolationLevel;
 import std::sql::value::TxOptions;
 import std::sql::value::Row;
 import std::sql::value::RowHeader;
+import std::sql::value::SqlEncode;
 import std::sql::value::SqlParam;
 import std::sql::value::SqlValue;
+import std::sql::wire::driver::WireArgs;
+import std::sql::wire::driver::WireConn;
+import std::sql::wire::driver::WireConnect;
+import std::sql::wire::driver::WireConnector;
+import std::sql::wire::driver::WireDriver;
 import std::string;
 import std::string::ascii;
 import std::string::String;
@@ -525,10 +542,17 @@ drop fn OdbcStmtGuard(self: &mut OdbcStmtGuard) {
     }
 }
 
+struct ActiveOdbcWireStmt {
+    id: u32;
+    handle: void*?;
+    cache_sql: String;
+    failed: bool;
+}
+
 /// Dynamic ODBC 3.8 connection for SQL Server, PostgreSQL, MySQL, and compatible drivers.
 ///
 /// SAFETY(handle): `OdbcConn` holds exclusive ownership of its `SQLHENV`/`SQLHDBC` and cached `SQLHSTMT` handles (`&mut self` on queries/tx).
-pub struct OdbcConn impl unsafe Transfer {
+pub struct OdbcConn impl WireDriver, ColReader, unsafe Transfer {
     api: OdbcApi;
     env: void*?;
     dbc: void*?;
@@ -552,6 +576,15 @@ pub struct OdbcConn impl unsafe Transfer {
     restore_access: bool;
     /// Timeout / cancel state, created on first `set_context` (`api.ctl` points at it).
     ctl: AtomicShared<QueryControl>?;
+    /// Active `WireDriver` prepared statements & cursor state.
+    wire_stmts: ArrayList<ActiveOdbcWireStmt>;
+    next_wire_id: u32;
+    cur_stmt_id: u32;
+    cur_handle: void*?;
+    cur_header: RowHeader;
+    cur_col_types: ArrayList<c_short>;
+    cur_row: Row;
+    cur_open: bool;
 }
 
 struct CachedOdbcStmt {
@@ -572,6 +605,34 @@ fn OdbcConn.clear_stmt_cache(self: &mut Self) {
     self.stmt_cache.clear();
 }
 
+fn OdbcConn.close_wire_cursor(self: &mut Self) {
+    if (self.cur_open && self.cur_handle != null) {
+        /// SAFETY(ffi): `&mut self` owns `self.cur_handle` exclusively and closes its active cursor via `SQLFreeStmt(SQL_CLOSE)`.
+        unsafe {
+            discard (self.api.free_stmt)(self.cur_handle, SQL_CLOSE);
+        }
+    }
+    self.cur_open = false;
+    self.cur_handle = null;
+    self.cur_stmt_id = 0;
+}
+
+fn OdbcConn.clear_wire_stmts(self: &mut Self) {
+    self.close_wire_cursor();
+    var i: usize = 0;
+    while (i < self.wire_stmts.len()) {
+        if (self.wire_stmts[i].handle != null) {
+            /// SAFETY(ffi): `&mut self` owns each wire `SQLHSTMT` handle exclusively and frees it once via `SQLFreeHandle`.
+            unsafe {
+                discard (self.api.free_handle)(SQL_HANDLE_STMT, self.wire_stmts[i].handle);
+            }
+            self.wire_stmts[i].handle = null;
+        }
+        i += 1;
+    }
+    self.wire_stmts.clear();
+}
+
 drop fn OdbcConn(self: &mut OdbcConn) {
     // A statement is registered only inside a driver call; clear anyway so an outstanding
     // context cancel can never reach a handle freed below.
@@ -579,6 +640,7 @@ drop fn OdbcConn(self: &mut OdbcConn) {
         c.get().end_odbc_call();
         QueryControl.clear_context(c);
     }
+    self.clear_wire_stmts();
     self.clear_stmt_cache();
     /// SAFETY(ffi): on drop, `&mut self` rolls back open tx via `SQLEndTran`, disconnects `SQLDisconnect`, and frees `dbc`/`env` handles once.
     unsafe {
@@ -673,6 +735,8 @@ pub fn OdbcConn.connect<ref S: Text>(conn_str: S, dialect: Dialect): OdbcConn fa
             return err(move e);
         }
     }
+    let empty_hdr = RowHeader.new(ArrayList<String>.new());
+    let empty_row = Row.with_header(&empty_hdr);
     var conn = OdbcConn {
         api: api,
         env: env,
@@ -687,6 +751,14 @@ pub fn OdbcConn.connect<ref S: Text>(conn_str: S, dialect: Dialect): OdbcConn fa
         ctl: null,
         restore_isolation: 0,
         restore_access: false,
+        wire_stmts: ArrayList<ActiveOdbcWireStmt>.new(),
+        next_wire_id: 1,
+        cur_stmt_id: 0,
+        cur_handle: null,
+        cur_header: move empty_hdr,
+        cur_col_types: ArrayList<c_short>.new(),
+        cur_row: move empty_row,
+        cur_open: false,
     };
     // Keep the statement cache across transactions only when the driver promises to.
     conn.cache_dies_at_tx_end = conn.info_u16(SQL_CURSOR_COMMIT_BEHAVIOR) == SQL_CB_DELETE || conn.info_u16(
@@ -2435,4 +2507,409 @@ pub fn OdbcConn.rollback_tx(self: &mut Self) fails SqlError {
     self.in_tx = false;
     self.restore_tx_attrs();
     return ok();
+}
+
+// ---------------------------------------------------------------------------------------------
+// WireDriver + ColReader implementation & driver-owned Connection/Pool constructors
+// ---------------------------------------------------------------------------------------------
+
+fn OdbcConn.find_wire_stmt_idx(self: &Self, id: u32): usize? {
+    var i: usize = 0;
+    while (i < self.wire_stmts.len()) {
+        if (self.wire_stmts[i].id == id) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn odbc_args_to_params(a: Slice<&SqlEncode>): ArrayList<SqlParam> fails SqlError {
+    var out = ArrayList<SqlParam>.with_capacity(a.len());
+    var i: usize = 0;
+    while (i < a.len()) {
+        out.push(try a[i].to_sql_param());
+        i += 1;
+    }
+    return ok(move out);
+}
+
+/// Driver identity tag (`5` = odbc).
+pub fn OdbcConn.WireDriver.driver_tag(self: &Self): u32 {
+    discard self;
+    return 5;
+}
+
+/// Returns this connection's SQL dialect.
+pub fn OdbcConn.WireDriver.dialect(self: &Self): Dialect {
+    return self.dialect_val;
+}
+
+/// Prepares `sql` via ODBC (`WireDriver` seam).
+/// @fails SqlError if statement allocation or `SQLPrepare` fails.
+pub fn OdbcConn.WireDriver.prepare(self: &mut Self, sql: StringView): u32 fails SqlError {
+    if (self.broken) {
+        return err(broken_error());
+    }
+    var raw: void*? = null;
+    var cache_sql = String.new();
+    if (is_cacheable_sql(sql)) {
+        match self.take_stmt_for(sql) {
+            ok(guard_val) => {
+                var guard = move guard_val;
+                raw = guard.handle;
+                guard.handle = null;
+                cache_sql = String.from(sql);
+            },
+            err(e) => {
+                return err(self.note_error(move e));
+            },
+        }
+    } else {
+        match prepare_stmt_handle(&*self, sql) {
+            ok(h) => {
+                raw = h;
+            },
+            err(e) => {
+                return err(self.note_error(move e));
+            },
+        }
+    }
+    let id = self.next_wire_id;
+    self.next_wire_id += 1;
+    self.wire_stmts.push(
+        ActiveOdbcWireStmt { id: id, handle: raw, cache_sql: move cache_sql, failed: false }
+    );
+    return ok(id);
+}
+
+/// Releases wire statement `id` back to the cache or frees it.
+pub fn OdbcConn.WireDriver.close_stmt(self: &mut Self, id: u32) {
+    if let idx = self.find_wire_stmt_idx(id) {
+        var entry = self.wire_stmts.remove(idx);
+        if (self.cur_stmt_id == id) {
+            self.close_wire_cursor();
+        }
+        if (entry.handle != null) {
+            var guard = OdbcStmtGuard {
+                free_handle: self.api.free_handle,
+                handle: entry.handle,
+            };
+            entry.handle = null;
+            if (!entry.failed && !self.broken && entry.cache_sql.len() > 0) {
+                self.store_stmt_for(entry.cache_sql.view(), &mut guard);
+            }
+        }
+    }
+}
+
+/// Executes wire statement `id` with `args`.
+/// @fails SqlError on binding, execution, or `SQLRowCount` failure.
+pub fn OdbcConn.WireDriver.execute(self: &mut Self, id: u32, args: &WireArgs): u64 fails SqlError {
+    if (self.broken) {
+        return err(broken_error());
+    }
+    let idx = if let found = self.find_wire_stmt_idx(id) {
+        found
+    } else {
+        return err(SqlError.with_detail(.invalid_argument, 0, "invalid statement handle"));
+    };
+    let h = self.wire_stmts[idx].handle;
+    match args {
+        .params { p } => {
+            match exec_prepared_odbc_raw(&self.api, h, *p) {
+                ok(n) => {
+                    return ok(n);
+                },
+                err(e) => {
+                    self.wire_stmts[idx].failed = true;
+                    return err(self.note_error(move e));
+                },
+            }
+        },
+        .args { a } => {
+            let owned = try odbc_args_to_params(*a);
+            match exec_prepared_odbc_raw(&self.api, h, owned.as_slice()) {
+                ok(n) => {
+                    return ok(n);
+                },
+                err(e) => {
+                    self.wire_stmts[idx].failed = true;
+                    return err(self.note_error(move e));
+                },
+            }
+        },
+    }
+}
+
+/// Executes wire statement `id` and opens its ODBC result cursor.
+/// @fails SqlError on binding, execution, or column description failure.
+pub fn OdbcConn.WireDriver.open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError {
+    self.close_wire_cursor();
+    if (self.broken) {
+        return err(broken_error());
+    }
+    let idx = if let found = self.find_wire_stmt_idx(id) {
+        found
+    } else {
+        return err(SqlError.with_detail(.invalid_argument, 0, "invalid statement handle"));
+    };
+    let h = self.wire_stmts[idx].handle;
+    var r: SqlError? = null;
+    match args {
+        .params { p } => {
+            match execute_prepared_handle(&self.api, h, *p) {
+                ok() => {},
+                err(e) => {
+                    r = move e;
+                },
+            }
+        },
+        .args { a } => {
+            let owned = try odbc_args_to_params(*a);
+            match execute_prepared_handle(&self.api, h, owned.as_slice()) {
+                ok() => {},
+                err(e) => {
+                    r = move e;
+                },
+            }
+        },
+    }
+    if let e = move r {
+        self.wire_stmts[idx].failed = true;
+        return err(self.note_error(move e));
+    }
+    var col_names = ArrayList<String>.new();
+    var col_types = ArrayList<c_short>.new();
+    match describe_result_cols(&self.api, h, &mut col_names, &mut col_types) {
+        ok() => {},
+        err(e) => {
+            self.wire_stmts[idx].failed = true;
+            return err(self.note_error(move e));
+        },
+    }
+    self.cur_header = RowHeader.new(move col_names);
+    self.cur_col_types = move col_types;
+    self.cur_row = Row.with_header(&self.cur_header);
+    self.cur_stmt_id = id;
+    self.cur_handle = h;
+    self.cur_open = true;
+    return ok();
+}
+
+/// Column names of the open ODBC cursor.
+pub fn OdbcConn.WireDriver.header(self: &Self): &RowHeader from self {
+    return &self.cur_header;
+}
+
+/// Fetches the next ODBC row into the cursor's reusable buffer.
+/// @fails SqlError on `SQLFetch` or `SQLGetData` failure.
+pub fn OdbcConn.WireDriver.fetch(self: &mut Self): bool fails SqlError {
+    if (!self.cur_open || self.cur_handle == null) {
+        return ok(false);
+    }
+    match fetch_row_into(&self.api, self.cur_handle, &self.cur_col_types, &mut self.cur_row) {
+        ok(got) => {
+            if (!got) {
+                self.close_wire_cursor();
+            }
+            return ok(got);
+        },
+        err(e) => {
+            self.close_wire_cursor();
+            return err(self.note_error(move e));
+        },
+    }
+}
+
+/// Returns the `ColReader` for the current ODBC row.
+pub fn OdbcConn.WireDriver.row(self: &Self): &ColReader from self {
+    return self;
+}
+
+/// Closes the active ODBC cursor (`SQLFreeStmt(SQL_CLOSE)`).
+pub fn OdbcConn.WireDriver.close_cursor(self: &mut Self) {
+    self.close_wire_cursor();
+}
+
+/// Begins a transaction with `opts`.
+/// @fails SqlError on transaction error.
+pub fn OdbcConn.WireDriver.begin(self: &mut Self, opts: &TxOptions) fails SqlError {
+    return self.begin_tx_with(opts);
+}
+
+/// Commits the active ODBC transaction.
+/// @fails SqlError on commit failure.
+pub fn OdbcConn.WireDriver.commit(self: &mut Self) fails SqlError {
+    return self.commit_tx();
+}
+
+/// Rolls back the active ODBC transaction.
+/// @fails SqlError on rollback failure.
+pub fn OdbcConn.WireDriver.rollback(self: &mut Self) fails SqlError {
+    return self.rollback_tx();
+}
+
+/// True while an explicit ODBC transaction is open.
+pub fn OdbcConn.WireDriver.in_transaction(self: &Self): bool {
+    return self.in_transaction();
+}
+
+/// True when the ODBC connection is broken.
+pub fn OdbcConn.WireDriver.is_broken(self: &Self): bool {
+    return self.is_broken();
+}
+
+/// Marks this ODBC connection broken.
+pub fn OdbcConn.WireDriver.set_broken(self: &mut Self) {
+    self.mark_broken();
+}
+
+/// Sets `SQL_ATTR_QUERY_TIMEOUT`.
+/// @fails SqlError on invalid timeout.
+pub fn OdbcConn.WireDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError {
+    return self.set_query_timeout(timeout);
+}
+
+/// Binds a cancellation `Context`.
+pub fn OdbcConn.WireDriver.set_context(self: &mut Self, ctx: &Context) {
+    self.set_context(ctx);
+}
+
+/// Detaches any bound cancellation `Context`.
+pub fn OdbcConn.WireDriver.clear_context(self: &mut Self) {
+    self.clear_context();
+}
+
+/// Resets timeout and cancellation controls (pool return).
+pub fn OdbcConn.WireDriver.reset_controls(self: &mut Self) {
+    self.reset_controls();
+}
+
+/// Storage class of column `idx`.
+pub fn OdbcConn.ColReader.col_type(self: &Self, idx: usize): i32 {
+    if (idx >= self.cur_row.len()) {
+        return COL_NULL;
+    }
+    return match self.cur_row.get_at(idx) {
+        .null_val => COL_NULL,
+        .bool_val { v: _ } => COL_BOOL,
+        .i64_val { v: _ } => COL_INTEGER,
+        .f64_val { v: _ } => COL_FLOAT,
+        .text_val { v: _ } => COL_TEXT,
+        .bytes_val { v: _ } => COL_BLOB,
+    };
+}
+
+/// Integer value of column `idx`.
+pub fn OdbcConn.ColReader.col_int64(self: &Self, idx: usize): i64 {
+    return match self.cur_row.get_at(idx) {
+        .i64_val { v } => *v,
+        _ => 0,
+    };
+}
+
+/// Floating-point value of column `idx`.
+pub fn OdbcConn.ColReader.col_double(self: &Self, idx: usize): f64 {
+    return match self.cur_row.get_at(idx) {
+        .f64_val { v } => *v,
+        _ => 0.0,
+    };
+}
+
+/// UTF-8 text of column `idx`.
+pub fn OdbcConn.ColReader.col_text(self: &Self, idx: usize): StringView fails SqlError from self {
+    match self.cur_row.get_at(idx) {
+        .text_val { v } => {
+            return ok(v.view());
+        },
+        _ => {
+            return ok("");
+        },
+    }
+}
+
+/// Binary bytes of column `idx`.
+pub fn OdbcConn.ColReader.col_blob(self: &Self, idx: usize): Slice<u8> from self {
+    match self.cur_row.get_at(idx) {
+        .bytes_val { v } => {
+            return v.as_slice();
+        },
+        _ => {
+            /// SAFETY(raw-rw): 0-length slice bound to `self`'s borrow; pointer is valid for 0 bytes and never read.
+            unsafe {
+                return Slice.from_raw_parts(self, &raw EMPTY_BLOB_BYTE, 0);
+            }
+        },
+    }
+}
+
+const EMPTY_BLOB_BYTE: u8 = 0;
+
+/// Typed `SqlValue` representation for boolean cells.
+pub fn OdbcConn.ColReader.col_typed_value(self: &Self, idx: usize): SqlValue {
+    return value::typed_cell_value(self, idx);
+}
+
+/// Boolean value of column `idx`.
+pub fn OdbcConn.ColReader.col_bool(self: &Self, idx: usize): bool {
+    return match self.cur_row.get_at(idx) {
+        .bool_val { v } => *v,
+        _ => false,
+    };
+}
+
+/// Reusable `WireConnect` factory opening dynamic ODBC connections.
+pub struct OdbcConnector impl WireConnect {
+    conn_str: String;
+    dialect: Dialect?;
+}
+
+/// Builds a connector with explicit `dialect`.
+pub fn OdbcConnector.with_dialect(conn_str: StringView, dialect: Dialect): OdbcConnector {
+    return OdbcConnector { conn_str: String.from(conn_str), dialect: dialect };
+}
+
+/// Builds a connector that auto-detects the dialect from `SQL_DBMS_NAME`.
+pub fn OdbcConnector.auto(conn_str: StringView): OdbcConnector {
+    return OdbcConnector { conn_str: String.from(conn_str), dialect: null };
+}
+
+/// Opens a new `WireConn` from this ODBC connector.
+/// @fails SqlError if connecting or DBMS detection fails.
+pub fn OdbcConnector.connect(self: &Self): WireConn fails SqlError {
+    if let d = self.dialect {
+        let c = try OdbcConn.connect(self.conn_str.view(), d);
+        return ok(WireConn.new(move c));
+    }
+    let c = try OdbcConn.connect_auto(self.conn_str.view());
+    return ok(WireConn.new(move c));
+}
+
+/// Connects to an ODBC data source via connection string with explicit SQL `dialect`.
+/// @fails SqlError on connection failure or missing ODBC driver manager.
+pub fn connect<ref S: Text>(conn_str: S, dialect: Dialect): Connection fails SqlError {
+    let c = try OdbcConn.connect(move conn_str, dialect);
+    return ok(Connection.from_wire(WireConn.new(move c)));
+}
+
+/// Connects like `connect` and detects dialect from the server's `SQL_DBMS_NAME`.
+/// @fails SqlError on connection failure or unrecognized DBMS name.
+pub fn connect_auto<ref S: Text>(conn_str: S): Connection fails SqlError {
+    let c = try OdbcConn.connect_auto(move conn_str);
+    return ok(Connection.from_wire(WireConn.new(move c)));
+}
+
+/// Opens an ODBC connection pool with explicit `dialect`.
+/// @fails SqlError if initial connection fails.
+pub fn open_pool(conn_str: StringView, dialect: Dialect, cfg: PoolConfig): Pool fails SqlError {
+    let connector = WireConnector.new(OdbcConnector.with_dialect(conn_str, dialect));
+    return Pool.from_connector(move connector, cfg);
+}
+
+/// Opens an ODBC connection pool with automatic DBMS dialect detection.
+/// @fails SqlError if initial connection or DBMS detection fails.
+pub fn open_pool_auto(conn_str: StringView, cfg: PoolConfig): Pool fails SqlError {
+    let connector = WireConnector.new(OdbcConnector.auto(conn_str));
+    return Pool.from_connector(move connector, cfg);
 }

@@ -25,19 +25,27 @@ import std::net::tls::ClientContext;
 import std::net::tls::Identity;
 import std::net::tls::TlsError;
 import std::net::tls::Trust;
+import std::sql::async_sql::AsyncConnection;
 import std::sql::async_sql::driver::async_io_recv_into_io;
 import std::sql::async_sql::driver::async_io_send_into_io;
 import std::sql::async_sql::driver::async_transport_into_tcp;
 import std::sql::async_sql::driver::async_wire_wake;
+import std::sql::async_sql::driver::AsyncConnector;
 import std::sql::async_sql::driver::AsyncDriver;
 import std::sql::async_sql::driver::AsyncIoPair;
 import std::sql::async_sql::driver::AsyncIoRecvOp;
 import std::sql::async_sql::driver::AsyncIoSendOp;
+import std::sql::async_sql::driver::AsyncResultOp;
 import std::sql::async_sql::driver::AsyncStream;
 import std::sql::async_sql::driver::AsyncTransport;
 import std::sql::async_sql::driver::AsyncUnitBox;
 import std::sql::async_sql::driver::AsyncWakeSlot;
 import std::sql::async_sql::driver::AsyncWireConn;
+import std::sql::async_sql::driver::AsyncWireConnect;
+import std::sql::async_sql::driver::erase_op;
+import std::sql::async_sql::driver::into_result_op;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
 import std::sql::control;
 import std::sql::control::QueryControl;
 import std::sql::dialect::Dialect;
@@ -53,6 +61,7 @@ import std::sql::mysql::codec;
 import std::sql::mysql::codec::DecodedCell;
 import std::sql::mysql::codec::MySqlParamSink;
 import std::sql::mysql::conn::MySqlConfig;
+import std::sql::mysql::conn::MySqlConnector;
 import std::sql::mysql::conn::MySqlSslMode;
 import std::sql::mysql::packet;
 import std::sql::mysql::packet::MySqlPacketError;
@@ -3144,4 +3153,35 @@ pub fn AsyncMySqlConn.AsyncDriver.abort_inflight(self: &mut Self) {
         self.mark_broken();
     }
     self.end_call_controls();
+}
+
+/// Asynchronous MySQL connector (`AsyncWireConnect` impl).
+pub struct AsyncMySqlConnector impl AsyncWireConnect {
+    inner: MySqlConnector;
+}
+
+/// Captures `cfg` (including any optional compression codec) for repeated async connects.
+pub fn AsyncMySqlConnector.of(cfg: MySqlConfig): AsyncMySqlConnector {
+    return AsyncMySqlConnector { inner: MySqlConnector.of(move cfg) };
+}
+
+/// Starts an asynchronous wire connection using this MySQL configuration.
+pub fn AsyncMySqlConnector.connect_wire(self: &Self): AsyncResultOp<AsyncWireConn> {
+    let cfg_copy = self.inner.clone_config();
+    return into_result_op(erase_op(connect_wire_cfg_owned_async(move cfg_copy)));
+}
+
+/// Builds a type-erased `AsyncConnector` for MySQL `cfg`.
+pub fn connector(cfg: &MySqlConfig): AsyncConnector {
+    return AsyncConnector.new(AsyncMySqlConnector.of(cfg.clone()));
+}
+
+/// Connects asynchronously to MySQL using `cfg`, yielding an `AsyncConnection`.
+pub fn connect(cfg: &MySqlConfig): AsyncResultOp<AsyncConnection> {
+    return AsyncConnection.connect_with(connector(cfg));
+}
+
+/// Opens an asynchronous MySQL connection pool using `cfg`.
+pub fn open_pool(cfg: &MySqlConfig, pool_cfg: PoolConfig): AsyncResultOp<Pool> {
+    return Pool.from_async_connector(connector(cfg), null, pool_cfg);
 }

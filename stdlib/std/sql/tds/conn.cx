@@ -38,11 +38,14 @@ import std::net::tls::Trust;
 import std::net::wait::Interest;
 import std::net::wait::Interrupter;
 import std::net::wait::Waiter;
+import std::sql::conn::Connection;
 import std::sql::control;
 import std::sql::control::QueryControl;
 import std::sql::dialect::Dialect;
 import std::sql::error::native_cause;
 import std::sql::error::SqlCause;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
 import std::sql::tds::browser;
@@ -3696,4 +3699,35 @@ pub fn TdsConn.ColReader.col_decimal(self: &Self, idx: usize): StringView from s
 /// Reads the UUID at `idx` after a `COL_UUID` check.
 pub fn TdsConn.ColReader.col_uuid(self: &Self, idx: usize): Uuid {
     return self.cursor_cells[idx].uuid_val;
+}
+
+/// Builds a type-erased `WireConnector` for SQL Server using `cfg`.
+pub fn connector(cfg: &TdsConfig): WireConnector {
+    return WireConnector.new(TdsConnector { cfg: cfg.clone() });
+}
+
+type TdsConnPtr = TdsConn*;
+
+/// Connects to a SQL Server database using typed configuration `cfg`, returning a `Connection`.
+/// @fails SqlError on TCP, TLS, authentication, or session setup failure.
+pub fn connect_conn(cfg: &TdsConfig): Connection fails SqlError {
+    let tc = try TdsConn.connect(cfg);
+    return ok(Connection.from_wire(WireConn.new(move tc)));
+}
+
+/// Downcasts `conn` to `&mut TdsConn` when backed by SQL Server (`null` otherwise).
+pub fn as_tds(conn: &mut Connection): &mut TdsConn? from conn {
+    if let raw = conn.wire_mut().as_driver_ptr(TDS_DRIVER_TAG) {
+        /// SAFETY(pun): `as_driver_ptr(TDS_DRIVER_TAG)` matched the TDS type tag, so `raw` points to a live `TdsConn` owned by `conn`.
+        unsafe {
+            return &mut *memory::transmute<TdsConnPtr>(raw);
+        }
+    }
+    return null;
+}
+
+/// Opens a synchronous SQL Server connection pool using `cfg`.
+/// @fails SqlError on initial connection failure.
+pub fn open_pool(cfg: &TdsConfig, pool_cfg: PoolConfig): Pool fails SqlError {
+    return Pool.from_connector(connector(cfg), pool_cfg);
 }

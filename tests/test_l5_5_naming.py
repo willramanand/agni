@@ -137,15 +137,15 @@ class SourceConventionTests(unittest.TestCase):
 
     def test_duration_time_fields_and_params(self):
         cookie_src = (STD_DIR / "http" / "cookie.cx").read_text(encoding="utf-8")
-        h3_src = (STD_DIR / "http" / "h3.cx").read_text(encoding="utf-8")
+        message_src = (STD_DIR / "http" / "message.cx").read_text(encoding="utf-8")
         sqlite_src = (STD_DIR / "sql" / "sqlite.cx").read_text(encoding="utf-8")
         pool_src = (STD_DIR / "sql" / "pool.cx").read_text(encoding="utf-8")
 
         self.assertRegex(cookie_src, r"pub fn SetCookie\.max_age\([^)]*:\s*Duration\)")
-        self.assertRegex(h3_src, r"pub fn alt_svc_value\([^)]*:\s*Duration\)")
+        self.assertRegex(message_src, r"pub fn alt_svc_value\([^)]*:\s*Duration\)")
         self.assertRegex(sqlite_src, r"pub busy_timeout:\s*Duration;")
         self.assertRegex(pool_src, r"pub sqlite_busy_timeout:\s*Duration;")
-        self.assertNotIn("max_age_secs", h3_src)
+        self.assertNotIn("max_age_secs", message_src)
         self.assertNotIn("busy_timeout_ms:", sqlite_src)
         self.assertNotIn("sqlite_busy_timeout_ms:", pool_src)
 
