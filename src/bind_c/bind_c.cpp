@@ -1,5 +1,8 @@
 #include "bind_c/bind_c.hpp"
 
+#include "bind_c/c_import_cache.hpp"
+#include "bind_c/c_interop_config.hpp"
+#include "bind_c/clang_fallback.hpp"
 #include "bind_c/libclang.hpp"
 #include "bind_c/manifest.hpp"
 #include "bind_c/overlay.hpp"
@@ -72,6 +75,20 @@ struct Options {
     // CI.3 (D-CI3-1): also emit `pub reflect c struct <name>`, one extern fn-pointer field per
     // bound function, for std::dylib `load_table` / `resolve_table` (empty = off).
     std::string dylib_table;
+    // G0.3 Phase 1 options: `--cimport`, request-keyed `--cache-dir`, `--pkg-config`, `${ENV}`,
+    // string `#define` -> `CStr`, and clang AST + `-E -dM` fallback.
+    bool cimport_mode = false;
+    bool string_macros = false;
+    bool dependency_mode = false;
+    bool clang_fallback = false;
+    bool force_clang_fallback = false;
+    fs::path caller_dir;
+    fs::path cache_dir;
+    std::string clang_bin;
+    std::string pkg_config_bin;
+    std::vector<std::string> pkg_configs;
+    std::vector<std::string> env_includes;
+    std::vector<std::string> env_system_includes;
 };
 
 // CI.3 (D-CI3-1): bounds on the dylib table built from an (untrusted-ish) header.
@@ -258,14 +275,41 @@ Options parse_options(int argc, char** argv) {
                 throw Failure("--timeout takes whole seconds from 1 to 86400");
             }
             options.timeout_seconds = parsed;
+        } else if (arg == "--cimport" && !has_value) {
+            options.cimport_mode = true;
+            options.string_macros = true;
+            options.clang_fallback = true;
+        } else if (arg == "--string-macros" && !has_value) {
+            options.string_macros = true;
+        } else if (arg == "--dependency" && !has_value) {
+            options.dependency_mode = true;
+        } else if (arg == "--clang-fallback" && !has_value) {
+            options.clang_fallback = true;
+        } else if (arg == "--force-clang-fallback" && !has_value) {
+            options.clang_fallback = true;
+            options.force_clang_fallback = true;
+        } else if (arg == "--caller-dir") {
+            options.caller_dir = fs::path(take());
+        } else if (arg == "--cache-dir") {
+            options.cache_dir = fs::path(take());
+        } else if (arg == "--clang-bin") {
+            options.clang_bin = take();
+        } else if (arg == "--pkg-config") {
+            options.pkg_configs.push_back(take());
+        } else if (arg == "--pkg-config-bin") {
+            options.pkg_config_bin = take();
+        } else if (arg == "--env-include") {
+            options.env_includes.push_back(take());
+        } else if (arg == "--env-system-include") {
+            options.env_system_includes.push_back(take());
         } else {
             throw Failure("unknown bind-c option (see " + std::string(invoked_brand_cli()) +
                           " bind-c --help)");
         }
     }
     if (options.header.empty() || options.module.empty() || options.target.empty() ||
-        options.out.empty()) {
-        throw Failure("--header, --module, --target and --out are required");
+        (options.out.empty() && options.cache_dir.empty())) {
+        throw Failure("--header, --module, --target and --out (or --cache-dir) are required");
     }
     if (!module_path_ok(options.module)) {
         throw Failure("--module must be a Clynx module path (identifiers joined by ::)");
@@ -497,6 +541,21 @@ class Generator {
         }
     }
 
+    bool try_string_macro(const std::string& name) {
+        const auto it = string_macro_values_.find(name);
+        if (it == string_macro_values_.end()) {
+            return false;
+        }
+        const std::string crux = crux_name(name);
+        if (claim(crux, "macro", name)) {
+            uses_cstr_ = true;
+            constants_.push_back("pub const " + crux + ": CStr = c\"" +
+                                 fallback_detail::encode_c_literal_body(it->second) + "\";\n");
+            constant_notes_.push_back({crux, name, "CStr"});
+        }
+        return true;
+    }
+
     void macro_skipped(const std::string& name) {
         skip("macro", name, "E0606 not an integer or floating constant");
     }
@@ -510,6 +569,9 @@ class Generator {
             out << banner_from << header_name;
         }
         out << banner_end << "\nmodule " << module << ";\n";
+        if (uses_cstr_) {
+            out << "\nimport std::ffi::CStr;\n";
+        }
         if (!com_interfaces_.empty() || com_guid_) {
             out << (com_memory_ ? "\nimport std::memory;\n" : "\n")
                 << (com_bstr_ ? "import std::os::windows::bstr;\n" : "")
@@ -863,6 +925,24 @@ class Generator {
         CXToken* tokens = nullptr;
         unsigned count = 0;
         clang_.clang_tokenize(unit_, clang_.clang_getCursorExtent(cursor), &tokens, &count);
+        if (count > 1) {
+            std::string joined;
+            for (unsigned ti = 1; ti < count; ++ti) {
+                const std::string piece = text(clang_, clang_.clang_getTokenSpelling(unit_, tokens[ti]));
+                if (!joined.empty()) {
+                    joined.push_back(' ');
+                }
+                joined += piece;
+            }
+            std::string_view body_view = fallback_detail::trim_view(joined);
+            // Strip matching outer parens once if macro defines `("1.3.1")`.
+            if (body_view.size() >= 2 && body_view.front() == '(' && body_view.back() == ')') {
+                body_view = fallback_detail::trim_view(body_view.substr(1, body_view.size() - 2));
+            }
+            if (auto decoded = fallback_detail::decode_c_string_token_sequence(body_view)) {
+                string_macro_values_.try_emplace(name, std::move(*decoded));
+            }
+        }
         clang_.clang_disposeTokens(unit_, tokens, count);
         if (count > 1 && seen_macros_.insert(name).second) {
             macros_.push_back(name);
@@ -3397,6 +3477,8 @@ class Generator {
     bool com_guid_ = false;   // the output names com::Guid (needs `import std::os::windows::com`)
     bool com_bstr_ = false;   // a wrapper uses bstr::Bstr (needs `import std::os::windows::bstr`)
     bool com_slot_ = false;   // mapping a COM slot / wrapper: unbound record pointee -> void
+    bool uses_cstr_ = false;  // `#define` C string literals need `import std::ffi::CStr`
+    std::map<std::string, std::string> string_macro_values_;
     std::string com_this_;    // while mapping a vtable: its interface's Crux name
     std::map<std::string, std::vector<ComSlot>> com_vtbls_; // vtable Crux name -> slots
     std::set<std::string> com_partial_;       // vtables with an untyped (unbound) slot
@@ -3422,7 +3504,8 @@ std::string float_literal(double value) {
 // and declares `static const __typeof__((M)) crux_bind_c_macro_N = (M);` per macro; clang
 // evaluates each initializer. Not an integer / finite floating constant -> listed (E0606).
 void evaluate_macros(const LibClang& clang, CXIndex index, const fs::path& header,
-                     const std::vector<std::string>& arguments, Generator& generator) {
+                     const std::vector<std::string>& arguments, Generator& generator,
+                     bool string_macros) {
     const std::vector<std::string>& macros = generator.macros();
     if (macros.empty()) {
         return;
@@ -3496,7 +3579,9 @@ void evaluate_macros(const LibClang& clang, CXIndex index, const fs::path& heade
         const std::string literal = evaluated_literal(
             clang, it == state.found.end() ? nullptr : clang.clang_Cursor_Evaluate(it->second));
         if (literal.empty()) {
-            generator.macro_skipped(macros[i]);
+            if (!string_macros || !generator.try_string_macro(macros[i])) {
+                generator.macro_skipped(macros[i]);
+            }
         } else {
             generator.constant(macros[i], clang.clang_getCursorType(it->second), literal);
         }
@@ -3769,6 +3854,13 @@ std::string options_digest(const Options& options) {
         field("dylib-table"); // absent otherwise: vendored digests stay as before
         field(options.dylib_table);
     }
+    if (options.string_macros) {
+        field("string-macros");
+    }
+    for (const std::string& spec : options.pkg_configs) {
+        field("pkg-config");
+        field(spec);
+    }
     return hasher.hex_digest();
 }
 
@@ -3848,7 +3940,7 @@ class Watchdog {
     bool done_ = false;
 };
 
-int generate(const Options& options, const Overlay* overlay) {
+int generate(Options options, const Overlay* overlay) {
     const TargetDescription* target = find_target(options.target);
     if (!target) {
         throw Failure("unknown target profile (" + std::string(invoked_brand_cli()) +
@@ -3862,6 +3954,88 @@ int generate(const Options& options, const Overlay* overlay) {
         throw Failure("--com-implement needs --com");
     }
     std::error_code error;
+    const fs::path base_caller_dir =
+        canonical_confined_path(options.caller_dir.empty() ? fs::current_path(error)
+                                                           : options.caller_dir);
+    for (const std::string& entry : options.env_includes) {
+        std::string env_err;
+        fs::path env_root;
+        const auto resolved = resolve_interop_path(base_caller_dir, entry,
+                                                   !options.dependency_mode, env_err, &env_root);
+        if (!resolved) {
+            throw Failure(env_err);
+        }
+        options.includes.push_back(*resolved);
+        if (!env_root.empty() && !options.confine.empty()) {
+            options.confine.push_back(env_root);
+        }
+    }
+    for (const std::string& entry : options.env_system_includes) {
+        std::string env_err;
+        fs::path env_root;
+        const auto resolved = resolve_interop_path(base_caller_dir, entry,
+                                                   !options.dependency_mode, env_err, &env_root);
+        if (!resolved) {
+            throw Failure(env_err);
+        }
+        options.system_includes.push_back(*resolved);
+        if (!env_root.empty() && !options.confine.empty()) {
+            options.confine.push_back(env_root);
+        }
+    }
+    if (!options.pkg_configs.empty()) {
+        std::string pkg_err;
+        const auto pkg_cfg = resolve_pkg_config(options.pkg_configs, !options.dependency_mode,
+                                                options.pkg_config_bin, 30000, pkg_err);
+        if (!pkg_cfg) {
+            throw Failure(pkg_err);
+        }
+        for (const std::string& inc : pkg_cfg->include_dirs) {
+            options.includes.emplace_back(inc);
+        }
+        for (const std::string& sys_inc : pkg_cfg->system_includes) {
+            options.system_includes.emplace_back(sys_inc);
+        }
+        for (const std::string& def : pkg_cfg->defines) {
+            options.defines.push_back(def);
+        }
+    }
+
+    const std::string raw_header_spec = options.header.generic_string();
+    if (options.cimport_mode) {
+        std::string h_err;
+        const auto spec = validate_header_spec(raw_header_spec, h_err);
+        if (!spec) {
+            throw Failure(h_err);
+        }
+        std::vector<fs::path> search_roots;
+        if (spec->is_angled_system) {
+            for (const fs::path& dir : options.system_includes) {
+                search_roots.push_back(dir);
+            }
+            for (const fs::path& dir : options.includes) {
+                search_roots.push_back(dir);
+            }
+        } else {
+            search_roots.push_back(base_caller_dir);
+            for (const fs::path& dir : options.includes) {
+                search_roots.push_back(dir);
+            }
+        }
+        bool found_hdr = false;
+        for (const fs::path& root : search_roots) {
+            const fs::path cand = canonical_confined_path(root / fs::path(spec->inner_path));
+            if (path_within_root(cand, canonical_confined_path(root)) &&
+                fs::is_regular_file(cand, error)) {
+                options.header = cand;
+                found_hdr = true;
+                break;
+            }
+        }
+        if (!found_hdr) {
+            throw Failure("--header not found inside declared roots: " + raw_header_spec);
+        }
+    }
     if (!fs::is_regular_file(options.header, error)) {
         throw Failure("--header is not a readable file: " + options.header.string());
     }
@@ -3943,30 +4117,115 @@ int generate(const Options& options, const Overlay* overlay) {
     for (const std::string& define : options.defines) {
         arguments.push_back("-D" + define);
     }
-    const fs::path out = fs::absolute(options.out, error);
-    if (error || canonical_or_empty(out) == header || fs::is_directory(out, error)) {
-        throw Failure("--out must name a new or existing file other than the header");
-    }
-    const fs::path manifest_file = manifest_path(out);
-    // R6a.9c cache: the manifest beside an existing output names every header the last run
-    // opened; same bytes + same options + same libclang -> nothing to do, libclang not loaded.
-    if (fs::exists(out, error) && fs::exists(manifest_file, error)) {
-        std::string why;
-        if (const auto old = read_manifest(manifest_file, why)) {
-            if (up_to_date(*old, options, roots, out)) {
-                report_skips(old->skipped);
-                std::cout << "bind-c: " << out.filename().string() << " is up to date\n";
-                return 0;
-            }
+    fs::path out;
+    fs::path manifest_file;
+    std::string request_key_override;
+    const std::string opt_dig = options_digest(options);
+    if (!options.cache_dir.empty()) {
+        std::string tool_dig;
+        if (!options.force_clang_fallback && !libclang_path().empty()) {
+            tool_dig = libclang_digest();
         } else {
-            std::cerr << "warning: bind-c: ignoring " << manifest_file.filename().string() << ": "
-                      << why << "\n";
+            tool_dig = fallback_detail::digest_tool_file(
+                fs::path(fallback_detail::find_clang_executable(options.clang_bin)));
+        }
+        const CImportRequestKeyInput req_input{
+            target->llvm_triple,
+            raw_header_spec,
+            base_caller_dir.generic_string(),
+            opt_dig,
+            options.overlay_digest,
+            tool_dig,
+        };
+        const CImportCachePaths cache_paths =
+            c_import_cache_paths(options.cache_dir, options.target, req_input);
+        if (const auto hit = probe_c_import_cache(cache_paths, req_input, options.target,
+                                                  options.module, roots)) {
+            report_skips(hit->manifest.skipped);
+            std::cout << "bind-c: " << cache_paths.cx_path.filename().string()
+                      << " is up to date\n";
+            return 0;
+        }
+        fs::create_directories(options.cache_dir, error);
+        if (error) {
+            throw Failure("cannot create --cache-dir " + options.cache_dir.string());
+        }
+        out = canonical_confined_path(cache_paths.cx_path);
+        manifest_file = canonical_confined_path(cache_paths.manifest_path);
+        request_key_override = cache_paths.request_key;
+    } else {
+        out = fs::absolute(options.out, error);
+        if (error || canonical_or_empty(out) == header || fs::is_directory(out, error)) {
+            throw Failure("--out must name a new or existing file other than the header");
+        }
+        manifest_file = manifest_path(out);
+        // R6a.9c cache: the manifest beside an existing output names every header the last run
+        // opened; same bytes + same options + same libclang -> nothing to do, libclang not loaded.
+        if (fs::exists(out, error) && fs::exists(manifest_file, error)) {
+            std::string why;
+            if (const auto old = read_manifest(manifest_file, why)) {
+                if (up_to_date(*old, options, roots, out)) {
+                    report_skips(old->skipped);
+                    std::cout << "bind-c: " << out.filename().string() << " is up to date\n";
+                    return 0;
+                }
+            } else {
+                std::cerr << "warning: bind-c: ignoring " << manifest_file.filename().string()
+                          << ": " << why << "\n";
+            }
         }
     }
 
     std::string load_error;
-    const LibClang* clang = libclang(load_error);
+    const LibClang* clang = options.force_clang_fallback ? nullptr : libclang(load_error);
     if (!clang) {
+        if (options.clang_fallback || options.force_clang_fallback) {
+            fallback_detail::FallbackOptions fb;
+            fb.header = header;
+            fb.header_label = options.header.filename().string();
+            fb.module = options.module;
+            fb.target_profile = options.target;
+            fb.bound_roots = bound;
+            fb.all_roots = roots;
+            for (const fs::path& dir : options.includes) {
+                fb.include_dirs.push_back(canonical_or_empty(dir));
+            }
+            for (const fs::path& dir : options.system_includes) {
+                fb.system_includes.push_back(canonical_or_empty(dir));
+            }
+            fb.sysroot = options.sysroot;
+            fb.defines = options.defines;
+            fb.strip_prefix = options.strip_prefix;
+            fb.dylib_table = options.dylib_table;
+            fb.string_macros = options.string_macros;
+            fb.timeout_seconds = options.timeout_seconds;
+            fb.explicit_clang_bin = options.clang_bin;
+            fb.request_key_override = request_key_override;
+            fb.options_digest = opt_dig;
+            fb.cache_mode = !options.cache_dir.empty();
+
+            fallback_detail::FallbackResult fb_res;
+            try {
+                fallback_detail::FallbackTranslator translator(fb, *target);
+                fb_res = translator.run();
+            } catch (const std::exception& ex) {
+                throw Failure(ex.what());
+            }
+            std::ofstream cx_out(out, std::ios::binary | std::ios::trunc);
+            cx_out << fb_res.cx_text;
+            cx_out.close();
+            if (!cx_out) {
+                throw Failure("cannot write " + out.string());
+            }
+            std::ofstream man_out(manifest_file, std::ios::binary | std::ios::trunc);
+            man_out << fb_res.manifest_text;
+            man_out.close();
+            if (!man_out) {
+                throw Failure("cannot write " + manifest_file.string());
+            }
+            report_skips(fb_res.skips);
+            return 0;
+        }
         throw Failure(load_error);
     }
     std::vector<const char*> argv;
@@ -4064,7 +4323,7 @@ int generate(const Options& options, const Overlay* overlay) {
         }
     }
     generator.collect(unit);
-    evaluate_macros(*clang, index, header, arguments, generator);
+    evaluate_macros(*clang, index, header, arguments, generator, options.string_macros);
     if (!generator.conflicts().empty()) {
         for (const std::string& line : generator.conflicts()) {
             std::cerr << line << "\n";
@@ -4106,7 +4365,10 @@ int generate(const Options& options, const Overlay* overlay) {
              << "module = " << toml_quote(options.module) << "\n"
              << "clang = " << toml_quote(text(*clang, clang->clang_getClangVersion())) << "\n"
              << "key = "
-             << toml_quote(cacheable ? cache_key(options, roots, inputs) : std::string(64, '0'))
+             << toml_quote(!request_key_override.empty()
+                               ? request_key_override
+                               : (cacheable ? cache_key(options, roots, inputs)
+                                            : std::string(64, '0')))
              << "\n"
              << "options = " << toml_quote(options_digest(options)) << "\n"
              << "output = " << toml_quote(text_digest(output)) << "\n";
