@@ -81,7 +81,7 @@ fn main(): i32 {
 }
 ```
 
-Putting a `Cell` in a list still leaves the list on one thread.
+Putting a `Cell` in a list keeps it non-`Share` (`Cell` is `Transfer + !Share`).
 
 ```crux expect-error=E0863
 module manual::local_buffer;
@@ -89,7 +89,7 @@ module manual::local_buffer;
 import std::collection::ArrayList;
 import std::cell::Cell;
 
-fn accepts<T: Transfer>() {}
+fn accepts<T: Share>() {}
 fn main() { accepts<ArrayList<Cell<i32>>>(); }
 ```
 

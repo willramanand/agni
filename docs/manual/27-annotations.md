@@ -12,15 +12,15 @@ module net;
 import std::string::StringView;
 
 @meta::annotation("field")
-pub struct Bits {
+pub struct Bits impl Copy {
     pub bits: u8;
 }
 
 @meta::annotation("field")
-pub struct Skip {}
+pub struct Skip impl Copy {}
 
 @meta::annotation("struct", "enum", "variant", "fn")
-pub ref struct Tag {
+pub ref struct Tag impl Copy {
     pub label: StringView = "default";
 }
 ```
@@ -131,7 +131,7 @@ module model;
 import std::string::StringView;
 
 @meta::annotation("struct", "field", "variant", "fn")
-pub ref struct Label {
+pub ref struct Label impl Copy {
     pub text: StringView;
 }
 
@@ -254,7 +254,7 @@ Invalid annotation struct declarations fail with `E0807`.
 module manual::ua_bad_target;
 
 @meta::annotation("struct")
-pub struct OnlyStruct {}
+pub struct OnlyStruct impl Copy {}
 
 struct Holder {
     @manual::ua_bad_target::OnlyStruct

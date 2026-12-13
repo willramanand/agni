@@ -606,7 +606,7 @@ and `std::sql::mysql`:
   `impl unsafe Share` over a `CompressCodecBox?` (`Transfer + !Share`); it now
   extracts `compress_codec` into `codec: Mutex<CompressCodecBox?>`.
 - `RawUpgradeAdapter` (`stdlib/std/http/websocket/transport.cx`) removes
-  `impl unsafe Transfer` and restricts `from_ref` to `pub(std)`.
+  `impl unsafe Transfer` and restricts `from_ref` to `pub(pkg)`.
 
 Search HTTP streaming/upgrade callers and unsafe adapter uses:
 
@@ -692,8 +692,8 @@ To migrate:
 - Handle `io::ErrorKind.unsupported` when polling `TcpListener.readable`,
   `TcpStream.readable`, `UdpSocket.readable`, `fs::watch::Watcher.changed`,
   `os::signal::SignalListener.next`, or `process::Child.exited` under a
-  `task::Context` without an attached `OsReactor` (and for `timer::sleep` under
-  an isolated no-timer `Context`).
+  `task::Cx` without an attached `OsReactor` (and for `timer::sleep` under
+  an isolated no-timer `Cx`).
 
 Diagnostics: there is no compile-time error for a missing `wake()`, which will
 stall `block_on`; reactor-less async leaves return `err(io::Error { kind: ErrorKind.unsupported, ... })`
@@ -807,7 +807,7 @@ Before:
 import std::io;
 import std::sync::Mutex;
 import std::http::cookie::SetCookie;
-import std::sql::sqlite::SqliteOptions;
+import sql_sqlite::SqliteOptions; // package sql-sqlite per L5.7
 import std::random::os;
 
 fn example(path: StringView, m: &Mutex<i32>, val: i64): u8 fails io::Error {
@@ -829,7 +829,7 @@ After:
 import std::io;
 import std::sync::Mutex;
 import std::http::cookie::SetCookie;
-import std::sql::sqlite::SqliteOptions;
+import sql_sqlite::SqliteOptions; // package sql-sqlite per L5.7
 import std::random::os;
 import std::time::Duration;
 
@@ -877,10 +877,21 @@ Diagnostics after `L5.7`: code importing removed `std::*` driver/policy modules 
 ## L7.4, L7.7 & L-OWN.7 — Dynamic `FnOnce`, lazy `defer`, and union `from` default
 
 1. **`&mut FnOnce(A): R [+ Transfer]` (`L7.4`).** Callers taking one-shot callbacks can now accept `&mut FnOnce` directly without unsafe closure-erasure helpers (`erase_borrowed_once` removed). Calling a moved/consumed `FnOnce` twice fails with `E0201`; dropping it unused cleans up captures automatically.
-2. **General lazy `defer` (`L7.7`).** `defer stmt;` / `defer { ... }` now works across all lexical blocks (including loops, conditionals, and destructors) with exit-time evaluation. Control transfers (`return`/`break`/`continue`/`try` out of `defer`), `await` inside sync `defer`, and unhandled `Result` values (`E0301`) remain rejected.
+2. **General lazy `defer` (`L7.7`).** `defer stmt;` / `defer { ... }` now works across all lexical blocks (including loops, conditionals, and destructors) with exit-time evaluation. Control transfers (`return`/`break`/`continue`/`try` out of `defer`), `await` inside sync `defer` (use `defer await`), and unhandled `Result` values (`E0301`) remain rejected.
+   - **Semantic change warning (eager to lazy evaluation):** previously, `defer call(x)` evaluated arguments immediately at registration time; `L7.7` evaluates the entire deferred statement or block at **block exit**. Mutating `x` after `defer` changes what runs at exit, and moving `x` before exit triggers `E0201` (or `E0202` if a conflicting borrow lives across exit). Snapshot an earlier value explicitly before registering `defer` when exit must see the pre-mutation value:
+
+~~~cx
+// Old assumption (eager): `defer log(n)` captured `n == 1` at registration.
+// Under L7.7 (lazy): `defer log(n)` reads `n == 2` at scope exit; snapshot when needed:
+var n = 1;
+let saved = n;
+defer log(saved); // prints 1 at exit
+n = 2;
+~~~
+
 3. **Union `from` default (`L-OWN.7`).** Functions returning borrows with 2+ borrowed inputs default to the union of all borrowed inputs when `from` is omitted on `return` / `?`; redundant explicit full-union `from a, b` emits `W0933` (use `from x` or `from p.f` only when narrowing).
 
-Verify with `ctest -R "l7-4|l7-7|l-own-7|borrow-harness"`.
+Verify with `ctest -R "l7-4-l7-7-fnonce-defer|l-own-7|borrow-harness"`.
 
 ## L-DX.3 & L-DX.6 — Opt-in derived `Eq`/`Hash`/`Order`, `own I`, and `std::any`
 
@@ -925,3 +936,368 @@ Verify with `ctest -R "l-dx-7|l7-2-deref|ergonomics-scenarios"`.
 2. **Async interfaces, closures, boxed recursion, lending `Fn` (`L10.10`).** Lending `Fn` / `FnMut(): R from self` closures support sequential reuse; interfaces accept `async fn` requirements (static `H.m.Op` dispatch) alongside `async fn(...)` closures; recursive async functions use `std::task::erased::boxed(...)`; and `async fn main()` works without importing `std::task`.
 
 Verify with `ctest -R "l4-10|l10-10"`.
+
+## L10.9 — Reject lock guards across await
+
+Revisions `aa08f632a` and `8ad16bb7c` introduce `@task::not_across_await` and enforce compile-time rejection (`E0923`, rule `async.not-across-await`) whenever a value of a marked type (or any wrapper containing one) remains live across an `await`, even if it is only dropped implicitly at scope exit after suspension and even in `@task::local` operations. Standard affected types are `MutexGuard`, `RwLockReadGuard`, `RwLockWriteGuard`, `MainThread` access tokens, and `InteriorMut` / lock-guard wrappers.
+
+Search async functions holding lock guards or thread-local guards:
+
+~~~sh
+rg -n -g '*.cx' -U 'async\s+fn[\s\S]*(\.lock\(|\.read\(|\.write\(|MainThread)'
+~~~
+
+Before (`MutexGuard` held across `await` or dropped at end of block after `await`):
+
+~~~cx
+async fn update(m: &Mutex<i32>): i32 {
+    let g = m.lock();
+    let delta = await fetch_delta();
+    return *g.get() + delta; // E0923: MutexGuard held across await
+}
+~~~
+
+After (scope or drop the guard before `await`):
+
+~~~cx
+async fn update(m: &Mutex<i32>): i32 {
+    let base: i32;
+    {
+        let g = m.lock();
+        base = *g.get();
+    }
+    let delta = await fetch_delta();
+    return base + delta;
+}
+~~~
+
+To migrate:
+
+- Copy the protected state out or finish mutating under an explicit inner `{ ... }` block (or `discard move guard;`) before the next `await`.
+- For state that intentionally coordinates across suspension points without blocking an OS lock, use message channels or an async-aware lock.
+
+Diagnostics: holding any `@task::not_across_await` value across `await` reports `E0923` (`async.not-across-await`).
+
+Verify with `ctest -R l10-9-not-across-await` (`tests/test_l10_9_not_across_await.py`).
+
+## LC3 — Capability opt-out and redundant unsafe
+
+Revisions `fe9415c29`, `4d4af234c`, and `9333f7212` replace implicit phantom-field hacks and silent unsafe marker overrides with explicit negative capability declarations (`impl not Share`, `impl not Transfer`, `impl not ReloadSafe`, `impl not Copy`, `impl not Plain`) and strict checking of `impl unsafe` markers (`W0930` when redundant, `E0863` when missing a `/// SAFETY(<class>): ...` invariant).
+
+Search capability markers and unsafe marker overrides:
+
+~~~sh
+rg -n -g '*.cx' '\bimpl\s+(unsafe\s+)?(Share|Transfer|ReloadSafe|Copy|Plain)\b|PhantomNot'
+~~~
+
+Before (phantom dummy fields or redundant `impl unsafe` without invariant):
+
+~~~cx
+struct Handle {
+    fd: i32;
+    _no_share: *const u8; // phantom field just to suppress Share
+}
+
+struct Wrapper impl unsafe Transfer {
+    id: i32; // already Transfer
+}
+~~~
+
+After (explicit negative opt-out and clean marker promises):
+
+~~~cx
+struct Handle impl not Share {
+    fd: i32;
+}
+
+struct Wrapper {
+    id: i32; // Share and Transfer inferred cleanly without redundant impl unsafe
+}
+~~~
+
+To migrate:
+
+- Replace dummy non-`Share`/`Transfer` sentinel fields with `impl not Share` or `impl not Transfer` on the type header (or `impl not Cap;` statement form).
+- Remove `impl unsafe Share` / `impl unsafe Transfer` where fields already satisfy the marker (`W0930`, `capability.redundant-unsafe`).
+- Keep `impl unsafe` only on raw-pointer or FFI-backed types that truly uphold cross-thread safety, and document the `///` invariant comment directly above the declaration (`E0863`).
+
+Diagnostics: violating an opt-out under generic/thread bounds fails with `E0863` (`Share`/`Transfer`) or `E0864` (`ReloadSafe`); redundant unsafe markers emit `W0930`.
+
+Verify with `ctest -R lc3-lc6` (`tests/test_lc3_lc6.py`).
+
+## LC6 — Explicit public capability promises
+
+Revisions `fe9415c29`, `4d4af234c`, and `9333f7212` require exported `pub` structs and enums that participate in `Copy` or `Plain` semantics to state their capability promise explicitly (`impl Copy`, `impl Plain`, or `impl Copy, Plain`), while private types continue structural inference and generic containers promise conditional conformance.
+
+Search exported public value types lacking explicit `Copy` / `Plain` promises:
+
+~~~sh
+rg -n -g '*.cx' '^\s*pub\s+(struct|enum)\s+\w+'
+~~~
+
+Before (relying on implicit cross-module `Copy` / `Plain` inference for a `pub` type):
+
+~~~cx
+pub struct Point {
+    pub x: f32;
+    pub y: f32;
+}
+
+pub struct Boxed<T> {
+    pub value: T;
+}
+~~~
+
+After (explicit promise on `pub` nominal API types):
+
+~~~cx
+pub struct Point impl Copy, Plain {
+    pub x: f32;
+    pub y: f32;
+}
+
+pub struct Boxed<T> impl Copy, Plain {
+    pub value: T; // Copy/Plain when T is Copy/Plain
+}
+~~~
+
+To migrate:
+
+- Add `impl Copy`, `impl Plain`, or `impl Copy, Plain` to `pub struct` and `pub enum` types intended to be copyable or byte-plain across module boundaries (`W0931` previews `pub` types missing explicit promises).
+- Omit `impl Copy` / `impl Plain` on types that should remain move-only or keep layout non-`Plain` as part of their SemVer contract.
+
+Diagnostics: declaring `impl Copy` or `impl Plain` when a field lacks the capability fails with `E0806` / `E0832`; `W0931` (`capability.pub-promise`) flags public types eligible for an explicit promise.
+
+Verify with `ctest -R lc3-lc6` (`tests/test_lc3_lc6.py`).
+
+## L7.12 — Surface keyword consolidation
+
+Revisions `0e2b7b592` and `4ebee29a5` replace legacy surface spellings (`pub(std)` -> `pub(pkg)`, `inline` / `noinline` modifiers -> `@codegen::inline` / `@codegen::noinline`, unreserve `public`, `spawn`, and `tasks`, and remove the requirement to import `std::iter` for `gen fn` or `std::memory` for `size_of` / `align_of` / `offset_of`).
+
+Search deprecated visibility modifiers and inlining keywords:
+
+~~~sh
+rg -n -g '*.cx' '\b(pub\(std\)|public|inline|noinline)\b'
+~~~
+
+Before:
+
+~~~cx
+pub(std) inline fn helper(): i32 {
+    let public = 1; // rejected when reserved
+    return public;
+}
+~~~
+
+After:
+
+~~~cx
+pub(pkg) @codegen::inline fn helper(): i32 {
+    let public = 1; // identifier allowed
+    return public;
+}
+~~~
+
+To migrate:
+
+- Replace `pub(std)` with `pub(pkg)` (or apply `clynx fix --migrate L7.12 --apply`).
+- Replace declaration-level `inline fn` / `noinline fn` modifiers with `@codegen::inline` / `@codegen::noinline` (note: putting both modifier and annotation emits `E0803`).
+- Replace mistaken `public fn` / `public struct` keywords with `pub`; `public`, `spawn`, and `tasks` are now ordinary identifiers.
+
+Diagnostics: `pub(std)`, `public <decl>`, and bare `inline`/`noinline` modifiers report `E0003` with machine-applicable `L7.12` fix-its.
+
+Verify with `ctest -R l7-12-surface` (`tests/test_l7_12_surface.py`).
+
+## L7.10 — Callable `fails` signatures and closure bound hygiene
+
+Revisions `a3082ed18`, `7d57ae884`, `69cb4d7d6`, and `ff5a4c5b5` add `fails E` syntax to function pointer types and `Fn` / `FnMut` / `FnOnce` call interfaces (`fn(A): T fails E`, `Fn(A): T fails E`), introduce closure bound hygiene lints (`W0934` over-constrained bound, `W0935` redundant `ref` on `Fn`/`FnMut`/`FnOnce`), and update `ArrayList.retain`, `ArrayList.try_retain`, and `ArrayList.sort_by` callback bounds.
+
+Search redundant `Result<T, E>` callback spellings and over-constrained closure bounds:
+
+~~~sh
+rg -n -g '*.cx' '\b(ref\s+\w+\s*:\s*Fn(Mut|Once)?|Fn(Mut|Once)?\([^)]*\):\s*Result<)'
+~~~
+
+Before:
+
+~~~cx
+fn apply<ref F: Fn(i32): Result<i32, IoError>>(f: &mut F, x: i32): i32 fails IoError {
+    return ok(try f(x));
+}
+~~~
+
+After:
+
+~~~cx
+fn apply<F: Fn(i32): i32 fails IoError>(f: &F, x: i32): i32 fails IoError {
+    return ok(try f(x));
+}
+~~~
+
+To migrate:
+
+- Write `: T fails E` (or `: void fails E`) directly on `fn(...)`, `Fn(...)`, `FnMut(...)`, and `FnOnce(...)` bounds and callback types; parenthesize inner fallible return types when an outer factory also fails (`fn(): (fn(): i32 fails Inner) fails Outer`).
+- Remove redundant `ref` on `Fn`/`FnMut`/`FnOnce` bounds (`W0935`, unless combined with `+ Transfer` for scoped threads where `ref` keeps borrowed captures valid).
+- Relax `Fn` -> `FnMut` or `FnMut` -> `FnOnce` where callers only need weaker call guarantees (`W0934`).
+
+Diagnostics: incompatible error types on callable calls or assignments fail with `E0102` / `E0302`; `--lint` emits `W0934` and `W0935`.
+
+Verify with `ctest -R "l7-10-callable-hygiene|l7-10-callable-fails"`.
+
+## L5.6 — Consolidate stream traits and remove wrapper boilerplate
+
+Revision `09e52ddf8` unifies buffered stream and flush interfaces (`std::io::stream::{BufRead, Flush}`, with `File impl Flush`), removes redundant wrapper types (`SqlCancel`, `AsyncIoResult`, `AsyncTlsResult`, `cancel_handle`), and deduplicates hex/base64 helpers into `std::encoding::{hex, base64}`.
+
+Search removed wrapper types and legacy helper names:
+
+~~~sh
+rg -n -g '*.cx' '\b(SqlCancel|AsyncIoResult|AsyncTlsResult|cancel_handle|hex_nibble|base64_encode_bytes)\b'
+~~~
+
+Before:
+
+~~~cx
+// Old custom wrapper / duplicate helper:
+let res: AsyncIoResult<usize> = await stream.read(&mut buf);
+let cancel = SqlCancel.new();
+~~~
+
+After:
+
+~~~cx
+import std::context::CancelSource;
+import std::io::Flush;
+
+let n = try await stream.read(&mut buf);
+try file.flush();
+let src = CancelSource.new(); // replaces SqlCancel
+~~~
+
+To migrate:
+
+- Replace `SqlCancel` and `cancel_handle` with `std::context::{CancelSource, Context}`.
+- Replace `AsyncIoResult` / `AsyncTlsResult` with `T fails IoError` / `std::io::stream::BufRead` and `Flush`.
+- Use `std::encoding::{hex, base64}` instead of local duplicate hex/base64 helper routines.
+
+Diagnostics: removed wrapper names fail symbol resolution with `E0100`.
+
+Verify with `ctest -R l5-6-consolidation` (`tests/test_l5_6_consolidation.py`).
+
+## L7.1 — Standardize `StringView` `Eq`, `Order`, and `Hash` conformances
+
+Revisions `af9e6f286` and `6b87717eb` make `StringView` conform directly to `std::ops::Eq`, `std::ops::Order`, and `std::hash::Hash`, removing the need for custom comparison helpers (`same_sv`, manual byte loops, or wrapper keys).
+
+Search manual `StringView` comparison helpers and byte-by-byte equality loops:
+
+~~~sh
+rg -n -g '*.cx' '\b(same_sv|sv_eq|eq_sv|cmp_sv)\b'
+~~~
+
+Before:
+
+~~~cx
+fn matches_key(a: StringView, b: StringView): bool {
+    return a.len() == b.len() && a.as_bytes() == b.as_bytes();
+}
+~~~
+
+After:
+
+~~~cx
+fn matches_key(a: StringView, b: StringView): bool => a == b;
+
+// Ordering and HashMap<StringView, V> work directly too:
+let sorted = a < b;
+let ord = a.cmp(&b);
+~~~
+
+To migrate:
+
+- Replace manual `StringView` equality/ordering helpers with `==`, `!=`, `<`, `<=`, `>`, `>=`, and `.cmp(...)`.
+- Use `StringView` directly as `HashMap` / `HashSet` keys where lifetime borrows permit, instead of custom wrapper structs.
+
+Verify with `ctest -R stringview-eq` (`tests/test_stringview_eq.py`).
+
+## L7.5 — Sealed `Result` methods and cause-preserving adapters
+
+Revision `d778d1f58` equips `Result<T, E>` with zero-allocation cause-preserving adapters (`map_err`, `or_err`, `ok`, `err`, `is_ok`, `is_err`, `unwrap_or`, `unwrap_or_else`) so error conversions preserve the underlying cause without noisy boilerplate `match` blocks.
+
+Search manual `Result` conversion `match` blocks that discard the error payload:
+
+~~~sh
+rg -n -g '*.cx' -U 'match\s+[^\{]+\{\s*ok\([^)]+\)\s*=>\s*ok\([^)]+\)\s*,\s*err\(_\)\s*=>'
+~~~
+
+Before (boilerplate `match` discarding original cause or unwrapping manually):
+
+~~~cx
+fn open_cfg(path: StringView): Config fails ConfigError {
+    let raw = match fs::read_to_string(path) {
+        ok(s) => move s,
+        err(_) => { return err(ConfigError.read_failed); },
+    };
+    return parse_cfg(raw.as_view());
+}
+~~~
+
+After (cause-preserving `map_err` or `.unwrap_or` / `.ok()` adapters):
+
+~~~cx
+fn open_cfg(path: StringView): Config fails ConfigError {
+    let raw = try fs::read_to_string(path).map_err(fn(e: io::IoError): ConfigError {
+        return .io { cause: e };
+    });
+    return parse_cfg(raw.as_view());
+}
+~~~
+
+To migrate:
+
+- Replace boilerplate `match r { ok(v) => ok(v), err(e) => err(convert(e)) }` with `try expr.map_err(...)` (or `.or_err(const_err)` when mapping any error to a unit variant).
+- Replace `match r { ok(v) => v, err(_) => fallback }` with `r.unwrap_or(fallback)` / `r.unwrap_or_else(fn(e) { ... })`, and use `.ok()` / `.err()` for optional projections.
+
+Verify with `ctest -R l7-5-result-adapters` (`tests/test_l7_5_result_adapters.py`).
+
+## L10.3 — Rename `task::Context` to `task::Cx` and split `std::task::waker`
+
+Revision `b240238d7` renames `std::task::Context` to `std::task::Cx` (disambiguating it from `std::context::Context` cancellation scopes) and moves `Waker`, `RawWaker`, and `WakerVtable` into `std::task::waker` (with backward-compatible re-exports through `std::task`).
+
+Search old `task::Context` poll signatures and direct waker imports:
+
+~~~sh
+rg -n -g '*.cx' '\b(std::task::Context|task::Context)\b'
+~~~
+
+Before:
+
+~~~cx
+import std::task;
+import std::task::Context;
+
+fn MyOp.poll(pin self: &mut Self, cx: &mut Context): task::Poll<i32> {
+    cx.waker().wake();
+    return .ready { value: 1 };
+}
+~~~
+
+After:
+
+~~~cx
+import std::task;
+import std::task::Cx;
+import std::task::waker::Waker;
+
+fn MyOp.poll(pin self: &mut Self, cx: &mut Cx): task::Poll<i32> {
+    cx.waker().wake();
+    return .ready { value: 1 };
+}
+~~~
+
+To migrate:
+
+- Replace `std::task::Context` / `task::Context` in `Operation.poll` signatures and imports with `std::task::Cx` / `task::Cx`.
+- Import custom waker building blocks (`Waker`, `WakerVtable`, `RawWaker`) from `std::task::waker` (distinct from `std::context::Context` used for cancellation/deadlines).
+
+Diagnostics: keeping `std::task::Context` fails resolution with `E0100` (or `E0413` on mismatched `Operation.poll` signatures).
+
+Verify with `ctest -R l10-3-task-cx` (`tests/test_l10_3_task_cx.py`).

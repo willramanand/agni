@@ -131,13 +131,13 @@ static constexpr DiagnosticChapter links_E0208[] = {
     {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0209[] = {
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "Generators: `gen fn` and `yield`", "generators-gen-fn-and-yield"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0210[] = {
     {"07-cleanup.md", "Cleanup: `defer` and destructors", "Destructors: `drop fn`", "destructors-drop-fn"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0211[] = {
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "", ""},
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0212[] = {
     {"06-borrowing.md", "Borrowing and `from`", "Borrowed returns and `from`", "borrowed-returns-and-from"},
@@ -400,7 +400,7 @@ static constexpr DiagnosticChapter links_E0921[] = {
 static constexpr DiagnosticChapter links_E0922[] = {
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0923[] = {
-    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "", ""},
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_F0001[] = {
     {"02-toolchain.md", "The toolchain", "`crux fmt`", "crux-fmt"},

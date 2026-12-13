@@ -7,7 +7,7 @@
 
 [inventory]
 schema_version = "2.0"
-reserved_diagnostics = ["E0211", "E0922", "E0923"]
+reserved_diagnostics = ["E0922"]
 
 [compiler]
 commands = ["check", "doc", "build", "run", "capabilities"]
@@ -771,10 +771,11 @@ status = "limited"
 targets = ["*"]
 stages = "frontend"
 owner = "src/lowering/async.cpp"
-diagnostics = ["E0209", "E0865", "E0920", "E0921"]
-evidence = ["manual::async_fn", "manual::local_task"]
+diagnostics = ["E0211", "E0865", "E0920", "E0921", "E0923"]
+evidence = ["manual::async_fn", "manual::local_task", "manual::frame_borrow"]
 negative = [
-    { test = "manual::frame_borrow", code = "E0209", limit = "A borrow into an async frame cannot remain live across await." },
+    { test = "manual::guard_across_await", code = "E0923", limit = "Values marked @task::not_across_await (such as lock guards) cannot be held across await." },
+    { test = "manual::pin_move", code = "E0211", limit = "Pinned values and active task slots cannot be moved or overwritten." },
 ]
 
 [feature.generators]
@@ -785,9 +786,10 @@ status = "experimental"
 targets = ["*"]
 stages = "frontend"
 owner = "src/lowering/async.cpp"
-diagnostics = ["E0901"]
+diagnostics = ["E0209", "E0901"]
 evidence = ["manual::generators"]
 negative = [
+    { test = "manual::gen_frame_borrow", code = "E0209", limit = "A borrow into a generator frame cannot remain live across yield." },
     { test = "manual::generator_param", code = "E0901", limit = "Generic gen fn declarations are unavailable." },
 ]
 

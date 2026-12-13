@@ -2,8 +2,8 @@
 
 An operation is a value that finishes by being polled (docs/architecture/async.md). `poll`
 returns `Poll.ready` with the result, or `Poll.pending` after arranging for the context's
-`Waker` to fire. Nothing runs by itself: an executor polls. `std::task::block_on(op)` busy-polls
-on this thread; `std::task::reactor::OsReactor.block_on(op)` sleeps in the OS between polls
+`Waker` to fire. Nothing runs by itself: an executor polls. `std::task::block_on(op)` parks on OS
+primitives (`WaitOnAddress` / futex; use `block_on_spin` for explicit spin loops); `std::task::reactor::OsReactor.block_on(op)` sleeps in the OS between polls
 (Windows `WaitForMultipleObjectsEx`, Linux epoll). Nothing here is linked unless a program
 imports it.
 
@@ -194,11 +194,9 @@ fn main() {
 }
 ```
 
-An operation may move after it suspends. A borrow of its own frame (a local,
-a by-value parameter or a loop view) must end before the next `await`.
-`cruxc check` reports `E0209` when that borrow stays live across the suspension.
+Once polled, an async operation is pinned in place (`pin self` on `Operation.poll` and `pin slot` on `LocalExecutor.spawn_in`). Because the state machine cannot relocate after its first suspension, borrows of its own frame (locals, by-value parameters and loop views) remain valid across `await` and unwind in strict LIFO registration order on normal completion, error exit or cancellation:
 
-```crux expect-error=E0209
+```crux run expect-exit=42
 module manual::frame_borrow;
 import std::task;
 
@@ -212,7 +210,80 @@ async fn total(): i32 {
     return n;
 }
 
+fn main(): i32 { return task::block_on(total()); }
+```
+
+### Pinning (`pin self`, `E0211`) and guards (`E0923`)
+
+Flow-based pinning prevents moving or overwriting storage once a `pin` borrow has anchored it. `Operation.poll(pin self: &mut Self, cx: &mut task::Cx)` pins every polled operation, and `LocalExecutor.spawn_in(pin slot: &mut Task<O>)` safely spawns stack-pinned task slots without `unsafe` (`Task.take()` retrieves the output once finished). Moving, reassigning or passing a pinned value to a non-`pin` `&mut` parameter fails with `E0211`:
+
+```crux expect-error=E0211
+module manual::pin_move;
+import std::task::local::LocalExecutor;
+import std::task::local::Task;
+import std::task::timer;
+import std::time::Duration;
+
+async fn work(): i32 {
+    discard await timer::sleep(Duration.from_nanos(0));
+    return 42;
+}
+
+fn main(): i32 {
+    var exec = LocalExecutor.new(2);
+    var slot = Task.new(work());
+    discard exec.spawn_in(&mut slot);
+    let moved = move slot;
+    discard move moved;
+    return 0;
+}
+```
+
+Types marked `@task::not_across_await` — including lock guards (`MutexGuard`, `RwLockReadGuard`, `RwLockWriteGuard`) and `MainThread` tokens — cannot stay live across an `await`, including when dropped implicitly after the suspension point (`E0923`). Drop or scope the guard before awaiting:
+
+```crux expect-error=E0923
+module manual::guard_across_await;
+import std::sync::mutex::Mutex;
+import std::task;
+
+async fn one(): i32 { return 1; }
+
+async fn bad(m: &Mutex<i32>): i32 {
+    let g = m.lock();
+    let v = await one();
+    return *g.get() + v;
+}
+
 fn main() {}
+```
+
+### Structured children (`async let`, `Group`) and async cleanup (`defer await`)
+
+Within an `async fn`, `async let name = expr;` spawns a child operation into an implicit local scope that can safely borrow disjoint locals from the enclosing frame, joining or cancelling-and-draining in LIFO order before leaving the block. Dynamic sets of borrowing children use `std::task::Group<ref O>`.
+
+Inside an `async fn`, `defer await expr;` (or `defer { ... await ...; }`) registers asynchronous cleanup that runs shielded under executor grace on completion, early return, `try` error, and cooperative cancellation — such as flushing `AsyncTlsStream.close_notify()` before closing a connection:
+
+```crux run expect-exit=42
+module manual::async_let_defer_await;
+import std::task;
+
+async fn bump(dst: &mut i32, delta: i32) {
+    *dst = *dst + delta;
+}
+
+async fn run(out: &mut i32) {
+    var local = 40;
+    defer await bump(out, 2);
+    async let work = bump(&mut local, 0);
+    await work;
+    *out = *out + local;
+}
+
+fn main(): i32 {
+    var total = 0;
+    task::block_on(run(&mut total));
+    return total;
+}
 ```
 
 The caller can own the value and lend it to the operation. The loan then
@@ -256,7 +327,7 @@ struct Yield impl task::Operation {
 
 type Yield.Output = u32;
 
-fn Yield.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
+fn Yield.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     if (self.left == 0) {
         return task::Poll<u32>.ready { value: 1 };
     }
@@ -359,14 +430,16 @@ gen fn values<T>(x: T): u32 { yield 1; }
 fn main() {}
 ```
 
-**Not yet (E0901)** The entry point cannot be an `async fn`. Run the executor from a plain `fn main()`.
+**Supported since L10.10:** `async fn main()` may be the entry point (returning `void`, `i32`, `u8`, `() fails E`, or `i32 fails E` without an explicit `import std::task;`).
 
-```crux expect-error=E0901
+```crux
 module manual::async_entry;
 
-import std::task;
+async fn one(): i32 { return 1; }
 
-async fn main() {}
+async fn main(): void {
+    discard await one();
+}
 ```
 
 **Not yet (E0901)** An `async fn` cannot return a borrow. Return an owned value.
@@ -632,4 +705,19 @@ fn main(): i32 {
 
 A `gen fn` names the type it yields (`gen fn f(): T`) and ends with a plain `return;` or by
 falling off its body. `yield` is a statement only inside a `gen fn`; elsewhere it is an ordinary
-name. A `gen fn` cannot `await` (E0920): async generators come later.
+name. Because `Iterator.next` takes `&mut self` rather than `pin self`, a generator's own frame
+may move between `yield`s, so holding a borrow into a `gen fn`'s own frame across `yield` remains `E0209`. A `gen fn` cannot `await` (E0920): async generators come later.
+
+```crux expect-error=E0209
+module manual::gen_frame_borrow;
+import std::iter;
+
+gen fn bad(): i32 {
+    var x = 1;
+    let r = &x;
+    yield 1;
+    yield *r;
+}
+
+fn main() {}
+```

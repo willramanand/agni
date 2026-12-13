@@ -489,7 +489,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0206` | use of a partly moved value, or partial move out of a type with a destructor | [5](05-ownership.md) |
 | `E0207` | a borrowed record in an ordinary struct or enum, owned storage or a global. Local fixed arrays, `ref struct` fields and `ref enum` payloads can hold it by value. A `ref struct` cannot have C layout or a field referencing another `ref struct` or itself. A `new fn ..` closure must own its captures (use `[move x]`) | [6](06-borrowing.md), [18](18-closures.md) |
 | `E0208` | a linear value leaves its scope, is overwritten, discarded or dropped before consumption, or it lacks a rollback destructor at a cancellation point | [7](07-cleanup.md), [26](26-async.md) |
-| `E0209` | a borrow of an async operation's own frame (a local, a by-value parameter, a loop view) is live across an `await`; the operation may move once suspended | [26](26-async.md) |
+| `E0209` | a borrow of a generator's own frame (a local, a by-value parameter, a loop view) is live across `yield` (`async fn` frames are pinned, while `gen fn` `Iterator.next` takes `&mut self`) | [26](26-async.md) |
 | `E0210` | invalid destructor result or effect | [7](07-cleanup.md) |
 | `E0211` | pinned value moved, passed to a non-pin '&mut' parameter, stored as a pinned reference, copied via 'Copy'/'Plain', or pinned through an untracked place | [26](26-async.md) |
 | `E0212` | ambiguous returned borrow (name the source with `from a` or list sources with `from a, b`) | [6](06-borrowing.md) |

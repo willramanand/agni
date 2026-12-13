@@ -168,8 +168,11 @@ fn main(): i32 {
 
 A result that may come from several inputs lists them all: `from a, b`. The caller keeps every listed
 input borrowed while the result lives, and the body may return from any listed input (an unlisted one,
-a duplicate or a non-borrowed name is `E0204`, in an interface requirement too). Nothing is inferred:
-two borrowed inputs and no `from` stay `E0212`. A list takes whole inputs: a field path (`from p.f`)
+a duplicate or a non-borrowed name is `E0204`, in an interface requirement too). When a function or method has
+two or more borrowed inputs and omits `from`, `return` and `?` default to the union of all borrowed
+inputs (explicitly listing every borrowed input emits `W0933`; write `from x` or `from p.f` when
+narrowing). An interface requirement with two or more borrowed inputs and no `from` still defaults
+explicitly via its signature contract (`E0212` on ambiguous undeclared signatures). A list takes whole inputs: a field path (`from p.f`)
 names one source only, so `from p.f, q` is `E0204`.
 
 ```crux run expect-exit=4
