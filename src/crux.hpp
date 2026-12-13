@@ -1803,6 +1803,8 @@ inline constexpr std::string_view closure_bound_call = "crux_closure_bound$";
 // R4d d3 slice 6 (D754): the link-name marker of a `&p` (p: `fn(A): R`) -> `&Fn(A): R` Cast;
 // lowering names the real vtable + thunk after the pointer's IR signature.
 inline constexpr std::string_view fn_pointer_vtable = "crux_vt$fnptr";
+inline constexpr std::string_view static_fn_vtable = "crux_vt$staticfn";
+inline constexpr std::string_view owned_fn_pointer_vtable = "crux_vt$owned_fnptr";
 // D116: link name of a generic fn's instance = base + `$g` + 32 hex of BLAKE3(canonical args).
 std::string instance_link_name(const std::string& base, const std::vector<Type>& args);
 // SA.12 (history.md#sa12-store-loans, D-C314): a `d: &mut T` parameter (`T` a `ref` type parameter)
@@ -1929,6 +1931,8 @@ struct Expr {
     // trailing arguments: the literal types itself from the view's element and the result is
     // always the `Slice<T>` view of a caller temp array.
     bool params_pack = false;
+    // L7.8: move synthetic node created for an inferred body-move closure capture.
+    bool inferred_capture = false;
     size_t tree_depth = 1;
     size_t module_segments = 0;
     // `size_of<T>()`, `ArrayList<u8>.create()`: explicit type arguments on a Name (spec section
@@ -2051,6 +2055,7 @@ struct Stmt {
     // drops the rest fields and never runs the destructor).
     bool destructure_part = false;
     bool destructure_end = false;
+    bool consume_self = false;
     int symbol = -1;
     // L5: a labeled `break` / `continue`: the index of its target loop in the enclosing-loop
     // stack (0 = outermost loop of the function); -1 = the innermost loop.

@@ -929,6 +929,7 @@ bool prefix_of(const Projection& prefix, const Projection& path) {
 // note. Display only: never part of state equality, so fixpoints compare exactly as before.
 struct MoveSite {
     Span span;
+    bool inferred_capture = false;
     bool operator==(const MoveSite&) const {
         return true;
     }
@@ -4350,7 +4351,10 @@ class BorrowChecker {
         }
         Diagnostic diagnostic{"E0201", message, span, source.locate(span)};
         if (local.move_site.span.end > 0) {
-            diagnostic.related.push_back({source.locate(local.move_site.span), "moved here"});
+            diagnostic.related.push_back(
+                {source.locate(local.move_site.span),
+                 local.move_site.inferred_capture ? "moved here (inferred move capture)"
+                                                  : "moved here"});
         }
         source.fail(std::move(diagnostic));
     }
@@ -7051,7 +7055,7 @@ class BorrowChecker {
                     access(place, true, state, e.span);
                 }
                 state.local_mut(id).status = Local::Moved;
-                state.local_mut(id).move_site = {e.span};
+                state.local_mut(id).move_site = {e.span, e.inferred_capture};
                 record_move(source, e.span, e.args[0]->span); // R3d.5 facts hook (D260)
                 state.local_mut(id).value.references.clear();
                 value.moves.insert(id);
@@ -8684,9 +8688,41 @@ class BorrowChecker {
         case Stmt::Expression:
         case Stmt::Discard:
             if (st.destructure_end) {
+                auto& local = state.local_mut(st.expr->symbol);
+                if (st.consume_self) {
+                    if (local.status != Local::Ready) {
+                        fail_local_moved(local, "'self' was already moved or consumed", st.span);
+                    }
+                    for (const auto& place : place_paths(*st.expr, state)) {
+                        access(place, true, state, st.span);
+                    }
+                    if (const auto s_it = program.structures->find(local.type.name.str());
+                        s_it != program.structures->end()) {
+                        for (size_t fi = 0; fi < s_it->second->fields.size(); ++fi) {
+                            const auto& field = s_it->second->fields[fi];
+                            const Projection field_path{fi};
+                            const auto mv = moved_at(local.moved_fields, field_path);
+                            const bool moved_out =
+                                mv != local.moved_fields.end() && mv->path == field_path &&
+                                mv->certain;
+                            if (!moved_out && field.type.contains_linear()) {
+                                source.fail("E0208",
+                                            "'consume self;' cannot drop unconsumed linear field '" +
+                                                field.name + "'",
+                                            st.span);
+                            }
+                            if (!moved_out && field.type.contains_result()) {
+                                source.fail("E0301",
+                                            "'consume self;' cannot drop unhandled result field '" +
+                                                field.name + "'",
+                                            st.span);
+                            }
+                        }
+                    }
+                    record_move(source, st.span, st.expr->span);
+                }
                 // R4-4: every obligation-bearing field moved out (checker: `..` hides none),
                 // so the destructured value ends here, root obligation included.
-                auto& local = state.local_mut(st.expr->symbol);
                 abandon_paths(local.type, local.pending_results);
                 local.pending_results = {};
                 local.status = Local::Moved;

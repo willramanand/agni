@@ -6,6 +6,58 @@
 
 namespace crux::lowering {
 namespace {
+Function fn_pointer_shape(const Type& pointer, std::string_view link_name) {
+    Function shape;
+    shape.result = *pointer.element;
+    for (const auto& param : *pointer.params) {
+        crux::Parameter p{};
+        p.type = param;
+        shape.parameters.push_back(std::move(p));
+    }
+    shape.link_name = std::string(link_name);
+    return shape;
+}
+std::string mangle_fn_thunk(const Callee& target, std::string_view prefix, const IrTypes& types,
+                            const std::function<std::string(const Attributes&)>& attr_text) {
+    std::string name(prefix);
+    name += target.result.text();
+    const auto mangle = [&](const IrType& type) {
+        name += '$';
+        for (const char c : type.text()) {
+            name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+        }
+    };
+    const auto attributes = [&](const Attributes& a) {
+        if (!a.empty()) {
+            name += '$' + attr_text(a);
+        }
+    };
+    mangle(target.sret ? target.sret : types.void_type());
+    attributes(target.result_attributes);
+    for (size_t i = 0; i < target.params.size(); ++i) {
+        mangle(target.params[i]);
+        if (target.pointees[i]) {
+            mangle(target.pointees[i]);
+        }
+        if (i < target.param_attributes.size()) {
+            attributes(target.param_attributes[i]);
+        }
+    }
+    for (char& c : name) {
+        c = std::isalnum(static_cast<unsigned char>(c)) || c == '$' ? c : '_';
+    }
+    return name;
+}
+Callee make_env_thunk_callee(const Callee& target, const std::string& name, const IrTypes& types) {
+    Callee thunk = target;
+    thunk.name = name;
+    thunk.symbol.clear(); // its own symbol, never the target's
+    thunk.params.insert(thunk.params.begin(), types.ptr());
+    thunk.pointees.insert(thunk.pointees.begin(), IrType());
+    thunk.param_attributes.insert(thunk.param_attributes.begin(), Attributes{});
+    thunk.foreign = false;
+    return thunk;
+}
 // G0.3 A3 (C5): appended to the symbol of an optional cross-unit copy (import_body).
 constexpr char copy_suffix[] = ".copy";
 std::atomic<bool> g_error_traces_enabled{false};
@@ -36,53 +88,12 @@ void set_error_traces_enabled(bool enabled) {
     g_error_traces_enabled.store(enabled, std::memory_order_relaxed);
 }
 std::string Backend::fn_pointer_thunk(const Type& pointer) {
-    Function shape;
-    shape.result = *pointer.element;
-    for (const auto& param : *pointer.params) {
-        crux::Parameter p{};
-        p.type = param;
-        shape.parameters.push_back(std::move(p));
-    }
-    shape.link_name = "fnptr";
-    auto target = signature(shape);
-    // Named after the IR signature: pointers of one ABI share a thunk, and every CGU that
-    // needs it defines the same body (linkonce, like drop glue).
-    std::string name = "crux_fnthunk$" + target.result.text();
-    const auto mangle = [&](const IrType& type) {
-        name += '$';
-        for (const char c : type.text()) {
-            name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
-        }
-    };
-    // Attributes are part of the ABI (`zeroext` on a bool, backend.hpp): `fn(bool)` and
-    // `fn(u8)` share an IR type but not a thunk, else one body calls with the other's contract.
-    const auto attributes = [&](const Attributes& a) {
-        if (!a.empty()) {
-            name += '$' + attributes_text(a);
-        }
-    };
-    mangle(target.sret ? target.sret : types.void_type());
-    attributes(target.result_attributes);
-    for (size_t i = 0; i < target.params.size(); ++i) {
-        mangle(target.params[i]);
-        if (target.pointees[i]) {
-            mangle(target.pointees[i]);
-        }
-        if (i < target.param_attributes.size()) {
-            attributes(target.param_attributes[i]);
-        }
-    }
-    for (char& c : name) {
-        c = std::isalnum(static_cast<unsigned char>(c)) || c == '$' ? c : '_';
-    }
+    auto target = signature(fn_pointer_shape(pointer, "fnptr"));
+    const std::string name =
+        mangle_fn_thunk(target, "crux_fnthunk$", types,
+                        [&](const Attributes& a) { return attributes_text(a); });
     if (fn_thunks.insert(name).second) {
-        Callee thunk = target;
-        thunk.name = name;
-        thunk.symbol.clear(); // its own symbol, never the target's
-        thunk.params.insert(thunk.params.begin(), types.ptr());
-        thunk.pointees.insert(thunk.pointees.begin(), IrType());
-        thunk.param_attributes.insert(thunk.param_attributes.begin(), Attributes{});
-        module.declare(thunk);
+        module.declare(make_env_thunk_callee(target, name, types));
         fn_thunk_queue.emplace_back(name, target);
     }
     return name;
@@ -119,6 +130,20 @@ void Backend::emit_fn_pointer_thunk(const std::string& name, const Callee& targe
     close_function();
 }
 std::string Backend::once_thunk(const Type& env, const std::string& closure) {
+    if (env.fn_pointer()) {
+        const Callee target =
+            closure.empty() ? signature(fn_pointer_shape(env, "fnptr")) : module.callee(closure);
+        const std::string name =
+            closure.empty()
+                ? mangle_fn_thunk(target, "crux_fnptrowner$", types,
+                                  [&](const Attributes& a) { return attributes_text(a); })
+                : ("crux_fnstatic$" + closure);
+        if (once_thunks.insert(name).second) {
+            module.declare(make_env_thunk_callee(target, name, types));
+            once_thunk_queue.push_back({name, closure, env});
+        }
+        return name;
+    }
     std::string name = "crux_oncethunk$" + closure;
     if (once_thunks.insert(name).second) {
         // The env leads the closure fn's IR parameters: a pointer (Fn / FnMut), or the env
@@ -152,6 +177,54 @@ std::string Backend::once_thunk(const Type& env, const std::string& closure) {
     return name;
 }
 void Backend::emit_once_thunk(const OnceThunk& thunk) {
+    if (thunk.env.fn_pointer()) {
+        const Callee target = thunk.closure.empty()
+                                  ? signature(fn_pointer_shape(thunk.env, "fnptr"))
+                                  : module.callee(thunk.closure);
+        const Callee& own = module.callee(thunk.name);
+        std::vector<Parameter> parameters{{{}, "%env"}};
+        for (size_t i = 0; i < target.params.size(); ++i) {
+            parameters.push_back({{}, "%a" + std::to_string(i)});
+        }
+        fn.define(cgu.whole_program ? "internal" : "linkonce_odr hidden", own, parameters, {});
+        if (debug()) {
+            sink.debug_artificial(thunk.name);
+        }
+        std::vector<Arg> arguments;
+        for (size_t i = 0; i < target.params.size(); ++i) {
+            const auto arg_name = "%a" + std::to_string(i);
+            if (target.pointees[i]) {
+                arguments.emplace_back(fn.parameter(arg_name, target.pointees[i]), types);
+            } else {
+                arguments.emplace_back(fn.argument(arg_name));
+            }
+        }
+        const auto finish = [&](const std::optional<Value>& result) {
+            if (result) {
+                fn.ret(*result);
+            } else {
+                fn.ret();
+            }
+        };
+        if (thunk.closure.empty()) {
+            const auto pointer = fn.argument("%env");
+            if (target.sret) {
+                const auto dest = fn.parameter("%ret", target.sret);
+                fn.call_indirect(target, pointer, arguments, &dest);
+                fn.ret();
+            } else {
+                finish(fn.call_indirect(target, pointer, arguments));
+            }
+        } else if (target.sret) {
+            const auto dest = fn.parameter("%ret", target.sret);
+            fn.call(target, arguments, &dest);
+            fn.ret();
+        } else {
+            finish(fn.call(target, arguments));
+        }
+        close_function();
+        return;
+    }
     const Callee target = module.callee(thunk.closure);
     const Callee& own = module.callee(thunk.name);
     std::vector<Parameter> parameters{{{}, "%env"}};

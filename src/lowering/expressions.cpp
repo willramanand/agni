@@ -101,16 +101,27 @@ std::pair<Addr, Value> Backend::array_storage(const Expr& base) {
     return {pointer, fn.integer(types.i64(), std::to_string(base.type.length))};
 }
 Value Backend::interface_reference(const Expr& coercion) {
-    const auto data = expression(*coercion.args[0]);
     std::string table_name = coercion.link_name;
     std::vector<std::string> slot_names = coercion.field_names;
+    const bool static_fn = table_name == static_fn_vtable;
+    const bool owned_fnptr = table_name == owned_fn_pointer_vtable;
+    const Value data = static_fn ? fn.null_pointer() : expression(*coercion.args[0]);
     if (table_name == fn_pointer_vtable) {
         // d3 slice 6 (D754): `&p` of a `fn(A): R` -> one thunk slot per IR signature.
         slot_names = {fn_pointer_thunk(*coercion.args[0]->type.element)};
         table_name = "crux_vt$" + slot_names[0];
+    } else if (static_fn) {
+        // L-DX.4: fn item or capture-free closure -> `own Fn` with null env pointer, 0 alloc.
+        slot_names = {once_thunk(coercion.args[0]->type, slot_names[0])};
+        table_name = "crux_vt$" + slot_names[0];
+    } else if (owned_fnptr) {
+        // L-DX.4: runtime `fn(A): R` pointer -> `own Fn` with code pointer as data, 0 alloc.
+        slot_names = {once_thunk(coercion.args[0]->type, "")};
+        table_name = "crux_vt$" + slot_names[0];
     }
-    if (coercion.type.owned_closure() && coercion.type.element->fn_interface_once() &&
-        slot_names.size() == 1 && !slot_names[0].empty()) {
+    if (!static_fn && !owned_fnptr && coercion.type.owned_closure() &&
+        coercion.type.element->fn_interface_once() && slot_names.size() == 1 &&
+        !slot_names[0].empty()) {
         // d4 slice 4 (D756): an `own FnOnce` call consumes the env through slot 0.
         slot_names = {once_thunk(*coercion.args[0]->type.element, slot_names[0])};
     }
@@ -123,16 +134,24 @@ Value Backend::interface_reference(const Expr& coercion) {
         }
         // d1b (D828): trailing release slots after the requirements: T's drop glue (null when
         // T needs no cleanup), then T's size and align, so an erased owner can release T.
-        const Type& concrete = *coercion.args[0]->type.element;
-        slots.push_back(concrete.needs_cleanup() ? module.callee(drop_name(concrete)) : Callee{});
-        const auto held = ir(concrete);
-        const std::vector<uint64_t> words{types.alloc_size(held), types.alignment(held)};
+        std::vector<uint64_t> words;
+        if (static_fn || owned_fnptr) {
+            slots.push_back(Callee{});
+            words = {0, 1};
+        } else {
+            const Type& concrete = *coercion.args[0]->type.element;
+            slots.push_back(concrete.needs_cleanup() ? module.callee(drop_name(concrete)) : Callee{});
+            const auto held = ir(concrete);
+            words = {types.alloc_size(held), types.alignment(held)};
+        }
         found =
             vtables.emplace(table_name, module.vtable(table_name, !cgu.whole_program, slots, words))
                 .first;
     }
     const auto table = found->second.value(types);
-    consume(*coercion.args[0]); // d4 slice 3: an `own Env` moves into the `own Fn(..)`
+    if (!static_fn && !owned_fnptr) {
+        consume(*coercion.args[0]); // d4 slice 3: an `own Env` moves into the `own Fn(..)`
+    }
     auto fat = fn.insert(fn.poison(ir(coercion.type)), data, 0);
     return fn.insert(fat, table, 1);
 }
@@ -152,9 +171,14 @@ void Backend::release_owned_closure(const Value& fat, bool drop) {
         begin(end);
     }
     const auto size = fn.cast(CastOp::PtrToInt, slot(2), types.i64());
+    auto nonzero = label(), released = label();
+    fn.br(fn.icmp(Pred::Ne, size, fn.integer(types.i64(), "0")), nonzero, released);
+    begin(nonzero);
     const auto align = fn.cast(CastOp::PtrToInt, slot(3), types.i64());
     fn.call(module.callee("crux_deallocate"),
             {data, size, align, type_label(Type{"closure"}).value(types)});
+    jump(released);
+    begin(released);
 }
 Addr Backend::box_label(const Type& payload) {
     if (payload.form == Type::Named) {

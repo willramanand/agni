@@ -4373,6 +4373,23 @@ class Parser {
             st->kind = Stmt::Discard;
             st->expr = expr();
             need(";");
+        } else if (at("consume") && pos + 1 < ts.size() && ts[pos + 1].kind == Token::Word &&
+                   (ts[pos + 1].text == "self" ||
+                    (pos + 2 < ts.size() && ts[pos + 2].text == ";"))) {
+            take();
+            const Token target = identifier();
+            if (target.text != "self") {
+                s.fail("E0003", "'consume' only ends 'self': write 'consume self;'", target.span);
+            }
+            auto name = make_expr();
+            name->kind = Expr::Name;
+            name->text = target.text;
+            name->span = target.span;
+            st->kind = Stmt::Discard;
+            st->destructure_end = true;
+            st->consume_self = true;
+            st->expr = std::move(name);
+            need(";");
         } else if (eat("defer")) {
             st->kind = Stmt::Defer;
             st->expr = expr();

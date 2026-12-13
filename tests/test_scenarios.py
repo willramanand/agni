@@ -28,9 +28,9 @@ SCENARIOS = {
         "ice_own_fn_as_ref.cx": "",  # L3.7 checks lowering separately.
     },
     "s10_closures": {},
-    "s11_stored_callbacks": {  # L-DX.4
-        "fail_fn_ptr_to_own_fnmut.cx": "E0102",
-        "fail_new_fn_no_capture.cx": "E0423",
+    "s11_stored_callbacks": {  # L-DX.4: fn items and capture-free new fn coerce with null env.
+        "fail_fn_ptr_to_own_fnmut.cx": "",
+        "fail_new_fn_no_capture.cx": "",
     },
     "s12_error_propagation": {},
     "s13_resource_cleanup": {},

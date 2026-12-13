@@ -8969,6 +8969,7 @@ class Checker {
     }
     StringUnorderedMap<Function*> functions;
     std::unordered_set<std::string> checked_closures;
+    bool owning_closure_context = false;
     struct ScopeStack {
         std::vector<StringUnorderedMap<Binding>> pool{1};
         size_t active = 1;
@@ -12804,7 +12805,7 @@ class Checker {
     // through like any `&I` (borrowing.cpp), so the env stays borrowed while the ref lives.
     void fn_interface_coercion(E& e, const Type& target) {
         const Type& sig = *target.element;
-        const Type concrete = *e->type.element;
+        const Type concrete = e->type.fn_pointer() ? e->type : *e->type.element;
         const std::string mismatch = "expected " + display(target) + ", found " + display(e->type);
         const auto found = program.structures->find(concrete.name.str());
         const auto same_signature = [&](const std::vector<Type>& params, const Type& returns) {
@@ -12892,13 +12893,24 @@ class Checker {
         // an `&Fn(A): R` like any `&I` of a conforming type. Its vtable (D754): the data
         // pointer is the pointer's slot; lowering emits a thunk (Backend::fn_pointer_thunk)
         // that loads it and calls through it.
-        if (concrete.fn_pointer() && target.form != Type::Owner) {
+        if (concrete.fn_pointer()) {
             if (concrete.c_fn_pointer()) {
                 s.fail("E0423",
                        mismatch +
                            ": an `extern C fn(..)` pointer does not conform to `Fn`; call it in "
                            "`unsafe`",
                        e->span);
+            }
+            if (target.form == Type::Owner) {
+                same_signature(*concrete.params, *concrete.element);
+                if (e->kind == Expr::Name && e->symbol == -1 && !e->link_name.empty()) {
+                    const InternedString target_link = e->link_name;
+                    erased_cast(static_fn_vtable);
+                    e->field_names = {target_link};
+                } else {
+                    erased_cast(owned_fn_pointer_vtable);
+                }
+                return;
             }
             exclusive();
             same_signature(*concrete.params, *concrete.element);
@@ -12962,7 +12974,21 @@ class Checker {
         if (expected && expected->owned_closure()) {
             callback_result = expected->element.get();
         }
-        expression(e->args[0], {}, callback_result);
+        {
+            const bool prev_owning = std::exchange(owning_closure_context, true);
+            struct Restore {
+                bool& slot;
+                bool prev;
+                ~Restore() { slot = prev; }
+            } restore{owning_closure_context, prev_owning};
+            expression(e->args[0], {}, callback_result);
+        }
+        // L-DX.4: a capture-free closure needs no heap box; unwrap to its `fn(..)` value so it
+        // coerces to `own Fn..` with null env and zero heap allocations.
+        if (e->args[0]->type.fn_pointer()) {
+            e = std::move(e->args[0]);
+            return;
+        }
         const Type env = e->args[0]->type;
         const auto found = program.structures->find(env.name.str());
         if (env.form != Type::Named || found == program.structures->end() ||
@@ -15773,6 +15799,7 @@ class Checker {
             swap(checker.assert_statement, saved->assert_statement);
             swap(checker.cast_site, saved->cast_site);
             swap(checker.hint_cache, saved->hint_cache);
+            swap(checker.owning_closure_context, saved->owning_closure_context);
         }
 
       public:
@@ -16105,16 +16132,45 @@ class Checker {
             return t.form == Type::Named && found != program.structures->end() &&
                    found->second->closure && found->second->closure_mutable;
         };
+        std::vector<bool> inferred_moves(closure.closure_captures.size(), false);
         for (size_t ci = 0; ci < closure.closure_captures.size(); ++ci) {
             auto& c = closure.closure_captures[ci];
             const auto& b = sources[ci];
             const bool mutating_call = c.called && calls_mutably(b.type);
             // An `own FnOnce` capture called in the body is moved out: an owned one makes the
-            // closure FnOnce, a borrowed one is E0205 below.
+            // closure FnOnce, a borrowed one is inferred moved by L7.8 M1 below.
             const auto* once_bound = fn_bounded(b.type);
             if (c.called && ((b.type.owned_closure() && b.type.element->fn_interface_once()) ||
                              (once_bound && once_bound->fn_bound_once))) {
                 c.consumed = true;
+            }
+            const bool opaque = b.type.borrow_parameter() && !b.type.copyable();
+            bool mut_body = c.assigned || c.written_through || mutating_call || c.receiver;
+            for (const auto& m : c.methods) {
+                mut_body = mut_body || mutating_method(b.type, m);
+            }
+            // L7.8 (M1): a capture moved/consumed in the body is inferred moved; M2: a copyable
+            // unmutated capture in an owning closure context (`new fn`) is inferred copied.
+            if (!c.moved && c.consumed && !b.type.reference() &&
+                (!b.type.contains_borrow() || opaque)) {
+                c.moved = true;
+                inferred_moves[ci] = true;
+            } else if (!c.moved && owning_closure_context && b.type.copyable() &&
+                       !b.type.contains_borrow()) {
+                if (mut_body) {
+                    diagnostic_rules::fail(
+                        s, diagnostic_rules::storage_boxed_capture, e->span,
+                        "closure mutates '" + c.name +
+                            "' in an owning closure, which would only mutate an inferred copy; "
+                            "write `new fn [move " +
+                            c.name + "](..)` to mutate an explicit copy",
+                        "box-closure",
+                        "Write `[move " + c.name + "]` if an independent copy should mutate.",
+                        c.name,
+                        {{"capture", e->span, "mutated copyable capture without `[move]`"}});
+                }
+                c.moved = true;
+                inferred_moves[ci] = true;
             }
             if (c.moved) {
                 // d4 (D751): `[move x]`: the env owns x (field type = x's type, initializer
@@ -16151,7 +16207,6 @@ class Checker {
             // DF.3b slice 5 (D766): a noncopyable `ref F` value (an `Fn..`-bounded parameter)
             // is captured by reference like an owned value (`&f` / `&mut f` env field); its
             // opaque loans sit one carried level below the env's (borrowing.cpp, D767).
-            const bool opaque = b.type.borrow_parameter() && !b.type.copyable();
             if (c.consumed && !b.type.copyable() && (!b.type.contains_borrow() || opaque)) {
                 s.fail("E0205",
                        "closure moves captured '" + c.name +
@@ -16316,6 +16371,7 @@ class Checker {
                 moved->kind = Expr::Move;
                 moved->text = "move";
                 moved->span = e->span;
+                moved->inferred_capture = inferred_moves[i];
                 moved->args.push_back(std::move(name));
                 e->field_names.push_back(c.name);
                 e->args.push_back(std::move(moved));
@@ -16718,6 +16774,10 @@ class Checker {
         }
         if (target.owned_closure() && e->type.form == Type::Owner && !e->type.owned_closure()) {
             owned_closure_coercion(e, target);
+            return;
+        }
+        if (target.owned_closure() && e->type.fn_pointer()) {
+            fn_interface_coercion(e, target);
             return;
         }
         // R4d d1: `&T` -> `&I` (spec 11 Object safety); `&mut I` -> `&I` stays a mismatch (a
@@ -24803,6 +24863,36 @@ class Checker {
         }
         case Stmt::Discard:
             expression(st.expr);
+            if (st.consume_self) {
+                if (!current_function || !current_function->receiver ||
+                    st.expr->kind != Expr::Name || st.expr->text != "self") {
+                    s.fail("E0102", "'consume self;' requires a by-value 'self' receiver", st.span);
+                }
+                const Type& self_type = st.expr->type;
+                if (self_type.reference() || self_type.form != Type::Named ||
+                    self_type.form == Type::Owner) {
+                    s.fail("E0102", "'consume self;' requires an owned by-value 'self' receiver",
+                           st.span);
+                }
+                const auto found = program.structures->find(self_type.name.str());
+                if (found == program.structures->end() || found->second->tuple) {
+                    s.fail("E0102", "'consume self;' requires a struct receiver", st.span);
+                }
+                const Structure& structure = *found->second;
+                if (structure.module_name != module.name) {
+                    if (structure.linear || (self_type.traits && self_type.traits->linear_root)) {
+                        fail_foreign_destructure(
+                            self_type,
+                            "'consume self;' is only allowed in the type's defining module",
+                            st.span);
+                    }
+                    s.fail("E0206",
+                           "'consume self;' on '" + structure.name +
+                               "' would skip its destructor; only its defining module may",
+                           st.span);
+                }
+                break;
+            }
             // R4-4: a destructuring `let` end marker ends its value (fields moved out).
             if (!st.destructure_end && st.expr->type.contains_linear()) {
                 // DF.4a (spec 9 Linear): only a move ends a linear value.

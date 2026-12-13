@@ -5583,8 +5583,8 @@ fn main(): i32 {
              [("declaration", "ref struct V{p:&V;}")], "underlying data"),
             (view + "ref struct S{v:&V;} fn main(){}", "E0207", "ref-struct-reference", "declare-field", "S.v",
              [("declaration", "ref struct S{v:&V;}")], "underlying data"),
-            ("fn main(){let n=1;let f:own Fn():i32=new fn():i32=>n;}", "E0207", "boxed-capture",
-             "box-closure", None, [("capture", "fn():i32=>n")], "capture owned data"),
+            ("struct H{v:i32;} fn main(){let r=new H{v:1};let f:own Fn():i32=new fn():i32=>r.v;}", "E0207", "boxed-capture",
+             "box-closure", None, [("capture", "fn():i32=>r.v")], "capture owned data"),
         ]:
             with self.subTest(body=body):
                 self.check_ownership_report("module main; " + body, code, "storage." + rule, operation,
@@ -11874,11 +11874,11 @@ fn Ticket.finish(self: Ticket) {}
         res = "let r = Res { id: 1 };"
         cases = {
             "borrowed capture": (
-                "fn main() { let n = 1; let f: own Fn(): i32 = new fn(): i32 => n; }",
+                "fn main() { " + res + " let f: own Fn(): i32 = new fn(): i32 => r.id; }",
                 "E0207", "all-owned rule"),
             "mixed capture": (
-                "fn main() { let n = 1; " + res + " let f: own Fn(): i32 =\n"
-                "new fn [move r](): i32 => r.id + n; }", "E0207", "borrows 'n'"),
+                "fn main() { let r2 = Res { id: 2 }; " + res + " let f: own Fn(): i32 =\n"
+                "new fn [move r](): i32 => r.id + r2.id; }", "E0207", "borrows 'r2'"),
             "FnMut through let": (
                 "fn main() { " + res + " let g: own FnMut(): i32 =\n"
                 "new fn [move r](): i32 { r.id += 1; return r.id; }; g(); }", "E0104",
@@ -11893,8 +11893,6 @@ fn Ticket.finish(self: Ticket) {}
             "box moved twice": (
                 "fn main() { " + res + " let o = new fn [move r](): i32 => r.id;\n"
                 "let f: own Fn(): i32 = o; let g: own Fn(): i32 = o; }", "E0201", "moved"),
-            "non-capturing": ("fn main() { let f: own Fn(): i32 = new fn(): i32 => 1; }",
-                              "E0423", "needs no box"),
             "signature": (
                 "fn main() { " + res + " let f: own Fn(i32): i32 =\n"
                 "new fn [move r](): i32 => r.id; }", "E0423", "signature differs"),
@@ -11910,10 +11908,10 @@ fn Ticket.finish(self: Ticket) {}
                 "fn main() { " + res + " let g: own FnMut(): i32 =\n"
                 "new fn [move r](): i32 { r.id += 1; return r.id; };\n"
                 "var h = fn(): i32 => g(); h(); }", "E0104", "mutable place"),
-            "borrowed own FnOnce called in a closure": (
+            "borrowed own FnOnce used after inferred capture": (
                 "fn main() { " + res + " let o: own FnOnce(): i32 =\n"
                 "new fn [move r](): i32 => consume(move r);\n"
-                "let h = fn(): i32 => o(); h(); }", "E0205", "capture it by value"),
+                "let h = fn(): i32 => o(); discard o(); }", "E0201", "moved"),
             "captured own FnOnce called twice": (
                 "fn main() { " + res + " let o: own FnOnce(): i32 =\n"
                 "new fn [move r](): i32 => consume(move r);\n"
@@ -12091,9 +12089,9 @@ fn Ticket.finish(self: Ticket) {}
                       "    return new fn(): i32 => f(); }\n", "E0207"),
             # Escape: F itself stays out of the result (D747 kept).
             "result": ("fn keep<F: Fn(): i32>(f: F): F from f { return move f; }\n", "E0204"),
-            # A borrowed FnOnce capture cannot be consumed (the old non-ref rule holds).
+            # Using an FnOnce binding again after an inferred move capture is E0201.
             "once": ("fn o<F: FnOnce(): i32>(f: F): i32 "
-                     "{ let g = fn(): i32 => f(); return g(); }\n", "E0205"),
+                     "{ let g = fn(): i32 => f(); return f(); }\n", "E0201"),
         }
         for name, (body, code) in rejects.items():
             with self.subTest(reject=name):
