@@ -18,9 +18,16 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef PSAPI_VERSION
+#define PSAPI_VERSION 2
+#endif
 #include <windows.h>
+#include <psapi.h>
 #else
+#include <cstdio>
 #include <dlfcn.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -50,6 +57,44 @@ std::string Counters::explain_objects() const {
     return "[cache] object_bytes_reused=" + std::to_string(object_bytes_reused) +
            " object_digest_hits=" + std::to_string(object_digest_hits) +
            " object_bytes_streamed=" + std::to_string(object_bytes_streamed) + '\n';
+}
+
+ProcessMemorySample sample_process_memory() {
+    ProcessMemorySample sample;
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS pmc{};
+    if (::GetProcessMemoryInfo(::GetCurrentProcess(), &pmc, sizeof(pmc))) {
+        sample.peak_rss_bytes = static_cast<uint64_t>(pmc.PeakWorkingSetSize);
+        sample.working_set_bytes = static_cast<uint64_t>(pmc.WorkingSetSize);
+    }
+#else
+    struct rusage ru{};
+    if (::getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss > 0) {
+#ifdef __APPLE__
+        sample.peak_rss_bytes = static_cast<uint64_t>(ru.ru_maxrss);
+#else
+        sample.peak_rss_bytes = static_cast<uint64_t>(ru.ru_maxrss) * 1024ULL;
+#endif
+    }
+#ifdef __linux__
+    if (std::FILE* statm = std::fopen("/proc/self/statm", "r")) {
+        unsigned long long size_pages = 0;
+        unsigned long long resident_pages = 0;
+        if (std::fscanf(statm, "%llu %llu", &size_pages, &resident_pages) == 2) {
+            const long page_size = ::sysconf(_SC_PAGESIZE);
+            if (page_size > 0) {
+                sample.working_set_bytes =
+                    static_cast<uint64_t>(resident_pages) * static_cast<uint64_t>(page_size);
+            }
+        }
+        std::fclose(statm);
+    }
+#endif
+    if (sample.working_set_bytes == 0) {
+        sample.working_set_bytes = sample.peak_rss_bytes;
+    }
+#endif
+    return sample;
 }
 
 std::string Timings::json(bool llvm_loaded) const {
@@ -100,7 +145,10 @@ std::string Timings::json(bool llvm_loaded) const {
     write_work("instances_requested", &OriginWork::instances_requested);
     write_work("instances_created", &OriginWork::instances_created);
     write_work("partition_keys_recomputed", &OriginWork::partition_keys_recomputed);
-    out << "},\"summary\":" << (summary_json.empty() ? "{}" : summary_json) << "}\n";
+    const auto mem = sample_process_memory();
+    out << "},\"summary\":" << (summary_json.empty() ? "{}" : summary_json)
+        << ",\"memory\":{\"peak_rss_bytes\":" << mem.peak_rss_bytes
+        << ",\"working_set_bytes\":" << mem.working_set_bytes << "}}\n";
     return out.str();
 }
 
@@ -811,20 +859,37 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
              request.requested_output.string());
         return std::nullopt;
     }
-    // Inputs: every source read (keyed digest, size), then every probe replayed.
-    entry_read = read_bounded(request.source_path, source_size_limit());
+    // Inputs: validate entry source via clean stat-index lookup when available (zero re-hash),
+    // otherwise read_bounded once and seed stat-index when outside the racily-clean window.
     const auto& first = recorded->files.front();
-    if (entry_read->status != BoundedRead::Ok || first.path != request.source_path ||
-        first.size != entry_read->text.size() ||
-        !digest_equal(first.digest, product_digest(secret, entry_read->text))) {
-        note("source/vendor file changed or exceeded limit: " + request.source_path);
-        return std::nullopt;
+    uint64_t entry_streamed = 0;
+    bool entry_matched = false;
+    if (first.path == request.source_path) {
+        if (const auto cached_entry =
+                stat_index.cached_product_digest(request.source_path, source_size_limit())) {
+            if (cached_entry->size == first.size &&
+                digest_equal(cached_entry->digest, first.digest)) {
+                entry_matched = true;
+            }
+        }
+    }
+    if (!entry_matched) {
+        entry_read = read_bounded(request.source_path, source_size_limit());
+        if (entry_read->status != BoundedRead::Ok || first.path != request.source_path ||
+            first.size != entry_read->text.size() ||
+            !digest_equal(first.digest, product_digest(secret, entry_read->text))) {
+            note("source/vendor file changed or exceeded limit: " + request.source_path);
+            return std::nullopt;
+        }
+        entry_streamed = entry_read->text.size();
+        stat_index.seed_if_clean(request.source_path, entry_read->text, first.digest);
     }
     // The other sources and the probes are independent reads: checked on the worker pool (-j),
     // stopping at the first difference (100k: ~1400 probes, ~200 files).
     const size_t other_files = recorded->files.size() - 1;
     const size_t items = other_files + recorded->probes.size();
     std::atomic<bool> unchanged{true};
+    std::atomic<uint64_t> other_bytes_streamed{0};
     std::mutex explain_mu;
     size_t first_mismatch = items;
     std::string mismatch_reason;
@@ -834,8 +899,12 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
             bool equal = false;
             if (item < other_files) {
                 const auto& file = recorded->files[item + 1];
-                const auto now =
-                    stat_index.product_digest_of(file.path, input_file_size_limit(file.path));
+                uint64_t file_streamed = 0;
+                const auto now = stat_index.product_digest_of(
+                    file.path, input_file_size_limit(file.path), nullptr, &file_streamed);
+                if (file_streamed > 0) {
+                    other_bytes_streamed.fetch_add(file_streamed, std::memory_order_relaxed);
+                }
                 equal = now && now->size == file.size && digest_equal(now->digest, file.digest);
                 if (!equal && explain) {
                     const std::lock_guard<std::mutex> lock(explain_mu);
@@ -927,22 +996,21 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     const auto slot_now = cache_slot(request.source_path, recorded_output, request.option,
                                      request.trace, request.sanitize, request.lto);
     check_cache_links(request.cache_root, slot_now);
-    const auto cgu_manifest =
-        read_bounded(fs::absolute(request.cache_root / slot_now / "manifest"),
-                     manifest_size_bound(manifest_read_entries(recorded->cgu_count)));
-    if (cgu_manifest.status != BoundedRead::Ok ||
-        !digest_equal(product_digest(secret, cgu_manifest.text), recorded->cgu_manifest)) {
+    const fs::path cgu_manifest_path = fs::absolute(request.cache_root / slot_now / "manifest");
+    const auto cgu_manifest_digest = stat_index.product_digest_of(
+        cgu_manifest_path, manifest_size_bound(manifest_read_entries(recorded->cgu_count)));
+    if (!cgu_manifest_digest ||
+        !digest_equal(cgu_manifest_digest->digest, recorded->cgu_manifest)) {
         note("cgu manifest mismatch");
         return std::nullopt;
     }
     // A hit is never an --emit-llvm build (D59): IR an earlier one left describes another build.
     std::error_code stale_ir;
     fs::remove_all(fs::absolute(request.cache_root / slot_now / "ir"), stale_ir);
-    // Deterministic work counter: a hit hashed every recorded source once (a miss stops at a
-    // thread-order-dependent point and counts none of it).
-    for (const auto& file : recorded->files) {
-        timings.counters.bytes_hashed += file.size;
-    }
+    // Count only source/vendor bytes actually streamed for BLAKE3 validation (stat-index hits
+    // read 0 source bytes).
+    timings.counters.bytes_hashed +=
+        entry_streamed + other_bytes_streamed.load(std::memory_order_relaxed);
     timings.counters.cgus_reused += recorded->cgu_count;
     timings.hit = true;
     note("noop manifest hit (" + std::to_string(recorded->files.size()) + " inputs verified)");

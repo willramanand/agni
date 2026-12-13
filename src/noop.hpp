@@ -66,6 +66,12 @@ struct Counters {
     void count_ir(const std::string& ir);
     [[nodiscard]] std::string explain_objects() const;
 };
+// Peak RSS and current resident working set sampled from OS process counters.
+struct ProcessMemorySample {
+    uint64_t peak_rss_bytes = 0;
+    uint64_t working_set_bytes = 0;
+};
+ProcessMemorySample sample_process_memory();
 // The --timings report (schema 0.2): stages, counters, cache hit, LLVM mapped. P2 a0
 // (additive): `total_ms` = origin to report, `untimed_ms` = total minus the top-level stages.
 struct Timings {

@@ -22,6 +22,7 @@
 #include <string>
 #include <system_error>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #ifdef _WIN32
@@ -987,6 +988,15 @@ bool digest_equal(const Digest& a, const Digest& b) {
     return difference == 0;
 }
 
+struct DigestHash {
+    size_t operator()(const Digest& d) const noexcept {
+        size_t h = 0;
+        for (size_t i = 0; i < sizeof(size_t) && i < d.size(); ++i) {
+            h = (h << 8) | d[i];
+        }
+        return h;
+    }
+};
 std::optional<std::string> format_manifest(const Digest& secret, const Manifest& manifest) {
     if (manifest.cgus.size() > manifest_entry_limit) {
         return std::nullopt;
@@ -1010,19 +1020,22 @@ Manifest next_manifest(const std::vector<ManifestEntry>& current, const Digest& 
     next.executable = executable;
     // Keys are distinct per CGU (the unit path is keyed); a repeat would make the manifest
     // unreadable (parse_manifest refuses duplicates), so only the first is kept.
-    std::map<Digest, bool> kept;
+    const size_t retention = manifest_retention(current.size());
+    next.cgus.reserve(std::min(retention, current.size() + (previous ? previous->cgus.size() : 0)));
+    std::unordered_set<Digest, DigestHash> kept;
+    kept.reserve(next.cgus.capacity() + 1);
     for (const auto& entry : current) {
-        if (kept.emplace(entry.key, true).second) {
+        if (kept.insert(entry.key).second) {
             next.cgus.push_back(entry);
         }
     }
     if (previous) {
-        const size_t retention = manifest_retention(next.cgus.size());
+        const size_t retained_cap = manifest_retention(next.cgus.size());
         for (const auto& entry : previous->cgus) {
-            if (next.cgus.size() >= retention) {
+            if (next.cgus.size() >= retained_cap) {
                 break;
             }
-            if (kept.emplace(entry.key, true).second) {
+            if (kept.insert(entry.key).second) {
                 next.cgus.push_back(entry);
             }
         }
@@ -1051,7 +1064,10 @@ std::optional<Manifest> parse_manifest(const Digest& secret, std::string_view by
         return std::nullopt;
     }
     Manifest manifest;
-    std::map<Digest, bool> seen;
+    const size_t est = std::min(max_entries, bytes.size() / 138 + 1);
+    manifest.cgus.reserve(est);
+    std::unordered_set<Digest, DigestHash> seen;
+    seen.reserve(est);
     while (true) {
         const auto end = bytes.find('\n');
         if (end == std::string_view::npos) {
@@ -1076,7 +1092,7 @@ std::optional<Manifest> parse_manifest(const Digest& secret, std::string_view by
         const auto key = parse_hex(line.substr(4, hex_size));
         const auto digest = parse_hex(line.substr(4 + hex_size + 1, hex_size));
         const auto size = parse_size(line.substr(fixed));
-        if (!key || !digest || !size || !seen.emplace(*key, true).second) {
+        if (!key || !digest || !size || !seen.insert(*key).second) {
             return std::nullopt;
         }
         manifest.cgus.push_back({*key, *digest, *size});
@@ -1454,7 +1470,10 @@ Digest input_context(const Digest& secret, const std::vector<std::string>& field
 }
 std::optional<std::string> format_input_manifest(const Digest& secret,
                                                  const InputManifest& manifest, size_t max_bytes) {
-    std::string body = "context " + to_hex(manifest.context) + "\noutput ";
+    std::string body;
+    const size_t est = 256 + manifest.files.size() * 144 + manifest.probes.size() * 144;
+    body.reserve(std::min(max_bytes, est));
+    body += "context " + to_hex(manifest.context) + "\noutput ";
     put_field(body, manifest.output);
     body += "\ncgus " + to_hex(manifest.cgu_manifest) + ' ' + std::to_string(manifest.cgu_count) +
             "\nexe " + to_hex(manifest.executable) + '\n';
@@ -1974,6 +1993,53 @@ std::optional<FileDigest> StatIndex::product_digest_of(const fs::path& file, uin
         return std::nullopt;
     }
     return FileDigest{got->product, got->size};
+}
+
+std::optional<FileDigest> StatIndex::cached_product_digest(const fs::path& file,
+                                                           uint64_t limit) const {
+    if (bypass_) {
+        return std::nullopt;
+    }
+    const auto st = query_file_stat(file);
+    if (!st || st->size > limit || !stat_is_clean(*st, wall_now_ns())) {
+        return std::nullopt;
+    }
+    const std::string key = probe_path_bytes(file.lexically_normal());
+    const std::shared_lock<std::shared_mutex> lock(mu_);
+    const auto found = entries_.find(key);
+    if (found == entries_.end() || !(found->second.stat == *st)) {
+        return std::nullopt;
+    }
+    return FileDigest{found->second.product_digest, st->size};
+}
+
+void StatIndex::seed_if_clean(const fs::path& file, std::string_view bytes,
+                              const Digest& product_digest) {
+    if (bypass_) {
+        return;
+    }
+    const auto st = query_file_stat(file);
+    if (!st || st->size != bytes.size() || !stat_is_clean(*st, wall_now_ns())) {
+        return;
+    }
+    const std::string key = probe_path_bytes(file.lexically_normal());
+    if (key.empty() || key.find('\n') != std::string::npos) {
+        return;
+    }
+    Hasher raw;
+    raw.update(bytes);
+    const Digest raw_digest = raw.digest();
+    const std::unique_lock<std::shared_mutex> lock(mu_);
+    const auto existing = entries_.find(key);
+    if (existing != entries_.end()) {
+        existing->second.stat = *st;
+        existing->second.blake3_digest = raw_digest;
+        existing->second.product_digest = product_digest;
+        dirty_ = true;
+    } else if (entries_.size() < stat_index_entry_limit) {
+        entries_.emplace(key, StatIndexEntry{key, *st, raw_digest, product_digest});
+        dirty_ = true;
+    }
 }
 
 std::optional<std::string> StatIndex::raw_fingerprint_of(const fs::path& file, uint64_t limit,
