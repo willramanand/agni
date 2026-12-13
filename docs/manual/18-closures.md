@@ -6,6 +6,21 @@ function pointers. A closure can also borrow or move values from its
 surroundings. Use `Fn`, `FnMut` and `FnOnce` bounds to accept closures in
 generic code, or an owned callback such as `own Fn(i32): i32` to store one.
 
+## Choosing a callback form
+
+Pick the narrowest callable representation that matches lifetime, mutation, and storage needs:
+
+| Use case | Parameter / field type | Captures / allocation | Call semantics | Ownership & cleanup rule |
+|---|---|---|---|---|
+| Stateless hook / C FFI | `fn(A): R` / `extern C fn(A): R` | None (1 code pointer, `Copy`) | Direct / C ABI | No env; copyable everywhere |
+| Generic inline callback (read-only) | `<F: Fn(A): R>(f: F)` | Shared `&x` (or `move` copyables) | Monomorphized static dispatch | Caller retains env; callable many times |
+| Generic inline callback (mutating) | `<F: FnMut(A): R>(var f: F)` | Shared `&x` or exclusive `&mut x` | Monomorphized static dispatch | Mutates captured state in caller scope |
+| Generic inline one-shot consumer | `<F: FnOnce(A): R>(f: F)` | `[move owned]` or borrows | Consumes `f` on call (`move f`) | Uncalled `FnOnce` still drops its moved captures once |
+| Borrowed erased callback (non-stored) | `f: &Fn(A): R` / `f: &mut FnMut(A): R` | Borrowed caller closure env | Dynamic `{env, vtable}` (no heap alloc) | Borrows closure while ref lives (`E0202`) |
+| Stored / boxed callback | `own Fn(A): R` / `own FnMut` / `own FnOnce` | `new fn [move ..]` (heap boxed, all owned) | Dynamic `{env, vtable}` | Owned heap env freed on drop even if never called |
+| Cross-thread detached task | `F: FnOnce(): R + Transfer` | All captures `Transfer`, owned (`move`) | Moved to spawned thread | Joined thread drops captures on completion; detached process end skips |
+| Scoped thread borrow | `F: FnOnce(): R + Transfer` inside `thread::scope` | `&` / `&mut` to `Share`/`Transfer` locals | Runs within `thread::scope` | Joined before `scope` returns; loans end at join |
+
 ## Function pointer types
 
 `fn(i32): i32` takes an `i32` and returns one; `fn(&mut World)` returns nothing. A named,

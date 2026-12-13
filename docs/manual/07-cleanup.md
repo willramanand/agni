@@ -142,6 +142,32 @@ At the end of a block, locals and deferred calls are undone in one sequence: the
 were declared or registered. A moved-out local is skipped (its new owner cleans it up). `cruxc run
 --trace-resources` prints each cleanup step on stderr, which helps when the order matters.
 
+## Exit and cleanup behavior matrix
+
+Every value category follows one deterministic rule across block exits, error propagation, async cancellation,
+panics, and threads (see [closures](18-closures.md#choosing-a-callback-form) for callable choice rules):
+
+| Value \ exit | Fallthrough | `return` | `try` error | `break` / `continue` | Panic | Async cancel (drop op) | Thread exit |
+|---|---|---|---|---|---|---|---|
+| Owned with `drop fn` | Runs (reverse registration) | Runs | Runs | Runs | No unwind (process terminates) | Runs | Joined/scoped drops; detached process end skips |
+| Moved-out value | None here (duty moved) | Same | Same | Same | — | Same | Same |
+| Partially moved | Remaining fields drop | Drops | Drops | Drops | No unwind | Per-slot flags drop | Drops |
+| Partially constructed | Initialized fields drop | Drops | Drops (`try` in field init) | Drops | No unwind | Drops | Drops |
+| Lazy `defer` | Runs in reverse registration order | Runs | Runs | Runs | No unwind | Runs (`E0901` in `async fn` today) | Runs on thread fn exit |
+| Linear with destructor | `E0208` unless consumed | Success: `E0208`; literal `return err`: destructor runs | Destructor runs (rollback) | `E0208` unless consumed | No unwind | Destructor runs (rollback) | `JoinHandle<linear R>` must be joined |
+| Linear without destructor | `E0208` unless consumed | `E0208` unless consumed | `E0208` unless consumed | `E0208` unless consumed | No unwind | `E0208` if live at cancellable suspension | Must be joined |
+| Borrowed value | Local loans end at last use | Returned loans follow `from` | Error loans follow contract | Exiting local loans end | — | Frame loans end after cleanup | Scoped loans end after join |
+| `own FnOnce` not called | Captures drop once | Captures drop | Captures drop | Captures drop | No unwind | Captures drop | Captures drop |
+| `&mut FnOnce` / `&mut FnMut` not called | Caller drops captures | Caller drops | Caller drops | Caller drops | No unwind | Caller drops | Caller drops |
+| Guard (`@task::not_across_await`) | Unlocks | Unlocks | Unlocks | Unlocks | No unwind | Error if live across `await` | Unlocks |
+| `Uninit<T>` / `memory::forget` | Never drops (non-linear only) | Same | Same | Same | — | Same | Same |
+
+Documented exceptions:
+- `memory::forget` skips destructors on non-linear values (`E0102` on linear).
+- Destructuring `let T { .. } = move v;` in `T`'s defining module skips `T`'s `drop fn`.
+- `process::exit`, panics, and detached threads at process end do not unwind stack or heap locals.
+- Returning a failing helper (`return sub();`) with an unconsumed linear variable is a success-path exit (`E0208`); unwind explicitly via `let r = sub();` or `try`.
+
 ## Linear types: cleanup that must not be skipped
 
 A destructor runs on every exit, so it cannot report failure. When the finishing step can fail (flush a
