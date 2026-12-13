@@ -907,7 +907,7 @@ def crux_cells(k, generics):
                 ""]
     out = []
     for suffix, ty in (("U64", "u64"), ("U32", "u32")):
-        out += [f"pub struct Cell{k}{suffix} {{", f"    pub value: {ty};", "    pub weight: u64;", "}", "",
+        out += [f"pub struct Cell{k}{suffix} impl Copy {{", f"    pub value: {ty};", "    pub weight: u64;", "}", "",
                 f"pub fn pack{k}{suffix}(value: {ty}, weight: u64): Cell{k}{suffix} {{",
                 f"    return Cell{k}{suffix} {{ value: value, weight: weight }};", "}", "",
                 f"pub fn pick{k}{suffix}(cell: Cell{k}{suffix}, other: {ty}): {ty} {{",
@@ -931,9 +931,9 @@ def crux_module(module, generics=None):
         out += [f"import {m.import_path(module)};" for m in module.imports] + [""]
     if generics:
         out += crux_cells(k, generics)
-    out += [f"pub struct Record{k} {{"]
+    out += [f"pub struct Record{k} impl Copy {{"]
     out += [f"    pub {field}: {FIELD_TYPES[field][0]};" for field in module.fields]
-    out += ["}", "", f"pub enum Mode{k} {{", "    idle,", "    scaled { pub factor: u64 },", "}", ""]
+    out += ["}", "", f"pub enum Mode{k} impl Copy {{", "    idle,", "    scaled { pub factor: u64 },", "}", ""]
     out += [f"fn classify{k}(value: u64): Mode{k} {{",
             "    if (value % 3 == 0) {",
             f"        return Mode{k}.idle;",
