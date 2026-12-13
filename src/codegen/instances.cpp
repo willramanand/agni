@@ -18,9 +18,15 @@
 #include "work_counts.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <unordered_set>
@@ -3738,12 +3744,16 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
     }
 }
 
-void run_recheck_mode(const Program& program, const Partition& result) {
+void run_recheck_mode(const Program& program, const Partition& result,
+                      const std::vector<uint8_t>* need_recheck = nullptr) {
     if (recheck_mode().empty()) {
         return;
     }
     const auto recheck_borrows = instance_borrow_checker(const_cast<Program&>(program));
     for (size_t i = 0; i < result.instances.size(); ++i) {
+        if (need_recheck && i < need_recheck->size() && !(*need_recheck)[i]) {
+            continue;
+        }
         auto& f = *result.instances[i];
         if (f.async_op || f.async_body) {
             continue; // R9 s5: the transformed async body is not the checked shape (debt R9 s5)
@@ -3825,6 +3835,977 @@ void run_recheck_mode(const Program& program, const Partition& result) {
             walk_stmt(*f.body, visit);
         }
         recheck_borrows(unit, f);
+    }
+}
+
+namespace fs = std::filesystem;
+
+std::mutex g_verdict_stats_mu;
+InstanceVerdictStats g_last_verdict_stats{};
+
+void verdict_field(Hasher& h, std::string_view sv) {
+    const uint64_t len = static_cast<uint64_t>(sv.size());
+    h.update(&len, sizeof(len));
+    if (!sv.empty()) {
+        h.update(sv.data(), sv.size());
+    }
+}
+
+void verdict_u64(Hasher& h, uint64_t v) {
+    h.update(&v, sizeof(v));
+}
+
+void hash_wide(Hasher& h, Wide w) {
+    std::array<uint64_t, 4> words{};
+    static_assert(sizeof(Wide) == sizeof(words));
+    std::memcpy(words.data(), &w, sizeof(words));
+    h.update(words.data(), sizeof(words));
+}
+
+void hash_wide_const(Hasher& h, const WideConstant& wc) {
+    verdict_u64(h, wc ? 1u : 0u);
+    if (wc) {
+        hash_wide(h, *wc);
+    }
+}
+
+void hash_store_plan(Hasher& h, const StorePlan& plan) {
+    verdict_u64(h, plan ? plan->size() : 0);
+    if (plan) {
+        for (const auto& si : *plan) {
+            verdict_u64(h, si.dest);
+            verdict_u64(h, (si.exact ? 1u : 0u) | (si.whole ? 2u : 0u) | (si.opaque ? 4u : 0u));
+            verdict_u64(h, si.sources.size());
+            for (const auto& src : si.sources) {
+                verdict_u64(h, src.index);
+                verdict_u64(h, static_cast<uint64_t>(src.kind));
+            }
+        }
+    }
+}
+
+void hash_type_structural(Hasher& h, const Type& t, int depth = 0) {
+    if (depth > 32) {
+        verdict_field(h, "#depth");
+        return;
+    }
+    verdict_u64(h, static_cast<uint64_t>(t.form));
+    verdict_field(h, t.name.str());
+    verdict_u64(h, t.length);
+    verdict_field(h, t.length_text);
+    verdict_u64(h, t.borrow_parameter() ? 1u : 0u);
+    verdict_u64(h, t.copyable() ? 1u : 0u);
+    if (t.traits) {
+        uint64_t bits = 0;
+        bits |= (t.traits->copyable ? 1ull : 0ull) << 0;
+        bits |= (t.traits->cleanup ? 1ull : 0ull) << 1;
+        bits |= (t.traits->destructor ? 1ull : 0ull) << 2;
+        bits |= (t.traits->enumeration ? 1ull : 0ull) << 3;
+        bits |= (t.traits->results ? 1ull : 0ull) << 4;
+        bits |= (t.traits->parametric ? 1ull : 0ull) << 5;
+        bits |= (t.traits->never_drops ? 1ull : 0ull) << 6;
+        bits |= (t.traits->interior_root ? 1ull : 0ull) << 7;
+        bits |= (t.traits->interior ? 1ull : 0ull) << 8;
+        bits |= (t.traits->borrows ? 1ull : 0ull) << 9;
+        bits |= (t.traits->mutable_borrows ? 1ull : 0ull) << 10;
+        bits |= (t.traits->loan_drop ? 1ull : 0ull) << 11;
+        bits |= (t.traits->linear_root ? 1ull : 0ull) << 12;
+        bits |= (t.traits->linear ? 1ull : 0ull) << 13;
+        bits |= (t.traits->released_linear ? 1ull : 0ull) << 14;
+        bits |= (t.traits->share ? 1ull : 0ull) << 15;
+        bits |= (t.traits->transfer ? 1ull : 0ull) << 16;
+        bits |= (t.traits->reload_safe ? 1ull : 0ull) << 17;
+        bits |= (t.traits->plain ? 1ull : 0ull) << 18;
+        bits |= (t.traits->zero_valid ? 1ull : 0ull) << 19;
+        verdict_u64(h, bits);
+    }
+    if (t.element) {
+        hash_type_structural(h, *t.element, depth + 1);
+    }
+    if (t.error) {
+        hash_type_structural(h, *t.error, depth + 1);
+    }
+    if (t.params) {
+        verdict_u64(h, t.params->size());
+        for (const auto& p : *t.params) {
+            hash_type_structural(h, p, depth + 1);
+        }
+    }
+}
+
+void hash_ast_structural(Hasher& h, const Stmt& root) {
+    struct ASTHasher {
+        Hasher& h;
+        void hash_e(const Expr& e) {
+            verdict_u64(h, static_cast<uint64_t>(e.kind));
+            verdict_field(h, e.text);
+            verdict_field(h, e.link_name);
+            verdict_field(h, e.type.name.str());
+            verdict_field(h, e.cast_type->name.str());
+            verdict_u64(h, static_cast<uint64_t>(e.literal));
+            verdict_u64(h, static_cast<uint64_t>(e.inferred_capture ? 1 : 0));
+            verdict_u64(h, static_cast<uint64_t>(e.mutable_place ? 1 : 0));
+            hash_wide_const(h, e.constant);
+            if (e.instance_call && e.instance_call->generic) {
+                verdict_field(h, e.instance_call->generic->link_name);
+                verdict_u64(h, e.instance_call->args.size());
+                for (const auto& a : e.instance_call->args) {
+                    verdict_field(h, a.name.str());
+                }
+            }
+            verdict_u64(h, e.args.size());
+            for (const auto& a : e.args) {
+                if (a) {
+                    hash_e(*a);
+                }
+            }
+            verdict_u64(h, e.arms.size());
+            for (const auto& arm : e.arms) {
+                if (arm) {
+                    if (arm->guard) {
+                        hash_e(*arm->guard);
+                    }
+                    if (arm->expr) {
+                        hash_e(*arm->expr);
+                    }
+                    if (arm->body) {
+                        hash_s(*arm->body);
+                    }
+                }
+            }
+        }
+        void hash_s(const Stmt& st) {
+            verdict_u64(h, static_cast<uint64_t>(st.kind));
+            verdict_u64(h, st.mutable_binding ? 1u : 0u);
+            verdict_field(h, st.name.str());
+            verdict_field(h, st.type.name.str());
+            if (st.const_for) {
+                verdict_u64(h, static_cast<uint64_t>(st.const_for->kind));
+                verdict_field(h, st.const_for->param_name);
+                verdict_field(h, st.const_for->target_type.name.str());
+            }
+            if (st.init) {
+                hash_s(*st.init);
+            }
+            if (st.condition) {
+                hash_e(*st.condition);
+            }
+            if (st.place) {
+                hash_e(*st.place);
+            }
+            if (st.expr) {
+                hash_e(*st.expr);
+            }
+            if (st.increment) {
+                hash_s(*st.increment);
+            }
+            verdict_u64(h, st.statements.size());
+            for (const auto& ch : st.statements) {
+                if (ch) {
+                    hash_s(*ch);
+                }
+            }
+            if (st.body) {
+                hash_s(*st.body);
+            }
+            if (st.otherwise) {
+                hash_s(*st.otherwise);
+            }
+        }
+    } walker{h};
+    walker.hash_s(root);
+}
+
+void hash_fn_contract(Hasher& h, const Function& f) {
+    verdict_field(h, f.link_name);
+    uint64_t flags = 0;
+    flags |= (f.public_symbol ? 1ull : 0ull) << 0;
+    flags |= (f.closure ? 1ull : 0ull) << 1;
+    flags |= (f.never_result ? 1ull : 0ull) << 2;
+    flags |= (f.unsafe_function ? 1ull : 0ull) << 3;
+    flags |= (f.async_function ? 1ull : 0ull) << 4;
+    flags |= (f.const_fn ? 1ull : 0ull) << 5;
+    flags |= (f.fresh_loan ? 1ull : 0ull) << 6;
+    flags |= (f.carried_view ? 1ull : 0ull) << 7;
+    flags |= (f.linear_consumer ? 1ull : 0ull) << 8;
+    flags |= (f.scope_body ? 1ull : 0ull) << 9;
+    flags |= (f.receiver ? 1ull : 0ull) << 10;
+    flags |= (f.receiver_view_written ? 1ull : 0ull) << 11;
+    flags |= (f.generator ? 1ull : 0ull) << 12;
+    verdict_u64(h, flags);
+    verdict_field(h, f.inline_hint);
+    verdict_u64(h, static_cast<uint64_t>(f.abi));
+    verdict_u64(h, static_cast<uint64_t>(f.c_abi));
+    verdict_field(h, f.borrow_from);
+    verdict_u64(h, f.borrow_source ? *f.borrow_source + 1 : 0);
+    hash_store_plan(h, f.store_into);
+    verdict_u64(h, f.store_result ? 1u : 0u);
+    verdict_u64(h, f.replaces_parameters.size());
+    for (const bool bit : f.replaces_parameters) {
+        verdict_u64(h, bit ? 1u : 0u);
+    }
+    verdict_u64(h, f.receiver_view_entries.size());
+    for (const auto& rve : f.receiver_view_entries) {
+        verdict_field(h, rve);
+    }
+    hash_type_structural(h, f.result);
+    verdict_u64(h, f.parameters.size());
+    for (const auto& p : f.parameters) {
+        verdict_field(h, p.name);
+        verdict_u64(h, p.mutable_binding ? 1u : 0u);
+        hash_type_structural(h, p.type);
+    }
+    verdict_u64(h, f.generics.size());
+    for (const auto& gp : f.generics) {
+        verdict_field(h, gp.name);
+        verdict_u64(h, gp.copy_bound ? 1u : 0u);
+        verdict_u64(h, gp.plain_bound ? 1u : 0u);
+        verdict_u64(h, gp.share_bound ? 1u : 0u);
+        verdict_u64(h, gp.transfer_bound ? 1u : 0u);
+        verdict_u64(h, gp.reload_safe_bound ? 1u : 0u);
+        verdict_u64(h, gp.record_bound ? 1u : 0u);
+        verdict_u64(h, gp.enum_bound ? 1u : 0u);
+        verdict_u64(h, gp.const_type ? 1u : 0u);
+        if (gp.const_type) {
+            hash_type_structural(h, *gp.const_type);
+        }
+        verdict_u64(h, gp.interfaces.size());
+        for (const auto& [iu, iface] : gp.interfaces) {
+            (void)iu;
+            if (iface) {
+                verdict_field(h, iface->module_name);
+                verdict_field(h, iface->name);
+            }
+        }
+        if (gp.fn_signature) {
+            hash_type_structural(h, *gp.fn_signature);
+        }
+    }
+}
+
+void hash_fn_source_or_ast(const Program& program, size_t unit, const Function& f, Hasher& h) {
+    if (unit < program.units.size() && program.units[unit]->source &&
+        f.span.start < f.span.end && f.span.end <= program.units[unit]->source->text.size() &&
+        !f.closure) {
+        verdict_field(
+            h, std::string_view(program.units[unit]->source->text)
+                   .substr(f.span.start, f.span.end - f.span.start));
+    }
+    if (f.body) {
+        hash_ast_structural(h, *f.body);
+    }
+    verdict_u64(h, f.closure_captures.size());
+    for (const auto& cap : f.closure_captures) {
+        verdict_field(h, cap.name);
+        verdict_u64(h, (cap.moved ? 1u : 0u) | (cap.consumed ? 2u : 0u));
+        for (const auto& m : cap.methods) {
+            verdict_field(h, m);
+        }
+    }
+    for (const auto& mv : f.closure_moves) {
+        verdict_field(h, mv);
+    }
+}
+
+bool can_query_storage_layout(const Program& program, const Type& t, int depth = 0) {
+    if (depth > 32 || const_argument(t) || type_mentions_any_parameter(t)) {
+        return false;
+    }
+    if (t.slice() || t.interface_reference() || t.owned_closure() || t.reference() ||
+        t.form == Type::Owner || t.pointer() || t.fn_pointer() || t.null_niche() ||
+        t.form == Type::Interface) {
+        return true;
+    }
+    if (t.form == Type::Array) {
+        return t.length == Type::unsized || !t.element ||
+               can_query_storage_layout(program, *t.element, depth + 1);
+    }
+    if (t.form == Type::Optional) {
+        return t.element && can_query_storage_layout(program, *t.element, depth + 1);
+    }
+    if (t.form == Type::Result) {
+        return t.element && t.error &&
+               can_query_storage_layout(program, *t.element, depth + 1) &&
+               can_query_storage_layout(program, *t.error, depth + 1);
+    }
+    if (t.form == Type::Parameter) {
+        return false;
+    }
+    if (t.name == "void" || t.bits() > 0 || t.simd()) {
+        return true;
+    }
+    return program.nominal_layouts && program.nominal_layouts->contains(t.name);
+}
+
+void hash_layout_and_caps(const Program& program, Hasher& h, const Type& t,
+                          std::unordered_set<std::string>& seen_nominals, int depth = 0) {
+    if (depth > 32) {
+        return;
+    }
+    hash_type_structural(h, t, depth);
+    if (can_query_storage_layout(program, t, depth)) {
+        const StorageLayout lay = storage_layout(program, t);
+        verdict_u64(h, lay.size);
+        verdict_u64(h, lay.align);
+    }
+    if (t.form == Type::Named && !t.name.empty()) {
+        const std::string key = t.name.str();
+        if (seen_nominals.insert(key).second) {
+            if (program.nominal_layouts) {
+                if (const auto lit = program.nominal_layouts->find(t.name);
+                    lit != program.nominal_layouts->end()) {
+                    verdict_u64(h, lit->second.size);
+                    verdict_u64(h, lit->second.align);
+                }
+            }
+            if (program.structures) {
+                if (const auto sit = program.structures->find(t.name);
+                    sit != program.structures->end()) {
+                    const Structure& st = *sit->second;
+                    uint64_t sflags = 0;
+                    sflags |= (st.c_layout ? 1ull : 0ull) << 0;
+                    sflags |= (st.c_union ? 1ull : 0ull) << 1;
+                    sflags |= (st.ref_struct ? 1ull : 0ull) << 2;
+                    sflags |= (st.linear ? 1ull : 0ull) << 3;
+                    sflags |= (st.tuple ? 1ull : 0ull) << 4;
+                    sflags |= (st.distinct ? 1ull : 0ull) << 5;
+                    sflags |= (st.c_enum ? 1ull : 0ull) << 6;
+                    sflags |= (st.c_opaque ? 1ull : 0ull) << 7;
+                    sflags |= (st.closure_mutable ? 1ull : 0ull) << 8;
+                    sflags |= (st.closure_once ? 1ull : 0ull) << 9;
+                    sflags |= (st.unsafe_share ? 1ull : 0ull) << 10;
+                    sflags |= (st.unsafe_transfer ? 1ull : 0ull) << 11;
+                    sflags |= (st.unsafe_reload_safe ? 1ull : 0ull) << 12;
+                    sflags |= (st.promised_copy ? 1ull : 0ull) << 13;
+                    sflags |= (st.promised_plain ? 1ull : 0ull) << 14;
+                    sflags |= (st.not_copy ? 1ull : 0ull) << 15;
+                    verdict_u64(h, sflags);
+                    verdict_u64(h, st.fields.size());
+                    for (const auto& field : st.fields) {
+                        verdict_field(h, field.name);
+                        hash_layout_and_caps(program, h, field.type, seen_nominals, depth + 1);
+                    }
+                    verdict_u64(h, st.async_slots.size());
+                    verdict_u64(h, st.async_states);
+                }
+            }
+            if (program.enumerations) {
+                if (const auto eit = program.enumerations->find(t.name);
+                    eit != program.enumerations->end()) {
+                    const Enumeration& en = *eit->second;
+                    verdict_u64(h, en.variants.size());
+                    for (const auto& var : en.variants) {
+                        verdict_field(h, var.name);
+                        verdict_u64(h, var.fields.size());
+                        for (const auto& field : var.fields) {
+                            verdict_field(h, field.name);
+                            hash_layout_and_caps(program, h, field.type, seen_nominals, depth + 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (t.element) {
+        hash_layout_and_caps(program, h, *t.element, seen_nominals, depth + 1);
+    }
+    if (t.error) {
+        hash_layout_and_caps(program, h, *t.error, seen_nominals, depth + 1);
+    }
+    if (t.params) {
+        for (const auto& p : *t.params) {
+            hash_layout_and_caps(program, h, p, seen_nominals, depth + 1);
+        }
+    }
+}
+
+void hash_conformance_for(const Program& program, const Interface& iface, const Type& target,
+                          const std::unordered_map<std::string_view, size_t>& fn_unit_map,
+                          Hasher& h) {
+    verdict_field(h, iface.module_name);
+    verdict_field(h, iface.name);
+    std::vector<std::string> candidate_keys;
+    candidate_keys.push_back(target.name.str());
+    if (program.structures) {
+        if (const auto sit = program.structures->find(target.name);
+            sit != program.structures->end() && sit->second->instance_of) {
+            candidate_keys.push_back(sit->second->instance_of->type.name.str());
+        }
+    }
+    if (program.enumerations) {
+        if (const auto eit = program.enumerations->find(target.name);
+            eit != program.enumerations->end() && eit->second->instance_of) {
+            candidate_keys.push_back(eit->second->instance_of->type.name.str());
+        }
+    }
+    std::sort(candidate_keys.begin(), candidate_keys.end());
+    candidate_keys.erase(std::unique(candidate_keys.begin(), candidate_keys.end()),
+                         candidate_keys.end());
+
+    for (const auto& ckey : candidate_keys) {
+        const auto conf_it = program.conformances.find({&iface, ckey});
+        verdict_u64(h, conf_it != program.conformances.end() ? 1u : 0u);
+        if (const auto at_it = program.associated_types.find({&iface, ckey});
+            at_it != program.associated_types.end()) {
+            verdict_u64(h, at_it->second.size());
+            for (const auto& [aname, atype] : at_it->second) {
+                verdict_field(h, aname);
+                hash_type_structural(h, atype);
+            }
+        }
+        if (const auto ac_it = program.associated_consts.find({&iface, ckey});
+            ac_it != program.associated_consts.end()) {
+            verdict_u64(h, ac_it->second.size());
+            for (const auto& [cname, cptr] : ac_it->second) {
+                verdict_field(h, cname);
+                if (cptr) {
+                    verdict_field(h, cptr->link_name);
+                    if (cptr->expr) {
+                        hash_wide_const(h, cptr->expr->constant);
+                    }
+                }
+            }
+        }
+        for (const auto& req : iface.requirements) {
+            auto lo = program.conformance_methods.lower_bound(
+                std::tuple<const Interface*, std::string, std::string, std::string>{
+                    &iface, ckey, "", req.name});
+            for (auto it = lo; it != program.conformance_methods.end() &&
+                              std::get<0>(it->first) == &iface && std::get<1>(it->first) == ckey;
+                 ++it) {
+                if (std::get<3>(it->first) != req.name) {
+                    continue;
+                }
+                verdict_field(h, std::get<2>(it->first));
+                verdict_field(h, req.name);
+                if (const Function* mf = it->second.first) {
+                    hash_fn_contract(h, *mf);
+                    const auto u_it = fn_unit_map.find(mf->link_name);
+                    if (u_it != fn_unit_map.end()) {
+                        hash_fn_source_or_ast(program, u_it->second, *mf, h);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void evaluate_instance_verdicts(const Program& program, const Instantiator& inst,
+                                const Partition& result, std::vector<uint8_t>& need_recheck,
+                                std::optional<Digest>& out_slot,
+                                std::optional<InstanceVerdictCache>& out_cache,
+                                InstanceVerdictStats& stats,
+                                std::vector<std::string>& out_status_labels) {
+    const size_t n = result.instances.size();
+    need_recheck.assign(n, 1);
+    stats = {};
+    stats.total_instances = n;
+    out_status_labels.assign(n, "new");
+
+    if (n == 0 || program.units.empty() || !instance_verdict_cache_enabled() ||
+        recheck_mode() == "fault" ||
+        (program.body_summaries && !program.body_summaries->read)) {
+        stats.new_count = n;
+        return;
+    }
+
+    const Digest secret =
+        program.body_summaries ? program.body_summaries->secret : cache_secret();
+    const bool whole_program = result.cgus.size() == 1 && result.cgus[0].whole_program;
+    const Digest slot_key = compute_instance_verdict_slot_key(
+        secret, program, whole_program, result.cross_unit_inline, !recheck_mode().empty());
+    out_slot = slot_key;
+
+    const auto dir = instance_verdict_cache_directory();
+    std::optional<InstanceVerdictCache> prev_cache;
+    if (dir) {
+        const fs::path file = *dir / (to_hex(slot_key) + ".iver");
+        std::error_code ec;
+        const bool existed = fs::exists(file, ec) && !ec;
+        prev_cache =
+            read_instance_verdict_cache(secret, file, instance_verdict_size_bound(n + 1024));
+        if (prev_cache && digest_equal(prev_cache->slot_key, slot_key)) {
+            stats.cache_loaded = true;
+        } else {
+            if (existed) {
+                stats.tamper_fallback = true;
+                if (environment_value("CRUX_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
+                    std::cerr << "[instance-verdict] invalid_or_tampered " << file.string()
+                              << "\n";
+                }
+            }
+            prev_cache.reset();
+        }
+    }
+
+    std::unordered_map<std::string_view, const InstanceVerdictEntry*> prev_by_id;
+    if (prev_cache) {
+        prev_by_id.reserve(prev_cache->entries.size());
+        for (const auto& entry : prev_cache->entries) {
+            prev_by_id.emplace(entry.instance_id, &entry);
+        }
+    }
+
+    std::unordered_map<std::string_view, size_t> fn_unit_map;
+    for (size_t u = 0; u < program.units.size(); ++u) {
+        for (const auto& fn : program.units[u]->module.functions) {
+            fn_unit_map.emplace(fn.link_name, u);
+        }
+        for (const auto& sfn : program.units[u]->module.synthesized_methods) {
+            fn_unit_map.emplace(sfn->link_name, u);
+        }
+    }
+
+    std::unordered_map<const Function*, Digest> tmpl_digest_cache;
+    auto compute_tmpl_digest = [&](const Function& tmpl, size_t unit, bool is_poll) -> Digest {
+        if (!is_poll) {
+            if (const auto it = tmpl_digest_cache.find(&tmpl); it != tmpl_digest_cache.end()) {
+                return it->second;
+            }
+        }
+        Hasher h;
+        h.update("iver-tmpl-1\n");
+        verdict_u64(h, is_poll ? 1u : 0u);
+        hash_fn_contract(h, tmpl);
+        hash_fn_source_or_ast(program, unit, tmpl, h);
+        const Digest d = h.digest();
+        if (!is_poll) {
+            tmpl_digest_cache.emplace(&tmpl, d);
+        }
+        return d;
+    };
+
+    std::vector<InstanceVerdictKeyInputs> key_inputs(n);
+    std::vector<Digest> local_digests(n);
+
+    for (size_t i = 0; i < n; ++i) {
+        const auto& f = *result.instances[i];
+        const Function* tmpl =
+            i < inst.templates.size() && inst.templates[i] ? inst.templates[i] : &f;
+        const size_t tmpl_unit =
+            i < inst.owners.size() ? inst.owners[i] : result.instance_units[i];
+        static const std::vector<Type> empty_args;
+        const auto& args = i < inst.args_of.size() ? inst.args_of[i] : empty_args;
+        const bool is_poll = f.async_body != nullptr;
+
+        auto& ki = key_inputs[i];
+        ki.slot_digest = slot_key;
+        ki.instance_id = tmpl->link_name + (is_poll ? "$poll(" : "(");
+        for (size_t ai = 0; ai < args.size(); ++ai) {
+            if (ai > 0) {
+                ki.instance_id.push_back(',');
+            }
+            const std::string enc = encode_memo_type(program, args[ai]);
+            ki.instance_id += enc.empty() ? args[ai].name.str() : enc;
+        }
+        ki.instance_id.push_back(')');
+
+        // 1. Template fingerprint
+        ki.template_digest = compute_tmpl_digest(*tmpl, tmpl_unit, is_poll);
+
+        // 2. Canonical substitution + closure capture/body identity
+        {
+            Hasher h;
+            h.update("iver-sub-1\n");
+            verdict_u64(h, args.size());
+            for (const auto& arg : args) {
+                verdict_field(h, encode_memo_type(program, arg));
+                hash_type_structural(h, arg);
+                if (arg.form == Type::Named && program.structures) {
+                    if (const auto sit = program.structures->find(arg.name);
+                        sit != program.structures->end() && sit->second->closure) {
+                        const Function& cf = *sit->second->closure;
+                        verdict_u64(h, sit->second->closure_mutable ? 1u : 0u);
+                        verdict_u64(h, sit->second->closure_once ? 1u : 0u);
+                        hash_fn_contract(h, cf);
+                        const auto cu_it = fn_unit_map.find(cf.link_name);
+                        hash_fn_source_or_ast(
+                            program, cu_it != fn_unit_map.end() ? cu_it->second : tmpl_unit, cf, h);
+                    }
+                }
+            }
+            ki.substitution_digest = h.digest();
+        }
+
+        // 3. Layout + Caps of value-held args, params, result, and nominal body references
+        {
+            Hasher h;
+            h.update("iver-layout-1\n");
+            std::unordered_set<std::string> seen_nominals;
+            for (const auto& arg : args) {
+                hash_layout_and_caps(program, h, arg, seen_nominals);
+            }
+            hash_layout_and_caps(program, h, f.result, seen_nominals);
+            for (const auto& p : f.parameters) {
+                hash_layout_and_caps(program, h, p.type, seen_nominals);
+            }
+            if (f.async_op) {
+                hash_layout_and_caps(program, h, f.async_op->type, seen_nominals);
+            }
+            if (f.body) {
+                struct NomVisit {
+                    const Program& program;
+                    Hasher& h;
+                    std::unordered_set<std::string>& seen;
+                    void operator()(const Expr& e) {
+                        hash_layout_and_caps(program, h, e.type, seen);
+                        if (e.kind == Expr::Cast) {
+                            hash_layout_and_caps(program, h, e.cast_type, seen);
+                        }
+                    }
+                    void operator()(const Stmt& st) {
+                        hash_layout_and_caps(program, h, st.type, seen);
+                    }
+                } nv{program, h, seen_nominals};
+                walk_stmt(*f.body, nv);
+            }
+            ki.layout_digest = h.digest();
+        }
+
+        // 4. Impl identities (interface conformances, assoc types/consts, dyn slots, impl calls)
+        {
+            Hasher h;
+            h.update("iver-impl-1\n");
+            for (size_t gi = 0; gi < tmpl->generics.size() && gi < args.size(); ++gi) {
+                for (const auto& [iu, iface] : tmpl->generics[gi].interfaces) {
+                    (void)iu;
+                    if (iface) {
+                        hash_conformance_for(program, *iface, args[gi], fn_unit_map, h);
+                    }
+                }
+            }
+            if (f.body) {
+                struct ImplVisit {
+                    const Program& program;
+                    const std::unordered_map<std::string_view, size_t>& fn_unit_map;
+                    Hasher& h;
+                    std::set<std::string> seen_links;
+                    void operator()(const Expr& e) {
+                        if (!e.link_name.empty() && e.kind != Expr::Cast &&
+                            seen_links.insert(e.link_name.str()).second) {
+                            verdict_field(h, e.link_name.str());
+                        }
+                        if (e.kind == Expr::Cast && e.dyn_interface) {
+                            verdict_field(h, e.dyn_interface->name);
+                            for (const auto& slot : e.field_names) {
+                                verdict_field(h, slot);
+                            }
+                            if (!e.args.empty() && e.args[0] && e.args[0]->type.element) {
+                                hash_conformance_for(program, *e.dyn_interface,
+                                                     *e.args[0]->type.element, fn_unit_map, h);
+                            }
+                        }
+                    }
+                    void operator()(const Stmt&) {}
+                } iv{program, fn_unit_map, h, {}};
+                walk_stmt(*f.body, iv);
+            }
+            ki.impl_digest = h.digest();
+        }
+
+        // 5. Const generic args + constant array lengths / static_assert conditions
+        {
+            Hasher h;
+            h.update("iver-const-1\n");
+            for (size_t ai = 0; ai < args.size(); ++ai) {
+                if (const_argument(args[ai])) {
+                    verdict_u64(h, ai);
+                    verdict_field(h, args[ai].name.str());
+                    hash_wide(h, const_argument_value(args[ai]));
+                }
+            }
+            if (f.body) {
+                struct ConstVisit {
+                    Hasher& h;
+                    void operator()(const Expr& e) {
+                        if (e.kind == Expr::Integer || e.kind == Expr::Boolean ||
+                            (e.kind == Expr::PointerMethod && e.text == "static_assert")) {
+                            verdict_field(h, e.text);
+                            hash_wide_const(h, e.constant);
+                        }
+                        if (e.type.form == Type::Array) {
+                            verdict_u64(h, e.type.length);
+                        }
+                    }
+                    void operator()(const Stmt& st) {
+                        if (st.type.form == Type::Array) {
+                            verdict_u64(h, st.type.length);
+                        }
+                    }
+                } cv{h};
+                walk_stmt(*f.body, cv);
+            }
+            ki.const_digest = h.digest();
+        }
+
+        // 6. Receiver / result / borrow contract + async frame status
+        {
+            Hasher h;
+            h.update("iver-recv-1\n");
+            hash_type_structural(h, f.result);
+            verdict_u64(h, f.parameters.size());
+            for (const auto& p : f.parameters) {
+                verdict_u64(h, p.mutable_binding ? 1u : 0u);
+                hash_type_structural(h, p.type);
+            }
+            verdict_field(h, f.borrow_from);
+            verdict_u64(h, f.borrow_source ? *f.borrow_source + 1 : 0);
+            hash_store_plan(h, f.store_into);
+            verdict_u64(h, f.store_result ? 1u : 0u);
+            verdict_u64(h, f.linear_consumer ? 1u : 0u);
+            verdict_u64(h, f.fresh_loan ? 1u : 0u);
+            verdict_u64(h, f.carried_view ? 1u : 0u);
+            verdict_u64(h, f.exported_receiver_view.active ? 1u : 0u);
+            for (const auto& entry : f.exported_receiver_view.entries) {
+                verdict_u64(h, entry.exclusive ? 1u : 0u);
+                verdict_u64(h, entry.field_indices.size());
+                for (const auto fi : entry.field_indices) {
+                    verdict_u64(h, fi);
+                }
+                verdict_u64(h, entry.field_names.size());
+                for (const auto& fn : entry.field_names) {
+                    verdict_field(h, fn);
+                }
+            }
+            verdict_u64(h, f.async_function ? 1u : 0u);
+            verdict_field(h, f.async_op ? f.async_op->type.name.str() : std::string_view{});
+            verdict_field(h, f.async_body ? f.async_body->link_name : std::string_view{});
+            ki.receiver_result_digest = h.digest();
+        }
+
+        local_digests[i] = ki.combined_key(secret);
+    }
+
+    // Topological bottom-up propagation of callee verdict keys (cycle-safe iterative DFS).
+    std::vector<uint8_t> state(n, 0); // 0=unvisited, 1=visiting, 2=done
+    std::vector<Digest> final_keys(n);
+    std::vector<std::pair<size_t, bool>> stack;
+    stack.reserve(n);
+    for (size_t root = 0; root < n; ++root) {
+        if (state[root] != 0) {
+            continue;
+        }
+        stack.emplace_back(root, false);
+        while (!stack.empty()) {
+            const auto [u, post] = stack.back();
+            stack.pop_back();
+            if (post) {
+                if (state[u] == 2) {
+                    continue;
+                }
+                if (u < inst.callees.size()) {
+                    for (const size_t c : inst.callees[u]) {
+                        if (c == u || c >= n) {
+                            continue;
+                        }
+                        const Digest& cd = (state[c] == 2) ? final_keys[c] : local_digests[c];
+                        key_inputs[u].dep_keys.push_back(cd);
+                    }
+                    std::sort(key_inputs[u].dep_keys.begin(), key_inputs[u].dep_keys.end(),
+                              [](const Digest& a, const Digest& b) {
+                                  return std::lexicographical_compare(a.begin(), a.end(), b.begin(),
+                                                                      b.end());
+                              });
+                    key_inputs[u].dep_keys.erase(
+                        std::unique(key_inputs[u].dep_keys.begin(), key_inputs[u].dep_keys.end(),
+                                    [](const Digest& a, const Digest& b) {
+                                        return digest_equal(a, b);
+                                    }),
+                        key_inputs[u].dep_keys.end());
+                }
+                final_keys[u] = key_inputs[u].combined_key(secret);
+                state[u] = 2;
+                continue;
+            }
+            if (state[u] != 0) {
+                continue;
+            }
+            state[u] = 1;
+            stack.emplace_back(u, true);
+            if (u < inst.callees.size()) {
+                for (const size_t c : inst.callees[u]) {
+                    if (c < n && state[c] == 0) {
+                        stack.emplace_back(c, false);
+                    }
+                }
+            }
+        }
+    }
+
+    InstanceVerdictCache next_cache;
+    next_cache.slot_key = slot_key;
+    next_cache.entries.reserve(n);
+
+    for (size_t i = 0; i < n; ++i) {
+        const auto& ki = key_inputs[i];
+        InstanceVerdictEntry entry;
+        entry.instance_id = ki.instance_id;
+        entry.verdict_key = final_keys[i];
+        entry.template_digest = ki.template_digest;
+        entry.substitution_digest = ki.substitution_digest;
+        entry.layout_digest = ki.layout_digest;
+        entry.impl_digest = ki.impl_digest;
+        entry.const_digest = ki.const_digest;
+        entry.receiver_result_digest = ki.receiver_result_digest;
+        entry.passed = true;
+        entry.is_async =
+            result.instances[i]->async_function || result.instances[i]->async_body != nullptr;
+        entry.dep_keys = ki.dep_keys;
+
+        if (const auto pit = prev_by_id.find(entry.instance_id); pit == prev_by_id.end()) {
+            ++stats.new_count;
+            need_recheck[i] = 1;
+            out_status_labels[i] = "new";
+        } else {
+            const auto& prev = *pit->second;
+            if (prev.passed && digest_equal(prev.verdict_key, entry.verdict_key)) {
+                ++stats.reused_count;
+                need_recheck[i] = 0;
+                out_status_labels[i] = "reused";
+            } else {
+                ++stats.invalidated_count;
+                need_recheck[i] = 1;
+                std::string_view reason = "dependency";
+                if (!digest_equal(prev.template_digest, entry.template_digest)) {
+                    ++stats.inv_template;
+                    reason = "template";
+                } else if (!digest_equal(prev.substitution_digest, entry.substitution_digest)) {
+                    ++stats.inv_substitution;
+                    reason = "substitution";
+                } else if (!digest_equal(prev.layout_digest, entry.layout_digest)) {
+                    ++stats.inv_layout;
+                    reason = "layout";
+                } else if (!digest_equal(prev.impl_digest, entry.impl_digest)) {
+                    ++stats.inv_impl;
+                    reason = "impl";
+                } else if (!digest_equal(prev.const_digest, entry.const_digest)) {
+                    ++stats.inv_const;
+                    reason = "const";
+                } else if (!digest_equal(prev.receiver_result_digest,
+                                         entry.receiver_result_digest)) {
+                    ++stats.inv_receiver_result;
+                    reason = "receiver_result";
+                } else {
+                    ++stats.inv_dependency;
+                    reason = "dependency";
+                }
+                out_status_labels[i] = "invalidated:" + std::string(reason);
+            }
+        }
+        next_cache.entries.push_back(std::move(entry));
+    }
+
+    // Preserve prior cached entries whose instances were pruned or absent in a narrower build?
+    // Keep current build's entries cleanly bounded.
+    out_cache = std::move(next_cache);
+}
+
+void write_verdict_json_report(const fs::path& path, const InstanceVerdictStats& stats,
+                               const InstanceVerdictCache* cache,
+                               const std::vector<std::string>& labels) {
+    auto json_esc = [](std::string_view s) {
+        std::string out;
+        out.reserve(s.size() + 8);
+        for (const char raw_ch : s) {
+            const unsigned char ch = static_cast<unsigned char>(raw_ch);
+            if (ch == '"') {
+                out += "\\\"";
+            } else if (ch == '\\') {
+                out += "\\\\";
+            } else if (ch == '\n') {
+                out += "\\n";
+            } else if (ch < 0x20) {
+                char buf[8];
+                std::snprintf(buf, sizeof(buf), "\\u%04x", ch);
+                out += buf;
+            } else {
+                out.push_back(static_cast<char>(ch));
+            }
+        }
+        return out;
+    };
+    std::string body = "{\n";
+    body += "  \"total_instances\": " + std::to_string(stats.total_instances) + ",\n";
+    body += "  \"new\": " + std::to_string(stats.new_count) + ",\n";
+    body += "  \"reused\": " + std::to_string(stats.reused_count) + ",\n";
+    body += "  \"invalidated\": " + std::to_string(stats.invalidated_count) + ",\n";
+    body += "  \"cache_loaded\": " + std::string(stats.cache_loaded ? "true" : "false") + ",\n";
+    body += "  \"tamper_fallback\": " + std::string(stats.tamper_fallback ? "true" : "false") +
+            ",\n";
+    body += "  \"written\": " + std::string(stats.written ? "true" : "false") + ",\n";
+    body += "  \"invalidated_by_reason\": {";
+    body += "\"template\": " + std::to_string(stats.inv_template) + ", ";
+    body += "\"substitution\": " + std::to_string(stats.inv_substitution) + ", ";
+    body += "\"layout\": " + std::to_string(stats.inv_layout) + ", ";
+    body += "\"impl\": " + std::to_string(stats.inv_impl) + ", ";
+    body += "\"const\": " + std::to_string(stats.inv_const) + ", ";
+    body += "\"receiver_result\": " + std::to_string(stats.inv_receiver_result) + ", ";
+    body += "\"dependency\": " + std::to_string(stats.inv_dependency) + "},\n";
+    body += "  \"instances\": {\n";
+    if (cache) {
+        for (size_t i = 0; i < cache->entries.size() && i < labels.size(); ++i) {
+            body += "    \"" + json_esc(cache->entries[i].instance_id) + "\": \"" +
+                    json_esc(labels[i]) + "\"";
+            if (i + 1 < cache->entries.size() && i + 1 < labels.size()) {
+                body.push_back(',');
+            }
+            body.push_back('\n');
+        }
+    }
+    body += "  }\n}\n";
+    std::error_code ec;
+    if (!path.parent_path().empty()) {
+        fs::create_directories(path.parent_path(), ec);
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (out) {
+        out.write(body.data(), static_cast<std::streamsize>(body.size()));
+    }
+}
+
+void run_verdict_and_recheck(const Program& program, const Instantiator& inst,
+                             const Partition& result) {
+    std::vector<uint8_t> need_recheck;
+    std::optional<Digest> slot_key;
+    std::optional<InstanceVerdictCache> next_cache;
+    InstanceVerdictStats stats;
+    std::vector<std::string> labels;
+    evaluate_instance_verdicts(program, inst, result, need_recheck, slot_key, next_cache, stats,
+                               labels);
+    run_recheck_mode(program, result, need_recheck.empty() ? nullptr : &need_recheck);
+
+    const bool has_errors = std::any_of(program.units.begin(), program.units.end(),
+                                        [](const auto& u) {
+                                            return u && u->source && !u->source->diagnostics.empty();
+                                        });
+    if (!has_errors && next_cache && slot_key) {
+        if (const auto dir = instance_verdict_cache_directory()) {
+            if (const Digest secret = program.body_summaries ? program.body_summaries->secret
+                                                             : cache_secret();
+                write_instance_verdict_cache(secret, *dir, *next_cache)) {
+                stats.written = true;
+            }
+        }
+    }
+    if (environment_value("CRUX_INTERNAL_TRACE_INSTANCE_VERDICTS") == "1") {
+        std::cerr << "[instance-verdict] total=" << stats.total_instances
+                  << " new=" << stats.new_count << " reused=" << stats.reused_count
+                  << " invalidated=" << stats.invalidated_count
+                  << " reasons(tpl=" << stats.inv_template << ",sub=" << stats.inv_substitution
+                  << ",lay=" << stats.inv_layout << ",impl=" << stats.inv_impl
+                  << ",const=" << stats.inv_const << ",recv=" << stats.inv_receiver_result
+                  << ",dep=" << stats.inv_dependency << ")"
+                  << " tamper=" << (stats.tamper_fallback ? 1 : 0)
+                  << " written=" << (stats.written ? 1 : 0) << "\n";
+    }
+    if (const auto report = environment_value("CRUX_INTERNAL_INSTANCE_VERDICT_REPORT");
+        report && !report->empty()) {
+        write_verdict_json_report(fs::path(*report), stats,
+                                  next_cache ? &*next_cache : nullptr, labels);
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_verdict_stats_mu);
+        g_last_verdict_stats = stats;
     }
 }
 } // namespace
@@ -4038,7 +5019,7 @@ void place_instances_in(const Program& program, Partition& result) {
     for (const auto& f : result.instances) {
         result.functions.emplace(f->link_name, f.get());
     }
-    run_recheck_mode(program, result);
+    run_verdict_and_recheck(program, instantiator, result);
 }
 } // namespace
 
@@ -4304,7 +5285,7 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
         for (const auto& f : result.instances) {
             result.functions.emplace(f->link_name, f.get());
         }
-        run_recheck_mode(program, result);
+        run_verdict_and_recheck(program, instantiator, result);
     };
     if (program.units.empty()) {
         finalize();
@@ -4992,5 +5973,10 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
         with_merged_diagnostics(*program.units[0]->source, program.units, run_materialize);
     }
     return materialized;
+}
+
+InstanceVerdictStats last_instance_verdict_stats() {
+    std::lock_guard<std::mutex> lock(g_verdict_stats_mu);
+    return g_last_verdict_stats;
 }
 } // namespace crux

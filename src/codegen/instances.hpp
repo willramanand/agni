@@ -8,6 +8,7 @@
 
 namespace crux {
 struct PartitionMemo;
+struct InstanceVerdictStats;
 
 // Clones + substitutes every instance the CGUs' functions reach, appends each to every CGU that
 // uses it (after the CGU's own functions), records the CGU's providing units and marks the
@@ -42,4 +43,7 @@ bool capture_partition_memo(const Program& program, const Partition& result,
                             const ReachablePlan* plan, PartitionMemo& memo);
 bool materialize_partition_memo(const Program& program, const PartitionMemo& memo,
                                 Partition& result);
+
+// L4.3: latest per-build instance verdict cache statistics (new / reused / invalidated).
+InstanceVerdictStats last_instance_verdict_stats();
 } // namespace crux
