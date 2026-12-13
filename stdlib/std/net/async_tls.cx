@@ -14,8 +14,11 @@ import std::net::tls;
 import std::string::String;
 import std::string::StringView;
 import std::task;
+import std::time::duration::Duration;
 
 const IO_CHUNK_BYTES: usize = 16384;
+/// Default shielded grace timeout (in milliseconds) for `AsyncTlsStream.close_notify`.
+pub const DEFAULT_CLOSE_NOTIFY_GRACE_MS: u64 = 2000;
 
 fn is_would_block(e: &io_error::IoError): bool {
     return match e.kind {
@@ -861,6 +864,77 @@ pub async fn AsyncTlsStream.shutdown(self: &mut Self) fails tls::TlsError {
     if let e = await make_tls_shutdown_op<S>(move self) {
         return err(move e);
     }
+    return ok();
+}
+
+struct TlsCloseOutcome {
+    completed: bool;
+    err: tls::TlsError?;
+}
+
+ref struct TlsCloseNotifyOp<S: AsyncRead + AsyncWrite> impl task::Operation {
+    stream: &mut AsyncTlsStream<S>;
+    outcome: &mut TlsCloseOutcome;
+    pending: bool;
+}
+
+type TlsCloseNotifyOp.Output = bool;
+
+drop fn TlsCloseNotifyOp(self: &mut TlsCloseNotifyOp<S>) {
+    if (self.pending) {
+        self.stream.clear_watches();
+        self.pending = false;
+    }
+}
+
+fn TlsCloseNotifyOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+    match self.stream.poll_shutdown_step(cx) {
+        .ready { value } => {
+            self.outcome.err = move value;
+            self.outcome.completed = true;
+            self.pending = false;
+            return task::Poll<bool>.ready { value: true };
+        },
+        .pending => {
+            self.pending = true;
+            return task::Poll<bool>.pending;
+        },
+    }
+}
+
+fn make_tls_close_notify_op<S: AsyncRead + AsyncWrite>(
+    stream: &mut AsyncTlsStream<S>,
+    outcome: &mut TlsCloseOutcome
+): TlsCloseNotifyOp<S> from stream, outcome {
+    return TlsCloseNotifyOp<S> { stream: move stream, outcome: move outcome, pending: false };
+}
+
+/// Sends TLS `close_notify` and flushes it to the underlying stream under a shielded `grace`
+/// deadline so outer cancellation still allows clean alert flushing without hanging forever on
+/// an unresponsive peer.
+///
+/// Clears pending underlying watches if `grace` expires or flushing fails.
+///
+/// @fails Returns `tls::TlsError` (`io` with `.timed_out` on `grace` expiry, or TLS/I-O error).
+pub async fn AsyncTlsStream.close_notify_with_grace(self: &mut Self, grace: Duration) fails tls::TlsError {
+    var outcome = TlsCloseOutcome { completed: false, err: null };
+    discard await task::shield_for(grace, make_tls_close_notify_op<S>(self, &mut outcome));
+    if (!outcome.completed) {
+        self.clear_watches();
+        return err(tls_err_from_io(io_error::IoError { kind: .timed_out, code: 0 }));
+    }
+    if let te = memory_core::replace(&mut outcome.err, null) {
+        return err(move te);
+    }
+    return ok();
+}
+
+/// Sends TLS `close_notify` under the default shielded grace period
+/// (`DEFAULT_CLOSE_NOTIFY_GRACE_MS`, 2000 ms), suitable for `defer discard await stream.close_notify()`.
+///
+/// @fails Returns `tls::TlsError` (`io` with `.timed_out` on grace expiry, or TLS/I-O error).
+pub async fn AsyncTlsStream.close_notify(self: &mut Self) fails tls::TlsError {
+    try await self.close_notify_with_grace(Duration.from_millis(DEFAULT_CLOSE_NOTIFY_GRACE_MS));
     return ok();
 }
 
