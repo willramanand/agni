@@ -107,6 +107,105 @@ void each_symbol(const Stmt& st, const std::function<void(int)>& visit) {
     }
 }
 
+std::string not_across_await_reason(const Program& program, const Type& type,
+                                    std::set<const Structure*>& seen_structs,
+                                    std::set<const Enumeration*>& seen_enums) {
+    const auto has_attr = [](const std::vector<BuiltinAnnotation>& annotations) {
+        return std::ranges::any_of(annotations, [](const BuiltinAnnotation& a) {
+            return a.space == "task" && a.name == "not_across_await";
+        });
+    };
+    if (type.form == Type::Optional || type.form == Type::Array || type.form == Type::Owner) {
+        return type.element ? not_across_await_reason(program, *type.element, seen_structs, seen_enums)
+                            : std::string{};
+    }
+    if (type.form == Type::Result) {
+        if (type.element) {
+            if (auto r = not_across_await_reason(program, *type.element, seen_structs, seen_enums);
+                !r.empty()) {
+                return r;
+            }
+        }
+        return type.error ? not_across_await_reason(program, *type.error, seen_structs, seen_enums)
+                          : std::string{};
+    }
+    if (type.form == Type::Tuple && type.params) {
+        for (const auto& elem : *type.params) {
+            if (auto r = not_across_await_reason(program, elem, seen_structs, seen_enums);
+                !r.empty()) {
+                return r;
+            }
+        }
+        return {};
+    }
+    if (type.form != Type::Named) {
+        return {};
+    }
+    if (program.structures) {
+        if (auto it = program.structures->find(type.name); it != program.structures->end()) {
+            const Structure* s = it->second;
+            if (has_attr(s->annotations) || (s->instance_of && has_attr(s->instance_of->annotations))) {
+                return display_diagnostic_type(program, type);
+            }
+            if (seen_structs.insert(s).second) {
+                const Function* afn =
+                    s->async_fn ? s->async_fn : (s->instance_of ? s->instance_of->async_fn : nullptr);
+                if (afn) {
+                    for (const auto& p : afn->parameters) {
+                        if (auto r = not_across_await_reason(program, p.type, seen_structs,
+                                                             seen_enums);
+                            !r.empty()) {
+                            return r;
+                        }
+                    }
+                    for (const auto& arg : s->instance_args) {
+                        if (auto r =
+                                not_across_await_reason(program, arg, seen_structs, seen_enums);
+                            !r.empty()) {
+                            return r;
+                        }
+                    }
+                } else {
+                    for (const auto& field : s->fields) {
+                        if (auto r = not_across_await_reason(program, field.type, seen_structs,
+                                                             seen_enums);
+                            !r.empty()) {
+                            return r;
+                        }
+                    }
+                }
+            }
+            return {};
+        }
+    }
+    if (program.enumerations) {
+        if (auto it = program.enumerations->find(type.name); it != program.enumerations->end()) {
+            const Enumeration* en = it->second;
+            if (has_attr(en->annotations) ||
+                (en->instance_of && has_attr(en->instance_of->annotations))) {
+                return display_diagnostic_type(program, type);
+            }
+            if (seen_enums.insert(en).second) {
+                for (const auto& variant : en->variants) {
+                    for (const auto& field : variant.fields) {
+                        if (auto r = not_across_await_reason(program, field.type, seen_structs,
+                                                             seen_enums);
+                            !r.empty()) {
+                            return r;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return {};
+}
+std::string not_across_await_type(const Program& program, const Type& type) {
+    std::set<const Structure*> seen_structs;
+    std::set<const Enumeration*> seen_enums;
+    return not_across_await_reason(program, type, seen_structs, seen_enums);
+}
+
 class Transform {
     Program& program;
     Source& source;
@@ -472,7 +571,29 @@ class Transform {
     std::optional<Conflict> conflict;
     bool transfer = false;
     bool share = false;
-    void retain(const std::string& name, const Type& type) {
+    struct GuardBinding {
+        int symbol = -1;
+        std::string name;
+        Type type;
+        std::string guard_type;
+        size_t scope_depth = 0;
+        int branch_depth = 0;
+    };
+    std::vector<GuardBinding> guard_bindings;
+    size_t guard_scope_depth = 0;
+    int guard_branch_depth = 0;
+    void pop_guards(size_t depth) {
+        std::erase_if(guard_bindings,
+                      [depth](const GuardBinding& b) { return b.scope_depth > depth; });
+    }
+    void retain(const std::string& name, const Type& type, int symbol = -1) {
+        if (auto guard = not_across_await_type(program, type); !guard.empty()) {
+            if (symbol >= 0) {
+                guard_bindings.push_back(
+                    {symbol, name, type, std::move(guard), guard_scope_depth, guard_branch_depth});
+            }
+            return;
+        }
         if (conflict) {
             return;
         }
@@ -483,6 +604,25 @@ class Transform {
         }
     }
     void check_child(const Expr& e) {
+        if (!guard_bindings.empty()) {
+            const auto& g = guard_bindings.front();
+            std::string shown = g.name.starts_with('$') ? "temporary" : g.name;
+            const std::string help_name = g.name.starts_with('$') ? "this value" : g.name;
+            shown += ": " + display_diagnostic_type(program, g.type);
+            source.fail(diagnostic_rules::error(
+                source, diagnostic_rules::not_across_await, e.span,
+                "`" + shown + "` cannot be held across `await` (`" + g.guard_type +
+                    "` is marked `@task::not_across_await`)",
+                "await", "Drop or end the scope of `" + help_name + "` before the `await`."));
+        }
+        if (auto guard = not_across_await_type(program, e.args[0]->type); !guard.empty()) {
+            const std::string shown = "temporary: " + display_diagnostic_type(program, e.args[0]->type);
+            source.fail(diagnostic_rules::error(
+                source, diagnostic_rules::not_across_await, e.span,
+                "`" + shown + "` cannot be held across `await` (`" + guard +
+                    "` is marked `@task::not_across_await`)",
+                "await", "Do not pass `@task::not_across_await` values into a suspended `await`."));
+        }
         retain("awaited operation", e.args[0]->type);
         if (conflict) {
             const auto& [name, type, marker] = *conflict;
@@ -500,38 +640,99 @@ class Transform {
     }
     void collect(const Stmt& st, bool arm_scope = false) {
         const auto outer = conflict;
+        const size_t outer_scope = guard_scope_depth;
+        const int outer_branch = guard_branch_depth;
+        if (!arm_scope && st.kind != Stmt::Binding) {
+            ++guard_scope_depth;
+        }
         if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet) && st.symbol >= 0) {
             slot(st.symbol, st.name, st.type);
+        }
+        if (st.kind == Stmt::IfLet) {
+            if (st.condition) {
+                collect(*st.condition);
+            }
+            ++guard_branch_depth;
+            ++guard_scope_depth;
+            if (st.symbol >= 0) {
+                retain(st.name, st.type, st.symbol);
+            }
+            if (st.body) {
+                collect(*st.body);
+            }
+            conflict = outer;
+            pop_guards(outer_scope + 1);
+            guard_scope_depth = outer_scope + 1;
+            if (st.otherwise) {
+                collect(*st.otherwise);
+            }
+            pop_guards(outer_scope);
+            guard_scope_depth = outer_scope;
+            guard_branch_depth = outer_branch;
+            return;
+        }
+        if (st.kind == Stmt::Binding) {
+            for (const E* e : {&st.expr, &st.condition, &st.place}) {
+                if (*e) {
+                    collect(**e);
+                }
+            }
+            if (st.symbol >= 0) {
+                retain(st.name, st.type, st.symbol);
+            }
+            return;
+        }
+        if (st.kind == Stmt::If || st.kind == Stmt::While || st.kind == Stmt::For) {
+            if (st.init) {
+                collect(*st.init);
+            }
+            if (st.kind == Stmt::If && st.condition) {
+                collect(*st.condition);
+            }
+            ++guard_branch_depth;
+            if (st.kind != Stmt::If) {
+                for (const E* e : {&st.expr, &st.condition, &st.place}) {
+                    if (*e) {
+                        collect(**e);
+                    }
+                }
+            }
+            if (st.body) {
+                collect(*st.body);
+            }
+            if (st.otherwise) {
+                conflict = outer;
+                pop_guards(outer_scope + 1);
+                collect(*st.otherwise);
+            }
+            if (st.increment) {
+                collect(*st.increment);
+            }
+            conflict = outer;
+            pop_guards(outer_scope);
+            guard_scope_depth = outer_scope;
+            guard_branch_depth = outer_branch;
+            return;
         }
         for (const E* e : {&st.expr, &st.condition, &st.place}) {
             if (*e) {
                 collect(**e);
             }
         }
-        if ((st.kind == Stmt::Binding || st.kind == Stmt::IfLet) && st.symbol >= 0) {
-            // The value of `let x = await child` does not exist while child is pending.
-            retain(st.name, st.type);
-        }
         for (const auto& inner : st.statements) {
             if (inner) {
                 collect(*inner);
             }
         }
-        if (st.init) {
-            collect(*st.init);
+        for (const S* branch : {&st.init, &st.body, &st.otherwise, &st.increment}) {
+            if (*branch) {
+                collect(**branch);
+            }
         }
-        if (st.body) {
-            collect(*st.body);
-        }
-        if (st.otherwise) {
+        if (!arm_scope) {
             conflict = outer;
-            collect(*st.otherwise);
-        }
-        if (st.increment) {
-            collect(*st.increment);
-        }
-        if (st.kind != Stmt::Binding && !arm_scope) {
-            conflict = outer;
+            pop_guards(outer_scope);
+            guard_scope_depth = outer_scope;
         }
     }
     void collect(const Expr& e) {
@@ -539,6 +740,13 @@ class Transform {
             if (a) {
                 collect(*a);
             }
+        }
+        if (e.kind == Expr::Move && !e.args.empty() && e.args[0] && e.args[0]->kind == Expr::Name &&
+            e.args[0]->symbol >= 0) {
+            const int moved_sym = e.args[0]->symbol;
+            std::erase_if(guard_bindings, [&](const GuardBinding& b) {
+                return b.symbol == moved_sym && b.branch_depth == guard_branch_depth;
+            });
         }
         // A checker temporary dies with its statement, which never spans a suspension.
         if (e.kind == Expr::Await && !f.generator) {
@@ -549,11 +757,15 @@ class Transform {
         }
         for (const auto& arm : e.arms) {
             const auto outer = conflict;
+            const size_t outer_scope = guard_scope_depth;
+            const int outer_branch = guard_branch_depth;
+            ++guard_scope_depth;
+            ++guard_branch_depth;
             for (size_t i = 0; i < arm->symbols.size() && i < arm->types.size(); ++i) {
-                slot(arm->symbols[i], i < arm->bindings.size() ? arm->bindings[i] : "$arm",
-                     arm->types[i]);
+                const std::string arm_name = i < arm->bindings.size() ? arm->bindings[i] : "$arm";
+                slot(arm->symbols[i], arm_name, arm->types[i]);
                 if (arm->symbols[i] >= 0) {
-                    retain(i < arm->bindings.size() ? arm->bindings[i] : "$arm", arm->types[i]);
+                    retain(arm_name, arm->types[i], arm->symbols[i]);
                 }
             }
             if (arm->guard) {
@@ -568,6 +780,9 @@ class Transform {
                 collect(*arm->expr);
             }
             conflict = outer;
+            pop_guards(outer_scope);
+            guard_scope_depth = outer_scope;
+            guard_branch_depth = outer_branch;
         }
     }
 
@@ -923,6 +1138,9 @@ class Transform {
         }
         for (const auto& p : f.parameters) {
             slot(p.symbol, p.name, p.type);
+            if (p.symbol >= 0) {
+                retain(p.name, p.type, p.symbol);
+            }
         }
         collect(*f.body);
         if (awaits > 0) {

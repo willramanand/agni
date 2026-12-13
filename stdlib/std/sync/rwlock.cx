@@ -321,6 +321,7 @@ fn RwLock.write_unlock(self: &Self) {
 
 /// A held shared read lock on `RwLock`: `get` borrows `&T`; dropping the guard unlocks.
 /// Neither `Share` nor `Transfer`.
+@task::not_across_await
 pub ref struct RwLockReadGuard<linear T> {
     lock: &RwLock<T>;
     marker: InteriorMut<GuardMarker>;
@@ -340,6 +341,7 @@ drop fn RwLockReadGuard(self: &mut Self) {
 
 /// A held exclusive write lock on `RwLock`: `get` / `get_mut` borrow `T`; dropping the guard
 /// unlocks. Neither `Share` nor `Transfer`.
+@task::not_across_await
 pub ref struct RwLockWriteGuard<linear T> {
     lock: &RwLock<T>;
     marker: InteriorMut<GuardMarker>;

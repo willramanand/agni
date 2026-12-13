@@ -36547,14 +36547,18 @@ fn main(): i32 {
         self.assertEqual("type 'Slice<u32>' has no method 'shout'", data["diagnostics"][0]["message"])
 
     def test_sealed_string_view_methods_need_import(self):
-        # D779: sealed StringView methods answer once std::string is loaded (D-C292); without it,
-        # E0102 names the import (old: "type 'std.string.StringView' has no methods").
-        body = ' fn main(): i32 { if ("abc".starts_with("a")) { return 0; } return 1; }'
+        # L-DX.8 Part 2 + D779: non-allocating StringView methods live in std::string::view and work
+        # via receiver-driven lookup without `import std::string;`, while allocating StringView
+        # methods still live in std::string and name it in E0102 when missing.
+        view_body = ' fn main(): i32 { if ("abc".starts_with("a") && "abc".slice(0, 2).byte_len() == 2) { return 0; } return 1; }'
         for head in ("module main;", "module main; import std::string::StringView;"):
-            data = self.reject(head + body, "E0102")
-            self.assertIn("type 'StringView' has no method 'starts_with' here; its std methods live "
+            self.accept(head + view_body)
+        alloc_body = ' fn main(): i32 { let s = "abc".to_ascii_lowercase(); return s.len() as i32; }'
+        for head in ("module main;", "module main; import std::string::StringView;"):
+            data = self.reject(head + alloc_body, "E0102")
+            self.assertIn("type 'StringView' has no method 'to_ascii_lowercase' here; its std methods live "
                           "in std::string: add `import std::string;`", data["diagnostics"][0]["message"])
-        self.accept("module main; import std::string;" + body)
+        self.accept("module main; import std::string;" + alloc_body)
         # sv-std2b review BUG: a typo with std::string loaded named "has no methods" (StringView
         # has sealed methods); now the unknown method.
         data = self.reject('module main; import std::string; fn main(): i32 {'
@@ -36573,11 +36577,14 @@ fn main(): i32 {
                            " fn SV.shout(self: SV): i32 { return 1; }", "E0415")
         self.assertIn("are sealed (only std defines them)", data["diagnostics"][0]["message"])
         # ... while std's own `fn StringView.m` (owner spelled through the same built-in import)
-        # maps to the internal owner and is accepted: std::string checked as the root unit.
+        # maps to the internal owner and is accepted: std::string::view and std::string checked clean.
+        std_string_view = ROOT / "stdlib" / "std" / "string" / "view.cx"
+        self.assertIn("pub fn StringView.starts_with(", std_string_view.read_text(encoding="utf-8"))
         std_string = ROOT / "stdlib" / "std" / "string.cx"
-        self.assertIn("pub fn StringView.starts_with(", std_string.read_text(encoding="utf-8"))
-        data = self.envelope(self.invoke("check", std_string, "--format", "json"))
-        self.assertEqual([d for d in data["diagnostics"] if d["severity"] == "error"], [], data)
+        self.assertIn("pub fn StringView.to_ascii_lowercase(", std_string.read_text(encoding="utf-8"))
+        for root_unit in (std_string_view, std_string):
+            data = self.envelope(self.invoke("check", root_unit, "--format", "json"))
+            self.assertEqual([d for d in data["diagnostics"] if d["severity"] == "error"], [], data)
         for name in ("CStr", "WStr"):
             self.reject("module m; import std::ffi::" + name + "; fn " + name + ".m(self: " + name +
                         "): i32 { return 1; }", "E0111")

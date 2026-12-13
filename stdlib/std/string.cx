@@ -1,8 +1,8 @@
 /// Owned growable UTF-8 text (spec section 10). `String` owns its bytes in an `ArrayList<u8>`
 /// and keeps them well-formed UTF-8: every safe operation appends whole scalars or validated
-/// text, so `view()` never needs to re-check. The read-only borrowed view `StringView` is the
-/// `ref struct` of the leaf `std::string::view` (D780); its text methods live here, and
-/// `import std::string::StringView;` names it as before.
+/// text, so `view()` never needs to re-check. Non-allocating `StringView` methods live in
+/// `std::string::view` (D780 / L-DX.8); allocating methods returning `String`, view iterators
+/// (`Split`, `Lines`, `Chars`), and `Parse` live here.
 ///
 /// Allocation follows `ArrayList` (D952, D830): `new` / `from` use the global heap, `using(a)`
 /// takes an explicit allocator. Every growing operation has a `try_` twin that returns
@@ -369,73 +369,6 @@ fn lossy_len(bytes: Slice<u8>): usize {
     return total;
 }
 
-/// True when `self` begins with `prefix` (Rust `str::starts_with`, byte compare). A sealed std
-/// method on the built-in view (R5c.1, StringView to std source slice 2).
-pub fn StringView.starts_with(self: Self, prefix: StringView): bool {
-    return slice::starts_with<u8>(self.bytes(), prefix.bytes());
-}
-
-/// True when `self` ends with `suffix` (Rust `str::ends_with`, byte compare).
-pub fn StringView.ends_with(self: Self, suffix: StringView): bool {
-    return slice::ends_with<u8>(self.bytes(), suffix.bytes());
-}
-
-fn bytes_eq_ignore_ascii_case(a: Slice<u8>, b: Slice<u8>): bool {
-    if (a.len() != b.len()) {
-        return false;
-    }
-    var i: usize = 0;
-    while (i < a.len()) {
-        if (ascii::to_lower(a[i]) != ascii::to_lower(b[i])) {
-            return false;
-        }
-        i += 1;
-    }
-    return true;
-}
-
-/// True when `self` begins with `prefix`, ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
-pub fn StringView.starts_with_ignore_ascii_case(self: Self, prefix: StringView): bool {
-    let hay = self.bytes();
-    let want = prefix.bytes();
-    if (want.len() > hay.len()) {
-        return false;
-    }
-    return bytes_eq_ignore_ascii_case(hay[0..want.len()], want);
-}
-
-/// True when `self` ends with `suffix`, ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
-pub fn StringView.ends_with_ignore_ascii_case(self: Self, suffix: StringView): bool {
-    let hay = self.bytes();
-    let want = suffix.bytes();
-    if (want.len() > hay.len()) {
-        return false;
-    }
-    return bytes_eq_ignore_ascii_case(
-        hay[hay.len() - want.len()..hay.len()],
-        want
-    );
-}
-
-/// The byte offset of the first occurrence of `needle` in `self`, or `null` (Rust `str::find`
-/// with a `&str` pattern); an empty needle is found at 0. Both are well-formed UTF-8, so a
-/// match always starts on a scalar boundary.
-pub fn StringView.find(self: Self, needle: StringView): usize? {
-    let hay = self.bytes();
-    let want = needle.bytes();
-    if (want.len() > hay.len()) {
-        return null;
-    }
-    var at: usize = 0;
-    while (at <= hay.len() - want.len()) {
-        if (slice::eq<u8>(hay[at..at + want.len()], want)) {
-            return at;
-        }
-        at = at + 1;
-    }
-    return null;
-}
-
 /// Iterator over the pieces of a text between separators (`split`); pieces borrow the text.
 pub ref struct Split impl iter::Iterator, Copy {
     rest: StringView;
@@ -473,248 +406,6 @@ pub fn Split.next(self: &mut Self): StringView? from self.rest {
     }
     self.done = true;
     return self.rest;
-}
-
-/// True when `index` lies on a UTF-8 scalar boundary (including `0` and `byte_len()`).
-pub fn StringView.is_char_boundary(self: Self, index: usize): bool {
-    let bytes = self.bytes();
-    let len = bytes.len();
-    return index == 0 || index == len || (index < len && (bytes[index] & 0xC0) != 0x80);
-}
-
-/// Returns the subview `start..end`, or `null` when out of bounds or not on scalar boundaries.
-pub fn StringView.get(self: Self, start: usize, end: usize): StringView? from self {
-    let bytes = self.bytes();
-    let len = bytes.len();
-    if (start > end || end > len || !self.is_char_boundary(start) || !self.is_char_boundary(end)) {
-        return null;
-    }
-    // SAFETY: `start <= end <= len` and both lie on UTF-8 scalar boundaries.
-    unsafe {
-        return StringView.from_utf8_unchecked(bytes[start..end]);
-    }
-}
-
-/// Returns the subview `start..end`; panics unless `start <= end <= byte_len()` and both
-/// endpoints lie on UTF-8 scalar boundaries.
-pub fn StringView.slice(self: Self, start: usize, end: usize): StringView from self {
-    let bytes = self.bytes();
-    let len = bytes.len();
-    assert(
-        start <= end && end <= len && self.is_char_boundary(start) && self.is_char_boundary(end),
-        "StringView.slice: invalid range or non-boundary index"
-    );
-    // SAFETY: range and scalar boundaries were asserted above.
-    unsafe {
-        return StringView.from_utf8_unchecked(bytes[start..end]);
-    }
-}
-
-/// Splits `self` at byte offset `mid` into `(0..mid, mid..byte_len())`; panics unless
-/// `mid <= byte_len()` and `mid` lies on a UTF-8 scalar boundary.
-pub fn StringView.split_at(self: Self, mid: usize): (StringView, StringView) from self {
-    let len = self.bytes().len();
-    assert(
-        mid <= len && self.is_char_boundary(mid),
-        "StringView.split_at: invalid or non-boundary index"
-    );
-    return (self.slice(0, mid), self.slice(mid, len));
-}
-
-// Exact 25 UAX #44 `White_Space` code points (Rust `char::is_whitespace`).
-fn is_unicode_whitespace(cp: u32): bool {
-    if (cp <= 0x20) {
-        return cp == 0x20 || (cp >= 0x09 && cp <= 0x0D);
-    }
-    if (cp < 0x1680) {
-        return cp == 0x85 || cp == 0xA0;
-    }
-    if (cp <= 0x200A) {
-        return cp == 0x1680 || cp >= 0x2000;
-    }
-    return cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F || cp == 0x3000;
-}
-
-/// Returns a subview with leading Unicode whitespace (`White_Space`) removed.
-pub fn StringView.trim_start(self: Self): StringView from self {
-    let bytes = self.bytes();
-    let len = bytes.len();
-    var at: usize = 0;
-    while (at < len) {
-        let b = bytes[at];
-        if (b < 0x80) {
-            if (!is_unicode_whitespace(b as u32)) {
-                break;
-            }
-            at += 1;
-        } else {
-            if let decoded = utf8::decode_next(bytes, at) {
-                if (!is_unicode_whitespace(decoded.scalar as u32)) {
-                    break;
-                }
-                at += decoded.length;
-            } else {
-                break;
-            }
-        }
-    }
-    // SAFETY: `at` advances only by whole scalar lengths from 0, so it is a scalar boundary.
-    unsafe {
-        return StringView.from_utf8_unchecked(bytes[at..len]);
-    }
-}
-
-/// Returns a subview with trailing Unicode whitespace (`White_Space`) removed.
-pub fn StringView.trim_end(self: Self): StringView from self {
-    let bytes = self.bytes();
-    var end = bytes.len();
-    while (end > 0) {
-        let last = bytes[end - 1];
-        if (last < 0x80) {
-            if (!is_unicode_whitespace(last as u32)) {
-                break;
-            }
-            end -= 1;
-        } else {
-            var s = end - 1;
-            while (s > 0 && (bytes[s] & 0xC0) == 0x80) {
-                s -= 1;
-            }
-            if let decoded = utf8::decode_next(bytes, s) {
-                if (!is_unicode_whitespace(decoded.scalar as u32)) {
-                    break;
-                }
-                end = s;
-            } else {
-                break;
-            }
-        }
-    }
-    // SAFETY: `end` starts at `len` and retreats only to scalar start `s` or ASCII bytes.
-    unsafe {
-        return StringView.from_utf8_unchecked(bytes[0..end]);
-    }
-}
-
-/// Returns a subview with leading and trailing Unicode whitespace removed.
-pub fn StringView.trim(self: Self): StringView from self {
-    return self.trim_start().trim_end();
-}
-
-/// Returns a subview with leading ASCII whitespace (`ascii::is_whitespace`) removed.
-pub fn StringView.trim_ascii_start(self: Self): StringView from self {
-    let bytes = self.bytes();
-    let len = bytes.len();
-    var at: usize = 0;
-    while (at < len && ascii::is_whitespace(bytes[at])) {
-        at += 1;
-    }
-    // SAFETY: ASCII whitespace bytes are single-byte scalars, so `at` is a scalar boundary.
-    unsafe {
-        return StringView.from_utf8_unchecked(bytes[at..len]);
-    }
-}
-
-/// Returns a subview with trailing ASCII whitespace (`ascii::is_whitespace`) removed.
-pub fn StringView.trim_ascii_end(self: Self): StringView from self {
-    let bytes = self.bytes();
-    var end = bytes.len();
-    while (end > 0 && ascii::is_whitespace(bytes[end - 1])) {
-        end -= 1;
-    }
-    // SAFETY: ASCII whitespace bytes are single-byte scalars, so `end` is a scalar boundary.
-    unsafe {
-        return StringView.from_utf8_unchecked(bytes[0..end]);
-    }
-}
-
-/// Returns a subview with leading and trailing ASCII whitespace removed.
-pub fn StringView.trim_ascii(self: Self): StringView from self {
-    return self.trim_ascii_start().trim_ascii_end();
-}
-
-/// Returns the subview after `prefix` when `self.starts_with(prefix)`, else `null`.
-pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView? from self {
-    if (!self.starts_with(prefix)) {
-        return null;
-    }
-    let bytes = self.bytes();
-    // SAFETY: `prefix` is well-formed UTF-8 matching a prefix of `bytes`, so `prefix.byte_len()`
-    // is a scalar boundary.
-    unsafe {
-        return StringView.from_utf8_unchecked(bytes[prefix.byte_len()..bytes.len()]);
-    }
-}
-
-/// Returns the subview before `suffix` when `self.ends_with(suffix)`, else `null`.
-pub fn StringView.strip_suffix(self: Self, suffix: StringView): StringView? from self {
-    if (!self.ends_with(suffix)) {
-        return null;
-    }
-    let bytes = self.bytes();
-    // SAFETY: `suffix` is well-formed UTF-8 matching a suffix of `bytes`, so
-    // `bytes.len() - suffix.byte_len()` is a scalar boundary.
-    unsafe {
-        return StringView.from_utf8_unchecked(
-            bytes[0..bytes.len() - suffix.byte_len()]
-        );
-    }
-}
-
-/// True when `needle` occurs anywhere in `self` (an empty needle always matches).
-pub fn StringView.contains(self: Self, needle: StringView): bool {
-    return self.find(needle) != null;
-}
-
-/// The byte offset of the last occurrence of `needle` in `self`, or `null` (Rust `str::rfind`);
-/// an empty needle is found at `byte_len()`.
-pub fn StringView.rfind(self: Self, needle: StringView): usize? {
-    let hay = self.bytes();
-    let want = needle.bytes();
-    if (want.len() == 0) {
-        return hay.len();
-    }
-    if (want.len() > hay.len()) {
-        return null;
-    }
-    var pos = hay.len() - want.len() + 1;
-    while (pos > 0) {
-        pos -= 1;
-        if (slice::eq<u8>(hay[pos..pos + want.len()], want)) {
-            return pos;
-        }
-    }
-    return null;
-}
-
-fn StringView.split_at_match(self: Self, at: usize, sep_len: usize): (StringView, StringView) from self {
-    let bytes = self.bytes();
-    let after = at + sep_len;
-    // SAFETY: `at` and `at + sep_len` lie on UTF-8 scalar boundaries of `bytes`.
-    unsafe {
-        return (
-            StringView.from_utf8_unchecked(bytes[0..at]),
-            StringView.from_utf8_unchecked(bytes[after..bytes.len()])
-        );
-    }
-}
-
-/// Splits `self` on the first occurrence of `sep`, returning `(before, after)`, or `null` if
-/// `sep` is not found (Rust `str::split_once`).
-pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringView)? from self {
-    if let at = self.find(sep) {
-        return self.split_at_match(at, sep.byte_len());
-    }
-    return null;
-}
-
-/// Splits `self` on the last occurrence of `sep`, returning `(before, after)`, or `null` if
-/// `sep` is not found (Rust `str::rsplit_once`).
-pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringView)? from self {
-    if let at = self.rfind(sep) {
-        return self.split_at_match(at, sep.byte_len());
-    }
-    return null;
 }
 
 /// Iterator over the lines of a text (`StringView.lines`); lines borrow the text.
@@ -784,7 +475,7 @@ pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest {
     while (at < len) {
         let b = bytes[at];
         if (b < 0x80) {
-            if (is_unicode_whitespace(b as u32)) {
+            if (sv::is_unicode_whitespace(b as u32)) {
                 // SAFETY: `at` and `at + 1` lie on UTF-8 scalar boundaries.
                 unsafe {
                     self.rest = StringView.from_utf8_unchecked(bytes[at + 1..len]);
@@ -794,7 +485,7 @@ pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest {
             at += 1;
         } else {
             if let decoded = utf8::decode_next(bytes, at) {
-                if (is_unicode_whitespace(decoded.scalar as u32)) {
+                if (sv::is_unicode_whitespace(decoded.scalar as u32)) {
                     // SAFETY: `at` and `at + decoded.length` lie on UTF-8 scalar boundaries.
                     unsafe {
                         self.rest = StringView.from_utf8_unchecked(
@@ -890,11 +581,6 @@ pub fn Chars.next(self: &mut Self): char? {
         return decoded.scalar;
     }
     return null;
-}
-
-/// True when `self` and `other` match byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
-pub fn StringView.eq_ignore_ascii_case(self: Self, other: StringView): bool {
-    return bytes_eq_ignore_ascii_case(self.bytes(), other.bytes());
 }
 
 /// Returns a new `String` with every non-overlapping occurrence of `from` replaced by `to`

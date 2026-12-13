@@ -127,7 +127,7 @@ static constexpr DiagnosticChapter links_E0207[] = {
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Owned closures", "owned-closures"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0208[] = {
-    {"07-cleanup.md", "Cleanup: `defer` and destructors", "Linear types: cleanup that must not be skipped", "linear-types-cleanup-that-must-not-be-skipped"},
+    {"07-cleanup.md", "Cleanup: `defer` and destructors", "Exit and cleanup behavior matrix", "exit-and-cleanup-behavior-matrix"},
     {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0209[] = {
@@ -399,6 +399,7 @@ static constexpr DiagnosticChapter links_E0921[] = {
 static constexpr DiagnosticChapter links_E0922[] = {
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0923[] = {
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_F0001[] = {
     {"02-toolchain.md", "The toolchain", "`crux fmt`", "crux-fmt"},

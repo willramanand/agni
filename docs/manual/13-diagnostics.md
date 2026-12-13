@@ -577,7 +577,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0920` | `await` outside an `async fn` | [26](26-async.md) |
 | `E0921` | `await` on a value that is not an operation (an `async fn` call or a `std::task::Operation`) | [26](26-async.md) |
 | `E0922` | reserved for invalid asynchronous destructors | |
-| `E0923` | reserved for a value that cannot be held across `await` | |
+| `E0923` | value of `@task::not_across_await` type cannot be held across `await` | [26](26-async.md) |
 | `F0001` | formatter could not verify its output and left the source unchanged | [2](02-toolchain.md) |
 | `W0920` | lint (`--lint`, editor): counting C-style `for` that a range `for (i in a..b)` says the same way | [11](11-arrays-views.md) |
 | `W0921` | lint (`--lint`, editor): `x as T` passed to a `T` parameter or returned as `T` when `x` already is `T` or widens to it losslessly; the fix drops `as T` | [3](03-types.md) |

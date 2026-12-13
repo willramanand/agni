@@ -119,6 +119,7 @@ inline constexpr Rule place_origin{"E0902", "conservative", "borrow.place-origin
 inline constexpr Rule reference_liveness{"E0902", "conservative", "borrow.reference-liveness"};
 inline constexpr Rule task_group{"E0901", "unsupported", "async.task-group"};
 inline constexpr Rule async_generator{"E0901", "unsupported", "async.async-generator"};
+inline constexpr Rule not_across_await{"E0923", "proven", "async.not-across-await"};
 inline constexpr Rule visibility_pub_std{"E0003", "proven", "visibility.pub-std"};
 inline constexpr Rule visibility_public_keyword{"E0003", "proven", "visibility.public-keyword"};
 inline constexpr Rule codegen_inline_keyword{"E0003", "proven", "codegen.inline-keyword"};

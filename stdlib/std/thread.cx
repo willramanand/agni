@@ -563,6 +563,7 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
 /// `&mut T` on the main thread and panics anywhere else, or when re-entered on the same value.
 /// The main thread is the one that ran `main`; in a library build (no Crux entry) it is the
 /// first thread that calls `with` on any `MainThread`.
+@task::not_across_await
 pub struct MainThread<T> {
     busy: Atomic<u32>;
     value: InteriorMut<T>;

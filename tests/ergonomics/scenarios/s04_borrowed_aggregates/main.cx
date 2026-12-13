@@ -1,6 +1,5 @@
 module s04::aggregates;
 
-import std::string;
 import std::string::StringView;
 
 // Scenario 4: borrowed aggregates: a parser/cursor that holds a view (ref struct),

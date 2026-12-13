@@ -164,6 +164,7 @@ fn Mutex.release(self: &Self) {
 }
 
 /// A held `Mutex` lock: `get` / `get_mut` reach the `T`; dropping the guard unlocks.
+@task::not_across_await
 pub ref struct MutexGuard<linear T> {
     mutex: &Mutex<T>;
 }
