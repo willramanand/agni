@@ -577,6 +577,7 @@ pub struct MainThread<T> {
 
 /// SAFETY(confined): `with` panics off the main thread or on reentrant entry, keeping `&mut T` strictly single-threaded.
 MainThread<T> impl unsafe Share;
+MainThread<T> impl not Transfer;
 
 /// A main-thread cell holding `value` (const: fits a `static`).
 pub fn MainThread.new(value: T): Self {

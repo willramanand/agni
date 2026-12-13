@@ -46,9 +46,6 @@ pub struct Mutex<linear T> {
 /// SAFETY(sync): Acquire/release protocol on `state` ensures at most one holder touches `T: Transfer` at a time.
 Mutex<T: Transfer> impl unsafe Share;
 
-/// SAFETY(owner): `Mutex` owns its `T: Transfer` outright with plain atomic lock state.
-Mutex<T: Transfer> impl unsafe Transfer;
-
 /// An unlocked mutex holding `value`.
 pub fn Mutex.new(value: T): Self {
     return Mutex<T> {

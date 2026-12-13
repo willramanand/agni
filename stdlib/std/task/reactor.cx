@@ -103,7 +103,7 @@ struct ReactorCore {
 /// Heap-pinned reactor core and lifecycle/thread guard shared with `task::Registration`s.
 ///
 /// SAFETY(sync): `core` sits on a pinned heap allocation touched solely on `owner_thread` while `alive`; cross-thread drops use `cross`/`timers` mutexes and atomics.
-struct ReactorPin impl unsafe Share, unsafe Transfer {
+struct ReactorPin impl unsafe Share {
     alive: Atomic<bool>;
     owner_thread: Atomic<u64>;
     has_cross: Atomic<bool>;

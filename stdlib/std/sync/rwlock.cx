@@ -23,8 +23,8 @@ const READER_MASK: u32 = 536870911; // 0x1FFFFFFF
 // Relaxed re-reads of a contended lock before sleeping (matches Mutex).
 const SPINS: u32 = 100;
 
-/// Zero-sized marker whose `InteriorMut` blocks structural `Share` and `Transfer` on guards.
-struct GuardMarker {}
+/// Zero-sized marker whose explicit `not Share, not Transfer` opt-outs keep guards on one thread.
+struct GuardMarker impl not Share, not Transfer {}
 
 /// A writer-fair reader-writer lock owning a `T`: many threads can read at once (`read`), or one
 /// thread can write exclusively (`write`). Readers do not barge past waiting writers.
@@ -37,9 +37,6 @@ pub struct RwLock<linear T> {
 
 /// SAFETY(sync): `state` atomic acquire/release protocol permits concurrent `&T` readers (`T: Share`) or one exclusive `&mut T` writer (`T: Transfer`).
 RwLock<T: Share + Transfer> impl unsafe Share;
-
-/// SAFETY(owner): `RwLock` owns its `T: Transfer` outright with no thread-bound state.
-RwLock<T: Transfer> impl unsafe Transfer;
 
 /// An unlocked reader-writer lock holding `value`.
 pub fn RwLock.new(value: T): Self {

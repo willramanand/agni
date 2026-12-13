@@ -220,6 +220,7 @@ struct ParkTable {
 
 /// SAFETY(sync): Every `ParkSlot` field in static `PARK_TABLE` uses atomic operations for process lifetime.
 ParkTable impl unsafe Share;
+ParkTable impl not Transfer;
 
 static PARK_TABLE: ParkTable = ParkTable {
     slots: InteriorMut.new(

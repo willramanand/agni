@@ -590,6 +590,7 @@ struct OutLock {
 
 /// SAFETY(sync): Reentrant spin/futex lock (`state`, `owner`, `depth`) ensures only one thread touches `data` buffer at a time.
 OutLock impl unsafe Share;
+OutLock impl not Transfer;
 
 static OUT: OutLock = OutLock {
     state: Atomic.new(0),

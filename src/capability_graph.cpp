@@ -785,7 +785,7 @@ void settle_traits_direct(TypeTraits& traits, const Item& item, bool interior, b
     traits.mutable_borrows = false;
     traits.loan_drop = false;
     bool share = !traits.interior_root;
-    bool transfer = !traits.interior_root;
+    bool transfer = true;
     bool reload_safe = !traits.borrows && !is_closure;
     bool plain = !is_enum && !traits.parametric && !traits.never_drops && !traits.destructor &&
                  !is_c_union && !is_c_opaque && !is_closure && !is_async && no_padding;
@@ -833,8 +833,6 @@ void settle_traits_direct(TypeTraits& traits, const Item& item, bool interior, b
     }
 
     if (root->not_transfer) {
-        transfer = false;
-    } else if (traits.interior_root) {
         transfer = false;
     } else if constexpr (requires { item.async_fn; }) {
         if (root->async_fn && !root->async_fn->generator) {
@@ -1223,7 +1221,7 @@ bool evaluate_prop(Item& item, CapProp prop, bool interior, bool no_padding, boo
         }
         break;
     case CapProp::Transfer:
-        if (root->not_transfer || traits.interior_root || interior) {
+        if (root->not_transfer) {
             next = false;
         } else if constexpr (requires { item.async_fn; }) {
             if (root->async_fn && !root->async_fn->generator) {
@@ -2114,7 +2112,7 @@ void build_template_formulas(
             return aborted ? UINT32_MAX : acc;
         }
         case CapProp::Transfer: {
-            if (item.not_transfer || traits_ptr->interior_root) {
+            if (item.not_transfer) {
                 return CapFormulaGraph::kFalse;
             }
             if constexpr (requires { item.async_fn; }) {
@@ -2420,7 +2418,7 @@ template <typename Item> bool marker_override_is_redundant_impl(const Item& item
     } else {
         return false;
     }
-    if (item.type.traits && item.type.traits->interior_root && prop != CapProp::ReloadSafe) {
+    if (item.type.traits && item.type.traits->interior_root && prop == CapProp::Share) {
         return false;
     }
     if constexpr (requires { item.async_fn; }) {

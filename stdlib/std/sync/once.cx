@@ -30,9 +30,6 @@ pub struct Once<T> {
 /// SAFETY(sync): `Once` initializes `value` once before publishing `state == COMPLETE` (`release`), so concurrent `&T` (`T: Share + Transfer`) reads are race-free.
 Once<T: Share + Transfer> impl unsafe Share;
 
-/// SAFETY(owner): `Once` owns its uninitialized or initialized `T: Transfer` outright.
-Once<T: Transfer> impl unsafe Transfer;
-
 /// An empty once cell.
 pub fn Once.new(): Once<T> {
     return Once<T> {
