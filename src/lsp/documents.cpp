@@ -452,7 +452,9 @@ Recheck recheck(Analysis& result, Analysis& base, Module& module, const ProjectC
         return again("stopped");
     } catch (const std::exception& error) {
         // One counter key for every exception (crux/stats `fallbacks`); the text goes to the log.
-        std::fprintf(stderr, "crux lsp: root recheck threw, rerunning full: %s\n", error.what());
+        const auto cli = invoked_brand_cli();
+        std::fprintf(stderr, "%.*s lsp: root recheck threw, rerunning full: %s\n",
+                     static_cast<int>(cli.size()), cli.data(), error.what());
         return again("error");
     }
     if (needs_full) {
@@ -1066,12 +1068,12 @@ void Server::did_open(const Json& params) {
     }
     auto path = uri_path(*uri);
     if (!path) {
-        show_message(2, "Crux analysis supports file: URIs only: " + *uri);
+        show_message(2, "Clynx analysis supports file: URIs only: " + *uri);
         return;
     }
     auto key = path_key(*path);
     if (!documents.contains(key) && documents.size() >= max_open_documents) {
-        show_message(1, "Crux language server: open-document limit of " +
+        show_message(1, "Clynx language server: open-document limit of " +
                             std::to_string(max_open_documents) + " reached; " + *uri +
                             " is not analyzed");
         return;
@@ -1183,7 +1185,7 @@ void Server::did_change_configuration(const Json& params) {
         send(Json::object()
                  .set("jsonrpc", Json::string("2.0"))
                  .set("id",
-                      Json::string("crux-inlay-hint-refresh-" + std::to_string(++hint_refreshes)))
+                      Json::string("clynx-inlay-hint-refresh-" + std::to_string(++hint_refreshes)))
                  .set("method", Json::string("workspace/inlayHint/refresh")));
     }
     // Settings without a target keep the current one; an empty target selects the host.
@@ -1193,8 +1195,8 @@ void Server::did_change_configuration(const Json& params) {
     }
     const auto* selected = name->empty() ? &host_target() : find_target(*name);
     if (!selected) {
-        show_message(1,
-                     "unknown Crux target profile '" + *name + "'; keeping '" + target->name + "'");
+        show_message(1, "unknown Clynx target profile '" + *name + "'; keeping '" + target->name +
+                            "'");
         return;
     }
     if (selected != target) {
@@ -1267,12 +1269,12 @@ void Server::register_watchers() {
     }
     auto registration =
         Json::object()
-            .set("id", Json::string("crux-watched-files"))
+            .set("id", Json::string("clynx-watched-files"))
             .set("method", Json::string("workspace/didChangeWatchedFiles"))
             .set("registerOptions", Json::object().set("watchers", std::move(watchers)));
     send(Json::object()
              .set("jsonrpc", Json::string("2.0"))
-             .set("id", Json::string("crux-register-watchers"))
+             .set("id", Json::string("clynx-register-watchers"))
              .set("method", Json::string("client/registerCapability"))
              .set("params", Json::object().set("registrations",
                                                Json::array().push(std::move(registration)))));

@@ -9,12 +9,12 @@ std::optional<std::string> Server::formatted(const Document& document) {
         Source source{display_path(document.path), document.text, {}};
         return format_source(source, configuration.options);
     } catch (const FormatError& error) {
-        show_message(2, "Crux formatting refused (" + error.code + "): " + error.what());
+        show_message(2, "Clynx formatting refused (" + error.code + "): " + error.what());
     } catch (const Stop&) {
-        show_message(2, "Crux formatting refused: the document has syntax the formatter "
+        show_message(2, "Clynx formatting refused: the document has syntax the formatter "
                         "cannot safely preserve; no edits were made");
     } catch (const std::exception& error) {
-        show_message(2, std::string("Crux formatting refused: ") + error.what());
+        show_message(2, std::string("Clynx formatting refused: ") + error.what());
     }
     return {};
 }
@@ -80,7 +80,7 @@ Json Server::range_formatting(const Document& document, const Json& params) {
     };
     if (!first || !last || changed_start < line_start(document.text, *first) ||
         changed_end > allowed_end(*last)) {
-        show_message(3, "Crux range formatting would change lines outside the selection; "
+        show_message(3, "Clynx range formatting would change lines outside the selection; "
                         "use document formatting");
         return Json::array();
     }

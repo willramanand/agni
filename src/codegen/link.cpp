@@ -563,7 +563,7 @@ bool write_third_party_notices(const fs::path& output, const std::vector<std::st
         return true;
     }
     std::string text =
-        std::string(marker) + output.filename().string() + " (vendored by the Crux toolchain).\n";
+        std::string(marker) + output.filename().string() + " (vendored by the Clynx toolchain).\n";
     for (const auto& lib : libs) {
         std::ifstream in(vendor_root / lib / "NOTICE.txt", std::ios::binary);
         if (!in) {

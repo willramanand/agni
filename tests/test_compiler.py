@@ -8296,32 +8296,32 @@ fn main():i32{
              "scope as `fn T.m`"),
             ("postfix ?", "module m; enum E { bad } fn f(): i32 fails E { return ok(1); }"
              " fn g(): i32 fails E { let x = f()?; return ok(x); } fn main() {}", "E0003",
-             "Crux propagates an error with a prefix `try`: `let v = try f();` (no postfix `?`)"),
+             "Clynx propagates an error with a prefix `try`: `let v = try f();` (no postfix `?`)"),
             ("Vec", "module m; fn f(v: &Vec<i32>) {} fn main() {}", "E0100",
-             "Crux's growable list is `std::collection::ArrayList<T>` (`ArrayList<T>.new()`)"),
+             "Clynx's growable list is `std::collection::ArrayList<T>` (`ArrayList<T>.new()`)"),
             ("str", "module m; fn f(s: &str) {} fn main() {}", "E0100",
              "text views are `StringView`; owned text is `std::string::String` (import it)"),
             ("Box", "module m; fn f(b: Box) {} fn main() {}", "E0100",
              "an owning heap pointer is `own T`, made with `new T { .. }`"),
             ("lifetime", "module m; fn f(x: &'a i32): i32 { return *x; } fn main() {}", "E0008",
-             "Crux has no lifetime parameters (`'a`); a returned borrow names its source with "
+             "Clynx has no lifetime parameters (`'a`); a returned borrow names its source with "
              "`from param` after the result type"),
             ("tail return", "module m; fn f(x: i32): i32 { x + 1 } fn main() {}", "E0003",
              "a block never yields its last expression: end it with `;`, or write "
-             "`return value;` (Crux has no implicit tail return)"),
+             "`return value;` (Clynx has no implicit tail return)"),
             ("let mut", "module m; fn main() { let mut x = 1; }", "E0003",
              "a binding that changes is `var x = ..`; `let` never reassigns (no `let mut`)"),
             ("arrow", "module m; fn f() -> i32 { return 1; } fn main() {}", "E0003",
-             "Crux writes the result type after `:`: `fn f(x: i32): i32 { .. }`"),
+             "Clynx writes the result type after `:`: `fn f(x: i32): i32 { .. }`"),
             ("Type::new", "module m; struct S { x: i32; } fn main() { let s = S::new(); }", "E0003",
              "type members use `.`: `Type.new()`; `::` only qualifies modules"),
             ("macro", "module m; fn main() { println!(\"hi\"); }", "E0003",
-             "Crux has no macros (`name!(..)`); call a function"),
+             "Clynx has no macros (`name!(..)`); call a function"),
             ("closure bars", "module m; fn main() { let f = |x: i32| x + 1; }", "E0003",
              "a closure is `fn(x: i32): i32 => x + 1` (no `|x|` syntax)"),
             # SA.8 (D-C307): `errdefer` is cut; Zig's spelling is E0003 + one note.
             ("errdefer", "module m; fn undo() {} fn main() { errdefer undo(); }", "E0003",
-             "Crux has no `errdefer`: clean up through an owner's `drop`, a `defer` whose "
+             "Clynx has no `errdefer`: clean up through an owner's `drop`, a `defer` whose "
              "call checks a success flag, or a `linear` guard the success path consumes"),
         ]
         for name, text, code, note in cases:
@@ -30035,7 +30035,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertGreater(len(SYNTAX), 0)
         example = json.loads((ROOT / "docs/diagnostic_example.json").read_text(encoding="utf-8"))
         self.assertIn("diagnostics", example)
-        self.assertEqual(SCHEMA["$id"], "urn:crux:diagnostics:1.0")
+        self.assertEqual(SCHEMA["$id"], "urn:clynx:diagnostics:1.0")
 
     def test_emit_llvm_cache_slot(self):
         # D21: ir/<cgu>.ll exist only for --emit-llvm builds; those never reuse the store (P1c D59),

@@ -15,7 +15,9 @@ AnalysisWorker::AnalysisWorker(std::function<void()> done_hook) : finished(std::
                 loop();
             }
         } catch (const std::exception& error) {
-            std::fprintf(stderr, "crux lsp: analysis worker stopped: %s\n", error.what());
+            const auto cli = invoked_brand_cli();
+            std::fprintf(stderr, "%.*s lsp: analysis worker stopped: %s\n",
+                         static_cast<int>(cli.size()), cli.data(), error.what());
         }
     });
 }

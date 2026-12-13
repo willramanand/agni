@@ -243,7 +243,7 @@ Options parse_options(int argc, char** argv) {
             if (!ascii_c_identifier(name) || name.size() > dylib_table_max_name ||
                 crux_name(name) != name) {
                 throw Failure("--dylib-table takes an ASCII identifier of at most 255 bytes that "
-                              "is not a Crux reserved word or built-in type name");
+                              "is not a Clynx reserved word or built-in type name");
             }
             options.dylib_table = name;
         } else if (arg == "--out") {
@@ -259,7 +259,8 @@ Options parse_options(int argc, char** argv) {
             }
             options.timeout_seconds = parsed;
         } else {
-            throw Failure("unknown bind-c option (see crux bind-c --help)");
+            throw Failure("unknown bind-c option (see " + std::string(invoked_brand_cli()) +
+                          " bind-c --help)");
         }
     }
     if (options.header.empty() || options.module.empty() || options.target.empty() ||
@@ -267,7 +268,7 @@ Options parse_options(int argc, char** argv) {
         throw Failure("--header, --module, --target and --out are required");
     }
     if (!module_path_ok(options.module)) {
-        throw Failure("--module must be a Crux module path (identifiers joined by ::)");
+        throw Failure("--module must be a Clynx module path (identifiers joined by ::)");
     }
     for (const std::string& define : options.defines) {
         const size_t eq = define.find('=');
@@ -471,7 +472,7 @@ class Generator {
         const int canonical = clang_.clang_getCanonicalType(type).kind;
         const char* mapped = scalar(canonical);
         if (!mapped || std::string_view(mapped) == "c_bool") {
-            skip(kind, name, "E0606 constant of a C type with no Crux constant form");
+            skip(kind, name, "E0606 constant of a C type with no Clynx constant form");
             return;
         }
         // RF1.m (Rhift F-026, D-C374): a 64-bit integer constant is fixed-width `u64` / `i64`,
@@ -504,7 +505,7 @@ class Generator {
         std::ostringstream out;
         // No generator version in the text: a version bump must not churn checked-in output
         // (the 9c manifest carries it).
-        out << banner;
+        out << banner();
         if (ascii_c_identifier_path(header_name)) {
             out << banner_from << header_name;
         }
@@ -753,7 +754,7 @@ class Generator {
         message += kind;
         message += ' ';
         message += c_name;
-        message += " maps to Crux name ";
+        message += " maps to Clynx name ";
         message += crux;
         message += ", already taken by C ";
         message += it->second;
@@ -805,7 +806,7 @@ class Generator {
                     : std::string();
             if (name.starts_with("crux_")) {
                 // The generator's own names (`crux_bind_c_macro_N`) never come from a header.
-                skip("variable", name, "name reserved by the Crux runtime");
+                skip("variable", name, "name reserved by the " + std::string(brand_title()) + " runtime");
             } else if (literal.empty() || !ascii_c_identifier(name)) {
                 skip("variable", name, "C globals are not bound yet");
             } else {
@@ -1347,10 +1348,10 @@ class Generator {
             if (auto lanes = vector_alias(type)) {
                 return lanes;
             }
-            reason = "C vector " + clang_type(type) + " has no same-layout Crux Simd alias";
+            reason = "C vector " + clang_type(type) + " has no same-layout " + std::string(brand_title()) + " Simd alias";
             return std::nullopt;
         default:
-            reason = "C type " + clang_type(type) + " has no Crux binding yet";
+            reason = "C type " + clang_type(type) + " has no " + std::string(brand_title()) + " binding yet";
             return std::nullopt;
         }
     }
@@ -1404,7 +1405,7 @@ class Generator {
         }
         const char* abi = c_convention(written);
         if (!abi) {
-            reason = "function pointer convention has no Crux ABI name";
+            reason = std::string("function pointer convention has no ") + std::string(brand_title()) + " ABI name";
             return std::nullopt;
         }
         std::string result = std::string("extern ") + abi + " fn(";
@@ -1549,7 +1550,7 @@ class Generator {
         const char* repr = scalar(integer.kind);
         if (!repr || integer.kind == CXType_Bool || integer.kind == CXType_Int128 ||
             integer.kind == CXType_UInt128) {
-            reason = "enum integer type has no Crux c enum form";
+            reason = std::string("enum integer type has no ") + std::string(brand_title()) + " c enum form";
             return std::nullopt;
         }
         const bool is_unsigned = integer.kind == CXType_UChar || integer.kind == CXType_UShort ||
@@ -1630,7 +1631,7 @@ class Generator {
             logical = logical.substr(strip_prefix_.size());
         }
         if (logical == "main" || logical.starts_with("crux_")) {
-            skip("function", name, "symbol reserved by the Crux runtime");
+            skip("function", name, "symbol reserved by the " + std::string(brand_title()) + " runtime");
             return;
         }
         // unwrap: a calling-convention attribute (`__cdecl`, `ms_abi`) makes libclang report an
@@ -1646,7 +1647,7 @@ class Generator {
         }
         const char* abi = c_convention(type);
         if (!abi) {
-            skip("function", name, "calling convention has no Crux ABI name");
+            skip("function", name, "calling convention has no " + std::string(brand_title()) + " ABI name");
             return;
         }
         std::string reason;
@@ -1947,7 +1948,7 @@ class Generator {
                     if (integer && std::string_view(integer) != "c_bool") {
                         mapped = integer;
                     } else {
-                        state.reason = "an enum bit-field has no Crux integer type";
+                        state.reason = "an enum bit-field has no " + std::string(brand_title()) + " integer type";
                     }
                 } else if (!state.vtbl_of.empty() && canonical.kind == CXType_Pointer &&
                            g.clang_.clang_getCanonicalType(g.clang_.clang_getPointeeType(canonical))
@@ -2030,7 +2031,7 @@ class Generator {
                 }
                 const std::string name = crux_name(field);
                 if (!state.names.insert(name).second) {
-                    state.reason = "field " + field + " maps to a Crux name already taken";
+                    state.reason = "field " + field + " maps to a " + std::string(brand_title()) + " name already taken";
                     state.ok = false;
                     return CXChildVisit_Break;
                 }
@@ -2453,7 +2454,7 @@ class Generator {
                                              methods, reason)) {
                     items_.push_back(std::move(*server));
                 } else {
-                    skip("interface", iface, "no Crux implementation (X.implement): " + reason);
+                    skip("interface", iface, "no " + std::string(brand_title()) + " implementation (X.implement): " + reason);
                 }
             }
         }
@@ -2537,7 +2538,7 @@ class Generator {
             return std::nullopt;
         }
         for (const std::string& name : own) {
-            names_.emplace(name, "Crux implementation of " + iface);
+            names_.emplace(name, std::string(brand_title()) + " implementation of " + iface);
         }
         // The listed interfaces this object also is (checked vtable prefixes), for
         // QueryInterface.
@@ -2574,7 +2575,7 @@ class Generator {
         const std::string object = "com::Object<" + vtbl + ", T>";
         std::string out =
             cat("/// `", iface,
-                "` implemented in Crux: one method per vtable slot after "
+                "` implemented in ", brand_title(), ": one method per vtable slot after "
                 "IUnknown's, with\n/// the slot's raw C parameters (the callers are "
                 "foreign code: check every pointer).\n/// `",
                 iface, ".implement(value)` makes an object.\npub interface ", impl, " {\n");
@@ -2645,7 +2646,7 @@ class Generator {
             table += cat("        ", crux_name(slot.name), ": ", prefix, slot.name, "<T>,\n");
         }
         out += "}\n\n" + thunks;
-        out += cat("/// A new Crux `", iface,
+        out += cat("/// A new ", brand_title(), " `", iface,
                    "` object over `value` (count 1): COM callers reach its `", impl,
                    "`\n/// methods, QueryInterface answers IUnknown, ", iface,
                    " and its bases, the last Release drops `value`.\npub fn ", iface, ".implement",
@@ -3495,7 +3496,8 @@ void evaluate_macros(const LibClang& clang, CXIndex index, const fs::path& heade
 }
 
 void usage(std::ostream& out) {
-    out << "usage: crux bind-c --header FILE.h --module PATH --target PROFILE --out FILE.cx\n"
+    out << "usage: " << invoked_brand_cli()
+        << " bind-c --header FILE.h --module PATH --target PROFILE --out FILE.cx\n"
            "                   [--include DIR].. [--define NAME[=VALUE]].. [--sysroot DIR]\n"
            "                   [--system-include DIR].. [--clang-builtins] [--timeout SECONDS]\n"
            "                   [--confine DIR].. [--overlay FILE.toml] [--com]\n"
@@ -3515,7 +3517,7 @@ void usage(std::ostream& out) {
            "std::os::windows::com\n"
            "  interfaces (DEFINE_GUID IID, member-form record returns, wrapper methods on X).\n"
            "  --com-implement X[:Base,..] (repeatable): also `XImpl` + `X.implement(value)`, a\n"
-           "  Crux object COM callers reach through X's vtable (opt-in: each one costs compile\n"
+           "  Clynx object COM callers reach through X's vtable (opt-in: each one costs compile\n"
            "  time); QueryInterface also answers each listed base (a vtable prefix of X).\n"
            "  --strip-prefix PREFIX: strip a vendored-C symbol prefix from bound function\n"
            "  names while emitting `@link::name` to keep linking against the prefixed symbols.\n"
@@ -3838,7 +3840,8 @@ class Watchdog {
 int generate(const Options& options, const Overlay* overlay) {
     const TargetDescription* target = find_target(options.target);
     if (!target) {
-        throw Failure("unknown target profile (crux capabilities lists them)");
+        throw Failure("unknown target profile (" + std::string(invoked_brand_cli()) +
+                      " capabilities lists them)");
     }
     if (options.com && std::string_view(target->os) != "windows") {
         // COM is Windows-only (H9.3b): the Linux leg binds the same headers without --com.
@@ -4061,7 +4064,7 @@ int generate(const Options& options, const Overlay* overlay) {
         for (const std::string& line : generator.collisions()) {
             std::cerr << line << "\n";
         }
-        throw Failure("Crux name collisions; nothing written");
+        throw Failure("Clynx name collisions; nothing written");
     }
     const std::string output = generator.render(options.module, options.header.filename().string());
     watchdog.reset();
@@ -4084,7 +4087,7 @@ int generate(const Options& options, const Overlay* overlay) {
         throw Failure("cannot write " + out.string());
     }
     std::ostringstream manifest;
-    manifest << "# Generated by crux bind-c. Do not edit.\n"
+    manifest << "# Generated by " << invoked_brand_cli() << " bind-c. Do not edit.\n"
              << "schema_version = " << manifest_schema_version << "\n"
              << "generator = " << generator_version << "\n"
              << "target = " << toml_quote(options.target) << "\n"

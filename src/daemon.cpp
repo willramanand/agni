@@ -1372,10 +1372,9 @@ bool daemon_should_bypass(int argc, const char* const* argv) {
         no_inc && !no_inc->empty() && *no_inc != "0") {
         return true;
     }
-    for (const char* env_name : {"CRUX_VERIFY_INCREMENTAL", "CLYNX_VERIFY_INCREMENTAL"}) {
-        if (const auto v = environment_value(env_name); v && !v->empty() && *v != "0") {
-            return true;
-        }
+    if (const auto verify = clynx_env("VERIFY_INCREMENTAL");
+        verify && !verify->empty() && *verify != "0") {
+        return true;
     }
     // Bypass whenever any CRUX_INTERNAL_* / CLYNX_INTERNAL_* env var is set EXCEPT an explicit
     // safe allowlist so `static const` latched fault/limit hooks can never poison the daemon.
@@ -2034,7 +2033,8 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
     const std::string endpoint_addr =
         daemon_endpoint_address(options.build_id, options.compiler_exe, options.pool_slot);
     if (endpoint_addr.empty()) {
-        std::fprintf(stderr, "cruxc: daemon: cannot determine local IPC endpoint\n");
+        std::fprintf(stderr, "%s: daemon: cannot determine local IPC endpoint\n",
+                     std::string(invoked_brand_compiler()).c_str());
         return 1;
     }
 
@@ -2172,11 +2172,12 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
                     cresp = handler(item.req);
                 } catch (const std::exception& ex) {
                     cresp.exit_code = 1;
-                    cresp.stderr_bytes =
-                        std::string("cruxc: daemon internal error: ") + ex.what() + "\n";
+                    cresp.stderr_bytes = std::string(invoked_brand_compiler()) +
+                                         ": daemon internal error: " + ex.what() + "\n";
                 } catch (...) {
                     cresp.exit_code = 1;
-                    cresp.stderr_bytes = "cruxc: daemon internal error: unknown exception\n";
+                    cresp.stderr_bytes = std::string(invoked_brand_compiler()) +
+                                         ": daemon internal error: unknown exception\n";
                 }
                 try {
                     const uint64_t served =
@@ -2248,7 +2249,8 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
 #ifdef _WIN32
     PSECURITY_DESCRIPTOR sd = nullptr;
     if (!build_owner_only_sd(sd)) {
-        std::fprintf(stderr, "cruxc: daemon: failed to build owner-only security descriptor\n");
+        std::fprintf(stderr, "%s: daemon: failed to build owner-only security descriptor\n",
+                     std::string(invoked_brand_compiler()).c_str());
         return 1;
     }
     struct SdGuard {
@@ -2283,7 +2285,8 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
             // Another daemon already owns this endpoint: exit cleanly.
             return 0;
         }
-        std::fprintf(stderr, "cruxc: daemon: CreateNamedPipeW failed (error %lu)\n",
+        std::fprintf(stderr, "%s: daemon: CreateNamedPipeW failed (error %lu)\n",
+                     std::string(invoked_brand_compiler()).c_str(),
                      static_cast<unsigned long>(err));
         return 1;
     }
@@ -2486,13 +2489,15 @@ int daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler& 
 #else
     const fs::path sock_path(endpoint_addr);
     if (!ensure_secure_socket_dir(sock_path.parent_path())) {
-        std::fprintf(stderr, "cruxc: daemon: cannot secure socket directory %s\n",
+        std::fprintf(stderr, "%s: daemon: cannot secure socket directory %s\n",
+                     std::string(invoked_brand_compiler()).c_str(),
                      sock_path.parent_path().c_str());
         return 1;
     }
     struct sockaddr_un addr{};
     if (endpoint_addr.size() >= sizeof(addr.sun_path)) {
-        std::fprintf(stderr, "cruxc: daemon: socket path exceeds sun_path limit\n");
+        std::fprintf(stderr, "%s: daemon: socket path exceeds sun_path limit\n",
+                     std::string(invoked_brand_compiler()).c_str());
         return 1;
     }
 

@@ -185,6 +185,7 @@ bool comment_allows(std::string_view raw_comment, std::string_view lower_code,
         lower.find(allow_rule) != std::string::npos ||
         lower.find("allow(all)") != std::string::npos || contains_word_prefix(lower, "nolint") ||
         lower.find("lint:ignore") != std::string::npos ||
+        lower.find("clynx:allow") != std::string::npos ||
         lower.find("crux:allow") != std::string::npos) {
         return true;
     }

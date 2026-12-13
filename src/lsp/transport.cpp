@@ -135,7 +135,9 @@ void log(const std::string& message) {
         transport_hooks.log(message);
         return;
     }
-    std::fprintf(stderr, "crux lsp: %s\n", message.c_str());
+    const auto cli = invoked_brand_cli();
+    std::fprintf(stderr, "%.*s lsp: %s\n", static_cast<int>(cli.size()), cli.data(),
+                 message.c_str());
     std::fflush(stderr);
 }
 } // namespace crux::lsp

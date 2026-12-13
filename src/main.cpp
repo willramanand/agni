@@ -299,7 +299,8 @@ struct ScratchDirectory {
             (void)remove_tree_or_warn(path);
         } catch (...) {
             // Best-effort cleanup; the next lock holder empties the directory again.
-            std::fputs("cruxc: warning: could not remove cache staging directory\n", stderr);
+            std::fprintf(stderr, "%s: warning: could not remove cache staging directory\n",
+                         std::string(invoked_brand_compiler()).c_str());
         }
     }
     ScratchDirectory(const ScratchDirectory&) = delete;
@@ -342,7 +343,8 @@ struct StagedLink {
 StagedLink staged_link_output(const fs::path& output) {
     const auto parent = output.parent_path();
     const auto ext = output.extension().string();
-    const auto stem = "." + output.filename().string() + ".crux-staged-";
+    const auto stem = "." + output.filename().string() +
+                      (invoked_as_legacy_crux() ? ".crux-staged-" : ".clynx-staged-");
     StagedLink fixed{parent / (stem + "link" + ext), parent / (stem + "link.pdb")};
     const auto clear = [](const fs::path& path) {
         std::error_code error;
@@ -357,8 +359,9 @@ StagedLink staged_link_output(const fs::path& output) {
         return fixed;
     }
     std::fprintf(stderr,
-                 "cruxc: note: %s is occupied; linking under a per-process name, so this build "
+                 "%s: note: %s is occupied; linking under a per-process name, so this build "
                  "is not reproducible\n",
+                 std::string(invoked_brand_compiler()).c_str(),
                  fixed.executable.filename().string().c_str());
     const auto unique = stem + unique_suffix();
     return {parent / (unique + ext), parent / (unique + ".pdb")};
@@ -496,7 +499,7 @@ static int run_compiler(int argc, char** argv) {
     fs::path input, output, timings_path, module_root, source_plan_path, doc_out, std_root,
         layout_path;
     bool human_format = false, html_format = false, doc_command = false;
-    fs::path cache_root = fs::path(".crux") / "compiler";
+    fs::path cache_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".clynx") / "compiler";
     Source source{"<command>", "", {}};
     DiagnosticVersion version = DiagnosticVersion::v11;
     bool version_seen = false;
@@ -906,7 +909,7 @@ static int run_compiler(int argc, char** argv) {
             if (invoked_as_legacy_crux()) {
                 std::cout << "cruxc " CRUX_COMPILER_VERSION "\n";
             } else {
-                std::cout << "clynxc " CRUX_COMPILER_VERSION " (formerly Crux)\n";
+                std::cout << "clynxc " CRUX_COMPILER_VERSION "\n";
             }
             return 0;
         }
@@ -939,9 +942,14 @@ static int run_compiler(int argc, char** argv) {
             json = false;
             command = "check";
         } else if (!doc_out.empty()) {
-            source.fail("E0005", "--out is a doc option (cruxc doc FILE --out PATH.json)", {0, 0});
+            source.fail("E0005",
+                        "--out is a doc option (" + std::string(invoked_brand_compiler()) +
+                            " doc FILE --out PATH.json)",
+                        {0, 0});
         } else if (html_format) {
-            source.fail("E0005", "--format html is a doc option (cruxc doc FILE --format html)",
+            source.fail("E0005",
+                        "--format html is a doc option (" + std::string(invoked_brand_compiler()) +
+                            " doc FILE --format html)",
                         {0, 0});
         }
         if (command != "check" && command != "build" && command != "run") {
@@ -949,15 +957,21 @@ static int run_compiler(int argc, char** argv) {
                         {0, 0});
         }
         if (doc_check && command != "check") {
-            source.fail("E0005", "--doc-check is a check option (cruxc check FILE --doc-check)",
+            source.fail("E0005",
+                        "--doc-check is a check option (" + std::string(invoked_brand_compiler()) +
+                            " check FILE --doc-check)",
                         {0, 0});
         }
         if (lint_check && command != "check") {
-            source.fail("E0005", "--lint is a check option (cruxc check FILE --lint)", {0, 0});
+            source.fail("E0005",
+                        "--lint is a check option (" + std::string(invoked_brand_compiler()) +
+                            " check FILE --lint)",
+                        {0, 0});
         }
         if (deny_warnings && command != "check") {
             source.fail("E0005",
-                        "--deny-warnings is a check option (cruxc check FILE --deny-warnings)",
+                        "--deny-warnings is a check option (" +
+                            std::string(invoked_brand_compiler()) + " check FILE --deny-warnings)",
                         {0, 0});
         }
         if (explain_cache && command != "build" && command != "run") {
@@ -1026,7 +1040,10 @@ static int run_compiler(int argc, char** argv) {
                 {0, 0});
         }
         if (input.empty()) {
-            source.fail("E0005", "provide a .cx source file; use crux for manifest builds", {0, 0});
+            source.fail("E0005",
+                        "provide a .cx source file; use " + std::string(invoked_brand_cli()) +
+                            " for manifest builds",
+                        {0, 0});
         }
         // Under `crux` (stderr captured) the driver decides: CRUX_PROGRESS=always plus
         // CRUX_INTERNAL_PROGRESS_CONSOLE=1 = draw on the terminal itself. Test-only: =stderr =
@@ -2441,9 +2458,10 @@ static int run_compiler(int argc, char** argv) {
         }
         checks["code_generation"] = "not_run";
         checks["link"] = "not_run";
+        const auto state_root = fs::path(invoked_as_legacy_crux() ? ".crux" : ".clynx");
         if (emit_obj && output.empty()) {
             // D919: a directory of objects, one per CGU, beside the default executables.
-            output = fs::path(".crux") / "build" /
+            output = state_root / "build" /
                      (program.units[0]->module.name + "-" + target + "-obj");
             require_no_links({}, output.parent_path(), "build output directory");
         }
@@ -2451,13 +2469,13 @@ static int run_compiler(int argc, char** argv) {
             // RF2.a1: `<name>.dll` / `<name>.lib` on Windows, `lib<name>.so` / `lib<name>.a`.
             const bool windows = std::string_view(selected->os) == "windows";
             const bool shared = library_kind == "shared" || library_kind == "reloadable";
-            output = fs::path(".crux") / "build" /
+            output = state_root / "build" /
                      ((windows ? "" : "lib") + program.units[0]->module.name +
                       (windows ? (shared ? ".dll" : ".lib") : (shared ? ".so" : ".a")));
             require_no_links({}, output.parent_path(), "build output directory");
         }
         if (output.empty()) {
-            output = fs::path(".crux") / "build" /
+            output = state_root / "build" /
                      (program.units[0]->module.name +
 #ifdef _WIN32
                       ".exe"
@@ -2465,8 +2483,8 @@ static int run_compiler(int argc, char** argv) {
                       ""
 #endif
                      );
-            // The working directory may be an untrusted checkout: a planted `.crux` link must
-            // not redirect the output, its lock or staged link products elsewhere.
+            // The working directory may be an untrusted checkout: a planted `.clynx` / `.crux` link
+            // must not redirect the output, its lock or staged link products elsewhere.
             require_no_links({}, output.parent_path(), "build output directory");
         }
         output = fs::absolute(output).lexically_normal();
@@ -2485,7 +2503,7 @@ static int run_compiler(int argc, char** argv) {
         if (llvm_missing) {
             source.fail(
                 "E9000",
-                "configured LLVM library is missing; reconfigure Crux with LLVM " CRUX_LLVM_VERSION,
+                "configured LLVM library is missing; reconfigure Clynx with LLVM " CRUX_LLVM_VERSION,
                 {0, 0});
         }
         if (linker_missing && !emit_obj) {
@@ -2594,7 +2612,8 @@ static int run_compiler(int argc, char** argv) {
         const auto slot = slot_for(output);
         check_cache_links(cache_root, slot);
         output_lock.emplace(fs::absolute(output).parent_path() /
-                            ("." + output.filename().string() + ".crux-lock"));
+                            ("." + output.filename().string() +
+                             (invoked_as_legacy_crux() ? ".crux-lock" : ".clynx-lock")));
         auto cache = fs::absolute(cache_root / slot);
         fs::create_directories(cache);
         const auto object_directory = fs::absolute(cache_root / "objects");
@@ -3083,7 +3102,8 @@ static int run_compiler(int argc, char** argv) {
         std::optional<FileDigest> linked_product;
         if (verbose && !json) {
             const progress::Hold quiet;
-            std::cerr << "[cruxc] target=" << target << " opt=" << opt_level
+            std::cerr << '[' << invoked_brand_compiler() << "] target=" << target
+                      << " opt=" << opt_level
                       << " debug=" << debug_name << " lto=" << (lto_key.empty() ? "off" : lto_key)
                       << " cgus=" << misses.size() << '/' << cgu_count << " rebuilt\n";
         }
@@ -4181,7 +4201,7 @@ static int run_compiler(int argc, char** argv) {
             }
             if (verbose && !json) {
                 const progress::Hold quiet;
-                std::cerr << "[cruxc] link:";
+                std::cerr << '[' << invoked_brand_compiler() << "] link:";
                 for (const auto& argument : link_args) {
                     std::cerr << ' ' << argument;
                 }
@@ -4303,7 +4323,9 @@ static int run_compiler(int argc, char** argv) {
                 const auto dll = asan_runtime_dll();
                 const RemoveOnExit staged_dll(
                     output.parent_path() /
-                    ("." + dll.filename().string() + ".crux-staged-" + unique_suffix()));
+                    ("." + dll.filename().string() +
+                     (invoked_as_legacy_crux() ? ".crux-staged-" : ".clynx-staged-") +
+                     unique_suffix()));
                 fs::copy_file(dll, staged_dll.path, fs::copy_options::overwrite_existing);
                 const auto dst_dll = output.parent_path() / dll.filename();
                 try {
@@ -4346,7 +4368,9 @@ static int run_compiler(int argc, char** argv) {
                 if (need_place) {
                     const RemoveOnExit staged_rt_lib(
                         output.parent_path() /
-                        ("." + dst_rt.filename().string() + ".crux-staged-" + unique_suffix()));
+                        ("." + dst_rt.filename().string() +
+                         (invoked_as_legacy_crux() ? ".crux-staged-" : ".clynx-staged-") +
+                         unique_suffix()));
                     fs::copy_file(dev_deps_result->runtime_lib, staged_rt_lib.path,
                                   fs::copy_options::overwrite_existing);
                     try {
@@ -4586,7 +4610,8 @@ static int run_compiler(int argc, char** argv) {
                 } else {
                     std::error_code ignored;
                     fs::remove(copies_file, ignored);
-                    std::cerr << "cruxc: note: the build cache copy records of " << cgu_count
+                    std::cerr << invoked_brand_compiler()
+                              << ": note: the build cache copy records of " << cgu_count
                               << " code generation units exceed " << copies_size_bound(cgu_count)
                               << " bytes; their objects are not reused\n";
                 }
@@ -4613,9 +4638,9 @@ static int run_compiler(int argc, char** argv) {
                 std::error_code ignored;
                 fs::remove(manifest_file, ignored);
                 std::fprintf(stderr,
-                             "cruxc: note: %zu code generation units exceed the build cache "
+                             "%s: note: %zu code generation units exceed the build cache "
                              "manifest limit (%zu); no objects are reused for this program\n",
-                             cgu_count, entry_limit);
+                             std::string(invoked_brand_compiler()).c_str(), cgu_count, entry_limit);
             }
         }
         // RF2.b1: the header after the library it describes (CGU-hit builds too); unchanged
@@ -5184,8 +5209,8 @@ int run_daemon_serve_cli(int argc, char** argv) {
             DaemonRequestGuard guard(req, baseline_env, daemon_argv0, daemon_priority, out_buf,
                                      err_buf);
             if (!guard.cwd_error().empty()) {
-                std::cerr << "cruxc: error: cannot change working directory to '" << req.cwd
-                          << "': " << guard.cwd_error() << '\n';
+                std::cerr << invoked_brand_compiler() << ": error: cannot change working directory to '"
+                          << req.cwd << "': " << guard.cwd_error() << '\n';
                 resp.exit_code = 1;
             } else {
                 std::vector<std::string> args_copy = req.argv;
@@ -5220,10 +5245,11 @@ int run_daemon_serve_cli(int argc, char** argv) {
                         }
                     });
                 } catch (const std::exception& error) {
-                    std::cerr << "cruxc: fatal error: " << error.what() << '\n';
+                    std::cerr << invoked_brand_compiler() << ": fatal error: " << error.what()
+                              << '\n';
                     resp.exit_code = 1;
                 } catch (...) {
-                    std::cerr << "cruxc: unknown fatal error\n";
+                    std::cerr << invoked_brand_compiler() << ": unknown fatal error\n";
                     resp.exit_code = 1;
                 }
             }
@@ -5335,9 +5361,11 @@ int main(int argc, char** argv) {
             }
         });
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "cruxc: fatal error: %s\n", error.what());
+        std::fprintf(stderr, "%s: fatal error: %s\n",
+                     std::string(crux::invoked_brand_compiler()).c_str(), error.what());
     } catch (...) {
-        std::fputs("cruxc: unknown fatal error\n", stderr);
+        std::fprintf(stderr, "%s: unknown fatal error\n",
+                     std::string(crux::invoked_brand_compiler()).c_str());
     }
     return 1;
 }

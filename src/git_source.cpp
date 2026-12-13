@@ -50,10 +50,18 @@ std::optional<fs::path> absolute_environment(const char* name) {
     fs::path path(*value);
     return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
 }
-// CRUX_GIT names the program; otherwise the first `git` on PATH. The spawn helpers take a path
-// (no shell, no PATH search), so the lookup is ours.
+std::optional<fs::path> absolute_clynx_env_path(const char* suffix) {
+    const auto value = clynx_env(suffix);
+    if (!value || value->empty()) {
+        return std::nullopt;
+    }
+    fs::path path(*value);
+    return path.is_absolute() ? std::optional<fs::path>(path) : std::nullopt;
+}
+// CLYNX_GIT (fallback CRUX_GIT) names the program; otherwise the first `git` on PATH. The spawn
+// helpers take a path (no shell, no PATH search), so the lookup is ours.
 std::string git_program() {
-    if (const auto chosen = absolute_environment("CRUX_GIT")) {
+    if (const auto chosen = absolute_clynx_env_path("GIT")) {
         return chosen->string();
     }
 #ifdef _WIN32
@@ -80,7 +88,7 @@ std::string git_program() {
             return candidate.string();
         }
     }
-    fail("PKG0002", "git dependencies need a git program on PATH (or an absolute CRUX_GIT)");
+    fail("PKG0002", "git dependencies need a git program on PATH (or an absolute CLYNX_GIT)");
 }
 // Every git call: no hooks, no fsmonitor, no symlinks, no end-of-line or LFS rewriting (the
 // checksum must not depend on the host), no submodules, fsck on received objects, and only the
@@ -456,22 +464,22 @@ bool valid_git_package_name(std::string_view package) {
     });
 }
 fs::path git_cache_root() {
-    if (const auto home = absolute_environment("CRUX_HOME")) {
+    if (const auto home = absolute_clynx_env_path("HOME")) {
         return *home / "git";
     }
 #ifdef _WIN32
     if (const auto local = absolute_environment("LOCALAPPDATA")) {
-        return *local / "crux" / "git";
+        return *local / "clynx" / "git";
     }
 #else
     if (const auto xdg = absolute_environment("XDG_CACHE_HOME")) {
-        return *xdg / "crux" / "git";
+        return *xdg / "clynx" / "git";
     }
     if (const auto home = absolute_environment("HOME")) {
-        return *home / ".cache" / "crux" / "git";
+        return *home / ".cache" / "clynx" / "git";
     }
 #endif
-    fail("PKG0002", "cannot locate the git dependency cache; set CRUX_HOME to an absolute path");
+    fail("PKG0002", "cannot locate the git dependency cache; set CLYNX_HOME to an absolute path");
 }
 std::string tree_checksum(const fs::path& root) {
     std::vector<std::pair<std::string, fs::path>> files;
@@ -594,8 +602,8 @@ fs::path git_checkout(const std::string& url, const std::string& rev, GitFetch f
                  "git dependency is not in the cache and --offline forbids fetching: " + url);
         }
         if (fetch == GitFetch::unprepared) {
-            fail("PKG0007", "dependencies are not prepared; run crux fetch explicitly before "
-                            "checking");
+            fail("PKG0007", "dependencies are not prepared; run " +
+                                std::string(invoked_brand_cli()) + " fetch explicitly before checking");
         }
         fs::create_directories(cache, error);
         const auto scratch = cache / (key + ".tmp-" + temporary_suffix());
@@ -904,7 +912,8 @@ void check_fetch_allowed(const std::string& url, GitFetch fetch) {
              "git dependency is not in the cache and --offline forbids fetching: " + url);
     }
     if (fetch == GitFetch::unprepared) {
-        fail("PKG0007", "dependencies are not prepared; run crux fetch explicitly before checking");
+        fail("PKG0007", "dependencies are not prepared; run " + std::string(invoked_brand_cli()) +
+                            " fetch explicitly before checking");
     }
 }
 std::vector<std::pair<std::string, std::string>> parse_ls_remote_lines(std::string_view out) {

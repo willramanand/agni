@@ -557,7 +557,8 @@ class Writer {
         out += "\n// ABI check: the library generated with this header defines " + symbol +
                ".\n// \"undefined symbol " + symbol +
                "\" = this header and the library come from different builds;\n// regenerate "
-               "the header with the library (cruxc --emit-header).\n" +
+               "the header with the library (" +
+               std::string(invoked_brand_compiler()) + " --emit-header).\n" +
                prefix + "_API extern const unsigned char " + symbol +
                ";\n#if defined(_MSC_VER)\n#pragma comment(linker, \"/include:" +
                (shared ? "__imp_" : "") + symbol +

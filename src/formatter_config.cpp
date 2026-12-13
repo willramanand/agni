@@ -15,8 +15,15 @@ FormatConfiguration format_configuration(const fs::path& logical_file,
     } else {
         auto directory = fs::absolute(logical_file).lexically_normal().parent_path();
         for (;;) {
-            auto candidate = directory / "crux-fmt.toml";
-            if (fs::exists(candidate)) {
+            fs::path candidate;
+            for (const char* filename : {"clynx-fmt.toml", "crux-fmt.toml"}) {
+                auto probe = directory / filename;
+                if (fs::exists(probe)) {
+                    candidate = std::move(probe);
+                    break;
+                }
+            }
+            if (!candidate.empty()) {
                 if (!fs::is_regular_file(candidate)) {
                     throw FormatError("FMT0001", "formatter configuration is not a file: " +
                                                      candidate.string());

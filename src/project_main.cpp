@@ -433,8 +433,9 @@ class PlanFile {
     explicit PlanFile(const std::string& data) {
         std::random_device random;
         for (size_t attempt = 0; attempt < 16; ++attempt) {
-            directory = fs::temp_directory_path() / ("crux-inputs-" + std::to_string(random()) +
-                                                     '-' + std::to_string(random()));
+            directory = fs::temp_directory_path() /
+                        (std::string(crux::invoked_brand_cli()) + "-inputs-" +
+                         std::to_string(random()) + '-' + std::to_string(random()));
             if (fs::create_directory(directory)) {
                 path = directory / "inputs.toml";
                 crux::write_file(path, data);
@@ -545,7 +546,9 @@ struct Report {
             }
             return;
         }
-        std::cout << "{\"schema_version\":\"1.0\",\"component\":\"crux\",\"tool_version\":"
+        std::cout << "{\"schema_version\":\"1.0\",\"component\":"
+                  << crux::json_string(std::string(crux::invoked_brand_cli()))
+                  << ",\"tool_version\":"
                      "\"" CRUX_COMPILER_VERSION "\",\"command\":"
                   << crux::json_string(command)
                   << ",\"status\":" << crux::json_string(code == 0 ? "success" : "error")
@@ -1248,7 +1251,7 @@ int run_benchmarks(Report& report, Compile& compile, bool& bench_build, const fs
         }
         BenchCaseResult row{b.module, b.name, n, run.iters, med, p95, min_v, mad, cw, mbps};
         if (cw < 0.9 && !report.json) {
-            std::cerr << "crux: warning: bench " << b.module << "::" << b.name
+            std::cerr << crux::invoked_brand_cli() << ": warning: bench " << b.module << "::" << b.name
                       << " cpu/wall = " << cw << " (< 0.9, possible machine contention)\n";
         }
         if (!ab_path.empty()) {
@@ -1770,7 +1773,8 @@ void help() {
            "threads)\n"
         << "  " << cli
         << " build|run|test|bench|fuzz|clean [--build-dir PATH]  (override .clynx/build; "
-           "env CLYNX_BUILD_DIR / CRUX_BUILD_DIR, or [build] dir)\n"
+        << (crux::invoked_as_legacy_crux() ? "env CLYNX_BUILD_DIR / CRUX_BUILD_DIR, or [build] dir)\n"
+                                           : "env CLYNX_BUILD_DIR, or [build] dir)\n")
         << "  " << cli
         << " build|run [--copy-to PATH]  (copy built artifact and sidecars to DIR; or "
            "[build] copy_to)\n"
@@ -1792,7 +1796,9 @@ void help() {
            "build; env CLYNX_NO_INCREMENTAL=1)\n"
         << "  " << cli
         << " check|build|run|test|bench|fuzz|doc [--cache-dir PATH]  (override "
-           ".clynx/compiler and c-source cache root; env CLYNX_CACHE_DIR / CRUX_CACHE_DIR)\n"
+           ".clynx/compiler and c-source cache root; "
+        << (crux::invoked_as_legacy_crux() ? "env CLYNX_CACHE_DIR / CRUX_CACHE_DIR)\n"
+                                           : "env CLYNX_CACHE_DIR)\n")
         << "  " << cli
         << " build|run|test [--verify-incremental]  (then a clean shadow build in a temp "
            "dir; a differing object / executable is an error with a repro dump)\n"
@@ -1971,7 +1977,7 @@ int run_project(int argc, char** argv) {
     if (argc > 1 && std::string_view(argv[1]) == "symbolize") {
         // H1.6 (D85): `crux symbolize <exe> [<log>]` (log default stdin) -> symbolized log.
         if (argc < 3 || argc > 4) {
-            std::cerr << "usage: crux symbolize <exe> [<log>]\n";
+            std::cerr << "usage: " << crux::invoked_brand_cli() << " symbolize <exe> [<log>]\n";
             return 2;
         }
         try {
@@ -2003,11 +2009,11 @@ int run_project(int argc, char** argv) {
             std::cout << cp::symbolize_log(fs::path(argv[2]), log, warning);
             std::cout.flush();
             if (!warning.empty()) {
-                std::cerr << "crux: warning: " << warning << '\n';
+                std::cerr << crux::invoked_brand_cli() << ": warning: " << warning << '\n';
             }
             return 0;
         } catch (const std::exception& error) {
-            std::cerr << "crux: error: " << error.what() << '\n';
+            std::cerr << crux::invoked_brand_cli() << ": error: " << error.what() << '\n';
             return 1;
         }
     }
@@ -2077,24 +2083,28 @@ int run_project(int argc, char** argv) {
                 if (arg.starts_with("--idle-timeout=")) {
                     idle_secs = crux::parse_count(std::string(arg.substr(15)));
                     if (!idle_secs) {
-                        std::cerr << "crux: error: --idle-timeout takes a positive integer\n";
+                        std::cerr << crux::invoked_brand_cli()
+                                  << ": error: --idle-timeout takes a positive integer\n";
                         return 1;
                     }
                 } else if (arg.starts_with("--max-rss-mib=")) {
                     max_rss_mib = crux::parse_count(std::string(arg.substr(14)));
                     if (!max_rss_mib) {
-                        std::cerr << "crux: error: --max-rss-mib takes a positive integer\n";
+                        std::cerr << crux::invoked_brand_cli()
+                                  << ": error: --max-rss-mib takes a positive integer\n";
                         return 1;
                     }
                 } else {
-                    std::cerr << "crux: error: unknown daemon start option: " << arg << '\n';
+                    std::cerr << crux::invoked_brand_cli()
+                              << ": error: unknown daemon start option: " << arg << '\n';
                     return 1;
                 }
             }
             if (sibling) {
                 if (!crux::daemon_start_detached(compiler, CRUX_BUILD_ID, idle_secs, max_rss_mib,
                                                  0)) {
-                    std::cerr << "crux: error: compiler daemon did not become ready in time\n";
+                    std::cerr << crux::invoked_brand_cli()
+                              << ": error: compiler daemon did not become ready in time\n";
                     return 1;
                 }
                 const auto workers = crux::daemon_query_all_status(CRUX_BUILD_ID, compiler);
@@ -2110,7 +2120,8 @@ int run_project(int argc, char** argv) {
                 return 0;
             }
             if (!crux::daemon_spawn_server_process(compiler, idle_secs, max_rss_mib, 0)) {
-                std::cerr << "crux: error: failed to start compiler daemon\n";
+                std::cerr << crux::invoked_brand_cli()
+                          << ": error: failed to start compiler daemon\n";
                 return 1;
             }
             const auto deadline =
@@ -2122,10 +2133,11 @@ int run_project(int argc, char** argv) {
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
-            std::cerr << "crux: error: compiler daemon did not become ready in time\n";
+            std::cerr << crux::invoked_brand_cli()
+                      << ": error: compiler daemon did not become ready in time\n";
             return 1;
         } catch (const std::exception& error) {
-            std::cerr << "crux: error: " << error.what() << '\n';
+            std::cerr << crux::invoked_brand_cli() << ": error: " << error.what() << '\n';
             return 1;
         }
     }
@@ -2536,7 +2548,7 @@ int run_project(int argc, char** argv) {
             if (crux::invoked_as_legacy_crux()) {
                 std::cout << "crux " CRUX_COMPILER_VERSION "\n";
             } else {
-                std::cout << "clynx " CRUX_COMPILER_VERSION " (formerly Crux)\n";
+                std::cout << "clynx " CRUX_COMPILER_VERSION "\n";
             }
             return 0;
         }
@@ -2645,11 +2657,13 @@ int run_project(int argc, char** argv) {
         // so fuzzer sets build only through `crux fuzz`; `crux fuzz` takes only fuzzer sets.
         const bool fuzzer_flag = sanitize.find("fuzzer") != std::string::npos;
         if (fuzzer_flag && !fuzz) {
-            throw cp::Error("PKG0001", "fuzzer sanitizer sets build only through "
-                                       "`crux fuzz MODULE::FN`");
+            throw cp::Error("PKG0001", "fuzzer sanitizer sets build only through `" +
+                                           std::string(crux::invoked_brand_cli()) +
+                                           " fuzz MODULE::FN`");
         }
         if (fuzz && !sanitize.empty() && !fuzzer_flag) {
-            throw cp::Error("PKG0001", "crux fuzz takes --sanitize=fuzzer or address,fuzzer");
+            throw cp::Error("PKG0001", std::string(crux::invoked_brand_cli()) +
+                                           " fuzz takes --sanitize=fuzzer or address,fuzzer");
         }
         std::string fuzz_target, fuzz_directory;
         if (fuzz) {
@@ -2785,16 +2799,21 @@ int run_project(int argc, char** argv) {
         static const std::set<std::string> graph_commands = {
             "fetch", "check", "fix", "build", "run", "test", "bench", "plan", "doc", "fuzz"};
         if (report.command == "bind-c" && !vendor) {
-            throw cp::Error("PKG0001", "crux bind-c project mode is crux bind-c --vendor");
+            throw cp::Error("PKG0001", std::string(crux::invoked_brand_cli()) +
+                                           " bind-c project mode is " +
+                                           std::string(crux::invoked_brand_cli()) +
+                                           " bind-c --vendor");
         }
-        // L3 (D639): `crux test [FILTER]` runs the tests whose name contains FILTER.
+        // L3 (D639): `clynx test [FILTER]` runs the tests whose name contains FILTER.
         std::string test_filter;
         if ((report.command == "test" || report.command == "bench") && positional.size() == 1) {
             test_filter = positional[0];
             positional.clear();
         }
         if ((!graph_commands.contains(report.command) && !vendor) || !positional.empty()) {
-            throw cp::Error("PKG0901", "command is not implemented; consult crux capabilities");
+            throw cp::Error("PKG0901", "command is not implemented; consult " +
+                                           std::string(crux::invoked_brand_cli()) +
+                                           " capabilities");
         }
         fs::path logical_root;
         const auto root = cp::discover(manifest, &logical_root);
@@ -2806,7 +2825,10 @@ int run_project(int argc, char** argv) {
         if (report.command != "fetch" && cp::virtual_workspace_root(root)) {
             throw cp::Error("PKG0001", report.command +
                                            " needs a package; run it in a workspace member "
-                                           "(--manifest-path MEMBER/crux.toml)");
+                                           "(--manifest-path MEMBER/" +
+                                       std::string(crux::invoked_as_legacy_crux() ? "crux.toml"
+                                                                                  : "clynx.toml") +
+                                       ")");
         }
         auto start = std::chrono::steady_clock::now();
         report.graph = cp::resolve(root, report.locked, prepare, report.offline, logical_root);
@@ -3081,8 +3103,9 @@ int run_project(int argc, char** argv) {
             if (fuzz && !fuzzer_set) {
                 sanitize_set = "address,fuzzer";
             } else if (!fuzz && fuzzer_set) {
-                throw cp::Error("PKG0001", "fuzzer sanitizer sets build only through "
-                                           "`crux fuzz MODULE::FN`");
+                throw cp::Error("PKG0001", "fuzzer sanitizer sets build only through `" +
+                                               std::string(crux::invoked_brand_cli()) +
+                                               " fuzz MODULE::FN`");
             }
             // The key cruxc derives for a fuzzer build (D516), for the in-process no-op check.
             std::string sanitize_key =
@@ -3187,7 +3210,8 @@ int run_project(int argc, char** argv) {
                 const auto& effective_profile = profile_chain.empty()
                                                     ? std::string(release ? "release" : "dev")
                                                     : profile_chain.front();
-                std::cerr << "[crux] target=" << selected->name << " profile=" << effective_profile
+                std::cerr << '[' << crux::invoked_brand_cli() << "] target=" << selected->name
+                          << " profile=" << effective_profile
                           << " opt=" << opt << " debug=" << debug_level << " lto=" << lto_mode
                           << '\n';
             }
@@ -3222,7 +3246,8 @@ int run_project(int argc, char** argv) {
                     if (verbose && !report.json) {
                         const std::lock_guard<std::mutex> lock(verbose_mu);
                         const crux::progress::Hold quiet_progress;
-                        std::cerr << "[crux] cache hit (no-op): " << destination.string() << '\n';
+                        std::cerr << '[' << crux::invoked_brand_cli()
+                                  << "] cache hit (no-op): " << destination.string() << '\n';
                     }
                 }
             } else if (explain_cache && !checking) {
@@ -3398,7 +3423,7 @@ int run_project(int argc, char** argv) {
                 if (verbose && !report.json) {
                     const std::lock_guard<std::mutex> lock(verbose_mu);
                     const crux::progress::Hold quiet_progress;
-                    std::cerr << "[crux] running:";
+                    std::cerr << '[' << crux::invoked_brand_cli() << "] running:";
                     for (const auto& part : command) {
                         std::cerr << ' ' << part;
                     }
@@ -3476,7 +3501,8 @@ int run_project(int argc, char** argv) {
             }
             if (executable_command && !checking && !fuzz && !effective_copy_to.empty()) {
                 const auto inside_copy = effective_copy_to.lexically_relative(root);
-                if (!inside_copy.empty() && *inside_copy.begin() == ".crux") {
+                if (!inside_copy.empty() &&
+                    (*inside_copy.begin() == ".clynx" || *inside_copy.begin() == ".crux")) {
                     crux::require_no_links(root, inside_copy, "copy_to directory");
                 }
                 std::error_code dir_ec;
@@ -3497,7 +3523,9 @@ int run_project(int argc, char** argv) {
                     }
                     guard_metadata(dst_file, what);
                     const fs::path staged =
-                        effective_copy_to / ("." + dst_file.filename().string() + ".crux-copy.tmp");
+                        effective_copy_to /
+                        ("." + dst_file.filename().string() +
+                         (crux::invoked_as_legacy_crux() ? ".crux-copy.tmp" : ".clynx-copy.tmp"));
                     std::error_code copy_ec;
                     fs::copy_file(src, staged, fs::copy_options::overwrite_existing, copy_ec);
                     if (copy_ec) {
@@ -3512,7 +3540,8 @@ int run_project(int argc, char** argv) {
                     if (verbose && !report.json) {
                         const std::lock_guard<std::mutex> lock(verbose_mu);
                         const crux::progress::Hold quiet_progress;
-                        std::cerr << "[crux] copied " << dst_file.string() << '\n';
+                        std::cerr << '[' << crux::invoked_brand_cli() << "] copied "
+                                  << dst_file.string() << '\n';
                     }
                 };
                 out.copied_artifacts.clear();
@@ -3564,7 +3593,9 @@ int run_project(int argc, char** argv) {
                             guard_metadata(rt_dst, "copy dev-shared-deps runtime");
                             const fs::path rt_staged =
                                 effective_copy_to /
-                                ("." + rt_dst.filename().string() + ".crux-copy.tmp");
+                                ("." + rt_dst.filename().string() +
+                                 (crux::invoked_as_legacy_crux() ? ".crux-copy.tmp"
+                                                                 : ".clynx-copy.tmp"));
                             std::error_code copy_ec;
                             fs::copy_file(rt_src, rt_staged, fs::copy_options::overwrite_existing,
                                           copy_ec);
@@ -3626,8 +3657,8 @@ int run_project(int argc, char** argv) {
                         if (verbose && !report.json) {
                             const std::lock_guard<std::mutex> lock(verbose_mu);
                             const crux::progress::Hold quiet_progress;
-                            std::cerr << "[crux] copied " << staged_dev_deps->dst_file.string()
-                                      << '\n';
+                            std::cerr << '[' << crux::invoked_brand_cli() << "] copied "
+                                      << staged_dev_deps->dst_file.string() << '\n';
                         }
                     }
                 } catch (...) {
@@ -3654,7 +3685,8 @@ int run_project(int argc, char** argv) {
                         warning = error.what();
                     }
                     if (!warning.empty()) {
-                        out.program->err += "crux: warning: " + warning + "\n";
+                        out.program->err +=
+                            std::string(crux::invoked_brand_cli()) + ": warning: " + warning + "\n";
                     }
                 }
                 out.exit_code = out.program->exit_code;
@@ -3818,7 +3850,7 @@ int run_project(int argc, char** argv) {
             std::replace(import_alias.begin(), import_alias.end(), '-', '_');
             const bool valid_import_alias = cp::valid_alias(import_alias);
             if (!valid_import_alias && !files.empty()) {
-                std::cerr << "crux: warning: package name '" << package_name
+                std::cerr << crux::invoked_brand_cli() << ": warning: package name '" << package_name
                           << "' is not an import alias, so tests/*.cx cannot import the package "
                              "by name\n";
             }
@@ -4093,9 +4125,11 @@ int main(int argc, char** argv) {
         // `crux fmt` parses in process: run every command on the frontend stack (stack.hpp).
         return crux::run_on_frontend_stack([&] { return run_project(argc, argv); });
     } catch (const std::exception& error) {
-        std::fprintf(stderr, "crux: fatal error: %s\n", error.what());
+        std::fprintf(stderr, "%s: fatal error: %s\n",
+                     std::string(crux::invoked_brand_cli()).c_str(), error.what());
     } catch (...) {
-        std::fputs("crux: unknown fatal error\n", stderr);
+        std::fprintf(stderr, "%s: unknown fatal error\n",
+                     std::string(crux::invoked_brand_cli()).c_str());
     }
     return 1;
 }

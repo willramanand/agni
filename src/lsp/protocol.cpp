@@ -30,17 +30,35 @@ const std::string* target_setting(const Json* settings) {
     if (!settings || !settings->is_object()) {
         return nullptr;
     }
+    if (const auto* flat = settings->string_at("clynx.target")) {
+        return flat;
+    }
+    if (const auto* clynx = settings->get("clynx"); clynx && clynx->is_object()) {
+        if (const auto* nested = clynx->string_at("target")) {
+            return nested;
+        }
+    }
     if (const auto* flat = settings->string_at("crux.target")) {
         return flat;
     }
     if (const auto* crux = settings->get("crux"); crux && crux->is_object()) {
-        return crux->string_at("target");
+        if (const auto* nested = crux->string_at("target")) {
+            return nested;
+        }
     }
     return settings->string_at("target");
 }
 bool testing_setting(const Json* settings) {
     if (!settings || !settings->is_object()) {
         return false;
+    }
+    if (const auto* flat = settings->get("clynx.testing")) {
+        return flat->as_boolean();
+    }
+    if (const auto* clynx = settings->get("clynx"); clynx && clynx->is_object()) {
+        if (const auto* nested = clynx->get("testing")) {
+            return nested->as_boolean();
+        }
     }
     if (const auto* flat = settings->get("crux.testing")) {
         return flat->as_boolean();
@@ -59,6 +77,16 @@ std::optional<bool> inlay_hint_setting(const Json* settings, const std::string& 
         }
         return {};
     };
+    if (const auto flat = boolean(settings->get("clynx.inlayHints." + key))) {
+        return flat;
+    }
+    if (const auto* clynx = settings->get("clynx"); clynx && clynx->is_object()) {
+        if (const auto* nested = clynx->get("inlayHints"); nested && nested->is_object()) {
+            if (const auto result = boolean(nested->get(key))) {
+                return result;
+            }
+        }
+    }
     if (const auto flat = boolean(settings->get("crux.inlayHints." + key))) {
         return flat;
     }

@@ -55,7 +55,7 @@ def main(ninja, build, legacy):
         return subprocess.check_output([ninja, "-C", build, "-t", *args], encoding="utf-8")
 
     # Limit the audit to the installed pair. Other Ninja targets include test fixtures.
-    graph = {path(build, name) for name in query("inputs", "cruxc", "crux").splitlines()}
+    graph = {path(build, name) for name in query("inputs", "clynxc", "clynx").splitlines()}
     objects = {f for f in graph if f.suffix in (".obj", ".o")}
     if not objects:
         raise SystemExit("Ninja reported no reachable objects")

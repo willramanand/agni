@@ -1577,15 +1577,19 @@ Json Server::hover(Document& document, const Json& params) {
                 continue;
             }
             const auto& text = unit->source->text;
-            std::string marker = "C import (crux bind-c).";
-            const auto start = bind_c::banner.size() + bind_c::banner_from.size();
-            if (text.starts_with(bind_c::banner) &&
-                text.compare(bind_c::banner.size(), bind_c::banner_from.size(),
-                             bind_c::banner_from) == 0) {
+            const auto cli = invoked_brand_cli();
+            std::string marker = "C import (" + std::string(cli) + " bind-c).";
+            const std::string_view prefix =
+                text.starts_with(bind_c::banner_clynx) ? bind_c::banner_clynx
+                : text.starts_with(bind_c::banner_crux) ? bind_c::banner_crux
+                                                        : std::string_view{};
+            const auto start = prefix.size() + bind_c::banner_from.size();
+            if (!prefix.empty() &&
+                text.compare(prefix.size(), bind_c::banner_from.size(), bind_c::banner_from) == 0) {
                 const auto end = text.find(bind_c::banner_end, start);
                 if (end != std::string::npos && end - start <= 256) {
-                    marker =
-                        "C import from `" + text.substr(start, end - start) + "` (crux bind-c).";
+                    marker = "C import from `" + text.substr(start, end - start) + "` (" +
+                             std::string(cli) + " bind-c).";
                 }
             }
             if (!documentation.empty()) {

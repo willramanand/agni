@@ -4,10 +4,13 @@ Usage: test_clynx_migration.py <crux> <clynx> <cruxc> <clynxc> <work-dir> [unitt
 """
 import json
 import os
+import queue
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -290,6 +293,302 @@ class ClynxMigrationTests(unittest.TestCase):
         self.assertFalse((ws / "crux.toml").exists())
         self.assertFalse((mem / "crux.toml").exists())
         run_cmd(CLYNX_EXE, "check", "--manifest-path", mem / "clynx.toml", "--locked", "--offline")
+
+    def assert_no_unexplained_crux(self, text, *, label="", allow=()):
+        cleaned = text
+        for pattern in allow:
+            cleaned = re.sub(pattern, "", cleaned)
+        matches = re.findall(r"\b[a-z0-9_]*crux[a-z0-9_]*\b", cleaned, flags=re.IGNORECASE)
+        self.assertEqual(matches, [], f"Unexplained Crux spelling in {label}: {matches}\nTEXT:\n{text}")
+
+    def test_canonical_cli_and_compiler_user_visible_output_has_no_crux(self):
+        env = {"CLYNX_DAEMON": "off", "CLYNX_COLOR": "never", "CLYNX_DIAGNOSTIC_STYLE": "plain"}
+        for exe, label in [(CLYNX_EXE, "clynx"), (CLYNXC_EXE, "clynxc")]:
+            help_out = run_cmd(exe, "--help", env=env)
+            self.assertEqual(help_out.stderr, "")
+            self.assert_no_unexplained_crux(help_out.stdout, label=f"{label} --help")
+            ver_out = run_cmd(exe, "--version", env=env)
+            self.assertEqual(ver_out.stderr, "")
+            self.assertTrue(ver_out.stdout.startswith(label + " "), ver_out.stdout)
+            self.assert_no_unexplained_crux(ver_out.stdout, label=f"{label} --version")
+            caps_out = run_cmd(exe, "capabilities", "--format", "json", env=env)
+            caps = json.loads(caps_out.stdout)
+            if label == "clynx":
+                self.assertEqual(caps["component"], "clynx")
+                self.assertIn("fmt", caps["commands"])
+            self.assert_no_unexplained_crux(caps_out.stdout, label=f"{label} capabilities")
+
+        fmt_help = run_cmd(CLYNX_EXE, "fmt", "--help", env=env)
+        self.assertIn("clynx fmt [FILE|DIR|@LIST]...", fmt_help.stdout)
+        self.assert_no_unexplained_crux(fmt_help.stdout, label="clynx fmt --help")
+
+        sym_usage = run_cmd(CLYNX_EXE, "symbolize", env=env, expected=2)
+        self.assertIn("usage: clynx symbolize", sym_usage.stderr)
+        self.assert_no_unexplained_crux(sym_usage.stderr, label="clynx symbolize usage")
+
+        bindc_help = run_cmd(CLYNX_EXE, "bind-c", "--help", env=env)
+        self.assertIn("usage: clynx bind-c", bindc_help.stdout)
+        self.assert_no_unexplained_crux(bindc_help.stdout, label="clynx bind-c --help")
+
+        # Compiler CLI errors, verbose output, and language diagnostics
+        missing_in = run_cmd(CLYNXC_EXE, "check", env=env, expected=1)
+        self.assertIn("use clynx for manifest builds", missing_in.stderr)
+        self.assert_no_unexplained_crux(missing_in.stderr, label="clynxc missing input")
+
+        bad_opt = run_cmd(CLYNXC_EXE, "check", "--out", "x.json", env=env, expected=1)
+        self.assertIn("clynxc doc FILE", bad_opt.stderr)
+        self.assert_no_unexplained_crux(bad_opt.stderr, label="clynxc --out")
+
+        app = self.tmp / "canon_app"
+        run_cmd(CLYNX_EXE, "new", app, "--offline", env=env)
+        (app / "src" / "main.cx").write_text("module main;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
+        built = run_cmd(CLYNX_EXE, "build", "--manifest-path", app / "clynx.toml", "--offline", "-v", env=env)
+        self.assertIn("[clynx] target=", built.stderr)
+        self.assertIn("[clynx] running:", built.stderr)
+        self.assertIn("[clynxc] target=", built.stderr)
+        self.assertIn("[clynxc] link:", built.stderr)
+        self.assert_no_unexplained_crux(built.stdout + built.stderr, label="clynx build -v",
+                                        allow=[r"\b" + re.escape(str(self.tmp)).replace("\\\\", r"[/\\]") + r"\S*"])
+        noop = run_cmd(CLYNX_EXE, "build", "--manifest-path", app / "clynx.toml", "--offline", "-v", env=env)
+        self.assertIn("[clynx] cache hit (no-op):", noop.stderr)
+
+        json_check = run_cmd(CLYNX_EXE, "check", "--manifest-path", app / "clynx.toml", "--offline", "--format", "json", env=env)
+        rep = json.loads(json_check.stdout)
+        self.assertEqual(rep["component"], "clynx")
+        self.assert_no_unexplained_crux(json_check.stdout, label="clynx check json")
+
+        bad_fuzz = run_cmd(CLYNX_EXE, "build", "--manifest-path", app / "clynx.toml", "--sanitize=fuzzer", expected=1, env=env)
+        self.assertIn("`clynx fuzz MODULE::FN`", bad_fuzz.stderr)
+        self.assert_no_unexplained_crux(bad_fuzz.stderr, label="clynx bad fuzz")
+
+        # Diagnostic messages from parser, checker, source, layout
+        bad_src = self.tmp / "diag.cx"
+        for text in [
+            "module m; fn f(): i32 { 1 } fn main() {}",
+            "module m; fn f(v: &Vec<i32>) {} fn main() {}",
+            "module m; fn f(x: &'a i32): i32 { return *x; } fn main() {}",
+            'module m; @layout::gpu("scalar") c struct G { b: bool; } fn main() {}',
+        ]:
+            bad_src.write_text(text, encoding="utf-8")
+            diag = run_cmd(CLYNXC_EXE, "check", bad_src, "--diagnostic-style=plain", env=env, expected=1)
+            self.assertIn("Clynx", diag.stderr)
+            self.assert_no_unexplained_crux(diag.stderr, label="diagnostic: " + text)
+
+        # Diagnostics JSON schemas use urn:clynx:diagnostics:*
+        root = Path(__file__).resolve().parents[1]
+        for schema_name, expected_id in [
+            ("diagnostics.schema.json", "urn:clynx:diagnostics:1.0"),
+            ("diagnostics-1.2.schema.json", "urn:clynx:diagnostics:1.2"),
+        ]:
+            schema_text = (root / "docs" / schema_name).read_text(encoding="utf-8")
+            schema_obj = json.loads(schema_text)
+            self.assertEqual(schema_obj["$id"], expected_id)
+            self.assertTrue(schema_obj["title"].startswith("Clynx"), schema_obj["title"])
+            self.assert_no_unexplained_crux(schema_obj["$id"] + " " + schema_obj["title"], label=schema_name)
+
+    def test_standalone_cache_dir_and_env_aliases(self):
+        standalone = self.tmp / "standalone"
+        standalone.mkdir()
+        src = standalone / "hello.cx"
+        src.write_text("module hello;\nfn main(): i32 { return 5; }\n", encoding="utf-8")
+        env = {"CLYNX_DAEMON": "off", "CLYNX_STD_CACHE": "off"}
+
+        # Canonical clynxc uses .clynx/compiler, .clynx/build, and .hello*.clynx-lock
+        run_cmd(CLYNXC_EXE, "build", src, env=env, cwd=standalone)
+        exe_name = "hello" + (".exe" if os.name == "nt" else "")
+        self.assertTrue((standalone / ".clynx" / "build" / exe_name).is_file())
+        self.assertTrue(list((standalone / ".clynx" / "compiler" / "cache").glob("*/metadata.json")))
+        self.assertTrue((standalone / ".clynx" / "build" / f".{exe_name}.clynx-lock").is_file())
+        self.assertFalse((standalone / ".crux").exists())
+
+        # Legacy cruxc preserves .crux/compiler and .crux/build
+        legacy_dir = self.tmp / "legacy_standalone"
+        legacy_dir.mkdir()
+        legacy_src = legacy_dir / "hello.cx"
+        legacy_src.write_text("module hello;\nfn main(): i32 { return 5; }\n", encoding="utf-8")
+        run_cmd(CRUXC_EXE, "build", legacy_src, env={**env, "CLYNX_NO_DEPRECATION_WARNINGS": "1"}, cwd=legacy_dir)
+        self.assertTrue((legacy_dir / ".crux" / "build" / exe_name).is_file())
+        self.assertTrue(list((legacy_dir / ".crux" / "compiler" / "cache").glob("*/metadata.json")))
+
+        # Formatter config: clynx-fmt.toml canonical, crux-fmt.toml legacy fallback
+        fmt_dir = self.tmp / "fmt_cfg"
+        fmt_dir.mkdir()
+        fmt_src = fmt_dir / "a.cx"
+        fmt_src.write_text("module a;\nfn main(){let x=1;}\n", encoding="utf-8")
+        (fmt_dir / "crux-fmt.toml").write_text("indent_width = 2\n", encoding="utf-8")
+        r_legacy = json.loads(run_cmd(CLYNX_EXE, "fmt", fmt_src, "--check", "--format", "json", env=env, expected=1).stdout)
+        self.assertEqual(r_legacy["component"], "clynx")
+        self.assertEqual(Path(r_legacy["files"][0]["config"]).name, "crux-fmt.toml")
+        (fmt_dir / "clynx-fmt.toml").write_text("indent_width = 4\n", encoding="utf-8")
+        r_canon = json.loads(run_cmd(CLYNX_EXE, "fmt", fmt_src, "--check", "--format", "json", env=env, expected=1).stdout)
+        self.assertEqual(Path(r_canon["files"][0]["config"]).name, "clynx-fmt.toml")
+
+        # CLYNX_CACHE_DIR precedence over CRUX_CACHE_DIR
+        app = self.tmp / "cache_env_app"
+        run_cmd(CLYNX_EXE, "new", app, "--offline", env=env)
+        crux_cache = self.tmp / "cache-crux"
+        crux_ignored = self.tmp / "cache-crux-ignored"
+        clynx_cache = self.tmp / "cache-clynx"
+        run_cmd(CLYNX_EXE, "build", "--manifest-path", app / "clynx.toml", "--offline",
+                env={**env, "CRUX_CACHE_DIR": str(crux_cache)})
+        self.assertTrue((crux_cache / "cache").is_dir())
+        run_cmd(CLYNX_EXE, "build", "--manifest-path", app / "clynx.toml", "--offline",
+                env={**env, "CRUX_CACHE_DIR": str(crux_ignored), "CLYNX_CACHE_DIR": str(clynx_cache)})
+        self.assertTrue((clynx_cache / "cache").is_dir())
+        self.assertFalse(crux_ignored.exists())
+
+        # CLYNX_COMPILER error message and CLYNX_VERIFY_INCREMENTAL + CLYNX_NO_INCREMENTAL
+        bad_cc = run_cmd(CLYNX_EXE, "check", "--manifest-path", app / "clynx.toml", "--offline",
+                         env={**env, "CLYNX_COMPILER": str(self.tmp / "missing-cc")}, expected=1)
+        self.assertIn("check CLYNX_COMPILER", bad_cc.stderr)
+        self.assert_no_unexplained_crux(bad_cc.stderr, label="CLYNX_COMPILER error")
+
+        vi_err = run_cmd(CLYNXC_EXE, "build", src, "-o", standalone / "vi.exe",
+                         env={**env, "CLYNX_VERIFY_INCREMENTAL": "1", "CLYNX_NO_INCREMENTAL": "1"},
+                         expected=1)
+        self.assertIn("clynxc: error: --verify-incremental with CLYNX_NO_INCREMENTAL", vi_err.stderr)
+        self.assert_no_unexplained_crux(vi_err.stderr, label="CLYNX_VERIFY_INCREMENTAL error",
+                                        allow=[r"\bCRUX_NO_INCREMENTAL\b"])
+
+        # CLYNX_GIT / CRUX_GIT missing path and CLYNX_HOME / CRUX_HOME
+        git_app = self.tmp / "git_env_app"
+        run_cmd(CLYNX_EXE, "new", git_app, "--offline", env=env)
+        (git_app / "clynx.toml").write_text(
+            (git_app / "clynx.toml").read_text(encoding="utf-8") +
+            '\n[dependencies]\ndep = { git = "https://example.invalid/repo.git", rev = "' + ("a" * 40) + '" }\n',
+            encoding="utf-8",
+        )
+        missing_git_home = self.tmp / "git-home"
+        bad_git = run_cmd(
+            CLYNX_EXE, "fetch", "--manifest-path", git_app / "clynx.toml",
+            env={**env, "PATH": "", "CLYNX_GIT": "relative/git", "CLYNX_HOME": str(missing_git_home)},
+            expected=1,
+        )
+        self.assertIn("CLYNX_GIT", bad_git.stderr)
+        self.assert_no_unexplained_crux(bad_git.stderr, label="CLYNX_GIT error")
+
+    def test_daemon_and_lsp_canonical_and_legacy_aliases(self):
+        # Daemon CLI under clynx
+        daemon_env = {"CLYNX_DAEMON_ID": f"{self.tmp.name}-canon", "CLYNX_DAEMON": "1"}
+        try:
+            bad_opt = run_cmd(CLYNX_EXE, "daemon", "start", "--idle-timeout=bad", env=daemon_env, expected=1)
+            self.assertIn("clynx: error:", bad_opt.stderr)
+            self.assert_no_unexplained_crux(bad_opt.stderr, label="clynx daemon bad option")
+            started = run_cmd(CLYNX_EXE, "daemon", "start", env=daemon_env)
+            self.assert_no_unexplained_crux(started.stdout + started.stderr, label="clynx daemon start")
+            status = run_cmd(CLYNX_EXE, "daemon", "status", "--format", "json", env=daemon_env)
+            status_obj = json.loads(status.stdout)
+            self.assertEqual(status_obj["status"], "running")
+            self.assert_no_unexplained_crux(status.stdout, label="clynx daemon status json")
+        finally:
+            run_cmd(CLYNX_EXE, "daemon", "stop", env=daemon_env, expected=None)
+
+        # LSP under clynx: serverInfo, clynx/stats, clynx/dumpAnalysis, clynx.* settings, and legacy crux aliases
+        ws = self.tmp / "lsp_ws"
+        ws.mkdir()
+        main_cx = ws / "main.cx"
+        main_cx.write_text("module main;\nfn main(): i32 { return 0; }\n", encoding="utf-8")
+
+        def run_lsp(tool, init_options, stats_method, dump_method, target_settings):
+            proc = subprocess.Popen(
+                [str(tool), "lsp", "--stdio"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=ws,
+            )
+            inbox = queue.Queue()
+            def reader():
+                try:
+                    while True:
+                        length = None
+                        while True:
+                            line = proc.stdout.readline()
+                            if not line:
+                                inbox.put(None); return
+                            if line == b"\r\n":
+                                break
+                            k, _, v = line.decode().partition(":")
+                            if k.lower() == "content-length":
+                                length = int(v)
+                        inbox.put(json.loads(proc.stdout.read(length)))
+                except Exception:
+                    inbox.put(None)
+            threading.Thread(target=reader, daemon=True).start()
+
+            def send(obj):
+                body = json.dumps(obj).encode()
+                proc.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+                proc.stdin.flush()
+
+            def wait_for(pred):
+                seen = []
+                while True:
+                    msg = inbox.get(timeout=30)
+                    self.assertIsNotNone(msg, "LSP closed unexpectedly")
+                    if pred(msg):
+                        for item in seen:
+                            inbox.put(item)
+                        return msg
+                    seen.append(msg)
+
+            try:
+                send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "processId": None, "rootUri": None, "capabilities": {},
+                    "initializationOptions": init_options,
+                }})
+                init_resp = wait_for(lambda m: m.get("id") == 1)
+                send({"jsonrpc": "2.0", "method": "initialized", "params": {}})
+                send({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+                    "textDocument": {"uri": main_cx.as_uri(), "languageId": "clynx", "version": 1,
+                                     "text": "module main;\nfn main(): i32 { let x: i32 = true; return 0; }\n"}
+                }})
+                diags = wait_for(lambda m: m.get("method") == "textDocument/publishDiagnostics")
+                send({"jsonrpc": "2.0", "id": 2, "method": stats_method, "params": {}})
+                stats_resp = wait_for(lambda m: m.get("id") == 2)
+                send({"jsonrpc": "2.0", "id": 3, "method": dump_method,
+                      "params": {"textDocument": {"uri": main_cx.as_uri()}, "full": True}})
+                dump_resp = wait_for(lambda m: m.get("id") == 3)
+                send({"jsonrpc": "2.0", "method": "workspace/didChangeConfiguration",
+                      "params": {"settings": target_settings}})
+                bad_target = wait_for(lambda m: m.get("method") == "window/showMessage")
+                send({"jsonrpc": "2.0", "id": 4, "method": "shutdown", "params": None})
+                wait_for(lambda m: m.get("id") == 4)
+                send({"jsonrpc": "2.0", "method": "exit", "params": None})
+                proc.wait(timeout=15)
+                stderr_text = proc.stderr.read().decode(errors="replace")
+                return init_resp["result"], diags["params"], stats_resp, dump_resp, bad_target["params"], stderr_text
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                for stream in (proc.stdin, proc.stdout, proc.stderr):
+                    if stream is not None:
+                        stream.close()
+
+        init_c, diags_c, stats_c, dump_c, msg_c, err_c = run_lsp(
+            CLYNX_EXE, {"clynx": {"testing": True}}, "clynx/stats", "clynx/dumpAnalysis",
+            {"clynx.target": "bogus-target"},
+        )
+        self.assertEqual(init_c["serverInfo"]["name"], "clynx-lsp")
+        self.assertEqual(diags_c["diagnostics"][0]["source"], "clynx")
+        self.assertIn("result", stats_c)
+        self.assertIn("result", dump_c)
+        self.assertIn("unknown Clynx target profile 'bogus-target'", msg_c["message"])
+        self.assert_no_unexplained_crux(json.dumps([init_c, diags_c, stats_c, msg_c]) + err_c, label="clynx lsp")
+
+        # Legacy Crux LSP methods & settings remain supported on clynx lsp, and crux lsp identifies as crux-lsp
+        init_l, diags_l, stats_l, dump_l, msg_l, _ = run_lsp(
+            CRUX_EXE, {"crux": {"testing": True}}, "crux/stats", "crux/dumpAnalysis",
+            {"crux.target": "bogus-target"},
+        )
+        self.assertEqual(init_l["serverInfo"]["name"], "crux-lsp")
+        self.assertEqual(diags_l["diagnostics"][0]["source"], "crux")
+        self.assertIn("result", stats_l)
+        self.assertIn("result", dump_l)
+        self.assertIn("unknown Clynx target profile 'bogus-target'", msg_l["message"])
+
+        # Bad LSP option error
+        bad_lsp = run_cmd(CLYNX_EXE, "lsp", "--bogus", expected=1)
+        self.assertIn("clynx lsp: unsupported option", bad_lsp.stderr)
+        self.assert_no_unexplained_crux(bad_lsp.stderr, label="clynx lsp --bogus")
 
 
 if __name__ == "__main__":

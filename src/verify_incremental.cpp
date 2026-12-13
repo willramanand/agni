@@ -322,11 +322,11 @@ int verify_incremental(const std::vector<std::string>& arguments) {
             copy_if_present(evidence[i].second, dir / ("clean" + ext));
         }
         std::fprintf(stderr,
-                     "cruxc: error: --verify-incremental: the incremental build differs from a "
+                     "%s: error: --verify-incremental: the incremental build differs from a "
                      "clean build: %s\n"
-                     "cruxc: note: repro dump kept in %s (inputs.txt, incremental.record + "
+                     "%s: note: repro dump kept in %s (inputs.txt, incremental.record + "
                      "clean.record with keys, both objects); please report\n",
-                     difference.c_str(), dir.string().c_str());
+                     brand.c_str(), difference.c_str(), brand.c_str(), dir.string().c_str());
         return 1;
     }
     std::error_code ignored;
@@ -336,8 +336,8 @@ int verify_incremental(const std::vector<std::string>& arguments) {
                               ? std::string("no-op hit: executable")
                               : std::to_string(incremental_built->cgus.size()) + " CGUs" +
                                     (windows_debug_build(arguments) ? "" : " + executable");
-        std::fprintf(stderr, "cruxc: --verify-incremental: matches a clean build (%s)\n",
-                     what.c_str());
+        std::fprintf(stderr, "%s: --verify-incremental: matches a clean build (%s)\n",
+                     brand.c_str(), what.c_str());
     }
     return incremental_code;
 }

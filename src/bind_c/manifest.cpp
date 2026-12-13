@@ -154,7 +154,9 @@ std::optional<Manifest> parse_manifest(std::string_view text, std::string& error
     if (*version != manifest_schema_version) {
         error = "unsupported schema_version ";
         error += std::to_string(*version);
-        error += " (this crux reads 1)";
+        error += " (this ";
+        error += invoked_brand_cli();
+        error += " reads 1)";
         return std::nullopt;
     }
     Manifest manifest;

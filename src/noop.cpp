@@ -804,7 +804,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     if (request.requested_output.empty()) {
         // The default output (named after the entry module, whose bytes are checked below):
         // refuse a planted link as the slow path does.
-        require_no_links({}, fs::path(".crux") / "build", "build output directory");
+        require_no_links({}, fs::path(invoked_as_legacy_crux() ? ".crux" : ".clynx") / "build",
+                         "build output directory");
     } else if (recorded_output != request.requested_output) {
         note("requested output changed: " + recorded_output.string() + " -> " +
              request.requested_output.string());
@@ -910,7 +911,8 @@ std::optional<NoopHit> check(const NoopRequest& request, Timings& timings,
     // Products, under the output lock: the executable and the CGU manifest it was linked under
     // are the ones this manifest vouches for.
     FileLock output_lock(recorded_output.parent_path() /
-                         ("." + recorded_output.filename().string() + ".crux-lock"));
+                         ("." + recorded_output.filename().string() +
+                          (invoked_as_legacy_crux() ? ".crux-lock" : ".clynx-lock")));
     const auto executable = stat_index.product_digest_of(recorded_output, UINT64_MAX);
     if (!executable || !digest_equal(executable->digest, recorded->executable)) {
         note("output binary modified/missing: " + recorded_output.string());

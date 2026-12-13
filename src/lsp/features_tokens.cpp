@@ -317,7 +317,7 @@ std::optional<std::vector<uint32_t>> Server::semantic_data(Document& document, s
     if (truncated) {
         ++stats.truncated_responses;
         if (std::exchange(document.tokens_cut_noted, document.version) != document.version) {
-            show_message(2, "Crux semantic tokens cut at " + std::to_string(semantic_token_cap) +
+            show_message(2, "Clynx semantic tokens cut at " + std::to_string(semantic_token_cap) +
                                 " tokens for " + document.uri);
         }
     }

@@ -1281,7 +1281,8 @@ class LspTests(unittest.TestCase):
         app=self.root/'app'; library=self.root/'shared'
         for path,kind in ((app,[]),(library,['--lib'])):
             subprocess.run([str(TOOL),'new',str(path),*kind],check=True,capture_output=True,timeout=60*SCALE)
-        subprocess.run([str(TOOL),'add','shared','--path',str(library),'--manifest-path',str(app/'crux.toml'),
+        subprocess.run([str(TOOL),'add','shared','--path',str(library),'--manifest-path',
+                        str(app/('clynx.toml' if (app/'clynx.toml').is_file() else 'crux.toml')),
                         '--offline'],check=True,capture_output=True,timeout=60*SCALE)
         lib_text='module lib;\n\npub fn answer(): i32 {\n    return 42;\n}\n'
         (library/'src/lib.cx').write_text(lib_text)
@@ -1306,7 +1307,8 @@ class LspTests(unittest.TestCase):
         # main loads helper, so opening it re-analyzes main; consume that publish first.
         self.assertEqual(client.diagnostics(main)['diagnostics'],[])
         # Without a lock the project needs preparation: single-file analysis with a note.
-        (app/'crux.lock').unlink()
+        lock_name='clynx.lock' if (app/'clynx.lock').is_file() else 'crux.lock'
+        (app/lock_name).unlink()
         client.notify('textDocument/didSave',{'textDocument':{'uri':uri(main)}})
         degraded=client.diagnostics(main)
         notes=[d for d in degraded['diagnostics'] if d.get('code')=='project-context']
@@ -1314,7 +1316,7 @@ class LspTests(unittest.TestCase):
         self.assertIn('standalone',notes[0]['message'])
         self.assertEqual(client.stop(),0)
         after=self.snapshot()
-        del before['app/crux.lock'.replace('/',os.sep)]
+        del before[f'app/{lock_name}'.replace('/',os.sep)]
         self.assertEqual(after,before,'analysis writes no lock, cache or build output')
 
     def test_package_identities_never_reach_the_user(self):

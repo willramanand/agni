@@ -1343,7 +1343,7 @@ class Loader final {
         if (requested.package_entry && path.empty()) {
             unit.source->fail(
                 "E0901",
-                "this dependency has no Crux entry module; prepare supported bindings explicitly",
+                "this dependency has no Clynx entry module; prepare supported bindings explicitly",
                 import.span);
         }
         std::error_code error;

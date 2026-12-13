@@ -4407,7 +4407,7 @@ Type const_type_argument(Program& program, Unit& unit, const GenericParam& param
 // AX (D-C250): a type name other languages use -> a note naming the Crux spelling, or null.
 const char* foreign_type_note(std::string_view name) {
     if (name == "Vec") {
-        return "Crux's growable list is `std::collection::ArrayList<T>` (`ArrayList<T>.new()`)";
+        return "Clynx's growable list is `std::collection::ArrayList<T>` (`ArrayList<T>.new()`)";
     }
     if (name == "str" || name == "String") {
         return "text views are `StringView`; owned text is `std::string::String` (import it)";
@@ -14263,7 +14263,7 @@ class Checker {
         } else if (t.string_view() || t.c_string() || t.slice() || t.reference()) {
             fix = "a raw pointer (`.c_str()` / `.ptr()` / `&raw x`; no automatic pointer)";
         } else {
-            fix = "a C scalar or raw pointer (aggregates and Crux-only types do not cross `...`)";
+            fix = "a C scalar or raw pointer (aggregates and Clynx-only types do not cross `...`)";
         }
         s.fail("E0870",
                "argument of type '" + display(t) + "' cannot be passed to a C variadic; use " + fix,
@@ -18744,7 +18744,7 @@ class Checker {
                 s,
                 "'" + spelled + "' requires an `unsafe { }` block (" +
                     (maker ? "the address must belong to an exposed allocation or "
-                             "non-Crux memory"
+                             "non-Clynx memory"
                            : "both ranges must be live and aligned for count elements") +
                     ")",
                 e->span);
@@ -26863,7 +26863,7 @@ class Phases {
             if (a.space == "link") {
                 unit.source->fail("E0603",
                                   "a body-form `extern " + std::string(abi_name(f.abi)) +
-                                      " fn` is local to Crux and has no C symbol; use `export " +
+                                      " fn` is local to Clynx and has no C symbol; use `export " +
                                       abi_name(f.abi) + " fn` to name one",
                                   a.span);
             }
@@ -26918,7 +26918,7 @@ class Phases {
         if (name == "main" || (name.starts_with("crux_") && !runtime_hook && !vendor_hook)) {
             unit.source->fail("E0611",
                               "C symbol '" + name +
-                                  "' conflicts with the Crux runtime (`main`, `crux_*` reserved)",
+                                  "' conflicts with the Clynx runtime (`main`, `crux_*` reserved)",
                               span);
         }
         const auto [found, fresh] = c_symbols.emplace(

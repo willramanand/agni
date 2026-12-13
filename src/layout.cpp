@@ -315,7 +315,7 @@ struct GpuChecker {
         }
         if (t.form == Type::Named && t.name == "bool") {
             fail("field '" + field.name +
-                     "' is bool: Crux bool is 1 byte, GLSL / HLSL bool is 4; use u32",
+                     "' is bool: Clynx bool is 1 byte, GLSL / HLSL bool is 4; use u32",
                  field.span);
         }
         if (t.form == Type::Array && t.length != Type::unsized) {
@@ -487,7 +487,7 @@ void gpu_field_check(const Program& program, Source& source, const Structure& re
     if (t.form == Type::Named && t.name == "bool") {
         source.fail("E0841",
                     "@layout::gpu record " + record.name + ": field '" + field.name +
-                        "' is bool: Crux bool is 1 byte, GLSL / HLSL bool is 4; use u32",
+                        "' is bool: Clynx bool is 1 byte, GLSL / HLSL bool is 4; use u32",
                     field.span);
     }
 }

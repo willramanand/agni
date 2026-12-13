@@ -127,8 +127,8 @@ std::string text(const toml::table& table) {
 }
 toml::table document(const fs::path& path) {
     if (!fs::is_regular_file(path)) {
-        fail("PKG0002",
-             "missing input: " + path.string() + "; prepare declared dependencies with crux fetch");
+        fail("PKG0002", "missing input: " + path.string() + "; prepare declared dependencies with " +
+                              std::string(invoked_brand_cli()) + " fetch");
     }
     // The limit is enforced on the bytes read, not the stat size, which can understate a
     // growing file or a /proc-style file that reports 0.
@@ -324,8 +324,10 @@ fs::path resolve_build_path(const fs::path& root, const std::string& raw, const 
     if (!raw.starts_with("${")) {
         return resolve_relative_manifest_path(
             root, raw, where, false, true,
-            where + " in crux.toml must be a relative path or ${ENV_VAR}/...; use --build-dir / "
-                    "--copy-to or CRUX_BUILD_DIR for absolute paths");
+            where + " in " +
+                std::string(is_clynx_project(root) ? "clynx.toml" : "crux.toml") +
+                " must be a relative path or ${ENV_VAR}/...; use --build-dir / "
+                "--copy-to or CLYNX_BUILD_DIR for absolute paths");
     }
     fs::path base;
     auto path = resolve_env_manifest_path(raw, where, base, false);
@@ -412,7 +414,7 @@ std::map<std::string, CImport> c_imports(const toml::node& node, const fs::path&
     for (const auto& [key, value] : *tables) {
         const std::string name(key.str());
         if (!c_import_identifier(name)) {
-            fail("PKG0001", "[c-import.*] names are ASCII identifiers that are not Crux "
+            fail("PKG0001", "[c-import.*] names are ASCII identifiers that are not Clynx "
                             "reserved words or device names");
         }
         const std::string where = "[c-import." + name + "]";
@@ -635,8 +637,8 @@ std::map<std::string, CSource> c_sources_from_toml(const toml::node& node) {
                 cs.module = text_of(entry, where + " module");
                 const auto segs = c_import_segments(cs.module);
                 if (segs.empty() || !std::all_of(segs.begin(), segs.end(), c_import_identifier) ||
-                    segs.front() == "std" || segs.front() == "crux") {
-                    fail("PKG0001", where + " module must be valid Crux identifier segments");
+                    segs.front() == "std" || segs.front() == "crux" || segs.front() == "clynx") {
+                    fail("PKG0001", where + " module must be valid Clynx identifier segments");
                 }
             } else if (k == "license") {
                 cs.license = text_of(entry, where + " license");
@@ -1674,7 +1676,8 @@ void write_changed(const std::vector<std::pair<fs::path, std::string>>& files) {
                 replaced += (j ? ", " : "") + staged[j].second.string();
             }
             throw std::runtime_error(std::string(error.what()) + "; already replaced: " + replaced +
-                                     " (run `crux fetch` to re-resolve the lock)");
+                                     " (run `" + std::string(invoked_brand_cli()) +
+                                     " fetch` to re-resolve the lock)");
         }
     }
 }
@@ -2911,7 +2914,7 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
             // file of it (its manifest included) is read.
             const auto checkout = git_checkout(row.git, row.rev, git_fetch);
             if (git_origin(checkout)->checksum != row.checksum) {
-                fail("PKG0007", "git dependency content does not match its crux.lock checksum: " +
+                fail("PKG0007", "git dependency content does not match its lockfile checksum: " +
                                     row.git + " " + row.rev);
             }
             row.selected = row.subdir.empty() ? checkout : contained(checkout, row.subdir);
@@ -3822,16 +3825,16 @@ std::vector<CImportLock> c_import_rows(const toml::table& data) {
     }
     const auto* list = node->as_array();
     if (!list) {
-        fail("PKG0007", "crux.lock c_import must be an array of tables");
+        fail("PKG0007", "lockfile c_import must be an array of tables");
     }
     if (list->size() > max_c_import_lock_entries) {
-        fail("PKG0007", "crux.lock holds at most " + std::to_string(max_c_import_lock_entries) +
+        fail("PKG0007", "lockfile holds at most " + std::to_string(max_c_import_lock_entries) +
                             " c_import rows");
     }
     std::set<std::pair<std::string, std::string>> seen;
     for (size_t i = 0; i < list->size(); ++i) {
         const auto bad = [&](const char* what) {
-            std::string message = "crux.lock c_import row ";
+            std::string message = "lockfile c_import row ";
             message += std::to_string(i + 1);
             message += ": ";
             message += what;
@@ -4037,24 +4040,24 @@ std::vector<CSourceLock> read_c_source_lock(const fs::path& root) {
     }
     const auto* list = node->as_array();
     if (!list || list->size() > max_c_source_lock_entries) {
-        fail("PKG0007", "crux.lock c_source must be a bounded array of tables");
+        fail("PKG0007", "lockfile c_source must be a bounded array of tables");
     }
     for (size_t i = 0; i < list->size(); ++i) {
         const auto* row = list->get(i)->as_table();
         if (!row) {
-            fail("PKG0007", "crux.lock c_source entry must be a table");
+            fail("PKG0007", "lockfile c_source entry must be a table");
         }
         const auto str_field = [&](const char* k, bool required_nonempty) -> std::string {
             const auto* v = row->get(k);
             if (!v) {
                 if (required_nonempty) {
-                    fail("PKG0007", "crux.lock c_source missing required field");
+                    fail("PKG0007", "lockfile c_source missing required field");
                 }
                 return {};
             }
             const auto* s = v->as_string();
             if (!s || s->get().size() > 2048 || (required_nonempty && s->get().empty())) {
-                fail("PKG0007", "crux.lock c_source field must be a bounded string");
+                fail("PKG0007", "lockfile c_source field must be a bounded string");
             }
             return s->get();
         };
@@ -4067,11 +4070,11 @@ std::vector<CSourceLock> read_c_source_lock(const fs::path& root) {
         entry.license = str_field("license", false);
         entry.notice = str_field("notice", false);
         if (!c_import_identifier(entry.name) || (entry.source != "git" && entry.source != "path")) {
-            fail("PKG0007", "crux.lock c_source entry has invalid name or source");
+            fail("PKG0007", "lockfile c_source entry has invalid name or source");
         }
         if (entry.source == "git" && (!lower_hex64(entry.checksum) || !valid_git_url(entry.git) ||
                                       !valid_git_rev(entry.rev))) {
-            fail("PKG0007", "crux.lock c_source git entry has invalid checksum, url, or rev");
+            fail("PKG0007", "lockfile c_source git entry has invalid checksum, url, or rev");
         }
         rows.push_back(std::move(entry));
     }
@@ -5105,14 +5108,14 @@ std::vector<LinkLibraryLock> link_library_rows(const toml::table& data) {
     }
     const auto* list = node->as_array();
     if (!list || list->size() > max_link_library_lock_entries) {
-        fail("PKG0007", "crux.lock link_library must be an array of at most " +
+        fail("PKG0007", "lockfile link_library must be an array of at most " +
                             std::to_string(max_link_library_lock_entries) + " tables");
     }
     const auto packages = lock_package_ids(data);
     std::set<std::tuple<std::string, std::string, std::string>> seen;
     for (size_t i = 0; i < list->size(); ++i) {
         const auto bad = [&](const char* what) {
-            fail("PKG0007", "crux.lock link_library row " + std::to_string(i + 1) + ": " + what);
+            fail("PKG0007", "lockfile link_library row " + std::to_string(i + 1) + ": " + what);
         };
         const auto* row = list->get(i)->as_table();
         if (!row || row->size() != 4) {
@@ -6032,7 +6035,8 @@ Graph update(const fs::path& root, const std::string& alias, bool offline,
             if (!package.git.empty() && found != pinned.end() &&
                 found->second != package.checksum) {
                 fail("PKG0007", "git dependency content changed under its locked rev (history "
-                                "rewritten or cache tampered); crux.lock was not changed: " +
+                                "rewritten or cache tampered); " +
+                                    lock.filename().string() + " was not changed: " +
                                     package.git + " " + package.rev);
             }
             if (!package.git.empty()) {

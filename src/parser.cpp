@@ -1083,19 +1083,19 @@ class Parser {
     const char* foreign_token_note(const std::string& x) const {
         const auto& found = peek().text;
         if (found == "?") {
-            return "Crux propagates an error with a prefix `try`: `let v = try f();` (no postfix "
+            return "Clynx propagates an error with a prefix `try`: `let v = try f();` (no postfix "
                    "`?`)";
         }
         if (found == "!" && pos > 0 && ts[pos - 1].kind == Token::Word && pos + 1 < ts.size() &&
             ts[pos + 1].text == "(") {
-            return "Crux has no macros (`name!(..)`); call a function";
+            return "Clynx has no macros (`name!(..)`); call a function";
         }
         if (x == "{" && found == "-" && pos + 1 < ts.size() && ts[pos + 1].text == ">") {
-            return "Crux writes the result type after `:`: `fn f(x: i32): i32 { .. }`";
+            return "Clynx writes the result type after `:`: `fn f(x: i32): i32 { .. }`";
         }
         // SA.8 (D-C307): Zig's `errdefer f();` reads as the expression `errdefer` missing a `;`.
         if (x == ";" && pos > 0 && ts[pos - 1].text == "errdefer") {
-            return "Crux has no `errdefer`: clean up through an owner's `drop`, a `defer` whose "
+            return "Clynx has no `errdefer`: clean up through an owner's `drop`, a `defer` whose "
                    "call checks a success flag, or a `linear` guard the success path consumes";
         }
         return nullptr;
@@ -4074,7 +4074,7 @@ class Parser {
             if (st->kind == Stmt::Expression && at("}")) {
                 fail_note("E0003", "expected ';', found '}'", peek().span,
                           "a block never yields its last expression: end it with `;`, or write "
-                          "`return value;` (Crux has no implicit tail return)");
+                          "`return value;` (Clynx has no implicit tail return)");
             }
             need(";");
         }
@@ -5595,7 +5595,7 @@ class Parser {
                     const auto dots = take();
                     if (f.c_abi != Function::CAbi::Extern) {
                         s.fail("E0871",
-                               "`...` is only allowed on an `extern C fn` import (Crux defines "
+                               "`...` is only allowed on an `extern C fn` import (Clynx defines "
                                "no C variadic functions; take a `params name: Slice<T>` or a "
                                "`Slice` parameter instead)",
                                dots.span);

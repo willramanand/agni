@@ -263,7 +263,8 @@ std::string_view fence_info(std::string_view line) {
 }
 
 bool crux_info(std::string_view info) {
-    return info == "crux" || info.starts_with("crux ");
+    return info == "clynx" || info.starts_with("clynx ") || info == "crux" ||
+           info.starts_with("crux ");
 }
 
 std::vector<DocExample> doc_examples(std::string_view text, Span span) {

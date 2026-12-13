@@ -47,7 +47,8 @@ void replace(FileEdit& edit) {
     std::random_device random;
     for (size_t attempt = 0; attempt < 16; ++attempt) {
         auto candidate = edit.target.parent_path() /
-                         (".crux-fmt-" + std::to_string(random()) + '-' + std::to_string(random()));
+                         ((invoked_as_legacy_crux() ? ".crux-fmt-" : ".clynx-fmt-") +
+                          std::to_string(random()) + '-' + std::to_string(random()));
         if (fs::create_directory(candidate)) {
             directory = std::move(candidate);
             temporary = directory / "source";
@@ -178,7 +179,8 @@ std::vector<fs::path> response_file(const std::string& name) {
 void report(int code, bool check, const std::vector<FileEdit>& files,
             const std::string& diagnostic = {}, const std::string& message = {},
             const std::vector<Diagnostic>& syntax_diagnostics = {}, bool stdin_mode = false) {
-    std::cout << "{\"schema_version\":\"1.0\",\"component\":\"crux\",\"tool_version\":"
+    std::cout << "{\"schema_version\":\"1.0\",\"component\":"
+              << json_string(std::string(invoked_brand_cli())) << ",\"tool_version\":"
                  "\"" CRUX_COMPILER_VERSION "\",\"command\":\"fmt\",\"status\":"
               << json_string(code == 0   ? "success"
                              : code == 1 ? "needs_formatting"
@@ -261,10 +263,11 @@ int run_formatter(int argc, char** argv) {
                 }
                 json = format == "json";
             } else if (argument == "--help" || argument == "-h") {
+                const auto cli = invoked_brand_cli();
                 std::cout
-                    << "crux fmt [FILE|DIR|@LIST]... [--check] [--config PATH] "
+                    << cli << " fmt [FILE|DIR|@LIST]... [--check] [--config PATH] "
                        "[--format human|json]\n"
-                       "crux fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
+                    << cli << " fmt --stdin --stdin-filepath PATH [--check] [--config PATH]\n"
                        "No operand: every .cx source of the package around the current "
                        "directory.\n"
                        "DIR: every .cx file below it (links skipped). @LIST: one UTF-8 path per "

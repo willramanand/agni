@@ -253,7 +253,8 @@ def cli_probe(name, want, cwd, cc, tool, programs):
                 failure.stderr)
     elif name == "@project":
         report(cwd, tool, "new", "demo")
-        report(cwd, tool, "check", "--offline", "--manifest-path", "demo/crux.toml")
+        manifest = "demo/crux.toml" if tool.stem.lower().startswith("crux") else "demo/clynx.toml"
+        report(cwd, tool, "check", "--offline", "--manifest-path", manifest)
     elif name == "@bad_project":
         report(cwd, tool, "check", "--offline", "--manifest-path", "missing.toml", want=want)
     else:

@@ -78,7 +78,7 @@ struct Checker {
             return true;
         }
         if (tag.name == "example" && !has_crux_fence(tag.text)) {
-            report("W0711", "@example has no ```crux fence (it is not run)", tag.span);
+            report("W0711", "@example has no ```clynx fence (it is not run)", tag.span);
         }
         return tag.name != "param" && tag.name != "returns" && tag.name != "fails";
     }

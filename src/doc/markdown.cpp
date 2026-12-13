@@ -603,7 +603,7 @@ class Converter {
 
     static std::string badge(std::string_view info) {
         auto words = split_words(info);
-        if (words.empty() || words[0] != "crux") {
+        if (words.empty() || (words[0] != "clynx" && words[0] != "crux")) {
             return "";
         }
         for (size_t at = info.find("expect-error="); at != std::string_view::npos;

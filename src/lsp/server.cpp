@@ -114,21 +114,42 @@ Json Server::initialize(const Json& params) {
         if (const auto* selected = name->empty() ? &host_target() : find_target(*name)) {
             target = selected;
         } else {
-            show_message(1, "unknown Crux target profile '" + *name + "'; using '" + target->name +
+            show_message(1, "unknown Clynx target profile '" + *name + "'; using '" + target->name +
                                 "'");
         }
     }
     testing = testing_setting(params.get("initializationOptions"));
-    // D341: initializationOptions `crux.prewarm` (nested) overrides the default (off when testing).
+    // D341: initializationOptions `clynx.prewarm` (legacy `crux.prewarm`) overrides the default
+    // (off when testing).
     {
         const auto* options = params.get("initializationOptions");
+        const auto* clynx = options && options->is_object() ? options->get("clynx") : nullptr;
         const auto* crux = options && options->is_object() ? options->get("crux") : nullptr;
-        const auto* value = crux && crux->is_object() ? crux->get("prewarm") : nullptr;
+        const Json* value = nullptr;
+        if (options && options->is_object()) {
+            value = options->get("clynx.prewarm");
+        }
+        if (!value && clynx && clynx->is_object()) {
+            value = clynx->get("prewarm");
+        }
+        if (!value && crux && crux->is_object()) {
+            value = crux->get("prewarm");
+        }
         prewarm = value && value->is_boolean() ? value->as_boolean() : !testing;
-        // D343: test-only lower semantic token cap, crux.semanticTokenCap in
-        // [1, max_semantic_tokens], read only with crux.testing (the cap test's time).
-        const auto cap = testing && crux && crux->is_object() ? crux->integer_at("semanticTokenCap")
-                                                              : std::optional<int64_t>{};
+        // D343: test-only lower semantic token cap, clynx.semanticTokenCap / crux.semanticTokenCap
+        // in [1, max_semantic_tokens], read only with testing enabled.
+        std::optional<int64_t> cap;
+        if (testing) {
+            if (options && options->is_object()) {
+                cap = options->integer_at("clynx.semanticTokenCap");
+            }
+            if (!cap && clynx && clynx->is_object()) {
+                cap = clynx->integer_at("semanticTokenCap");
+            }
+            if (!cap && crux && crux->is_object()) {
+                cap = crux->integer_at("semanticTokenCap");
+            }
+        }
         semantic_token_cap = cap && *cap >= 1 && static_cast<uint64_t>(*cap) <= max_semantic_tokens
                                  ? static_cast<size_t>(*cap)
                                  : max_semantic_tokens;
@@ -449,6 +470,17 @@ const std::vector<Server::RequestSpec>& Server::request_table() {
          .params = ParamShape::Query,
          .handler = [](Server& server,
                        const Json& params) { return server.workspace_symbols(params); }},
+        {.method = "clynx/stats",
+         .testing_only = true,
+         .handler = [](Server& server, const Json& params) { return server.stats_result(params); }},
+        {.method = "clynx/dumpAnalysis",
+         .params = ParamShape::Document,
+         .testing_only = true,
+         .document_handler =
+             [](Server& server, Document& document, const Json& params) {
+                 return server.dump_analysis(document, params);
+             }},
+        // Legacy Crux LSP method aliases kept for backwards compatibility.
         {.method = "crux/stats",
          .testing_only = true,
          .handler = [](Server& server, const Json& params) { return server.stats_result(params); }},
@@ -751,8 +783,10 @@ int run_language_server(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument = argv[i];
         if (argument != "--stdio") {
-            std::fprintf(stderr, "crux lsp: unsupported option '%s'; usage: crux lsp [--stdio]\n",
-                         argv[i]);
+            const auto cli = invoked_brand_cli();
+            std::fprintf(stderr, "%.*s lsp: unsupported option '%s'; usage: %.*s lsp [--stdio]\n",
+                         static_cast<int>(cli.size()), cli.data(), argv[i],
+                         static_cast<int>(cli.size()), cli.data());
             return 1;
         }
     }
