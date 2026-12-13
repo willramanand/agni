@@ -402,7 +402,7 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
 }
 
 /// Polls the TLS handshake, flushing alerts/records on `WANT_WRITE` and reading on `WANT_READ`.
-pub fn TlsHandshakeOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?> {
+pub fn TlsHandshakeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?> {
     match poll_handshake_step<S>(
         self.stream,
         &mut self.saved_err,
@@ -442,7 +442,7 @@ drop fn TlsConnectOp(self: &mut TlsConnectOp<S>) {
 }
 
 /// Polls the TLS handshake until ready or failed, moving the connected stream out on success.
-pub fn TlsConnectOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>> {
+pub fn TlsConnectOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>> {
     var step = task::Poll<tls::TlsError?>.pending;
     if let s = &mut self.stream {
         step = poll_handshake_step<S>(s, &mut self.saved_err, &mut self.flushing_err, cx);
@@ -585,7 +585,7 @@ drop fn TlsShutdownOp(self: &mut TlsShutdownOp<S>) {
 }
 
 /// Polls TLS `close_notify` generation and flushes outgoing alert bytes.
-pub fn TlsShutdownOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?> {
+pub fn TlsShutdownOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<tls::TlsError?> {
     match self.stream.poll_shutdown_step(cx) {
         .ready { value } => {
             self.pending = false;
@@ -885,7 +885,7 @@ drop fn TlsCloseNotifyOp(self: &mut TlsCloseNotifyOp<S>) {
     }
 }
 
-fn TlsCloseNotifyOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+fn TlsCloseNotifyOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     match self.stream.poll_shutdown_step(cx) {
         .ready { value } => {
             self.stream.close_notify_err = move value;

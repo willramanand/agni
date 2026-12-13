@@ -1001,14 +1001,14 @@ drop fn Registration(self: &mut Registration) {
 }
 
 /// A value that finishes by being polled (a hand-written leaf, or the state machine of an
-/// `async fn` call). Not moved after its first poll (D1058: the move checker, no `Pin`).
+/// `async fn` call). Pinned at its address on first poll (`Operation.poll(pin self)`).
 @runtime::lang_item("Operation")
 pub interface Operation {
     /// What the operation finishes with.
     type Output;
     /// Advances the operation: `ready` with the output, or `pending` after arranging for
     /// `cx.waker()` to fire. Polling again after `ready` is a contract violation.
-    fn poll(self: &mut Self, cx: &mut Cx): Poll<Self.Output>;
+    fn poll(pin self: &mut Self, cx: &mut Cx): Poll<Self.Output>;
 }
 
 const PARK_SLOT_COUNT: usize = 128;
@@ -1526,7 +1526,7 @@ pub ref struct Join<ref A: Operation, ref B: Operation> impl Operation {
 type Join.Output = (A.Output, B.Output);
 
 /// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`.
-pub fn Join.poll(self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)> {
+pub fn Join.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)> {
     assert(!self.done, "task::Join polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 2;
@@ -1593,7 +1593,7 @@ pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation> impl 
 type Join3.Output = (A.Output, B.Output, C.Output);
 
 /// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`.
-pub fn Join3.poll(self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C.Output)> {
+pub fn Join3.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C.Output)> {
     assert(!self.done, "task::Join3 polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 3;
@@ -1670,7 +1670,7 @@ pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation {
 type Select.Output = Either<A.Output, B.Output>;
 
 /// Polls branches in alternating order, returning the first ready result and immediately dropping both branches.
-pub fn Select.poll(self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>> {
+pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>> {
     assert(!self.done, "task::Select polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 2;
@@ -1730,7 +1730,7 @@ pub struct YieldOnce impl Operation {
 type YieldOnce.Output = bool;
 
 /// Polls once as pending (unless already cancelled), then completes with `!cx.is_cancelled()`.
-pub fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<bool> {
+pub fn YieldOnce.poll(pin self: &mut Self, cx: &mut Cx): Poll<bool> {
     if (cx.is_cancelled()) {
         return Poll<bool>.ready { value: false };
     }
@@ -1755,7 +1755,7 @@ pub struct YieldCheck impl Operation {
 type YieldCheck.Output = Result<void, io_error::IoError>;
 
 /// Checks cancellation, yields once while live, then re-checks cancellation on resume.
-pub fn YieldCheck.poll(self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>> {
+pub fn YieldCheck.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>> {
     if let r = cx.reason() {
         return Poll<Result<void, io_error::IoError>>.ready { value: err(r.to_io_error()) };
     }
@@ -1780,7 +1780,7 @@ pub struct Checkpoint impl Operation {
 type Checkpoint.Output = Result<void, io_error::IoError>;
 
 /// Immediately returns `ok()` while active, or `err(IoError { kind: .cancelled / .timed_out })` once done.
-pub fn Checkpoint.poll(self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>> {
+pub fn Checkpoint.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>> {
     assert(!self.done, "task::Checkpoint polled after completion");
     self.done = true;
     if let r = cx.reason() {
@@ -1802,7 +1802,7 @@ pub struct CurrentScope impl Operation {
 type CurrentScope.Output = Scope;
 
 /// Immediately resolves to a clone of `cx.scope`.
-pub fn CurrentScope.poll(self: &mut Self, cx: &mut Cx): Poll<Scope> {
+pub fn CurrentScope.poll(pin self: &mut Self, cx: &mut Cx): Poll<Scope> {
     assert(!self.done, "task::CurrentScope polled after completion");
     self.done = true;
     return Poll<Scope>.ready { value: cx.scope.clone() };
@@ -1829,7 +1829,7 @@ pub ref struct Timeout<ref O: Operation> impl Operation {
 type Timeout.Output = Result<O.Output, io_error::IoError>;
 
 /// Polls `inner` under a narrowed deadline, returning `err(.timed_out)` once expired (unless an inner `shield` is active).
-pub fn Timeout.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
+pub fn Timeout.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
     assert(!self.done, "task::Timeout polled after completion");
     self.timer = null;
     if (!self.armed) {
@@ -1952,7 +1952,7 @@ pub ref struct CancelScoped<ref O: Operation> impl Operation {
 type CancelScoped.Output = Result<O.Output, io_error::IoError>;
 
 /// Polls `inner` under the child cancel scope, waking immediately on cancel and dropping `inner` once when aborted.
-pub fn CancelScoped.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
+pub fn CancelScoped.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
     assert(!self.done, "task::CancelScoped polled after completion");
     self.hook = null;
     if (!self.linked) {
@@ -2083,7 +2083,7 @@ pub ref struct Shield<ref O: Operation> impl Operation {
 type Shield.Output = O.Output;
 
 /// Polls `inner` under uncancelled `Scope.none()`, restoring the outer `Cx.scope` before returning.
-pub fn Shield.poll(self: &mut Self, cx: &mut Cx): Poll<O.Output> {
+pub fn Shield.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
     assert(!self.done, "task::Shield polled after completion");
     var prev_scope = cx.replace_scope(Scope.none());
     let prev_shield = cx.mark_shielded(true);
@@ -2130,7 +2130,7 @@ pub ref struct ShieldFor<ref O: Operation> impl Operation {
 type ShieldFor.Output = Result<O.Output, io_error::IoError>;
 
 /// Polls `inner` shielded from outer cancel under its own `span` deadline, returning `.timed_out` if `span` expires first.
-pub fn ShieldFor.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
+pub fn ShieldFor.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
     assert(!self.done, "task::ShieldFor polled after completion");
     self.timer = null;
     if (!self.armed) {

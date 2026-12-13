@@ -605,7 +605,7 @@ pub ref struct GroupSpawn<ref O: task::Operation> impl task::Operation, not Tran
 type GroupSpawn.Output = bool;
 
 /// Polls until `pending` is claimed into a group slot and scheduled via `cx.spawner` (or inline).
-pub fn GroupSpawn.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     assert(!self.done, "task::GroupSpawn polled after completion");
     let c = self.core.get();
     ensure_linked_slots<O>(c, &cx.scope);
@@ -613,7 +613,12 @@ pub fn GroupSpawn.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.pending != null) {
         let (idx_opt, child_scope, buf) = claim_free_slot(c);
         if let idx = idx_opt {
-            if let op = memory_core::replace(&mut self.pending, null) {
+            var taken: O? = null;
+            /// SAFETY(confined): `self.pending` has never been polled in place; moved once into `GroupSlot<O>`.
+            unsafe {
+                taken = memory_core::replace(&mut self.pending, null);
+            }
+            if let op = move taken {
                 let sp = slot_ptr_at<O>(buf, idx);
                 /// SAFETY(confined): Claimed `idx` belongs exclusively to this polling thread until dispatched.
                 unsafe {
@@ -632,7 +637,12 @@ pub fn GroupSpawn.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.pending != null) {
         let (idx_opt, child_scope, buf) = claim_free_slot(c);
         if let idx = idx_opt {
-            if let op = memory_core::replace(&mut self.pending, null) {
+            var taken: O? = null;
+            /// SAFETY(confined): `self.pending` has never been polled in place; moved once into `GroupSlot<O>`.
+            unsafe {
+                taken = memory_core::replace(&mut self.pending, null);
+            }
+            if let op = move taken {
                 let sp = slot_ptr_at<O>(buf, idx);
                 /// SAFETY(confined): Claimed `idx` belongs exclusively to this polling thread until dispatched.
                 unsafe {
@@ -649,7 +659,10 @@ pub fn GroupSpawn.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (!core_has_running(c)) {
         // Every slot holds an unretrieved output; no running task remains to free a slot.
         self.done = true;
-        discard memory_core::replace(&mut self.pending, null);
+        /// SAFETY(confined): `self.pending` has never been polled and is discarded without execution.
+        unsafe {
+            discard memory_core::replace(&mut self.pending, null);
+        }
         return task::Poll<bool>.ready { value: false };
     }
     register_group_waiter(c, cx.waker().clone());
@@ -670,7 +683,7 @@ pub struct GroupNext<ref O: task::Operation> impl task::Operation, not Transfer 
 type GroupNext.Output = O.Output?;
 
 /// Polls for a completed child output; awaits children or drives inline ones when pending.
-pub fn GroupNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output?> {
+pub fn GroupNext.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output?> {
     assert(!self.done, "task::GroupNext polled after completion");
     let c = self.core.get();
     ensure_linked_slots<O>(c, &cx.scope);
@@ -708,7 +721,7 @@ pub struct GroupWait<ref O: task::Operation> impl task::Operation, not Transfer 
 type GroupWait.Output = usize;
 
 /// Polls until every child currently in the group completes, returning total outputs drained.
-pub fn GroupWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<usize> {
+pub fn GroupWait.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<usize> {
     assert(!self.done, "task::GroupWait polled after completion");
     let c = self.core.get();
     ensure_linked_slots<O>(c, &cx.scope);
@@ -806,7 +819,7 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
 }
 
 /// Cancels any unfinished children, waits for all running children to drain cleanly, and frees slot storage.
-pub fn GroupClose.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Unobserved<O.Output>> {
+pub fn GroupClose.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Unobserved<O.Output>> {
     assert(!self.done, "task::GroupClose polled after completion");
     let c = self.core.get();
     ensure_linked_slots<O>(c, &cx.scope);

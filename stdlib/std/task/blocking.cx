@@ -290,7 +290,7 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): Bloc
 }
 
 /// Polls completion of the submitted blocking job.
-pub fn BlockingOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
+pub fn BlockingOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
     assert(!self.consumed, "task::blocking::BlockingOp polled after completion");
     /// SAFETY(sync): Locks `packet.mu` on live refcounted `Packet<T>` to take completion or register `waker`.
     unsafe {

@@ -25,7 +25,8 @@ import std::time::instant::Instant;
 
 /// One spawned operation, in caller storage: the operation, its output once ready, and the
 /// link to the executor entry driving it. Dropping a spawned task removes it from its
-/// executor; moving one while spawned is undefined (`spawn_slot` contract).
+/// executor; flow pinning prevents moving `Task<O>` after `spawn_in`.
+@task::fixed
 @runtime::lang_item("Task")
 pub struct Task<O: task::Operation> {
     op: O;
@@ -216,7 +217,7 @@ pub fn Task.operation(self: &Self): &O from self {
 }
 
 /// The output once the operation finished, moved out (null before, and after a take).
-pub fn Task.take(self: &mut Self): O.Output? {
+pub fn Task.take(pin self: &mut Self): O.Output? {
     return memory_core::replace(&mut self.output, null);
 }
 
@@ -313,6 +314,59 @@ pub fn LocalExecutor.len(self: &Self): usize {
     }
 }
 
+fn LocalExecutor.link_slot_raw<O: task::Operation>(
+    self: &mut Self,
+    slot_addr: usize,
+    link_ptr: Link*,
+    scope_addr: usize
+): bool {
+    /// SAFETY(confined): `slot_addr`/`link_ptr`/`scope_addr` point to a live pinned `Task<O>` slot for the lifetime of this link; `core.q_lock` serializes slot claiming.
+    unsafe {
+        if ((*link_ptr).owner != 0) {
+            return false;
+        }
+        let core = self.core.get();
+        let core_addr = (&raw *core).expose_provenance();
+        let _guard = core.acquire_lock();
+        var anchor: u8 = 0;
+        let view = SliceMut.from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
+        let q = &mut view[0];
+        if let free_idx = q.free.pop() {
+            let entry = &mut q.entries[free_idx];
+            let gen = (entry.state.load_explicit(.relaxed) >> 8) & GENERATION_MASK;
+            entry.task = slot_addr;
+            entry.link = (&raw mut (*link_ptr)).expose_provenance();
+            entry.scope = scope_addr;
+            entry.poll = poll_task<O>;
+            entry.cancel_hook = null;
+            entry.state.store_explicit((gen << 8) | STATE_QUEUED, .release);
+            if (!entry.enqueued) {
+                entry.enqueued = true;
+                q.ready.push_back(free_idx);
+            }
+            *link_ptr = Link { owner: core_addr, index: free_idx };
+            q.live += 1;
+            return true;
+        }
+        return false;
+    }
+}
+
+/// Safely spawns a flow-pinned `slot` and schedules its first poll.
+/// Returns false when the table is full or `slot` is already spawned.
+pub fn LocalExecutor.spawn_in<O: task::Operation>(
+    self: &mut Self,
+    pin slot: &mut Task<O>
+): bool {
+    /// SAFETY(confined): `pin slot` keeps the caller's `Task<O>` stationary until overwritten or dropped, and `drop fn Task` unlinks before free.
+    unsafe {
+        let slot_addr = (&raw mut *slot).expose_provenance();
+        let link_ptr = &raw mut slot.link;
+        let scope_addr = (&raw mut slot.task_scope).expose_provenance();
+        return self.link_slot_raw<O>(slot_addr, link_ptr, scope_addr);
+    }
+}
+
 /// Spawns `slot` and schedules its first poll. False when the table is full or `slot` is
 /// already spawned (nothing changes then).
 ///
@@ -322,35 +376,12 @@ pub unsafe fn LocalExecutor.spawn_slot<O: task::Operation>(
     self: &mut Self,
     slot: &mut Task<O>
 ): bool {
-    if (slot.link.owner != 0) {
-        return false;
-    }
-    let core = self.core.get();
-    let core_addr = (&raw *core).expose_provenance();
-    let _guard = core.acquire_lock();
-    /// SAFETY(sync): `core.q_lock` is held by `_guard` for O(1) slot claim and ready-queue push.
+    /// SAFETY(confined): Caller upholds non-relocation of `slot` (e.g., pre-reserved `ArrayList<Task<O>>`) until task completion or drop.
     unsafe {
-        var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
-        let q = &mut view[0];
-        if let free_idx = q.free.pop() {
-            let entry = &mut q.entries[free_idx];
-            let gen = (entry.state.load_explicit(.relaxed) >> 8) & GENERATION_MASK;
-            entry.task = (&raw mut *slot).expose_provenance();
-            entry.link = (&raw mut slot.link).expose_provenance();
-            entry.scope = (&raw mut slot.task_scope).expose_provenance();
-            entry.poll = poll_task<O>;
-            entry.cancel_hook = null;
-            entry.state.store_explicit((gen << 8) | STATE_QUEUED, .release);
-            if (!entry.enqueued) {
-                entry.enqueued = true;
-                q.ready.push_back(free_idx);
-            }
-            slot.link = Link { owner: core_addr, index: free_idx };
-            q.live += 1;
-            return true;
-        }
-        return false;
+        let slot_addr = (&raw mut *slot).expose_provenance();
+        let link_ptr = &raw mut slot.link;
+        let scope_addr = (&raw mut slot.task_scope).expose_provenance();
+        return self.link_slot_raw<O>(slot_addr, link_ptr, scope_addr);
     }
 }
 

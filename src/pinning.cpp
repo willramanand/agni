@@ -187,7 +187,18 @@ bool contains_maybe_fixed_param(const Program& program, const FixedIndex& index,
         if (param && (param->copy_bound || param->plain_bound)) {
             return false; // P5: Copy/Plain bound rules out any Fixed instantiation
         }
-        return true;
+        const Interface* op_iface = program.lang_interface(LangItem::Operation);
+        bool has_operation_bound = false;
+        if (param && op_iface) {
+            for (const auto& [u_ptr, iface] : param->interfaces) {
+                (void)u_ptr;
+                if (iface == op_iface) {
+                    has_operation_bound = true;
+                    break;
+                }
+            }
+        }
+        return has_operation_bound;
     }
     case Type::Named: {
         if (program.structures) {
@@ -689,11 +700,13 @@ class FunctionPinChecker {
             if (fn.parameters[i].symbol >= 0 &&
                 is_pin_parameter(program, lookup, overrides, &fn, i) &&
                 fn.parameters[i].type.form == Type::MutableReference &&
-                fn.parameters[i].type.element &&
-                is_pin_kind_unsafe_for_move(
-                    classify_type(program, fixed, *fn.parameters[i].type.element, &fn))) {
-                entry_pin_refs.emplace(fn.parameters[i].symbol, PinRefInfo{fn.parameters[i].span});
+                fn.parameters[i].type.element) {
                 entry_must_pin_refs.insert(fn.parameters[i].symbol);
+                if (is_pin_kind_unsafe_for_move(
+                        classify_type(program, fixed, *fn.parameters[i].type.element, &fn))) {
+                    entry_pin_refs.emplace(fn.parameters[i].symbol,
+                                           PinRefInfo{fn.parameters[i].span});
+                }
             }
         }
     }
@@ -894,7 +907,14 @@ class FunctionPinChecker {
         case Expr::Dereference:
             if (!e.args.empty() && e.args[0]) {
                 const Expr& ptr = *e.args[0];
-                if (ptr.type.form == Type::Owner) {
+                Type ptr_type = ptr.type;
+                if (ptr_type.form == Type::Named && ptr_type.name.empty() &&
+                    ptr.kind == Expr::Name && ptr.symbol >= 0) {
+                    if (const auto sit = symbol_types.find(ptr.symbol); sit != symbol_types.end()) {
+                        ptr_type = sit->second;
+                    }
+                }
+                if (ptr_type.form == Type::Owner) {
                     if (!extract_tracked_place(ptr, state, out, allow_unpinned_raw_in_unsafe,
                                                allow_ref_origin)) {
                         return false;
@@ -903,7 +923,7 @@ class FunctionPinChecker {
                     out.pinned_at = e.span;
                     return true;
                 }
-                if (ptr.type.form == Type::MutableReference && ptr.kind == Expr::Name &&
+                if (ptr_type.form == Type::MutableReference && ptr.kind == Expr::Name &&
                     ptr.symbol >= 0 &&
                     (allow_ref_origin
                          ? (state.must_pin_refs.contains(ptr.symbol) ||
@@ -915,7 +935,7 @@ class FunctionPinChecker {
                     return true;
                 }
                 if (allow_unpinned_raw_in_unsafe && in_unsafe_block &&
-                    (ptr.type.form == Type::Pointer || ptr.type.form == Type::ConstPointer)) {
+                    (ptr_type.form == Type::Pointer || ptr_type.form == Type::ConstPointer)) {
                     if (extract_tracked_place(ptr, state, out, allow_unpinned_raw_in_unsafe,
                                                allow_ref_origin)) {
                         out.steps.push_back({PlaceStep::Kind::DerefPinRef, "raw"});
@@ -1051,7 +1071,8 @@ class FunctionPinChecker {
             if (e.args.empty() || !e.args[0]) {
                 return {};
             }
-            const bool is_mut = e.type.form == Type::MutableReference;
+            const bool is_mut = e.type.form == Type::MutableReference ||
+                                (e.type.form == Type::Named && e.type.name.empty() && e.text == "&mut");
             const Expr& target = *e.args[0];
             if (!is_mut) {
                 eval_expr_ext(target, state, emit_diags);
@@ -1107,8 +1128,23 @@ class FunctionPinChecker {
                     eval_expr_ext(target, state, emit_diags);
                 }
             }
-            if (!e.type.element ||
-                !is_pin_kind_unsafe_for_move(classify_type(program, fixed, *e.type.element, &fn))) {
+            std::optional<Type> pointee_opt;
+            if (e.type.element) {
+                pointee_opt = *e.type.element;
+            } else if (is_mut && target.kind == Expr::Dereference && !target.args.empty() &&
+                       target.args[0] && target.args[0]->kind == Expr::Name &&
+                       target.args[0]->symbol >= 0) {
+                if (const auto sit = symbol_types.find(target.args[0]->symbol);
+                    sit != symbol_types.end() && sit->second.element) {
+                    pointee_opt = *sit->second.element;
+                }
+            } else if (is_mut && target.kind == Expr::Name && target.symbol >= 0) {
+                if (const auto sit = symbol_types.find(target.symbol); sit != symbol_types.end()) {
+                    pointee_opt = sit->second;
+                }
+            }
+            if (!pointee_opt ||
+                !is_pin_kind_unsafe_for_move(classify_type(program, fixed, *pointee_opt, &fn))) {
                 is_pin = false;
                 must_pin = false;
             }
@@ -1119,6 +1155,9 @@ class FunctionPinChecker {
                 return {};
             }
             const Expr& target = *e.args[0];
+            if (target.type.form == Type::MutableReference) {
+                return eval_expr_ext(target, state, emit_diags);
+            }
             // P2: Moving a Fixed/MaybeFixed value out of an `own T` box is always illegal.
             if (rooted_inside_own(target) &&
                 is_pin_kind_unsafe_for_move(classify_type(program, fixed, target.type, &fn))) {
@@ -1338,7 +1377,10 @@ class FunctionPinChecker {
                 }
 
                 // Base no-move: passing a pin-ref to a non-`pin` `&mut` parameter (`memory::replace`).
-                if (val.is_pin_ref && arg.type.form == Type::MutableReference && arg.type.element &&
+                // Inside `unsafe` blocks, library primitives (e.g. `GroupSpawn.poll` moving
+                // unpolled `pending`) uphold the pinning invariant explicitly.
+                if (val.is_pin_ref && !in_unsafe_block &&
+                    arg.type.form == Type::MutableReference && arg.type.element &&
                     is_pin_kind_unsafe_for_move(
                         classify_type(program, fixed, *arg.type.element, &fn))) {
                     if (emit_diags) {

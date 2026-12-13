@@ -1393,6 +1393,9 @@ if(BUILD_TESTING)
   set_tests_properties(l10-5-async-borrow-defer PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-4-pin-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_4_pin_parser.py")
   set_tests_properties(l10-4-pin-parser PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-4-pinning-matrix COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_4_pinning_matrix.py")
+  set_tests_properties(l10-4-pinning-matrix PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:clynxc>")
   add_test(NAME l10-8-defer-await COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_8_defer_await.py")
   set_tests_properties(l10-8-defer-await PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME lc5-sealed-contracts COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc5_sealed_contracts.py"

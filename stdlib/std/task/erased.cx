@@ -26,17 +26,13 @@ fn poll_erased<ref O: task::Operation>(addr: usize, cx: &mut task::Cx): task::Po
         /// SAFETY(pun): Zero-sized operation uses an aligned dangling slot address for `&mut O` poll.
         unsafe {
             let p = memory_core::without_provenance<O>(memory_core::align_of<O>());
-            var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, p, 1);
-            return view[0].poll(cx);
+            return (&mut *p).poll(cx);
         }
     }
     /// SAFETY(confined): `addr` points to a live aligned initialized `O` owned exclusively by `ErasedOp`.
     unsafe {
         let p = memory_core::with_exposed_provenance<O>(addr);
-        var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, p, 1);
-        return view[0].poll(cx);
+        return (&mut *p).poll(cx);
     }
 }
 
@@ -220,7 +216,7 @@ pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O.Output> from op {
 }
 
 /// Polls the erased concrete operation and drops it immediately upon returning `Poll.ready`.
-pub fn ErasedOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
+pub fn ErasedOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
     assert(!self.done, "task::ErasedOp polled after completion");
     let res = (self.vtable.poll)(self.storage, cx);
     match move res {

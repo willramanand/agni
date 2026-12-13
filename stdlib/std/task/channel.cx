@@ -307,7 +307,7 @@ fn remove_send_waiter<T: Transfer>(st: &mut ChannelState<T>, waiter_id: u64) {
 }
 
 /// Polls send readiness; wakes a waiting receiver once on enqueue.
-pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSendError<T>?> {
+pub fn SendOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSendError<T>?> {
     assert(!self.done, "task::channel::SendOp polled after completion");
     var wake_recv: Waker? = null;
     var closed_unsent: T? = null;
@@ -404,7 +404,7 @@ drop fn SendOp(self: &mut SendOp<T>) {
 }
 
 /// Polls receive readiness, returning `null` once empty and all senders are dropped.
-pub fn RecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T?> {
+pub fn RecvOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T?> {
     assert(!self.done, "task::channel::RecvOp polled after completion");
     var wake_send: Waker? = null;
     var out: T? = null;

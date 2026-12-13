@@ -122,7 +122,7 @@ pub fn Notify.notify_all(self: &Self) {
 }
 
 /// Polls readiness of this notification operation, registering `cx.waker()` while pending.
-pub fn Notified.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.done) {
         return task::Poll<bool>.ready { value: true };
     }
