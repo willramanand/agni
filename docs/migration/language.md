@@ -884,7 +884,7 @@ Verify with `ctest -R "l7-4|l7-7|l-own-7|borrow-harness"`.
 
 ## L-DX.3 & L-DX.6 — Opt-in derived `Eq`/`Hash`/`Order`, `own I`, and `std::any`
 
-1. **Derived `Eq` / `Order` / `Hash` (`L-DX.3`).** `std::ops::{Eq, Order}` and `std::hash::Hash` provide `const for` default bodies on structs and enums (`struct Item impl ops::Eq;` / `enum Tag impl ops::Eq, ops::Order, hash::Hash;`). Unsatisfiable fields fail with `E0414` and external conformances over private fields fail with `E0111`; compiler-special-cased `std::hash`/`Flags` shortcuts are removed.
+1. **Derived `Eq` / `Order` / `Hash` (`L-DX.3`).** `std::ops::{Eq, Order}` and `std::hash::Hash` provide `const for` default bodies on structs and enums (`struct Item impl ops::Eq;` / `enum Tag impl ops::Eq, ops::Order, hash::Hash;`). Unsatisfiable fields fail with `E0806` and external conformances over private fields fail with `E0111`; compiler-special-cased `std::hash`/`Flags` shortcuts are removed.
 2. **Owned interface objects and `std::any` (`L-DX.6`).** Construct owned objects via `new T as own I` or `move x as own I` (`own I` drops once through its vtable drop slot and borrows as `&I`/`&mut I`). Runtime type erasure moves to `std::any::{Any, TransferAny}` with single-drop `downcast<T>()` / `try_downcast<T>()`. Passing non-`Transfer` `own I` / `Any` across threads fails with `E0863`.
 
 Verify with `ctest -R "l-dx-3-derived-ops|l-dx-6-own-interface-any|std-index"`.
