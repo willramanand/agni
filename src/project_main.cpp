@@ -23,6 +23,7 @@
 #include "project.hpp"
 #include "registry_source.hpp"
 #include "stack.hpp"
+#include "std_snapshot.hpp"
 
 #include <algorithm>
 #include <array>
@@ -409,368 +410,31 @@ bool valid_cx_ident_char(char c, bool first) {
            (!first && c >= '0' && c <= '9');
 }
 
-std::string derive_c_alias_from_header(std::string_view raw_spec) {
-    std::string_view inner = raw_spec;
-    if (inner.size() >= 2 && inner.front() == '<' && inner.back() == '>') {
-        inner = inner.substr(1, inner.size() - 2);
-    }
-    const std::string stem = fs::path(std::string(inner)).stem().string();
-    std::string alias;
-    alias.reserve(stem.size());
-    for (char c : stem) {
-        alias.push_back(valid_cx_ident_char(c, alias.empty()) ? c : '_');
-    }
-    if (alias.empty() || !valid_cx_ident_char(alias.front(), true)) {
-        throw cp::Error("PKG0001", "cannot derive identifier alias from C header '" +
-                                       std::string(raw_spec) + "'");
-    }
-    return alias;
-}
-
-// G0.3 Phase 2B: scan `.cx` sources for `import c "<h>" [as <alias>];`, `@import_c("<h>") [as
-// <alias>];`, and `[pub] const <alias> = @import_c("<h>");` to drive `.clynx/cimport/` generation
-// before spawning `clynxc` (which now natively parses all three forms in `src/parser.cpp`).
-void scan_cx_c_imports(std::string_view text, const fs::path& file_dir,
+// G0.3 Phase 2B: scan `.cx` sources via compiler lexer + decl-only parser + `select_target`
+// so comments, escapes, multiline syntax, reserved-keyword checks, and `@target`/`@build`
+// conditions match `clynxc` identically without staging/rewriting files on disk.
+void scan_cx_c_imports(const fs::path& cx_file, std::string_view text,
+                       const crux::BuildConfig& build_cfg,
                        std::vector<ScannedCImportSite>& out_sites) {
-    const size_t n = text.size();
-    auto skip_ws = [&](size_t pos) {
-        while (pos < n && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r')) {
-            ++pos;
+    if (text.find("import") == std::string_view::npos &&
+        text.find("@import_c") == std::string_view::npos) {
+        return;
+    }
+    crux::Source src{cx_file.generic_string(), std::string(text), {}};
+    crux::Module mod;
+    try {
+        auto tokens = crux::lex(src);
+        mod = crux::parse_decl_only(src, tokens);
+        std::vector<crux::Span> inactive;
+        crux::select_target(src, mod, build_cfg, inactive);
+    } catch (const crux::Stop&) {
+        return;
+    }
+    const fs::path caller_dir = cx_file.parent_path();
+    for (const auto& imp : mod.imports) {
+        if (!imp.c_header.empty()) {
+            out_sites.push_back({imp.c_header, imp.alias, caller_dir});
         }
-        return pos;
-    };
-    auto read_ident = [&](size_t pos, std::string_view& out) -> size_t {
-        if (pos >= n || !valid_cx_ident_char(text[pos], true)) {
-            return std::string::npos;
-        }
-        size_t end = pos + 1;
-        while (end < n && valid_cx_ident_char(text[end], false)) {
-            ++end;
-        }
-        out = text.substr(pos, end - pos);
-        return end;
-    };
-    auto read_string = [&](size_t pos, std::string& out) -> size_t {
-        if (pos >= n || text[pos] != '"') {
-            return std::string::npos;
-        }
-        ++pos;
-        out.clear();
-        while (pos < n && text[pos] != '"' && text[pos] != '\n' && text[pos] != '\r') {
-            if (text[pos] == '\\' && pos + 1 < n) {
-                ++pos;
-                switch (text[pos]) {
-                case 'n':
-                    out.push_back('\n');
-                    break;
-                case 't':
-                    out.push_back('\t');
-                    break;
-                case 'r':
-                    out.push_back('\r');
-                    break;
-                case '\\':
-                    out.push_back('\\');
-                    break;
-                case '"':
-                    out.push_back('"');
-                    break;
-                default:
-                    out.push_back(text[pos]);
-                    break;
-                }
-                ++pos;
-                continue;
-            }
-            out.push_back(text[pos++]);
-        }
-        if (pos >= n || text[pos] != '"') {
-            return std::string::npos;
-        }
-        return pos + 1;
-    };
-
-    bool at_stmt_boundary = true;
-    size_t i = 0;
-    while (i < n) {
-        if (text[i] == '/' && i + 1 < n && text[i + 1] == '/') {
-            while (i < n && text[i] != '\n') {
-                ++i;
-            }
-            continue;
-        }
-        if (text[i] == '/' && i + 1 < n && text[i + 1] == '*') {
-            i += 2;
-            int depth = 1;
-            while (i < n && depth > 0) {
-                if (i + 1 < n && text[i] == '/' && text[i + 1] == '*') {
-                    ++depth;
-                    i += 2;
-                } else if (i + 1 < n && text[i] == '*' && text[i + 1] == '/') {
-                    --depth;
-                    i += 2;
-                } else {
-                    ++i;
-                }
-            }
-            continue;
-        }
-        // Raw string literals (`r"..."`, `r#"..."#`, `r##"..."##`).
-        if (text[i] == 'r' && i + 1 < n && (text[i + 1] == '"' || text[i + 1] == '#')) {
-            size_t p = i + 1;
-            size_t hashes = 0;
-            while (p < n && text[p] == '#') {
-                ++hashes;
-                ++p;
-            }
-            if (p < n && text[p] == '"') {
-                ++p;
-                while (p < n) {
-                    if (text[p] == '"') {
-                        size_t matched = 0;
-                        while (matched < hashes && p + 1 + matched < n &&
-                               text[p + 1 + matched] == '#') {
-                            ++matched;
-                        }
-                        if (matched == hashes) {
-                            p += 1 + hashes;
-                            break;
-                        }
-                    }
-                    ++p;
-                }
-                i = p;
-                at_stmt_boundary = false;
-                continue;
-            }
-        }
-        // Triple-quoted multiline strings (optionally prefixed `c`/`w`/`b`).
-        if (((text[i] == 'c' || text[i] == 'w' || text[i] == 'b') &&
-             text.substr(i + 1).starts_with("\"\"\"")) ||
-            text.substr(i).starts_with("\"\"\"")) {
-            size_t p = (text[i] == '"') ? (i + 3) : (i + 4);
-            while (p < n) {
-                if (text[p] == '\\' && p + 1 < n) {
-                    p += 2;
-                    continue;
-                }
-                if (text.substr(p).starts_with("\"\"\"")) {
-                    p += 3;
-                    break;
-                }
-                ++p;
-            }
-            i = p;
-            at_stmt_boundary = false;
-            continue;
-        }
-        if ((text[i] == 'c' || text[i] == 'w' || text[i] == 'b') && i + 1 < n &&
-            text[i + 1] == '"') {
-            std::string dummy;
-            const size_t after = read_string(i + 1, dummy);
-            i = (after == std::string::npos) ? (i + 2) : after;
-            at_stmt_boundary = false;
-            continue;
-        }
-        if (text[i] == '"') {
-            std::string dummy;
-            const size_t after = read_string(i, dummy);
-            i = (after == std::string::npos) ? (i + 1) : after;
-            at_stmt_boundary = false;
-            continue;
-        }
-        if (text[i] == '\'') {
-            ++i;
-            while (i < n && text[i] != '\'' && text[i] != '\n') {
-                if (text[i] == '\\' && i + 1 < n) {
-                    i += 2;
-                } else {
-                    ++i;
-                }
-            }
-            if (i < n && text[i] == '\'') {
-                ++i;
-            }
-            at_stmt_boundary = false;
-            continue;
-        }
-        auto try_parse_at_import_c = [&](size_t at_pos) -> bool {
-            if (at_pos >= n || text[at_pos] != '@') {
-                return false;
-            }
-            std::string_view dir_tok;
-            size_t cur = read_ident(at_pos + 1, dir_tok);
-            if (cur == std::string::npos || dir_tok != "import_c") {
-                return false;
-            }
-            cur = skip_ws(cur);
-            if (cur >= n || text[cur] != '(') {
-                return false;
-            }
-            cur = skip_ws(cur + 1);
-            std::string header_spec;
-            cur = read_string(cur, header_spec);
-            if (cur == std::string::npos) {
-                return false;
-            }
-            cur = skip_ws(cur);
-            if (cur >= n || text[cur] != ')') {
-                return false;
-            }
-            cur = skip_ws(cur + 1);
-            std::string alias;
-            std::string_view maybe_as;
-            const size_t p_as = read_ident(cur, maybe_as);
-            if (p_as != std::string::npos && maybe_as == "as") {
-                cur = skip_ws(p_as);
-                std::string_view alias_sv;
-                const size_t p_alias = read_ident(cur, alias_sv);
-                if (p_alias == std::string::npos) {
-                    throw cp::Error("PKG0001", "expected identifier after 'as' in `@import_c` "
-                                               "declaration");
-                }
-                alias = std::string(alias_sv);
-                cur = skip_ws(p_alias);
-            } else {
-                alias = derive_c_alias_from_header(header_spec);
-            }
-            if (cur < n && text[cur] == ';') {
-                std::string herr;
-                if (!crux::bind_c::validate_header_spec(header_spec, herr)) {
-                    throw cp::Error("PKG0001", herr);
-                }
-                out_sites.push_back({header_spec, alias, file_dir});
-                i = cur + 1;
-                at_stmt_boundary = true;
-                return true;
-            }
-            return false;
-        };
-        if (at_stmt_boundary && text[i] == '@') {
-            if (try_parse_at_import_c(i)) {
-                continue;
-            }
-            // Skip `@target::os(...)` / `@build::...` prefix annotation so a trailing
-            // `import c` or `@import_c` stays at statement boundary.
-            size_t cur = i + 1;
-            while (cur < n && (valid_cx_ident_char(text[cur], false) || text[cur] == ':')) {
-                ++cur;
-            }
-            cur = skip_ws(cur);
-            if (cur < n && text[cur] == '(') {
-                int pdepth = 1;
-                ++cur;
-                while (cur < n && pdepth > 0) {
-                    if (text[cur] == '"') {
-                        std::string dummy;
-                        const size_t after = read_string(cur, dummy);
-                        cur = (after == std::string::npos) ? (cur + 1) : after;
-                        continue;
-                    }
-                    if (text[cur] == '(') {
-                        ++pdepth;
-                    } else if (text[cur] == ')') {
-                        --pdepth;
-                    }
-                    ++cur;
-                }
-            }
-            i = cur;
-            continue;
-        }
-        if (at_stmt_boundary && valid_cx_ident_char(text[i], true)) {
-            size_t p = i;
-            std::string_view tok;
-            size_t next_p = read_ident(p, tok);
-            if (next_p != std::string::npos && tok == "pub") {
-                p = skip_ws(next_p);
-                if (p < n && text[p] == '@' && try_parse_at_import_c(p)) {
-                    continue;
-                }
-                next_p = read_ident(p, tok);
-            }
-            if (next_p != std::string::npos && tok == "import") {
-                const size_t p_after_import = skip_ws(next_p);
-                std::string_view c_tok;
-                const size_t p_after_c = read_ident(p_after_import, c_tok);
-                if (p_after_c != std::string::npos && c_tok == "c") {
-                    const size_t p_str = skip_ws(p_after_c);
-                    std::string header_spec;
-                    const size_t p_after_str = read_string(p_str, header_spec);
-                    if (p_after_str != std::string::npos) {
-                        size_t cur = skip_ws(p_after_str);
-                        std::string alias;
-                        std::string_view maybe_as;
-                        const size_t p_as = read_ident(cur, maybe_as);
-                        if (p_as != std::string::npos && maybe_as == "as") {
-                            cur = skip_ws(p_as);
-                            std::string_view alias_sv;
-                            const size_t p_alias = read_ident(cur, alias_sv);
-                            if (p_alias == std::string::npos) {
-                                throw cp::Error("PKG0001", "expected identifier after 'as' in "
-                                                           "`import c` declaration");
-                            }
-                            alias = std::string(alias_sv);
-                            cur = skip_ws(p_alias);
-                        } else {
-                            alias = derive_c_alias_from_header(header_spec);
-                        }
-                        if (cur < n && text[cur] == ';') {
-                            std::string herr;
-                            if (!crux::bind_c::validate_header_spec(header_spec, herr)) {
-                                throw cp::Error("PKG0001", herr);
-                            }
-                            out_sites.push_back({header_spec, alias, file_dir});
-                            i = cur + 1;
-                            at_stmt_boundary = true;
-                            continue;
-                        }
-                    }
-                }
-            } else if (next_p != std::string::npos && tok == "const") {
-                size_t cur = skip_ws(next_p);
-                std::string_view alias_sv;
-                cur = read_ident(cur, alias_sv);
-                if (cur != std::string::npos) {
-                    cur = skip_ws(cur);
-                    if (cur < n && text[cur] == '=') {
-                        cur = skip_ws(cur + 1);
-                        if (text.substr(cur).starts_with("@import_c")) {
-                            cur = skip_ws(cur + std::string_view("@import_c").size());
-                            if (cur < n && text[cur] == '(') {
-                                cur = skip_ws(cur + 1);
-                                std::string header_spec;
-                                cur = read_string(cur, header_spec);
-                                if (cur != std::string::npos) {
-                                    cur = skip_ws(cur);
-                                    if (cur < n && text[cur] == ')') {
-                                        cur = skip_ws(cur + 1);
-                                        if (cur < n && text[cur] == ';') {
-                                            std::string herr;
-                                            if (!crux::bind_c::validate_header_spec(header_spec,
-                                                                                    herr)) {
-                                                throw cp::Error("PKG0001", herr);
-                                            }
-                                            out_sites.push_back(
-                                                {header_spec, std::string(alias_sv), file_dir});
-                                            i = cur + 1;
-                                            at_stmt_boundary = true;
-                                            continue;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (text[i] == '\n' || text[i] == ';' || text[i] == '{' || text[i] == '}') {
-            at_stmt_boundary = true;
-        } else if (text[i] != ' ' && text[i] != '\t' && text[i] != '\r') {
-            at_stmt_boundary = false;
-        }
-        ++i;
     }
 }
 
@@ -973,9 +637,11 @@ std::string sanitize_pkg_id_for_dir(std::string_view id) {
 }
 
 CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescription& target,
+                                    const cp::FeatureSets& feature_sets,
+                                    const std::vector<std::string>& profile_chain,
                                     const fs::path& root, const fs::path& exe_dir,
                                     const std::vector<fs::path>& test_files, bool allow_generate,
-                                    bool locked, bool vendor) {
+                                    bool locked, bool vendor, bool test_command) {
     CInteropPrepared out;
     const auto& entry_pkg = graph.packages.at(graph.entry);
     const std::string state_dir = cp::state_dir_name(root);
@@ -1154,24 +820,50 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
             resolve_links_for_cfg(eff, base_lib_dirs);
         }
 
-        // Scan `.cx` sources of this package (plus tests/*.cx on root) for `import c` / `@import_c`.
+        // Scan `.cx` sources of this package (plus pkg.entry if outside source_root and
+        // tests/*.cx on root) using compiler lex+parse+select_target.
+        crux::BuildConfig pkg_build_cfg;
+        pkg_build_cfg.target = &target;
+        pkg_build_cfg.profiles =
+            profile_chain.empty() ? std::vector<std::string>{"dev"} : profile_chain;
+        pkg_build_cfg.features_declared = true;
+        pkg_build_cfg.test_build = is_root && test_command;
+        for (const auto& [fname, unused_deps] : pkg.features) {
+            (void)unused_deps;
+            pkg_build_cfg.declared_features.push_back(fname);
+        }
+        if (const auto fit = feature_sets.find(pkg_id); fit != feature_sets.end()) {
+            pkg_build_cfg.features.assign(fit->second.begin(), fit->second.end());
+        }
+
         std::vector<ScannedCImportSite> scanned_sites;
+        std::set<fs::path> scanned_paths;
+        auto scan_file = [&](const fs::path& cx_file, const crux::BuildConfig& cfg) {
+            std::error_code cec;
+            const fs::path norm = fs::weakly_canonical(cx_file, cec);
+            const fs::path& key = norm.empty() ? cx_file : norm;
+            if (!scanned_paths.insert(key).second) {
+                return;
+            }
+            const auto read = crux::read_bounded(cx_file, size_t{16} * 1024 * 1024);
+            if (read.status != crux::BoundedRead::Ok) {
+                return;
+            }
+            scan_cx_c_imports(cx_file, read.text, cfg, scanned_sites);
+        };
         if (!pkg.source_root.empty() && fs::is_directory(pkg.source_root)) {
             for (const auto& src_file : cp::module_sources(pkg)) {
-                const auto read = crux::read_bounded(src_file, size_t{16} * 1024 * 1024);
-                if (read.status != crux::BoundedRead::Ok) {
-                    continue;
-                }
-                scan_cx_c_imports(read.text, src_file.parent_path(), scanned_sites);
+                scan_file(src_file, pkg_build_cfg);
             }
         }
+        if (!pkg.entry.empty() && fs::is_regular_file(pkg.entry)) {
+            scan_file(pkg.entry, pkg_build_cfg);
+        }
         if (is_root) {
+            crux::BuildConfig test_cfg = pkg_build_cfg;
+            test_cfg.test_build = true;
             for (const auto& tf : test_files) {
-                const auto read = crux::read_bounded(tf, size_t{16} * 1024 * 1024);
-                if (read.status != crux::BoundedRead::Ok) {
-                    continue;
-                }
-                scan_cx_c_imports(read.text, tf.parent_path(), scanned_sites);
+                scan_file(tf, test_cfg);
             }
         }
 
@@ -4970,9 +4662,13 @@ int run_project(int argc, char** argv) {
         }
         const auto exe_dir = crux::executable_path().parent_path();
         const bool allow_interop_generate = prepare || (check_or_lint && !report.locked);
+        const std::vector<std::string> eff_profile_chain =
+            profile_chain.empty() ? std::vector<std::string>{release ? "release" : "dev"}
+                                  : profile_chain;
         const auto interop_build = prepare_c_interops(
-            *report.graph, *selected, root, exe_dir, interop_test_files, allow_interop_generate,
-            report.locked, vendor);
+            *report.graph, *selected, feature_sets, eff_profile_chain, root, exe_dir,
+            interop_test_files, allow_interop_generate, report.locked, vendor,
+            report.command == "test");
         std::vector<cp::CImport> combined_synthetic_imports = cs_build.synthetic_c_imports;
         combined_synthetic_imports.insert(combined_synthetic_imports.end(),
                                           interop_build.entry_c_imports.begin(),

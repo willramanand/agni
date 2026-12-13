@@ -20,6 +20,7 @@ import vendor_c  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
 HOST_TARGET = "windows-x64" if os.name == "nt" else "linux-x64"
+INACTIVE_OS = "linux" if os.name == "nt" else "windows"
 
 
 def pop_tool_args() -> tuple[Path, Path]:
@@ -332,7 +333,12 @@ class G03CImportProjectTests(unittest.TestCase):
         (proj / "src" / "main.cx").write_text(
             'module main;\n'
             'import std::string::StringView;\n'
-            'import c "lmath.h" as lmath;\n'
+            f'@target::os("{INACTIVE_OS}")\n'
+            'import c "nonexistent_for_other_os.h" as other_os;\n'
+            'import c\n'
+            '    /* multiline header import */\n'
+            '    "lmath.h"\n'
+            '    as lmath;\n'
             'import c "vdemo.h";\n'
             'import sub;\n'
             '/* comment with import c "nonexistent_comment.h" as bogus; inside */\n'
@@ -563,6 +569,45 @@ class G03CImportProjectTests(unittest.TestCase):
             bad = self.run_clynx(["check", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
             self.assertNotEqual(bad.returncode, 0, bad_lib)
             self.assertIn("PKG0001", bad.stdout + bad.stderr, bad_lib)
+
+    def test_phase2b_invalid_header_keyword_and_inactive_target(self) -> None:
+        proj = self.tmp_root / "phase2b_guards"
+        (proj / "inc").mkdir(parents=True)
+        (proj / "src").mkdir(parents=True)
+        (proj / "inc" / "type.h").write_text("#define T_VAL 1\n", encoding="utf-8")
+        (proj / "inc" / "ok.h").write_text("#define OK_VAL 7\n", encoding="utf-8")
+        (proj / "clynx.toml").write_text(
+            '[package]\nname = "guards"\nversion = "0.1.0"\n'
+            'entry = "custom_entry.cx"\n\n'
+            '[c-interop]\ninclude_dirs = ["inc"]\n',
+            encoding="utf-8",
+        )
+
+        # Entry file outside `src/` is discovered and `@target` filters inactive headers cleanly.
+        (proj / "custom_entry.cx").write_text(
+            'module main;\n'
+            f'@target::os("{INACTIVE_OS}")\n'
+            '@import_c("missing_inactive_os.h") as inactive_c;\n'
+            'import c "ok.h" as okh;\n'
+            'fn main(): i32 { return okh::OK_VAL as i32; }\n',
+            encoding="utf-8",
+        )
+        run = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+        self.assertEqual(run.returncode, 7, f"{run.stdout}\n{run.stderr}")
+
+        for label, bad_decl in (
+            ("reserved_keyword_stem", 'import c "type.h";'),
+            ("parent_escape", 'import c "../ok.h" as bad;'),
+            ("triple_quoted_raw", 'import c """ok.h""" as bad;'),
+            ("windows_drive_colon", 'import c "C:/ok.h" as bad;'),
+        ):
+            (proj / "custom_entry.cx").write_text(
+                f'module main;\n{bad_decl}\nfn main(): i32 {{ return 0; }}\n',
+                encoding="utf-8",
+            )
+            bad = self.run_clynx(["check", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
+            self.assertNotEqual(bad.returncode, 0, label)
+            self.assertIn("E0003", bad.stdout + bad.stderr, label)
 
 
 if __name__ == "__main__":

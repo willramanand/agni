@@ -1614,6 +1614,7 @@ struct AstEncoder {
             w.span(im.span);
             write_target_preds(im.target_conditions);
             w.b(im.public_symbol);
+            w.str(im.c_header);
         }
         w.vec_size(m.structures.size());
         for (const auto& st : m.structures) {
@@ -3213,6 +3214,7 @@ struct AstDecoder {
             im.span = r.span();
             read_target_preds(im.target_conditions);
             im.public_symbol = r.b();
+            im.c_header = r.str();
             if (r.failed) {
                 return;
             }
@@ -4263,7 +4265,7 @@ struct EquivChecker {
             const auto& y = b.imports[i];
             if (x.path != y.path || x.alias != y.alias || !eq_span(x.span, y.span, "Import.span") ||
                 !eq_target_preds(x.target_conditions, y.target_conditions) ||
-                x.public_symbol != y.public_symbol) {
+                x.public_symbol != y.public_symbol || x.c_header != y.c_header) {
                 return fail("Import mismatch");
             }
         }

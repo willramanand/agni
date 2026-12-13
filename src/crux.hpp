@@ -2528,6 +2528,7 @@ struct Import {
     Span span;
     std::vector<TargetPredicate> target_conditions = {};
     bool public_symbol = false; // R5.3d `pub import a::X;`: re-exports X (same identity)
+    std::string c_header = {};  // G0.3 Phase 2B: header spec for `import c` / `@import_c`
 };
 struct Field {
     std::string name;

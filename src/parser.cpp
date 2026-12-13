@@ -1746,14 +1746,52 @@ class Parser {
                ts[idx + 1].kind == Token::Word && ts[idx + 2].text == "=" &&
                ts[idx + 3].text == "@" && ts[idx + 4].text == "import_c";
     }
+    static bool valid_c_header_spec(std::string_view raw) {
+        if (raw.empty()) {
+            return false;
+        }
+        for (unsigned char c : raw) {
+            if (c < 0x20 || c > 0x7E) {
+                return false;
+            }
+        }
+        std::string_view inner = raw;
+        if (inner.size() >= 2 && inner.front() == '<' && inner.back() == '>') {
+            inner = inner.substr(1, inner.size() - 2);
+        }
+        if (inner.empty() || inner.find('<') != std::string_view::npos ||
+            inner.find('>') != std::string_view::npos ||
+            inner.find('\\') != std::string_view::npos ||
+            inner.find(':') != std::string_view::npos || inner.front() == '/' ||
+            inner.back() == '/') {
+            return false;
+        }
+        size_t pos_seg = 0;
+        while (pos_seg < inner.size()) {
+            const size_t next = inner.find('/', pos_seg);
+            const std::string_view seg =
+                next == std::string_view::npos
+                    ? inner.substr(pos_seg)
+                    : inner.substr(pos_seg, next - pos_seg);
+            if (seg.empty() || seg == "." || seg == "..") {
+                return false;
+            }
+            if (next == std::string_view::npos) {
+                break;
+            }
+            pos_seg = next + 1;
+        }
+        return true;
+    }
     std::string parse_c_header_spec(Token& out_tok) {
-        if (peek().kind != Token::Text || peek().text.empty() || peek().text.front() != '"') {
-            s.fail("E0003", "expected string literal C header path", peek().span);
+        if (peek().kind != Token::Text || peek().text.empty() || peek().text.front() != '"' ||
+            peek().text.starts_with("\"\"\"")) {
+            s.fail("E0003", "expected single-line string literal C header path", peek().span);
         }
         out_tok = take();
         std::string header_spec = decode_text(s, out_tok);
-        if (header_spec.empty()) {
-            s.fail("E0003", "C header path must not be empty", out_tok.span);
+        if (!valid_c_header_spec(header_spec)) {
+            s.fail("E0003", "invalid C header path '" + header_spec + "'", out_tok.span);
         }
         return header_spec;
     }
@@ -1780,11 +1818,11 @@ class Parser {
         }
         return alias;
     }
-    void push_c_import(Module& m, std::string alias, Span span,
+    void push_c_import(Module& m, std::string alias, std::string header_spec, Span span,
                        std::vector<TargetPredicate> conditions, bool public_import) {
         import_aliases.insert(alias);
         m.imports.push_back({"c." + alias, std::move(alias), span, std::move(conditions),
-                             public_import});
+                             public_import, std::move(header_spec)});
     }
     std::vector<TargetPredicate> target_annotations() {
         std::vector<TargetPredicate> result;
@@ -4702,7 +4740,7 @@ class Parser {
                                                 ? identifier().text
                                                 : derive_c_import_alias(header_spec, header_tok.span);
                         auto end = need(";").span.end;
-                        push_c_import(m, std::move(alias), {declaration_start, end},
+                        push_c_import(m, std::move(alias), header_spec, {declaration_start, end},
                                       std::move(conditions), public_import);
                         continue;
                     }
@@ -4734,7 +4772,7 @@ class Parser {
                                             ? identifier().text
                                             : derive_c_import_alias(header_spec, header_tok.span);
                     auto end = need(";").span.end;
-                    push_c_import(m, std::move(alias), {declaration_start, end},
+                    push_c_import(m, std::move(alias), header_spec, {declaration_start, end},
                                   std::move(conditions), public_import);
                     continue;
                 }
@@ -4746,11 +4784,11 @@ class Parser {
                     identifier();                       // `import_c`
                     mark(need("("), SyntaxLayout::Tight);
                     Token header_tok;
-                    (void)parse_c_header_spec(header_tok);
+                    std::string header_spec = parse_c_header_spec(header_tok);
                     need(")");
                     auto end = need(";").span.end;
-                    push_c_import(m, std::move(alias), {declaration_start, end},
-                                  std::move(conditions), public_import);
+                    push_c_import(m, std::move(alias), std::move(header_spec),
+                                  {declaration_start, end}, std::move(conditions), public_import);
                     continue;
                 }
                 declarations_started = true;
