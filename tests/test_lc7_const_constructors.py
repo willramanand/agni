@@ -44,9 +44,10 @@ class Lc7ConstConstructorsTests(unittest.TestCase):
         )
 
     def test_std_const_and_static_constructors(self):
+        inactive_os = "macos" if sys.platform != "darwin" else "linux"
         src = self.tmp / "std_const.cx"
         src.write_text(
-            """module main;
+            f"""module main;
 
 import std::atomic::Atomic;
 import std::cell::Cell;
@@ -57,20 +58,20 @@ import std::sync::mutex::Mutex;
 import std::sync::once::Once;
 import std::thread::MainThread;
 
-struct Pair<T> {
+struct Pair<T> {{
     pub x: T;
     pub y: T;
-}
+}}
 
-enum TargetTag {
-    @target::os("macos")
-    never_tag { pub p: i32* },
-    live_tag { pub v: i32 },
-}
+enum TargetTag {{
+    @target::os("{inactive_os}")
+    never_tag {{ pub p: i32* }},
+    live_tag {{ pub v: i32 }},
+}}
 
-pub const fn Pair.new(a: T, b: T): Self {
-    return Pair<T> { x: move a, y: move b };
-}
+pub const fn Pair.new(a: T, b: T): Self {{
+    return Pair<T> {{ x: move a, y: move b }};
+}}
 
 const K_ATOMIC: Atomic<u32> = Atomic<u32>.new(3);
 const K_CELL: Cell<i32> = Cell<i32>.new(4);
@@ -90,7 +91,7 @@ static S_ONCE: Once<i32> = Once<i32>.new();
 static S_MAIN: MainThread<i32> = MainThread<i32>.new(3);
 thread_local static TL_CELL: Cell<i32> = Cell<i32>.new(9);
 
-fn main(): i32 {
+fn main(): i32 {{
     let a = K_ATOMIC;
     let c = K_CELL;
     let m = K_MUTEX;
@@ -104,39 +105,39 @@ fn main(): i32 {
     var total: i32 = 0;
     total += a.load() as i32;
     total += c.get();
-    {
+    {{
         let g = m.lock();
         total += *g.get();
-    }
+    }}
     discard move cv;
-    total += *o.get_or_init(fn(): i32 { return 5; });
-    total += mt.with(fn(v: &mut i32): i32 { return *v; });
-    unsafe {
+    total += *o.get_or_init(fn(): i32 {{ return 5; }});
+    total += mt.with(fn(v: &mut i32): i32 {{ return *v; }});
+    unsafe {{
         total += *im.get_ptr();
         total += u.assume_init();
-    }
+    }}
     total += K_PAIR.x + K_PAIR.y - 7;
     let eo = K_ENUM_ONCE;
-    match eo.get_or_init(fn(): TargetTag { return TargetTag.live_tag { v: 1 }; }) {
-        .live_tag { v } => { total += *v - 1; },
-        _ => { return 98; },
-    }
+    match eo.get_or_init(fn(): TargetTag {{ return TargetTag.live_tag {{ v: 1 }}; }}) {{
+        .live_tag {{ v }} => {{ total += *v - 1; }},
+        _ => {{ return 98; }},
+    }}
 
     // 3 + 4 + 5 + 5 + 6 + 2 + 4 + 7 = 36; add statics -> 42.
     total += S_ATOMIC.load() as i32;
-    {
+    {{
         let sg = S_MUTEX.lock();
         total += *sg.get();
-    }
+    }}
     let cv_ref = &S_CV;
     discard cv_ref;
-    total += *S_ONCE.get_or_init(fn(): i32 { return 1; });
-    total += S_MAIN.with(fn(v: &mut i32): i32 { return *v; });
+    total += *S_ONCE.get_or_init(fn(): i32 {{ return 1; }});
+    total += S_MAIN.with(fn(v: &mut i32): i32 {{ return *v; }});
     TL_CELL.set(TL_CELL.get() - 10);
     let tl_val = TL_CELL.get();
     // 36 + S_ATOMIC(1) + S_MUTEX(2) + S_ONCE(1) + S_MAIN(3) + TL_CELL(-1) = 42.
     return total + tl_val;
-}
+}}
 """,
             encoding="utf-8",
             newline="\n",
