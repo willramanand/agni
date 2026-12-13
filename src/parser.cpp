@@ -4959,7 +4959,15 @@ class Parser {
                                        requirement.receiver_view_span);
                             }
                             if (at("{")) {
-                                requirement.body = block();
+                                const bool saved_gen = generator_body;
+                                generator_body = req_gen;
+                                try {
+                                    requirement.body = block();
+                                } catch (...) {
+                                    generator_body = saved_gen;
+                                    throw;
+                                }
+                                generator_body = saved_gen;
                                 requirement.has_default_body = true;
                                 requirement.span.end = requirement.body->span.end;
                             } else {

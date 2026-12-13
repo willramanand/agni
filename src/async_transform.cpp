@@ -1059,8 +1059,8 @@ void check_editor_suspensions(Program& program) {
     };
     diagnostic.related.push_back(
         {source.locate(f.span),
-         "use a manual state machine (`struct` + `impl task::Poll`) with explicit heap-allocated "
-         "storage (`new`) for recursive steps"});
+         "use a manual state machine (`struct` + `impl task::Operation`) with explicit "
+         "heap-allocated storage (`new`) for recursive steps"});
     source.fail(std::move(diagnostic));
 }
 

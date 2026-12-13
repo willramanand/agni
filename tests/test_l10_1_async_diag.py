@@ -96,6 +96,17 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
                 "fn main(): void {}\n",
                 "async gen fn",
             ),
+            (
+                "module main;\n"
+                "pub interface AsyncStreamDefault {\n"
+                "    async gen fn next_item(self: &Self): i32 {\n"
+                "        yield 1;\n"
+                "        return;\n"
+                "    }\n"
+                "}\n"
+                "fn main(): void {}\n",
+                "async gen fn default body",
+            ),
         ]
         for src, label in cases:
             with self.subTest(label=label, src=src):
@@ -193,10 +204,11 @@ class AsyncDiagnosticsL101Tests(unittest.TestCase):
         self.assertTrue(e0901, payload)
         related_msgs = [r["message"] for d in e0901 for r in d.get("related", [])]
         self.assertTrue(
-            any("manual state machine" in m.lower() for m in related_msgs),
+            any("manual state machine" in m.lower() and "task::Operation" in m for m in related_msgs),
             (e0901, related_msgs),
         )
         self.assertIn("manual state machine", stderr.lower())
+        self.assertIn("task::Operation", stderr)
 
 
 if __name__ == "__main__":
