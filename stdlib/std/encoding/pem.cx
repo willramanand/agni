@@ -6,7 +6,7 @@ module std::encoding::pem;
 import std::collection::array_list::ArrayList;
 import std::encoding::base64;
 import std::fmt;
-import std::io::buffered::ByteWriter;
+import std::io::error::ErrorKind as IoErrorKind;
 import std::io::error::IoError;
 import std::io::stream::Write;
 import std::io::stream::WriteRef;
@@ -530,23 +530,41 @@ pub fn write_to<ref T: Text>(w: &mut Write, label: T, data: Slice<u8>) fails Pem
     return write_to_view(move w, label.view(), data);
 }
 
-fn encode_view(label: StringView, data: Slice<u8>): String fails PemError {
+ref struct StringWrite impl Write {
+    out: &mut String;
+}
+
+fn StringWrite.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+    match self.out.try_push_utf8_lossy(bytes) {
+        ok() => { return ok(bytes.len()); },
+        err(_) => { return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 }); },
+    }
+}
+
+fn pem_estimated_bytes(label_len: usize, data_len: usize): usize {
+    let full3 = data_len / 3;
+    let rem3 = data_len % 3;
+    let b64_groups = full3 + (if (rem3 > 0) { 1 } else { 0 });
+    let max_u = ~(0 as usize);
+    var est: usize = 32 + label_len * 2;
+    if (b64_groups <= (max_u - est) / 5) {
+        est += b64_groups * 5;
+    }
+    return est;
+}
+
+fn encode_to_view(out: &mut String, label: StringView, data: Slice<u8>) fails PemError {
     let lbl = label.bytes();
     if (!validate_label_bytes(lbl, DEFAULT_MAX_LABEL_LEN)) {
         return err(PemError.invalid_label);
     }
-    // Pre-size conservatively with overflow guard.
-    let full3 = data.len() / 3;
-    let rem3 = data.len() % 3;
-    let b64_groups = full3 + (if (rem3 > 0) { 1 } else { 0 });
-    let max_u = ~(0 as usize);
-    var est: usize = 32 + lbl.len() * 2;
-    if (b64_groups <= (max_u - est) / 5) {
-        est += b64_groups * 5;
-    }
-    var bw = ByteWriter.with_capacity(est);
-    match write_to_view(&mut bw, label, data) {
+    match out.try_reserve(pem_estimated_bytes(lbl.len(), data.len())) {
         ok() => {},
+        err(_) => { return err(PemError.alloc_failed); },
+    }
+    var sink = StringWrite { out: move out };
+    match write_to_view(&mut sink, label, data) {
+        ok() => { return ok(); },
         err(e) => {
             return match e {
                 .pem { cause: pe } => err(pe),
@@ -554,14 +572,12 @@ fn encode_view(label: StringView, data: Slice<u8>): String fails PemError {
             };
         },
     }
-    match String.from_utf8((move bw).into_bytes()) {
-        ok(s) => {
-            return ok(move s);
-        },
-        err(_) => {
-            return err(PemError.alloc_failed);
-        },
-    }
+}
+
+fn encode_view(label: StringView, data: Slice<u8>): String fails PemError {
+    var out = String.new();
+    try encode_to_view(&mut out, label, data);
+    return ok(move out);
 }
 
 /// Encodes `data` as an RFC 7468 PEM block with validated `label`, 64-char Base64 lines, and LF endings.
@@ -571,7 +587,5 @@ pub fn encode<ref T: Text>(label: T, data: Slice<u8>): String fails PemError {
 
 /// Encodes `data` as an RFC 7468 PEM block and appends it directly onto `out`.
 pub fn encode_to<ref T: Text>(out: &mut String, label: T, data: Slice<u8>) fails PemError {
-    let encoded = try encode_view(label.view(), data);
-    out.push_str(encoded.view());
-    return ok();
+    return encode_to_view(out, label.view(), data);
 }

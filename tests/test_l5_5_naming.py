@@ -386,6 +386,12 @@ fn main(): i32 {{
     assert(dbuf.as_bytes().len() > 0, "IoError Describe formatting");
 
     // 6. _to encoders
+    var b64_long: u8[100] = [0xAB; 100];
+    var b64_to_long = String.new();
+    base64::encode_to(&mut b64_to_long, &b64_long);
+    let b64_exp_long = base64::encode(&b64_long);
+    assert(slice::eq<u8>(b64_to_long.view().bytes(), b64_exp_long.view().bytes()), "base64::encode_to >48B parity");
+
     var b64_np = String.new();
     base64::encode_nopad_to(&mut b64_np, "f".bytes());
     assert(slice::eq<u8>(b64_np.view().bytes(), "Zg".bytes()), "base64::encode_nopad_to");
@@ -395,12 +401,20 @@ fn main(): i32 {{
     assert(slice::eq<u8>(b64_u.view().bytes(), "Zg==".bytes()), "base64::encode_url_to");
 
     var b64_unp = String.new();
-    base64::encode_url_nopad_to(&mut b64_unp, "f".bytes());
-    assert(slice::eq<u8>(b64_unp.view().bytes(), "Zg".bytes()), "base64::encode_url_nopad_to");
+    base64::encode_url_nopad_to(&mut b64_unp, &b64_long);
+    let b64_unp_exp = base64::encode_url_nopad(&b64_long);
+    assert(slice::eq<u8>(b64_unp.view().bytes(), b64_unp_exp.view().bytes()), "base64::encode_url_nopad_to >48B parity");
 
     var pem_out = String.new();
-    match pem::encode_to(&mut pem_out, "TEST", "hi".bytes()) {{
-        ok() => {{ assert(pem_out.view().contains("BEGIN TEST"), "pem::encode_to"); }},
+    match pem::encode_to(&mut pem_out, "TEST", &b64_long) {{
+        ok() => {{
+            match pem::encode("TEST", &b64_long) {{
+                ok(pem_exp) => {{
+                    assert(slice::eq<u8>(pem_out.view().bytes(), pem_exp.view().bytes()), "pem::encode_to >48B parity");
+                }},
+                err(_) => {{ assert(false, "pem::encode failed"); }},
+            }}
+        }},
         err(_) => {{ assert(false, "pem::encode_to failed"); }},
     }}
 

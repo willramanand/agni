@@ -807,12 +807,12 @@ Before:
 import std::io;
 import std::sync::Mutex;
 import std::http::cookie::SetCookie;
-import std::sqlite::SqliteOptions;
+import std::sql::sqlite::SqliteOptions;
 import std::random::os;
 
 fn example(path: StringView, m: &Mutex<i32>, val: i64): u8 fails io::Error {
     var buf: u8[8] = [0; 8];
-    if (!os::try_fill(buf.as_mut_slice())) { return err(io::Error.other(1)); }
+    if (!os::try_fill(&mut buf)) { return err(io::Error { kind: io::ErrorKind.other, code: 1 }); }
     let bytes = try std::fs::read_file(path, AllocRef.heap());
     if let g = m.try_lock() { ... }
     let byte = val.try_to_u8();
@@ -829,15 +829,15 @@ After:
 import std::io;
 import std::sync::Mutex;
 import std::http::cookie::SetCookie;
-import std::sqlite::SqliteOptions;
+import std::sql::sqlite::SqliteOptions;
 import std::random::os;
 import std::time::Duration;
 
 fn example(path: StringView, m: &Mutex<i32>, val: i64): u8 fails io::IoError {
     var buf: u8[8] = [0; 8];
-    match os::try_fill(buf.as_mut_slice()) {
+    match os::try_fill(&mut buf) {
         ok() => {},
-        err(_) => { return err(io::IoError.other(1)); },
+        err(_) => { return err(io::IoError { kind: io::ErrorKind.other, code: 1 }); },
     }
     let bytes = try std::fs::read_file(path);
     if let g = m.lock_if_free() { ... }
