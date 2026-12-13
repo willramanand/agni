@@ -380,12 +380,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TarEntry` | struct | `pub struct TarEntry impl Eq` | Metadata for a single TAR archive entry. |
 | `TarEntry.Eq.eq` | fn | `pub fn TarEntry.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `TarEntry`. |
 | `TarReader` | ref struct | `pub ref struct TarReader<ref R: Read> impl Read` | Streaming pull reader for USTAR and PAX TAR archives over any `std::io::Read`. |
-| `TarReader.new` | fn | `pub fn TarReader.new(inner: R): Self from inner` | Creates a `TarReader` over `inner` with `ArchiveLimits.defaults()`. |
-| `TarReader.with_limits` | fn | `pub fn TarReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError from inner` | Creates a `TarReader` over `inner` with validated `limits`. |
-| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): TarReader<SliceReader> from bytes` | Creates a `TarReader` borrowing `bytes` with `ArchiveLimits.defaults()`. |
-| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError from bytes` | Creates a `TarReader` borrowing `bytes` with validated `limits`. |
-| `TarReader.from_bytes` | fn | `pub fn TarReader.from_bytes(bytes: Slice<u8>): TarReader<SliceReader> from bytes` | Creates a `TarReader` borrowing `bytes` with `ArchiveLimits.defaults()`. |
-| `TarReader.from_bytes_with` | fn | `pub fn TarReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError from bytes` | Creates a `TarReader` borrowing `bytes` with validated `limits`. |
+| `TarReader.new` | fn | `pub fn TarReader.new(inner: R): Self` | Creates a `TarReader` over `inner` with `ArchiveLimits.defaults()`. |
+| `TarReader.with_limits` | fn | `pub fn TarReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError` | Creates a `TarReader` over `inner` with validated `limits`. |
+| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): TarReader<SliceReader>` | Creates a `TarReader` borrowing `bytes` with `ArchiveLimits.defaults()`. |
+| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError` | Creates a `TarReader` borrowing `bytes` with validated `limits`. |
+| `TarReader.from_bytes` | fn | `pub fn TarReader.from_bytes(bytes: Slice<u8>): TarReader<SliceReader>` | Creates a `TarReader` borrowing `bytes` with `ArchiveLimits.defaults()`. |
+| `TarReader.from_bytes_with` | fn | `pub fn TarReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError` | Creates a `TarReader` borrowing `bytes` with validated `limits`. |
 | `TarReader.limits` | fn | `pub fn TarReader.limits(self: &Self): ArchiveLimits` | Returns the configured `ArchiveLimits`. |
 | `TarReader.entry_count` | fn | `pub fn TarReader.entry_count(self: &Self): usize` | Returns the number of archive entries yielded so far. |
 | `TarReader.total_bytes_read` | fn | `pub fn TarReader.total_bytes_read(self: &Self): u64` | Returns the cumulative uncompressed entry payload bytes accounted so far. |
@@ -396,8 +396,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TarReader.extract_to` | fn | `pub fn TarReader.extract_to<ref P: PathLike>(self: &mut Self, dest_dir: P) fails ArchiveError` | Safely extracts all entries from this TAR stream into `dest_dir` using `ExtractOptions.defaults()`. |
 | `TarReader.extract_to_with` | fn | `pub fn TarReader.extract_to_with<ref P: PathLike>(self: &mut Self, dest_dir: P, opts: ExtractOptions ) fails ArchiveError` | Safely extracts all entries from this TAR stream into `dest_dir` under `opts`. |
 | `TarWriter` | ref struct | `pub ref struct TarWriter<ref W: Write>` | Streaming USTAR/PAX TAR archive writer over any `std::io::Write`. |
-| `TarWriter.new` | fn | `pub fn TarWriter.new(inner: W): Self from inner` | Creates a `TarWriter` streaming to `inner`. |
-| `writer_to` | fn | `pub fn writer_to(out: &mut Write): TarWriter<WriteRef> from out` | Creates a `TarWriter` borrowing any `std::io::Write` sink via `WriteRef`. |
+| `TarWriter.new` | fn | `pub fn TarWriter.new(inner: W): Self` | Creates a `TarWriter` streaming to `inner`. |
+| `writer_to` | fn | `pub fn writer_to(out: &mut Write): TarWriter<WriteRef>` | Creates a `TarWriter` borrowing any `std::io::Write` sink via `WriteRef`. |
 | `TarWriter.into_inner` | fn | `pub fn TarWriter.into_inner(self: Self): W from self.inner` | Consumes the `TarWriter` and returns its underlying `Write` sink. |
 | `TarWriter.add_bytes` | fn | `pub fn TarWriter.add_bytes(self: &mut Self, name: StringView, data: Slice<u8>) fails ArchiveError` | Writes a regular file entry with default mode `0o644` and `mtime = 0`. |
 | `TarWriter.add_file_entry` | fn | `pub fn TarWriter.add_file_entry(self: &mut Self, name: StringView, data: Slice<u8>, mode: u32, mtime: i64 ) fails ArchiveError` | Writes a regular file entry with explicit POSIX `mode` and Unix `mtime`. |
@@ -417,12 +417,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ZipEntry` | struct | `pub struct ZipEntry impl Eq` | Metadata for a single ZIP entry parsed from the Central Directory. |
 | `ZipEntry.Eq.eq` | fn | `pub fn ZipEntry.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ZipEntry`. |
 | `ZipReader` | ref struct | `pub ref struct ZipReader<ref R: Read + Seek>` | Seekable ZIP32 archive reader over any `std::io::Read + std::io::Seek`. |
-| `ZipReader.new` | fn | `pub fn ZipReader.new(inner: R): Self fails ArchiveError from inner` | Opens a `ZipReader` over seekable stream `inner` using `ArchiveLimits.defaults()`. |
-| `ZipReader.with_limits` | fn | `pub fn ZipReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError from inner` | Opens a `ZipReader` over seekable stream `inner` using validated `limits`. |
-| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError from bytes` | Opens a `ZipReader` borrowing `bytes` using `ArchiveLimits.defaults()`. |
-| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): ZipReader<SliceReader> fails ArchiveError from bytes` | Opens a `ZipReader` borrowing `bytes` using validated `limits`. |
-| `ZipReader.from_bytes` | fn | `pub fn ZipReader.from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError from bytes` | Opens a `ZipReader` borrowing `bytes` using `ArchiveLimits.defaults()`. |
-| `ZipReader.from_bytes_with` | fn | `pub fn ZipReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): ZipReader<SliceReader> fails ArchiveError from bytes` | Opens a `ZipReader` borrowing `bytes` using validated `limits`. |
+| `ZipReader.new` | fn | `pub fn ZipReader.new(inner: R): Self fails ArchiveError` | Opens a `ZipReader` over seekable stream `inner` using `ArchiveLimits.defaults()`. |
+| `ZipReader.with_limits` | fn | `pub fn ZipReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError` | Opens a `ZipReader` over seekable stream `inner` using validated `limits`. |
+| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError` | Opens a `ZipReader` borrowing `bytes` using `ArchiveLimits.defaults()`. |
+| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): ZipReader<SliceReader> fails ArchiveError` | Opens a `ZipReader` borrowing `bytes` using validated `limits`. |
+| `ZipReader.from_bytes` | fn | `pub fn ZipReader.from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError` | Opens a `ZipReader` borrowing `bytes` using `ArchiveLimits.defaults()`. |
+| `ZipReader.from_bytes_with` | fn | `pub fn ZipReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): ZipReader<SliceReader> fails ArchiveError` | Opens a `ZipReader` borrowing `bytes` using validated `limits`. |
 | `ZipReader.len` | fn | `pub fn ZipReader.len(self: &Self): usize` | Returns the number of entries in the ZIP archive. |
 | `ZipReader.is_empty` | fn | `pub fn ZipReader.is_empty(self: &Self): bool` | Returns `true` if the ZIP archive has zero entries. |
 | `ZipReader.entry` | fn | `pub fn ZipReader.entry(self: &Self, idx: usize): ZipEntry?` | Returns a copy of the metadata for entry `idx`, or `null` if out of range. |
@@ -432,10 +432,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ZipReader.extract_to` | fn | `pub fn ZipReader.extract_to<ref P: PathLike>(self: &mut Self, dest_dir: P) fails ArchiveError` | Safely extracts all entries into `dest_dir` using `ExtractOptions.defaults()`. |
 | `ZipReader.extract_to_with` | fn | `pub fn ZipReader.extract_to_with<ref P: PathLike>(self: &mut Self, dest_dir: P, opts: ExtractOptions ) fails ArchiveError` | Safely extracts all entries into `dest_dir` under `opts`, verifying CRC-32, LFH-vs-CD consistency, `ArchiveLimits`, zip-slip checks, symlink confinement, and parent directories. |
 | `ZipWriter` | ref struct | `pub ref struct ZipWriter<ref W: Write>` | Streaming ZIP32 archive writer over any `std::io::Write`. |
-| `ZipWriter.new` | fn | `pub fn ZipWriter.new(inner: W): Self from inner` | Creates a `ZipWriter` with default deflate level `6`. |
-| `ZipWriter.with_compression_level` | fn | `pub fn ZipWriter.with_compression_level(inner: W, level: i32): Self fails ArchiveError from inner` | Creates a `ZipWriter` with explicit zlib compression `level` (`-1` or `0..=9`). |
-| `writer_to` | fn | `pub fn writer_to(out: &mut Write): ZipWriter<WriteRef> from out` | Creates a `ZipWriter` borrowing any `std::io::Write` sink via `WriteRef`. |
-| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, level: i32): ZipWriter<WriteRef> fails ArchiveError from out` | Creates a `ZipWriter` borrowing `out` with explicit zlib compression `level` (`-1` or `0..=9`). |
+| `ZipWriter.new` | fn | `pub fn ZipWriter.new(inner: W): Self` | Creates a `ZipWriter` with default deflate level `6`. |
+| `ZipWriter.with_compression_level` | fn | `pub fn ZipWriter.with_compression_level(inner: W, level: i32): Self fails ArchiveError` | Creates a `ZipWriter` with explicit zlib compression `level` (`-1` or `0..=9`). |
+| `writer_to` | fn | `pub fn writer_to(out: &mut Write): ZipWriter<WriteRef>` | Creates a `ZipWriter` borrowing any `std::io::Write` sink via `WriteRef`. |
+| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, level: i32): ZipWriter<WriteRef> fails ArchiveError` | Creates a `ZipWriter` borrowing `out` with explicit zlib compression `level` (`-1` or `0..=9`). |
 | `ZipWriter.into_inner` | fn | `pub fn ZipWriter.into_inner(self: Self): W from self.inner` | Consumes the `ZipWriter` and returns its underlying `Write` sink. |
 | `ZipWriter.add_bytes` | fn | `pub fn ZipWriter.add_bytes(self: &mut Self, name: StringView, data: Slice<u8>, method: CompressionMethod ) fails ArchiveError` | Writes a regular file entry with default mode `0o644` and `mtime = 0`. |
 | `ZipWriter.add_file_entry` | fn | `pub fn ZipWriter.add_file_entry(self: &mut Self, name: StringView, data: Slice<u8>, method: CompressionMethod, mode: u32, mtime: i64 ) fails ArchiveError` | Writes a regular file entry with explicit POSIX `mode` and Unix `mtime`. |
@@ -559,7 +559,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.len` | fn | `pub fn ArrayList.len(self: &Self): usize` | The number of elements. |
 | `ArrayList.capacity` | fn | `pub fn ArrayList.capacity(self: &Self): usize` | The number of elements the current block holds without growing. |
 | `ArrayList.is_empty` | fn | `pub fn ArrayList.is_empty(self: &Self): bool` | True when the list holds no element. |
-| `ArrayList.allocator` | fn | `pub fn ArrayList.allocator(self: &Self): &AllocRef from self` | The allocator the list uses. |
+| `ArrayList.allocator` | fn | `pub fn ArrayList.allocator(self: &Self): &AllocRef` | The allocator the list uses. |
 | `ArrayList.try_reserve` | fn | `pub fn ArrayList.try_reserve(self: &mut Self, additional: usize) fails AllocError` | Makes room for at least `additional` more elements (capacity grows to at least double). |
 | `ArrayList.reserve` | fn | `pub fn ArrayList.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program when the allocator fails (D830). |
 | `ArrayList.push_within_capacity` | fn | `pub fn ArrayList.push_within_capacity(self: &mut Self, value: T)` | Appends `value` without allocating. |
@@ -584,12 +584,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.append` | fn | `pub fn ArrayList<T>.append(self: &mut Self, other: &mut ArrayList<T>)` | `try_append`; stops the program when the allocator fails (D830). |
 | `ArrayList.try_resize` | fn | `pub fn ArrayList<T: Copy>.try_resize(self: &mut Self, n: usize, value: T) fails AllocError` | Sets the length to `n`: drops trailing elements when shorter, else appends copies of `value` (Rust `Vec::resize`, fallible). |
 | `ArrayList.resize` | fn | `pub fn ArrayList<T: Copy>.resize(self: &mut Self, n: usize, value: T)` | `try_resize`; stops the program when the allocator fails (D830). |
-| `ArrayList.iter` | fn | `pub fn ArrayList<T>.iter(self: &Self): slice::SliceIter<T> from self` | Iterator over shared element references (`for (x in list.iter())`). |
-| `ArrayList.iter_mut` | fn | `pub fn ArrayList<T>.iter_mut(self: &mut Self): slice::SliceIterMut<T> from self` | Iterator over writable element references (`for (x in list.iter_mut())`). |
+| `ArrayList.iter` | fn | `pub fn ArrayList<T>.iter(self: &Self): slice::SliceIter<T>` | Iterator over shared element references (`for (x in list.iter())`). |
+| `ArrayList.iter_mut` | fn | `pub fn ArrayList<T>.iter_mut(self: &mut Self): slice::SliceIterMut<T>` | Iterator over writable element references (`for (x in list.iter_mut())`). |
 | `ArrayListIntoIter` | struct | `pub struct ArrayListIntoIter<T> impl iter::Iterator` | Owning iterator consuming an `ArrayList<T>` and yielding its elements first to last (`ArrayList.into_iter`). |
 | `ArrayList.into_iter` | fn | `pub fn ArrayList<T>.into_iter(self: Self): ArrayListIntoIter<T>` | Consumes `self` and returns an owning iterator yielding its elements in order. |
 | `ArrayListIntoIter.next` | fn | `pub fn ArrayListIntoIter.next(self: &mut Self): T?` | Yields the next owned element, or `null` when all elements have been consumed. |
-| `ArrayList.drain` | fn | `pub fn ArrayList<T>.drain(self: &mut Self, range: ops::Range<usize>): ArrayListDrain<T> from self` | Removes the elements in `range` (`start..end`) and yields them in order (Rust `Vec::drain`). |
+| `ArrayList.drain` | fn | `pub fn ArrayList<T>.drain(self: &mut Self, range: ops::Range<usize>): ArrayListDrain<T>` | Removes the elements in `range` (`start..end`) and yields them in order (Rust `Vec::drain`). |
 | `ArrayListDrain` | ref struct | `pub ref struct ArrayListDrain<T> impl iter::Iterator` | Iterator removing and yielding a range of elements from an `ArrayList` (`ArrayList.drain`). |
 | `ArrayListDrain.next` | fn | `pub fn ArrayListDrain.next(self: &mut Self): T?` | Yields the next removed element in the drained range, or `null` when done. |
 | `ArrayList.destroy_empty` | fn | `pub fn ArrayList.destroy_empty(self: Self)` | Ends an empty list and frees its block: the consumer of an `ArrayList` of a linear `T` (D1071), which is never dropped implicitly. |
@@ -602,7 +602,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.resize_zeroed` | fn | `pub fn ArrayList<T: Plain>.resize_zeroed(self: &mut Self, n: usize)` | `try_resize_zeroed`; stops the program when the allocator fails (D830). |
 | `ArrayList.eq` | fn | `pub fn ArrayList<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | `a == b`: both lists hold equal elements in the same order (`ops::Eq` per element; the allocators and capacities are not compared). |
 | `ArrayList.hash` | fn | `pub fn ArrayList<T: hash::Hash>.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds length followed by each element's hash into `state` (Rust `Vec::hash` parity). |
-| `ArrayList.as_slice` | fn | `pub fn ArrayList<T>.as_slice(self: &Self): Slice<T> from self` | A view of the elements, borrowing the list (any non-linear `T`; views of linear elements are staged, spec section 9): `list.as_slice()`. |
+| `ArrayList.as_slice` | fn | `pub fn ArrayList<T>.as_slice(self: &Self): Slice<T>` | A view of the elements, borrowing the list (any non-linear `T`; views of linear elements are staged, spec section 9): `list.as_slice()`. |
 | `ArrayList.try_extend_with` | fn | `pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(self: &mut Self, it: I, f: F ) fails AllocError` | Appends all elements from `it` mapped through `f`, returning `AllocError` if growth fails. |
 | `ArrayList.extend_with` | fn | `pub fn ArrayList<T>.extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(self: &mut Self, it: I, f: F )` | Appends all elements from `it` mapped through `f`; panics if allocation fails. |
 | `ArrayList.try_from_iter_in_with` | fn | `pub fn ArrayList<T>.try_from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(allocator: AllocRef, it: I, f: F ): ArrayList<T> fails AllocError` | Collects all items from `it` mapped through `f` into a list backed by `allocator`, returning `AllocError` if growth fails (freeing any elements already pushed). |
@@ -611,13 +611,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.from_iter_with` | fn | `pub fn ArrayList<T>.from_iter_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(it: I, f: F): ArrayList<T>` | `try_from_iter_with`; stops the program when allocation fails. |
 | `ArrayList.try_freeze` | fn | `pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError` | Consumes the list and turns it into an immutable exact-size `FrozenList<T>`, returning `AllocError` if shrinking reallocation fails (leaving no elements leaked). |
 | `ArrayList.freeze` | fn | `pub fn ArrayList<T>.freeze(self: Self): FrozenList<T>` | Consumes the list and turns it into an immutable `FrozenList<T>`. |
-| `ArrayList.as_mut_slice` | fn | `pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T> from self` | A writable view of the elements, borrowing the list exclusively (any non-linear `T`). |
-| `ArrayList.get_two_mut` | fn | `pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T> from self` | Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and both are below `len()`. |
-| `ArrayList.checked_get_two_mut` | fn | `pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? from self` | Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or either index is out of bounds. |
+| `ArrayList.as_mut_slice` | fn | `pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T>` | A writable view of the elements, borrowing the list exclusively (any non-linear `T`). |
+| `ArrayList.get_two_mut` | fn | `pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>` | Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and both are below `len()`. |
+| `ArrayList.checked_get_two_mut` | fn | `pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>?` | Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or either index is out of bounds. |
 | `ArrayList.try_sort_by` | fn | `pub fn ArrayList<T>.try_sort_by<F: Fn(&T, &T): ops::Ordering>(self: &mut Self, compare: F ): void fails AllocError` | Stable sort using `compare(&a, &b)` and the list's allocator, returning `AllocError` on scratch allocation failure. |
 | `ArrayList.sort_by` | fn | `pub fn ArrayList<T>.sort_by<F: Fn(&T, &T): ops::Ordering>(self: &mut Self, compare: F)` | Stable sort using `compare(&a, &b)` and the list's allocator (panics on scratch allocation failure). |
-| `ArrayList.index` | fn | `pub fn ArrayList.index(self: &Self, i: usize): &T from self` | `list[i]`: panics (index out of bounds) unless `i < len()`. |
-| `ArrayList.index_mut` | fn | `pub fn ArrayList.index_mut(self: &mut Self, i: usize): &mut T from self` | `list[i] = v`, `&mut list[i]`: panics (index out of bounds) unless `i < len()`. |
+| `ArrayList.index` | fn | `pub fn ArrayList.index(self: &Self, i: usize): &T` | `list[i]`: panics (index out of bounds) unless `i < len()`. |
+| `ArrayList.index_mut` | fn | `pub fn ArrayList.index_mut(self: &mut Self, i: usize): &mut T` | `list[i] = v`, `&mut list[i]`: panics (index out of bounds) unless `i < len()`. |
 | `FrozenList` | struct | `pub struct FrozenList<T> impl ops::Index` | An immutable heap-allocated contiguous list built from `ArrayList.freeze`. |
 | `FrozenList.empty` | fn | `pub fn FrozenList.empty(): Self` | An empty frozen list on the global heap; allocates nothing. |
 | `FrozenList.using` | fn | `pub fn FrozenList.using(allocator: AllocRef): Self` | An empty frozen list associated with `allocator`; allocates nothing. |
@@ -625,14 +625,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrozenList.from_owned_buffer_in` | fn | `pub unsafe fn FrozenList.from_owned_buffer_in(ptr: T*, count: usize, allocator: AllocRef): Self` | Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)` previously allocated from `allocator` with `Layout.array<T>(count)`. |
 | `FrozenList.len` | fn | `pub fn FrozenList.len(self: &Self): usize` | The number of stored elements. |
 | `FrozenList.is_empty` | fn | `pub fn FrozenList.is_empty(self: &Self): bool` | True when empty. |
-| `FrozenList.allocator` | fn | `pub fn FrozenList.allocator(self: &Self): &AllocRef from self` | The allocator owning the list's block. |
-| `FrozenList.as_slice` | fn | `pub fn FrozenList.as_slice(self: &Self): Slice<T> from self` | Returns a read-only `Slice<T>` view over all elements. |
-| `FrozenList.get` | fn | `pub fn FrozenList.get(self: &Self, i: usize): &T? from self` | Returns `&T` at `i`, or `null` when out of bounds. |
-| `FrozenList.first` | fn | `pub fn FrozenList.first(self: &Self): &T? from self` | Returns the first element, or `null` when empty. |
-| `FrozenList.last` | fn | `pub fn FrozenList.last(self: &Self): &T? from self` | Returns the last element, or `null` when empty. |
-| `FrozenList.index` | fn | `pub fn FrozenList.index(self: &Self, i: usize): &T from self` | Indexing `list[i]`; panics when out of bounds. |
+| `FrozenList.allocator` | fn | `pub fn FrozenList.allocator(self: &Self): &AllocRef` | The allocator owning the list's block. |
+| `FrozenList.as_slice` | fn | `pub fn FrozenList.as_slice(self: &Self): Slice<T>` | Returns a read-only `Slice<T>` view over all elements. |
+| `FrozenList.get` | fn | `pub fn FrozenList.get(self: &Self, i: usize): &T?` | Returns `&T` at `i`, or `null` when out of bounds. |
+| `FrozenList.first` | fn | `pub fn FrozenList.first(self: &Self): &T?` | Returns the first element, or `null` when empty. |
+| `FrozenList.last` | fn | `pub fn FrozenList.last(self: &Self): &T?` | Returns the last element, or `null` when empty. |
+| `FrozenList.index` | fn | `pub fn FrozenList.index(self: &Self, i: usize): &T` | Indexing `list[i]`; panics when out of bounds. |
 | `FrozenListIter` | ref struct | `pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded, Copy` | Forward / reverse iterator yielding `&T` across a `FrozenList<T>`. |
-| `FrozenList.iter` | fn | `pub fn FrozenList.iter(self: &Self): FrozenListIter<T> from self` | Returns a double-ended iterator yielding `&T` across `self`. |
+| `FrozenList.iter` | fn | `pub fn FrozenList.iter(self: &Self): FrozenListIter<T>` | Returns a double-ended iterator yielding `&T` across `self`. |
 | `FrozenListIter.next` | fn | `pub fn FrozenListIter.next(self: &mut Self): &T? from self.list` | Returns the next `&T` from the front, or `null` at the end. |
 | `FrozenListIter.next_back` | fn | `pub fn FrozenListIter.next_back(self: &mut Self): &T? from self.list` | Returns the next `&T` from the back, or `null` at the end. |
 | `FrozenList.eq` | fn | `pub fn FrozenList<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | True when two frozen lists have equal length and element-wise equality. |
@@ -652,9 +652,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BinaryHeap.len` | fn | `pub fn BinaryHeap.len(self: &Self): usize` | The number of elements. |
 | `BinaryHeap.capacity` | fn | `pub fn BinaryHeap.capacity(self: &Self): usize` | Capacity in elements without reallocating. |
 | `BinaryHeap.is_empty` | fn | `pub fn BinaryHeap.is_empty(self: &Self): bool` | True when the heap holds no elements. |
-| `BinaryHeap.allocator` | fn | `pub fn BinaryHeap.allocator(self: &Self): &AllocRef from self` | The allocator the heap uses. |
-| `BinaryHeap.as_slice` | fn | `pub fn BinaryHeap.as_slice(self: &Self): Slice<T> from self` | View of the underlying elements in arbitrary heap order. |
-| `BinaryHeap.peek` | fn | `pub fn BinaryHeap.peek(self: &Self): &T? from self` | Shared reference to the greatest element, or `null` when empty. |
+| `BinaryHeap.allocator` | fn | `pub fn BinaryHeap.allocator(self: &Self): &AllocRef` | The allocator the heap uses. |
+| `BinaryHeap.as_slice` | fn | `pub fn BinaryHeap.as_slice(self: &Self): Slice<T>` | View of the underlying elements in arbitrary heap order. |
+| `BinaryHeap.peek` | fn | `pub fn BinaryHeap.peek(self: &Self): &T?` | Shared reference to the greatest element, or `null` when empty. |
 | `BinaryHeap.try_reserve` | fn | `pub fn BinaryHeap.try_reserve(self: &mut Self, additional: usize) fails AllocError` | Reserves capacity for at least `additional` more elements. |
 | `BinaryHeap.reserve` | fn | `pub fn BinaryHeap.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program on allocation failure (D830). |
 | `BinaryHeap.try_push` | fn | `pub fn BinaryHeap.try_push(self: &mut Self, value: T) fails AllocError` | Pushes `value` onto the heap; on failure the heap is unchanged and `value` is dropped. |
@@ -666,8 +666,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BinaryHeap.shrink_to_fit` | fn | `pub fn BinaryHeap.shrink_to_fit(self: &mut Self)` | Gives back unused capacity where the allocator supports shrinking. |
 | `BinaryHeap.into_list` | fn | `pub fn BinaryHeap.into_list(self: Self): ArrayList<T>` | Consumes the heap and returns its underlying `ArrayList<T>` in arbitrary order (O(1)). |
 | `BinaryHeap.into_sorted_list` | fn | `pub fn BinaryHeap.into_sorted_list(self: Self): ArrayList<T>` | Consumes the heap and sorts its elements in ascending order in place (heapsort, O(n log n), zero extra allocations). |
-| `BinaryHeap.iter` | fn | `pub fn BinaryHeap.iter(self: &Self): slice::SliceIter<T> from self` | Iterator over shared element references in arbitrary heap order (`for (x in heap.iter())`). |
-| `BinaryHeap.drain` | fn | `pub fn BinaryHeap.drain(self: &mut Self): BinaryHeapDrain<T> from self` | Removes all elements in arbitrary order, emptying the heap when dropped (`BinaryHeap.drain`). |
+| `BinaryHeap.iter` | fn | `pub fn BinaryHeap.iter(self: &Self): slice::SliceIter<T>` | Iterator over shared element references in arbitrary heap order (`for (x in heap.iter())`). |
+| `BinaryHeap.drain` | fn | `pub fn BinaryHeap.drain(self: &mut Self): BinaryHeapDrain<T>` | Removes all elements in arbitrary order, emptying the heap when dropped (`BinaryHeap.drain`). |
 | `BinaryHeapDrain` | ref struct | `pub ref struct BinaryHeapDrain<T> impl iter::Iterator` | Iterator removing all elements out of a `BinaryHeap` (`BinaryHeap.drain`). |
 | `BinaryHeapDrain.next` | fn | `pub fn BinaryHeapDrain.next(self: &mut Self): T?` | Yields the next drained element, or `null` at the end. |
 
@@ -682,8 +682,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BitSet.with_capacity_in` | fn | `pub fn BitSet.with_capacity_in(bits: usize, allocator: AllocRef): Self` | `try_with_capacity_in`; stops the program on allocation failure (D830). |
 | `BitSet.try_with_capacity` | fn | `pub fn BitSet.try_with_capacity(bits: usize): Self fails AllocError` | An empty bitset on the global heap with room for at least `bits` bits pre-allocated. |
 | `BitSet.with_capacity` | fn | `pub fn BitSet.with_capacity(bits: usize): Self` | `try_with_capacity`; stops the program on allocation failure (D830). |
-| `BitSet.allocator` | fn | `pub fn BitSet.allocator(self: &Self): &AllocRef from self` | The allocator the bitset uses. |
-| `BitSet.as_slice` | fn | `pub fn BitSet.as_slice(self: &Self): Slice<u64> from self` | View of the backing `u64` words (bit `k` lives at `(words[k / 64] >> (k % 64)) & 1`). |
+| `BitSet.allocator` | fn | `pub fn BitSet.allocator(self: &Self): &AllocRef` | The allocator the bitset uses. |
+| `BitSet.as_slice` | fn | `pub fn BitSet.as_slice(self: &Self): Slice<u64>` | View of the backing `u64` words (bit `k` lives at `(words[k / 64] >> (k % 64)) & 1`). |
 | `BitSet.bit_capacity` | fn | `pub fn BitSet.bit_capacity(self: &Self): usize` | Current bit capacity backed by zero-initialized words without growing `words`. |
 | `BitSet.len` | fn | `pub fn BitSet.len(self: &Self): usize` | Counts set bits via hardware `popcnt` per word (P2). |
 | `BitSet.is_empty` | fn | `pub fn BitSet.is_empty(self: &Self): bool` | True when no bit is set. |
@@ -711,7 +711,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BitSet.difference_with` | fn | `pub fn BitSet.difference_with(self: &mut Self, other: &BitSet)` | Computes `self &= ~other` in place (never allocates). |
 | `BitSet.try_symmetric_difference_with` | fn | `pub fn BitSet.try_symmetric_difference_with(self: &mut Self, other: &BitSet) fails AllocError` | Computes `self ^= other`, growing `self` if `other` has non-zero words beyond `self`'s length. |
 | `BitSet.symmetric_difference_with` | fn | `pub fn BitSet.symmetric_difference_with(self: &mut Self, other: &BitSet)` | `try_symmetric_difference_with`; stops the program on allocation failure (D830). |
-| `BitSet.iter` | fn | `pub fn BitSet.iter(self: &Self): BitSetIter from self` | Iterator yielding set bit indices in ascending order (`for (bit in bs.iter())`). |
+| `BitSet.iter` | fn | `pub fn BitSet.iter(self: &Self): BitSetIter` | Iterator yielding set bit indices in ascending order (`for (bit in bs.iter())`). |
 | `BitSetIter` | ref struct | `pub ref struct BitSetIter impl iter::Iterator, Copy` | Iterator yielding set bit indices in ascending order (`BitSet.iter`). |
 | `BitSetIter.next` | fn | `pub fn BitSetIter.next(self: &mut Self): usize?` | Yields the next smallest set bit index, or `null` at the end. |
 
@@ -729,7 +729,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Deque.len` | fn | `pub fn Deque.len(self: &Self): usize` | The number of elements. |
 | `Deque.capacity` | fn | `pub fn Deque.capacity(self: &Self): usize` | The number of elements the current buffer holds without growing. |
 | `Deque.is_empty` | fn | `pub fn Deque.is_empty(self: &Self): bool` | True when the queue holds no element. |
-| `Deque.allocator` | fn | `pub fn Deque.allocator(self: &Self): &AllocRef from self` | The allocator the queue uses. |
+| `Deque.allocator` | fn | `pub fn Deque.allocator(self: &Self): &AllocRef` | The allocator the queue uses. |
 | `Deque.try_reserve` | fn | `pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError` | Makes room for at least `additional` more elements (at least doubles capacity). |
 | `Deque.reserve` | fn | `pub fn Deque.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program when the allocator fails (D830). |
 | `Deque.try_push_back` | fn | `pub fn Deque.try_push_back(self: &mut Self, value: T) fails AllocError` | Appends `value` to the back; on failure the queue is unchanged and `value` is dropped. |
@@ -738,14 +738,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Deque.push_front` | fn | `pub fn Deque.push_front(self: &mut Self, value: T)` | Prepends `value` to the front; stops the program when the allocator fails (D830). |
 | `Deque.pop_front` | fn | `pub fn Deque.pop_front(self: &mut Self): T?` | Removes and returns the front element, or `null` when empty. |
 | `Deque.pop_back` | fn | `pub fn Deque.pop_back(self: &mut Self): T?` | Removes and returns the back element, or `null` when empty. |
-| `Deque.front` | fn | `pub fn Deque.front(self: &Self): &T? from self` | A shared borrow of the front element, or `null` when empty. |
-| `Deque.front_mut` | fn | `pub fn Deque.front_mut(self: &mut Self): &mut T? from self` | A writable borrow of the front element, or `null` when empty. |
-| `Deque.back` | fn | `pub fn Deque.back(self: &Self): &T? from self` | A shared borrow of the back element, or `null` when empty. |
-| `Deque.back_mut` | fn | `pub fn Deque.back_mut(self: &mut Self): &mut T? from self` | A writable borrow of the back element, or `null` when empty. |
-| `Deque.get` | fn | `pub fn Deque.get(self: &Self, i: usize): &T? from self` | A shared borrow of logical index `i`, or `null` when `i >= len()`. |
-| `Deque.get_mut` | fn | `pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T? from self` | A writable borrow of logical index `i`, or `null` when `i >= len()`. |
-| `Deque.index` | fn | `pub fn Deque.index(self: &Self, i: usize): &T from self` | `dq[i]`: panics unless `i < len()`. |
-| `Deque.index_mut` | fn | `pub fn Deque.index_mut(self: &mut Self, i: usize): &mut T from self` | `dq[i] = v`, `&mut dq[i]`: panics unless `i < len()`. |
+| `Deque.front` | fn | `pub fn Deque.front(self: &Self): &T?` | A shared borrow of the front element, or `null` when empty. |
+| `Deque.front_mut` | fn | `pub fn Deque.front_mut(self: &mut Self): &mut T?` | A writable borrow of the front element, or `null` when empty. |
+| `Deque.back` | fn | `pub fn Deque.back(self: &Self): &T?` | A shared borrow of the back element, or `null` when empty. |
+| `Deque.back_mut` | fn | `pub fn Deque.back_mut(self: &mut Self): &mut T?` | A writable borrow of the back element, or `null` when empty. |
+| `Deque.get` | fn | `pub fn Deque.get(self: &Self, i: usize): &T?` | A shared borrow of logical index `i`, or `null` when `i >= len()`. |
+| `Deque.get_mut` | fn | `pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T?` | A writable borrow of logical index `i`, or `null` when `i >= len()`. |
+| `Deque.index` | fn | `pub fn Deque.index(self: &Self, i: usize): &T` | `dq[i]`: panics unless `i < len()`. |
+| `Deque.index_mut` | fn | `pub fn Deque.index_mut(self: &mut Self, i: usize): &mut T` | `dq[i] = v`, `&mut dq[i]`: panics unless `i < len()`. |
 | `Deque.swap` | fn | `pub fn Deque.swap(self: &mut Self, i: usize, j: usize)` | Exchanges elements at logical indices `i` and `j`; panics unless both `< len()`. |
 | `Deque.truncate` | fn | `pub fn Deque.truncate(self: &mut Self, n: usize)` | Keeps the first `n` elements and drops the rest, front to back; capacity is kept. |
 | `Deque.clear` | fn | `pub fn Deque.clear(self: &mut Self)` | Drops every element front to back; capacity is kept. |
@@ -753,22 +753,22 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Deque.contains` | fn | `pub fn Deque<T: ops::Eq>.contains(self: &Self, value: &T): bool` | True when any element equals `value`. |
 | `Deque.eq` | fn | `pub fn Deque<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | `a == b` element-by-element in logical order. |
 | `DequeSlices` | ref struct | `pub ref struct DequeSlices<T> impl Copy` | The two contiguous slices representing a queue's ring buffer (`Deque.as_slices`). |
-| `Deque.as_slices` | fn | `pub fn Deque.as_slices(self: &Self): DequeSlices<T> from self` | Returns two read-only slices covering all elements in order (`DequeSlices`). |
+| `Deque.as_slices` | fn | `pub fn Deque.as_slices(self: &Self): DequeSlices<T>` | Returns two read-only slices covering all elements in order (`DequeSlices`). |
 | `DequeSlicesMut` | ref struct | `pub ref struct DequeSlicesMut<T>` | Two disjoint writable slices covering a queue's ring buffer (`Deque.as_mut_slices`). |
-| `Deque.as_mut_slices` | fn | `pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self` | Returns two disjoint writable slices covering all elements in order (`DequeSlicesMut`). |
-| `Deque.make_contiguous` | fn | `pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self` | Rearranges the internal buffer in place (zero allocations) if wrapped so all elements are contiguous, returning a single writable slice over them (Rust `VecDeque::make_contiguous`). |
+| `Deque.as_mut_slices` | fn | `pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T>` | Returns two disjoint writable slices covering all elements in order (`DequeSlicesMut`). |
+| `Deque.make_contiguous` | fn | `pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T>` | Rearranges the internal buffer in place (zero allocations) if wrapped so all elements are contiguous, returning a single writable slice over them (Rust `VecDeque::make_contiguous`). |
 | `Deque.rotate_left` | fn | `pub fn Deque.rotate_left(self: &mut Self, mid: usize)` | Rotates elements left by `mid` in logical order (O(1) when full, else O(len); Rust `VecDeque::rotate_left`). |
 | `Deque.rotate_right` | fn | `pub fn Deque.rotate_right(self: &mut Self, k: usize)` | Rotates elements right by `k` in logical order (`rotate_right`). |
 | `Deque.shrink_to_fit` | fn | `pub fn Deque.shrink_to_fit(self: &mut Self)` | Shrinks or frees unused capacity down to `len()` elements when the allocator supports it. |
 | `DequeIter` | ref struct | `pub ref struct DequeIter<T> impl iter::Iterator, iter::DoubleEnded, Copy` | Iterator over shared element references from front to back (`Deque.iter`). |
 | `DequeIter.next` | fn | `pub fn DequeIter.next(self: &mut Self): &T? from self.slices` | The next element reference, or `null` at the end. |
 | `DequeIter.next_back` | fn | `pub fn DequeIter.next_back(self: &mut Self): &T? from self.slices` | The previous element reference from back to front, or `null` at the end. |
-| `Deque.iter` | fn | `pub fn Deque.iter(self: &Self): DequeIter<T> from self` | Iterator over shared element references from front to back (`for (x in dq.iter())`). |
+| `Deque.iter` | fn | `pub fn Deque.iter(self: &Self): DequeIter<T>` | Iterator over shared element references from front to back (`for (x in dq.iter())`). |
 | `DequeIterMut` | ref struct | `pub ref struct DequeIterMut<T> impl iter::Iterator, iter::DoubleEnded` | Iterator over writable element references from front to back (`Deque.iter_mut`). |
 | `DequeIterMut.next` | fn | `pub fn DequeIterMut.next(self: &mut Self): &mut T? from self.rest` | The next writable element reference, or `null` at the end. |
 | `DequeIterMut.next_back` | fn | `pub fn DequeIterMut.next_back(self: &mut Self): &mut T? from self.rest` | The previous writable element reference from back to front, or `null` at the end. |
-| `Deque.iter_mut` | fn | `pub fn Deque.iter_mut(self: &mut Self): DequeIterMut<T> from self` | Iterator over writable element references from front to back (`for (x in dq.iter_mut())`). |
-| `Deque.drain` | fn | `pub fn Deque.drain(self: &mut Self): DequeDrain<T> from self` | Removes all elements from the queue and yields them from front to back (`Deque.drain`). |
+| `Deque.iter_mut` | fn | `pub fn Deque.iter_mut(self: &mut Self): DequeIterMut<T>` | Iterator over writable element references from front to back (`for (x in dq.iter_mut())`). |
+| `Deque.drain` | fn | `pub fn Deque.drain(self: &mut Self): DequeDrain<T>` | Removes all elements from the queue and yields them from front to back (`Deque.drain`). |
 | `DequeDrain` | ref struct | `pub ref struct DequeDrain<T> impl iter::Iterator` | Iterator draining elements front to back out of a `Deque`; dropping clears any remainder. |
 | `DequeDrain.next` | fn | `pub fn DequeDrain.next(self: &mut Self): T?` | Yields the next front element, or `null` when drained. |
 
@@ -781,7 +781,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FixedBitSet.capacity` | fn | `pub fn FixedBitSet.capacity(self: &Self): usize` | Maximum number of bits addressable (`BITS`). |
 | `FixedBitSet.bit_capacity` | fn | `pub fn FixedBitSet.bit_capacity(self: &Self): usize` | Alias matching `BitSet.bit_capacity()`. |
 | `FixedBitSet.word_count` | fn | `pub fn FixedBitSet.word_count(self: &Self): usize` | Number of backing `u64` words. |
-| `FixedBitSet.as_slice` | fn | `pub fn FixedBitSet.as_slice(self: &Self): Slice<u64> from self` | Slice view over the backing `u64` words. |
+| `FixedBitSet.as_slice` | fn | `pub fn FixedBitSet.as_slice(self: &Self): Slice<u64>` | Slice view over the backing `u64` words. |
 | `FixedBitSet.len` | fn | `pub fn FixedBitSet.len(self: &Self): usize` | Counts set bits via hardware `popcnt` per word (P2). |
 | `FixedBitSet.count_ones` | fn | `pub fn FixedBitSet.count_ones(self: &Self): usize` | Alias for `len()` (popcount of set bits). |
 | `FixedBitSet.is_empty` | fn | `pub fn FixedBitSet.is_empty(self: &Self): bool` | True when no bit is set. |
@@ -802,7 +802,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FixedBitSet.intersect_with` | fn | `pub fn FixedBitSet.intersect_with(self: &mut Self, other: &FixedBitSet<BITS>)` | Computes `self &= other` in place. |
 | `FixedBitSet.difference_with` | fn | `pub fn FixedBitSet.difference_with(self: &mut Self, other: &FixedBitSet<BITS>)` | Computes `self &= ~other` in place. |
 | `FixedBitSet.symmetric_difference_with` | fn | `pub fn FixedBitSet.symmetric_difference_with(self: &mut Self, other: &FixedBitSet<BITS>)` | Computes `self ^= other` in place. |
-| `FixedBitSet.iter` | fn | `pub fn FixedBitSet.iter(self: &Self): FixedBitSetIter from self` | Iterator yielding set bit indices in ascending order (`for (bit in bs.iter())`). |
+| `FixedBitSet.iter` | fn | `pub fn FixedBitSet.iter(self: &Self): FixedBitSetIter` | Iterator yielding set bit indices in ascending order (`for (bit in bs.iter())`). |
 | `FixedBitSetIter` | ref struct | `pub ref struct FixedBitSetIter impl iter::Iterator, Copy` | Iterator yielding set bit indices in ascending order (`FixedBitSet.iter`). |
 | `FixedBitSetIter.next` | fn | `pub fn FixedBitSetIter.next(self: &mut Self): usize?` | Yields the next smallest set bit index, or `null` at the end. |
 
@@ -821,21 +821,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrozenMap.try_from_owned_buffers` | fn | `pub unsafe fn FrozenMap.try_from_owned_buffers(keys: K*, vals: V*, count: usize, k0: u64, k1: u64, allocator: AllocRef ): Self fails AllocError` | Builds a `FrozenMap<K, V>` taking ownership of pre-allocated packed buffers `(keys, vals)` of exact length `count` (allocated from `allocator` via `alloc_buffer`). |
 | `FrozenMap.len` | fn | `pub fn FrozenMap.len(self: &Self): usize` | The number of stored entries. |
 | `FrozenMap.is_empty` | fn | `pub fn FrozenMap.is_empty(self: &Self): bool` | True when the map holds no entries. |
-| `FrozenMap.allocator` | fn | `pub fn FrozenMap.allocator(self: &Self): &AllocRef from self` | The allocator owning this frozen map's storage. |
+| `FrozenMap.allocator` | fn | `pub fn FrozenMap.allocator(self: &Self): &AllocRef` | The allocator owning this frozen map's storage. |
 | `FrozenMap.contains_key` | fn | `pub fn FrozenMap.contains_key(self: &Self, key: &K): bool` | True when `key` is stored in the map. |
-| `FrozenMap.get` | fn | `pub fn FrozenMap.get(self: &Self, key: &K): &V? from self` | Returns a reference to the value for `key`, or `null` when absent. |
-| `FrozenMap.get_key_value` | fn | `pub fn FrozenMap.get_key_value(self: &Self, key: &K): (&K, &V)? from self` | Returns references to `(stored_key, value)` for `key`, or `null` when absent. |
+| `FrozenMap.get` | fn | `pub fn FrozenMap.get(self: &Self, key: &K): &V?` | Returns a reference to the value for `key`, or `null` when absent. |
+| `FrozenMap.get_key_value` | fn | `pub fn FrozenMap.get_key_value(self: &Self, key: &K): (&K, &V)?` | Returns references to `(stored_key, value)` for `key`, or `null` when absent. |
 | `FrozenMap.contains_str` | fn | `pub fn FrozenMap<K: Text, V>.contains_str<ref Q: Text>(self: &Self, key: Q): bool` | True when a stored key matches borrowed `Text` `key` (`K`'s `Hash` must match `StringView.hash`). |
-| `FrozenMap.get_str` | fn | `pub fn FrozenMap<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from self` | Returns a reference to the value matching borrowed `Text` `key`, or `null` when absent. |
-| `FrozenMap.get_key_value_str` | fn | `pub fn FrozenMap<K: Text, V>.get_key_value_str<ref Q: Text>(self: &Self, key: Q): (&K, &V)? from self` | Returns references to `(stored_key, value)` matching borrowed `Text` `key`, or `null`. |
+| `FrozenMap.get_str` | fn | `pub fn FrozenMap<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V?` | Returns a reference to the value matching borrowed `Text` `key`, or `null` when absent. |
+| `FrozenMap.get_key_value_str` | fn | `pub fn FrozenMap<K: Text, V>.get_key_value_str<ref Q: Text>(self: &Self, key: Q): (&K, &V)?` | Returns references to `(stored_key, value)` matching borrowed `Text` `key`, or `null`. |
 | `FrozenMapIter` | ref struct | `pub ref struct FrozenMapIter<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy` | Forward iterator yielding `(&K, &V)` across all entries of a `FrozenMap`. |
-| `FrozenMap.iter` | fn | `pub fn FrozenMap.iter(self: &Self): FrozenMapIter<K, V> from self` | Returns a forward iterator yielding `(&K, &V)`. |
+| `FrozenMap.iter` | fn | `pub fn FrozenMap.iter(self: &Self): FrozenMapIter<K, V>` | Returns a forward iterator yielding `(&K, &V)`. |
 | `FrozenMapIter.next` | fn | `pub fn FrozenMapIter.next(self: &mut Self): (&K, &V)? from self.map` | Returns the next `(&K, &V)` entry, or `null` at the end. |
 | `FrozenMapKeys` | ref struct | `pub ref struct FrozenMapKeys<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy` | Forward iterator yielding `&K` across all keys of a `FrozenMap`. |
-| `FrozenMap.keys` | fn | `pub fn FrozenMap.keys(self: &Self): FrozenMapKeys<K, V> from self` | Returns a forward iterator over the map's keys. |
+| `FrozenMap.keys` | fn | `pub fn FrozenMap.keys(self: &Self): FrozenMapKeys<K, V>` | Returns a forward iterator over the map's keys. |
 | `FrozenMapKeys.next` | fn | `pub fn FrozenMapKeys.next(self: &mut Self): &K? from self.map` | Returns the next `&K`, or `null` at the end. |
 | `FrozenMapValues` | ref struct | `pub ref struct FrozenMapValues<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy` | Forward iterator yielding `&V` across all values of a `FrozenMap`. |
-| `FrozenMap.values` | fn | `pub fn FrozenMap.values(self: &Self): FrozenMapValues<K, V> from self` | Returns a forward iterator over the map's values. |
+| `FrozenMap.values` | fn | `pub fn FrozenMap.values(self: &Self): FrozenMapValues<K, V>` | Returns a forward iterator over the map's values. |
 | `FrozenMapValues.next` | fn | `pub fn FrozenMapValues.next(self: &mut Self): &V? from self.map` | Returns the next `&V`, or `null` at the end. |
 | `FrozenSet` | struct | `pub struct FrozenSet<K: hash::Hash + ops::Eq>` | An immutable hash set built via `Set.freeze` backed by `FrozenMap<K, FrozenUnit>`. |
 | `FrozenSet.empty` | fn | `pub fn FrozenSet.empty(): Self` | An empty frozen set on the global heap; allocates nothing. |
@@ -843,13 +843,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrozenSet.try_from_owned_keys_in` | fn | `pub unsafe fn FrozenSet.try_from_owned_keys_in(keys: K*, count: usize, k0: u64, k1: u64, allocator: AllocRef ): Self fails AllocError` | Builds a `FrozenSet<K>` taking ownership of pre-packed `keys` of exact length `count`. |
 | `FrozenSet.len` | fn | `pub fn FrozenSet.len(self: &Self): usize` | The number of stored elements. |
 | `FrozenSet.is_empty` | fn | `pub fn FrozenSet.is_empty(self: &Self): bool` | True when the set holds no elements. |
-| `FrozenSet.allocator` | fn | `pub fn FrozenSet.allocator(self: &Self): &AllocRef from self` | The allocator owning this frozen set's storage. |
+| `FrozenSet.allocator` | fn | `pub fn FrozenSet.allocator(self: &Self): &AllocRef` | The allocator owning this frozen set's storage. |
 | `FrozenSet.contains` | fn | `pub fn FrozenSet.contains(self: &Self, value: &K): bool` | True when `value` is in the set. |
-| `FrozenSet.get` | fn | `pub fn FrozenSet.get(self: &Self, value: &K): &K? from self` | Returns a reference to the stored element equal to `value`, or `null` when absent. |
+| `FrozenSet.get` | fn | `pub fn FrozenSet.get(self: &Self, value: &K): &K?` | Returns a reference to the stored element equal to `value`, or `null` when absent. |
 | `FrozenSet.contains_str` | fn | `pub fn FrozenSet<K: Text>.contains_str<ref Q: Text>(self: &Self, value: Q): bool` | True when borrowed `Text` `value` matches an element in the set (`K`'s `Hash` must match `StringView.hash`). |
-| `FrozenSet.get_str` | fn | `pub fn FrozenSet<K: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &K? from self` | Returns a reference to the stored element matching borrowed `Text` `value`, or `null`. |
+| `FrozenSet.get_str` | fn | `pub fn FrozenSet<K: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &K?` | Returns a reference to the stored element matching borrowed `Text` `value`, or `null`. |
 | `FrozenSetIter` | ref struct | `pub ref struct FrozenSetIter<K: hash::Hash + ops::Eq> impl iter::Iterator, Copy` | Forward iterator yielding `&K` across all elements of a `FrozenSet`. |
-| `FrozenSet.iter` | fn | `pub fn FrozenSet.iter(self: &Self): FrozenSetIter<K> from self` | Returns a forward iterator yielding `&K`. |
+| `FrozenSet.iter` | fn | `pub fn FrozenSet.iter(self: &Self): FrozenSetIter<K>` | Returns a forward iterator yielding `&K`. |
 | `FrozenSetIter.next` | fn | `pub fn FrozenSetIter.next(self: &mut Self): &K? from self.inner` | Returns the next `&K`, or `null` at the end. |
 
 ## `std::collection::hash_map`
@@ -872,31 +872,31 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Map.len` | fn | `pub fn Map.len(self: &Self): usize` | The number of entries. |
 | `Map.is_empty` | fn | `pub fn Map.is_empty(self: &Self): bool` | True when the map holds no entry. |
 | `Map.capacity` | fn | `pub fn Map.capacity(self: &Self): usize` | The number of entries the map holds without rebuilding. |
-| `Map.allocator` | fn | `pub fn Map.allocator(self: &Self): &AllocRef from self` | The allocator the map uses. |
+| `Map.allocator` | fn | `pub fn Map.allocator(self: &Self): &AllocRef` | The allocator the map uses. |
 | `Map.try_reserve` | fn | `pub fn Map.try_reserve(self: &mut Self, additional: usize) fails AllocError` | Makes room for at least `additional` more entries without another rebuild. |
 | `Map.reserve` | fn | `pub fn Map.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program when the allocator fails (D830). |
-| `Map.get` | fn | `pub fn Map.get(self: &Self, key: &K): &V? from self` | The value for `key`, or `null` (C# `TryGetValue`). |
+| `Map.get` | fn | `pub fn Map.get(self: &Self, key: &K): &V?` | The value for `key`, or `null` (C# `TryGetValue`). |
 | `Map.get_or` | fn | `pub fn Map<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V` | A copy of the value for `key`, or `default` when absent (`V: Copy`; non-Copy types use `m.get(&k) ?? &fallback`, D-R5c.3). |
-| `Map.get_mut` | fn | `pub fn Map.get_mut(self: &mut Self, key: &K): &mut V? from self` | The value for `key`, writable, or `null`. |
+| `Map.get_mut` | fn | `pub fn Map.get_mut(self: &mut Self, key: &K): &mut V?` | The value for `key`, writable, or `null`. |
 | `Map.contains_key` | fn | `pub fn Map.contains_key(self: &Self, key: &K): bool` | True when the map holds `key`. |
 | `Map.try_insert` | fn | `pub fn Map.try_insert(self: &mut Self, key: K, value: V) fails AllocError` | Maps `key` to `value`, dropping the old value when `key` was present (the old key is kept, the new one dropped, like Rust). |
 | `Map.insert` | fn | `pub fn Map.insert(self: &mut Self, key: K, value: V): V?` | Maps `key` to `value`; returns the old value when `key` was present (the old key is kept, the new one dropped, like Rust). |
-| `Map.get_or_insert` | fn | `pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V from self` | The value for `key`, inserting `value` first when `key` is absent (entry API core: Rust `entry(k).or_insert(v)`; `value` is dropped when `key` is present). |
-| `Map.entry` | fn | `pub fn Map.entry(self: &mut Self, key: K): Entry<K, V> from self` | The entry for `key` after one probe (Rust `entry`, C# `CollectionsMarshal` `GetValueRefOrAddDefault`): `*m.entry(k).or_insert(0) += 1;`. |
+| `Map.get_or_insert` | fn | `pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V` | The value for `key`, inserting `value` first when `key` is absent (entry API core: Rust `entry(k).or_insert(v)`; `value` is dropped when `key` is present). |
+| `Map.entry` | fn | `pub fn Map.entry(self: &mut Self, key: K): Entry<K, V>` | The entry for `key` after one probe (Rust `entry`, C# `CollectionsMarshal` `GetValueRefOrAddDefault`): `*m.entry(k).or_insert(0) += 1;`. |
 | `Map.retain` | fn | `pub fn Map.retain<F: Fn(&K, &mut V): bool>(self: &mut Self, keep: F)` | Keeps only the entries for which `keep(&key, &mut value)` is true (Rust `retain`); the others are dropped in slot order. |
 | `Map.remove` | fn | `pub fn Map.remove(self: &mut Self, key: &K): V?` | Removes `key`; returns its value, or `null` when absent. |
-| `Map.get_entry` | fn | `pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>? from self` | The stored entry for `key` (key and value), or `null` (Rust `get_key_value`). |
+| `Map.get_entry` | fn | `pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>?` | The stored entry for `key` (key and value), or `null` (Rust `get_key_value`). |
 | `Map.remove_entry` | fn | `pub fn Map.remove_entry(self: &mut Self, key: &K): KeyValue<K, V>?` | Removes `key`; returns the stored key and value, or `null` when absent (Rust `remove_entry`). |
-| `Map.get_str` | fn | `pub fn Map<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from self` | Zero-allocation lookup by borrowed `Text` key (literal, `StringView`, or `&String`). |
-| `Map.get_mut_str` | fn | `pub fn Map<K: Text, V>.get_mut_str<ref Q: Text>(self: &mut Self, key: Q): &mut V? from self` | Zero-allocation mutable lookup by borrowed `Text` key (literal, `StringView`, or `&String`). |
+| `Map.get_str` | fn | `pub fn Map<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V?` | Zero-allocation lookup by borrowed `Text` key (literal, `StringView`, or `&String`). |
+| `Map.get_mut_str` | fn | `pub fn Map<K: Text, V>.get_mut_str<ref Q: Text>(self: &mut Self, key: Q): &mut V?` | Zero-allocation mutable lookup by borrowed `Text` key (literal, `StringView`, or `&String`). |
 | `Map.contains_str` | fn | `pub fn Map<K: Text, V>.contains_str<ref Q: Text>(self: &Self, key: Q): bool` | True when the map holds a key matching borrowed `Text` `key`. |
-| `Map.get_entry_str` | fn | `pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(self: &Self, key: Q): &KeyValue<K, V>? from self` | Returns the stored entry matching borrowed `Text` `key`, or `null`. |
+| `Map.get_entry_str` | fn | `pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(self: &Self, key: Q): &KeyValue<K, V>?` | Returns the stored entry matching borrowed `Text` `key`, or `null`. |
 | `Map.remove_str` | fn | `pub fn Map<K: Text, V>.remove_str<ref Q: Text>(self: &mut Self, key: Q): V?` | Removes the entry matching borrowed `Text` `key`, returning its value or `null`. |
 | `Map.remove_entry_str` | fn | `pub fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(self: &mut Self, key: Q): KeyValue<K, V>?` | Removes the entry matching borrowed `Text` `key`, returning its key and value or `null`. |
 | `Map.clear` | fn | `pub fn Map.clear(self: &mut Self)` | Drops every entry (slot order); the capacity is kept. |
-| `Map.iter` | fn | `pub fn Map.iter(self: &Self): MapIter<K, V> from self` | The entries in slot order (unspecified, stable while the map is unchanged), borrowing the map: `for (kv in map) { .. |
-| `Map.keys` | fn | `pub fn Map.keys(self: &Self): MapKeys<K, V> from self` | The keys in `iter` order, borrowing the map. |
-| `Map.values` | fn | `pub fn Map.values(self: &Self): MapValues<K, V> from self` | The values in `iter` order, borrowing the map. |
+| `Map.iter` | fn | `pub fn Map.iter(self: &Self): MapIter<K, V>` | The entries in slot order (unspecified, stable while the map is unchanged), borrowing the map: `for (kv in map) { .. |
+| `Map.keys` | fn | `pub fn Map.keys(self: &Self): MapKeys<K, V>` | The keys in `iter` order, borrowing the map. |
+| `Map.values` | fn | `pub fn Map.values(self: &Self): MapValues<K, V>` | The values in `iter` order, borrowing the map. |
 | `MapIter` | ref struct | `pub ref struct MapIter<K, V> impl iter::Iterator, Copy` | Iterator over a map's entries (`Map.iter`); items borrow the map. |
 | `MapIter.next` | fn | `pub fn MapIter.next(self: &mut Self): &KeyValue<K, V>? from self.slots` | The next full slot's entry, or `null` at the end. |
 | `MapKeys` | ref struct | `pub ref struct MapKeys<K, V> impl iter::Iterator, Copy` | Iterator over a map's keys (`Map.keys`). |
@@ -906,21 +906,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Entry` | ref struct | `pub ref struct Entry<K: hash::Hash + ops::Eq, V>` | One key's place in a map after one probe (`Map.entry`): occupied (the key is stored) or vacant. |
 | `Entry.is_occupied` | fn | `pub fn Entry.is_occupied(self: &Self): bool` | True when the key is stored. |
 | `Entry.is_vacant` | fn | `pub fn Entry.is_vacant(self: &Self): bool` | True when the key is absent. |
-| `Entry.or_insert` | fn | `pub fn Entry.or_insert(self: &mut Self, value: V): &mut V from self` | The stored value, inserting `value` first when vacant (`value` is dropped when occupied). |
-| `Entry.try_or_insert` | fn | `pub fn Entry.try_or_insert(self: &mut Self, value: V): &mut V fails AllocError from self` | `or_insert`, returning the `AllocError` instead; on failure the map is unchanged, the entry stays vacant and `value` is dropped. |
-| `Entry.or_insert_with` | fn | `pub fn Entry.or_insert_with<F: Fn(): V>(self: &mut Self, make: F): &mut V from self` | The stored value, inserting `make()` first when vacant (`make` runs only then). |
-| `Entry.get_mut` | fn | `pub fn Entry.get_mut(self: &mut Self): &mut V? from self` | The stored value when occupied, else `null` (Rust `OccupiedEntry::get_mut`). |
+| `Entry.or_insert` | fn | `pub fn Entry.or_insert(self: &mut Self, value: V): &mut V` | The stored value, inserting `value` first when vacant (`value` is dropped when occupied). |
+| `Entry.try_or_insert` | fn | `pub fn Entry.try_or_insert(self: &mut Self, value: V): &mut V fails AllocError` | `or_insert`, returning the `AllocError` instead; on failure the map is unchanged, the entry stays vacant and `value` is dropped. |
+| `Entry.or_insert_with` | fn | `pub fn Entry.or_insert_with<F: Fn(): V>(self: &mut Self, make: F): &mut V` | The stored value, inserting `make()` first when vacant (`make` runs only then). |
+| `Entry.get_mut` | fn | `pub fn Entry.get_mut(self: &mut Self): &mut V?` | The stored value when occupied, else `null` (Rust `OccupiedEntry::get_mut`). |
 | `Entry.and_modify` | fn | `pub fn Entry.and_modify<F: Fn(&mut V)>(self: &mut Self, change: F)` | Runs `change` on the stored value when occupied. |
 | `Entry.insert` | fn | `pub fn Entry.insert(self: &mut Self, value: V): V?` | Sets the value; returns the old one when occupied (the stored key stays, like `Map.insert`). |
 | `Entry.remove` | fn | `pub fn Entry.remove(self: &mut Self): V?` | Removes the stored entry and returns its value; `null` when vacant. |
-| `Map.iter_mut` | fn | `pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V> from self` | The entries in `iter` order with writable values, borrowing the map: `for (kv in m.iter_mut()) { *kv.value += 1; }`. |
-| `Map.values_mut` | fn | `pub fn Map.values_mut(self: &mut Self): MapValuesMut<K, V> from self` | The values in `iter` order, writable, borrowing the map. |
+| `Map.iter_mut` | fn | `pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V>` | The entries in `iter` order with writable values, borrowing the map: `for (kv in m.iter_mut()) { *kv.value += 1; }`. |
+| `Map.values_mut` | fn | `pub fn Map.values_mut(self: &mut Self): MapValuesMut<K, V>` | The values in `iter` order, writable, borrowing the map. |
 | `KeyValueMut` | ref struct | `pub ref struct KeyValueMut<K, V>` | One entry seen through `Map.iter_mut`: the key read-only, the value writable. |
 | `MapIterMut` | ref struct | `pub ref struct MapIterMut<K, V> impl iter::Iterator` | Iterator over a map's entries with writable values (`Map.iter_mut`). |
 | `MapIterMut.next` | fn | `pub fn MapIterMut.next(self: &mut Self): KeyValueMut<K, V>? from self.slots` | The next full slot's key and writable value, or `null` at the end. |
 | `MapValuesMut` | ref struct | `pub ref struct MapValuesMut<K, V> impl iter::Iterator` | Iterator over a map's writable values (`Map.values_mut`). |
 | `MapValuesMut.next` | fn | `pub fn MapValuesMut.next(self: &mut Self): &mut V? from self.inner.slots` | The next writable value, or `null` at the end. |
-| `Map.drain` | fn | `pub fn Map.drain(self: &mut Self): MapDrain<K, V> from self` | Takes every entry out in `iter` order, borrowing the map (Rust `drain`): `var d = m.drain(); for (kv in move d) { .. |
+| `Map.drain` | fn | `pub fn Map.drain(self: &mut Self): MapDrain<K, V>` | Takes every entry out in `iter` order, borrowing the map (Rust `drain`): `var d = m.drain(); for (kv in move d) { .. |
 | `Map.extend` | fn | `pub fn Map.extend(self: &mut Self, other: Map<K, V>)` | Moves every entry of `other` into the map (Rust `extend`); a key already present takes `other`'s value and keeps its stored key, like `insert`. |
 | `Map.try_extend` | fn | `pub fn Map.try_extend(self: &mut Self, other: Map<K, V>) fails AllocError` | `extend`, returning the `AllocError` instead. |
 | `MapDrain` | ref struct | `pub ref struct MapDrain<K: hash::Hash + ops::Eq, V> impl iter::Iterator` | Iterator taking a map's entries out (`Map.drain`); dropping it empties the map. |
@@ -942,26 +942,26 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Set.len` | fn | `pub fn Set.len(self: &Self): usize` | The number of values. |
 | `Set.is_empty` | fn | `pub fn Set.is_empty(self: &Self): bool` | True when the set holds no value. |
 | `Set.capacity` | fn | `pub fn Set.capacity(self: &Self): usize` | The number of values the set holds without rebuilding. |
-| `Set.allocator` | fn | `pub fn Set.allocator(self: &Self): &AllocRef from self` | The allocator the set uses. |
+| `Set.allocator` | fn | `pub fn Set.allocator(self: &Self): &AllocRef` | The allocator the set uses. |
 | `Set.contains` | fn | `pub fn Set.contains(self: &Self, value: &T): bool` | True when the set holds `value`. |
-| `Set.get` | fn | `pub fn Set.get(self: &Self, value: &T): &T? from self` | The stored value equal to `value`, or `null` (Rust `get`, C# `TryGetValue`). |
+| `Set.get` | fn | `pub fn Set.get(self: &Self, value: &T): &T?` | The stored value equal to `value`, or `null` (Rust `get`, C# `TryGetValue`). |
 | `Set.insert` | fn | `pub fn Set.insert(self: &mut Self, value: T): bool` | Adds `value`; `true` when it was new (else the stored value stays and `value` is dropped). |
 | `Set.try_insert` | fn | `pub fn Set.try_insert(self: &mut Self, value: T): bool fails AllocError` | `insert`, returning the `AllocError` instead; on failure the set is unchanged and `value` is dropped. |
 | `Set.remove` | fn | `pub fn Set.remove(self: &mut Self, value: &T): bool` | Removes `value`; `true` when it was present (the stored value is dropped). |
 | `Set.take` | fn | `pub fn Set.take(self: &mut Self, value: &T): T?` | Removes `value` and returns the stored one, or `null` when absent (Rust `take`). |
 | `Set.contains_str` | fn | `pub fn Set<T: Text>.contains_str<ref Q: Text>(self: &Self, value: Q): bool` | True when the set holds an element matching borrowed `Text` `value`. |
-| `Set.get_str` | fn | `pub fn Set<T: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &T? from self` | Returns the stored element matching borrowed `Text` `value`, or `null`. |
+| `Set.get_str` | fn | `pub fn Set<T: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &T?` | Returns the stored element matching borrowed `Text` `value`, or `null`. |
 | `Set.remove_str` | fn | `pub fn Set<T: Text>.remove_str<ref Q: Text>(self: &mut Self, value: Q): bool` | Removes an element matching borrowed `Text` `value`; `true` when it was present. |
 | `Set.try_reserve` | fn | `pub fn Set.try_reserve(self: &mut Self, additional: usize) fails AllocError` | Makes room for at least `additional` more values without another rebuild. |
 | `Set.reserve` | fn | `pub fn Set.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program when the allocator fails (D830). |
 | `Set.clear` | fn | `pub fn Set.clear(self: &mut Self)` | Drops every value; the capacity is kept. |
-| `Set.drain` | fn | `pub fn Set.drain(self: &mut Self): SetDrain<T> from self` | Takes every value out in `iter` order, borrowing the set (Rust `drain`); the set is empty once the drain is dropped, even when it stopped early. |
+| `Set.drain` | fn | `pub fn Set.drain(self: &mut Self): SetDrain<T>` | Takes every value out in `iter` order, borrowing the set (Rust `drain`); the set is empty once the drain is dropped, even when it stopped early. |
 | `Set.extend` | fn | `pub fn Set.extend(self: &mut Self, other: Set<T>)` | Moves every value of `other` into the set (Rust `extend`); a value already present stays and `other`'s copy is dropped. |
 | `Set.try_extend` | fn | `pub fn Set.try_extend(self: &mut Self, other: Set<T>) fails AllocError` | `extend`, returning the `AllocError` instead; on failure the set is unchanged (and `other` is dropped). |
 | `Set.is_subset` | fn | `pub fn Set.is_subset(self: &Self, other: &Set<T>): bool` | True when every value of `self` is in `other`. |
 | `Set.is_superset` | fn | `pub fn Set.is_superset(self: &Self, other: &Set<T>): bool` | True when every value of `other` is in `self`. |
 | `Set.is_disjoint` | fn | `pub fn Set.is_disjoint(self: &Self, other: &Set<T>): bool` | True when `self` and `other` share no value. |
-| `Set.iter` | fn | `pub fn Set.iter(self: &Self): SetIter<T> from self` | The values in slot order (unspecified, stable while the set is unchanged), borrowing the set: `for (v in set) { .. |
+| `Set.iter` | fn | `pub fn Set.iter(self: &Self): SetIter<T>` | The values in slot order (unspecified, stable while the set is unchanged), borrowing the set: `for (v in set) { .. |
 | `Set.intersection` | fn | `pub fn Set.intersection(self: &Self, other: &Set<T>): Intersection<T> from self, other` | The values in both `self` and `other` (Rust `intersection`), borrowing both sets. |
 | `Set.difference` | fn | `pub fn Set.difference(self: &Self, other: &Set<T>): Difference<T> from self, other` | The values of `self` that are not in `other` (Rust `difference`), borrowing both sets. |
 | `Set.union` | fn | `pub fn Set.union(self: &Self, other: &Set<T>): Union<T> from self, other` | The values of `self` followed by values of `other` not in `self` (lazy; Rust `union`). |
@@ -997,23 +997,23 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `InlineList.push` | fn | `pub fn InlineList.push(self: &mut Self, value: T)` | Appends `value`. |
 | `InlineList.try_push` | fn | `pub fn InlineList<T, const N: usize>.try_push(self: &mut Self, value: T) fails Full` | Appends `value` if room remains, else drops `value` and returns `Full` (D-R5c.15). |
 | `InlineList.pop` | fn | `pub fn InlineList.pop(self: &mut Self): T?` | Removes and returns the last element, or `null` when empty. |
-| `InlineList.get` | fn | `pub fn InlineList.get(self: &Self, i: usize): &T? from self` | Shared reference to element `i`, or `null` if out of bounds. |
-| `InlineList.get_mut` | fn | `pub fn InlineList.get_mut(self: &mut Self, i: usize): &mut T? from self` | Mutable reference to element `i`, or `null` if out of bounds. |
-| `InlineList.first` | fn | `pub fn InlineList.first(self: &Self): &T? from self` | Shared reference to the first element, or `null` when empty. |
-| `InlineList.last` | fn | `pub fn InlineList.last(self: &Self): &T? from self` | Shared reference to the last element, or `null` when empty. |
+| `InlineList.get` | fn | `pub fn InlineList.get(self: &Self, i: usize): &T?` | Shared reference to element `i`, or `null` if out of bounds. |
+| `InlineList.get_mut` | fn | `pub fn InlineList.get_mut(self: &mut Self, i: usize): &mut T?` | Mutable reference to element `i`, or `null` if out of bounds. |
+| `InlineList.first` | fn | `pub fn InlineList.first(self: &Self): &T?` | Shared reference to the first element, or `null` when empty. |
+| `InlineList.last` | fn | `pub fn InlineList.last(self: &Self): &T?` | Shared reference to the last element, or `null` when empty. |
 | `InlineList.insert` | fn | `pub fn InlineList.insert(self: &mut Self, index: usize, value: T)` | Inserts `value` at `index`, shifting trailing elements right. |
 | `InlineList.try_insert` | fn | `pub fn InlineList<T, const N: usize>.try_insert(self: &mut Self, index: usize, value: T) fails Full` | Inserts `value` at `index`; drops `value` and returns `Full` if already full. |
 | `InlineList.remove` | fn | `pub fn InlineList.remove(self: &mut Self, index: usize): T` | Removes and returns element `index`, shifting trailing elements left. |
 | `InlineList.swap_remove` | fn | `pub fn InlineList.swap_remove(self: &mut Self, index: usize): T` | Removes and returns element `index` by swapping in the last element in O(1). |
 | `InlineList.truncate` | fn | `pub fn InlineList<T, const N: usize>.truncate(self: &mut Self, n: usize)` | Keeps the first `n` elements and drops the rest, first to last. |
 | `InlineList.clear` | fn | `pub fn InlineList<T, const N: usize>.clear(self: &mut Self)` | Drops all elements, first to last, leaving capacity `N` ready for reuse. |
-| `InlineList.as_slice` | fn | `pub fn InlineList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self` | Shared slice view of initialized elements. |
-| `InlineList.as_mut_slice` | fn | `pub fn InlineList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> from self` | Mutable slice view of initialized elements. |
-| `InlineList.iter` | fn | `pub fn InlineList<T, const N: usize>.iter(self: &Self): slice::SliceIter<T> from self` | Iterator over shared element references. |
-| `InlineList.iter_mut` | fn | `pub fn InlineList<T, const N: usize>.iter_mut(self: &mut Self): slice::SliceIterMut<T> from self` | Iterator over mutable element references. |
+| `InlineList.as_slice` | fn | `pub fn InlineList<T, const N: usize>.as_slice(self: &Self): Slice<T>` | Shared slice view of initialized elements. |
+| `InlineList.as_mut_slice` | fn | `pub fn InlineList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T>` | Mutable slice view of initialized elements. |
+| `InlineList.iter` | fn | `pub fn InlineList<T, const N: usize>.iter(self: &Self): slice::SliceIter<T>` | Iterator over shared element references. |
+| `InlineList.iter_mut` | fn | `pub fn InlineList<T, const N: usize>.iter_mut(self: &mut Self): slice::SliceIterMut<T>` | Iterator over mutable element references. |
 | `InlineList.eq` | fn | `pub fn InlineList<T: ops::Eq, const N: usize>.eq(self: &Self, other: &Self): bool` | Element-wise equality over initialized elements. |
-| `InlineList.index` | fn | `pub fn InlineList.index(self: &Self, i: usize): &T from self` | `list[i]`: panics unless `i < len()`. |
-| `InlineList.index_mut` | fn | `pub fn InlineList.index_mut(self: &mut Self, i: usize): &mut T from self` | `list[i] = v`, `&mut list[i]`: panics unless `i < len()`. |
+| `InlineList.index` | fn | `pub fn InlineList.index(self: &Self, i: usize): &T` | `list[i]`: panics unless `i < len()`. |
+| `InlineList.index_mut` | fn | `pub fn InlineList.index_mut(self: &mut Self, i: usize): &mut T` | `list[i] = v`, `&mut list[i]`: panics unless `i < len()`. |
 | `InlineList.destroy_empty` | fn | `pub fn InlineList.destroy_empty(self: Self)` | Consumes an empty `InlineList` (required to terminate a list of linear `T`). |
 
 ## `std::collection::ordered_map`
@@ -1025,14 +1025,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedMap.using` | fn | `pub fn OrderedMap.using(allocator: AllocRef): Self` | An empty map using `allocator`; allocates nothing until the first insertion. |
 | `OrderedMap.len` | fn | `pub fn OrderedMap.len(self: &Self): usize` | The number of stored entries. |
 | `OrderedMap.is_empty` | fn | `pub fn OrderedMap.is_empty(self: &Self): bool` | True when the map holds no entries. |
-| `OrderedMap.allocator` | fn | `pub fn OrderedMap.allocator(self: &Self): &AllocRef from self` | The allocator used for B-tree nodes. |
+| `OrderedMap.allocator` | fn | `pub fn OrderedMap.allocator(self: &Self): &AllocRef` | The allocator used for B-tree nodes. |
 | `OrderedMap.contains_key` | fn | `pub fn OrderedMap.contains_key(self: &Self, key: &K): bool` | True when `key` is stored in the map. |
-| `OrderedMap.get_key_value` | fn | `pub fn OrderedMap.get_key_value(self: &Self, key: &K): (&K, &V)? from self` | Returns references to `(stored_key, value)` for `key`, or `null` when absent. |
-| `OrderedMap.get` | fn | `pub fn OrderedMap.get(self: &Self, key: &K): &V? from self` | Returns a reference to the value for `key`, or `null` when absent. |
-| `OrderedMap.get_mut` | fn | `pub fn OrderedMap.get_mut(self: &mut Self, key: &K): &mut V? from self` | Returns a writable reference to the value for `key`, or `null` when absent. |
+| `OrderedMap.get_key_value` | fn | `pub fn OrderedMap.get_key_value(self: &Self, key: &K): (&K, &V)?` | Returns references to `(stored_key, value)` for `key`, or `null` when absent. |
+| `OrderedMap.get` | fn | `pub fn OrderedMap.get(self: &Self, key: &K): &V?` | Returns a reference to the value for `key`, or `null` when absent. |
+| `OrderedMap.get_mut` | fn | `pub fn OrderedMap.get_mut(self: &mut Self, key: &K): &mut V?` | Returns a writable reference to the value for `key`, or `null` when absent. |
 | `OrderedMap.get_or` | fn | `pub fn OrderedMap<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V` | A copy of the value for `key`, or `default` when absent (`V: Copy`). |
-| `OrderedMap.first` | fn | `pub fn OrderedMap.first(self: &Self): (&K, &V)? from self` | Returns references to the smallest key and its value, or `null` when empty. |
-| `OrderedMap.last` | fn | `pub fn OrderedMap.last(self: &Self): (&K, &V)? from self` | Returns references to the largest key and its value, or `null` when empty. |
+| `OrderedMap.first` | fn | `pub fn OrderedMap.first(self: &Self): (&K, &V)?` | Returns references to the smallest key and its value, or `null` when empty. |
+| `OrderedMap.last` | fn | `pub fn OrderedMap.last(self: &Self): (&K, &V)?` | Returns references to the largest key and its value, or `null` when empty. |
 | `OrderedMap.insert` | fn | `pub fn OrderedMap.insert(self: &mut Self, key: K, value: V): V?` | Inserts `(key, value)` into the map; returns the previous value if `key` was present (the existing stored key is kept and `key` is dropped). |
 | `OrderedMap.try_insert` | fn | `pub fn OrderedMap.try_insert(self: &mut Self, key: K, value: V) fails AllocError` | Inserts `(key, value)` into the map, returning `AllocError` if allocation fails (leaving the map unchanged and dropping `key` / `value`). |
 | `OrderedMap.remove_entry` | fn | `pub fn OrderedMap.remove_entry(self: &mut Self, key: &K): (K, V)?` | Removes `key` from the map and returns `(stored_key, value)`, or `null` when absent. |
@@ -1045,40 +1045,40 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedMap.extend` | fn | `pub fn OrderedMap.extend(self: &mut Self, other: OrderedMap<K, V>)` | Moves every entry of `other` into `self` (updating values for existing keys). |
 | `OrderedMap.try_extend` | fn | `pub fn OrderedMap.try_extend(self: &mut Self, other: OrderedMap<K, V>) fails AllocError` | Moves every entry of `other` into `self`, returning `AllocError` if any insertion fails (remaining entries in `other` are dropped on error). |
 | `OrderedMapEntry` | ref struct | `pub ref struct OrderedMapEntry<K: ops::Eq + ops::Order, V>` | One key's slot in an `OrderedMap` after lookup (`OrderedMap.entry`). |
-| `OrderedMap.entry` | fn | `pub fn OrderedMap.entry(self: &mut Self, key: K): OrderedMapEntry<K, V> from self` | Probes `self` once for `key` and returns an entry handle to inspect, insert, or modify. |
+| `OrderedMap.entry` | fn | `pub fn OrderedMap.entry(self: &mut Self, key: K): OrderedMapEntry<K, V>` | Probes `self` once for `key` and returns an entry handle to inspect, insert, or modify. |
 | `OrderedMapEntry.is_occupied` | fn | `pub fn OrderedMapEntry.is_occupied(self: &Self): bool` | True when the key is already stored. |
 | `OrderedMapEntry.is_vacant` | fn | `pub fn OrderedMapEntry.is_vacant(self: &Self): bool` | True when the key is not stored. |
-| `OrderedMapEntry.or_insert` | fn | `pub fn OrderedMapEntry.or_insert(self: &mut Self, default: V): &mut V from self` | Returns a mutable reference to the entry's value, inserting `default` if vacant. |
-| `OrderedMapEntry.try_or_insert` | fn | `pub fn OrderedMapEntry.try_or_insert(self: &mut Self, default: V): &mut V fails AllocError from self` | Inserts `default` if vacant, returning `AllocError` if allocation fails. |
-| `OrderedMapEntry.or_insert_with` | fn | `pub fn OrderedMapEntry.or_insert_with<F: FnOnce(): V>(self: &mut Self, f: F): &mut V from self` | Returns a mutable reference to the entry's value, calling `f()` only when vacant. |
-| `OrderedMapEntry.get_mut` | fn | `pub fn OrderedMapEntry.get_mut(self: &mut Self): &mut V? from self` | Returns a mutable reference to the stored value if occupied, or `null` when vacant. |
+| `OrderedMapEntry.or_insert` | fn | `pub fn OrderedMapEntry.or_insert(self: &mut Self, default: V): &mut V` | Returns a mutable reference to the entry's value, inserting `default` if vacant. |
+| `OrderedMapEntry.try_or_insert` | fn | `pub fn OrderedMapEntry.try_or_insert(self: &mut Self, default: V): &mut V fails AllocError` | Inserts `default` if vacant, returning `AllocError` if allocation fails. |
+| `OrderedMapEntry.or_insert_with` | fn | `pub fn OrderedMapEntry.or_insert_with<F: FnOnce(): V>(self: &mut Self, f: F): &mut V` | Returns a mutable reference to the entry's value, calling `f()` only when vacant. |
+| `OrderedMapEntry.get_mut` | fn | `pub fn OrderedMapEntry.get_mut(self: &mut Self): &mut V?` | Returns a mutable reference to the stored value if occupied, or `null` when vacant. |
 | `OrderedMapEntry.and_modify` | fn | `pub fn OrderedMapEntry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, f: F)` | Calls `f` with a mutable reference to the stored value if occupied. |
 | `OrderedMapEntry.insert` | fn | `pub fn OrderedMapEntry.insert(self: &mut Self, value: V): V?` | Sets the entry's value to `value` and returns any previously stored value. |
 | `OrderedMapEntry.remove` | fn | `pub fn OrderedMapEntry.remove(self: &mut Self): V?` | Removes the stored entry if occupied and returns its value, keeping the key in the entry handle. |
 | `OrderedMapIter` | ref struct | `pub ref struct OrderedMapIter<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Forward iterator yielding `(&K, &V)` pairs in ascending key order. |
-| `OrderedMap.iter` | fn | `pub fn OrderedMap.iter(self: &Self): OrderedMapIter<K, V> from self` | Returns an iterator yielding `(&K, &V)` pairs in ascending key order. |
+| `OrderedMap.iter` | fn | `pub fn OrderedMap.iter(self: &Self): OrderedMapIter<K, V>` | Returns an iterator yielding `(&K, &V)` pairs in ascending key order. |
 | `OrderedMapIter.peek` | fn | `pub fn OrderedMapIter.peek(self: &Self): (&K, &V)? from self.map` | Returns the next `(&K, &V)` without advancing the iterator, or `null` at the end. |
 | `OrderedMapIter.next` | fn | `pub fn OrderedMapIter.next(self: &mut Self): (&K, &V)? from self.map` | Advances the iterator and returns the next `(&K, &V)`, or `null` at the end. |
 | `OrderedMapKeys` | ref struct | `pub ref struct OrderedMapKeys<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Forward iterator yielding `&K` keys in ascending order (`OrderedMap.keys`). |
-| `OrderedMap.keys` | fn | `pub fn OrderedMap.keys(self: &Self): OrderedMapKeys<K, V> from self` | Returns an iterator yielding `&K` keys in ascending key order. |
+| `OrderedMap.keys` | fn | `pub fn OrderedMap.keys(self: &Self): OrderedMapKeys<K, V>` | Returns an iterator yielding `&K` keys in ascending key order. |
 | `OrderedMapKeys.next` | fn | `pub fn OrderedMapKeys.next(self: &mut Self): &K? from self.inner.map` | Advances the iterator and returns the next `&K`, or `null` at the end. |
 | `OrderedMapValues` | ref struct | `pub ref struct OrderedMapValues<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Forward iterator yielding `&V` values in ascending key order (`OrderedMap.values`). |
-| `OrderedMap.values` | fn | `pub fn OrderedMap.values(self: &Self): OrderedMapValues<K, V> from self` | Returns an iterator yielding `&V` values in ascending key order. |
+| `OrderedMap.values` | fn | `pub fn OrderedMap.values(self: &Self): OrderedMapValues<K, V>` | Returns an iterator yielding `&V` values in ascending key order. |
 | `OrderedMapValues.next` | fn | `pub fn OrderedMapValues.next(self: &mut Self): &V? from self.inner.map` | Advances the iterator and returns the next `&V`, or `null` at the end. |
 | `OrderedMapIterMut` | ref struct | `pub ref struct OrderedMapIterMut<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Forward iterator yielding `(&K, &mut V)` pairs in ascending key order (`OrderedMap.iter_mut`). |
-| `OrderedMap.iter_mut` | fn | `pub fn OrderedMap.iter_mut(self: &mut Self): OrderedMapIterMut<K, V> from self` | Returns an iterator yielding `(&K, &mut V)` pairs in ascending key order; keys stay read-only and values are writable. |
+| `OrderedMap.iter_mut` | fn | `pub fn OrderedMap.iter_mut(self: &mut Self): OrderedMapIterMut<K, V>` | Returns an iterator yielding `(&K, &mut V)` pairs in ascending key order; keys stay read-only and values are writable. |
 | `OrderedMapIterMut.next` | fn | `pub fn OrderedMapIterMut.next(self: &mut Self): (&K, &mut V)? from self.rest` | Advances the iterator and returns the next `(&K, &mut V)`, or `null` at the end. |
 | `OrderedMapValuesMut` | ref struct | `pub ref struct OrderedMapValuesMut<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Forward iterator yielding writable `&mut V` values in ascending key order (`OrderedMap.values_mut`). |
-| `OrderedMap.values_mut` | fn | `pub fn OrderedMap.values_mut(self: &mut Self): OrderedMapValuesMut<K, V> from self` | Returns an iterator yielding writable `&mut V` values in ascending key order. |
+| `OrderedMap.values_mut` | fn | `pub fn OrderedMap.values_mut(self: &mut Self): OrderedMapValuesMut<K, V>` | Returns an iterator yielding writable `&mut V` values in ascending key order. |
 | `OrderedMapValuesMut.next` | fn | `pub fn OrderedMapValuesMut.next(self: &mut Self): &mut V? from self.inner.rest` | Advances the iterator and returns the next writable `&mut V`, or `null` at the end. |
 | `OrderedMapRevIter` | ref struct | `pub ref struct OrderedMapRevIter<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Reverse iterator yielding `(&K, &V)` pairs in descending key order. |
-| `OrderedMap.iter_rev` | fn | `pub fn OrderedMap.iter_rev(self: &Self): OrderedMapRevIter<K, V> from self` | Returns a reverse iterator yielding `(&K, &V)` pairs in descending key order. |
+| `OrderedMap.iter_rev` | fn | `pub fn OrderedMap.iter_rev(self: &Self): OrderedMapRevIter<K, V>` | Returns a reverse iterator yielding `(&K, &V)` pairs in descending key order. |
 | `OrderedMapRevIter.next` | fn | `pub fn OrderedMapRevIter.next(self: &mut Self): (&K, &V)? from self.map` | Steps backward and returns the next `(&K, &V)` in descending key order, or `null`. |
 | `OrderedMapRange` | ref struct | `pub ref struct OrderedMapRange<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Forward iterator over entries whose keys fall within `(start, end)` bounds. |
 | `OrderedMap.range` | fn | `pub fn OrderedMap.range(self: &Self, start: Bound<&K>, end: Bound<&K>): OrderedMapRange<K, V> from self, end` | Returns an ascending iterator yielding `(&K, &V)` for every key within `start`..`end`. |
 | `OrderedMapRange.next` | fn | `pub fn OrderedMapRange.next(self: &mut Self): (&K, &V)? from self.map` | Advances the range iterator and returns the next in-bounds `(&K, &V)`, or `null`. |
 | `OrderedMapDrain` | ref struct | `pub ref struct OrderedMapDrain<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Draining iterator that empties an `OrderedMap` and yields every `(K, V)` pair in ascending key order without rebalancing; any unyielded entries and nodes are dropped/freed on drop. |
-| `OrderedMap.drain` | fn | `pub fn OrderedMap.drain(self: &mut Self): OrderedMapDrain<K, V> from self` | Empties `self` and returns a draining iterator yielding all `(K, V)` pairs in ascending order. |
+| `OrderedMap.drain` | fn | `pub fn OrderedMap.drain(self: &mut Self): OrderedMapDrain<K, V>` | Empties `self` and returns a draining iterator yielding all `(K, V)` pairs in ascending order. |
 | `OrderedMapDrain.next` | fn | `pub fn OrderedMapDrain.next(self: &mut Self): (K, V)?` | Removes and returns the next `(K, V)` pair in ascending key order, or `null` when empty. |
 
 ## `std::collection::ordered_set`
@@ -1090,11 +1090,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedSet.using` | fn | `pub fn OrderedSet.using(allocator: AllocRef): Self` | An empty ordered set using `allocator`; allocates nothing until the first insertion. |
 | `OrderedSet.len` | fn | `pub fn OrderedSet.len(self: &Self): usize` | The number of stored elements. |
 | `OrderedSet.is_empty` | fn | `pub fn OrderedSet.is_empty(self: &Self): bool` | True when the set holds no elements. |
-| `OrderedSet.allocator` | fn | `pub fn OrderedSet.allocator(self: &Self): &AllocRef from self` | The allocator used by this set. |
+| `OrderedSet.allocator` | fn | `pub fn OrderedSet.allocator(self: &Self): &AllocRef` | The allocator used by this set. |
 | `OrderedSet.contains` | fn | `pub fn OrderedSet.contains(self: &Self, value: &T): bool` | True when `value` is in the set. |
-| `OrderedSet.get` | fn | `pub fn OrderedSet.get(self: &Self, value: &T): &T? from self` | Returns a reference to the stored element equal to `value`, or `null` when absent. |
-| `OrderedSet.first` | fn | `pub fn OrderedSet.first(self: &Self): &T? from self` | Returns a reference to the smallest element in the set, or `null` when empty. |
-| `OrderedSet.last` | fn | `pub fn OrderedSet.last(self: &Self): &T? from self` | Returns a reference to the largest element in the set, or `null` when empty. |
+| `OrderedSet.get` | fn | `pub fn OrderedSet.get(self: &Self, value: &T): &T?` | Returns a reference to the stored element equal to `value`, or `null` when absent. |
+| `OrderedSet.first` | fn | `pub fn OrderedSet.first(self: &Self): &T?` | Returns a reference to the smallest element in the set, or `null` when empty. |
+| `OrderedSet.last` | fn | `pub fn OrderedSet.last(self: &Self): &T?` | Returns a reference to the largest element in the set, or `null` when empty. |
 | `OrderedSet.insert` | fn | `pub fn OrderedSet.insert(self: &mut Self, value: T): bool` | Inserts `value` into the set; returns `true` if newly inserted (`value` is dropped if already present). |
 | `OrderedSet.try_insert` | fn | `pub fn OrderedSet.try_insert(self: &mut Self, value: T): bool fails AllocError` | Inserts `value` into the set; returns `true` if newly inserted or `AllocError` on failure. |
 | `OrderedSet.remove` | fn | `pub fn OrderedSet.remove(self: &mut Self, value: &T): bool` | Removes `value` from the set; returns `true` when it was present. |
@@ -1106,16 +1106,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedSet.extend` | fn | `pub fn OrderedSet.extend(self: &mut Self, other: OrderedSet<T>)` | Moves every element of `other` into `self`. |
 | `OrderedSet.try_extend` | fn | `pub fn OrderedSet.try_extend(self: &mut Self, other: OrderedSet<T>) fails AllocError` | Moves every element of `other` into `self`, returning `AllocError` if allocation fails. |
 | `OrderedSetIter` | ref struct | `pub ref struct OrderedSetIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Forward iterator yielding `&T` in ascending order. |
-| `OrderedSet.iter` | fn | `pub fn OrderedSet.iter(self: &Self): OrderedSetIter<T> from self` | Returns an ascending iterator yielding `&T`. |
+| `OrderedSet.iter` | fn | `pub fn OrderedSet.iter(self: &Self): OrderedSetIter<T>` | Returns an ascending iterator yielding `&T`. |
 | `OrderedSetIter.next` | fn | `pub fn OrderedSetIter.next(self: &mut Self): &T? from self.inner` | Advances the iterator and returns the next `&T`, or `null` at the end. |
 | `OrderedSetRevIter` | ref struct | `pub ref struct OrderedSetRevIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Reverse iterator yielding `&T` in descending order. |
-| `OrderedSet.iter_rev` | fn | `pub fn OrderedSet.iter_rev(self: &Self): OrderedSetRevIter<T> from self` | Returns a descending iterator yielding `&T`. |
+| `OrderedSet.iter_rev` | fn | `pub fn OrderedSet.iter_rev(self: &Self): OrderedSetRevIter<T>` | Returns a descending iterator yielding `&T`. |
 | `OrderedSetRevIter.next` | fn | `pub fn OrderedSetRevIter.next(self: &mut Self): &T? from self.inner` | Steps backward and returns the next `&T` in descending order, or `null`. |
 | `OrderedSetRange` | ref struct | `pub ref struct OrderedSetRange<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Ascending iterator over elements of an `OrderedSet` within `(start, end)` bounds. |
 | `OrderedSet.range` | fn | `pub fn OrderedSet.range(self: &Self, start: Bound<&T>, end: Bound<&T>): OrderedSetRange<T> from self, end` | Returns an ascending iterator over stored elements matching `start`..`end`. |
 | `OrderedSetRange.next` | fn | `pub fn OrderedSetRange.next(self: &mut Self): &T? from self.inner` | Advances the range iterator and returns the next `&T`, or `null`. |
 | `OrderedSetDrain` | ref struct | `pub ref struct OrderedSetDrain<T: ops::Eq + ops::Order> impl iter::Iterator` | Draining iterator emptying an `OrderedSet` and yielding elements in ascending order. |
-| `OrderedSet.drain` | fn | `pub fn OrderedSet.drain(self: &mut Self): OrderedSetDrain<T> from self` | Empties `self` and returns a draining iterator yielding all `T` in ascending order. |
+| `OrderedSet.drain` | fn | `pub fn OrderedSet.drain(self: &mut Self): OrderedSetDrain<T>` | Empties `self` and returns a draining iterator yielding all `T` in ascending order. |
 | `OrderedSetDrain.next` | fn | `pub fn OrderedSetDrain.next(self: &mut Self): T?` | Removes and returns the next element in ascending order, or `null` when empty. |
 | `OrderedSet.is_subset` | fn | `pub fn OrderedSet.is_subset(self: &Self, other: &OrderedSet<T>): bool` | True when every element of `self` is also in `other` (`self ⊆ other`). |
 | `OrderedSet.is_superset` | fn | `pub fn OrderedSet.is_superset(self: &Self, other: &OrderedSet<T>): bool` | True when `self` holds every element of `other` (`self ⊇ other`). |
@@ -1148,17 +1148,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SmallList.capacity` | fn | `pub fn SmallList.capacity(self: &Self): usize` | Current capacity without reallocation (`N` while inline, or heap capacity when spilled). |
 | `SmallList.is_empty` | fn | `pub fn SmallList.is_empty(self: &Self): bool` | True when `len() == 0`. |
 | `SmallList.is_spilled` | fn | `pub fn SmallList.is_spilled(self: &Self): bool` | True when elements have spilled onto a heap-allocated buffer. |
-| `SmallList.allocator` | fn | `pub fn SmallList.allocator(self: &Self): &AllocRef from self` | The allocator used for heap spills. |
+| `SmallList.allocator` | fn | `pub fn SmallList.allocator(self: &Self): &AllocRef` | The allocator used for heap spills. |
 | `SmallList.try_reserve` | fn | `pub fn SmallList.try_reserve(self: &mut Self, additional: usize) fails AllocError` | Ensures room for at least `additional` more elements, spilling from inline storage to heap on first growth past `N`. |
 | `SmallList.reserve` | fn | `pub fn SmallList.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program on allocation failure. |
 | `SmallList.push_within_capacity` | fn | `pub fn SmallList.push_within_capacity(self: &mut Self, value: T)` | Appends `value` without allocating (`len() < capacity()` required). |
 | `SmallList.try_push` | fn | `pub fn SmallList<T, const N: usize>.try_push(self: &mut Self, value: T) fails AllocError` | Appends `value`, spilling or growing on demand; on failure `self` is unchanged and `value` is dropped. |
 | `SmallList.push` | fn | `pub fn SmallList.push(self: &mut Self, value: T)` | Appends `value`, spilling or growing on demand; stops on allocation failure. |
 | `SmallList.pop` | fn | `pub fn SmallList.pop(self: &mut Self): T?` | Removes and returns the last element, or `null` when empty. |
-| `SmallList.get` | fn | `pub fn SmallList.get(self: &Self, i: usize): &T? from self` | Shared reference to element `i`, or `null` if out of bounds. |
-| `SmallList.get_mut` | fn | `pub fn SmallList.get_mut(self: &mut Self, i: usize): &mut T? from self` | Mutable reference to element `i`, or `null` if out of bounds. |
-| `SmallList.first` | fn | `pub fn SmallList.first(self: &Self): &T? from self` | Shared reference to the first element, or `null` when empty. |
-| `SmallList.last` | fn | `pub fn SmallList.last(self: &Self): &T? from self` | Shared reference to the last element, or `null` when empty. |
+| `SmallList.get` | fn | `pub fn SmallList.get(self: &Self, i: usize): &T?` | Shared reference to element `i`, or `null` if out of bounds. |
+| `SmallList.get_mut` | fn | `pub fn SmallList.get_mut(self: &mut Self, i: usize): &mut T?` | Mutable reference to element `i`, or `null` if out of bounds. |
+| `SmallList.first` | fn | `pub fn SmallList.first(self: &Self): &T?` | Shared reference to the first element, or `null` when empty. |
+| `SmallList.last` | fn | `pub fn SmallList.last(self: &Self): &T?` | Shared reference to the last element, or `null` when empty. |
 | `SmallList.try_insert` | fn | `pub fn SmallList<T, const N: usize>.try_insert(self: &mut Self, index: usize, value: T) fails AllocError` | Inserts `value` at `index`, spilling or growing if needed; on failure `self` is unchanged. |
 | `SmallList.insert` | fn | `pub fn SmallList.insert(self: &mut Self, index: usize, value: T)` | Inserts `value` at `index`, spilling or growing if needed; panics on allocation failure. |
 | `SmallList.remove` | fn | `pub fn SmallList.remove(self: &mut Self, index: usize): T` | Removes and returns element `index`, shifting trailing elements left. |
@@ -1166,13 +1166,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SmallList.truncate` | fn | `pub fn SmallList<T, const N: usize>.truncate(self: &mut Self, n: usize)` | Keeps the first `n` elements and drops the rest, first to last. |
 | `SmallList.clear` | fn | `pub fn SmallList<T, const N: usize>.clear(self: &mut Self)` | Drops all elements, first to last; retains current capacity. |
 | `SmallList.shrink_to_fit` | fn | `pub fn SmallList.shrink_to_fit(self: &mut Self)` | Moves elements back inline and frees the heap block if `is_spilled() && len() <= N`, else attempts to shrink the heap block to `len()`. |
-| `SmallList.as_slice` | fn | `pub fn SmallList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self` | Shared slice view of elements. |
-| `SmallList.as_mut_slice` | fn | `pub fn SmallList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> from self` | Mutable slice view of elements. |
-| `SmallList.iter` | fn | `pub fn SmallList<T, const N: usize>.iter(self: &Self): slice::SliceIter<T> from self` | Iterator over shared element references. |
-| `SmallList.iter_mut` | fn | `pub fn SmallList<T, const N: usize>.iter_mut(self: &mut Self): slice::SliceIterMut<T> from self` | Iterator over mutable element references. |
+| `SmallList.as_slice` | fn | `pub fn SmallList<T, const N: usize>.as_slice(self: &Self): Slice<T>` | Shared slice view of elements. |
+| `SmallList.as_mut_slice` | fn | `pub fn SmallList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T>` | Mutable slice view of elements. |
+| `SmallList.iter` | fn | `pub fn SmallList<T, const N: usize>.iter(self: &Self): slice::SliceIter<T>` | Iterator over shared element references. |
+| `SmallList.iter_mut` | fn | `pub fn SmallList<T, const N: usize>.iter_mut(self: &mut Self): slice::SliceIterMut<T>` | Iterator over mutable element references. |
 | `SmallList.eq` | fn | `pub fn SmallList<T: ops::Eq, const N: usize>.eq(self: &Self, other: &Self): bool` | Element-wise equality regardless of whether either list has spilled. |
-| `SmallList.index` | fn | `pub fn SmallList.index(self: &Self, i: usize): &T from self` | `list[i]`: panics unless `i < len()`. |
-| `SmallList.index_mut` | fn | `pub fn SmallList.index_mut(self: &mut Self, i: usize): &mut T from self` | `list[i] = v`, `&mut list[i]`: panics unless `i < len()`. |
+| `SmallList.index` | fn | `pub fn SmallList.index(self: &Self, i: usize): &T` | `list[i]`: panics unless `i < len()`. |
+| `SmallList.index_mut` | fn | `pub fn SmallList.index_mut(self: &mut Self, i: usize): &mut T` | `list[i] = v`, `&mut list[i]`: panics unless `i < len()`. |
 | `SmallList.destroy_empty` | fn | `pub fn SmallList.destroy_empty(self: Self)` | Consumes an empty `SmallList` (required for linear `T`), freeing any heap block. |
 
 ## `std::collection::store`
@@ -1199,16 +1199,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Store.is_empty` | fn | `pub fn Store.is_empty(self: &Self): bool` | True when no live items are stored (`len() == 0`). |
 | `Store.capacity` | fn | `pub fn Store.capacity(self: &Self): usize` | Total backing slot capacity allocated without resizing (including retired slots). |
 | `Store.retired_count` | fn | `pub fn Store.retired_count(self: &Self): usize` | The number of permanently retired slots whose generation reached `u32::MAX`. |
-| `Store.allocator` | fn | `pub fn Store.allocator(self: &Self): &AllocRef from self` | The allocator this store uses. |
+| `Store.allocator` | fn | `pub fn Store.allocator(self: &Self): &AllocRef` | The allocator this store uses. |
 | `Store.try_reserve` | fn | `pub fn Store.try_reserve(self: &mut Self, additional: usize) fails AllocError` | Ensures room for at least `additional` further inserts without another allocation. |
 | `Store.reserve` | fn | `pub fn Store.reserve(self: &mut Self, additional: usize)` | `try_reserve`; stops the program when the allocator fails (D830). |
 | `Store.contains` | fn | `pub fn Store.contains(self: &Self, handle: Handle<T>): bool` | Returns `true` when `handle` points to a currently live item in this store. |
 | `Store.try_insert` | fn | `pub fn Store.try_insert(self: &mut Self, value: T): Handle<T> fails AllocError` | Inserts `value` and returns its `Handle<T>`. |
 | `Store.insert` | fn | `pub fn Store.insert(self: &mut Self, value: T): Handle<T>` | Inserts `value` and returns its `Handle<T>`; stops the program on allocation failure (D830). |
-| `Store.get` | fn | `pub fn Store.get(self: &Self, handle: Handle<T>): &T? from self` | Returns a shared reference to the item identified by `handle`, or `null` if stale or foreign. |
-| `Store.get_mut` | fn | `pub fn Store.get_mut(self: &mut Self, handle: Handle<T>): &mut T? from self` | Returns an exclusive reference to the item identified by `handle`, or `null` if stale or foreign. |
-| `Store.checked_get_two_mut` | fn | `pub fn Store.checked_get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T>? from self` | Returns simultaneous exclusive references to two distinct live items (`a != b`), or `null` if either handle is stale/foreign or both name the same slot. |
-| `Store.get_two_mut` | fn | `pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T> from self` | Returns simultaneous exclusive references to two distinct live items (`a` and `b`); panics if either handle is stale/foreign or both name the same slot. |
+| `Store.get` | fn | `pub fn Store.get(self: &Self, handle: Handle<T>): &T?` | Returns a shared reference to the item identified by `handle`, or `null` if stale or foreign. |
+| `Store.get_mut` | fn | `pub fn Store.get_mut(self: &mut Self, handle: Handle<T>): &mut T?` | Returns an exclusive reference to the item identified by `handle`, or `null` if stale or foreign. |
+| `Store.checked_get_two_mut` | fn | `pub fn Store.checked_get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T>?` | Returns simultaneous exclusive references to two distinct live items (`a != b`), or `null` if either handle is stale/foreign or both name the same slot. |
+| `Store.get_two_mut` | fn | `pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T>` | Returns simultaneous exclusive references to two distinct live items (`a` and `b`); panics if either handle is stale/foreign or both name the same slot. |
 | `Store.remove` | fn | `pub fn Store.remove(self: &mut Self, handle: Handle<T>): T?` | Removes and returns the item for `handle`, or `null` if stale or foreign. |
 | `Store.clear` | fn | `pub fn Store.clear(self: &mut Self)` | Removes and drops every live item, advancing (or retiring) each slot's generation so existing handles become stale. |
 | `StoreEntry` | ref struct | `pub ref struct StoreEntry<T: Owned> impl Copy` | One live `(handle, &value)` pair yielded by `Store.iter`. |
@@ -1219,9 +1219,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StoreIterMut.next` | fn | `pub fn StoreIterMut.next(self: &mut Self): StoreEntryMut<T>? from self.slots` | Yields the next live `(handle, &mut value)` entry, or `null` at the end. |
 | `StoreHandles` | ref struct | `pub ref struct StoreHandles<T: Owned> impl iter::Iterator, Copy` | Iterator over handles of all live items in a `Store<T>` (`Store.handles`). |
 | `StoreHandles.next` | fn | `pub fn StoreHandles.next(self: &mut Self): Handle<T>?` | Yields the next live `Handle<T>`, or `null` at the end. |
-| `Store.iter` | fn | `pub fn Store.iter(self: &Self): StoreIter<T> from self` | Iterates every live `(handle, &value)` entry in slot order, borrowing the store. |
-| `Store.iter_mut` | fn | `pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T> from self` | Iterates every live `(handle, &mut value)` entry in slot order, borrowing the store exclusively. |
-| `Store.handles` | fn | `pub fn Store.handles(self: &Self): StoreHandles<T> from self` | Iterates every live `Handle<T>` in slot order without holding a loan past handle copy. |
+| `Store.iter` | fn | `pub fn Store.iter(self: &Self): StoreIter<T>` | Iterates every live `(handle, &value)` entry in slot order, borrowing the store. |
+| `Store.iter_mut` | fn | `pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T>` | Iterates every live `(handle, &mut value)` entry in slot order, borrowing the store exclusively. |
+| `Store.handles` | fn | `pub fn Store.handles(self: &Self): StoreHandles<T>` | Iterates every live `Handle<T>` in slot order without holding a loan past handle copy. |
 
 ## `std::compress`
 
@@ -1276,14 +1276,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrameWriter.Write.write` | fn | `pub fn FrameWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Implements `std::io::Write` by compressing and buffering blocks into the underlying writer. |
 | `FrameWriter.flush` | fn | `pub fn FrameWriter.flush(self: &mut Self) fails CompressError` | Flushes buffered compressed blocks to the underlying writer. |
 | `FrameWriter.finish` | fn | `pub fn FrameWriter.finish(self: &mut Self) fails CompressError` | Finalizes the LZ4 frame (writing the endmark and optional content checksum) to the inner sink. |
-| `FrameWriter.get_ref` | fn | `pub fn FrameWriter.get_ref(self: &Self): &W from self` | Returns a shared reference to the underlying writer. |
-| `FrameWriter.get_mut` | fn | `pub fn FrameWriter.get_mut(self: &mut Self): &mut W from self` | Returns a mutable reference to the underlying writer. |
+| `FrameWriter.get_ref` | fn | `pub fn FrameWriter.get_ref(self: &Self): &W` | Returns a shared reference to the underlying writer. |
+| `FrameWriter.get_mut` | fn | `pub fn FrameWriter.get_mut(self: &mut Self): &mut W` | Returns a mutable reference to the underlying writer. |
 | `FrameWriter.into_inner` | fn | `pub fn FrameWriter.into_inner(self: Self): W fails CompressError` | Finalizes the LZ4 frame and returns ownership of the underlying writer `W`. |
 | `FrameReader` | struct | `pub struct FrameReader<R: Read> impl Read` | Streaming LZ4 frame decoder implementing `std::io::Read`. |
 | `FrameReader.new` | fn | `pub fn FrameReader.new(inner: R, limits: Limits): Self` | Creates a new `FrameReader` reading from `inner` under `limits`. |
 | `FrameReader.Read.read` | fn | `pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read`, mapping corrupt frames or exceeded limits to `ErrorKind.invalid_data`. |
-| `FrameReader.get_ref` | fn | `pub fn FrameReader.get_ref(self: &Self): &R from self` | Returns a shared reference to the underlying reader. |
-| `FrameReader.get_mut` | fn | `pub fn FrameReader.get_mut(self: &mut Self): &mut R from self` | Returns a mutable reference to the underlying reader. |
+| `FrameReader.get_ref` | fn | `pub fn FrameReader.get_ref(self: &Self): &R` | Returns a shared reference to the underlying reader. |
+| `FrameReader.get_mut` | fn | `pub fn FrameReader.get_mut(self: &mut Self): &mut R` | Returns a mutable reference to the underlying reader. |
 | `FrameReader.into_inner` | fn | `pub fn FrameReader.into_inner(self: Self): R` | Unwraps and returns ownership of the underlying reader `R`. |
 
 ## `std::compress::zstd`
@@ -1293,7 +1293,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Dictionary` | struct | `pub struct Dictionary` | Owned Zstandard dictionary buffer usable across `Encoder`, `Decoder`, and frame streams. |
 | `Dictionary.from_bytes` | fn | `pub fn Dictionary.from_bytes(bytes: Slice<u8>): Self fails CompressError` | Wraps an existing dictionary byte slice by copying it into an owned `Dictionary`. |
 | `Dictionary.train` | fn | `pub fn Dictionary.train(samples: Slice<Slice<u8>>, max_size: usize): Self fails CompressError` | Trains a Zstandard dictionary up to `max_size` bytes from sample slices via `ZDICT_trainFromBuffer`. |
-| `Dictionary.bytes` | fn | `pub fn Dictionary.bytes(self: &Self): Slice<u8> from self` | Returns the raw dictionary bytes. |
+| `Dictionary.bytes` | fn | `pub fn Dictionary.bytes(self: &Self): Slice<u8>` | Returns the raw dictionary bytes. |
 | `compress_bound` | fn | `pub fn compress_bound(len: usize): usize` | Returns the worst-case compressed size for a single Zstandard frame of `len` bytes. |
 | `compress` | fn | `pub fn compress(src: Slice<u8>, dst: SliceMut<u8>, level: i32): usize fails CompressError` | Compresses `src` into `dst` at `level` (`-7..22`), returning the compressed byte count. |
 | `compress_to` | fn | `pub fn compress_to(src: Slice<u8>, out: &mut ArrayList<u8>, level: i32) fails CompressError` | Compresses `src` at `level` and appends the resulting Zstandard frame onto `out`. |
@@ -1317,15 +1317,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrameWriter.Write.write` | fn | `pub fn FrameWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Implements `std::io::Write`, streaming compressed blocks into the inner sink. |
 | `FrameWriter.flush` | fn | `pub fn FrameWriter.flush(self: &mut Self) fails CompressError` | Flushes pending frame data cleanly so a reader can consume everything written so far. |
 | `FrameWriter.finish` | fn | `pub fn FrameWriter.finish(self: &mut Self) fails CompressError` | Ends the Zstandard frame and writes the final bytes + optional checksum. |
-| `FrameWriter.get_ref` | fn | `pub fn FrameWriter.get_ref(self: &Self): &W from self` | Returns a shared reference to the underlying writer. |
-| `FrameWriter.get_mut` | fn | `pub fn FrameWriter.get_mut(self: &mut Self): &mut W from self` | Returns a mutable reference to the underlying writer. |
+| `FrameWriter.get_ref` | fn | `pub fn FrameWriter.get_ref(self: &Self): &W` | Returns a shared reference to the underlying writer. |
+| `FrameWriter.get_mut` | fn | `pub fn FrameWriter.get_mut(self: &mut Self): &mut W` | Returns a mutable reference to the underlying writer. |
 | `FrameWriter.into_inner` | fn | `pub fn FrameWriter.into_inner(self: Self): W fails CompressError` | Finalizes the Zstandard frame and returns ownership of the underlying writer `W`. |
 | `FrameReader` | struct | `pub struct FrameReader<R: Read> impl Read` | Streaming Zstandard decoder implementing `std::io::Read`. |
 | `FrameReader.new` | fn | `pub fn FrameReader.new(inner: R, limits: Limits): Self` | Creates a `FrameReader` reading from `inner` while enforcing `limits`. |
 | `FrameReader.with_dictionary` | fn | `pub fn FrameReader.with_dictionary(inner: R, limits: Limits, dict: &Dictionary): Self` | Creates a `FrameReader` reading with `dict` and enforcing `limits`. |
 | `FrameReader.Read.read` | fn | `pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read`, mapping corrupt frames or exceeded limits to `ErrorKind.invalid_data`. |
-| `FrameReader.get_ref` | fn | `pub fn FrameReader.get_ref(self: &Self): &R from self` | Returns a shared reference to the underlying reader. |
-| `FrameReader.get_mut` | fn | `pub fn FrameReader.get_mut(self: &mut Self): &mut R from self` | Returns a mutable reference to the underlying reader. |
+| `FrameReader.get_ref` | fn | `pub fn FrameReader.get_ref(self: &Self): &R` | Returns a shared reference to the underlying reader. |
+| `FrameReader.get_mut` | fn | `pub fn FrameReader.get_mut(self: &mut Self): &mut R` | Returns a mutable reference to the underlying reader. |
 | `FrameReader.into_inner` | fn | `pub fn FrameReader.into_inner(self: Self): R` | Unwraps and returns ownership of the underlying reader `R`. |
 
 ## `std::context`
@@ -1402,7 +1402,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Sealer.description` | fn | `pub fn Sealer.description(self: &Self): StringView` | Prints `"Sealer(redacted)"` so sealed key/counter state cannot leak into logs. |
 | `Sealer.new` | fn | `pub fn Sealer.new(key: Key, prefix: u32): Self` | Creates a `Sealer` starting at counter 0 with a 32-bit `prefix` for 96-bit nonce algorithms. |
 | `Sealer.from_counter` | fn | `pub fn Sealer.from_counter(key: Key, prefix: u32, start_counter: u64): Self` | Creates a `Sealer` starting at `start_counter` with a 32-bit `prefix` (useful for tests or persisted epoch counters). |
-| `Sealer.key` | fn | `pub fn Sealer.key(self: &Self): &Key from self` | Borrows the underlying AEAD `Key`. |
+| `Sealer.key` | fn | `pub fn Sealer.key(self: &Self): &Key` | Borrows the underlying AEAD `Key`. |
 | `Sealer.counter` | fn | `pub fn Sealer.counter(self: &Self): u64` | Returns the next counter value that will be assigned. |
 | `Sealer.seal` | fn | `pub fn Sealer.seal(self: &mut Self, aad: Slice<u8>, plain: Slice<u8>, out_nonce: &mut u8[12], out: SliceMut<u8> ): usize fails CryptoError` | Seals `plain` with `aad` using the next unique 96-bit nonce, writes that nonce into `out_nonce`, writes ciphertext + tag into `out`, and advances the counter. |
 
@@ -1460,11 +1460,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Signature` | struct | `pub struct Signature impl Eq, Copy, Plain` | A 64-byte Ed25519 signature. |
 | `Signature.Eq.eq` | fn | `pub fn Signature.Eq.eq(self: &Self, other: &Self): bool` | Equality check for public signature bytes. |
 | `Signature.from_bytes` | fn | `pub fn Signature.from_bytes(bytes: &u8[64]): Self` | Wraps a raw 64-byte Ed25519 signature. |
-| `Signature.as_bytes` | fn | `pub fn Signature.as_bytes(self: &Self): &u8[64] from self` | Views the 64 signature bytes. |
+| `Signature.as_bytes` | fn | `pub fn Signature.as_bytes(self: &Self): &u8[64]` | Views the 64 signature bytes. |
 | `VerifyingKey` | struct | `pub struct VerifyingKey impl Eq, Copy, Plain` | A 32-byte Ed25519 public verifying key. |
 | `VerifyingKey.Eq.eq` | fn | `pub fn VerifyingKey.Eq.eq(self: &Self, other: &Self): bool` | Equality check for public verifying key bytes. |
 | `VerifyingKey.from_bytes` | fn | `pub fn VerifyingKey.from_bytes(bytes: &u8[32]): Self` | Wraps a raw 32-byte Ed25519 public key. |
-| `VerifyingKey.as_bytes` | fn | `pub fn VerifyingKey.as_bytes(self: &Self): &u8[32] from self` | Views the 32 public key bytes. |
+| `VerifyingKey.as_bytes` | fn | `pub fn VerifyingKey.as_bytes(self: &Self): &u8[32]` | Views the 32 public key bytes. |
 | `VerifyingKey.verify` | fn | `pub fn VerifyingKey.verify(self: &Self, message: Slice<u8>, signature: &Signature) fails CryptoError` | Verifies `signature` over `message` under pure RFC 8032 (canonical S). |
 | `SigningKey` | struct | `pub struct SigningKey impl fmt::Describe` | An Ed25519 private signing key (32-byte RFC 8032 seed + 32-byte cached public key). |
 | `SigningKey.description` | fn | `pub fn SigningKey.description(self: &Self): StringView` | Prints `"SigningKey(redacted)"` so private key bytes never appear in formatted logs. |
@@ -1688,10 +1688,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PublicKey` | struct | `pub struct PublicKey impl Eq, Copy, Plain` | A 32-byte X25519 public key. |
 | `PublicKey.Eq.eq` | fn | `pub fn PublicKey.Eq.eq(self: &Self, other: &Self): bool` | Equality check for public key bytes. |
 | `PublicKey.from_bytes` | fn | `pub fn PublicKey.from_bytes(bytes: &u8[32]): Self` | Wraps a raw 32-byte X25519 public key. |
-| `PublicKey.as_bytes` | fn | `pub fn PublicKey.as_bytes(self: &Self): &u8[32] from self` | Views the 32 public key bytes. |
+| `PublicKey.as_bytes` | fn | `pub fn PublicKey.as_bytes(self: &Self): &u8[32]` | Views the 32 public key bytes. |
 | `SharedSecret` | struct | `pub struct SharedSecret impl fmt::Describe` | A 32-byte X25519 shared secret produced by Diffie-Hellman key exchange. |
 | `SharedSecret.description` | fn | `pub fn SharedSecret.description(self: &Self): StringView` | Prints `"SharedSecret(redacted)"` so shared secrets never appear in logs. |
-| `SharedSecret.as_bytes` | fn | `pub fn SharedSecret.as_bytes(self: &Self): &u8[32] from self` | Views the raw 32-byte shared secret bytes for KDF input. |
+| `SharedSecret.as_bytes` | fn | `pub fn SharedSecret.as_bytes(self: &Self): &u8[32]` | Views the raw 32-byte shared secret bytes for KDF input. |
 | `Secret` | struct | `pub struct Secret impl fmt::Describe` | A 32-byte X25519 secret scalar. |
 | `Secret.description` | fn | `pub fn Secret.description(self: &Self): StringView` | Prints `"Secret(redacted)"` so private scalars never appear in logs. |
 | `Secret.from_bytes` | fn | `pub fn Secret.from_bytes(bytes: &u8[32]): Self` | Constructs an X25519 secret from raw 32-byte scalar bytes. |
@@ -1817,13 +1817,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TrustStore.system` | fn | `pub fn TrustStore.system(): TrustStore fails X509Error` | Loads the operating system's trusted root certificates into a new `TrustStore`. |
 | `VerifyOptions` | ref struct | `pub ref struct VerifyOptions impl Copy` | Parameters controlling X.509 certificate chain verification. |
 | `VerifyOptions.defaults` | fn | `pub fn VerifyOptions.defaults(): VerifyOptions` | Returns default `VerifyOptions` (`allow_self_signed: false`, `max_depth: 16`, current time). |
-| `VerifyOptions.for_host` | fn | `pub fn VerifyOptions.for_host(hostname: StringView): VerifyOptions from hostname` | Returns `VerifyOptions` configured to verify `hostname` against SAN DNS entries. |
+| `VerifyOptions.for_host` | fn | `pub fn VerifyOptions.for_host(hostname: StringView): VerifyOptions` | Returns `VerifyOptions` configured to verify `hostname` against SAN DNS entries. |
 | `VerifyOptions.for_ip` | fn | `pub fn VerifyOptions.for_ip(ip: IpAddr): VerifyOptions` | Returns `VerifyOptions` configured to verify `ip` against SAN IP entries. |
 | `VerifyOptions.with_hostname` | fn | `pub fn VerifyOptions.with_hostname(self: Self, hostname: StringView): VerifyOptions from self, hostname` | Sets `hostname` on `self`. |
-| `VerifyOptions.with_ip` | fn | `pub fn VerifyOptions.with_ip(self: Self, ip: IpAddr): VerifyOptions from self` | Sets `ip` on `self`. |
-| `VerifyOptions.with_time` | fn | `pub fn VerifyOptions.with_time(self: Self, at_time: SystemTime): VerifyOptions from self` | Sets `at_time` on `self`. |
-| `VerifyOptions.with_allow_self_signed` | fn | `pub fn VerifyOptions.with_allow_self_signed(self: Self, allow: bool): VerifyOptions from self` | Sets `allow_self_signed` on `self`. |
-| `VerifyOptions.with_max_depth` | fn | `pub fn VerifyOptions.with_max_depth(self: Self, max_depth: u32): VerifyOptions from self` | Sets `max_depth` on `self`. |
+| `VerifyOptions.with_ip` | fn | `pub fn VerifyOptions.with_ip(self: Self, ip: IpAddr): VerifyOptions` | Sets `ip` on `self`. |
+| `VerifyOptions.with_time` | fn | `pub fn VerifyOptions.with_time(self: Self, at_time: SystemTime): VerifyOptions` | Sets `at_time` on `self`. |
+| `VerifyOptions.with_allow_self_signed` | fn | `pub fn VerifyOptions.with_allow_self_signed(self: Self, allow: bool): VerifyOptions` | Sets `allow_self_signed` on `self`. |
+| `VerifyOptions.with_max_depth` | fn | `pub fn VerifyOptions.with_max_depth(self: Self, max_depth: u32): VerifyOptions` | Sets `max_depth` on `self`. |
 | `verify_chain` | fn | `pub fn verify_chain(leaf: &Certificate, intermediates: Slice<Certificate>, store: &TrustStore, options: &VerifyOptions ) fails X509Error` | Verifies `leaf` against `store` using `intermediates` and `options`. |
 
 ## `std::diag`
@@ -1893,8 +1893,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Meter` | struct | `pub struct Meter` | Factory for metric instruments scoped to a library or component name and version. |
 | `Meter.new` | fn | `pub fn Meter.new<ref N: Text, ref V: Text>(name: N, version: V): Meter` | Creates a `Meter` named `name` with semantic `version`. |
 | `Meter.clone` | fn | `pub fn Meter.clone(self: &Self): Meter` | Clones this `Meter` handle (atomic reference-count increment). |
-| `Meter.name` | fn | `pub fn Meter.name(self: &Self): StringView from self` | Returns this meter's name. |
-| `Meter.version` | fn | `pub fn Meter.version(self: &Self): StringView from self` | Returns this meter's version string. |
+| `Meter.name` | fn | `pub fn Meter.name(self: &Self): StringView` | Returns this meter's name. |
+| `Meter.version` | fn | `pub fn Meter.version(self: &Self): StringView` | Returns this meter's version string. |
 | `Meter.counter` | fn | `pub fn Meter.counter<ref N: Text, ref U: Text, ref D: Text>(self: &Self, name: N, unit: U, description: D ): Counter` | Creates an unsigned integer monotonic `Counter` on this meter. |
 | `Meter.counter_f64` | fn | `pub fn Meter.counter_f64<ref N: Text, ref U: Text, ref D: Text>(self: &Self, name: N, unit: U, description: D ): CounterF64` | Creates a floating-point monotonic `CounterF64` on this meter. |
 | `Meter.gauge` | fn | `pub fn Meter.gauge<ref N: Text, ref U: Text, ref D: Text>(self: &Self, name: N, unit: U, description: D ): Gauge` | Creates a signed integer point-in-time `Gauge` on this meter. |
@@ -1902,24 +1902,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Meter.histogram` | fn | `pub fn Meter.histogram<ref N: Text, ref U: Text, ref D: Text>(self: &Self, name: N, unit: U, description: D ): Histogram` | Creates a floating-point distribution `Histogram` on this meter. |
 | `Counter` | struct | `pub struct Counter` | Monotonic unsigned 64-bit integer counter (`add`, `inc`). |
 | `Counter.clone` | fn | `pub fn Counter.clone(self: &Self): Counter` | Clones this `Counter` handle. |
-| `Counter.info` | fn | `pub fn Counter.info(self: &Self): &InstrumentInfo from self` | Returns this counter's metadata. |
+| `Counter.info` | fn | `pub fn Counter.info(self: &Self): &InstrumentInfo` | Returns this counter's metadata. |
 | `Counter.add` | fn | `pub fn Counter.add(self: &Self, delta: u64, tags: Slice<Tag>)` | Adds `delta` with `tags` (no-op when no `MetricListener` is registered). |
 | `Counter.inc` | fn | `pub fn Counter.inc(self: &Self, tags: Slice<Tag>)` | Increments this counter by `1` with `tags`. |
 | `CounterF64` | struct | `pub struct CounterF64` | Monotonic 64-bit floating-point counter (`add`). |
 | `CounterF64.clone` | fn | `pub fn CounterF64.clone(self: &Self): CounterF64` | Clones this `CounterF64` handle. |
-| `CounterF64.info` | fn | `pub fn CounterF64.info(self: &Self): &InstrumentInfo from self` | Returns this counter's metadata. |
+| `CounterF64.info` | fn | `pub fn CounterF64.info(self: &Self): &InstrumentInfo` | Returns this counter's metadata. |
 | `CounterF64.add` | fn | `pub fn CounterF64.add(self: &Self, delta: f64, tags: Slice<Tag>)` | Adds non-negative `delta` with `tags` (ignores negative or `NaN` deltas, and is a no-op when no `MetricListener` is registered). |
 | `Gauge` | struct | `pub struct Gauge` | Signed 64-bit integer point-in-time gauge (`set`). |
 | `Gauge.clone` | fn | `pub fn Gauge.clone(self: &Self): Gauge` | Clones this `Gauge` handle. |
-| `Gauge.info` | fn | `pub fn Gauge.info(self: &Self): &InstrumentInfo from self` | Returns this gauge's metadata. |
+| `Gauge.info` | fn | `pub fn Gauge.info(self: &Self): &InstrumentInfo` | Returns this gauge's metadata. |
 | `Gauge.set` | fn | `pub fn Gauge.set(self: &Self, value: i64, tags: Slice<Tag>)` | Sets the gauge to `value` with `tags` (no-op when no `MetricListener` is registered). |
 | `GaugeF64` | struct | `pub struct GaugeF64` | 64-bit floating-point point-in-time gauge (`set`). |
 | `GaugeF64.clone` | fn | `pub fn GaugeF64.clone(self: &Self): GaugeF64` | Clones this `GaugeF64` handle. |
-| `GaugeF64.info` | fn | `pub fn GaugeF64.info(self: &Self): &InstrumentInfo from self` | Returns this gauge's metadata. |
+| `GaugeF64.info` | fn | `pub fn GaugeF64.info(self: &Self): &InstrumentInfo` | Returns this gauge's metadata. |
 | `GaugeF64.set` | fn | `pub fn GaugeF64.set(self: &Self, value: f64, tags: Slice<Tag>)` | Sets the gauge to `value` with `tags` (no-op when no `MetricListener` is registered). |
 | `Histogram` | struct | `pub struct Histogram` | 64-bit floating-point distribution histogram (`record`). |
 | `Histogram.clone` | fn | `pub fn Histogram.clone(self: &Self): Histogram` | Clones this `Histogram` handle. |
-| `Histogram.info` | fn | `pub fn Histogram.info(self: &Self): &InstrumentInfo from self` | Returns this histogram's metadata. |
+| `Histogram.info` | fn | `pub fn Histogram.info(self: &Self): &InstrumentInfo` | Returns this histogram's metadata. |
 | `Histogram.record` | fn | `pub fn Histogram.record(self: &Self, value: f64, tags: Slice<Tag>)` | Records `value` with `tags` (ignores `NaN`, and is a no-op when no `MetricListener` is registered). |
 
 ## `std::diag::trace`
@@ -1932,7 +1932,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TraceId.from_bytes` | fn | `pub fn TraceId.from_bytes(bytes: u8[16]): TraceId` | Wraps raw 16 bytes into a `TraceId`. |
 | `TraceId.random` | fn | `pub fn TraceId.random(): TraceId` | Generates a non-zero random `TraceId` using the OS CSPRNG. |
 | `TraceId.is_valid` | fn | `pub fn TraceId.is_valid(self: &Self): bool` | Returns `true` when at least one byte is non-zero. |
-| `TraceId.as_bytes` | fn | `pub fn TraceId.as_bytes(self: &Self): Slice<u8> from self` | Borrows the 16 raw bytes of this `TraceId`. |
+| `TraceId.as_bytes` | fn | `pub fn TraceId.as_bytes(self: &Self): Slice<u8>` | Borrows the 16 raw bytes of this `TraceId`. |
 | `TraceId.from_hex` | fn | `pub fn TraceId.from_hex<ref S: Text>(hex: S): TraceId?` | Parses 32 hexadecimal characters into a valid (non-zero) `TraceId`, or `null`. |
 | `TraceId.to_hex` | fn | `pub fn TraceId.to_hex(self: &Self): String` | Formats this `TraceId` as 32 lowercase hexadecimal characters. |
 | `TraceId.write_hex` | fn | `pub fn TraceId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::IoError` | Writes this `TraceId` as 32 lowercase hexadecimal ASCII bytes into `w`. |
@@ -1943,7 +1943,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SpanId.from_bytes` | fn | `pub fn SpanId.from_bytes(bytes: u8[8]): SpanId` | Wraps raw 8 bytes into a `SpanId`. |
 | `SpanId.random` | fn | `pub fn SpanId.random(): SpanId` | Generates a non-zero random `SpanId` using the OS CSPRNG. |
 | `SpanId.is_valid` | fn | `pub fn SpanId.is_valid(self: &Self): bool` | Returns `true` when at least one byte is non-zero. |
-| `SpanId.as_bytes` | fn | `pub fn SpanId.as_bytes(self: &Self): Slice<u8> from self` | Borrows the 8 raw bytes of this `SpanId`. |
+| `SpanId.as_bytes` | fn | `pub fn SpanId.as_bytes(self: &Self): Slice<u8>` | Borrows the 8 raw bytes of this `SpanId`. |
 | `SpanId.from_hex` | fn | `pub fn SpanId.from_hex<ref S: Text>(hex: S): SpanId?` | Parses 16 hexadecimal characters into a valid (non-zero) `SpanId`, or `null`. |
 | `SpanId.to_hex` | fn | `pub fn SpanId.to_hex(self: &Self): String` | Formats this `SpanId` as 16 lowercase hexadecimal characters. |
 | `SpanId.write_hex` | fn | `pub fn SpanId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::IoError` | Writes this `SpanId` as 16 lowercase hexadecimal ASCII bytes into `w`. |
@@ -1983,13 +1983,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Tracer` | struct | `pub struct Tracer` | Factory for `Span`s scoped to a library or component name and version (`.NET ActivitySource`). |
 | `Tracer.new` | fn | `pub fn Tracer.new<ref N: Text, ref V: Text>(name: N, version: V): Tracer` | Creates a `Tracer` named `name` with semantic `version`. |
 | `Tracer.clone` | fn | `pub fn Tracer.clone(self: &Self): Tracer` | Clones this `Tracer` handle (atomic reference-count increment). |
-| `Tracer.name` | fn | `pub fn Tracer.name(self: &Self): StringView from self` | Returns this tracer's name. |
-| `Tracer.version` | fn | `pub fn Tracer.version(self: &Self): StringView from self` | Returns this tracer's version string. |
+| `Tracer.name` | fn | `pub fn Tracer.name(self: &Self): StringView` | Returns this tracer's name. |
+| `Tracer.version` | fn | `pub fn Tracer.version(self: &Self): StringView` | Returns this tracer's version string. |
 | `Span` | struct | `pub struct Span` | RAII trace span / activity (`.NET Activity`). |
 | `Tracer.start_span` | fn | `pub fn Tracer.start_span<ref N: Text>(self: &Self, name: N, parent: &SpanContext?, kind: SpanKind ): Span` | Starts a `Span` named `name` with optional explicit `parent` context (no thread-locals). |
 | `Tracer.start_span_with_tags` | fn | `pub fn Tracer.start_span_with_tags<ref N: Text>(self: &Self, name: N, parent: &SpanContext?, kind: SpanKind, tags: Slice<Tag> ): Span` | Starts a `Span` named `name` with initial `tags` and optional explicit `parent` context. |
 | `Span.is_recording` | fn | `pub fn Span.is_recording(self: &Self): bool` | Returns `true` if this span is actively recording for at least one `TraceListener`. |
-| `Span.context` | fn | `pub fn Span.context(self: &Self): &SpanContext from self` | Borrows this span's propagation context (`SpanContext`). |
+| `Span.context` | fn | `pub fn Span.context(self: &Self): &SpanContext` | Borrows this span's propagation context (`SpanContext`). |
 | `Span.set_tag` | fn | `pub fn Span.set_tag(self: &mut Self, tag: Tag)` | Attaches a single attribute tag to this span (no-op when not recording). |
 | `Span.set_tags` | fn | `pub fn Span.set_tags(self: &mut Self, tags: Slice<Tag>)` | Attaches multiple attribute tags to this span (no-op when not recording). |
 | `Span.add_event` | fn | `pub fn Span.add_event<ref N: Text>(self: &mut Self, name: N, tags: Slice<Tag>)` | Records a timestamped event with optional `tags` on this span (no-op when not recording). |
@@ -2009,23 +2009,23 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Value.from_u64` | fn | `pub fn Value.from_u64(v: u64): Value` | Constructs an unsigned 64-bit integer `Value`. |
 | `Value.from_f64` | fn | `pub fn Value.from_f64(v: f64): Value` | Constructs a 64-bit floating-point `Value`. |
 | `Value.from_bool` | fn | `pub fn Value.from_bool(v: bool): Value` | Constructs a boolean `Value`. |
-| `Value.from_str` | fn | `pub fn Value.from_str(v: StringView): Value from v` | Constructs a borrowed string `Value`. |
+| `Value.from_str` | fn | `pub fn Value.from_str(v: StringView): Value` | Constructs a borrowed string `Value`. |
 | `Value.kind` | fn | `pub fn Value.kind(self: &Self): ValueKind` | Returns the discriminant kind of this `Value`. |
 | `Value.to_owned` | fn | `pub fn Value.to_owned(self: &Self): OwnedValue` | Converts this borrowed `Value` into an owned `OwnedValue` (allocating only for `.str`). |
 | `Value.eq` | fn | `pub fn Value.eq(self: &Self, other: &Self): bool` | Structural equality for `Value`. |
 | `Tag` | ref struct | `pub ref struct Tag impl Eq, Copy` | Borrowed key/value diagnostic attribute attached to metrics, spans, or events. |
-| `Tag.of` | fn | `pub fn Tag.of(key: StringView, value: Value): Tag from key, value` | Constructs a `Tag` from `(key, value)`. |
-| `Tag.i64` | fn | `pub fn Tag.i64(key: StringView, value: i64): Tag from key` | Constructs an `i64` `Tag`. |
-| `Tag.u64` | fn | `pub fn Tag.u64(key: StringView, value: u64): Tag from key` | Constructs a `u64` `Tag`. |
-| `Tag.f64` | fn | `pub fn Tag.f64(key: StringView, value: f64): Tag from key` | Constructs an `f64` `Tag`. |
-| `Tag.bool` | fn | `pub fn Tag.bool(key: StringView, value: bool): Tag from key` | Constructs a `bool` `Tag`. |
-| `Tag.str` | fn | `pub fn Tag.str(key: StringView, value: StringView): Tag from key, value` | Constructs a string `Tag` borrowing `key` and `value`. |
+| `Tag.of` | fn | `pub fn Tag.of(key: StringView, value: Value): Tag` | Constructs a `Tag` from `(key, value)`. |
+| `Tag.i64` | fn | `pub fn Tag.i64(key: StringView, value: i64): Tag` | Constructs an `i64` `Tag`. |
+| `Tag.u64` | fn | `pub fn Tag.u64(key: StringView, value: u64): Tag` | Constructs a `u64` `Tag`. |
+| `Tag.f64` | fn | `pub fn Tag.f64(key: StringView, value: f64): Tag` | Constructs an `f64` `Tag`. |
+| `Tag.bool` | fn | `pub fn Tag.bool(key: StringView, value: bool): Tag` | Constructs a `bool` `Tag`. |
+| `Tag.str` | fn | `pub fn Tag.str(key: StringView, value: StringView): Tag` | Constructs a string `Tag` borrowing `key` and `value`. |
 | `Tag.to_owned` | fn | `pub fn Tag.to_owned(self: &Self): OwnedTag` | Copies this borrowed `Tag` into an `OwnedTag`. |
 | `Tag.eq` | fn | `pub fn Tag.eq(self: &Self, other: &Self): bool` | Structural equality for `Tag`. |
 | `OwnedValue` | enum | `pub enum OwnedValue impl Eq` | Owned diagnostic attribute value suitable for storage in `SpanRecord`s and async exporters. |
 | `OwnedValue.kind` | fn | `pub fn OwnedValue.kind(self: &Self): ValueKind` | Returns the discriminant kind of this `OwnedValue`. |
 | `OwnedValue.clone` | fn | `pub fn OwnedValue.clone(self: &Self): OwnedValue` | Clones this `OwnedValue`. |
-| `OwnedValue.as_value` | fn | `pub fn OwnedValue.as_value(self: &Self): Value from self` | Borrows this `OwnedValue` as a `Value`. |
+| `OwnedValue.as_value` | fn | `pub fn OwnedValue.as_value(self: &Self): Value` | Borrows this `OwnedValue` as a `Value`. |
 | `OwnedValue.eq` | fn | `pub fn OwnedValue.eq(self: &Self, other: &Self): bool` | Structural equality for `OwnedValue`. |
 | `OwnedTag` | struct | `pub struct OwnedTag impl Eq` | Owned key/value diagnostic attribute stored on `SpanRecord` and `SpanEvent`. |
 | `OwnedTag.of` | fn | `pub fn OwnedTag.of(key: String, value: OwnedValue): OwnedTag` | Constructs an `OwnedTag` from owned `(key, value)`. |
@@ -2035,7 +2035,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OwnedTag.bool` | fn | `pub fn OwnedTag.bool<ref K: Text>(key: K, value: bool): OwnedTag` | Constructs a `bool` `OwnedTag`. |
 | `OwnedTag.str` | fn | `pub fn OwnedTag.str<ref K: Text, ref V: Text>(key: K, value: V): OwnedTag` | Constructs a string `OwnedTag`. |
 | `OwnedTag.clone` | fn | `pub fn OwnedTag.clone(self: &Self): OwnedTag` | Clones this `OwnedTag`. |
-| `OwnedTag.as_tag` | fn | `pub fn OwnedTag.as_tag(self: &Self): Tag from self` | Borrows this `OwnedTag` as a `Tag`. |
+| `OwnedTag.as_tag` | fn | `pub fn OwnedTag.as_tag(self: &Self): Tag` | Borrows this `OwnedTag` as a `Tag`. |
 | `OwnedTag.eq` | fn | `pub fn OwnedTag.eq(self: &Self, other: &Self): bool` | Structural equality for `OwnedTag`. |
 
 ## `std::dylib`
@@ -2050,12 +2050,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Symbol` | ref struct | `pub ref struct Symbol<F> impl Copy` | A symbol of a `Library`, typed `F` (an `extern C fn` pointer type or a raw pointer, E0872). |
 | `Library.open` | fn | `pub unsafe fn Library.open<ref P: PathLike>(path: P): Library fails DylibError` | Loads the shared library at `path`: an absolute path, or a bare name searched in the system directories only (module doc, D-C68). |
 | `Library.open_beside_exe` | fn | `pub unsafe fn Library.open_beside_exe<ref T: Text>(name: T): Library fails DylibError` | Loads `name` (a file name, not a path) from the directory of the running executable: for libraries shipped with the program and plugins. |
-| `Library.symbol` | fn | `pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fails DylibError from self` | The symbol `name` of this library, typed `F`: an `extern C fn(..)` pointer type or a raw pointer (E0872 otherwise). |
+| `Library.symbol` | fn | `pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fails DylibError` | The symbol `name` of this library, typed `F`: an `extern C fn(..)` pointer type or a raw pointer (E0872 otherwise). |
 | `Library.require_abi` | fn | `pub unsafe fn Library.require_abi(self: &Library, symbol: StringView, expected: u32) fails DylibError` | Checks the library's ABI handshake before any other call: calls the exported `symbol` as `extern C fn(): u32` and fails with `abi_mismatch` (`expected`, `found`) unless it returns `expected`; a mis... |
 | `Symbol.get` | fn | `pub fn Symbol.get(self: &Self): F` | The symbol's value: the function pointer (or data pointer) itself. |
 | `Loaded` | struct | `pub struct Loaded<T>` | A library and the symbol table `T` resolved from it (`Library.load_table`). |
 | `Library.load_table` | fn | `pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError` | Resolves every field of the `reflect c struct` table `T` (each `pub` and an `extern C fn(..)` pointer, a raw pointer or an optional of either; E0872 names any other field) from this library and kee... |
-| `Loaded.fns` | fn | `pub fn Loaded.fns(self: &Self): &T from self` | The resolved table; it borrows this `Loaded`, so the library stays loaded while it is used. |
+| `Loaded.fns` | fn | `pub fn Loaded.fns(self: &Self): &T` | The resolved table; it borrows this `Loaded`, so the library stays loaded while it is used. |
 | `resolve_table` | fn | `pub unsafe fn resolve_table<T>(lookup: &mut FnMut(const c_char*): void*?): T fails DylibError` | Fills the table `T` (same shape and rules as `Library.load_table`) from any resolver, such as Vulkan's `vkGetInstanceProcAddr` or GL's `wglGetProcAddress`: `lookup` gets each symbol as a NUL-termin... |
 
 ## `std::dylib::reload`
@@ -2067,7 +2067,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ReloadOutcome` | enum | `pub enum ReloadOutcome` | Outcome returned by `Reloadable.poll()` / `Reloadable.poll_migrating()`. |
 | `Reloadable` | struct | `pub struct Reloadable<Api>` | Live hot-reloadable library wrapper keeping retired DLL images mapped for safety in dev builds. |
 | `Reloadable.open` | fn | `pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError` | Opens a reloadable library built with `--lib reloadable`, copying each generation into this host's own owner-only `.crux/hot/<pid>-<nonce>/` directory next to it (so rebuilds are never blocked by W... |
-| `Reloadable.fns` | fn | `pub fn Reloadable.fns(self: &Self): &Api from self` | Returns the active guest function table. |
+| `Reloadable.fns` | fn | `pub fn Reloadable.fns(self: &Self): &Api` | Returns the active guest function table. |
 | `Reloadable.state_layout` | fn | `pub fn Reloadable.state_layout(self: &Self): LayoutId` | Returns the active guest's state `LayoutId`. |
 | `Reloadable.info` | fn | `pub fn Reloadable.info(self: &Self): ReloadInfo` | Returns the active guest's full `ReloadInfo`. |
 | `Reloadable.poll` | fn | `pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError` | Polls for a newly published `.reload` stamp and swaps to the new guest if API and state layouts match (refusing state layout changes without migration). |
@@ -2197,26 +2197,26 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Record.clear` | fn | `pub fn Record.clear(self: &mut Self)` | Clears all fields from the record while retaining allocated buffer capacity for reuse. |
 | `Record.len` | fn | `pub fn Record.len(self: &Self): usize` | Number of fields in this record. |
 | `Record.is_empty` | fn | `pub fn Record.is_empty(self: &Self): bool` | Returns `true` when the record contains zero fields. |
-| `Record.get` | fn | `pub fn Record.get(self: &Self, idx: usize): StringView? from self` | Returns a zero-copy `StringView` of field `idx`, or `null` if out of bounds. |
+| `Record.get` | fn | `pub fn Record.get(self: &Self, idx: usize): StringView?` | Returns a zero-copy `StringView` of field `idx`, or `null` if out of bounds. |
 | `Record.try_push_field` | fn | `pub fn Record.try_push_field<ref T: Text>(self: &mut Self, text: T) fails CsvError` | Appends a field `text` to the record, failing `.out_of_memory` if allocation fails. |
 | `Record.push_field` | fn | `pub fn Record.push_field<ref T: Text>(self: &mut Self, text: T)` | Appends a field `text` to the record; panics on allocation failure. |
 | `Record.try_clone` | fn | `pub fn Record.try_clone(self: &Self): Self fails CsvError` | Returns a deep copy of this record. |
 | `Record.Eq.eq` | fn | `pub fn Record.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Record` (compares field count and each field's exact string contents). |
 | `RecordFields` | ref struct | `pub ref struct RecordFields impl Iterator, Copy` | Iterator over the `StringView` fields of a `Record`. |
 | `RecordFields.next` | fn | `pub fn RecordFields.next(self: &mut Self): StringView? from self.rec` | Yields the next field `StringView`, or `null` when all fields have been visited. |
-| `Record.fields` | fn | `pub fn Record.fields(self: &Self): RecordFields from self` | Returns an iterator over the fields of this record. |
+| `Record.fields` | fn | `pub fn Record.fields(self: &Self): RecordFields` | Returns an iterator over the fields of this record. |
 | `Reader` | ref struct | `pub ref struct Reader<ref R: Read>` | Streaming RFC 4180 CSV reader over any `std::io::Read` byte source. |
-| `Reader.new` | fn | `pub fn Reader.new(inner: R): Self from inner` | Creates a streaming CSV `Reader` with `CsvConfig.defaults()`. |
-| `Reader.with_config` | fn | `pub fn Reader.with_config(inner: R, config: CsvConfig): Self fails CsvError from inner` | Creates a streaming CSV `Reader` with validated `config`. |
-| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Reader<SliceReader> from src` | Creates a CSV `Reader` borrowing `src` with `CsvConfig.defaults()`. |
-| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> from bytes` | Creates a CSV `Reader` borrowing `bytes` with `CsvConfig.defaults()`. |
-| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError from src` | Creates a CSV `Reader` borrowing `src` with validated `config`. |
-| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError from bytes` | Creates a CSV `Reader` borrowing `bytes` with validated `config`. |
-| `from_str` | fn | `pub fn from_str(src: StringView): Reader<SliceReader> from src` | Creates a CSV `Reader` borrowing `src` with `CsvConfig.defaults()`. |
-| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader> from bytes` | Creates a CSV `Reader` borrowing `bytes` with `CsvConfig.defaults()`. |
-| `from_str_with` | fn | `pub fn from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError from src` | Creates a CSV `Reader` borrowing `src` with validated `config`. |
-| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError from bytes` | Creates a CSV `Reader` borrowing `bytes` with validated `config`. |
-| `Reader.headers` | fn | `pub fn Reader.headers(self: &mut Self): (&Record)? fails CsvError from self` | Returns the header `Record` (reading row 1 if not yet read), or `null` when `has_headers` is `false` or the stream is empty. |
+| `Reader.new` | fn | `pub fn Reader.new(inner: R): Self` | Creates a streaming CSV `Reader` with `CsvConfig.defaults()`. |
+| `Reader.with_config` | fn | `pub fn Reader.with_config(inner: R, config: CsvConfig): Self fails CsvError` | Creates a streaming CSV `Reader` with validated `config`. |
+| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `src` with `CsvConfig.defaults()`. |
+| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `bytes` with `CsvConfig.defaults()`. |
+| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError` | Creates a CSV `Reader` borrowing `src` with validated `config`. |
+| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError` | Creates a CSV `Reader` borrowing `bytes` with validated `config`. |
+| `from_str` | fn | `pub fn from_str(src: StringView): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `src` with `CsvConfig.defaults()`. |
+| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates a CSV `Reader` borrowing `bytes` with `CsvConfig.defaults()`. |
+| `from_str_with` | fn | `pub fn from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError` | Creates a CSV `Reader` borrowing `src` with validated `config`. |
+| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError` | Creates a CSV `Reader` borrowing `bytes` with validated `config`. |
+| `Reader.headers` | fn | `pub fn Reader.headers(self: &mut Self): (&Record)? fails CsvError` | Returns the header `Record` (reading row 1 if not yet read), or `null` when `has_headers` is `false` or the stream is empty. |
 | `Reader.read_record` | fn | `pub fn Reader.read_record(self: &mut Self, out: &mut Record): bool fails CsvError` | Reads the next data record into `out`, reusing `out`'s buffers; returns `false` at EOF. |
 | `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Record? fails CsvError` | Reads and allocates the next data `Record`, or returns `null` at EOF. |
 | `Reader.line` | fn | `pub fn Reader.line(self: &Self): u64` | Current 1-based physical line number of the reader. |
@@ -2224,10 +2224,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `parse_all` | fn | `pub fn parse_all(src: StringView): ArrayList<Record> fails CsvError` | Parses all records from `src` (with `has_headers = false` so every row is returned). |
 | `parse_all_with` | fn | `pub fn parse_all_with(src: StringView, config: &CsvConfig): ArrayList<Record> fails CsvError` | Parses all records from `src` using `config` (respecting `config.has_headers` and bounds). |
 | `Writer` | ref struct | `pub ref struct Writer<ref W: Write>` | Streaming RFC 4180 CSV writer targeting any `std::io::Write` byte sink. |
-| `Writer.new` | fn | `pub fn Writer.new(inner: W): Self from inner` | Creates a streaming CSV `Writer` with `CsvConfig.defaults()`. |
-| `Writer.with_config` | fn | `pub fn Writer.with_config(inner: W, config: CsvConfig): Self fails CsvError from inner` | Creates a streaming CSV `Writer` with validated `config`. |
-| `writer_to` | fn | `pub fn writer_to(out: &mut Write): Writer<WriteRef> from out` | Creates a streaming CSV `Writer` borrowing any `std::io::Write` sink via `WriteRef`. |
-| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, config: CsvConfig): Writer<WriteRef> fails CsvError from out` | Creates a streaming CSV `Writer` borrowing `out` with validated `config`. |
+| `Writer.new` | fn | `pub fn Writer.new(inner: W): Self` | Creates a streaming CSV `Writer` with `CsvConfig.defaults()`. |
+| `Writer.with_config` | fn | `pub fn Writer.with_config(inner: W, config: CsvConfig): Self fails CsvError` | Creates a streaming CSV `Writer` with validated `config`. |
+| `writer_to` | fn | `pub fn writer_to(out: &mut Write): Writer<WriteRef>` | Creates a streaming CSV `Writer` borrowing any `std::io::Write` sink via `WriteRef`. |
+| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, config: CsvConfig): Writer<WriteRef> fails CsvError` | Creates a streaming CSV `Writer` borrowing `out` with validated `config`. |
 | `Writer.write_field_view` | fn | `pub fn Writer.write_field_view(self: &mut Self, text: StringView) fails CsvError` | Appends a single field `text` to the pending record, quoting if required by RFC 4180. |
 | `Writer.write_field` | fn | `pub fn Writer.write_field<ref T: Text>(self: &mut Self, text: T) fails CsvError` | Appends a single field `text` (any `Text`) to the pending record. |
 | `Writer.end_record` | fn | `pub fn Writer.end_record(self: &mut Self) fails CsvError` | Terminates the pending record with CRLF or LF and flushes the full row to the underlying sink. |
@@ -2358,10 +2358,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PemBlock.Eq.eq` | fn | `pub fn PemBlock.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `PemBlock`. |
 | `PemIter` | ref struct | `pub ref struct PemIter impl Copy` | Streaming RFC 7468 PEM block iterator borrowing the input text. |
 | `PemIter.bytes_consumed` | fn | `pub fn PemIter.bytes_consumed(self: &Self): usize` | Byte offset consumed so far in the underlying input. |
-| `PemIter.remaining` | fn | `pub fn PemIter.remaining(self: &Self): StringView from self` | Unparsed suffix of the underlying input, borrowing from `self`. |
+| `PemIter.remaining` | fn | `pub fn PemIter.remaining(self: &Self): StringView` | Unparsed suffix of the underlying input, borrowing from `self`. |
 | `PemIter.next` | fn | `pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError` | Yields the next decoded `PemBlock`, or `null` when no more blocks exist. |
-| `iter` | fn | `pub fn iter(src: StringView): PemIter fails PemError from src` | Creates a `PemIter` over `src` using `Limits.defaults()`. |
-| `iter_with_limits` | fn | `pub fn iter_with_limits(src: StringView, limits: Limits): PemIter fails PemError from src` | Creates a `PemIter` over `src` enforcing explicit `limits`. |
+| `iter` | fn | `pub fn iter(src: StringView): PemIter fails PemError` | Creates a `PemIter` over `src` using `Limits.defaults()`. |
+| `iter_with_limits` | fn | `pub fn iter_with_limits(src: StringView, limits: Limits): PemIter fails PemError` | Creates a `PemIter` over `src` enforcing explicit `limits`. |
 | `parse` | fn | `pub fn parse<ref T: Text>(src: T): PemBlock fails PemError` | Parses the first RFC 7468 PEM encapsulation block in `src` using default limits. |
 | `parse_with_limits` | fn | `pub fn parse_with_limits<ref T: Text>(src: T, limits: Limits): PemBlock fails PemError` | Parses the first RFC 7468 PEM encapsulation block in `src` using explicit `limits`. |
 | `parse_all` | fn | `pub fn parse_all<ref T: Text>(src: T): ArrayList<PemBlock> fails PemError` | Parses all RFC 7468 PEM encapsulation blocks in `src` using default limits. |
@@ -2531,7 +2531,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `array_list::ArrayList` | fn | `pub fn array_list::ArrayList<T: Encode>.encode_toml(self: &Self): Value fails TomlError` | Encodes `ArrayList<T>` as `Value.array`. |
 | `TomlKey` | interface | `pub interface TomlKey` | Table-key conversion interface enabling `Map<K, V>` and `OrderedMap<K, V>` TOML `Decode` / `Encode`. |
 | `std::string::String.from_toml_key` | fn | `pub fn std::string::String.from_toml_key(key: String): String` | Converts an owned `String` key without copying. |
-| `std::string::String.as_toml_key` | fn | `pub fn std::string::String.as_toml_key(self: &Self): StringView from self` | Borrows `self` as a `StringView`. |
+| `std::string::String.as_toml_key` | fn | `pub fn std::string::String.as_toml_key(self: &Self): StringView` | Borrows `self` as a `StringView`. |
 | `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode>.default_toml(): Self fails TomlError` | Returns an empty `Map<K, V>`. |
 | `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode>.decode_toml(val: &Value): Self fails TomlError` | Decodes a TOML table into `Map<K, V>`. |
 | `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Encode>.encode_toml(self: &Self): Value fails TomlError` | Encodes `Map<K, V>` as `Value.table` (omitting entries where `value.should_skip_toml()` is true). |
@@ -2583,20 +2583,20 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Table.len` | fn | `pub fn Table.len(self: &Self): usize` | Number of entries in this `Table`. |
 | `Table.is_empty` | fn | `pub fn Table.is_empty(self: &Self): bool` | Returns `true` when this `Table` contains zero entries. |
 | `Table.contains_key` | fn | `pub fn Table.contains_key<ref T: Text>(self: &Self, key: T): bool` | Returns `true` when `key` is present in this `Table`. |
-| `Table.get` | fn | `pub fn Table.get<ref T: Text>(self: &Self, key: T): &Value? from self` | Returns a reference to the `Value` for `key`, or `null` when absent. |
-| `Table.get_mut` | fn | `pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value? from self` | Returns a mutable reference to the `Value` for `key`, or `null` when absent. |
-| `Table.get_str` | fn | `pub fn Table.get_str<ref T: Text>(self: &Self, key: T): StringView? from self` | Returns the string view for `key` if present and `.string`, else `null`. |
+| `Table.get` | fn | `pub fn Table.get<ref T: Text>(self: &Self, key: T): &Value?` | Returns a reference to the `Value` for `key`, or `null` when absent. |
+| `Table.get_mut` | fn | `pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value?` | Returns a mutable reference to the `Value` for `key`, or `null` when absent. |
+| `Table.get_str` | fn | `pub fn Table.get_str<ref T: Text>(self: &Self, key: T): StringView?` | Returns the string view for `key` if present and `.string`, else `null`. |
 | `Table.get_i64` | fn | `pub fn Table.get_i64<ref T: Text>(self: &Self, key: T): i64?` | Returns the `i64` for `key` if present and `.integer`, else `null`. |
 | `Table.get_f64` | fn | `pub fn Table.get_f64<ref T: Text>(self: &Self, key: T): f64?` | Returns the `f64` for `key` if present and `.float`, else `null`. |
 | `Table.get_bool` | fn | `pub fn Table.get_bool<ref T: Text>(self: &Self, key: T): bool?` | Returns the `bool` for `key` if present and `.boolean`, else `null`. |
-| `Table.get_table` | fn | `pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table? from self` | Returns a reference to the sub-table for `key` if present and `.table`, else `null`. |
-| `Table.get_array` | fn | `pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>? from self` | Returns a reference to the array for `key` if present and `.array`, else `null`. |
+| `Table.get_table` | fn | `pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table?` | Returns a reference to the sub-table for `key` if present and `.table`, else `null`. |
+| `Table.get_array` | fn | `pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>?` | Returns a reference to the array for `key` if present and `.array`, else `null`. |
 | `Table.try_insert` | fn | `pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fails TomlError` | Inserts `(key, value)` into the table, returning the previous value if `key` already existed. |
 | `Table.insert` | fn | `pub fn Table.insert(self: &mut Self, key: String, value: Value): Value?` | Inserts `(key, value)` into the table, returning the previous value if `key` already existed; panics on OOM. |
 | `Table.remove` | fn | `pub fn Table.remove<ref T: Text>(self: &mut Self, key: T): Value?` | Removes `key` from the table and returns its value, or `null` when absent. |
 | `TableIter` | ref struct | `pub ref struct TableIter impl Iterator, Copy` | Iterator yielding `&TableEntry` references in insertion order. |
 | `TableIter.next` | fn | `pub fn TableIter.next(self: &mut Self): &TableEntry? from self.tbl` | Yields the next `&TableEntry`, or `null` when finished. |
-| `Table.iter` | fn | `pub fn Table.iter(self: &Self): TableIter from self` | Returns an iterator over this table's entries in insertion order. |
+| `Table.iter` | fn | `pub fn Table.iter(self: &Self): TableIter` | Returns an iterator over this table's entries in insertion order. |
 | `Table.eq` | fn | `pub fn Table.eq(self: &Self, other: &Self): bool` | Equality check for `Table` (order-independent key-value comparison). |
 | `Value.kind` | fn | `pub fn Value.kind(self: &Self): ValueKind` | Returns the `ValueKind` discriminator of this `Value`. |
 | `Value.is_str` | fn | `pub fn Value.is_str(self: &Self): bool` | Returns `true` when this value is a string. |
@@ -2608,26 +2608,26 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Value.is_time` | fn | `pub fn Value.is_time(self: &Self): bool` | Returns `true` when this value is a local time. |
 | `Value.is_array` | fn | `pub fn Value.is_array(self: &Self): bool` | Returns `true` when this value is an array. |
 | `Value.is_table` | fn | `pub fn Value.is_table(self: &Self): bool` | Returns `true` when this value is a table. |
-| `Value.as_str` | fn | `pub fn Value.as_str(self: &Self): StringView? from self` | Returns a `StringView` if this value is `.string`, else `null`. |
+| `Value.as_str` | fn | `pub fn Value.as_str(self: &Self): StringView?` | Returns a `StringView` if this value is `.string`, else `null`. |
 | `Value.as_i64` | fn | `pub fn Value.as_i64(self: &Self): i64?` | Returns the `i64` payload if this value is `.integer`, else `null`. |
 | `Value.as_f64` | fn | `pub fn Value.as_f64(self: &Self): f64?` | Returns the `f64` payload if this value is `.float`, else `null`. |
 | `Value.as_bool` | fn | `pub fn Value.as_bool(self: &Self): bool?` | Returns the `bool` payload if this value is `.boolean`, else `null`. |
-| `Value.as_datetime` | fn | `pub fn Value.as_datetime(self: &Self): &DateTime? from self` | Returns a reference to the `DateTime` if this value is `.offset_datetime` or `.local_datetime`, else `null`. |
-| `Value.as_date` | fn | `pub fn Value.as_date(self: &Self): &Date? from self` | Returns a reference to the `Date` if this value is `.local_date`, else `null`. |
-| `Value.as_time` | fn | `pub fn Value.as_time(self: &Self): &Time? from self` | Returns a reference to the `Time` if this value is `.local_time`, else `null`. |
-| `Value.as_array` | fn | `pub fn Value.as_array(self: &Self): &ArrayList<Value>? from self` | Returns a reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`. |
-| `Value.as_array_mut` | fn | `pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>? from self` | Returns a mutable reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`. |
-| `Value.as_table` | fn | `pub fn Value.as_table(self: &Self): &Table? from self` | Returns a reference to the inner `Table` if this value is `.table`, else `null`. |
-| `Value.as_table_mut` | fn | `pub fn Value.as_table_mut(self: &mut Self): &mut Table? from self` | Returns a mutable reference to the inner `Table` if this value is `.table`, else `null`. |
-| `Value.get` | fn | `pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value? from self` | Looks up `key` if this value is a table, else returns `null`. |
-| `Value.at` | fn | `pub fn Value.at(self: &Self, index: usize): &Value? from self` | Indexes element `index` if this value is an array, else returns `null`. |
+| `Value.as_datetime` | fn | `pub fn Value.as_datetime(self: &Self): &DateTime?` | Returns a reference to the `DateTime` if this value is `.offset_datetime` or `.local_datetime`, else `null`. |
+| `Value.as_date` | fn | `pub fn Value.as_date(self: &Self): &Date?` | Returns a reference to the `Date` if this value is `.local_date`, else `null`. |
+| `Value.as_time` | fn | `pub fn Value.as_time(self: &Self): &Time?` | Returns a reference to the `Time` if this value is `.local_time`, else `null`. |
+| `Value.as_array` | fn | `pub fn Value.as_array(self: &Self): &ArrayList<Value>?` | Returns a reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`. |
+| `Value.as_array_mut` | fn | `pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>?` | Returns a mutable reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`. |
+| `Value.as_table` | fn | `pub fn Value.as_table(self: &Self): &Table?` | Returns a reference to the inner `Table` if this value is `.table`, else `null`. |
+| `Value.as_table_mut` | fn | `pub fn Value.as_table_mut(self: &mut Self): &mut Table?` | Returns a mutable reference to the inner `Table` if this value is `.table`, else `null`. |
+| `Value.get` | fn | `pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value?` | Looks up `key` if this value is a table, else returns `null`. |
+| `Value.at` | fn | `pub fn Value.at(self: &Self, index: usize): &Value?` | Indexes element `index` if this value is an array, else returns `null`. |
 | `Value.eq` | fn | `pub fn Value.eq(self: &Self, other: &Self): bool` | Equality check for `Value`. |
 | `Document` | struct | `pub struct Document impl ops::Eq` | Owned TOML v1.0.0 document wrapping the root `Table`. |
 | `Document.new` | fn | `pub fn Document.new(): Self` | Creates an empty `Document`. |
-| `Document.root` | fn | `pub fn Document.root(self: &Self): &Table from self` | Returns a reference to the root `Table`. |
-| `Document.root_mut` | fn | `pub fn Document.root_mut(self: &mut Self): &mut Table from self` | Returns a mutable reference to the root `Table`. |
-| `Document.get` | fn | `pub fn Document.get<ref T: Text>(self: &Self, key: T): &Value? from self` | Looks up a top-level `key` on the root table. |
-| `Document.get_path` | fn | `pub fn Document.get_path(self: &Self, path: StringView): &Value? from self` | Looks up a simple dot-separated path (such as `"package.name"`) from the root table. |
+| `Document.root` | fn | `pub fn Document.root(self: &Self): &Table` | Returns a reference to the root `Table`. |
+| `Document.root_mut` | fn | `pub fn Document.root_mut(self: &mut Self): &mut Table` | Returns a mutable reference to the root `Table`. |
+| `Document.get` | fn | `pub fn Document.get<ref T: Text>(self: &Self, key: T): &Value?` | Looks up a top-level `key` on the root table. |
+| `Document.get_path` | fn | `pub fn Document.get_path(self: &Self, path: StringView): &Value?` | Looks up a simple dot-separated path (such as `"package.name"`) from the root table. |
 | `Document.eq` | fn | `pub fn Document.eq(self: &Self, other: &Self): bool` | Equality check for `Document`. |
 
 ## `std::encoding::toml::writer`
@@ -2666,10 +2666,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `to_string_with` | re-export | `pub import std::encoding::xml::writer::to_string_with` |  |
 | `writer_to` | re-export | `pub import std::encoding::xml::writer::writer_to` |  |
 | `writer_to_with` | re-export | `pub import std::encoding::xml::writer::writer_to_with` |  |
-| `from_str` | fn | `pub fn from_str(src: StringView): Reader<SliceReader> from src` | Creates a streaming XML `Reader` borrowing `src` with `XmlOptions.defaults()`. |
-| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader> from bytes` | Creates a streaming XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`. |
-| `from_str_with` | fn | `pub fn from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError from src` | Creates a streaming XML `Reader` borrowing `src` with validated `options`. |
-| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError from bytes` | Creates a streaming XML `Reader` borrowing `bytes` with validated `options`. |
+| `from_str` | fn | `pub fn from_str(src: StringView): Reader<SliceReader>` | Creates a streaming XML `Reader` borrowing `src` with `XmlOptions.defaults()`. |
+| `from_bytes` | fn | `pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates a streaming XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`. |
+| `from_str_with` | fn | `pub fn from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError` | Creates a streaming XML `Reader` borrowing `src` with validated `options`. |
+| `from_bytes_with` | fn | `pub fn from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError` | Creates a streaming XML `Reader` borrowing `bytes` with validated `options`. |
 
 ## `std::encoding::xml::error`
 
@@ -2711,22 +2711,22 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Reader` | ref struct | `pub ref struct Reader<ref R: Read>` | Streaming XML 1.0 pull reader over any `std::io::Read` byte source. |
-| `Reader.new` | fn | `pub fn Reader.new(inner: R): Self from inner` | Creates a streaming XML `Reader` over `inner` with `XmlOptions.defaults()`. |
-| `Reader.with_options` | fn | `pub fn Reader.with_options(inner: R, options: XmlOptions): Self fails XmlError from inner` | Creates a streaming XML `Reader` over `inner` with validated `options`. |
-| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Reader<SliceReader> from src` | Creates an XML `Reader` borrowing `src` with `XmlOptions.defaults()`. |
-| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> from bytes` | Creates an XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`. |
-| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError from src` | Creates an XML `Reader` borrowing `src` with validated `options`. |
-| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError from bytes` | Creates an XML `Reader` borrowing `bytes` with validated `options`. |
+| `Reader.new` | fn | `pub fn Reader.new(inner: R): Self` | Creates a streaming XML `Reader` over `inner` with `XmlOptions.defaults()`. |
+| `Reader.with_options` | fn | `pub fn Reader.with_options(inner: R, options: XmlOptions): Self fails XmlError` | Creates a streaming XML `Reader` over `inner` with validated `options`. |
+| `Reader.from_str` | fn | `pub fn Reader.from_str(src: StringView): Reader<SliceReader>` | Creates an XML `Reader` borrowing `src` with `XmlOptions.defaults()`. |
+| `Reader.from_bytes` | fn | `pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader>` | Creates an XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`. |
+| `Reader.from_str_with` | fn | `pub fn Reader.from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError` | Creates an XML `Reader` borrowing `src` with validated `options`. |
+| `Reader.from_bytes_with` | fn | `pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError` | Creates an XML `Reader` borrowing `bytes` with validated `options`. |
 | `Reader.next_event` | fn | `pub fn Reader.next_event(self: &mut Self): EventKind fails XmlError` | Advances to the next XML event in-place without allocating in steady state, returning its `EventKind`. |
 | `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Event fails XmlError` | Advances to the next XML event and returns an owned `Event` (`Event.eof` at end of document). |
-| `Reader.name` | fn | `pub fn Reader.name(self: &Self): StringView from self` | Zero-copy `StringView` of the current element name or PI target (empty if not applicable). |
-| `Reader.text` | fn | `pub fn Reader.text(self: &Self): StringView from self` | Zero-copy `StringView` of the current `text`, `cdata`, `comment`, or `processing_instruction` data. |
+| `Reader.name` | fn | `pub fn Reader.name(self: &Self): StringView` | Zero-copy `StringView` of the current element name or PI target (empty if not applicable). |
+| `Reader.text` | fn | `pub fn Reader.text(self: &Self): StringView` | Zero-copy `StringView` of the current `text`, `cdata`, `comment`, or `processing_instruction` data. |
 | `Reader.attr_count` | fn | `pub fn Reader.attr_count(self: &Self): usize` | Number of attributes on the current `start_element` event (`0` otherwise). |
-| `Reader.attr_name` | fn | `pub fn Reader.attr_name(self: &Self, idx: usize): StringView? from self` | Zero-copy `StringView` of attribute `idx`'s name, or `null` if out of bounds. |
-| `Reader.attr_value` | fn | `pub fn Reader.attr_value(self: &Self, idx: usize): StringView? from self` | Zero-copy `StringView` of attribute `idx`'s decoded value, or `null` if out of bounds. |
-| `Reader.attr` | fn | `pub fn Reader.attr(self: &Self, name: StringView): StringView? from self` | Zero-copy lookup of attribute value by exact attribute `name` on the current `start_element`. |
-| `Reader.decl_version` | fn | `pub fn Reader.decl_version(self: &Self): StringView from self` | Zero-copy `StringView` of the `version` attribute on the current `xml_decl` event. |
-| `Reader.decl_encoding` | fn | `pub fn Reader.decl_encoding(self: &Self): StringView? from self` | Zero-copy `StringView` of the optional `encoding` attribute on the current `xml_decl` event. |
+| `Reader.attr_name` | fn | `pub fn Reader.attr_name(self: &Self, idx: usize): StringView?` | Zero-copy `StringView` of attribute `idx`'s name, or `null` if out of bounds. |
+| `Reader.attr_value` | fn | `pub fn Reader.attr_value(self: &Self, idx: usize): StringView?` | Zero-copy `StringView` of attribute `idx`'s decoded value, or `null` if out of bounds. |
+| `Reader.attr` | fn | `pub fn Reader.attr(self: &Self, name: StringView): StringView?` | Zero-copy lookup of attribute value by exact attribute `name` on the current `start_element`. |
+| `Reader.decl_version` | fn | `pub fn Reader.decl_version(self: &Self): StringView` | Zero-copy `StringView` of the `version` attribute on the current `xml_decl` event. |
+| `Reader.decl_encoding` | fn | `pub fn Reader.decl_encoding(self: &Self): StringView?` | Zero-copy `StringView` of the optional `encoding` attribute on the current `xml_decl` event. |
 | `Reader.decl_standalone` | fn | `pub fn Reader.decl_standalone(self: &Self): bool?` | Optional `standalone` flag (`true` = `"yes"`, `false` = `"no"`) on the current `xml_decl` event. |
 | `Reader.is_empty_element` | fn | `pub fn Reader.is_empty_element(self: &Self): bool` | Returns `true` when the current `start_element` came from a self-closing tag (`<name .../>`). |
 | `Reader.depth` | fn | `pub fn Reader.depth(self: &Self): usize` | Current element nesting depth (number of open elements on the stack). |
@@ -2739,10 +2739,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Writer` | ref struct | `pub ref struct Writer<ref W: Write>` | Streaming XML 1.0 writer targeting any `std::io::Write` byte sink. |
-| `Writer.new` | fn | `pub fn Writer.new(inner: W): Self from inner` | Creates a streaming XML `Writer` targeting `inner` with `XmlOptions.defaults()`. |
-| `Writer.with_options` | fn | `pub fn Writer.with_options(inner: W, options: XmlOptions): Self fails XmlError from inner` | Creates a streaming XML `Writer` targeting `inner` with validated `options`. |
-| `writer_to` | fn | `pub fn writer_to(out: &mut Write): Writer<WriteRef> from out` | Creates a streaming XML `Writer` borrowing any `std::io::Write` sink via `WriteRef`. |
-| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, options: XmlOptions): Writer<WriteRef> fails XmlError from out` | Creates a streaming XML `Writer` borrowing `out` with validated `options`. |
+| `Writer.new` | fn | `pub fn Writer.new(inner: W): Self` | Creates a streaming XML `Writer` targeting `inner` with `XmlOptions.defaults()`. |
+| `Writer.with_options` | fn | `pub fn Writer.with_options(inner: W, options: XmlOptions): Self fails XmlError` | Creates a streaming XML `Writer` targeting `inner` with validated `options`. |
+| `writer_to` | fn | `pub fn writer_to(out: &mut Write): Writer<WriteRef>` | Creates a streaming XML `Writer` borrowing any `std::io::Write` sink via `WriteRef`. |
+| `writer_to_with` | fn | `pub fn writer_to_with(out: &mut Write, options: XmlOptions): Writer<WriteRef> fails XmlError` | Creates a streaming XML `Writer` borrowing `out` with validated `options`. |
 | `Writer.write_decl` | fn | `pub fn Writer.write_decl(self: &mut Self, version: StringView, encoding: StringView?, standalone: bool? ) fails XmlError` | Writes an XML declaration (`<?xml version="1.0" encoding="..." standalone="yes\|no"?>`) at document start. |
 | `Writer.start_element` | fn | `pub fn Writer.start_element<ref T: Text>(self: &mut Self, name: T) fails XmlError` | Opens a new XML element `<name`, allowing subsequent `attr()` calls before closing or writing content. |
 | `Writer.attr` | fn | `pub fn Writer.attr<ref K: Text, ref V: Text>(self: &mut Self, name: K, value: V) fails XmlError` | Appends an attribute `name="escaped_value"` to the currently open `start_element`. |
@@ -2788,13 +2788,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OsStr` | ref struct | `pub ref struct OsStr impl Copy` | A borrowed OS string. |
 | `OsString.new` | fn | `pub fn OsString.new(): Self` | An empty OS string. |
 | `OsString.from_bytes` | fn | `pub fn OsString.from_bytes(bytes: ArrayList<u8>): Self` | Takes `bytes` as an OS string without copying or checking. |
-| `OsString.as_bytes` | fn | `pub fn OsString.as_bytes(self: &Self): Slice<u8> from self` | The raw bytes (POSIX bytes / Windows WTF-8). |
-| `OsString.as_os_str` | fn | `pub fn OsString.as_os_str(self: &Self): OsStr from self` | A borrowed view. |
+| `OsString.as_bytes` | fn | `pub fn OsString.as_bytes(self: &Self): Slice<u8>` | The raw bytes (POSIX bytes / Windows WTF-8). |
+| `OsString.as_os_str` | fn | `pub fn OsString.as_os_str(self: &Self): OsStr` | A borrowed view. |
 | `OsString.len` | fn | `pub fn OsString.len(self: &Self): usize` | Length in bytes. |
 | `OsString.is_empty` | fn | `pub fn OsString.is_empty(self: &Self): bool` | True when there are no bytes. |
 | `OsString.to_str` | fn | `pub fn OsString.to_str(self: &Self): StringView fails Utf8Error` | The text, or the first invalid sequence when the bytes are not well-formed UTF-8 (a Windows unpaired surrogate is one). |
 | `OsString.to_string_lossy` | fn | `pub fn OsString.to_string_lossy(self: &Self): String` | An owned UTF-8 copy; each invalid sequence becomes U+FFFD. |
-| `OsStr.as_bytes` | fn | `pub fn OsStr.as_bytes(self: &Self): Slice<u8> from self` | The raw bytes. |
+| `OsStr.as_bytes` | fn | `pub fn OsStr.as_bytes(self: &Self): Slice<u8>` | The raw bytes. |
 | `OsStr.len` | fn | `pub fn OsStr.len(self: &Self): usize` | Length in bytes. |
 | `OsStr.to_str` | fn | `pub fn OsStr.to_str(self: &Self): StringView fails Utf8Error` | The text, or the first invalid sequence (see `OsString.to_str`). |
 | `NulError` | struct | `pub struct NulError impl fmt::Describe, Copy` | Text with a NUL inside: a C string would end there. |
@@ -2807,15 +2807,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `CString.from` | fn | `pub fn CString.from<ref T: Text>(text: T): Self fails NulError` | A copy of `text` plus a NUL on the global heap, or where the first NUL in `text` sits; stops the program when the allocator fails. |
 | `CString.ptr` | fn | `pub fn CString.ptr(self: &Self): const c_char*` | The bytes for a C `const char*` parameter, NUL-terminated; valid while `self` lives unchanged. |
 | `CString.len` | fn | `pub fn CString.len(self: &Self): usize` | Length in bytes without the NUL. |
-| `CString.bytes` | fn | `pub fn CString.bytes(self: &Self): Slice<u8> from self` | The bytes without the NUL. |
-| `CString.as_cstr` | fn | `pub fn CString.as_cstr(self: &Self): CStr from self` | A borrowed `CStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`. |
+| `CString.bytes` | fn | `pub fn CString.bytes(self: &Self): Slice<u8>` | The bytes without the NUL. |
+| `CString.as_cstr` | fn | `pub fn CString.as_cstr(self: &Self): CStr` | A borrowed `CStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`. |
 | `WString` | struct | `pub struct WString` | An owned NUL-terminated UTF-16 string for Windows `*W` calls (`const u16*`), freed on drop. |
 | `WString.try_from_in` | fn | `pub fn WString.try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError` | `text` as UTF-16 plus a NUL in memory from `allocator`; `interior_nul` when `text` holds a NUL, `alloc_failed` when the allocator fails. |
 | `WString.from` | fn | `pub fn WString.from<ref T: Text>(text: T): Self fails NulError` | `text` as UTF-16 plus a NUL on the global heap, or where the first NUL in `text` sits; stops the program when the allocator fails. |
 | `WString.ptr` | fn | `pub fn WString.ptr(self: &Self): const u16*` | The units for a Windows `const u16*` (`LPCWSTR`) parameter, NUL-terminated; valid while `self` lives unchanged. |
 | `WString.len` | fn | `pub fn WString.len(self: &Self): usize` | Length in UTF-16 units without the NUL. |
-| `WString.units` | fn | `pub fn WString.units(self: &Self): Slice<u16> from self` | The units without the NUL. |
-| `WString.as_wstr` | fn | `pub fn WString.as_wstr(self: &Self): WStr from self` | A borrowed `WStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`. |
+| `WString.units` | fn | `pub fn WString.units(self: &Self): Slice<u16>` | The units without the NUL. |
+| `WString.as_wstr` | fn | `pub fn WString.as_wstr(self: &Self): WStr` | A borrowed `WStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`. |
 | `StringView.to_cstring` | fn | `pub fn StringView.to_cstring(self: Self): CString fails NulError` | The text copied into an owned `CString` (`CString.from`): where the first NUL sits when the text holds one; stops the program when the allocator fails. |
 | `StringView.to_wstring` | fn | `pub fn StringView.to_wstring(self: Self): WString fails NulError` | The text as an owned UTF-16 `WString` (`WString.from`). |
 | `UserData` | struct | `pub struct UserData<T: Share> impl CallbackContext` | Owned heap-allocated callback context for passing `&T` across C FFI / foreign threads (RO.4). |
@@ -2836,8 +2836,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Callback` | struct | `pub struct Callback<F: Copy, Ctx>` | Pairs an `extern C fn(...)` function pointer `F` with an owned context `Ctx`, ensuring `Ctx` stays alive while the wrapper lives and drops once when released. |
 | `Callback.new` | fn | `pub fn Callback.new(func: F, ctx: Ctx): Self` | Pairs C callback function pointer `func` with owned context `ctx`. |
 | `Callback.fn_ptr` | fn | `pub fn Callback.fn_ptr(self: &Self): F` | Returns the C-ABI function pointer. |
-| `Callback.ctx_ref` | fn | `pub fn Callback.ctx_ref(self: &Self): &Ctx from self` | Shared reference to the owned context. |
-| `Callback.ctx_mut` | fn | `pub fn Callback.ctx_mut(self: &mut Self): &mut Ctx from self` | Mutable reference to the owned context. |
+| `Callback.ctx_ref` | fn | `pub fn Callback.ctx_ref(self: &Self): &Ctx` | Shared reference to the owned context. |
+| `Callback.ctx_mut` | fn | `pub fn Callback.ctx_mut(self: &mut Self): &mut Ctx` | Mutable reference to the owned context. |
 | `Callback.into_ctx` | fn | `pub fn Callback.into_ctx(self: Self): Ctx` | Consumes the pair and returns the owned context. |
 | `ctx_raw` | fn | `pub fn ctx_raw<F: Copy, Ctx: CallbackContext>(cb: &Callback<F, Ctx>): void*` | Returns the opaque `void*` pointer from any `Ctx: CallbackContext` (`UserData` or `CallbackBox`). |
 | `VoidCallback` | struct | `pub struct VoidCallback` | Thread-safe (`Transfer + Share`) heap-boxed C callback closure for `extern C fn(void*)`. |
@@ -2862,15 +2862,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `CStr` | ref struct | `pub ref struct CStr impl Copy` | Borrowed NUL-terminated bytes for a C `const char*`: pointer + length, 16 bytes, Copy. |
-| `CStr.from_bytes_with_nul_unchecked` | fn | `pub unsafe fn CStr.from_bytes_with_nul_unchecked(bytes: Slice<u8>): CStr from bytes` | A `CStr` over `bytes`, whose last byte is the NUL (R6a.9f slice 3); it borrows what `bytes` borrows. |
+| `CStr.from_bytes_with_nul_unchecked` | fn | `pub unsafe fn CStr.from_bytes_with_nul_unchecked(bytes: Slice<u8>): CStr` | A `CStr` over `bytes`, whose last byte is the NUL (R6a.9f slice 3); it borrows what `bytes` borrows. |
 | `CStr.ptr` | fn | `pub fn CStr.ptr(self: Self): const c_char*` | The NUL-terminated bytes for a C `const char*` parameter; valid while the bytes live. |
 | `CStr.len` | fn | `pub fn CStr.len(self: Self): usize` | Length in bytes without the NUL. |
 | `CStr.bytes` | fn | `pub fn CStr.bytes(self: Self): Slice<u8>` | The bytes without the NUL, borrowing what the `CStr` borrows. |
-| `CStr.from_ptr_bounded` | fn | `pub unsafe fn CStr.from_ptr_bounded<ref A>(anchor: &A, ptr: const c_char*, max_len: usize): CStr? from anchor` | The C string at `ptr` if a NUL lies within its first `max_len` bytes, else null (a C `char name[256]` field, a callback's `const char*`). |
+| `CStr.from_ptr_bounded` | fn | `pub unsafe fn CStr.from_ptr_bounded<ref A>(anchor: &A, ptr: const c_char*, max_len: usize): CStr?` | The C string at `ptr` if a NUL lies within its first `max_len` bytes, else null (a C `char name[256]` field, a callback's `const char*`). |
 | `CStr.eq` | fn | `pub fn CStr.eq(self: Self, other: CStr): bool` | True when both strings hold the same bytes (the NULs aside). |
 | `CStr.to_ascii_lossy` | fn | `pub fn CStr.to_ascii_lossy(self: Self, out: SliceMut<u8>): StringView from out` | The string as printable ASCII text in `out`, for logs: each byte outside 0x20..=0x7E becomes `?`, and the text stops at `out.len()` bytes (no allocation). |
 | `WStr` | ref struct | `pub ref struct WStr impl Copy` | Borrowed NUL-terminated UTF-16 units for a Windows `const u16*` (`*W` calls): pointer + length, 16 bytes, Copy. |
-| `WStr.from_units_with_nul_unchecked` | fn | `pub unsafe fn WStr.from_units_with_nul_unchecked(units: Slice<u16>): WStr from units` | A `WStr` over `units`, whose last unit is the NUL (R6a.9f slice 3); it borrows what `units` borrows. |
+| `WStr.from_units_with_nul_unchecked` | fn | `pub unsafe fn WStr.from_units_with_nul_unchecked(units: Slice<u16>): WStr` | A `WStr` over `units`, whose last unit is the NUL (R6a.9f slice 3); it borrows what `units` borrows. |
 | `WStr.ptr` | fn | `pub fn WStr.ptr(self: Self): const u16*` | The NUL-terminated units for a `const u16*` parameter; valid while the units live. |
 | `WStr.len` | fn | `pub fn WStr.len(self: Self): usize` | Length in UTF-16 units without the NUL. |
 | `WStr.units` | fn | `pub fn WStr.units(self: Self): Slice<u16>` | The units without the NUL, borrowing what the `WStr` borrows. |
@@ -2906,11 +2906,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `float::ParseFloatError.Describe.description` | fn | `pub fn float::ParseFloatError.Describe.description(self: &Self): StringView` | Human-readable description of a float parse failure (`Describe`). |
 | `utf8::Utf8Error.Describe.description` | fn | `pub fn utf8::Utf8Error.Describe.description(self: &Self): StringView` | Human-readable description of a UTF-8 validation error (`Describe`). |
 | `Buffer` | ref struct | `pub ref struct Buffer impl Handler` | Formats into caller storage: `var storage: u8[64] = [0; 64]; var buf = Buffer.over(&mut storage);`. |
-| `Buffer.over` | fn | `pub fn Buffer.over(bytes: SliceMut<u8>): Self from bytes` | An empty buffer over `bytes`. |
+| `Buffer.over` | fn | `pub fn Buffer.over(bytes: SliceMut<u8>): Self` | An empty buffer over `bytes`. |
 | `Buffer.len` | fn | `pub fn Buffer.len(self: &Self): usize` | Bytes written so far. |
 | `Buffer.capacity` | fn | `pub fn Buffer.capacity(self: &Self): usize` | Total room in bytes. |
 | `Buffer.clear` | fn | `pub fn Buffer.clear(self: &mut Self)` | Forgets everything written. |
-| `Buffer.as_bytes` | fn | `pub fn Buffer.as_bytes(self: &Self): Slice<u8> from self` | The bytes written so far. |
+| `Buffer.as_bytes` | fn | `pub fn Buffer.as_bytes(self: &Self): Slice<u8>` | The bytes written so far. |
 | `Buffer.write_bytes` | fn | `pub fn Buffer.write_bytes(self: &mut Self, bytes: Slice<u8>) fails FormatOverflow` | Appends `bytes` whole, or fails and writes nothing. |
 | `Buffer.fmt_begin` | fn | `pub fn Buffer.fmt_begin(self: &mut Self): bool` | Starts one `try_write`. |
 | `Buffer.fmt_finish` | fn | `pub fn Buffer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails FormatOverflow` | Ends one `try_write` after its `steps` (one per segment / hole, all already run): on overflow the buffer goes back to where the call started. |
@@ -3015,7 +3015,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WatchOutcome` | enum | `pub enum WatchOutcome` | Outcome of `Watcher.changed()`. |
 | `WatchNext` | ref struct | `pub ref struct WatchNext impl task::Operation` | Async wait operation returned by `Watcher.changed()`. |
 | `WatchNext.poll` | fn | `pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<WatchOutcome>` | Polls until a filesystem event is ready or registers with the reactor. |
-| `Watcher.changed` | fn | `pub fn Watcher.changed(self: &mut Self): WatchNext from self` | Returns an async `task::Operation` resolving to the next watch event. |
+| `Watcher.changed` | fn | `pub fn Watcher.changed(self: &mut Self): WatchNext` | Returns an async `task::Operation` resolving to the next watch event. |
 
 ## `std::hash`
 
@@ -3144,7 +3144,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ClientRequest.body_raw_form` | fn | `pub fn ClientRequest.body_raw_form(self: Self, form_body: StringView): Self` | Sets the request body to pre-encoded `form_body` and sets `Content-Type: application/x-www-form-urlencoded`. |
 | `ClientRequest.body_form` | fn | `pub fn ClientRequest.body_form(self: Self, pairs: Slice<QueryParam>): Self` | URL-encodes `pairs` as `application/x-www-form-urlencoded` and sets the request body and `Content-Type`. |
 | `ClientResponse` | struct | `pub struct ClientResponse` | HTTP response returned by `Client.send` and its convenience helpers. |
-| `ClientResponse.text` | fn | `pub fn ClientResponse.text(self: &Self): StringView fails HttpError from self` | Borrows the response body as a validated UTF-8 `StringView`. |
+| `ClientResponse.text` | fn | `pub fn ClientResponse.text(self: &Self): StringView fails HttpError` | Borrows the response body as a validated UTF-8 `StringView`. |
 | `ClientResponse.json` | fn | `pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::JsonError` | Decodes the JSON response body into `T`. |
 | `Client` | struct | `pub struct Client` | Reusable, thread-safe outbound HTTP/1.1 + HTTP/2 client with connection pooling and redirect support. |
 | `Client.new` | fn | `pub fn Client.new(): Self fails tls::TlsError` | Creates a `Client` using `ClientConfig.default()` and OS root certificates (`ALPN ["h2", "http/1.1"]`). |
@@ -3211,13 +3211,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Request.with_header` | fn | `pub fn Request.with_header(self: Self, name: StringView, value: StringView): Self fails HttpError` | Appends header `(name, value)` to the request builder. |
 | `Request.with_bytes_body` | fn | `pub fn Request.with_bytes_body(self: Self, data: Slice<u8>): Self` | Attaches raw bytes as the request body (marks `body_loaded = true`). |
 | `Request.with_json_body` | fn | `pub fn Request.with_json_body(self: Self, json_text: StringView): Self fails HttpError` | Attaches a UTF-8 JSON body and sets `Content-Type: application/json` if unset. |
-| `Request.path_param` | fn | `pub fn Request.path_param(self: &Self, name: StringView): StringView? from self` | Returns the matched route path parameter `name`, or `null`. |
-| `Request.query_param` | fn | `pub fn Request.query_param(self: &Self, key: StringView): StringView? from self` | Returns the first decoded query parameter value for `key`, or `null`. |
+| `Request.path_param` | fn | `pub fn Request.path_param(self: &Self, name: StringView): StringView?` | Returns the matched route path parameter `name`, or `null`. |
+| `Request.query_param` | fn | `pub fn Request.query_param(self: &Self, key: StringView): StringView?` | Returns the first decoded query parameter value for `key`, or `null`. |
 | `Request.query_params_all` | fn | `pub fn Request.query_params_all(self: &Self, key: StringView): ArrayList<String>` | Returns all decoded query parameter values matching `key`. |
-| `Request.header` | fn | `pub fn Request.header(self: &Self, name: StringView): StringView? from self` | Returns the first request header value matching `name` (case-insensitive), or `null`. |
-| `Request.content_type` | fn | `pub fn Request.content_type(self: &Self): StringView? from self` | Returns the `Content-Type` header value, or `null`. |
+| `Request.header` | fn | `pub fn Request.header(self: &Self, name: StringView): StringView?` | Returns the first request header value matching `name` (case-insensitive), or `null`. |
+| `Request.content_type` | fn | `pub fn Request.content_type(self: &Self): StringView?` | Returns the `Content-Type` header value, or `null`. |
 | `Request.cookies` | fn | `pub fn Request.cookies(self: &Self): ArrayList<Cookie>` | Parses and returns all cookies across all `Cookie` request headers in order. |
-| `Request.cookie` | fn | `pub fn Request.cookie(self: &Self, name: StringView): StringView? from self` | Returns the first cookie value matching `name` across all `Cookie` headers, or `null`. |
+| `Request.cookie` | fn | `pub fn Request.cookie(self: &Self, name: StringView): StringView?` | Returns the first cookie value matching `name` across all `Cookie` headers, or `null`. |
 | `Request.is_json_content_type` | fn | `pub fn Request.is_json_content_type(self: &Self): bool` | Returns `true` when `Content-Type` is `application/json` or `application/*+json` (ignoring `; ...` parameters). |
 | `ChunkPoll:` | enum | `pub enum ChunkPoll: u8 impl Copy` | Outcome of one `ChunkProducer` call. |
 | `ChunkProducer` | type | `pub type ChunkProducer = own FnMut(&mut ArrayList<u8>): ChunkPoll` | Stateful chunk producer callback for `Response.chunked`. |
@@ -3249,7 +3249,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Response.upgrade_transfer` | fn | `pub fn Response.upgrade_transfer<F: FnMut(&mut UpgradeStream, &Context): void + Transfer>(code: u16, on_upgrade: F ): Self` | Creates an upgrade response from a compile-time `Transfer`-checked callback closure. |
 | `Response.with_header` | fn | `pub fn Response.with_header(self: Self, name: StringView, value: StringView): Self fails HttpError` | Sets or replaces response header `(name, value)`. |
 | `Response.set_cookie` | fn | `pub fn Response.set_cookie(self: &mut Self, cookie: &SetCookie) fails HttpError` | Appends a validated `Set-Cookie` header to `self`. |
-| `Response.body_bytes` | fn | `pub fn Response.body_bytes(self: &Self): Slice<u8> from self` | Returns in-memory response body bytes (empty slice for `.empty` or streamed `.file`). |
+| `Response.body_bytes` | fn | `pub fn Response.body_bytes(self: &Self): Slice<u8>` | Returns in-memory response body bytes (empty slice for `.empty` or streamed `.file`). |
 | `Response.content_length` | fn | `pub fn Response.content_length(self: &Self): u64` | Returns the content byte length declared by `self.body` (`0` for `.empty`, `.stream`, or `.upgrade`). |
 | `Response.write_to` | fn | `pub fn Response.write_to<ref W: io_stream::Write>(self: &mut Self, w: &mut W, keep_alive: bool, is_head: bool ) fails IoError` | Serializes the HTTP/1.1 status line, sanitized headers, and response body (or headers-only for `HEAD`) to `w`. |
 | `alt_svc_value` | fn | `pub fn alt_svc_value(port: u16, max_age: Duration): String` | Formats an HTTP `Alt-Svc` header value advertising HTTP/3 on UDP `port` (e.g. |
@@ -3264,13 +3264,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MultipartLimits.default` | fn | `pub fn MultipartLimits.default(): Self` | Default `MultipartLimits` (`64` parts, `16 KiB` part headers, `1 MiB` buffered field, `64 MiB` total). |
 | `MultipartReader` | ref struct | `pub ref struct MultipartReader<ref R: io_stream::Read>` | Streaming `multipart/form-data` reader operating in O(1) memory over a fixed ~32 KiB sliding window. |
 | `MultipartReader.new` | fn | `pub fn MultipartReader.new(reader: &mut R, boundary: StringView, limits: MultipartLimits): Self from reader` | Creates a streaming `MultipartReader` over `reader` using `boundary` and `limits`. |
-| `MultipartReader.next_part` | fn | `pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpError from self` | Advances to the next multipart part, draining any unread bytes of the previous part if needed, and returns `null` at the closing `--boundary--`. |
+| `MultipartReader.next_part` | fn | `pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpError` | Advances to the next multipart part, draining any unread bytes of the previous part if needed, and returns `null` at the closing `--boundary--`. |
 | `MultipartPart` | ref struct | `pub ref struct MultipartPart impl io_stream::Read` | A single streaming `multipart/form-data` part yielded by `MultipartReader.next_part()`. |
-| `MultipartPart.name` | fn | `pub fn MultipartPart.name(self: &Self): StringView from self` | Returns the part's form field `name` from `Content-Disposition`. |
-| `MultipartPart.filename` | fn | `pub fn MultipartPart.filename(self: &Self): StringView? from self` | Returns the raw `filename` from `Content-Disposition`, or `null` if absent. |
-| `MultipartPart.sanitized_filename` | fn | `pub fn MultipartPart.sanitized_filename(self: &Self): StringView? from self` | Returns the sanitized filename (`sanitize_filename`) if `filename` was present, or `null`. |
-| `MultipartPart.content_type` | fn | `pub fn MultipartPart.content_type(self: &Self): StringView? from self` | Returns the part's `Content-Type` header value if present, or `null`. |
-| `MultipartPart.headers` | fn | `pub fn MultipartPart.headers(self: &Self): &Headers from self` | Returns the parsed headers for this part. |
+| `MultipartPart.name` | fn | `pub fn MultipartPart.name(self: &Self): StringView` | Returns the part's form field `name` from `Content-Disposition`. |
+| `MultipartPart.filename` | fn | `pub fn MultipartPart.filename(self: &Self): StringView?` | Returns the raw `filename` from `Content-Disposition`, or `null` if absent. |
+| `MultipartPart.sanitized_filename` | fn | `pub fn MultipartPart.sanitized_filename(self: &Self): StringView?` | Returns the sanitized filename (`sanitize_filename`) if `filename` was present, or `null`. |
+| `MultipartPart.content_type` | fn | `pub fn MultipartPart.content_type(self: &Self): StringView?` | Returns the part's `Content-Type` header value if present, or `null`. |
+| `MultipartPart.headers` | fn | `pub fn MultipartPart.headers(self: &Self): &Headers` | Returns the parsed headers for this part. |
 | `MultipartPart.read_chunk` | fn | `pub fn MultipartPart.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails HttpError` | Reads the next chunk of this part's body into `buf` (`0` at the next boundary). |
 | `MultipartPart.read` | fn | `pub fn MultipartPart.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read` for streaming this part's payload into files, hashers, or buffers. |
 | `MultipartPart.read_to_bytes` | fn | `pub fn MultipartPart.read_to_bytes(self: &mut Self, max_bytes: usize): ArrayList<u8> fails HttpError` | Reads the entire part body into memory, enforcing `min(max_bytes, limits.max_field_bytes)`. |
@@ -3324,14 +3324,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BodyStream.read` | fn | `pub fn BodyStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read`, mapping `HttpError` to `std::io::IoError`. |
 | `Exchange` | ref struct | `pub ref struct Exchange` | One request as a handler sees it: the parsed `Request` (body still on the wire until `read_body` / `body_stream` pulls it) and the lazy body state. |
 | `Exchange.from_request` | fn | `pub fn Exchange.from_request(req: Request, max_body_bytes: usize): Self` | An exchange over an in-memory `Request` (its body is `req.body_buf`), as HTTP/2 and `dispatch_request` build it. |
-| `Exchange.from_parts` | fn | `pub fn Exchange.from_parts(req: Request, body: BodySource, ctx: Context): Self from body` | Reassembles an exchange from the parts `into_parts` returned (pass `Context.none()` for an exchange with no serving context). |
-| `Exchange.into_parts` | fn | `pub fn Exchange.into_parts(self: Self): (Request, BodySource, Context) from self` | Splits the exchange into the request, its body state and its serving context, so a framework can wrap them in its own (`ref struct`) context. |
-| `Exchange.context` | fn | `pub fn Exchange.context(self: &Self): &Context from self` | Returns the serving context for this request (cancelled when the server shuts down, bounded by any configured deadline; `Context.none()` for detached / in-memory `Exchange.from_request`). |
+| `Exchange.from_parts` | fn | `pub fn Exchange.from_parts(req: Request, body: BodySource, ctx: Context): Self` | Reassembles an exchange from the parts `into_parts` returned (pass `Context.none()` for an exchange with no serving context). |
+| `Exchange.into_parts` | fn | `pub fn Exchange.into_parts(self: Self): (Request, BodySource, Context)` | Splits the exchange into the request, its body state and its serving context, so a framework can wrap them in its own (`ref struct`) context. |
+| `Exchange.context` | fn | `pub fn Exchange.context(self: &Self): &Context` | Returns the serving context for this request (cancelled when the server shuts down, bounded by any configured deadline; `Context.none()` for detached / in-memory `Exchange.from_request`). |
 | `Exchange.body_was_read` | fn | `pub fn Exchange.body_was_read(self: &Self): bool` | True once `read_body()` or `body_stream*()` succeeded for this request. |
 | `Exchange.max_body_bytes` | fn | `pub fn Exchange.max_body_bytes(self: &Self): usize` | The body size limit (`ServerLimits.max_body_bytes`). |
-| `Exchange.read_body` | fn | `pub fn Exchange.read_body(self: &mut Self): Slice<u8> fails HttpError from self` | Lazily decodes and returns the request body bytes on first call, enforcing `ServerLimits.max_body_bytes`; sends `100 Continue` first when the client asked for it. |
-| `Exchange.body_stream` | fn | `pub fn Exchange.body_stream(self: &mut Self): BodyStream fails HttpError from self` | Returns a pull-based `BodyStream` enforcing `ServerLimits.max_body_bytes`. |
-| `Exchange.body_stream_with_limit` | fn | `pub fn Exchange.body_stream_with_limit(self: &mut Self, max_bytes: usize): BodyStream fails HttpError from self` | Returns a pull-based `BodyStream` enforcing an explicit `max_bytes` limit (allowing streaming uploads larger than `ServerLimits.max_body_bytes` over HTTP/1.1; HTTP/2 buffers request frames up to `S... |
+| `Exchange.read_body` | fn | `pub fn Exchange.read_body(self: &mut Self): Slice<u8> fails HttpError` | Lazily decodes and returns the request body bytes on first call, enforcing `ServerLimits.max_body_bytes`; sends `100 Continue` first when the client asked for it. |
+| `Exchange.body_stream` | fn | `pub fn Exchange.body_stream(self: &mut Self): BodyStream fails HttpError` | Returns a pull-based `BodyStream` enforcing `ServerLimits.max_body_bytes`. |
+| `Exchange.body_stream_with_limit` | fn | `pub fn Exchange.body_stream_with_limit(self: &mut Self, max_bytes: usize): BodyStream fails HttpError` | Returns a pull-based `BodyStream` enforcing an explicit `max_bytes` limit (allowing streaming uploads larger than `ServerLimits.max_body_bytes` over HTTP/1.1; HTTP/2 buffers request frames up to `S... |
 | `ExchangeHandler` | interface | `pub interface ExchangeHandler` | What the HTTP/1.1 and HTTP/2 transport runs: `Server`, and frameworks such as `Server` and external frameworks. |
 | `dispatch_request` | fn | `pub fn dispatch_request<H: ExchangeHandler>(h: &H, req: Request): Response` | Runs `h` on an in-memory `Request` without sockets (body = `req.body_buf`). |
 | `Service` | interface | `pub interface Service` | Anything that answers an in-memory `Request` under some `ServerLimits`: `Server`, and external routers/frameworks. |
@@ -3415,10 +3415,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Headers.new` | fn | `pub fn Headers.new(): Self` | Creates an empty `Headers` collection. |
 | `Headers.len` | fn | `pub fn Headers.len(self: &Self): usize` | Returns the number of header entries. |
 | `Headers.is_empty` | fn | `pub fn Headers.is_empty(self: &Self): bool` | Returns `true` when there are no headers. |
-| `Headers.as_slice` | fn | `pub fn Headers.as_slice(self: &Self): Slice<Header> from self` | Returns a slice of all headers in insertion order. |
+| `Headers.as_slice` | fn | `pub fn Headers.as_slice(self: &Self): Slice<Header>` | Returns a slice of all headers in insertion order. |
 | `Headers.append` | fn | `pub fn Headers.append(self: &mut Self, name: StringView, value: StringView) fails HttpError` | Appends `(name, value)` without replacing existing headers with the same name. |
 | `Headers.set` | fn | `pub fn Headers.set(self: &mut Self, name: StringView, value: StringView) fails HttpError` | Removes all existing headers matching `name` (case-insensitive) and appends `(name, value)`. |
-| `Headers.get` | fn | `pub fn Headers.get(self: &Self, name: StringView): StringView? from self` | Returns the first value matching `name` (ASCII case-insensitive), or `null`. |
+| `Headers.get` | fn | `pub fn Headers.get(self: &Self, name: StringView): StringView?` | Returns the first value matching `name` (ASCII case-insensitive), or `null`. |
 | `Headers.get_all` | fn | `pub fn Headers.get_all(self: &Self, name: StringView): ArrayList<String>` | Returns all values matching `name` (ASCII case-insensitive) in order. |
 | `Headers.contains` | fn | `pub fn Headers.contains(self: &Self, name: StringView): bool` | Returns `true` if at least one header matches `name` (ASCII case-insensitive). |
 | `Headers.remove` | fn | `pub fn Headers.remove(self: &mut Self, name: StringView)` | Removes all headers matching `name` (ASCII case-insensitive). |
@@ -3429,7 +3429,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `normalize_path` | fn | `pub fn normalize_path(raw: Slice<u8>): String fails HttpError` | Normalizes a raw origin-form path (design review M6): splits on raw `/` only, decodes each segment (keeping `%2F` / `%5C` / `%25` escaped), drops empty and `.` segments and resolves `..` (RFC 3986... |
 | `Uri` | struct | `pub struct Uri` | Parsed request target containing normalized path and decoded query parameters. |
 | `Uri.parse` | fn | `pub fn Uri.parse(target: StringView): Self fails HttpError` | Parses an HTTP request-target (`origin-form` `/a/b?x=1`, `*`, or `http(s)://host/path?x=1`). |
-| `Uri.query_get` | fn | `pub fn Uri.query_get(self: &Self, key: StringView): StringView? from self` | Returns the first query parameter value for `key`, or `null` if absent. |
+| `Uri.query_get` | fn | `pub fn Uri.query_get(self: &Self, key: StringView): StringView?` | Returns the first query parameter value for `key`, or `null` if absent. |
 | `Uri.query_all` | fn | `pub fn Uri.query_all(self: &Self, key: StringView): ArrayList<String>` | Returns all query parameter values matching `key` in request order. |
 | `ServerLimits` | struct | `pub struct ServerLimits impl Copy` | Resource limits protecting the HTTP/1.1 server against slow/oversized inputs. |
 | `ServerLimits.default` | fn | `pub fn ServerLimits.default(): Self` | Default hardened `ServerLimits` (`16 KiB` headers, `100` header fields, `1 MiB` body, `15s` read / `10s` header / `10s` handshake / `60s` idle / `15s` write timeout, `240 B/s` min body rate, `100`... |
@@ -3500,8 +3500,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `CloseFrame` | struct | `pub struct CloseFrame` | Decoded WebSocket Close frame payload (`code` + UTF-8 `reason`). |
 | `Message` | enum | `pub enum Message` | High-level WebSocket data message returned by `WebSocket.read_message` and accepted by `WebSocket.write_message`. |
 | `WebSocket` | struct | `pub struct WebSocket` | Bidirectional RFC 6455 WebSocket connection handle (HTTP/1.1 TCP, HTTP/1.1 TLS, or HTTP/2 RFC 8441). |
-| `WebSocket.subprotocol` | fn | `pub fn WebSocket.subprotocol(self: &Self): StringView? from self` | Returns the negotiated WebSocket subprotocol (`Sec-WebSocket-Protocol`), or `null` if none. |
-| `WebSocket.received_close` | fn | `pub fn WebSocket.received_close(self: &Self): (&CloseFrame)? from self` | Returns the Close frame received from the peer, if any. |
+| `WebSocket.subprotocol` | fn | `pub fn WebSocket.subprotocol(self: &Self): StringView?` | Returns the negotiated WebSocket subprotocol (`Sec-WebSocket-Protocol`), or `null` if none. |
+| `WebSocket.received_close` | fn | `pub fn WebSocket.received_close(self: &Self): (&CloseFrame)?` | Returns the Close frame received from the peer, if any. |
 | `WebSocket.is_closed` | fn | `pub fn WebSocket.is_closed(self: &Self): bool` | Returns `true` if a Close frame has been sent or received, or a fatal protocol error occurred. |
 | `WebSocket.read_message` | fn | `pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails WsError` | Reads the next complete WebSocket `Message` (Text or Binary), transparently reassembling fragmented messages, rejecting invalid control/continuation/UTF-8 sequences, and answering incoming `Ping` f... |
 | `WebSocket.write_message` | fn | `pub fn WebSocket.write_message(self: &mut Self, ctx: &Context, msg: &Message) fails WsError` | Sends a complete WebSocket `Message` (Text or Binary). |
@@ -3691,11 +3691,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ByteWriter.using` | fn | `pub fn ByteWriter.using(allocator: AllocRef): Self` | An empty `ByteWriter` backed by `allocator`. |
 | `ByteWriter.with_capacity` | fn | `pub fn ByteWriter.with_capacity(cap: usize): Self` | An empty `ByteWriter` on the global heap with initial room for `cap` bytes. |
 | `ByteWriter.with_capacity_in` | fn | `pub fn ByteWriter.with_capacity_in(cap: usize, allocator: AllocRef): Self` | An empty `ByteWriter` backed by `allocator` with initial room for `cap` bytes. |
-| `ByteWriter.as_bytes` | fn | `pub fn ByteWriter.as_bytes(self: &Self): Slice<u8> from self` | The bytes written so far. |
+| `ByteWriter.as_bytes` | fn | `pub fn ByteWriter.as_bytes(self: &Self): Slice<u8>` | The bytes written so far. |
 | `ByteWriter.len` | fn | `pub fn ByteWriter.len(self: &Self): usize` | The number of bytes written so far. |
 | `ByteWriter.is_empty` | fn | `pub fn ByteWriter.is_empty(self: &Self): bool` | True when no bytes have been written. |
 | `ByteWriter.clear` | fn | `pub fn ByteWriter.clear(self: &mut Self)` | Discards all written bytes while retaining allocated capacity. |
-| `ByteWriter.allocator` | fn | `pub fn ByteWriter.allocator(self: &Self): &AllocRef from self` | Returns a reference to the backing allocator. |
+| `ByteWriter.allocator` | fn | `pub fn ByteWriter.allocator(self: &Self): &AllocRef` | Returns a reference to the backing allocator. |
 | `ByteWriter.into_bytes` | fn | `pub fn ByteWriter.into_bytes(self: Self): ArrayList<u8>` | Consumes the writer and returns the underlying `ArrayList<u8>`. |
 | `ByteWriter.Write.write` | fn | `pub fn ByteWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Implements `std::io::Write` by appending to the internal buffer (maps OOM to `out_of_memory`). |
 | `BufReader` | struct | `pub struct BufReader<ref R: Read> impl Read, BufRead` | Buffers reads from any `R: Read` so repeated small `read` or `read_line` calls avoid per-call OS overhead. |
@@ -3703,13 +3703,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BufReader.using` | fn | `pub fn BufReader.using(inner: R, allocator: AllocRef): Self` | A buffered reader over `inner` backed by `allocator` with the default 8 KiB buffer. |
 | `BufReader.with_capacity` | fn | `pub fn BufReader.with_capacity(size: usize, inner: R): Self` | A buffered reader over `inner` holding up to `size` bytes (at least 1). |
 | `BufReader.with_capacity_in` | fn | `pub fn BufReader.with_capacity_in(size: usize, inner: R, allocator: AllocRef): Self` | A buffered reader over `inner` backed by `allocator` holding up to `size` bytes (at least 1). |
-| `BufReader.allocator` | fn | `pub fn BufReader.allocator(self: &Self): &AllocRef from self` | Returns a reference to the backing allocator. |
+| `BufReader.allocator` | fn | `pub fn BufReader.allocator(self: &Self): &AllocRef` | Returns a reference to the backing allocator. |
 | `BufReader.capacity` | fn | `pub fn BufReader.capacity(self: &Self): usize` | The configured buffer capacity in bytes. |
 | `BufReader.buffered` | fn | `pub fn BufReader.buffered(self: &Self): usize` | How many unread bytes are currently held in the internal buffer. |
-| `BufReader.get_ref` | fn | `pub fn BufReader.get_ref(self: &Self): &R from self` | Shared reference to the underlying reader. |
-| `BufReader.get_mut` | fn | `pub fn BufReader.get_mut(self: &mut Self): &mut R from self` | Mutable reference to the underlying reader. |
+| `BufReader.get_ref` | fn | `pub fn BufReader.get_ref(self: &Self): &R` | Shared reference to the underlying reader. |
+| `BufReader.get_mut` | fn | `pub fn BufReader.get_mut(self: &mut Self): &mut R` | Mutable reference to the underlying reader. |
 | `BufReader.into_inner` | fn | `pub fn BufReader.into_inner(self: Self): R` | Unwraps and returns the underlying reader, discarding any buffered unread bytes. |
-| `BufReader.fill_buf` | fn | `pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails IoError from self` | Implements `std::io::BufRead.fill_buf`, returning the unread buffered slice (empty on EOF). |
+| `BufReader.fill_buf` | fn | `pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails IoError` | Implements `std::io::BufRead.fill_buf`, returning the unread buffered slice (empty on EOF). |
 | `BufReader.consume` | fn | `pub fn BufReader.consume(self: &mut Self, amt: usize)` | Implements `std::io::BufRead.consume`, advancing past up to `amt` buffered bytes. |
 | `BufReader.Read.read` | fn | `pub fn BufReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read`, serving from the internal buffer or passing large reads straight to `inner` when empty. |
 | `read_until` | fn | `pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>): usize fails IoError` | Reads bytes from any `BufRead` until `delim` is found (included) or EOF, appending into `out` and returning total bytes appended (`0` means EOF). |
@@ -3724,8 +3724,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BufWriter.line_flushed` | fn | `pub fn BufWriter.line_flushed(inner: W): Self` | A writer over `inner` that writes every complete line through at once: a write holding a newline sends everything up to its last newline and keeps the tail after it (Rust's `LineWriter`), so output... |
 | `BufWriter.capacity` | fn | `pub fn BufWriter.capacity(self: &Self): usize` | The buffer size in bytes. |
 | `BufWriter.buffered` | fn | `pub fn BufWriter.buffered(self: &Self): usize` | How many bytes wait in the buffer. |
-| `BufWriter.get_ref` | fn | `pub fn BufWriter.get_ref(self: &Self): &W from self` | The wrapped writer. |
-| `BufWriter.get_mut` | fn | `pub fn BufWriter.get_mut(self: &mut Self): &mut W from self` | Mutable reference to the wrapped writer. |
+| `BufWriter.get_ref` | fn | `pub fn BufWriter.get_ref(self: &Self): &W` | The wrapped writer. |
+| `BufWriter.get_mut` | fn | `pub fn BufWriter.get_mut(self: &mut Self): &mut W` | Mutable reference to the wrapped writer. |
 | `BufWriter.finish` | fn | `pub fn BufWriter.finish(self: Self): W fails BufFinishError<W>` | Flushes all buffered bytes into `W` and returns `inner`. |
 | `BufWriter.abort` | fn | `pub fn BufWriter.abort(self: Self): W` | Discards any unwritten buffered bytes and consumes `self`, returning `inner` without flushing or retrying any writes. |
 | `BufWriter.into_inner` | fn | `pub fn BufWriter.into_inner(self: Self): W fails BufFinishError<W>` | Alias for `finish()`: flushes buffered bytes and returns `inner`, or fails with `BufFinishError` preserving the unwritten tail. |
@@ -3791,19 +3791,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SeekFrom` | enum | `pub enum SeekFrom impl Copy` | Where to seek from in a `Seek` stream. |
 | `Seek` | interface | `pub interface Seek` | A stream with a byte cursor that can move and report its position. |
 | `SliceReader` | ref struct | `pub ref struct SliceReader impl Read, BufRead, Seek, Copy` | An in-memory `Read`, `BufRead`, and `Seek` adapter over an immutable byte slice `Slice<u8>`. |
-| `SliceReader.new` | fn | `pub fn SliceReader.new(bytes: Slice<u8>): Self from bytes` | Creates a `SliceReader` starting at index 0 of `bytes`. |
-| `SliceReader.remaining` | fn | `pub fn SliceReader.remaining(self: &Self): Slice<u8> from self` | Returns the unread tail of the underlying byte slice. |
+| `SliceReader.new` | fn | `pub fn SliceReader.new(bytes: Slice<u8>): Self` | Creates a `SliceReader` starting at index 0 of `bytes`. |
+| `SliceReader.remaining` | fn | `pub fn SliceReader.remaining(self: &Self): Slice<u8>` | Returns the unread tail of the underlying byte slice. |
 | `SliceReader.position` | fn | `pub fn SliceReader.position(self: &Self): usize` | Returns the number of bytes read so far. |
 | `SliceReader.is_empty` | fn | `pub fn SliceReader.is_empty(self: &Self): bool` | Returns `true` when no unread bytes remain. |
-| `SliceReader.fill_buf` | fn | `pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails IoError from self` | Implements `std::io::BufRead` without allocating by returning the unread slice tail. |
+| `SliceReader.fill_buf` | fn | `pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails IoError` | Implements `std::io::BufRead` without allocating by returning the unread slice tail. |
 | `SliceReader.consume` | fn | `pub fn SliceReader.consume(self: &mut Self, amt: usize)` | Implements `std::io::BufRead` by advancing the cursor by up to `amt` unread bytes. |
 | `SliceReader.Read.read` | fn | `pub fn SliceReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Implements `std::io::Read` by copying from the slice without allocating. |
 | `SliceReader.Seek.seek` | fn | `pub fn SliceReader.Seek.seek(self: &mut Self, pos: SeekFrom): u64 fails IoError` | Implements `std::io::Seek`, allowing seeking to or past the end and failing `invalid_input` on negative positions or `usize` overflow. |
 | `WriteRef` | ref struct | `pub ref struct WriteRef impl Write, Copy` | Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or single-instantiation codecs such as `json::Encode` stream to any `Write`). |
-| `WriteRef.new` | fn | `pub fn WriteRef.new(inner: &mut Write): Self from inner` | Wraps `&mut Write` as a concrete `Write` value whose lifetime is tied to `inner`. |
+| `WriteRef.new` | fn | `pub fn WriteRef.new(inner: &mut Write): Self` | Wraps `&mut Write` as a concrete `Write` value whose lifetime is tied to `inner`. |
 | `WriteRef.Write.write` | fn | `pub fn WriteRef.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Forwards `bytes` to the wrapped writer. |
 | `ReadRef` | ref struct | `pub ref struct ReadRef impl Read, Copy` | Type-erased `Read` wrapper borrowing `&mut Read` with loan tracking. |
-| `ReadRef.new` | fn | `pub fn ReadRef.new(inner: &mut Read): Self from inner` | Wraps `&mut Read` as a concrete `Read` value whose lifetime is tied to `inner`. |
+| `ReadRef.new` | fn | `pub fn ReadRef.new(inner: &mut Read): Self` | Wraps `&mut Read` as a concrete `Read` value whose lifetime is tied to `inner`. |
 | `ReadRef.Read.read` | fn | `pub fn ReadRef.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Forwards `buf` to the wrapped reader. |
 | `fmt::Buffer.Write.write` | fn | `pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Appends `bytes` whole into the fixed buffer, or fails `storage_full` without writing partial bytes. |
 | `write_all` | fn | `pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails IoError` | Writes all of `bytes`, looping over short writes and retrying `ErrorKind.interrupted`. |
@@ -3857,25 +3857,25 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Rev` | ref struct | `pub ref struct Rev<ref I: Iterator + DoubleEnded> impl Iterator, DoubleEnded` | Lazy reverse adaptor over a `DoubleEnded` iterator (`iter::rev`). |
 | `Rev.next` | fn | `pub fn Rev.next(self: &mut Self): I.BackItem? from self.inner` | Yields the next item from the back of the inner iterator. |
 | `Rev.next_back` | fn | `pub fn Rev.next_back(self: &mut Self): I.Item? from self.inner` | Yields the next item from the front of the inner iterator. |
-| `map` | fn | `pub fn map<ref I: Iterator, ref U, ref F: FnMut(I.Item): U>(inner: I, f: F): Map<I, U, F> from inner, f` | Wraps `inner` in a lazy `Map` adaptor applying `f` to every yielded item. |
-| `filter` | fn | `pub fn filter<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): Filter<I, P> from inner, pred` | Wraps `inner` in a lazy `Filter` adaptor retaining only items where `pred(&item)` is `true`. |
-| `filter_map` | fn | `pub fn filter_map<ref I: Iterator, ref U, ref F: FnMut(I.Item): U?>(inner: I, f: F): FilterMap<I, U, F> from inner, f` | Wraps `inner` in a lazy `FilterMap` adaptor mapping items and keeping non-`null` results. |
-| `enumerate` | fn | `pub fn enumerate<ref I: Iterator>(inner: I): Enumerate<I> from inner` | Wraps `inner` in a lazy `Enumerate` adaptor yielding `(0, item0), (1, item1), ...`. |
-| `zip` | fn | `pub fn zip<ref A: Iterator, ref B: Iterator>(first: A, second: B): Zip<A, B> from first, second` | Wraps two iterators in a lazy `Zip` adaptor ending at the shorter input. |
-| `take` | fn | `pub fn take<ref I: Iterator>(inner: I, count: usize): Take<I> from inner` | Wraps `inner` in a lazy `Take` adaptor stopping after at most `count` items. |
-| `skip` | fn | `pub fn skip<ref I: Iterator>(inner: I, count: usize): Skip<I> from inner` | Wraps `inner` in a lazy `Skip` adaptor dropping the first `count` items. |
-| `take_while` | fn | `pub fn take_while<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): TakeWhile<I, P> from inner, pred` | Wraps `inner` in a lazy `TakeWhile` adaptor stopping at the first `false` predicate. |
-| `skip_while` | fn | `pub fn skip_while<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): SkipWhile<I, P> from inner, pred` | Wraps `inner` in a lazy `SkipWhile` adaptor dropping items while `pred(&item)` is `true`. |
-| `step_by` | fn | `pub fn step_by<ref I: Iterator>(inner: I, step: usize): StepBy<I> from inner` | Wraps `inner` in a lazy `StepBy` adaptor yielding every `step`-th item. |
-| `chain` | fn | `pub fn chain<ref I: Iterator>(first: I, second: I): Chain<I> from first, second` | Chains two iterators of the same type lazily, yielding `first` then `second`. |
-| `rev` | fn | `pub fn rev<ref I: Iterator + DoubleEnded>(inner: I): Rev<I> from inner` | Reverses a `DoubleEnded` iterator lazily (`next` pulls from the back). |
+| `map` | fn | `pub fn map<ref I: Iterator, ref U, ref F: FnMut(I.Item): U>(inner: I, f: F): Map<I, U, F>` | Wraps `inner` in a lazy `Map` adaptor applying `f` to every yielded item. |
+| `filter` | fn | `pub fn filter<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): Filter<I, P>` | Wraps `inner` in a lazy `Filter` adaptor retaining only items where `pred(&item)` is `true`. |
+| `filter_map` | fn | `pub fn filter_map<ref I: Iterator, ref U, ref F: FnMut(I.Item): U?>(inner: I, f: F): FilterMap<I, U, F>` | Wraps `inner` in a lazy `FilterMap` adaptor mapping items and keeping non-`null` results. |
+| `enumerate` | fn | `pub fn enumerate<ref I: Iterator>(inner: I): Enumerate<I>` | Wraps `inner` in a lazy `Enumerate` adaptor yielding `(0, item0), (1, item1), ...`. |
+| `zip` | fn | `pub fn zip<ref A: Iterator, ref B: Iterator>(first: A, second: B): Zip<A, B>` | Wraps two iterators in a lazy `Zip` adaptor ending at the shorter input. |
+| `take` | fn | `pub fn take<ref I: Iterator>(inner: I, count: usize): Take<I>` | Wraps `inner` in a lazy `Take` adaptor stopping after at most `count` items. |
+| `skip` | fn | `pub fn skip<ref I: Iterator>(inner: I, count: usize): Skip<I>` | Wraps `inner` in a lazy `Skip` adaptor dropping the first `count` items. |
+| `take_while` | fn | `pub fn take_while<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): TakeWhile<I, P>` | Wraps `inner` in a lazy `TakeWhile` adaptor stopping at the first `false` predicate. |
+| `skip_while` | fn | `pub fn skip_while<ref I: Iterator, ref P: FnMut(&I.Item): bool>(inner: I, pred: P): SkipWhile<I, P>` | Wraps `inner` in a lazy `SkipWhile` adaptor dropping items while `pred(&item)` is `true`. |
+| `step_by` | fn | `pub fn step_by<ref I: Iterator>(inner: I, step: usize): StepBy<I>` | Wraps `inner` in a lazy `StepBy` adaptor yielding every `step`-th item. |
+| `chain` | fn | `pub fn chain<ref I: Iterator>(first: I, second: I): Chain<I>` | Chains two iterators of the same type lazily, yielding `first` then `second`. |
+| `rev` | fn | `pub fn rev<ref I: Iterator + DoubleEnded>(inner: I): Rev<I>` | Reverses a `DoubleEnded` iterator lazily (`next` pulls from the back). |
 | `fold` | fn | `pub fn fold<ref I: Iterator, B, F: FnMut(B, I.Item): B>(it: I, init: B, f: F): B` | Folds all items left-to-right starting from `init` via `f(acc, item)`. |
-| `reduce` | fn | `pub fn reduce<ref I: Iterator, F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I.Item? from it, f` | Reduces non-empty items using `f(acc, item)`, returning `null` if the iterator is empty. |
+| `reduce` | fn | `pub fn reduce<ref I: Iterator, F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I.Item?` | Reduces non-empty items using `f(acc, item)`, returning `null` if the iterator is empty. |
 | `for_each` | fn | `pub fn for_each<ref I: Iterator, F: FnMut(I.Item)>(it: I, f: F)` | Calls `f(item)` for every remaining item in order. |
 | `count` | fn | `pub fn count<ref I: Iterator>(it: I): usize` | Consumes the iterator and returns the total number of yielded items. |
 | `count_mut` | fn | `pub fn count_mut<ref I: Iterator>(it: &mut I): usize` | Exhausts remaining items by mutable reference and returns the count. |
-| `last` | fn | `pub fn last<ref I: Iterator>(it: I): I.Item? from it` | Consumes the iterator and returns its final item, or `null` if empty. |
-| `nth` | fn | `pub fn nth<ref I: Iterator>(it: &mut I, n: usize): I.Item? from it` | Advances and returns the `n`-th (0-indexed) remaining item, or `null` if fewer remain. |
+| `last` | fn | `pub fn last<ref I: Iterator>(it: I): I.Item?` | Consumes the iterator and returns its final item, or `null` if empty. |
+| `nth` | fn | `pub fn nth<ref I: Iterator>(it: &mut I, n: usize): I.Item?` | Advances and returns the `n`-th (0-indexed) remaining item, or `null` if fewer remain. |
 | `any` | fn | `pub fn any<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool` | Returns `true` if `pred(item)` returns `true` for any item (short-circuiting). |
 | `all` | fn | `pub fn all<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool` | Returns `true` if `pred(item)` returns `true` for every remaining item (or `true` when empty). |
 | `find` | fn | `pub fn find<ref I: Iterator, P: FnMut(&I.Item): bool>(it: &mut I, pred: P): I.Item? from it` | Returns the first item satisfying `pred(&item)` (short-circuiting), or `null` if none match. |
@@ -3885,11 +3885,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `min_by_key` | fn | `pub fn min_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K>(it: I, key: F ): I.Item? from it` | Consumes the iterator and returns the item yielding the smallest key under `key(&item)`. |
 | `max_by_key` | fn | `pub fn max_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K>(it: I, key: F ): I.Item? from it` | Consumes the iterator and returns the item yielding the largest key under `key(&item)`. |
 | `Iter` | ref struct | `pub ref struct Iter<ref I: Iterator> impl Iterator` | Fluent chaining wrapper around any `Iterator` (`iter::from(it).filter(...).map(...).fold(...)`). |
-| `from` | fn | `pub fn from<ref I: Iterator>(inner: I): Iter<I> from inner` | Wraps any `Iterator` in `Iter<I>` for fluent method chaining. |
+| `from` | fn | `pub fn from<ref I: Iterator>(inner: I): Iter<I>` | Wraps any `Iterator` in `Iter<I>` for fluent method chaining. |
 | `Iter.next` | fn | `pub fn Iter.next(self: &mut Self): I.Item? from self.inner` | Delegates `next` to the wrapped iterator. |
 | `Iter.into_inner` | fn | `pub fn Iter.into_inner(self: Self): I from self.inner` | Unwraps the inner iterator by value. |
 | `Iter.chain` | fn | `pub fn Iter.chain(self: Self, other: I): Iter<Chain<I>> from self, other` | Fluent `chain`: yields all items from `self`, then all items from `other`. |
-| `Iter.rev` | fn | `pub fn Iter<I: DoubleEnded>.rev(self: Self): Iter<Rev<I>> from self` | Fluent `rev` when the underlying iterator implements `DoubleEnded`. |
+| `Iter.rev` | fn | `pub fn Iter<I: DoubleEnded>.rev(self: Self): Iter<Rev<I>>` | Fluent `rev` when the underlying iterator implements `DoubleEnded`. |
 
 ## `std::json`
 
@@ -3959,12 +3959,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `parse` | fn | `pub fn parse<ref T: Text>(text: T): Document fails JsonError` | Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.new()`). |
 | `Document.from_bytes` | fn | `pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails JsonError` | Builds a `Document` taking ownership of `bytes` directly without copying the input buffer, using `bytes`'s allocator for the parsed node tape. |
 | `Document.using` | fn | `pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef): Document fails JsonError` | Builds a `Document` copying `bytes` into an input buffer and node tape backed by `allocator`. |
-| `Document.root` | fn | `pub fn Document.root(self: &Self): Value from self` | Returns the root `Value` of this `Document`. |
+| `Document.root` | fn | `pub fn Document.root(self: &Self): Value` | Returns the root `Value` of this `Document`. |
 | `Value.kind` | fn | `pub fn Value.kind(self: Self): Kind` | Returns the `Kind` of this `Value`. |
 | `Value.len` | fn | `pub fn Value.len(self: Self): usize` | Returns number of elements (array) or members (object), or `0` otherwise. |
 | `Value.get` | fn | `pub fn Value.get<ref T: Text>(self: Self, key: T): Value` | Looks up `key` on an object `Value`; returns `.missing` when absent or not an object. |
 | `Value.at` | fn | `pub fn Value.at(self: Self, index: usize): Value` | Indexes element `index` of an array `Value`; returns `.missing` if out of bounds or not an array. |
-| `Value.pointer` | fn | `pub fn Value.pointer<ref T: Text>(self: Self, path: T): Value from self` | Evaluates an RFC 6901 JSON Pointer (`""` -> `self`, `"/a/0/b~1c"` -> member/index traversal). |
+| `Value.pointer` | fn | `pub fn Value.pointer<ref T: Text>(self: Self, path: T): Value` | Evaluates an RFC 6901 JSON Pointer (`""` -> `self`, `"/a/0/b~1c"` -> member/index traversal). |
 | `Value.as_bool` | fn | `pub fn Value.as_bool(self: Self): bool?` | Returns boolean value if this `Value` is a boolean, else `null`. |
 | `Value.as_i64` | fn | `pub fn Value.as_i64(self: Self): i64?` | Returns exact signed `i64` if this `Value` is an integer in `[i64::MIN, i64::MAX]`, else `null`. |
 | `Value.as_u64` | fn | `pub fn Value.as_u64(self: Self): u64?` | Returns exact unsigned `u64` if this `Value` is a non-negative integer in `0..=u64::MAX`, else `null`. |
@@ -4021,10 +4021,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Number.as_f64` | fn | `pub fn Number.as_f64(self: Self): f64 fails JsonError` | Parses the JSON number as IEEE 754 `f64` (`number_out_of_range` on overflow to Inf). |
 | `Reader` | ref struct | `pub ref struct Reader impl Copy` | Zero-allocation pull parser over `Slice<u8>` (core layer, 1024-level inline stack). |
 | `Reader.new` | fn | `pub fn Reader.new(input: Slice<u8>, options: &Options): Self from input` | Creates a `Reader` borrowing `input` with `options`. |
-| `Reader.get_options` | fn | `pub fn Reader.get_options(self: &Self): &Options from self` | Returns the active `Options` configured on this `Reader`. |
+| `Reader.get_options` | fn | `pub fn Reader.get_options(self: &Self): &Options` | Returns the active `Options` configured on this `Reader`. |
 | `Reader.error_at_token` | fn | `pub fn Reader.error_at_token(self: &Self, kind: ErrorKind): JsonError` | Constructs a structured `JsonError` anchored at the start of the most recent token. |
-| `Reader.str` | fn | `pub fn Reader.str(self: &Self): Str from self` | Returns the string payload after `.key` or `.string`. |
-| `Reader.number` | fn | `pub fn Reader.number(self: &Self): Number from self` | Returns the number payload after `.number`. |
+| `Reader.str` | fn | `pub fn Reader.str(self: &Self): Str` | Returns the string payload after `.key` or `.string`. |
+| `Reader.number` | fn | `pub fn Reader.number(self: &Self): Number` | Returns the number payload after `.number`. |
 | `Reader.boolean` | fn | `pub fn Reader.boolean(self: &Self): bool` | Returns the boolean payload after `.boolean`. |
 | `Reader.peek` | fn | `pub fn Reader.peek(self: &mut Self): Token fails JsonError` | Peeks at the next structural or scalar JSON `Token` without consuming it. |
 | `Reader.next` | fn | `pub fn Reader.next(self: &mut Self): Token fails JsonError` | Advances to and returns the next structural or scalar JSON `Token`. |
@@ -4093,7 +4093,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Option.encode_json` | fn | `pub fn Option<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError>` | Writes the inner value, or null when absent. |
 | `JsonKey` | interface | `pub interface JsonKey` | Object-key conversion interface enabling `Map<K, V>` and `OrderedMap<K, V>` JSON `Decode` / `Encode`. |
 | `std::string::String.from_json_key` | fn | `pub fn std::string::String.from_json_key(key: String): String` | Converts an owned JSON object key `String` into `String` without copying. |
-| `std::string::String.as_json_key` | fn | `pub fn std::string::String.as_json_key(self: &Self): StringView from self` | Borrows this `String` as a `StringView` JSON object key. |
+| `std::string::String.as_json_key` | fn | `pub fn std::string::String.as_json_key(self: &Self): StringView` | Borrows this `String` as a `StringView` JSON object key. |
 | `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.default_json(r: &Reader): Self fails JsonError` | Returns an empty map when a `@json::Default` / `@json::Skip` map field is absent. |
 | `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r: &mut Reader): Self fails JsonError` | Decodes a JSON object into a `Map<K, V>`, honoring `Options.duplicates`. |
 | `hash_map::Map` | fn | `pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Encode>.encode_json(self: &Self, w: &mut Writer ): void fails WriteError<IoError>` | Writes a `Map<K, V>` as a JSON object. |
@@ -4106,7 +4106,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `JsonScalar.as_i64` | fn | `pub fn JsonScalar.as_i64(self: &Self): i64?` | Returns an `i64` if this scalar is an integer within `[i64::MIN, i64::MAX]`, else `null`. |
 | `JsonScalar.as_u64` | fn | `pub fn JsonScalar.as_u64(self: &Self): u64?` | Returns a `u64` if this scalar is a non-negative integer, else `null`. |
 | `JsonScalar.as_f64` | fn | `pub fn JsonScalar.as_f64(self: &Self): f64?` | Returns a `f64` if this scalar is numeric, else `null`. |
-| `JsonScalar.as_str` | fn | `pub fn JsonScalar.as_str(self: &Self): StringView? from self` | Returns a borrowed `StringView` if this scalar is `string`, else `null`. |
+| `JsonScalar.as_str` | fn | `pub fn JsonScalar.as_str(self: &Self): StringView?` | Returns a borrowed `StringView` if this scalar is `string`, else `null`. |
 | `JsonScalar.eq` | fn | `pub fn JsonScalar.eq(self: &Self, other: &Self): bool` | Equality on `JsonScalar`. |
 | `JsonScalar.default_json` | fn | `pub fn JsonScalar.default_json(r: &Reader): Self fails JsonError` | Returns `JsonScalar.null_value` when a `@json::Default` / `@json::Skip` field is absent. |
 | `JsonScalar.decode_json` | fn | `pub fn JsonScalar.decode_json(r: &mut Reader): Self fails JsonError` | Decodes a JSON scalar value (`null`, `bool`, `i64`/`u64`/`f64`, or `String`); rejects arrays/objects with `.wrong_type`. |
@@ -4116,7 +4116,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Patch.is_absent` | fn | `pub fn Patch.is_absent(self: &Self): bool` | Returns `true` when the field was omitted (`absent`). |
 | `Patch.is_null` | fn | `pub fn Patch.is_null(self: &Self): bool` | Returns `true` when the field was explicitly set to JSON `null` (`null_value`). |
 | `Patch.is_value` | fn | `pub fn Patch.is_value(self: &Self): bool` | Returns `true` when the field holds a present `value`. |
-| `Patch.as_ref` | fn | `pub fn Patch.as_ref(self: &Self): &T? from self` | Returns a borrowed reference to the inner value if present, else `null`. |
+| `Patch.as_ref` | fn | `pub fn Patch.as_ref(self: &Self): &T?` | Returns a borrowed reference to the inner value if present, else `null`. |
 | `Patch.into_option` | fn | `pub fn Patch.into_option(self: Self): T?` | Consumes `self`, returning the inner value if present or `null` for `absent` / `null_value`. |
 | `Patch.unwrap_or` | fn | `pub fn Patch.unwrap_or(self: Self, fallback: T): T` | Returns the inner value if present, otherwise `fallback`. |
 | `Patch.eq` | fn | `pub fn Patch<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | Equality on `Patch<T>`. |
@@ -4146,7 +4146,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WriteError` | enum | `pub enum WriteError<E> impl fmt::Describe` | Error returned by streaming JSON `Writer` methods. |
 | `WriteError.description` | fn | `pub fn WriteError.description(self: &Self): StringView` | Readable description of a `WriteError`. |
 | `Writer` | ref struct | `pub ref struct Writer` | Streaming RFC 8259 JSON serializer writing to any `std::io::Write` sink. |
-| `Writer.new` | fn | `pub fn Writer.new(out: &mut Write, format: Format): Self from out` | Creates a JSON `Writer` writing to `out` with `format`. |
+| `Writer.new` | fn | `pub fn Writer.new(out: &mut Write, format: Format): Self` | Creates a JSON `Writer` writing to `out` with `format`. |
 | `Writer.begin_object` | fn | `pub fn Writer.begin_object(self: &mut Self) fails WriteError<IoError>` | Begins a JSON object (`{`). |
 | `Writer.end_object` | fn | `pub fn Writer.end_object(self: &mut Self) fails WriteError<IoError>` | Ends the current JSON object (`}`). |
 | `Writer.key` | fn | `pub fn Writer.key<ref T: Text>(self: &mut Self, name: T) fails WriteError<IoError>` | Writes an object member key `name` followed by `:` (and space in pretty mode). |
@@ -4187,7 +4187,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Level.as_str` | fn | `pub fn Level.as_str(self: &Self): StringView` | Lowercase JSON level string (`"debug"`, `"info"`, `"warn"`, `"error"`). |
 | `Level.description` | fn | `pub fn Level.description(self: &Self): StringView` | Human-readable description for `fmt::Describe`. |
 | `Field` | ref struct | `pub ref struct Field impl Copy` | Key/value structured logging field attached to a `JsonLogger` record. |
-| `Field.of` | fn | `pub fn Field.of(key: StringView, value: StringView): Self from key, value` | Constructs a `Field` from `(key, value)`. |
+| `Field.of` | fn | `pub fn Field.of(key: StringView, value: StringView): Self` | Constructs a `Field` from `(key, value)`. |
 | `JsonLogger` | struct | `pub struct JsonLogger` | Thread-safe structured JSON-lines logger (`stderr`, `stdout`, or size-rotating file). |
 | `JsonLogger.to_stderr` | fn | `pub fn JsonLogger.to_stderr(min_level: Level): Self` | Creates a `JsonLogger` writing JSON lines to standard error for records >= `min_level`. |
 | `JsonLogger.to_stdout` | fn | `pub fn JsonLogger.to_stdout(min_level: Level): Self` | Creates a `JsonLogger` writing JSON lines to standard output for records >= `min_level`. |
@@ -4679,7 +4679,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BigInt.is_negative` | fn | `pub fn BigInt.is_negative(self: &Self): bool` | True when `self < 0`. |
 | `BigInt.is_even` | fn | `pub fn BigInt.is_even(self: &Self): bool` | True when `self` is even (`0` is even). |
 | `BigInt.is_odd` | fn | `pub fn BigInt.is_odd(self: &Self): bool` | True when `self` is odd. |
-| `BigInt.magnitude` | fn | `pub fn BigInt.magnitude(self: &Self): &BigUint from self` | Borrows the unsigned magnitude `\|self\|`. |
+| `BigInt.magnitude` | fn | `pub fn BigInt.magnitude(self: &Self): &BigUint` | Borrows the unsigned magnitude `\|self\|`. |
 | `BigInt.into_magnitude` | fn | `pub fn BigInt.into_magnitude(self: Self): BigUint` | Consumes `self` and returns its unsigned magnitude `\|self\|`. |
 | `BigInt.to_biguint` | fn | `pub fn BigInt.to_biguint(self: &Self): BigUint fails BigIntError` | Converts `self` to `BigUint`, failing with `negative_value` if `self < 0`. |
 | `BigInt.to_u64` | fn | `pub fn BigInt.to_u64(self: &Self): u64 fails BigIntError` | Converts `self` to `u64`, failing with `negative_value` if `< 0` or `overflow` if `> u64::MAX`. |
@@ -4769,7 +4769,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BigUint.is_even` | fn | `pub fn BigUint.is_even(self: &Self): bool` | True when `self` is even (`0` is even). |
 | `BigUint.is_odd` | fn | `pub fn BigUint.is_odd(self: &Self): bool` | True when `self` is odd. |
 | `BigUint.limb_len` | fn | `pub fn BigUint.limb_len(self: &Self): usize` | Number of canonical base-$2^{64}$ limbs (`0` for zero). |
-| `BigUint.limbs` | fn | `pub fn BigUint.limbs(self: &Self): Slice<u64> from self` | Read-only view of the canonical little-endian base-$2^{64}$ limbs. |
+| `BigUint.limbs` | fn | `pub fn BigUint.limbs(self: &Self): Slice<u64>` | Read-only view of the canonical little-endian base-$2^{64}$ limbs. |
 | `BigUint.to_u64` | fn | `pub fn BigUint.to_u64(self: &Self): u64 fails BigIntError` | Converts `self` to `u64`, failing with `overflow` if `self > u64::MAX`. |
 | `BigUint.to_u128` | fn | `pub fn BigUint.to_u128(self: &Self): u128 fails BigIntError` | Converts `self` to `u128`, failing with `overflow` if `self > u128::MAX`. |
 | `BigUint.to_i64` | fn | `pub fn BigUint.to_i64(self: &Self): i64 fails BigIntError` | Converts `self` to `i64`, failing with `overflow` if `self > i64::MAX`. |
@@ -4859,7 +4859,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Decimal.from_parts` | fn | `pub fn Decimal.from_parts(mantissa: i128, scale: usize): Decimal fails DecimalError` | Constructs a `Decimal` representing `mantissa * 10^(-scale)`. |
 | `Decimal.from_unsigned_parts` | fn | `pub fn Decimal.from_unsigned_parts(negative: bool, mantissa: u128, scale: usize): Decimal fails DecimalError` | Constructs a `Decimal` from `(negative, mantissa, scale)` representing `(-1)^negative * mantissa * 10^(-scale)`. |
 | `Decimal.clone` | fn | `pub fn Decimal.clone(self: &Self): Decimal` | Returns a copy of this `Decimal`. |
-| `Decimal.view` | fn | `pub fn Decimal.view(self: &Self): StringView from self` | Canonical text view (`-12.340`, `0.5`, `7`), borrowing `self`. |
+| `Decimal.view` | fn | `pub fn Decimal.view(self: &Self): StringView` | Canonical text view (`-12.340`, `0.5`, `7`), borrowing `self`. |
 | `Decimal.description` | fn | `pub fn Decimal.description(self: &Self): StringView` | `fmt::Describe` conformance (canonical decimal text). |
 | `Decimal.to_string` | fn | `pub fn Decimal.to_string(self: &Self): String` | Returns an owned canonical `String`. |
 | `Decimal.format_to` | fn | `pub fn Decimal.format_to(self: &Self, out: &mut String)` | Appends the canonical decimal text to `out`. |
@@ -5364,11 +5364,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Arena.reset` | fn | `pub fn Arena.reset(self: &mut Arena)` | Clears the arena: every value created so far is gone. |
 | `Arena.chunk_bytes` | fn | `pub fn Arena.chunk_bytes(self: &Arena): usize` | Bytes held in chunks (bump chunks and own chunks), for tests and tuning. |
 | `ArenaList` | ref struct | `pub ref struct ArenaList<ref T> impl Copy, unsafe StableList` | A growable list whose element block lives in an arena (Rhift R4-5, D1018-D1021). |
-| `ArenaList.new` | fn | `pub fn ArenaList.new(arena: &Arena): Self from arena` | An empty list in `arena`; nothing is allocated until the first push. |
+| `ArenaList.new` | fn | `pub fn ArenaList.new(arena: &Arena): Self` | An empty list in `arena`; nothing is allocated until the first push. |
 | `ArenaList.len` | fn | `pub fn ArenaList.len(self: &Self): usize` | The number of elements not yet taken by `pop_front`. |
 | `ArenaList.push` | fn | `pub fn ArenaList.push(self: &mut Self, value: T)` | Appends `value`; the list then carries the loans `value` carries. |
-| `ArenaList.get` | fn | `pub fn ArenaList.get(self: &Self, i: usize): &T? from self` | The element `i` places after the oldest one not yet taken, or `null` past the end. |
-| `ArenaList.pop_front` | fn | `pub fn ArenaList.pop_front(self: &mut Self): T? from self` | Moves the oldest element out (first pushed, first taken), or `null` when none is left. |
+| `ArenaList.get` | fn | `pub fn ArenaList.get(self: &Self, i: usize): &T?` | The element `i` places after the oldest one not yet taken, or `null` past the end. |
+| `ArenaList.pop_front` | fn | `pub fn ArenaList.pop_front(self: &mut Self): T?` | Moves the oldest element out (first pushed, first taken), or `null` when none is left. |
 
 ## `std::memory::cleansing`
 
@@ -5377,7 +5377,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Cleansing` | struct | `pub struct Cleansing<A: Allocator> impl unsafe Allocator, ops::Deref` | Allocator wrapper that zeroes every block before forwarding `free` or relocating in `realloc`. |
 | `Cleansing.deref` | fn | `pub fn Cleansing.deref(self: &Self): &A` | Shared access to the wrapped allocator. |
 | `Cleansing.new` | fn | `pub fn Cleansing.new(inner: A): Self` | Wraps `inner` so every freed or relocated block is wiped before release. |
-| `Cleansing.inner` | fn | `pub fn Cleansing.inner(self: &Self): &A from self` | The wrapped allocator. |
+| `Cleansing.inner` | fn | `pub fn Cleansing.inner(self: &Self): &A` | The wrapped allocator. |
 | `Cleansing.into_inner` | fn | `pub fn Cleansing.into_inner(self: Self): A` | Unwraps the inner allocator (the owner has it exclusively). |
 | `secure_zero` | fn | `pub fn secure_zero(bytes: SliceMut<u8>)` | Sets every byte of `bytes` to 0 with stores the optimizer never removes. |
 | `Cleansing.alloc` | fn | `pub fn Cleansing.alloc(self: &Self, layout: Layout): u8* fails AllocError` | Forwards `alloc` to the wrapped allocator. |
@@ -5451,7 +5451,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SecretBytes.empty` | fn | `pub fn SecretBytes.empty(): Self` | An empty secret (no allocation). |
 | `SecretBytes.from_slice` | fn | `pub fn SecretBytes.from_slice(bytes: Slice<u8>): Self` | Copies `bytes` into a new secret (one allocation of exactly `bytes.len()`). |
 | `SecretBytes.from_list` | fn | `pub fn SecretBytes.from_list(bytes: ArrayList<u8>): Self` | Takes `bytes` by move without copying, so no second un-wiped copy exists. |
-| `SecretBytes.expose` | fn | `pub fn SecretBytes.expose(self: &Self): Slice<u8> from self` | Borrows the secret bytes for the one call that needs them (hashing, a KDF, a wire write). |
+| `SecretBytes.expose` | fn | `pub fn SecretBytes.expose(self: &Self): Slice<u8>` | Borrows the secret bytes for the one call that needs them (hashing, a KDF, a wire write). |
 | `SecretBytes.len` | fn | `pub fn SecretBytes.len(self: &Self): usize` | Number of bytes (the length is not secret). |
 | `SecretBytes.is_empty` | fn | `pub fn SecretBytes.is_empty(self: &Self): bool` | True when the secret holds no bytes. |
 | `SecretBytes.matches` | fn | `pub fn SecretBytes.matches(self: &Self, other: Slice<u8>): bool` | Compares with `other` in time independent of the contents (the lengths are public). |
@@ -5462,8 +5462,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SecretString.empty` | fn | `pub fn SecretString.empty(): Self` | An empty secret string (no allocation). |
 | `SecretString.from_string` | fn | `pub fn SecretString.from_string(text: String): Self` | Takes `text` by move without copying: its buffer becomes the secret block (spare capacity included, wiped on drop). |
 | `SecretString.from_view` | fn | `pub fn SecretString.from_view(text: StringView): Self` | Copies `text` into a new secret string. |
-| `SecretString.expose` | fn | `pub fn SecretString.expose(self: &Self): StringView from self` | Borrows the secret text for the one call that needs it. |
-| `SecretString.expose_bytes` | fn | `pub fn SecretString.expose_bytes(self: &Self): Slice<u8> from self` | Borrows the secret text's UTF-8 bytes. |
+| `SecretString.expose` | fn | `pub fn SecretString.expose(self: &Self): StringView` | Borrows the secret text for the one call that needs it. |
+| `SecretString.expose_bytes` | fn | `pub fn SecretString.expose_bytes(self: &Self): Slice<u8>` | Borrows the secret text's UTF-8 bytes. |
 | `SecretString.len` | fn | `pub fn SecretString.len(self: &Self): usize` | Length in bytes (the length is not secret). |
 | `SecretString.is_empty` | fn | `pub fn SecretString.is_empty(self: &Self): bool` | True when the secret string is empty. |
 | `SecretString.matches` | fn | `pub fn SecretString.matches(self: &Self, other: StringView): bool` | Compares with `other` in time independent of the contents (the lengths are public). |
@@ -5480,7 +5480,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Failing.deref` | fn | `pub fn Failing.deref(self: &Self): &A` | Shared access to the wrapped allocator. |
 | `Failing.new` | fn | `pub fn Failing.new(inner: A, fail_at: usize): Self` | Wraps `inner`; request number `fail_at` (0-based) fails, every other one is forwarded. |
 | `Failing.requests` | fn | `pub fn Failing.requests(self: &Self): usize` | The number of `alloc` + `realloc` requests seen so far (the failed one included). |
-| `Failing.inner` | fn | `pub fn Failing.inner(self: &Self): &A from self` | The wrapped allocator. |
+| `Failing.inner` | fn | `pub fn Failing.inner(self: &Self): &A` | The wrapped allocator. |
 | `Failing.alloc` | fn | `pub fn Failing.alloc(self: &Self, layout: Layout): u8* fails AllocError` | `inner.alloc`, unless this is the chosen request. |
 | `Failing.free` | fn | `pub unsafe fn Failing.free(self: &Self, block: u8*, layout: Layout)` | `inner.free` (never fails, never counted). |
 | `Failing.realloc` | fn | `pub unsafe fn Failing.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError` | `inner.realloc`, unless this is the chosen request (then `block` stays live). |
@@ -5491,7 +5491,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Counting.live_bytes` | fn | `pub fn Counting.live_bytes(self: &Self): usize` | Bytes in the live blocks (sum of their layout sizes). |
 | `Counting.peak_bytes` | fn | `pub fn Counting.peak_bytes(self: &Self): usize` | The largest `live_bytes()` seen so far. |
 | `Counting.allocations` | fn | `pub fn Counting.allocations(self: &Self): usize` | Successful `alloc` calls so far (a successful `realloc` is not a new block). |
-| `Counting.inner` | fn | `pub fn Counting.inner(self: &Self): &A from self` | The wrapped allocator. |
+| `Counting.inner` | fn | `pub fn Counting.inner(self: &Self): &A` | The wrapped allocator. |
 | `Counting.alloc` | fn | `pub fn Counting.alloc(self: &Self, layout: Layout): u8* fails AllocError` | `inner.alloc`; a success adds one live block of `layout.size()` bytes. |
 | `Counting.free` | fn | `pub unsafe fn Counting.free(self: &Self, block: u8*, layout: Layout)` | `inner.free`; removes one live block of `layout.size()` bytes. |
 | `Counting.realloc` | fn | `pub unsafe fn Counting.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError` | `inner.realloc`; a success moves the block's bytes from `old.size()` to `new_size`. |
@@ -5520,14 +5520,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Field.annotation` | fn | `pub fn Field.annotation<ref A>(self: Self): A?` | Returns the attached user annotation value of type `A`, or `nil` if absent. |
 | `Field.has` | fn | `pub fn Field.has<ref A>(self: Self): bool` | Returns `true` if the field carries a user annotation of type `A`. |
 | `Field.is` | fn | `pub fn Field.is<ref X>(self: Self): bool` | Returns `true` if the field's type `F` is identical to `X`. |
-| `Field.get` | fn | `pub fn Field.get(self: Self, v: &T): &F from v` | Projects a shared reference to this field from `&T`. |
-| `Field.get_mut` | fn | `pub fn Field.get_mut(self: Self, v: &mut T): &mut F from v` | Projects a mutable reference to this field from `&mut T`. |
-| `Field.get_if` | fn | `pub fn Field.get_if<ref X>(self: Self, v: &T): &X? from v` | Projects a shared reference when `F` is `X`, or `nil` otherwise. |
-| `Field.get_mut_if` | fn | `pub fn Field.get_mut_if<ref X>(self: Self, v: &mut T): &mut X? from v` | Projects a mutable reference when `F` is `X`, or `nil` otherwise. |
-| `Field.get_in` | fn | `pub fn Field.get_in(self: Self, v: &T): &F? from v` | Projects a shared reference to this variant payload field from `&E`, or `nil` if `v` holds another variant. |
-| `Field.get_mut_in` | fn | `pub fn Field.get_mut_in(self: Self, v: &mut T): &mut F? from v` | Projects a mutable reference to this variant payload field from `&mut E`, or `nil` if `v` holds another variant. |
-| `Field.get_if_in` | fn | `pub fn Field.get_if_in<ref X>(self: Self, v: &T): &X? from v` | Projects a shared reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise. |
-| `Field.get_mut_if_in` | fn | `pub fn Field.get_mut_if_in<ref X>(self: Self, v: &mut T): &mut X? from v` | Projects a mutable reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise. |
+| `Field.get` | fn | `pub fn Field.get(self: Self, v: &T): &F` | Projects a shared reference to this field from `&T`. |
+| `Field.get_mut` | fn | `pub fn Field.get_mut(self: Self, v: &mut T): &mut F` | Projects a mutable reference to this field from `&mut T`. |
+| `Field.get_if` | fn | `pub fn Field.get_if<ref X>(self: Self, v: &T): &X?` | Projects a shared reference when `F` is `X`, or `nil` otherwise. |
+| `Field.get_mut_if` | fn | `pub fn Field.get_mut_if<ref X>(self: Self, v: &mut T): &mut X?` | Projects a mutable reference when `F` is `X`, or `nil` otherwise. |
+| `Field.get_in` | fn | `pub fn Field.get_in(self: Self, v: &T): &F?` | Projects a shared reference to this variant payload field from `&E`, or `nil` if `v` holds another variant. |
+| `Field.get_mut_in` | fn | `pub fn Field.get_mut_in(self: Self, v: &mut T): &mut F?` | Projects a mutable reference to this variant payload field from `&mut E`, or `nil` if `v` holds another variant. |
+| `Field.get_if_in` | fn | `pub fn Field.get_if_in<ref X>(self: Self, v: &T): &X?` | Projects a shared reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise. |
+| `Field.get_mut_if_in` | fn | `pub fn Field.get_mut_if_in<ref X>(self: Self, v: &mut T): &mut X?` | Projects a mutable reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise. |
 | `Variant.name` | fn | `pub fn Variant.name(self: Self): StringView` | Returns the variant's declared identifier. |
 | `Variant.tag` | fn | `pub fn Variant.tag(self: Self): usize` | Returns the zero-based declaration tag index of the variant within `E`. |
 | `Variant.annotation` | fn | `pub fn Variant.annotation<ref A>(self: Self): A?` | Returns the attached user annotation value of type `A`, or `nil` if absent. |
@@ -5678,8 +5678,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpStream.local_addr` | fn | `pub fn AsyncTcpStream.local_addr(self: &Self): SocketAddr fails io_error::IoError` | Returns the local socket address bound to this connection. |
 | `AsyncTcpStream.peer_addr` | fn | `pub fn AsyncTcpStream.peer_addr(self: &Self): SocketAddr fails io_error::IoError` | Returns the remote peer's `SocketAddr`. |
 | `AsyncTcpStream.set_nodelay` | fn | `pub fn AsyncTcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::IoError` | Enables or disables `TCP_NODELAY` (disabling Nagle coalescing). |
-| `AsyncTcpStream.get_ref` | fn | `pub fn AsyncTcpStream.get_ref(self: &Self): &tcp::TcpStream from self` | Returns a shared reference to the underlying `tcp::TcpStream`. |
-| `AsyncTcpStream.get_mut` | fn | `pub fn AsyncTcpStream.get_mut(self: &mut Self): &mut tcp::TcpStream from self` | Returns a mutable reference to the underlying `tcp::TcpStream`. |
+| `AsyncTcpStream.get_ref` | fn | `pub fn AsyncTcpStream.get_ref(self: &Self): &tcp::TcpStream` | Returns a shared reference to the underlying `tcp::TcpStream`. |
+| `AsyncTcpStream.get_mut` | fn | `pub fn AsyncTcpStream.get_mut(self: &mut Self): &mut tcp::TcpStream` | Returns a mutable reference to the underlying `tcp::TcpStream`. |
 | `AsyncTcpStream.AsyncRead.poll_read` | fn | `pub fn AsyncTcpStream.AsyncRead.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<Result<usize, io_error::IoError>>` | Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 | `AsyncTcpStream.AsyncRead.clear_read_watch` | fn | `pub fn AsyncTcpStream.AsyncRead.clear_read_watch(self: &mut Self)` | Drops any pending read reactor registration on this stream. |
 | `AsyncTcpStream.AsyncWrite.poll_write` | fn | `pub fn AsyncTcpStream.AsyncWrite.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8> ): task::Poll<Result<usize, io_error::IoError>>` | Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`. |
@@ -5705,7 +5705,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpListener.from_std` | fn | `pub fn AsyncTcpListener.from_std(listener: tcp::TcpListener): Self fails io_error::IoError` | Wraps an existing `tcp::TcpListener` and switches it to non-blocking mode. |
 | `AsyncTcpListener.raw_socket` | fn | `pub fn AsyncTcpListener.raw_socket(self: &Self): usize` | The underlying OS socket (`SOCKET` on Windows, fd on POSIX). |
 | `AsyncTcpListener.local_addr` | fn | `pub fn AsyncTcpListener.local_addr(self: &Self): SocketAddr fails io_error::IoError` | Returns the local bound `SocketAddr` of this listener. |
-| `AsyncTcpListener.get_ref` | fn | `pub fn AsyncTcpListener.get_ref(self: &Self): &tcp::TcpListener from self` | Returns a shared reference to the underlying `tcp::TcpListener`. |
+| `AsyncTcpListener.get_ref` | fn | `pub fn AsyncTcpListener.get_ref(self: &Self): &tcp::TcpListener` | Returns a shared reference to the underlying `tcp::TcpListener`. |
 | `AsyncTcpListener.poll_accept` | fn | `pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<(AsyncTcpStream, SocketAddr), io_error::IoError>>` | Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`. |
 
 ## `std::net::async_tls`
@@ -5728,15 +5728,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTlsStream.AsyncWrite.poll_flush` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Flushes any queued encrypted TLS records and the underlying stream. |
 | `AsyncTlsStream.AsyncWrite.poll_shutdown` | fn | `pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Sends TLS `close_notify` and flushes it to the underlying stream. |
 | `AsyncTlsStream.AsyncWrite.clear_write_watch` | fn | `pub fn AsyncTlsStream.AsyncWrite.clear_write_watch(self: &mut Self)` | Clears any underlying reactor registrations left pending by a cancelled write/flush/shutdown. |
-| `AsyncTlsStream.session` | fn | `pub fn AsyncTlsStream.session(self: &Self): &tls::TlsSession from self` | Returns the sans-IO `tls::TlsSession` under this stream. |
-| `AsyncTlsStream.peer_cert_der` | fn | `pub fn AsyncTlsStream.peer_cert_der(self: &Self): Slice<u8>? from self` | Returns the DER of the peer's leaf X.509 certificate, if available. |
+| `AsyncTlsStream.session` | fn | `pub fn AsyncTlsStream.session(self: &Self): &tls::TlsSession` | Returns the sans-IO `tls::TlsSession` under this stream. |
+| `AsyncTlsStream.peer_cert_der` | fn | `pub fn AsyncTlsStream.peer_cert_der(self: &Self): Slice<u8>?` | Returns the DER of the peer's leaf X.509 certificate, if available. |
 | `AsyncTlsStream.peer_cert_sha256` | fn | `pub fn AsyncTlsStream.peer_cert_sha256(self: &Self): u8[32]?` | Returns the SHA-256 hash of the peer's leaf X.509 certificate, if available. |
 | `AsyncTlsStream.tls_server_end_point` | fn | `pub fn AsyncTlsStream.tls_server_end_point(self: &Self): ArrayList<u8> fails tls::TlsError` | RFC 5929 `tls-server-end-point` channel binding of the peer certificate. |
 | `AsyncTlsStream.alpn_protocol` | fn | `pub fn AsyncTlsStream.alpn_protocol(self: &Self): String?` | Returns the negotiated ALPN protocol name, or `null` when none was negotiated. |
 | `AsyncTlsStream.protocol_version` | fn | `pub fn AsyncTlsStream.protocol_version(self: &Self): StringView` | Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`). |
 | `AsyncTlsStream.has_buffered_input` | fn | `pub fn AsyncTlsStream.has_buffered_input(self: &Self): bool` | Returns whether input is already buffered inside the TLS layer. |
-| `AsyncTlsStream.get_ref` | fn | `pub fn AsyncTlsStream.get_ref(self: &Self): &S from self` | Returns a shared reference to the underlying stream `S`. |
-| `AsyncTlsStream.get_mut` | fn | `pub fn AsyncTlsStream.get_mut(self: &mut Self): &mut S from self` | Returns a mutable reference to the underlying stream `S`. |
+| `AsyncTlsStream.get_ref` | fn | `pub fn AsyncTlsStream.get_ref(self: &Self): &S` | Returns a shared reference to the underlying stream `S`. |
+| `AsyncTlsStream.get_mut` | fn | `pub fn AsyncTlsStream.get_mut(self: &mut Self): &mut S` | Returns a mutable reference to the underlying stream `S`. |
 
 ## `std::net::dns`
 
@@ -5849,7 +5849,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Resolver` | struct | `pub struct Resolver` | Cancellable DNS stub resolver backed by OS/custom `DnsConfig`, UDP queries with `Context`-bounded readiness waits, TCP fallback on `TC=1`, CNAME following, and `hosts`. |
 | `Resolver.system` | fn | `pub fn Resolver.system(): Self fails DnsError` | Creates a `Resolver` using OS-discovered DNS configuration (`DnsConfig.system()`). |
 | `Resolver.with_config` | fn | `pub fn Resolver.with_config(config: DnsConfig): Self fails DnsError` | Validates `config` and constructs a `Resolver`. |
-| `Resolver.config` | fn | `pub fn Resolver.config(self: &Self): &DnsConfig from self` | Returns a borrowed reference to the resolver's active `DnsConfig`. |
+| `Resolver.config` | fn | `pub fn Resolver.config(self: &Self): &DnsConfig` | Returns a borrowed reference to the resolver's active `DnsConfig`. |
 | `Resolver.query` | fn | `pub fn Resolver.query<ref T: Text>(self: &Self, ctx: &Context, name: T, rtype: RecordType ): Response fails DnsError` | Sends a single wire query (with retry across configured nameservers, TCP fallback on `TC=1`, and EDNS0 fallback) without search-list expansion or CNAME chasing. |
 | `Resolver.resolve` | fn | `pub fn Resolver.resolve<ref T: Text>(self: &Self, ctx: &Context, name: T, rtype: RecordType ): ArrayList<Record> fails DnsError` | Resolves `name` for `rtype`, applying `search` / `ndots` expansion and CNAME chasing. |
 | `Resolver.lookup_ip` | fn | `pub fn Resolver.lookup_ip<ref T: Text>(self: &Self, ctx: &Context, host: T ): ArrayList<IpAddr> fails DnsError` | Resolves `host` into IPv4/IPv6 addresses, handling IP literals, `hosts`, `search`/`ndots`, and dual-stack `A` + `AAAA` merging (succeeding if either family yields >= 1 address). |
@@ -5874,7 +5874,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SrvRecord.Eq.eq` | fn | `pub fn SrvRecord.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `SrvRecord`. |
 | `CaaRecord` | struct | `pub struct CaaRecord impl Eq` | Certification Authority Authorization (`CAA`) record data (RFC 6844 / RFC 8659). |
 | `CaaRecord.is_critical` | fn | `pub fn CaaRecord.is_critical(self: &Self): bool` | Returns `true` if the RFC 8659 issuer-critical flag (`0x80`) is set. |
-| `CaaRecord.value_str` | fn | `pub fn CaaRecord.value_str(self: &Self): StringView? from self` | Returns `self.value` as a UTF-8 `StringView` if valid UTF-8, or `null` otherwise. |
+| `CaaRecord.value_str` | fn | `pub fn CaaRecord.value_str(self: &Self): StringView?` | Returns `self.value` as a UTF-8 `StringView` if valid UTF-8, or `null` otherwise. |
 | `CaaRecord.Eq.eq` | fn | `pub fn CaaRecord.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CaaRecord`. |
 | `RData` | enum | `pub enum RData` | Parsed DNS resource record payload (`RDATA`). |
 | `Record` | struct | `pub struct Record` | Decoded DNS resource record (`Record`). |
@@ -5902,7 +5902,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TcpListener.set_nonblocking` | fn | `pub fn TcpListener.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::IoError` | Toggles non-blocking mode on this listener. |
 | `TcpListener.accept` | fn | `pub fn TcpListener.accept(self: &Self): (TcpStream, SocketAddr) fails io_error::IoError` | Accepts an incoming TCP connection and returns `(stream, peer_addr)`. |
 | `TcpListenerReadable` | ref struct | `pub ref struct TcpListenerReadable impl task::Operation` | Async operation leaf waiting for `TcpListener` to become ready to accept a connection. |
-| `TcpListener.readable` | fn | `pub fn TcpListener.readable(self: &Self): TcpListenerReadable from self` | Returns a `TcpListenerReadable` operation borrowing `self` for use with `OsReactor`. |
+| `TcpListener.readable` | fn | `pub fn TcpListener.readable(self: &Self): TcpListenerReadable` | Returns a `TcpListenerReadable` operation borrowing `self` for use with `OsReactor`. |
 | `TcpListener.wait_readable` | fn | `pub fn TcpListener.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::IoError` | Blocks until an incoming connection or socket error is ready to accept, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
 | `TcpListenerReadable.poll` | fn | `pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending. |
 | `TcpStream` | struct | `pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
@@ -5926,7 +5926,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TcpStream.write` | fn | `pub fn TcpStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError` | Writes a prefix of `bytes` to the socket and returns how many bytes were accepted. |
 | `TcpStream.flush` | fn | `pub fn TcpStream.flush(self: &mut Self) fails io_error::IoError` | Flushes buffered outgoing data (no-op for unbuffered kernel TCP sockets). |
 | `TcpReadable` | ref struct | `pub ref struct TcpReadable impl task::Operation` | Async operation leaf waiting for `TcpStream` to become readable on `task::Cx`'s reactor. |
-| `TcpStream.readable` | fn | `pub fn TcpStream.readable(self: &Self): TcpReadable from self` | Returns a `TcpReadable` operation borrowing `self` for use with `OsReactor`. |
+| `TcpStream.readable` | fn | `pub fn TcpStream.readable(self: &Self): TcpReadable` | Returns a `TcpReadable` operation borrowing `self` for use with `OsReactor`. |
 | `TcpReadable.poll` | fn | `pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending. |
 
 ## `std::net::tls`
@@ -5946,7 +5946,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Identity` | struct | `pub struct Identity impl fmt::Describe, unsafe Transfer` | Server TLS identity holding a certificate chain and matching private key. |
 | `Identity.description` | fn | `pub fn Identity.description(self: &Self): StringView` | Redacted human-readable description (never exposes private key material). |
 | `Identity.cert_hash` | fn | `pub fn Identity.cert_hash(self: &Self): u8[32]` | Returns the SHA-256 digest of the leaf X.509 certificate DER bytes (for `Trust.pinned`). |
-| `Identity.cert_der` | fn | `pub fn Identity.cert_der(self: &Self): Slice<u8> from self` | Returns the DER-encoded leaf X.509 certificate bytes. |
+| `Identity.cert_der` | fn | `pub fn Identity.cert_der(self: &Self): Slice<u8>` | Returns the DER-encoded leaf X.509 certificate bytes. |
 | `Identity.cert_pem` | fn | `pub fn Identity.cert_pem(self: &Self): ArrayList<u8> fails TlsError` | Exports the leaf X.509 certificate as PEM bytes. |
 | `Identity.self_signed` | fn | `pub fn Identity.self_signed(names: Slice<StringView>, validity: Duration): Identity fails TlsError` | Generates a P-256 EC key pair and self-signed end-entity X.509v3 certificate covering `names` (`CA:FALSE`, suitable for `Trust.pinned`). |
 | `Identity.self_signed_ca` | fn | `pub fn Identity.self_signed_ca(names: Slice<StringView>, validity: Duration): Identity fails TlsError` | Generates a P-256 self-signed X.509v3 certificate with `CA:TRUE` covering `names` (usable as a test/development trust anchor with `Trust.from_ca_pem`). |
@@ -6000,13 +6000,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TlsSession.has_buffered_input` | fn | `pub fn TlsSession.has_buffered_input(self: &Self): bool` | Returns whether input is already buffered inside the session (decrypted plaintext or fed ciphertext not yet decrypted). |
 | `TlsSession.alpn_protocol` | fn | `pub fn TlsSession.alpn_protocol(self: &Self): String?` | Returns the negotiated ALPN protocol name, or `null` when none was negotiated. |
 | `TlsSession.protocol_version` | fn | `pub fn TlsSession.protocol_version(self: &Self): StringView` | Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`). |
-| `TlsSession.peer_cert_der` | fn | `pub fn TlsSession.peer_cert_der(self: &Self): Slice<u8>? from self` | Returns the DER of the peer's leaf X.509 certificate, or `null` when the peer sent none (a server session without client auth, or before the handshake). |
+| `TlsSession.peer_cert_der` | fn | `pub fn TlsSession.peer_cert_der(self: &Self): Slice<u8>?` | Returns the DER of the peer's leaf X.509 certificate, or `null` when the peer sent none (a server session without client auth, or before the handshake). |
 | `TlsSession.peer_cert_sha256` | fn | `pub fn TlsSession.peer_cert_sha256(self: &Self): u8[32]?` | Returns the SHA-256 hash of the peer's leaf X.509 certificate, if available. |
 | `TlsSession.tls_server_end_point` | fn | `pub fn TlsSession.tls_server_end_point(self: &Self): ArrayList<u8> fails TlsError` | RFC 5929 `tls-server-end-point` channel binding of the server certificate (SCRAM-PLUS): computed on a client session over the peer's leaf certificate. |
 | `tls_server_end_point` | fn | `pub fn tls_server_end_point(cert_der: Slice<u8>): ArrayList<u8> fails TlsError` | RFC 5929 section 4.1 `tls-server-end-point` of a DER X.509 certificate: its hash under the hash of the certificate's signature algorithm, with MD5 and SHA-1 upgraded to SHA-256. |
 | `TlsStream` | struct | `pub struct TlsStream<S: io_stream::Read + io_stream::Write> impl io_stream::Read, io_stream::Write, io_stream::Flush, unsafe Transfer` | Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a `TlsSession` plus the blocking loop that moves its ciphertext over `S`. |
 | `TlsStream.from_session` | fn | `pub fn TlsStream.from_session(stream: S, session: TlsSession): Self fails TlsError` | Wraps `stream` around `session` and completes the session's handshake over it (a no-op when the handshake already finished elsewhere, e.g. |
-| `TlsStream.session` | fn | `pub fn TlsStream.session(self: &Self): &TlsSession from self` | Returns the sans-IO session under this stream. |
+| `TlsStream.session` | fn | `pub fn TlsStream.session(self: &Self): &TlsSession` | Returns the sans-IO session under this stream. |
 | `TlsStream.has_buffered_input` | fn | `pub fn TlsStream.has_buffered_input(self: &Self): bool` | Returns whether input is already buffered inside the TLS layer (decrypted plaintext or received ciphertext not yet decrypted), so a `read` can progress without new transport bytes. |
 | `TlsStream.read` | fn | `pub fn TlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError` | Reads decrypted plaintext into `buf`; returns `0` cleanly on TLS `close_notify`. |
 | `TlsStream.write` | fn | `pub fn TlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError` | Encrypts and sends a prefix of `bytes`, flushing encrypted TLS records to the underlying stream. |
@@ -6015,10 +6015,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TlsStream.alpn_protocol` | fn | `pub fn TlsStream.alpn_protocol(self: &Self): String?` | Returns the negotiated ALPN protocol name, or `null` when none was negotiated. |
 | `TlsStream.protocol_version` | fn | `pub fn TlsStream.protocol_version(self: &Self): StringView` | Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`). |
 | `TlsStream.peer_cert_sha256` | fn | `pub fn TlsStream.peer_cert_sha256(self: &Self): u8[32]?` | Returns the SHA-256 hash of the peer's leaf X.509 certificate, if available. |
-| `TlsStream.peer_cert_der` | fn | `pub fn TlsStream.peer_cert_der(self: &Self): Slice<u8>? from self` | Returns the DER of the peer's leaf X.509 certificate, if available. |
+| `TlsStream.peer_cert_der` | fn | `pub fn TlsStream.peer_cert_der(self: &Self): Slice<u8>?` | Returns the DER of the peer's leaf X.509 certificate, if available. |
 | `TlsStream.tls_server_end_point` | fn | `pub fn TlsStream.tls_server_end_point(self: &Self): ArrayList<u8> fails TlsError` | RFC 5929 `tls-server-end-point` of the peer certificate (client streams; see `TlsSession.tls_server_end_point`). |
-| `TlsStream.get_ref` | fn | `pub fn TlsStream.get_ref(self: &Self): &S from self` | Returns a shared reference to the underlying stream `S`. |
-| `TlsStream.get_mut` | fn | `pub fn TlsStream.get_mut(self: &mut Self): &mut S from self` | Returns a mutable reference to the underlying stream `S`. |
+| `TlsStream.get_ref` | fn | `pub fn TlsStream.get_ref(self: &Self): &S` | Returns a shared reference to the underlying stream `S`. |
+| `TlsStream.get_mut` | fn | `pub fn TlsStream.get_mut(self: &mut Self): &mut S` | Returns a mutable reference to the underlying stream `S`. |
 
 ## `std::net::udp`
 
@@ -6048,7 +6048,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WakeSlot` | struct | `pub struct WakeSlot` | Mutable registration slot shared between `Readable` and composite async leaves. |
 | `WakeSlot.new` | fn | `pub fn WakeSlot.new(): WakeSlot` | Returns an empty `WakeSlot`. |
 | `Readable` | ref struct | `pub ref struct Readable impl task::Operation` | Async operation leaf waiting for `socket` to become readable on `task::Cx`'s reactor. |
-| `UdpSocket.readable` | fn | `pub fn UdpSocket.readable(self: &Self): Readable from self` | Returns a `Readable` operation borrowing `self` for use with `OsReactor.block_on` / `async`. |
+| `UdpSocket.readable` | fn | `pub fn UdpSocket.readable(self: &Self): Readable` | Returns a `Readable` operation borrowing `self` for use with `OsReactor.block_on` / `async`. |
 | `UdpSocket.wait_readable` | fn | `pub fn UdpSocket.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io_error::IoError` | Blocks until a datagram or socket error is ready to read, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
 | `UdpSocket.poll_readable` | fn | `pub fn UdpSocket.poll_readable(self: &Self, registration: &mut WakeSlot, cx: &mut task::Cx ): task::Poll<io_error::IoError?>` | Polls socket readability on an external wake slot (for composite leaves such as QUIC). |
 | `Readable.poll` | fn | `pub fn Readable.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?>` | Polls socket readability; registers the underlying wait handle with `cx`'s reactor if pending. |
@@ -6061,9 +6061,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UnixAddr` | struct | `pub struct UnixAddr impl fmt::Describe, Eq` | Filesystem address for a Unix domain socket (`sun_path` bounded by `MAX_SUN_PATH_LEN`). |
 | `UnixAddr.from_path` | fn | `pub fn UnixAddr.from_path(path: StringView): Self fails io_error::IoError` | Parses and validates a filesystem Unix domain socket path. |
 | `UnixAddr.new` | fn | `pub fn UnixAddr.new(path: StringView): Self fails io_error::IoError` | Alias for `UnixAddr.from_path`. |
-| `UnixAddr.path` | fn | `pub fn UnixAddr.path(self: &Self): StringView from self` | Returns the socket filesystem path (empty for unnamed client peers). |
+| `UnixAddr.path` | fn | `pub fn UnixAddr.path(self: &Self): StringView` | Returns the socket filesystem path (empty for unnamed client peers). |
 | `UnixAddr.clone` | fn | `pub fn UnixAddr.clone(self: &Self): Self` | Clones this `UnixAddr`. |
-| `UnixAddr.description` | fn | `pub fn UnixAddr.description(self: &Self): StringView from self` | Human-readable description of this address. |
+| `UnixAddr.description` | fn | `pub fn UnixAddr.description(self: &Self): StringView` | Human-readable description of this address. |
 | `UnixAddr.Eq.eq` | fn | `pub fn UnixAddr.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `UnixAddr`. |
 | `UnixOptions` | struct | `pub struct UnixOptions impl Copy` | Configuration options for binding a `UnixListener`. |
 | `UnixOptions.default` | fn | `pub fn UnixOptions.default(): Self` | Default Unix listener options (`backlog: 128`, `nonblocking: false`). |
@@ -6106,17 +6106,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Url` | struct | `pub struct Url impl Eq, Hash, fmt::Describe` | A parsed and normalized RFC 3986 URL/URI with zero-copy component views. |
 | `Url.parse` | fn | `pub fn Url.parse<ref T: Text>(input: T): Self fails UrlError` | Parses and normalizes an absolute RFC 3986 URL or URI. |
 | `Url.join` | fn | `pub fn Url.join<ref T: Text>(self: &Self, relative: T): Self fails UrlError` | Resolves `relative` (an RFC 3986 relative reference or absolute URL) against `self` per RFC 3986 section 5.2. |
-| `Url.as_str` | fn | `pub fn Url.as_str(self: &Self): StringView from self` | Returns the normalized full URL string view, borrowing `self`. |
+| `Url.as_str` | fn | `pub fn Url.as_str(self: &Self): StringView` | Returns the normalized full URL string view, borrowing `self`. |
 | `Url.description` | fn | `pub fn Url.description(self: &Self): StringView` | Human-readable representation of `self` (`fmt::Describe`), identical to `as_str()`. |
-| `Url.scheme` | fn | `pub fn Url.scheme(self: &Self): StringView from self` | Returns the lowercased URL scheme (without `:`), borrowing `self`. |
-| `Url.username` | fn | `pub fn Url.username(self: &Self): StringView? from self` | Returns the authority username if present, borrowing `self`. |
-| `Url.password` | fn | `pub fn Url.password(self: &Self): StringView? from self` | Returns the authority password if present, borrowing `self`. |
-| `Url.host` | fn | `pub fn Url.host(self: &Self): StringView? from self` | Returns the normalized host (including `[...]` for IPv6 literals), or `null` when absent, borrowing `self`. |
+| `Url.scheme` | fn | `pub fn Url.scheme(self: &Self): StringView` | Returns the lowercased URL scheme (without `:`), borrowing `self`. |
+| `Url.username` | fn | `pub fn Url.username(self: &Self): StringView?` | Returns the authority username if present, borrowing `self`. |
+| `Url.password` | fn | `pub fn Url.password(self: &Self): StringView?` | Returns the authority password if present, borrowing `self`. |
+| `Url.host` | fn | `pub fn Url.host(self: &Self): StringView?` | Returns the normalized host (including `[...]` for IPv6 literals), or `null` when absent, borrowing `self`. |
 | `Url.port` | fn | `pub fn Url.port(self: &Self): u16?` | Returns the explicit port number if present, or `null`. |
 | `Url.port_or_known_default` | fn | `pub fn Url.port_or_known_default(self: &Self): u16?` | Returns the explicit port, or the standard default port for known schemes (`http`/`ws`, `https`/`wss`, `ftp`, `postgres`/`postgresql`, `mysql`, `mssql`). |
-| `Url.path` | fn | `pub fn Url.path(self: &Self): StringView from self` | Returns the URL path component (may be empty if omitted), borrowing `self`. |
-| `Url.query` | fn | `pub fn Url.query(self: &Self): StringView? from self` | Returns the URL query string without the leading `?`, or `null` if absent, borrowing `self`. |
-| `Url.fragment` | fn | `pub fn Url.fragment(self: &Self): StringView? from self` | Returns the URL fragment without the leading `#`, or `null` if absent, borrowing `self`. |
+| `Url.path` | fn | `pub fn Url.path(self: &Self): StringView` | Returns the URL path component (may be empty if omitted), borrowing `self`. |
+| `Url.query` | fn | `pub fn Url.query(self: &Self): StringView?` | Returns the URL query string without the leading `?`, or `null` if absent, borrowing `self`. |
+| `Url.fragment` | fn | `pub fn Url.fragment(self: &Self): StringView?` | Returns the URL fragment without the leading `#`, or `null` if absent, borrowing `self`. |
 | `Url.query_pairs` | fn | `pub fn Url.query_pairs(self: &Self): ArrayList<QueryPair>` | Parses the query string into decoded `(key, value)` pairs (`+` as space, lenient `%XX`, lossy UTF-8). |
 | `Url.Eq.eq` | fn | `pub fn Url.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Url` based on normalized URL text. |
 | `Url.Hash.hash` | fn | `pub fn Url.Hash.hash(self: &Self, state: &mut SipHash13)` | Feeds normalized URL text into `state`. |
@@ -6238,7 +6238,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SignalOutcome` | enum | `pub enum SignalOutcome impl Copy` | Outcome of async `SignalListener.next()`. |
 | `SignalNext` | ref struct | `pub ref struct SignalNext impl task::Operation` | Async wait operation returned by `SignalListener.next()`. |
 | `SignalNext.poll` | fn | `pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SignalOutcome>` | Polls until a signal arrives or registers with the reactor. |
-| `SignalListener.next` | fn | `pub fn SignalListener.next(self: &mut Self): SignalNext from self` | Returns an async `task::Operation` resolving to the next signal. |
+| `SignalListener.next` | fn | `pub fn SignalListener.next(self: &mut Self): SignalNext` | Returns an async `task::Operation` resolving to the next signal. |
 | `SignalCancel` | struct | `pub struct SignalCancel` | Cancels a `context` scope when a signal from a set arrives (`cancel_on`). |
 | `cancel_on` | fn | `pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io_error::IoError` | Cancels `canceller`'s scope when a signal in `signals` arrives; the other signals keep their behaviour. |
 
@@ -6284,8 +6284,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Bstr.as_raw` | fn | `pub fn Bstr.as_raw(self: &Self): u16*?` | The `BSTR` for an `[in]` argument (borrowed: the callee must not free or keep it). |
 | `Bstr.len` | fn | `pub fn Bstr.len(self: &Self): usize` | Number of UTF-16 units (the length prefix; 0 for null). |
 | `Bstr.is_empty` | fn | `pub fn Bstr.is_empty(self: &Self): bool` | True when the string has no units. |
-| `Bstr.units` | fn | `pub fn Bstr.units(self: &Self): Slice<u16> from self` | The units (no terminator; embedded NULs included), borrowing the string. |
-| `Bstr.view` | fn | `pub fn Bstr.view(self: &Self): Utf16View fails Utf16Error from self` | The units as well-formed UTF-16, or the first unpaired surrogate. |
+| `Bstr.units` | fn | `pub fn Bstr.units(self: &Self): Slice<u16>` | The units (no terminator; embedded NULs included), borrowing the string. |
+| `Bstr.view` | fn | `pub fn Bstr.view(self: &Self): Utf16View fails Utf16Error` | The units as well-formed UTF-16, or the first unpaired surrogate. |
 | `Bstr.to_string` | fn | `pub fn Bstr.to_string(self: &Self): String` | The text as UTF-8, lossy: each unpaired surrogate becomes one U+FFFD (`units()` / `view()` keep the exact units). |
 | `out_slot` | fn | `pub unsafe fn out_slot(out: &mut (u16*?)): u16**` | The `BSTR*` out slot over `out` (a callee-allocated `[out]` parameter). |
 
@@ -6321,7 +6321,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Com.from_raw` | fn | `pub unsafe fn Com.from_raw(raw: T*): Com<T>` | Adopts one reference the caller owns (an out-parameter a COM call filled); released on drop. |
 | `Com.into_raw` | fn | `pub fn Com.into_raw(self: Self): T*` | Gives the reference back as a raw pointer (no Release); the caller owns it. |
 | `Com.as_raw` | fn | `pub fn Com.as_raw(self: &Self): T*` | The interface pointer (borrowed: no AddRef), for passing as a COM `this` / argument. |
-| `Com.get` | fn | `pub fn Com.get(self: &Self): &T from self` | The interface struct, to call its wrapper methods (`factory.get().CreateStream()`). |
+| `Com.get` | fn | `pub fn Com.get(self: &Self): &T` | The interface struct, to call its wrapper methods (`factory.get().CreateStream()`). |
 | `Com.clone` | fn | `pub fn Com.clone(self: &Self): Self` | Another reference to the same object (AddRef). |
 | `Com.cast` | fn | `pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult` | The same object through interface `U` (QueryInterface with `U`'s IID): fails with the HRESULT (`E_NOINTERFACE`) when the object does not implement it; nothing leaks either way. |
 | `Com.adopt_out` | fn | `pub unsafe fn Com.adopt_out(hr: i32, out: void*?): Com<T> fails HResult` | Adopts the reference an out-parameter call (`QueryInterface`, `CoCreateInstance`, a generated `_COM_Outptr_` wrapper) wrote to `out`: fails with `hr` when it is negative, with `E_POINTER` when the... |
@@ -6396,29 +6396,29 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Cursor` | struct | `pub struct Cursor impl Copy` | Where `PathView.next_component` continues; start with `PathView.cursor()`. |
 | `PathView` | ref struct | `pub ref struct PathView impl PathLike, Copy` | A borrowed path. |
 | `Path` | struct | `pub struct Path impl PathLike, Eq, Hash` | An owned path (an `OsString` plus its style). |
-| `PathView.new` | fn | `pub fn PathView.new(text: StringView): Self from text` | Text as a path of the target's style. |
-| `PathView.with_style` | fn | `pub fn PathView.with_style(text: StringView, style: Style): Self from text` | Text as a path of `style`. |
-| `PathView.posix` | fn | `pub fn PathView.posix(text: StringView): Self from text` | Text as a POSIX path (`/` only, no prefixes). |
-| `PathView.windows` | fn | `pub fn PathView.windows(text: StringView): Self from text` | Text as a Windows path (`\` and `/`, prefixes). |
-| `PathView.from_bytes` | fn | `pub fn PathView.from_bytes(bytes: Slice<u8>): Self from bytes` | OS bytes (POSIX bytes / Windows WTF-8) as a path of the target's style. |
-| `PathView.with_style_bytes` | fn | `pub fn PathView.with_style_bytes(bytes: Slice<u8>, style: Style): Self from bytes` | Bytes as a path of `style`. |
-| `PathView.posix_bytes` | fn | `pub fn PathView.posix_bytes(bytes: Slice<u8>): Self from bytes` | Bytes as a POSIX path. |
-| `PathView.windows_bytes` | fn | `pub fn PathView.windows_bytes(bytes: Slice<u8>): Self from bytes` | Bytes as a Windows path (WTF-8). |
+| `PathView.new` | fn | `pub fn PathView.new(text: StringView): Self` | Text as a path of the target's style. |
+| `PathView.with_style` | fn | `pub fn PathView.with_style(text: StringView, style: Style): Self` | Text as a path of `style`. |
+| `PathView.posix` | fn | `pub fn PathView.posix(text: StringView): Self` | Text as a POSIX path (`/` only, no prefixes). |
+| `PathView.windows` | fn | `pub fn PathView.windows(text: StringView): Self` | Text as a Windows path (`\` and `/`, prefixes). |
+| `PathView.from_bytes` | fn | `pub fn PathView.from_bytes(bytes: Slice<u8>): Self` | OS bytes (POSIX bytes / Windows WTF-8) as a path of the target's style. |
+| `PathView.with_style_bytes` | fn | `pub fn PathView.with_style_bytes(bytes: Slice<u8>, style: Style): Self` | Bytes as a path of `style`. |
+| `PathView.posix_bytes` | fn | `pub fn PathView.posix_bytes(bytes: Slice<u8>): Self` | Bytes as a POSIX path. |
+| `PathView.windows_bytes` | fn | `pub fn PathView.windows_bytes(bytes: Slice<u8>): Self` | Bytes as a Windows path (WTF-8). |
 | `PathLike` | interface | `pub interface PathLike` | Anything that reads as a borrowed path: `StringView` (target style), `PathView`, `Path`. |
-| `PathView.as_path_view` | fn | `pub fn PathView.as_path_view(self: &Self): PathView from self` | Itself. |
-| `sv::StringView.as_path_view` | fn | `pub fn sv::StringView.as_path_view(self: &Self): PathView from self` | The text as a path of the target's style. |
-| `Path.as_path_view` | fn | `pub fn Path.as_path_view(self: &Self): PathView from self` | `Path.view`. |
+| `PathView.as_path_view` | fn | `pub fn PathView.as_path_view(self: &Self): PathView` | Itself. |
+| `sv::StringView.as_path_view` | fn | `pub fn sv::StringView.as_path_view(self: &Self): PathView` | The text as a path of the target's style. |
+| `Path.as_path_view` | fn | `pub fn Path.as_path_view(self: &Self): PathView` | `Path.view`. |
 | `Path.Eq.eq` | fn | `pub fn Path.Eq.eq(self: &Self, other: &Self): bool` | Equality check comparing raw bytes and path style. |
 | `Path.Hash.hash` | fn | `pub fn Path.Hash.hash(self: &Self, state: &mut SipHash13)` | Hashes both the path bytes and its style. |
-| `string::String.as_path_view` | fn | `pub fn string::String.as_path_view(self: &Self): PathView from self` | The owned UTF-8 text as a path view of the target's style. |
-| `ffi::OsString.as_path_view` | fn | `pub fn ffi::OsString.as_path_view(self: &Self): PathView from self` | The owned OS string bytes as a path view of the target's style. |
-| `ffi::OsStr.as_path_view` | fn | `pub fn ffi::OsStr.as_path_view(self: &Self): PathView from self` | The borrowed OS string bytes as a path view of the target's style. |
-| `PathView.as_bytes` | fn | `pub fn PathView.as_bytes(self: &Self): Slice<u8> from self` | The raw bytes. |
+| `string::String.as_path_view` | fn | `pub fn string::String.as_path_view(self: &Self): PathView` | The owned UTF-8 text as a path view of the target's style. |
+| `ffi::OsString.as_path_view` | fn | `pub fn ffi::OsString.as_path_view(self: &Self): PathView` | The owned OS string bytes as a path view of the target's style. |
+| `ffi::OsStr.as_path_view` | fn | `pub fn ffi::OsStr.as_path_view(self: &Self): PathView` | The borrowed OS string bytes as a path view of the target's style. |
+| `PathView.as_bytes` | fn | `pub fn PathView.as_bytes(self: &Self): Slice<u8>` | The raw bytes. |
 | `PathView.style` | fn | `pub fn PathView.style(self: &Self): Style` | The style. |
 | `PathView.len` | fn | `pub fn PathView.len(self: &Self): usize` | Length in bytes. |
 | `PathView.is_empty` | fn | `pub fn PathView.is_empty(self: &Self): bool` | True for the empty path. |
-| `PathView.part` | fn | `pub fn PathView.part(self: &Self, c: &Component): PathView from self` | The bytes of `c` (a component of this path) as a path. |
-| `PathView.slice` | fn | `pub fn PathView.slice(self: &Self, start: usize, end: usize): PathView from self` | The bytes `start..end` as a path of the same style (`end <= len()`). |
+| `PathView.part` | fn | `pub fn PathView.part(self: &Self, c: &Component): PathView` | The bytes of `c` (a component of this path) as a path. |
+| `PathView.slice` | fn | `pub fn PathView.slice(self: &Self, start: usize, end: usize): PathView` | The bytes `start..end` as a path of the same style (`end <= len()`). |
 | `PathView.prefix_kind` | fn | `pub fn PathView.prefix_kind(self: &Self): PrefixKind` | The Windows prefix kind (`none` without one, always `none` for POSIX paths). |
 | `PathView.has_root` | fn | `pub fn PathView.has_root(self: &Self): bool` | True when the path has a root: a leading separator, or (Windows) a UNC / device / verbatim prefix. |
 | `PathView.is_absolute` | fn | `pub fn PathView.is_absolute(self: &Self): bool` | True when the path names one place without the current directory: POSIX = has a root; Windows = a prefix plus a root (`C:\a`, `\\server\share`), so `\a` and `C:a` are relative. |
@@ -6426,19 +6426,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PathView.cursor` | fn | `pub fn PathView.cursor(self: &Self): Cursor` | A cursor at the first component. |
 | `PathView.next_component` | fn | `pub fn PathView.next_component(self: &Self, cursor: &mut Cursor): Component?` | The next component after `cursor` (advanced), or `null` at the end. |
 | `PathView.component_count` | fn | `pub fn PathView.component_count(self: &Self): usize` | How many components the path has. |
-| `PathView.file_name` | fn | `pub fn PathView.file_name(self: &Self): PathView? from self` | The final name (`null` when the path ends in a root, prefix or `..`, or is empty). |
-| `PathView.parent` | fn | `pub fn PathView.parent(self: &Self): PathView? from self` | The path without its final component (`null` for a root, a prefix or the empty path; the empty path for a single relative name). |
-| `PathView.extension` | fn | `pub fn PathView.extension(self: &Self): PathView? from self` | The part of `file_name` after its last `.` (`null` without a dot, or for a name whose only dot is the first byte, like `.bashrc`). |
-| `PathView.file_stem` | fn | `pub fn PathView.file_stem(self: &Self): PathView? from self` | `file_name` without its extension (and its dot). |
+| `PathView.file_name` | fn | `pub fn PathView.file_name(self: &Self): PathView?` | The final name (`null` when the path ends in a root, prefix or `..`, or is empty). |
+| `PathView.parent` | fn | `pub fn PathView.parent(self: &Self): PathView?` | The path without its final component (`null` for a root, a prefix or the empty path; the empty path for a single relative name). |
+| `PathView.extension` | fn | `pub fn PathView.extension(self: &Self): PathView?` | The part of `file_name` after its last `.` (`null` without a dot, or for a name whose only dot is the first byte, like `.bashrc`). |
+| `PathView.file_stem` | fn | `pub fn PathView.file_stem(self: &Self): PathView?` | `file_name` without its extension (and its dot). |
 | `PathView.starts_with` | fn | `pub fn PathView.starts_with<ref P: PathLike>(self: &Self, base: P): bool` | True when `base` is a component-wise prefix of this path (separators and Windows drive letters in prefixes are normalized; normal components compare byte-for-byte). |
-| `PathView.strip_prefix` | fn | `pub fn PathView.strip_prefix<ref P: PathLike>(self: &Self, base: P): PathView? from self` | Returns the suffix after removing `base` component-wise, or `null` when `base` is not a prefix of this path. |
+| `PathView.strip_prefix` | fn | `pub fn PathView.strip_prefix<ref P: PathLike>(self: &Self, base: P): PathView?` | Returns the suffix after removing `base` component-wise, or `null` when `base` is not a prefix of this path. |
 | `Path.from` | fn | `pub fn Path.from<ref T: Text>(text: T): Self` | An owned copy of `text` (any `Text`, D938; target style). |
 | `Path.from_os` | fn | `pub fn Path.from_os(os: OsString): Self` | Takes OS bytes as a path of the target's style. |
 | `PathView.to_path` | fn | `pub fn PathView.to_path(self: &Self): Path` | An owned copy. |
-| `Path.view` | fn | `pub fn Path.view(self: &Self): PathView from self` | A borrowed view. |
-| `Path.as_bytes` | fn | `pub fn Path.as_bytes(self: &Self): Slice<u8> from self` | The raw bytes. |
+| `Path.view` | fn | `pub fn Path.view(self: &Self): PathView` | A borrowed view. |
+| `Path.as_bytes` | fn | `pub fn Path.as_bytes(self: &Self): Slice<u8>` | The raw bytes. |
 | `Path.len` | fn | `pub fn Path.len(self: &Self): usize` | Length in bytes. |
-| `Path.as_os_str` | fn | `pub fn Path.as_os_str(self: &Self): OsStr from self` | A borrowed OS string. |
+| `Path.as_os_str` | fn | `pub fn Path.as_os_str(self: &Self): OsStr` | A borrowed OS string. |
 | `Path.push` | fn | `pub fn Path.push<ref P: PathLike>(self: &mut Self, other: P)` | Appends `other` the way Rust's `PathBuf::push` does: an absolute `other` (or, on Windows, one with a prefix) replaces the path; a Windows `other` with a root but no prefix (`\x`) keeps only this pa... |
 | `PathView.join` | fn | `pub fn PathView.join<ref P: PathLike>(self: &Self, other: P): Path` | This path followed by `other` (see `Path.push`). |
 | `Path.pop` | fn | `pub fn Path.pop(self: &mut Self): bool` | Truncates `self` to `self.view().parent()`. |
@@ -6484,11 +6484,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Child.wait` | fn | `pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::IoError` | Blocks until the child finishes and returns its `ExitStatus`. |
 | `Child.try_wait` | fn | `pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io_error::IoError` | Non-blocking check for whether the child has exited; returns `null` if still running. |
 | `Child.kill` | fn | `pub fn Child.kill(self: &mut Self) fails io_error::IoError` | Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`). |
-| `Child.wait_handle` | fn | `pub fn Child.wait_handle(self: &Self): &WaitHandle from self` | Waitable OS handle for this child (process handle on Windows). |
+| `Child.wait_handle` | fn | `pub fn Child.wait_handle(self: &Self): &WaitHandle` | Waitable OS handle for this child (process handle on Windows). |
 | `ChildOutcome` | enum | `pub enum ChildOutcome impl Copy` | Completion outcome of `Child.exited()`. |
 | `ChildExit` | ref struct | `pub ref struct ChildExit impl task::Operation` | Async wait operation returned by `Child.exited()`. |
 | `ChildExit.poll` | fn | `pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutcome>` | Polls until the child exits, registering its `WaitHandle` with the reactor when pending. |
-| `Child.exited` | fn | `pub fn Child.exited(self: &mut Self): ChildExit from self` | Returns an async `task::Operation` waiting for this child to exit. |
+| `Child.exited` | fn | `pub fn Child.exited(self: &mut Self): ChildExit` | Returns an async `task::Operation` waiting for this child to exit. |
 
 ## `std::process::command`
 
@@ -6644,8 +6644,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TypeMap.len` | fn | `pub fn TypeMap.len(self: &Self): usize` | Number of occupied entries in the map. |
 | `TypeMap.is_empty` | fn | `pub fn TypeMap.is_empty(self: &Self): bool` | True when the map holds zero entries. |
 | `TypeMap.contains` | fn | `pub fn TypeMap.contains(self: &Self, id: TypeId): bool` | Returns true if an entry for `id` is present. |
-| `TypeMap.get` | fn | `pub fn TypeMap.get(self: &Self, id: TypeId): (&V)? from self` | Borrows the value stored for `id`, or `null` if absent. |
-| `TypeMap.get_mut` | fn | `pub fn TypeMap.get_mut(self: &mut Self, id: TypeId): (&mut V)? from self` | Mutably borrows the value stored for `id`, or `null` if absent. |
+| `TypeMap.get` | fn | `pub fn TypeMap.get(self: &Self, id: TypeId): (&V)?` | Borrows the value stored for `id`, or `null` if absent. |
+| `TypeMap.get_mut` | fn | `pub fn TypeMap.get_mut(self: &mut Self, id: TypeId): (&mut V)?` | Mutably borrows the value stored for `id`, or `null` if absent. |
 | `TypeMap.insert` | fn | `pub fn TypeMap.insert(self: &mut Self, id: TypeId, value: V): V?` | Inserts `(id, value)`, returning the previous value if `id` was already present. |
 | `TypeMap.remove` | fn | `pub fn TypeMap.remove(self: &mut Self, id: TypeId): V?` | Removes `id` from the map, returning the removed value if present. |
 | `TypeMap.clear` | fn | `pub fn TypeMap.clear(self: &mut Self)` | Removes every entry while keeping allocated slot capacity. |
@@ -6697,7 +6697,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Shared` | struct | `pub struct Shared<T>` | One strong reference to a reference-counted `T`. |
 | `Weak` | struct | `pub struct Weak<T>` | One weak reference: keeps the block, not the value. |
 | `Shared.new` | fn | `pub fn Shared.new(value: T): Self` | Moves `value` into a new block with strong 1. |
-| `Shared.get` | fn | `pub fn Shared.get(self: &Self): &T from self` | A shared borrow of the value (no count change). |
+| `Shared.get` | fn | `pub fn Shared.get(self: &Self): &T` | A shared borrow of the value (no count change). |
 | `Shared.clone` | fn | `pub fn Shared.clone(self: &Self): Self` | Another strong reference to the same value (strong + 1). |
 | `Shared.downgrade` | fn | `pub fn Shared.downgrade(self: &Self): Weak<T>` | A weak reference to the same block (weak + 1). |
 | `Shared.strong_count` | fn | `pub fn Shared.strong_count(self: &Self): usize` | The number of strong references (this one included). |
@@ -6733,19 +6733,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ends_with` | fn | `pub fn ends_with<T: ops::Eq>(view: Slice<T>, suffix: Slice<T>): bool` | True when the last `suffix.len()` elements of `view` equal `suffix` (Rust `[T]::ends_with`); an empty suffix always matches. |
 | `find` | fn | `pub fn find<T: ops::Eq>(view: Slice<T>, value: T): usize?` | The index of the first element of `view` equal to `value`, or `null` (Rust `iter().position(\|x\| *x == value)`). |
 | `Slice.is_empty` | fn | `pub fn Slice.is_empty(self: Self): bool` | True when the view has no elements (Rust `[T]::is_empty`). |
-| `Slice.first` | fn | `pub fn Slice.first(self: Self): &T? from self` | The first element, or `null` when the view is empty (Rust `[T]::first`). |
-| `Slice.last` | fn | `pub fn Slice.last(self: Self): &T? from self` | The last element, or `null` when the view is empty (Rust `[T]::last`). |
+| `Slice.first` | fn | `pub fn Slice.first(self: Self): &T?` | The first element, or `null` when the view is empty (Rust `[T]::first`). |
+| `Slice.last` | fn | `pub fn Slice.last(self: Self): &T?` | The last element, or `null` when the view is empty (Rust `[T]::last`). |
 | `Slice.eq` | fn | `pub fn Slice<T: ops::Eq>.eq(self: Self, other: Slice<T>): bool` | True when both views hold equal elements in the same order (Rust `a == b` on `[T]`). |
 | `Slice.contains` | fn | `pub fn Slice<T: ops::Eq>.contains(self: Self, value: &T): bool` | True when an element equals `value` (Rust `[T]::contains`). |
 | `Slice.starts_with` | fn | `pub fn Slice<T: ops::Eq>.starts_with(self: Self, prefix: Slice<T>): bool` | True when the view begins with `prefix` (Rust `[T]::starts_with`). |
 | `Slice.ends_with` | fn | `pub fn Slice<T: ops::Eq>.ends_with(self: Self, suffix: Slice<T>): bool` | True when the view ends with `suffix` (Rust `[T]::ends_with`). |
 | `Slice.find` | fn | `pub fn Slice<T: ops::Eq>.find(self: Self, value: &T): usize?` | The index of the first element equal to `value`, or `null` (Rust `iter().position(\|x\| x == value)`). |
 | `SliceMut.swap` | fn | `pub fn SliceMut.swap(self: Self, i: usize, j: usize)` | Exchanges elements `i` and `j` (Rust `[T]::swap`); panics (index out of bounds) unless both are below `len()`. |
-| `SliceMut.split_first_mut` | fn | `pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T> from self` | Splits `self` into its first element and the rest, both writable at once (panics when empty). |
-| `SliceMut.split_last_mut` | fn | `pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T> from self` | Splits `self` into its last element and the prefix before it, both writable at once (panics when empty). |
-| `SliceMut.split_at_mut` | fn | `pub fn SliceMut.split_at_mut(self: Self, mid: usize): SplitAtMut<T> from self` | Cuts `self` at `mid` into two disjoint writable halves (`0..mid` and `mid..len`). |
-| `SliceMut.get_two_mut` | fn | `pub fn SliceMut.get_two_mut(self: Self, i: usize, j: usize): TwoMut<T> from self` | Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and both are in bounds. |
-| `SliceMut.checked_get_two_mut` | fn | `pub fn SliceMut.checked_get_two_mut(self: Self, i: usize, j: usize): TwoMut<T>? from self` | Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or either index is out of bounds. |
+| `SliceMut.split_first_mut` | fn | `pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T>` | Splits `self` into its first element and the rest, both writable at once (panics when empty). |
+| `SliceMut.split_last_mut` | fn | `pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T>` | Splits `self` into its last element and the prefix before it, both writable at once (panics when empty). |
+| `SliceMut.split_at_mut` | fn | `pub fn SliceMut.split_at_mut(self: Self, mid: usize): SplitAtMut<T>` | Cuts `self` at `mid` into two disjoint writable halves (`0..mid` and `mid..len`). |
+| `SliceMut.get_two_mut` | fn | `pub fn SliceMut.get_two_mut(self: Self, i: usize, j: usize): TwoMut<T>` | Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and both are in bounds. |
+| `SliceMut.checked_get_two_mut` | fn | `pub fn SliceMut.checked_get_two_mut(self: Self, i: usize, j: usize): TwoMut<T>?` | Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or either index is out of bounds. |
 | `SliceMut.copy_from` | fn | `pub fn SliceMut<T: Copy>.copy_from(self: Self, source: Slice<T>)` | Copies every element of `source` into `self` (one `memcpy`, Rust `[T]::copy_from_slice`); panics unless both have the same length. |
 | `SliceMut.fill` | fn | `pub fn SliceMut<T: Copy>.fill(self: Self, value: T)` | Stores `value` in every element (Rust `[T]::fill`). |
 | `SliceMut.reverse` | fn | `pub fn SliceMut.reverse(self: Self)` | Reverses the elements in place (Rust `[T]::reverse`); any `T`, moved bitwise. |
@@ -6769,24 +6769,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SliceIter` | ref struct | `pub ref struct SliceIter<T> impl iter::Iterator, iter::DoubleEnded, Copy` | Iterator over shared element references (`Slice.iter`). |
 | `SliceIter.next` | fn | `pub fn SliceIter.next(self: &mut Self): &T? from self.rest` | The next element reference, or `null` at the end. |
 | `SliceIter.next_back` | fn | `pub fn SliceIter.next_back(self: &mut Self): &T? from self.rest` | The previous element reference from the back, or `null` at the end. |
-| `Slice.iter` | fn | `pub fn Slice.iter(self: Self): SliceIter<T> from self` | Iterator over a view's elements by shared reference (`for (x in view.iter())`). |
+| `Slice.iter` | fn | `pub fn Slice.iter(self: Self): SliceIter<T>` | Iterator over a view's elements by shared reference (`for (x in view.iter())`). |
 | `SliceIterMut` | ref struct | `pub ref struct SliceIterMut<T> impl iter::Iterator, iter::DoubleEnded` | Iterator over disjoint writable element references (`SliceMut.iter_mut`). |
 | `SliceIterMut.next` | fn | `pub fn SliceIterMut.next(self: &mut Self): &mut T? from self.rest` | The next writable element reference, or `null` at the end. |
 | `SliceIterMut.next_back` | fn | `pub fn SliceIterMut.next_back(self: &mut Self): &mut T? from self.rest` | The previous writable element reference from the back, or `null` at the end. |
-| `SliceMut.iter_mut` | fn | `pub fn SliceMut.iter_mut(self: Self): SliceIterMut<T> from self` | Iterator over a writable view's elements by exclusive reference (`for (x in view.iter_mut())`). |
+| `SliceMut.iter_mut` | fn | `pub fn SliceMut.iter_mut(self: Self): SliceIterMut<T>` | Iterator over a writable view's elements by exclusive reference (`for (x in view.iter_mut())`). |
 | `Chunks` | ref struct | `pub ref struct Chunks<T> impl iter::Iterator, Copy` | Iterator over non-overlapping chunks of up to `size` elements (`Slice.chunks`). |
 | `Chunks.next` | fn | `pub fn Chunks.next(self: &mut Self): Slice<T>? from self.rest` | The next chunk view, or `null` at the end. |
-| `Slice.chunks` | fn | `pub fn Slice.chunks(self: Self, size: usize): Chunks<T> from self` | Returns an iterator over non-overlapping chunks of `size` elements (the last may be shorter, Rust `[T]::chunks`). |
+| `Slice.chunks` | fn | `pub fn Slice.chunks(self: Self, size: usize): Chunks<T>` | Returns an iterator over non-overlapping chunks of `size` elements (the last may be shorter, Rust `[T]::chunks`). |
 | `ChunksExact` | ref struct | `pub ref struct ChunksExact<T> impl iter::Iterator, Copy` | Iterator over non-overlapping chunks of exactly `size` elements (`Slice.chunks_exact`). |
 | `ChunksExact.next` | fn | `pub fn ChunksExact.next(self: &mut Self): Slice<T>? from self.rest` | The next exact-size chunk, or `null` at the end. |
 | `ChunksExact.remainder` | fn | `pub fn ChunksExact.remainder(self: &Self): Slice<T> from self.rem` | The trailing elements not yielded by `next` (fewer than `size`). |
-| `Slice.chunks_exact` | fn | `pub fn Slice.chunks_exact(self: Self, size: usize): ChunksExact<T> from self` | Returns an iterator over non-overlapping chunks of exactly `size` elements; trailing elements sit in `remainder()` (Rust `[T]::chunks_exact`). |
+| `Slice.chunks_exact` | fn | `pub fn Slice.chunks_exact(self: Self, size: usize): ChunksExact<T>` | Returns an iterator over non-overlapping chunks of exactly `size` elements; trailing elements sit in `remainder()` (Rust `[T]::chunks_exact`). |
 | `Windows` | ref struct | `pub ref struct Windows<T> impl iter::Iterator, Copy` | Iterator over contiguous overlapping windows of `size` elements (`Slice.windows`). |
 | `Windows.next` | fn | `pub fn Windows.next(self: &mut Self): Slice<T>? from self.rest` | The next window view, or `null` once fewer than `size` elements remain. |
-| `Slice.windows` | fn | `pub fn Slice.windows(self: Self, size: usize): Windows<T> from self` | Returns an iterator over all overlapping contiguous sub-views of length `size` (Rust `[T]::windows`). |
+| `Slice.windows` | fn | `pub fn Slice.windows(self: Self, size: usize): Windows<T>` | Returns an iterator over all overlapping contiguous sub-views of length `size` (Rust `[T]::windows`). |
 | `ChunksMut` | ref struct | `pub ref struct ChunksMut<T> impl iter::Iterator` | Iterator over disjoint writable chunks of up to `size` elements (`SliceMut.chunks_mut`). |
 | `ChunksMut.next` | fn | `pub fn ChunksMut.next(self: &mut Self): SliceMut<T>? from self.rest` | The next writable chunk, or `null` at the end. |
-| `SliceMut.chunks_mut` | fn | `pub fn SliceMut.chunks_mut(self: Self, size: usize): ChunksMut<T> from self` | Returns an iterator over non-overlapping writable chunks of up to `size` elements (Rust `[T]::chunks_mut`). |
+| `SliceMut.chunks_mut` | fn | `pub fn SliceMut.chunks_mut(self: Self, size: usize): ChunksMut<T>` | Returns an iterator over non-overlapping writable chunks of up to `size` elements (Rust `[T]::chunks_mut`). |
 | `SliceMut.sort_unstable` | fn | `pub fn SliceMut<T: ops::Eq + ops::Order>.sort_unstable(self: Self)` | Sorts the view in place without preserving equal-element order (zero allocations, O(n log n) worst case, Rust `[T]::sort_unstable`). |
 | `SliceMut.sort_unstable_by` | fn | `pub fn SliceMut.sort_unstable_by<F: Fn(&T, &T): ops::Ordering>(self: Self, compare: F)` | Sorts the view in place with comparator `compare` without preserving equal-element order (zero allocations, Rust `[T]::sort_unstable_by`). |
 | `SliceMut.sort_unstable_by_key` | fn | `pub fn SliceMut.sort_unstable_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(self: Self, key: F)` | Sorts the view in place by extracted key `key(&elem)` without preserving equal-element order (zero allocations, Rust `[T]::sort_unstable_by_key`). |
@@ -6832,11 +6832,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `LocationRecord` | c struct | `pub c struct LocationRecord impl Copy` | Static rodata record emitted in the caller's CGU for a `Caller` call site. |
 | `Caller` | struct | `pub struct Caller impl ops::Eq, Copy` | Source code location of a call site, automatically synthesized by the compiler when declared as a trailing function/method parameter of type `std::source::Caller`. |
-| `Caller.file` | fn | `pub fn Caller.file(self: &Self): StringView from self` | Returns the caller's remapped source file path. |
-| `Caller.function` | fn | `pub fn Caller.function(self: &Self): StringView from self` | Returns the caller's enclosing function name. |
+| `Caller.file` | fn | `pub fn Caller.file(self: &Self): StringView` | Returns the caller's remapped source file path. |
+| `Caller.function` | fn | `pub fn Caller.function(self: &Self): StringView` | Returns the caller's enclosing function name. |
 | `Caller.line` | fn | `pub fn Caller.line(self: &Self): u32` | Returns the 1-based source line number of the call site. |
 | `Caller.column` | fn | `pub fn Caller.column(self: &Self): u32` | Returns the 1-based source column number of the call site. |
-| `Caller.file_c` | fn | `pub fn Caller.file_c(self: &Self): CStr from self` | Returns the caller's NUL-terminated file path as a `CStr` (for zero-copy C/Tracy interop). |
+| `Caller.file_c` | fn | `pub fn Caller.file_c(self: &Self): CStr` | Returns the caller's NUL-terminated file path as a `CStr` (for zero-copy C/Tracy interop). |
 | `Caller.id` | fn | `pub fn Caller.id(self: &Self): usize` | Returns a unique address identifying this distinct call site within the running binary. |
 | `Caller.eq` | fn | `pub fn Caller.eq(self: &Self, other: &Caller): bool` | Identity equality between two `Caller` values (comparing their static call-site records). |
 | `here` | fn | `pub fn here(at: Caller): Caller` | Returns the call site where `source::here()` itself was invoked (like Zig `@src`). |
@@ -6961,7 +6961,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncStatement.scalar_opt` | fn | `pub fn AsyncStatement.scalar_opt<T: SqlDecode + Transfer>(self: &mut Self, params: Slice<SqlParam> ): AsyncResultOp<T?>` | Decodes an optional scalar produced by this prepared statement with `params`. |
 | `AsyncStatement.scalar_opt_args` | fn | `pub fn AsyncStatement.scalar_opt_args<T: SqlDecode + Transfer>(self: &mut Self, params args: Slice<&SqlEncode> ): AsyncResultOp<T?>` | Decodes an optional scalar produced by this prepared statement with variadic args. |
 | `AsyncRows` | struct | `pub struct AsyncRows impl not Share` | Asynchronous streaming result set (`cursor` / `cursor_args`). |
-| `AsyncRows.header` | fn | `pub fn AsyncRows.header(self: &Self): &RowHeader from self` | Column metadata header for this result set. |
+| `AsyncRows.header` | fn | `pub fn AsyncRows.header(self: &Self): &RowHeader` | Column metadata header for this result set. |
 | `AsyncRows.close` | fn | `pub fn AsyncRows.close(self: &mut Self): AsyncOp<bool>` | Explicitly closes and drains remaining unread rows asynchronously so the connection is immediately clean for follow-up commands or pool return. |
 | `AsyncRows.next` | fn | `pub fn AsyncRows.next(self: &mut Self): AsyncResultOp<Row?>` | Fetches the next row as an owned `Row`, or `null` at end of results. |
 | `AsyncRows.next_ref` | fn | `pub fn AsyncRows.next_ref(self: &mut Self): AsyncResultOp<AsyncRowRef?>` | Fetches the next row as an `AsyncRowRef` reading cells zero-copy from the driver buffer (valid until the next `next*()` or `close()` call). |
@@ -7005,7 +7005,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncPooledConn` | struct | `pub struct AsyncPooledConn impl unsafe Transfer, not Share` | Checked-out asynchronous connection leased from a `Pool`. |
 | `AsyncPooledConn.discard_conn` | fn | `pub fn AsyncPooledConn.discard_conn(self: &mut Self)` | Marks this lease to be closed/discarded rather than returned to the idle pool. |
 | `AsyncPooledConn.release` | fn | `pub fn AsyncPooledConn.release(self: &mut Self): AsyncOp<bool>` | Relinquishes this checkout and returns an operation that completes pool cleanup. |
-| `AsyncPooledConn.conn` | fn | `pub fn AsyncPooledConn.conn(self: &mut Self): &mut AsyncConnection from self` | Mutable borrow of the underlying `AsyncConnection`. |
+| `AsyncPooledConn.conn` | fn | `pub fn AsyncPooledConn.conn(self: &mut Self): &mut AsyncConnection` | Mutable borrow of the underlying `AsyncConnection`. |
 | `AsyncPooledConn.dialect` | fn | `pub fn AsyncPooledConn.dialect(self: &mut Self): Dialect` | Returns the SQL dialect used by the server. |
 | `AsyncPooledConn.last_insert_id` | fn | `pub fn AsyncPooledConn.last_insert_id(self: &mut Self): u64?` | Returns the generated ID from the last insert status, if available. |
 | `AsyncPooledConn.is_broken` | fn | `pub fn AsyncPooledConn.is_broken(self: &mut Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
@@ -7043,8 +7043,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncStream` | interface | `pub interface AsyncStream` | An asynchronous byte stream underlying `AsyncTransport.stream` (e.g. |
 | `AsyncStreamBox` | struct | `pub struct AsyncStreamBox` | Owned type-erased `AsyncStream` (`box_value<S>` + vtable + `release_boxed<S>`). |
 | `AsyncStreamBox.new` | fn | `pub fn AsyncStreamBox.new<S: AsyncStream + Transfer>(stream: S): AsyncStreamBox` | Takes ownership of the stream and erases its concrete type. |
-| `AsyncStreamBox.get` | fn | `pub fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream from self` | Borrows the boxed stream exclusively for I/O. |
-| `AsyncStreamBox.get_ref` | fn | `pub fn AsyncStreamBox.get_ref(self: &Self): &AsyncStream from self` | Borrows the stream through its shared interface. |
+| `AsyncStreamBox.get` | fn | `pub fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream` | Borrows the boxed stream exclusively for I/O. |
+| `AsyncStreamBox.get_ref` | fn | `pub fn AsyncStreamBox.get_ref(self: &Self): &AsyncStream` | Borrows the stream through its shared interface. |
 | `AsyncTransport` | enum | `pub enum AsyncTransport` | Non-blocking byte transport for async SQL drivers: plain `AsyncTcpStream` or an erased `AsyncStreamBox` (e.g. |
 | `AsyncTransport.of_stream` | fn | `pub fn AsyncTransport.of_stream<S: AsyncStream + Transfer>(stream: S): AsyncTransport` | Wraps `stream` as `AsyncTransport.stream`. |
 | `AsyncTransport.poll_read` | fn | `pub fn AsyncTransport.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8> ): task::Poll<Result<usize, io_error::IoError>>` | Polls a non-blocking read into `buf`. |
@@ -7063,8 +7063,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncDriver` | interface | `pub interface AsyncDriver` | Asynchronous native protocol driver interface (erased behind `AsyncWireConn`). |
 | `AsyncWireConn` | struct | `pub struct AsyncWireConn` | Owned type-erased `AsyncDriver`. |
 | `AsyncWireConn.new` | fn | `pub fn AsyncWireConn.new<D: AsyncDriver + Transfer>(driver: D): AsyncWireConn` | Takes ownership of a concrete driver behind the asynchronous driver interface. |
-| `AsyncWireConn.driver` | fn | `pub fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver from self` | Borrows the driver exclusively to start or poll an operation. |
-| `AsyncWireConn.driver_ref` | fn | `pub fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver from self` | Borrows the driver to inspect connection state. |
+| `AsyncWireConn.driver` | fn | `pub fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver` | Borrows the driver exclusively to start or poll an operation. |
+| `AsyncWireConn.driver_ref` | fn | `pub fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver` | Borrows the driver to inspect connection state. |
 | `AsyncWireConn.as_driver_ptr` | fn | `pub fn AsyncWireConn.as_driver_ptr(self: &mut Self, tag: u32): u8*?` | Returns the boxed driver address only when its driver tag matches `tag`. |
 | `AsyncUnitBox` | struct | `pub struct AsyncUnitBox` | Owned type-erased unit `task::Operation` (used for out-of-band async `KILL QUERY` etc.). |
 | `AsyncUnitBox.new` | fn | `pub fn AsyncUnitBox.new<O: task::Operation + Transfer>(op: O): AsyncUnitBox` | Boxes an operation whose caller only needs to observe completion. |
@@ -7086,7 +7086,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TcpSslExchangeOp.poll` | fn | `pub fn TcpSslExchangeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<TcpSslReply>` | Advances the request and reads the one-byte server response. |
 | `AsyncReadChunkOp` | ref struct | `pub ref struct AsyncReadChunkOp impl task::Operation` | Operation leaf reading a chunk from `&mut AsyncTransport` (for `async fn` with `&mut` parameter). |
 | `AsyncReadChunkOp.poll` | fn | `pub fn AsyncReadChunkOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<ArrayList<u8>, io_error::IoError>>` | Reads one chunk, returning an empty buffer at end of stream. |
-| `make_read_chunk_op` | fn | `pub fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp from tr` | Borrows the transport exclusively for one asynchronous read. |
+| `make_read_chunk_op` | fn | `pub fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp` | Borrows the transport exclusively for one asynchronous read. |
 | `AsyncOp` | struct | `pub struct AsyncOp<T: Transfer> impl task::Operation, unsafe Transfer` | Type-erased `Transfer` async operation handle returning value type `T` without borrowing `self` across `await`. |
 | `AsyncOp.poll` | fn | `pub fn AsyncOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Advances the erased operation until its output is ready or it needs a wakeup. |
 | `erase_op` | fn | `pub fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output>` | Boxes a transferable operation while preserving its output type. |
@@ -7105,7 +7105,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SqlExecutor` | interface | `pub interface SqlExecutor` | Shared execution contract implemented by `Connection`, `Tx`, and `Savepoint`. |
 | `Connection` | struct | `pub struct Connection impl SqlExecutor` | Unified database connection over any driver implementing `WireDriver` (type-erased behind `WireConn`). |
 | `Connection.from_wire` | fn | `pub fn Connection.from_wire(conn: WireConn): Connection` | Wraps an already connected type-erased `WireConn` in a `Connection`. |
-| `Connection.wire_mut` | fn | `pub fn Connection.wire_mut(self: &mut Self): &mut WireConn from self` | Exposes `&mut WireConn` within `std` for driver-module downcasts (`as_pg`, `as_mysql`, `as_tds`, etc.). |
+| `Connection.wire_mut` | fn | `pub fn Connection.wire_mut(self: &mut Self): &mut WireConn` | Exposes `&mut WireConn` within `std` for driver-module downcasts (`as_pg`, `as_mysql`, `as_tds`, etc.). |
 | `Connection.dialect` | fn | `pub fn Connection.dialect(self: &Self): Dialect` | Returns the active SQL dialect (`sqlite`, `mssql`, `postgres`, or `mysql`). |
 | `Connection.set_busy_timeout_ms` | fn | `pub fn Connection.set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError` | Configures SQLite's lock-wait timeout in milliseconds; no-op for other backends. |
 | `Connection.set_query_timeout` | fn | `pub fn Connection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Limits each later statement call to `timeout` (`null`: none). |
@@ -7143,9 +7143,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Connection.insert_returning_id_args` | fn | `pub fn Connection.insert_returning_id_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode>): i64 fails SqlError` | `Connection.insert_returning_id` with borrowed typed arguments (defaulting PostgreSQL `RETURNING` column to `"id"`). |
 | `insert_returning_id` | fn | `pub fn insert_returning_id<ref E: SqlExecutor>(conn: &mut E, sql: StringView, params: Slice<SqlParam>, id_column: StringView): i64 fails SqlError` | `Connection.insert_returning_id` over any executor (`Connection`, `Tx`, `Savepoint`). |
 | `Tx` | ref struct | `pub ref struct Tx impl SqlExecutor` | RAII database transaction handle borrowing its `Connection`. |
-| `Connection.begin` | fn | `pub fn Connection.begin(self: &mut Self): Tx fails SqlError from self` | Begins a new immediate/backend transaction borrowing `self`. |
-| `Connection.begin_deferred` | fn | `pub fn Connection.begin_deferred(self: &mut Self): Tx fails SqlError from self` | Begins a deferred read/write transaction borrowing `self` (`BEGIN DEFERRED` on SQLite). |
-| `Connection.begin_with` | fn | `pub fn Connection.begin_with(self: &mut Self, opts: &TxOptions): Tx fails SqlError from self` | Begins a transaction with an isolation level and / or read-only mode: `let tx = try db.begin_with(&TxOptions { isolation: .serializable, read_only: false });`. |
+| `Connection.begin` | fn | `pub fn Connection.begin(self: &mut Self): Tx fails SqlError` | Begins a new immediate/backend transaction borrowing `self`. |
+| `Connection.begin_deferred` | fn | `pub fn Connection.begin_deferred(self: &mut Self): Tx fails SqlError` | Begins a deferred read/write transaction borrowing `self` (`BEGIN DEFERRED` on SQLite). |
+| `Connection.begin_with` | fn | `pub fn Connection.begin_with(self: &mut Self, opts: &TxOptions): Tx fails SqlError` | Begins a transaction with an isolation level and / or read-only mode: `let tx = try db.begin_with(&TxOptions { isolation: .serializable, read_only: false });`. |
 | `Connection.transaction` | fn | `pub fn Connection.transaction<R, F: FnOnce(&mut Tx): Result<R, SqlError>>(self: &mut Self, f: F): R fails SqlError` | Runs `f(&mut tx)` inside a transaction, committing on `ok` and rolling back on `err`. |
 | `Connection.transaction_with` | fn | `pub fn Connection.transaction_with<R, F: FnOnce(&mut Tx): Result<R, SqlError>>(self: &mut Self, iso: IsolationLevel, f: F): R fails SqlError` | Runs `f(&mut tx)` inside a transaction at isolation level `iso`, committing on `ok` and rolling back on `err`. |
 | `Tx.commit` | fn | `pub fn Tx.commit(self: &mut Self) fails SqlError` | Commits this transaction explicitly. |
@@ -7187,8 +7187,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Statement` | ref struct | `pub ref struct Statement` | Reusable compiled SQL statement borrowing its `Connection`, `Tx`, or `Savepoint`. |
 | `Rows` | ref struct | `pub ref struct Rows` | Streaming forward-only row cursor borrowing a prepared `Statement`. |
 | `RowRef` | ref struct | `pub ref struct RowRef impl Copy` | Borrowed view of the current row of a `Rows` cursor, from `Rows.next_ref`. |
-| `Connection.prepare` | fn | `pub fn Connection.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self` | Compiles `sql` into a reusable `Statement` borrowing `self`. |
-| `Tx.prepare` | fn | `pub fn Tx.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self` | Compiles `sql` into a reusable `Statement` inside this active transaction. |
+| `Connection.prepare` | fn | `pub fn Connection.prepare(self: &mut Self, sql: StringView): Statement fails SqlError` | Compiles `sql` into a reusable `Statement` borrowing `self`. |
+| `Tx.prepare` | fn | `pub fn Tx.prepare(self: &mut Self, sql: StringView): Statement fails SqlError` | Compiles `sql` into a reusable `Statement` inside this active transaction. |
 | `Statement.exec` | fn | `pub fn Statement.exec(self: &mut Self, params: Slice<SqlParam>): u64 fails SqlError` | Executes this prepared statement with `params` and returns affected row count. |
 | `Statement.exec_args` | fn | `pub fn Statement.exec_args(self: &mut Self, params args: Slice<&SqlEncode>): u64 fails SqlError` | Executes this prepared statement with typed arguments, no parameter array: `st.exec_args(&id, &name, &score)` (see `Connection.exec_args`). |
 | `Statement.query_rows` | fn | `pub fn Statement.query_rows(self: &mut Self, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Executes this prepared statement and materializes all returned rows. |
@@ -7198,27 +7198,27 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Statement.scalar_opt` | fn | `pub fn Statement.scalar_opt<T: SqlDecode>(self: &mut Self, params: Slice<SqlParam>): T? fails SqlError` | Executes this prepared statement expecting 0 or 1 row with 1 nullable column decoded as `T?`. |
 | `Statement.query_column` | fn | `pub fn Statement.query_column<T: SqlDecode>(self: &mut Self, params: Slice<SqlParam>,): ArrayList<T> fails SqlError` | Executes this prepared statement and decodes column 0 of every returned row as `T`. |
 | `Statement.query_column_args` | fn | `pub fn Statement.query_column_args<T: SqlDecode>(self: &mut Self, params args: Slice<&SqlEncode>): ArrayList<T> fails SqlError` | Executes this prepared statement with borrowed typed arguments and decodes column 0 of every returned row as `T`. |
-| `Statement.cursor` | fn | `pub fn Statement.cursor(self: &mut Self, params: Slice<SqlParam>): Rows fails SqlError from self` | Binds `params` and opens a streaming `Rows` cursor borrowing `self`. |
+| `Statement.cursor` | fn | `pub fn Statement.cursor(self: &mut Self, params: Slice<SqlParam>): Rows fails SqlError` | Binds `params` and opens a streaming `Rows` cursor borrowing `self`. |
 | `Rows.next` | fn | `pub fn Rows.next(self: &mut Self): Row? fails SqlError` | Fetches the next row from the streaming cursor (`null` when exhausted). |
 | `Rows.next_as` | fn | `pub fn Rows.next_as<T: meta::Record>(self: &mut Self): T? fails SqlError` | Fetches the next row from the streaming cursor and decodes it directly into `T`. |
-| `Rows.next_ref` | fn | `pub fn Rows.next_ref(self: &mut Self): RowRef? fails SqlError from self` | Fetches the next row as a borrowed view (`null` when exhausted); see `RowRef`. |
+| `Rows.next_ref` | fn | `pub fn Rows.next_ref(self: &mut Self): RowRef? fails SqlError` | Fetches the next row as a borrowed view (`null` when exhausted); see `RowRef`. |
 | `RowRef.len` | fn | `pub fn RowRef.len(self: &Self): usize` | Number of columns. |
-| `RowRef.name` | fn | `pub fn RowRef.name(self: &Self, idx: usize): StringView from self` | Name of column `idx` (panics when out of range, like `Row.col_name`). |
+| `RowRef.name` | fn | `pub fn RowRef.name(self: &Self, idx: usize): StringView` | Name of column `idx` (panics when out of range, like `Row.col_name`). |
 | `RowRef.is_null` | fn | `pub fn RowRef.is_null(self: &Self, idx: usize): bool` | True when column `idx` is SQL NULL (or out of range). |
-| `RowRef.text` | fn | `pub fn RowRef.text(self: &Self, idx: usize): StringView fails SqlError from self` | Text of TEXT column `idx` without copying. |
-| `RowRef.bytes` | fn | `pub fn RowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError from self` | Bytes of BLOB column `idx` without copying. |
+| `RowRef.text` | fn | `pub fn RowRef.text(self: &Self, idx: usize): StringView fails SqlError` | Text of TEXT column `idx` without copying. |
+| `RowRef.bytes` | fn | `pub fn RowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError` | Bytes of BLOB column `idx` without copying. |
 | `RowRef.get` | fn | `pub fn RowRef.get<T: SqlDecode>(self: &Self, idx: usize): T fails SqlError` | Decodes column `idx` as `T` (same rules as `T.from_sql` on the owned cell). |
 | `RowRef.to_row` | fn | `pub fn RowRef.to_row(self: &Self): Row fails SqlError` | Owned copy of the whole row. |
 | `RowRef.decode` | fn | `pub fn RowRef.decode<T: meta::Record>(self: &Self): T fails SqlError` | Decodes the row into `T` by field name (same rules and errors as `Rows.next_as`). |
 | `Savepoint` | ref struct | `pub ref struct Savepoint impl SqlExecutor` | RAII nested transaction savepoint borrowing its parent `Tx`. |
-| `Tx.savepoint` | fn | `pub fn Tx.savepoint(self: &mut Self, name: StringView): Savepoint fails SqlError from self` | Opens a named nested savepoint inside this active transaction. |
+| `Tx.savepoint` | fn | `pub fn Tx.savepoint(self: &mut Self, name: StringView): Savepoint fails SqlError` | Opens a named nested savepoint inside this active transaction. |
 | `Savepoint.release` | fn | `pub fn Savepoint.release(self: &mut Self) fails SqlError` | Commits/releases this savepoint into its parent transaction. |
 | `Savepoint.rollback` | fn | `pub fn Savepoint.rollback(self: &mut Self) fails SqlError` | Explicitly rolls back changes made since this savepoint was created. |
 | `Savepoint.is_active` | fn | `pub fn Savepoint.is_active(self: &Self): bool` | Returns `true` until this savepoint has been released or rolled back successfully. |
 | `Savepoint.dialect` | fn | `pub fn Savepoint.dialect(self: &Self): Dialect` | Returns the active SQL dialect. |
 | `Savepoint.exec_sv` | fn | `pub fn Savepoint.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes parameterized raw SQL inside this savepoint (`SqlExecutor` conformance). |
 | `Savepoint.query_rows_sv` | fn | `pub fn Savepoint.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): ArrayList<Row> fails SqlError` | Queries raw rows inside this savepoint (`SqlExecutor` conformance). |
-| `Savepoint.prepare` | fn | `pub fn Savepoint.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self` | Compiles `sql` into a reusable `Statement` inside this active savepoint. |
+| `Savepoint.prepare` | fn | `pub fn Savepoint.prepare(self: &mut Self, sql: StringView): Statement fails SqlError` | Compiles `sql` into a reusable `Statement` inside this active savepoint. |
 | `Savepoint.exec` | fn | `pub fn Savepoint.exec<ref S: Text>(self: &mut Self, sql: S, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement inside this savepoint. |
 | `Savepoint.exec_args` | fn | `pub fn Savepoint.exec_args(self: &mut Self, sql: StringView, params args: Slice<&SqlEncode> ): u64 fails SqlError` | `Connection.exec_args` inside this savepoint. |
 | `Savepoint.exec_stmt` | fn | `pub fn Savepoint.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError` | Executes an inspectable `SqlStatement` inside this savepoint. |
@@ -7243,9 +7243,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BatchResults.next_scalar` | fn | `pub fn BatchResults.next_scalar<T: SqlDecode>(self: &mut Self): T fails SqlError` | Consumes the next query result as a single scalar value. |
 | `BatchResults.next_scalar_opt` | fn | `pub fn BatchResults.next_scalar_opt<T: SqlDecode>(self: &mut Self): T? fails SqlError` | Consumes the next query result as an optional scalar value (`null` on 0 rows or SQL `NULL`). |
 | `SqlBatch` | ref struct | `pub ref struct SqlBatch` | Queued batch of heterogeneous SQL statements (`Connection.batch`, `Tx.batch`, `Savepoint.batch`). |
-| `Connection.batch` | fn | `pub fn Connection.batch(self: &mut Self): SqlBatch from self` | Opens a new empty batch borrowing `self`. |
-| `Tx.batch` | fn | `pub fn Tx.batch(self: &mut Self): SqlBatch fails SqlError from self` | Opens a new empty batch inside this transaction. |
-| `Savepoint.batch` | fn | `pub fn Savepoint.batch(self: &mut Self): SqlBatch fails SqlError from self` | Opens a new empty batch inside this savepoint. |
+| `Connection.batch` | fn | `pub fn Connection.batch(self: &mut Self): SqlBatch` | Opens a new empty batch borrowing `self`. |
+| `Tx.batch` | fn | `pub fn Tx.batch(self: &mut Self): SqlBatch fails SqlError` | Opens a new empty batch inside this transaction. |
+| `Savepoint.batch` | fn | `pub fn Savepoint.batch(self: &mut Self): SqlBatch fails SqlError` | Opens a new empty batch inside this savepoint. |
 | `SqlBatch.len` | fn | `pub fn SqlBatch.len(self: &Self): usize` | Number of queued statements in this batch. |
 | `SqlBatch.is_empty` | fn | `pub fn SqlBatch.is_empty(self: &Self): bool` | True when no statements are queued. |
 | `SqlBatch.clear` | fn | `pub fn SqlBatch.clear(self: &mut Self)` | Discards all queued statements without executing them. |
@@ -7342,7 +7342,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Pool.idle_count` | fn | `pub fn Pool.idle_count(self: &Self): usize` | Returns the number of currently idle connections buffered in the pool. |
 | `Pool.active_count` | fn | `pub fn Pool.active_count(self: &Self): usize` | Returns the number of connections currently checked out (`PooledConn` or `AsyncPooledConn` leases). |
 | `Pool.close` | fn | `pub fn Pool.close(self: &Self)` | Marks the pool closed, closes all currently idle connections, and wakes any waiting callers. |
-| `PooledConn.conn` | fn | `pub fn PooledConn.conn(self: &mut Self): &mut Connection from self` | Borrows the checked-out `Connection` mutably (`begin`, `prepare`, `savepoint`, raw SQL). |
+| `PooledConn.conn` | fn | `pub fn PooledConn.conn(self: &mut Self): &mut Connection` | Borrows the checked-out `Connection` mutably (`begin`, `prepare`, `savepoint`, raw SQL). |
 | `PooledConn.discard_conn` | fn | `pub fn PooledConn.discard_conn(self: &mut Self)` | Marks this lease to be closed rather than returned to the idle pool when dropped. |
 | `PooledConn.dialect` | fn | `pub fn PooledConn.dialect(self: &Self): Dialect` | Returns the active backend SQL dialect for this checked-out connection. |
 | `PooledConn.exec_sv` | fn | `pub fn PooledConn.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u64 fails SqlError` | Executes a parameterized SQL statement on the checked-out connection. |
@@ -7452,7 +7452,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `RowHeader.new` | fn | `pub fn RowHeader.new(names: ArrayList<String>): RowHeader` | Wraps the column names of a result set. |
 | `RowHeader.id` | fn | `pub fn RowHeader.id(self: &Self): u64` | Unique identity of this result-set header instance (changes across multi-result sets). |
 | `RowHeader.len` | fn | `pub fn RowHeader.len(self: &Self): usize` | Number of columns. |
-| `RowHeader.name` | fn | `pub fn RowHeader.name(self: &Self, index: usize): StringView from self` | Name of column `index` (panics when out of range, like `Row.col_name`). |
+| `RowHeader.name` | fn | `pub fn RowHeader.name(self: &Self, index: usize): StringView` | Name of column `index` (panics when out of range, like `Row.col_name`). |
 | `Row` | struct | `pub struct Row` | A single database result row holding column names and normalized `SqlValue` cells. |
 | `Row.new` | fn | `pub fn Row.new(): Row` | Creates an empty `Row`. |
 | `Row.with_header` | fn | `pub fn Row.with_header(header: &RowHeader): Row` | An empty row sharing `header`'s names, with room for every column's value. |
@@ -7463,9 +7463,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Row.push` | fn | `pub fn Row.push<ref T: Text>(self: &mut Self, name: T, val: SqlValue)` | Appends a column cell to `self`. |
 | `Row.len` | fn | `pub fn Row.len(self: &Self): usize` | Number of columns in `self`. |
 | `Row.is_empty` | fn | `pub fn Row.is_empty(self: &Self): bool` | True when the row has zero columns. |
-| `Row.col_name` | fn | `pub fn Row.col_name(self: &Self, index: usize): StringView from self` | Returns the column name at 0-based `index`. |
-| `Row.get_at` | fn | `pub fn Row.get_at(self: &Self, index: usize): &SqlValue from self` | Returns a reference to the cell value at 0-based `index`. |
-| `Row.find_col` | fn | `pub fn Row.find_col(self: &Self, col: StringView): &SqlValue? from self` | Finds the first cell matching `col` (case-sensitive UTF-8 exact match), or `null`. |
+| `Row.col_name` | fn | `pub fn Row.col_name(self: &Self, index: usize): StringView` | Returns the column name at 0-based `index`. |
+| `Row.get_at` | fn | `pub fn Row.get_at(self: &Self, index: usize): &SqlValue` | Returns a reference to the cell value at 0-based `index`. |
+| `Row.find_col` | fn | `pub fn Row.find_col(self: &Self, col: StringView): &SqlValue?` | Finds the first cell matching `col` (case-sensitive UTF-8 exact match), or `null`. |
 | `SqlDecode` | interface | `pub interface SqlDecode` | Decodes a single `SqlValue` into a strongly typed Clynx value. |
 | `COL_INTEGER:` | const | `pub const COL_INTEGER: i32 = 1` | Storage class of a backend cell (`ColReader.col_type`): SQLite's codes (1-5), then the typed cells only native wire drivers yield (they read them from the binary row, no text round trip). |
 | `COL_FLOAT:` | const | `pub const COL_FLOAT: i32 = 2` | Column storage tag for floating-point numbers. |
@@ -7481,9 +7481,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ColReader` | interface | `pub interface ColReader` | A backend result row read in place (SQLite statement on a row). |
 | `typed_cell_value` | fn | `pub fn typed_cell_value(r: &ColReader, idx: usize): SqlValue` | Typed cell `idx` of `r` as the `SqlValue` ODBC yields for the same column, so both backends materialize identical rows: BOOL -> `bool_val`, DATE / TIME / TIMESTAMP / UUID -> their canonical text (`... |
 | `SqlCol` | ref struct | `pub ref struct SqlCol impl Copy` | Borrowed handle to one cell of the current result row, handed to `SqlDecode.from_col` (valid only during that call). |
-| `SqlCol.of_value` | fn | `pub fn SqlCol.of_value(v: &SqlValue): SqlCol from v` | A cell backed by an existing `SqlValue`. |
-| `SqlCol.of_reader` | fn | `pub fn SqlCol.of_reader(src: &ColReader, idx: usize): SqlCol from src` | Column `idx` of a backend row (`idx` below the reader's column count). |
-| `SqlCol.as_value` | fn | `pub fn SqlCol.as_value(self: &Self): &SqlValue? from self` | The cell as a `SqlValue` when it already is one (no copy), else `null`. |
+| `SqlCol.of_value` | fn | `pub fn SqlCol.of_value(v: &SqlValue): SqlCol` | A cell backed by an existing `SqlValue`. |
+| `SqlCol.of_reader` | fn | `pub fn SqlCol.of_reader(src: &ColReader, idx: usize): SqlCol` | Column `idx` of a backend row (`idx` below the reader's column count). |
+| `SqlCol.as_value` | fn | `pub fn SqlCol.as_value(self: &Self): &SqlValue?` | The cell as a `SqlValue` when it already is one (no copy), else `null`. |
 | `SqlCol.is_null` | fn | `pub fn SqlCol.is_null(self: &Self): bool` | True when the cell is SQL NULL. |
 | `SqlCol.to_value` | fn | `pub fn SqlCol.to_value(self: &Self): SqlValue fails SqlError` | Owned copy of the cell (TEXT validated and copied once, BLOB copied once, numbers in place); the same value an owned `Row` holds for it. |
 | `SqlEncode` | interface | `pub interface SqlEncode` | Encodes a Clynx value into an owned `SqlParam`. |
@@ -7583,7 +7583,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BufError.description` | fn | `pub fn BufError.description(self: &Self): StringView` | Human-readable description of a buffer error. |
 | `clamp_reserve` | fn | `pub fn clamp_reserve(hint: usize, cap: usize): usize` | The reservation a buffer takes for an untrusted `hint` under `cap`: never above `MAX_RESERVE_HINT` or `cap`. |
 | `Reader` | ref struct | `pub ref struct Reader impl Copy` | Checked cursor over a borrowed byte slice. |
-| `Reader.new` | fn | `pub fn Reader.new(data: Slice<u8>): Reader from data` | A cursor at the start of `data`. |
+| `Reader.new` | fn | `pub fn Reader.new(data: Slice<u8>): Reader` | A cursor at the start of `data`. |
 | `Reader.remaining` | fn | `pub fn Reader.remaining(self: &Self): usize` | Bytes not yet consumed. |
 | `Reader.position` | fn | `pub fn Reader.position(self: &Self): usize` | Bytes consumed so far. |
 | `Reader.is_done` | fn | `pub fn Reader.is_done(self: &Self): bool` | True when every byte has been consumed. |
@@ -7619,12 +7619,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `RecvBuf.allocated` | fn | `pub fn RecvBuf.allocated(self: &Self): usize` | Bytes currently allocated for the buffer (diagnostics and tests: growth follows received bytes). |
 | `RecvBuf.len` | fn | `pub fn RecvBuf.len(self: &Self): usize` | Unread bytes held. |
 | `RecvBuf.is_empty` | fn | `pub fn RecvBuf.is_empty(self: &Self): bool` | True when no unread bytes are held. |
-| `RecvBuf.unread` | fn | `pub fn RecvBuf.unread(self: &Self): Slice<u8> from self` | The unread bytes. |
-| `RecvBuf.reader` | fn | `pub fn RecvBuf.reader(self: &Self): Reader from self` | A checked reader over the unread bytes. |
+| `RecvBuf.unread` | fn | `pub fn RecvBuf.unread(self: &Self): Slice<u8>` | The unread bytes. |
+| `RecvBuf.reader` | fn | `pub fn RecvBuf.reader(self: &Self): Reader` | A checked reader over the unread bytes. |
 | `RecvBuf.feed` | fn | `pub fn RecvBuf.feed(self: &mut Self, bytes: Slice<u8>) fails BufError` | Appends received bytes. |
 | `RecvBuf.reserve_hint` | fn | `pub fn RecvBuf.reserve_hint(self: &mut Self, frame_len: usize)` | Reserves room for a frame whose header claims `frame_len` bytes, but never more than `MAX_RESERVE_HINT` or the cap: the claim is untrusted, real growth follows real bytes. |
 | `RecvBuf.consume` | fn | `pub fn RecvBuf.consume(self: &mut Self, n: usize) fails BufError` | Drops the first `n` unread bytes. |
-| `RecvBuf.io_scratch_mut` | fn | `pub fn RecvBuf.io_scratch_mut(self: &mut Self, want: usize): SliceMut<u8> from self` | Returns a persistent mutable scratch slice of `want` bytes (lazily allocated once) for reading from a socket without per-call stack zeroing, followed by `feed_io_scratch(n)`. |
+| `RecvBuf.io_scratch_mut` | fn | `pub fn RecvBuf.io_scratch_mut(self: &mut Self, want: usize): SliceMut<u8>` | Returns a persistent mutable scratch slice of `want` bytes (lazily allocated once) for reading from a socket without per-call stack zeroing, followed by `feed_io_scratch(n)`. |
 | `RecvBuf.feed_io_scratch` | fn | `pub fn RecvBuf.feed_io_scratch(self: &mut Self, n: usize) fails BufError` | Appends the first `n` bytes from `io_scratch` into the unread stream (`too_large` if `held + n` would exceed `limit`). |
 | `RecvBuf.clear` | fn | `pub fn RecvBuf.clear(self: &mut Self)` | Drops everything held (the connection broke or reset). |
 | `WriteBuf` | struct | `pub struct WriteBuf` | Request buffer with a hard cap. |
@@ -7634,7 +7634,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WriteBuf.allocated` | fn | `pub fn WriteBuf.allocated(self: &Self): usize` | Bytes currently allocated for the buffer (diagnostics and tests: growth follows written bytes). |
 | `WriteBuf.len` | fn | `pub fn WriteBuf.len(self: &Self): usize` | Bytes written. |
 | `WriteBuf.is_empty` | fn | `pub fn WriteBuf.is_empty(self: &Self): bool` | True when nothing is written. |
-| `WriteBuf.as_slice` | fn | `pub fn WriteBuf.as_slice(self: &Self): Slice<u8> from self` | The bytes written. |
+| `WriteBuf.as_slice` | fn | `pub fn WriteBuf.as_slice(self: &Self): Slice<u8>` | The bytes written. |
 | `WriteBuf.clear` | fn | `pub fn WriteBuf.clear(self: &mut Self)` | Drops every byte written (the allocation is kept for the next request). |
 | `WriteBuf.truncate` | fn | `pub fn WriteBuf.truncate(self: &mut Self, len: usize) fails BufError` | Cuts the buffer back to `len` bytes (abandon a half-built frame). |
 | `WriteBuf.put_bytes` | fn | `pub fn WriteBuf.put_bytes(self: &mut Self, bytes: Slice<u8>) fails BufError` | Appends `bytes`. |
@@ -7670,8 +7670,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WireDriver` | interface | `pub interface WireDriver` | One native protocol or embedded connection (`pg`, `mysql`, `tds`, `sqlite`, `odbc`). |
 | `WireConn` | struct | `pub struct WireConn` | An owned database driver behind `WireDriver`. |
 | `WireConn.new` | fn | `pub fn WireConn.new<D: WireDriver + Transfer>(driver: D): WireConn` | Takes ownership of `driver`. |
-| `WireConn.driver` | fn | `pub fn WireConn.driver(self: &mut Self): &mut WireDriver from self` | The driver, exclusively. |
-| `WireConn.driver_ref` | fn | `pub fn WireConn.driver_ref(self: &Self): &WireDriver from self` | The driver, shared. |
+| `WireConn.driver` | fn | `pub fn WireConn.driver(self: &mut Self): &mut WireDriver` | The driver, exclusively. |
+| `WireConn.driver_ref` | fn | `pub fn WireConn.driver_ref(self: &Self): &WireDriver` | The driver, shared. |
 | `WireConn.as_driver_ptr` | fn | `pub fn WireConn.as_driver_ptr(self: &mut Self, tag: u32): u8*?` | Raw pointer to the underlying driver when its `driver_tag()` equals `tag`. |
 | `WireConnect` | interface | `pub interface WireConnect` | Opens new connections to one server or embedded engine (`Pool`'s sync driver seam). |
 | `WireConfig` | interface | `pub interface WireConfig` | Trait implemented by driver config types (`MySqlConfig`, `PgConfig`) to construct a `WireConnector`. |
@@ -7681,7 +7681,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WireStmt` | ref struct | `pub ref struct WireStmt` | A prepared statement on a `WireConn`, closed on drop. |
 | `WireStmt.prepare` | fn | `pub fn WireStmt.prepare(conn: &mut WireConn, sql: StringView): WireStmt fails SqlError from conn` | Prepares `sql` on `conn`. |
 | `WireStmt.exec` | fn | `pub fn WireStmt.exec(self: &mut Self, args: &WireArgs): u64 fails SqlError` | Executes the statement; returns affected rows. |
-| `WireStmt.cursor` | fn | `pub fn WireStmt.cursor(self: &mut Self, args: &WireArgs): WireRows fails SqlError from self` | Executes the statement and opens its cursor. |
+| `WireStmt.cursor` | fn | `pub fn WireStmt.cursor(self: &mut Self, args: &WireArgs): WireRows fails SqlError` | Executes the statement and opens its cursor. |
 | `WireStmt.query_rows` | fn | `pub fn WireStmt.query_rows(self: &mut Self, args: &WireArgs): ArrayList<Row> fails SqlError` | Every row, materialized. |
 | `WireStmt.query_as` | fn | `pub fn WireStmt.query_as<T: meta::Record>(self: &mut Self, args: &WireArgs): ArrayList<T> fails SqlError` | Every row decoded into `T`. |
 | `WireStmt.query_one_as` | fn | `pub fn WireStmt.query_one_as<T: meta::Record>(self: &mut Self, args: &WireArgs): T? fails SqlError` | 0 rows -> `null`, 1 row -> `T`, more -> `multiple_rows`. |
@@ -7690,14 +7690,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WireRows` | ref struct | `pub ref struct WireRows` | The open cursor of a `WireStmt`, closed on drop. |
 | `WireRows.next` | fn | `pub fn WireRows.next(self: &mut Self): Row? fails SqlError` | The next row, owned (`null` when exhausted). |
 | `WireRows.next_as` | fn | `pub fn WireRows.next_as<T: meta::Record>(self: &mut Self): T? fails SqlError` | The next row decoded into `T` (`null` when exhausted). |
-| `WireRows.next_ref` | fn | `pub fn WireRows.next_ref(self: &mut Self): WireRowRef? fails SqlError from self` | The next row as a borrowed view (`null` when exhausted). |
+| `WireRows.next_ref` | fn | `pub fn WireRows.next_ref(self: &mut Self): WireRowRef? fails SqlError` | The next row as a borrowed view (`null` when exhausted). |
 | `read_row` | fn | `pub fn read_row(header: &RowHeader, rd: &ColReader): Row fails SqlError` | `header` + values of the row `rd` reads. |
 | `WireRowRef` | ref struct | `pub ref struct WireRowRef impl Copy` | The current row of a `WireRows`, read in place. |
 | `WireRowRef.len` | fn | `pub fn WireRowRef.len(self: &Self): usize` | Number of columns. |
-| `WireRowRef.name` | fn | `pub fn WireRowRef.name(self: &Self, idx: usize): StringView from self` | Name of column `idx` (panics when out of range). |
+| `WireRowRef.name` | fn | `pub fn WireRowRef.name(self: &Self, idx: usize): StringView` | Name of column `idx` (panics when out of range). |
 | `WireRowRef.is_null` | fn | `pub fn WireRowRef.is_null(self: &Self, idx: usize): bool` | True when column `idx` is NULL (or out of range). |
-| `WireRowRef.text` | fn | `pub fn WireRowRef.text(self: &Self, idx: usize): StringView fails SqlError from self` | Text of TEXT column `idx`, no copy. |
-| `WireRowRef.bytes` | fn | `pub fn WireRowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError from self` | Bytes of BLOB column `idx`, no copy. |
+| `WireRowRef.text` | fn | `pub fn WireRowRef.text(self: &Self, idx: usize): StringView fails SqlError` | Text of TEXT column `idx`, no copy. |
+| `WireRowRef.bytes` | fn | `pub fn WireRowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError` | Bytes of BLOB column `idx`, no copy. |
 | `WireRowRef.get` | fn | `pub fn WireRowRef.get<T: SqlDecode>(self: &Self, idx: usize): T fails SqlError` | Column `idx` decoded as `T` in place. |
 | `WireRowRef.to_row` | fn | `pub fn WireRowRef.to_row(self: &Self): Row fails SqlError` | Owned copy of the row. |
 | `WireRowRef.decode` | fn | `pub fn WireRowRef.decode<T: meta::Record>(self: &Self): T fails SqlError` | The row decoded into `T` by field name. |
@@ -7709,8 +7709,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WireStream` | interface | `pub interface WireStream` | A byte stream a driver reads and writes through `Transport.stream`. |
 | `StreamBox` | struct | `pub struct StreamBox` | An owned `WireStream`. |
 | `StreamBox.new` | fn | `pub fn StreamBox.new<S: WireStream + Transfer>(stream: S): StreamBox` | Takes ownership of the stream and erases its concrete type. |
-| `StreamBox.get` | fn | `pub fn StreamBox.get(self: &mut Self): &mut WireStream from self` | Borrows the boxed stream exclusively for I/O. |
-| `StreamBox.get_ref` | fn | `pub fn StreamBox.get_ref(self: &Self): &WireStream from self` | Borrows the stream through its shared interface. |
+| `StreamBox.get` | fn | `pub fn StreamBox.get(self: &mut Self): &mut WireStream` | Borrows the boxed stream exclusively for I/O. |
+| `StreamBox.get_ref` | fn | `pub fn StreamBox.get_ref(self: &Self): &WireStream` | Borrows the stream through its shared interface. |
 | `Transport` | enum | `pub enum Transport` | The connection's byte stream. |
 | `Transport.of_stream` | fn | `pub fn Transport.of_stream<S: WireStream + Transfer>(stream: S): Transport` | A transport over `stream` (TLS session, test pipe). |
 | `UnixWireStream` | struct | `pub struct UnixWireStream impl WireStream` | `WireStream` adapter over `UnixStream` so PG & MySQL `Transport` wrap Unix sockets transparently without adding a `unix` arm to `Transport` (preserves A6 pay-for-what-you-use). |
@@ -7746,7 +7746,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `String.truncate` | fn | `pub fn String.truncate(self: &mut Self, new_len: usize)` | Shortens this `String` to at most `new_len` bytes, keeping its capacity; panics if `new_len < len()` and `new_len` is not a UTF-8 scalar boundary. |
 | `String.pop` | fn | `pub fn String.pop(self: &mut Self): char?` | Removes the last Unicode scalar and returns it, or `null` when empty. |
 | `String.shrink_to_fit` | fn | `pub fn String.shrink_to_fit(self: &mut Self)` | Shrinks capacity to match the current byte length. |
-| `String.as_bytes` | fn | `pub fn String.as_bytes(self: &Self): Slice<u8> from self` | Returns a read-only byte slice of the UTF-8 contents, borrowing `self`. |
+| `String.as_bytes` | fn | `pub fn String.as_bytes(self: &Self): Slice<u8>` | Returns a read-only byte slice of the UTF-8 contents, borrowing `self`. |
 | `String.into_bytes` | fn | `pub fn String.into_bytes(self: Self): ArrayList<u8>` | Consumes this `String` and returns its underlying `ArrayList<u8>` buffer. |
 | `String.make_ascii_lowercase` | fn | `pub fn String.make_ascii_lowercase(self: &mut Self)` | Converts ASCII uppercase letters (`A`..=`Z`) to lowercase in place. |
 | `String.make_ascii_uppercase` | fn | `pub fn String.make_ascii_uppercase(self: &mut Self)` | Converts ASCII lowercase letters (`a`..=`z`) to uppercase in place. |
@@ -7758,7 +7758,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `String.push_str` | fn | `pub fn String.push_str<ref T: Text>(self: &mut Self, text: T)` | `try_push_str`; stops the program when the allocator fails. |
 | `String.try_push_utf8_lossy` | fn | `pub fn String.try_push_utf8_lossy(self: &mut Self, bytes: Slice<u8>) fails AllocError` | Appends `bytes` as text, each maximal ill-formed subpart replaced with U+FFFD (Unicode section 3.9 best practice). |
 | `String.push_utf8_lossy` | fn | `pub fn String.push_utf8_lossy(self: &mut Self, bytes: Slice<u8>)` | `try_push_utf8_lossy`; stops the program when the allocator fails. |
-| `String.allocator` | fn | `pub fn String.allocator(self: &Self): &AllocRef from self` | Returns a reference to the backing allocator. |
+| `String.allocator` | fn | `pub fn String.allocator(self: &Self): &AllocRef` | Returns a reference to the backing allocator. |
 | `String.view` | fn | `pub fn String.view(self: &Self): StringView` | The text as a read-only view, borrowing the string (no copy). |
 | `String.description` | fn | `pub fn String.description(self: &Self): StringView` | The text as is: what a `$"{s}"` hole prints (`fmt::Describe`, SA.7). |
 | `String.Eq` | fn | `pub fn String.Eq<String>.eq(self: &Self, other: &Self): bool` | `a == b`: byte equality (no normalization, spec section 10). |
@@ -7770,16 +7770,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StringView.split` | fn | `pub fn StringView.split(self: Self, sep: StringView): Split from self, sep` | The pieces of `self` between non-overlapping occurrences of `sep`, left to right (Rust `str::split` with a `&str` pattern): `"a,b,,c"` splits on `","` into `a`, `b`, empty, `c`; text without `sep`... |
 | `Split.next` | fn | `pub fn Split.next(self: &mut Self): StringView? from self.rest` | The next piece, or `null` after the last one. |
 | `Lines` | ref struct | `pub ref struct Lines impl iter::Iterator, Copy` | Iterator over the lines of a text (`StringView.lines`); lines borrow the text. |
-| `StringView.lines` | fn | `pub fn StringView.lines(self: Self): Lines from self` | Iterator over the lines of `self` (splitting on `\n` or `\r\n`, Rust `str::lines` semantics). |
+| `StringView.lines` | fn | `pub fn StringView.lines(self: Self): Lines` | Iterator over the lines of `self` (splitting on `\n` or `\r\n`, Rust `str::lines` semantics). |
 | `Lines.next` | fn | `pub fn Lines.next(self: &mut Self): StringView? from self.rest` | The next line, or `null` after the last one. |
 | `SplitWhitespace` | ref struct | `pub ref struct SplitWhitespace impl iter::Iterator, Copy` | Iterator over non-empty substrings separated by Unicode whitespace (`White_Space`). |
-| `StringView.split_whitespace` | fn | `pub fn StringView.split_whitespace(self: Self): SplitWhitespace from self` | Iterator over the whitespace-delimited tokens of `self` (Unicode `White_Space`). |
+| `StringView.split_whitespace` | fn | `pub fn StringView.split_whitespace(self: Self): SplitWhitespace` | Iterator over the whitespace-delimited tokens of `self` (Unicode `White_Space`). |
 | `SplitWhitespace.next` | fn | `pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest` | The next non-whitespace token, or `null` when none remain. |
 | `SplitAsciiWhitespace` | ref struct | `pub ref struct SplitAsciiWhitespace impl iter::Iterator, Copy` | Iterator over non-empty substrings separated by ASCII whitespace (`ascii::is_whitespace`). |
-| `StringView.split_ascii_whitespace` | fn | `pub fn StringView.split_ascii_whitespace(self: Self): SplitAsciiWhitespace from self` | Iterator over the ASCII-whitespace-delimited tokens of `self`. |
+| `StringView.split_ascii_whitespace` | fn | `pub fn StringView.split_ascii_whitespace(self: Self): SplitAsciiWhitespace` | Iterator over the ASCII-whitespace-delimited tokens of `self`. |
 | `SplitAsciiWhitespace.next` | fn | `pub fn SplitAsciiWhitespace.next(self: &mut Self): StringView? from self.rest` | The next non-ASCII-whitespace token, or `null` when none remain. |
 | `Chars` | ref struct | `pub ref struct Chars impl iter::Iterator, Copy` | Iterator over the Unicode scalar values (`char`) of a `StringView` (`StringView.chars`). |
-| `StringView.chars` | fn | `pub fn StringView.chars(self: Self): Chars from self` | Iterator over the Unicode scalar values of `self`. |
+| `StringView.chars` | fn | `pub fn StringView.chars(self: Self): Chars` | Iterator over the Unicode scalar values of `self`. |
 | `Chars.next` | fn | `pub fn Chars.next(self: &mut Self): char?` | The next Unicode scalar value, or `null` at the end. |
 | `StringView.try_replace` | fn | `pub fn StringView.try_replace(self: Self, from: StringView, to: StringView): String fails AllocError` | Returns a new `String` with every non-overlapping occurrence of `from` replaced by `to` (Rust `str::replace` semantics, including empty `from`), or `AllocError`. |
 | `StringView.replace` | fn | `pub fn StringView.replace(self: Self, from: StringView, to: StringView): String` | `try_replace`; stops the program when the allocator fails. |
@@ -7983,7 +7983,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AtomicShared` | struct | `pub struct AtomicShared<linear T: Owned>` | One strong reference to a reference-counted `T` that several threads may hold at once: the same API as `std::shared::Shared` (`new`, `get`, `clone`, `downgrade`, counts, `ptr_eq`), with atomic coun... |
 | `AtomicWeak` | struct | `pub struct AtomicWeak<linear T: Owned>` | One weak reference: keeps the block, not the value; `upgrade` while a strong one lives. |
 | `AtomicShared.new` | fn | `pub fn AtomicShared.new(value: T): Self` | Moves `value` into a new block with strong 1. |
-| `AtomicShared.get` | fn | `pub fn AtomicShared.get(self: &Self): &T from self` | A shared borrow of the value (no count change). |
+| `AtomicShared.get` | fn | `pub fn AtomicShared.get(self: &Self): &T` | A shared borrow of the value (no count change). |
 | `AtomicShared.clone` | fn | `pub fn AtomicShared.clone(self: &Self): Self` | Another strong reference to the same value (strong + 1). |
 | `AtomicShared.downgrade` | fn | `pub fn AtomicShared.downgrade(self: &Self): AtomicWeak<T>` | A weak reference to the same block (weak + 1). |
 | `AtomicShared.strong_count` | fn | `pub fn AtomicShared.strong_count(self: &Self): usize` | The number of strong references (this one included); other threads may change it at once. |
@@ -8029,14 +8029,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Mutex` | struct | `pub struct Mutex<linear T: Owned>` | A mutual-exclusion lock owning a `T`: `lock` (or `with`) gives one thread at a time access. |
 | `fn` | const | `pub const fn Mutex.new(value: T): Self` | An unlocked mutex holding `value`. |
-| `Mutex.lock` | fn | `pub fn Mutex.lock(self: &Self): MutexGuard<T> from self` | Blocks until this thread holds the lock; the guard gives the `T` and unlocks when it drops. |
-| `Mutex.lock_if_free` | fn | `pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? from self` | The lock when it is free right now, else `null` (never blocks). |
+| `Mutex.lock` | fn | `pub fn Mutex.lock(self: &Self): MutexGuard<T>` | Blocks until this thread holds the lock; the guard gives the `T` and unlocks when it drops. |
+| `Mutex.lock_if_free` | fn | `pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>?` | The lock when it is free right now, else `null` (never blocks). |
 | `Mutex.with` | fn | `pub fn Mutex.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with the locked `T` and returns what it returned; unlocks after. |
-| `Mutex.get_mut` | fn | `pub fn Mutex.get_mut(self: &mut Self): &mut T from self` | The `T`, mutably, without locking: the `&mut` proves no other thread can reach the mutex. |
+| `Mutex.get_mut` | fn | `pub fn Mutex.get_mut(self: &mut Self): &mut T` | The `T`, mutably, without locking: the `&mut` proves no other thread can reach the mutex. |
 | `Mutex.into_inner` | fn | `pub fn Mutex.into_inner(self: Self): T` | Unwraps the `T` (the owner has the mutex exclusively). |
 | `MutexGuard` | ref struct | `pub ref struct MutexGuard<linear T: Owned>` | A held `Mutex` lock: `get` / `get_mut` reach the `T`; dropping the guard unlocks. |
-| `MutexGuard.get` | fn | `pub fn MutexGuard.get(self: &Self): &T from self` | The locked `T`. |
-| `MutexGuard.get_mut` | fn | `pub fn MutexGuard.get_mut(self: &mut Self): &mut T from self` | The locked `T`, mutably. |
+| `MutexGuard.get` | fn | `pub fn MutexGuard.get(self: &Self): &T` | The locked `T`. |
+| `MutexGuard.get_mut` | fn | `pub fn MutexGuard.get_mut(self: &mut Self): &mut T` | The locked `T`, mutably. |
 | `Condvar` | struct | `pub struct Condvar` | A condition variable: `wait` unlocks a guard's mutex and sleeps until `notify_one` / `notify_all` (or a spurious wake), then locks again. |
 | `fn` | const | `pub const fn Condvar.new(): Condvar` | A condvar nobody waits on. |
 | `Condvar.wait` | fn | `pub fn Condvar.wait<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>)` | Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again (the guard stays valid throughout, D874). |
@@ -8052,10 +8052,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Once` | struct | `pub struct Once<T: Owned>` | A value initialized once, by the first `get_or_init` call; racing callers wait for it and all get the same `&T`. |
 | `fn` | const | `pub const fn Once.new(): Once<T>` | An empty once cell. |
 | `Once.is_completed` | fn | `pub fn Once.is_completed(self: &Self): bool` | True once a `get_or_init` has finished. |
-| `Once.get_or_init` | fn | `pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T from self` | The value: runs `f` to make it when no call has yet (other callers block meanwhile), else returns the stored one (`f` is dropped unrun). |
-| `Once.get` | fn | `pub fn Once.get(self: &Self): (&T)? from self` | The value when one is made, else null; never blocks or runs anything (Rust `OnceLock::get`). |
-| `Once.get_mut` | fn | `pub fn Once.get_mut(self: &mut Self): (&mut T)? from self` | The value, mutably, when one is made, else `null`: the `&mut` proves no other thread can reach the cell. |
-| `Once.get_or_try_init` | fn | `pub fn Once.get_or_try_init<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F): &T fails E from self` | The value: runs `f` to make it when no call has succeeded yet (other callers block meanwhile). |
+| `Once.get_or_init` | fn | `pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T` | The value: runs `f` to make it when no call has yet (other callers block meanwhile), else returns the stored one (`f` is dropped unrun). |
+| `Once.get` | fn | `pub fn Once.get(self: &Self): (&T)?` | The value when one is made, else null; never blocks or runs anything (Rust `OnceLock::get`). |
+| `Once.get_mut` | fn | `pub fn Once.get_mut(self: &mut Self): (&mut T)?` | The value, mutably, when one is made, else `null`: the `&mut` proves no other thread can reach the cell. |
+| `Once.get_or_try_init` | fn | `pub fn Once.get_or_try_init<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F): &T fails E` | The value: runs `f` to make it when no call has succeeded yet (other callers block meanwhile). |
 | `Once.take` | fn | `pub fn Once.take(self: &mut Self): T?` | Removes the value when one is made and leaves the cell empty again, else `null`. |
 | `Once.into_inner` | fn | `pub fn Once.into_inner(self: Self): T?` | Unwraps the value when one is made, else `null`. |
 | `Once.set` | fn | `pub fn Once.set(self: &Self, value: T): T?` | Stores `value` when the cell is empty and returns null; else gives `value` back. |
@@ -8066,19 +8066,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `RwLock` | struct | `pub struct RwLock<linear T: Owned>` | A writer-fair reader-writer lock owning a `T`: many threads can read at once (`read`), or one thread can write exclusively (`write`). |
 | `RwLock.new` | fn | `pub fn RwLock.new(value: T): Self` | An unlocked reader-writer lock holding `value`. |
-| `RwLock.read` | fn | `pub fn RwLock.read(self: &Self): RwLockReadGuard<T> from self` | Blocks until a shared read lock is held; concurrent reads are allowed unless a writer holds the lock or is waiting. |
-| `RwLock.read_if_free` | fn | `pub fn RwLock.read_if_free(self: &Self): RwLockReadGuard<T>? from self` | Acquires a shared read lock if no writer holds it or is waiting, else `null` (never blocks). |
-| `RwLock.write` | fn | `pub fn RwLock.write(self: &Self): RwLockWriteGuard<T> from self` | Blocks until an exclusive write lock is held; no other reader or writer may hold the lock. |
-| `RwLock.write_if_free` | fn | `pub fn RwLock.write_if_free(self: &Self): RwLockWriteGuard<T>? from self` | Acquires an exclusive write lock if the lock is completely free now, else `null` (never blocks). |
+| `RwLock.read` | fn | `pub fn RwLock.read(self: &Self): RwLockReadGuard<T>` | Blocks until a shared read lock is held; concurrent reads are allowed unless a writer holds the lock or is waiting. |
+| `RwLock.read_if_free` | fn | `pub fn RwLock.read_if_free(self: &Self): RwLockReadGuard<T>?` | Acquires a shared read lock if no writer holds it or is waiting, else `null` (never blocks). |
+| `RwLock.write` | fn | `pub fn RwLock.write(self: &Self): RwLockWriteGuard<T>` | Blocks until an exclusive write lock is held; no other reader or writer may hold the lock. |
+| `RwLock.write_if_free` | fn | `pub fn RwLock.write_if_free(self: &Self): RwLockWriteGuard<T>?` | Acquires an exclusive write lock if the lock is completely free now, else `null` (never blocks). |
 | `RwLock.with_read` | fn | `pub fn RwLock.with_read<R, F: FnOnce(&T): R>(self: &Self, f: F): R` | Runs `f` with a shared reference to the `T` under a read lock and returns what `f` returned. |
 | `RwLock.with_write` | fn | `pub fn RwLock.with_write<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with a mutable reference to the `T` under a write lock and returns what `f` returned. |
-| `RwLock.get_mut` | fn | `pub fn RwLock.get_mut(self: &mut Self): &mut T from self` | The `T`, mutably, without locking: the `&mut` proves no other thread can reach the lock. |
+| `RwLock.get_mut` | fn | `pub fn RwLock.get_mut(self: &mut Self): &mut T` | The `T`, mutably, without locking: the `&mut` proves no other thread can reach the lock. |
 | `RwLock.into_inner` | fn | `pub fn RwLock.into_inner(self: Self): T` | Unwraps the `T` (the owner has the lock exclusively). |
 | `RwLockReadGuard` | ref struct | `pub ref struct RwLockReadGuard<linear T: Owned>` | A held shared read lock on `RwLock`: `get` borrows `&T`; dropping the guard unlocks. |
-| `RwLockReadGuard.get` | fn | `pub fn RwLockReadGuard.get(self: &Self): &T from self` | The locked `T`, shared. |
+| `RwLockReadGuard.get` | fn | `pub fn RwLockReadGuard.get(self: &Self): &T` | The locked `T`, shared. |
 | `RwLockWriteGuard` | ref struct | `pub ref struct RwLockWriteGuard<linear T: Owned>` | A held exclusive write lock on `RwLock`: `get` / `get_mut` borrow `T`; dropping the guard unlocks. |
-| `RwLockWriteGuard.get` | fn | `pub fn RwLockWriteGuard.get(self: &Self): &T from self` | The locked `T`, shared. |
-| `RwLockWriteGuard.get_mut` | fn | `pub fn RwLockWriteGuard.get_mut(self: &mut Self): &mut T from self` | The locked `T`, mutably. |
+| `RwLockWriteGuard.get` | fn | `pub fn RwLockWriteGuard.get(self: &Self): &T` | The locked `T`, shared. |
+| `RwLockWriteGuard.get_mut` | fn | `pub fn RwLockWriteGuard.get_mut(self: &mut Self): &mut T` | The locked `T`, mutably. |
 
 ## `std::sys::posix`
 
@@ -8371,13 +8371,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SpawnToken.detach` | fn | `pub fn SpawnToken.detach(self: &mut Self)` | Disarms this token so dropping it will no longer unlink from the executor. |
 | `Spawner` | interface | `pub interface Spawner` | Executor capability allowing structured task `Group`s to spawn sibling child operations concurrently. |
 | `Cx` | ref struct | `pub ref struct Cx` | What one `poll` sees: the waker of the task being polled, ambient cancellation `scope`, and under a reactor executor, the reactor native wake sources register with (D1059: reached through `Cx`, nev... |
-| `Cx.from_waker` | fn | `pub fn Cx.from_waker(waker: &Waker): Cx from waker` | A poll context lending `waker` for one poll, with no reactor and root `Scope.none()`. |
-| `Cx.with_scope` | fn | `pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx from waker` | A poll context lending `waker` and `scope` for one poll, with no reactor. |
-| `Cx.with_scope_spawner` | fn | `pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner): Cx from waker, spawner` | A poll context lending `waker`, `scope`, and `spawner` for one poll, with no reactor. |
-| `Cx.with_reactor` | fn | `pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx from waker, reactor` | A poll context lending `waker` and `reactor` for one poll, with root `Scope.none()`. |
-| `Cx.with_reactor_scope` | fn | `pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx from waker, reactor` | A poll context lending `waker`, `reactor`, and cancellation `scope` for one poll. |
-| `Cx.with_reactor_scope_spawner` | fn | `pub fn Cx.with_reactor_scope_spawner(waker: &Waker, reactor: &mut Reactor, scope: Scope, spawner: &mut Spawner ): Cx from waker, reactor, spawner` | A poll context lending `waker`, `reactor`, cancellation `scope`, and `spawner` for one poll. |
-| `Cx.waker` | fn | `pub fn Cx.waker(self: &Cx): &Waker from self` | The waker of the task being polled; a pending leaf clones it into its wake source. |
+| `Cx.from_waker` | fn | `pub fn Cx.from_waker(waker: &Waker): Cx` | A poll context lending `waker` for one poll, with no reactor and root `Scope.none()`. |
+| `Cx.with_scope` | fn | `pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx` | A poll context lending `waker` and `scope` for one poll, with no reactor. |
+| `Cx.with_scope_spawner` | fn | `pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner): Cx` | A poll context lending `waker`, `scope`, and `spawner` for one poll, with no reactor. |
+| `Cx.with_reactor` | fn | `pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx` | A poll context lending `waker` and `reactor` for one poll, with root `Scope.none()`. |
+| `Cx.with_reactor_scope` | fn | `pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx` | A poll context lending `waker`, `reactor`, and cancellation `scope` for one poll. |
+| `Cx.with_reactor_scope_spawner` | fn | `pub fn Cx.with_reactor_scope_spawner(waker: &Waker, reactor: &mut Reactor, scope: Scope, spawner: &mut Spawner ): Cx` | A poll context lending `waker`, `reactor`, cancellation `scope`, and `spawner` for one poll. |
+| `Cx.waker` | fn | `pub fn Cx.waker(self: &Cx): &Waker` | The waker of the task being polled; a pending leaf clones it into its wake source. |
 | `Cx.reason` | fn | `pub fn Cx.reason(self: &Cx): CancelReason?` | Reason this poll context is cancelled or timed out, or null while active. |
 | `Cx.is_cancelled` | fn | `pub fn Cx.is_cancelled(self: &Cx): bool` | True if this poll context's ambient scope has been cancelled or timed out. |
 | `Cx.check` | fn | `pub fn Cx.check(self: &Cx): void fails io_error::IoError` | Fails with `io::ErrorKind.cancelled` / `.timed_out` when `self.scope` is done; `ok()` otherwise. |
@@ -8401,13 +8401,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Either.is_right` | fn | `pub fn Either.is_right(self: &Self): bool` | True when `self` holds the `right` variant. |
 | `Join` | ref struct | `pub ref struct Join<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that polls `a` and `b` concurrently on the caller's task until both complete. |
 | `Join.poll` | fn | `pub fn Join.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`. |
-| `join` | fn | `pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B> from a, b` | Joins two owned operations concurrently on the current task, returning `(A.Output, B.Output)`. |
+| `join` | fn | `pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B>` | Joins two owned operations concurrently on the current task, returning `(A.Output, B.Output)`. |
 | `Join3` | ref struct | `pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation> impl Operation` | Inline operation that polls `a`, `b`, and `c` concurrently on the caller's task until all complete. |
 | `Join3.poll` | fn | `pub fn Join3.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`. |
-| `join3` | fn | `pub fn join3<ref A: Operation, ref B: Operation, ref C: Operation>(a: A, b: B, c: C): Join3<A, B, C> from a, b, c` | Joins three owned operations concurrently on the current task, returning `(A.Output, B.Output, C.Output)`. |
+| `join3` | fn | `pub fn join3<ref A: Operation, ref B: Operation, ref C: Operation>(a: A, b: B, c: C): Join3<A, B, C>` | Joins three owned operations concurrently on the current task, returning `(A.Output, B.Output, C.Output)`. |
 | `Select` | ref struct | `pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that races two owned operations and cancels (drops) the losing branch on completion. |
 | `Select.poll` | fn | `pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>>` | Polls branches in alternating order, returning the first ready result and immediately dropping both branches. |
-| `select` | fn | `pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from a, b` | Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted). |
+| `select` | fn | `pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B>` | Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted). |
 | `YieldOnce` | struct | `pub struct YieldOnce impl Operation` | One-shot cooperative yield returning `Poll.pending` once after waking `cx.waker()`, then `Poll.ready`. |
 | `YieldOnce.poll` | fn | `pub fn YieldOnce.poll(pin self: &mut Self, cx: &mut Cx): Poll<bool>` | Polls once as pending (unless already cancelled), then completes with `!cx.is_cancelled()`. |
 | `yield_now` | fn | `pub fn yield_now(): YieldOnce` | Yields control back to the executor once before resuming, returning `false` when cancelled. |
@@ -8422,16 +8422,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `current_scope` | fn | `pub fn current_scope(): CurrentScope` | Returns a cloned handle to the current ambient cancellation `Scope`. |
 | `Timeout` | ref struct | `pub ref struct Timeout<ref O: Operation> impl Operation` | Wrapper operation bounding `inner` with an explicit relative deadline (`timeout(d, op)`). |
 | `Timeout.poll` | fn | `pub fn Timeout.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` under a narrowed deadline, returning `err(.timed_out)` once expired (unless an inner `shield` is active). |
-| `timeout` | fn | `pub fn timeout<ref O: Operation>(span: Duration, op: O): Timeout<O> from op` | Runs `op` with at most `span` remaining until it completes or fails with `io::ErrorKind.timed_out`. |
+| `timeout` | fn | `pub fn timeout<ref O: Operation>(span: Duration, op: O): Timeout<O>` | Runs `op` with at most `span` remaining until it completes or fails with `io::ErrorKind.timed_out`. |
 | `CancelScoped` | ref struct | `pub ref struct CancelScoped<ref O: Operation> impl Operation` | Wrapper operation running `inner` inside a child `CancelScope` that responds to its `Canceller` or parent cancel. |
 | `CancelScoped.poll` | fn | `pub fn CancelScoped.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` under the child cancel scope, waking immediately on cancel and dropping `inner` once when aborted. |
-| `cancel_scope` | fn | `pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) from op` | Runs `op` in a child cancellation scope, returning `(scoped_op, canceller)`. |
+| `cancel_scope` | fn | `pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller)` | Runs `op` in a child cancellation scope, returning `(scoped_op, canceller)`. |
 | `Shield` | ref struct | `pub ref struct Shield<ref O: Operation> impl Operation` | Wrapper operation that shields `inner` from outer cancellation and outer deadlines while preserving any pending outer cancellation on exit (`L10.7`). |
 | `Shield.poll` | fn | `pub fn Shield.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output>` | Polls `inner` under uncancelled `Scope.none()`, restoring the outer `Cx.scope` before returning. |
-| `shield` | fn | `pub fn shield<ref O: Operation>(op: O): Shield<O> from op` | Runs `op` shielded from outer cancellation and deadlines while preserving outer cancellation state on return. |
+| `shield` | fn | `pub fn shield<ref O: Operation>(op: O): Shield<O>` | Runs `op` shielded from outer cancellation and deadlines while preserving outer cancellation state on return. |
 | `ShieldFor` | ref struct | `pub ref struct ShieldFor<ref O: Operation> impl Operation` | Wrapper operation shielding `inner` from outer cancellation while enforcing its own relative deadline `span`. |
 | `ShieldFor.poll` | fn | `pub fn ShieldFor.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` shielded from outer cancel under its own `span` deadline, returning `.timed_out` if `span` expires first. |
-| `shield_for` | fn | `pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O> from op` | Runs `op` shielded from outer cancellation with an independent deadline `span`. |
+| `shield_for` | fn | `pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O>` | Runs `op` shielded from outer cancellation with an independent deadline `span`. |
 
 ## `std::task::blocking`
 
@@ -8480,12 +8480,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `vtable_for` | fn | `pub fn vtable_for<ref O: task::Operation>(): OpVtable<O.Output>` | Builds the `OpVtable<O.Output>` for concrete operation type `O`. |
 | `ErasedOp` | ref struct | `pub ref struct ErasedOp<T> impl task::Operation` | Type-erased owning `Operation` holding a concrete child operation in caller-provided buffer storage (`in_buffer`) or explicit allocator storage (`using` / `boxed`). |
 | `BoxedOp` | type | `pub type BoxedOp<T> = ErasedOp<T>` | Heap-allocated alias for `ErasedOp<T>` (explicit allocation for recursive async or type erasure). |
-| `ErasedOp.in_buffer` | fn | `pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>): ErasedOp<O.Output> from op, buf` | Places `op` directly into caller-owned slice `buf` with zero heap allocation (asserts size & alignment fit). |
-| `ErasedOp.using` | fn | `pub fn ErasedOp.using<ref O: task::Operation>(var op: O, allocator: AllocRef): ErasedOp<O.Output> from op` | Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`. |
-| `using` | fn | `pub fn using<ref O: task::Operation>(op: O, allocator: AllocRef): ErasedOp<O.Output> from op` | Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`. |
-| `in_buffer` | fn | `pub fn in_buffer<ref O: task::Operation>(op: O, buf: SliceMut<u8>): ErasedOp<O.Output> from op, buf` | Places `op` directly into caller-owned slice `buf` with zero heap allocation. |
-| `ErasedOp.boxed` | fn | `pub fn ErasedOp.boxed<ref O: task::Operation>(op: O): ErasedOp<O.Output> from op` | Heap-allocates and type-erases `op` via `AllocRef.heap()`. |
-| `boxed` | fn | `pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O.Output> from op` | Convenience wrapper for heap-erasing an operation (`await task::erased::boxed(op)`). |
+| `ErasedOp.in_buffer` | fn | `pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>): ErasedOp<O.Output>` | Places `op` directly into caller-owned slice `buf` with zero heap allocation (asserts size & alignment fit). |
+| `ErasedOp.using` | fn | `pub fn ErasedOp.using<ref O: task::Operation>(var op: O, allocator: AllocRef): ErasedOp<O.Output>` | Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`. |
+| `using` | fn | `pub fn using<ref O: task::Operation>(op: O, allocator: AllocRef): ErasedOp<O.Output>` | Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`. |
+| `in_buffer` | fn | `pub fn in_buffer<ref O: task::Operation>(op: O, buf: SliceMut<u8>): ErasedOp<O.Output>` | Places `op` directly into caller-owned slice `buf` with zero heap allocation. |
+| `ErasedOp.boxed` | fn | `pub fn ErasedOp.boxed<ref O: task::Operation>(op: O): ErasedOp<O.Output>` | Heap-allocates and type-erases `op` via `AllocRef.heap()`. |
+| `boxed` | fn | `pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O.Output>` | Convenience wrapper for heap-erasing an operation (`await task::erased::boxed(op)`). |
 | `ErasedOp.poll` | fn | `pub fn ErasedOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Polls the erased concrete operation and drops it immediately upon returning `Poll.ready`. |
 
 ## `std::task::group`
@@ -8512,7 +8512,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Group.wait` | fn | `pub fn Group.wait(self: &mut Self): GroupWait<O>` | Awaits and drains all active children cleanly without cancelling them first. |
 | `GroupClose` | ref struct | `pub ref struct GroupClose<ref O: task::Operation> impl task::Operation, not Transfer` | Consuming shutdown operation for `Group`: cancels remaining unfinished children, awaits and drains all running tasks before exit, and releases slot storage cleanly (`await (move g).close()`). |
 | `GroupClose.poll` | fn | `pub fn GroupClose.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Unobserved<O.Output>>` | Cancels any unfinished children, waits for all running children to drain cleanly, and frees slot storage. |
-| `Group.close` | fn | `pub fn Group.close(var self: Self): GroupClose<O> from self` | Consumes `self`, cancels any still-running children, awaits all remaining children cleanly, and returns `Unobserved<O.Output>`. |
+| `Group.close` | fn | `pub fn Group.close(var self: Self): GroupClose<O>` | Consumes `self`, cancels any still-running children, awaits all remaining children cleanly, and returns `Unobserved<O.Output>`. |
 
 ## `std::task::local`
 
@@ -8522,9 +8522,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `LocalExecutor` | struct | `pub struct LocalExecutor impl not Transfer, not Share` | The executor: a fixed table of entries driven by an O(ready) FIFO queue. |
 | `Task.new` | fn | `pub fn Task.new(op: O): Self` | A task over `op`, not yet spawned, using root `Scope.none()`. |
 | `Task.with_scope` | fn | `pub fn Task.with_scope(op: O, scope: task::Scope): Self` | A task over `op` running under ambient cancellation/deadline `scope`. |
-| `Task.scope` | fn | `pub fn Task.scope(self: &Self): &task::Scope from self` | Returns a borrowed view of this task's cancellation scope. |
+| `Task.scope` | fn | `pub fn Task.scope(self: &Self): &task::Scope` | Returns a borrowed view of this task's cancellation scope. |
 | `Task.is_spawned` | fn | `pub fn Task.is_spawned(self: &Self): bool` | True while an executor drives this task. |
-| `Task.operation` | fn | `pub fn Task.operation(self: &Self): &O from self` | The operation (finished or not). |
+| `Task.operation` | fn | `pub fn Task.operation(self: &Self): &O` | The operation (finished or not). |
 | `Task.take` | fn | `pub fn Task.take(pin self: &mut Self): O.Output?` | The output once the operation finished, moved out (null before, and after a take). |
 | `Task.take_slot` | fn | `pub unsafe fn Task.take_slot(self: &mut Self): O.Output?` | The output once the operation finished, moved out from an unpinned `spawn_slot` location. |
 | `LocalExecutor.new` | fn | `pub fn LocalExecutor.new(capacity: usize): Self` | An executor with room for `capacity` tasks, its tables from the heap. |
@@ -8747,7 +8747,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Style.to_string` | fn | `pub fn Style.to_string<ref T: Text>(self: &Self, text: T): String` | Returns an owned `String` containing `text` wrapped with this style's ANSI SGR sequences. |
 | `Style.paint` | fn | `pub fn Style.paint(self: &Self, text: StringView): StyledText from text` | Pairs this `Style` with a borrowed `StringView` as a `StyledText`. |
 | `StyledText` | ref struct | `pub ref struct StyledText impl Copy` | A borrowed `StringView` paired with a `Style` for deferred rendering or `to_string()`. |
-| `StyledText.new` | fn | `pub fn StyledText.new(style: Style, text: StringView): Self from text` | Creates a `StyledText` borrowing `text`. |
+| `StyledText.new` | fn | `pub fn StyledText.new(style: Style, text: StringView): Self` | Creates a `StyledText` borrowing `text`. |
 | `StyledText.write_to` | fn | `pub fn StyledText.write_to<ref W: Write>(self: &Self, w: &mut W) fails IoError` | Writes the styled text directly to `w` without heap allocation. |
 | `StyledText.write_to_if_colored` | fn | `pub fn StyledText.write_to_if_colored<ref W: Write>(self: &Self, w: &mut W, colored: bool) fails IoError` | Writes styled text when `colored` is `true`, or plain `self.text` when `false`. |
 | `StyledText.to_string` | fn | `pub fn StyledText.to_string(self: &Self): String` | Materializes the styled text into an owned `String`. |
@@ -9128,7 +9128,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TimeZone.zone_id_at` | fn | `pub fn TimeZone.zone_id_at(index: usize): StringView?` | Returns the embedded IANA zone identifier at `index`, or `null` if out of bounds. |
 | `TimeZone.available_ids` | fn | `pub fn TimeZone.available_ids(): ArrayList<String>` | Returns all IANA zone identifiers included in the embedded tzdb snapshot. |
 | `TimeZone.local` | fn | `pub fn TimeZone.local(): TimeZone` | Returns the operating system's current local time zone, falling back to UTC on failure. |
-| `TimeZone.id` | fn | `pub fn TimeZone.id(self: &Self): StringView from self` | Canonical or assigned time zone identifier (for example `"America/New_York"` or `"UTC"`). |
+| `TimeZone.id` | fn | `pub fn TimeZone.id(self: &Self): StringView` | Canonical or assigned time zone identifier (for example `"America/New_York"` or `"UTC"`). |
 | `TimeZone.is_fixed` | fn | `pub fn TimeZone.is_fixed(self: &Self): bool` | Returns `true` if this time zone is a fixed UTC offset with no DST transitions. |
 | `TimeZone.clone` | fn | `pub fn TimeZone.clone(self: &Self): TimeZone` | Clones this `TimeZone`. |
 | `TimeZone.offset_at` | fn | `pub fn TimeZone.offset_at(self: &Self, instant: SystemTime): UtcOffset` | Returns the `UtcOffset` active in this time zone at `instant`. |
@@ -9151,7 +9151,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ZonedDateTime.date` | fn | `pub fn ZonedDateTime.date(self: &Self): Date` | Civil date in `self.zone`. |
 | `ZonedDateTime.time` | fn | `pub fn ZonedDateTime.time(self: &Self): TimeOfDay` | Wall-clock time of day in `self.zone`. |
 | `ZonedDateTime.offset` | fn | `pub fn ZonedDateTime.offset(self: &Self): UtcOffset` | Active UTC offset at this instant in `self.zone`. |
-| `ZonedDateTime.zone` | fn | `pub fn ZonedDateTime.zone(self: &Self): &TimeZone from self` | Borrowed reference to this date-time's `TimeZone`. |
+| `ZonedDateTime.zone` | fn | `pub fn ZonedDateTime.zone(self: &Self): &TimeZone` | Borrowed reference to this date-time's `TimeZone`. |
 | `ZonedDateTime.year` | fn | `pub fn ZonedDateTime.year(self: &Self): i32` | Calendar year in `self.zone`. |
 | `ZonedDateTime.month` | fn | `pub fn ZonedDateTime.month(self: &Self): u8` | Month of the year (`1..=12`) in `self.zone`. |
 | `ZonedDateTime.day` | fn | `pub fn ZonedDateTime.day(self: &Self): u8` | Day of the month (`1..=31`) in `self.zone`. |
@@ -9202,7 +9202,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Uuid.max` | fn | `pub fn Uuid.max(): Uuid` | The max UUID (`ffffffff-ffff-ffff-ffff-ffffffffffff`). |
 | `Uuid.from_bytes` | fn | `pub fn Uuid.from_bytes(bytes: u8[16]): Uuid` | Constructs a `Uuid` from 16 raw bytes in big-endian RFC 9562 order. |
 | `Uuid.from_slice` | fn | `pub fn Uuid.from_slice(bytes: Slice<u8>): Uuid fails UuidError` | Constructs a `Uuid` from a 16-byte slice. |
-| `Uuid.as_bytes` | fn | `pub fn Uuid.as_bytes(self: &Self): Slice<u8> from self` | Borrows the 16 raw bytes of this `Uuid`. |
+| `Uuid.as_bytes` | fn | `pub fn Uuid.as_bytes(self: &Self): Slice<u8>` | Borrows the 16 raw bytes of this `Uuid`. |
 | `Uuid.to_bytes` | fn | `pub fn Uuid.to_bytes(self: &Self): u8[16]` | Returns a copy of the 16 raw bytes of this `Uuid`. |
 | `Uuid.from_u128` | fn | `pub fn Uuid.from_u128(v: u128): Uuid` | Constructs a `Uuid` from a big-endian 128-bit unsigned integer. |
 | `Uuid.to_u128` | fn | `pub fn Uuid.to_u128(self: &Self): u128` | Returns this `Uuid` as a big-endian 128-bit unsigned integer. |
