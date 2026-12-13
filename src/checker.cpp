@@ -36768,6 +36768,7 @@ class Phases {
         std::unordered_map<const Function*, std::vector<const Checker::StaticAssertReq*>>
             asserts_by_fn;
         std::vector<std::unique_ptr<Checker::StaticAssertReq>> spec_static_asserts;
+        std::vector<Checker::StaticAssertReq> pending_spec_static_asserts;
         std::shared_ptr<NonRootBodyChecksData> saved_non_root;
         if (!root_only) {
             saved_non_root = std::make_shared<NonRootBodyChecksData>();
@@ -37186,8 +37187,7 @@ class Phases {
                                     asserts_by_fn[spec_slot].push_back(
                                         spec_static_asserts.back().get());
                                     if (save_nr) {
-                                        saved_non_root->static_assert_reqs.push_back(
-                                            std::move(ssa));
+                                        pending_spec_static_asserts.push_back(std::move(ssa));
                                     }
                                 }
                             }
@@ -37764,6 +37764,12 @@ class Phases {
                     emit(checkers[index].get());
                 }
             });
+        if (!root_only && saved_non_root && !pending_spec_static_asserts.empty()) {
+            saved_non_root->static_assert_reqs.insert(
+                saved_non_root->static_assert_reqs.end(),
+                std::make_move_iterator(pending_spec_static_asserts.begin()),
+                std::make_move_iterator(pending_spec_static_asserts.end()));
+        }
     }
 };
 } // namespace
