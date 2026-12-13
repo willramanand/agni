@@ -6081,10 +6081,10 @@ static bool field_literally_borrows_rec(const Program& program, const Type& type
         if (const auto s_it = program.structures->find(type.name);
             s_it != program.structures->end()) {
             const Structure* s = s_it->second;
-            if (!s->instance_of) {
+            if (!s->tuple && !s->instance_of) {
                 return s->ref_struct;
             }
-            if (s->instance_of->ref_struct) {
+            if (s->instance_of && s->instance_of->ref_struct) {
                 return true;
             }
             return std::ranges::any_of(s->fields, [&](const Field& f) {
@@ -9350,6 +9350,48 @@ static bool references_borrowing(const Type& t) {
     }
     return (t.element && references_borrowing(*t.element)) ||
            (t.error && references_borrowing(*t.error));
+}
+static bool is_deferred_param_ref_result(const Function& f) {
+    return !f.generics.empty() && !f.poisoned && !f.builtin && f.result.reference() &&
+           f.result.element && f.result.element->form == Type::Parameter &&
+           f.result.element->borrow_parameter() && !references_borrowing(*f.result.element);
+}
+static void validate_instantiated_borrow_result(const Program& program, Source& s, Span span,
+                                                const Function& f, const Type& made) {
+    const auto role = program.contract_role(f);
+    const bool sealed =
+        role == ContractRole::FreshLoan || role == ContractRole::CarriedView ||
+        (program.builtin_family(f) == BuiltinFamily::Meta && f.name.starts_with("Field."));
+    if (sealed) {
+        return;
+    }
+    const bool allowed_shared_carrier =
+        made.form == Type::SharedReference && made.element->form == Type::Named &&
+        made.element->ref_struct() && !is_tuple(program, *made.element);
+    if (references_borrowing(made) && !allowed_shared_carrier) {
+        diagnostic_rules::fail(
+            s, diagnostic_rules::nested_result, span,
+            "only a top-level shared reference to a ref struct or ref enum can be returned",
+            "declare-result",
+            "The checker cannot track nested loans in this result. Return the "
+            "borrowed record by value or a direct shared reference with only "
+            "shared loans.",
+            {},
+            {{"contract", diagnostic_rules::signature(f),
+              "this call returns a reference carrying other loans"}});
+    }
+    if (allowed_shared_carrier && made.element->contains_mutable_borrow()) {
+        diagnostic_rules::fail(
+            s, diagnostic_rules::mutable_carrier, span,
+            "a returned shared reference to a ref struct or ref enum cannot carry "
+            "mutable borrows yet",
+            "declare-result",
+            "The checker cannot preserve exclusive access through a shared result. "
+            "Return a shared view of just the data the caller needs.",
+            {},
+            {{"contract", diagnostic_rules::signature(f),
+              "the referenced result type contains a mutable borrow"}});
+    }
 }
 // R4b b7 (D745): whether place `e` is reached through a shared reference (`self.m` with
 // `self: &M`): a `&mut` field read there grants no write access (`&` of `&mut` is shared).
@@ -15213,39 +15255,7 @@ class Checker {
         }
         Type made = substitute_call_result(*e, f, bound);
         if (!mentions_parameter(made) && !f.generics.empty()) {
-            const auto role = program.contract_role(f);
-            const bool sealed =
-                role == ContractRole::FreshLoan || role == ContractRole::CarriedView ||
-                (program.builtin_family(f) == BuiltinFamily::Meta &&
-                 f.name.starts_with("Field."));
-            const bool allowed_shared_carrier =
-                made.form == Type::SharedReference && made.element->form == Type::Named &&
-                made.element->ref_struct() && !is_tuple(program, *made.element);
-            if (!sealed && references_borrowing(made) && !allowed_shared_carrier) {
-                diagnostic_rules::fail(
-                    s, diagnostic_rules::nested_result, e->span,
-                    "only a top-level shared reference to a ref struct or ref enum can be "
-                    "returned",
-                    "declare-result",
-                    "The checker cannot track nested loans in this result. Return the "
-                    "borrowed record by value or a direct shared reference with only "
-                    "shared loans.",
-                    {},
-                    {{"contract", diagnostic_rules::signature(f),
-                      "this call returns a reference carrying other loans"}});
-            }
-            if (!sealed && allowed_shared_carrier && made.element->contains_mutable_borrow()) {
-                diagnostic_rules::fail(
-                    s, diagnostic_rules::mutable_carrier, e->span,
-                    "a returned shared reference to a ref struct or ref enum cannot carry "
-                    "mutable borrows yet",
-                    "declare-result",
-                    "The checker cannot preserve exclusive access through a shared result. "
-                    "Return a shared view of just the data the caller needs.",
-                    {},
-                    {{"contract", diagnostic_rules::signature(f),
-                      "the referenced result type contains a mutable borrow"}});
-            }
+            validate_instantiated_borrow_result(program, s, e->span, f, made);
         }
         // R8.1: `R fails E` with R bound here names a result shape nothing spelled yet
         // (`Result<i32, i32>`); register it so a match on the call finds its enum. Also when it
@@ -31892,6 +31902,98 @@ static void check_concrete_calls_const_for(
     });
 }
 
+template <class EachChecker>
+static void check_concrete_calls_deferred_ref_results(
+    Program& program,
+    const std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>& edges_by_fn,
+    EachChecker&& for_each_checker) {
+    if (edges_by_fn.empty()) {
+        return;
+    }
+    std::unordered_set<const Function*> deferred_fns;
+    for (const auto& unit : program.units) {
+        if (!unit) {
+            continue;
+        }
+        for (const auto& f : unit->module.functions) {
+            if (is_deferred_param_ref_result(f)) {
+                deferred_fns.insert(&f);
+            }
+        }
+    }
+    if (deferred_fns.empty()) {
+        return;
+    }
+    std::unordered_set<const Function*> reaches_deferred = deferred_fns;
+    for (bool grew = true; grew;) {
+        grew = false;
+        // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+        for (const auto& [caller, edges] : edges_by_fn) {
+            if (reaches_deferred.contains(caller)) {
+                continue;
+            }
+            for (const auto& edge : edges) {
+                if (reaches_deferred.contains(edge.callee)) {
+                    reaches_deferred.insert(caller);
+                    grew = true;
+                    break;
+                }
+            }
+        }
+    }
+    for_each_checker([&](const Checker* ch) {
+        if (!ch) {
+            return;
+        }
+        for (const auto& call : ch->concrete_calls()) {
+            if (!reaches_deferred.contains(call.fn)) {
+                continue;
+            }
+            recover(*call.unit->source, [&] {
+                std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
+                    {call.fn, call.args}};
+                std::set<std::pair<const Function*, std::string>> visited;
+                for (size_t pos = 0; pos < worklist.size(); ++pos) {
+                    const auto [fn, cur_args] = worklist[pos];
+                    std::string args_key;
+                    for (const auto& a : cur_args) {
+                        args_key += display_type(a) + ',';
+                    }
+                    if (!visited.emplace(fn, args_key).second) {
+                        continue;
+                    }
+                    std::vector<std::optional<Type>> bound;
+                    bound.reserve(cur_args.size());
+                    for (const auto& a : cur_args) {
+                        bound.push_back(a);
+                    }
+                    if (pos > 0 && deferred_fns.contains(fn)) {
+                        const Type sub_res = substitute_generic(program, *fn, fn->result, bound);
+                        if (!type_mentions_parameter(sub_res)) {
+                            validate_instantiated_borrow_result(
+                                program, *call.unit->source, call.call_span, *fn, sub_res);
+                        }
+                    }
+                    if (const auto found_edges = edges_by_fn.find(fn);
+                        found_edges != edges_by_fn.end()) {
+                        for (const auto& edge : found_edges->second) {
+                            if (!reaches_deferred.contains(edge.callee)) {
+                                continue;
+                            }
+                            std::vector<Type> next_args;
+                            next_args.reserve(edge.args.size());
+                            for (const auto& a : edge.args) {
+                                next_args.push_back(substitute_generic(program, *fn, a, bound));
+                            }
+                            worklist.emplace_back(edge.callee, std::move(next_args));
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
 // The semantic phases of check(), in order. Each walks every unit (declaration order or
 // dependency order) before the next starts.
 class Phases {
@@ -33825,13 +33927,8 @@ class Phases {
                     }
                     const bool static_slice_result = !has_borrowed_input && f.result.slice() &&
                                                      !references_borrowing(*f.result.element);
-                    const bool defer_param_ref_result =
-                        !f.generics.empty() && f.result.reference() && f.result.element &&
-                        f.result.element->form == Type::Parameter &&
-                        f.result.element->borrow_parameter() &&
-                        !references_borrowing(*f.result.element);
                     if (references_borrowing(f.result) && !sealed_carrier && !static_slice_result &&
-                        !defer_param_ref_result &&
+                        !is_deferred_param_ref_result(f) &&
                         !(f.result.form == Type::SharedReference &&
                           f.result.element->form == Type::Named && f.result.element->ref_struct() &&
                           !is_tuple(program, *f.result.element))) {
@@ -40569,6 +40666,12 @@ class Phases {
                     emit(checkers[index].get());
                 }
             });
+        check_concrete_calls_deferred_ref_results(
+            program, edges_by_fn, [&](auto&& emit) {
+                for (size_t index : units_in_order()) {
+                    emit(checkers[index].get());
+                }
+            });
         // L7.9 Part 2: validate concrete instantiations of generic `export C fn`s and reject
         // uninstantiated ones cleanly with E0609.
         {
@@ -42147,6 +42250,12 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                 }
                 check_concrete_calls_const_for(
                     program, reqs_by_fn, edges_by_fn, [&](auto&& emit) {
+                        for (const auto& ch : dirty_checkers) {
+                            emit(ch.get());
+                        }
+                    });
+                check_concrete_calls_deferred_ref_results(
+                    program, edges_by_fn, [&](auto&& emit) {
                         for (const auto& ch : dirty_checkers) {
                             emit(ch.get());
                         }

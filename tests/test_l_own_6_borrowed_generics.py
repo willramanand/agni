@@ -98,6 +98,10 @@ struct Wrap<ref T> {
     v: T;
 }
 
+struct TupleWrap<ref T> {
+    pair: (T, u32);
+}
+
 struct Outer<ref T> {
     w: Wrap<T>;
 }
@@ -127,6 +131,7 @@ fn MemReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError 
 
 struct OwnedStore {
     outer: Outer<u32>;
+    tup: TupleWrap<u32>;
     maybe: MaybeRef<u32>;
     reader: BufReader<MemReader>;
 }
@@ -134,9 +139,11 @@ struct OwnedStore {
 fn main(): i32 {
     let x: u32 = 19;
     let borrowed = Outer<&u32> { w: Wrap<&u32> { v: &x } };
+    let borrowed_tup = TupleWrap<&u32> { pair: (&x, 1) };
     let borrowed_enum = MaybeRef<&u32>.some { v: &x };
     var owned = OwnedStore {
         outer: Outer<u32> { w: Wrap<u32> { v: 10 } },
+        tup: TupleWrap<u32> { pair: (2, 3) },
         maybe: MaybeRef<u32>.some { v: 5 },
         reader: BufReader<MemReader>.new(MemReader { data: [1, 2, 3, 4], pos: 0 }),
     };
@@ -146,13 +153,15 @@ fn main(): i32 {
     let mr = owned.reader.get_mut();
     mr.pos = 1;
     let sh = Shared.new(Outer<u32> { w: Wrap<u32> { v: 7 } });
+    let sh_tup = Shared.new(TupleWrap<u32> { pair: (1, 2) });
     discard move sh;
+    discard move sh_tup;
     discard move owned.reader;
     let ev = match borrowed_enum {
         .some { v } => *v,
         .none => 0,
     };
-    let total = *borrowed.w.v + owned.outer.w.v + ev;
+    let total = *borrowed.w.v + owned.outer.w.v + ev + owned.tup.pair.0 + *borrowed_tup.pair.0 - *borrowed_tup.pair.0 - owned.tup.pair.0;
     return if (total == 48) { 0 } else { 1 };
 }
 """,
@@ -237,6 +246,57 @@ fn main(): i32 {
 }
 """,
             "E0902",
+        )
+        self.check_reject(
+            "indirect_generic_bufreader_get_mut_rejected",
+            """module main;
+import std::io::buffered::BufReader;
+import std::io::stream::Read;
+import std::io::stream::SliceReader;
+
+fn touch_mut<ref R: Read>(br: &mut BufReader<R>) {
+    discard br.get_mut();
+}
+
+fn main(): i32 {
+    let raw: u8[2] = [1, 2];
+    var br = BufReader<SliceReader>.new(SliceReader.new(&raw[..]));
+    touch_mut(&mut br);
+    return 0;
+}
+""",
+            "E0902",
+        )
+        self.check_reject(
+            "indirect_generic_nested_shared_of_mut_rejected",
+            """module main;
+fn id_ref<ref T>(p: &T): &T from p {
+    return p;
+}
+
+fn via_generic<ref T>(p: &T) {
+    discard id_ref(p);
+}
+
+fn main(): i32 {
+    var x: i32 = 1;
+    let mr: &mut i32 = &mut x;
+    via_generic(&mr);
+    return 0;
+}
+""",
+            "E0902",
+        )
+        self.check_reject(
+            "tuple_wrap_borrowed_instance_rejected_in_struct",
+            """module main;
+struct TupleWrap<ref T> { pair: (T, u32); }
+struct BadTupleHost { tw: TupleWrap<&u32>; }
+fn main(): i32 { return 0; }
+""",
+            "E0207",
+            "pair",
+            "&u32",
         )
         self.check_reject(
             "bufreader_slicereader_escape_rejected",
