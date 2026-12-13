@@ -351,10 +351,147 @@ class Formatter {
         }
         return length;
     }
+    bool has_top_level_comma(size_t begin, size_t end) const {
+        for (size_t i = begin + 1; i < end; ++i) {
+            if (opening(items[i])) {
+                i = closing[i];
+            } else if (!items[i].comment && items[i].text == ",") {
+                return true;
+            }
+        }
+        return false;
+    }
+    bool has_top_level_logical_op(size_t begin, size_t end) const {
+        for (size_t i = begin + 1; i < end; ++i) {
+            if (opening(items[i])) {
+                i = closing[i];
+            } else if (!items[i].comment && (items[i].text == "&&" || items[i].text == "||")) {
+                return true;
+            }
+        }
+        return false;
+    }
+    bool for_control_header(size_t begin, size_t end) const {
+        for (size_t i = begin + 1; i < end; ++i) {
+            if (opening(items[i])) {
+                i = closing[i];
+            } else if (!items[i].comment && items[i].text == ";") {
+                return true;
+            }
+        }
+        return false;
+    }
+    size_t inline_tail_width(size_t end, size_t limit_end, bool parent_multi,
+                             Role parent_context) const {
+        size_t tail = 0;
+        const Item* prev = &items[end];
+        bool saw_comma_or_stop = false;
+        for (size_t k = end + 1; k < limit_end; ++k) {
+            const auto& item = items[k];
+            if (item.comment) {
+                saw_comma_or_stop = true;
+                break;
+            }
+            if (parent_multi && item.text == ",") {
+                tail += 1;
+                saw_comma_or_stop = true;
+                break;
+            }
+            if (opening(item) && hard(item.role)) {
+                if (options.braces == FormatOptions::Attached) {
+                    if (space_between(prev, item)) {
+                        ++tail;
+                    }
+                    tail += columns(item.text);
+                }
+                saw_comma_or_stop = true;
+                break;
+            }
+            if (space_between(prev, item)) {
+                ++tail;
+            }
+            tail += columns(item.text);
+            prev = &item;
+            if (item.text == ";" || item.statement_end) {
+                saw_comma_or_stop = true;
+                break;
+            }
+            if (opening(item)) {
+                const size_t nested_end = closing[k];
+                for (size_t m = k + 1; m <= nested_end && m < limit_end; ++m) {
+                    if (items[m].comment || items[m].statement_end ||
+                        items[m].text.find('\n') != std::string::npos ||
+                        (opening(items[m]) && hard(items[m].role) && closing[m] > m + 1)) {
+                        return tail;
+                    }
+                    if (space_between(prev, items[m])) {
+                        ++tail;
+                    }
+                    tail += columns(items[m].text);
+                    prev = &items[m];
+                }
+                k = nested_end;
+            }
+        }
+        if (!saw_comma_or_stop && parent_multi &&
+            options.commas == FormatOptions::Multiline &&
+            (parent_context == SyntaxLayout::List || parent_context == SyntaxLayout::Enum)) {
+            ++tail;
+        }
+        return tail;
+    }
+    size_t logical_clause_width(size_t after_op, size_t limit_end, bool parent_multi) const {
+        size_t len = 0;
+        const Item* prev = nullptr;
+        for (size_t k = after_op + 1; k < limit_end; ++k) {
+            const auto& item = items[k];
+            if (item.comment) {
+                break;
+            }
+            if (item.text == "&&" || item.text == "||" || item.text == ";") {
+                if (item.text == ";") {
+                    ++len;
+                }
+                break;
+            }
+            if (parent_multi && item.text == ",") {
+                ++len;
+                break;
+            }
+            if (opening(item) && hard(item.role)) {
+                if (options.braces == FormatOptions::Attached) {
+                    if (prev && space_between(prev, item)) {
+                        ++len;
+                    }
+                    len += columns(item.text);
+                }
+                break;
+            }
+            if (prev && space_between(prev, item)) {
+                ++len;
+            }
+            len += columns(item.text);
+            prev = &item;
+            if (item.statement_end) {
+                break;
+            }
+            if (opening(item)) {
+                const size_t nested_end = closing[k];
+                if (const auto inner = flat_width(k, nested_end)) {
+                    len += *inner - columns(item.text);
+                } else {
+                    break;
+                }
+                k = nested_end;
+                prev = &items[nested_end];
+            }
+        }
+        return len;
+    }
     // D1122: the arms of the `if` expression chain whose first arm opens at `first` (`if c {
     // a } else if d { b } else { e }`) stay on one line when the chain from that `{` to its
     // last `}` fits and every arm is just its value; otherwise every arm breaks.
-    void if_chain(size_t first) {
+    void if_chain(size_t first, size_t limit_end, bool parent_multi, Role parent_context) {
         std::vector<size_t> arms{first};
         size_t last = closing[first];
         while (last + 2 < items.size() && !items[last + 1].comment &&
@@ -376,12 +513,17 @@ class Formatter {
             values = items[k].comment || items[k].text != ";";
         }
         const auto width = values ? flat_width(first, last) : std::nullopt;
-        const char layout = width && out.fits(*width) ? 1 : 2;
+        const size_t tail =
+            options.wrapping == FormatOptions::Width
+                ? inline_tail_width(last, limit_end, parent_multi, parent_context)
+                : 0;
+        const char layout = width && out.fits(*width + tail) ? 1 : 2;
         for (const size_t arm : arms) {
             items[arm].arm_layout = layout;
         }
     }
-    bool multiline(size_t begin, size_t end) const {
+    bool multiline(size_t begin, size_t end, size_t limit_end, bool parent_multi,
+                   Role parent_context) const {
         if (end == begin + 1) {
             return false;
         }
@@ -395,7 +537,14 @@ class Formatter {
         if (!width) {
             return true;
         }
-        if (items[begin].role != SyntaxLayout::List) {
+        const bool angle_wrappable = items[begin].role == SyntaxLayout::AngleOpen &&
+                                     options.wrapping == FormatOptions::Width &&
+                                     has_top_level_comma(begin, end);
+        const bool control_wrappable = items[begin].role == SyntaxLayout::Control &&
+                                       options.wrapping == FormatOptions::Width &&
+                                       !for_control_header(begin, end) &&
+                                       has_top_level_logical_op(begin, end);
+        if (items[begin].role != SyntaxLayout::List && !angle_wrappable && !control_wrappable) {
             return false;
         }
         if (options.wrapping == FormatOptions::Always) {
@@ -404,7 +553,7 @@ class Formatter {
         if (options.wrapping == FormatOptions::Preserve) {
             return newline_between(items[begin].span.end, items[end].span.start);
         }
-        return !out.fits(*width);
+        return !out.fits(*width + inline_tail_width(end, limit_end, parent_multi, parent_context));
     }
     // `[value; count]` takes no trailing comma: its top level holds a `;`.
     bool repeat_literal(size_t begin, size_t end) const {
@@ -444,6 +593,7 @@ class Formatter {
         // IS1 C2: `struct S impl A, B {` / `u32 impl A, B;`: the conformance list's commas stay on
         // the head line (a top-level `,` otherwise breaks).
         bool conformance_head = false;
+        bool expr_cont = false;
         for (size_t i = begin; i < end; ++i) {
             const auto& item = items[i];
             // R4-14 (D949): `fn f(..): &T from a, b {` keeps its source list on the head line too.
@@ -478,9 +628,9 @@ class Formatter {
             if (opening(item)) {
                 const size_t last = closing[i];
                 if (item.role == SyntaxLayout::IfArm && item.arm_layout == 0) {
-                    if_chain(i);
+                    if_chain(i, end, multi, context);
                 }
-                const bool wrapped = multiline(i, last);
+                const bool wrapped = multiline(i, last, end, multi, context);
                 if ((hard(item.role) || (item.role == SyntaxLayout::IfArm && wrapped)) &&
                     options.braces == FormatOptions::NextLine) {
                     out.line();
@@ -532,7 +682,21 @@ class Formatter {
             }
             out.write(item.text);
             suffix(i, multi);
-            if (item.text == ";") {
+            if (options.wrapping == FormatOptions::Width &&
+                (context == SyntaxLayout::None || context == SyntaxLayout::Block ||
+                 context == SyntaxLayout::IfArm || context == SyntaxLayout::Control) &&
+                (item.text == "&&" || item.text == "||") &&
+                !out.fits(1 + logical_clause_width(i, end, multi))) {
+                if (!expr_cont) {
+                    ++out.depth;
+                    expr_cont = true;
+                }
+                out.line();
+            } else if (item.text == ";") {
+                if (expr_cont) {
+                    --out.depth;
+                    expr_cont = false;
+                }
                 // `for (init; condition; step)` and repeat literals `[value; count]` stay on a
                 // line.
                 if (context == SyntaxLayout::Control || context == SyntaxLayout::List) {
@@ -547,12 +711,19 @@ class Formatter {
                     out.space();
                 }
             } else if (item.statement_end) {
+                if (expr_cont) {
+                    --out.depth;
+                    expr_cont = false;
+                }
                 const auto next = i + 1 < end ? items[i + 1].text : "";
                 if (next != "else" && next != "," && next != ";" && next != ")") {
                     out.line();
                 }
             }
             previous = &item;
+        }
+        if (expr_cont) {
+            --out.depth;
         }
     }
 

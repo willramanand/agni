@@ -2331,6 +2331,7 @@ void help() {
         << "  " << cli
         << " fetch|check|build|run|test|plan [--manifest-path PATH] [--locked] [--offline]\n"
         << "  " << cli << " check [--lint] [--doc-check] [--test] [--deny-warnings]\n"
+        << "  " << cli << " lint [--deny-warnings] [--test]\n"
         << "  " << cli
         << " fix [--dry-run] [--migrate <ID|all> [--apply]] [--manifest-path PATH] "
            "[--profile NAME] [--features A,B] [--release]\n"
@@ -2718,11 +2719,14 @@ int run_project(int argc, char** argv) {
             report.json = true;
         }
     }
+    const bool is_lint_command = report.command == "lint";
+    const bool check_or_lint = report.command == "check" || is_lint_command;
     try {
         fs::path manifest = fs::current_path(), output, path, timings, doc_out;
         std::vector<std::string> positional, fuzz_arguments;
         bool release = false, library = false, open_site = false, passthrough = false;
-        bool lint_check = false, doc_check = false, check_conventions = false, check_tests = false,
+        bool lint_check = is_lint_command, doc_check = false, check_conventions = false,
+             check_tests = false,
              deny_warnings = false, dry_run = false, apply_flag = false, has_migrate = false,
              quiet = false, verbose = false;
         std::string migrate_target;
@@ -3081,8 +3085,7 @@ int run_project(int argc, char** argv) {
                 positional.push_back(arg);
             }
         }
-        if (diagnostics &&
-            (!report.json || (report.command != "check" && report.command != "build"))) {
+        if (diagnostics && (!report.json || (!check_or_lint && report.command != "build"))) {
             throw cp::Error("PKG0001",
                             "--diagnostics-version needs check or build with --format json");
         }
@@ -3184,11 +3187,10 @@ int run_project(int argc, char** argv) {
             (!build_dir.empty() && !build_dir_command) ||
             (!copy_to.empty() && !executable_command) ||
             ((!deny_panic_from.empty() || !panic_allowlist.empty()) && !executable_command &&
-             report.command != "check") ||
+             !check_or_lint) ||
             (!panic_allowlist.empty() && deny_panic_from.empty()) ||
-            ((lint_check || doc_check || check_tests || deny_warnings) &&
-             report.command != "check") ||
-            (check_conventions && report.command != "doc" && report.command != "check") ||
+            ((lint_check || doc_check || check_tests || deny_warnings) && !check_or_lint) ||
+            (check_conventions && report.command != "doc" && !check_or_lint) ||
             (dry_run && report.command != "fix" && report.command != "migrate") ||
             (dry_run && apply_flag) ||
             ((has_migrate || apply_flag || !diagnostics_json_path.empty()) &&
@@ -3206,7 +3208,7 @@ int run_project(int argc, char** argv) {
             (report.command == "fix" && (no_incremental || verify_incremental || !jobs.empty())) ||
             // RF2.d.6 (F-043): `crux check --release` / `--profile release` checks as the
             // release build does (cruxc check --release; the panic gate sees release lowering).
-            ((release && report.command != "check" && report.command != "fix" &&
+            ((release && !check_or_lint && report.command != "fix" &&
               !executable_command && report.command != "test" && !bench_cmd && !fuzz) ||
              ((!profile.empty() || !requested_features.empty() || no_default_features ||
                all_features) &&
@@ -3218,7 +3220,7 @@ int run_project(int argc, char** argv) {
              !bench_cmd) ||
             (bench_max_ratio && bench_ab.empty()) || (passthrough && !fuzz) ||
             ((!doc_out.empty() || open_site) && report.command != "doc") ||
-            (!cache_dir.empty() && !executable_command && report.command != "check" &&
+            (!cache_dir.empty() && !executable_command && !check_or_lint &&
              report.command != "fix" && report.command != "test" && !bench_cmd && !fuzz &&
              report.command != "doc") ||
             ((!test_jobs_str.empty() || !test_excludes.empty() || !test_include_tags.empty() ||
@@ -3382,7 +3384,7 @@ int run_project(int argc, char** argv) {
             return run_clean_command(manifest, build_dir, report);
         }
         static const std::set<std::string> graph_commands = {
-            "fetch", "check", "fix", "build", "run", "test", "bench", "plan", "doc", "fuzz"};
+            "fetch", "check", "lint", "fix", "build", "run", "test", "bench", "plan", "doc", "fuzz"};
         if (report.command == "bind-c" && !vendor) {
             throw cp::Error("PKG0001", std::string(crux::invoked_brand_cli()) +
                                            " bind-c project mode is " +
@@ -3573,7 +3575,7 @@ int run_project(int argc, char** argv) {
                                 bool is_bench_build, bool suppress_tty_progress, CompileResult& out,
                                 uint32_t daemon_pool_slot = 0) {
             out = CompileResult{};
-            const bool checking = report.command == "check" || library_build;
+            const bool checking = check_or_lint || library_build;
             const auto& entry = graph.packages.at(graph.entry);
             if (!custom_cache) {
                 crux::require_no_links(root, fs::path(root_state_dir) / "compiler",
@@ -4423,6 +4425,40 @@ int run_project(int argc, char** argv) {
             report.emit(code);
             return code;
         }
+        auto collect_tests_cx = [&]() -> std::vector<fs::path> {
+            std::vector<fs::path> found;
+            if (fs::is_directory(root / "tests")) {
+                for (const auto& entry_file : fs::directory_iterator(root / "tests")) {
+                    if (entry_file.is_regular_file() && entry_file.path().extension() == ".cx") {
+                        found.push_back(entry_file.path());
+                    }
+                }
+            }
+            std::sort(found.begin(), found.end());
+            return found;
+        };
+        auto package_test_alias = [&](const cp::Graph& base) -> std::pair<std::string, bool> {
+            const std::string& package_name = base.packages.at(base.entry).name;
+            std::string alias = package_name;
+            std::replace(alias.begin(), alias.end(), '-', '_');
+            return {alias, cp::valid_alias(alias)};
+        };
+        auto make_test_program_graph = [&](const cp::Graph& base, const fs::path& file,
+                                           const std::string& alias,
+                                           bool valid_alias) -> cp::Graph {
+            cp::Graph test_graph = base;
+            const auto& own = test_graph.packages.at(test_graph.entry);
+            cp::Package program = own;
+            program.id = own.id + "_tests";
+            program.name = own.name + "-tests";
+            program.entry = file;
+            if (valid_alias && !own.dependencies.contains(alias)) {
+                program.dependencies.emplace(alias, own.id);
+            }
+            test_graph.entry = program.id;
+            test_graph.packages.emplace(program.id, std::move(program));
+            return test_graph;
+        };
         if (report.command == "test") {
             const size_t test_workers = !test_jobs_str.empty()
                                             ? *crux::parse_count(test_jobs_str)
@@ -4444,15 +4480,7 @@ int run_project(int argc, char** argv) {
                     std::count_if(report.unit_tests.begin(), report.unit_tests.end(),
                                   [](const auto& test) { return test.status == "fail"; }));
             }
-            std::vector<fs::path> files;
-            if (fs::is_directory(root / "tests")) {
-                for (const auto& file : fs::directory_iterator(root / "tests")) {
-                    if (file.is_regular_file() && file.path().extension() == ".cx") {
-                        files.push_back(file.path());
-                    }
-                }
-            }
-            std::sort(files.begin(), files.end());
+            std::vector<fs::path> files = collect_tests_cx();
             // A program's test name is its file stem (`tests/smoke.cx` -> `smoke`): FILTER and
             // `--exclude` match it by substring like a unit test's `module::name`, and as it has
             // no tags, `--tag` leaves it out. Filtered programs are not built.
@@ -4469,10 +4497,8 @@ int run_project(int argc, char** argv) {
                 }));
             // The import alias of the package is its name with '-' read as '_' (`my-lib` ->
             // `my_lib`); a name that is no identifier even then (`2d`, a keyword) gets no alias.
+            const auto [import_alias, valid_import_alias] = package_test_alias(*report.graph);
             const std::string& package_name = report.graph->packages.at(report.graph->entry).name;
-            std::string import_alias = package_name;
-            std::replace(import_alias.begin(), import_alias.end(), '-', '_');
-            const bool valid_import_alias = cp::valid_alias(import_alias);
             if (!valid_import_alias && !files.empty()) {
                 std::cerr << crux::invoked_brand_cli() << ": warning: package name '" << package_name
                           << "' is not an import alias, so tests/*.cx cannot import the package "
@@ -4580,17 +4606,9 @@ int run_project(int argc, char** argv) {
                         // features kept) that also depends on the root package under its package
                         // name, so a test imports the library by name (`import rhift;`) like a
                         // downstream consumer.
-                        auto graph = *report.graph;
-                        const auto& own = graph.packages.at(graph.entry);
-                        cp::Package program = own;
-                        program.id = own.id + "_tests";
-                        program.name = own.name + "-tests";
-                        program.entry = file;
-                        if (valid_import_alias && !own.dependencies.contains(import_alias)) {
-                            program.dependencies.emplace(import_alias, own.id);
-                        }
-                        graph.entry = program.id;
-                        graph.packages.emplace(program.id, std::move(program));
+                        auto graph =
+                            make_test_program_graph(*report.graph, file, import_alias,
+                                                    valid_import_alias);
                         const auto destination =
                             tests_dir / (file.stem().string() + executable_suffix);
                         if (tty_progress) {
@@ -4741,10 +4759,57 @@ int run_project(int argc, char** argv) {
                                    dry_run, diag_environment, report);
         }
         int code = compile(*report.graph, output);
+        std::string check_fail_diag, check_fail_msg;
+        if (code == 0 && check_or_lint && (check_tests || lint_check)) {
+            const auto test_files = collect_tests_cx();
+            if (!test_files.empty()) {
+                const auto [import_alias, valid_import_alias] = package_test_alias(*report.graph);
+                cp::FeatureSets test_feature_sets = feature_sets;
+                {
+                    const auto& own = report.graph->packages.at(report.graph->entry);
+                    if (const auto found = feature_sets.find(own.id); found != feature_sets.end()) {
+                        test_feature_sets[own.id + "_tests"] = found->second;
+                    }
+                }
+                if (!report.json && report.compiler) {
+                    relay(std::cout, report.compiler->out);
+                    relay(std::cerr, report.compiler->err);
+                    report.compiler.reset();
+                }
+                for (const auto& file : test_files) {
+                    auto test_graph =
+                        make_test_program_graph(*report.graph, file, import_alias,
+                                                valid_import_alias);
+                    CompileResult res;
+                    const int test_code = compile_into(test_graph, fs::path(), test_feature_sets,
+                                                       false, false, false, res);
+                    const std::string rel_path = fs::relative(file, root).generic_string();
+                    if (!report.json && res.compiler) {
+                        relay(std::cout, res.compiler->out);
+                        relay(std::cerr, res.compiler->err);
+                    }
+                    report.phases.insert(report.phases.end(),
+                                         std::make_move_iterator(res.phases.begin()),
+                                         std::make_move_iterator(res.phases.end()));
+                    report.tests.push_back(
+                        {rel_path, test_code, res.compiler ? res.compiler->out : "", "",
+                         res.compiler ? res.compiler->err : "",
+                         res.compiler && res.compiler->truncated});
+                    if (test_code != 0 && code == 0) {
+                        code = test_code;
+                        check_fail_diag = "PKG0010";
+                        check_fail_msg = "test check failed: " + file.filename().string();
+                        if (report.json && res.compiler) {
+                            report.compiler = std::move(res.compiler);
+                        }
+                    }
+                }
+            }
+        }
         if (run_conventions(*report.graph, code)) {
             return code;
         }
-        report.emit(code);
+        report.emit(code, check_fail_diag, check_fail_msg);
         return code;
     } catch (const cp::Error& error) {
         report.emit(1, error.code, error.what());

@@ -395,6 +395,24 @@ fn hard(r: u32): bool {
         r == layout::match_role;
 }
 
+fn is_width_wrapping(f: &mut Format): bool {
+    return match f.options.wrapping {
+        .width => true,
+        _ => false,
+    };
+}
+
+fn is_attached_braces(f: &mut Format): bool {
+    return match f.options.braces {
+        .attached => true,
+        _ => false,
+    };
+}
+
+fn item_columns(src: StringView, it: Item): usize {
+    return columns(src, it.start as usize, text_end(src, it));
+}
+
 // Flat width of the group begin..end (opener / closer included), 0 when it cannot be flat.
 fn flat_width(src: StringView, f: &mut Format, begin: usize, end: usize): usize {
     var length: usize = 2;
@@ -416,10 +434,169 @@ fn flat_width(src: StringView, f: &mut Format, begin: usize, end: usize): usize 
         if ((it.info & is_open) != 0 && hard(role(it)) && it.closing as usize > i + 1) {
             return 0;
         }
-        length += columns(src, start, text_end(src, it)) + 1;
+        length += item_columns(src, it) + 1;
         i += 1;
     }
     return length;
+}
+
+fn has_top_level_comma(src: StringView, f: &mut Format, begin: usize, end: usize): bool {
+    var i = begin + 1;
+    while (i < end) {
+        let it = f.items[i];
+        if ((it.info & is_open) != 0) {
+            i = it.closing as usize;
+        } else if ((it.info & is_comment) == 0 && is(src, it, ",")) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn has_top_level_logical_op(src: StringView, f: &mut Format, begin: usize, end: usize): bool {
+    var i = begin + 1;
+    while (i < end) {
+        let it = f.items[i];
+        if ((it.info & is_open) != 0) {
+            i = it.closing as usize;
+        } else if ((it.info & is_comment) == 0 && (is(src, it, "&&") || is(src, it, "||"))) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn for_control_header(src: StringView, f: &mut Format, begin: usize, end: usize): bool {
+    var i = begin + 1;
+    while (i < end) {
+        let it = f.items[i];
+        if ((it.info & is_open) != 0) {
+            i = it.closing as usize;
+        } else if ((it.info & is_comment) == 0 && is(src, it, ";")) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn inline_tail_width(src: StringView, f: &mut Format, end: usize, limit_end: usize,
+                     parent_multi: bool, parent_context: u32): usize {
+    var tail: usize = 0;
+    var prev = end;
+    var saw_comma_or_stop = false;
+    var k = end + 1;
+    while (k < limit_end) {
+        let it = f.items[k];
+        if ((it.info & is_comment) != 0) {
+            saw_comma_or_stop = true;
+            break;
+        }
+        if (parent_multi && is(src, it, ",")) {
+            tail += 1;
+            saw_comma_or_stop = true;
+            break;
+        }
+        if ((it.info & is_open) != 0 && hard(role(it))) {
+            if (is_attached_braces(f)) {
+                if (space_between(src, f.items[prev], it)) {
+                    tail += 1;
+                }
+                tail += item_columns(src, it);
+            }
+            saw_comma_or_stop = true;
+            break;
+        }
+        if (space_between(src, f.items[prev], it)) {
+            tail += 1;
+        }
+        tail += item_columns(src, it);
+        prev = k;
+        if (is(src, it, ";") || (it.info & is_statement_end) != 0) {
+            saw_comma_or_stop = true;
+            break;
+        }
+        if ((it.info & is_open) != 0) {
+            let nested_end = it.closing as usize;
+            var m = k + 1;
+            while (m <= nested_end && m < limit_end) {
+                let mit = f.items[m];
+                if ((mit.info & (is_comment | is_statement_end | has_newline)) != 0 ||
+                    ((mit.info & is_open) != 0 && hard(role(mit)) && mit.closing as usize > m + 1)) {
+                    return tail;
+                }
+                if (space_between(src, f.items[prev], mit)) {
+                    tail += 1;
+                }
+                tail += item_columns(src, mit);
+                prev = m;
+                m += 1;
+            }
+            k = nested_end;
+        }
+        k += 1;
+    }
+    if (saw_comma_or_stop == false && parent_multi && multiline_commas(f) &&
+        (parent_context == layout::list || parent_context == layout::enumeration)) {
+        tail += 1;
+    }
+    return tail;
+}
+
+fn logical_clause_width(src: StringView, f: &mut Format, after_op: usize, limit_end: usize,
+                        parent_multi: bool): usize {
+    var len: usize = 0;
+    var has_prev = false;
+    var prev: usize = 0;
+    var k = after_op + 1;
+    while (k < limit_end) {
+        let it = f.items[k];
+        if ((it.info & is_comment) != 0) {
+            break;
+        }
+        if (is(src, it, "&&") || is(src, it, "||") || is(src, it, ";")) {
+            if (is(src, it, ";")) {
+                len += 1;
+            }
+            break;
+        }
+        if (parent_multi && is(src, it, ",")) {
+            len += 1;
+            break;
+        }
+        if ((it.info & is_open) != 0 && hard(role(it))) {
+            if (is_attached_braces(f)) {
+                if (has_prev && space_between(src, f.items[prev], it)) {
+                    len += 1;
+                }
+                len += item_columns(src, it);
+            }
+            break;
+        }
+        if (has_prev && space_between(src, f.items[prev], it)) {
+            len += 1;
+        }
+        len += item_columns(src, it);
+        prev = k;
+        has_prev = true;
+        if ((it.info & is_statement_end) != 0) {
+            break;
+        }
+        if ((it.info & is_open) != 0) {
+            let nested_end = it.closing as usize;
+            let inner = flat_width(src, f, k, nested_end);
+            if (inner == 0) {
+                break;
+            }
+            len += inner - item_columns(src, it);
+            k = nested_end;
+            prev = nested_end;
+        }
+        k += 1;
+    }
+    return len;
 }
 
 // D1122 (C++ `if_chain`): the arms of the `if` expression chain whose first arm opens at `first`
@@ -447,7 +624,8 @@ fn next_arm(src: StringView, f: &mut Format, last: usize): usize {
     return if k < f.item_count { k } else { none as usize };
 }
 
-fn if_chain(src: StringView, f: &mut Format, first: usize) {
+fn if_chain(src: StringView, f: &mut Format, first: usize, limit_end: usize, parent_multi: bool,
+              parent_context: u32) {
     var last = f.items[first].closing as usize;
     var k = next_arm(src, f, last);
     while (k != none as usize) {
@@ -462,7 +640,12 @@ fn if_chain(src: StringView, f: &mut Format, first: usize) {
         s += 1;
     }
     let width = if values { flat_width(src, f, first, last) } else { 0 };
-    let flag = if width != 0 && fits(f, width) { is_arm_flat } else { is_arm_broken };
+    let tail = if is_width_wrapping(f) {
+        inline_tail_width(src, f, last, limit_end, parent_multi, parent_context)
+    } else {
+        0 as usize
+    };
+    let flag = if width != 0 && fits(f, width + tail) { is_arm_flat } else { is_arm_broken };
     k = first;
     while (k != none as usize) {
         f.items[k].info = f.items[k].info | flag;
@@ -470,7 +653,8 @@ fn if_chain(src: StringView, f: &mut Format, first: usize) {
     }
 }
 
-fn multiline(src: StringView, f: &mut Format, begin: usize, end: usize): bool {
+fn multiline(src: StringView, f: &mut Format, begin: usize, end: usize, limit_end: usize,
+             parent_multi: bool, parent_context: u32): bool {
     if (end == begin + 1) {
         return false;
     }
@@ -485,13 +669,19 @@ fn multiline(src: StringView, f: &mut Format, begin: usize, end: usize): bool {
     if (width == 0) {
         return true;
     }
-    if (r != layout::list) {
+    let angle_wrappable = r == layout::angle_open && is_width_wrapping(f) &&
+        has_top_level_comma(src, f, begin, end);
+    let control_wrappable = r == layout::control && is_width_wrapping(f) &&
+        for_control_header(src, f, begin, end) == false &&
+        has_top_level_logical_op(src, f, begin, end);
+    if (r != layout::list && angle_wrappable == false && control_wrappable == false) {
         return false;
     }
+    let tail = inline_tail_width(src, f, end, limit_end, parent_multi, parent_context);
     return match f.options.wrapping {
         .always => true,
         .preserve => newlines(src, f.items[begin].end as usize, f.items[end].start as usize, 1),
-        .width => fits(f, width) == false,
+        .width => fits(f, width + tail) == false,
     };
 }
 
@@ -574,6 +764,7 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
     // IS1 C2 (C++ `conformance_head`): `struct S impl A, B {` / `u32 impl A, B;` keep the list's
     // commas on the head line.
     var conformance_head = false;
+    var expr_cont = false;
     while (i < end && f.failed == 0) {
         let it = f.items[i];
         let start = it.start as usize;
@@ -618,9 +809,9 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
             let last = it.closing as usize;
             if (role(it) == layout::if_arm_role &&
                 (f.items[i].info & (is_arm_flat | is_arm_broken)) == 0) {
-                if_chain(src, f, i);
+                if_chain(src, f, i, end, multi, context);
             }
-            let wrapped = multiline(src, f, i, last);
+            let wrapped = multiline(src, f, i, last, end, multi, context);
             if ((hard(role(it)) || (role(it) == layout::if_arm_role && wrapped)) &&
                 next_line_braces(f)) {
                 line(f, 1);
@@ -684,7 +875,26 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
         }
         write_item(src, f, i);
         suffix(f, i, multi);
-        if (is(src, it, ";")) {
+        let logical_check = is_width_wrapping(f) &&
+            (context == 0 || context == layout::block ||
+                context == layout::if_arm_role || context == layout::control) &&
+            (is(src, it, "&&") || is(src, it, "||"));
+        var clause_too_long = false;
+        if (logical_check) {
+            let clause = logical_clause_width(src, f, i, end, multi);
+            clause_too_long = fits(f, 1 + clause) == false;
+        }
+        if (clause_too_long) {
+            if (expr_cont == false) {
+                f.depth += 1;
+                expr_cont = true;
+            }
+            line(f, 1);
+        } else if (is(src, it, ";")) {
+            if (expr_cont) {
+                f.depth -= 1;
+                expr_cont = false;
+            }
             // `for (init; condition; step)` and `[value; count]` stay on a line.
             if (context == layout::control || context == layout::list) {
                 space(f);
@@ -698,6 +908,10 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
                 space(f);
             }
         } else if ((it.info & is_statement_end) != 0) {
+            if (expr_cont) {
+                f.depth -= 1;
+                expr_cont = false;
+            }
             var breaks = true;
             if (i + 1 < end) {
                 let next = f.items[i + 1];
@@ -711,6 +925,9 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
         has_previous = true;
         previous = i;
         i += 1;
+    }
+    if (expr_cont) {
+        f.depth -= 1;
     }
     f.groups -= 1;
 }
@@ -971,10 +1188,12 @@ struct Piece {
     end: usize;
 }
 
-// Walk state over one text: byte position + the next split index.
+// Walk state over one text: byte position, next split index, and active split token tail.
 struct Cursor {
     at: usize;
     split: usize;
+    tok_code: u32;
+    tok_end: usize;
 }
 
 const trivia: u32 = 99;
@@ -997,35 +1216,48 @@ fn piece_is(src: StringView, pc: Piece, word: StringView): bool {
 // comments without trailing `\r`, C++ `comment_text`).
 fn logical(src: StringView, splits: Slice<usize>, cur: &mut Cursor): Piece {
     while (true) {
-        let t = lex::piece(src, cur.at);
-        let code = lex::code(t.kind);
-        if (code == 4 || code == 7) {
-            return Piece { code: code, start: t.start, end: t.end };
-        }
-        if (code == 8) {
-            cur.at = t.end;
-            continue;
-        }
-        if (code > 8) {
-            cur.at = t.end;
-            var e = t.end;
-            if (code == 9) {
-                while (e > t.start && src.byte(e - 1) == b'\r') {
-                    e -= 1;
-                }
+        var t_start = cur.at;
+        var t_end = cur.tok_end;
+        var code = cur.tok_code;
+        if (cur.at >= cur.tok_end) {
+            let t = lex::piece(src, cur.at);
+            code = lex::code(t.kind);
+            if (code == 4 || code == 7) {
+                return Piece { code: code, start: t.start, end: t.end };
             }
-            return Piece { code: trivia, start: t.start, end: e };
+            if (code == 8) {
+                cur.at = t.end;
+                cur.tok_end = 0;
+                continue;
+            }
+            if (code > 8) {
+                cur.at = t.end;
+                cur.tok_end = 0;
+                var e = t.end;
+                if (code == 9) {
+                    while (e > t.start && src.byte(e - 1) == b'\r') {
+                        e -= 1;
+                    }
+                }
+                return Piece { code: trivia, start: t.start, end: e };
+            }
+            t_start = t.start;
+            t_end = t.end;
         }
-        while (cur.split < splits.len() && splits[cur.split] <= t.start) {
+        while (cur.split < splits.len() && splits[cur.split] <= t_start) {
             cur.split += 1;
         }
-        var e = t.end;
-        if (cur.split < splits.len() && splits[cur.split] < t.end) {
+        var e = t_end;
+        if (cur.split < splits.len() && splits[cur.split] < t_end) {
             e = splits[cur.split];
             cur.split += 1;
+            cur.tok_end = t_end;
+            cur.tok_code = code;
+        } else {
+            cur.tok_end = 0;
         }
         cur.at = e;
-        return Piece { code: code, start: t.start, end: e };
+        return Piece { code: code, start: t_start, end: e };
     }
 }
 
@@ -1034,7 +1266,12 @@ fn signature_next(src: StringView, splits: Slice<usize>, cur: &mut Cursor): Piec
     while (true) {
         let pc = logical(src, splits, cur);
         if (pc.code == 3 && piece_is(src, pc, ",")) {
-            var look = Cursor { at: cur.at, split: cur.split };
+            var look = Cursor {
+                at: cur.at,
+                split: cur.split,
+                tok_code: cur.tok_code,
+                tok_end: cur.tok_end,
+            };
             var next = logical(src, splits, &mut look);
             while (next.code == trivia) {
                 next = logical(src, splits, &mut look);
@@ -1050,8 +1287,8 @@ fn signature_next(src: StringView, splits: Slice<usize>, cur: &mut Cursor): Piec
 
 // C++ `signature(source) == signature(formatted)`: same pieces, kinds and texts in order.
 fn same_signature(a: StringView, a_splits: Slice<usize>, b: StringView, b_splits: Slice<usize>): bool {
-    var ca = Cursor { at: 0, split: 0 };
-    var cb = Cursor { at: 0, split: 0 };
+    var ca = Cursor { at: 0, split: 0, tok_code: 0, tok_end: 0 };
+    var cb = Cursor { at: 0, split: 0, tok_code: 0, tok_end: 0 };
     while (true) {
         let pa = signature_next(a, a_splits, &mut ca);
         let pb = signature_next(b, b_splits, &mut cb);

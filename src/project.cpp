@@ -120,10 +120,29 @@ fs::path required_manifest_in(const fs::path& directory) {
     }
     return directory / "clynx.toml";
 }
+std::string normalize_lf(std::string_view value) {
+    std::string out;
+    out.reserve(value.size());
+    for (size_t i = 0; i < value.size(); ++i) {
+        if (value[i] == '\r') {
+            if (i + 1 < value.size() && value[i + 1] == '\n') {
+                continue;
+            }
+            out.push_back('\n');
+        } else {
+            out.push_back(value[i]);
+        }
+    }
+    return out;
+}
 std::string text(const toml::table& table) {
     std::ostringstream out;
     out << table;
-    return out.str() + '\n';
+    std::string rendered = normalize_lf(out.str());
+    if (rendered.empty() || rendered.back() != '\n') {
+        rendered.push_back('\n');
+    }
+    return rendered;
 }
 toml::table document(const fs::path& path) {
     if (!fs::is_regular_file(path)) {
@@ -3750,6 +3769,12 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
         check_lock_format(data, lock);
         if (auto graph = locked_selection(scope.root, data, scope.members, scope.logical_root,
                                           locked, offline)) {
+            if (prepare && !locked) {
+                const auto raw = read_bounded(lock, metadata_size_limit());
+                if (raw.status == BoundedRead::Ok && raw.text.find('\r') != std::string::npos) {
+                    write_metadata(lock, normalize_lf(raw.text));
+                }
+            }
             member_view(*graph, root, scope);
             return *graph;
         }
@@ -6238,6 +6263,12 @@ MigrationReport migrate(const fs::path& root, bool dry_run) {
                                       ": both crux.lock and clynx.lock exist");
         } else if (has_legacy_lock) {
             rename_entry("rename_lock", legacy_lock, new_lock, "crux.lock -> clynx.lock");
+            if (!dry_run && fs::is_regular_file(new_lock, ec)) {
+                const auto raw = read_bounded(new_lock, metadata_size_limit());
+                if (raw.status == BoundedRead::Ok && raw.text.find('\r') != std::string::npos) {
+                    write_metadata(new_lock, normalize_lf(raw.text));
+                }
+            }
         }
 
         const auto legacy_state = dir / ".crux";
