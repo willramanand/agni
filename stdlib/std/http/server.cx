@@ -862,10 +862,8 @@ fn h2_conn_release_stream(h2: &H2ConnHandle, stream_id: i32) {
             discard (*conn_p).streams.swap_remove(idx);
             if (need_rst) {
                 discard (*conn_p).core.submit_rst_stream(stream_id, 0);
-                (*conn_p).conn_notify.notify_one();
-            } else if ((*conn_p).core.wants_write()) {
-                (*conn_p).conn_notify.notify_one();
             }
+            (*conn_p).conn_notify.notify_one();
         }
     }
 }
@@ -2557,23 +2555,67 @@ fn op_vtable<ref O: task::Operation>(_op: &O): task::erased::OpVtable<O.Output> 
     return vtable_for<O>();
 }
 
+struct SlabSlotGuard {
+    slab: LocalCell<RequestOpSlab>;
+    idx: usize?;
+}
+
+drop fn SlabSlotGuard(self: &mut SlabSlotGuard) {
+    if let i = self.idx {
+        /// SAFETY(confined): single-shard access; `ErasedOp` in inner scope already dropped before guard runs.
+        unsafe {
+            (*self.slab.as_ptr()).free.push(i);
+        }
+        self.idx = null;
+    }
+}
+
 async fn run_handler_in_slab<H: AsyncHandler>(
     h: &H,
     ex: &mut Exchange,
-    slab: &mut RequestOpSlab
+    slab: LocalCell<RequestOpSlab>
 ): Response {
     let op = h.handle(ex);
     let vt = op_vtable(&op);
-    // Place in preallocated slab when it fits, else await directly.
-    if (vt.size + vt.align <= (*slab).slot_bytes) {
-        if let idx = (*slab).free.pop() {
-            let erased = ErasedOp<Response>.in_buffer(move op, (*slab).bufs[idx].as_mut_slice());
-            let resp = await move erased;
-            (*slab).free.push(idx);
-            return move resp;
+    var idx_opt: usize? = null;
+    var slot_bytes: usize = 0;
+    var slot_ptr_raw: usize = 0;
+    /// SAFETY(confined): brief synchronous `LocalCell` borrow with zero awaits held across suspension.
+    unsafe {
+        let sp = slab.as_ptr();
+        slot_bytes = (*sp).slot_bytes;
+        if (vt.size + vt.align <= slot_bytes) {
+            if let idx = (*sp).free.pop() {
+                idx_opt = idx;
+                let sl = (*sp).bufs[idx].as_mut_slice();
+                slot_ptr_raw = (&raw mut sl[0]).expose_provenance();
+            } else {
+                (*sp).overflows += 1;
+            }
+        } else {
+            (*sp).overflows += 1;
         }
     }
-    (*slab).overflows += 1;
+    if let idx = idx_opt {
+        let guard = SlabSlotGuard { slab: move slab, idx: idx };
+        var resp_out: Response? = null;
+        /// SAFETY(confined): `slot_ptr_raw` points to exclusively popped `bufs[idx][0..slot_bytes]`.
+        unsafe {
+            var anchor: u8 = 0;
+            let slot_buf = SliceMut.from_raw_parts_mut(
+                &mut anchor,
+                memory::with_exposed_provenance<u8>(slot_ptr_raw),
+                slot_bytes
+            );
+            let erased = ErasedOp<Response>.in_buffer(move op, slot_buf);
+            resp_out = await move erased;
+        }
+        discard move guard;
+        if let r = move resp_out {
+            return move r;
+        }
+        return Response.text(500, "");
+    }
     return await move op;
 }
 
@@ -2601,12 +2643,12 @@ fn clone_busy_hook(bh: &(ShardBusyHook?)): ShardBusyHook? {
 async fn run_handler_scoped<H: AsyncHandler>(
     h: &H,
     ex: &mut Exchange,
-    slab: &mut RequestOpSlab,
+    slab: LocalCell<RequestOpSlab>,
     rw: AtomicShared<Mutex<task::Waker?>>,
     busy_hook: ShardBusyHook?
 ): Response {
     let sc = scope::from_context(&(*ex).ctx);
-    return await run_scoped_inner(h, ex, slab, move sc, (*ex).ctx.clone(), move rw, move busy_hook);
+    return await run_scoped_inner(h, ex, move slab, move sc, (*ex).ctx.clone(), move rw, move busy_hook);
 }
 
 /// Wraps an inner operation with a connection/request `task::Scope` + `Context` cancellation wakeup.
@@ -2698,14 +2740,14 @@ fn ScopedExecOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Outpu
 async fn run_scoped_inner<H: AsyncHandler>(
     h: &H,
     ex: &mut Exchange,
-    slab: &mut RequestOpSlab,
+    slab: LocalCell<RequestOpSlab>,
     sc: task::Scope,
     ctx: Context,
     rw: AtomicShared<Mutex<task::Waker?>>,
     busy_hook: ShardBusyHook?
 ): Response {
     let wrapped = ScopedExecOp {
-        inner: run_handler_in_slab(h, ex, slab),
+        inner: run_handler_in_slab(h, ex, move slab),
         scope: move sc,
         ctx: move ctx,
         rw: move rw,
@@ -3152,67 +3194,6 @@ async fn write_h1_response(
 }
 
 @task::local
-async fn h1_upgrade_rx_task(
-    wire_rx: LocalCell<H1Wire>,
-    bridge_rx: AtomicShared<ShardUpgradeBridge>,
-    rx_stop: AtomicShared<Atomic<bool>>,
-    rx_stop_n: Notify
-): u8 {
-    var tmp = ArrayList<u8>.new();
-    tmp.resize(READ_CHUNK_BYTES, 0);
-    while (!rx_stop.get().load_explicit(.acquire)) {
-        var got_ok = false;
-        var got_n: usize = 0;
-        var got_err = IoError { kind: .other, code: 0 };
-        /// SAFETY(confined): `wire_rx` exclusively reads while `pump_h1_upgrade_bridge` exclusively writes on same shard.
-        unsafe {
-            let rop = async_tcp::read(&mut *wire_rx.as_ptr(), tmp.as_mut_slice());
-            match await task::select(move rop, rx_stop_n.notified()) {
-                .left { value } => {
-                    match value {
-                        ok(n) => {
-                            got_ok = true;
-                            got_n = n;
-                        },
-                        err(e) => {
-                            got_err = e;
-                        },
-                    }
-                },
-                .right { value: _ } => {
-                    return 0;
-                },
-            }
-        }
-        if (got_ok) {
-            let b = bridge_rx.get();
-            {
-                var g = b.mu.lock();
-                let st = g.get_mut();
-                if (got_n == 0) {
-                    st.rx_eof = true;
-                    b.rx_cv.notify_all();
-                    return 0;
-                }
-                st.rx.extend_from_slice(tmp.as_slice()[0..got_n]);
-            }
-            b.rx_cv.notify_all();
-        } else {
-            let b = bridge_rx.get();
-            {
-                var g = b.mu.lock();
-                let st = g.get_mut();
-                st.rx_eof = true;
-                st.rx_err = got_err;
-            }
-            b.rx_cv.notify_all();
-            return 0;
-        }
-    }
-    return 0;
-}
-
-@task::local
 async fn pump_h1_upgrade_bridge(
     var wire: H1Wire,
     initial_rx: Slice<u8>,
@@ -3224,7 +3205,6 @@ async fn pump_h1_upgrade_bridge(
     let tx_notify = Notify.new();
     let bridge = new_upgrade_bridge(initial_rx, tx_notify.clone(), rw.clone());
     let bridge_tx = bridge.clone();
-    let bridge_rx = bridge.clone();
     let cb_init: TransferUpgradeCallback? = move cb;
     let cb_slot = AtomicShared.new(Mutex.new(move cb_init));
     let worker_done_flag = AtomicShared.new(Atomic<bool>.new(false));
@@ -3258,16 +3238,13 @@ async fn pump_h1_upgrade_bridge(
         }
     );
 
-    let wire_cell = LocalCell.new(move wire);
-    let wire_rx = wire_cell.clone();
-    let rx_stop = AtomicShared.new(Atomic<bool>.new(false));
-    let rx_stop_n = Notify.new();
-    let rx_task = await task::spawn_local(
-        h1_upgrade_rx_task(move wire_rx, move bridge_rx, rx_stop.clone(), rx_stop_n.clone())
-    );
-
-    // Pump outbound bytes from BridgeState.tx into `wire` until callback finishes & closes write.
+    // Single task exclusively owns `&mut wire_local` (no cross-task `AsyncTlsStream` aliasing across awaits).
+    var wire_local = move wire;
+    var rx_tmp = ArrayList<u8>.new();
+    rx_tmp.resize(READ_CHUNK_BYTES, 0);
+    var rx_eof = false;
     var tx_eof = false;
+
     while (!tx_eof) {
         var out = ArrayList<u8>.new();
         {
@@ -3281,12 +3258,9 @@ async fn pump_h1_upgrade_bridge(
         }
         if (!out.is_empty()) {
             var w_res: IoError? = null;
-            /// SAFETY(confined): `wire_cell` writes run exclusively on this task.
-            unsafe {
-                match await async_tcp::write_all(&mut *wire_cell.as_ptr(), out.as_slice()) {
-                    ok() => { discard await async_tcp::flush(&mut *wire_cell.as_ptr()); },
-                    err(e) => { w_res = e; },
-                }
+            match await async_tcp::write_all(&mut wire_local, out.as_slice()) {
+                ok() => { discard await async_tcp::flush(&mut wire_local); },
+                err(e) => { w_res = e; },
             }
             if let e = w_res {
                 let b = bridge_tx.get();
@@ -3299,7 +3273,57 @@ async fn pump_h1_upgrade_bridge(
         if (tx_eof || worker_done_flag.get().load_explicit(.acquire)) {
             break;
         }
-        discard await tx_notify.notified();
+        if (rx_eof) {
+            discard await tx_notify.notified();
+            continue;
+        }
+        var read_done = false;
+        var got_ok = false;
+        var got_n: usize = 0;
+        var got_err = IoError { kind: .other, code: 0 };
+        {
+            let rop = async_tcp::read(&mut wire_local, rx_tmp.as_mut_slice());
+            match await task::select(move rop, tx_notify.notified()) {
+                .left { value } => {
+                    read_done = true;
+                    match value {
+                        ok(n) => {
+                            got_ok = true;
+                            got_n = n;
+                        },
+                        err(e) => {
+                            got_err = e;
+                        },
+                    }
+                },
+                .right { value: _ } => {},
+            }
+        }
+        if (read_done) {
+            let b = bridge_tx.get();
+            if (got_ok) {
+                {
+                    var g = b.mu.lock();
+                    let st = g.get_mut();
+                    if (got_n == 0) {
+                        st.rx_eof = true;
+                        rx_eof = true;
+                    } else {
+                        st.rx.extend_from_slice(rx_tmp.as_slice()[0..got_n]);
+                    }
+                }
+                b.rx_cv.notify_all();
+            } else {
+                {
+                    var g = b.mu.lock();
+                    let st = g.get_mut();
+                    st.rx_eof = true;
+                    st.rx_err = got_err;
+                    rx_eof = true;
+                }
+                b.rx_cv.notify_all();
+            }
+        }
     }
 
     while (!worker_done_flag.get().load_explicit(.acquire)) {
@@ -3316,20 +3340,10 @@ async fn pump_h1_upgrade_bridge(
         st.tx_closed = true;
     }
     if (!final_out.is_empty()) {
-        /// SAFETY(confined): final flush before closing `wire_cell`.
-        unsafe {
-            discard await async_tcp::write_all(&mut *wire_cell.as_ptr(), final_out.as_slice());
-            discard await async_tcp::flush(&mut *wire_cell.as_ptr());
-        }
+        discard await async_tcp::write_all(&mut wire_local, final_out.as_slice());
+        discard await async_tcp::flush(&mut wire_local);
     }
-    rx_stop.get().store_explicit(true, .release);
-    rx_stop_n.notify_all();
-    rx_task.cancel();
-    await rx_task;
-    /// SAFETY(confined): `rx_task` joined; exclusively owns `wire_cell` for close_graceful.
-    unsafe {
-        await (*wire_cell.as_ptr()).close_graceful();
-    }
+    await wire_local.close_graceful();
 }
 
 // ---------------------------------------------------------------- Async H2 Connection Driver
@@ -3498,12 +3512,13 @@ async fn h2_stream_task<H: AsyncHandler>(
     req_ctx: Context,
     pool: AtomicShared<blocking::Pool>,
     rw: AtomicShared<Mutex<task::Waker?>>,
-    slab_ptr: RequestOpSlab*,
+    slab: LocalCell<RequestOpSlab>,
     busy_hook: ShardBusyHook?,
     wait_sync_h2_body: bool
 ): u8 {
     let h = app.get();
     let limits = h.limits();
+    let is_head_method = req.method == Method.head;
     var h2_local = move h2;
     let h2_ptr: H2ConnHandle* = &raw mut h2_local;
     if (wait_sync_h2_body && !req.body_loaded && req.protocol == null) {
@@ -3532,11 +3547,7 @@ async fn h2_stream_task<H: AsyncHandler>(
         },
         ctx: req_ctx.clone(),
     };
-    var resp: Response? = null;
-    /// SAFETY(confined): `slab_ptr` belongs to the single shard running this H2 task and is not accessed across threads.
-    unsafe {
-        resp = await run_handler_scoped(h, &mut ex, &mut *slab_ptr, rw.clone(), clone_busy_hook(&busy_hook));
-    }
+    let resp = await run_handler_scoped(h, &mut ex, move slab, rw.clone(), clone_busy_hook(&busy_hook));
     discard move ex;
     let was_upgraded = link.upgraded;
 
@@ -3545,7 +3556,7 @@ async fn h2_stream_task<H: AsyncHandler>(
         return 0;
     }
 
-    var r = if let rv = move resp { move rv } else { return 0; };
+    var r = move resp;
     let is_upg_resp = match &r.body {
         .upgrade { on_upgrade: _ } => true,
         _ => false,
@@ -3651,7 +3662,7 @@ async fn h2_stream_task<H: AsyncHandler>(
         return 0;
     }
 
-    let is_head_req = r.status.code == 204 || r.status.code == 304;
+    let is_head_req = is_head_method || r.status.code == 204 || r.status.code == 304;
     match &mut r.body {
         .empty => {
             discard h2_conn_submit_response(&h2_local, stream_id, r.status.code, &r.headers, "".bytes(), true);
@@ -3827,7 +3838,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
     is_secure: bool,
     pool: AtomicShared<blocking::Pool>,
     rw: AtomicShared<Mutex<task::Waker?>>,
-    slab_ptr: RequestOpSlab*,
+    slab: LocalCell<RequestOpSlab>,
     busy_hook: ShardBusyHook?,
     wait_sync_h2_body: bool
 ): u8 {
@@ -3862,6 +3873,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
     var closing = false;
     var goaway_deadline: Instant? = null;
     var last_sid: i32 = 0;
+    var last_activity = Instant.now();
 
     // Dedicated async reader feeding bytes into H2SessionCore (stays cleanly reactive).
     let rx_h2 = h2.clone();
@@ -3896,6 +3908,10 @@ async fn serve_h2_wire<H: AsyncHandler>(
                     break;
                 }
             }
+        }
+
+        if (!pending_heads.is_empty()) {
+            last_activity = Instant.now();
         }
 
         // Register stream slots for new H2HeadEvents before draining DATA/CLOSED events.
@@ -3974,6 +3990,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
                         if (!de.data.is_empty()) {
                             sl.rx.extend_from_slice(de.data.as_slice());
                         }
+                        last_activity = Instant.now();
                         if (de.end_stream) {
                             sl.rx_eof = true;
                         }
@@ -4015,7 +4032,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
                                 move req_ctx,
                                 pool.clone(),
                                 rw.clone(),
-                                slab_ptr,
+                                slab.clone(),
                                 clone_busy_hook(&busy_hook),
                                 wait_sync_h2_body
                             )
@@ -4040,6 +4057,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
             discard (*cp).core.drain_tx(&mut tx_buf, H2_TX_FLUSH_CAP);
         }
         if (!tx_buf.is_empty()) {
+            last_activity = Instant.now();
             var tx_err: IoError? = null;
             /// SAFETY(confined): `wire_cell` writes run exclusively on main connection task.
             unsafe {
@@ -4097,14 +4115,50 @@ async fn serve_h2_wire<H: AsyncHandler>(
         if ((closing && active_streams_n == 0 && !wants_write) || (r_done && active_streams_n == 0 && !wants_write)) {
             break;
         }
-        if let dl = goaway_deadline {
-            if (Instant.now() >= dl) {
-                break;
+        if (active_streams_n > 0) {
+            last_activity = Instant.now();
+        }
+        var wake_dl: Instant? = goaway_deadline;
+        var hit_idle_timeout = false;
+        if (!closing && wake_dl == null && active_streams_n == 0 && limits.idle_timeout.as_micros() > 0) {
+            if let idl = last_activity.checked_add(limits.idle_timeout) {
+                if (Instant.now() >= idl) {
+                    hit_idle_timeout = true;
+                } else {
+                    wake_dl = idl;
+                }
             }
         }
-
-        // Wait cleanly for next inbound frame, outbound stream chunk, or shutdown.
-        discard await task::select(conn_n.notified(), timer::sleep(Duration.from_millis(25)));
+        if (hit_idle_timeout) {
+            emit_async_event(h, .idle_timeout, peer_str.view(), "HTTP/2 idle timeout", 0);
+            closing = true;
+            goaway_deadline = Instant.now().checked_add(Duration.from_secs(2));
+            /// SAFETY(confined): sends HTTP/2 GOAWAY once on shard thread.
+            unsafe {
+                let cp = h2.as_ptr();
+                if (!(*cp).goaway_sent) {
+                    (*cp).goaway_sent = true;
+                    discard (*cp).core.submit_goaway(last_sid, 0);
+                }
+            }
+            if (!wants_write) {
+                break;
+            }
+            continue;
+        }
+        if let dl = wake_dl {
+            let now = Instant.now();
+            if (now >= dl) {
+                if (closing) {
+                    break;
+                }
+                continue;
+            }
+            discard await task::select(conn_n.notified(), timer::sleep(dl.duration_since(now)));
+        } else {
+            // Wait purely reactively on `conn_n` with zero background polling timers.
+            discard await conn_n.notified();
+        }
     }
 
     discard move done_hook;
@@ -4150,6 +4204,7 @@ fn IdleH1Conn.raw_socket(self: &Self): usize {
 struct IdleSlot {
     pub gen: u64;
     pub conn: IdleH1Conn?;
+    pub reg: task::Registration?;
 }
 
 enum NewConnTransport {
@@ -4277,7 +4332,7 @@ async fn drive_h1_active<H: AsyncHandler>(
     conn_ctx: &Context,
     pool: AtomicShared<blocking::Pool>,
     rw: AtomicShared<Mutex<task::Waker?>>,
-    slab_ptr: RequestOpSlab*,
+    slab: LocalCell<RequestOpSlab>,
     busy_hook: ShardBusyHook?
 ): IdleH1Conn? {
     let h = app.get();
@@ -4435,10 +4490,7 @@ async fn drive_h1_active<H: AsyncHandler>(
                 },
                 ctx: (*conn_ctx).clone(),
             };
-            /// SAFETY(confined): `slab_ptr` belongs to this shard thread only.
-            unsafe {
-                resp_opt = await run_handler_scoped(h, &mut ex, &mut *slab_ptr, rw.clone(), clone_busy_hook(&busy_hook));
-            }
+            resp_opt = await run_handler_scoped(h, &mut ex, slab.clone(), rw.clone(), clone_busy_hook(&busy_hook));
             discard move ex;
             upgraded_ws = link.upgraded;
             let did_read = link.body_read;
@@ -4556,7 +4608,7 @@ async fn drive_h1_active<H: AsyncHandler>(
 
 struct ShardControl<H: AsyncHandler + Share + Transfer> {
     inbox: Mutex<ArrayList<NewConn>>;
-    idle_slots: Mutex<ArrayList<own IdleSlot>>;
+    idle_slots: AtomicShared<Mutex<ArrayList<own IdleSlot>>>;
     free_idle: Mutex<ArrayList<usize>>;
     notify: Notify;
     reactor_waker: AtomicShared<Mutex<task::Waker?>>;
@@ -4609,6 +4661,7 @@ fn MonitorPark.wake(self: &Self) {
 
 struct ShardRegistry<H: AsyncHandler + Share + Transfer> {
     slots: Mutex<ArrayList<AtomicShared<ShardControl<H>>>>;
+    retired_slots: Mutex<ArrayList<AtomicShared<ShardControl<H>>>>;
     threads: Mutex<ArrayList<thread::JoinHandle<bool>>>;
     park: AtomicShared<MonitorPark>;
     all_stopped: Atomic<bool>;
@@ -4619,7 +4672,9 @@ ref struct SocketReadableOp impl task::Operation {
     sock: usize;
     ctx: Context;
     rw: AtomicShared<Mutex<task::Waker?>>;
-    reg: task::Registration?;
+    idle_slots: AtomicShared<Mutex<ArrayList<own IdleSlot>>>;
+    slot_idx: usize;
+    slot_gen: u64;
     timer_reg: task::Registration?;
     ctx_hook: DoneHook?;
     timeout: Duration;
@@ -4629,21 +4684,33 @@ ref struct SocketReadableOp impl task::Operation {
 
 type SocketReadableOp.Output = Result<bool, IoError>;
 
+fn SocketReadableOp.clear_slot_reg(self: &Self) {
+    var drop_reg: task::Registration? = null;
+    {
+        var ig = self.idle_slots.get().lock();
+        let isl = ig.get_mut().as_mut_slice();
+        if (self.slot_idx < isl.len() && (*isl[self.slot_idx]).gen == self.slot_gen) {
+            drop_reg = memory::replace(&mut (*isl[self.slot_idx]).reg, null);
+        }
+    }
+    discard move drop_reg;
+}
+
 drop fn SocketReadableOp(self: &mut SocketReadableOp) {
-    self.reg = null;
+    self.clear_slot_reg();
     self.timer_reg = null;
     self.ctx_hook = null;
 }
 
 fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, IoError>> {
     if (self.ctx.is_done()) {
-        self.reg = null;
+        self.clear_slot_reg();
         self.timer_reg = null;
         self.ctx_hook = null;
         return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
     }
     if let r = cx.reason() {
-        self.reg = null;
+        self.clear_slot_reg();
         self.timer_reg = null;
         self.ctx_hook = null;
         return task::Poll<Result<bool, IoError>>.ready { value: err(r.to_io_error()) };
@@ -4654,7 +4721,7 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
     }
     if let dl = self.deadline {
         if (now >= dl) {
-            self.reg = null;
+            self.clear_slot_reg();
             self.timer_reg = null;
             self.ctx_hook = null;
             return task::Poll<Result<bool, IoError>>.ready {
@@ -4663,12 +4730,12 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
         }
     }
     if (self.armed) {
-        self.reg = null;
+        self.clear_slot_reg();
         self.timer_reg = null;
         self.ctx_hook = null;
         return task::Poll<Result<bool, IoError>>.ready { value: ok(true) };
     }
-    self.reg = null;
+    self.clear_slot_reg();
     self.timer_reg = null;
     self.ctx_hook = null;
     match cx.register_socket(self.sock, task::SOCKET_READABLE) {
@@ -4676,7 +4743,19 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
             if (rg == null) {
                 return task::Poll<Result<bool, IoError>>.ready { value: ok(true) };
             }
-            self.reg = move rg;
+            var stolen = false;
+            {
+                var ig = self.idle_slots.get().lock();
+                let isl = ig.get_mut().as_mut_slice();
+                if (self.slot_idx < isl.len() && (*isl[self.slot_idx]).gen == self.slot_gen && (*isl[self.slot_idx]).conn != null) {
+                    (*isl[self.slot_idx]).reg = move rg;
+                } else {
+                    stolen = true;
+                }
+            }
+            if (stolen) {
+                return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
+            }
             if let dl = self.deadline {
                 match cx.register_timer(dl) {
                     ok(tr) => { self.timer_reg = move tr; },
@@ -4692,7 +4771,7 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
                 }
             );
             if (self.ctx.is_done()) {
-                self.reg = null;
+                self.clear_slot_reg();
                 self.timer_reg = null;
                 self.ctx_hook = null;
                 return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
@@ -4719,15 +4798,16 @@ fn park_idle_conn_slot<H: AsyncHandler + Share + Transfer>(sc: &ShardControl<H>,
         if let f = fg.get_mut().pop() {
             idx = f;
         } else {
-            var ig = sc.idle_slots.lock();
+            var ig = sc.idle_slots.get().lock();
             idx = ig.get().len();
-            ig.get_mut().push(new IdleSlot { gen: gen, conn: null });
+            ig.get_mut().push(new IdleSlot { gen: gen, conn: null, reg: null });
         }
     }
     {
-        var ig = sc.idle_slots.lock();
+        var ig = sc.idle_slots.get().lock();
         let isl = ig.get_mut().as_mut_slice();
         (*isl[idx]).gen = gen;
+        (*isl[idx]).reg = null;
         (*isl[idx]).conn = move ic;
     }
     return IdleSlotKey { idx: idx, gen: gen, sock: sock };
@@ -4739,7 +4819,7 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
     reg: AtomicShared<ShardRegistry<H>>,
     var cur_ic: IdleH1Conn,
     slot_guard: ConnSlotGuard,
-    slab_ptr: RequestOpSlab*
+    slab: LocalCell<RequestOpSlab>
 ): u8 {
     let sc = ctrl.get();
     let limits = sc.app.get().limits();
@@ -4767,7 +4847,9 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
                 sock: cur_sock,
                 ctx: sc.ctx.clone(),
                 rw: sc.reactor_waker.clone(),
-                reg: null,
+                idle_slots: sc.idle_slots.clone(),
+                slot_idx: cur_idx,
+                slot_gen: cur_gen,
                 timer_reg: null,
                 ctx_hook: null,
                 timeout: limits.idle_timeout,
@@ -4777,16 +4859,19 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
 
             // Atomically reclaim IdleH1Conn (if a replacement shard stole it via handoff, exit cleanly without touching socket!).
             var reclaimed: IdleH1Conn? = null;
+            var drop_reg: task::Registration? = null;
             {
-                var g = sc.idle_slots.lock();
+                var g = sc.idle_slots.get().lock();
                 let arr = g.get_mut();
                 if (cur_idx < arr.len()) {
                     let isl = arr.as_mut_slice();
                     if ((*isl[cur_idx]).gen == cur_gen) {
+                        drop_reg = memory::replace(&mut (*isl[cur_idx]).reg, null);
                         reclaimed = memory::replace(&mut (*isl[cur_idx]).conn, null);
                     }
                 }
             }
+            discard move drop_reg;
             {
                 var fg = sc.free_idle.lock();
                 fg.get_mut().push(cur_idx);
@@ -4850,7 +4935,7 @@ async fn handle_idle_connection<H: AsyncHandler + Share + Transfer>(
                 &sc.ctx,
                 sc.pool.clone(),
                 sc.reactor_waker.clone(),
-                slab_ptr,
+                slab.clone(),
                 move bh
             )
         );
@@ -5016,7 +5101,7 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
     ctrl: AtomicShared<ShardControl<H>>,
     reg: AtomicShared<ShardRegistry<H>>,
     nc: NewConn,
-    slab_ptr: RequestOpSlab*
+    slab: LocalCell<RequestOpSlab>
 ): u8 {
     let sc = ctrl.get();
     let h = sc.app.get();
@@ -5040,7 +5125,7 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
     }
 
     if let ic = move idle_ic {
-        return await boxed(handle_idle_connection(move ctrl, move reg, move ic, move slot_guard, slab_ptr));
+        return await boxed(handle_idle_connection(move ctrl, move reg, move ic, move slot_guard, move slab));
     }
 
     var wire_opt: H1Wire? = null;
@@ -5080,7 +5165,7 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
     if (is_h2) {
         emit_async_event(h, .conn_opened, peer.view(), "h2", 0);
         discard await boxed(
-            serve_h2_wire(sc.app.clone(), move wire, peer.view(), sc.ctx.clone(), is_secure, sc.pool.clone(), sc.reactor_waker.clone(), slab_ptr, move bh, sc.wait_sync_h2_body)
+            serve_h2_wire(sc.app.clone(), move wire, peer.view(), sc.ctx.clone(), is_secure, sc.pool.clone(), sc.reactor_waker.clone(), move slab, move bh, sc.wait_sync_h2_body)
         );
         emit_async_event(h, .conn_closed, peer.view(), "", 0);
         discard move slot_guard;
@@ -5099,7 +5184,7 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
             reqs_served: 0,
             is_secure: is_secure,
         };
-        return await boxed(handle_idle_connection(move ctrl, move reg, move init_ic, move slot_guard, slab_ptr));
+        return await boxed(handle_idle_connection(move ctrl, move reg, move init_ic, move slot_guard, move slab));
     }
     let next_idle = await boxed(
         drive_h1_active(
@@ -5112,7 +5197,7 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
             &sc.ctx,
             sc.pool.clone(),
             sc.reactor_waker.clone(),
-            slab_ptr,
+            slab.clone(),
             move bh
         )
     );
@@ -5122,7 +5207,7 @@ async fn drive_accepted_connection<H: AsyncHandler + Share + Transfer>(
             route_idle_after_handoff(&reg, move ni, move slot_guard);
             return 0;
         }
-        return await boxed(handle_idle_connection(move ctrl, move reg, move ni, move slot_guard, slab_ptr));
+        return await boxed(handle_idle_connection(move ctrl, move reg, move ni, move slot_guard, move slab));
     }
     emit_async_event(h, .conn_closed, peer.view(), "", 0);
     discard move slot_guard;
@@ -5137,8 +5222,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
     drain_slots: ArrayList<ConnSlotGuard>
 ): u8 {
     let sc = ctrl.get();
-    var slab = RequestOpSlab.new(SLAB_SLOTS_PER_SHARD, SLAB_SLOT_BYTES);
-    let slab_ptr: RequestOpSlab* = &raw mut slab;
+    let slab = LocalCell.new(RequestOpSlab.new(SLAB_SLOTS_PER_SHARD, SLAB_SLOT_BYTES));
 
     let n_hook = sc.notify.clone();
     let rw_hook = sc.reactor_waker.clone();
@@ -5158,7 +5242,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
         if let ic = aid.pop() {
             if let sg = dsl.pop() {
                 discard await conns.spawn(
-                    boxed(handle_idle_connection(ctrl.clone(), reg.clone(), move ic, move sg, slab_ptr))
+                    boxed(handle_idle_connection(ctrl.clone(), reg.clone(), move ic, move sg, slab.clone()))
                 );
             }
         }
@@ -5176,7 +5260,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
         while (!batch.is_empty()) {
             if let nc = batch.pop() {
                 discard await conns.spawn(
-                    boxed(drive_accepted_connection(ctrl.clone(), reg.clone(), move nc, slab_ptr))
+                    boxed(drive_accepted_connection(ctrl.clone(), reg.clone(), move nc, slab.clone()))
                 );
             }
         }
@@ -5317,11 +5401,15 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                             }
                             var stolen_idles = ArrayList<IdleH1Conn>.new();
                             var spare_guards = ArrayList<ConnSlotGuard>.new();
+                            var stolen_regs = ArrayList<task::Registration>.new();
                             {
-                                var g = old.idle_slots.lock();
+                                var g = old.idle_slots.get().lock();
                                 let isl = g.get_mut().as_mut_slice();
                                 var k: usize = 0;
                                 while (k < isl.len()) {
+                                    if let rg = memory::replace(&mut (*isl[k]).reg, null) {
+                                        stolen_regs.push(move rg);
+                                    }
                                     if let c = memory::replace(&mut (*isl[k]).conn, null) {
                                         stolen_idles.push(move c);
                                         spare_guards.push(drain.acquire_handoff());
@@ -5329,10 +5417,12 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                                     k += 1;
                                 }
                             }
+                            discard move stolen_regs;
+                            wake_shared_reactor(&old.reactor_waker);
                             let fresh_ctrl = AtomicShared.new(
                                 ShardControl<H> {
                                     inbox: Mutex<ArrayList<NewConn>>.new(move stolen_new),
-                                    idle_slots: Mutex<ArrayList<own IdleSlot>>.new(ArrayList<own IdleSlot>.new()),
+                                    idle_slots: AtomicShared.new(Mutex<ArrayList<own IdleSlot>>.new(ArrayList<own IdleSlot>.new())),
                                     free_idle: Mutex<ArrayList<usize>>.new(ArrayList<usize>.new()),
                                     notify: Notify.new(),
                                     reactor_waker: AtomicShared.new(Mutex<task::Waker?>.new(null)),
@@ -5355,6 +5445,10 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                                 if (si < arr.len()) {
                                     arr[si] = fresh_ctrl.clone();
                                 }
+                            }
+                            {
+                                var rg = reg.get().retired_slots.lock();
+                                rg.get_mut().push(oc.clone());
                             }
                             let th = spawn_shard_thread(
                                 move fresh_ctrl,
@@ -5548,6 +5642,7 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
     let reg = AtomicShared.new(
         ShardRegistry<H> {
             slots: Mutex<ArrayList<AtomicShared<ShardControl<H>>>>.new(ArrayList<AtomicShared<ShardControl<H>>>.new()),
+            retired_slots: Mutex<ArrayList<AtomicShared<ShardControl<H>>>>.new(ArrayList<AtomicShared<ShardControl<H>>>.new()),
             threads: Mutex<ArrayList<thread::JoinHandle<bool>>>.new(ArrayList<thread::JoinHandle<bool>>.new()),
             park: AtomicShared.new(
                 MonitorPark {
@@ -5566,7 +5661,7 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
         let sc = AtomicShared.new(
             ShardControl<H> {
                 inbox: Mutex<ArrayList<NewConn>>.new(ArrayList<NewConn>.new()),
-                idle_slots: Mutex<ArrayList<own IdleSlot>>.new(ArrayList<own IdleSlot>.new()),
+                idle_slots: AtomicShared.new(Mutex<ArrayList<own IdleSlot>>.new(ArrayList<own IdleSlot>.new())),
                 free_idle: Mutex<ArrayList<usize>>.new(ArrayList<usize>.new()),
                 notify: Notify.new(),
                 reactor_waker: AtomicShared.new(Mutex<task::Waker?>.new(null)),
@@ -5614,9 +5709,11 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
     var accept_reactor = match OsReactor.new() {
         ok(r) => move r,
         err(_) => {
+            signal_all_shards(&reg, Instant.now());
             reg.get().all_stopped.store_explicit(true, .release);
             reg.get().park.get().wake();
             discard (move wd_thread).join();
+            join_all_shard_threads(&reg);
             return false;
         },
     };
@@ -5715,23 +5812,9 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
         }
     }
 
-    // Begin deterministic graceful shutdown drain across all shards.
+    // Begin deterministic graceful shutdown drain across all shards (including handed-off retired shards).
     let dl = Instant.now().checked_add(drain_timeout);
-    {
-        var g = reg.get().slots.lock();
-        let arr = g.get();
-        var si: usize = 0;
-        while (si < arr.len()) {
-            let sc = arr[si].get();
-            {
-                var dg = sc.drain_deadline.lock();
-                *dg.get_mut() = dl;
-            }
-            sc.stop_flag.store_explicit(true, .release);
-            sc.signal();
-            si += 1;
-        }
-    }
+    signal_all_shards(&reg, dl);
 
     let all_drained = drain.wait_drained(drain_timeout);
     reg.get().all_stopped.store_explicit(true, .release);
@@ -5739,18 +5822,50 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
     discard (move wd_thread).join();
 
     if (all_drained) {
-        var handles = ArrayList<thread::JoinHandle<bool>>.new();
-        {
-            var tg = reg.get().threads.lock();
-            handles = memory::replace(tg.get_mut(), ArrayList<thread::JoinHandle<bool>>.new());
-        }
-        while (!handles.is_empty()) {
-            if let th = handles.pop() {
-                discard (move th).join();
-            }
-        }
+        join_all_shard_threads(&reg);
     }
     return all_drained;
+}
+
+fn signal_shard_list<H: AsyncHandler + Share + Transfer>(
+    list: &ArrayList<AtomicShared<ShardControl<H>>>,
+    dl: Instant?
+) {
+    var si: usize = 0;
+    while (si < (*list).len()) {
+        let sc = (*list)[si].get();
+        {
+            var dg = sc.drain_deadline.lock();
+            *dg.get_mut() = dl;
+        }
+        sc.stop_flag.store_explicit(true, .release);
+        sc.signal();
+        si += 1;
+    }
+}
+
+fn signal_all_shards<H: AsyncHandler + Share + Transfer>(reg: &AtomicShared<ShardRegistry<H>>, dl: Instant?) {
+    {
+        var g = reg.get().slots.lock();
+        signal_shard_list(g.get(), dl);
+    }
+    {
+        var rg = reg.get().retired_slots.lock();
+        signal_shard_list(rg.get(), dl);
+    }
+}
+
+fn join_all_shard_threads<H: AsyncHandler + Share + Transfer>(reg: &AtomicShared<ShardRegistry<H>>) {
+    var handles = ArrayList<thread::JoinHandle<bool>>.new();
+    {
+        var tg = reg.get().threads.lock();
+        handles = memory::replace(tg.get_mut(), ArrayList<thread::JoinHandle<bool>>.new());
+    }
+    while (!handles.is_empty()) {
+        if let th = handles.pop() {
+            discard (move th).join();
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Single-Connection Helpers
@@ -5775,11 +5890,11 @@ async fn single_h2_wire_task<H: AsyncHandler + Share + Transfer>(
     is_secure: bool,
     pool: AtomicShared<blocking::Pool>,
     rw: AtomicShared<Mutex<task::Waker?>>,
-    slab_ptr: RequestOpSlab*
+    slab: LocalCell<RequestOpSlab>
 ): u8 {
     emit_async_event(app_cl.get(), .conn_opened, p_str.view(), "h2", 0);
     discard await boxed(
-        serve_h2_wire(app_cl.clone(), move wire, p_str.view(), move cctx, is_secure, move pool, move rw, slab_ptr, null, true)
+        serve_h2_wire(app_cl.clone(), move wire, p_str.view(), move cctx, is_secure, move pool, move rw, move slab, null, true)
     );
     emit_async_event(app_cl.get(), .conn_closed, p_str.view(), "", 0);
     return 0;
@@ -5794,7 +5909,7 @@ async fn single_h1_wire_task<H: AsyncHandler + Share + Transfer>(
     limits: ServerLimits,
     pool: AtomicShared<blocking::Pool>,
     rw: AtomicShared<Mutex<task::Waker?>>,
-    slab_ptr: RequestOpSlab*
+    slab: LocalCell<RequestOpSlab>
 ): u8 {
     emit_async_event(app_cl.get(), .conn_opened, p_str.view(), "http/1.1", 0);
     var cur_wire = move wire;
@@ -5813,7 +5928,7 @@ async fn single_h1_wire_task<H: AsyncHandler + Share + Transfer>(
                 &cctx,
                 pool.clone(),
                 rw.clone(),
-                slab_ptr,
+                slab.clone(),
                 null
             )
         );
@@ -5856,8 +5971,7 @@ fn serve_one_async_wire<H: AsyncHandler + Share + Transfer>(
     let rw_opt: task::Waker? = reactor.waker();
     let rw = AtomicShared.new(Mutex<task::Waker?>.new(move rw_opt));
     var exec = LocalExecutor.new(256);
-    var slab = RequestOpSlab.new(32, SLAB_SLOT_BYTES);
-    let slab_ptr: RequestOpSlab* = &raw mut slab;
+    let slab = LocalCell.new(RequestOpSlab.new(32, SLAB_SLOT_BYTES));
     let app_cl = (*app).clone();
     let cctx = (*ctx).clone();
     let p_str = String.from(peer);
@@ -5865,7 +5979,7 @@ fn serve_one_async_wire<H: AsyncHandler + Share + Transfer>(
     let is_h2 = if let ap = &alpn { (*ap).view() == "h2" } else { false };
 
     if (is_h2) {
-        var t = Task.new(single_h2_wire_task(move app_cl, move wire, move p_str, move cctx, is_secure, move pool, move rw, slab_ptr));
+        var t = Task.new(single_h2_wire_task(move app_cl, move wire, move p_str, move cctx, is_secure, move pool, move rw, move slab));
         /// SAFETY(confined): `t` remains pinned on this stack frame until `reactor.run_local` finishes and unlinks it.
         unsafe {
             assert(exec.spawn_slot(&mut t), "serve_one_async_wire h2");
@@ -5874,7 +5988,7 @@ fn serve_one_async_wire<H: AsyncHandler + Share + Transfer>(
         return;
     }
 
-    var t = Task.new(single_h1_wire_task(move app_cl, move wire, move p_str, move cctx, limits, move pool, move rw, slab_ptr));
+    var t = Task.new(single_h1_wire_task(move app_cl, move wire, move p_str, move cctx, limits, move pool, move rw, move slab));
     /// SAFETY(confined): `t` remains pinned on this stack frame until `reactor.run_local` finishes and unlinks it.
     unsafe {
         assert(exec.spawn_slot(&mut t), "serve_one_async_wire h1");

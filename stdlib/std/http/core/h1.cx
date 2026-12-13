@@ -955,3 +955,8 @@ pub fn H1ClientCore.finish_eof(self: &mut Self): HttpError? {
     }
     return HttpError.with_detail(.protocol, "unexpected EOF while reading response");
 }
+
+/// Returns `true` when unconsumed wire or body bytes remain buffered in `H1ClientCore`.
+pub fn H1ClientCore.has_pending_bytes(self: &Self): bool {
+    return self.buf_pos < self.buf.len() || self.state.body_buf_pos < self.state.body_buf.len();
+}
