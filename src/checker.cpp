@@ -1676,7 +1676,8 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
             return shown() + " opted out of Copy" + (at.empty() ? std::string() : " at " + at);
         });
     }
-    if (program.strict_capability_promises && root->public_symbol && !root->promised_plain) {
+    if (program.strict_capability_promises && root->public_symbol && !root->tuple &&
+        !root->promised_plain) {
         return fail([&] { return shown() + " is a public type without `impl Plain`"; });
     }
     if (structure.destructor) {
@@ -2357,7 +2358,8 @@ std::string copy_reason(const Program& program, const Type& t, int depth = 0) {
                 locate_decl_span(program, root->module_name, root->not_copy_span);
             return shown + " opted out of Copy" + (at.empty() ? std::string() : " at " + at);
         }
-        if (program.strict_capability_promises && root->public_symbol && !root->promised_copy) {
+        if (program.strict_capability_promises && root->public_symbol && !root->tuple &&
+            !root->promised_copy && !root->promised_plain) {
             return shown + " is a public type without `impl Copy`";
         }
         if (s->second->has_destructor()) {
@@ -2380,7 +2382,8 @@ std::string copy_reason(const Program& program, const Type& t, int depth = 0) {
                 locate_decl_span(program, root->module_name, root->not_copy_span);
             return shown + " opted out of Copy" + (at.empty() ? std::string() : " at " + at);
         }
-        if (program.strict_capability_promises && root->public_symbol && !root->promised_copy) {
+        if (program.strict_capability_promises && root->public_symbol && !root->promised_copy &&
+            !root->promised_plain) {
             return shown + " is a public type without `impl Copy`";
         }
         if (e->second->has_destructor()) {
@@ -27224,6 +27227,11 @@ bool param_assumed_plain(const std::vector<GenericParam>& generics,
     return p->plain_bound || (idx < needs.size() && (needs[idx] & marker_need_plain) != 0);
 }
 
+bool verify_plain_promise_type(const Program& program, const Type& t,
+                               const std::vector<GenericParam>& generics,
+                               const std::vector<uint8_t>& needs, std::set<std::string>& open,
+                               std::string& why);
+
 bool verify_copy_promise_type(const Program& program, const Type& t,
                               const std::vector<GenericParam>& generics,
                               const std::vector<uint8_t>& needs, std::set<std::string>& open,
@@ -27313,18 +27321,14 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                 why = shown() + " is linear";
                 return false;
             }
-            if (program.strict_capability_promises && root->public_symbol && !root->promised_copy) {
+            if (program.strict_capability_promises && root->public_symbol && !root->tuple &&
+                !root->promised_copy && !root->promised_plain) {
                 cleanup_open();
                 why = shown() + " is a public type without `impl Copy`";
                 return false;
             }
-            if (inst.instance_of && root->promised_copy && !root->copy_needs.empty()) {
-                for (size_t i = 0; i < root->copy_needs.size() && i < inst.instance_args.size();
-                     ++i) {
-                    const uint8_t req = root->copy_needs[i];
-                    if ((req & (marker_need_copy | marker_need_plain)) == 0) {
-                        continue;
-                    }
+            for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
+                if (root->generics[i].linear) {
                     std::string inner;
                     if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
                                                   open, inner)) {
@@ -27333,26 +27337,37 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                         return false;
                     }
                 }
-                cleanup_open();
-                return true;
             }
-            const auto& subst_generics = root->generics;
-            std::vector<uint8_t> subst_needs;
-            if (inst.instance_of) {
-                subst_needs.resize(subst_generics.size(), 0);
-                for (size_t i = 0; i < subst_generics.size() && i < inst.instance_args.size(); ++i) {
-                    std::string dummy;
-                    if (verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
-                                                 open, dummy)) {
-                        subst_needs[i] |= marker_need_copy;
+            if (inst.instance_of && (root->promised_copy || root->promised_plain)) {
+                const auto& req_needs =
+                    root->promised_copy ? root->copy_needs : root->plain_needs;
+                if (!req_needs.empty()) {
+                    for (size_t i = 0; i < req_needs.size() && i < inst.instance_args.size(); ++i) {
+                        const uint8_t req = req_needs[i];
+                        std::string inner;
+                        if ((req & marker_need_plain) != 0) {
+                            if (!verify_plain_promise_type(program, inst.instance_args[i], generics,
+                                                           needs, open, inner)) {
+                                cleanup_open();
+                                why = inner;
+                                return false;
+                            }
+                        } else if ((req & marker_need_copy) != 0) {
+                            if (!verify_copy_promise_type(program, inst.instance_args[i], generics,
+                                                          needs, open, inner)) {
+                                cleanup_open();
+                                why = inner;
+                                return false;
+                            }
+                        }
                     }
+                    cleanup_open();
+                    return true;
                 }
             }
             for (const auto& field : inst.fields) {
                 std::string inner;
-                if (!verify_copy_promise_type(
-                        program, field.type, inst.instance_of ? subst_generics : generics,
-                        inst.instance_of ? subst_needs : needs, open, inner)) {
+                if (!verify_copy_promise_type(program, field.type, generics, needs, open, inner)) {
                     cleanup_open();
                     why = "field `" + field.name + ": " +
                           display_diagnostic_type(program, field.type) + "`: " + inner;
@@ -27383,29 +27398,52 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                 why = shown() + " is linear";
                 return false;
             }
-            if (program.strict_capability_promises && root->public_symbol && !root->promised_copy) {
+            if (program.strict_capability_promises && root->public_symbol && !root->promised_copy &&
+                !root->promised_plain) {
                 cleanup_open();
                 why = shown() + " is a public type without `impl Copy`";
                 return false;
             }
-            const auto& subst_generics = root->generics;
-            std::vector<uint8_t> subst_needs;
-            if (inst.instance_of) {
-                subst_needs.resize(subst_generics.size(), 0);
-                for (size_t i = 0; i < subst_generics.size() && i < inst.instance_args.size(); ++i) {
-                    std::string dummy;
-                    if (verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
-                                                 open, dummy)) {
-                        subst_needs[i] |= marker_need_copy;
+            for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
+                if (root->generics[i].linear) {
+                    std::string inner;
+                    if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
+                                                  open, inner)) {
+                        cleanup_open();
+                        why = inner;
+                        return false;
                     }
                 }
+            }
+            if (inst.instance_of && root->promised_copy && !root->copy_needs.empty()) {
+                for (size_t i = 0; i < root->copy_needs.size() && i < inst.instance_args.size();
+                     ++i) {
+                    const uint8_t req = root->copy_needs[i];
+                    std::string inner;
+                    if ((req & marker_need_plain) != 0) {
+                        if (!verify_plain_promise_type(program, inst.instance_args[i], generics,
+                                                       needs, open, inner)) {
+                            cleanup_open();
+                            why = inner;
+                            return false;
+                        }
+                    } else if ((req & marker_need_copy) != 0) {
+                        if (!verify_copy_promise_type(program, inst.instance_args[i], generics,
+                                                      needs, open, inner)) {
+                            cleanup_open();
+                            why = inner;
+                            return false;
+                        }
+                    }
+                }
+                cleanup_open();
+                return true;
             }
             for (const auto& variant : inst.variants) {
                 for (const auto& field : variant.fields) {
                     std::string inner;
-                    if (!verify_copy_promise_type(
-                            program, field.type, inst.instance_of ? subst_generics : generics,
-                            inst.instance_of ? subst_needs : needs, open, inner)) {
+                    if (!verify_copy_promise_type(program, field.type, generics, needs, open,
+                                                  inner)) {
                         cleanup_open();
                         why = "variant `" + variant.name + "` payload `" +
                               display_diagnostic_type(program, field.type) + "`: " + inner;
@@ -27430,6 +27468,12 @@ std::string verify_copy_promise(const Program& program, const Structure& decl) {
     }
     if (decl.linear) {
         return "`" + decl.name + "` is linear";
+    }
+    for (const auto& p : decl.generics) {
+        if (p.linear && !param_assumed_copy(decl.generics, decl.copy_needs, p.name)) {
+            return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" +
+                   p.name + ": Copy`";
+        }
     }
     if (decl.generics.empty()) {
         for (const auto& field : decl.fields) {
@@ -27466,6 +27510,12 @@ std::string verify_copy_promise(const Program& program, const Enumeration& decl)
     }
     if (decl.linear) {
         return "`" + decl.name + "` is linear";
+    }
+    for (const auto& p : decl.generics) {
+        if (p.linear && !param_assumed_copy(decl.generics, decl.copy_needs, p.name)) {
+            return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" +
+                   p.name + ": Copy`";
+        }
     }
     if (decl.generics.empty()) {
         for (const auto& variant : decl.variants) {
@@ -27516,7 +27566,8 @@ std::optional<StorageLayout> probe_type_layout(const Program& program, const Typ
                                                const std::vector<GenericParam>& generics,
                                                const std::vector<StorageLayout>& param_layouts,
                                                uint64_t symbolic_array_len,
-                                               std::set<std::string>& active) {
+                                               std::set<std::string>& active,
+                                               std::string& pad_error) {
     switch (t.form) {
     case Type::Parameter: {
         size_t idx = 0;
@@ -27530,7 +27581,7 @@ std::optional<StorageLayout> probe_type_layout(const Program& program, const Typ
             return std::nullopt;
         }
         const auto elem = probe_type_layout(program, *t.element, generics, param_layouts,
-                                            symbolic_array_len, active);
+                                            symbolic_array_len, active, pad_error);
         if (!elem) {
             return std::nullopt;
         }
@@ -27543,15 +27594,22 @@ std::optional<StorageLayout> probe_type_layout(const Program& program, const Typ
             return std::nullopt;
         }
         StorageLayout running;
+        uint64_t packed = 0;
         for (const auto& elem : *t.params) {
             const auto part = probe_type_layout(program, elem, generics, param_layouts,
-                                                symbolic_array_len, active);
+                                                symbolic_array_len, active, pad_error);
             if (!part) {
                 return std::nullopt;
             }
             probe_append_field(running, *part);
+            packed += part->size;
         }
-        return probe_finish_record(running);
+        const StorageLayout whole = probe_finish_record(running);
+        if (whole.size != packed) {
+            pad_error = "tuple field has layout padding";
+            return std::nullopt;
+        }
+        return whole;
     }
     case Type::Named:
         break;
@@ -27579,10 +27637,32 @@ std::optional<StorageLayout> probe_type_layout(const Program& program, const Typ
         return std::nullopt;
     }
     const auto sfound = program.structures->find(t.name.str());
-    if (sfound == program.structures->end() || !sfound->second->instance_of) {
+    if (sfound == program.structures->end()) {
         return std::nullopt;
     }
     const auto& inst = *sfound->second;
+    if (inst.tuple) {
+        StorageLayout running;
+        uint64_t packed = 0;
+        for (const auto& field : inst.fields) {
+            const auto part = probe_type_layout(program, field.type, generics, param_layouts,
+                                                symbolic_array_len, active, pad_error);
+            if (!part) {
+                return std::nullopt;
+            }
+            probe_append_field(running, *part);
+            packed += part->size;
+        }
+        const StorageLayout whole = probe_finish_record(running);
+        if (whole.size != packed) {
+            pad_error = "tuple field has layout padding";
+            return std::nullopt;
+        }
+        return whole;
+    }
+    if (!inst.instance_of) {
+        return std::nullopt;
+    }
     const auto* root = inst.instance_of;
     if (!active.insert(root->name).second) {
         return std::nullopt;
@@ -27590,8 +27670,8 @@ std::optional<StorageLayout> probe_type_layout(const Program& program, const Typ
     std::vector<StorageLayout> child_layouts;
     child_layouts.reserve(inst.instance_args.size());
     for (const auto& arg : inst.instance_args) {
-        const auto part =
-            probe_type_layout(program, arg, generics, param_layouts, symbolic_array_len, active);
+        const auto part = probe_type_layout(program, arg, generics, param_layouts,
+                                            symbolic_array_len, active, pad_error);
         if (!part) {
             active.erase(root->name);
             return std::nullopt;
@@ -27601,21 +27681,40 @@ std::optional<StorageLayout> probe_type_layout(const Program& program, const Typ
     StorageLayout running;
     std::vector<StorageLayout> owns;
     owns.reserve(root->fields.size());
+    uint64_t packed = 0;
     for (const auto& field : root->fields) {
         const auto part = probe_type_layout(program, field.type, root->generics, child_layouts,
-                                            symbolic_array_len, active);
+                                            symbolic_array_len, active, pad_error);
         if (!part) {
             active.erase(root->name);
             return std::nullopt;
         }
+        packed += part->size;
         owns.push_back(layout::field_layout(*part, *root, field, *program.target));
         probe_append_field(running, owns.back());
     }
     active.erase(root->name);
+    const bool bitfields = layout::has_bitfields(*root);
     const StorageLayout natural =
-        layout::has_bitfields(*root) ? layout::c_struct_places(*root, owns, *program.target).whole
-                                     : probe_finish_record(running);
-    return layout::aligned(natural, layout::record_alignment(root->annotations));
+        bitfields ? layout::c_struct_places(*root, owns, *program.target).whole
+                  : probe_finish_record(running);
+    const StorageLayout whole =
+        layout::aligned(natural, layout::record_alignment(root->annotations));
+    if (bitfields) {
+        uint64_t bits = 0;
+        for (size_t i = 0; i < root->fields.size(); ++i) {
+            const auto width = layout::bit_width(root->fields[i]);
+            bits += width != 0 ? width : owns[i].size * 8;
+        }
+        if (bits != whole.size * 8) {
+            pad_error = "field struct `" + root->name + "` has bitfield padding";
+            return std::nullopt;
+        }
+    } else if (whole.size != packed) {
+        pad_error = "field struct `" + root->name + "` has layout padding";
+        return std::nullopt;
+    }
+    return whole;
 }
 
 std::string check_probe_padding(const Program& program, const Structure& decl,
@@ -27630,10 +27729,12 @@ std::string check_probe_padding(const Program& program, const Structure& decl,
     std::set<std::string> active;
     active.insert(decl.name);
     for (const auto& field : decl.fields) {
+        std::string pad_error;
         const auto base = probe_type_layout(program, field.type, decl.generics, param_layouts,
-                                            symbolic_array_len, active);
+                                            symbolic_array_len, active, pad_error);
         if (!base) {
-            return {};
+            return pad_error.empty() ? "cannot verify layout padding for field `" + field.name + "`"
+                                     : pad_error;
         }
         const StorageLayout fl = layout::field_layout(*base, decl, field, *program.target);
         owns.push_back(fl);
@@ -27800,8 +27901,18 @@ bool verify_plain_promise_type(const Program& program, const Type& t,
         why = shown() + " is a result";
         return false;
     case Type::Tuple:
-        why = shown() + " is not Plain";
-        return false;
+        if (!t.params) {
+            why = shown() + " is not Plain";
+            return false;
+        }
+        for (const auto& elem : *t.params) {
+            std::string inner;
+            if (!verify_plain_promise_type(program, elem, generics, needs, open, inner)) {
+                why = "its element " + inner;
+                return false;
+            }
+        }
+        return true;
     case Type::Named:
         break;
     }
@@ -27838,10 +27949,22 @@ bool verify_plain_promise_type(const Program& program, const Type& t,
         why = shown() + " opted out of Copy";
         return false;
     }
-    if (program.strict_capability_promises && root->public_symbol && !root->promised_plain) {
+    if (program.strict_capability_promises && root->public_symbol && !root->tuple &&
+        !root->promised_plain) {
         cleanup_open();
         why = shown() + " is a public type without `impl Plain`";
         return false;
+    }
+    for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
+        if (root->generics[i].linear) {
+            std::string inner;
+            if (!verify_plain_promise_type(program, inst.instance_args[i], generics, needs, open,
+                                           inner)) {
+                cleanup_open();
+                why = inner;
+                return false;
+            }
+        }
     }
     if (inst.instance_of && root->promised_plain && !root->plain_needs.empty()) {
         for (size_t i = 0; i < root->plain_needs.size() && i < inst.instance_args.size(); ++i) {
@@ -27859,22 +27982,9 @@ bool verify_plain_promise_type(const Program& program, const Type& t,
         cleanup_open();
         return true;
     }
-    const auto& subst_generics = root->generics;
-    std::vector<uint8_t> subst_needs(subst_generics.size(), 0);
-    if (inst.instance_of) {
-        for (size_t i = 0; i < subst_generics.size() && i < inst.instance_args.size(); ++i) {
-            std::string dummy;
-            if (verify_plain_promise_type(program, inst.instance_args[i], generics, needs, open,
-                                          dummy)) {
-                subst_needs[i] |= marker_need_plain;
-            }
-        }
-    }
     for (const auto& field : inst.fields) {
         std::string inner;
-        if (!verify_plain_promise_type(
-                program, field.type, inst.instance_of ? subst_generics : generics,
-                inst.instance_of ? subst_needs : needs, open, inner)) {
+        if (!verify_plain_promise_type(program, field.type, generics, needs, open, inner)) {
             cleanup_open();
             why = "field `" + field.name + ": " +
                   display_diagnostic_type(program, field.type) + "`: " + inner;
@@ -27907,6 +28017,12 @@ std::string verify_plain_promise(const Program& program, const Structure& decl) 
     }
     if (program.is_lang_item(LangItem::Uninit, &decl)) {
         return "`" + decl.name + "` may hold uninitialized bytes until assume_init";
+    }
+    for (const auto& p : decl.generics) {
+        if (p.linear && !param_assumed_plain(decl.generics, decl.plain_needs, p.name)) {
+            return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" +
+                   p.name + ": Plain`";
+        }
     }
     if (decl.generics.empty()) {
         for (const auto& field : decl.fields) {

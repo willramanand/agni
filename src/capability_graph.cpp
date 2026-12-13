@@ -658,6 +658,36 @@ bool override_satisfied(const Item& root, const std::vector<uint8_t>& needs,
     return true;
 }
 
+template <typename Decl> bool is_tuple_decl(const Decl& decl) {
+    if constexpr (requires { decl.tuple; }) {
+        return decl.tuple;
+    }
+    return false;
+}
+
+template <typename Decl>
+bool copy_promise_holds(const Decl& decl, const std::vector<Type>& args) {
+    if (is_tuple_decl(decl) || !decl.public_symbol) {
+        return true;
+    }
+    if (decl.promised_copy) {
+        return decl.copy_needs.empty() || override_satisfied(decl, decl.copy_needs, args);
+    }
+    if (decl.promised_plain) {
+        return decl.plain_needs.empty() || override_satisfied(decl, decl.plain_needs, args);
+    }
+    return false;
+}
+
+template <typename Decl>
+bool plain_promise_holds(const Decl& decl, const std::vector<Type>& args) {
+    if (is_tuple_decl(decl) || !decl.public_symbol) {
+        return true;
+    }
+    return decl.promised_plain &&
+           (decl.plain_needs.empty() || override_satisfied(decl, decl.plain_needs, args));
+}
+
 template <typename Item>
 bool async_marker_satisfied(const Item& item, CapProp prop) {
     if constexpr (requires { item.async_fn; }) {
@@ -814,17 +844,12 @@ void settle_traits_direct(TypeTraits& traits, const Item& item, bool interior, b
     if (root->not_copy) {
         storage.copyable = false;
         plain = false;
-    } else if (strict_promises && root->public_symbol) {
-        if (!root->promised_copy) {
+    } else if (strict_promises) {
+        if (!copy_promise_holds(*root, item.instance_args)) {
             storage.copyable = false;
-        } else if (!root->copy_needs.empty()) {
-            storage.copyable = storage.copyable &&
-                               override_satisfied(*root, root->copy_needs, item.instance_args);
         }
-        if (!root->promised_plain) {
+        if (!plain_promise_holds(*root, item.instance_args)) {
             plain = false;
-        } else if (!root->plain_needs.empty()) {
-            plain = plain && override_satisfied(*root, root->plain_needs, item.instance_args);
         }
     }
 
@@ -863,17 +888,12 @@ void apply_formula_eval(const Instance& instance, TypeTraits& traits, bool no_pa
     if (plain) {
         each_field(instance, [&](const Type& t) { plain = plain && t.caps().plain; });
     }
-    if (strict_promises && decl.public_symbol) {
-        if (!decl.promised_copy) {
+    if (strict_promises) {
+        if (!copy_promise_holds(decl, instance.instance_args)) {
             traits.copyable = false;
-        } else if (!decl.copy_needs.empty()) {
-            traits.copyable =
-                traits.copyable && override_satisfied(decl, decl.copy_needs, instance.instance_args);
         }
-        if (!decl.promised_plain) {
+        if (!plain_promise_holds(decl, instance.instance_args)) {
             plain = false;
-        } else if (!decl.plain_needs.empty()) {
-            plain = plain && override_satisfied(decl, decl.plain_needs, instance.instance_args);
         }
     }
     traits.plain = plain;
@@ -1093,13 +1113,14 @@ bool evaluate_prop(Item& item, CapProp prop, bool interior, bool no_padding, boo
             }
         }
         if (root->not_copy || traits.destructor || traits.linear_root ||
-            (strict_promises && root->public_symbol && !root->promised_copy)) {
+            (strict_promises && root->public_symbol && !is_tuple_decl(*root) &&
+             !root->promised_copy && !root->promised_plain)) {
             next = false;
         } else {
             next = true;
             each_field(item, [&](const Type& t) { next = next && t.copyable(); });
-            if (strict_promises && root->public_symbol && !root->copy_needs.empty()) {
-                next = next && override_satisfied(*root, root->copy_needs, item.instance_args);
+            if (strict_promises && !copy_promise_holds(*root, item.instance_args)) {
+                next = false;
             }
         }
         break;
@@ -1229,14 +1250,14 @@ bool evaluate_prop(Item& item, CapProp prop, bool interior, bool no_padding, boo
             if (root->not_copy || !no_padding || traits.parametric || traits.never_drops ||
                 traits.destructor || root->c_union || root->c_opaque || root->closure ||
                 root->async_fn ||
-                (strict_promises && root->public_symbol && !root->promised_plain)) {
+                (strict_promises && root->public_symbol && !is_tuple_decl(*root) &&
+                 !root->promised_plain)) {
                 next = false;
             } else {
                 next = true;
                 each_field(item, [&](const Type& t) { next = next && t.caps().plain; });
-                if (strict_promises && root->public_symbol && !root->plain_needs.empty()) {
-                    next =
-                        next && override_satisfied(*root, root->plain_needs, item.instance_args);
+                if (strict_promises && !plain_promise_holds(*root, item.instance_args)) {
+                    next = false;
                 }
             }
         } else {
@@ -1911,8 +1932,10 @@ void build_template_formulas(
                     return CapFormulaGraph::kFalse;
                 }
             }
+            const bool has_copy_promise = item.promised_copy || item.promised_plain;
             if (item.not_copy || traits_ptr->destructor ||
-                (strict_promises && item.public_symbol && !item.promised_copy)) {
+                (strict_promises && item.public_symbol && !is_tuple_decl(item) &&
+                 !has_copy_promise)) {
                 return CapFormulaGraph::kFalse;
             }
             const uint32_t lr = cur_props[static_cast<size_t>(CapProp::LinearRoot)];
@@ -1933,8 +1956,12 @@ void build_template_formulas(
             if (aborted) {
                 return UINT32_MAX;
             }
-            if (strict_promises && item.public_symbol && !item.copy_needs.empty()) {
-                acc = graph->make_and(acc, override_formula(item.copy_needs));
+            if (strict_promises && item.public_symbol && !is_tuple_decl(item)) {
+                const auto& effective_copy_needs =
+                    item.promised_copy ? item.copy_needs : item.plain_needs;
+                if (!effective_copy_needs.empty()) {
+                    acc = graph->make_and(acc, override_formula(effective_copy_needs));
+                }
             }
             return acc;
         }
@@ -2106,7 +2133,8 @@ void build_template_formulas(
         case CapProp::Plain: {
             if (item.not_copy || is_enum || traits_ptr->never_drops || traits_ptr->destructor ||
                 is_c_union || is_c_opaque || is_closure || is_async ||
-                (strict_promises && item.public_symbol && !item.promised_plain)) {
+                (strict_promises && item.public_symbol && !is_tuple_decl(item) &&
+                 !item.promised_plain)) {
                 return CapFormulaGraph::kFalse;
             }
             uint32_t acc = CapFormulaGraph::kTrue;
@@ -2114,7 +2142,8 @@ void build_template_formulas(
             if (aborted) {
                 return UINT32_MAX;
             }
-            if (strict_promises && item.public_symbol && !item.plain_needs.empty()) {
+            if (strict_promises && item.public_symbol && !is_tuple_decl(item) &&
+                !item.plain_needs.empty()) {
                 acc = graph->make_and(acc, override_formula(item.plain_needs));
             }
             return acc;
@@ -2300,8 +2329,38 @@ bool type_holds_structural_marker(const Type& root_type, CapProp prop,
             }
             if (t->traits && t->traits->parametric) {
                 const std::string& nm = t->name.str();
-                if (nm.size() > self_name.size() && nm.starts_with(self_name) &&
-                    nm[self_name.size()] == '<') {
+                const auto is_identity_self_inst = [&]() {
+                    if (generics.empty() || nm.size() <= self_name.size() + 2 ||
+                        !nm.starts_with(self_name) || nm[self_name.size()] != '<' ||
+                        nm.back() != '>') {
+                        return false;
+                    }
+                    const std::string_view inside =
+                        std::string_view{nm}.substr(self_name.size() + 1,
+                                                    nm.size() - self_name.size() - 2);
+                    std::string cleaned;
+                    cleaned.reserve(inside.size());
+                    for (size_t i = 0; i < inside.size();) {
+                        if (i + 1 < inside.size() && inside[i] == '@' && inside[i + 1] == '{') {
+                            const size_t close = inside.find('}', i + 2);
+                            if (close == std::string_view::npos) {
+                                return false;
+                            }
+                            i = close + 1;
+                            continue;
+                        }
+                        cleaned.push_back(inside[i++]);
+                    }
+                    std::string expected;
+                    for (size_t i = 0; i < generics.size(); ++i) {
+                        if (i) {
+                            expected += ", ";
+                        }
+                        expected += generics[i].name;
+                    }
+                    return cleaned == expected;
+                };
+                if (is_identity_self_inst()) {
                     break;
                 }
                 return false;
@@ -2552,9 +2611,13 @@ CapabilityGraph::Work CapabilityGraph::settle() const {
                         }
                     }
                 };
-                if (strict_promises && root->public_symbol && item->instance_of) {
+                if (strict_promises && root->public_symbol && !is_tuple_decl(*root) &&
+                    item->instance_of) {
                     if (root->promised_copy && !root->copy_needs.empty()) {
                         add_override_edges(CapProp::Copyable, root->copy_needs);
+                    } else if (!root->promised_copy && root->promised_plain &&
+                               !root->plain_needs.empty()) {
+                        add_override_edges(CapProp::Copyable, root->plain_needs);
                     }
                     if (root->promised_plain && !root->plain_needs.empty()) {
                         add_override_edges(CapProp::Plain, root->plain_needs);

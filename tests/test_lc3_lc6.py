@@ -348,6 +348,102 @@ class Lc3Lc6Tests(unittest.TestCase):
             self.assertTrue(e863, d_bad)
             self.assertIn("opted out of Share at", e863[0]["message"])
 
+    def test_lc6_review_regressions(self):
+        # 1 & 2. Strict mode: anonymous tuples stay Copy/Plain & `impl Plain` implies `Copy`.
+        strict_env = {"CLYNX_STRICT_CAPABILITY_PROMISES": "1"}
+        ok_strict = (
+            "module main;\n"
+            "pub struct OnlyPlain impl Plain { pub x: i32; }\n"
+            "pub struct Wrap<T> { pub v: T; }\n"
+            "Wrap<T: Plain> impl Plain;\n"
+            "fn need_copy<T: Copy>() {}\n"
+            "fn need_plain<T: Plain>() {}\n"
+            "fn main() {\n"
+            "    need_copy<(i32, OnlyPlain)>();\n"
+            "    need_plain<(i32, OnlyPlain)>();\n"
+            "    need_copy<OnlyPlain>();\n"
+            "    need_copy<Wrap<OnlyPlain>>();\n"
+            "}\n"
+        )
+        rc, data, _ = self.run_check(ok_strict, extra_env=strict_env)
+        self.assertEqual(rc, 0, data)
+
+        # 3. Swapped generic type parameters inside nested field instance (`Inner<Q, P>`).
+        swap_ok = (
+            "module main;\n"
+            "pub struct Inner<A, B> { pub x: A; pub y: B; }\n"
+            "pub struct Outer<P, Q> { pub inner: Inner<Q, P>; }\n"
+            "Outer<P: Copy, Q: Copy> impl Copy;\n"
+            "fn need<T: Copy>() {}\n"
+            "fn main() { need<Outer<i32, i64>>(); }\n"
+        )
+        rc2, data2, _ = self.run_check(swap_ok)
+        self.assertEqual(rc2, 0, data2)
+        swap_bad = (
+            "module main;\n"
+            "pub struct Inner<A, B> { pub x: A; pub y: B; }\n"
+            "pub struct Outer<P, Q> { pub inner: Inner<Q, P>; }\n"
+            "Outer<P: Copy, Q> impl Copy;\n"
+            "fn main() {}\n"
+        )
+        self.expect_error(swap_bad, "E0102")
+
+        # 4. marker_need_plain inside Copy promise + conditional enum Copy needs.
+        plain_need_bad = (
+            "module main;\n"
+            "pub struct NeedPlain<T> { pub v: T; }\n"
+            "NeedPlain<T: Plain> impl Copy;\n"
+            "pub struct Outer<U> { pub w: NeedPlain<U>; }\n"
+            "Outer<U: Copy> impl Copy;\n"
+            "fn main() {}\n"
+        )
+        self.expect_error(plain_need_bad, "E0102")
+        enum_cond = (
+            "module main;\n"
+            "pub enum Boxed<T> { Some { v: T }, None }\n"
+            "Boxed<T: Copy> impl Copy;\n"
+            "pub struct Holder<U> { pub e: Boxed<U>; }\n"
+            "Holder<U> impl Copy;\n"
+            "fn main() {}\n"
+        )
+        self.expect_error(enum_cond, "E0102")
+
+        # 5. Parametric tuple padding rejected at declaration; balanced tuple allowed.
+        self.expect_error(
+            "module main;\n"
+            "pub struct TupPad<T> { pub v: (u8, T); }\n"
+            "TupPad<T: Plain> impl Plain;\n"
+            "fn main() {}\n",
+            "E0832", needle="padding",
+        )
+        rc3, data3, _ = self.run_check(
+            "module main;\n"
+            "pub struct TupGood<T> { pub v: (T, T); }\n"
+            "TupGood<T: Plain> impl Plain;\n"
+            "fn main() {}\n"
+        )
+        self.assertEqual(rc3, 0, data3)
+
+        # 6. <linear T> generic parameter cannot satisfy unbounded impl Copy.
+        self.expect_error(
+            "module main;\n"
+            "pub struct LinBox<linear T> { pub x: i32; }\n"
+            "LinBox<T> impl Copy;\n"
+            "fn main() {}\n",
+            "E0102", needle="linear",
+        )
+
+        # 7. Non-identity recursive self-instantiation (`Node<u8*>`) is NOT marked redundant W0930.
+        non_id_src = (
+            "module main;\n"
+            "/// SAFETY: raw pointer node.\n"
+            "struct Node<T> impl unsafe Share { next: (own Node<u8*>)?; v: T; }\n"
+            "fn main() {}\n"
+        )
+        rc4, data4, _ = self.run_check(non_id_src, lint=True)
+        self.assertEqual(rc4, 0, data4)
+        self.assertFalse([d for d in data4["diagnostics"] if d["code"] == "W0930"], data4)
+
 
 if __name__ == "__main__":
     unittest.main()

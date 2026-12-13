@@ -2323,6 +2323,8 @@ struct AstWriter {
             w.span(cd.interface_span);
             w.span(cd.target_span);
             w.b(cd.unsafe_marker);
+            w.b(cd.negated);
+            w.span(cd.statement_span);
             w.b(cd.statement);
             write_target_preds(cd.target_conditions);
             write_generic_params(cd.statement_generics);
@@ -4934,6 +4936,8 @@ struct AstReader {
                 cd.interface_span = r.span();
                 cd.target_span = r.span();
                 cd.unsafe_marker = r.b();
+                cd.negated = r.b();
+                cd.statement_span = r.span();
                 cd.statement = r.b();
                 read_target_preds(cd.target_conditions);
                 read_generic_params(cd.statement_generics);
