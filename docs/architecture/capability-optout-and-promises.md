@@ -87,14 +87,19 @@ contract violation. Under **LD-041**:
    - Replace the 8 phantom `(const u8*)?` fields with `impl not Share;` (and
      `impl not Transfer;` on `OsReactor`; `AsyncPooledConn` keeps
      `impl unsafe Transfer;` for `pool_ptr: u8*` and adds `impl not Share;`).
-     Delete now-unnecessary `impl unsafe Transfer;` on types whose remaining
-     fields are already `Transfer` (`OsReactor` loses `Transfer` completely;
-     check `AsyncConnection`, `AsyncStatement`, `AsyncRows`, `AsyncRowRef`,
-     `AsyncTx`, `AsyncSavepoint` against `AsyncConnBox` — note `AsyncConnBox`
-     holds `Mutex<AsyncConnState>` and is `impl unsafe Transfer` + `!Share`, so
-     those 6 structs become structurally `Transfer` and `!Share` once
-     `not_share` is removed and only need `impl not Share;` if explicit clarity
-     is desired or if `AsyncConnBox` loses `Share`).
+     Delete now-unnecessary `impl unsafe Transfer;` only where remaining
+     fields are structurally `Transfer` (`OsReactor` removes `not_share`/`local_only`
+     and declares `impl not Share, not Transfer;`; `AsyncRows`, `AsyncTx`, and
+     `AsyncSavepoint` hold `AtomicShared<Mutex<...>>` which IS structurally
+     `Share + Transfer`, so all three MUST add `impl not Share;` and drop
+     `impl unsafe Transfer;`; `AsyncConnection`, `AsyncStatement`, and
+     `AsyncRowRef` hold `AtomicShared<AsyncConnBox>` where `AsyncConnBox` is
+     `!Share`, so all three MUST declare `impl not Share;` explicitly and keep
+     `impl unsafe Transfer;` unless `AsyncConnBox` is refactored).
+     All 6 async SQL structs (`AsyncConnection`, `AsyncStatement`, `AsyncRows`,
+     `AsyncRowRef`, `AsyncTx`, `AsyncSavepoint`) plus `AsyncPooledConn`
+     explicitly declare `impl not Share;` so `!Share` never depends on
+     accidental inner field traits.
    - Fix `MySqlConnector` (`stdlib/std/sql/mysql/conn.cx:659-662`) and
      `CompressCodecBox` (`stdlib/std/sql/mysql/packet.cx:415-418`): either
      require `MySqlCompressCodec + Share + Transfer` in `CompressCodecBox.new`
