@@ -197,10 +197,12 @@ inline constexpr auto contract_items = std::to_array<ContractItemSpec>({
     {"stable_list", "StableList", 0, 0, ContractRole::StableListInterface},
     {"stable_list_push", "StableList.push", 0, 2, ContractRole::StableStore},
     {"stable_list_get", "StableList.get", 0, 2, ContractRole::CarriedView},
-    {"scope_entry", "scope", 1, 1, ContractRole::ScopeEntry},
-    {"scoped_spawn", "Scope.start", 1, 2, ContractRole::ScopedSpawn},
+    {"scope_entry", "scope", 2, 1, ContractRole::ScopeEntry},
+    {"pool_scope_entry", "Pool.scope", 2, 2, ContractRole::ScopeEntry},
+    {"scoped_spawn", "Scope.start", 2, 2, ContractRole::ScopedSpawn},
     {"foreign_symbol", "Library.symbol", 1, 2, ContractRole::ForeignSymbol},
-    {"foreign_table", "Library.load_table", 1, 2, ContractRole::ForeignTable},
+    {"foreign_table", "Library.load_table", 1, 1, ContractRole::ForeignTable},
+    {"resolve_table", "resolve_table", 1, 1, ContractRole::ForeignTable},
 });
 
 static_assert([] {
