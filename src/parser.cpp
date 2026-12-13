@@ -688,15 +688,11 @@ class Parser {
             return false;
         }
         const size_t saved_pos = pos;
-        const bool saved_range = range_value_used;
-        const bool saved_inclusive = inclusive_range_used;
         const bool saved_layout = layout_query_used;
         const bool saved_text = text_literals;
         const bool saved_ctext = c_text_literals;
         const auto restore = [&]() {
             pos = saved_pos;
-            range_value_used = saved_range;
-            inclusive_range_used = saved_inclusive;
             layout_query_used = saved_layout;
             text_literals = saved_text;
             c_text_literals = saved_ctext;
@@ -714,20 +710,32 @@ class Parser {
                     if (brace_depth == 0) {
                         rbrace = t;
                     }
-                } else if (t.text == "..") {
-                    range_value_used = true;
-                } else if (t.text == "..=") {
-                    inclusive_range_used = true;
+                } else if (t.text == ".." || t.text == "..=") {
+                    // Range syntax may represent slice slicing, for-headers, or value Range;
+                    // fall back to full block parsing to preserve exact $Range imports.
+                    restore();
+                    return false;
                 } else if (t.text == "@" && peek().kind == Token::Word &&
                            (peek().text == "build" || peek().text == "target")) {
                     restore();
                     return false;
                 }
             } else if (t.kind == Token::Word) {
+                if (t.text == "fn" && peek().kind == Token::Symbol &&
+                    (peek().text == "(" || peek().text == "[" || peek().text == "<")) {
+                    // Closures lift $closureN functions into Module::functions.
+                    restore();
+                    return false;
+                }
                 if (t.text == "size_of" || t.text == "align_of" || t.text == "offset_of") {
                     layout_query_used = true;
                 }
             } else if (t.kind == Token::Text) {
+                if (!t.text.empty() && t.text.front() == '$') {
+                    // Interpolated $"..." holes can contain arbitrary expressions/closures.
+                    restore();
+                    return false;
+                }
                 if (!t.text.empty() && (t.text.front() == 'c' || t.text.front() == 'w')) {
                     c_text_literals = true;
                 } else if (t.text.empty() || t.text.front() != 'b') {

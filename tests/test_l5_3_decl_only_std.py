@@ -3,19 +3,21 @@
 import json
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STDLIB_ROOT = ROOT / "stdlib"
+BUILD_DIR = ROOT / "build-release"
 DOC_PATH = ROOT / "docs" / "architecture" / "decl-only-std-loading.md"
 EXE = ".exe" if os.name == "nt" else ""
 
 
 def find_clynxc() -> pathlib.Path:
     for cand in (
-        ROOT / "build-release" / f"clynxc{EXE}",
+        BUILD_DIR / f"clynxc{EXE}",
         ROOT / "build-debug" / f"clynxc{EXE}",
         ROOT / "build" / f"clynxc{EXE}",
     ):
@@ -25,6 +27,29 @@ def find_clynxc() -> pathlib.Path:
 
 
 CLYNXC = find_clynxc()
+
+
+def cmake_cxx_compiler(build_dir: pathlib.Path) -> pathlib.Path | None:
+    cache = build_dir / "CMakeCache.txt"
+    if not cache.is_file():
+        return None
+    for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("CMAKE_CXX_COMPILER:"):
+            val = line.split("=", 1)[1].strip()
+            p = pathlib.Path(val)
+            return p if p.is_file() else None
+    return None
+
+
+def find_vsdevcmd() -> pathlib.Path | None:
+    for year in ("18", "2022", "2019"):
+        for ed in ("Community", "Professional", "Enterprise", "BuildTools"):
+            p = pathlib.Path(
+                rf"C:\Program Files\Microsoft Visual Studio\{year}\{ed}\Common7\Tools\VsDevCmd.bat"
+            )
+            if p.is_file():
+                return p
+    return None
 
 
 def run_clynxc(args, cwd, env_extra=None):
@@ -220,6 +245,332 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
                 outputs[mode] = res.stderr + res.stdout
                 self.assertIn("E0102", outputs[mode])
             self.assertEqual(outputs["check"], outputs["build"])
+
+    def test_range_closure_and_interpolated_string_cli_parity(self) -> None:
+        code = (
+            "module main;\n"
+            "import std::string::StringView;\n"
+            "const TAG: StringView = \"sum\";\n"
+            "fn run_work(xs: Slice<i32>): i32 {\n"
+            "    var sum: i32 = 0;\n"
+            "    for (i in 0..3) { sum = sum + i; }\n"
+            "    let r = 0..=2;\n"
+            "    let sub = xs[0..=1];\n"
+            "    let f = fn(n: i32): i32 => n + sub[0] + r.end;\n"
+            "    let msg: StringView = $\"{TAG}=ok\";\n"
+            "    if (msg == \"bad\") { return -1; }\n"
+            "    return f(sum);\n"
+            "}\n"
+            "fn main(): i32 {\n"
+            "    let xs: i32[3] = [1, 2, 3];\n"
+            "    return run_work(xs[0..3]) - 6;\n"
+            "}\n"
+        )
+        with tempfile.TemporaryDirectory(prefix="l5_3_features_") as td:
+            td_path = pathlib.Path(td)
+            src = td_path / "features.cx"
+            src.write_text(code, encoding="utf-8")
+            for mode, extra in (
+                ("check", []),
+                ("build", ["-o", str(td_path / f"features{EXE}")]),
+            ):
+                res = run_clynxc(
+                    [
+                        mode,
+                        str(src),
+                        "--std-root",
+                        str(STDLIB_ROOT),
+                        "--cache-root",
+                        str(td_path / f"cache_{mode}"),
+                        "--no-incremental",
+                        "--no-daemon",
+                    ],
+                    cwd=td_path,
+                    env_extra={"CLYNX_STD_SNAPSHOT": "off"},
+                )
+                self.assertEqual(res.returncode, 0, (mode, res.stderr, res.stdout))
+
+    def test_decl_only_frontend_regression_guards(self) -> None:
+        cxx = cmake_cxx_compiler(BUILD_DIR)
+        if os.name == "nt":
+            libs = [
+                BUILD_DIR / "crux_frontend.lib",
+                BUILD_DIR / "crux_noop.lib",
+                BUILD_DIR / "crux_blake3.lib",
+            ]
+            vsdev = find_vsdevcmd()
+            if not cxx or not vsdev or not all(p.is_file() for p in libs):
+                self.skipTest("Windows frontend libs or VS dev env unavailable")
+        else:
+            libs = [
+                BUILD_DIR / "libcrux_frontend.a",
+                BUILD_DIR / "libcrux_noop.a",
+                BUILD_DIR / "libcrux_blake3.a",
+            ]
+            if not cxx or not all(p.is_file() for p in libs):
+                self.skipTest("POSIX frontend libs or compiler unavailable")
+
+        cpp_src = r'''
+#include "crux.hpp"
+#include "std_snapshot.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace crux;
+namespace fs = std::filesystem;
+
+static void check_or_die(bool cond, const char* msg) {
+    if (!cond) {
+        std::cerr << "FAIL: " << msg << '\n';
+        std::exit(1);
+    }
+}
+
+static bool has_import_alias(const Module& m, std::string_view alias) {
+    for (const auto& imp : m.imports) {
+        if (imp.alias == alias) return true;
+    }
+    return false;
+}
+
+static bool has_closure_fn(const Module& m) {
+    for (const auto& f : m.functions) {
+        if (f.closure && f.name.rfind("$closure", 0) == 0) return true;
+    }
+    return false;
+}
+
+int main() {
+    const fs::path std_root = fs::canonical("''' + STDLIB_ROOT.as_posix() + r'''");
+
+    // 1. Regression: `..`/`..=` for/slice must NOT trigger `$Range` or `$RangeInclusive` imports.
+    {
+        const std::string src = R"(
+module regr::ranges;
+fn loop_only(xs: Slice<i32>): i32 {
+    var acc: i32 = 0;
+    for (i in 0..3) { acc = acc + i; }
+    let sub = xs[0..=1];
+    return acc + sub[0];
+}
+fn plain_skippable(x: i32): i32 {
+    return x + 42;
+}
+)";
+        Source s_full{"ranges_full.cx", src, {}};
+        s_full.validate();
+        Module m_full = parse(s_full, lex(s_full));
+        check_or_die(s_full.diagnostics.empty(), "ranges full parse clean");
+
+        Source s_decl{"ranges_decl.cx", src, {}};
+        s_decl.validate();
+        Module m_decl = parse_decl_only(s_decl, lex(s_decl));
+        check_or_die(s_decl.diagnostics.empty(), "ranges decl parse clean");
+
+        check_or_die(!has_import_alias(m_full, "$Range"), "full must not inject $Range");
+        check_or_die(!has_import_alias(m_decl, "$Range"),
+                     "decl_only must NOT inject spurious $Range on for/slice ..");
+        check_or_die(!has_import_alias(m_full, "$RangeInclusive"),
+                     "full must not inject $RangeInclusive on slice ..=");
+        check_or_die(!has_import_alias(m_decl, "$RangeInclusive"),
+                     "decl_only must NOT inject spurious $RangeInclusive on slice ..=");
+
+        const Function* loop_fn = nullptr;
+        Function* skip_fn = nullptr;
+        for (auto& f : m_decl.functions) {
+            if (f.name == "loop_only") loop_fn = &f;
+            if (f.name == "plain_skippable") skip_fn = &f;
+        }
+        check_or_die(loop_fn && loop_fn->lazy_body.end == 0,
+                     "loop_only with ../..= must fall back cleanly");
+        check_or_die(skip_fn && skip_fn->lazy_body.end != 0, "plain_skippable must skip");
+        AstArenaScope scope(m_decl.arena.get());
+        check_or_die(parse_lazy_body(s_decl, *skip_fn), "plain_skippable lazy reparse");
+    }
+
+    // 2. Regression: closure literals `fn(` / `fn[` and interpolated strings `$"..."` must fall back
+    // cleanly so `$closureN` lifting is preserved and `parse_lazy_body` never drops closures.
+    {
+        const std::string src = R"(
+module regr::closures;
+fn with_closure(x: i32): i32 {
+    let f = fn(n: i32): i32 => n + x;
+    return f(1);
+}
+fn with_block_closure(x: i32): i32 {
+    let f = fn(n: i32): i32 { return n + x; };
+    return f(2);
+}
+fn with_interp(x: i32): StringView {
+    return $"val={x}";
+}
+struct GenBox<T> { value: T; }
+fn GenBox.get(self: &GenBox<T>): T { return self.value; }
+const fn cadd(a: i32, b: i32): i32 { return a + b; }
+struct Foo { x: i32; }
+fn Foo.inc(self: Foo): i32 { return self.x + 1; }
+drop fn Foo(self: &mut Foo) {}
+)";
+        Source s{"closures.cx", src, {}};
+        s.validate();
+        Module m = parse_decl_only(s, lex(s));
+        check_or_die(s.diagnostics.empty(), "closures parse clean");
+        check_or_die(has_closure_fn(m), "decl_only must preserve lifted $closureN functions");
+        check_or_die(has_import_alias(m, "$text"), "decl_only must preserve $text import");
+
+        auto find_fn = [&](std::string_view name) -> Function* {
+            for (auto& f : m.functions) {
+                if (f.name == name) return &f;
+            }
+            return nullptr;
+        };
+        Function* w_cl = find_fn("with_closure");
+        Function* w_cap = find_fn("with_block_closure");
+        Function* w_int = find_fn("with_interp");
+        Function* gen_m = find_fn("GenBox.get");
+        Function* c_fn = find_fn("cadd");
+        Function* f_drop = find_fn("$drop.Foo");
+        Function* f_inc = find_fn("Foo.inc");
+        check_or_die(w_cl && w_cl->lazy_body.end == 0, "with_closure must fall back cleanly");
+        check_or_die(w_cap && w_cap->lazy_body.end == 0, "with_capture_closure must fall back cleanly");
+        check_or_die(w_int && w_int->lazy_body.end == 0, "with_interp must fall back cleanly");
+        check_or_die(gen_m && gen_m->lazy_body.end == 0, "GenBox.get must NOT skip");
+        check_or_die(c_fn && c_fn->lazy_body.end == 0, "const fn cadd must NOT skip");
+        check_or_die(f_drop && f_drop->lazy_body.end == 0, "drop Foo must NOT skip");
+        check_or_die(f_inc && f_inc->lazy_body.end != 0, "Foo.inc must skip");
+
+        AstArenaScope scope(m.arena.get());
+        check_or_die(parse_lazy_body(s, *f_inc), "Foo.inc lazy reparse must succeed");
+    }
+
+    // 3. Full vs decl_only closure on std::uuid::Uuid: exact module/import parity, 100% lazy-reparse,
+    // and serialize_std_snapshot refusal when any `lazy_body.end != 0`.
+    {
+        const std::string entry_text =
+            "module app::main;\nimport std::uuid::Uuid;\nfn main() { let u = Uuid.nil(); discard u.is_nil(); }\n";
+        TargetDescription target = host_target();
+        BuildConfig cfg{&target};
+        const fs::path app_root = fs::temp_directory_path();
+
+        Source e_decl{"app.cx", entry_text, {}};
+        e_decl.validate();
+        Module m_decl_entry = parse(e_decl, lex(e_decl));
+        Program p_decl =
+            load_program_decl_only_std(e_decl, std::move(m_decl_entry), app_root, nullptr, cfg);
+
+        Source e_full{"app.cx", entry_text, {}};
+        e_full.validate();
+        Module m_full_entry = parse(e_full, lex(e_full));
+        Program p_full = load_program(e_full, std::move(m_full_entry), app_root, nullptr, cfg);
+
+        check_or_die(p_full.units.size() == p_decl.units.size(), "closure unit count mismatch");
+        size_t std_total = 0, std_skipped = 0, std_reparsed = 0;
+        for (size_t i = 0; i < p_decl.units.size(); ++i) {
+            auto& du = *p_decl.units[i];
+            const auto& fu = *p_full.units[i];
+            check_or_die(du.module.name == fu.module.name, "unit name order mismatch");
+            check_or_die(du.module.imports.size() == fu.module.imports.size(),
+                         "decl_only must match full import count per unit (no spurious $Range)");
+            for (size_t j = 0; j < du.module.imports.size(); ++j) {
+                check_or_die(du.module.imports[j].path == fu.module.imports[j].path &&
+                                 du.module.imports[j].alias == fu.module.imports[j].alias,
+                             "import entry mismatch");
+            }
+            if (i == 0) {
+                for (const auto& f : du.module.functions) {
+                    check_or_die(f.lazy_body.end == 0, "entry unit must not skip bodies");
+                }
+            } else if (du.shipped_std) {
+                check_or_die(du.module.functions.size() == fu.module.functions.size(),
+                             "std fn count mismatch (no dropped $closureN)");
+                AstArenaScope scope(du.module.arena.get());
+                for (auto& f : du.module.functions) {
+                    ++std_total;
+                    if (f.lazy_body.end != 0) {
+                        ++std_skipped;
+                        check_or_die(parse_lazy_body(*du.source, f),
+                                     "every decl_only skipped std body must reparse cleanly");
+                        ++std_reparsed;
+                    }
+                }
+            }
+        }
+        std::cout << "REGR: uuid_units=" << p_decl.units.size()
+                  << " std_fns=" << std_total
+                  << " std_skipped=" << std_skipped
+                  << " std_reparsed=" << std_reparsed << '\n';
+        check_or_die(std_skipped > 100 && std_skipped == std_reparsed,
+                     "expected >100 skipped std bodies with 100% lazy reparse");
+
+        // Reload decl-only (since we reparsed above) and verify snapshot refusal.
+        Source e_decl2{"app2.cx", entry_text, {}};
+        e_decl2.validate();
+        Module m_decl2 = parse(e_decl2, lex(e_decl2));
+        Program p_decl2 =
+            load_program_decl_only_std(e_decl2, std::move(m_decl2), app_root, nullptr, cfg);
+        Digest secret{};
+        Digest ctx{};
+        check_or_die(!serialize_std_snapshot(secret, ctx, p_decl2, std_root).has_value(),
+                     "serialize_std_snapshot must refuse unit with lazy_body");
+    }
+
+    std::cout << "L53_REGR_OK\n";
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="l5_3_cpp_regr_") as td:
+            td_path = pathlib.Path(td)
+            src_file = td_path / "regr.cpp"
+            exe_file = td_path / f"regr{EXE}"
+            src_file.write_text(cpp_src, encoding="utf-8")
+            std_dir_def = f'-DCRUX_STDLIB_DIR=\\"{STDLIB_ROOT.as_posix()}\\"'
+            inc_flags = (
+                f'-I"{(ROOT / "src").as_posix()}" '
+                f'-I"{(BUILD_DIR / "generated").as_posix()}" '
+                f'-isystem "{(ROOT / "third_party" / "blake3").as_posix()}"'
+            )
+            lib_args = " ".join(f'"{p.as_posix()}"' for p in libs)
+            if os.name == "nt":
+                cmd = (
+                    f'"{vsdev}" -arch=amd64 -no_logo && '
+                    f'"{cxx}" -std=c++20 -O2 -DNDEBUG -D_DLL -D_MT -Xclang --dependent-lib=msvcrt '
+                    f'{std_dir_def} {inc_flags} "{src_file}" {lib_args} '
+                    f'-lbcrypt -ladvapi32 -Xlinker /STACK:8388608 -fuse-ld=lld-link '
+                    f'-o "{exe_file}" && "{exe_file}"'
+                )
+                res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=120)
+            else:
+                res = subprocess.run(
+                    [
+                        str(cxx),
+                        "-std=c++20",
+                        "-O2",
+                        "-DNDEBUG",
+                        f'-DCRUX_STDLIB_DIR="{STDLIB_ROOT.as_posix()}"',
+                        "-I",
+                        str(ROOT / "src"),
+                        "-I",
+                        str(BUILD_DIR / "generated"),
+                        "-isystem",
+                        str(ROOT / "third_party" / "blake3"),
+                        str(src_file),
+                        *[str(p) for p in libs],
+                        "-lpthread",
+                        "-o",
+                        str(exe_file),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                if res.returncode == 0:
+                    res = subprocess.run([str(exe_file)], capture_output=True, text=True, timeout=120)
+            self.assertEqual(res.returncode, 0, (res.stdout, res.stderr))
+            self.assertIn("L53_REGR_OK", res.stdout)
 
 
 if __name__ == "__main__":

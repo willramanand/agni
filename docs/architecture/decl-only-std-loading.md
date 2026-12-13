@@ -11,7 +11,7 @@ Part 1 frontend hooks (`parser.cpp`, `modules.cpp`, `std_snapshot.{hpp,cpp}`); P
 1. **Balanced `{..}` body skipping in the parser (`src/parser.cpp`).**
    - `parse_decl_only(Source&, const std::vector<Token>&, SyntaxLayout*)` enables `decl_only_bodies` inside `Parser`.
    - For concrete, non-generic, synchronous, non-`const fn`, non-destructor functions and methods (`decl_only_skippable(f)`: `!f.const_fn`, `type_parameter_names.empty()` covering explicit `f.generics` and implicit/explicit generic owner params, `f.generics.empty()`, `f.owner_generics == 0`, `f.owner_bounds.empty()`, `!f.async_function`, `!f.generator`, `!f.closure`, `!f.test`, `!f.bench`, `f.c_abi == Function::CAbi::None`, `!f.builtin`, `f.destructor_target.empty()`, `!f.conformance_statement`, `!f.method_type`, `f.name != "main"`), `try_skip_decl_only_body` consumes balanced `{..}` tokens, replaces `f.body` with an empty `Stmt::Block`, stores the `{..}` span in `f.lazy_body`, and sets `f.body_portable = false`.
-   - While scanning skipped tokens, `try_skip_decl_only_body` preserves synthetic import flags (`range_value_used`, `inclusive_range_used`, `layout_query_used`, `text_literals`, `c_text_literals`) and falls back cleanly to normal `block()` parsing if braces are unbalanced or `@build` / `@target` directives appear inside the body.
+   - While scanning skipped tokens, `try_skip_decl_only_body` preserves synthetic import flags (`layout_query_used`, `text_literals`, `c_text_literals`) and falls back cleanly to normal `block()` parsing if braces are unbalanced, `..` / `..=` range operators appear (avoiding spurious `$Range` / `$RangeInclusive` imports or cycles), closure literals (`fn(` / `fn[` / `fn<`) appear (preserving `$closureN` lifting), `$"..."` interpolated strings appear, or `@build` / `@target` directives appear inside the body.
    - `Parser::lazy_body` / `parse_lazy_body` handles re-parsing `decl_only` skipped bodies (`!f.body_portable`) via `body_module_side_effects_clear(mark)` while preserving existing strict `body_unchanged(mark)` validation for `BodySkips` (`f.body_portable == true`).
 2. **Non-root `shipped_std` gating & daemon cache isolation (`src/modules.cpp`).**
    - `load_program_decl_only_std(...)` (declared alongside `parse_decl_only` in [the snapshot header](../../src/std_snapshot.hpp) for Part 1 before Part 2 promotes it into `crux.hpp` / `BuildConfig`) enables `Loader::decl_only_std`.
@@ -22,10 +22,10 @@ Part 1 frontend hooks (`parser.cpp`, `modules.cpp`, `std_snapshot.{hpp,cpp}`); P
 
 ## Measured Part 1 Verification
 
-Verified against Release `crux_frontend.lib` on `stdlib/std/uuid.cx` and `import std::uuid::Uuid;`:
+Verified against Release `crux_frontend.lib` in [the L5.3 test suite](../../tests/test_l5_3_decl_only_std.py):
 
-- `parse_decl_only` on `std/uuid.cx`: `45 / 48` function/method bodies skipped (`3` kept, `45 / 45` lazily re-parsable on demand).
-- `load_program_decl_only_std` on `uuid` (`25` units): `543 / 904` `shipped_std` function bodies left unparsed (`entry` unit `0` unparsed = `0`), while `serialize_std_snapshot` returns `std::nullopt` on the decl-only `Program`.
+- `parse_decl_only` falls back cleanly on `..` / `..=` range operators, closures (`fn(` / `fn[` / `fn<`), interpolated strings (`$"..."`), `@build` / `@target`, and keeps `const fn` / generic owners / destructors full-parsed.
+- `load_program_decl_only_std` on `std::uuid::Uuid` (`25` units) preserves exact `Module::imports` and function-count parity across all units (`0` spurious `$Range` imports, `0` dropped `$closureN` functions), skips `> 100` `shipped_std` function bodies (`entry` unit `0` unparsed = `0`) with `100%` `parse_lazy_body` reparse success, and `serialize_std_snapshot` returns `std::nullopt`.
 - Cold baseline `clynxc check` / `build` with `CLYNX_STD_SNAPSHOT=off` currently parses & checks all `880` bodies (`879` `std_bodies_checked`, `25` `modules_checked`) until Part 2 lands.
 
 ## Deferred Scope (Part 2)
