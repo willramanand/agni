@@ -904,3 +904,24 @@ Verify with `ctest -R "l10-2|l10-4|l10-5|l10-6|l10-7|l10-8|l10-9"`.
 3. **`InteriorMut<T>` concurrency rule (`LC8`).** `InteriorMut<T>` is now `Transfer` whenever `T: Transfer` (remaining `!Share`). Types that must stay thread-local (`MainThread<T>`, reactor local handles) declare `impl not Transfer` explicitly.
 
 Verify with `ctest -R "lc5|lc7|lc8"`.
+
+## L-OWN.5 & L-OWN.6 — Instance-level borrowedness, unified containers, and `Owned`
+
+1. **Instance-level borrowedness (`L-OWN.5`).** Public types declaring literal borrowed fields still require `ref struct` / `ref enum`, while generic wrappers (`struct Box<ref T>`, `enum Wrap<ref T>`) and unified stdlib types (such as `BufReader<ref R>` instead of duplicate `BufReader`/`Reader` pairs) are checked per concrete instantiation: `Wrap<i32>` stays owned, whereas `Wrap<&i32>` carries its instance's loans and storage limits (`E0207`).
+2. **`<ref T>` and `Owned` (`L-OWN.6`).** Generic parameters taking borrowed types declare `<ref T>` (rejecting borrowed arguments on plain `T` with `E0213`); APIs that require non-borrowed ownership across threads or heap storage constrain `<T: Owned>`.
+
+Verify with `ctest -R "l-own-5|l-own-6"`.
+
+## L-DX.7 & L7.2 — Exclusive `for` over views, `Iterator` defaults, and `Deref` / `DerefMut`
+
+1. **Exclusive `for` loops & `Iterator` defaults (`L-DX.7`).** `for (x in view)` over `SliceMut<T>` (such as `xs.as_mut_slice()` or `&mut arr`) now binds `x: &mut T` directly without `&mut` wrapping at the loop header; shared `Slice<T>` / `T[N]` loops still bind `&T` and reject mutations (`E0104` / `E0202`). Types implementing `std::iter::Iterator` inherit generic combinator and consumer defaults (`map`, `filter`, `fold`, `any`, `all`, `find`, etc.) directly.
+2. **`Deref` / `DerefMut` receiver & field lookup (`L7.2`).** Implementing `std::ops::Deref` (`DerefMut` with matching `Target` for `&mut`/field writes) forwards `.field` and `.method()` lookup when no outer member matches. There are no general implicit coercions and locks never auto-acquire; an outer member that shadows a deref member emits `W0936` (`shadow.deref-member`).
+
+Verify with `ctest -R "l-dx-7|l7-2-deref|ergonomics-scenarios"`.
+
+## L4.10 & L10.10 — Parallel body checking and async ergonomics
+
+1. **Deterministic parallel body checking (`L4.10`).** `-j N` checks independent bodies concurrently in isolated `BodyResult` arenas with byte-identical output to `-j 1` (`CLYNX_PARALLEL_BODIES=off` disables worker threads).
+2. **Async interfaces, closures, boxed recursion, lending `Fn` (`L10.10`).** Lending `Fn` / `FnMut(): R from self` closures support sequential reuse; interfaces accept `async fn` requirements (static `H.m.Op` dispatch) alongside `async fn(...)` closures; recursive async functions use `std::task::erased::boxed(...)`; and `async fn main()` works without importing `std::task`.
+
+Verify with `ctest -R "l4-10|l10-10"`.

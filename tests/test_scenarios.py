@@ -21,8 +21,8 @@ SCENARIOS = {
     "s04_borrowed_aggregates": {},
     "s05_generic_containers": {"fail_return_no_move.cx": ""},  # L-DX.2 generic optional
     "s06_generic_fns": {},
-    "s07_interfaces": {"fail_own_iface.cx": "E0102"},  # L-DX.6: own Shape works; (&own Shape).area() needs *s.
-    "s08_iteration": {"fail_iter_mut_slice.cx": "E0104"},  # L-DX.7
+    "s07_interfaces": {"fail_own_iface.cx": ""},  # L-DX.6 + L7.2: own Shape derefs via (&own Shape).area().
+    "s08_iteration": {"fail_iter_mut_slice.cx": "E0414"},  # L-DX.7 fixed SliceMut for-in; filter fn(&i32) != FnMut(&&i32) stays E0414.
     "s09_higher_order": {
         "fail_untyped_params.cx": "",  # L7.3: untyped closure params inferred from context.
         "ice_own_fn_as_ref.cx": "",  # L3.7 checks lowering separately.
@@ -39,7 +39,7 @@ SCENARIOS = {
     "s16_db_transaction": {},
     "s17_worker_threads": {},
     "s18_scoped_concurrency": {
-        "fail_first_try.cx": "E0104 E0102",  # L-DX.7
+        "fail_first_try.cx": "E0102",  # L-DX.7 fixed SliceMut for-in; shared split_at_mut receiver stays E0102.
         "fail_void_task.cx": "E0102",  # L3.7
     },
     "s19_async": {

@@ -1449,6 +1449,12 @@ if(BUILD_TESTING)
   add_test(NAME l-own-6-borrowed-generics COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_6_borrowed_generics.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l-own-6-borrowed-generics PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l-dx-7-exclusive-for COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_7_exclusive_for.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l-dx-7-exclusive-for PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l7-2-deref COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_2_deref.py"
+    "$<TARGET_FILE:clynxc>" "$<TARGET_FILE:clynx>")
+  set_tests_properties(l7-2-deref PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and

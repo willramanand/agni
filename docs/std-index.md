@@ -128,7 +128,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::io::error` (4 items, `stdlib/std/io/error.cx`)
 - `std::io::stdio` (33 items, `stdlib/std/io/stdio.cx`)
 - `std::io::stream` (26 items, `stdlib/std/io/stream.cx`)
-- `std::iter` (99 items, `stdlib/std/iter.cx`)
+- `std::iter` (75 items, `stdlib/std/iter.cx`)
 - `std::json` (45 items, `stdlib/std/json.cx`)
 - `std::json::document` (27 items, `stdlib/std/json/document.cx`)
 - `std::json::error` (13 items, `stdlib/std/json/error.cx`)
@@ -3888,32 +3888,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `from` | fn | `pub fn from<ref I: Iterator>(inner: I): Iter<I> from inner` | Wraps any `Iterator` in `Iter<I>` for fluent method chaining. |
 | `Iter.next` | fn | `pub fn Iter.next(self: &mut Self): I.Item? from self.inner` | Delegates `next` to the wrapped iterator. |
 | `Iter.into_inner` | fn | `pub fn Iter.into_inner(self: Self): I from self.inner` | Unwraps the inner iterator by value. |
-| `Iter.map` | fn | `pub fn Iter.map<ref U, ref F: FnMut(I.Item): U>(self: Self, f: F): Iter<Map<I, U, F>> from self, f` | Fluent `map`: transforms each yielded item via `f`. |
-| `Iter.filter` | fn | `pub fn Iter.filter<ref P: FnMut(&I.Item): bool>(self: Self, pred: P): Iter<Filter<I, P>> from self, pred` | Fluent `filter`: retains items for which `pred(&item)` is `true`. |
-| `Iter.filter_map` | fn | `pub fn Iter.filter_map<ref U, ref F: FnMut(I.Item): U?>(self: Self, f: F): Iter<FilterMap<I, U, F>> from self, f` | Fluent `filter_map`: maps items and retains non-`null` outputs. |
-| `Iter.enumerate` | fn | `pub fn Iter.enumerate(self: Self): Iter<Enumerate<I>> from self` | Fluent `enumerate`: yields `(usize, I.Item)` pairs starting at `0`. |
-| `Iter.zip` | fn | `pub fn Iter.zip<ref B: Iterator>(self: Self, other: B): Iter<Zip<I, B>> from self, other` | Fluent `zip`: pairs each item of `self` with the next item from `other`. |
-| `Iter.take` | fn | `pub fn Iter.take(self: Self, n: usize): Iter<Take<I>> from self` | Fluent `take`: stops after at most `n` items. |
-| `Iter.skip` | fn | `pub fn Iter.skip(self: Self, n: usize): Iter<Skip<I>> from self` | Fluent `skip`: discards up to `n` leading items. |
-| `Iter.take_while` | fn | `pub fn Iter.take_while<ref P: FnMut(&I.Item): bool>(self: Self, pred: P): Iter<TakeWhile<I, P>> from self, pred` | Fluent `take_while`: stops on the first item failing `pred(&item)`. |
-| `Iter.skip_while` | fn | `pub fn Iter.skip_while<ref P: FnMut(&I.Item): bool>(self: Self, pred: P): Iter<SkipWhile<I, P>> from self, pred` | Fluent `skip_while`: skips items while `pred(&item)` holds. |
-| `Iter.step_by` | fn | `pub fn Iter.step_by(self: Self, step: usize): Iter<StepBy<I>> from self` | Fluent `step_by`: yields every `step`-th item. |
 | `Iter.chain` | fn | `pub fn Iter.chain(self: Self, other: I): Iter<Chain<I>> from self, other` | Fluent `chain`: yields all items from `self`, then all items from `other`. |
 | `Iter.rev` | fn | `pub fn Iter<I: DoubleEnded>.rev(self: Self): Iter<Rev<I>> from self` | Fluent `rev` when the underlying iterator implements `DoubleEnded`. |
-| `Iter.fold` | fn | `pub fn Iter.fold<B, ref F: FnMut(B, I.Item): B>(self: Self, init: B, f: F): B` | Fluent `fold`: accumulates items left-to-right starting at `init`. |
-| `Iter.reduce` | fn | `pub fn Iter.reduce<ref F: FnMut(I.Item, I.Item): I.Item>(self: Self, f: F): I.Item? from self, f` | Fluent `reduce`: combines items with `f`, returning `null` if empty. |
-| `Iter.for_each` | fn | `pub fn Iter.for_each<ref F: FnMut(I.Item)>(self: Self, f: F)` | Fluent `for_each`: runs `f(item)` for every remaining item. |
-| `Iter.count` | fn | `pub fn Iter.count(self: &mut Self): usize` | Fluent `count`: exhausts remaining items and returns the count. |
-| `Iter.last` | fn | `pub fn Iter.last(self: Self): I.Item? from self.inner` | Fluent `last`: returns the final item, or `null` if empty. |
-| `Iter.nth` | fn | `pub fn Iter.nth(self: &mut Self, n: usize): I.Item? from self.inner` | Fluent `nth`: advances and returns the `n`-th remaining item, or `null`. |
-| `Iter.any` | fn | `pub fn Iter.any<ref P: FnMut(I.Item): bool>(self: &mut Self, pred: P): bool` | Fluent `any`: returns `true` if `pred(item)` matches any item (short-circuiting). |
-| `Iter.all` | fn | `pub fn Iter.all<ref P: FnMut(I.Item): bool>(self: &mut Self, pred: P): bool` | Fluent `all`: returns `true` if `pred(item)` matches all remaining items. |
-| `Iter.find` | fn | `pub fn Iter.find<ref P: FnMut(&I.Item): bool>(self: &mut Self, pred: P): I.Item? from self.inner` | Fluent `find`: returns the first item matching `pred(&item)` (short-circuiting). |
-| `Iter.position` | fn | `pub fn Iter.position<ref P: FnMut(I.Item): bool>(self: &mut Self, pred: P): usize?` | Fluent `position`: returns the index of the first item matching `pred(item)`. |
-| `Iter.min_by` | fn | `pub fn Iter.min_by<ref Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(self: Self, cmp: Cmp): I.Item? from self.inner` | Fluent `min_by`: returns the minimum item under `cmp(&a, &b)`. |
-| `Iter.max_by` | fn | `pub fn Iter.max_by<ref Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(self: Self, cmp: Cmp): I.Item? from self.inner` | Fluent `max_by`: returns the maximum item under `cmp(&a, &b)`. |
-| `Iter.min_by_key` | fn | `pub fn Iter.min_by_key<K: ops::Eq + ops::Order, ref F: FnMut(&I.Item): K>(self: Self, key: F): I.Item? from self.inner` | Fluent `min_by_key`: returns the item minimizing `key(&item)`. |
-| `Iter.max_by_key` | fn | `pub fn Iter.max_by_key<K: ops::Eq + ops::Order, ref F: FnMut(&I.Item): K>(self: Self, key: F): I.Item? from self.inner` | Fluent `max_by_key`: returns the item maximizing `key(&item)`. |
 
 ## `std::json`
 
@@ -6202,8 +6178,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Ordering.is_ge` | fn | `pub fn Ordering.is_ge(self: Ordering): bool` | `a >= b` is `a.compare(&b).is_ge()`. |
 | `Ordering.reverse` | fn | `pub fn Ordering.reverse(self: Ordering): Ordering` | Reverses the ordering: `less` <-> `greater`, `equal` stays `equal` (Rust `Ordering::reverse`). |
 | `Ordering.then` | fn | `pub fn Ordering.then(self: Ordering, other: Ordering): Ordering` | Chains two comparisons lexicographically: `self` when non-equal, else `other` (Rust `Ordering::then`). |
-| `Deref` | interface | `pub interface Deref` | Shared dereference target contract (L7.2): returns `&Self.Target` borrowed from `self`. |
-| `DerefMut` | interface | `pub interface DerefMut` | Mutable dereference target contract (L7.2): returns `&mut Self.Target` exclusively borrowed from `&mut self`. |
+| `Deref` | interface | `pub interface Deref` | Shared dereference target contract: returns `&Self.Target` borrowed from `self`. |
+| `DerefMut` | interface | `pub interface DerefMut` | Mutable dereference target contract: returns `&mut Self.Target` exclusively borrowed from `&mut self`. |
 | `Ordering.then_with` | fn | `pub fn Ordering.then_with<F: Fn(): Ordering>(self: Ordering, f: F): Ordering` | Chains a lazy comparison: `self` when non-equal, else `f()` (Rust `Ordering::then_with`). |
 | `Order` | interface | `pub interface Order` | `a < b`, `a <= b`, `a > b`, `a >= b`. |
 | `sv::StringView.compare` | fn | `pub fn sv::StringView.compare(self: &sv::StringView, other: &sv::StringView): Ordering` | Lexicographical comparison on borrowed text views by unsigned UTF-8 bytes (Rust `str::cmp`). |
