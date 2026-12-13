@@ -209,7 +209,7 @@ pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails E
 /// Writes all of `bytes`, looping over short writes and retrying `ErrorKind.interrupted`. A sink
 /// that accepts nothing fails `write_zero`; on any failure an unknown prefix of `bytes` may
 /// already be written.
-pub fn write_all<ref W: Write>(w: &mut W, bytes: Slice<u8>) fails Error {
+pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails Error {
     var done: usize = 0;
     while (done < bytes.len()) {
         let remaining = bytes.len() - done;

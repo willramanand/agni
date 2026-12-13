@@ -37278,6 +37278,10 @@ fn main(): i32 {
                 var out = io::BufWriter.new(io::stdout());
                 discard io::write_str(&mut out, "buffered\\n");
                 let n = try check(3);
+                match (move out).finish() {
+                    ok(_) => {},
+                    err(e) => { discard (move e).abort(); },
+                }
                 try check(n - 3);
                 return ok(n);
             }
@@ -37302,7 +37306,7 @@ fn main(): i32 {
     def test_io_read_line_bufwriter(self):
         # R6a.4e slice 2: Stdin.read_line keeps the newline (CRLF too), returns 0 at end of
         # input, keeps a last line without newline, U+FFFD for bad UTF-8; BufWriter output
-        # arrives once flushed by drop; a line_flushed writer flushes per line.
+        # is flushed via explicit linear finish(); a line_flushed writer flushes per line.
         executable = self.build_io_program("""\
             module main;
             import std::io;
@@ -37323,8 +37327,16 @@ fn main(): i32 {
                     try out.write_str(line.view());
                     try out.write_str("]");
                 }
+                match (move out).finish() {
+                    ok(_) => {},
+                    err(e) => { return err((move e).abort()); },
+                }
                 var errors = io::BufWriter.line_flushed(io::stderr());
                 try errors.write_str("done\\n");
+                match (move errors).finish() {
+                    ok(_) => {},
+                    err(e) => { return err((move e).abort()); },
+                }
                 return ok(lines);
             }
             """, "read-line")
@@ -37666,7 +37678,7 @@ fn main(): i32 {
 
     def test_io_line_writer_tail(self):
         # R6a.4f (R6a.4e s2 nit): a line_flushed BufWriter writes up to the last newline and
-        # keeps the tail buffered (Rust LineWriter); drop writes the tail.
+        # keeps the tail buffered (Rust LineWriter); explicit finish writes the tail.
         executable = self.build_io_program("""\
             module main;
             import std::io;
@@ -37674,7 +37686,12 @@ fn main(): i32 {
             fn main(): i32 fails io::Error {
                 var out = io::BufWriter.line_flushed(io::stdout());
                 try out.write_str("one\\ntw");
-                return ok(out.buffered() as i32);
+                let tail = out.buffered() as i32;
+                match (move out).finish() {
+                    ok(_) => {},
+                    err(e) => { return err((move e).abort()); },
+                }
+                return ok(tail);
             }
             """, "line-writer-tail")
         run = subprocess.run([str(executable)], capture_output=True, timeout=10 * SCALE)
@@ -62732,10 +62749,13 @@ fn main(): i32 {
                 "    var out_file = try File.create(json_path);\n"
                 "    var file_bw = BufWriter<File>.new(move out_file);\n"
                 "    match json::encode_to(&cfg, &mut file_bw, json::Format.compact()) {\n"
-                "        ok() => {}, err(_) => { return ok(5); },\n"
+                "        ok() => {}, err(_) => { discard (move file_bw).abort(); return ok(5); },\n"
                 "    }\n"
                 "    try file_bw.flush();\n"
-                "    discard try (move file_bw).into_inner();\n"
+                "    match (move file_bw).into_inner() {\n"
+                "        ok(f) => { discard move f; },\n"
+                "        err(e) => { return err((move e).abort()); },\n"
+                "    }\n"
                 "    let file_bytes = try fs::read_file(json_path, AllocRef.heap());\n"
                 "    if (!slice::eq<u8>(file_bytes.as_slice(), exp_b)) { return ok(6); }\n"
                 "\n"
@@ -62751,12 +62771,15 @@ fn main(): i32 {
                 "    try io::write_all(&mut bwm, \"abcdefghij\".bytes());\n"
                 "    var saw_would_block = false;\n"
                 "    match bwm.flush() {\n"
-                "        ok() => { return ok(9); },\n"
+                "        ok() => { discard (move bwm).abort(); return ok(9); },\n"
                 "        err(e) => { match e.kind { .would_block => { saw_would_block = true; }, _ => {} } },\n"
                 "    }\n"
-                "    if (!saw_would_block) { return ok(10); }\n"
+                "    if (!saw_would_block) { discard (move bwm).abort(); return ok(10); }\n"
                 "    try bwm.flush();\n"
-                "    let inner_mid = try (move bwm).into_inner();\n"
+                "    let inner_mid = match (move bwm).into_inner() {\n"
+                "        ok(w) => move w,\n"
+                "        err(e) => { return err((move e).abort()); },\n"
+                "    };\n"
                 "    if (!slice::eq<u8>(inner_mid.data.as_slice(), \"abcdefghij\".bytes())) { return ok(11); }\n"
                 "\n"
                 "    // 4. Document round-trip across write_document & load_reader + BufReader.read_line + copy + read_exact.\n"

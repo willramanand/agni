@@ -8,7 +8,6 @@ import std::collection::ArrayList;
 import std::collection;
 
 import std::memory::AllocRef;
-import std::memory::core as memory;
 import std::string::String;
 import std::string::view::Text;
 import std::io::error::ErrorKind;
@@ -302,13 +301,41 @@ pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails Error
 /// Collects small writes into one buffer and hands them to `W` in large pieces: a loop of
 /// short `write_str` calls costs one OS call per buffer instead of one per call. The buffer is
 /// allocated on the first write; a write at least as large as the buffer goes straight to `W`.
-/// Owns `inner`: call `flush()` or `into_inner()` to observe write errors before drop (`drop`
-/// attempts a best-effort flush and discards errors, as in Rust).
-pub struct BufWriter<W: Write> impl Write, Flush {
+///
+/// Linear obligation (`LD-035`): `BufWriter` cannot be silently dropped on normal exit paths.
+/// Consume it with `finish()` (flushes buffered bytes and returns `W`, or returns `BufFinishError<W>`
+/// preserving both the `Error` and the unwritten tail for retry or `abort()`), `into_inner()`, or
+/// `abort()` (discards buffered data without retrying writes). Error cleanup (`try` / `err`),
+/// cancellation, and `abort()` never flush implicitly. Completion flushes to `W` and does not
+/// imply storage durability (`fsync` / `sync_all` stays separate on the returned `W`).
+pub linear struct BufWriter<W: Write> impl Write, Flush {
     inner: W;
     held: ArrayList<u8>;
     size: usize;
     line: bool;
+}
+
+/// Failure returned by `BufWriter.finish` or `BufWriter.into_inner`, carrying both the `io::Error`
+/// and the unconsumed `BufWriter<W>` with any unwritten trailing bytes intact.
+pub linear struct BufFinishError<W: Write> {
+    /// The write error reported while flushing the buffer.
+    pub error: Error;
+    /// The `BufWriter` holding the exact unwritten tail for caller-directed retry or `abort`.
+    pub writer: BufWriter<W>;
+}
+
+/// Extracts the unconsumed `BufWriter` from a failed completion so the caller can retry or `abort`.
+pub fn BufFinishError.into_writer(self: Self): BufWriter<W> {
+    let BufFinishError { error: _, writer } = move self;
+    return move writer;
+}
+
+/// Aborts the failed `BufWriter` (dropping buffered bytes without retrying writes) and returns `error`.
+pub fn BufFinishError.abort(self: Self): Error {
+    let BufFinishError { error, writer } = move self;
+    let inner = (move writer).abort();
+    discard move inner;
+    return error;
 }
 
 /// A writer over `inner` with the default 8 KiB buffer.
@@ -368,19 +395,36 @@ pub fn BufWriter.get_mut(self: &mut Self): &mut W from self {
     return &mut self.inner;
 }
 
-/// Flushes buffered bytes and returns ownership of `inner`. Fails with the flush `Error` if
-/// writing the buffer fails (unlike `drop`).
-pub fn BufWriter.into_inner(self: Self): W fails Error {
+/// Flushes all buffered bytes into `W` and returns `inner`. On failure, any already-accepted
+/// prefix is removed and `err(BufFinishError { error, writer })` preserves the exact unwritten
+/// tail so the caller can retry `finish` or explicitly `abort`. Completion does not invoke
+/// storage durability (`sync_all` / `fsync`); call durability operations on the returned `W`.
+pub fn BufWriter.finish(self: Self): W fails BufFinishError<W> {
     var me = move self;
-    try me.flush();
-    var spent = memory::Uninit<BufWriter<W>>.new();
-    unsafe {
-        let inner = (&raw me.inner).read();
-        let held = (&raw me.held).read();
-        spent.write(move me);
-        discard move held;
-        return ok(move inner);
+    match me.flush() {
+        ok() => {
+            let BufWriter { inner, held, size: _, line: _ } = move me;
+            discard move held;
+            return ok(move inner);
+        },
+        err(e) => {
+            return err(BufFinishError<W> { error: e, writer: move me });
+        },
     }
+}
+
+/// Discards any unwritten buffered bytes and consumes `self`, returning `inner` without flushing
+/// or retrying any writes.
+pub fn BufWriter.abort(self: Self): W {
+    let BufWriter { inner, held, size: _, line: _ } = move self;
+    discard move held;
+    return move inner;
+}
+
+/// Alias for `finish()`: flushes buffered bytes and returns `inner`, or fails with `BufFinishError`
+/// preserving the unwritten tail.
+pub fn BufWriter.into_inner(self: Self): W fails BufFinishError<W> {
+    return (move self).finish();
 }
 
 fn BufWriter.discard_written(self: &mut Self, done: usize) {
@@ -508,9 +552,8 @@ pub fn BufWriter.write_str<ref T: Text>(self: &mut Self, text: T) fails Error {
     return write_all(self, text.view().bytes());
 }
 
+/// Rollback on error cleanup or async cancellation: discards any unwritten buffered bytes
+/// without flushing or retrying writes. Normal exit paths still enforce linear consumption.
 drop fn BufWriter(self: &mut Self) {
-    match self.flush() {
-        ok() => {},
-        err(_) => {}, // fallback: error translated to domain error type
-    }
+    self.held.clear();
 }

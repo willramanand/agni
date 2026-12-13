@@ -30,6 +30,7 @@ pub import std::io::stream::write_str;
 pub import std::io::buffered::read_to_end;
 pub import std::io::buffered::ByteWriter;
 pub import std::io::buffered::BufReader;
+pub import std::io::buffered::BufFinishError;
 pub import std::io::buffered::BufWriter;
 pub import std::io::stdio::Stdin;
 pub import std::io::stdio::Stdout;

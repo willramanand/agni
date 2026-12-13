@@ -23,8 +23,8 @@ pub import std::process::pipe::ChildStdin;
 pub import std::process::pipe::ChildStdout;
 
 /// Ends the process at once with exit status `code`. Nothing after the call runs, cleanup
-/// (`drop`) of live values included: a live `io::BufWriter` loses the bytes it holds (call its
-/// `flush` first). What `print` / `println` buffered is written out first (R6a.4f). On POSIX
+/// (`drop`) of live values included: a live `io::BufWriter` loses the bytes it holds without
+/// retrying writes (call `(move writer).finish()` first). What `print` / `println` buffered is written out first (R6a.4f). On POSIX
 /// the parent sees `code & 0xFF`, on Windows the low 32 bits. Any integer up to `i64` (or
 /// `u32`) passes without `as` (SO.2 D-B5, lossless widening D935): `process::exit(count)`.
 pub fn exit(code: i64): never {

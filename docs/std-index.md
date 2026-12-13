@@ -120,8 +120,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::websocket::handshake` (16 items, `stdlib/std/http/websocket/handshake.cx`)
 - `std::http::websocket::server` (12 items, `stdlib/std/http/websocket/server.cx`)
 - `std::http::websocket::transport` (42 items, `stdlib/std/http/websocket/transport.cx`)
-- `std::io` (30 items, `stdlib/std/io.cx`)
-- `std::io::buffered` (35 items, `stdlib/std/io/buffered.cx`)
+- `std::io` (31 items, `stdlib/std/io.cx`)
+- `std::io::buffered` (38 items, `stdlib/std/io/buffered.cx`)
 - `std::io::error` (4 items, `stdlib/std/io/error.cx`)
 - `std::io::stdio` (33 items, `stdlib/std/io/stdio.cx`)
 - `std::io::stream` (23 items, `stdlib/std/io/stream.cx`)
@@ -3655,6 +3655,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `read_to_end` | re-export | `pub import std::io::buffered::read_to_end` |  |
 | `ByteWriter` | re-export | `pub import std::io::buffered::ByteWriter` |  |
 | `BufReader` | re-export | `pub import std::io::buffered::BufReader` |  |
+| `BufFinishError` | re-export | `pub import std::io::buffered::BufFinishError` |  |
 | `BufWriter` | re-export | `pub import std::io::buffered::BufWriter` |  |
 | `Stdin` | re-export | `pub import std::io::stdio::Stdin` |  |
 | `Stdout` | re-export | `pub import std::io::stdio::Stdout` |  |
@@ -3696,7 +3697,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BufReader.into_inner` | fn | `pub fn BufReader.into_inner(self: Self): R` | Unwraps and returns the underlying reader, discarding any buffered unread bytes. |
 | `BufReader.Read.read` | fn | `pub fn BufReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error` | Implements `std::io::Read`, serving from the internal buffer or passing large reads straight to `inner` when empty. |
 | `BufReader.read_line` | fn | `pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails Error` | Appends one line (through `\n` if present, or to EOF) into `out` and returns the byte count added (0 means EOF). |
-| `BufWriter` | struct | `pub struct BufWriter<W: Write> impl Write, Flush` | Collects small writes into one buffer and hands them to `W` in large pieces: a loop of short `write_str` calls costs one OS call per buffer instead of one per call. |
+| `BufFinishError.into_writer` | fn | `pub fn BufFinishError.into_writer(self: Self): BufWriter<W>` | Extracts the unconsumed `BufWriter` from a failed completion so the caller can retry or `abort`. |
+| `BufFinishError.abort` | fn | `pub fn BufFinishError.abort(self: Self): Error` | Aborts the failed `BufWriter` (dropping buffered bytes without retrying writes) and returns `error`. |
 | `BufWriter.new` | fn | `pub fn BufWriter.new(inner: W): Self` | A writer over `inner` with the default 8 KiB buffer. |
 | `BufWriter.with_capacity` | fn | `pub fn BufWriter.with_capacity(size: usize, inner: W): Self` | A writer over `inner` holding up to `size` bytes (at least 1). |
 | `BufWriter.line_flushed` | fn | `pub fn BufWriter.line_flushed(inner: W): Self` | A writer over `inner` that writes every complete line through at once: a write holding a newline sends everything up to its last newline and keeps the tail after it (Rust's `LineWriter`), so output... |
@@ -3704,7 +3706,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BufWriter.buffered` | fn | `pub fn BufWriter.buffered(self: &Self): usize` | How many bytes wait in the buffer. |
 | `BufWriter.get_ref` | fn | `pub fn BufWriter.get_ref(self: &Self): &W from self` | The wrapped writer. |
 | `BufWriter.get_mut` | fn | `pub fn BufWriter.get_mut(self: &mut Self): &mut W from self` | Mutable reference to the wrapped writer. |
-| `BufWriter.into_inner` | fn | `pub fn BufWriter.into_inner(self: Self): W fails Error` | Flushes buffered bytes and returns ownership of `inner`. |
+| `BufWriter.finish` | fn | `pub fn BufWriter.finish(self: Self): W fails BufFinishError<W>` | Flushes all buffered bytes into `W` and returns `inner`. |
+| `BufWriter.abort` | fn | `pub fn BufWriter.abort(self: Self): W` | Discards any unwritten buffered bytes and consumes `self`, returning `inner` without flushing or retrying any writes. |
+| `BufWriter.into_inner` | fn | `pub fn BufWriter.into_inner(self: Self): W fails BufFinishError<W>` | Alias for `finish()`: flushes buffered bytes and returns `inner`, or fails with `BufFinishError` preserving the unwritten tail. |
 | `BufWriter.flush` | fn | `pub fn BufWriter.flush(self: &mut Self) fails Error` | Writes everything held to `W`. |
 | `BufWriter.Write.write` | fn | `pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error` | Takes all of `bytes` (buffered or written through); a failure comes from flushing or writing. |
 | `BufWriter.write_str` | fn | `pub fn BufWriter.write_str<ref T: Text>(self: &mut Self, text: T) fails Error` | Writes all of `text` (any `Text`, D938; into the buffer while it fits). |
@@ -3779,7 +3783,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ReadRef.new` | fn | `pub fn ReadRef.new(inner: &mut Read): Self from inner` | Wraps `&mut Read` as a concrete `Read` value whose lifetime is tied to `inner`. |
 | `ReadRef.Read.read` | fn | `pub fn ReadRef.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error` | Forwards `buf` to the wrapped reader. |
 | `fmt::Buffer.Write.write` | fn | `pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error` | Appends `bytes` whole into the fixed buffer, or fails `storage_full` without writing partial bytes. |
-| `write_all` | fn | `pub fn write_all<ref W: Write>(w: &mut W, bytes: Slice<u8>) fails Error` | Writes all of `bytes`, looping over short writes and retrying `ErrorKind.interrupted`. |
+| `write_all` | fn | `pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails Error` | Writes all of `bytes`, looping over short writes and retrying `ErrorKind.interrupted`. |
 | `read_exact` | fn | `pub fn read_exact<ref R: Read>(r: &mut R, buf: SliceMut<u8>) fails Error` | Fills `buf` completely from `r`, looping over short reads and retrying `ErrorKind.interrupted`. |
 | `copy` | fn | `pub fn copy(r: &mut Read, w: &mut Write): u64 fails Error` | Copies all remaining bytes from `r` into `w` until end of input, retrying `interrupted` reads and handling partial writes via `write_all`. |
 | `write_str` | fn | `pub fn write_str<ref T: Text>(w: &mut Write, text: T) fails Error` | Writes all of `text` to any `Write` (accepts `StringView`, `&String`, or string literals). |
