@@ -2421,8 +2421,13 @@ const Backend::MatchSlot& Backend::match_slot(const Expr& e, const Enumeration& 
 // scope (the caller's scopes.back()), so the value sees their bindings and they drop with the
 // arm after the value is taken; a body without a value is a leaving block arm (D1068).
 void Backend::arm_statements(const MatchArm& arm) {
-    const auto saved_pending = std::move(pending_temporaries);
+    auto saved_pending = std::move(pending_temporaries);
     pending_temporaries.clear();
+    const size_t base = scopes.back().size();
+    const size_t saved_count = saved_pending.size();
+    for (const auto& resource : saved_pending) {
+        scopes.back().push_back(CleanupAction{resource});
+    }
     if (!arm.expr) {
         statement(*arm.body);
     } else {
@@ -2432,6 +2437,10 @@ void Backend::arm_statements(const MatchArm& arm) {
             }
             statement(*inner);
         }
+    }
+    if (scopes.back().size() >= base + saved_count) {
+        const auto first = scopes.back().begin() + static_cast<std::ptrdiff_t>(base);
+        scopes.back().erase(first, first + static_cast<std::ptrdiff_t>(saved_count));
     }
     pending_temporaries = std::move(saved_pending);
 }

@@ -142,6 +142,59 @@ fn main(): i32 {
             "E0",
         )
 
+    def test_string_format_early_exit_drops_outer_temp_once(self):
+        self.build_and_run(
+            """module main;
+import std::string::String;
+
+struct DropWatch {
+    pub count: i32*;
+}
+
+drop fn DropWatch(self: &mut DropWatch) {
+    unsafe {
+        self.count.write(self.count.read() + 1);
+    }
+}
+
+fn fallible_hole(ok_flag: bool): i32 fails i32 {
+    if (ok_flag) { return ok(7); }
+    return err(99);
+}
+
+fn consume_pair(w: DropWatch, s: String): i32 {
+    if (s != "v=7") { return -1; }
+    discard move w;
+    return 1;
+}
+
+fn run_early_exit(flag: bool, drops: i32*): i32 fails i32 {
+    return ok(consume_pair(
+        DropWatch { count: drops },
+        String.format($"v={try fallible_hole(flag)}")
+    ));
+}
+
+fn main(): i32 {
+    var drops: i32 = 0;
+    let ptr = &raw mut drops;
+    match run_early_exit(false, ptr) {
+        ok(_) => { return 1; },
+        err(code) => {
+            if (code != 99 || drops != 1) { return 2; }
+        },
+    }
+    match run_early_exit(true, ptr) {
+        ok(v) => {
+            if (v != 1 || drops != 2) { return 3; }
+        },
+        err(_) => { return 4; },
+    }
+    return 0;
+}
+"""
+        )
+
     def test_associated_type_copy_bound_in_struct(self):
         self.build_and_run(
             """module main;
