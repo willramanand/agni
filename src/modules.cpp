@@ -68,7 +68,11 @@ class Loader final {
     // surprise there (a diagnostic, an unconsumed skip) falls back to the full parse.
     // Touches only `source` and `module` (and body_skips' locked key cache): the prefetch
     // workers run it in parallel.
-    void lex_and_parse(Source& source, Module& module) const {
+    void lex_and_parse(Source& source, Module& module,
+                       std::vector<Span>* used_skips = nullptr) const {
+        if (used_skips) {
+            used_skips->clear();
+        }
         if (body_skips) {
             const auto spans = body_skips->skips(source);
             if (!spans.empty()) {
@@ -95,6 +99,9 @@ class Loader final {
                     taken = false; // a syntax error the full parse below reports
                 }
                 if (taken) {
+                    if (used_skips) {
+                        *used_skips = spans;
+                    }
                     return;
                 }
                 source.diagnostics.resize(diagnostics);
@@ -108,6 +115,31 @@ class Loader final {
         StageScope parse_scope("load_modules.parse");
         module = parse(source, tokens);
         parse_scope.stop();
+    }
+    static bool same_skip_spans(const std::vector<Span>& a, const std::vector<Span>& b) noexcept {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < a.size(); ++i) {
+            if (a[i].start != b[i].start || a[i].end != b[i].end) {
+                return false;
+            }
+        }
+        return true;
+    }
+    bool try_reuse_module_ast(const fs::path& canonical_path, const ModuleAstLookup& cached,
+                              const Source& source, Module& module) const {
+        if (!cached.source_hit || !cached.ast_hit || !cached.ast_bytes) {
+            return false;
+        }
+        const std::vector<Span> wanted_skips =
+            body_skips ? body_skips->skips(source) : std::vector<Span>{};
+        if (!same_skip_spans(cached.skip_spans, wanted_skips)) {
+            daemon_note_ast_skip_mismatch(canonical_path);
+            return false;
+        }
+        return daemon_decode_module_ast(canonical_path, *cached.ast_bytes, source.text.size(),
+                                        module);
     }
     // load_program_partial (D245): an import that stops in the module it loads (a syntax error
     // there, an error reported in that unit) is dropped like any failed import, not fatal.
@@ -321,9 +353,9 @@ class Loader final {
                 return;
             }
         }
-        ModuleSourceLookup cached;
+        ModuleAstLookup cached;
         const bool source_cached =
-            daemon_lookup_module_source(fetched.canonical, source_size_limit(), cached);
+            daemon_lookup_module_ast(fetched.canonical, source_size_limit(), cached);
         fetched.read_stat = cached.stat;
         if (source_cached) {
             fetched.source = std::make_unique<Source>(
@@ -341,16 +373,24 @@ class Loader final {
             fetched.source = std::make_unique<Source>(
                 Source{fetched.canonical.string(), std::move(read.text), {}});
         }
+        bool ast_reused = false;
+        std::vector<Span> used_skips;
         try {
-            if (!source_cached) {
-                fetched.source->validate();
+            ast_reused = try_reuse_module_ast(fetched.canonical, cached, *fetched.source,
+                                              fetched.module);
+            if (!ast_reused) {
+                if (!source_cached) {
+                    fetched.source->validate();
+                }
+                lex_and_parse(*fetched.source, fetched.module, &used_skips);
             }
-            lex_and_parse(*fetched.source, fetched.module);
         } catch (const Stop&) {
             fetched.stopped = true;
         }
-        if (!source_cached && !fetched.stopped && cached.stat) {
-            daemon_store_module_source(fetched.canonical, *cached.stat, *fetched.source);
+        if (!ast_reused && !fetched.stopped && cached.stat &&
+            !daemon_ast_fault_injection_active()) {
+            daemon_store_module_ast(fetched.canonical, *cached.stat, *fetched.source, used_skips,
+                                    fetched.module);
         }
         fetched.parsed = true;
     }
@@ -1256,7 +1296,7 @@ class Loader final {
                 snapshot_hydration->any_stale_on_disk = true;
             }
         }
-        ModuleSourceLookup cached;
+        ModuleAstLookup cached;
         bool source_cached = false;
         StageScope read_scope("load_modules.read");
         const auto before = !open && sources ? disk_stamp(path) : std::nullopt;
@@ -1266,7 +1306,7 @@ class Loader final {
                 read = open->size() > source_size_limit() ? BoundedRead{BoundedRead::TooLarge, {}}
                                                           : BoundedRead{BoundedRead::Ok, *open};
             } else {
-                source_cached = daemon_lookup_module_source(path, source_size_limit(), cached);
+                source_cached = daemon_lookup_module_ast(path, source_size_limit(), cached);
                 if (source_cached || !cached.source_text.empty()) {
                     read = BoundedRead{BoundedRead::Ok, std::move(cached.source_text)};
                 } else {
@@ -1320,12 +1360,18 @@ class Loader final {
                 throw Stop{};
             }
         } else {
-            if (!source_cached) {
-                target.source->validate();
-            }
-            lex_and_parse(*target.source, target.module);
-            if (!source_cached && cached.stat) {
-                daemon_store_module_source(path, *cached.stat, *target.source);
+            const bool ast_reused =
+                !open && try_reuse_module_ast(path, cached, *target.source, target.module);
+            if (!ast_reused) {
+                if (!source_cached) {
+                    target.source->validate();
+                }
+                std::vector<Span> used_skips;
+                lex_and_parse(*target.source, target.module, &used_skips);
+                if (!open && cached.stat && !daemon_ast_fault_injection_active()) {
+                    daemon_store_module_ast(path, *cached.stat, *target.source, used_skips,
+                                            target.module);
+                }
             }
         }
         if (!target.source->diagnostics.empty()) {

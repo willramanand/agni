@@ -1278,6 +1278,12 @@ if(BUILD_TESTING)
   add_test(NAME l10-6a-combinators COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6a_combinators.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l10-6a-combinators PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l5-1b-link-demand COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_1b_link_demand.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l5-1b-link-demand-work")
+  set_tests_properties(l5-1b-link-demand PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME ld035-bufwriter COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ld035_bufwriter.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(ld035-bufwriter PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and

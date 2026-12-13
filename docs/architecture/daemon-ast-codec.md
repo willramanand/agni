@@ -28,10 +28,21 @@ Measured baseline on Windows x64 (`clynxc check --timings`, 3 imported modules w
 
 ## Daemon Cache Integration and Freshness
 
-[src/daemon_cache.hpp](../../src/daemon_cache.hpp) and [src/daemon_cache.cpp](../../src/daemon_cache.cpp) extend `CachedModuleSource` (under the shared 512-entry / 256 MiB `DaemonLru`) with `encoded_ast` plus `daemon_lookup_module_ast`, `daemon_store_module_ast`, `daemon_decode_module_ast`, and `daemon_ast_reuse_count()`. Cache entries are invalidated on any stat change, racily-clean content mismatch, or size change, and any codec decode error returns `false` cleanly so callers fall back to fresh parsing without crash or UB.
+[src/daemon_cache.hpp](../../src/daemon_cache.hpp) and [src/daemon_cache.cpp](../../src/daemon_cache.cpp) extend `CachedModuleSource` (under the shared 512-entry / 256 MiB `DaemonLru`) with `encoded_ast`, `skip_spans`, and `daemon_lookup_module_ast`, `daemon_store_module_ast`, `daemon_decode_module_ast`, plus atomic reuse/miss/corrupt-fallback counters (`daemon_ast_reuse_count()`, `daemon_ast_miss_count()`, `daemon_ast_corrupt_fallback_count()`).
 
-Part 2 will wire `daemon_lookup_module_ast` / `daemon_store_module_ast` at the two module-load call sites in `src/modules.cpp` once Lane 2 merges `L5.1b`.
+[src/modules.cpp](../../src/modules.cpp) wires parsed-AST reuse at both module load sites (`PrefetchPool::fetch` and serial `Loader::open` when no in-memory editor overlay is active):
+1. Look up `ModuleAstLookup` via `daemon_lookup_module_ast`. Inside the 2-second racily-clean window, exact source bytes are verified against `cached.source_text`, evicting stale entries on size or content change.
+2. Verify `same_skip_spans(cached.skip_spans, wanted_skips)` so lazy-body summaries stay consistent with unparsed body spans.
+3. Decode a fresh `Module` (and private `AstArena`) via `daemon_decode_module_ast`, skipping `lex_and_parse` completely while keeping `select_target` independent per build target/feature set.
+4. On cache miss, `skip_spans` mismatch, or decode failure (malformed/truncated record fallback), fall back cleanly to `lex_and_parse` and store validated error/warning-free modules back via `daemon_store_module_ast`.
+
+Measured warm `WarmProgramCache`-miss E2E timings in [tests/test_l0_4_daemon_ast.py](../../tests/test_l0_4_daemon_ast.py) (2 imported modules of 100 structs + 100 fns each, `CLYNX_DAEMON=1`):
+- Baseline before `modules.cpp` AST reuse (Part 1): `cold_load_ms = 3.4164 ms`, `warm_miss_prefetch_ms = 1.6435 ms`.
+- After `modules.cpp` AST reuse (Part 2): `cold_load_ms = 3.7299 ms`, `warm_ast_load_ms = 1.3016 ms`, `warm_ast_prefetch_ms = 0.8953 ms`.
 
 ## Verification
 
-Registered CTest `l0-4-daemon-ast` ([tests/test_l0_4_daemon_ast.py](../../tests/test_l0_4_daemon_ast.py) + `crux-ast-codec-tests`) verifies field-by-field structural parity vs `parse()`, rejection of malformed/truncated/checksum-tampered/oversized/deeply-nested records, daemon AST cache hit/invalidation/corruption fallback, and warm baseline measurement.
+Registered CTest `l0-4-daemon-ast` ([tests/test_l0_4_daemon_ast.py](../../tests/test_l0_4_daemon_ast.py) + `crux-ast-codec-tests`) verifies:
+- Field-by-field structural parity vs `parse()`, rejection of malformed/truncated/checksum-tampered/oversized/deeply-nested codec records, and `DaemonCache` lifecycle unit tests.
+- End-to-end live `clynxc` daemon AST store/reuse in both `PrefetchPool` and `-j 1` `open()` (with `daemon_program_hit == 0` and exact diagnostic JSON parity vs `CLYNX_DAEMON=off`).
+- Live edit invalidation (re-parsing clean and broken edits cleanly) and live truncated/corrupt cache-entry fallback via `CLYNX_DAEMON_AST_FAULT`.

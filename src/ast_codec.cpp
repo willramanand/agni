@@ -4788,7 +4788,7 @@ bool test_daemon_ast_cache_lifecycle() {
         return false;
     }
 
-    crux::daemon_store_module_ast(mod_path, *st1, s1, m1);
+    crux::daemon_store_module_ast(mod_path, *st1, s1, {}, m1);
 
     crux::ModuleAstLookup hit;
     if (!crux::daemon_lookup_module_ast(mod_path, 1U << 20, hit) || !hit.source_hit ||
@@ -4799,7 +4799,7 @@ bool test_daemon_ast_cache_lifecycle() {
     }
 
     crux::Module m1_dec;
-    if (!crux::daemon_decode_module_ast(*hit.ast_bytes, hit.source_text.size(), m1_dec)) {
+    if (!crux::daemon_decode_module_ast(mod_path, *hit.ast_bytes, hit.source_text.size(), m1_dec)) {
         std::cerr << "FAIL: daemon_decode_module_ast failed\n";
         fs::remove_all(work, ec);
         return false;
@@ -4820,7 +4820,7 @@ bool test_daemon_ast_cache_lifecycle() {
     std::string bad_blob = *hit.ast_bytes;
     bad_blob[bad_blob.size() / 2] ^= 0x55;
     crux::Module m_bad;
-    if (crux::daemon_decode_module_ast(bad_blob, hit.source_text.size(), m_bad)) {
+    if (crux::daemon_decode_module_ast(mod_path, bad_blob, hit.source_text.size(), m_bad)) {
         std::cerr << "FAIL: corrupted daemon AST blob decoded cleanly\n";
         fs::remove_all(work, ec);
         return false;

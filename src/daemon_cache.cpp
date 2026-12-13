@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <iostream>
 #include <mutex>
 
 namespace crux {
@@ -92,6 +93,7 @@ struct CachedModuleSource {
     int64_t stored_at_ns = 0;
     std::string source_text;
     std::vector<uint32_t> line_starts;
+    std::vector<Span> skip_spans;
     std::shared_ptr<const std::string> encoded_ast;
 };
 
@@ -138,6 +140,32 @@ struct CacheState {
 
 std::atomic<bool> g_request_hit{false};
 std::atomic<uint64_t> g_ast_reuse_count{0};
+std::atomic<uint64_t> g_ast_miss_count{0};
+std::atomic<uint64_t> g_ast_corrupt_fallback_count{0};
+std::mutex g_ast_trace_mu;
+
+bool ast_trace_enabled() {
+    if (!daemon_is_server_process()) {
+        return false;
+    }
+    const auto v = environment_value("CLYNX_DAEMON_AST_TRACE");
+    return v && *v == "1";
+}
+
+std::string ast_fault_mode() {
+    if (!daemon_is_server_process()) {
+        return {};
+    }
+    return environment_value("CLYNX_DAEMON_AST_FAULT").value_or("");
+}
+
+void trace_ast_line(std::string_view line) {
+    if (!ast_trace_enabled()) {
+        return;
+    }
+    const std::lock_guard<std::mutex> lock(g_ast_trace_mu);
+    std::cerr << line << '\n';
+}
 
 CacheState& state() {
     static CacheState instance;
@@ -154,8 +182,9 @@ bool stat_cache_trustworthy(const FileStatMeta& st, int64_t now_ns) {
 }
 
 void store_module_source_impl(const fs::path& canonical_path, const FileStatMeta& stat,
-                              const Source& source,
-                              std::shared_ptr<const std::string> encoded_ast) {
+                              const Source& source, std::vector<Span> skip_spans,
+                              std::shared_ptr<const std::string> encoded_ast,
+                              uint64_t node_count) {
     if (!daemon_is_server_process() || !source.diagnostics.empty() || !source.warnings.empty()) {
         return;
     }
@@ -166,16 +195,26 @@ void store_module_source_impl(const fs::path& canonical_path, const FileStatMeta
     }
     const int64_t stored_ns = wall_now_ns();
     const size_t ast_bytes = encoded_ast ? encoded_ast->size() : 0;
+    const size_t skip_bytes = skip_spans.size() * sizeof(Span);
     CachedModuleSource entry;
     entry.stat = stat;
     entry.stored_at_ns = stored_ns;
     entry.source_text = source.text;
     entry.line_starts = source.line_starts;
+    entry.skip_spans = std::move(skip_spans);
     entry.encoded_ast = std::move(encoded_ast);
     const size_t bytes = entry.source_text.size() +
-                         entry.line_starts.size() * sizeof(uint32_t) + ast_bytes + 128;
-    const std::lock_guard<std::mutex> lock(state().sources_mu);
-    state().sources.put(canonical_path.generic_string(), std::move(entry), bytes);
+                         entry.line_starts.size() * sizeof(uint32_t) + skip_bytes + ast_bytes + 128;
+    const bool has_ast = (ast_bytes > 0);
+    {
+        const std::lock_guard<std::mutex> lock(state().sources_mu);
+        state().sources.put(canonical_path.generic_string(), std::move(entry), bytes);
+    }
+    if (has_ast) {
+        trace_ast_line("daemon-ast store path=" + canonical_path.generic_string() +
+                       " bytes=" + std::to_string(ast_bytes) +
+                       " nodes=" + std::to_string(node_count));
+    }
 }
 } // namespace
 
@@ -200,6 +239,7 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
     CachedModuleSource snapshot;
     bool found = false;
     bool stat_exact = false;
+    std::string miss_reason = "not_cached";
     {
         const std::lock_guard<std::mutex> lock(state().sources_mu);
         if (auto* entry = state().sources.get(key)) {
@@ -216,10 +256,14 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
             } else {
                 // Size changed cleanly: evict stale entry so an old AST cannot linger.
                 state().sources.erase(key);
+                miss_reason = "size_changed";
             }
         }
     }
     if (!found) {
+        const uint64_t misses = g_ast_miss_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        trace_ast_line("daemon-ast miss path=" + key + " reason=" + miss_reason +
+                       " misses=" + std::to_string(misses));
         return false;
     }
 
@@ -229,6 +273,7 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
         out.source_hit = true;
         out.source_text = std::move(snapshot.source_text);
         out.line_starts = std::move(snapshot.line_starts);
+        out.skip_spans = std::move(snapshot.skip_spans);
         out.ast_bytes = std::move(snapshot.encoded_ast);
         out.ast_hit = (out.ast_bytes != nullptr);
         daemon_note_cache_hit();
@@ -255,6 +300,7 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
         out.source_hit = true;
         out.source_text = std::move(read.text);
         out.line_starts = std::move(snapshot.line_starts);
+        out.skip_spans = std::move(snapshot.skip_spans);
         out.ast_bytes = std::move(snapshot.encoded_ast);
         out.ast_hit = (out.ast_bytes != nullptr);
         daemon_note_cache_hit();
@@ -270,6 +316,9 @@ bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limi
             }
         }
     }
+    const uint64_t misses = g_ast_miss_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    trace_ast_line("daemon-ast miss path=" + key + " reason=content_changed misses=" +
+                   std::to_string(misses));
     out.source_text = std::move(read.text);
     return false;
 }
@@ -285,39 +334,85 @@ bool daemon_lookup_module_source(const fs::path& canonical_path, size_t source_l
     return hit;
 }
 
-bool daemon_decode_module_ast(const std::string& bytes, size_t source_size, Module& out) {
-    if (!decode_module_ast(bytes, source_size, out)) {
+bool daemon_decode_module_ast(const fs::path& canonical_path, const std::string& bytes,
+                              size_t source_size, Module& out) {
+    const std::string fault = ast_fault_mode();
+    bool decoded_ok = false;
+    if (fault == "truncate") {
+        const size_t cut = bytes.size() / 2;
+        decoded_ok = decode_module_ast(std::string_view(bytes).substr(0, cut), source_size, out);
+    } else if (fault == "corrupt") {
+        std::string broken = bytes;
+        if (broken.size() > ast_codec_header_bytes) {
+            broken[ast_codec_header_bytes + (broken.size() - ast_codec_header_bytes) / 2] ^= 0x5Au;
+        } else if (!broken.empty()) {
+            broken[0] ^= 0x5Au;
+        }
+        decoded_ok = decode_module_ast(broken, source_size, out);
+    } else {
+        decoded_ok = decode_module_ast(bytes, source_size, out);
+    }
+    if (!decoded_ok) {
+        const uint64_t fallbacks =
+            g_ast_corrupt_fallback_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        trace_ast_line("daemon-ast corrupt-fallback path=" + canonical_path.generic_string() +
+                       " fallbacks=" + std::to_string(fallbacks));
         return false;
     }
-    g_ast_reuse_count.fetch_add(1, std::memory_order_relaxed);
+    const uint64_t reuses = g_ast_reuse_count.fetch_add(1, std::memory_order_relaxed) + 1;
     daemon_note_cache_hit();
+    trace_ast_line("daemon-ast hit path=" + canonical_path.generic_string() +
+                   " reuse_count=" + std::to_string(reuses));
     return true;
 }
 
 void daemon_store_module_source(const fs::path& canonical_path, const FileStatMeta& stat,
                                 const Source& source) {
-    store_module_source_impl(canonical_path, stat, source, nullptr);
+    store_module_source_impl(canonical_path, stat, source, {}, nullptr, 0);
 }
 
 void daemon_store_module_ast(const fs::path& canonical_path, const FileStatMeta& stat,
-                             const Source& source, const Module& module) {
+                             const Source& source, const std::vector<Span>& skip_spans,
+                             const Module& module) {
     if (!daemon_is_server_process() || !source.diagnostics.empty() || !source.warnings.empty()) {
         return;
     }
     auto encoded = encode_module_ast(module);
     std::shared_ptr<const std::string> blob;
+    uint64_t node_count = 0;
     if (encoded) {
+        node_count = encoded->node_count;
         blob = std::make_shared<const std::string>(std::move(encoded->bytes));
     }
-    store_module_source_impl(canonical_path, stat, source, std::move(blob));
+    store_module_source_impl(canonical_path, stat, source, skip_spans, std::move(blob), node_count);
 }
 
 uint64_t daemon_ast_reuse_count() noexcept {
     return g_ast_reuse_count.load(std::memory_order_relaxed);
 }
 
+uint64_t daemon_ast_miss_count() noexcept {
+    return g_ast_miss_count.load(std::memory_order_relaxed);
+}
+
+uint64_t daemon_ast_corrupt_fallback_count() noexcept {
+    return g_ast_corrupt_fallback_count.load(std::memory_order_relaxed);
+}
+
 void daemon_reset_ast_reuse_count() noexcept {
     g_ast_reuse_count.store(0, std::memory_order_relaxed);
+    g_ast_miss_count.store(0, std::memory_order_relaxed);
+    g_ast_corrupt_fallback_count.store(0, std::memory_order_relaxed);
+}
+
+void daemon_note_ast_skip_mismatch(const std::filesystem::path& canonical_path) {
+    const uint64_t misses = g_ast_miss_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    trace_ast_line("daemon-ast miss path=" + canonical_path.generic_string() +
+                   " reason=skip_mismatch misses=" + std::to_string(misses));
+}
+
+bool daemon_ast_fault_injection_active() noexcept {
+    return !ast_fault_mode().empty();
 }
 
 // --- 2. Warm StatIndex Cache ---

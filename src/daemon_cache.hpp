@@ -142,6 +142,7 @@ struct ModuleAstLookup {
     std::optional<FileStatMeta> stat;
     std::string source_text;
     std::vector<uint32_t> line_starts;
+    std::vector<Span> skip_spans;
     std::shared_ptr<const std::string> ast_bytes;
 };
 
@@ -157,18 +158,24 @@ bool daemon_lookup_module_ast(const std::filesystem::path& canonical_path, size_
 
 // Validates and decodes an encoded AST blob into a fresh `Module`. Returns false safely on any
 // corruption/bound violation without modifying `out` or bumping reuse counters.
-bool daemon_decode_module_ast(const std::string& bytes, size_t source_size, Module& out);
+bool daemon_decode_module_ast(const std::filesystem::path& canonical_path,
+                              const std::string& bytes, size_t source_size, Module& out);
 
 // Cache only validated sources that parsed without diagnostics or warnings.
 void daemon_store_module_source(const std::filesystem::path& canonical_path,
                                 const FileStatMeta& stat, const Source& source);
 
-// Caches validated source bytes, line index, and bounded serialized AST together.
+// Caches validated source bytes, line index, skip spans, and bounded serialized AST together.
 void daemon_store_module_ast(const std::filesystem::path& canonical_path, const FileStatMeta& stat,
-                             const Source& source, const Module& module);
+                             const Source& source, const std::vector<Span>& skip_spans,
+                             const Module& module);
 
 uint64_t daemon_ast_reuse_count() noexcept;
+uint64_t daemon_ast_miss_count() noexcept;
+uint64_t daemon_ast_corrupt_fallback_count() noexcept;
 void daemon_reset_ast_reuse_count() noexcept;
+void daemon_note_ast_skip_mismatch(const std::filesystem::path& canonical_path);
+bool daemon_ast_fault_injection_active() noexcept;
 
 // --- 2. In-memory StatIndex Cache ---
 

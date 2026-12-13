@@ -1,4 +1,4 @@
-"""L0.4-daemon tests: bounded C++ AST codec, daemon AST cache lifecycle, and warm baseline."""
+"""L0.4-daemon tests: bounded C++ AST codec, live daemon AST reuse, invalidation, and corrupt fallback."""
 
 import json
 import os
@@ -15,6 +15,16 @@ COMPILER_BIN = Path(sys.argv[2]).resolve(strict=True)
 WORK_DIR = Path(sys.argv[3]).resolve()
 
 
+def canonical_diag_payload(raw_stdout):
+    data = json.loads(raw_stdout)
+    diags = [
+        (d.get("code"), d.get("severity"), Path(d["file"]).name if d.get("file") else None,
+         d.get("line"), d.get("column"), d.get("message"))
+        for d in data.get("diagnostics", [])
+    ]
+    return {"status": data.get("status"), "ok": data.get("ok"), "diagnostics": diags}
+
+
 class DaemonAstCodecTests(unittest.TestCase):
     def setUp(self):
         WORK_DIR.mkdir(parents=True, exist_ok=True)
@@ -29,8 +39,8 @@ class DaemonAstCodecTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("AST_CODEC_SELFTEST: OK", res.stdout)
 
-    def test_warm_daemon_reparsing_baseline_timings(self):
-        case_dir = WORK_DIR / f"baseline_{os.getpid()}_{time.monotonic_ns()}"
+    def test_end_to_end_daemon_ast_reuse_invalidation_and_fallback(self):
+        case_dir = WORK_DIR / f"e2e_{os.getpid()}_{time.monotonic_ns()}"
         if case_dir.exists():
             shutil.rmtree(case_dir, ignore_errors=True)
         case_dir.mkdir(parents=True, exist_ok=True)
@@ -45,8 +55,17 @@ class DaemonAstCodecTests(unittest.TestCase):
             )
         mod_body = "\n".join(body_lines)
 
-        (case_dir / "m1.cx").write_text(f"module m1;\n{mod_body}\n", encoding="utf-8")
-        (case_dir / "m2.cx").write_text(f"module m2;\nimport m1;\n{mod_body}\n", encoding="utf-8")
+        (case_dir / "m1.cx").write_text(
+            f"module m1;\n"
+            f"pub enum Tag {{ Alpha, Beta {{ v: i32 }} }}\n"
+            f"pub interface Eval {{ fn eval(self: &Self): i32 {{ return 7; }} }}\n"
+            f"{mod_body}\n",
+            encoding="utf-8",
+        )
+        (case_dir / "m2.cx").write_text(
+            f"module m2;\nimport m1;\n{mod_body}\n",
+            encoding="utf-8",
+        )
         (case_dir / "main1.cx").write_text(
             "module main1;\nimport m1;\nimport m2;\n"
             "fn main(): i32 { return m1::fn_1(1, 2) + m2::fn_2(3, 4); }\n",
@@ -54,75 +73,130 @@ class DaemonAstCodecTests(unittest.TestCase):
         )
         (case_dir / "main2.cx").write_text(
             "module main2;\nimport m1;\nimport m2;\n"
-            "fn main(): i32 { return m1::fn_3(5, 6); }\n",
+            "fn main(): i32 { return m1::fn_3(5, 6) + m2::fn_4(7, 8); }\n",
+            encoding="utf-8",
+        )
+        (case_dir / "main3.cx").write_text(
+            "module main3;\nimport m1;\nimport m2;\n"
+            "fn main(): i32 { return m1::fn_5(9, 10); }\n",
+            encoding="utf-8",
+        )
+        (case_dir / "main4.cx").write_text(
+            "module main4;\nimport m1;\nimport m2;\n"
+            "fn main(): i32 { return m1::fn_6(11, 12); }\n",
+            encoding="utf-8",
+        )
+        (case_dir / "main5.cx").write_text(
+            "module main5;\nimport m1;\nimport m2;\n"
+            "fn main(): i32 { return m1::fn_7(13, 14); }\n",
             encoding="utf-8",
         )
 
-        env = dict(os.environ)
-        env.pop("CRUX_DAEMON", None)
-        env["CLYNX_DAEMON"] = "1"
-        env["CLYNX_DAEMON_ID"] = f"l04-test-{os.getpid()}-{time.monotonic_ns()}"
-        env["CLYNX_DAEMON_IDLE_SECS"] = "30"
-        env["CLYNX_STD_CACHE"] = str(case_dir / "std-cache")
+        base_env = dict(os.environ)
+        base_env.pop("CRUX_DAEMON", None)
+        base_env["CLYNX_DAEMON"] = "1"
+        base_env["CLYNX_DAEMON_ID"] = f"l04-e2e-{os.getpid()}-{time.monotonic_ns()}"
+        base_env["CLYNX_DAEMON_IDLE_SECS"] = "30"
+        base_env["CLYNX_STD_CACHE"] = str(case_dir / "std-cache")
+        base_env["CLYNX_DAEMON_AST_TRACE"] = "1"
+
+        cold_env = dict(base_env, CLYNX_DAEMON="off")
+        cold_env.pop("CLYNX_DAEMON_AST_TRACE", None)
+
+        def run_cli(*args, env=base_env):
+            return subprocess.run(
+                [str(COMPILER_BIN), *args],
+                cwd=case_dir,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
 
         try:
+            # 1. Cold daemon request warms AST cache for imported modules m1 & m2.
             t1_path = case_dir / "t1.json"
-            t2_path = case_dir / "t2.json"
-
-            r1 = subprocess.run(
-                [str(COMPILER_BIN), "check", str(case_dir / "main1.cx"), "--timings", str(t1_path)],
-                cwd=case_dir,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
+            r1 = run_cli("check", str(case_dir / "main1.cx"), "--format", "json",
+                         "--timings", str(t1_path))
             self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            self.assertIn("daemon-ast store path=", r1.stderr)
+            self.assertIn("m1.cx", r1.stderr)
+            self.assertIn("m2.cx", r1.stderr)
 
-            # Different root importing the same unchanged m1/m2 bypasses WarmProgramCache so
-            # load_modules walks & measures module loading/prefetching cleanly.
-            r2 = subprocess.run(
-                [str(COMPILER_BIN), "check", str(case_dir / "main2.cx"), "--timings", str(t2_path)],
-                cwd=case_dir,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
+            # 2. Unchanged warm request with different root misses WarmProgramCache and hits
+            # decoded AST cache for both m1 and m2 in PrefetchPool.
+            t2_path = case_dir / "t2.json"
+            r2 = run_cli("check", str(case_dir / "main2.cx"), "--format", "json",
+                         "--timings", str(t2_path))
             self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            t2 = json.loads(t2_path.read_text(encoding="utf-8"))
+            self.assertEqual(t2["counters"]["daemon_program_hit"], 0)
+            self.assertIn("daemon-ast hit path=", r2.stderr)
+            self.assertIn("m1.cx reuse_count=", r2.stderr)
+            self.assertIn("m2.cx reuse_count=", r2.stderr)
+
+            cold_r2 = run_cli("check", str(case_dir / "main2.cx"), "--format", "json", env=cold_env)
+            self.assertEqual(cold_r2.returncode, r2.returncode)
+            self.assertEqual(canonical_diag_payload(r2.stdout), canonical_diag_payload(cold_r2.stdout))
+
+            # 3. Serial open() path (-j 1) also hits decoded AST cache cleanly.
+            r3 = run_cli("check", "-j", "1", str(case_dir / "main3.cx"), "--format", "json")
+            self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+            self.assertIn("daemon-ast hit path=", r3.stderr)
+            self.assertIn("m1.cx reuse_count=", r3.stderr)
+
+            # 4. Truncated & corrupted cached AST blobs fall back safely to fresh parse.
+            trunc_env = dict(base_env, CLYNX_DAEMON_AST_FAULT="truncate")
+            r4 = run_cli("check", str(case_dir / "main4.cx"), "--format", "json", env=trunc_env)
+            self.assertEqual(r4.returncode, 0, r4.stdout + r4.stderr)
+            self.assertIn("daemon-ast corrupt-fallback path=", r4.stderr)
+            self.assertNotIn("daemon-ast hit path=", r4.stderr)
+
+            corrupt_env = dict(base_env, CLYNX_DAEMON_AST_FAULT="corrupt")
+            r5 = run_cli("check", "-j", "1", str(case_dir / "main5.cx"), "--format", "json",
+                         env=corrupt_env)
+            self.assertEqual(r5.returncode, 0, r5.stdout + r5.stderr)
+            self.assertIn("daemon-ast corrupt-fallback path=", r5.stderr)
+            self.assertNotIn("daemon-ast hit path=", r5.stderr)
+
+            # 5. Editing m2.cx invalidates its cached AST and re-parses cleanly.
+            (case_dir / "m2.cx").write_text(
+                f"module m2;\nimport m1;\npub fn fn_added(x: i32): i32 {{ return x + 99; }}\n"
+                f"{mod_body}\n",
+                encoding="utf-8",
+            )
+            (case_dir / "main6.cx").write_text(
+                "module main6;\nimport m1;\nimport m2;\n"
+                "fn main(): i32 { return m1::fn_1(1, 2) + m2::fn_added(3); }\n",
+                encoding="utf-8",
+            )
+            r6 = run_cli("check", str(case_dir / "main6.cx"), "--format", "json")
+            self.assertEqual(r6.returncode, 0, r6.stdout + r6.stderr)
+            self.assertIn("daemon-ast miss path=", r6.stderr)
+            self.assertIn("m2.cx", r6.stderr)
+            self.assertIn("daemon-ast store path=", r6.stderr)
+            self.assertIn("m1.cx reuse_count=", r6.stderr)
+
+            # 6. Edit causing a parse error in m1 invalidates cache & matches cold diagnostics.
+            (case_dir / "m1.cx").write_text("module m1;\npub fn broken( { }\n", encoding="utf-8")
+            (case_dir / "main7.cx").write_text(
+                "module main7;\nimport m1;\nfn main(): i32 { return 0; }\n",
+                encoding="utf-8",
+            )
+            r7 = run_cli("check", str(case_dir / "main7.cx"), "--format", "json")
+            cold_r7 = run_cli("check", str(case_dir / "main7.cx"), "--format", "json", env=cold_env)
+            self.assertNotEqual(r7.returncode, 0)
+            self.assertEqual(r7.returncode, cold_r7.returncode)
+            self.assertEqual(canonical_diag_payload(r7.stdout), canonical_diag_payload(cold_r7.stdout))
 
             t1 = json.loads(t1_path.read_text(encoding="utf-8"))
-            t2 = json.loads(t2_path.read_text(encoding="utf-8"))
-            self.assertGreater(t1["counters"]["modules_checked"], 0)
-            self.assertGreater(t2["counters"]["modules_checked"], 0)
-            self.assertIn("load_modules.prefetch", t2["milliseconds"])
-
-            st = subprocess.run(
-                [str(COMPILER_BIN), "--daemon-status", "--format", "json"],
-                cwd=case_dir,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            self.assertEqual(st.returncode, 0, st.stdout + st.stderr)
-            st_json = json.loads(st.stdout)
-            self.assertEqual(st_json["status"], "running")
-            self.assertGreaterEqual(st_json["requests_served"], 2)
             print(
-                f"DAEMON_AST_BASELINE: cold_load_ms={t1['milliseconds'].get('load_modules', 0):.4f} "
-                f"warm_miss_prefetch_ms={t2['milliseconds'].get('load_modules.prefetch', 0):.4f} "
-                f"cache_entries={st_json['cache_entries']}"
+                f"DAEMON_AST_E2E: cold_load_ms={t1['milliseconds'].get('load_modules', 0):.4f} "
+                f"warm_ast_load_ms={t2['milliseconds'].get('load_modules', 0):.4f} "
+                f"warm_ast_prefetch_ms={t2['milliseconds'].get('load_modules.prefetch', 0):.4f}"
             )
         finally:
-            subprocess.run(
-                [str(COMPILER_BIN), "--daemon-stop"],
-                cwd=case_dir,
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
+            run_cli("--daemon-stop")
 
 
 if __name__ == "__main__":
