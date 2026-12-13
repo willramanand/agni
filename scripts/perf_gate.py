@@ -73,7 +73,11 @@ COUNTERS = ("functions_lowered", "ir_instructions", "cgus_built", "cgus_reused",
             "bytes_hashed", "borrow_work", "instances", "modules_checked", "object_bytes_reused",
             "object_digest_hits", "object_bytes_streamed",
             "link_input_bytes", "units_summarized", "units_tainted", "fns_tainted", "bodies_unparsed",
-            "instances_placed", "fast_cgus", "llvm_cgus", "std_snapshot_hit", "daemon_program_hit")
+            "instances_placed", "fast_cgus", "llvm_cgus", "std_snapshot_hit", "daemon_program_hit",
+            "instance_verdict_hits", "instance_verdict_misses",
+            "split_surface_cutoffs", "split_surface_invalidations", "summary_view_edges",
+            "parallel_body_tasks", "parallel_body_workers", "parallel_body_fallbacks",
+            "pkg_snapshot_hits", "pkg_snapshot_misses", "pkg_snapshot_hydrated_modules")
 COUNTERS += tuple(prefix + name for name in ("bodies_checked", "borrow_runs", "instances_requested",
                                               "instances_created", "partition_keys_recomputed")
                   for prefix in ("", "user_", "std_"))

@@ -545,19 +545,6 @@ bool pkg_snapshot_enabled() {
     return true;
 }
 
-std::string format_timings_json(std::string json_text, size_t pkg_hits, size_t pkg_misses,
-                                size_t pkg_hydrated_modules) {
-    static constexpr std::string_view marker = "\"counters\":{";
-    if (const size_t pos = json_text.find(marker); pos != std::string::npos) {
-        std::string extra = "\"pkg_snapshot_hits\":" + std::to_string(pkg_hits) +
-                            ",\"pkg_snapshot_misses\":" + std::to_string(pkg_misses) +
-                            ",\"pkg_snapshot_hydrated_modules\":" +
-                            std::to_string(pkg_hydrated_modules) + ",";
-        json_text.insert(pos + marker.size(), extra);
-    }
-    return json_text;
-}
-
 std::vector<std::string> compute_pkg_topo_order(const SourcePlan& plan) {
     std::vector<std::string> order;
     std::unordered_map<std::string, uint8_t> state;
@@ -1555,7 +1542,7 @@ static int run_compiler(int argc, char** argv) {
             // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
             // loaded); every check passed when the manifest was written and its inputs are equal.
             if (!timings_path.empty()) {
-                write_file(timings_path, format_timings_json(timings.json(llvm_loaded()), 0, 0, 0));
+                write_file(timings_path, timings.json(llvm_loaded()));
             }
             write_depfile(input_hit->output.string(), input_hit->dep_inputs);
             if (const auto record = environment_value("CRUX_INTERNAL_BUILD_RECORD");
@@ -2099,9 +2086,6 @@ static int run_compiler(int argc, char** argv) {
         }
         // L4.9 Part 2: Per-package `.cxpkgmod` snapshot loading & pre-checking in topological
         // dependency DAG order under `<cache_root>/packages/`.
-        size_t pkg_snapshot_hits = 0;
-        size_t pkg_snapshot_misses = 0;
-        size_t pkg_snapshot_hydrated_modules = 0;
         std::vector<std::string> pkg_topo_order;
         std::unordered_map<std::string, PackageSnapshot> loaded_pkg_snapshots;
         std::unordered_map<std::string, const PackageSnapshot*> active_pkg_snapshots;
@@ -2228,7 +2212,7 @@ static int run_compiler(int argc, char** argv) {
                             auto [it, _] =
                                 loaded_pkg_snapshots.insert_or_assign(dep_id, std::move(*snap));
                             active_pkg_snapshots[dep_id] = &it->second;
-                            ++pkg_snapshot_hits;
+                            ++timings.counters.pkg_snapshot_hits;
                             hit_ok = true;
                         }
                     }
@@ -2236,7 +2220,7 @@ static int run_compiler(int argc, char** argv) {
                         continue;
                     }
 
-                    ++pkg_snapshot_misses;
+                    ++timings.counters.pkg_snapshot_misses;
                     const fs::path dep_entry_canon = fs::weakly_canonical(dep_pkg.entry, rec);
                     if (rec || dep_entry_canon.empty()) {
                         continue;
@@ -2516,7 +2500,7 @@ static int run_compiler(int argc, char** argv) {
                         }
                     }
                 }
-                pkg_snapshot_hydrated_modules = pkg_hydrated_units;
+                timings.counters.pkg_snapshot_hydrated_modules = pkg_hydrated_units;
                 return loaded;
             });
             if (explain_cache && std_snapshot_want && std_cache && std_cache->enabled()) {
@@ -2772,7 +2756,7 @@ static int run_compiler(int argc, char** argv) {
                 source.warnings.clear();
                 std_hydrated_units = 0;
                 pkg_hydrated_units = 0;
-                pkg_snapshot_hydrated_modules = 0;
+                timings.counters.pkg_snapshot_hydrated_modules = 0;
                 timings.counters.std_snapshot_hit = 0;
                 std_snapshot.reset();
                 active_pkg_snapshots.clear();
@@ -2997,9 +2981,7 @@ static int run_compiler(int argc, char** argv) {
                 timings.counters.split_surface_invalidations =
                     summaries ? summaries->split_surface_invalidations : 0;
                 timings.counters.summary_view_edges = program.summary_view_edges;
-                write_file(timings_path,
-                           format_timings_json(timings.json(llvm_loaded()), pkg_snapshot_hits,
-                                               pkg_snapshot_misses, pkg_snapshot_hydrated_modules));
+                write_file(timings_path, timings.json(llvm_loaded()));
             }
             if (!emit_deps_path.empty()) {
                 write_depfile(emit_deps_path.string(), collect_program_deps());
@@ -3219,9 +3201,7 @@ static int run_compiler(int argc, char** argv) {
                 timings.counters.split_surface_invalidations =
                     summaries ? summaries->split_surface_invalidations : 0;
                 timings.counters.summary_view_edges = program.summary_view_edges;
-                write_file(timings_path,
-                           format_timings_json(timings.json(llvm_loaded()), pkg_snapshot_hits,
-                                               pkg_snapshot_misses, pkg_snapshot_hydrated_modules));
+                write_file(timings_path, timings.json(llvm_loaded()));
             }
             if (!emit_deps_path.empty()) {
                 write_depfile(output.string(), collect_program_deps());
@@ -5511,9 +5491,7 @@ static int run_compiler(int argc, char** argv) {
         staging_scope.reset();
         output_lock.reset();
         if (!timings_path.empty()) {
-            write_file(timings_path,
-                       format_timings_json(timings.json(llvm_loaded()), pkg_snapshot_hits,
-                                           pkg_snapshot_misses, pkg_snapshot_hydrated_modules));
+            write_file(timings_path, timings.json(llvm_loaded()));
         }
         if (!emit_deps_path.empty()) {
             write_depfile(output.string(),

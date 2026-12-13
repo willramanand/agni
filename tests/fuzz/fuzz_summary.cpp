@@ -141,9 +141,16 @@ int write_seeds(const std::filesystem::path& directory) {
     crux::SummaryFunction lazy{2, "crux_fn_lib$f", {true, false}};
     lazy.body_start = 3;
     lazy.body_end = 9;
+    valid.units.push_back({make_key(10),
+                           make_key(11),
+                           make_key(12),
+                           {{0, "crux_fn_lib$a", {}}, lazy},
+                           {},
+                           {},
+                           {},
+                           {}});
     valid.units.push_back(
-        {make_key(10), make_key(11), make_key(12), {{0, "crux_fn_lib$a", {}}, lazy}, {}});
-    valid.units.push_back({make_key(13), make_key(11), make_key(14), {}, {make_key(10)}});
+        {make_key(13), make_key(11), make_key(14), {}, {make_key(10)}, {}, {}, {}});
     const auto text = crux::format_summaries(secret, valid);
     const auto p = crux::to_hex(make_key(20)), i = crux::to_hex(make_key(21)),
                s = crux::to_hex(make_key(22));

@@ -28,7 +28,11 @@ COUNTERS = {"functions_lowered": 10, "ir_instructions": 100, "cgus_built": 1, "c
             "object_bytes_streamed": 0, "link_input_bytes": 4000,
             "units_summarized": 0, "units_tainted": 0, "fns_tainted": 0, "bodies_unparsed": 0,
             "instances_placed": 0,
-            "fast_cgus": 1, "llvm_cgus": 0, "std_snapshot_hit": 0, "daemon_program_hit": 0}
+            "fast_cgus": 1, "llvm_cgus": 0, "std_snapshot_hit": 0, "daemon_program_hit": 0,
+            "instance_verdict_hits": 0, "instance_verdict_misses": 0,
+            "split_surface_cutoffs": 0, "split_surface_invalidations": 0, "summary_view_edges": 0,
+            "parallel_body_tasks": 0, "parallel_body_workers": 0, "parallel_body_fallbacks": 0,
+            "pkg_snapshot_hits": 0, "pkg_snapshot_misses": 0, "pkg_snapshot_hydrated_modules": 0}
 COUNTERS.update({prefix + name: 0 for name in ("bodies_checked", "borrow_runs", "instances_requested",
                                                 "instances_created", "partition_keys_recomputed")
                  for prefix in ("", "user_", "std_")})

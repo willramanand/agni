@@ -72,6 +72,10 @@ struct Counters {
     uint64_t parallel_body_tasks = 0;
     uint64_t parallel_body_workers = 0;
     uint64_t parallel_body_fallbacks = 0;
+    // L4.9 Part 2 per-package snapshot counters.
+    uint64_t pkg_snapshot_hits = 0;
+    uint64_t pkg_snapshot_misses = 0;
+    uint64_t pkg_snapshot_hydrated_modules = 0;
     BuildWork work;
     void count_ir(const std::string& ir);
     [[nodiscard]] std::string explain_objects() const;

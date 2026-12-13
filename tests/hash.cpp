@@ -1034,7 +1034,7 @@ void summary_size_format(const Digest& secret, const fs::path& directory) {
     fs::remove_all(directory);
     fs::create_directories(directory);
     SummaryFile one;
-    one.units.push_back({test_key(1), test_key(2), test_key(3), {}, {}, {}, {}});
+    one.units.push_back({test_key(1), test_key(2), test_key(3), {}, {}, {}, {}, {}});
     const auto body = format_summaries(secret, one);
     const auto write = [&](const fs::path& path, const std::string& bytes) {
         std::ofstream(path, std::ios::binary) << bytes;
@@ -1059,9 +1059,9 @@ void summary_format(const Digest& secret) {
     lazy.body_start = 7;
     lazy.body_end = 19;
     written.units.push_back(
-        {test_key(1), test_key(2), test_key(8), {{0, "a", {}}, lazy}, {}, {}, {}});
+        {test_key(1), test_key(2), test_key(8), {{0, "a", {}}, lazy}, {}, {}, {}, {}});
     written.units.push_back(
-        {test_key(3), test_key(4), test_key(9), {}, {test_key(1), test_key(5)}, {}, {}});
+        {test_key(3), test_key(4), test_key(9), {}, {test_key(1), test_key(5)}, {}, {}, {}});
     const auto text = format_summaries(secret, written);
     const auto read = parse_summaries(secret, text, text.size());
     require(read && read->units.size() == 2 && read->units[0].predict == test_key(1) &&
