@@ -322,8 +322,140 @@ def normal_backend_and_daemon(test):
     return mock.patch.dict(os.environ, {"CRUX_INTERNAL_SINK_CHECK": ""})(test)
 
 
+_L57_PACKAGES = {
+    "jobs": ("jobs", ()),
+    "validate": ("validate", ()),
+    "smtp": ("smtp", ()),
+    "quic": ("quic", ()),
+    "http3": ("http3", ("quic",)),
+    "http_conditional": ("http-conditional", ()),
+    "sql_sqlite": ("sql-sqlite", ()),
+    "sql_odbc": ("sql-odbc", ()),
+    "sql_table": ("sql-table", ()),
+    "sql_wire": ("sql-wire", ()),
+}
+
+
+def _find_packages_root():
+    cands = []
+    for key in ("CLYNX_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
+        raw = os.environ.get(key, "").strip()
+        if raw:
+            cands.append(Path(raw).expanduser().resolve())
+    cands.append(ROOT.parent / "clynx-packages" / "packages")
+    cands.append(ROOT.parents[1] / "clynx-packages" / "packages")
+    for cand in cands:
+        if (cand / "sql-sqlite" / "clynx.toml").is_file() and (cand / "http3" / "clynx.toml").is_file():
+            return cand
+    return None
+
+
+def _find_vendor_stage():
+    for cand in (
+        COMPILER.parent / "vendor-stage",
+        ROOT / "build-release" / "vendor-stage",
+        ROOT.parents[1] / "cairn" / "build-release" / "vendor-stage",
+    ):
+        if (cand / "sqlite" / "DEPS").is_file():
+            return cand
+    return None
+
+
+def _adapt_l57_source(text):
+    """Rewrite pre-L5.7 stdlib module imports and driver entrypoints to extracted clynx-packages."""
+    needed = set()
+    rules = [
+        (r"\bimport\s+std::jobs\b", "import jobs", "jobs"),
+        (r"\bimport\s+std::validate\b", "import validate", "validate"),
+        (r"\bimport\s+std::net::smtp\b", "import smtp", "smtp"),
+        (r"\bimport\s+std::net::quic\b", "import quic", "quic"),
+        (r"\bimport\s+std::http::h3\s*;", "import http3 as h3;", "http3"),
+        (r"\bimport\s+std::http::h3::", "import http3::", "http3"),
+        (r"\bimport\s+std::http::conditional\b", "import http_conditional as conditional", "http_conditional"),
+        (r"\bimport\s+std::sql::sqlite\s*;", "import sql_sqlite as sqlite;", "sql_sqlite"),
+        (r"\bimport\s+std::sql::sqlite::", "import sql_sqlite::", "sql_sqlite"),
+        (r"\bimport\s+std::sql::odbc\s*;", "import sql_odbc as odbc;", "sql_odbc"),
+        (r"\bimport\s+std::sql::odbc::", "import sql_odbc::", "sql_odbc"),
+        (r"\bimport\s+std::sql::table\s*;", "import sql_table as table;", "sql_table"),
+        (r"\bimport\s+std::sql::table::", "import sql_table::", "sql_table"),
+        (r"\bimport\s+std::sql::(pg|mysql|tds)\b", r"import sql_wire::\1", "sql_wire"),
+        (r"\bimport\s+std::sql::async_sql::(pg|mysql|tds)\b", r"import sql_wire::async_sql::\1", "sql_wire"),
+        (r"\bimport\s+std::sql::wire::(url|sqltext|cache|conn|secret)\b", r"import sql_wire::wire::\1", "sql_wire"),
+    ]
+    for pat, repl, pkg in rules:
+        text, n = re.subn(pat, repl, text)
+        if n:
+            needed.add(pkg)
+
+    extra_imports = []
+    call_rules = [
+        (r"\bsql::sqlite_version\(", "sql_sqlite::sqlite_version(", "sql_sqlite"),
+        (r"\bsql::Connection\.open_sqlite_memory\(", "sql_sqlite::open_memory(", "sql_sqlite"),
+        (r"\bsql::Connection\.open_sqlite_memory_with\(", "sql_sqlite::open_memory_with(", "sql_sqlite"),
+        (r"\bsql::Connection\.open_sqlite\(", "sql_sqlite::open(", "sql_sqlite"),
+        (r"\bsql::Connection\.open_sqlite_with\(", "sql_sqlite::open_with(", "sql_sqlite"),
+        (r"\bsql::Connection\.open_sqlite_readonly\(", "sql_sqlite::open_readonly(", "sql_sqlite"),
+        (r"\bsql::Pool\.(?:open_sqlite|sqlite)\(", "sql_sqlite::open_pool(", "sql_sqlite"),
+        (r"\bsql::Pool\.(?:open_sqlite_memory|sqlite_memory)\(", "sql_sqlite::open_memory_pool(", "sql_sqlite"),
+        (r"\bsql::SqliteOptions\b", "sql_sqlite::SqliteOptions", "sql_sqlite"),
+        (r"\bsql::SqliteConn\b", "sql_sqlite::SqliteConn", "sql_sqlite"),
+        (r"\bsql::Connection\.connect_odbc\(", "sql_odbc::connect(", "sql_odbc"),
+        (r"\bsql::Connection\.connect_odbc_auto\(", "sql_odbc::connect_auto(", "sql_odbc"),
+        (r"\bsql::Pool\.(?:connect_odbc|odbc)\(", "sql_odbc::open_pool(", "sql_odbc"),
+        (r"\bsql::Pool\.(?:connect_odbc_auto|odbc_auto)\(", "sql_odbc::open_pool_auto(", "sql_odbc"),
+        (r"\bsql::OdbcConn\b", "sql_odbc::OdbcConn", "sql_odbc"),
+        (r"\bsql::dialect_from_dbms_name\(", "sql_odbc::dialect_from_dbms_name(", "sql_odbc"),
+        (r"\bsql::Connection\.connect\(", "sql_wire::connect(", "sql_wire"),
+        (r"\bsql::Pool\.connect\(", "sql_wire::open_pool(", "sql_wire"),
+        (r"\bsql::Connection\.connect_pg\(", "_l57_pg_conn::connect_conn(", "sql_wire", "import sql_wire::pg::conn as _l57_pg_conn;"),
+        (r"\bsql::Connection\.connect_mysql\(", "_l57_mysql_conn::connect_conn(", "sql_wire", "import sql_wire::mysql::conn as _l57_mysql_conn;"),
+        (r"\bsql::Connection\.connect_tds\(", "_l57_tds_conn::connect_conn(", "sql_wire", "import sql_wire::tds::conn as _l57_tds_conn;"),
+        (r"\bsql::Pool\.connect_pg\(", "_l57_pg_conn::open_pool(", "sql_wire", "import sql_wire::pg::conn as _l57_pg_conn;"),
+        (r"\bsql::Pool\.connect_mysql\(", "_l57_mysql_conn::open_pool(", "sql_wire", "import sql_wire::mysql::conn as _l57_mysql_conn;"),
+        (r"\bsql::Pool\.connect_tds\(", "_l57_tds_conn::open_pool(", "sql_wire", "import sql_wire::tds::conn as _l57_tds_conn;"),
+        (r"\b(?:sql::async_sql::)?AsyncConnection\.connect_pg\(", "_l57_async_pg::connect(", "sql_wire", "import sql_wire::async_sql::pg as _l57_async_pg;"),
+        (r"\b(?:sql::async_sql::)?AsyncConnection\.connect_mysql\(", "_l57_async_mysql::connect(", "sql_wire", "import sql_wire::async_sql::mysql as _l57_async_mysql;"),
+        (r"\b(?:sql::async_sql::)?AsyncConnection\.connect_tds\(", "_l57_async_tds::connect(", "sql_wire", "import sql_wire::async_sql::tds as _l57_async_tds;"),
+        (r"\b(?:sql::)?Pool\.connect_pg_async\(", "_l57_async_pg::open_pool(", "sql_wire", "import sql_wire::async_sql::pg as _l57_async_pg;"),
+        (r"\b(?:sql::)?Pool\.connect_mysql_async\(", "_l57_async_mysql::open_pool(", "sql_wire", "import sql_wire::async_sql::mysql as _l57_async_mysql;"),
+        (r"\b(?:sql::)?Pool\.connect_tds_async\(", "_l57_async_tds::open_pool(", "sql_wire", "import sql_wire::async_sql::tds as _l57_async_tds;"),
+        (r"\bsql::PgConfig\b", "sql_wire::PgConfig", "sql_wire", None),
+        (r"\bsql::MySqlConfig\b", "sql_wire::MySqlConfig", "sql_wire", None),
+        (r"\bsql::TdsConfig\b", "sql_wire::TdsConfig", "sql_wire", None),
+    ]
+    for rule in call_rules:
+        pat, repl, pkg = rule[:3]
+        sub_imp = rule[3] if len(rule) > 3 else None
+        text, n = re.subn(pat, repl, text)
+        if n:
+            needed.add(pkg)
+            if not re.search(rf"^\s*import\s+{pkg}\s*;", text, re.M):
+                extra_imports.append(f"import {pkg};")
+            if sub_imp:
+                extra_imports.append(sub_imp)
+
+    # Convert `.as_pg()` / `.as_mysql()` / `.as_tds()` method downcasts on Connection.
+    for drv, fn_path, sub_imp in (
+        ("pg", "_l57_pg_conn::as_pg", "import sql_wire::pg::conn as _l57_pg_conn;"),
+        ("mysql", "_l57_mysql_conn::as_mysql", "import sql_wire::mysql::conn as _l57_mysql_conn;"),
+        ("tds", "_l57_tds_conn::as_tds", "import sql_wire::tds::conn as _l57_tds_conn;"),
+    ):
+        text, n = re.subn(rf"([A-Za-z_][A-Za-z0-9_]*)\.as_{drv}\(\)", rf"{fn_path}(&mut \1)", text)
+        if n:
+            needed.add("sql_wire")
+            if not re.search(r"^\s*import\s+sql_wire\s*;", text, re.M):
+                extra_imports.append("import sql_wire;")
+            extra_imports.append(sub_imp)
+
+    if extra_imports:
+        dedup = "\n".join(dict.fromkeys(extra_imports))
+        text = re.sub(r"(^\s*module\s+[^;]+;\s*\n?)", rf"\1{dedup}\n", text, count=1, flags=re.M)
+    return text, needed
+
+
 class CompilerTests(unittest.TestCase):
     count = 0
+    _pkg_plans = {}
 
     def fixture(self, text, name=None):
         CompilerTests.count += 1
@@ -331,6 +463,90 @@ class CompilerTests(unittest.TestCase):
         folder.mkdir(exist_ok=True)
         source = folder / "main.cx"
         source.write_bytes(text.encode() if isinstance(text, str) else text)
+        return source
+
+    def _write_pkg_plan(self, app_root, entry_rel, needed):
+        pkgs_root = _find_packages_root()
+        if pkgs_root is None:
+            self.skipTest("clynx-packages sibling not present")
+        ordered = []
+        seen = set()
+        def add_pkg(pid):
+            if pid in seen:
+                return
+            seen.add(pid)
+            _, deps = _L57_PACKAGES[pid]
+            for d in deps:
+                add_pkg(d)
+            ordered.append(pid)
+        for pid in sorted(needed):
+            add_pkg(pid)
+        lines = [
+            "schema_version=2",
+            'entry_package="app"',
+            "[[packages]]",
+            'id="app"',
+            f"root={json.dumps(app_root.resolve().as_posix())}",
+            'source_root="."',
+            f"entry={json.dumps(entry_rel)}",
+        ]
+        if ordered:
+            lines.append("[packages.dependencies]")
+            for pid in ordered:
+                lines.append(f'{pid}="{pid}"')
+        for pid in ordered:
+            dir_name, deps = _L57_PACKAGES[pid]
+            lines.extend([
+                "",
+                "[[packages]]",
+                f'id="{pid}"',
+                f"root={json.dumps((pkgs_root / dir_name).resolve().as_posix())}",
+                'source_root="src"',
+                'entry="src/lib.cx"',
+            ])
+            if deps:
+                lines.append("[packages.dependencies]")
+                for d in deps:
+                    lines.append(f'{d}="{d}"')
+        plan = app_root / "plan.toml"
+        plan.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return plan
+
+    def pkg_fixture(self, text, name=None, deps=()):
+        adapted, needed = _adapt_l57_source(text)
+        needed.update(deps)
+        source = self.fixture(adapted, name=name).resolve()
+        if needed:
+            plan = self._write_pkg_plan(source.parent, source.name, needed)
+            CompilerTests._pkg_plans[source] = plan
+        return source
+
+    def pkg_file_fixture(self, path, name=None, deps=()):
+        p = Path(path)
+        raw = p.read_text(encoding="utf-8")
+        adapted, needed = _adapt_l57_source(raw)
+        needed.update(deps)
+        siblings = {}
+        queue = list(re.findall(r"^\s*import\s+([A-Za-z_][A-Za-z0-9_]*)\b", raw, re.M))
+        seen = set()
+        while queue:
+            mod = queue.pop(0)
+            if mod in seen or mod == "std":
+                continue
+            seen.add(mod)
+            sib = p.parent / f"{mod}.cx"
+            if sib.is_file():
+                s_raw = sib.read_text(encoding="utf-8")
+                s_ad, s_need = _adapt_l57_source(s_raw)
+                needed.update(s_need)
+                siblings[sib.name] = s_ad
+                queue.extend(re.findall(r"^\s*import\s+([A-Za-z_][A-Za-z0-9_]*)\b", s_raw, re.M))
+        source = self.fixture(adapted, name=name).resolve()
+        for s_name, s_text in siblings.items():
+            (source.parent / s_name).write_bytes(s_text.encode("utf-8"))
+        if needed:
+            plan = self._write_pkg_plan(source.parent, source.name, needed)
+            CompilerTests._pkg_plans[source] = plan
         return source
 
     def invoke(self, *args, env=None, timeout=20):
@@ -341,6 +557,19 @@ class CompilerTests(unittest.TestCase):
         CRUX_TEST_EXPECT_STD_SNAPSHOT=1 (ctest std-snapshot-threads): every successful `build`
         must hydrate std from `std.cxmod`. A cold miss (no snapshot yet for this context)
         reruns the build into a fresh project cache, which must hit; its result is returned."""
+        if isinstance(args, tuple):
+            args = list(args)
+        if "--source-plan" not in args:
+            for a in args:
+                if isinstance(a, (str, Path)) and str(a).endswith(".cx"):
+                    plan = CompilerTests._pkg_plans.get(Path(a).resolve())
+                    if plan is not None:
+                        args.extend(["--source-plan", plan])
+                        break
+        if "CRUX_INTERNAL_VENDOR_ROOT" not in (env or {}) and "CRUX_INTERNAL_VENDOR_ROOT" not in os.environ:
+            vs = _find_vendor_stage()
+            if vs is not None:
+                env = dict(env or {}, CRUX_INTERNAL_VENDOR_ROOT=str(vs))
         if (os.environ.get("CRUX_TEST_EXPECT_STD_SNAPSHOT") != "1" or not args or
                 args[0] != "build" or {"--timings", "--no-incremental"} & set(map(str, args)) or
                 {"CLYNX_STD_CACHE", "CLYNX_STD_SNAPSHOT"} & set(env or ())):
@@ -408,8 +637,8 @@ class CompilerTests(unittest.TestCase):
                 self.assertTrue(0 <= span["start_byte"] <= span["end_byte"] <= path.stat().st_size)
         return data
 
-    def reject(self, text, code, status="error", env=None):
-        source = self.fixture(text)
+    def reject(self, text, code, status="error", env=None, pkg=False):
+        source = self.pkg_fixture(text) if pkg else self.fixture(text)
         result = self.invoke("check", source, "--format", "json", env=env)
         data = self.envelope(result)
         self.assertNotEqual(result.returncode, 0)
@@ -424,16 +653,16 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(text.encode()[span["start_byte"]:span["end_byte"]], fragment.encode())
         self.assertIn(message, diagnostics[0]["message"])
 
-    def accept(self, text, env=None):
-        source = self.fixture(text)
+    def accept(self, text, env=None, pkg=False):
+        source = self.pkg_fixture(text) if pkg else self.fixture(text)
         result = self.invoke("check", source, "--format", "json", env=env)
         data = self.envelope(result)
         self.assertEqual(result.returncode, 0, data)
         return data
 
-    def native(self, text, exit_code=None, panic=None, mode="debug", build_timeout=20, run_timeout=10):
+    def native(self, text, exit_code=None, panic=None, mode="debug", build_timeout=20, run_timeout=10, pkg=False):
         """Build + run `text`; `build_timeout` / `run_timeout` are hang guards in seconds (x SCALE)."""
-        source = self.fixture(text)
+        source = self.pkg_fixture(text) if pkg else self.fixture(text)
         executable = source.parent / ("program.exe" if os.name == "nt" else "program")
         args = ["build", source, "-o", executable, "--format", "json"]
         if mode == "release":
@@ -1537,8 +1766,14 @@ class CompilerTests(unittest.TestCase):
             with self.subTest(body=body):
                 complete = body if "fn main" in body else body + "fn main(){}"
                 self.reject("module result_borrow_bad; " + complete, "E0204")
-        self.reject("module result_borrow_bad; enum E{bad,}"
-                    "fn f(a:&i32,b:&i32):Result<&i32,E>{return ok(a);}fn main(){}", "E0212")
+        # L-OWN.7: omitting `from` defaults to the union of all borrowed inputs; caller conflict is E0202,
+        # and explicit `from a` narrows it to release `b`.
+        self.reject("module result_borrow_union; enum E{bad,}"
+                    "fn f(a:&i32,b:&i32):Result<&i32,E>{return ok(a);}"
+                    "fn main(){let x=1;var y=2;let r=f(&x,&y);y=3;discard r;}", "E0202")
+        self.accept("module result_borrow_narrow; enum E{bad,}"
+                    "fn f(a:&i32,b:&i32):Result<&i32,E> from a{return ok(a);}"
+                    "fn main(){let x=1;var y=2;let r=f(&x,&y);y=3;discard r;}")
         self.reject("module result_borrow_effect;struct D{n:i32;}enum E{bad,}fn replace(r:Result<&mut D,E>){match move r{ok(d)=>{*d=D{n:1};}err(_)=>{}}}drop fn D(self:&mut D){replace(ok(&mut *self));}fn main(){}", "E0210")
 
     def test_result_borrow_conflicts(self):
@@ -5244,63 +5479,56 @@ fn main(): i32 {
                     ref_wrap.replace(":Box1<T>{", ":Box1<T> from v{") + main)
 
     def test_structured_ambiguous_result(self):
+        # L-OWN.7: multi-input returned borrow without `from` defaults to union of all borrowed inputs;
+        # caller conflicts carry the contract origin, `L-OWN.7` migration_id, and narrowing note.
         signature = "pub fn pick(a:&i32,b:&i32,flag:bool):&i32"
-        text = "module main; " + signature + " {if(flag){return a;}return b;} fn main(){}"
+        text = ("module main; " + signature + " {if(flag){return a;}return b;} "
+                "fn main(){let x=1;var y=2;let r=pick(&x,&y,true);y=3;discard r;}")
         source = self.fixture(text)
         for command in ("check", "build"):
             d, = self.structured_report(command, source)["diagnostics"]
-            self.assertEqual((d["code"], d["kind"], d["rule"]), ("E0212", "proven", "borrow.ambiguous-result"))
-            self.assertEqual(d["attempted"], {"operation": "declare-result"})
-            self.assertEqual([(o["role"], o["span"]["start_byte"]) for o in d["origin"]],
-                             [("direct-input", text.index("a:")), ("direct-input", text.index("b:"))])
-            self.assertIn("from a, b", " ".join(d["notes"]))
+            self.assertEqual((d["code"], d["kind"], d["rule"]), ("E0202", "conservative", "borrow.possible-conflict"))
+            self.assertEqual(d["attempted"], {"operation": "exclusive-access", "place": "y"})
+            self.assertIn("contract", [o["role"] for o in d["origin"]])
+            self.assertIn("from a", " ".join(d["notes"]))
             self.assertEqual(d["fixes"], [])
         for name in ("a", "b"):
             self.reject(text.replace(signature, signature + " from " + name), "E0204")
-        self.accept(text.replace(signature, signature + " from a, b"))
-        shared = text.replace("):&i32", "):&mut i32")
+        self.accept(text.replace(signature, signature + " from a, b").replace("y=3;", ""))
+        self.accept(text.replace("y=3;", ""))
+        shared = "module main; " + signature.replace("):&i32", "):&mut i32") + " {if(flag){return a;}return b;} fn main(){}"
         d, = self.structured_report("check", self.fixture(shared))["diagnostics"]
-        self.assertEqual(d["code"], "E0212")
+        self.assertEqual((d["code"], d["rule"]), ("E0204", "borrow.exclusive-input"))
         self.assertIn("exclusive input", " ".join(d["notes"]))
-        self.assertNotIn("from a, b", " ".join(d["notes"]))
-        closure = ("module main; fn apply<F: Fn(&i32, &i32): &i32>(f: F) {} "
-                   "fn main(){let k=1;apply(fn(x:&i32,y:&i32)=>if k==1{x}else{y});}")
+        self.assertEqual(d["fixes"], [])
+        closure = ("module main; fn apply<F: Fn(&i32, &i32): &i32>(f: F, a: &i32, b: &i32): &i32 from a, b "
+                   "{ return f(a, b); } fn main(){let k=1;let x=1;var y=2;"
+                   "let r=apply(fn(x:&i32,y:&i32)=>if k==1{x}else{y},&x,&y);y=3;discard r;}")
         d, = self.structured_report("check", self.fixture(closure))["diagnostics"]
-        self.assertEqual((d["code"], d["rule"]), ("E0212", "borrow.ambiguous-closure-result"))
-        self.assertEqual(d["attempted"], {"operation": "declare-closure-result"})
-        self.assertEqual([o["span"]["start_byte"] for o in d["origin"]],
-                         [closure.index("x:"), closure.index("y:")])
+        self.assertEqual((d["code"], d["rule"]), ("E0202", "borrow.possible-conflict"))
+        self.assertEqual(d["attempted"], {"operation": "exclusive-access", "place": "y"})
         self.assertNotIn("$env", json.dumps(d))
-        self.assertNotIn("from x", json.dumps(d))
         self.assertEqual(d["fixes"], [])
 
     def test_return_contract_guidance_requires_evidence(self):
+        # L-OWN.7: omitting `from` defaults to the union of all borrowed inputs; explicit `from a`
+        # still verifies every returned reference (rejecting returns of `b` / `unknown`).
         signature = "fn f(a:&i32,b:&i32,flag:bool):&i32"
-        for body, names in [("=> a;", ["a"]), ("=> if flag {a}else{b};", ["a", "b"]),
-                            ("{if(flag){return &*a;}return &*b;}", ["a", "b"]),
-                            ("{if(flag){return a;}let other=b;return other;}", []),
-                            ("{if(flag){return a;}return &*unknown;}", [])]:
-            text = "module main; " + signature + " " + body + " fn main(){}"
+        for body in ("=> a;", "=> if flag {a}else{b};", "{if(flag){return &*a;}return &*b;}"):
+            text = ("module main; " + signature + " " + body +
+                    " fn main(){let x=1;var y=2;let r=f(&x,&y,true);y=3;discard r;}")
             d, = self.structured_report("check", self.fixture(text))["diagnostics"]
-            self.assertEqual(d["code"], "E0212")
-            self.assertEqual([o["role"] for o in d["origin"]],
-                             ["direct-input" if p in names else "candidate" for p in ("a", "b")])
-            if names:
-                contract = "from " + ", ".join(names)
-                self.assertIn("`" + contract + "`", " ".join(d["notes"]))
-                self.accept(text.replace(signature, signature + " " + contract))
-            else:
-                self.assertNotIn("from ", " ".join(d["notes"]))
-        for body in ("=>if k==1{x}else{y}", "{if(k==1){return x;}return y;}",
-                     "{if(true){return x;}return y;}"):
+            self.assertEqual(d["code"], "E0202")
+            self.assertIn("`from a`", " ".join(d["notes"]))
+        for body in ("{if(flag){return a;}let other=b;return other;}",
+                     "{if(flag){return a;}let unknown=1;return &unknown;}"):
+            text = "module main; " + signature + " from a " + body + " fn main(){}"
+            d, = self.structured_report("check", self.fixture(text))["diagnostics"]
+            self.assertEqual(d["code"], "E0204")
+        for body in ("=>if k==1{x}else{y}", "{if(k==1){return x;}return y;}"):
             text = ("module main; fn main2(){let k=1;let a=fn(x:&i32,y:&i32):&i32 "
                     + body + ";} fn main(){}")
-            d, = self.structured_report("check", self.fixture(text))["diagnostics"]
-            self.assertEqual((d["code"], d["rule"]), ("E0212", "borrow.ambiguous-closure-result"))
-            self.assertEqual([o["role"] for o in d["origin"]], ["candidate", "candidate"])
-            self.assertIn("named function", d["message"])
-            self.assertNotIn("from ", d["message"] + " ".join(d["notes"]))
-            self.assertEqual(d["fixes"], [])
+            self.assertEqual(self.structured_report("check", self.fixture(text))["diagnostics"], [])
 
     def test_structured_linear_obligations(self):
         head = ("module main; linear struct Txn{id:i32;} "
@@ -10747,8 +10975,8 @@ fn main(): i32 {
                     "fn main() { let n = 1; apply(fn() => &n); }", "E0204")
         self.accept("module m; fn apply<F: Fn(&i32): &i32>(f: F) {} fn main() { "
                     "let k = 1; apply(fn(x: &i32) => if k == 1 { x } else { x }); }")
-        self.reject("module m; fn apply<F: Fn(&i32, &i32): &i32>(f: F) {} fn main() { "
-                    "let k = 1; apply(fn(x: &i32, y: &i32) => if k == 1 { x } else { y }); }", "E0212")
+        self.accept("module m; fn apply<F: Fn(&i32, &i32): &i32>(f: F) {} fn main() { "
+                    "let k = 1; apply(fn(x: &i32, y: &i32) => if k == 1 { x } else { y }); }")
         self.reject("module m; fn main() { let f = fn(x: i32) => "
                     "if x < 0 { return; } else { x }; }", "E0102")
 
@@ -12584,7 +12812,7 @@ fn Ticket.finish(self: Ticket) {}
         cases = {
             "plain enum payload": ("enum Bad { one { r: &i32 } }", "E0204"),
             "plain enum ref struct": ("enum Bad { one { v: V } }", "E0207"),
-            "plain generic ref T": ("enum Bad<ref T> { one { t: T } }", "E0207"),
+            "plain generic ref T borrowed field": ("enum Bad<ref T> { one { t: T } }\nstruct S { b: Bad<P>; }", "E0207"),
             "struct field": ("struct S { p: P; }", "E0207"),
             "plain enum holds it": ("enum E { a { p: P } }", "E0207"),
             "global": ("const k: i32 = 1;\nconst g: P = P.one { r: &k };", "E0207"),
@@ -12639,6 +12867,7 @@ fn Ticket.finish(self: Ticket) {}
             with self.subTest(name=name):
                 self.reject(head + body + "\nfn main() {}\n", code)
         accepts = [
+            "enum Good<ref T> { one { t: T } }\nstruct S { b: Good<i32>; }",
             "fn f() { let s = Swap { n: 1 }; match acquire(&s) { .ready { image } => "
             "{ present(move image); }," + arms + " }",
             "fn f() { let s = Swap { n: 1 }; let a = acquire(&s); match &a { _ => {} } "
@@ -13467,10 +13696,11 @@ fn Ticket.finish(self: Ticket) {}
         self.reject("module m; struct H<ref T>{t:T;} fn main():i32{return 0;}", "E0207")
         # PF1.b (D1036): a fixed array of borrowed elements is a transparent loan level -> allowed.
         self.accept("module m; fn arr<ref T>(x:T):void{let a:T[1]=[move x];} fn main():i32{return 0;}")
-        # The result borrows its input: no escape past the source's scope; two inputs need `from`.
+        # The result borrows its inputs (L-OWN.7 union default): no escape past any source's scope.
         self.reject("module m; fn id<ref T>(x:T):T{return move x;} fn main():i32{let z:u32=0;var r:&u32=&z;"
                     "{let a:u32=3;r=id(&a);}return (*r) as i32;}", "E0204")
-        self.reject("module m; fn two<ref T>(x:T,y:T):T{return move y;} fn main():i32{return 0;}", "E0212")
+        self.reject("module m; fn two<ref T>(x:T,y:T):T{return move y;} "
+                    "fn main():i32{var a:u32=1;let b:u32=2;let r=two(&a,&b);a=3;return (*r) as i32;}", "E0202")
         self.reject("module m; fn keep<ref T>(x:T,y:T):void{} fn main():i32{var v:u32=1;keep(&mut v,&mut v);return 0;}",
                     "E0202")
         # DF.2 debt probe: a ref struct stored through `&mut T` (accepted before DF.3a). Plain T
@@ -15975,8 +16205,9 @@ fn main(): i32 {
             "unknown name": ("fn un(a: &Item): &Item from a, z { return a; }\nfn main() {}", "E0204"),
             "mut from shared": ("fn ms(a: &Buf, b: &Buf): &mut Buf from a, b { return a; }\n"
                                 "fn main() {}", "E0204"),
-            "never inferred": ("fn ni(a: &Item, b: &Item): &Item { return a; }\nfn main() {}",
-                               "E0212"),
+            "union default": ("fn ni(a: &Item, b: &Item): &Item { return a; }\n"
+                              "fn main() { let x = Item { n: 1 }; var y = Item { n: 2 }; "
+                              "let r = ni(&x, &y); y.n = 5; discard r; }", "E0202"),
             "field path list": ("ref struct R { a: &i32; }\n"
                                 "fn fp(r: R, b: &i32): &i32 from r.a, b { return b; }\nfn main() {}",
                                 "E0204"),
@@ -15991,7 +16222,7 @@ fn main(): i32 {
             "not borrowed": "must name a borrowed input",
             "unknown name": "must name a borrowed input",
             "mut from shared": "requires an exclusive input",
-            "never inferred": "ambiguous returned borrow",
+            "union default": "access may conflict",
             "field path list": "requires a single source",
             "impl set differs": "does not match",
         }
@@ -26868,6 +27099,8 @@ async fn held(): u32 {
     (move xs).destroy_empty();
     return 1;
 }
+fn box_new<T>(x: T): own Box<T> { return new Box<T> { item: move x }; }
+struct Box<T> { pub item: T; }
 fn pack<T>(x: T): ArrayList<T> {
     var xs = ArrayList<T>.new();
     xs.push(move x);
@@ -26884,14 +27117,15 @@ fn main() {
         self.assertIn("cancellation", d["message"])
         self.assertIn("Ticket", d["message"])
         self.assertEqual(d["primary_span"]["start_byte"], source.index("await Pending"))
-        source = source.replace("struct Pending", """
+        boxed_head = source.replace("struct Pending", """
 drop fn Ticket(self: &mut Ticket) { discard io::println("rollback"); }
-struct Pending""")
+struct Pending""").replace("    var op = held();\n    discard op.poll(&mut cx);",
+                            "    var op = box_new(held());\n    discard op.item.poll(&mut cx);")
         for wrap in ["let xs = pack(move op);",
-                     "let f: own FnOnce(): u32 = new fn [move op](): u32 => task::block_on(move op);"
+                     "let f: own FnOnce(): void = new fn [move op]() { discard &op; };"
                      " let xs = pack(move f);"]:
             with self.subTest(wrap=wrap):
-                code = source + wrap
+                code = boxed_head + wrap
                 self.assertEqual(self.native(code + "}", 0).stdout.splitlines(), ["rollback"])
                 self.reject(code + "memory::forget(move xs); }", "E0102")
                 self.reject(code + "var u = slot(&xs); u.write(move xs); }", "E0830")
@@ -26920,7 +27154,8 @@ fn main() { let op = one(); inspect(&op); }""", 0)
         head = self.CANCEL_LINEAR.replace("import std::task;", "import std::task; import std::memory;")
         prelude = head + """
 drop fn Ticket(self: &mut Ticket) {}
-struct Box<T> { item: T; }
+struct Box<T> { pub item: T; }
+fn box_new<T>(x: T): own Box<T> { return new Box<T> { item: move x }; }
 fn wrap<T>(x: T): Box<T> { return Box<T> { item: move x }; }
 fn slot<T>(x: &T): memory::Uninit<T> { return memory::Uninit<T>.new(); }
 struct Pending impl task::Operation {}
@@ -26956,14 +27191,15 @@ fn main() {
             with self.subTest(setup=setup):
                 self.reject(prelude + setup + "memory::forget(move op); }", "E0102")
                 self.reject(prelude + setup + "var u = slot(&op); u.write(move op); }", "E0830")
-        # T is ordinary until the concrete frame is substituted at build time.
+        # T is ordinary until the concrete frame is substituted at build time (heap-boxed op so
+        # polling in place does not pin the owning handle under L10.4).
         for sink, code in [("memory::forget(move x);", "E0102"),
                            ("var u = memory::Uninit<T>.new(); u.write(move x);", "E0830")]:
             for owner in ("wrap(move op)", "erase(move op)"):
                 with self.subTest(sink=sink, owner=owner):
                     source = self.fixture(prelude + """
-    var op = held();
-    discard op.poll(&mut cx);
+    var op = box_new(held());
+    discard op.item.poll(&mut cx);
     sink(""" + owner + """);
 }
 fn sink<T>(x: T) { """ + sink + " }")
@@ -26998,6 +27234,8 @@ fn commit(t: Txn) {
     let Txn { id } = move t;
     discard io::println("commit");
 }
+struct Box<T> { pub item: T; }
+fn box_new<T>(x: T): own Box<T> { return new Box<T> { item: move x }; }
 struct Once impl task::Operation { polled: bool; }
 type Once.Output = u32;
 fn Once.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
@@ -27027,9 +27265,9 @@ fn main(): i32 {
     }
     discard io::println("boxed");
     {
-        var op = outer(Txn { id: 1 });
-        if (op.poll(&mut cx).is_ready()) { return 5; }
-        let f: own FnOnce(): u32 = new fn [move op](): u32 => task::block_on(move op);
+        var op = box_new(outer(Txn { id: 1 }));
+        if (op.item.poll(&mut cx).is_ready()) { return 5; }
+        let f: own FnOnce(): void = new fn [move op]() { discard &op; };
     }
     discard io::println("second");
     {
@@ -27305,8 +27543,8 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         # The transform's refusals reach each instance (at build, like a concrete body's).
         head = "module main;\nimport std::task;\nasync fn one(): u32 { return 1; }\nfn noop() {}\n"
         for body, needle in [
-            ("async fn d<T>(x: T): u32 { defer noop(); discard move x; return await one(); }\n"
-             "fn main(): i32 { return task::block_on(d<u8>(1)) as i32; }", "`defer`"),
+            ("async fn d<T>(x: T): u32 { defer { discard noop(); discard await one(); } discard move x; return await one(); }\n"
+             "fn main(): i32 { return task::block_on(d<u8>(1)) as i32; }", "in a `defer`"),
             ("async fn r<T>(x: T, n: u32): u32 {\n"
              "    if (n == 0) { return 0; }\n    return await r<T>(move x, n - 1);\n}\n"
              "fn main(): i32 { return task::block_on(r<u8>(1, 2)) as i32; }", "recursive"),
@@ -27379,7 +27617,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             "type Later.Output = u32;\n"
             "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.polls = self.polls + 1;\n"
-            "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
+            "    if (self.polls < 3) { cx.waker().wake(); return task::Poll<u32>.pending; }\n"
             "    return task::Poll<u32>.ready { value: self.value };\n"
             "}\n")
         chain = ("module main;\nimport std::task;\n" + later +
@@ -27468,7 +27706,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         head = "module main;\nimport std::task;\nasync fn one(): u32 { return 1; }\n"
         for body, needle in [
             ("async fn a(b: bool): bool { return b && await one() == 1; }", "only on some paths"),
-            ("async fn a(): u32 { defer one(); return await one(); }", "`defer`"),
+            ("async fn a(): u32 { defer { discard await one(); } return await one(); }", "in a `defer`"),
             ("async fn a(): u32 { while (await one() == 0) {} return 0; }", "loop condition"),
             ("async fn r(n: u32): u32 { if (n == 0) { return 0; } return await r(n - 1); }",
              "recursive"),
@@ -27492,7 +27730,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             "type Later.Output = u32;\n"
             "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.polls = self.polls + 1;\n"
-            "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
+            "    if (self.polls < 3) { cx.waker().wake(); return task::Poll<u32>.pending; }\n"
             "    return task::Poll<u32>.ready { value: self.value };\n"
             "}\n")
         source = (
@@ -27575,7 +27813,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             "type Later.Output = u32;\n"
             "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.polls = self.polls + 1;\n"
-            "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
+            "    if (self.polls < 3) { cx.waker().wake(); return task::Poll<u32>.pending; }\n"
             "    return task::Poll<u32>.ready { value: self.value };\n"
             "}\n")
         source = (
@@ -27634,7 +27872,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             "type Later.Output = u32;\n"
             "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
             "    self.polls = self.polls + 1;\n"
-            "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
+            "    if (self.polls < 3) { cx.waker().wake(); return task::Poll<u32>.pending; }\n"
             "    return task::Poll<u32>.ready { value: self.value };\n"
             "}\n")
         head = ("module main;\nimport std::task;\n" + later +
@@ -27686,7 +27924,7 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
                 "type Later.Output = u32;\n"
                 "fn Later.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {\n"
                 "    self.polls = self.polls + 1;\n"
-                "    if (self.polls < 3) { return task::Poll<u32>.pending; }\n"
+                "    if (self.polls < 3) { cx.waker().wake(); return task::Poll<u32>.pending; }\n"
                 "    return task::Poll<u32>.ready { value: self.value };\n"
                 "}\n"
                 "struct Swapchain { frames: u32; }\n"
@@ -27720,6 +27958,25 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
             ("async fn a(s: &mut Swapchain): u32 { let f = &mut s.frames; let v = await one();"
              " *f = *f + v; return *f; }\nfn main(): i32 { var s = Swapchain { frames: 1 };"
              " return task::block_on(a(&mut s)) as i32; }", 2),
+            # L10.5 lifted E0209 for pinned `async fn` frames (frame loans may cross `await`);
+            # keep `gen fn` (`E0209`) coverage + caller `E0202` conflict below.
+            ("async fn a(): u32 { var x: u32 = 1; let r = &mut x; let v = await one(); *r = v;"
+             " return x; }\nfn main(): i32 { return task::block_on(a()) as i32; }", 1),
+            ("async fn a(): u32 { var xs: u32[3] = [1, 2, 3]; var t: u32 = 0;"
+             " for (x in xs) { t = t + *x + await one(); } return t; }\n"
+             "fn main(): i32 { return task::block_on(a()) as i32; }", 9),
+            ("async fn a(): u32 { var xs: u32[3] = [1, 2, 3]; let v = &xs; var i: usize = 0;"
+             " var t: u32 = 0; while (i < 3) { t = t + v[i]; let w = await one(); t = t + w;"
+             " i = i + 1; } return t; }\nfn main(): i32 { return task::block_on(a()) as i32; }", 9),
+            ("async fn a(): u32 { var s = Swapchain { frames: 0 }; return await present(&mut s, 1);"
+             " }\nfn main(): i32 { return task::block_on(a()) as i32; }", 3),
+            ("async fn a(): u32 { var c = Later { value: 5, polls: 0 }; let r = &mut c;"
+             " let v = await *r; return v; }\nfn main(): i32 { return task::block_on(a()) as i32; }", 5),
+            ("ref struct Holder { c: Later; n: &mut u32; }\n"
+             "async fn a(): u32 { var x: u32 = 1;"
+             " var holder = Holder { c: Later { value: 5, polls: 0 }, n: &mut x };"
+             " let v = await holder.c; return v; }\n"
+             "fn main(): i32 { return task::block_on(a()) as i32; }", 5),
         ]
         for body, code in accepted:
             with self.subTest(body=body):
@@ -27727,25 +27984,8 @@ fn main(): i32 { return task::block_on(frame(1)) as i32; }""")
         for body, code, needle in [
             ("fn main(): i32 { var s = Swapchain { frames: 0 }; let op = twice(&mut s);"
              " s.frames = 5; return task::block_on(move op) as i32; }", "E0202", ""),
-            ("async fn a(): u32 { var x: u32 = 1; let r = &mut x; let v = await one(); *r = v;"
-             " return x; }\nfn main() {}", "E0209", "'r' holds a borrow"),
-            ("async fn a(): u32 { var xs: u32[3] = [1, 2, 3]; var t: u32 = 0;"
-             " for (x in xs) { t = t + *x + await one(); } return t; }\nfn main() {}", "E0209",
-             "`for` loop's view"),
-            ("async fn a(): u32 { var xs: u32[3] = [1, 2, 3]; let v = &xs; var i: usize = 0;"
-             " var t: u32 = 0; while (i < 3) { t = t + v[i]; let w = await one(); t = t + w;"
-             " i = i + 1; } return t; }\nfn main() {}", "E0209", "'v' holds a borrow"),
-            ("async fn a(): u32 { var s = Swapchain { frames: 0 }; return await present(&mut s, 1);"
-             " }\nfn main() {}", "E0209", "awaited operation"),
-            # A reference to a frame-local operation, awaited through the reference: lowering
-            # re-reads `r` after every resume, so it must not point into a frame that may move.
-            ("async fn a(): u32 { var c = Later { value: 5, polls: 0 }; let r = &mut c;"
-             " let v = await *r; return v; }\nfn main() {}", "E0209", "'r' holds a borrow"),
-            ("ref struct Holder { c: Later; n: &mut u32; }\n"
-             "async fn a(): u32 { var x: u32 = 1;"
-             " var holder = Holder { c: Later { value: 5, polls: 0 }, n: &mut x };"
-             " let v = await holder.c; return v; }\n"
-             "fn main() {}", "E0209", "'holder' holds a borrow"),
+            ("gen fn g(): u32 { var x: u32 = 1; let r = &mut x; yield *r; *r = 2; }\n"
+             "fn main() {}", "E0209", "'r' holds a borrow"),
         ]:
             with self.subTest(body=body):
                 built = self.envelope(self.invoke("build", self.fixture(head + body + "\n"),
@@ -27776,16 +28016,14 @@ fn main(): i32 {
     var ex = LocalExecutor.new(1);
     var a = Task.new(fetch(-1));
     var b = Task.new(fetch(42));
-    unsafe {
-        if (!ex.spawn_slot(&mut a)) { assert(false, "first spawn"); }
-        if (ex.spawn_slot(&mut b)) { assert(false, "full executor"); }
-    }
+    if (!ex.spawn_in(&mut a)) { assert(false, "first spawn"); }
+    if (ex.spawn_in(&mut b)) { assert(false, "full executor"); }
     ex.run();
     if let r = a.take() {
         match r { ok(_) => { assert(false, "success"); }, err(_) => {}, }
     } else { assert(false, "empty"); }
     if let r = b.take() { discard r; assert(false, "unexpected output"); }
-    unsafe { discard ex.spawn_slot(&mut b); }
+    discard ex.spawn_in(&mut b);
     ex.run();
     if let r = b.take() {
         return match r { ok(n) => n, err(_) => 1, };
@@ -27802,7 +28040,7 @@ fn main(): i32 {
         start = (self.TASK_RESULT + "fn work(flag: bool) {\n"
                  "    var ex = LocalExecutor.new(1);\n"
                  "    var b = Task.new(fetch(42));\n"
-                 "    unsafe { discard ex.spawn_slot(&mut b); }\n")
+                 "    discard ex.spawn_in(&mut b);\n")
         finish = "\nreturn;\n}\nfn main() {}\n"
         for body in (
                 "ex.run();",
@@ -27818,8 +28056,8 @@ fn main(): i32 {
                 "ex.run(); let result = b.take();",
                 "ex.run(); if let result = b.take() {}",
                 "ex.run(); b = Task.new(fetch(1));",
-                "ex.run(); unsafe { discard ex.spawn_slot(&mut b); }",
-                "var other = LocalExecutor.new(1); unsafe { discard other.spawn_slot(&mut b); } "
+                "ex.run(); discard ex.spawn_in(&mut b);",
+                "var other = LocalExecutor.new(1); discard other.spawn_in(&mut b); "
                 "other.run(); discard b.take();",
                 "ex.run(); let alias = &mut b; discard alias.take();"):
             with self.subTest(body=body):
@@ -27904,10 +28142,8 @@ fn main() { var t = Task.new(); discard t.take(); }
                 "    var total: u32 = 0;\n"
                 "    var frame: u32 = 0;\n"
                 "    while (frame < 100) {\n"
-                "        unsafe {\n"
-                "            if (!a.is_spawned()) { a = Task.new(frame_work(1)); discard ex.spawn_slot(&mut a); }\n"
-                "            if (!b.is_spawned()) { b = Task.new(frame_work(2)); discard ex.spawn_slot(&mut b); }\n"
-                "        }\n"
+                "        if (!a.is_spawned()) { a = Task.new(frame_work(1)); discard ex.spawn_in(&mut a); }\n"
+                "        if (!b.is_spawned()) { b = Task.new(frame_work(2)); discard ex.spawn_in(&mut b); }\n"
                 "        discard ex.run_until_stalled();\n"
                 "        if let v = a.take() { total = total + v; }\n"
                 "        if let v = b.take() { total = total + v; }\n"
@@ -27919,12 +28155,12 @@ fn main() { var t = Task.new(); discard t.take(); }
                 "    ex.run();\n"
                 "    // Stale wake: c is dropped while pending, d reuses its entry; the old waker is a no-op.\n"
                 "    var c = Task.new(Park { saved: task::Waker.noop(), polls: 0 });\n"
-                "    unsafe { discard ex.spawn_slot(&mut c); }\n"
+                "    discard ex.spawn_in(&mut c);\n"
                 "    if (ex.run_until_stalled() != 1) { return 3; }\n"
                 "    let stale = c.operation().saved.clone();\n"
                 "    c = Task.new(Park { saved: task::Waker.noop(), polls: 0 });\n"
                 "    var d = Task.new(Park { saved: task::Waker.noop(), polls: 0 });\n"
-                "    unsafe { discard ex.spawn_slot(&mut d); }\n"
+                "    discard ex.spawn_in(&mut d);\n"
                 "    if (ex.run_until_stalled() != 1) { return 4; }\n"
                 "    stale.wake();\n"
                 "    if (ex.run_until_stalled() != 0) { return 5; }\n"
@@ -27963,7 +28199,7 @@ fn main() { var t = Task.new(); discard t.take(); }
             "fn main(): i32 {\n"
             "    var ex = LocalExecutor.new(2);\n"
             "    var t = Task.new(Remote { saved: task::Waker.noop(), polls: 0, goal: 3 });\n"
-            "    unsafe { discard ex.spawn_slot(&mut t); }\n"
+            "    discard ex.spawn_in(&mut t);\n"
             "    var round: u32 = 0;\n"
             "    while (round < 3) {\n"
             "        if (ex.run_until_stalled() != 1) { return 1; }\n"
@@ -28578,11 +28814,12 @@ pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
             ("fn main() { var n: u64 = 0; thread::scope(fn(s: &thread::Scope) {"
              " let a = s.start(fn(): u64 { n = n + 1; return 0; }); n = n + 1;"
              " (move a).join(); }); }", "E0202", "exclusive loan"),
-            # S1 + S2 also hold for a deferred start (it runs at the block's end).
+            # S1 + S2 also hold for a deferred start (under L7.7 lazy defer, it runs at the block's end).
             ("fn main() { thread::scope(fn(s: &thread::Scope) { let x: u64 = 5;"
              " defer s.start(fn(): u64 { return x; }); }); }", "E0204", "local of the body"),
             ("fn main() { var n: u64 = 0; thread::scope(fn(s: &thread::Scope) {"
-             " defer s.start(fn(): u64 { n = n + 1; return 0; }); n = n + 1; }); }",
+             " let a = s.start(fn(): u64 { n = n + 1; return 0; });"
+             " defer s.start(fn(): u64 { n = n + 1; return 0; }); (move a).join(); }); }",
              "E0202", "exclusive loan"),
             # S3: a `&Cell` capture, a non-Transfer result.
             ("fn main() { let c = Cell.new(1); thread::scope(fn(s: &thread::Scope) {"
@@ -28613,7 +28850,6 @@ pub fn run<X, G: FnOnce(): X>(again: bool, g: G) {
         # A joined packet instead transfers the value to its caller.
         source = """module main;
 import std::atomic::Atomic;
-import std::jobs;
 import std::sync::AtomicShared;
 import std::thread;
 static DROPS: Atomic<u32> = Atomic.new(0);
@@ -28630,21 +28866,16 @@ fn main(): i32 {
         let unclaimed = s.start(fn(): Tracked { return Tracked { n: 2 }; });
     });
     if (DROPS.load() != 2) { return 3; }
-    let pool = jobs::Pool.new(0);
-    pool.scope(fn(s: &jobs::Scope) {
-        let unclaimed = s.start(fn(): Tracked { return Tracked { n: 3 }; });
-    });
-    if (DROPS.load() != 3) { return 4; }
     {
         let h = thread::start(fn(): Tracked { return Tracked { n: 19 }; });
         let first = (move h).join();
-        let second = pool.scope(fn(s: &jobs::Scope): Tracked {
+        let second = thread::scope(fn(s: &thread::Scope): Tracked {
             let job = s.start(fn(): Tracked { return Tracked { n: 23 }; });
             return (move job).join();
         });
-        if (first.n + second.n != 42 || DROPS.load() != 3) { return 5; }
+        if (first.n + second.n != 42 || DROPS.load() != 2) { return 5; }
     }
-    if (DROPS.load() != 5) { return 6; }
+    if (DROPS.load() != 4) { return 6; }
     return 42;
 }
 """
@@ -28718,9 +28949,9 @@ fn main(): i32 {
             "    return 42; }\n")
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(program, 42, mode=mode)
-        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"))
-        linux = self.invoke("check", self.fixture(program), "--target", "linux-x64",
+                self.native(program, 42, mode=mode, pkg=True)
+        self.accept(program, env=dict(os.environ, CRUX_INTERNAL_RECHECK_INSTANCES="1"), pkg=True)
+        linux = self.invoke("check", self.pkg_fixture(program), "--target", "linux-x64",
                             "--format", "json")
         self.assertEqual(linux.returncode, 0, self.envelope(linux))
         # R8-5: a linear R makes the job handle linear (only `join` ends it).
@@ -28728,13 +28959,13 @@ fn main(): i32 {
                 "fn sink<U>(u: U) {}\n")
         self.reject(head + "fn f<linear T: Transfer, F: FnOnce(): T + Transfer>"
                     "(s: &jobs::Scope, g: F) { memory::forget(s.start<T, F>(move g)); }\n"
-                    "fn main() {}\n", "E0102")
+                    "fn main() {}\n", "E0102", pkg=True)
         self.reject(head + "fn f<linear T: Transfer, F: FnOnce(): T + Transfer>"
                     "(s: &jobs::Scope, g: F) { sink(s.start<T, F>(move g)); }\n"
-                    "fn main() {}\n", "E0126")
+                    "fn main() {}\n", "E0126", pkg=True)
         self.accept(head + "fn f<linear T: Transfer, F: FnOnce(): T + Transfer>"
                     "(s: &jobs::Scope, g: F): T { return (s.start<T, F>(move g)).join(); }\n"
-                    "fn main() {}\n")
+                    "fn main() {}\n", pkg=True)
         prelude = "module main; import std::jobs; import std::cell::Cell; import std::shared::Shared;\n"
         rejects = [
             # S1: a body local dies before the scope ends (both entry points).
@@ -28767,12 +28998,12 @@ fn main(): i32 {
         ]
         for text, code, needle in rejects:
             with self.subTest(reject=text):
-                data = self.reject(prelude + text + "\n", code)
+                data = self.reject(prelude + text + "\n", code, pkg=True)
                 self.assertTrue(any(needle in d["message"] for d in data["diagnostics"]), data)
         # S4: `&jobs::Scope` cannot leave the body.
         self.reject(prelude + "fn main() { var keep: (&jobs::Scope)? = null;"
                     " jobs::scope(fn(s: &jobs::Scope) { keep = s; }); }\n", "E0901",
-                    status="unsupported")
+                    status="unsupported", pkg=True)
 
     def test_std_sync(self):
         # R8.4 (history.md#concurrency section 3, D-R8.4, D874-D876): futex-word Mutex / Condvar / Once /
@@ -30404,7 +30635,11 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             "fn id(x:&i32):&i32{return x;}fn main(){var outer=1;var escaped=&outer;{let inner=2;escaped=id(&inner);}let n=*escaped;}",
             "struct I{n:i32;}fn I.get(self:&I):&i32{return &self.n;}fn main(){let r=(I{n:1}).get();let n=*r;}",
         ]
-        self.reject("module returned_bad; fn f(a:&i32,b:&i32):&i32{return a;}", "E0212")
+        # L-OWN.7: omitting `from` defaults to union of all borrowed inputs; caller conflict is E0202.
+        self.reject("module returned_bad; fn f(a:&i32,b:&i32):&i32{return a;}"
+                    "fn main(){let x=1;var y=2;let r=f(&x,&y);y=3;let v=*r;}", "E0202")
+        self.accept("module returned_narrow; fn f(a:&i32,b:&i32):&i32 from a{return a;}"
+                    "fn main(){let x=1;var y=2;let r=f(&x,&y);y=3;let v=*r;}")
         for body in cases:
             with self.subTest(body=body):
                 self.reject("module returned_bad; " + body, "E0204")
@@ -30414,7 +30649,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             "fn id(x:&i32):&i32{return x;}fn main(){var x=1;let r=id(&x);x=2;let n=*r;}",
             "fn id(x:&i32):&i32{return x;}fn main(){var x=1;let r=id(&x);let alias=r;x=2;let n=*alias;}",
             "fn id(x:&mut i32):&mut i32{return &mut *x;}fn main(){var x=1;let parent=&mut x;let r=id(parent);*parent=2;*r=3;}",
-            "fn id(x:&i32):&i32{return x;}fn read(x:&i32){}fn main(){var x=1;{defer read(id(&x));x=2;}}",
+            "fn id(x:&i32):&i32{return x;}fn read(x:&i32){}fn main(){var x=1;{let r=id(&x);defer read(r);x=2;}}",
             "struct P{a:i32;b:i32;}struct I{padding:i32;p:P;}fn get(x:&mut I):&mut P{return &mut x.p;}fn main(){var i=I{padding:0,p:P{a:1,b:2}};let r=get(&mut i);let child=&mut r.a;i.p.a=3;*child=4;}",
             "struct P{a:i32;b:i32;}struct I{padding:i32;p:P;}fn get(x:&I):&P{return &x.p;}fn main(){var i=I{padding:0,p:P{a:1,b:2}};let r=get(&i);let child=&r.a;i.p.a=3;let n=*child;}",
         ]
@@ -30892,7 +31127,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         --verify-incremental at O0 and O2."""
         source=self.fixture(
             "module main;\nimport std::http;\nimport std::json;\nimport std::sql;\n"
-            "import std::validate;\nfn main(): i32 { return 0; }\n",
+            "fn main(): i32 { return 0; }\n",
             "stdlib_noop",
         )
         folder=source.parent
@@ -53521,7 +53756,7 @@ fn main(): i32 {
         )
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_n04_tls_session(self):
         # N0.4 (sql-native-drivers.md): sans-IO tls::TlsSession pumped purely in memory (no
@@ -53845,7 +54080,7 @@ fn main(): i32 {
         )
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_n04_tls_stream_from_session(self):
         # N0.4 review: TlsStream.from_session over a session whose handshake finished in memory
@@ -54074,7 +54309,7 @@ fn main(): i32 {
         code = code.replace("@@CERT@@", json.dumps(ec["cert_pem"])).replace("@@KEY@@", json.dumps(ec["key_pem"]))
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_nc5_net_udp(self):
         # NC.5 (history.md#vortex-net-crypto): std::net::{addr, udp}, RFC 5952 differential vectors,
@@ -54648,7 +54883,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.fixture(src_text, name="nc_streams_freed.cx")
+        src = self.pkg_fixture(src_text, name="nc_streams_freed.cx")
         exe = src.with_name("nc_streams_freed" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -54749,7 +54984,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.fixture(src_text, name="quic_stream_pack.cx")
+        src = self.pkg_fixture(src_text, name="quic_stream_pack.cx")
         exe = src.with_name("quic_stream_pack" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -54889,7 +55124,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.fixture(src_text, name="quic_tx_segments.cx")
+        src = self.pkg_fixture(src_text, name="quic_tx_segments.cx")
         exe = src.with_name("quic_tx_segments" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -55055,7 +55290,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.fixture(src_text, name="quic_split.cx")
+        src = self.pkg_fixture(src_text, name="quic_split.cx")
         exe = src.with_name("quic_split" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -55254,7 +55489,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.fixture(src_text, name="quic_split_demux.cx")
+        src = self.pkg_fixture(src_text, name="quic_split_demux.cx")
         exe = src.with_name("quic_split_demux" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -55773,7 +56008,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.fixture(src_text, name="quic_timer_heap.cx")
+        src = self.pkg_fixture(src_text, name="quic_timer_heap.cx")
         exe = src.with_name("quic_timer_heap" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -55874,7 +56109,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.fixture(src_text, name="nc_stop_sending_credit.cx")
+        src = self.pkg_fixture(src_text, name="nc_stop_sending_credit.cx")
         exe = src.with_name("nc_stop_sending_credit" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -56093,7 +56328,7 @@ fn main(): i32 {
     }
 }
 """
-        src = self.fixture(src_text, name="nc_identity_load_export.cx")
+        src = self.pkg_fixture(src_text, name="nc_identity_load_export.cx")
         exe = src.with_name("nc_identity_load_export" + (".exe" if os.name == "nt" else ""))
         res = self.invoke("build", src, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(res.returncode, 0, self.envelope(res))
@@ -56117,7 +56352,7 @@ fn main(): i32 {
             "    return ok(0);\n"
             "}\n"
         )
-        neg_chk = self.invoke("check", self.fixture(neg_src, name="nc6_neg_eq.cx"), "--format", "json")
+        neg_chk = self.invoke("check", self.pkg_fixture(neg_src, name="nc6_neg_eq.cx"), "--format", "json")
         self.assertNotEqual(neg_chk.returncode, 0, "Identity must not implement Eq")
         self.assertIn("E0102", neg_chk.stdout + neg_chk.stderr)
 
@@ -56248,10 +56483,10 @@ fn check_handshake_and_1mib(): i32 fails quic::QuicError {
     ccfg.local_addr = net::SocketAddr.v4(127, 0, 0, 1, 50000);
     var cli = try quic::Engine.client(move ccfg);
 
-    let b_cli = cli.tls_version_bounds();
-    let b_srv = srv.tls_version_bounds();
-    if (b_cli.0 != quic::TLS1_3_VERSION || b_cli.1 != quic::TLS1_3_VERSION) { return ok(20); }
-    if (b_srv.0 != quic::TLS1_3_VERSION || b_srv.1 != quic::TLS1_3_VERSION) { return ok(21); }
+    let (b_cli_0, b_cli_1) = cli.tls_version_bounds();
+    let (b_srv_0, b_srv_1) = srv.tls_version_bounds();
+    if (b_cli_0 != quic::TLS1_3_VERSION || b_cli_1 != quic::TLS1_3_VERSION) { return ok(20); }
+    if (b_srv_0 != quic::TLS1_3_VERSION || b_srv_1 != quic::TLS1_3_VERSION) { return ok(21); }
 
     let cli_addr = net::SocketAddr.v4(127, 0, 0, 1, 50000);
     let srv_addr = net::SocketAddr.v4(127, 0, 0, 1, 4433);
@@ -56803,7 +57038,7 @@ fn main(): i32 {
     return run_all();
 }
 """
-        src = self.fixture(nc6_src, name="nc6_quic_core.cx")
+        src = self.pkg_fixture(nc6_src, name="nc6_quic_core.cx")
         exe = ".exe" if os.name == "nt" else ""
         dbg_exe = src.with_name(f"nc6_dbg{exe}")
         rel_exe = src.with_name(f"nc6_rel{exe}")
@@ -57705,7 +57940,7 @@ fn main(): i32 {
     return 0;
 }
 """
-        src = self.fixture(nc7_src, name="nc7_quic_hardening.cx")
+        src = self.pkg_fixture(nc7_src, name="nc7_quic_hardening.cx")
         exe = ".exe" if os.name == "nt" else ""
         dbg_exe = src.with_name(f"nc7_dbg{exe}")
         rel_exe = src.with_name(f"nc7_rel{exe}")
@@ -57719,7 +57954,7 @@ fn main(): i32 {
         r_rel = subprocess.run([str(rel_exe)], capture_output=True, text=True, timeout=60)
         self.assertEqual(r_rel.returncode, 0, f"rel rc={r_rel.returncode} stdout={r_rel.stdout} stderr={r_rel.stderr}")
 
-        fz_src = self.fixture(nc7_fuzz_src, name="nc7_quic_fuzz.cx")
+        fz_src = self.pkg_fixture(nc7_fuzz_src, name="nc7_quic_fuzz.cx")
         fz_exe = fz_src.with_name(f"nc7_fuzz{exe}")
         b_fz = self.invoke("build", fz_src, "--release", "-o", fz_exe, "--format", "json")
         self.assertEqual(b_fz.returncode, 0, self.envelope(b_fz))
@@ -63753,13 +63988,12 @@ fn main(): i32 {
         self.native("module t::rx_pg;\n" + conn, exit_code=42)
         self.reject("module t::rx_pg_bad;\n" + conn.replace(
             "self.sent += 1; at += 1;", "self.sent += 1; at += 1; self.buf.clear();"), "E0202")
-        # Across modules of one package, then across packages (a source plan). The callee's body
-        # is not the caller's contract there: without a written view the receiver is the whole
-        # value (E0202 even though emit writes only `events`); a written `.{events}` view lets
-        # the call through.
-        for label, receiver, want in (("inferred", "World", None),
-                                      ("written", "World.{events}", 42),
-                                      ("written_overlap", "World.{chunks}", None)):
+        # Across modules of one package (L-OWN.8 infers the receiver view within the package, so
+        # `inferred` accepts inside the package), then across packages (a source plan: without a
+        # written view the caller assumes whole self -> E0202; written `.{events}` succeeds).
+        for label, receiver, mod_want, pkg_want in (("inferred", "World", 42, None),
+                                                    ("written", "World.{events}", 42, 42),
+                                                    ("written_overlap", "World.{chunks}", None, None)):
             body = "self.chunks += *value;" if label == "written_overlap" else "self.events += *value;"
             module_src = ("module world;\npub struct World { pub chunks: i32; pub events: i32; }\n"
                           "pub fn World.emit(self: &mut " + receiver + ", value: &i32) { " + body +
@@ -63781,9 +64015,9 @@ fn main(): i32 {
                 'source_root="."\nentry="app.cx"\n[packages.dependencies]\nworld="p_world"\n'
                 f'[[packages]]\nid="p_world"\nroot={json.dumps((root / "p_world").as_posix())}\n'
                 'source_root="."\nentry="world.cx"\n', encoding="utf-8")
-            for case, entry, extra in (("module", app, ()),
-                                       ("package", root / "p_app" / "app.cx",
-                                        ("--source-plan", plan))):
+            for case, entry, extra, want in (("module", app, (), mod_want),
+                                             ("package", root / "p_app" / "app.cx",
+                                              ("--source-plan", plan), pkg_want)):
                 exe = entry.parent / ("app.exe" if os.name == "nt" else "app")
                 res = self.invoke("build", entry, *extra, "-o", exe, "--format", "json")
                 data = self.envelope(res)
@@ -64311,7 +64545,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         try:
             for flag in ("--debug=full", "--release"):
                 if src_path.exists():
@@ -64354,7 +64588,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_odbc{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json")
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -64715,7 +64949,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         try:
             for flag in ("--debug=full", "--release"):
                 for base in (pool_path, http_path):
@@ -64818,7 +65052,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         try:
             for suffix in ("", "-journal"):
                 p = Path(str(db_path) + suffix)
@@ -64944,7 +65178,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_localdb_tx{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -64978,7 +65212,8 @@ fn main(): i32 {
             env["CRUX_SQL_BACKEND"] = backend
         env["CRUX_SQL_CONN"] = conn_str
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx",
+                                       name="sql_conformance.cx", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
         exe = CompilerTests._SQL_CONFORMANCE_EXE
         if exe is None:
             exe = RUN / f"sql_conformance{EXE}"
@@ -65002,7 +65237,8 @@ fn main(): i32 {
         for suffix in ("", "-wal", "-shm", "-journal"):
             Path(str(db) + suffix).unlink(missing_ok=True)
         exe = RUN / ("sql_conformance_release" + (".exe" if os.name == "nt" else ""))
-        source = ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx",
+                                       name="sql_conformance_rel.cx", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
         r = self.invoke("build", source, "--release", "-o", exe, "--format", "json", timeout=240)
         self.assertEqual(r.returncode, 0, self.envelope(r))
         env = dict(os.environ, CRUX_SQL_BACKEND="sqlite", CRUX_SQL_CONN=str(db), CRUX_SQL_CASE="timeout_cancel")
@@ -65046,7 +65282,8 @@ fn main(): i32 {
         if native_backend == "tds_native" and os.path.isfile(sql_backends.CA_CERT) and "?" not in nat_url:
             nat_url += f"?ssl-ca={sql_backends.CA_CERT}"
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_conformance" / "diff.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "diff.cx",
+                                       name="sql_diff.cx", deps=("sql_odbc", "sql_wire"))
         with self.subTest(dialect=dialect):
             exe = CompilerTests._SQL_DIFF_EXE
             if exe is None:
@@ -65074,7 +65311,8 @@ fn main(): i32 {
         # native drivers instead of driver_unavailable. Verify unreachable closed port fails connect
         # without reporting driver_unavailable.
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_conformance" / "conformance.cx",
+                                       name="sql_conformance.cx", deps=("sql_sqlite", "sql_odbc", "sql_wire"))
         exe = CompilerTests._SQL_CONFORMANCE_EXE
         if exe is None:
             exe = RUN / f"sql_conformance{EXE}"
@@ -65106,7 +65344,8 @@ fn main(): i32 {
         # N0.7 wire utilities (std::sql::wire::*): a pure fixture whose exit code is the index of
         # the first failed check (tests/fixtures/sql_wire/<name>.cx).
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / f"{name}.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / f"{name}.cx",
+                                       name=f"sql_wire_{name}.cx", deps=("sql_wire",))
         exe = RUN / f"sql_wire_{name}{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -65146,7 +65385,8 @@ fn main(): i32 {
     def test_std_sql_wire_pg_fuzz_seeds(self):
         # PostgreSQL wire fuzz harness runs all committed seed packets cleanly without crashing.
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fuzz" / "sql_pg" / "main.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fuzz" / "sql_pg" / "main.cx",
+                                       name="sql_wire_pg_fuzz.cx", deps=("sql_wire",))
         seeds = sorted((ROOT / "tests" / "fuzz" / "sql_pg" / "seeds").glob("*.pg"))
         self.assertGreaterEqual(len(seeds), 8)
         exe = RUN / f"sql_wire_pg_fuzz{EXE}"
@@ -65165,7 +65405,7 @@ fn main(): i32 {
         if conn_str is None:
             self.skipTest(reason)
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "pg_auth_tls_live.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_auth_tls_live.cx", deps=("sql_wire",))
         env = dict(os.environ, CRUX_PG_CA_CERT=str(ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"))
         exe = RUN / f"sql_pg_auth_tls_live{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65184,7 +65424,7 @@ fn main(): i32 {
         if conn_str is None:
             self.skipTest(reason)
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "pg_driver_live.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_driver_live.cx", deps=("sql_wire",))
         env = dict(os.environ, CRUX_SQL_CONN=conn_str)
         exe = RUN / f"sql_pg_driver_live{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65197,7 +65437,7 @@ fn main(): i32 {
     def test_std_sql_batch_unit(self):
         # Scripted PG pipelined batch tests: single-write guarantee, mid-batch error recovery, timeout & SqlCancel.
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "batch_unit.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "batch_unit.cx", deps=("sql_wire",))
         exe = RUN / f"sql_batch_unit{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -65211,7 +65451,7 @@ fn main(): i32 {
         pg_conn, _ = sql_backends.conn_str("pg_native")
         my_conn, _ = sql_backends.conn_str("mysql_native")
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "batch_live.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "batch_live.cx", deps=("sql_sqlite", "sql_wire"))
         env = dict(os.environ)
         if pg_conn is not None:
             env["CRUX_PG_CONN"] = pg_conn
@@ -65228,7 +65468,7 @@ fn main(): i32 {
     def test_std_sql_pg_copy_notify_unit(self):
         # Scripted PG COPY IN/OUT abort/drop/broken + LISTEN/NOTIFY 1024 / 1 MiB overflow cap tests.
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "pg_copy_notify_unit.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "pg_copy_notify_unit.cx", deps=("sql_wire",))
         exe = RUN / f"sql_pg_copy_notify_unit{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -65243,7 +65483,7 @@ fn main(): i32 {
         pg_conn, _ = sql_backends.conn_str("pg_native")
         my_conn, _ = sql_backends.conn_str("mysql_native")
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "bulk_notify_live.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "bulk_notify_live.cx", deps=("sql_sqlite", "sql_wire"))
         env = dict(os.environ)
         if pg_conn is not None:
             env["CRUX_PG_CONN"] = pg_conn
@@ -65297,7 +65537,7 @@ fn main(): i32 {
         )
         for label, code in cases:
             with self.subTest(backend=label):
-                src = self.fixture(code)
+                src = self.pkg_fixture(code)
                 out_exe = src.with_name(f"a6_{label}{EXE}")
                 link_map = src.with_name(f"a6_{label}.map")
                 env = {"CRUX_INTERNAL_LINK_MAP": str(link_map)}
@@ -65330,7 +65570,7 @@ fn main(): i32 {
         if not sql_backends.port_open(port):
             self.skipTest(f"MySQL server not listening on 127.0.0.1:{port}")
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "mysql_live_auth.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "mysql_live_auth.cx", deps=("sql_wire",))
         ca_path = ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"
         env = dict(os.environ, CRUX_MYSQL_PORT=str(port), CRUX_MYSQL_CA=str(ca_path))
         exe = RUN / f"sql_mysql_live_auth{EXE}"
@@ -65344,7 +65584,7 @@ fn main(): i32 {
         # M1.1: Build tests/fuzz/sql_mysql/main.cx and replay committed fuzz seeds without crash/panic.
         EXE = ".exe" if os.name == "nt" else ""
         fuzz_dir = ROOT / "tests" / "fuzz" / "sql_mysql"
-        source = fuzz_dir / "main.cx"
+        source = self.pkg_file_fixture(fuzz_dir / "main.cx", name="sql_mysql_fuzz.cx", deps=("sql_wire",))
         seeds = sorted((fuzz_dir / "seeds").iterdir())
         self.assertGreater(len(seeds), 0)
         exe = RUN / f"sql_mysql_fuzz{EXE}"
@@ -65379,10 +65619,10 @@ fn main(): i32 {
              "    }\n"
              "}\n"),
         )
-        forbidden = ("SSL_CTX_new", "SSL_new", "MySqlConn", "std.sql.mysql")
+        forbidden = ("SSL_CTX_new", "SSL_new", "MySqlConn", "std.sql.mysql", "sql_wire.mysql")
         for label, src_text in cases:
             with self.subTest(case=label):
-                src = self.fixture(src_text, name=f"sql_a6_{label}.cx")
+                src = self.pkg_fixture(src_text, name=f"sql_a6_{label}.cx")
                 exe = RUN / f"sql_a6_{label}{EXE}"
                 map_file = RUN / f"sql_a6_{label}.map"
                 map_file.unlink(missing_ok=True)
@@ -65408,7 +65648,7 @@ fn main(): i32 {
         if not sql_backends.port_open(port):
             self.skipTest(f"MySQL server not listening on 127.0.0.1:{port}")
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "mysql_compress_live.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "mysql_compress_live.cx", deps=("sql_wire",))
         env = dict(os.environ, CRUX_MYSQL_PORT=str(port))
         exe = RUN / f"sql_mysql_compress_live{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65477,7 +65717,7 @@ fn main(): i32 {
         )
         for label, code in neg_cases:
             with self.subTest(kind="negative", case=label):
-                src = self.fixture(code, name=f"sql_a6_cmp_{label}.cx")
+                src = self.pkg_fixture(code, name=f"sql_a6_cmp_{label}.cx")
                 exe = RUN / f"sql_a6_cmp_{label}{EXE}"
                 map_file = RUN / f"sql_a6_cmp_{label}.map"
                 map_file.unlink(missing_ok=True)
@@ -65489,7 +65729,7 @@ fn main(): i32 {
                 leaked = [sym for sym in forbidden if sym in text]
                 self.assertEqual(leaked, [], (label, leaked))
 
-        pos_src = self.fixture(
+        pos_src = self.pkg_fixture(
             "module t::a6_cmp_pos;\n"
             "import std::sql;\n"
             "import std::sql::mysql::compress;\n"
@@ -65538,7 +65778,7 @@ fn main(): i32 {
         if not sql_backends.port_open(port):
             self.skipTest(f"SQL Server not listening on 127.0.0.1:{port}")
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "tds_live.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "tds_live.cx", deps=("sql_wire",))
         ca_path = ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"
         env = dict(os.environ, CRUX_TDS_PORT=str(port), CRUX_TDS_CA=str(ca_path) if ca_path.is_file() else "")
         exe = RUN / f"sql_tds_live{EXE}"
@@ -65552,7 +65792,7 @@ fn main(): i32 {
         # T1/T2: Build tests/fuzz/sql_tds/main.cx and replay committed fuzz seeds without crash/panic.
         EXE = ".exe" if os.name == "nt" else ""
         fuzz_dir = ROOT / "tests" / "fuzz" / "sql_tds"
-        source = fuzz_dir / "main.cx"
+        source = self.pkg_file_fixture(fuzz_dir / "main.cx", name="sql_tds_fuzz.cx", deps=("sql_wire",))
         seeds = sorted((fuzz_dir / "seeds").glob("*.tds"))
         self.assertGreaterEqual(len(seeds), 8)
         exe = RUN / f"sql_tds_fuzz{EXE}"
@@ -65570,7 +65810,7 @@ fn main(): i32 {
         if conn_str is None:
             self.skipTest(reason)
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "t3_pg_arrays_ranges.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "t3_pg_arrays_ranges.cx", deps=("sql_wire",))
         env = dict(os.environ, CRUX_PG_CONN=conn_str)
         exe = RUN / f"sql_t3_pg_arrays_ranges{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65590,7 +65830,7 @@ fn main(): i32 {
         if my_conn is None:
             self.skipTest(reason)
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "t3_mysql_batch_live.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "t3_mysql_batch_live.cx", deps=("sql_wire",))
         env = dict(os.environ, CRUX_MYSQL_CONN=my_conn)
         exe = RUN / f"sql_t3_mysql_batch_live{EXE}"
         r = self.invoke("build", source, "-o", exe, "--format", "json", timeout=180)
@@ -65620,11 +65860,11 @@ fn main(): i32 {
             "MySqlConn",
             "TdsConn.",
             "TdsConnector.",
-            "std.sql.pg",
-            "std.sql.mysql",
-            "std.sql.tds",
-            "std.sql.tds.ntlm",
-            "std.sql.tds.browser",
+            "sql_wire.pg",
+            "sql_wire.mysql",
+            "sql_wire.tds",
+            "sql_wire.tds.ntlm",
+            "sql_wire.tds.browser",
             "build_fedauth_feature",
         )
         neg_cases = (
@@ -65686,7 +65926,7 @@ fn main(): i32 {
         )
         for label, code in neg_cases:
             with self.subTest(kind="negative", backend=label):
-                src = self.fixture(code, name=f"sql_a6_comb_{label}.cx")
+                src = self.pkg_fixture(code, name=f"sql_a6_comb_{label}.cx")
                 exe = RUN / f"sql_a6_comb_{label}{EXE}"
                 map_file = RUN / f"sql_a6_comb_{label}.map"
                 map_file.unlink(missing_ok=True)
@@ -65707,7 +65947,7 @@ fn main(): i32 {
                 "    discard sql::Connection.connect(\"postgres://127.0.0.1:55432/crux\");\n"
                 "    return 0;\n"
                 "}\n",
-                ("SSL_CTX_new", "SSL_new", "SSL_do_handshake", "PgConn.", "PgConnector.", "ScramClient.", "std.crypto.saslprep$", "std.sql.pg"),
+                ("SSL_CTX_new", "SSL_new", "SSL_do_handshake", "PgConn.", "PgConnector.", "ScramClient.", "std.crypto.saslprep$", "sql_wire.pg"),
                 (),
             ),
             (
@@ -65718,7 +65958,7 @@ fn main(): i32 {
                 "    discard sql::Connection.connect(\"mysql://127.0.0.1:53306/crux\");\n"
                 "    return 0;\n"
                 "}\n",
-                ("SSL_CTX_new", "SSL_new", "MySqlConn", "std.sql.mysql"),
+                ("SSL_CTX_new", "SSL_new", "MySqlConn", "sql_wire.mysql"),
                 (),
             ),
             (
@@ -65729,7 +65969,7 @@ fn main(): i32 {
                 "    discard sql::Connection.connect(\"sqlserver://127.0.0.1:51433/tempdb\");\n"
                 "    return 0;\n"
                 "}\n",
-                ("SSL_CTX_new", "SSL_new", "SSL_do_handshake", "TdsConn.", "TdsConnector.", "std.sql.tds"),
+                ("SSL_CTX_new", "SSL_new", "SSL_do_handshake", "TdsConn.", "TdsConnector.", "sql_wire.tds"),
                 (),
             ),
             (
@@ -65743,8 +65983,8 @@ fn main(): i32 {
                 "    }\n"
                 "    return 0;\n"
                 "}\n",
-                ("SSL_CTX_new", "SSL_new", "SSL_do_handshake", "PgConn.", "ScramClient.", "std.sql.pg"),
-                ("TdsConn.", "TdsConnector.", "std.sql.tds", "std.sql.tds.ntlm", "std.sql.tds.browser", "std.crypto.legacy$Md4", "std.crypto.legacy$md4", "build_fedauth_feature", "MySqlConn", "std.sql.mysql"),
+                ("SSL_CTX_new", "SSL_new", "SSL_do_handshake", "PgConn.", "ScramClient.", "sql_wire.pg"),
+                ("TdsConn.", "TdsConnector.", "sql_wire.tds", "sql_wire.tds.ntlm", "sql_wire.tds.browser", "std.crypto.legacy$Md4", "std.crypto.legacy$md4", "build_fedauth_feature", "MySqlConn", "sql_wire.mysql"),
             ),
             (
                 "mysql_typed_isolated",
@@ -65757,8 +65997,8 @@ fn main(): i32 {
                 "    }\n"
                 "    return 0;\n"
                 "}\n",
-                ("SSL_CTX_new", "SSL_new", "MySqlConn", "std.sql.mysql"),
-                ("TdsConn.", "TdsConnector.", "std.sql.tds", "std.sql.tds.ntlm", "std.sql.tds.browser", "std.crypto.legacy$Md4", "std.crypto.legacy$md4", "build_fedauth_feature", "PgConn.", "PgConnector.", "std.sql.pg"),
+                ("SSL_CTX_new", "SSL_new", "MySqlConn", "sql_wire.mysql"),
+                ("TdsConn.", "TdsConnector.", "sql_wire.tds", "sql_wire.tds.ntlm", "sql_wire.tds.browser", "std.crypto.legacy$Md4", "std.crypto.legacy$md4", "build_fedauth_feature", "PgConn.", "PgConnector.", "sql_wire.pg"),
             ),
             (
                 "tds_typed_isolated",
@@ -65771,13 +66011,13 @@ fn main(): i32 {
                 "    }\n"
                 "    return 0;\n"
                 "}\n",
-                ("SSL_CTX_new", "SSL_new", "SSL_do_handshake", "TdsConn.", "std.sql.tds", "std.sql.tds.ntlm", "std.sql.tds.browser", "std.crypto.legacy$Md4", "build_fedauth_feature"),
-                ("PgConn.", "PgConnector.", "std.sql.pg", "MySqlConn", "std.sql.mysql"),
+                ("SSL_CTX_new", "SSL_new", "SSL_do_handshake", "TdsConn.", "sql_wire.tds", "sql_wire.tds.ntlm", "sql_wire.tds.browser", "std.crypto.legacy$Md4", "build_fedauth_feature"),
+                ("PgConn.", "PgConnector.", "sql_wire.pg", "MySqlConn", "sql_wire.mysql"),
             ),
         )
         for label, code, expected, excluded in pos_cases:
             with self.subTest(kind="positive", backend=label):
-                src = self.fixture(code, name=f"sql_a6_comb_{label}.cx")
+                src = self.pkg_fixture(code, name=f"sql_a6_comb_{label}.cx")
                 exe = RUN / f"sql_a6_comb_{label}{EXE}"
                 map_file = RUN / f"sql_a6_comb_{label}.map"
                 map_file.unlink(missing_ok=True)
@@ -65854,7 +66094,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_odbc_wide{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66029,7 +66269,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_localdb_unicode{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66178,7 +66418,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         try:
             for suffix in ("", "-journal"):
                 p = Path(str(db_path) + suffix)
@@ -66290,7 +66530,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_localdb_errmodel{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66357,7 +66597,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_ranges{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66443,7 +66683,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_rowhdr{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66520,7 +66760,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_reuse{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66612,7 +66852,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_slots{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66710,7 +66950,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_take{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66740,7 +66980,7 @@ fn main(): i32 {
             "\n"
             "fn main() {}\n"
         )
-        self.reject(bad, "E0202")
+        self.reject(bad, "E0202", pkg=True)
         EXE = ".exe" if os.name == "nt" else ""
         good = (
             "module t::sql_rowref;\n"
@@ -66819,7 +67059,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(good)
+        fixture = self.pkg_fixture(good)
         exe = RUN / f"sql_rowref{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -66860,10 +67100,11 @@ fn ops(db: &mut sql::AsyncConnection, stmt: &mut sql::AsyncStatement) {
 }
 fn main() {}
 """
-        source = self.fixture(text)
-        calls = [(18, "Connection::query"), (19, "SqliteConn::query_as"), (20, "decode_row"),
-                 (21, "BatchResults::next_as"), (22, "forward"), (26, "AsyncConnection::query"),
-                 (27, "AsyncConnection::query_one"), (28, "AsyncStatement::query_one_args")]
+        source = self.pkg_fixture(text)
+        src_text = source.read_text(encoding="utf-8")
+        calls = [(19, "Connection::query"), (20, "SqliteConn.query_as"), (21, "decode_row"),
+                 (22, "BatchResults::next_as"), (23, "forward"), (27, "AsyncConnection::query"),
+                 (28, "AsyncConnection::query_one"), (29, "AsyncStatement::query_one_args")]
         for command in ("check", "build"):
             args = ("-o", source.parent / "hidden.exe") if command == "build" else ()
             result = self.invoke(command, source, *args, "--format", "json", timeout=60)
@@ -66873,8 +67114,8 @@ fn main() {}
             for diag, (line, name) in zip(diagnostics, calls):
                 span = diag["primary_span"]
                 self.assertEqual(span["start_line"], line)
-                call = text.splitlines()[line - 1].strip().removeprefix("discard ").removesuffix(";")
-                self.assertEqual(text[span["start_byte"]:span["end_byte"]], call)
+                call = src_text.splitlines()[line - 1].strip().removeprefix("discard ").removesuffix(";")
+                self.assertEqual(src_text[span["start_byte"]:span["end_byte"]], call)
                 self.assertEqual(diag["message"],
                                  f"in call to '{name}' (through 'require_visible_fields'): "
                                  'static_assert failed: SQL row decoding needs every field pub or @meta::fields("all")')
@@ -66894,7 +67135,7 @@ fn main(): i32 {
         ok(rows) => { return rows[0].balance as i32; }, err(_) => { return 2; },
     }
 }""")
-        self.native(visible, exit_code=42, build_timeout=60)
+        self.native(visible, exit_code=42, build_timeout=60, pkg=True)
 
     def test_std_sql_direct_typed_decode(self):
         # sql-perf2: typed reads decode straight from SQLite's row buffer (SqlDecode.from_col +
@@ -67098,7 +67339,7 @@ fn main(): i32 {
             '    }\n'
             '}\n'
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_direct{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -67240,7 +67481,7 @@ fn main(): i32 {
             '    }\n'
             '}\n'
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_args{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -67572,11 +67813,11 @@ fn run_main(): i32 fails sql::SqlError {
     var cfg = sql::PoolConfig.default();
     cfg.max_size = 2;
     let pool = try srv.pool(cfg);
-    if (srv.connect_count() != 2 || pool.idle_count() != 1) { return ok(44); }
+    if (srv.connect_count() != 3 || pool.idle_count() != 1) { return ok(44); }
     {
         var a = try pool.acquire();
         var b = try pool.acquire();
-        if (srv.connect_count() != 3 || pool.active_count() != 2) { return ok(45); }
+        if (srv.connect_count() != 4 || pool.active_count() != 2) { return ok(45); }
         if ((try a.conn().scalar<i64>("SELECT n", &empty)) != 42) { return ok(46); }
         let n: i64 = 1;
         if ((try b.exec_args(ins, &n)) != 1) { return ok(47); }
@@ -67612,7 +67853,7 @@ fn main(): i32 {
     }
 }
 '''
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_wire_fake{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=120)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -67720,7 +67961,7 @@ fn main(): i32 {
             '    }\n'
             '}\n'
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         try:
             for suffix in ("", "-wal", "-shm"):
                 p = Path(str(db_path) + suffix)
@@ -67760,8 +68001,8 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        data = self.reject(bad, "E0863")
-        self.assertTrue(any("raw pointer" in d["message"] and "SqliteConn" in d["message"]
+        data = self.reject(bad, "E0863", pkg=True)
+        self.assertTrue(any("raw pointer" in d["message"] and ("SqliteConn" in d["message"] or "WireConn" in d["message"])
                             for d in data["diagnostics"]), data)
         EXE = ".exe" if os.name == "nt" else ""
         good = (
@@ -67835,7 +68076,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fixture = self.fixture(good)
+        fixture = self.pkg_fixture(good)
         exe = RUN / f"sql_threads{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -67894,7 +68135,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fixture = self.fixture(good)
+        fixture = self.pkg_fixture(good)
         exe = RUN / f"sql_pool_wake{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -68095,7 +68336,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         ).replace("__DB__", db_str).replace("__BAD__", bad_str)
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_pool_lifecycle{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -68272,7 +68513,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_ergo{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -68379,7 +68620,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         ).replace("__CS__", cs)
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_odbc_rowref{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -68500,7 +68741,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_static{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -68522,7 +68763,7 @@ fn main(): i32 {
         EXE = ".exe" if os.name == "nt" else ""
         fixture_dir = ROOT / "tests/fixtures/sql_dialect"
         expected = (fixture_dir / "expected.txt").read_text(encoding="utf-8").replace("\r\n", "\n")
-        fixture = self.fixture((fixture_dir / "main.cx").read_text(encoding="utf-8"))
+        fixture = self.pkg_fixture((fixture_dir / "main.cx").read_text(encoding="utf-8"))
         exe = RUN / f"sql_dialect_golden{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -68785,7 +69026,7 @@ fn main(): i32 {
             "    }\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe = RUN / f"sql_ergo_batch2{EXE}"
         r = self.invoke("build", fixture, "-o", exe, "--format", "json", timeout=60)
         self.assertEqual(r.returncode, 0, self.envelope(r))
@@ -69403,9 +69644,13 @@ fn main(): i32 {
         # Check the public SQL path, including the generic poll and drop
         # thunks, without connecting to a database.
         self.accept("""module main;
+import std::sql::tds::login::TdsConfig;
 import std::sql::async_sql::AsyncConnection;
-fn main() { let op = AsyncConnection.connect("unused://never-polled/"); }
-""", env={"CLYNX_STD_CACHE": "off", "CLYNX_DAEMON": "0"})
+fn main() {
+    let cfg = TdsConfig.default();
+    let op = AsyncConnection.connect_tds(&cfg);
+}
+""", pkg=True, env={"CLYNX_STD_CACHE": "off", "CLYNX_DAEMON": "0"})
 
         # The wire box is internal to std. Exercise its actual functions
         # in the trace fixture with observable success and error payloads.
@@ -69422,7 +69667,7 @@ struct Erased { data: u8*; release: ReleaseFn; }
 drop fn Erased(self: &mut Erased) { (self.release)(self.data); }
 fn erase<T>(op: T): Erased {
     let data = box_value(move op);
-    let release: ReleaseFn = release_boxed<T>;
+    let release: ReleaseFn = release_boxed_fn<T>;
     return Erased { data: data, release: release };
 }
 fn main() {
@@ -69452,7 +69697,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         if not sql_backends.port_open(pg_port) or not sql_backends.port_open(mysql_port):
             self.skipTest(f"PostgreSQL ({pg_port}) or MySQL ({mysql_port}) server not listening on 127.0.0.1")
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_async" / "sql_async_pg_mysql.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_async" / "sql_async_pg_mysql.cx", deps=("sql_wire",))
         ca_path = ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"
         if not ca_path.exists():
             # Worktrees omit gitignored certs; check main repository checkout if nested under .claude/worktrees/<name>.
@@ -69489,7 +69734,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         if not sql_backends.port_open(port):
             self.skipTest(f"SQL Server not listening on 127.0.0.1:{port}")
         EXE = ".exe" if os.name == "nt" else ""
-        source = ROOT / "tests" / "fixtures" / "sql_wire" / "async_tds_live.cx"
+        source = self.pkg_file_fixture(ROOT / "tests" / "fixtures" / "sql_wire" / "async_tds_live.cx", deps=("sql_wire",))
         ca_path = ROOT / "tests" / "sql_servers" / "certs" / "ca.crt"
         if not ca_path.exists():
             alt_ca = ROOT.parent.parent.parent / "tests" / "sql_servers" / "certs" / "ca.crt"
@@ -69616,7 +69861,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         )
         for label, code in cases:
             with self.subTest(case=label):
-                src = self.fixture(code)
+                src = self.pkg_fixture(code)
                 out_exe = src.with_name(f"a6_async_{label}{EXE}")
                 link_map = src.with_name(f"a6_async_{label}.map")
                 env = {"CRUX_INTERNAL_LINK_MAP": str(link_map)}
@@ -69766,7 +70011,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
         )
         for label, code, must_have, must_exclude in driver_isolation:
             with self.subTest(case=label):
-                src = self.fixture(code)
+                src = self.pkg_fixture(code)
                 out_exe = src.with_name(f"a6_async_{label}{EXE}")
                 link_map = src.with_name(f"a6_async_{label}.map")
                 env = {"CRUX_INTERNAL_LINK_MAP": str(link_map)}
@@ -69829,7 +70074,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "    return 0;\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe_ext = ".exe" if os.name == "nt" else ""
         for flag in ("--debug=full", "--release"):
             tag = f"{'rel' if flag == '--release' else 'dbg'}"
@@ -71327,15 +71572,11 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "import std::sys::vendor::nghttp2;\n"
             "import std::thread;\n"
             "import std::time::Duration;\n"
-            "import std::validate;\n"
             "\n"
-            "struct CreateBody impl typed::Decode, validate::Validate {\n"
-            "    @validate::Length { min: 2, max: 32 }\n"
+            "struct CreateBody impl typed::Decode {\n"
             "    pub name: String;\n"
-            "    @validate::Range { min: 1, max: 100 }\n"
             "    pub level: i32;\n"
             "}\n"
-            "fn CreateBody.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {}\n"
             "\n"
             "struct ItemOut impl typed::Encode {\n"
             "    pub id: i64;\n"
@@ -71595,7 +71836,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "                ok(v) => move v,\n"
             "                err(_) => { return http::Response.problem(400, \"Bad Request\", \"json\"); },\n"
             "            };\n"
-            "            if (!validate::validate(&body).is_empty()) {\n"
+            "            if (body.name.len() < 2 || body.name.len() > 32 || body.level < 1 || body.level > 100) {\n"
             "                return http::Response.problem(400, \"Validation Failed\", \"invalid\");\n"
             "            }\n"
             "            return http::Response.created_json<ItemOut>(\"/api/items/42\", &ItemOut {\n"
@@ -72021,15 +72262,11 @@ fn main(): i32 {
             "import std::sync;\n"
             "import std::thread;\n"
             "import std::time::Duration;\n"
-            "import std::validate;\n"
             "\n"
-            "struct CreateBody impl typed::Decode, validate::Validate {\n"
-            "    @validate::Length { min: 2, max: 32 }\n"
+            "struct CreateBody impl typed::Decode {\n"
             "    pub name: String;\n"
-            "    @validate::Range { min: 1, max: 100 }\n"
             "    pub level: i32;\n"
             "}\n"
-            "fn CreateBody.validate_struct(self: &Self, out: &mut validate::ValidationErrors) {}\n"
             "\n"
             "struct ItemOut impl typed::Encode {\n"
             "    pub id: i64;\n"
@@ -72213,7 +72450,7 @@ fn main(): i32 {
             "                ok(v) => move v,\n"
             "                err(_) => { return http::Response.problem(400, \"Bad Request\", \"json\"); },\n"
             "            };\n"
-            "            if (!validate::validate(&body).is_empty()) {\n"
+            "            if (body.name.len() < 2 || body.name.len() > 32 || body.level < 1 || body.level > 100) {\n"
             "                return http::Response.problem(400, \"Validation Failed\", \"invalid\");\n"
             "            }\n"
             "            return http::Response.created_json<ItemOut>(\"/api/items/42\", &ItemOut {\n"
@@ -72399,7 +72636,7 @@ fn main(): i32 {
             "    return 0;\n"
             "}\n"
         )
-        fixture = self.fixture(code)
+        fixture = self.pkg_fixture(code)
         exe_ext = ".exe" if os.name == "nt" else ""
         for flag in ("--debug=full", "--release"):
             tag = f"{'rel' if flag == '--release' else 'dbg'}"
@@ -73408,7 +73645,7 @@ fn main(): i32 {{
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_encoding_hex_and_url(self):
         code = """module test_std_encoding_hex_and_url;
@@ -73698,7 +73935,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         # Pay-for-what-you-use: importing only std::encoding::hex and std::net::url must not pull AWS-LC / SSL symbols.
         pfwyu_src = self.fixture(
@@ -73939,7 +74176,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         pfwyu_src = self.fixture(
             "module b32_pfwyu;\n"
@@ -74131,7 +74368,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         pfwyu_src = self.fixture(
             "module pem_pfwyu;\n"
@@ -74279,7 +74516,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         pfwyu_src = self.fixture(
             "module escape_pfwyu;\n"
@@ -74636,7 +74873,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         pfwyu_src = self.fixture(
             "module csv_pfwyu;\n"
@@ -74865,7 +75102,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_encoding_csv_doc_check(self):
         """Downstream doc-check and `cruxc doc` on std::encoding::csv emit zero errors."""
@@ -75139,7 +75376,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         pfwyu_src = self.fixture(
             "module toml_pfwyu;\n"
@@ -75308,7 +75545,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_encoding_toml_typed_meta(self):
         code = r"""module test_std_encoding_toml_typed_meta;
@@ -75468,7 +75705,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_encoding_toml_doc_check(self):
         """Downstream doc-check and `cruxc doc` on std::encoding::toml emit zero errors."""
@@ -75755,7 +75992,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         pfwyu_src = self.fixture(
             "module xml_pfwyu;\n"
@@ -76056,7 +76293,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_encoding_xml_doc_check(self):
         """Downstream doc-check and `cruxc doc` on std::encoding::xml emit zero errors."""
@@ -76282,7 +76519,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         # Pay-for-what-you-use: parsing/formatting Uuid must not pull in TLS/crypto or fail to link cleanly.
         pfwyu_src = self.fixture(
@@ -76528,7 +76765,7 @@ fn try_round(a: StringView, sc: usize, m: RoundingMode): String {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_uuid_decimal_doc_check(self):
         """Downstream doc-check and `cruxc doc` on std::uuid and std::math::decimal emit zero errors on our modules."""
@@ -76662,7 +76899,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_crypto_rsa_verify_jwk(self):
         import base64
@@ -76897,7 +77134,7 @@ fn main(): i32 {{
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_crypto_ecdsa_es256(self):
         import base64
@@ -77260,7 +77497,7 @@ fn main(): i32 {{
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         # Pay-for-what-you-use: importing `std::crypto` must not expose `ecdsa`, and a
         # `std::crypto::sha2`-only program must not link or emit ECDSA symbols.
@@ -77860,7 +78097,7 @@ fn main(): i32 {{
         )
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_regex(self):
         code = r'''module test_std_regex;
@@ -82027,7 +82264,7 @@ fn main(): i32 {
         env_on = {"CLYNX_STD_CACHE": str(root / "std_cache"), "CLYNX_STD_SNAPSHOT": "on",
                   "CLYNX_DAEMON": "0", "CRUX_DAEMON": "0", "CRUX_INTERNAL_STD_SNAPSHOT_STRICT": "1"}
         program = (
-            "module main; import std::thread; import std::jobs;\n"
+            "module main; import std::thread;\n"
             "import std::collection::ArrayList;\n"
             "fn main(): i32 {\n"
             "    let h = thread::start(fn (): i32 { return 5; });\n"
@@ -82038,11 +82275,6 @@ fn main(): i32 {
             "        let b = s.start(fn(): u64 { return 7; });\n"
             "        sum = (move a).join() * 100 + (move b).join(); });\n"
             "    if (sum != 407) { return 2; }\n"
-            "    let pool = jobs::Pool.new(2);\n"
-            "    let got = pool.scope(fn(s: &jobs::Scope): u64 {\n"
-            "        let j = s.start(fn(): u64 { return 9; });\n"
-            "        return (move j).join(); });\n"
-            "    if (got != 9) { return 3; }\n"
             "    var xs = ArrayList<i32>.new();\n"
             "    xs.push(3); xs.push(-1); xs.push(2); xs.push(-7);\n"
             "    xs.as_mut_slice().sort_unstable_by_key(fn(v: &i32): i32 { return *v * *v; });\n"
@@ -82896,16 +83128,21 @@ fn main(): i32 {
                 return (
                     "module p8b_vendor;\n"
                     "import std::collection::ArrayList;\n"
-                    "import std::sql::sqlite;\n"
                     "import std::crypto::blake3;\n"
                     "import std::crypto::sha2;\n"
                     "import std::compress::zstd;\n"
                     "import std::compress::lz4;\n"
                     "import std::io;\n"
+                    "import std::net::tls;\n"
+                    "import std::string::StringView;\n"
+                    "import std::time::Duration;\n"
                     f"fn val(): i32 {{ return {v}; }}\n"
                     "fn main(): i32 {\n"
-                    "    var db = match sqlite::SqliteConn.open_memory() { ok(x) => move x, err(_) => { return 99; }, };\n"
-                    "    let sv = sqlite::sqlite_version();\n"
+                    "    let names: StringView[1] = [\"localhost\"];\n"
+                    "    let tls_ok = match tls::Identity.self_signed(&names[..], Duration.from_secs(60)) {\n"
+                    "        ok(id) => id.cert_der().len() > 0,\n"
+                    "        err(_) => false,\n"
+                    "    };\n"
                     '    let d = blake3::blake3("hello".bytes());\n'
                     '    let s = sha2::sha256("hello".bytes());\n'
                     "    var zout: ArrayList<u8> = ArrayList.new();\n"
@@ -82914,10 +83151,9 @@ fn main(): i32 {
                     '    let lr = lz4::compress_to("hello world hello world".bytes(), &mut lout, lz4::Level.fast_default());\n'
                     "    let ok_z = match zr { ok() => zout.len() > 0, err(_) => false, };\n"
                     "    let ok_l = match lr { ok() => lout.len() > 0, err(_) => false, };\n"
-                    "    discard db.last_insert_rowid();\n"
-                    "    if (d[0] != 0 && s[0] != 0 && ok_z && ok_l && sv.len() > 0) {\n"
+                    "    if (d[0] != 0 && s[0] != 0 && ok_z && ok_l && tls_ok) {\n"
                     "        var so = io::stdout();\n"
-                    "        discard io::write_all(&mut so, sv.as_bytes());\n"
+                    '        discard io::write_all(&mut so, "ok".bytes());\n'
                     "        return val();\n"
                     "    }\n"
                     "    return 1;\n"
@@ -85501,7 +85737,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_math_big_mul_karatsuba_and_knuth_div(self):
         """Karatsuba vs schoolbook across 1..96 limbs, Knuth D 1..N limbs, and BigInt trunc vs Euclid."""
@@ -85639,7 +85875,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_math_big_pow_modpow_gcd_and_bits(self):
         """pow, 2048-bit RSA mod_pow, even/odd mod_pow, gcd, lcm, bitwise ops across limb boundaries."""
@@ -85835,7 +86071,7 @@ fn main(): i32 {{
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
     def test_std_math_big_bytes_radix_limits_and_linkage(self):
         """Byte round-trips, radix 2..36, parse/format, invalid/DoS bounds, LLVM IR pay-for-what-you-use, doc-check."""
@@ -86126,7 +86362,7 @@ fn main(): i32 {
 """
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
-                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60)
+                self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
         # Pay-for-what-you-use LLVM IR & zero vendor/OS/crypto linkage check.
         src = self.fixture(code, name="big_linkage.cx")
@@ -88641,7 +88877,7 @@ fn main(): i32 {
         res_net = self.invoke("build", net_prog, "-o", net_exe, "--emit-llvm", "--format", "json")
         self.assertEqual(res_net.returncode, 0, self.envelope(res_net))
         net_records = [
-            path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            path for path in (WORK / ".clynx/compiler/cache").glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(net_exe)
         ]
         self.assertTrue(net_records, "expected emitted LLVM IR slot for net_no_dns")
@@ -88710,7 +88946,7 @@ fn main(): i32 {
     def test_std_net_smtp_protocol_mime_and_auth(self):
         """G3.4: Pure SMTP protocol parsing, DotStuffer, MIME tree/Bcc privacy, injection defense, and SASL vectors."""
         EXE = ".exe" if os.name == "nt" else ""
-        prog = self.fixture(
+        prog = self.pkg_fixture(
             r"""module smtp_unit_test;
 import std::collection::ArrayList;
 import std::net::smtp::{
@@ -89089,7 +89325,7 @@ fn main(): i32 {
     def test_std_net_smtp_client_tls_auth_and_cancel(self):
         """G3.4: Live loopback TCP, STARTTLS (with CVE-2011-0411 & cap discard), implicit TLS, AUTH mechanisms, dot-stuffed SIZE check, and <50ms Context cancel + DATA poisoning."""
         EXE = ".exe" if os.name == "nt" else ""
-        prog = self.fixture(
+        prog = self.pkg_fixture(
             r"""module smtp_client_test;
 import std::collection::ArrayList;
 import std::context::{CancelSource, Context};
@@ -89769,7 +90005,7 @@ fn main(): i32 {
         res_net = self.invoke("build", net_prog, "-o", net_exe, "--emit-llvm", "--format", "json", timeout=60)
         self.assertEqual(res_net.returncode, 0, self.envelope(res_net))
         net_records = [
-            path for path in (WORK / ".crux/compiler/cache").glob("*/metadata.json")
+            path for path in (WORK / ".clynx/compiler/cache").glob("*/metadata.json")
             if json.loads(path.read_text())["output"] == str(net_exe)
         ]
         self.assertTrue(net_records, "expected emitted LLVM IR slot for net_no_smtp")
@@ -89778,7 +90014,7 @@ fn main(): i32 {
             self.assertNotIn(forbidden, net_ir, f"non-smtp net program must not pull {forbidden}")
 
         # 2. Cross-target object emission & downstream --doc-check for std::net::smtp.
-        smtp_prog = self.fixture(
+        smtp_prog = self.pkg_fixture(
             "module smtp_cross_target;\n"
             "import std::context::Context;\n"
             "import std::net::smtp::{Address, Message, SmtpConfig, send};\n"
@@ -89823,10 +90059,25 @@ fn main(): i32 {
                 ]
                 self.assertEqual(smtp_diags, [], smtp_diags)
 
+        pkgs_root = _find_packages_root()
+        if pkgs_root is None:
+            self.skipTest("clynx-packages sibling not present")
+        smtp_pkg = pkgs_root / "smtp"
+        smtp_plan = smtp_prog.with_name("smtp_plan.toml")
+        smtp_plan.write_text(
+            "schema_version=2\n"
+            'entry_package="smtp"\n'
+            "[[packages]]\n"
+            'id="smtp"\n'
+            f"root={json.dumps(smtp_pkg.resolve().as_posix())}\n"
+            'source_root="src"\n'
+            'entry="src/lib.cx"\n',
+            encoding="utf-8",
+        )
         for mod_path in (
-            ROOT / "stdlib" / "std" / "net" / "smtp" / "error.cx",
-            ROOT / "stdlib" / "std" / "net" / "smtp" / "protocol.cx",
-            ROOT / "stdlib" / "std" / "net" / "smtp" / "auth.cx",
+            smtp_pkg / "src" / "error.cx",
+            smtp_pkg / "src" / "protocol.cx",
+            smtp_pkg / "src" / "auth.cx",
         ):
             with self.subTest(doc_mod=mod_path.name):
                 out_json = smtp_prog.with_name(f"{mod_path.name}.doc.json")
@@ -89834,7 +90085,7 @@ fn main(): i32 {
                 self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
                 self.assertTrue(out_json.exists())
 
-        smtp_chk = self.invoke("check", ROOT / "stdlib" / "std" / "net" / "smtp.cx", "--format", "json", "--doc-check")
+        smtp_chk = self.invoke("check", smtp_pkg / "src" / "lib.cx", "--source-plan", smtp_plan, "--format", "json", "--doc-check")
         smtp_chk_data = self.envelope(smtp_chk)
         std_smtp_diags = [
             d for d in smtp_chk_data.get("diagnostics", [])
