@@ -19,6 +19,7 @@ def find_clynxc() -> Path:
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         cand = Path(sys.argv[1])
         if cand.is_file():
+            sys.argv.pop(1)
             return cand.resolve()
     env_val = os.environ.get("CRUX_BIN", "").strip()
     if env_val and Path(env_val).is_file():
