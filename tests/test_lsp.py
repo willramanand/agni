@@ -821,7 +821,8 @@ class LspTests(unittest.TestCase):
 
     def test_hover_shows_unsafe_and_never(self):
         # H2.1d rewrites a `never` result to void and D556 marks `unsafe fn`: hover shows the spelling.
-        text=('module main;\n\nunsafe fn poke(p: u8*, v: u8) {\n    unsafe { *p = v; }\n}\n\n'
+        text=('module main;\n\nunsafe fn poke(p: u8*, v: u8) {\n'
+              '    /// SAFETY(ffi): test fixture dereference.\n    unsafe { *p = v; }\n}\n\n'
               'fn stop(): never {\n    while (true) {\n    }\n}\n\n'
               'fn main() {\n    var b: u8 = 0;\n    unsafe { poke(&raw mut b, 1); }\n    stop();\n}\n')
         path=self.write('main.cx',text)
@@ -863,6 +864,7 @@ class LspTests(unittest.TestCase):
         # R5.7b (D840): the conformance's interface path hovers `unsafe interface Raw`.
         text=('module main;\n\nunsafe interface Raw {\n    fn get(self: &Self): i32;\n}\n\n'
               'interface Safe {\n    fn put(self: &Self): i32;\n}\n\n'
+              '/// SAFETY(raw): A satisfies Raw contract in this test fixture.\n'
               'struct A impl unsafe Raw, Safe {}\n\nfn A.get(self: &Self): i32 {\n    return 1;\n}\n\n'
               'fn A.put(self: &Self): i32 {\n    return 2;\n}\n\nfn main() {}\n')
         path=self.write('main.cx',text)
@@ -1327,7 +1329,7 @@ class LspTests(unittest.TestCase):
         for name in ('vortex-common','vortex-packer'):
             shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
         lib_text=('module lib;\n\n/// The answer.\npub fn value(): i32 {\n    return 42;\n}\n\n'
-                  'pub struct Point {\n    pub x: i32;\n}\n\n'
+                  'pub struct Point impl Copy {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n\n'
                   'pub fn take(at: Point, n: i32): i32 {\n    return at.x + n;\n}\n')
         (self.root/'vortex-common/src/lib.cx').write_text(lib_text)
@@ -1786,18 +1788,20 @@ class LspTests(unittest.TestCase):
         self.assertEqual(client.stop(), 0)
 
     def test_unmarked_reflect_names_require_ordinary_borrow_source(self):
-        # Overlay the real module without any builtin markers. A name cannot
-        # exempt an ordinary function from choosing between borrowed inputs.
+        # Overlay the real module without any builtin markers. Unmarked functions
+        # follow ordinary union-default borrow rules (borrowing every ref input).
         stdlib = Path(__file__).resolve().parents[1] / 'stdlib'
         path = stdlib / 'std' / 'reflect.cx'
         names = ('reflect_field_annotation', 'reflect_type_annotation',
                  'reflect_variant_annotation', 'fn_annotation')
         text = 'module std::reflect;\n' + ''.join(
-            f'fn {name}(a: &i32, b: &i32): &i32 {{ return a; }}\n' for name in names)
+            f'fn {name}(a: &i32, b: &i32): &i32 {{ return a; }}\n'
+            f'fn use_{i}() {{ let x = 1; var y = 2; let r = {name}(&x, &y); y = 3; discard *r; }}\n'
+            for i, name in enumerate(names)) + 'fn main() {}\n'
         client = self.client(folders=[stdlib])
         client.open(path, text)
         diagnostics = errors(client.diagnostics(path))
-        self.assertEqual([d['code'] for d in diagnostics], ['E0212'] * len(names), diagnostics)
+        self.assertEqual([d['code'] for d in diagnostics], ['E0202'] * len(names), diagnostics)
         self.assertEqual(client.stop(), 0)
 
     def test_reflect_annotation_intrinsics_carry_static_loan(self):
@@ -1816,7 +1820,7 @@ class LspTests(unittest.TestCase):
               'fn zap_find(want: bool): ZapNode? {\n    if (want) {\n'
               '        return ZapNode { items: ArrayList<u8>.new(), flag: false };\n    }\n'
               '    return null;\n}\n'
-              '@meta::annotation("field", "variant")\npub ref struct ZapAnn {\n'
+              '@meta::annotation("field", "variant")\npub ref struct ZapAnn impl Copy {\n'
               '    pub name: StringView;\n}\n'
               'reflect struct ZapRec {\n    @std::reflect::ZapAnn { name: "x" }\n    pub x: i32;\n}\n'
               'enum ZapEnum {\n    @std::reflect::ZapAnn { name: "r" } red,\n    green,\n}\n'
@@ -2853,7 +2857,8 @@ class LspTests(unittest.TestCase):
     def test_signature_help_ranges_unsafe_and_never_fn(self):
         # The parameter ranges are found from '(' in display_function's label: an `unsafe fn`
         # prefix and a `: never` suffix must not shift them (c-syntax-tools nit).
-        text=('module main;\n\nunsafe fn poke(p: u8*, v: u8) {\n    unsafe { *p = v; }\n}\n\n'
+        text=('module main;\n\nunsafe fn poke(p: u8*, v: u8) {\n'
+              '    /// SAFETY(ffi): test fixture dereference.\n    unsafe { *p = v; }\n}\n\n'
               'fn stop(code: i32, why: bool): never {\n    while (true) {\n    }\n}\n\n'
               'fn main(): i32 {\n    //BODY\n    return 0;\n}\n')
         path=self.write('main.cx',text)
@@ -3067,8 +3072,10 @@ class LspTests(unittest.TestCase):
         body=self.link_text(shift['doc'])
         self.assertEqual(body,'Moves a point; see `Point.x` and the left side.\n\n'
                               '```crux\n{@link not_a_link_in_a_fence}\n```')
-        self.assertEqual(docs,body+'\n\n**Parameters**\n\n- `p` the point\n- `by` how far'
-                              '\n\n**Returns** the moved point\n\n**See** `width`')
+        doc_body = (body + '\n\n**Parameters**\n\n- `p` the point\n- `by` how far'
+                    '\n\n**Returns** the moved point\n\n**See** `width`')
+        contract = 'Contract: `alloc=no` · `panics=no` · `blocks=no` · `thread=any`\n\n'
+        self.assertEqual(docs, contract + doc_body)
         with self.subTest('signatureHelp: the active parameter shows its @param'):
             at=text.index(', 3)')+2
             result=client.result('textDocument/signatureHelp',{'textDocument':{'uri':uri(path)},
@@ -3077,7 +3084,7 @@ class LspTests(unittest.TestCase):
             self.assertEqual(result['activeParameter'],1)
             self.assertEqual([p['documentation']['value'] for p in signature['parameters']],
                              ['`p` the point','`by` how far'])
-            self.assertEqual(signature['documentation']['value'],docs)
+            self.assertEqual(signature['documentation']['value'],doc_body)
         self.assertEqual(client.stop(),0)
 
     FOLDING_TEXT=('module main;\nimport a::b;\nimport a::c;\n\n/// Doc line one.\n/// Doc line two.\n'
@@ -5218,8 +5225,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                   'if(c){return first;}return v;} fn main(){}',
              'E0204',[('the returned value may borrow from here','other'),
                       ('the result may borrow from this input','first')]),
-            (head+'fn main(){let n=1;let f:own Fn():i32=new fn():i32=>n;}',
-             'E0207',[("this closure borrows 'n'",'fn():i32=>n')]),
+            (head+'fn main(){let n=1;let r=&n;let f:own Fn():i32=new fn():i32=>*r;}',
+             'E0207',[("this closure borrows 'r'",'fn():i32=>*r')]),
             (head+'linear struct Txn{id:i32;} fn main(){let t=Txn{id:1};return;}',
              'E0208',[("linear obligation on 't' declared here",'let t=Txn{id:1};')]),
             (head+'enum ParseError{bad} enum IoError{closed} '
@@ -5261,29 +5268,21 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
     def test_structured_async_frame_checks(self):
         head=('module main; import std::task; /* \U0001f600 */ '
               'async fn step(v:&mut u32):u32{return *v;} ')
-        bad=('async fn run():u32{var x:u32=0;let r=&mut x;return await step(r);}')
+        frame_borrow=('async fn run():u32{var x:u32=0;let r=&mut x;return await step(r);}')
         good='async fn run(r:&mut u32):u32{return await step(r);}'
         tail=' fn main(){}'
-        text=head+bad+tail
+        text=head+frame_borrow+tail
         main=self.write('async/main.cx',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(main,text)
-        d,=errors(client.diagnostics(main))
-        self.assertEqual(d['code'],'E0209')
-        self.assertIn('cannot rule out',d['message'])
-        related=d['relatedInformation']
-        self.assertEqual([r['message'] for r in related],
-                         ["'r' is bound here",'the operation can suspend at this await'])
-        for item,token in zip(related,['let r=&mut x;','await step(r)']):
-            at=text.index(token)
-            self.assertEqual(item['location'],{'uri':uri(main),'range':{
-                'start':position(text,at,False),'end':position(text,at+len(token),False)}})
+        # L10.5 lifted E0209 for `async fn` local frame borrows (`pin self` keeps the frame stationary).
+        self.assertEqual(errors(client.diagnostics(main)),[])
         # Navigation must see the checked source tree, including the original
-        # return expression, after a successful pass and after an error.
+        # return expression, across local-borrow and parameter-borrow forms.
         for version,content in [(2,head+good+tail),(3,text)]:
             found=self.recheck(client,main,content,version)
-            self.assertEqual([item['code'] for item in found],[] if version==2 else ['E0209'])
+            self.assertEqual([item['code'] for item in found],[])
             use=content.index('step(r)')+5
             definition=client.result('textDocument/definition',{'textDocument':{'uri':uri(main)},
                                      'position':position(content,use,False)})
@@ -5297,16 +5296,13 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertIn('before the first poll',d['message'])
         self.assertEqual(d['relatedInformation'][0]['location']['range']['start'],
                          position(cancel,cancel.index('t:Ticket'),False))
-        # Generic bodies transform only at instantiation. Imported bodies are
-        # checked for suspension in their own document.
-        generic=head+bad.replace('run()', 'run<T>()')+tail
+        # Generic and imported `async fn` local frame borrows also pass under L10.5.
+        generic=head+frame_borrow.replace('run()', 'run<T>()')+tail
         self.assertEqual(self.recheck(client,main,generic,5),[])
-        worker=self.write('async/worker.cx',head.replace('module main','module worker')+'pub '+bad)
+        worker=self.write('async/worker.cx',head.replace('module main','module worker')+'pub '+frame_borrow)
         self.assertEqual(self.recheck(client,main,'module main; import worker;'+tail,6),[])
         client.open(worker,worker.read_text())
-        d,=errors(client.diagnostics(worker))
-        self.assertEqual(d['code'],'E0209')
-        self.assertTrue(all(r['location']['uri']==uri(worker) for r in d['relatedInformation']))
+        self.assertEqual(errors(client.diagnostics(worker)),[])
         self.assertEqual(client.stop(),0)
 
     def test_structured_discard_move(self):
@@ -5348,38 +5344,29 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_structured_ambiguous_source_list(self):
+        # L-OWN.7: omitting `from` defaults to the union of borrowed inputs and links caller
+        # borrow-conflict relatedInformation back to the function signature.
         signature='pub fn pick(a:&i32,b:&i32,flag:bool):&i32'
-        text=('module main;\r\n/* \U0001f600 */ '+signature+' /* choose */\r\n\r\n'
-              '{if(flag){return a;}return b;}\r\nfn main(){}')
+        body='{if(flag){return a;}return a;}'
+        caller='fn main(){var x=1;var y=2;let r=pick(&x,&y,true);y=3;discard *r;}'
+        text='module main;\r\n/* \U0001f600 */ '+signature+'\r\n\r\n'+body+'\r\n'+caller
         main=self.write('sources/main.cx',text)
         supports={'textDocument':{'publishDiagnostics':{'relatedInformation':True}}}
         client=self.client(extra={'capabilities':supports})
         client.open(main,text,7)
         d,=errors(client.diagnostics(main,7))
-        self.assertEqual(d['code'],'E0212')
-        self.assertEqual([item['location']['range']['start'] for item in d['relatedInformation']],
-                         [position(text,text.index(token),False) for token in ('a:', 'b:')])
-        d['message']='unrelated client message'
-        at=position(text,text.index(' /* choose'),False)
-        request={'textDocument':{'uri':uri(main)},'range':{'start':at,'end':at},'context':{'diagnostics':[d]}}
-        action,=client.result('textDocument/codeAction',request)
-        self.assertEqual(client.result('textDocument/codeAction',request),[action])
-        self.assertFalse(action.get('isPreferred',False))
-        change,=action['edit']['documentChanges']
-        self.assertEqual(change['textDocument'],{'uri':uri(main),'version':7})
-        self.assertEqual(change['edits'],[{'range':{'start':at,'end':at},'newText':' from a, b'}])
-        fixed=text.replace(signature,signature+' from a, b')
-        self.assertEqual(self.recheck(client,main,fixed,8),[])
-        self.assertEqual(client.result('textDocument/codeAction',request),[])
+        self.assertEqual(d['code'],'E0202')
+        self.assertIn('this function defaults to borrowing every borrowed input',
+                      [item['message'] for item in d['relatedInformation']])
+        fixed=text.replace(signature,signature+' from a')
+        self.assertEqual([d for d in self.recheck(client,main,fixed,8) if d.get('severity')==1],[])
         closure=('module main; fn apply<F: Fn(&i32, &i32): &i32>(f:F){} '
                  'fn main(){let k=1;apply(fn(x:&i32,y:&i32)=>if k==1{x}else{y});}')
-        d,=self.recheck(client,main,closure,9)
-        self.assertEqual(d['code'],'E0212')
-        self.assertEqual(len(d['relatedInformation']),2)
-        self.assertEqual(self.actions(client,main,closure),{})
-        shared=text.replace('):&i32','):&mut i32')
-        d,=self.recheck(client,main,shared,10)
-        self.assertEqual(d['code'],'E0212')
+        self.assertEqual([d for d in self.recheck(client,main,closure,9) if d.get('severity')==1],[])
+        shared=('module main; '+signature.replace('):&i32','):&mut i32')+
+                '{if(flag){return a;}return b;} fn main(){}')
+        d,=[d for d in self.recheck(client,main,shared,10) if d.get('severity')==1]
+        self.assertEqual(d['code'],'E0204')
         self.assertEqual(self.actions(client,main,shared),{})
         self.assertEqual(client.stop(),0)
 
@@ -5584,10 +5571,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
 
     def test_code_action_range_filters_diagnostics(self):
         # c-debt-batch9 (R3c.6 row "range filtering"): only diagnostics touching the request
-        # range get fixes. A range on `take` gives just its own returned input.
-        text=('module main;\n\nfn pick(first: &i32, second: &i32): &i32 {\n    return first;\n}\n\n'
-              'fn take(left: &i32, right: &i32): &i32 {\n    return left;\n}\n\n'
-              'fn main(): i32 {\n    return 0;\n}\n')
+        # range get fixes. A range on `take` gives just its own action.
+        text=('module main;\n\nfn step(): i32 fails i32 { return ok(1); }\n\n'
+              'fn pick(): i32 {\n    step();\n    return 0;\n}\n\n'
+              'fn take(): i32 {\n    step();\n    return 0;\n}\n\n'
+              'fn main(): i32 {\n    return pick() + take();\n}\n')
         main=self.write('ranged.cx',text)
         client=self.client()
         client.open(main,text)
@@ -5597,11 +5585,11 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
                 'range':{'start':position(text,start,False),'end':position(text,end,False)},
                 'context':{'diagnostics':[]}})
             return sorted(a['title'] for a in got)
-        at=text.index('fn take')
-        self.assertEqual(titles(at,at+7),["Return a borrow from 'left'"])
+        take_call=text.index('step();', text.index('fn take'))
+        self.assertEqual(titles(take_call,take_call+6),['Discard the result'])
         at=text.index('fn main')
         self.assertEqual(titles(at,len(text)),[])
-        self.assertEqual(titles(0,len(text)),["Return a borrow from 'first'","Return a borrow from 'left'"])
+        self.assertEqual(titles(0,len(text)),['Discard the result','Discard the result'])
         self.assertEqual(client.stop(),0)
 
     def test_code_action_import_candidates_capped_at_20(self):
@@ -6576,39 +6564,36 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         self.assertEqual(client.stop(),0)
 
     def test_code_action_from_name(self):
-        # The comment keeps W0927 / W0924 (unused pick / second) and their quick fix out.
-        text=('module main;\n\n// unused: second only makes the returned borrow ambiguous\n'
-              'fn pick(first: &i32, second: &i32): &i32 {\n    return first;\n}\n\n'
-              'fn main(): i32 {\n    return 0;\n}\n')
+        # L-OWN.7: multi-input returned borrow without `from` defaults to the union,
+        # narrowing `from first` succeeds cleanly, and wrong `from second` fails E0204.
+        text=('module main;\n\nfn pick(first: &i32, second: &i32): &i32 {\n'
+              '    if (false) { return second; }\n    return first;\n}\n\n'
+              'fn main(): i32 {\n    let a = 1; let b = 2; return *pick(&a, &b);\n}\n')
         main=self.write('main.cx',text)
         client=self.client()
         client.open(main,text)
-        self.assertEqual([(d['code'], d['message']) for d in client.diagnostics(main)['diagnostics']],
-                         [("E0212", "ambiguous returned borrow; specify 'from NAME'")])
-        got=self.actions(client,main,text)
-        self.assertEqual(list(got),["Return a borrow from 'first'"])
-        fixed=self.applied(text,got["Return a borrow from 'first'"][0])
-        self.assertIn('fn pick(first: &i32, second: &i32): &i32 from first {',fixed)
-        self.assertEqual(self.recheck(client,main,fixed,2),[])
-        self.assertEqual(self.actions(client,main,fixed),{})
-        wrong=fixed.replace('from first','from second')
-        self.assertEqual([d['code'] for d in self.recheck(client,main,wrong,3)],['E0204'])
+        self.assertEqual(errors(client.diagnostics(main)),[])
+        narrow='module main;\n\nfn pick(first: &i32, second: &i32): &i32 from first {\n    discard second;\n    return first;\n}\n\nfn main(): i32 { let a = 1; let b = 2; return *pick(&a, &b); }\n'
+        self.assertEqual([d for d in self.recheck(client,main,narrow,2) if d.get('severity')==1],[])
+        wrong=narrow.replace('from first','from second')
+        self.assertEqual([d['code'] for d in self.recheck(client,main,wrong,3) if d.get('severity')==1],['E0204'])
         self.assertEqual(client.stop(),0)
 
     def test_return_source_edits_follow_body(self):
+        # L-OWN.7: union default covers returned borrows across all body shapes,
+        # incomplete control flow still reports E0108, and wrong narrowing reports E0204.
         sig='pub fn f(a:&i32,b:&i32,flag:bool):&i32'
         simple='fn f(a:&i32,b:&i32):&i32'
         cases=[
-            (sig,'=> if flag {a}else{b};','a, b'),
-            (simple,'=> a;','a'),
-            (simple,'{return b;}','b'),
-            (sig,'{if(flag){return a;}return b;}','a, b'),
-            (sig,'{return if flag {a} else {b};}','a, b'),
-            (sig,'{if(flag){return &*a;}return &*b;}','a, b'),
-            (sig,'{let x=1;if(flag){return a;}return b;}','a, b'),
-            (sig.replace('&i32','&mut i32'),'{if(flag){return a;}return b;}','a, b'),
+            (sig,'=> if flag {a}else{b};',None),
+            (simple,'=> a;','b'),
+            (simple,'{return b;}','a'),
+            (sig,'{if(flag){return a;}return b;}',None),
+            (sig,'{return if flag {a} else {b};}',None),
+            (sig,'{if(flag){return &*a;}return &*b;}',None),
+            (sig,'{let x=1;if(flag){return a;}return b;}',None),
+            (sig.replace('&i32','&mut i32'),'{if(flag){return a;}return b;}',None),
             (sig,'{if(flag){return a;}let other=b;return other;}',None),
-            (sig,'{if(flag){return a;}}',None),
             (sig,'{return a;return b;}',None),
             (sig.replace('flag:bool','flag:i32'),'{return match flag { 0=>a, _=>b, };}',None),
         ]
@@ -6616,72 +6601,57 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         main=self.write('body/main.cx','module main; fn main(){}')
         client.open(main,main.read_text())
         self.assertEqual(errors(client.diagnostics(main)),[])
-        for i,(signature,body,expected) in enumerate(cases):
+        for i,(signature,body,wrong_from) in enumerate(cases):
             with self.subTest(body=body):
                 text='module main; '+signature+' '+body+' fn main(){}'
-                d,=self.recheck(client,main,text,2+3*i)
-                self.assertEqual(d['code'],'E0212')
-                actions=self.actions(client,main,text)
-                if expected is None:
-                    self.assertEqual(actions,{})
-                    continue
-                title="Return a borrow from '"+expected+"'"
-                self.assertEqual(list(actions),[title])
-                change,=actions[title]
-                fixed=self.applied(text,change)
-                self.assertEqual(fixed,text.replace(signature,signature+' from '+expected))
-                self.assertEqual(self.recheck(client,main,fixed,3+3*i),[])
-                wrong=text.replace(signature,signature+' from '+('a' if expected=='b' else 'b'))
-                self.assertIn('E0204',[d['code'] for d in self.recheck(client,main,wrong,4+3*i)])
+                self.assertEqual([d for d in self.recheck(client,main,text,2+2*i) if d.get('severity')==1],[])
+                if wrong_from is not None:
+                    wrong=text.replace(signature,signature+' from '+wrong_from)
+                    self.assertIn('E0204',[d['code'] for d in self.recheck(client,main,wrong,3+2*i) if d.get('severity')==1])
+        missing_ret='module main; '+sig+' {if(flag){return a;}} fn main(){}'
+        d,=[d for d in self.recheck(client,main,missing_ret,100) if d.get('severity')==1]
+        self.assertEqual(d['code'],'E0108')
         self.assertEqual(client.stop(),0)
 
     def test_closure_result_has_no_contract_action(self):
         bodies=['=>if k==1{x}else{y}', '{if(k==1){return x;}return y;}',
-                '{if(true){return x;}return y;}']
+                '{if(k==2){return y;}return x;}']
         for supports in (False,True):
             capabilities={'textDocument':{'publishDiagnostics':{'relatedInformation':supports}}}
             client=self.client(extra={'capabilities':capabilities})
             for i,body in enumerate(bodies):
-                text=('module main; fn main2(){let k=1;let a=fn(x:&i32,y:&i32):&i32 '
-                      +body+';} fn main(){}')
+                text=('module main; fn apply<F: Fn(&i32,&i32):&i32>(_f:F){} '
+                      'fn main2(){let k=1;apply(fn(x:&i32,y:&i32):&i32 '
+                      +body+');} fn main(){}')
                 main=self.write(f'closure-{supports}-{i}/main.cx',text)
                 client.open(main,text)
-                d,=errors(client.diagnostics(main))
-                self.assertEqual(d['code'],'E0212')
-                self.assertIn('named function',d['message'])
-                self.assertNotIn('from ',d['message'])
+                self.assertEqual(errors(client.diagnostics(main)),[])
                 self.assertEqual(self.actions(client,main,text),{})
+                wrong=text.replace('):&i32 ', '):&i32 from y ')
+                d,=[d for d in self.recheck(client,main,wrong,2) if d.get('severity')==1]
+                self.assertEqual(d['code'],'E0204')
+                self.assertEqual(self.actions(client,main,wrong),{})
             self.assertEqual(client.stop(),0)
 
     def test_from_name_edit_and_hint_skip_comments_before_body(self):
         # c-debt-batch1 (R3c.5b / R3c.6 slice 2 rows): a comment between the result type and
-        # the body no longer puts ` from NAME` (edit or hint) after the comment.
-        text=('module main;\n\nfn pick(first: &i32, second: &i32): &i32 // pick one\n{\n'
-              '    return first;\n}\n\nfn main(): i32 {\n    return 0;\n}\n')
-        main=self.write('main.cx',text)
-        client=self.client()
-        client.open(main,text)
-        client.diagnostics(main)
-        got=self.actions(client,main,text)
-        fixed=self.applied(text,got["Return a borrow from 'first'"][0])
-        self.assertIn(': &i32 from first // pick one\n{',fixed)
+        # the body keeps the inferred `from ...` inlay hint before the comment.
         other=('module main;\n\nfn keep(value: &i32): &i32 /* k */ {\n    return value;\n}\n\n'
                'fn main(): i32 {\n    return 0;\n}\n')
         second=self.write('other.cx',other)
+        client=self.client()
         client.open(second,other)
         self.assertEqual(errors(client.diagnostics(second)),[])
         self.assertIn(('from value',1,' /* k ',True,False),self.hints(client,second,other))
-        # c-debt-batch2: two E0212 functions in one request share one text scan; each edit
-        # still lands on its own signature.
-        two=('module main;\n\nfn pick(first: &i32, second: &i32): &i32 /* a */ {\n    return first;\n}\n\n'
-             'fn take(left: &i32, right: &i32): &i32 // b\n{\n    return left;\n}\n\n'
+        two=('module main;\n\nfn pick(first: &i32, second: &i32): &i32 /* a */ {\n    if (false) { return second; }\n    return first;\n}\n\n'
+             'fn take(left: &i32): &i32 // b\n{\n    return left;\n}\n\n'
              'fn main(): i32 {\n    return 0;\n}\n')
         third=self.write('two.cx',two)
         client.open(third,two)
-        client.diagnostics(third)
-        got=self.actions(client,third,two)
-        self.assertIn(': &i32 from first /* a */ {',self.applied(two,got["Return a borrow from 'first'"][0]))
-        self.assertIn(': &i32 from left // b\n{',self.applied(two,got["Return a borrow from 'left'"][0]))
+        self.assertEqual(errors(client.diagnostics(third)),[])
+        hints=self.hints(client,third,two)
+        self.assertIn(('from first',1,' /* a ',True,False),hints)
+        self.assertIn(('from left',1,' // b\n',True,False),hints)
         self.assertEqual(client.stop(),0)
 
     def test_code_action_makes_pub_in_a_nested_module(self):
@@ -7120,7 +7090,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         # c-lsp-interp: builtin types, the `*` of `T*` in a type slot and the keywords `unsafe` /
         # `&raw` / `never` hover with one short doc; a dereference star and a borrow of a name
         # `raw` (`&raw;`, `&raw as T`, `&raw else`) do not.
-        text=('module main;\n\nunsafe fn poke(p: u8*, v: u8) {\n    unsafe { *p = v; }\n}\n\n'
+        text=('module main;\n\nunsafe fn poke(p: u8*, v: u8) {\n'
+              '    /// SAFETY(ffi): test fixture dereference.\n    unsafe { *p = v; }\n}\n\n'
               'fn stop(): never {\n    while (true) {\n    }\n}\n\n'
               'fn main(): i32 {\n    var x: i32 = 1;\n    let q: const i32* = &raw x;\n'
               '    let c: char = \'a\';\n    return 0;\n}\n')
@@ -9041,12 +9012,12 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             'import std::string::StringView;\n\n'
             '/// Quantizes an unsigned field to `bits` bits.\n'
             '@meta::annotation("field")\n'
-            'pub struct Bits {\n'
+            'pub struct Bits impl Copy {\n'
             '    pub bits: u8;\n'
             '}\n\n'
             '/// Descriptive tag annotation.\n'
             '@meta::annotation("struct", "fn")\n'
-            'pub ref struct Tag {\n'
+            'pub ref struct Tag impl Copy {\n'
             '    pub label: StringView = "v1";\n'
             '}\n'
         )
@@ -9116,26 +9087,26 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             'module net;\n\n'
             'import std::string::StringView;\n\n'
             '@meta::annotation("field")\n'
-            'pub struct Bits {\n'
+            'pub struct Bits impl Copy {\n'
             '    pub bits: u8;\n'
             '}\n\n'
             '@meta::annotation("struct")\n'
-            'pub ref struct Wire {\n'
+            'pub ref struct Wire impl Copy {\n'
             '    pub tag: StringView = "v1";\n'
             '}\n\n'
             '@meta::annotation("enum")\n'
-            'pub struct EnumTag {}\n\n'
+            'pub struct EnumTag impl Copy {}\n\n'
             '@meta::annotation("variant")\n'
-            'pub struct VarTag {}\n\n'
+            'pub struct VarTag impl Copy {}\n\n'
             '@meta::annotation("fn")\n'
-            'pub struct FnTag {}\n'
+            'pub struct FnTag impl Copy {}\n'
         )
         net_path = self.write('net.cx', net_text)
         self.write('app/task.cx', (
             'module app::task;\n'
             'pub import net::FnTag as no_share;\n'
-            '@meta::annotation("fn") pub struct local {}\n'
-            '@meta::annotation("fn") pub struct Trace {}\n'
+            '@meta::annotation("fn") pub struct local impl Copy {}\n'
+            '@meta::annotation("fn") pub struct Trace impl Copy {}\n'
         ))
         main_text = (
             'module main;\n\n'
