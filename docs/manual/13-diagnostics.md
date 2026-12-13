@@ -491,7 +491,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `E0208` | a linear value leaves its scope, is overwritten, discarded or dropped before consumption, or it lacks a rollback destructor at a cancellation point | [7](07-cleanup.md), [26](26-async.md) |
 | `E0209` | a borrow of an async operation's own frame (a local, a by-value parameter, a loop view) is live across an `await`; the operation may move once suspended | [26](26-async.md) |
 | `E0210` | invalid destructor result or effect | [7](07-cleanup.md) |
-| `E0211` | reserved for pinning violations | |
+| `E0211` | pinned value moved, passed to a non-pin '&mut' parameter, stored as a pinned reference, copied via 'Copy'/'Plain', or pinned through an untracked place | [26](26-async.md) |
 | `E0212` | ambiguous returned borrow (name the source with `from a` or list sources with `from a, b`) | [6](06-borrowing.md) |
 | `E0213` | generic parameter does not admit borrowed arguments (declare `<ref T>`) | [6](06-borrowing.md), [14](14-unsafe-raw-memory.md) |
 | `E0301` | unhandled result | [9](09-errors.md) |

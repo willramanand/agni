@@ -120,6 +120,12 @@ inline constexpr Rule reference_liveness{"E0902", "conservative", "borrow.refere
 inline constexpr Rule task_group{"E0901", "unsupported", "async.task-group"};
 inline constexpr Rule async_generator{"E0901", "unsupported", "async.async-generator"};
 inline constexpr Rule not_across_await{"E0923", "proven", "async.not-across-await"};
+inline constexpr Rule pin_move{"E0211", "proven", "pin.move"};
+inline constexpr Rule pin_non_pin_mut{"E0211", "proven", "pin.non-pin-mut"};
+inline constexpr Rule pin_untracked{"E0211", "proven", "pin.untracked-place"};
+inline constexpr Rule pin_own_unbox{"E0211", "proven", "pin.own-unbox"};
+inline constexpr Rule pin_store_ref{"E0211", "proven", "pin.store-ref"};
+inline constexpr Rule pin_copy_trait{"E0211", "proven", "pin.fixed-copy-trait"};
 inline constexpr Rule visibility_pub_std{"E0003", "proven", "visibility.pub-std"};
 inline constexpr Rule visibility_public_keyword{"E0003", "proven", "visibility.public-keyword"};
 inline constexpr Rule codegen_inline_keyword{"E0003", "proven", "codegen.inline-keyword"};

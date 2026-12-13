@@ -137,6 +137,7 @@ static constexpr DiagnosticChapter links_E0210[] = {
     {"07-cleanup.md", "Cleanup: `defer` and destructors", "Destructors: `drop fn`", "destructors-drop-fn"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0211[] = {
+    {"26-async.md", "Async: `std::task`, `async fn`, `await`", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0212[] = {
     {"06-borrowing.md", "Borrowing and `from`", "Borrowed returns and `from`", "borrowed-returns-and-from"},

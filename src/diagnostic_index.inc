@@ -43,7 +43,7 @@ DIAGNOSTIC(E0207, "a borrowed record in an ordinary struct or enum, owned storag
 DIAGNOSTIC(E0208, "a linear value leaves its scope, is overwritten, discarded or dropped before consumption, or it lacks a rollback destructor at a cancellation point", "7,26")
 DIAGNOSTIC(E0209, "a borrow of an async operation's own frame (a local, a by-value parameter, a loop view) is live across an `await`; the operation may move once suspended", "26")
 DIAGNOSTIC(E0210, "invalid destructor result or effect", "7")
-DIAGNOSTIC(E0211, "reserved for pinning violations", "")
+DIAGNOSTIC(E0211, "pinned value moved, passed to a non-pin '&mut' parameter, stored as a pinned reference, copied via 'Copy'/'Plain', or pinned through an untracked place", "26")
 DIAGNOSTIC(E0212, "ambiguous returned borrow (name the source with `from a` or list sources with `from a, b`)", "6")
 DIAGNOSTIC(E0213, "generic parameter does not admit borrowed arguments (declare `<ref T>`)", "6,14")
 DIAGNOSTIC(E0301, "unhandled result", "9")
