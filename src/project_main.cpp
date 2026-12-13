@@ -1303,7 +1303,13 @@ CInteropPrepared prepare_c_interops(cp::Graph& graph, const crux::TargetDescript
                     merged_sub.module.empty() ? ("c::" + subname) : merged_sub.module;
                 add_job(make_job(subname, mod, merged_sub.header, pkg.root, merged_sub));
             }
-            for (const auto& [alias, spec] : merged_sub.headers) {
+            std::map<std::string, std::string> sub_headers = subcfg.headers;
+            if (sub_t) {
+                for (const auto& [ak, hv] : sub_t->headers) {
+                    sub_headers[ak] = hv;
+                }
+            }
+            for (const auto& [alias, spec] : sub_headers) {
                 add_job(make_job(alias, "c::" + alias, spec, pkg.root, merged_sub));
             }
         }

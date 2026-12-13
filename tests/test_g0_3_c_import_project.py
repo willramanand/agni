@@ -509,6 +509,7 @@ class G03CImportProjectTests(unittest.TestCase):
         proj = self.tmp_root / "subtable_proj"
         (proj / "src").mkdir(parents=True)
         (proj / "cinc").mkdir(parents=True)
+        (proj / "cinc" / "baseh.h").write_text("#pragma once\n#define BASE_OK 2\n", encoding="utf-8")
         (proj / "cinc" / "subh.h").write_text("#pragma once\nint sub_mul(int x);\n", encoding="utf-8")
         c_src = proj / "subh.c"
         c_src.write_text("int sub_mul(int x) { return x * 3; }\n", encoding="utf-8")
@@ -519,8 +520,10 @@ class G03CImportProjectTests(unittest.TestCase):
             'name = "subtabledemo"\n'
             'version = "0.1.0"\n\n'
             '[c-interop]\n'
-            'include_dirs = ["cinc"]\n\n'
+            'include_dirs = ["cinc"]\n'
+            'headers = { baseh = "baseh.h" }\n\n'
             '[c-interop.submod]\n'
+            'defines = ["SUB_ONLY=1"]\n'
             'library_dirs = ["sublib"]\n'
             f'[c-interop.submod.target.{HOST_TARGET}]\n'
             'libs = ["subh"]\n'
@@ -529,14 +532,15 @@ class G03CImportProjectTests(unittest.TestCase):
         )
         (proj / "src" / "main.cx").write_text(
             'module main;\n'
+            'import c::baseh;\n'
             'import c::submod;\n'
             'fn main(): i32 {\n'
-            '    unsafe { return submod::sub_mul(7 as c_int) as i32; }\n'
+            '    unsafe { return (submod::sub_mul(7 as c_int) as i32) + (baseh::BASE_OK as i32); }\n'
             '}\n',
             encoding="utf-8",
         )
         run = self.run_clynx(["run", "--manifest-path", str(proj / "clynx.toml"), "--offline"])
-        self.assertEqual(run.returncode, 21, f"{run.stdout}\n{run.stderr}")
+        self.assertEqual(run.returncode, 23, f"{run.stdout}\n{run.stderr}")
 
         for bad_lib in ("a,b", "x=y", "foo..bar", "-evil"):
             (proj / "clynx.toml").write_text(
