@@ -1049,7 +1049,22 @@ void check_editor_suspensions(Program& program) {
     }
 }
 
-static void transform_bodies(Program& program, bool root_only) {
+[[noreturn]] static void fail_recursive_async(Source& source, const Function& f) {
+    Diagnostic diagnostic{
+        "E0901",
+        "a recursive `async fn` ('" + f.name +
+            "' awaits itself) needs explicit boxing: its frame would hold itself",
+        f.span,
+        source.locate(f.span),
+    };
+    diagnostic.related.push_back(
+        {source.locate(f.span),
+         "use a manual state machine (`struct` + `impl task::Poll`) with explicit heap-allocated "
+         "storage (`new`) for recursive steps"});
+    source.fail(std::move(diagnostic));
+}
+
+void transform_bodies(Program& program, bool root_only) {
     std::vector<std::pair<Unit*, Function*>> done;
     const size_t limit =
         root_only ? std::min<size_t>(1, program.units.size()) : program.units.size();
@@ -1085,11 +1100,7 @@ static void transform_bodies(Program& program, bool root_only) {
         open.insert(f->async_op);
         for (const auto& field : f->async_op->fields) {
             if (holds(field.type, *f->async_op, open, program)) {
-                unit->source->fail("E0901",
-                                   "a recursive `async fn` ('" + f->name +
-                                       "' awaits itself) needs the recursive call boxed: its "
-                                       "frame would hold itself",
-                                   f->span);
+                fail_recursive_async(*unit->source, *f);
             }
         }
     }
@@ -1114,11 +1125,7 @@ void async_transform_instance(Program& program, Source& source, Function& f) {
     open.insert(f.async_op);
     for (const auto& field : f.async_op->fields) {
         if (holds(field.type, *f.async_op, open, program)) {
-            source.fail("E0901",
-                        "a recursive `async fn` ('" + f.name +
-                            "' awaits itself) needs the recursive call boxed: its frame would "
-                            "hold itself",
-                        f.span);
+            fail_recursive_async(source, f);
         }
     }
 }

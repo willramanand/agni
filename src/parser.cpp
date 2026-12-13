@@ -1539,7 +1539,12 @@ class Parser {
         if (f_tok < ts.size() && ts[f_tok].text == "const") {
             ++f_tok;
         }
-        if (f_tok < ts.size() && (ts[f_tok].text == "async" || ts[f_tok].text == "gen")) {
+        if (f_tok < ts.size() && ts[f_tok].text == "async") {
+            ++f_tok;
+            if (f_tok < ts.size() && ts[f_tok].text == "gen") {
+                ++f_tok;
+            }
+        } else if (f_tok < ts.size() && ts[f_tok].text == "gen") {
             ++f_tok;
         }
         if (f_tok < ts.size() && ts[f_tok].text == "unsafe") {
@@ -3292,6 +3297,10 @@ class Parser {
             }
             return left;
         }
+        if (t.text == "async" &&
+            (at("fn") || (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn"))) {
+            parse_unsupported_async_closure(t);
+        }
         if (t.text == "@" && !at("build")) {
             s.fail("E0122", "target annotations attach to top-level imports and declarations",
                    t.span);
@@ -3363,6 +3372,9 @@ class Parser {
                 left->args.push_back(closure_literal(keyword));
                 left->span = {t.span.start, left->args[0]->span.end};
                 return left;
+            }
+            if (async_closure_follows()) {
+                parse_unsupported_async_closure(take());
             }
             auto value = make_expr();
             value->text = path(&value->module_segments);
@@ -4904,7 +4916,33 @@ class Parser {
                             }
                             Function requirement;
                             requirement.span = peek().span;
+                            std::optional<Span> async_req_span;
+                            bool req_async = false;
+                            bool req_gen = false;
+                            if (at("async") && pos + 1 < ts.size() &&
+                                (ts[pos + 1].text == "fn" || ts[pos + 1].text == "unsafe" ||
+                                 (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
+                                  ts[pos + 2].text == "fn"))) {
+                                async_req_span = take().span;
+                                req_async = true;
+                            }
                             requirement.unsafe_function = eat("unsafe");
+                            if (!req_async && at("async") && pos + 1 < ts.size() &&
+                                (ts[pos + 1].text == "fn" ||
+                                 (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
+                                  ts[pos + 2].text == "fn"))) {
+                                async_req_span = take().span;
+                                req_async = true;
+                            }
+                            if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
+                                const Span gspan = take().span;
+                                if (!async_req_span) {
+                                    async_req_span = gspan;
+                                } else {
+                                    async_req_span->end = gspan.end;
+                                }
+                                req_gen = true;
+                            }
                             need("fn");
                             auto name = identifier();
                             requirement.name = name.text;
@@ -4926,6 +4964,15 @@ class Parser {
                                 requirement.span.end = requirement.body->span.end;
                             } else {
                                 requirement.span.end = need(";").span.end;
+                            }
+                            if (req_async || req_gen) {
+                                s.fail("E0901",
+                                       req_async && req_gen
+                                           ? "`async gen fn` in an interface is not yet supported"
+                                           : (req_async
+                                                  ? "`async fn` in an interface is not yet supported"
+                                                  : "`gen fn` in an interface is not yet supported"),
+                                       *async_req_span);
                             }
                             // A requirement's `<T>` scopes its own signature/body, keeping
                             // interface generics.
@@ -5122,9 +5169,19 @@ class Parser {
                     f.unsafe_function = true;
                     written_unsafe = true;
                 }
-                if (at("async") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
-                    take();
+                bool async_generator = false;
+                Span async_gen_span{};
+                if (at("async") && pos + 1 < ts.size() &&
+                    (ts[pos + 1].text == "fn" ||
+                     (ts[pos + 1].text == "gen" && pos + 2 < ts.size() &&
+                      ts[pos + 2].text == "fn"))) {
+                    async_gen_span = take().span;
                     f.async_function = true;
+                    if (eat("gen")) {
+                        async_gen_span.end = ts[pos - 1].span.end;
+                        f.generator = true;
+                        async_generator = true;
+                    }
                 } else if (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
                     // R9 step 8 (D652): `gen` is a word only before `fn`.
                     take();
@@ -5300,6 +5357,10 @@ class Parser {
                 f.partial_body = resyncs != resyncs_before;
                 f.span.end = f.body->span.end;
                 m.functions.push_back(std::move(f));
+                if (async_generator) {
+                    s.fail("E0901", "`async gen fn` (async generators) is not yet supported",
+                           async_gen_span);
+                }
             } catch (const Stop&) {
                 recover(origin, true);
                 keep_failed(m);
@@ -5435,6 +5496,36 @@ class Parser {
     // private module fn `$closure<N>`; the expression is a Name of it (a named fn value, so it
     // coerces to `fn(A): R`). Names of enclosing params / locals are recorded for the checker's
     // capture error (captures are d3).
+    bool async_closure_follows() const {
+        if (!at("async")) {
+            return false;
+        }
+        if (pos + 1 < ts.size() && ts[pos + 1].text == "fn") {
+            return true;
+        }
+        return pos + 2 < ts.size() && ts[pos + 1].text == "gen" && ts[pos + 2].text == "fn";
+    }
+    [[noreturn]] void parse_unsupported_async_closure(const Token& async_tok) {
+        Span err_span = async_tok.span;
+        const bool is_gen = eat("gen");
+        if (is_gen) {
+            err_span.end = ts[pos - 1].span.end;
+        }
+        const bool saved_gen = generator_body;
+        generator_body = is_gen;
+        const auto fn_kw = take();
+        try {
+            (void)closure_literal(fn_kw);
+        } catch (...) {
+            generator_body = saved_gen;
+            throw;
+        }
+        generator_body = saved_gen;
+        s.fail("E0901",
+               is_gen ? "async generator closures are not yet supported"
+                      : "async closures are not yet supported",
+               err_span);
+    }
     E closure_literal(const Token& t) {
         // R4d d4 (D751): `fn [move a, move b](..)` moves (copies, when copyable) each named
         // enclosing binding into the closure's env; only `move` entries exist (spec 11).

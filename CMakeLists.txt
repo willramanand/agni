@@ -1284,6 +1284,15 @@ if(BUILD_TESTING)
   add_test(NAME ld035-bufwriter COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ld035_bufwriter.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(ld035-bufwriter PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-1-async-diag COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_1_async_diag.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l10-1-async-diag-work")
+  set_tests_properties(l10-1-async-diag PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l9-3-backend-matrix COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l9_3_backend_matrix.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l9-3-backend-matrix-work")
+  set_tests_properties(l9-3-backend-matrix PROPERTIES LABELS fast TIMEOUT 240)
+  add_test(NAME lc3-lc6 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc3_lc6.py")
+  set_tests_properties(lc3-lc6 PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
