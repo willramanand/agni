@@ -489,8 +489,8 @@ fn register_group_waiter(c: &GroupCore, w: task::Waker) {
     }
 }
 
-/// Attempts to place `op` in a free slot synchronously without waiting; returns `op` back if full.
-pub fn Group.try_spawn(self: &mut Self, op: O): O? from op {
+/// Attempts to place `op` in a free slot synchronously without waiting; fails with `op` if full.
+pub fn Group.try_spawn(self: &mut Self, op: O): void fails O from op {
     let (free_idx, child_scope, buf) = claim_free_slot(self.core.get());
     if let idx = free_idx {
         let sp = slot_ptr_at<O>(buf, idx);
@@ -500,9 +500,9 @@ pub fn Group.try_spawn(self: &mut Self, op: O): O? from op {
             (*sp).scope = move child_scope;
             (*sp).state = SLOT_PENDING_LINK;
         }
-        return null;
+        return ok();
     }
-    return move op;
+    return err(move op);
 }
 
 fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O.Output? {

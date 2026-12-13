@@ -47,7 +47,7 @@ fn stack_bytes(bytes: usize): usize {
 
 /// What the child and its handle share: the result slot and two references (the child's and
 /// the handle's). Whoever lets go last drops the result left in the slot and frees the block.
-struct Packet<linear R> {
+struct Packet<linear R: Owned> {
     refs: Atomic<u32>;
     result: R?;
 }
@@ -60,7 +60,7 @@ struct Job {
     name_len: usize;
 }
 
-type PacketPtr<linear R> = Packet<R>*;
+type PacketPtr<linear R: Owned> = Packet<R>*;
 type JobPtr = Job*;
 type BytePtr = u8*;
 
@@ -137,7 +137,7 @@ export C fn crux_rt_thread_current(): u64 {
 
 /// A running (or finished, not yet joined) thread. `join` it for the result; dropping it
 /// detaches the thread.
-pub struct JoinHandle<linear R> {
+pub struct JoinHandle<linear R: Owned> {
     os: usize;
     packet: Packet<R>*;
 }
@@ -146,7 +146,7 @@ pub struct JoinHandle<linear R> {
 JoinHandle<R: Transfer> impl unsafe Transfer;
 
 /// Lets go of one reference; the last one drops an unclaimed result and frees the block.
-fn release<linear R>(packet: Packet<R>*) {
+fn release<linear R: Owned>(packet: Packet<R>*) {
     /// SAFETY(alloc): Atomic `refs` decrement ensures the final holder exclusively drops/frees `Packet<R>`.
     unsafe {
         let refs = &(*packet).refs;
@@ -206,7 +206,7 @@ export C fn crux_rt_thread_start(parameter: void*): void*? {
 }
 
 /// Stores the child's result and lets go of the child's reference.
-fn finish<linear R>(packet: Packet<R>*, value: R) {
+fn finish<linear R: Owned>(packet: Packet<R>*, value: R) {
     /// SAFETY(raw-rw): Child writes `packet.result` before decrementing `refs` and returning to joiner.
     unsafe {
         (&raw mut (*packet).result).write(move value);
@@ -225,7 +225,7 @@ fn block_of(size: usize, align: usize): u8* {
 }
 
 /// A packet with both references and no result, in `bytes` (a fresh block sized for it).
-fn new_packet<linear R>(bytes: u8*): Packet<R>* {
+fn new_packet<linear R: Owned>(bytes: u8*): Packet<R>* {
     /// SAFETY(alloc): `bytes` is a fresh `Packet<R>` heap allocation initialized with `refs = 2`.
     unsafe {
         let packet = memory_core::transmute<PacketPtr<R>>(bytes);
@@ -236,7 +236,7 @@ fn new_packet<linear R>(bytes: u8*): Packet<R>* {
 
 /// Starts a thread running `f` with a `stack`-byte stack, named `name` (none when empty;
 /// NUL-free, checked by the caller); the OS error when it refuses (nothing leaks).
-fn launch<linear R: Transfer, F: FnOnce(): R + Transfer>(
+fn launch<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(
     f: F,
     name: Slice<u8>,
     stack: usize
@@ -324,7 +324,7 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
 }
 
 /// Runs `f` on a new thread (unnamed, 2 MiB stack). Panics when the OS cannot start one.
-pub fn start<linear R: Transfer, F: FnOnce(): R + Transfer>(f: F): JoinHandle<R> {
+pub fn start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(f: F): JoinHandle<R> {
     match launch<R, F>(move f, "".bytes(), STACK_SIZE) {
         ok(handle) => {
             return move handle;
@@ -442,7 +442,7 @@ pub fn Builder.stack_size(self: Self, bytes: usize): Builder {
 }
 
 /// Runs `f` on a new thread with these settings; the OS error when it cannot start one.
-pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError {
+pub fn Builder.start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError {
     let label = self.label.as_slice();
     var i: usize = 0;
     while (i < label.len()) {
@@ -514,7 +514,7 @@ fn Scope.wait_all(self: &Self) {
 /// Runs `f` on a new thread of this scope (unnamed, 2 MiB stack); it may borrow what lives
 /// outside the scope body (see `scope`). Panics when the OS cannot start a thread.
 @runtime::lang_item("scoped_spawn")
-pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R> {
+pub fn Scope.start<linear R: Owned + Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R> {
     let bytes = block_of(
         memory_core::size_of<Packet<R>>(),
         memory_core::align_of<Packet<R>>()
@@ -575,7 +575,7 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
 /// The main thread is the one that ran `main`; in a library build (no Crux entry) it is the
 /// first thread that calls `with` on any `MainThread`.
 @task::not_across_await
-pub struct MainThread<T> {
+pub struct MainThread<T: Owned> {
     busy: Atomic<u32>;
     value: InteriorMut<T>;
 }

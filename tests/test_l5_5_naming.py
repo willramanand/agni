@@ -116,6 +116,9 @@ class SourceConventionTests(unittest.TestCase):
             code = strip_comments_and_strings(path.read_text(encoding="utf-8"))
             for lineno, line in enumerate(code.splitlines(), 1):
                 if m := banned_in_std.search(line):
+                    # L10.4 flow-pinned Task slot API mandates `LocalExecutor.spawn_in(pin slot)` alongside `unsafe spawn_slot`.
+                    if m.group(1) == "spawn_in" and path.as_posix().endswith("stdlib/std/task/local.cx") and "LocalExecutor.spawn_in" in line:
+                        continue
                     hits.append(f"{path.relative_to(REPO)}:{lineno}: {m.group(1)}")
         self.assertEqual(hits, [], f"Legacy allocator/slot names remain: {hits}")
 

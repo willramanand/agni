@@ -21,7 +21,7 @@ const MAX_RING_BYTES: usize = 9223372036854775807;
 /// counts live `Sender`s; `receiving` drops to false with the `Receiver`. `full_waits` /
 /// `empty_waits` count threads asleep on `emptied` / `filled`: a send or recv notifies only
 /// when one waits (a Linux futex wake is a system call even with nobody asleep).
-struct Ring<T> {
+struct Ring<T: Owned> {
     slots: T*;
     head: usize;
     count: usize;
@@ -35,9 +35,9 @@ struct Ring<T> {
 /// SAFETY(owner): `Ring<T>` uniquely owns its heap slot buffer and queued `T: Transfer` items.
 Ring<T: Transfer> impl unsafe Transfer;
 
-type SlotPtr<T> = T*;
+type SlotPtr<T: Owned> = T*;
 
-fn dangling<T>(): T* {
+fn dangling<T: Owned>(): T* {
     /// SAFETY(pun): Creates aligned non-dereferenced sentinel pointer for zero-capacity `Ring<T>` (`room == 0`).
     unsafe {
         return memory_core::without_provenance<T>(memory_core::align_of<T>());
@@ -126,24 +126,24 @@ drop fn Ring(self: &mut Self) {
 
 /// What both ends share: the ring and a condvar per direction (`filled` wakes the receiver,
 /// `emptied` the senders).
-struct ChannelState<T> {
+struct ChannelState<T: Owned> {
     ring: Mutex<Ring<T>>;
     filled: Condvar;
     emptied: Condvar;
 }
 
 /// The sending end: cloneable, one per producer thread (each clone keeps the channel open).
-pub struct Sender<T> {
+pub struct Sender<T: Owned> {
     state: AtomicShared<ChannelState<T>>;
 }
 
 /// The receiving end; one per channel.
-pub struct Receiver<T> {
+pub struct Receiver<T: Owned> {
     state: AtomicShared<ChannelState<T>>;
 }
 
 /// Both ends of a new channel; move them out (`move ch.sender`).
-pub struct Channel<T> {
+pub struct Channel<T: Owned> {
     /// The first sender; clone it for more producers.
     pub sender: Sender<T>;
     /// The only receiver.
@@ -151,7 +151,7 @@ pub struct Channel<T> {
 }
 
 /// `send` found the receiver gone; the value comes back.
-pub struct SendError<T> impl fmt::Describe {
+pub struct SendError<T: Owned> impl fmt::Describe {
     /// The value that was not sent.
     pub value: T;
 }
@@ -164,7 +164,7 @@ pub fn SendError.description(self: &Self): StringView {
 }
 
 /// `try_send` could not queue the value now; it comes back.
-pub struct TrySendError<T> impl fmt::Describe {
+pub struct TrySendError<T: Owned> impl fmt::Describe {
     /// The value that was not sent.
     pub value: T;
     /// True when the receiver is gone, false when the channel was full.
@@ -197,7 +197,7 @@ pub fn TryRecvError.description(self: &Self): StringView {
 /// A bounded channel holding at most `capacity` values (at least 1; 0 stops the program):
 /// `send` blocks while it is full, `recv` while it is empty. Several producers (clone the
 /// sender), one consumer; each sender's values arrive in the order it sent them.
-pub fn channel<T>(capacity: usize): Channel<T> {
+pub fn channel<T: Owned>(capacity: usize): Channel<T> {
     let state = AtomicShared.new(
         ChannelState<T> {
             ring: Mutex.new(Ring<T>.with_room(capacity)),

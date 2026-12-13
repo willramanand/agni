@@ -75,17 +75,17 @@ pub interface Iterator {
     }
 
     /// Accumulates items left-to-right starting at `init`.
-    fn fold<B, ref F: FnMut(B, Self.Item): B>(self: Self, init: B, f: F): B {
+    fn fold<B, F: FnMut(B, Self.Item): B>(self: Self, init: B, f: F): B {
         return fold(move self, move init, move f);
     }
 
     /// Combines items left-to-right with `f`, returning `null` if empty.
-    fn reduce<ref F: FnMut(Self.Item, Self.Item): Self.Item>(self: Self, f: F): Self.Item? from self, f {
+    fn reduce<F: FnMut(Self.Item, Self.Item): Self.Item>(self: Self, f: F): Self.Item? from self, f {
         return reduce(move self, move f);
     }
 
     /// Runs `f(item)` for every remaining item.
-    fn for_each<ref F: FnMut(Self.Item)>(self: Self, f: F) {
+    fn for_each<F: FnMut(Self.Item)>(self: Self, f: F) {
         for_each(move self, move f);
     }
 
@@ -95,7 +95,7 @@ pub interface Iterator {
     }
 
     /// Returns `true` if `pred(item)` matches any remaining item (short-circuiting).
-    fn any<ref P: FnMut(Self.Item): bool>(self: &mut Self, pred: P): bool {
+    fn any<P: FnMut(Self.Item): bool>(self: &mut Self, pred: P): bool {
         var cb = move pred;
         while let item = self.next() {
             if (cb(move item)) {
@@ -106,7 +106,7 @@ pub interface Iterator {
     }
 
     /// Returns `true` if `pred(item)` matches all remaining items (short-circuiting).
-    fn all<ref P: FnMut(Self.Item): bool>(self: &mut Self, pred: P): bool {
+    fn all<P: FnMut(Self.Item): bool>(self: &mut Self, pred: P): bool {
         var cb = move pred;
         while let item = self.next() {
             if (!cb(move item)) {
@@ -117,7 +117,7 @@ pub interface Iterator {
     }
 
     /// Returns the first item matching `pred(&item)`, or `null` (short-circuiting).
-    fn find<ref P: FnMut(&Self.Item): bool>(self: &mut Self, pred: P): Self.Item? from self {
+    fn find<P: FnMut(&Self.Item): bool>(self: &mut Self, pred: P): Self.Item? from self {
         var cb = move pred;
         while let item = self.next() {
             if (cb(&item)) {
@@ -128,7 +128,7 @@ pub interface Iterator {
     }
 
     /// Returns the 0-based index of the first item matching `pred(item)`, or `null`.
-    fn position<ref P: FnMut(Self.Item): bool>(self: &mut Self, pred: P): usize? {
+    fn position<P: FnMut(Self.Item): bool>(self: &mut Self, pred: P): usize? {
         var cb = move pred;
         var idx: usize = 0;
         while let item = self.next() {
@@ -141,22 +141,22 @@ pub interface Iterator {
     }
 
     /// Returns the minimum item under `cmp(&a, &b)`, or `null` if empty.
-    fn min_by<ref Cmp: FnMut(&Self.Item, &Self.Item): ops::Ordering>(self: Self, cmp: Cmp): Self.Item? from self {
+    fn min_by<Cmp: FnMut(&Self.Item, &Self.Item): ops::Ordering>(self: Self, cmp: Cmp): Self.Item? from self {
         return min_by(move self, move cmp);
     }
 
     /// Returns the maximum item under `cmp(&a, &b)`, or `null` if empty.
-    fn max_by<ref Cmp: FnMut(&Self.Item, &Self.Item): ops::Ordering>(self: Self, cmp: Cmp): Self.Item? from self {
+    fn max_by<Cmp: FnMut(&Self.Item, &Self.Item): ops::Ordering>(self: Self, cmp: Cmp): Self.Item? from self {
         return max_by(move self, move cmp);
     }
 
     /// Returns the item minimizing `key(&item)`, or `null` if empty.
-    fn min_by_key<K: ops::Eq + ops::Order, ref F: FnMut(&Self.Item): K>(self: Self, key: F): Self.Item? from self {
+    fn min_by_key<K: ops::Eq + ops::Order, F: FnMut(&Self.Item): K>(self: Self, key: F): Self.Item? from self {
         return min_by_key<Self, K, F>(move self, move key);
     }
 
     /// Returns the item maximizing `key(&item)`, or `null` if empty.
-    fn max_by_key<K: ops::Eq + ops::Order, ref F: FnMut(&Self.Item): K>(self: Self, key: F): Self.Item? from self {
+    fn max_by_key<K: ops::Eq + ops::Order, F: FnMut(&Self.Item): K>(self: Self, key: F): Self.Item? from self {
         return max_by_key<Self, K, F>(move self, move key);
     }
 }
@@ -558,7 +558,7 @@ pub fn rev<ref I: Iterator + DoubleEnded>(inner: I): Rev<I> from inner {
 }
 
 /// Folds all items left-to-right starting from `init` via `f(acc, item)`.
-pub fn fold<ref I: Iterator, B, ref F: FnMut(B, I.Item): B>(it: I, init: B, f: F): B {
+pub fn fold<ref I: Iterator, B, F: FnMut(B, I.Item): B>(it: I, init: B, f: F): B {
     var cur = move it;
     var acc = move init;
     var cb = move f;
@@ -570,7 +570,7 @@ pub fn fold<ref I: Iterator, B, ref F: FnMut(B, I.Item): B>(it: I, init: B, f: F
 }
 
 /// Reduces non-empty items using `f(acc, item)`, returning `null` if the iterator is empty.
-pub fn reduce<ref I: Iterator, ref F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I.Item? from it, f {
+pub fn reduce<ref I: Iterator, F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I.Item? from it, f {
     var cur = move it;
     var cb = move f;
     if let first = cur.next() {
@@ -585,7 +585,7 @@ pub fn reduce<ref I: Iterator, ref F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F
 }
 
 /// Calls `f(item)` for every remaining item in order.
-pub fn for_each<ref I: Iterator, ref F: FnMut(I.Item)>(it: I, f: F) {
+pub fn for_each<ref I: Iterator, F: FnMut(I.Item)>(it: I, f: F) {
     var cur = move it;
     var cb = move f;
     while let item = cur.next() {
@@ -635,7 +635,7 @@ pub fn nth<ref I: Iterator>(it: &mut I, n: usize): I.Item? from it {
 }
 
 /// Returns `true` if `pred(item)` returns `true` for any item (short-circuiting).
-pub fn any<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool {
+pub fn any<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool {
     var cb = move pred;
     while let item = it.next() {
         if (cb(move item)) {
@@ -646,7 +646,7 @@ pub fn any<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): bo
 }
 
 /// Returns `true` if `pred(item)` returns `true` for every remaining item (or `true` when empty).
-pub fn all<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool {
+pub fn all<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool {
     var cb = move pred;
     while let item = it.next() {
         if (!cb(move item)) {
@@ -657,7 +657,7 @@ pub fn all<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): bo
 }
 
 /// Returns the first item satisfying `pred(&item)` (short-circuiting), or `null` if none match.
-pub fn find<ref I: Iterator, ref P: FnMut(&I.Item): bool>(it: &mut I, pred: P): I.Item? from it {
+pub fn find<ref I: Iterator, P: FnMut(&I.Item): bool>(it: &mut I, pred: P): I.Item? from it {
     var cb = move pred;
     while let item = it.next() {
         if (cb(&item)) {
@@ -668,7 +668,7 @@ pub fn find<ref I: Iterator, ref P: FnMut(&I.Item): bool>(it: &mut I, pred: P): 
 }
 
 /// Returns the 0-based index of the first item matching `pred(item)` (short-circuiting), or `null`.
-pub fn position<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): usize? {
+pub fn position<ref I: Iterator, P: FnMut(I.Item): bool>(it: &mut I, pred: P): usize? {
     var cb = move pred;
     var idx: usize = 0;
     while let item = it.next() {
@@ -681,7 +681,7 @@ pub fn position<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P
 }
 
 /// Consumes the iterator and returns the minimum item under comparator `cmp(&a, &b)`.
-pub fn min_by<ref I: Iterator, ref Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it {
+pub fn min_by<ref I: Iterator, Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it {
     var cur = move it;
     var cb = move cmp;
     if let first = cur.next() {
@@ -697,7 +697,7 @@ pub fn min_by<ref I: Iterator, ref Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(
 }
 
 /// Consumes the iterator and returns the maximum item under comparator `cmp(&a, &b)`.
-pub fn max_by<ref I: Iterator, ref Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it {
+pub fn max_by<ref I: Iterator, Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(it: I, cmp: Cmp): I.Item? from it {
     var cur = move it;
     var cb = move cmp;
     if let first = cur.next() {
@@ -713,7 +713,7 @@ pub fn max_by<ref I: Iterator, ref Cmp: FnMut(&I.Item, &I.Item): ops::Ordering>(
 }
 
 /// Consumes the iterator and returns the item yielding the smallest key under `key(&item)`.
-pub fn min_by_key<ref I: Iterator, K: ops::Eq + ops::Order, ref F: FnMut(&I.Item): K>(
+pub fn min_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K>(
     it: I,
     key: F
 ): I.Item? from it {
@@ -735,7 +735,7 @@ pub fn min_by_key<ref I: Iterator, K: ops::Eq + ops::Order, ref F: FnMut(&I.Item
 }
 
 /// Consumes the iterator and returns the item yielding the largest key under `key(&item)`.
-pub fn max_by_key<ref I: Iterator, K: ops::Eq + ops::Order, ref F: FnMut(&I.Item): K>(
+pub fn max_by_key<ref I: Iterator, K: ops::Eq + ops::Order, F: FnMut(&I.Item): K>(
     it: I,
     key: F
 ): I.Item? from it {

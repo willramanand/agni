@@ -255,6 +255,24 @@ fn main() { need_transfer<io::StdoutLock>(); }
 """,
                 "StdoutLock",
             ),
+            (
+                "local_executor_non_transfer",
+                """module main;
+import std::task::local::LocalExecutor;
+fn need_transfer<T: Transfer>() {}
+fn main() { need_transfer<LocalExecutor>(); }
+""",
+                "LocalExecutor",
+            ),
+            (
+                "local_executor_non_share",
+                """module main;
+import std::task::local::LocalExecutor;
+fn need_share<T: Share>() {}
+fn main() { need_share<LocalExecutor>(); }
+""",
+                "LocalExecutor",
+            ),
         ]
         for label, src, needle in cases:
             with self.subTest(affine=label):

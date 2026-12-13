@@ -130,14 +130,21 @@ async fn run_executor_group_suite(): i32 {
     assert(g.active() == 0, "group active starts 0");
     assert(g.len() == 0, "group len starts 0");
 
-    assert(g.try_spawn(erased::boxed(delayed_child(10, 35, done_count.clone()))) == null, "slot 0");
-    assert(g.try_spawn(erased::boxed(delayed_child(20, 5, done_count.clone()))) == null, "slot 1");
+    match g.try_spawn(erased::boxed(delayed_child(10, 35, done_count.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "slot 0"); },
+    }
+    match g.try_spawn(erased::boxed(delayed_child(20, 5, done_count.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "slot 1"); },
+    }
     assert(g.len() == 2, "group len full 2");
 
-    // Full: try_spawn returns the unaccepted op cleanly without starting or losing it.
-    let overflow = g.try_spawn(erased::boxed(delayed_child(30, 1, done_count.clone())));
-    assert(overflow != null, "overflow try_spawn returns Some(op)");
-    discard move overflow;
+    // Full: try_spawn fails with the unaccepted op cleanly without starting or losing it.
+    match g.try_spawn(erased::boxed(delayed_child(30, 1, done_count.clone()))) {
+        ok() => { assert(false, "overflow try_spawn returns err(op)"); },
+        err(overflow) => { discard move overflow; },
+    }
 
     // Move Group across bindings while child tasks remain pinned in executor slot table.
     var g2 = move g;
@@ -150,7 +157,10 @@ async fn run_executor_group_suite(): i32 {
     } else {
         assert(false, "expected first completion from g2");
     }
-    assert(g2.try_spawn(erased::boxed(delayed_child(30, 1, done_count.clone()))) == null, "reuse freed slot");
+    match g2.try_spawn(erased::boxed(delayed_child(30, 1, done_count.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "reuse freed slot"); },
+    }
     while (true) {
         if let v = await g2.next() {
             sum += v;
@@ -167,8 +177,14 @@ async fn run_executor_group_suite(): i32 {
 
     // 2. wait() drains all children and reports count, close() drains leftover unobserved outputs cleanly.
     var g3 = Group<BoxedOp<i32>>.new(3);
-    assert(g3.try_spawn(erased::boxed(delayed_child(1, 5, done_count.clone()))) == null, "g3 spawn 1");
-    assert(g3.try_spawn(erased::boxed(delayed_child(2, 10, done_count.clone()))) == null, "g3 spawn 2");
+    match g3.try_spawn(erased::boxed(delayed_child(1, 5, done_count.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "g3 spawn 1"); },
+    }
+    match g3.try_spawn(erased::boxed(delayed_child(2, 10, done_count.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "g3 spawn 2"); },
+    }
     let drained = await g3.wait();
     assert(drained == 2, "wait drained 2 completed outputs");
     let s3 = task::block_on((move g3).close());
@@ -187,7 +203,10 @@ async fn slow_cancel_child(cancelled_seen: AtomicShared<Atomic<bool>>): i32 {
 
 async fn drop_early_abort_helper(cancelled_seen: AtomicShared<Atomic<bool>>): i32 fails i32 {
     var g = Group<BoxedOp<i32>>.new(2);
-    assert(g.try_spawn(erased::boxed(slow_cancel_child(move cancelled_seen))) == null, "abort child spawned");
+    match g.try_spawn(erased::boxed(slow_cancel_child(move cancelled_seen))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "abort child spawned"); },
+    }
     // Leaving via `return err(...)` drops linear `Group` implicitly on error path,
     // detaching `SpawnToken`s before tearing down slots.
     return err(42);
@@ -203,10 +222,14 @@ async fn check_error_drop_and_ops(cancelled_seen: AtomicShared<Atomic<bool>>): i
     // Drop counter check for unstarted op returned from overflow try_spawn.
     let drops = AtomicShared.new(Atomic<u32>.new(0));
     var g_small = Group<ImmediateValueOp>.new(1);
-    assert(g_small.try_spawn(ImmediateValueOp { id: 1, drops: drops.clone() }) == null, "fill 1");
-    let rej = g_small.try_spawn(ImmediateValueOp { id: 2, drops: drops.clone() });
-    assert(rej != null, "rejected 2nd");
-    discard move rej;
+    match g_small.try_spawn(ImmediateValueOp { id: 1, drops: drops.clone() }) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "fill 1"); },
+    }
+    match g_small.try_spawn(ImmediateValueOp { id: 2, drops: drops.clone() }) {
+        ok() => { assert(false, "rejected 2nd"); },
+        err(rej) => { discard move rej; },
+    }
     assert(drops.get().load_explicit(.acquire) == 1, "rejected op dropped once");
     if let v = await g_small.next() {
         assert(v == 1, "slot 0 value == 1");
@@ -244,7 +267,10 @@ fn main(): void {
     // refuses silent output eviction (`false`), then admits child 1 cleanly once `next()` frees slot 0.
     var done_bp = AtomicShared.new(Atomic<u32>.new(0));
     var g_bp = Group<BoxedOp<i32>>.new(1);
-    assert(g_bp.try_spawn(erased::boxed(delayed_child(11, 5, done_bp.clone()))) == null, "bp slot 0");
+    match g_bp.try_spawn(erased::boxed(delayed_child(11, 5, done_bp.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "bp slot 0"); },
+    }
     assert(!task::block_on(g_bp.spawn(erased::boxed(delayed_child(22, 5, done_bp.clone())))), "bp refuses silent drop once child 0 completed");
     assert(done_bp.get().load_explicit(.acquire) == 1, "child 0 completed during spawn wait");
     var bp_sum: i32 = 0;
@@ -258,8 +284,14 @@ fn main(): void {
     // 3. Unobserved outputs & active cancels counted cleanly by close()
     var done_unobs = AtomicShared.new(Atomic<u32>.new(0));
     var g4 = Group<BoxedOp<i32>>.new(2);
-    assert(g4.try_spawn(erased::boxed(delayed_child(7, 1, done_unobs.clone()))) == null, "g4 slot 0");
-    assert(g4.try_spawn(erased::boxed(delayed_child(8, 1, done_unobs.clone()))) == null, "g4 slot 1");
+    match g4.try_spawn(erased::boxed(delayed_child(7, 1, done_unobs.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "g4 slot 0"); },
+    }
+    match g4.try_spawn(erased::boxed(delayed_child(8, 1, done_unobs.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "g4 slot 1"); },
+    }
     let s4 = task::block_on((move g4).close());
     assert(s4.count == 2 && s4.cancelled == 2, "g4 close cancels both running slots and counts 2 unretrieved outputs");
 
@@ -274,8 +306,14 @@ fn main(): void {
     // Degraded mode: `task::block_on` with NO Cx.spawner runs Group children cooperatively inline.
     var done_inline = AtomicShared.new(Atomic<u32>.new(0));
     var g_inline = Group<BoxedOp<i32>>.new(2);
-    assert(g_inline.try_spawn(erased::boxed(delayed_child(100, 0, done_inline.clone()))) == null, "inline 0");
-    assert(g_inline.try_spawn(erased::boxed(delayed_child(200, 0, done_inline.clone()))) == null, "inline 1");
+    match g_inline.try_spawn(erased::boxed(delayed_child(100, 0, done_inline.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "inline 0"); },
+    }
+    match g_inline.try_spawn(erased::boxed(delayed_child(200, 0, done_inline.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "inline 1"); },
+    }
     let got_a = task::block_on(g_inline.next());
     let got_b = task::block_on(g_inline.next());
     if let va = got_a {
@@ -356,8 +394,14 @@ async fn wait_cancel_return(): i32 {
 @task::local
 async fn nested_inner_group_op(outer_factor: i32, inner_cancelled_ok: AtomicShared<Atomic<bool>>): i32 {
     var inner_g = Group<ErasedOp<i32>>.new(3);
-    assert(inner_g.try_spawn(erased::boxed(simple_add(outer_factor, 1))) == null, "inner spawn 1");
-    assert(inner_g.try_spawn(erased::boxed(simple_add(outer_factor, 2))) == null, "inner spawn 2");
+    match inner_g.try_spawn(erased::boxed(simple_add(outer_factor, 1))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "inner spawn 1"); },
+    }
+    match inner_g.try_spawn(erased::boxed(simple_add(outer_factor, 2))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "inner spawn 2"); },
+    }
     var total: i32 = 0;
     var cnt: usize = 0;
     while (true) {
@@ -373,7 +417,10 @@ async fn nested_inner_group_op(outer_factor: i32, inner_cancelled_ok: AtomicShar
 
     // Inner explicit cancel must not cancel outer scope
     var iso_g = Group<ErasedOp<i32>>.new(1);
-    assert(iso_g.try_spawn(erased::boxed(wait_cancel_return())) == null, "iso spawn");
+    match iso_g.try_spawn(erased::boxed(wait_cancel_return())) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "iso spawn"); },
+    }
     iso_g.cancel();
     discard await iso_g.wait();
     discard task::block_on((move iso_g).close());
@@ -421,8 +468,14 @@ async fn count_cancel_exit(counter: AtomicShared<Atomic<u32>>): i32 {
 @task::local
 async fn run_timeout_group_op(children_cancelled: AtomicShared<Atomic<u32>>): i32 {
     var g = Group<ErasedOp<i32>>.new(2);
-    assert(g.try_spawn(erased::boxed(count_cancel_exit(children_cancelled.clone()))) == null, "to child 0");
-    assert(g.try_spawn(erased::boxed(count_cancel_exit(children_cancelled.clone()))) == null, "to child 1");
+    match g.try_spawn(erased::boxed(count_cancel_exit(children_cancelled.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "to child 0"); },
+    }
+    match g.try_spawn(erased::boxed(count_cancel_exit(children_cancelled.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "to child 1"); },
+    }
     // Wait until timeout cancels outer scope and propagates down to group children.
     while (true) {
         if let v = await g.next() {
@@ -504,9 +557,18 @@ fn main(): void {
     // join_results: first error cancels remaining siblings and awaits full drain before returning.
     let finished = AtomicShared.new(Atomic<u32>.new(0));
     var jg = Group<ErasedOp<Result<i32, IoError>>>.new(4);
-    assert(jg.try_spawn(erased::boxed(fail_fast_child(finished.clone()))) == null, "fail child");
-    assert(jg.try_spawn(erased::boxed(cancellable_sibling(finished.clone()))) == null, "sib 1");
-    assert(jg.try_spawn(erased::boxed(cancellable_sibling(finished.clone()))) == null, "sib 2");
+    match jg.try_spawn(erased::boxed(fail_fast_child(finished.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "fail child"); },
+    }
+    match jg.try_spawn(erased::boxed(cancellable_sibling(finished.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "sib 1"); },
+    }
+    match jg.try_spawn(erased::boxed(cancellable_sibling(finished.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "sib 2"); },
+    }
     match (reactor.block_on(group::join_results(move jg))) {
         ok(jres) => {
             match move jres {
@@ -526,8 +588,14 @@ fn main(): void {
     // Nested Groups + collect_all
     let inner_ok = AtomicShared.new(Atomic<bool>.new(false));
     var outer_g = Group<ErasedOp<i32>>.new(2);
-    assert(outer_g.try_spawn(erased::boxed(nested_inner_group_op(10, inner_ok.clone()))) == null, "nested 1");
-    assert(outer_g.try_spawn(erased::boxed(nested_inner_group_op(20, inner_ok.clone()))) == null, "nested 2");
+    match outer_g.try_spawn(erased::boxed(nested_inner_group_op(10, inner_ok.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "nested 1"); },
+    }
+    match outer_g.try_spawn(erased::boxed(nested_inner_group_op(20, inner_ok.clone()))) {
+        ok() => {},
+        err(u) => { discard move u; assert(false, "nested 2"); },
+    }
     match (reactor.block_on(group::collect_all(move outer_g))) {
         ok(sums) => {
             assert(sums.len() == 2 && (sums[0] + sums[1]) == 66, "nested sums (23 + 43 == 66)");

@@ -38,7 +38,7 @@ fn nanos_of(span: Duration): u64 {
 
 /// A mutual-exclusion lock owning a `T`: `lock` (or `with`) gives one thread at a time access.
 /// 4 bytes on top of `T`; uncontended lock + unlock = two atomic operations, no OS call.
-pub struct Mutex<linear T> {
+pub struct Mutex<linear T: Owned> {
     state: Atomic<u32>;
     value: InteriorMut<T>;
 }
@@ -163,7 +163,7 @@ fn Mutex.release(self: &Self) {
 
 /// A held `Mutex` lock: `get` / `get_mut` reach the `T`; dropping the guard unlocks.
 @task::not_across_await
-pub ref struct MutexGuard<linear T> {
+pub ref struct MutexGuard<linear T: Owned> {
     mutex: &Mutex<T>;
 }
 
@@ -206,13 +206,13 @@ pub const fn Condvar.new(): Condvar {
 /// Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again
 /// (the guard stays valid throughout, D874). A notify between the unlock and the sleep is not
 /// lost.
-pub fn Condvar.wait<linear T>(self: &Self, guard: &mut MutexGuard<T>) {
+pub fn Condvar.wait<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>) {
     self.sleep(guard, sys::FUTEX_FOREVER);
 }
 
 /// Waits (as `wait`) while `condition(&mut T)` holds; returns with the lock held and the
 /// condition false.
-pub fn Condvar.wait_while<T, F: FnMut(&mut T): bool>(
+pub fn Condvar.wait_while<T: Owned, F: FnMut(&mut T): bool>(
     self: &Self,
     guard: &mut MutexGuard<T>,
     condition: F
@@ -225,7 +225,7 @@ pub fn Condvar.wait_while<T, F: FnMut(&mut T): bool>(
 
 /// Waits (as `wait`) at most about `span`; false when the time ran out, true on a notify or a
 /// spurious wake. The lock is held again either way.
-pub fn Condvar.wait_timeout<linear T>(
+pub fn Condvar.wait_timeout<linear T: Owned>(
     self: &Self,
     guard: &mut MutexGuard<T>,
     span: Duration
@@ -234,7 +234,7 @@ pub fn Condvar.wait_timeout<linear T>(
 }
 
 /// The wait: read the sequence, unlock, sleep while the sequence is unchanged, lock.
-fn Condvar.sleep<linear T>(self: &Self, guard: &mut MutexGuard<T>, nanos: u64): bool {
+fn Condvar.sleep<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>, nanos: u64): bool {
     let mutex = guard.mutex;
     let seen = self.seq.load_explicit(.relaxed);
     mutex.release();

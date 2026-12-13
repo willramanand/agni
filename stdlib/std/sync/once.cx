@@ -22,7 +22,7 @@ const COMPLETE: u32 = 3;
 
 /// A value initialized once, by the first `get_or_init` call; racing callers wait for it and
 /// all get the same `&T`. The initializer runs exactly once.
-pub struct Once<T> {
+pub struct Once<T: Owned> {
     state: Atomic<u32>;
     value: InteriorMut<Uninit<T>>;
 }

@@ -344,6 +344,25 @@ class L710CallableHygieneTests(unittest.TestCase):
         )
         self.assertEqual(recheck["diagnostics"], [])
 
+    def test_std_iter_and_collections_clean_under_w0935(self):
+        for rel in ("stdlib/std/iter.cx", "stdlib/std/collection/array_list.cx"):
+            with self.subTest(std_file=rel):
+                res = run_cmd(
+                    CLYNXC_EXE,
+                    "check",
+                    ROOT / rel,
+                    "--lint",
+                    "--format",
+                    "json",
+                    "--diagnostics-version",
+                    "1.2",
+                    cwd=self.tmp,
+                )
+                report = json.loads(res.stdout)
+                validate(report, SCHEMA_1_2)
+                w935 = [d for d in report["diagnostics"] if d["code"] == "W0935"]
+                self.assertEqual(w935, [], json.dumps(w935, indent=2))
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]])

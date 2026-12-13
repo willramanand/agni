@@ -186,7 +186,7 @@ fn LocalSpawner.link(
 /// The executor: a fixed table of entries driven by an O(ready) FIFO queue. Safe to move
 /// while empty or holding spawned tasks; wakers must still not outlive the executor.
 @runtime::lang_item("LocalExecutor")
-pub struct LocalExecutor {
+pub struct LocalExecutor impl not Transfer, not Share {
     core: AtomicShared<ExecCore>;
     cap: usize;
 }

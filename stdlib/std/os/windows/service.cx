@@ -202,14 +202,15 @@ struct ServiceStatusState {
     checkpoint: u32;
 }
 
-struct ServiceHostContext {
+type ServiceMainCb = (&mut FnOnce(&Context): i32 + Transfer)?;
+
+ref struct ServiceHostContext {
     wname_ptr: (const u16*)?;
     // Read-only after setup.
     stop_wait_hint_ms: u32;
     preshutdown_ms: u32?;
-    // Caller-owned `F?` slot pointer + monomorphized one-shot invoker run once on the SCM thread.
-    main_slot: usize;
-    main_call: (fn(usize, &Context): i32)?;
+    // Caller-owned one-shot service main invoked once on the SCM thread while this call blocks.
+    main_cb: ServiceMainCb;
     // SCM stop / shutdown cancels it; `main` gets its context.
     stop: CancelSource;
     status: Mutex<ServiceStatusState>;
@@ -474,8 +475,13 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
             err(_) => null,
         };
         var code: i32 = 0;
-        if let call_fn = memory::replace(&mut (*ctx).main_call, null) {
-            code = call_fn((*ctx).main_slot, &scope);
+        var cb_opt: ServiceMainCb = null;
+        let empty_cb: ServiceMainCb = null;
+        /// SAFETY(carried): `ctx` points to live `ServiceHostContext` across `StartServiceCtrlDispatcherW`; takes `main_cb` once before dispatch returns.
+        memory::copy_nonoverlapping(&raw (*ctx).main_cb, &raw mut cb_opt, 1);
+        memory::copy_nonoverlapping(&raw empty_cb, &raw mut (*ctx).main_cb, 1);
+        if let cb = move cb_opt {
+            code = cb(&scope);
         }
         finish.cancel();
         wake.cancel();
@@ -539,7 +545,8 @@ fn encode_wide_nul(name: StringView): ArrayList<u16> fails ServiceError {
 /// @fails ServiceError `.not_in_service_context` when started outside SCM, `.already_running`,
 /// `.register_failed`, or `.os_error`.
 pub fn run_service(service_name: StringView, main_fn: fn(&Context): i32,): i32 fails ServiceError {
-    return run_service_with(service_name, main_fn);
+    var wrapped = fn [move main_fn](ctx: &Context): i32 => main_fn(ctx);
+    return run_service_with(service_name, &mut wrapped);
 }
 
 /// `run_service` for a closure: `main` may borrow the caller's state (the server or host it
@@ -547,60 +554,28 @@ pub fn run_service(service_name: StringView, main_fn: fn(&Context): i32,): i32 f
 /// valid for the whole run (`Transfer` lets them cross to that thread). Not run (and dropped
 /// here) when the dispatcher fails, e.g. `.not_in_service_context`.
 /// @fails ServiceError as `run_service`.
-pub fn run_service_with<ref F: FnOnce(&Context): i32 + Transfer>(
+pub fn run_service_with(
     service_name: StringView,
-    main: F,
+    main: &mut FnOnce(&Context): i32 + Transfer,
 ): i32 fails ServiceError {
-    return run_service_with_options(service_name, ServiceOptions.new(), move main);
-}
-
-type MainSlotPtr<ref F> = (F?)*;
-type ConstMainSlotPtr<ref F> = const (F?)*;
-
-fn call_slot_once<ref F: FnOnce(&Context): i32 + Transfer>(slot: usize, scope: &Context): i32 {
-    var taken: F? = null;
-    let empty: F? = null;
-    /// SAFETY(carried): `slot` points to caller stack `F?` kept live and exclusive across `StartServiceCtrlDispatcherW`; moves `F?` out once and writes `null`.
-    unsafe {
-        memory::copy_nonoverlapping(
-            memory::transmute<ConstMainSlotPtr<F>>(slot),
-            &raw mut taken,
-            1
-        );
-        memory::copy_nonoverlapping(
-            &raw empty,
-            memory::transmute<MainSlotPtr<F>>(slot),
-            1
-        );
-    }
-    if let f = move taken {
-        return f(scope);
-    }
-    return 0;
+    return run_service_with_options(service_name, ServiceOptions.new(), main);
 }
 
 /// `run_service_with` with `options`: the stop wait hint (how long stopping may take) and the
 /// optional preshutdown timeout (see the module doc).
 /// @fails ServiceError as `run_service`.
-pub fn run_service_with_options<ref F: FnOnce(&Context): i32 + Transfer>(
+pub fn run_service_with_options(
     service_name: StringView,
     options: ServiceOptions,
-    main: F,
+    main: &mut FnOnce(&Context): i32 + Transfer,
 ): i32 fails ServiceError {
-    var held: F? = move main;
-    var slot: usize = 0;
-    /// SAFETY(pun): Encodes live `&mut F?` stack slot provenance while `run_service_boxed` blocks on SCM dispatch.
-    unsafe {
-        slot = memory::transmute<usize>(&raw mut held);
-    }
-    return run_service_boxed(service_name, &options, slot, call_slot_once<F>);
+    return run_service_boxed(service_name, &options, main);
 }
 
 fn run_service_boxed(
     service_name: StringView,
     options: &ServiceOptions,
-    main_slot: usize,
-    main_call: fn(usize, &Context): i32,
+    main: &mut FnOnce(&Context): i32 + Transfer,
 ): i32 fails ServiceError {
     match SERVICE_ACTIVE.compare_exchange(0 as u64, 1 as u64) {
         ok(_) => {},
@@ -624,8 +599,7 @@ fn run_service_boxed(
         wname_ptr: wname.as_slice().as_ptr(),
         stop_wait_hint_ms: duration_ms_u32(options.stop_wait_hint),
         preshutdown_ms: preshutdown_ms,
-        main_slot: main_slot,
-        main_call: main_call,
+        main_cb: move main,
         stop: CancelSource.new(),
         status: Mutex<ServiceStatusState>.new(
             ServiceStatusState {
@@ -698,19 +672,20 @@ pub fn run_service_or_console(
     console: bool,
     main_fn: fn(&Context): i32,
 ): i32 fails ServiceError {
-    return run_service_or_console_with(service_name, console, main_fn);
+    var wrapped = fn [move main_fn](ctx: &Context): i32 => main_fn(ctx);
+    return run_service_or_console_with(service_name, console, &mut wrapped);
 }
 
 /// `run_service_or_console` for a closure (see `run_service_with`); in console mode it runs on
 /// the calling thread.
 /// @fails ServiceError as `run_service_or_console`.
-pub fn run_service_or_console_with<ref F: FnOnce(&Context): i32 + Transfer>(
+pub fn run_service_or_console_with(
     service_name: StringView,
     console: bool,
-    main: F,
+    main: &mut FnOnce(&Context): i32 + Transfer,
 ): i32 fails ServiceError {
     if (!console) {
-        return run_service_with(service_name, move main);
+        return run_service_with(service_name, main);
     }
     match CONSOLE_ACTIVE.compare_exchange(0 as u64, 1 as u64) {
         ok(_) => {},

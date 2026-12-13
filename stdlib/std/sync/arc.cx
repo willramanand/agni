@@ -9,7 +9,7 @@ import std::memory::core as memory;
 
 /// The heap block: `weak` counts the `AtomicWeak` values plus one for all strong ones together
 /// (as `std::shared`), so the block outlives the value while any weak reference exists.
-struct AtomicBlock<linear T> {
+struct AtomicBlock<linear T: Owned> {
     strong: Atomic<usize>;
     weak: Atomic<usize>;
     value: T;
@@ -18,7 +18,7 @@ struct AtomicBlock<linear T> {
 /// Pointer spellings for `transmute` type arguments (fmt-cx, as `std::shared`).
 type BytePtr = u8*;
 type AtomicUsizePtr = Atomic<usize>*;
-type AtomicBlockPtr<linear T> = AtomicBlock<T>*;
+type AtomicBlockPtr<linear T: Owned> = AtomicBlock<T>*;
 
 /// Counts stop the program at `isize::MAX` (Rust's bound): far above any reachable number of
 /// live references, and the gap to `usize::MAX` absorbs racing increments before the stop.
@@ -40,12 +40,12 @@ pub unsafe fn retain_erased_block(block: u8*) {
 /// `ptr_eq`), with atomic counts (increment relaxed, decrement release, the last one then
 /// acquire-loads the count before dropping). The value is reached only by `&T`; mutate through a
 /// `Mutex` or `Atomic` inside.
-pub struct AtomicShared<linear T> {
+pub struct AtomicShared<linear T: Owned> {
     block: AtomicBlock<T>*;
 }
 
 /// One weak reference: keeps the block, not the value; `upgrade` while a strong one lives.
-pub struct AtomicWeak<linear T> {
+pub struct AtomicWeak<linear T: Owned> {
     block: AtomicBlock<T>*;
 }
 
@@ -66,7 +66,7 @@ fn add_ref(count: &Atomic<usize>) {
 }
 
 /// Gives up one weak share; the last one frees the block (the value is already gone).
-fn release_weak<linear T>(block: AtomicBlock<T>*) {
+fn release_weak<linear T: Owned>(block: AtomicBlock<T>*) {
     /// SAFETY(alloc): Atomic `weak` release/acquire guarantees sole ownership of dead `AtomicBlock<T>` before freeing.
     unsafe {
         if ((*block).weak.fetch_sub_wrapping_explicit(1, .release) != 1) {

@@ -566,7 +566,45 @@ pub fn BufWriter.flush(self: &mut Self) fails IoError {
     return ok();
 }
 
-/// Takes all of `bytes` (buffered or written through); a failure comes from flushing or writing.
+fn write_prefix<ref W: Write>(inner: &mut W, bytes: Slice<u8>): usize fails IoError {
+    var done: usize = 0;
+    let total = bytes.len();
+    while (done < total) {
+        let remaining = total - done;
+        match inner.write(bytes[done..total]) {
+            ok(n) => {
+                if (n == 0) {
+                    if (done > 0) {
+                        return ok(done);
+                    }
+                    return err(IoError { kind: ErrorKind.write_zero, code: 0 });
+                }
+                if (n > remaining) {
+                    if (done > 0) {
+                        return ok(done);
+                    }
+                    return err(IoError { kind: ErrorKind.other, code: 0 });
+                }
+                done += n;
+            },
+            err(e) => {
+                match e.kind {
+                    .interrupted => {},
+                    _ => {
+                        if (done > 0) {
+                            return ok(done);
+                        }
+                        return err(e);
+                    },
+                }
+            },
+        }
+    }
+    return ok(done);
+}
+
+/// Takes `bytes` (buffered or written through); returns the accepted prefix on a short write
+/// followed by an inner error so caller retry never duplicates already-written bytes.
 /// A `line_flushed` writer sends complete lines (up to the last newline) together and keeps the
 /// tail after it, as Rust's `LineWriter`.
 pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
@@ -574,15 +612,26 @@ pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoE
         let lines = after_last_newline(bytes);
         if (lines > 0) {
             if (lines <= self.size - self.held.len()) {
-                try self.hold(bytes[0..lines]);
-                try self.flush();
+                let accepted = try self.hold_partial(bytes[0..lines]);
+                if (accepted < lines) {
+                    return ok(accepted);
+                }
+                match self.flush() {
+                    ok() => {},
+                    err(_) => { // fallback: buffered `lines` remain in `self.held` for retry
+                        return ok(lines);
+                    },
+                }
             } else {
                 try self.flush();
-                try write_all(&mut self.inner, bytes[0..lines]);
+                let prefix = try write_prefix(&mut self.inner, bytes[0..lines]);
+                if (prefix < lines) {
+                    return ok(prefix);
+                }
             }
-            match self.hold(bytes[lines..bytes.len()]) {
-                ok() => {
-                    return ok(bytes.len());
+            match self.hold_partial(bytes[lines..bytes.len()]) {
+                ok(tail_done) => {
+                    return ok(lines + tail_done);
                 },
                 err(_) => { // fallback: error translated to domain error type
                     return ok(lines);
@@ -590,21 +639,20 @@ pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoE
             }
         }
     }
-    try self.hold(bytes);
-    return ok(bytes.len());
+    return self.hold_partial(bytes);
 }
 
-// Buffers all of `bytes`, flushing first when they do not fit; one at least as large as the
-// buffer goes straight to `W`.
-fn BufWriter.hold(self: &mut Self, bytes: Slice<u8>) fails IoError {
+// Buffers or writes `bytes`, flushing first when they do not fit; one at least as large as the
+// buffer goes straight to `W` via `write_prefix`. Returns accepted prefix bytes.
+fn BufWriter.hold_partial(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     if (bytes.len() == 0) {
-        return ok();
+        return ok(0);
     }
     if (bytes.len() > self.size - self.held.len()) {
         try self.flush();
     }
     if (bytes.len() >= self.size) {
-        return write_all(&mut self.inner, bytes);
+        return write_prefix(&mut self.inner, bytes);
     }
     if (self.held.capacity() < self.size) {
         let room = self.size - self.held.len();
@@ -616,7 +664,7 @@ fn BufWriter.hold(self: &mut Self, bytes: Slice<u8>) fails IoError {
         }
     }
     collection_array_list::extend_from_slice(&mut self.held, bytes);
-    return ok();
+    return ok(bytes.len());
 }
 
 // Index just past the last `\n` in `bytes`, or 0 when there is none.

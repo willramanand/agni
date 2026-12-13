@@ -85,7 +85,7 @@ fn next_store_id(): u64 {
 }
 
 /// Dangling pointer aligned for `Slot<T>` when no backing block is allocated.
-fn dangling<T>(): Slot<T>* {
+fn dangling<T: Owned>(): Slot<T>* {
     /// SAFETY(pun): synthesizes an aligned non-null sentinel `Slot<T>*` with no provenance for `room == 0`.
     unsafe {
         return memory_core::without_provenance<Slot<T>>(memory_core::align_of<Slot<T>>());
@@ -94,7 +94,7 @@ fn dangling<T>(): Slot<T>* {
 
 /// `Layout.array<Slot<T>>(count)`, rejecting byte-size overflow.
 /// @fails invalid_layout when `count * size_of<Slot<T>>()` overflows `usize::MAX`.
-fn block_layout<T>(count: usize): Layout fails AllocError {
+fn block_layout<T: Owned>(count: usize): Layout fails AllocError {
     let elem = memory_core::size_of<Slot<T>>();
     let max_u: usize = 18446744073709551615;
     if (count > max_u / elem) {
@@ -107,7 +107,7 @@ fn block_layout<T>(count: usize): Layout fails AllocError {
 ///
 /// Validates store identity, slot index, and slot generation on every `Store` lookup. Safe code
 /// cannot forge a `Handle<T>` or dereference it directly without borrowing from its owning store.
-pub struct Handle<T> impl ops::Eq, hash::Hash, Copy, Plain {
+pub struct Handle<T: Owned> impl ops::Eq, hash::Hash, Copy, Plain {
     raw_store_id: u64;
     raw_index: u32;
     raw_generation: u32;
@@ -142,7 +142,7 @@ pub fn Handle.hash(self: &Self, state: &mut SipHash13) {
 
 /// One backing slot in `Store<T>`. Metadata (`generation`, `next_free`, `state`) makes `Slot<T>`
 /// always non-zero-sized so ZST `T` requires no separate index math.
-struct Slot<T> {
+struct Slot<T: Owned> {
     value: memory_core::Uninit<T>;
     generation: u32;
     next_free: u32;
@@ -154,7 +154,7 @@ struct Slot<T> {
 /// - Slots are reused LIFO via a free list with a bumped `generation` per removal.
 /// - Slots whose generation reaches `0xFFFFFFFF` (`u32::MAX`) are retired permanently instead of
 ///   wrapping, guaranteeing a stale handle can never be resurrected.
-pub struct Store<T> {
+pub struct Store<T: Owned> {
     slots: Slot<T>*;
     count: usize;
     used: usize;
@@ -544,7 +544,7 @@ pub fn Store.clear(self: &mut Self) {
 }
 
 /// One live `(handle, &value)` pair yielded by `Store.iter`.
-pub ref struct StoreEntry<T> impl Copy {
+pub ref struct StoreEntry<T: Owned> impl Copy {
     /// Handle identifying the slot.
     pub handle: Handle<T>;
     /// Shared reference to the stored item.
@@ -552,7 +552,7 @@ pub ref struct StoreEntry<T> impl Copy {
 }
 
 /// One live `(handle, &mut value)` pair yielded by `Store.iter_mut`.
-pub ref struct StoreEntryMut<T> {
+pub ref struct StoreEntryMut<T: Owned> {
     /// Handle identifying the slot.
     pub handle: Handle<T>;
     /// Exclusive reference to the stored item.
@@ -560,7 +560,7 @@ pub ref struct StoreEntryMut<T> {
 }
 
 /// Iterator over live entries `(Handle<T>, &T)` of a `Store<T>` (`Store.iter`).
-pub ref struct StoreIter<T> impl iter::Iterator, Copy {
+pub ref struct StoreIter<T: Owned> impl iter::Iterator, Copy {
     store_id: u64;
     slots: Slice<Slot<T>>;
     at: usize;
@@ -594,7 +594,7 @@ pub fn StoreIter.next(self: &mut Self): StoreEntry<T>? from self.slots {
 }
 
 /// Helper converting a disjoint `&mut Slot<T>` into `StoreEntryMut<T>` with the slot's loan.
-fn slot_entry_mut<T>(store_id: u64, index: u32, slot: &mut Slot<T>): StoreEntryMut<T> from slot {
+fn slot_entry_mut<T: Owned>(store_id: u64, index: u32, slot: &mut Slot<T>): StoreEntryMut<T> from slot {
     let h = Handle<T> {
         raw_store_id: store_id,
         raw_index: index,
@@ -611,7 +611,7 @@ fn slot_entry_mut<T>(store_id: u64, index: u32, slot: &mut Slot<T>): StoreEntryM
 ///
 /// Splits the remaining slot slice on each occupied slot so items from different calls do not
 /// alias and may live simultaneously.
-pub ref struct StoreIterMut<T> impl iter::Iterator {
+pub ref struct StoreIterMut<T: Owned> impl iter::Iterator {
     store_id: u64;
     slots: SliceMut<Slot<T>>;
     at: usize;
@@ -645,7 +645,7 @@ pub fn StoreIterMut.next(self: &mut Self): StoreEntryMut<T>? from self.slots {
 }
 
 /// Iterator over handles of all live items in a `Store<T>` (`Store.handles`).
-pub ref struct StoreHandles<T> impl iter::Iterator, Copy {
+pub ref struct StoreHandles<T: Owned> impl iter::Iterator, Copy {
     store_id: u64;
     slots: Slice<Slot<T>>;
     at: usize;

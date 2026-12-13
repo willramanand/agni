@@ -420,6 +420,127 @@ fn main(): void fails IoError {
 """
         )
 
+    def test_write_short_prefix_followed_by_error_line_mode_and_passthrough(self):
+        self.build_and_run(
+            """module main;
+import std::collection::ArrayList;
+import std::io::BufWriter;
+import std::io::IoError;
+import std::io::ErrorKind;
+import std::io::Write;
+import std::slice;
+import std::sync::AtomicShared;
+import std::sync::Mutex;
+
+struct StepState {
+    data: ArrayList<u8>;
+    step: u32;
+    limit: usize;
+    fail_after_first: bool;
+}
+
+fn new_step(limit: usize, fail_after_first: bool): AtomicShared<Mutex<StepState>> {
+    return AtomicShared<Mutex<StepState>>.new(Mutex<StepState>.new(StepState {
+        data: ArrayList<u8>.new(),
+        step: 0,
+        limit: limit,
+        fail_after_first: fail_after_first,
+    }));
+}
+
+struct StepWriter impl Write {
+    st: AtomicShared<Mutex<StepState>>;
+}
+
+fn StepWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+    var g = self.st.get().lock();
+    let s = g.get_mut();
+    let cur = s.step;
+    s.step = cur + 1;
+    if (s.fail_after_first && cur == 1) {
+        return err(IoError { kind: ErrorKind.would_block, code: 11 });
+    }
+    var take = bytes.len();
+    if (cur == 0 && s.limit < take) {
+        take = s.limit;
+    }
+    var i: usize = 0;
+    while (i < take) {
+        s.data.push(bytes[i]);
+        i += 1;
+    }
+    return ok(take);
+}
+
+fn finish_or_abort(bw: BufWriter<StepWriter>): void fails IoError {
+    match (move bw).finish() {
+        ok(w) => {
+            discard move w;
+            return ok();
+        },
+        err(e) => {
+            return err((move e).abort());
+        },
+    }
+}
+
+fn main(): void fails IoError {
+    // 1. Pass-through write (bytes.len() >= size): short write 5, then error -> returns ok(5).
+    let s1 = new_step(5, true);
+    var bw1 = BufWriter<StepWriter>.with_capacity(8, StepWriter { st: s1.clone() });
+    let msg1 = "abcdefghijkl".bytes();
+    let n1 = try bw1.write(msg1);
+    assert(n1 == 5, "passthrough returns exact 5-byte accepted prefix");
+    let n1b = try bw1.write(msg1[n1..msg1.len()]);
+    assert(n1b == 7, "retry writes remaining 7 bytes");
+    try finish_or_abort(move bw1);
+    {
+        let g = s1.get().lock();
+        assert(slice::eq<u8>(g.get().data.as_slice(), msg1), "passthrough exact no-dup output");
+    }
+
+    // 2. Line-mode pass-through (lines > size - held.len()): short write 4000, then error -> returns ok(4000).
+    let s2 = new_step(4000, true);
+    var bw2 = BufWriter<StepWriter>.line_flushed(StepWriter { st: s2.clone() });
+    var msg2_list = ArrayList<u8>.new();
+    var k: usize = 0;
+    while (k < 8197) {
+        msg2_list.push(65 + ((k % 26) as u8));
+        k += 1;
+    }
+    msg2_list.push(10); // newline -> lines = 8198 > 8192
+    msg2_list.push(88); // X
+    msg2_list.push(89); // Y
+    let msg2 = msg2_list.as_slice();
+    let n2 = try bw2.write(msg2);
+    assert(n2 == 4000, "line-mode passthrough returns 4000-byte accepted prefix");
+    let n2b = try bw2.write(msg2[n2..msg2.len()]);
+    assert(n2b == 4200, "line-mode retry completes remaining 4200 bytes");
+    try finish_or_abort(move bw2);
+    {
+        let g = s2.get().lock();
+        assert(slice::eq<u8>(g.get().data.as_slice(), msg2), "line-mode passthrough exact no-dup output");
+    }
+
+    // 3. Line-mode buffered fit (lines <= size - held.len()) with mid-flush short write + error -> returns ok(lines).
+    let s3 = new_step(2, true);
+    var bw3 = BufWriter<StepWriter>.line_flushed(StepWriter { st: s3.clone() });
+    let msg3 = "hi\\ntail".bytes();
+    let n3 = try bw3.write(msg3);
+    assert(n3 == 3, "line-mode buffered fit reports accepted line prefix");
+    assert(bw3.buffered() == 1, "unflushed newline byte remains in held buffer");
+    let n3b = try bw3.write(msg3[n3..msg3.len()]);
+    assert(n3b == 4, "caller continues with tail after newline");
+    try finish_or_abort(move bw3);
+    {
+        let g = s3.get().lock();
+        assert(slice::eq<u8>(g.get().data.as_slice(), msg3), "line-mode buffered fit exact no-dup output");
+    }
+    return ok();
+}
+""",
+        )
+
     def test_compile_fail_unconsumed_bufwriter_rejected(self):
         # 1. Normal return with unconsumed BufWriter -> E0208.
         self.check_fail(

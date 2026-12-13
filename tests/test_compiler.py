@@ -26257,12 +26257,14 @@ fn main(): i32 {
             "fn main(): i32 {\n"
             "    unsafe { discard SetConsoleCtrlHandler(null, 0); }\n"
             "    var host = Host { runs: 0, saw_cancel: false };\n"
-            '    match svc::run_service_with("CruxTestService", fn(ctx: &Context): i32 => host.run(ctx)) {\n'
+            "    var scm_cb = fn(ctx: &Context): i32 => host.run(ctx);\n"
+            '    match svc::run_service_with("CruxTestService", &mut scm_cb) {\n'
             "        ok(_) => { return 1; },\n"
             "        err(e) => { if (e.kind != .not_in_service_context) { return 2; } },\n"
             "    }\n"
             "    if (host.runs != 0) { return 3; }\n"
-            '    match svc::run_service_or_console_with("CruxTestService", true, fn(ctx: &Context): i32 => host.run(ctx)) {\n'
+            "    var console_cb = fn(ctx: &Context): i32 => host.run(ctx);\n"
+            '    match svc::run_service_or_console_with("CruxTestService", true, &mut console_cb) {\n'
             "        ok(rc) => { if (rc != 41) { return 4; } },\n"
             "        err(_) => { return 5; },\n"
             "    }\n"
@@ -26331,16 +26333,22 @@ fn main(): i32 {
             "    unsafe { discard SetConsoleCtrlHandler(null, 0); }\n"
             "    var st = State { runs: 0, log: 0 };\n"
             "    let t1 = bonus(Tok { bonus: 7 });\n"
-            '    match svc::run_service_with("CruxTestService", fn [move t1](ctx: &Context): i32 => st.step(task::block_on(move t1), ctx)) {\n'
-            "        ok(_) => { return 1; },\n"
-            "        err(e) => { if (e.kind != .not_in_service_context) { return 2; } },\n"
+            "    {\n"
+            "        var cb1 = fn [move t1](ctx: &Context): i32 => st.step(task::block_on(move t1), ctx);\n"
+            '        match svc::run_service_with("CruxTestService", &mut cb1) {\n'
+            "            ok(_) => { return 1; },\n"
+            "            err(e) => { if (e.kind != .not_in_service_context) { return 2; } },\n"
+            "        }\n"
             "    }\n"
             "    // Refused: never ran, captures dropped once (by the caller's slot).\n"
             "    if (st.runs != 0 || DROPS.load_explicit(.acquire) != 1) { return 3; }\n"
             "    let t2 = Tok { bonus: 3 };\n"
-            '    match svc::run_service_or_console_with("CruxTestService", true, fn [move t2](ctx: &Context): i32 => st.step(t2.bonus, ctx)) {\n'
-            "        ok(rc) => { if (rc != 1) { return 4; } },\n"
-            "        err(_) => { return 5; },\n"
+            "    {\n"
+            "        var cb2 = fn [move t2](ctx: &Context): i32 => st.step(t2.bonus, ctx);\n"
+            '        match svc::run_service_or_console_with("CruxTestService", true, &mut cb2) {\n'
+            "            ok(rc) => { if (rc != 1) { return 4; } },\n"
+            "            err(_) => { return 5; },\n"
+            "        }\n"
             "    }\n"
             "    // Ran once, mutated the borrowed state, captures dropped once (the slot drops null).\n"
             "    if (st.runs != 1 || st.log != 3) { return 6; }\n"
@@ -26375,10 +26383,11 @@ fn main(): i32 {
             "    if let _t = opts.preshutdown_timeout { return 2; }\n"
             "    opts.stop_wait_hint = Duration.from_secs(45);\n"
             "    opts.preshutdown_timeout = Duration.from_secs(60);\n"
-            '    match svc::run_service_with_options("CruxTestService", move opts, fn(_ctx: &Context): i32 {\n'
+            "    var opt_cb = fn(_ctx: &Context): i32 {\n"
             "        runs += 1;\n"
             "        return 0;\n"
-            "    }) {\n"
+            "    };\n"
+            '    match svc::run_service_with_options("CruxTestService", move opts, &mut opt_cb) {\n'
             "        ok(_) => { return 3; },\n"
             "        err(e) => { if (e.kind != .not_in_service_context) { return 4; } },\n"
             "    }\n"

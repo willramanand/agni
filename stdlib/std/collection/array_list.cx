@@ -924,7 +924,7 @@ pub fn ArrayList<T>.as_slice(self: &Self): Slice<T> from self {
 }
 
 /// Appends all elements from `it` mapped through `f`, returning `AllocError` if growth fails.
-pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(
+pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
     self: &mut Self,
     it: I,
     f: F
@@ -938,7 +938,7 @@ pub fn ArrayList<T>.try_extend_with<ref I: iter::Iterator, ref F: FnMut(I.Item):
 }
 
 /// Appends all elements from `it` mapped through `f`; panics if allocation fails.
-pub fn ArrayList<T>.extend_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(
+pub fn ArrayList<T>.extend_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
     self: &mut Self,
     it: I,
     f: F
@@ -952,7 +952,7 @@ pub fn ArrayList<T>.extend_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(
 
 /// Collects all items from `it` mapped through `f` into a list backed by `allocator`, returning
 /// `AllocError` if growth fails (freeing any elements already pushed).
-pub fn ArrayList<T>.try_from_iter_in_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(
+pub fn ArrayList<T>.try_from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
     allocator: AllocRef,
     it: I,
     f: F
@@ -963,7 +963,7 @@ pub fn ArrayList<T>.try_from_iter_in_with<ref I: iter::Iterator, ref F: FnMut(I.
 }
 
 /// `try_from_iter_in_with`; stops the program when allocation fails.
-pub fn ArrayList<T>.from_iter_in_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(
+pub fn ArrayList<T>.from_iter_in_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
     allocator: AllocRef,
     it: I,
     f: F
@@ -975,7 +975,7 @@ pub fn ArrayList<T>.from_iter_in_with<ref I: iter::Iterator, ref F: FnMut(I.Item
 
 /// Collects all items from `it` mapped through `f` into a heap-backed `ArrayList<T>`, returning
 /// `AllocError` if growth fails.
-pub fn ArrayList<T>.try_from_iter_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(
+pub fn ArrayList<T>.try_from_iter_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(
     it: I,
     f: F
 ): ArrayList<T> fails AllocError {
@@ -983,7 +983,7 @@ pub fn ArrayList<T>.try_from_iter_with<ref I: iter::Iterator, ref F: FnMut(I.Ite
 }
 
 /// `try_from_iter_with`; stops the program when allocation fails.
-pub fn ArrayList<T>.from_iter_with<ref I: iter::Iterator, ref F: FnMut(I.Item): T>(it: I, f: F): ArrayList<T> {
+pub fn ArrayList<T>.from_iter_with<ref I: iter::Iterator, F: FnMut(I.Item): T>(it: I, f: F): ArrayList<T> {
     return ArrayList<T>.from_iter_in_with(AllocRef.heap(), move it, move f);
 }
 

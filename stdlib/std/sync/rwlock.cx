@@ -28,7 +28,7 @@ struct GuardMarker impl not Share, not Transfer {}
 
 /// A writer-fair reader-writer lock owning a `T`: many threads can read at once (`read`), or one
 /// thread can write exclusively (`write`). Readers do not barge past waiting writers.
-pub struct RwLock<linear T> {
+pub struct RwLock<linear T: Owned> {
     state: Atomic<u32>;
     writer_notify: Atomic<u32>;
     waiting_writers: Atomic<u32>;
@@ -324,7 +324,7 @@ fn RwLock.write_unlock(self: &Self) {
 /// A held shared read lock on `RwLock`: `get` borrows `&T`; dropping the guard unlocks.
 /// Neither `Share` nor `Transfer`.
 @task::not_across_await
-pub ref struct RwLockReadGuard<linear T> {
+pub ref struct RwLockReadGuard<linear T: Owned> {
     lock: &RwLock<T>;
     marker: InteriorMut<GuardMarker>;
 }
@@ -345,7 +345,7 @@ drop fn RwLockReadGuard(self: &mut Self) {
 /// A held exclusive write lock on `RwLock`: `get` / `get_mut` borrow `T`; dropping the guard
 /// unlocks. Neither `Share` nor `Transfer`.
 @task::not_across_await
-pub ref struct RwLockWriteGuard<linear T> {
+pub ref struct RwLockWriteGuard<linear T: Owned> {
     lock: &RwLock<T>;
     marker: InteriorMut<GuardMarker>;
 }
