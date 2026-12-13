@@ -243,7 +243,7 @@ void run_parity_check(size_t jobs, std::string& out_serialized) {
 } // namespace
 
 int main() {
-    // 1. Test symbol budget exhaustion boundary cleanly.
+    // 1. Test symbol budget exhaustion + INT32_MAX & negative boundary safety cleanly.
     {
         BodyResult r;
         r.reset_for(BodyTaskKey{0, 0, false, 500, 2});
@@ -252,6 +252,32 @@ int main() {
         require(!r.symbol_budget_exhausted, "premature overflow");
         require(r.alloc_symbol() == -1, "overflow did not clamp");
         require(r.symbol_budget_exhausted, "overflow flag not set");
+
+        BodyResult hi;
+        hi.reset_for(BodyTaskKey{0, 0, false, INT32_MAX - 1, 1000});
+        require(hi.alloc_symbol() == INT32_MAX - 1, "INT32_MAX-1 alloc failed");
+        require(!hi.symbol_budget_exhausted, "premature overflow near INT32_MAX");
+        require(hi.alloc_symbol() == -1, "INT32_MAX cap did not stop safely");
+        require(hi.symbol_budget_exhausted, "INT32_MAX overflow flag not set");
+
+        BodyResult neg;
+        neg.reset_for(BodyTaskKey{0, 0, false, -5, 10});
+        require(neg.alloc_symbol() == -1 && neg.symbol_budget_exhausted, "negative base must fail");
+    }
+
+    // 1b. Dynamic stride shrink under tight INT32_MAX headroom & negative base rejection.
+    {
+        BuiltFixture tight_fix = make_program();
+        const auto shrunk = plan_body_tasks(tight_fix.program, {0}, INT32_MAX - 10, 64, false);
+        require(shrunk.size() == 4, "tight range must not silently drop tasks");
+        require(shrunk[0].symbol_stride == 2, "expected dynamically shrunk stride=2");
+        bool bad_arg = false;
+        try {
+            (void)plan_body_tasks(tight_fix.program, {0}, -1, 64, false);
+        } catch (const std::invalid_argument&) {
+            bad_arg = true;
+        }
+        require(bad_arg, "negative initial_base_symbol must throw invalid_argument");
     }
 
     // 2. Test deterministic parity across jobs=1 and jobs=8 under reverse sleep jitter.
@@ -317,7 +343,7 @@ def compile_and_run_probe(work: Path) -> str:
     cxx = cxx_m.group(1).strip() if cxx_m else ("clang++" if os.name != "nt" else "clang++.exe")
 
     m_obj = re.search(
-        r"build CMakeFiles/crux-hash-tests\.dir/tests/hash\.cpp\.obj:[^\n]*\n((?:  [^\n]*\n)+)",
+        r"build CMakeFiles/crux-hash-tests\.dir/tests/hash\.cpp\.o(?:bj)?:[^\n]*\n((?:  [^\n]*\n)+)",
         ninja_text,
     )
     assert m_obj, "could not locate crux-hash-tests compile flags in build.ninja"

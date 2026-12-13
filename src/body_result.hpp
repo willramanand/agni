@@ -146,9 +146,14 @@ struct BodyResult {
     }
 
     int32_t alloc_symbol() noexcept {
-        if (key.symbol_stride <= 0 ||
-            static_cast<int64_t>(next_local_symbol) >=
-                static_cast<int64_t>(key.base_symbol) + key.symbol_stride) {
+        if (key.base_symbol < 0 || key.symbol_stride <= 0 || next_local_symbol < 0) {
+            symbol_budget_exhausted = true;
+            return -1;
+        }
+        const int64_t limit = std::min<int64_t>(
+            static_cast<int64_t>(INT32_MAX),
+            static_cast<int64_t>(key.base_symbol) + static_cast<int64_t>(key.symbol_stride));
+        if (static_cast<int64_t>(next_local_symbol) >= limit) {
             symbol_budget_exhausted = true;
             return -1;
         }
@@ -194,6 +199,9 @@ struct BodyMergeStats {
 inline std::vector<BodyTaskKey> plan_body_tasks(
     const Program& program, const std::vector<size_t>& unit_order, int32_t initial_base_symbol,
     int32_t symbol_stride = 1 << 16, bool include_synthesized = true) {
+    if (initial_base_symbol < 0 || symbol_stride <= 0) {
+        throw std::invalid_argument("plan_body_tasks: initial_base_symbol must be >= 0 and symbol_stride > 0");
+    }
     std::vector<size_t> ordered_units = unit_order;
     if (ordered_units.empty()) {
         ordered_units.reserve(program.units.size());
@@ -205,17 +213,12 @@ inline std::vector<BodyTaskKey> plan_body_tasks(
     ordered_units.erase(std::unique(ordered_units.begin(), ordered_units.end()),
                         ordered_units.end());
 
-    std::vector<BodyTaskKey> keys;
-    int64_t next_base = initial_base_symbol;
-    const auto alloc_base = [&]() -> int32_t {
-        if (symbol_stride <= 0 || next_base + symbol_stride > INT32_MAX) {
-            return -1;
-        }
-        const int32_t cur = static_cast<int32_t>(next_base);
-        next_base += symbol_stride;
-        return cur;
+    struct Pending {
+        size_t ui;
+        uint32_t di;
+        bool synth;
     };
-
+    std::vector<Pending> pending;
     for (const size_t ui : ordered_units) {
         if (ui >= program.units.size() || !program.units[ui]) {
             continue;
@@ -226,28 +229,38 @@ inline std::vector<BodyTaskKey> plan_body_tasks(
         }
         for (uint32_t fi = 0; fi < u.module.functions.size(); ++fi) {
             const auto& f = u.module.functions[fi];
-            if (f.poisoned || f.placeholder || f.summary_skipped) {
-                continue;
+            if (!f.poisoned && !f.placeholder && !f.summary_skipped) {
+                pending.push_back({ui, fi, false});
             }
-            const int32_t base = alloc_base();
-            if (base < 0) {
-                break;
-            }
-            keys.push_back(BodyTaskKey{ui, fi, false, base, symbol_stride});
         }
         if (include_synthesized) {
             for (uint32_t si = 0; si < u.module.synthesized_methods.size(); ++si) {
                 const auto& sm = u.module.synthesized_methods[si];
-                if (!sm || sm->poisoned || sm->placeholder || sm->summary_skipped) {
-                    continue;
+                if (sm && !sm->poisoned && !sm->placeholder && !sm->summary_skipped) {
+                    pending.push_back({ui, si, true});
                 }
-                const int32_t base = alloc_base();
-                if (base < 0) {
-                    break;
-                }
-                keys.push_back(BodyTaskKey{ui, si, true, base, symbol_stride});
             }
         }
+    }
+    if (pending.empty()) {
+        return {};
+    }
+
+    const int64_t available =
+        static_cast<int64_t>(INT32_MAX) - static_cast<int64_t>(initial_base_symbol);
+    if (available < static_cast<int64_t>(pending.size())) {
+        throw std::runtime_error("plan_body_tasks: symbol address space exhausted");
+    }
+    const int32_t effective_stride = static_cast<int32_t>(
+        std::min<int64_t>(symbol_stride, available / static_cast<int64_t>(pending.size())));
+
+    std::vector<BodyTaskKey> keys;
+    keys.reserve(pending.size());
+    int64_t next_base = initial_base_symbol;
+    for (const auto& p : pending) {
+        keys.push_back(
+            BodyTaskKey{p.ui, p.di, p.synth, static_cast<int32_t>(next_base), effective_stride});
+        next_base += effective_stride;
     }
     return keys;
 }
