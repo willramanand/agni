@@ -1275,6 +1275,83 @@ void summary_fx_format(const Digest& secret, const fs::path& directory) {
         expect_stale("fx grammar: " + name,
                      [&] { (void)parse_summaries_checked(secret, signed_summary_v4(secret, body), 1 << 20); });
     }
+
+    // format_summaries skips the entire unit (never signs a partial fx log) if any effect is invalid/oversized.
+    {
+        SummaryFile partial;
+        UnitSummary bad_kind = u;
+        bad_kind.predict = test_key(40);
+        bad_kind.source = test_key(41);
+        bad_kind.effects.push_back({SummaryEffect::Diagnostic, "x", "", {}});
+        UnitSummary bad_size = u;
+        bad_size.predict = test_key(42);
+        bad_size.source = test_key(43);
+        bad_size.effects = {{SummaryEffect::GenericCall, over_str, "", {}}};
+        UnitSummary good_unit;
+        good_unit.predict = test_key(44);
+        good_unit.input = test_key(45);
+        good_unit.source = test_key(46);
+        good_unit.effects = {{SummaryEffect::Tuple, "", "", {"bool"}}};
+        partial.units.push_back(bad_kind);
+        partial.units.push_back(bad_size);
+        partial.units.push_back(good_unit);
+        const auto partial_bytes = format_summaries(secret, partial);
+        const auto partial_parsed =
+            parse_summaries_checked(secret, partial_bytes, partial_bytes.size());
+        require(partial_parsed.units.size() == 1 &&
+                    partial_parsed.units[0].predict == good_unit.predict &&
+                    partial_parsed.units[0].effects == good_unit.effects,
+                "format_summaries drops whole unit on invalid/oversized effect");
+    }
+
+    // BodySummaries::enter_unit / take_summary throws SummaryStale when effects are non-empty and
+    // replay_effect is null (or returns false), and replays all effects when wired.
+    {
+        Program prog;
+        auto unit_ptr = std::make_unique<Unit>();
+        unit_ptr->storage = std::make_unique<Source>(Source{"m.cx", "module m;\n", {}});
+        unit_ptr->source = unit_ptr->storage.get();
+        unit_ptr->module.name = "m";
+        prog.units.push_back(std::move(unit_ptr));
+
+        const std::string ctx = "test-ctx";
+        const std::string udigest = unit_input_digest(prog, 0);
+        Hasher ph(secret);
+        ph.update("crux-summary-predict-1\n");
+        ph.update(std::to_string(ctx.size()) + "\n").update(ctx);
+        ph.update(udigest);
+        const Digest pred = ph.digest();
+
+        BodySummaries bs;
+        bs.secret = secret;
+        bs.context = ctx;
+        UnitSummary recorded;
+        recorded.predict = pred;
+        std::copy(udigest.begin(), udigest.end(), recorded.input.begin());
+        recorded.source = summary_source_key(secret, ctx, *prog.units[0]->source);
+        recorded.effects = {{SummaryEffect::Tuple, "", "", {"i32"}}};
+        bs.loaded.units.push_back(recorded);
+        bs.index();
+
+        bs.begin(prog);
+        expect_stale("null replay_effect on non-empty effects", [&] { bs.enter_unit(prog, 0); });
+        require(!bs.skips(0), "null replay_effect must not mark unit skipped");
+
+        bs.replay_effect = [](const RecordedEffect&) { return false; };
+        bs.begin(prog);
+        expect_stale("failing replay_effect", [&] { bs.enter_unit(prog, 0); });
+        require(!bs.skips(0), "failing replay_effect must not mark unit skipped");
+
+        std::vector<RecordedEffect> replayed;
+        bs.replay_effect = [&](const RecordedEffect& fx) {
+            replayed.push_back(fx);
+            return true;
+        };
+        bs.begin(prog);
+        bs.enter_unit(prog, 0);
+        require(bs.skips(0) && replayed == recorded.effects, "valid replay_effect skips & replays");
+    }
+
     std::printf("ok summary fx format: %zu bytes, %zu tamper/grammar cases\n", text.size(),
                 bad_fx.size());
 }

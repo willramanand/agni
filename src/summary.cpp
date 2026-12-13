@@ -236,6 +236,10 @@ bool summary_plain_function(const Function& f) {
 std::string format_summaries(const Digest& secret, const SummaryFile& file) {
     std::string body;
     for (const auto& unit : file.units) {
+        if (unit.effects.size() > summary_effect_limit ||
+            !std::all_of(unit.effects.begin(), unit.effects.end(), validate_recorded_effect)) {
+            continue;
+        }
         body += "unit " + to_hex(unit.predict) + ' ' + to_hex(unit.input) + ' ' +
                 to_hex(unit.source) + ' ' + std::to_string(unit.functions.size()) + '\n';
         for (const auto& f : unit.functions) {
@@ -257,9 +261,6 @@ std::string format_summaries(const Digest& secret, const SummaryFile& file) {
             body += "dep " + to_hex(dep) + '\n';
         }
         for (const auto& fx : unit.effects) {
-            if (!validate_recorded_effect(fx)) {
-                continue;
-            }
             const auto kind_name = summary_effect_wire_names[static_cast<size_t>(fx.kind)];
             body += "fx ";
             body.append(kind_name);
@@ -824,11 +825,12 @@ void BodySummaries::take_summary(Program& program, std::size_t index) {
                 return false;
             }
         }
-        if (candidate->effects.size() > summary_effect_limit) {
+        if (candidate->effects.size() > summary_effect_limit ||
+            (!candidate->effects.empty() && !replay_effect)) {
             throw SummaryStale{};
         }
         for (const auto& fx : candidate->effects) {
-            if (!validate_recorded_effect(fx) || (replay_effect && !replay_effect(fx))) {
+            if (!validate_recorded_effect(fx) || !replay_effect(fx)) {
                 throw SummaryStale{};
             }
         }
