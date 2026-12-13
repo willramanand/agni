@@ -738,11 +738,6 @@ pub interface Clone {
             !meta::has_hidden<Self>(),
             "derived ops::Clone needs every field pub or @meta::fields(\"all\")"
         );
-        var is_enum = false;
-        const for (_v in meta::variants<Self>()) {
-            is_enum = true;
-        }
-        assert(!is_enum, "ops::Clone: enum must implement fn clone explicitly");
         var slot = memory::Uninit<Self>.new();
         const for <linear ref F: Clone> (f in meta::fields<Self>()) {
             let val = f.get(self).clone();

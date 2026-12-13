@@ -234,12 +234,27 @@ fn main() {
     let _c = h.clone();
 }
 '''
+        bad_enum = r'''module main;
+import std::ops::Clone;
+
+enum BadEnum impl Clone {
+    a,
+    b,
+}
+
+fn main() {
+    let e = BadEnum.a;
+    let _c = e.clone();
+}
+'''
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)
-            p = tdir / "bad_hidden.cx"
-            p.write_text(bad_hidden, encoding="utf-8")
-            res = run_clynxc(["check", str(p)], tdir)
-            self.assertNotEqual(res.returncode, 0, "hidden non-pub field unexpectedly compiled with derived Clone")
+            for fname, bad in (("bad_hidden.cx", bad_hidden), ("bad_enum.cx", bad_enum)):
+                with self.subTest(neg=fname):
+                    p = tdir / fname
+                    p.write_text(bad, encoding="utf-8")
+                    res = run_clynxc(["check", str(p)], tdir)
+                    self.assertNotEqual(res.returncode, 0, f"{fname} unexpectedly compiled")
 
 
 if __name__ == "__main__":
