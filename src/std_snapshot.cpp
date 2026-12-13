@@ -8977,36 +8977,42 @@ void scan_ast_deps(
 // and private inline/generic callees referenced by exported types, field defaults, or
 // inline/generic/const bodies of `package_id`.
 struct PkgReachState {
-    std::unordered_map<std::string, const Structure*> structs_by_name;
-    std::unordered_map<std::string, const Enumeration*> enums_by_name;
-    std::unordered_map<std::string, const Function*> fns_by_link;
+    std::unordered_map<std::string, std::pair<const Structure*, const Module*>> structs_by_name;
+    std::unordered_map<std::string, std::pair<const Enumeration*, const Module*>> enums_by_name;
+    std::unordered_map<std::string, std::pair<const Function*, const Module*>> fns_by_link;
+    std::unordered_map<std::string, std::pair<const Constant*, const Module*>> consts_by_link;
     std::unordered_set<const Structure*> visited_structs;
     std::unordered_set<const Enumeration*> visited_enums;
     std::unordered_set<const Function*> visited_fns;
+    std::unordered_set<const Constant*> visited_consts;
     std::vector<const Structure*> extra_private_structs;
     std::vector<const Enumeration*> extra_private_enums;
     std::vector<const Function*> extra_private_fns;
+    std::vector<const Constant*> extra_private_consts;
 
     void mark_type(const Type& t);
-    void mark_fn(const Function* f);
+    void mark_fn(const Function* f, const Module* m = nullptr);
+    void mark_const(const Constant* c, const Module* m);
     void mark_expr(const Expr& e);
     void mark_stmt(const Stmt& s);
-    void mark_struct(const Structure* s) {
+    void mark_struct(const Structure* s, const Module* m = nullptr) {
         if (!s || !visited_structs.insert(s).second) {
             return;
         }
-        if (!s->public_symbol) {
+        const bool exported = m ? is_pkg_exported_name(*m, s->public_symbol, s->name) : s->public_symbol;
+        if (!exported) {
             extra_private_structs.push_back(s);
         }
         for (const auto& f : s->fields) {
             mark_type(f.type);
         }
     }
-    void mark_enum(const Enumeration* e) {
+    void mark_enum(const Enumeration* e, const Module* m = nullptr) {
         if (!e || !visited_enums.insert(e).second) {
             return;
         }
-        if (!e->public_symbol) {
+        const bool exported = m ? is_pkg_exported_name(*m, e->public_symbol, e->name) : e->public_symbol;
+        if (!exported) {
             extra_private_enums.push_back(e);
         }
         if (e->repr_type) {
@@ -9020,13 +9026,27 @@ struct PkgReachState {
     }
 };
 
+void PkgReachState::mark_const(const Constant* c, const Module* m) {
+    if (!c || !visited_consts.insert(c).second) {
+        return;
+    }
+    const bool exported = m ? is_pkg_exported_name(*m, c->public_symbol, c->name) : c->public_symbol;
+    if (!exported && !c->name.starts_with("$default$")) {
+        extra_private_consts.push_back(c);
+    }
+    mark_type(c->type);
+    if (c->expr) {
+        mark_expr(*c->expr);
+    }
+}
+
 void PkgReachState::mark_type(const Type& t) {
     if (!t.name.empty()) {
         if (const auto sit = structs_by_name.find(t.name.str()); sit != structs_by_name.end()) {
-            mark_struct(sit->second);
+            mark_struct(sit->second.first, sit->second.second);
         }
         if (const auto eit = enums_by_name.find(t.name.str()); eit != enums_by_name.end()) {
-            mark_enum(eit->second);
+            mark_enum(eit->second.first, eit->second.second);
         }
     }
     if (t.element) {
@@ -9053,11 +9073,13 @@ void PkgReachState::mark_type(const Type& t) {
     }
 }
 
-void PkgReachState::mark_fn(const Function* f) {
+void PkgReachState::mark_fn(const Function* f, const Module* m) {
     if (!f || !visited_fns.insert(f).second) {
         return;
     }
-    if (!f->public_symbol && !f->conformance_statement.has_value()) {
+    const bool exported =
+        m ? is_pkg_exported_fn(*m, *f) : (f->public_symbol || f->conformance_statement.has_value());
+    if (!exported) {
         extra_private_fns.push_back(f);
     }
     mark_type(f->result);
@@ -9087,11 +9109,14 @@ void PkgReachState::mark_expr(const Expr& e) {
     }
     if (!e.link_name.empty()) {
         if (const auto fit = fns_by_link.find(e.link_name); fit != fns_by_link.end()) {
-            mark_fn(fit->second);
+            mark_fn(fit->second.first, fit->second.second);
+        }
+        if (const auto cit = consts_by_link.find(e.link_name); cit != consts_by_link.end()) {
+            mark_const(cit->second.first, cit->second.second);
         }
     }
     if (e.instance_call && e.instance_call->generic) {
-        mark_fn(e.instance_call->generic);
+        mark_fn(e.instance_call->generic, nullptr);
     }
     for (const auto& a : e.args) {
         if (a) {
@@ -9197,28 +9222,27 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
     AstWriter iaw{iw, ptrs, true};
 
     PkgReachState reach;
-    std::unordered_map<std::string, const Constant*> pkg_consts_by_link;
     std::unordered_map<std::string, const Constant*> pkg_default_consts;
     for (const size_t idx : owned_indices) {
         const auto& u = *program.units[idx];
         for (const auto& s : u.module.structures) {
             if (!s.type.name.empty()) {
-                reach.structs_by_name.emplace(s.type.name.str(), &s);
+                reach.structs_by_name.emplace(s.type.name.str(), std::pair{&s, &u.module});
             }
         }
         for (const auto& e : u.module.enumerations) {
             if (!e.type.name.empty()) {
-                reach.enums_by_name.emplace(e.type.name.str(), &e);
+                reach.enums_by_name.emplace(e.type.name.str(), std::pair{&e, &u.module});
             }
         }
         for (const auto& f : u.module.functions) {
             if (!f.link_name.empty()) {
-                reach.fns_by_link.emplace(f.link_name, &f);
+                reach.fns_by_link.emplace(f.link_name, std::pair{&f, &u.module});
             }
         }
         for (const auto& c : u.module.constants) {
             if (!c.link_name.empty()) {
-                pkg_consts_by_link.emplace(c.link_name, &c);
+                reach.consts_by_link.emplace(c.link_name, std::pair{&c, &u.module});
             }
             if (c.name.starts_with("$default$")) {
                 pkg_default_consts.emplace(u.module.name + "::" + c.name, &c);
@@ -9249,7 +9273,7 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
             if (!is_pkg_exported_name(m, s.public_symbol, s.name)) {
                 continue;
             }
-            reach.mark_struct(&s);
+            reach.mark_struct(&s, &m);
             dw.str(s.name);
             dw.str(s.module_name);
             daw.write_type(s.type);
@@ -9270,7 +9294,11 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
                             cit != pkg_default_consts.end() && cit->second) {
                             dw.b(true);
                             daw.write_type(cit->second->type);
-                            iaw.write_opt_expr(cit->second->expr.get());
+                            dw.normalize_locals = true;
+                            dw.local_sym_map.clear();
+                            daw.write_opt_expr(cit->second->expr.get());
+                            dw.local_sym_map.clear();
+                            dw.normalize_locals = false;
                             iw.local_sym_map.clear();
                             iaw.write_opt_expr(cit->second->expr.get());
                             if (cit->second->expr) {
@@ -9340,7 +9368,7 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
             if (!is_pkg_exported_name(m, e.public_symbol, e.name)) {
                 continue;
             }
-            reach.mark_enum(&e);
+            reach.mark_enum(&e, &m);
             dw.str(e.name);
             dw.str(e.module_name);
             daw.write_type(e.type);
@@ -9424,6 +9452,11 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
                 }
                 if (req.has_default_body && req.body) {
                     reach.mark_stmt(*req.body);
+                    dw.normalize_locals = true;
+                    dw.local_sym_map.clear();
+                    daw.write_opt_stmt(req.body.get());
+                    dw.local_sym_map.clear();
+                    dw.normalize_locals = false;
                     iw.local_sym_map.clear();
                     iw.str(iface.name);
                     iw.str(req.name);
@@ -9480,6 +9513,7 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
             if (!is_pkg_exported_name(m, c.public_symbol, c.name)) {
                 continue;
             }
+            reach.visited_consts.insert(&c);
             reach.mark_type(c.type);
             if (c.expr) {
                 reach.mark_expr(*c.expr);
@@ -9557,6 +9591,17 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
         write_fn_borrow_surface(bw, baw, *f);
         iw.local_sym_map.clear();
         iaw.write_opt_stmt(f->body.get());
+    }
+    std::sort(reach.extra_private_consts.begin(), reach.extra_private_consts.end(),
+              [](const Constant* a, const Constant* b) {
+                  return std::tie(a->link_name, a->name) < std::tie(b->link_name, b->name);
+              });
+    for (const Constant* c : reach.extra_private_consts) {
+        iw.str(c->name);
+        iw.str(c->link_name);
+        iaw.write_type(c->type);
+        iw.local_sym_map.clear();
+        iaw.write_opt_expr(c->expr.get());
     }
 
     // Include package-owned conformances in decl digest cleanly (sorted by key string).
