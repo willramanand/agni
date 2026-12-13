@@ -8367,7 +8367,8 @@ static bool impl_target(const Program& program, const Type& t) {
 // R5c.1 (D-R5c.10): the built-in owners of sealed std methods. `View` owners (`Slice`,
 // `SliceMut`) take one element param `T`; scalar owners (ints, floats, `StringView`) none.
 // RF1.l (F-022): `Optional` owner `Option` = `T?` (`fn Option.ok_or`), element param `T` too.
-enum class SealedOwner : uint8_t { None, Scalar, View, Optional };
+// L7.5 (D4.4): `Result` owner `Result` = `T fails E` (`fn Result.map_err`, ...), params `T, E`.
+enum class SealedOwner : uint8_t { None, Scalar, View, Optional, Result };
 static SealedOwner sealed_owner(const Program& program, const Unit& unit,
                                 const std::string& owner) {
     if (owner == "Slice" || owner == "SliceMut") {
@@ -8375,6 +8376,9 @@ static SealedOwner sealed_owner(const Program& program, const Unit& unit,
     }
     if (owner == "Option") {
         return SealedOwner::Optional;
+    }
+    if (owner == "Result") {
+        return SealedOwner::Result;
     }
     const auto builtin = unit.builtin_types.find(owner);
     if (builtin != unit.builtin_types.end() && builtin->second == LangItem::StringView &&
@@ -8390,6 +8394,16 @@ static const std::vector<GenericParam>& sealed_view_params() {
         GenericParam t;
         t.name = "T";
         return std::vector<GenericParam>{t};
+    }();
+    return params;
+}
+static const std::vector<GenericParam>& sealed_result_params() {
+    static const std::vector<GenericParam> params = [] {
+        GenericParam t;
+        t.name = "T";
+        GenericParam e;
+        e.name = "E";
+        return std::vector<GenericParam>{t, e};
     }();
     return params;
 }
@@ -14076,7 +14090,8 @@ class Checker {
         // A sized array receiver (`xs.is_empty()` on `u32[2]`) answers too: it auto-views.
         const bool view = type.form == Type::Array;
         const bool optional = type.form == Type::Optional; // RF1.l: `fn Option.m` on any `T?`
-        if (!view && !optional &&
+        const bool is_result = type.form == Type::Result;  // L7.5: `fn Result.m` on any `T fails E`
+        if (!view && !optional && !is_result &&
             !(type.form == Type::Named &&
               (type.numeric() || type.name == "bool" || type.character() || type.string_view()))) {
             return nullptr;
@@ -14086,9 +14101,10 @@ class Checker {
             return nullptr;
         }
         for (auto* f : found->second) {
-            if (view       ? f->method_type->form == Type::Array
-                : optional ? f->method_type->form == Type::Optional
-                           : *f->method_type == type) {
+            if (view        ? f->method_type->form == Type::Array
+                : optional  ? f->method_type->form == Type::Optional
+                : is_result ? f->method_type->form == Type::Result
+                            : *f->method_type == type) {
                 return f;
             }
         }
@@ -14242,6 +14258,13 @@ class Checker {
                 }
                 // RF1.l: `T?` methods (`ok_or`) live in std::option.
                 sealed_missing_method(display_type(type), "std.option", {"Option"}, name, span);
+            }
+            if (type.form == Type::Result) {
+                if (auto* f = impl_method(type, name, span, true)) {
+                    return f;
+                }
+                // L7.5: `T fails E` methods (`map_err`, `or_err`, ...) live in std::result.
+                sealed_missing_method(display_type(type), "std.result", {"Result"}, name, span);
             }
             if (impl_target(program, type)) {
                 return impl_method(type, name, span);
@@ -29230,6 +29253,8 @@ class Phases {
                                        : sealed_owner(program, unit, owner);
         if (sealed == SealedOwner::View || sealed == SealedOwner::Optional) {
             owner_params = &sealed_view_params();
+        } else if (sealed == SealedOwner::Result) {
+            owner_params = &sealed_result_params();
         }
         local_owner = local_owner || sealed == SealedOwner::Scalar;
         // IS1 A2: `Self.Name` in any `fn T.m` is T's module-scope `type T.Name = X;` (short
@@ -29396,6 +29421,8 @@ class Phases {
                                  Type::array(Type{"T"}, Type::unsized));
         } else if (sealed == SealedOwner::Optional) {
             with = Type::compose(Type::Optional, Type{"T"}); // `fn Option.m`: Self = `T?`
+        } else if (sealed == SealedOwner::Result) {
+            with = Type::result(Type{"T"}, Type{"E"}); // `fn Result.m`: Self = `T fails E`
         } else if (stmt_owner_target && stmt_owner_target->name == "Option" &&
                    stmt_owner_params.size() == 1 && !scope_item_in(unit, "Option")) {
             with = Type::compose(Type::Optional, Type{stmt_owner_params[0].name});
@@ -30649,6 +30676,7 @@ class Phases {
                                 sealed == SealedOwner::View       ? receiver.form == Type::Array &&
                                                                         receiver.length == Type::unsized
                                 : sealed == SealedOwner::Optional ? receiver.form == Type::Optional
+                                : sealed == SealedOwner::Result   ? receiver.form == Type::Result
                                 : unit->builtin_types.contains(owner) ? receiver.string_view()
                                                                       : receiver == Type{owner};
                             if (!fits) {

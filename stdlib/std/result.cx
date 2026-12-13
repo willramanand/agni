@@ -1,0 +1,107 @@
+/// Methods on results `T fails E` (`Result<T, E>`, L7.5). Sealed: only std defines `fn Result.m`,
+/// and every method answers on any `Result<T, E>` once this module is imported (`import std::result;`).
+/// Error conversion preserves causes through typed `wraps` variants or `map_err` without hidden
+/// allocation (LD-016).
+module std::result;
+
+/// `true` if `self` holds an `ok` value (`Result::is_ok`).
+pub fn Result.is_ok(self: &Self): bool {
+    match (self) {
+        ok(_) => {
+            return true;
+        }
+        err(_) => {
+            return false;
+        }
+    }
+}
+
+/// `true` if `self` holds an `err` value (`Result::is_err`).
+pub fn Result.is_err(self: &Self): bool {
+    match (self) {
+        ok(_) => {
+            return false;
+        }
+        err(_) => {
+            return true;
+        }
+    }
+}
+
+/// Converts `Self` into `T?`, keeping an `ok` value and discarding any `err` (Rust `Result::ok`).
+pub fn Result.ok(self: Self): T? {
+    match (move self) {
+        ok(value) => {
+            return move value;
+        }
+        err(_) => {
+            return null;
+        }
+    }
+}
+
+/// Converts `Self` into `E?`, keeping an `err` value and discarding any `ok` (Rust `Result::err`).
+pub fn Result.err(self: Self): E? {
+    match (move self) {
+        ok(_) => {
+            return null;
+        }
+        err(error) => {
+            return move error;
+        }
+    }
+}
+
+/// Returns the contained `ok` value or `default` (`default` is moved in and dropped if unused,
+/// Rust `Result::unwrap_or`).
+pub fn Result.unwrap_or(self: Self, default: T): T {
+    match (move self) {
+        ok(value) => {
+            return move value;
+        }
+        err(_) => {
+            return move default;
+        }
+    }
+}
+
+/// Returns the contained `ok` value or computes a fallback from the error via `f(error)` (Rust
+/// `Result::unwrap_or_else`).
+pub fn Result.unwrap_or_else<F: FnOnce(E): T>(self: Self, f: F): T {
+    match (move self) {
+        ok(value) => {
+            return move value;
+        }
+        err(error) => {
+            return f(move error);
+        }
+    }
+}
+
+/// Maps `T fails E` to `T fails E2` by applying `f` to a contained `err` value, leaving `ok`
+/// untouched and preserving the error cause explicitly without allocation (Rust `Result::map_err`).
+/// @fails Returns `f(error)` as `E2` when `self` holds `err(error)`.
+pub fn Result.map_err<E2, F: FnOnce(E): E2>(self: Self, f: F): T fails E2 {
+    match (move self) {
+        ok(value) => {
+            return ok(move value);
+        }
+        err(error) => {
+            return err(f(move error));
+        }
+    }
+}
+
+/// Maps `T fails E` to `T fails E2`, returning `error` if `self` is `err` and leaving `ok`
+/// untouched (`error` is moved in and dropped if unused).
+/// @fails Returns `error` as `E2` when `self` holds `err(_)`.
+pub fn Result.or_err<E2>(self: Self, error: E2): T fails E2 {
+    match (move self) {
+        ok(value) => {
+            return ok(move value);
+        }
+        err(_) => {
+            return err(move error);
+        }
+    }
+}

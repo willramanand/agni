@@ -3806,8 +3806,8 @@ std::string shipped_std_text(std::string_view relative);
 // D779 / sv-std3: the std modules holding sealed methods of built-in owners (StringView text
 // methods, Slice / SliceMut views, `T?` optionals). An unknown method on such an owner while its
 // module is unloaded gets the import hint when the module's source declares it.
-inline constexpr std::array<std::string_view, 3> sealed_method_modules{"std.string", "std.slice",
-                                                                       "std.option"};
+inline constexpr std::array<std::string_view, 4> sealed_method_modules{"std.string", "std.slice",
+                                                                       "std.option", "std.result"};
 struct SymbolReference {
     enum Kind {
         Local,

@@ -5811,7 +5811,8 @@ class Parser {
                 implicit_owner_names = owner_params(owner);
                 if (!implicit_owner_names && !f.conformance_statement && !f.conformance_qualifier &&
                     f.destructor_target.empty() &&
-                    (owner == "Slice" || owner == "SliceMut" || owner == "Option")) {
+                    (owner == "Slice" || owner == "SliceMut" || owner == "Option" ||
+                     owner == "Result")) {
                     sealed_owner_name = owner;
                 }
             }
@@ -5822,6 +5823,9 @@ class Parser {
                                         implicit_owner_names->end());
         } else if (!sealed_owner_name.empty()) {
             type_parameter_names.push_back("T");
+            if (sealed_owner_name == "Result") {
+                type_parameter_names.push_back("E");
+            }
         }
         f.generics = generic_params();
         enclosing_generics.clear();
@@ -5833,6 +5837,12 @@ class Parser {
                 t.name = "T";
                 t.span = f.span;
                 enclosing_generics.push_back(std::move(t));
+                if (sealed_owner_name == "Result") {
+                    GenericParam e;
+                    e.name = "E";
+                    e.span = f.span;
+                    enclosing_generics.push_back(std::move(e));
+                }
             }
         }
         enclosing_generics.insert(enclosing_generics.end(), f.generics.begin(), f.generics.end());
@@ -5846,6 +5856,9 @@ class Parser {
                                         implicit_owner_names->end());
         } else if (!sealed_owner_name.empty()) {
             type_parameter_names.push_back("T");
+            if (sealed_owner_name == "Result") {
+                type_parameter_names.push_back("E");
+            }
         }
         mark(need("("), SyntaxLayout::List);
         if (!at(")")) {
