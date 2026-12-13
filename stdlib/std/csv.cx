@@ -1693,7 +1693,7 @@ pub interface Decode {
                         }
                         c_idx += 1;
                     }
-                    if (found_col < 0 && !(f.has<serial::Default>() || F.is_optional_csv())) {
+                    if (found_col < 0 && !(f.has_default() || f.has<serial::Default>() || F.is_optional_csv())) {
                         return err(make_err(.missing_field, 1, 1, 1, f.index()));
                     }
                     match cols.try_push(found_col) {
@@ -1781,7 +1781,16 @@ pub interface Decode {
                 let fidx = f.index();
                 let col_idx = map.field_cols[fidx];
                 if (f.has<serial::Skip>() || col_idx < 0) {
-                    if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_csv()) {
+                    if (f.has_default()) {
+                        let dv = f.default();
+                        /// SAFETY(init): Initializes `f.offset()` slot inside uninitialized `Uninit<Self>` via declared field default before marking `seen`.
+                        unsafe {
+                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                            let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                            fp.write(move dv);
+                        }
+                        seen.set(fidx);
+                    } else if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_csv()) {
                         let dv = F.default_csv();
                         /// SAFETY(init): Initializes `f.offset()` slot inside uninitialized `Uninit<Self>` via default value before marking `seen`.
                         unsafe {
@@ -1824,7 +1833,18 @@ pub interface Decode {
                             }
                         }
                     } else {
-                        if (f.has<serial::Default>() || F.is_optional_csv()) {
+                        if (f.has_default()) {
+                            let dv = f.default();
+                            /// SAFETY(init): Initializes missing trailing CSV field slot at `f.offset()` via declared field default before marking `seen`.
+                            unsafe {
+                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                let fp = memory::transmute<FieldPtr<F>>(
+                                    base.add(f.offset())
+                                );
+                                fp.write(move dv);
+                            }
+                            seen.set(fidx);
+                        } else if (f.has<serial::Default>() || F.is_optional_csv()) {
                             let dv = F.default_csv();
                             /// SAFETY(init): Initializes missing trailing CSV field slot at `f.offset()` inside `Uninit<Self>` before marking `seen`.
                             unsafe {

@@ -339,7 +339,16 @@ pub interface Decode {
         if (failed == null) {
             const for <F: Decode>(f in meta::fields<Self>()) {
                 if (failed == null && !seen.get(f.index())) {
-                    if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_json()) {
+                    if (f.has_default()) {
+                        let v = f.default();
+                        /// SAFETY(init): Initializes omitted/skipped `f.offset()` slot inside `Uninit<Self>` via declared field default before marking `seen`.
+                        unsafe {
+                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                            let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                            fp.write(move v);
+                        }
+                        seen.set(f.index());
+                    } else if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_json()) {
                         match F.default_json(&*r) {
                             ok(v) => {
                                 /// SAFETY(init): Initializes missing/skipped `f.offset()` slot inside `Uninit<Self>` via `default_json` before marking `seen`.

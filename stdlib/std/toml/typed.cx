@@ -185,21 +185,32 @@ pub interface Decode {
                 if (failed == null) {
                     let fidx = f.index();
                     if (f.has<serial::Skip>()) {
-                        match F.default_toml() {
-                            ok(dv) => {
-                                /// SAFETY(init): Initializes skipped `f.offset()` slot inside `Uninit<Self>` via `default_toml` before marking `seen`.
-                                unsafe {
-                                    let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
-                                    let fp = memory::transmute<FieldPtr<F>>(
-                                        base.add(f.offset())
-                                    );
-                                    fp.write(move dv);
-                                }
-                                seen.set(fidx);
-                            },
-                            err(e) => {
-                                failed = e;
-                            },
+                        if (f.has_default()) {
+                            let dv = f.default();
+                            /// SAFETY(init): Initializes skipped `f.offset()` slot inside `Uninit<Self>` via declared field default before marking `seen`.
+                            unsafe {
+                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                fp.write(move dv);
+                            }
+                            seen.set(fidx);
+                        } else {
+                            match F.default_toml() {
+                                ok(dv) => {
+                                    /// SAFETY(init): Initializes skipped `f.offset()` slot inside `Uninit<Self>` via `default_toml` before marking `seen`.
+                                    unsafe {
+                                        let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                        let fp = memory::transmute<FieldPtr<F>>(
+                                            base.add(f.offset())
+                                        );
+                                        fp.write(move dv);
+                                    }
+                                    seen.set(fidx);
+                                },
+                                err(e) => {
+                                    failed = e;
+                                },
+                            }
                         }
                     } else {
                         var wire_name = f.name();
@@ -228,6 +239,15 @@ pub interface Decode {
                                     failed = e;
                                 },
                             }
+                        } else if (f.has_default()) {
+                            let dv = f.default();
+                            /// SAFETY(init): Initializes omitted `f.offset()` slot inside `Uninit<Self>` via declared field default before marking `seen`.
+                            unsafe {
+                                let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                                let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                                fp.write(move dv);
+                            }
+                            seen.set(fidx);
                         } else if (f.has<serial::Default>() || F.is_optional_toml()) {
                             match F.default_toml() {
                                 ok(dv) => {

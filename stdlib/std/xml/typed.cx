@@ -543,7 +543,7 @@ pub interface Decode {
                     let txt_v = txt_str.view();
                     const for <F: Decode>(f in meta::fields<Self>()) {
                         if (failed == null && !f.has<serial::Skip>() && f.has<Text>() &&
-                            (saw_text || !(f.has<serial::Default>() || F.is_optional_xml()))) {
+                            (saw_text || !(f.has_default() || f.has<serial::Default>() || F.is_optional_xml()))) {
                             if (!F.is_decode_scalar_xml()) {
                                 failed = r.err_here(.type_mismatch);
                             } else if (F.is_numeric_xml() && trim_xml_ws(txt_v).byte_len() > max_num) {
@@ -577,7 +577,16 @@ pub interface Decode {
         if (failed == null) {
             const for <F: Decode>(f in meta::fields<Self>()) {
                 if (failed == null && !seen.get(f.index())) {
-                    if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_xml() || F.is_repeated_xml()) {
+                    if (f.has_default()) {
+                        let dv = f.default();
+                        /// SAFETY(init): Initializes missing/skipped `f.offset()` slot via declared field default before marking `seen`.
+                        unsafe {
+                            let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
+                            let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
+                            fp.write(move dv);
+                        }
+                        seen.set(f.index());
+                    } else if (f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_xml() || F.is_repeated_xml()) {
                         match F.default_xml(&*r) {
                             ok(dv) => {
                                 /// SAFETY(init): Initializes missing/skipped/repeated `f.offset()` slot before marking `seen`.

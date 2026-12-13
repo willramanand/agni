@@ -612,6 +612,147 @@ fn main(): i32 {
             res_s15 = run_clynxc(["check", str(s15)], tdir)
             self.assertEqual(res_s15.returncode, 0, f"s15 failed:\n{res_s15.stdout}\n{res_s15.stderr}")
 
+    def test_06_p0_4_declared_field_defaults(self) -> None:
+        """P0-4: Declared struct field defaults populate missing keys across JSON, TOML, XML, and CSV."""
+        common_types = r'''
+import std::serial;
+import std::string::String;
+
+fn check_defaults(retries: u32, enabled: bool, offset: i32, rate: f64, zeroed: i32, name: &String): bool {
+    return *name == "svc" && retries == 3 && enabled && offset == -5 && rate == 2.5 && zeroed == 0;
+}
+
+fn check_overrides(retries: u32, enabled: bool, offset: i32, rate: f64, zeroed: i32, name: &String): bool {
+    return *name == "ovr" && retries == 7 && !enabled && offset == 12 && rate == 1.25 && zeroed == 99;
+}
+'''
+        json_code = (
+            "module main;\nimport std::json;\n" + common_types +
+            r'''
+struct Cfg impl json::Decode {
+    pub name: String;
+    pub retries: u32 = 3;
+    pub enabled: bool = true;
+    pub offset: i32 = -5;
+    pub rate: f64 = 2.5;
+    @serial::Default
+    pub zeroed: i32;
+}
+fn main(): i32 {
+    let j_def = match json::decode<Cfg>("{\"name\":\"svc\"}") { ok(v) => move v, err(_) => { return 1; } };
+    if (!check_defaults(j_def.retries, j_def.enabled, j_def.offset, j_def.rate, j_def.zeroed, &j_def.name)) { return 2; }
+    let j_ovr = match json::decode<Cfg>("{\"name\":\"ovr\",\"retries\":7,\"enabled\":false,\"offset\":12,\"rate\":1.25,\"zeroed\":99}") {
+        ok(v) => move v, err(_) => { return 3; }
+    };
+    if (!check_overrides(j_ovr.retries, j_ovr.enabled, j_ovr.offset, j_ovr.rate, j_ovr.zeroed, &j_ovr.name)) { return 4; }
+    match json::decode<Cfg>("{}") {
+        ok(_) => { return 5; },
+        err(e) => { if (e.kind != .missing_field) { return 6; } },
+    }
+    return 0;
+}
+'''
+        )
+        toml_code = (
+            "module main;\nimport std::toml;\n" + common_types +
+            r'''
+struct Cfg impl toml::Decode {
+    pub name: String;
+    pub retries: u32 = 3;
+    pub enabled: bool = true;
+    pub offset: i32 = -5;
+    pub rate: f64 = 2.5;
+    @serial::Default
+    pub zeroed: i32;
+}
+fn main(): i32 {
+    let t_def = match toml::decode<Cfg>("name = \"svc\"\n") { ok(v) => move v, err(_) => { return 10; } };
+    if (!check_defaults(t_def.retries, t_def.enabled, t_def.offset, t_def.rate, t_def.zeroed, &t_def.name)) { return 11; }
+    let t_ovr = match toml::decode<Cfg>("name = \"ovr\"\nretries = 7\nenabled = false\noffset = 12\nrate = 1.25\nzeroed = 99\n") {
+        ok(v) => move v, err(_) => { return 12; }
+    };
+    if (!check_overrides(t_ovr.retries, t_ovr.enabled, t_ovr.offset, t_ovr.rate, t_ovr.zeroed, &t_ovr.name)) { return 13; }
+    match toml::decode<Cfg>("") {
+        ok(_) => { return 14; },
+        err(e) => { if (e.kind != .missing_field) { return 15; } },
+    }
+    return 0;
+}
+'''
+        )
+        xml_code = (
+            "module main;\nimport std::xml;\n" + common_types +
+            r'''
+@xml::Root { name: "cfg" }
+struct Cfg impl xml::Decode {
+    pub name: String;
+    pub retries: u32 = 3;
+    pub enabled: bool = true;
+    pub offset: i32 = -5;
+    pub rate: f64 = 2.5;
+    @serial::Default
+    pub zeroed: i32;
+}
+@xml::Root { name: "note" }
+struct TextCfg impl xml::Decode {
+    @xml::Attribute
+    pub id: i32;
+    @xml::Text
+    pub count: u32 = 9;
+}
+fn main(): i32 {
+    let x_def = match xml::decode<Cfg>("<cfg><name>svc</name></cfg>") { ok(v) => move v, err(_) => { return 20; } };
+    if (!check_defaults(x_def.retries, x_def.enabled, x_def.offset, x_def.rate, x_def.zeroed, &x_def.name)) { return 21; }
+    let x_ovr = match xml::decode<Cfg>("<cfg><name>ovr</name><retries>7</retries><enabled>false</enabled><offset>12</offset><rate>1.25</rate><zeroed>99</zeroed></cfg>") {
+        ok(v) => move v, err(_) => { return 22; }
+    };
+    if (!check_overrides(x_ovr.retries, x_ovr.enabled, x_ovr.offset, x_ovr.rate, x_ovr.zeroed, &x_ovr.name)) { return 23; }
+    match xml::decode<Cfg>("<cfg/>") {
+        ok(_) => { return 24; },
+        err(e) => { if (e.kind != .missing_field) { return 25; } },
+    }
+    let xt_def = match xml::decode<TextCfg>("<note id=\"1\"/>") { ok(v) => v, err(_) => { return 26; } };
+    if (xt_def.id != 1 || xt_def.count != 9) { return 27; }
+    return 0;
+}
+'''
+        )
+        csv_code = (
+            "module main;\nimport std::csv;\n" + common_types +
+            r'''
+struct Cfg impl csv::Decode {
+    pub name: String;
+    pub retries: u32 = 3;
+    pub enabled: bool = true;
+    pub offset: i32 = -5;
+    pub rate: f64 = 2.5;
+    @serial::Default
+    pub zeroed: i32;
+}
+fn main(): i32 {
+    let c_rows = match csv::decode<Cfg>("name\nsvc\n") { ok(v) => move v, err(_) => { return 30; } };
+    if (c_rows.len() != 1 || !check_defaults(c_rows[0].retries, c_rows[0].enabled, c_rows[0].offset, c_rows[0].rate, c_rows[0].zeroed, &c_rows[0].name)) { return 31; }
+    let c_ovr = match csv::decode<Cfg>("name,retries,enabled,offset,rate,zeroed\novr,7,false,12,1.25,99\n") {
+        ok(v) => move v, err(_) => { return 32; }
+    };
+    if (c_ovr.len() != 1 || !check_overrides(c_ovr[0].retries, c_ovr[0].enabled, c_ovr[0].offset, c_ovr[0].rate, c_ovr[0].zeroed, &c_ovr[0].name)) { return 33; }
+    match csv::decode<Cfg>("retries\n3\n") {
+        ok(_) => { return 34; },
+        err(e) => { if (e.kind != .missing_field) { return 35; } },
+    }
+    var pos_opts = csv::Options.no_headers();
+    pos_opts.flexible_fields = true;
+    let c_pos = match csv::decode_with<Cfg>("svc\n", &pos_opts) { ok(v) => move v, err(_) => { return 36; } };
+    if (c_pos.len() != 1 || !check_defaults(c_pos[0].retries, c_pos[0].enabled, c_pos[0].offset, c_pos[0].rate, c_pos[0].zeroed, &c_pos[0].name)) { return 37; }
+    return 0;
+}
+'''
+        )
+        for fmt_name, src in (("json", json_code), ("toml", toml_code), ("xml", xml_code), ("csv", csv_code)):
+            with self.subTest(fmt=fmt_name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    self.assertEqual(build_and_run_cx(src, Path(tmp), f"p0_4_{fmt_name}"), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
