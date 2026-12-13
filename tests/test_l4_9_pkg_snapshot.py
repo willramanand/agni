@@ -1494,6 +1494,191 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertEqual(c8["pkg_snapshot_misses"], 2, c8)
             self.assertEqual(c8["pkg_snapshot_hits"], 0, c8)
 
+    def test_field_default_private_generic_and_non_entry_error_caching(self) -> None:
+        clynx = BUILD_DIR / f"clynx{EXE}"
+        self.assertTrue(clynx.is_file(), f"missing {clynx}")
+
+        with tempfile.TemporaryDirectory(prefix="l4_9_reg-") as tmp:
+            ws = Path(tmp)
+            dep_dir = ws / "dep"
+            mid_dir = ws / "mid"
+            app_dir = ws / "app"
+            cache_dir = ws / "cache"
+            std_cache = ws / "std_cache"
+            for d in (dep_dir / "src", mid_dir / "src", app_dir / "src"):
+                d.mkdir(parents=True)
+
+            (dep_dir / "clynx.toml").write_text(
+                '[package]\nname = "dep"\nversion = "0.1.0"\nedition = "2026"\n',
+                encoding="utf-8",
+            )
+            dep_lib = dep_dir / "src" / "lib.cx"
+            dep_lib.write_text(
+                "module lib;\n\n"
+                "struct SecretBox {\n"
+                "    val: i32;\n"
+                "}\n\n"
+                "fn priv_scale(v: i32): i32 {\n"
+                "    return v + 3;\n"
+                "}\n\n"
+                "pub struct Config {\n"
+                "    pub timeout: i32 = 10;\n"
+                "}\n\n"
+                "pub fn generic_use<T>(x: T): i32 {\n"
+                "    let b = SecretBox { val: priv_scale(4) };\n"
+                "    return b.val;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (mid_dir / "clynx.toml").write_text(
+                '[package]\nname = "mid"\nversion = "0.1.0"\nedition = "2026"\n\n'
+                '[dependencies]\ndep = { path = "../dep" }\n',
+                encoding="utf-8",
+            )
+            (mid_dir / "src" / "lib.cx").write_text(
+                "module lib;\nimport dep::Config;\nimport dep::generic_use;\n\n"
+                "pub fn run_mid(): i32 {\n"
+                "    let c = Config {};\n"
+                "    return c.timeout + generic_use<i32>(1);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (app_dir / "clynx.toml").write_text(
+                '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\n\n'
+                '[dependencies]\nmid = { path = "../mid" }\n',
+                encoding="utf-8",
+            )
+            (app_dir / "src" / "main.cx").write_text(
+                "module main;\nimport mid::run_mid;\n\n"
+                "fn main(): i32 {\n"
+                "    return run_mid();\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            env = {
+                **os.environ,
+                "CLYNX_DAEMON": "0",
+                "CLYNX_STD_CACHE": str(std_cache),
+                "CLYNX_STD_SNAPSHOT": "on",
+                "CLYNX_PKG_SNAPSHOT": "on",
+            }
+            subprocess.run(
+                [str(clynx), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            old_ns = time.time_ns() - 5_000_000_000
+            for p in (dep_lib, mid_dir / "src" / "lib.cx", app_dir / "src" / "main.cx"):
+                os.utime(p, ns=(old_ns, old_ns))
+
+            def run_check(step: str) -> dict:
+                tim_path = ws / f"reg_{step}.json"
+                res = subprocess.run(
+                    [
+                        str(clynx),
+                        "check",
+                        "--manifest-path",
+                        str(app_dir / "clynx.toml"),
+                        "--offline",
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--timings",
+                        str(tim_path),
+                    ],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(res.returncode, 0, f"{step} failed:\n{res.stdout}\n{res.stderr}")
+                return json.loads(tim_path.read_text(encoding="utf-8"))["counters"]
+
+            c1 = run_check("cold")
+            self.assertEqual(c1["pkg_snapshot_misses"], 2, c1)
+            c2 = run_check("warm")
+            self.assertEqual(c2["pkg_snapshot_hits"], 2, c2)
+
+            # 1) Change private fn called from exported generic fn -> must invalidate `mid`.
+            dep_lib.write_text(
+                "module lib;\n\n"
+                "struct SecretBox {\n"
+                "    val: i32;\n"
+                "}\n\n"
+                "fn priv_scale(v: i32): i32 {\n"
+                "    return v + 9;\n"
+                "}\n\n"
+                "pub struct Config {\n"
+                "    pub timeout: i32 = 10;\n"
+                "}\n\n"
+                "pub fn generic_use<T>(x: T): i32 {\n"
+                "    let b = SecretBox { val: priv_scale(4) };\n"
+                "    return b.val;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            os.utime(dep_lib, ns=(old_ns + 1_000_000_000, old_ns + 1_000_000_000))
+            c3 = run_check("priv_helper_in_generic")
+            self.assertEqual(c3["pkg_snapshot_misses"], 2, c3)
+            self.assertEqual(c3["pkg_snapshot_hits"], 0, c3)
+
+            # 2) Change struct field default -> must invalidate `mid`.
+            dep_lib.write_text(
+                "module lib;\n\n"
+                "struct SecretBox {\n"
+                "    val: i32;\n"
+                "}\n\n"
+                "fn priv_scale(v: i32): i32 {\n"
+                "    return v + 9;\n"
+                "}\n\n"
+                "pub struct Config {\n"
+                "    pub timeout: i32 = 25;\n"
+                "}\n\n"
+                "pub fn generic_use<T>(x: T): i32 {\n"
+                "    let b = SecretBox { val: priv_scale(4) };\n"
+                "    return b.val;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            os.utime(dep_lib, ns=(old_ns + 2_000_000_000, old_ns + 2_000_000_000))
+            c4 = run_check("field_default")
+            self.assertEqual(c4["pkg_snapshot_misses"], 2, c4)
+            self.assertEqual(c4["pkg_snapshot_hits"], 0, c4)
+
+            # 3) Error inside non-entry dep module refuses caching `.cxpkgmod`.
+            bad_cache = ws / "bad_cache"
+            (dep_dir / "src" / "sub.cx").write_text(
+                "module sub;\npub fn broken(): i32 { return true; }\n",
+                encoding="utf-8",
+            )
+            dep_lib.write_text(
+                "module lib;\nimport sub;\npub fn generic_use<T>(x: T): i32 { return sub.broken(); }\n"
+                "pub struct Config { pub timeout: i32 = 25; }\n",
+                encoding="utf-8",
+            )
+            os.utime(dep_lib, ns=(old_ns + 3_000_000_000, old_ns + 3_000_000_000))
+            bad_res = subprocess.run(
+                [
+                    str(clynx),
+                    "check",
+                    "--manifest-path",
+                    str(app_dir / "clynx.toml"),
+                    "--offline",
+                    "--cache-dir",
+                    str(bad_cache),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertNotEqual(bad_res.returncode, 0)
+            pkg_snaps = list((bad_cache / "packages").glob("*.cxpkgmod")) if (bad_cache / "packages").exists() else []
+            self.assertEqual(pkg_snaps, [], f"broken non-entry module must not cache: {pkg_snaps}")
+
 
 if __name__ == "__main__":
     unittest.main()

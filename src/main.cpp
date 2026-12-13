@@ -2072,9 +2072,9 @@ static int run_compiler(int argc, char** argv) {
         std::unordered_map<std::string, Digest> pkg_surface_keys;
         const bool pkg_snapshot_want =
             source_plan && source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
-            !used_warm_program && !no_incremental && !summaries_retry() && !syntax_failed &&
-            fault == IrFault::None && layout_path.empty() && !lint_check && !doc_check &&
-            !check_conventions && !doc_command && panic_gate.entries.empty() &&
+            std_root.empty() && !used_warm_program && !no_incremental && !summaries_retry() &&
+            !syntax_failed && fault == IrFault::None && layout_path.empty() && !lint_check &&
+            !doc_check && !check_conventions && !doc_command && panic_gate.entries.empty() &&
             panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
             !environment_value("CRUX_INTERNAL_BORROW_FACTS");
         if (pkg_snapshot_want) {
@@ -2085,7 +2085,14 @@ static int run_compiler(int argc, char** argv) {
                 const fs::path pkg_cache_dir = fs::absolute(cache_root / "packages");
                 pkg_topo_order = compute_pkg_topo_order(*source_plan);
                 const int64_t now_ns = std_snapshot_now_ns();
-                const std::string std_root_str = std_root_canon.string();
+                fs::path effective_std_root = std_root_canon;
+                if (effective_std_root.empty()) {
+                    std::error_code std_ec;
+                    const fs::path base = std_root.empty() ? fs::path(CRUX_STDLIB_DIR) : std_root;
+                    auto canon = fs::weakly_canonical(base, std_ec);
+                    effective_std_root = (!std_ec && !canon.empty()) ? std::move(canon) : base;
+                }
+                const std::string std_root_str = effective_std_root.string();
 
                 std::string common_pkg_ctx =
                     "crux-pkg-snapshot-2\n" + compiler_identity + "\n" +
@@ -2262,11 +2269,22 @@ static int run_compiler(int argc, char** argv) {
                                 dep_source, std::move(fresh_mod), dep_pkg.source_root, &dep_plan,
                                 build, nullptr, nullptr, nullptr, nullptr, false, dep_pkg.label);
                         }
+                        dep_program.library_build = true;
                         check(dep_program, false);
                         check_borrows(dep_program, timings.counters.borrow_work);
                         async_transform(dep_program);
-                        if (!dep_source.diagnostics.empty() || !dep_source.warnings.empty() ||
-                            !dep_program.phases_complete || !dep_program.borrows_checked) {
+                        bool dep_units_clean = dep_program.phases_complete &&
+                                               dep_program.borrows_checked &&
+                                               dep_source.diagnostics.empty() &&
+                                               dep_source.warnings.empty();
+                        for (const auto& u : dep_program.units) {
+                            if (!u || !u->source || !u->source->diagnostics.empty() ||
+                                !u->source->warnings.empty()) {
+                                dep_units_clean = false;
+                                break;
+                            }
+                        }
+                        if (!dep_units_clean) {
                             continue;
                         }
                         // Opportunistically publish std.cxmod after checking the first leaf package
@@ -2435,10 +2453,9 @@ static int run_compiler(int argc, char** argv) {
                         std_hydrated_units = 0;
                         timings.counters.std_snapshot_hit = 0;
                     }
-                    if (pkg_hydrate_failed) {
-                        active_pkg_snapshots.clear();
-                        pkg_hydrated_units = 0;
-                    }
+                    // Reset package hydration on fallback too so no unit retains unapplied fixups.
+                    active_pkg_snapshots.clear();
+                    pkg_hydrated_units = 0;
                     auto fresh_tokens = lex(source);
                     auto fresh_root = parse(source, fresh_tokens);
                     for (size_t i = 0; i < test_modules.size(); ++i) {
@@ -2452,8 +2469,7 @@ static int run_compiler(int argc, char** argv) {
                         source_plan ? &*source_plan : nullptr, build,
                         summaries ? &*summaries : nullptr,
                         std_snapshot ? &*std_snapshot : nullptr,
-                        active_pkg_snapshots.empty() ? nullptr : &active_pkg_snapshots,
-                        pkg_roots.empty() ? nullptr : &pkg_roots, decl_only_std);
+                        nullptr, nullptr, decl_only_std);
                     if (std_snapshot && !std_hydrate_failed) {
                         std_hydrated_units = hydrate_std_snapshot_program(loaded, *std_snapshot);
                         if (std_hydrated_units > 0) {
