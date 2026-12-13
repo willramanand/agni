@@ -1,5 +1,6 @@
 #include "daemon_cache.hpp"
 
+#include "ast_codec.hpp"
 #include "codegen/pool.hpp"
 #include "daemon.hpp"
 
@@ -91,6 +92,7 @@ struct CachedModuleSource {
     int64_t stored_at_ns = 0;
     std::string source_text;
     std::vector<uint32_t> line_starts;
+    std::shared_ptr<const std::string> encoded_ast;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::unordered_map move allocates on MSVC
@@ -135,6 +137,7 @@ struct CacheState {
 };
 
 std::atomic<bool> g_request_hit{false};
+std::atomic<uint64_t> g_ast_reuse_count{0};
 
 CacheState& state() {
     static CacheState instance;
@@ -143,17 +146,42 @@ CacheState& state() {
 
 } // namespace
 
-// --- 1. Module Source Cache ---
+// --- 1. Module Source & Parsed-AST Cache ---
 
 namespace {
 bool stat_cache_trustworthy(const FileStatMeta& st, int64_t now_ns) {
     return (st.file_id_lo != 0 || st.file_id_hi != 0) && stat_outside_racy_window(st, now_ns);
 }
+
+void store_module_source_impl(const fs::path& canonical_path, const FileStatMeta& stat,
+                              const Source& source,
+                              std::shared_ptr<const std::string> encoded_ast) {
+    if (!daemon_is_server_process() || !source.diagnostics.empty() || !source.warnings.empty()) {
+        return;
+    }
+    // Verify the file was not modified concurrently between pre-read stat and store.
+    const auto st_after = query_file_stat(canonical_path);
+    if (!st_after || *st_after != stat || stat.size != source.text.size()) {
+        return;
+    }
+    const int64_t stored_ns = wall_now_ns();
+    const size_t ast_bytes = encoded_ast ? encoded_ast->size() : 0;
+    CachedModuleSource entry;
+    entry.stat = stat;
+    entry.stored_at_ns = stored_ns;
+    entry.source_text = source.text;
+    entry.line_starts = source.line_starts;
+    entry.encoded_ast = std::move(encoded_ast);
+    const size_t bytes = entry.source_text.size() +
+                         entry.line_starts.size() * sizeof(uint32_t) + ast_bytes + 128;
+    const std::lock_guard<std::mutex> lock(state().sources_mu);
+    state().sources.put(canonical_path.generic_string(), std::move(entry), bytes);
+}
 } // namespace
 
-bool daemon_lookup_module_source(const fs::path& canonical_path, size_t source_limit,
-                                 ModuleSourceLookup& out) {
-    out = ModuleSourceLookup{};
+bool daemon_lookup_module_ast(const fs::path& canonical_path, size_t source_limit,
+                              ModuleAstLookup& out) {
+    out = ModuleAstLookup{};
     if (!daemon_is_server_process()) {
         return false;
     }
@@ -181,10 +209,13 @@ bool daemon_lookup_module_source(const fs::path& canonical_path, size_t source_l
                 stat_exact = true;
             } else if (entry->stat.size == cur_stat->size) {
                 // Same size with updated mtime/ctime (e.g., rewritten identical file): verify bytes
-                // once below so unchanged files still reuse the cached line index.
+                // once below so unchanged files still reuse the cached line index and AST.
                 snapshot = *entry;
                 found = true;
                 stat_exact = false;
+            } else {
+                // Size changed cleanly: evict stale entry so an old AST cannot linger.
+                state().sources.erase(key);
             }
         }
     }
@@ -195,8 +226,11 @@ bool daemon_lookup_module_source(const fs::path& canonical_path, size_t source_l
     const int64_t now_ns = wall_now_ns();
     if (stat_exact && stat_outside_racy_window(*cur_stat, snapshot.stored_at_ns) &&
         stat_outside_racy_window(*cur_stat, now_ns)) {
+        out.source_hit = true;
         out.source_text = std::move(snapshot.source_text);
         out.line_starts = std::move(snapshot.line_starts);
+        out.ast_bytes = std::move(snapshot.encoded_ast);
+        out.ast_hit = (out.ast_bytes != nullptr);
         daemon_note_cache_hit();
         return true;
     }
@@ -218,36 +252,72 @@ bool daemon_lookup_module_source(const fs::path& canonical_path, size_t source_l
                 }
             }
         }
+        out.source_hit = true;
         out.source_text = std::move(read.text);
         out.line_starts = std::move(snapshot.line_starts);
+        out.ast_bytes = std::move(snapshot.encoded_ast);
+        out.ast_hit = (out.ast_bytes != nullptr);
         daemon_note_cache_hit();
         return true;
     }
-    // File changed within the same mtime tick: return freshly read bytes so caller doesn't re-read.
+    // File changed within the same mtime/size tick: invalidate stale cache entry and return fresh
+    // bytes so caller avoids re-reading disk.
+    {
+        const std::lock_guard<std::mutex> lock(state().sources_mu);
+        if (auto* entry = state().sources.get(key)) {
+            if (entry->source_text == snapshot.source_text) {
+                state().sources.erase(key);
+            }
+        }
+    }
     out.source_text = std::move(read.text);
     return false;
 }
 
+bool daemon_lookup_module_source(const fs::path& canonical_path, size_t source_limit,
+                                 ModuleSourceLookup& out) {
+    out = ModuleSourceLookup{};
+    ModuleAstLookup full;
+    const bool hit = daemon_lookup_module_ast(canonical_path, source_limit, full);
+    out.stat = full.stat;
+    out.source_text = std::move(full.source_text);
+    out.line_starts = std::move(full.line_starts);
+    return hit;
+}
+
+bool daemon_decode_module_ast(const std::string& bytes, size_t source_size, Module& out) {
+    if (!decode_module_ast(bytes, source_size, out)) {
+        return false;
+    }
+    g_ast_reuse_count.fetch_add(1, std::memory_order_relaxed);
+    daemon_note_cache_hit();
+    return true;
+}
+
 void daemon_store_module_source(const fs::path& canonical_path, const FileStatMeta& stat,
                                 const Source& source) {
+    store_module_source_impl(canonical_path, stat, source, nullptr);
+}
+
+void daemon_store_module_ast(const fs::path& canonical_path, const FileStatMeta& stat,
+                             const Source& source, const Module& module) {
     if (!daemon_is_server_process() || !source.diagnostics.empty() || !source.warnings.empty()) {
         return;
     }
-    // Verify the file was not modified concurrently between pre-read stat and store.
-    const auto st_after = query_file_stat(canonical_path);
-    if (!st_after || *st_after != stat || stat.size != source.text.size()) {
-        return;
+    auto encoded = encode_module_ast(module);
+    std::shared_ptr<const std::string> blob;
+    if (encoded) {
+        blob = std::make_shared<const std::string>(std::move(encoded->bytes));
     }
-    const int64_t stored_ns = wall_now_ns();
-    CachedModuleSource entry;
-    entry.stat = stat;
-    entry.stored_at_ns = stored_ns;
-    entry.source_text = source.text;
-    entry.line_starts = source.line_starts;
-    const size_t bytes =
-        entry.source_text.size() + entry.line_starts.size() * sizeof(uint32_t) + 128;
-    const std::lock_guard<std::mutex> lock(state().sources_mu);
-    state().sources.put(canonical_path.generic_string(), std::move(entry), bytes);
+    store_module_source_impl(canonical_path, stat, source, std::move(blob));
+}
+
+uint64_t daemon_ast_reuse_count() noexcept {
+    return g_ast_reuse_count.load(std::memory_order_relaxed);
+}
+
+void daemon_reset_ast_reuse_count() noexcept {
+    g_ast_reuse_count.store(0, std::memory_order_relaxed);
 }
 
 // --- 2. Warm StatIndex Cache ---

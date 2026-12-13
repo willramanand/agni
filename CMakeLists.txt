@@ -359,7 +359,7 @@ endif()
 if(WIN32)
   target_link_libraries(crux_blake3 PUBLIC bcrypt advapi32)
 endif()
-add_library(crux_frontend STATIC src/interner.cpp src/arena.cpp src/source.cpp src/diagnostic_render.cpp src/progress.cpp src/hash.cpp src/build_cache.cpp src/summary.cpp src/std_snapshot.cpp src/daemon.cpp src/daemon_cache.cpp src/file_system.cpp src/process_capture.cpp src/source_plan.cpp src/ir_failure.cpp src/parser.cpp src/annotations.cpp src/layout.cpp src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/borrowing.cpp src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/ir.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/arch_intrinsics.cpp src/stack.cpp src/process_tuning.cpp src/crash.cpp src/resolution.cpp src/borrow_cfg.cpp src/borrow_place.cpp src/borrow_ssa.cpp src/analysis_session.cpp src/doc/doc_comment.cpp src/doc/check.cpp src/doc/model.cpp src/doc/json.cpp src/doc/markdown.cpp src/doc/html.cpp src/doc/editor.cpp src/lsp_json.cpp src/diagnostic_index.cpp src/codegen/pool.cpp)
+add_library(crux_frontend STATIC src/interner.cpp src/arena.cpp src/source.cpp src/diagnostic_render.cpp src/progress.cpp src/hash.cpp src/build_cache.cpp src/summary.cpp src/std_snapshot.cpp src/daemon.cpp src/daemon_cache.cpp src/ast_codec.cpp src/file_system.cpp src/process_capture.cpp src/source_plan.cpp src/ir_failure.cpp src/parser.cpp src/annotations.cpp src/layout.cpp src/c_header.cpp src/modules.cpp src/checker.cpp src/const_eval.cpp src/lint.cpp src/borrowing.cpp src/async_transform.cpp src/lowering/builder.cpp src/lowering/text_sink.cpp src/lowering/ir.cpp src/lowering/types.cpp src/lowering/abi.cpp src/lowering/c_abi.cpp src/lowering/expressions.cpp src/lowering/simd.cpp src/lowering/math_fast.cpp src/lowering/arch.cpp src/lowering/statements.cpp src/lowering/async.cpp src/lowering/module.cpp src/lowering/debug_types.cpp src/natvis.cpp src/formatter.cpp src/formatter_config.cpp src/target.cpp src/arch_intrinsics.cpp src/stack.cpp src/process_tuning.cpp src/crash.cpp src/resolution.cpp src/borrow_cfg.cpp src/borrow_place.cpp src/borrow_ssa.cpp src/analysis_session.cpp src/doc/doc_comment.cpp src/doc/check.cpp src/doc/model.cpp src/doc/json.cpp src/doc/markdown.cpp src/doc/html.cpp src/doc/editor.cpp src/lsp_json.cpp src/diagnostic_index.cpp src/codegen/pool.cpp)
 find_package(Threads REQUIRED)
 target_sources(crux_frontend PRIVATE src/capability_graph.cpp)
 target_link_libraries(crux_frontend PUBLIC Threads::Threads crux_blake3)
@@ -678,6 +678,10 @@ if(BUILD_TESTING)
   target_compile_options(crux-hash-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
   add_test(NAME hash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_hash.py"
     "$<TARGET_FILE:crux-hash-tests>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-hash-work")
+  add_executable(crux-ast-codec-tests src/ast_codec.cpp)
+  target_compile_definitions(crux-ast-codec-tests PRIVATE CRUX_AST_CODEC_SELFTEST)
+  target_link_libraries(crux-ast-codec-tests PRIVATE crux_frontend crux_noop)
+  target_compile_options(crux-ast-codec-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
   # target.cpp datalayouts vs clang, IrTypes sizes vs LLVM under each (fast-builds step 6).
   add_executable(crux-layout-probe tests/layout_probe.cpp)
   target_link_libraries(crux-layout-probe PRIVATE crux_frontend)
@@ -764,7 +768,7 @@ if(BUILD_TESTING)
   if(WIN32 AND NOT CRUX_FUZZ)
     # Each executable running frontend code reserves the 8 MiB main stack (src/stack.hpp).
     set(CRUX_STACK_CHECKED clynxc clynx crux-fuzz-formatter-inject crux-type-tests crux-target-tests
-        crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
+        crux-ast-codec-tests crux-ir-failure-tests crux-ir-builder-tests crux-llvm-smoke crux-llvm-sink-tests crux-layout-probe)
     foreach(stage IN LISTS CRUX_FUZZ_STAGES)
       list(APPEND CRUX_STACK_CHECKED crux-fuzz-${stage})
     endforeach()
@@ -1262,6 +1266,18 @@ if(BUILD_TESTING)
   add_test(NAME l4-5-manifest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_5_manifest.py"
     "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l4-5-manifest-work")
   set_tests_properties(l4-5-manifest PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l0-4-daemon-ast COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l0_4_daemon_ast.py"
+    "$<TARGET_FILE:crux-ast-codec-tests>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l0-4-daemon-ast-work")
+  set_tests_properties(l0-4-daemon-ast PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l5-0-comdat COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_0_comdat.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l5-0-comdat-work")
+  set_tests_properties(l5-0-comdat PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME l10-2-block-on COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_2_block_on.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l10-2-block-on PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-6a-combinators COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6a_combinators.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l10-6a-combinators PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and

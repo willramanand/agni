@@ -125,7 +125,7 @@ template <typename Key, typename Value> class DaemonLru {
     std::unordered_map<Key, typename std::list<Node>::iterator> map_;
 };
 
-// --- 1. In-memory Module Source Cache ---
+// --- 1. In-memory Module Source & Parsed-AST Cache ---
 
 inline constexpr size_t module_source_cache_max_entries = 512;
 inline constexpr size_t module_source_cache_max_bytes = size_t{256} << 20; // 256 MiB
@@ -136,14 +136,39 @@ struct ModuleSourceLookup {
     std::vector<uint32_t> line_starts;
 };
 
+struct ModuleAstLookup {
+    bool source_hit = false;
+    bool ast_hit = false;
+    std::optional<FileStatMeta> stat;
+    std::string source_text;
+    std::vector<uint32_t> line_starts;
+    std::shared_ptr<const std::string> ast_bytes;
+};
+
 // Returns true for a matching source. If the file changed inside the two-second race window,
 // returns false with fresh bytes in source_text so the caller can avoid a second read.
 bool daemon_lookup_module_source(const std::filesystem::path& canonical_path, size_t source_limit,
                                  ModuleSourceLookup& out);
 
+// Returns true for a matching cached source (plus `ast_hit = true` & encoded AST payload when
+// present). Inside the 2s racily-clean window, verifies exact file bytes before trusting cache.
+bool daemon_lookup_module_ast(const std::filesystem::path& canonical_path, size_t source_limit,
+                              ModuleAstLookup& out);
+
+// Validates and decodes an encoded AST blob into a fresh `Module`. Returns false safely on any
+// corruption/bound violation without modifying `out` or bumping reuse counters.
+bool daemon_decode_module_ast(const std::string& bytes, size_t source_size, Module& out);
+
 // Cache only validated sources that parsed without diagnostics or warnings.
 void daemon_store_module_source(const std::filesystem::path& canonical_path,
                                 const FileStatMeta& stat, const Source& source);
+
+// Caches validated source bytes, line index, and bounded serialized AST together.
+void daemon_store_module_ast(const std::filesystem::path& canonical_path, const FileStatMeta& stat,
+                             const Source& source, const Module& module);
+
+uint64_t daemon_ast_reuse_count() noexcept;
+void daemon_reset_ast_reuse_count() noexcept;
 
 // --- 2. In-memory StatIndex Cache ---
 
