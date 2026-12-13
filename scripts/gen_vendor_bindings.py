@@ -101,21 +101,23 @@ def parse_blocks(text):
 
 KIND_DOC = {"function": "C function", "type": "C type", "constant": "C constant"}
 FIELD_RE = re.compile(r"^(\s+)pub ([A-Za-z_][A-Za-z0-9_]*)\s*:")
-BASE_PLAIN_LAYOUT = {
-    "c_char": (1, 1), "c_schar": (1, 1), "c_uchar": (1, 1), "c_bool": (1, 1), "bool": (1, 1),
-    "i8": (1, 1), "u8": (1, 1),
-    "c_short": (2, 2), "c_ushort": (2, 2), "i16": (2, 2), "u16": (2, 2),
-    "c_int": (4, 4), "c_uint": (4, 4), "i32": (4, 4), "u32": (4, 4), "f32": (4, 4),
-    "c_long": (8, 8), "c_ulong": (8, 8), "c_longlong": (8, 8), "c_ulonglong": (8, 8),
-    "c_size": (8, 8), "c_ptrdiff": (8, 8), "i64": (8, 8), "u64": (8, 8),
-    "isize": (8, 8), "usize": (8, 8), "f64": (8, 8),
-    "i128": (16, 16), "u128": (16, 16),
-}
+def base_plain_layout(long_bytes):
+    return {
+        "c_char": (1, 1), "c_schar": (1, 1), "c_uchar": (1, 1),
+        "i8": (1, 1), "u8": (1, 1),
+        "c_short": (2, 2), "c_ushort": (2, 2), "i16": (2, 2), "u16": (2, 2),
+        "c_int": (4, 4), "c_uint": (4, 4), "i32": (4, 4), "u32": (4, 4), "f32": (4, 4),
+        "c_long": (long_bytes, long_bytes), "c_ulong": (long_bytes, long_bytes),
+        "c_longlong": (8, 8), "c_ulonglong": (8, 8),
+        "c_size": (8, 8), "c_ptrdiff": (8, 8), "i64": (8, 8), "u64": (8, 8),
+        "isize": (8, 8), "usize": (8, 8), "f64": (8, 8),
+        "i128": (16, 16), "u128": (16, 16),
+    }
 
 
-def compute_plain_types(items):
-    """Determine which allow-listed C types satisfy Clynx `Plain` (no pointers, zero padding)."""
-    layouts = dict(BASE_PLAIN_LAYOUT)
+def compute_plain_types_for_abi(items, long_bytes):
+    """Determine which allow-listed C types satisfy `Plain` under one `c_long` ABI width."""
+    layouts = base_plain_layout(long_bytes)
     typedefs = []
     structs = []
     for kind, item_name, block in items:
@@ -199,6 +201,11 @@ def compute_plain_types(items):
     return set(layouts.keys())
 
 
+def compute_plain_types(items):
+    """Require `Plain` (no pointers/bools, zero padding) on BOTH LP64 and LLP64 ABIs."""
+    return compute_plain_types_for_abi(items, 8) & compute_plain_types_for_abi(items, 4)
+
+
 def add_link_library(block, lib_name):
     """Attach `@link::library("<lib_name>")` and `@link::vendor` above `pub extern`."""
     lines = block.splitlines()
@@ -239,27 +246,46 @@ def add_docs(kind, item_name, block):
     return "\n".join(out)
 
 
-def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_text):
-    """Locate the cached `<target>-<req_hash>.cx` emitted by `clynx bind-c --cimport --cache-dir`."""
-    m = re.search(r"bind-c:\s+([^\s]+\.cx)\s+is up to date", stdout_text)
+def snapshot_cache_entries(cache_dir, target_profile):
+    prefix = f"{target_profile}-"
+    out = {}
+    for p in cache_dir.glob(f"{prefix}*.manifest.toml"):
+        out[p] = p.stat().st_mtime_ns
+    return out
+
+
+def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_text, before_snaps):
+    """Locate the exact `<target>-<req_hash>.cx` for this invocation and prune stale cache pairs."""
+    m = re.search(r"bind-c:\s+(.+?\.cx)\s+is up to date", stdout_text)
     if m:
         hit = cache_dir / m.group(1)
         if hit.is_file():
             return hit
-    candidates = []
+
     prefix = f"{target_profile}-"
+    chosen_man = None
     for man_path in cache_dir.glob(f"{prefix}*.manifest.toml"):
         data = tomllib.loads(man_path.read_text(encoding="utf-8"))
-        if data.get("target") == target_profile and data.get("module") == module_name:
-            cx_path = Path(str(man_path)[: -len(".manifest.toml")] + ".cx")
-            if cx_path.is_file():
-                candidates.append((cx_path.stat().st_mtime_ns, cx_path))
-    if not candidates:
+        if data.get("target") != target_profile or data.get("module") != module_name:
+            continue
+        cx_path = Path(str(man_path)[: -len(".manifest.toml")] + ".cx")
+        if not cx_path.is_file():
+            continue
+        if man_path not in before_snaps or man_path.stat().st_mtime_ns != before_snaps[man_path]:
+            chosen_man = man_path
+            break
+    if not chosen_man:
         raise SystemExit(
             f"gen_vendor_bindings: cached .cx missing in {cache_dir} for {module_name} ({target_profile})"
         )
-    candidates.sort(reverse=True)
-    return candidates[0][1]
+    chosen_cx = Path(str(chosen_man)[: -len(".manifest.toml")] + ".cx")
+    # Prune stale older cache entries in this per-lib cache dir so misses never accumulate stale files.
+    for old_man in cache_dir.glob(f"{prefix}*.manifest.toml"):
+        if old_man != chosen_man:
+            old_cx = Path(str(old_man)[: -len(".manifest.toml")] + ".cx")
+            old_man.unlink(missing_ok=True)
+            old_cx.unlink(missing_ok=True)
+    return chosen_cx
 
 
 def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="linux-x64"):
@@ -316,12 +342,13 @@ def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="l
     ]
     for d in cfg.get("defines", []):
         cmd.extend(["--define", d])
+    before_snaps = snapshot_cache_entries(lib_cache_dir, target_profile)
     res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         raise SystemExit(
             f"gen_vendor_bindings: clynx bind-c --cimport failed for {name}:\n{res.stdout}\n{res.stderr}"
         )
-    cached_cx = find_cached_cimport_output(lib_cache_dir, target_profile, module_name, res.stdout)
+    cached_cx = find_cached_cimport_output(lib_cache_dir, target_profile, module_name, res.stdout, before_snaps)
     raw_text = cached_cx.read_text(encoding="utf-8")
 
     want_fn = set(cfg.get("functions", []))
