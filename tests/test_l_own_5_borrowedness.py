@@ -294,6 +294,23 @@ fn main(): i32 { return 0; }
 """,
             "E0207",
         )
+        # F26: mixed raw-pointer + `<ref T>` field shape must also keep explicit `ref`.
+        self.check_reject(
+            "mixed_raw_pointer_ref_struct_stays_borrowed",
+            """module main;
+ref struct MixedView<ref T> {
+    p: u8*;
+    x: T;
+}
+
+struct BadMixedHolder {
+    mv: MixedView<u32>;
+}
+
+fn main(): i32 { return 0; }
+""",
+            "E0207",
+        )
         # `c struct` cannot carry `ref`: must not offer invalid `Add 'ref'` fix-it.
         c_diags = self.check_reject(
             "c_struct_borrowed_field_no_ref_fixit",

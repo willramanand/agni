@@ -173,7 +173,7 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
     const bool pruning = reachability_enabled(reach_opts);
     const bool use_memo = !whole_program && pruning && partition_memo_enabled() &&
                           (!program.body_summaries || program.body_summaries->read) &&
-                          !instance_recheck_active() && !program.units.empty();
+                          !instance_recheck_forced() && !program.units.empty();
     const bool trace_memo = environment_value("CRUX_INTERNAL_TRACE_PARTITION_MEMO") == "1";
     std::optional<fs::path> memo_dir;
     std::optional<Digest> memo_secret;

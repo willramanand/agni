@@ -5981,27 +5981,68 @@ static bool type_stores_ref_param(const std::vector<GenericParam>& generics, con
     return false;
 }
 
+static bool type_has_raw_pointer(const Type& t) {
+    if (t.fn_pointer()) {
+        return false;
+    }
+    if (t.pointer()) {
+        return true;
+    }
+    if (t.element && type_has_raw_pointer(*t.element)) {
+        return true;
+    }
+    if (t.error && type_has_raw_pointer(*t.error)) {
+        return true;
+    }
+    if (t.params && std::ranges::any_of(*t.params, type_has_raw_pointer)) {
+        return true;
+    }
+    if (t.args) {
+        for (const auto& a : *t.args) {
+            if (type_has_raw_pointer(a.type)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 static bool template_stores_ref_param(const Structure& s) {
     if (!s.written_fields.empty()) {
-        return std::ranges::any_of(s.written_fields, [&](const Type& wt) {
-            return type_stores_ref_param(s.generics, wt);
-        });
+        return std::ranges::any_of(
+                   s.written_fields,
+                   [&](const Type& wt) { return type_stores_ref_param(s.generics, wt); }) &&
+               !std::ranges::any_of(s.written_fields, type_has_raw_pointer);
     }
     return std::ranges::any_of(
-        s.fields, [&](const Field& f) { return type_stores_ref_param(s.generics, f.type); });
+               s.fields,
+               [&](const Field& f) { return type_stores_ref_param(s.generics, f.type); }) &&
+           !std::ranges::any_of(s.fields,
+                                [&](const Field& f) { return type_has_raw_pointer(f.type); });
 }
 
 static bool template_stores_ref_param(const Enumeration& e) {
     if (!e.written_fields.empty()) {
-        return std::ranges::any_of(e.written_fields, [&](const std::vector<Type>& variant) {
-            return std::ranges::any_of(
-                variant, [&](const Type& wt) { return type_stores_ref_param(e.generics, wt); });
-        });
+        const bool has_ref =
+            std::ranges::any_of(e.written_fields, [&](const std::vector<Type>& variant) {
+                return std::ranges::any_of(
+                    variant, [&](const Type& wt) { return type_stores_ref_param(e.generics, wt); });
+            });
+        const bool has_ptr =
+            std::ranges::any_of(e.written_fields, [](const std::vector<Type>& variant) {
+                return std::ranges::any_of(variant, type_has_raw_pointer);
+            });
+        return has_ref && !has_ptr;
     }
-    return std::ranges::any_of(e.variants, [&](const Variant& v) {
+    const bool has_ref = std::ranges::any_of(e.variants, [&](const Variant& v) {
         return std::ranges::any_of(
             v.fields, [&](const Field& f) { return type_stores_ref_param(e.generics, f.type); });
     });
+    const bool has_ptr = std::ranges::any_of(e.variants, [](const Variant& v) {
+        return std::ranges::any_of(v.fields,
+                                   [](const Field& f) { return type_has_raw_pointer(f.type); });
+    });
+    return has_ref && !has_ptr;
 }
 
 static bool field_literally_borrows_rec(const Program& program, const Type& type,

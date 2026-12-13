@@ -39,6 +39,7 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
 
 // L4.2b: partition/placement memo support.
 bool instance_recheck_active();
+bool instance_recheck_forced();
 bool capture_partition_memo(const Program& program, const Partition& result,
                             const ReachablePlan* plan, PartitionMemo& memo);
 bool materialize_partition_memo(const Program& program, const PartitionMemo& memo,

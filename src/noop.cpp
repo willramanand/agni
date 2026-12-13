@@ -801,9 +801,9 @@ bool incremental_disabled_by_environment() {
 bool noop_allowed(const NoopRequest& request) {
     // Fault-injected builds never use the store (D41), nor this; neither does a build that
     // will fail for a missing LLVM / linker (reported by the slow path), nor one whose compiler
-    // cannot be identified. HX1.4 (L926): the instance recheck (D115) runs in partition(), which
-    // a whole-build hit skips, so a recheck build never takes this path ("1" / "fault" turn
-    // the recheck on, as in codegen/instances.cpp recheck_mode; any other value is off).
+    // cannot be identified. Instance recheck is default-on inside partition() via `.iver` verdict
+    // cache; explicit `CRUX_INTERNAL_RECHECK_INSTANCES` `"1"` / `"fault"` forces partition/recheck
+    // and disables whole-build noop hits.
     const auto recheck = environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("");
     return !environment_value("CRUX_INTERNAL_IR_FAULT") && recheck != "1" && recheck != "fault" &&
            !environment_value("CRUX_INTERNAL_IR_FAULT_CGU") &&

@@ -119,8 +119,9 @@ static std::optional<bool> eval_meta_const_bool(const Expr& e) {
     }
     return std::nullopt;
 }
-// CRUX_INTERNAL_RECHECK_INSTANCES: "1" = recheck each instance (D466), "fault" = also break the
-// first instance's substitution so a test sees the recheck fire; anything else = off.
+// CRUX_INTERNAL_RECHECK_INSTANCES: default = on (L4.3 verdict-cache gated); "off"/"0" = disable
+// recheck; "1"/"fault" = force recheck bypassing partition memo/noop ("fault" also breaks the
+// first instance's substitution so tests see the recheck fire).
 const std::string& recheck_mode() {
     static const std::string mode = [] {
         auto value = environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("");
@@ -4180,12 +4181,14 @@ void hash_fn_contract(Hasher& h, const Function& f) {
 }
 
 void hash_fn_source_or_ast(const Program& program, size_t unit, const Function& f, Hasher& h) {
+    bool hashed_source = false;
     if (unit < program.units.size() && program.units[unit]->source && f.span.start < f.span.end &&
         f.span.end <= program.units[unit]->source->text.size() && !f.closure) {
         verdict_field(h, std::string_view(program.units[unit]->source->text)
                              .substr(f.span.start, f.span.end - f.span.start));
+        hashed_source = true;
     }
-    if (f.body) {
+    if (!hashed_source && f.body) {
         hash_ast_structural(h, *f.body);
     }
     verdict_u64(h, f.closure_captures.size());
@@ -5452,6 +5455,10 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
 }
 
 bool instance_recheck_active() {
+    return !recheck_disabled();
+}
+
+bool instance_recheck_forced() {
     return !recheck_mode().empty();
 }
 

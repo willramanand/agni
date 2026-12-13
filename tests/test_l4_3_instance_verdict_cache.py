@@ -290,10 +290,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         self.assertEqual(c0["instance_verdict_misses"], d0["total_instances"], c0)
         base_out = run_cmd(exe, expected=None).returncode
 
-        # Add one new instantiation wrap<u64>; all user instances reuse & skip borrow recheck.
-        # Note: after L4.9 .cxpkgmod caching / L5.7 std extraction, hydrated stdlib conformances
-        # (`std::iter` over `std::string::*`) can recompute impl digests on the cold->warm step,
-        # so verify every invalidated entry (if any) is stdlib-only and a second warm edit hits 0.
+        # Add one new instantiation wrap<u64>; all existing instances reuse & skip borrow recheck.
         write_tree(proj, self._rich_files(extra_u64_call=True))
         d1, res1 = self._run_verdict_build(
             proj,
@@ -306,21 +303,10 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         )
         self.assertTrue(d1["cache_loaded"])
         self.assertEqual(d1["new"], 1, d1)
-        self.assertEqual(d1["reused"] + d1["invalidated"], d0["total_instances"], d1)
-        invalidated = [k for k, v in d1["instances"].items() if v.startswith("invalidated:")]
-        self.assertTrue(
-            all(k.startswith("crux_fn_std.") for k in invalidated),
-            f"unexpected non-std invalidations on cold->warm build: {invalidated}",
-        )
-        non_std_stale = [
-            (k, v)
-            for k, v in d1["instances"].items()
-            if not k.startswith("crux_fn_std.") and v not in ("reused", "new")
-        ]
-        self.assertEqual(non_std_stale, [], d1)
+        self.assertEqual(d1["invalidated"], 0, d1)
+        self.assertEqual(d1["reused"], d0["total_instances"], d1)
         async_st = self._find_statuses(d1, "async_step")
         self.assertTrue(async_st and all(v == "reused" for _, v in async_st), async_st)
-        self.assertGreater(d1["reused"], d0["total_instances"] // 2, d1)
         self.assertIn("new=1 reused=", res1.stderr)
         c1 = json.loads(t1.read_text(encoding="utf-8"))["counters"]
         self.assertEqual(c1["instance_verdict_hits"], d1["reused"], c1)
@@ -728,6 +714,77 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         )
         self.assertTrue(d["cache_loaded"], d)
         self.assertGreater(d["reused"], d["total_instances"] // 2, d)
+
+    def test_default_config_partition_memo_on_and_verdict_cache(self) -> None:
+        proj = self.root / "default_memo"
+        cache_dir = proj / ".clynx"
+        pmem_dir = self.root / "pmem"
+        iver_dir = self.root / "iver"
+        exe = self.root / f"default_memo{EXE}"
+        t0 = self.root / "dm0.json"
+        t1 = self.root / "dm1.json"
+        t2 = self.root / "dm2.json"
+
+        # Default config: CRUX_INTERNAL_PARTITION_MEMO and CRUX_INTERNAL_RECHECK_INSTANCES unset.
+        # Isolate only cache directory locations under `self.root` so cold build starts clean.
+        default_env = {
+            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+        }
+        write_tree(proj, self._rich_files())
+        run_cmd(
+            CLYNXC_EXE,
+            "build",
+            proj / "main.cx",
+            "--cache-root",
+            cache_dir,
+            "--timings",
+            t0,
+            "-o",
+            exe,
+            env=default_env,
+        )
+        c0 = json.loads(t0.read_text(encoding="utf-8"))["counters"]
+        self.assertEqual(c0["instance_verdict_hits"], 0, c0)
+        self.assertGreater(c0["instance_verdict_misses"], 0, c0)
+
+        # Edit adding wrap<u64> misses partition memo -> exercises `.iver` verdict cache in default mode!
+        write_tree(proj, self._rich_files(extra_u64_call=True))
+        run_cmd(
+            CLYNXC_EXE,
+            "build",
+            proj / "main.cx",
+            "--cache-root",
+            cache_dir,
+            "--timings",
+            t1,
+            "-o",
+            exe,
+            env=default_env,
+        )
+        c1 = json.loads(t1.read_text(encoding="utf-8"))["counters"]
+        self.assertGreater(c1["instance_verdict_hits"], 0, c1)
+        self.assertLess(c1["borrow_runs"], c0["borrow_runs"], (c0, c1))
+
+        # Body-only nonce edit preserves partition memo on unchanged units while hitting `.pmem`.
+        write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=5))
+        pmem_res = run_cmd(
+            CLYNXC_EXE,
+            "build",
+            proj / "main.cx",
+            "--cache-root",
+            cache_dir,
+            "--timings",
+            t2,
+            "-o",
+            exe,
+            env={**default_env, "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1"},
+        )
+        c2 = json.loads(t2.read_text(encoding="utf-8"))["counters"]
+        pmem_files = [p for p in pmem_dir.rglob("*.pmem") if p.is_file()]
+        self.assertTrue(pmem_files, "expected .pmem file in default pmem_dir")
+        self.assertIn("[partition-memo] hit", pmem_res.stderr)
+        self.assertLess(c2["borrow_runs"], c0["borrow_runs"], (c0, c2))
 
 
 if __name__ == "__main__":
