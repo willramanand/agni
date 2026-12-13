@@ -68,6 +68,10 @@ struct Counters {
     uint64_t split_surface_cutoffs = 0;
     uint64_t split_surface_invalidations = 0;
     uint64_t summary_view_edges = 0;
+    // L4.10 parallel body checking counters.
+    uint64_t parallel_body_tasks = 0;
+    uint64_t parallel_body_workers = 0;
+    uint64_t parallel_body_fallbacks = 0;
     BuildWork work;
     void count_ir(const std::string& ir);
     [[nodiscard]] std::string explain_objects() const;

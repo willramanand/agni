@@ -141,7 +141,10 @@ std::string Timings::json(bool llvm_loaded) const {
         << ",\"instance_verdict_misses\":" << c.instance_verdict_misses
         << ",\"split_surface_cutoffs\":" << c.split_surface_cutoffs
         << ",\"split_surface_invalidations\":" << c.split_surface_invalidations
-        << ",\"summary_view_edges\":" << c.summary_view_edges;
+        << ",\"summary_view_edges\":" << c.summary_view_edges
+        << ",\"parallel_body_tasks\":" << c.parallel_body_tasks
+        << ",\"parallel_body_workers\":" << c.parallel_body_workers
+        << ",\"parallel_body_fallbacks\":" << c.parallel_body_fallbacks;
     const auto write_work = [&](std::string_view name, uint64_t OriginWork::* field) {
         const auto user = c.work.user.*field;
         const auto standard = c.work.standard.*field;

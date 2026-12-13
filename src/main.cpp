@@ -1,5 +1,6 @@
 #include "analysis_session.hpp"
 #include "annotations.hpp"
+#include "body_result.hpp"
 #include "borrow_facts.hpp"
 #include "build_cache.hpp"
 #include "build_id.hpp"
@@ -2753,8 +2754,13 @@ static int run_compiler(int argc, char** argv) {
                 }
             }
             try {
+                set_last_body_check_run_stats({});
                 timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
             } catch (const Stop&) {
+                const auto bstats = last_body_check_run_stats();
+                timings.counters.parallel_body_tasks = bstats.tasks;
+                timings.counters.parallel_body_workers = bstats.workers;
+                timings.counters.parallel_body_fallbacks = bstats.fallbacks;
                 if (!((std_hydrated_units > 0 || pkg_hydrated_units > 0) &&
                       program.snapshot_reclaim_failed)) {
                     throw;
@@ -2792,7 +2798,14 @@ static int run_compiler(int argc, char** argv) {
                     program.body_summaries = &*summaries;
                 }
                 program.library_build = library;
+                set_last_body_check_run_stats({});
                 timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
+            }
+            {
+                const auto bstats = last_body_check_run_stats();
+                timings.counters.parallel_body_tasks = bstats.tasks;
+                timings.counters.parallel_body_workers = bstats.workers;
+                timings.counters.parallel_body_fallbacks = bstats.fallbacks;
             }
             const size_t total_hydrated = std_hydrated_units + pkg_hydrated_units;
             timings.counters.modules_checked =
