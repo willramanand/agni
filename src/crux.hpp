@@ -580,6 +580,7 @@ struct TypeTraits {
     bool reload_safe = true;
     bool plain = false;
     bool zero_valid = false;
+    bool fixed = false;
     // Set only by the declaration pass for a bound literal role, and preserved
     // across verified std snapshot hydration for every resolved use.
     LiteralRole literal = LiteralRole::None;
@@ -2202,6 +2203,9 @@ struct Parameter {
     // R5.8a (D615): `params name: Slice<T>`, the last parameter; a call packs its
     // trailing arguments into a caller temp array viewed as the Slice.
     bool params = false;
+    // L10.4: `pin name: &mut T` / `pin self: &mut Self` pins the caller place at call sites
+    // and starts the callee's `&mut` parameter binding with a pin-ref flow fact.
+    bool pinning = false;
 };
 struct ReceiverViewEntry {
     std::vector<std::string> field_names;

@@ -1805,7 +1805,28 @@ fn signature(src: StringView, p: &mut Layout) {
                     p.variadic = true;
                 }
             }
+            // L10.4: contextual `pin` parameter modifier (`pin self`, `pin slot`, `pin var slot`).
+            var saw_pin = false;
+            if (at(src, p, "pin")) {
+                let n = following(src, p);
+                if (lex::code(n.kind) == 0 && reserved_token(src, n) == false) {
+                    take(src, p);
+                    saw_pin = true;
+                } else if (spells(src, n, "var")) {
+                    let n2 = lex::next(src, n.end);
+                    if (lex::code(n2.kind) == 0 && reserved_token(src, n2) == false) {
+                        take(src, p);
+                        saw_pin = true;
+                    }
+                }
+            }
             eat(src, p, "var");
+            if (saw_pin == false && at(src, p, "pin")) {
+                let n = following(src, p);
+                if (lex::code(n.kind) == 0 && reserved_token(src, n) == false) {
+                    take(src, p);
+                }
+            }
             p.sig_params.push(p.tok);
             identifier(src, p);
             need(src, p, ":");

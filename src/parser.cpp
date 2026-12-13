@@ -5917,7 +5917,51 @@ class Parser {
                 if (variadic) {
                     take();
                 }
+                // L10.4: `pin` is contextual before `var` or a parameter name (`pin self`,
+                // `pin slot`, `pin var slot`, `var pin slot`); a bare `pin: T` / `var pin: T`
+                // keeps `pin` as a valid parameter identifier.
+                auto is_pin_mod_start = [&](bool allow_var) -> bool {
+                    if (!at("pin") || type_remainder || pos + 1 >= ts.size()) {
+                        return false;
+                    }
+                    const auto& next = ts[pos + 1];
+                    if (next.kind == Token::Word && !reserved_word(next.text)) {
+                        return true;
+                    }
+                    if (allow_var && next.text == "var" && pos + 2 < ts.size() &&
+                        ts[pos + 2].kind == Token::Word && !reserved_word(ts[pos + 2].text)) {
+                        return true;
+                    }
+                    return false;
+                };
+                bool pinning = false;
+                std::optional<Span> pin_span;
+                if (is_pin_mod_start(true)) {
+                    pinning = true;
+                    pin_span = take().span;
+                    if (is_pin_mod_start(true)) {
+                        const Token dup = take();
+                        s.fail("E0003", "duplicate `pin` parameter modifier", dup.span);
+                    }
+                }
                 bool mut = eat("var");
+                if (at("pin") && !type_remainder && pos + 1 < ts.size() &&
+                    ts[pos + 1].kind == Token::Word && !reserved_word(ts[pos + 1].text)) {
+                    const Token tok = take();
+                    if (pinning) {
+                        s.fail("E0003", "duplicate `pin` parameter modifier", tok.span);
+                    }
+                    pinning = true;
+                    pin_span = tok.span;
+                    if (is_pin_mod_start(false)) {
+                        const Token dup = take();
+                        s.fail("E0003", "duplicate `pin` parameter modifier", dup.span);
+                    }
+                }
+                if (pinning && at("params") && pos + 1 < ts.size() &&
+                    ts[pos + 1].kind == Token::Word && !reserved_word(ts[pos + 1].text)) {
+                    s.fail("E0003", "`pin` cannot be combined with `params`", peek().span);
+                }
                 auto name = identifier();
                 Type ty{""};
                 if (f.closure && !at(":")) {
@@ -6004,8 +6048,30 @@ class Parser {
                                       : "a `params` parameter must have type `Slice<T>`",
                            name.span);
                 }
-                f.parameters.push_back({name.text, ty, name.span, mut});
-                f.parameters.back().params = variadic;
+                if (pinning) {
+                    if (variadic) {
+                        s.fail("E0003", "`pin` cannot be combined with `params`", *pin_span);
+                    }
+                    if (f.c_abi != Function::CAbi::None) {
+                        s.fail("E0003",
+                               "`pin` parameters are not supported on foreign ABI functions",
+                               *pin_span);
+                    }
+                    if (!ty.name.empty() && ty.form != Type::MutableReference) {
+                        s.fail("E0211",
+                               "`pin` is only allowed on `&mut` parameters (for example `pin self: "
+                               "&mut Self`)",
+                               *pin_span);
+                    }
+                }
+                Parameter parsed_param;
+                parsed_param.name = name.text;
+                parsed_param.type = ty;
+                parsed_param.span = name.span;
+                parsed_param.mutable_binding = mut;
+                parsed_param.params = variadic;
+                parsed_param.pinning = pinning;
+                f.parameters.push_back(std::move(parsed_param));
             } while (eat(",") && !at(")"));
         }
         need(")");

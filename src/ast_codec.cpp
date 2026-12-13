@@ -53,7 +53,7 @@ bool ct_digest_equal(const uint8_t* a, const Digest& b) noexcept {
 }
 
 uint32_t pack_traits(const TypeTraits& t) noexcept {
-    uint32_t bits = static_cast<uint32_t>(t.literal) << 20u;
+    uint32_t bits = (static_cast<uint32_t>(t.literal) & 0xFu) << 20u;
     if (t.copyable) {
         bits |= (1u << 0);
     }
@@ -114,12 +114,15 @@ uint32_t pack_traits(const TypeTraits& t) noexcept {
     if (t.zero_valid) {
         bits |= (1u << 19);
     }
+    if (t.fixed) {
+        bits |= (1u << 24);
+    }
     return bits;
 }
 
 TypeTraits unpack_traits(uint32_t bits) noexcept {
     TypeTraits t;
-    t.literal = static_cast<LiteralRole>(bits >> 20u);
+    t.literal = static_cast<LiteralRole>((bits >> 20u) & 0xFu);
     t.copyable = (bits & (1u << 0)) != 0;
     t.cleanup = (bits & (1u << 1)) != 0;
     t.destructor = (bits & (1u << 2)) != 0;
@@ -140,6 +143,7 @@ TypeTraits unpack_traits(uint32_t bits) noexcept {
     t.reload_safe = (bits & (1u << 17)) != 0;
     t.plain = (bits & (1u << 18)) != 0;
     t.zero_valid = (bits & (1u << 19)) != 0;
+    t.fixed = (bits & (1u << 24)) != 0;
     return t;
 }
 
@@ -1415,6 +1419,7 @@ struct AstEncoder {
             w.vari(p.symbol);
             w.b(p.raw_address);
             w.b(p.params);
+            w.b(p.pinning);
         }
         w.vec_size(f.replaces_parameters.size());
         for (const bool rv : f.replaces_parameters) {
@@ -2897,6 +2902,7 @@ struct AstDecoder {
             p.symbol = static_cast<int>(r.vari());
             p.raw_address = r.b();
             p.params = r.b();
+            p.pinning = r.b();
             if (r.failed) {
                 return;
             }
@@ -4082,7 +4088,8 @@ struct EquivChecker {
             if (px.name != py.name || !eq_type(px.type, py.type) ||
                 !eq_span(px.span, py.span, "Param.span") ||
                 px.mutable_binding != py.mutable_binding || px.symbol != py.symbol ||
-                px.raw_address != py.raw_address || px.params != py.params) {
+                px.raw_address != py.raw_address || px.params != py.params ||
+                px.pinning != py.pinning) {
                 return fail("Parameter mismatch");
             }
         }
