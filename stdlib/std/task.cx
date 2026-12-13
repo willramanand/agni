@@ -688,3 +688,231 @@ pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): 
         }
     }
 }
+
+/// Result of `select(a, b)`: holds the winning branch's output.
+pub enum Either<A, B> {
+    /// The first operation completed first.
+    left { pub value: A },
+    /// The second operation completed first.
+    right { pub value: B },
+}
+
+/// True when `self` holds the `left` variant.
+pub fn Either.is_left(self: &Self): bool {
+    match self {
+        .left { value: _ } => { return true; }
+        .right { value: _ } => { return false; }
+    }
+}
+
+/// True when `self` holds the `right` variant.
+pub fn Either.is_right(self: &Self): bool {
+    return !self.is_left();
+}
+
+/// Inline operation that polls `a` and `b` concurrently on the caller's task until both complete.
+pub ref struct Join<ref A: Operation, ref B: Operation> impl Operation {
+    a: A?;
+    b: B?;
+    out_a: A.Output?;
+    out_b: B.Output?;
+    turn: u8;
+    done: bool;
+}
+type Join.Output = (A.Output, B.Output);
+
+/// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`.
+pub fn Join.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output)> {
+    assert(!self.done, "task::Join polled after completion");
+    let start = self.turn;
+    self.turn = (start + 1) % 2;
+    var step: u8 = 0;
+    while (step < 2) {
+        let idx = (start + step) % 2;
+        if (idx == 0) {
+            if let a_op = &mut self.a {
+                match (a_op.poll(cx)) {
+                    .ready { value } => {
+                        self.out_a = move value;
+                        self.a = null;
+                    }
+                    .pending => {}
+                }
+            }
+        } else {
+            if let b_op = &mut self.b {
+                match (b_op.poll(cx)) {
+                    .ready { value } => {
+                        self.out_b = move value;
+                        self.b = null;
+                    }
+                    .pending => {}
+                }
+            }
+        }
+        step = step + 1;
+    }
+    if (self.a == null && self.b == null) {
+        if let va = memory::replace(&mut self.out_a, null) {
+            if let vb = memory::replace(&mut self.out_b, null) {
+                self.done = true;
+                return Poll<(A.Output, B.Output)>.ready { value: (move va, move vb) };
+            }
+        }
+    }
+    return Poll<(A.Output, B.Output)>.pending;
+}
+
+/// Joins two owned operations concurrently on the current task, returning `(A.Output, B.Output)`.
+pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B> from a, b {
+    return Join<A, B> {
+        a: move a,
+        b: move b,
+        out_a: null,
+        out_b: null,
+        turn: 0,
+        done: false,
+    };
+}
+
+/// Inline operation that polls `a`, `b`, and `c` concurrently on the caller's task until all complete.
+pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation> impl Operation {
+    a: A?;
+    b: B?;
+    c: C?;
+    out_a: A.Output?;
+    out_b: B.Output?;
+    out_c: C.Output?;
+    turn: u8;
+    done: bool;
+}
+type Join3.Output = (A.Output, B.Output, C.Output);
+
+/// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`.
+pub fn Join3.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output, C.Output)> {
+    assert(!self.done, "task::Join3 polled after completion");
+    let start = self.turn;
+    self.turn = (start + 1) % 3;
+    var step: u8 = 0;
+    while (step < 3) {
+        let idx = (start + step) % 3;
+        if (idx == 0) {
+            if let a_op = &mut self.a {
+                match (a_op.poll(cx)) {
+                    .ready { value } => {
+                        self.out_a = move value;
+                        self.a = null;
+                    }
+                    .pending => {}
+                }
+            }
+        } else if (idx == 1) {
+            if let b_op = &mut self.b {
+                match (b_op.poll(cx)) {
+                    .ready { value } => {
+                        self.out_b = move value;
+                        self.b = null;
+                    }
+                    .pending => {}
+                }
+            }
+        } else {
+            if let c_op = &mut self.c {
+                match (c_op.poll(cx)) {
+                    .ready { value } => {
+                        self.out_c = move value;
+                        self.c = null;
+                    }
+                    .pending => {}
+                }
+            }
+        }
+        step = step + 1;
+    }
+    if (self.a == null && self.b == null && self.c == null) {
+        if let va = memory::replace(&mut self.out_a, null) {
+            if let vb = memory::replace(&mut self.out_b, null) {
+                if let vc = memory::replace(&mut self.out_c, null) {
+                    self.done = true;
+                    return Poll<(A.Output, B.Output, C.Output)>.ready { value: (move va, move vb, move vc) };
+                }
+            }
+        }
+    }
+    return Poll<(A.Output, B.Output, C.Output)>.pending;
+}
+
+/// Joins three owned operations concurrently on the current task, returning `(A.Output, B.Output, C.Output)`.
+pub fn join3<ref A: Operation, ref B: Operation, ref C: Operation>(a: A, b: B, c: C): Join3<A, B, C> from a, b, c {
+    return Join3<A, B, C> {
+        a: move a,
+        b: move b,
+        c: move c,
+        out_a: null,
+        out_b: null,
+        out_c: null,
+        turn: 0,
+        done: false,
+    };
+}
+
+/// Inline operation that races two owned operations and cancels (drops) the losing branch on completion.
+pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation {
+    a: A?;
+    b: B?;
+    turn: u8;
+    done: bool;
+}
+type Select.Output = Either<A.Output, B.Output>;
+
+/// Polls branches in alternating order, returning the first ready result and immediately dropping both branches.
+pub fn Select.poll(self: &mut Self, cx: &mut Context): Poll<Either<A.Output, B.Output>> {
+    assert(!self.done, "task::Select polled after completion");
+    let start = self.turn;
+    self.turn = (start + 1) % 2;
+    var step: u8 = 0;
+    while (step < 2) {
+        let idx = (start + step) % 2;
+        if (idx == 0) {
+            if let a_op = &mut self.a {
+                match (a_op.poll(cx)) {
+                    .ready { value } => {
+                        self.done = true;
+                        self.a = null;
+                        self.b = null;
+                        return Poll<Either<A.Output, B.Output>>.ready {
+                            value: Either<A.Output, B.Output>.left { value: move value },
+                        };
+                    }
+                    .pending => {}
+                }
+            }
+        } else {
+            if let b_op = &mut self.b {
+                match (b_op.poll(cx)) {
+                    .ready { value } => {
+                        self.done = true;
+                        self.a = null;
+                        self.b = null;
+                        return Poll<Either<A.Output, B.Output>>.ready {
+                            value: Either<A.Output, B.Output>.right { value: move value },
+                        };
+                    }
+                    .pending => {}
+                }
+            }
+        }
+        step = step + 1;
+    }
+    return Poll<Either<A.Output, B.Output>>.pending;
+}
+
+/// Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted).
+pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from a, b {
+    return Select<A, B> {
+        a: move a,
+        b: move b,
+        turn: 0,
+        done: false,
+    };
+}

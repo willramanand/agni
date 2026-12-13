@@ -275,7 +275,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sys::vendor::zlib` (25 items, `stdlib/std/sys/vendor/zlib.cx`)
 - `std::sys::vendor::zstd` (9 items, `stdlib/std/sys/vendor/zstd.cx`)
 - `std::sys::windows::cmdline` (2 items, `stdlib/std/sys/windows/cmdline.cx`)
-- `std::task` (26 items, `stdlib/std/task.cx`)
+- `std::task` (38 items, `stdlib/std/task.cx`)
 - `std::task::local` (14 items, `stdlib/std/task/local.cx`)
 - `std::task::poll` (16 items, `stdlib/std/task/poll.cx`)
 - `std::task::reactor` (10 items, `stdlib/std/task/reactor.cx`)
@@ -10041,6 +10041,18 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `block_on` | fn | `pub fn block_on<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending and servicing deadlines registered via `Context.register_timer` (for explicit busy-spin use `block_on_sp... |
 | `block_on_spin` | fn | `pub fn block_on_spin<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking. |
 | `block_on_with` | fn | `pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output` | Runs `op` to completion using the caller-provided `Park` strategy to sleep when pending. |
+| `Either` | enum | `pub enum Either<A, B>` | Result of `select(a, b)`: holds the winning branch's output. |
+| `Either.is_left` | fn | `pub fn Either.is_left(self: &Self): bool` | True when `self` holds the `left` variant. |
+| `Either.is_right` | fn | `pub fn Either.is_right(self: &Self): bool` | True when `self` holds the `right` variant. |
+| `Join` | ref struct | `pub ref struct Join<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that polls `a` and `b` concurrently on the caller's task until both complete. |
+| `Join.poll` | fn | `pub fn Join.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`. |
+| `join` | fn | `pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B> from a, b` | Joins two owned operations concurrently on the current task, returning `(A.Output, B.Output)`. |
+| `Join3` | ref struct | `pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation> impl Operation` | Inline operation that polls `a`, `b`, and `c` concurrently on the caller's task until all complete. |
+| `Join3.poll` | fn | `pub fn Join3.poll(self: &mut Self, cx: &mut Context): Poll<(A.Output, B.Output, C.Output)>` | Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`. |
+| `join3` | fn | `pub fn join3<ref A: Operation, ref B: Operation, ref C: Operation>(a: A, b: B, c: C): Join3<A, B, C> from a, b, c` | Joins three owned operations concurrently on the current task, returning `(A.Output, B.Output, C.Output)`. |
+| `Select` | ref struct | `pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation` | Inline operation that races two owned operations and cancels (drops) the losing branch on completion. |
+| `Select.poll` | fn | `pub fn Select.poll(self: &mut Self, cx: &mut Context): Poll<Either<A.Output, B.Output>>` | Polls branches in alternating order, returning the first ready result and immediately dropping both branches. |
+| `select` | fn | `pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from a, b` | Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted). |
 
 ## `std::task::local`
 
