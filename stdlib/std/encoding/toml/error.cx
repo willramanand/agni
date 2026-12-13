@@ -4,7 +4,7 @@
 module std::encoding::toml::error;
 
 import std::fmt;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::ops;
 import std::string::StringView;
 
@@ -184,7 +184,7 @@ pub struct TomlError impl ops::Eq, fmt::Describe, Copy {
     pub column: u64;
     /// 0-based byte offset into input (`0` when not applicable).
     pub offset: usize;
-    /// Underlying `std::io::Error` when `kind == .io_error`, else `null`.
+    /// Underlying `std::io::IoError` when `kind == .io_error`, else `null`.
     pub io: IoError?;
 }
 
@@ -193,7 +193,7 @@ pub fn TomlError.from_kind(kind: TomlErrorKind): Self {
     return TomlError { kind: kind, line: 0, column: 0, offset: 0, io: null, };
 }
 
-/// Creates a `TomlError` wrapping an underlying `std::io::Error`.
+/// Creates a `TomlError` wrapping an underlying `std::io::IoError`.
 pub fn TomlError.from_io(io: IoError): Self {
     return TomlError { kind: .io_error, line: 0, column: 0, offset: 0, io: io, };
 }

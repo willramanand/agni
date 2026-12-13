@@ -20,7 +20,7 @@ struct Mesh {
 enum ParseError { too_short, bad_magic }
 
 enum AssetError {
-    io wraps io::Error,
+    io wraps io::IoError,
     parse wraps ParseError,
 }
 

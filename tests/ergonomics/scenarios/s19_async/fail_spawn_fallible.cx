@@ -36,8 +36,8 @@ fn main(): i32 {
     var tb = Task.new(fetch(4));
     unsafe {
         // SAFETY: exec, ta, tb don't move until both finish.
-        discard exec.spawn_in(&mut ta);
-        discard exec.spawn_in(&mut tb);
+        discard exec.spawn_slot(&mut ta);
+        discard exec.spawn_slot(&mut tb);
     }
     exec.run();
     var conc: u32 = 0;

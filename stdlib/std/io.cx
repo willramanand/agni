@@ -1,5 +1,5 @@
 /// Byte input / output (history.md#r6a-os-interop R6a.2a): `Read` / `Write`, the standard streams and
-/// `io::Error`. `print` / `println` go through one process-global stdout buffer (R6a.4f, D852):
+/// `io::IoError`. `print` / `println` go through one process-global stdout buffer (R6a.4f, D852):
 /// line-buffered on a console / terminal, block-buffered (8 KiB) on a file or pipe, as C stdio.
 /// It is flushed at exit (also `process::exit` and before a panic message), before anything is
 /// written to stderr, before `Stdin.read_line`, before a raw `Stdout.write` and by
@@ -14,7 +14,7 @@ module std::io;
 
 // SO.1 (D940): items live in the leaves; this facade re-exports them.
 pub import std::io::error::ErrorKind;
-pub import std::io::error::Error;
+pub import std::io::error::IoError;
 pub import std::io::stream::Read;
 pub import std::io::stream::Write;
 pub import std::io::stream::Flush;

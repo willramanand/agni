@@ -18,7 +18,7 @@ module std::collection::hash_set;
 import std::collection::frozen as frozen;
 import std::collection::frozen::FrozenSet;
 import std::collection::hash_map::Map;
-import std::collection::hash_map::Keys;
+import std::collection::hash_map::MapKeys;
 import std::collection::hash_map::MapDrain;
 import std::hash;
 import std::iter;
@@ -275,7 +275,7 @@ pub fn Set.symmetric_difference(self: &Self, other: &Set<T>): SymmetricDifferenc
 pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
     var s = move self;
     if (s.len() == 0) {
-        return ok(FrozenSet<T>.empty_in(s.allocator().clone()));
+        return ok(FrozenSet<T>.using(s.allocator().clone()));
     }
     let n = s.len();
     let keys_buf = try frozen::alloc_buffer<T>(s.allocator(), n);
@@ -290,7 +290,7 @@ pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
     }
     let seeds = s.map.seed();
     unsafe {
-        let fs = try FrozenSet<T>.try_from_owned_keys(
+        let fs = try FrozenSet<T>.try_from_owned_keys_in(
             keys_buf,
             n,
             seeds.0,
@@ -318,7 +318,7 @@ pub fn Set.freeze(self: Self): FrozenSet<T> {
 
 /// Iterator over a set's values (`Set.iter`); items borrow the set.
 pub ref struct SetIter<T> impl iter::Iterator, Copy {
-    inner: Keys<T, Present>;
+    inner: MapKeys<T, Present>;
 }
 
 type SetIter.Item = &T;

@@ -88,7 +88,7 @@ pub fn StreamId.Hash.hash(self: &Self, state: &mut SipHash13) {
     state.write_u64(self.raw as u64); // ffi: range checked for C ABI / wire boundary
 }
 
-/// Error category for `std::net::quic` operations.
+/// QuicError category for `std::net::quic` operations.
 pub enum ErrorKind impl Eq, Copy {
     invalid_input,
     tls,
@@ -128,31 +128,31 @@ pub fn ErrorKind.Eq.eq(self: &Self, other: &Self): bool {
     return error_kind_id(*self) == error_kind_id(*other);
 }
 
-/// Error returned by `std::net::quic` operations.
-pub struct Error impl fmt::Describe, Copy {
-    /// Error category.
+/// QuicError returned by `std::net::quic` operations.
+pub struct QuicError impl fmt::Describe, Copy {
+    /// QuicError category.
     pub kind: ErrorKind;
     /// Library or wire error code (0 when none).
     pub code: i64;
 }
 
-/// Constructs an `Error` with zero numeric code.
-pub fn Error.new(kind: ErrorKind): Self {
-    return Error { kind: kind, code: 0 };
+/// Constructs an `QuicError` with zero numeric code.
+pub fn QuicError.new(kind: ErrorKind): Self {
+    return QuicError { kind: kind, code: 0 };
 }
 
-/// Constructs an `Error` carrying a specific library or wire code.
-pub fn Error.with_code(kind: ErrorKind, code: i64): Self {
-    return Error { kind: kind, code: code };
+/// Constructs an `QuicError` carrying a specific library or wire code.
+pub fn QuicError.with_code(kind: ErrorKind, code: i64): Self {
+    return QuicError { kind: kind, code: code };
 }
 
-/// Wraps a `std::io::Error` into a QUIC `.io` error.
-pub fn Error.from_io(err: io_error::Error): Self {
-    return Error { kind: ErrorKind.io, code: err.code as i64 };
+/// Wraps a `std::io::QuicError` into a QUIC `.io` error.
+pub fn QuicError.from_io(err: io_error::IoError): Self {
+    return QuicError { kind: ErrorKind.io, code: err.code as i64 };
 }
 
 /// Human-readable description of a QUIC error.
-pub fn Error.description(self: &Self): StringView {
+pub fn QuicError.description(self: &Self): StringView {
     return match self.kind {
         .invalid_input => "invalid QUIC input or configuration",
         .tls => "TLS 1.3 handshake or certificate error",

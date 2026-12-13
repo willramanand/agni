@@ -9,6 +9,7 @@ import std::memory::core as memory_core;
 import std::collection::array_list::ArrayList;
 import std::ffi::cstr::CStr;
 import std::ffi::cstr::WStr;
+import std::fmt;
 import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
 import std::string::String;
@@ -100,17 +101,30 @@ pub fn OsStr.to_str(self: &Self): StringView fails Utf8Error {
 // ---- Owned C strings (R6a.9f slice 2, D-C262 / D-C275) ----
 
 /// Text with a NUL inside: a C string would end there.
-pub struct NulError impl Copy {
+pub struct NulError impl fmt::Describe, Copy {
     /// The byte offset of the first NUL.
     pub position: usize;
 }
 
+/// Human-readable description of an interior-NUL error (`fmt::Describe`).
+pub fn NulError.description(self: &Self): StringView {
+    return "interior NUL byte in text";
+}
+
 /// Why a `try_` C string constructor failed.
-pub enum CStringError impl Copy {
+pub enum CStringError impl fmt::Describe, Copy {
     /// The text holds a NUL (`nul_position` says where).
     interior_nul,
     /// The allocator failed.
     alloc_failed,
+}
+
+/// Human-readable description of a C-string conversion error (`fmt::Describe`).
+pub fn CStringError.description(self: &Self): StringView {
+    return match *self {
+        .interior_nul => "interior NUL byte in C string input",
+        .alloc_failed => "C string allocation failed",
+    };
 }
 
 /// The byte offset of the first NUL in `bytes`, or null when there is none.
@@ -215,7 +229,7 @@ fn w_string_try_from_in_view(text: StringView, allocator: AllocRef): WString fai
     if let _at = nul_position(text.bytes()) {
         return err(CStringError.interior_nul);
     }
-    return match utf16::to_wide_nul(text.bytes(), move allocator) {
+    return match utf16::to_wide_nul_in(text.bytes(), move allocator) {
         ok(units) => ok(WString { data: move units }),
         err(_e) => err(CStringError.alloc_failed), // fallback: error translated to domain error type
     };

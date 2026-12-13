@@ -44,7 +44,7 @@ pub const COMPRESS_HEADER_LEN: usize = 7;
 pub const MIN_COMPRESS_LENGTH: usize = 50;
 
 /// Why incoming packet framing or reassembly failed.
-pub enum PacketError impl fmt::Describe, Eq, Copy {
+pub enum MySqlPacketError impl fmt::Describe, Eq, Copy {
     /// Incoming sequence id did not match the expected value.
     bad_seq { pub expected: u8, pub got: u8 },
     /// Claimed chunk or reassembled message exceeded `max_packet`.
@@ -54,7 +54,7 @@ pub enum PacketError impl fmt::Describe, Eq, Copy {
 }
 
 /// Stable numeric id of `self`.
-pub fn PacketError.code(self: &Self): u32 {
+pub fn MySqlPacketError.code(self: &Self): u32 {
     return match self {
         .bad_seq { expected: _, got: _ } => 1,
         .too_large => 2,
@@ -62,8 +62,8 @@ pub fn PacketError.code(self: &Self): u32 {
     };
 }
 
-/// Equality check for `PacketError`.
-pub fn PacketError.eq(self: &Self, other: &Self): bool {
+/// Equality check for `MySqlPacketError`.
+pub fn MySqlPacketError.eq(self: &Self, other: &Self): bool {
     match self {
         .bad_seq { expected: e1, got: g1 } => {
             match other {
@@ -91,7 +91,7 @@ pub fn PacketError.eq(self: &Self, other: &Self): bool {
 }
 
 /// Human-readable description of a packet framing error.
-pub fn PacketError.description(self: &Self): StringView {
+pub fn MySqlPacketError.description(self: &Self): StringView {
     return match self {
         .bad_seq { expected: _, got: _ } => "MySQL packet sequence id mismatch",
         .too_large => "MySQL packet exceeds max_packet limit",
@@ -262,7 +262,7 @@ pub fn PacketReader.reset_command(self: &mut Self, recv: &mut RecvBuf) {
 /// @fails bad_seq if the sequence ID differs from the expected ID.
 /// @fails too_large if a packet or the reassembled payload exceeds `max_packet`, or allocation fails.
 /// @fails malformed is reserved for other packet parsers. An incomplete header returns `false`.
-pub fn PacketReader.next_packet(self: &mut Self, recv: &mut RecvBuf): bool fails PacketError {
+pub fn PacketReader.next_packet(self: &mut Self, recv: &mut RecvBuf): bool fails MySqlPacketError {
     self.release_current(recv);
     while (true) {
         if (recv.len() < HEADER_LEN) {
@@ -272,11 +272,11 @@ pub fn PacketReader.next_packet(self: &mut Self, recv: &mut RecvBuf): bool fails
         let chunk_len = (hdr[0] as usize) | ((hdr[1] as usize) << 8) | ((hdr[2] as usize) << 16);
         let pkt_seq = hdr[3];
         if (pkt_seq != self.next_seq) {
-            return err(PacketError.bad_seq { expected: self.next_seq, got: pkt_seq });
+            return err(MySqlPacketError.bad_seq { expected: self.next_seq, got: pkt_seq });
         }
         let base_len = if (self.in_progress) { self.multi_buf.len() } else { 0 };
         if (chunk_len > self.limit || base_len > self.limit - chunk_len) {
-            return err(PacketError.too_large);
+            return err(MySqlPacketError.too_large);
         }
         if (recv.len() < HEADER_LEN + chunk_len) {
             recv.reserve_hint(HEADER_LEN + chunk_len);
@@ -302,7 +302,7 @@ pub fn PacketReader.next_packet(self: &mut Self, recv: &mut RecvBuf): bool fails
             match self.multi_buf.try_extend_from_slice(chunk) {
                 ok() => {},
                 err(_) => { // fallback: allocation failure mapped to too_large
-                    return err(PacketError.too_large);
+                    return err(MySqlPacketError.too_large);
                 },
             }
         }
@@ -340,9 +340,9 @@ pub struct CompressHeader impl Copy {
 }
 
 /// Parses a 7-byte MySQL compressed packet header from `hdr[0..7]`.
-pub fn parse_compress_header(hdr: Slice<u8>): CompressHeader fails PacketError {
+pub fn parse_compress_header(hdr: Slice<u8>): CompressHeader fails MySqlPacketError {
     if (hdr.len() < COMPRESS_HEADER_LEN) {
-        return err(PacketError.malformed);
+        return err(MySqlPacketError.malformed);
     }
     let comp_len = (hdr[0] as usize) | ((hdr[1] as usize) << 8) | ((hdr[2] as usize) << 16);
     let seq_id = hdr[3];
@@ -362,9 +362,9 @@ pub fn write_compress_header(
     compressed_len: usize,
     seq_id: u8,
     uncompressed_len: usize
-) fails PacketError {
+) fails MySqlPacketError {
     if (compressed_len > MAX_PAYLOAD_SPLIT || uncompressed_len > MAX_PAYLOAD_SPLIT) {
-        return err(PacketError.too_large);
+        return err(MySqlPacketError.too_large);
     }
     out.push((compressed_len & 0xFF) as u8);
     out.push(((compressed_len >> 8) & 0xFF) as u8);
@@ -386,9 +386,9 @@ pub(pkg) interface MySqlCompressCodec {
         seq: &mut u8,
         payload: Slice<u8>,
         max_cap: usize
-    ) fails PacketError;
+    ) fails MySqlPacketError;
     /// Decodes one compressed packet from `wire_recv` into `plain_recv`.
-    fn pump_one(self: &mut Self, wire_recv: &mut RecvBuf, plain_recv: &mut RecvBuf): bool fails PacketError;
+    fn pump_one(self: &mut Self, wire_recv: &mut RecvBuf, plain_recv: &mut RecvBuf): bool fails MySqlPacketError;
     /// Expected sequence id of the next incoming compressed packet.
     fn seq(self: &Self): u8;
     /// Sets the expected incoming compressed sequence id.

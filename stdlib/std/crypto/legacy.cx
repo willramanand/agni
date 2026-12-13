@@ -9,7 +9,7 @@
 /// Layer: os.
 module std::crypto::legacy;
 
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::stream::Write;
 import std::sys::vendor::awslc as sys;
 

@@ -58,7 +58,7 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::io::BufFinishError;
 import std::io::BufWriter;
-import std::io::Error;
+import std::io::IoError;
 import std::io::ErrorKind;
 import std::io::Write;
 import std::slice;
@@ -85,7 +85,7 @@ struct ScriptWriter impl Write {
     st: AtomicShared<Mutex<ScriptState>>;
 }
 
-fn ScriptWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+fn ScriptWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     var g = self.st.get().lock();
     let s = g.get_mut();
     s.writes = s.writes + 1;
@@ -106,7 +106,7 @@ fn ScriptWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Erro
         return ok(take);
     }
     if (cur == 1) {
-        return err(Error { kind: ErrorKind.would_block, code: 11 });
+        return err(IoError { kind: ErrorKind.would_block, code: 11 });
     }
     if (cur == 2) {
         let take: usize = if (bytes.len() < 2) { bytes.len() } else { 2 };
@@ -118,7 +118,7 @@ fn ScriptWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Erro
         return ok(take);
     }
     if (cur == 3) {
-        return err(Error { kind: ErrorKind.broken_pipe, code: 32 });
+        return err(IoError { kind: ErrorKind.broken_pipe, code: 32 });
     }
     var i: usize = 0;
     while (i < bytes.len()) {
@@ -134,7 +134,7 @@ drop fn ScriptWriter(self: &mut ScriptWriter) {
     s.drops = s.drops + 1;
 }
 
-fn main(): void fails Error {
+fn main(): void fails IoError {
     let st = new_script();
     var bw = BufWriter<ScriptWriter>.with_capacity(64, ScriptWriter { st: st.clone() });
     try bw.write_str("hello ");
@@ -225,7 +225,7 @@ import std::atomic::Atomic;
 import std::collection::ArrayList;
 import std::io::BufFinishError;
 import std::io::BufWriter;
-import std::io::Error;
+import std::io::IoError;
 import std::io::ErrorKind;
 import std::io::Write;
 import std::slice;
@@ -257,12 +257,12 @@ struct TraceWriter impl Write {
     tr: AtomicShared<Mutex<Trace>>;
 }
 
-fn TraceWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+fn TraceWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     var g = self.tr.get().lock();
     let t = g.get_mut();
     t.writes = t.writes + 1;
     if (t.fail_all) {
-        return err(Error { kind: ErrorKind.broken_pipe, code: 1 });
+        return err(IoError { kind: ErrorKind.broken_pipe, code: 1 });
     }
     var i: usize = 0;
     while (i < bytes.len()) {
@@ -278,12 +278,12 @@ drop fn TraceWriter(self: &mut TraceWriter) {
     t.drops = t.drops + 1;
 }
 
-fn fail_after_buffering(tr: AtomicShared<Mutex<Trace>>): void fails Error {
+fn fail_after_buffering(tr: AtomicShared<Mutex<Trace>>): void fails IoError {
     var bw = BufWriter<TraceWriter>.with_capacity(64, TraceWriter { tr: move tr });
     try bw.write_str("should-not-flush-on-err");
     // Unwinding via err() must drop bw without attempting any write!
     if (true) {
-        return err(Error { kind: ErrorKind.other, code: 7 });
+        return err(IoError { kind: ErrorKind.other, code: 7 });
     }
     let w = (move bw).abort();
     discard move w;
@@ -334,7 +334,7 @@ async fn hold_finish_error_across_await(tr: AtomicShared<Mutex<Trace>>, armed: A
     return 1;
 }
 
-fn main(): void fails Error {
+fn main(): void fails IoError {
     // 1. Explicit abort() discards buffered data with zero writes.
     let t1 = new_trace(false);
     var bw1 = BufWriter<TraceWriter>.with_capacity(64, TraceWriter { tr: t1.clone() });
@@ -426,7 +426,7 @@ fn main(): void fails Error {
             """module main;
 import std::io;
 
-fn main(): void fails io::Error {
+fn main(): void fails io::IoError {
     var out = io::BufWriter.new(io::stdout());
     try out.write_str("hello");
     return ok();
@@ -440,7 +440,7 @@ fn main(): void fails io::Error {
             """module main;
 import std::io;
 
-fn work(flag: bool): void fails io::Error {
+fn work(flag: bool): void fails io::IoError {
     var out = io::BufWriter.new(io::stdout());
     try out.write_str("hello");
     if (flag) {

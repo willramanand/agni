@@ -4,7 +4,7 @@
 module std::crypto::kdf::argon2;
 
 import std::atomic::Atomic;
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::memory::alloc_ref::AllocRef;
 import std::memory::core::Layout;
 import std::memory::core;
@@ -87,13 +87,13 @@ pub fn Params.default_caps(): Self {
 }
 
 /// Validates RFC 9106 / libargon2 invariants (`t >= 1`, `1 <= p <= 0xFFFFFF`, `m >= 8 * p`).
-pub fn Params.validate(self: &Self) fails Error {
+pub fn Params.validate(self: &Self) fails CryptoError {
     if (self.t_cost == 0 || self.p == 0 || self.p > MAX_LANES) {
-        return err(Error.params_out_of_range);
+        return err(CryptoError.params_out_of_range);
     }
     let min_m = self.p * 8;
     if (self.m_cost_kib < min_m) {
-        return err(Error.params_out_of_range);
+        return err(CryptoError.params_out_of_range);
     }
     return ok();
 }
@@ -175,15 +175,15 @@ fn argon2_impl(
     out: SliceMut<u8>,
     alloc_cb: a2::allocate_fptr?,
     free_cb: a2::deallocate_fptr?
-) fails Error {
+) fails CryptoError {
     if (out.len() < 4 || out.len() > 0xFFFFFFFF) {
-        return err(Error.invalid_length);
+        return err(CryptoError.invalid_length);
     }
     if (salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
-        return err(Error.invalid_length);
+        return err(CryptoError.invalid_length);
     }
     if (password.len() > 0xFFFFFFFF || secret.len() > 0xFFFFFFFF || data.len() > 0xFFFFFFFF) {
-        return err(Error.invalid_length);
+        return err(CryptoError.invalid_length);
     }
     try params.validate();
     var threads: u32 = 1;
@@ -219,7 +219,7 @@ fn argon2_impl(
         rc = a2::argon2_ctx(&raw mut ctx, to_sys_argon2_type(variant));
     }
     if (rc != 0) {
-        return err(Error.params_out_of_range);
+        return err(CryptoError.params_out_of_range);
     }
     return ok();
 }
@@ -234,7 +234,7 @@ pub fn argon2(
     data: Slice<u8>,
     params: Params,
     out: SliceMut<u8>
-) fails Error {
+) fails CryptoError {
     return argon2_impl(variant, password, salt, secret, data, params, out, null, null);
 }
 
@@ -249,9 +249,9 @@ pub fn argon2_using(
     params: Params,
     out: SliceMut<u8>,
     allocator: AllocRef
-) fails Error {
+) fails CryptoError {
     if (out.len() < 4 || out.len() > 0xFFFFFFFF || salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
-        return err(Error.invalid_length);
+        return err(CryptoError.invalid_length);
     }
     try params.validate();
     let lock = ALLOC_LOCK.get_or_init(fn(): Mutex<u8> => Mutex<u8>.new(0));

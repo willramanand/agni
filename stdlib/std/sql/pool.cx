@@ -52,8 +52,8 @@ pub struct PoolConfig impl Copy {
     pub max_size: usize;
     /// Maximum wait time in `Pool.acquire` before returning `SqlErrorKind.pool_timeout`.
     pub acquire_timeout: Duration;
-    /// SQLite busy timeout configured on newly opened SQLite connections (`<= 0` leaves default).
-    pub sqlite_busy_timeout_ms: i32;
+    /// SQLite busy timeout configured on newly opened SQLite connections (`0`: leave default).
+    pub sqlite_busy_timeout: Duration;
     /// When true, newly opened file-backed SQLite connections enable `PRAGMA journal_mode=WAL;`.
     pub sqlite_wal: bool;
     /// Minimum number of idle connections to pre-warm on construction (non-memory backends, clamped to `max_size`).
@@ -67,13 +67,13 @@ pub struct PoolConfig impl Copy {
 }
 
 /// Returns recommended default pool configuration (`max_size: 8`, `acquire_timeout: 5s`,
-/// `sqlite_busy_timeout_ms: 5000`, `sqlite_wal: true`, `min_idle: 0`, `max_lifetime: null`,
+/// `sqlite_busy_timeout: 5s`, `sqlite_wal: true`, `min_idle: 0`, `max_lifetime: null`,
 /// `idle_timeout: null`, `test_on_acquire: false`).
 pub fn PoolConfig.default(): PoolConfig {
     return PoolConfig {
         max_size: 8,
         acquire_timeout: Duration.from_secs(5),
-        sqlite_busy_timeout_ms: 5000,
+        sqlite_busy_timeout: Duration.from_millis(5000),
         sqlite_wal: true,
         min_idle: 0,
         max_lifetime: null,
@@ -283,12 +283,12 @@ fn wake_one_waiter_locked(inner: &PoolInner, st: &mut PoolState, prefer_async: b
     return null;
 }
 
-/// SQLite open options of a pool connection: defaults plus the pool's busy timeout (`<= 0` keeps
-/// the default) and WAL setting, applied in the open itself.
+/// SQLite open options of a pool connection: defaults plus the pool's busy timeout (non-zero)
+/// and WAL setting, applied in the open itself.
 fn pool_sqlite_options(cfg: &PoolConfig): SqliteOptions {
     var opts = SqliteOptions.default();
-    if (cfg.sqlite_busy_timeout_ms > 0) {
-        opts.busy_timeout_ms = cfg.sqlite_busy_timeout_ms;
+    if (cfg.sqlite_busy_timeout.as_millis() > 0) {
+        opts.busy_timeout = cfg.sqlite_busy_timeout;
     }
     opts.wal = cfg.sqlite_wal;
     return move opts;

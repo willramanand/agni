@@ -773,7 +773,7 @@ pub fn join(parts: Slice<StringView>, sep: StringView): String {
 }
 
 /// Why `StringView.parse` refused its text (Rust `IntErrorKind`).
-pub enum ParseIntError impl Copy {
+pub enum ParseIntError impl fmt::Describe, Copy {
     /// The text is empty.
     empty,
     /// A byte that is not an ASCII digit, a sign with no digits after it, or `-` on an
@@ -783,6 +783,16 @@ pub enum ParseIntError impl Copy {
     pos_overflow,
     /// The number is below the type's minimum.
     neg_overflow,
+}
+
+/// Human-readable description of an integer parse error (`fmt::Describe`).
+pub fn ParseIntError.description(self: &Self): StringView {
+    return match *self {
+        .empty => "cannot parse integer from empty string",
+        .invalid_digit => "invalid digit in integer literal",
+        .pos_overflow => "integer overflow",
+        .neg_overflow => "integer underflow",
+    };
 }
 
 /// A type `StringView.parse<T>()` reads from text (integers, `f32`, `f64`).

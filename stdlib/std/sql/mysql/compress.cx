@@ -12,7 +12,7 @@
 module std::sql::mysql::compress;
 
 import std::collection::array_list::ArrayList;
-import std::compress::error::Error as CompressError;
+import std::compress::error::CompressError;
 import std::compress::error::Limits;
 import std::compress::gzip;
 import std::compress::zstd;
@@ -23,7 +23,7 @@ import std::sql::mysql::packet;
 import std::sql::mysql::packet::CompressCodecBox;
 import std::sql::mysql::packet::CompressHeader;
 import std::sql::mysql::packet::MySqlCompressCodec;
-import std::sql::mysql::packet::PacketError;
+import std::sql::mysql::packet::MySqlPacketError;
 import std::sql::wire::buf::RecvBuf;
 
 const SCRATCH_SHRINK_THRESHOLD: usize = 65536;
@@ -61,11 +61,11 @@ pub fn CompressAlgo.Eq.eq(self: &Self, other: &Self): bool {
     return algo_id(self) == algo_id(other);
 }
 
-fn map_decompress_err(e: CompressError): PacketError {
+fn map_decompress_err(e: CompressError): MySqlPacketError {
     return match e {
-        .limit_exceeded => PacketError.too_large,
-        .output_too_small => PacketError.too_large,
-        _ => PacketError.malformed,
+        .limit_exceeded => MySqlPacketError.too_large,
+        .output_too_small => MySqlPacketError.too_large,
+        _ => MySqlPacketError.malformed,
     };
 }
 
@@ -74,9 +74,9 @@ fn write_raw_uncompressed_chunk(
     seq: &mut u8,
     chunk: Slice<u8>,
     max_cap: usize
-) fails PacketError {
+) fails MySqlPacketError {
     if (out.len() > max_cap || max_cap - out.len() < packet::COMPRESS_HEADER_LEN + chunk.len()) {
-        return err(PacketError.too_large);
+        return err(MySqlPacketError.too_large);
     }
     try packet::write_compress_header(out, chunk.len(), *seq, 0);
     out.extend_from_slice(chunk);
@@ -91,11 +91,11 @@ fn write_compressed_or_raw(
     compressed: &ArrayList<u8>,
     comp_ok: bool,
     max_cap: usize
-) fails PacketError {
+) fails MySqlPacketError {
     if (comp_ok && compressed.len() < chunk.len() && compressed.len() <= packet::MAX_PAYLOAD_SPLIT) {
         let clen = compressed.len();
         if (out.len() > max_cap || max_cap - out.len() < packet::COMPRESS_HEADER_LEN + clen) {
-            return err(PacketError.too_large);
+            return err(MySqlPacketError.too_large);
         }
         try packet::write_compress_header(out, clen, *seq, chunk.len());
         out.extend_from_slice(compressed.as_slice());
@@ -106,16 +106,16 @@ fn write_compressed_or_raw(
     return ok();
 }
 
-fn write_empty_compress_frame(out: &mut ArrayList<u8>, seq: &mut u8, max_cap: usize) fails PacketError {
+fn write_empty_compress_frame(out: &mut ArrayList<u8>, seq: &mut u8, max_cap: usize) fails MySqlPacketError {
     if (out.len() > max_cap || max_cap - out.len() < packet::COMPRESS_HEADER_LEN) {
-        return err(PacketError.too_large);
+        return err(MySqlPacketError.too_large);
     }
     try packet::write_compress_header(out, 0, *seq, 0);
     *seq = packet::seq_next(*seq);
     return ok();
 }
 
-fn check_and_peek_compress_header(wire_recv: &mut RecvBuf, next_seq: u8, limit: usize): CompressHeader? fails PacketError {
+fn check_and_peek_compress_header(wire_recv: &mut RecvBuf, next_seq: u8, limit: usize): CompressHeader? fails MySqlPacketError {
     if (wire_recv.len() < packet::COMPRESS_HEADER_LEN) {
         return ok(null);
     }
@@ -123,21 +123,21 @@ fn check_and_peek_compress_header(wire_recv: &mut RecvBuf, next_seq: u8, limit: 
         wire_recv.unread()[0..packet::COMPRESS_HEADER_LEN]
     );
     if (hdr.seq_id != next_seq) {
-        return err(PacketError.bad_seq { expected: next_seq, got: hdr.seq_id });
+        return err(MySqlPacketError.bad_seq { expected: next_seq, got: hdr.seq_id });
     }
     if (hdr.uncompressed_len == 0) {
         if (hdr.compressed_len > limit) {
-            return err(PacketError.too_large);
+            return err(MySqlPacketError.too_large);
         }
     } else {
         if (hdr.compressed_len == 0) {
-            return err(PacketError.malformed);
+            return err(MySqlPacketError.malformed);
         }
         if (hdr.uncompressed_len > limit) {
-            return err(PacketError.too_large);
+            return err(MySqlPacketError.too_large);
         }
         if (hdr.compressed_len > limit && hdr.compressed_len - limit > 1024) {
-            return err(PacketError.too_large);
+            return err(MySqlPacketError.too_large);
         }
     }
     if (wire_recv.len() < packet::COMPRESS_HEADER_LEN + hdr.compressed_len) {
@@ -147,7 +147,7 @@ fn check_and_peek_compress_header(wire_recv: &mut RecvBuf, next_seq: u8, limit: 
     return ok(hdr);
 }
 
-fn feed_plain_checked(plain_recv: &mut RecvBuf, data: Slice<u8>) fails PacketError {
+fn feed_plain_checked(plain_recv: &mut RecvBuf, data: Slice<u8>) fails MySqlPacketError {
     if (data.len() == 0) {
         return ok();
     }
@@ -156,12 +156,12 @@ fn feed_plain_checked(plain_recv: &mut RecvBuf, data: Slice<u8>) fails PacketErr
             return ok();
         },
         err(_) => {
-            return err(PacketError.too_large);
+            return err(MySqlPacketError.too_large);
         },
     }
 }
 
-fn decode_zlib_frame(payload: Slice<u8>, expected_len: usize, plain_recv: &mut RecvBuf) fails PacketError {
+fn decode_zlib_frame(payload: Slice<u8>, expected_len: usize, plain_recv: &mut RecvBuf) fails MySqlPacketError {
     let dec = match gzip::deflate_decompress(payload, expected_len) {
         ok(d) => move d,
         err(e) => {
@@ -169,7 +169,7 @@ fn decode_zlib_frame(payload: Slice<u8>, expected_len: usize, plain_recv: &mut R
         },
     };
     if (dec.len() != expected_len) {
-        return err(PacketError.malformed);
+        return err(MySqlPacketError.malformed);
     }
     return feed_plain_checked(plain_recv, dec.as_slice());
 }
@@ -179,7 +179,7 @@ fn decode_zstd_frame(
     expected_len: usize,
     scratch: &mut ArrayList<u8>,
     plain_recv: &mut RecvBuf
-) fails PacketError {
+) fails MySqlPacketError {
     scratch.clear();
     let limits = Limits {
         max_output: expected_len as u64,
@@ -192,7 +192,7 @@ fn decode_zstd_frame(
         },
     }
     if (scratch.len() != expected_len) {
-        return err(PacketError.malformed);
+        return err(MySqlPacketError.malformed);
     }
     return feed_plain_checked(plain_recv, scratch.as_slice());
 }
@@ -206,7 +206,7 @@ pub fn write_compressed_packets(
     algo: CompressAlgo,
     zstd_level: i32,
     max_cap: usize
-) fails PacketError {
+) fails MySqlPacketError {
     if (payload.len() == 0) {
         return write_empty_compress_frame(out, seq, max_cap);
     }
@@ -292,7 +292,7 @@ pub fn CompressReader.pump_one(
     self: &mut Self,
     wire_recv: &mut RecvBuf,
     plain_recv: &mut RecvBuf
-): bool fails PacketError {
+): bool fails MySqlPacketError {
     var hdr = CompressHeader { compressed_len: 0, seq_id: 0, uncompressed_len: 0 };
     if let h = try check_and_peek_compress_header(wire_recv, self.next_seq, self.limit) {
         hdr = h;
@@ -319,7 +319,7 @@ pub fn CompressReader.pump_one(
                 );
             },
             .off => {
-                return err(PacketError.malformed);
+                return err(MySqlPacketError.malformed);
             },
         }
     }
@@ -345,7 +345,7 @@ fn ZlibCompressCodec.encode_packets(
     seq: &mut u8,
     payload: Slice<u8>,
     max_cap: usize
-) fails PacketError {
+) fails MySqlPacketError {
     discard self.limit;
     if (payload.len() == 0) {
         return write_empty_compress_frame(out, seq, max_cap);
@@ -381,7 +381,7 @@ fn ZlibCompressCodec.pump_one(
     self: &mut Self,
     wire_recv: &mut RecvBuf,
     plain_recv: &mut RecvBuf
-): bool fails PacketError {
+): bool fails MySqlPacketError {
     var hdr = CompressHeader { compressed_len: 0, seq_id: 0, uncompressed_len: 0 };
     if let h = try check_and_peek_compress_header(wire_recv, self.next_seq, self.limit) {
         hdr = h;
@@ -436,7 +436,7 @@ fn ZstdCompressCodec.encode_packets(
     seq: &mut u8,
     payload: Slice<u8>,
     max_cap: usize
-) fails PacketError {
+) fails MySqlPacketError {
     if (payload.len() == 0) {
         return write_empty_compress_frame(out, seq, max_cap);
     }
@@ -470,7 +470,7 @@ fn ZstdCompressCodec.pump_one(
     self: &mut Self,
     wire_recv: &mut RecvBuf,
     plain_recv: &mut RecvBuf
-): bool fails PacketError {
+): bool fails MySqlPacketError {
     var hdr = CompressHeader { compressed_len: 0, seq_id: 0, uncompressed_len: 0 };
     if let h = try check_and_peek_compress_header(wire_recv, self.next_seq, self.limit) {
         hdr = h;

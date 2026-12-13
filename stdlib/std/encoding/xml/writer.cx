@@ -525,6 +525,19 @@ pub fn to_string(events: Slice<Event>): String fails XmlError {
     return to_string_with(events, &opts);
 }
 
+/// Writes `events` as XML into `out` using `XmlOptions.defaults()`.
+pub fn write_to<ref W: Write>(events: Slice<Event>, out: &mut W) fails XmlError {
+    let opts = XmlOptions.defaults();
+    var w = try Writer<WriteRef>.with_options(WriteRef.new(move out), opts);
+    var i: usize = 0;
+    while (i < events.len()) {
+        try w.write_event(&events[i]);
+        i += 1;
+    }
+    try w.finish();
+    return ok();
+}
+
 /// Serializes a slice of `Event` values into an owned XML `String` using `options`.
 pub fn to_string_with(events: Slice<Event>, options: &XmlOptions): String fails XmlError {
     var sink = ByteWriter.new();

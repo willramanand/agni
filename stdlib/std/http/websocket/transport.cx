@@ -19,7 +19,7 @@ import std::http::websocket::handshake::WsUrl;
 import std::http::websocket::handshake::validate_client_h1_response;
 import std::http::websocket::handshake::validate_client_h2_response;
 import std::io::stream as io_stream;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::memory::core as memory;
 import std::net::tcp::TcpStream;
 import std::net::tls;
@@ -991,8 +991,11 @@ pub fn WsTransport.close_write(self: &mut Self) fails IoError {
 
 fn generate_sec_ws_key(): String fails WsError {
     var rnd: u8[16] = [0; 16];
-    if (!os_rand::try_fill(&mut rnd[..])) {
-        return err(WsError.with_detail(.io, "OS random source failed for Sec-WebSocket-Key"));
+    match os_rand::try_fill(&mut rnd[..]) {
+        ok() => {},
+        err(_) => {
+            return err(WsError.with_detail(.io, "OS random source failed for Sec-WebSocket-Key"));
+        },
     }
     return ok(base64::encode(&rnd));
 }

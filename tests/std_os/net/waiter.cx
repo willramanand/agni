@@ -220,7 +220,7 @@ fn check_cross_thread(sock: usize): bool {
 
 // Bit 64: an interrupter outliving its waiter can still be called (no-op, no crash). The waiter
 // is dropped on return; only the cloned interrupter leaves.
-fn orphan_interrupter(): wait::DiagnosticInterrupter fails io::Error {
+fn orphan_interrupter(): wait::DiagnosticInterrupter fails io::IoError {
     let w = try wait::DiagnosticWaiter.new();
     return ok(w.interrupter().clone());
 }

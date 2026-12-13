@@ -4,7 +4,7 @@
 module std::encoding::xml::error;
 
 import std::fmt;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::ops;
 import std::string::StringView;
 
@@ -194,7 +194,7 @@ pub struct XmlError impl ops::Eq, fmt::Describe, Copy {
     pub column: u64;
     /// 0-based byte offset into input (`0` when not applicable).
     pub offset: usize;
-    /// Underlying `std::io::Error` when `kind == .io_error`, else `null`.
+    /// Underlying `std::io::IoError` when `kind == .io_error`, else `null`.
     pub io: IoError?;
 }
 
@@ -203,7 +203,7 @@ pub fn XmlError.from_kind(kind: XmlErrorKind): Self {
     return XmlError { kind: kind, line: 0, column: 0, offset: 0, io: null };
 }
 
-/// Creates an `XmlError` wrapping an underlying `std::io::Error`.
+/// Creates an `XmlError` wrapping an underlying `std::io::IoError`.
 pub fn XmlError.from_io(io: IoError): Self {
     return XmlError { kind: .io_error, line: 0, column: 0, offset: 0, io: io };
 }

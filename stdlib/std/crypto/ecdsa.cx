@@ -4,7 +4,7 @@
 /// Layer: os.
 module std::crypto::ecdsa;
 
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::sys::vendor::awslc as sys;
 
 /// Largest accepted PEM or X.509 DER input in bytes.
@@ -84,12 +84,12 @@ drop fn P256PublicKey(self: &mut P256PublicKey) {
     }
 }
 
-fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails Error {
+fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
     unsafe {
         if (sys::EVP_PKEY_id(pkey.cast_const()) != EVP_PKEY_EC) {
             sys::EVP_PKEY_free(pkey);
             sys::ERR_clear_error();
-            return err(Error.unsupported);
+            return err(CryptoError.unsupported);
         }
         // `EVP_PKEY_get0_EC_KEY` and `EC_KEY_get0_group` return non-owning borrowed pointers.
         let ec_opt = sys::EVP_PKEY_get0_EC_KEY(pkey.cast_const());
@@ -99,12 +99,12 @@ fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails Error {
                 if (sys::EC_GROUP_get_curve_name(grp) != NID_X9_62_PRIME256V1) {
                     sys::EVP_PKEY_free(pkey);
                     sys::ERR_clear_error();
-                    return err(Error.unsupported);
+                    return err(CryptoError.unsupported);
                 }
                 if (sys::EC_KEY_check_key(ec.cast_const()) != 1) {
                     sys::EVP_PKEY_free(pkey);
                     sys::ERR_clear_error();
-                    return err(Error.malformed);
+                    return err(CryptoError.malformed);
                 }
                 sys::ERR_clear_error();
                 return ok(P256PublicKey { pkey: pkey });
@@ -112,18 +112,18 @@ fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails Error {
         }
         sys::EVP_PKEY_free(pkey);
         sys::ERR_clear_error();
-        return err(Error.malformed);
+        return err(CryptoError.malformed);
     }
 }
 
 /// Constructs a P-256 public key from 32-byte big-endian affine coordinates `(x, y)` (for
 /// example from a JWK `x` and `y`).
 ///
-/// Fails `Error.invalid_length` if either slice is not `P256_COORD_LEN` (32) bytes, and
-/// `Error.malformed` if `(x, y)` is not a valid non-infinity point on P-256.
-pub fn P256PublicKey.from_coordinates(x_be: Slice<u8>, y_be: Slice<u8>): Self fails Error {
+/// Fails `CryptoError.invalid_length` if either slice is not `P256_COORD_LEN` (32) bytes, and
+/// `CryptoError.malformed` if `(x, y)` is not a valid non-infinity point on P-256.
+pub fn P256PublicKey.from_coordinates(x_be: Slice<u8>, y_be: Slice<u8>): Self fails CryptoError {
     if (x_be.len() != P256_COORD_LEN || y_be.len() != P256_COORD_LEN) {
-        return err(Error.invalid_length);
+        return err(CryptoError.invalid_length);
     }
     unsafe {
         sys::CRYPTO_library_init();
@@ -138,14 +138,14 @@ pub fn P256PublicKey.from_coordinates(x_be: Slice<u8>, y_be: Slice<u8>): Self fa
                 sys::BN_free(y_bn_opt);
             }
             sys::ERR_clear_error();
-            return err(Error.malformed);
+            return err(CryptoError.malformed);
         }
         let ec_opt = sys::EC_KEY_new_by_curve_name(NID_X9_62_PRIME256V1);
         if (ec_opt == null) {
             sys::BN_free(x_bn_opt);
             sys::BN_free(y_bn_opt);
             sys::ERR_clear_error();
-            return err(Error.malformed);
+            return err(CryptoError.malformed);
         }
         if let x_bn = x_bn_opt {
             if let y_bn = y_bn_opt {
@@ -161,59 +161,59 @@ pub fn P256PublicKey.from_coordinates(x_be: Slice<u8>, y_be: Slice<u8>): Self fa
                     if (!set_ok) {
                         sys::EC_KEY_free(ec);
                         sys::ERR_clear_error();
-                        return err(Error.malformed);
+                        return err(CryptoError.malformed);
                     }
                     if (sys::EC_KEY_check_key(ec.cast_const()) != 1) {
                         sys::EC_KEY_free(ec);
                         sys::ERR_clear_error();
-                        return err(Error.malformed);
+                        return err(CryptoError.malformed);
                     }
                     let pkey_opt = sys::EVP_PKEY_new();
                     if (pkey_opt == null) {
                         sys::EC_KEY_free(ec);
                         sys::ERR_clear_error();
-                        return err(Error.malformed);
+                        return err(CryptoError.malformed);
                     }
                     if (sys::EVP_PKEY_assign_EC_KEY(pkey_opt, ec) != 1) {
                         sys::EC_KEY_free(ec);
                         sys::EVP_PKEY_free(pkey_opt);
                         sys::ERR_clear_error();
-                        return err(Error.malformed);
+                        return err(CryptoError.malformed);
                     }
                     if let pkey = pkey_opt {
                         sys::ERR_clear_error();
                         return ok(P256PublicKey { pkey: pkey });
                     }
-                    return err(Error.malformed);
+                    return err(CryptoError.malformed);
                 }
             }
         }
-        return err(Error.malformed);
+        return err(CryptoError.malformed);
     }
 }
 
 /// Constructs a P-256 public key from an uncompressed SEC 1 point (`0x04 || x || y`, 65 bytes).
 ///
-/// Fails `Error.invalid_length` if `bytes.len() != P256_SEC1_UNCOMPRESSED_LEN` (65), and
-/// `Error.malformed` if the prefix byte is not `0x04` or `(x, y)` is not a valid point on P-256.
-pub fn P256PublicKey.from_sec1(bytes: Slice<u8>): Self fails Error {
+/// Fails `CryptoError.invalid_length` if `bytes.len() != P256_SEC1_UNCOMPRESSED_LEN` (65), and
+/// `CryptoError.malformed` if the prefix byte is not `0x04` or `(x, y)` is not a valid point on P-256.
+pub fn P256PublicKey.from_sec1(bytes: Slice<u8>): Self fails CryptoError {
     if (bytes.len() != P256_SEC1_UNCOMPRESSED_LEN) {
-        return err(Error.invalid_length);
+        return err(CryptoError.invalid_length);
     }
     if (bytes[0] != 0x04) {
-        return err(Error.malformed);
+        return err(CryptoError.malformed);
     }
     return P256PublicKey.from_coordinates(bytes[1..33], bytes[33..65]);
 }
 
 /// Parses a P-256 public key from PEM `SubjectPublicKeyInfo` (`-----BEGIN PUBLIC KEY-----`) bytes.
 ///
-/// Fails `Error.params_out_of_range` for empty or oversized PEM (`MAX_PEM_BYTES`),
-/// `Error.malformed` when the PEM or its ASN.1 does not parse or fails curve validation, and
-/// `Error.unsupported` for a non-EC key or an EC curve other than P-256.
-pub fn P256PublicKey.from_pem(pem: Slice<u8>): Self fails Error {
+/// Fails `CryptoError.params_out_of_range` for empty or oversized PEM (`MAX_PEM_BYTES`),
+/// `CryptoError.malformed` when the PEM or its ASN.1 does not parse or fails curve validation, and
+/// `CryptoError.unsupported` for a non-EC key or an EC curve other than P-256.
+pub fn P256PublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
     if (pem.len() == 0 || pem.len() > MAX_PEM_BYTES) {
-        return err(Error.params_out_of_range);
+        return err(CryptoError.params_out_of_range);
     }
     unsafe {
         sys::CRYPTO_library_init();
@@ -231,19 +231,19 @@ pub fn P256PublicKey.from_pem(pem: Slice<u8>): Self fails Error {
             }
         }
         sys::ERR_clear_error();
-        return err(Error.malformed);
+        return err(CryptoError.malformed);
     }
 }
 
 /// Parses a P-256 public key from a DER-encoded X.509 certificate (for example a JWK `x5c` entry).
 ///
-/// Fails `Error.params_out_of_range` for empty or oversized DER (`MAX_PEM_BYTES`),
-/// `Error.malformed` when the DER does not parse as an X.509 certificate (including trailing
-/// bytes) or fails key validation, and `Error.unsupported` for a non-EC key or an EC curve other
+/// Fails `CryptoError.params_out_of_range` for empty or oversized DER (`MAX_PEM_BYTES`),
+/// `CryptoError.malformed` when the DER does not parse as an X.509 certificate (including trailing
+/// bytes) or fails key validation, and `CryptoError.unsupported` for a non-EC key or an EC curve other
 /// than P-256.
-pub fn P256PublicKey.from_x509_der(der: Slice<u8>): Self fails Error {
+pub fn P256PublicKey.from_x509_der(der: Slice<u8>): Self fails CryptoError {
     if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
-        return err(Error.params_out_of_range);
+        return err(CryptoError.params_out_of_range);
     }
     unsafe {
         sys::CRYPTO_library_init();
@@ -259,7 +259,7 @@ pub fn P256PublicKey.from_x509_der(der: Slice<u8>): Self fails Error {
             if (cur != start.add(der.len())) {
                 sys::X509_free(x509);
                 sys::ERR_clear_error();
-                return err(Error.malformed);
+                return err(CryptoError.malformed);
             }
             let pkey_opt = sys::X509_get_pubkey(x509.cast_const());
             sys::X509_free(x509);
@@ -267,10 +267,10 @@ pub fn P256PublicKey.from_x509_der(der: Slice<u8>): Self fails Error {
             if let pkey = pkey_opt {
                 return validate_p256_pkey(pkey);
             }
-            return err(Error.malformed);
+            return err(CryptoError.malformed);
         }
         sys::ERR_clear_error();
-        return err(Error.malformed);
+        return err(CryptoError.malformed);
     }
 }
 
@@ -347,9 +347,9 @@ fn encode_rs_to_der(r: Slice<u8>, s: Slice<u8>, out: &mut u8[72]): usize? {
 /// over `msg`.
 ///
 /// Returns `ok(true)` if valid, `ok(false)` if `sig_der` is empty, larger than 128 bytes,
-/// malformed DER, or fails verification, and `err(Error.unsupported)` if AWS-LC rejects the
+/// malformed DER, or fails verification, and `err(CryptoError.unsupported)` if AWS-LC rejects the
 /// verification context or digest setup.
-pub fn P256PublicKey.verify_asn1_der(self: &Self, msg: Slice<u8>, sig_der: Slice<u8>): bool fails Error {
+pub fn P256PublicKey.verify_asn1_der(self: &Self, msg: Slice<u8>, sig_der: Slice<u8>): bool fails CryptoError {
     if (sig_der.len() == 0 || sig_der.len() > 128) {
         return ok(false);
     }
@@ -371,7 +371,7 @@ pub fn P256PublicKey.verify_asn1_der(self: &Self, msg: Slice<u8>, sig_der: Slice
             if (!init_ok) {
                 sys::EVP_MD_CTX_free(mctx);
                 sys::ERR_clear_error();
-                return err(Error.unsupported);
+                return err(CryptoError.unsupported);
             }
             let rc = sys::EVP_DigestVerifyFinal(mctx, &raw sig_der[0], sig_der.len());
             sys::EVP_MD_CTX_free(mctx);
@@ -382,10 +382,10 @@ pub fn P256PublicKey.verify_asn1_der(self: &Self, msg: Slice<u8>, sig_der: Slice
             if (rc == 0) {
                 return ok(false);
             }
-            return err(Error.unsupported);
+            return err(CryptoError.unsupported);
         }
         sys::ERR_clear_error();
-        return err(Error.unsupported);
+        return err(CryptoError.unsupported);
     }
 }
 
@@ -394,8 +394,8 @@ pub fn P256PublicKey.verify_asn1_der(self: &Self, msg: Slice<u8>, sig_der: Slice
 ///
 /// Returns `ok(true)` if valid, `ok(false)` if `sig_rs.len() != ES256_SIGNATURE_LEN` (64), if
 /// `r` or `s` is zero or not strictly less than the P-256 curve order, or if verification fails,
-/// and `err(Error.unsupported)` if AWS-LC rejects the verification context.
-pub fn P256PublicKey.verify_es256(self: &Self, msg: Slice<u8>, sig_rs: Slice<u8>): bool fails Error {
+/// and `err(CryptoError.unsupported)` if AWS-LC rejects the verification context.
+pub fn P256PublicKey.verify_es256(self: &Self, msg: Slice<u8>, sig_rs: Slice<u8>): bool fails CryptoError {
     if (sig_rs.len() != ES256_SIGNATURE_LEN) {
         return ok(false);
     }

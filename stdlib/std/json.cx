@@ -4,7 +4,7 @@
 module std::json;
 
 pub import std::json::error::ErrorKind;
-pub import std::json::error::Error;
+pub import std::json::error::JsonError;
 pub import std::json::error::Duplicates;
 pub import std::json::error::Surrogates;
 pub import std::json::error::Options;

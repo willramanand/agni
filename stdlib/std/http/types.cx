@@ -244,8 +244,8 @@ pub fn HttpError.with_detail(kind: HttpErrorKind, detail: StringView): Self {
     return HttpError { kind: kind, detail: String.from(detail) };
 }
 
-/// Converts a transport `std::io::Error` into an `HttpError`.
-pub fn HttpError.from_io(err_val: io_error::Error): Self {
+/// Converts a transport `std::io::IoError` into an `HttpError`.
+pub fn HttpError.from_io(err_val: io_error::IoError): Self {
     return match err_val.kind {
         .cancelled => HttpError.of(.cancelled),
         _ => HttpError { kind: .io, detail: String.from(err_val.description()) },

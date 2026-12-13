@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::crypto::kdf::pbkdf2;
 
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::crypto::hmac;
 import std::sys::vendor::awslc as sys;
 
@@ -48,12 +48,12 @@ pub fn pbkdf2(
     salt: Slice<u8>,
     iterations: u32,
     out: SliceMut<u8>
-) fails Error {
+) fails CryptoError {
     if (iterations == 0) {
-        return err(Error.params_out_of_range);
+        return err(CryptoError.params_out_of_range);
     }
     if (out.len() == 0) {
-        return err(Error.invalid_length);
+        return err(CryptoError.invalid_length);
     }
     var ok_kdf: c_int = 0;
     unsafe {
@@ -70,7 +70,7 @@ pub fn pbkdf2(
         );
     }
     if (ok_kdf != 1) {
-        return err(Error.params_out_of_range);
+        return err(CryptoError.params_out_of_range);
     }
     return ok();
 }

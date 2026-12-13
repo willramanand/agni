@@ -58,15 +58,15 @@ pub struct Command {
     err_mode: Stdio;
 }
 
-fn invalid_input(): io_error::Error {
-    return io_error::Error { kind: .invalid_input, code: 0 };
+fn invalid_input(): io_error::IoError {
+    return io_error::IoError { kind: .invalid_input, code: 0 };
 }
 
-fn io_err(code: i32): io_error::Error {
+fn io_err(code: i32): io_error::IoError {
     if (code == sys::NO_MEMORY) {
-        return io_error::Error { kind: .out_of_memory, code: 0 };
+        return io_error::IoError { kind: .out_of_memory, code: 0 };
     }
-    return io_error::Error.from_os(code);
+    return io_error::IoError.from_os(code);
 }
 
 fn has_nul(bytes: Slice<u8>): bool {
@@ -251,7 +251,7 @@ fn is_piped(s: Stdio): bool {
     };
 }
 
-fn make_pipe(child_writes: bool): sys::PipePair fails io_error::Error {
+fn make_pipe(child_writes: bool): sys::PipePair fails io_error::IoError {
     let seq = PIPE_SEQ.fetch_add_wrapping_explicit(1, .relaxed);
     let rand_bits = os_rng::seed_u64();
     match sys::create_pipe_pair(child_writes, seq, rand_bits) {
@@ -265,11 +265,11 @@ fn make_pipe(child_writes: bool): sys::PipePair fails io_error::Error {
 }
 
 /// Validates inputs and starts the child process (`start` matches `thread::Builder.start`; `spawn` is a keyword).
-pub fn Command.start(self: &Self): Child fails io_error::Error {
+pub fn Command.start(self: &Self): Child fails io_error::IoError {
     return self.start_with_modes(self.in_mode, self.out_mode, self.err_mode);
 }
 
-fn Command.start_with_modes(self: &Self, in_m: Stdio, out_m: Stdio, err_m: Stdio): Child fails io_error::Error {
+fn Command.start_with_modes(self: &Self, in_m: Stdio, out_m: Stdio, err_m: Stdio): Child fails io_error::IoError {
     let prog_bytes = self.program.as_bytes();
     if (prog_bytes.len() == 0 || has_nul(prog_bytes) || !sys::os_bytes_ok(prog_bytes)) {
         return err(invalid_input());
@@ -508,8 +508,15 @@ fn Command.start_with_modes(self: &Self, in_m: Stdio, out_m: Stdio, err_m: Stdio
     }
 }
 
-/// Runs the command with null stdin and piped stdout/stderr, drains both without deadlock, and waits.
-pub fn Command.output(self: &Self, allocator: AllocRef): Output fails io_error::Error {
+/// Runs the command with null stdin and piped stdout/stderr using the global heap allocator,
+/// drains both without deadlock, and waits.
+pub fn Command.output(self: &Self): Output fails io_error::IoError {
+    return self.output_in(AllocRef.heap());
+}
+
+/// Runs the command with null stdin and piped stdout/stderr using `allocator`, drains both
+/// without deadlock, and waits.
+pub fn Command.output_in(self: &Self, allocator: AllocRef): Output fails io_error::IoError {
     var child = try self.start_with_modes(.null_io, .piped, .piped);
     var out_buf = ArrayList<u8>.using(allocator.clone());
     var err_buf = ArrayList<u8>.using(move allocator);
@@ -545,11 +552,11 @@ fn check_candidate_file(candidate: &Path): bool {
 }
 
 /// Explicitly searches `PATH` entries (never cwd and skipping empty/`.` entries) for `name`.
-pub fn find_program<ref T: Text>(name: T): Path? fails io_error::Error {
+pub fn find_program<ref T: Text>(name: T): Path? fails io_error::IoError {
     return find_program_view(name.view().bytes());
 }
 
-fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::Error {
+fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::IoError {
     if (name_bytes.len() == 0 || has_nul(name_bytes) || !sys::os_bytes_ok(name_bytes)) {
         return err(invalid_input());
     }

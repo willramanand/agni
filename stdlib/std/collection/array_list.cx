@@ -940,12 +940,12 @@ pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError {
     let count = list.count;
     let room = list.room;
     if (count == 0) {
-        return ok(FrozenList<T>.empty_in(list.alloc.clone()));
+        return ok(FrozenList<T>.using(list.alloc.clone()));
     }
     if (memory_core::size_of<T>() == 0) {
         list.count = 0;
         unsafe {
-            return FrozenList<T>.try_from_ptr_copy(
+            return FrozenList<T>.try_from_ptr_copy_in(
                 list.ptr.cast_const(),
                 count,
                 list.alloc.clone()
@@ -958,11 +958,11 @@ pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError {
         list.count = 0;
         list.room = 0;
         unsafe {
-            return ok(FrozenList<T>.from_owned_buffer(ptr, count, move alloc));
+            return ok(FrozenList<T>.from_owned_buffer_in(ptr, count, move alloc));
         }
     }
     unsafe {
-        let frozen = try FrozenList<T>.try_from_ptr_copy(
+        let frozen = try FrozenList<T>.try_from_ptr_copy_in(
             list.ptr.cast_const(),
             count,
             list.alloc.clone()
@@ -1004,8 +1004,8 @@ pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::Two
 
 /// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
 /// either index is out of bounds.
-pub fn ArrayList<T>.try_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? from self {
-    return slice::try_get_two_mut<T>(self.as_mut_slice(), i, j);
+pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? from self {
+    return slice::checked_get_two_mut<T>(self.as_mut_slice(), i, j);
 }
 
 /// `list[i]`: panics (index out of bounds) unless `i < len()`.
@@ -1111,18 +1111,18 @@ FrozenList<T: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty frozen list on the global heap; allocates nothing.
 pub fn FrozenList.empty(): Self {
-    return FrozenList<T>.empty_in(AllocRef.heap());
+    return FrozenList<T>.using(AllocRef.heap());
 }
 
 /// An empty frozen list associated with `allocator`; allocates nothing.
-pub fn FrozenList.empty_in(allocator: AllocRef): Self {
+pub fn FrozenList.using(allocator: AllocRef): Self {
     return FrozenList<T> { ptr: dangling<T>(), count: 0, alloc: move allocator, };
 }
 
 /// Builds a `FrozenList<T>` by copying `count` bitwise-moved elements from `src`.
 /// Unsafe: `src` must point to `count` valid elements whose ownership transfers on `ok`;
 /// on `AllocError`, nothing is consumed and the buffer is unchanged.
-pub unsafe fn FrozenList.try_from_ptr_copy(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError {
+pub unsafe fn FrozenList.try_from_ptr_copy_in(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError {
     if (count == 0 || memory_core::size_of<T>() == 0) {
         return ok(
             FrozenList<T> { ptr: dangling<T>(), count: count, alloc: move allocator, }
@@ -1137,7 +1137,7 @@ pub unsafe fn FrozenList.try_from_ptr_copy(src: const T*, count: usize, allocato
 
 /// Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)`
 /// previously allocated from `allocator` with `Layout.array<T>(count)`.
-pub unsafe fn FrozenList.from_owned_buffer(ptr: T*, count: usize, allocator: AllocRef): Self {
+pub unsafe fn FrozenList.from_owned_buffer_in(ptr: T*, count: usize, allocator: AllocRef): Self {
     return FrozenList<T> { ptr: ptr, count: count, alloc: move allocator, };
 }
 

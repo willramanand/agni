@@ -75,11 +75,11 @@ fn SmallList.active_mut_ptr(self: &mut Self): T* {
 
 /// An empty list using the global heap when spilled; zero allocations while `len() <= N`.
 pub fn SmallList.new(): Self {
-    return SmallList<T, N>.new_in(AllocRef.heap());
+    return SmallList<T, N>.using(AllocRef.heap());
 }
 
 /// An empty list using `allocator` when spilled; zero allocations while `len() <= N`.
-pub fn SmallList.new_in(allocator: AllocRef): Self {
+pub fn SmallList.using(allocator: AllocRef): Self {
     var room: usize = N;
     if (memory_core::size_of<T>() == 0) {
         room = UNBOUNDED;
@@ -93,22 +93,17 @@ pub fn SmallList.new_in(allocator: AllocRef): Self {
     };
 }
 
-/// Alias matching `ArrayList.using(allocator)`.
-pub fn SmallList.using(allocator: AllocRef): Self {
-    return SmallList<T, N>.new_in(move allocator);
-}
-
 /// An empty list backed by `allocator` with room for at least `cap` elements.
 /// Allocates nothing when `cap <= N`.
 pub fn SmallList.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
-    var list = SmallList<T, N>.new_in(move allocator);
+    var list = SmallList<T, N>.using(move allocator);
     try list.try_reserve(cap);
     return ok(move list);
 }
 
 /// `try_with_capacity_in`; stops the program on allocation failure.
 pub fn SmallList.with_capacity_in(cap: usize, allocator: AllocRef): Self {
-    var list = SmallList<T, N>.new_in(move allocator);
+    var list = SmallList<T, N>.using(move allocator);
     list.reserve(cap);
     return move list;
 }

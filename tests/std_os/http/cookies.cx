@@ -77,7 +77,7 @@ fn check_unit_parsing(): bool {
 }
 
 fn check_set_cookie_builder_and_rejection(): bool {
-    let sc = http::SetCookie.new("sid", "tok_123").path("/app").domain("example.com").max_age(3600).expires(
+    let sc = http::SetCookie.new("sid", "tok_123").path("/app").domain("example.com").max_age(Duration.from_secs(3600)).expires(
         "Sun, 06 Dec 2026 01:37:05 GMT"
     ).http_only(true).secure(true).same_site(.strict);
     let hdr = match sc.to_header_value() {

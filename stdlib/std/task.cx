@@ -97,7 +97,7 @@ pub(pkg) fn Cx.has_reactor(self: &Cx): bool {
 /// Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is
 /// signalled: the registration (dropping it deregisters), or null when the executor has no
 /// reactor (the leaf then waits in place or reports that it cannot).
-pub fn Cx.register(self: &mut Cx, source: &wait::WaitHandle): Registration? fails io_error::Error {
+pub fn Cx.register(self: &mut Cx, source: &wait::WaitHandle): Registration? fails io_error::IoError {
     if let reactor = &mut self.hook {
         let registration = try reactor.register(source, self.current.clone());
         return ok(move registration);
@@ -112,7 +112,7 @@ pub fn Cx.register_socket(
     self: &mut Cx,
     socket: usize,
     interest: u32
-): Registration? fails io_error::Error {
+): Registration? fails io_error::IoError {
     if let reactor = &mut self.hook {
         let registration = try reactor.register_socket(socket, interest, self.current.clone());
         return ok(move registration);
@@ -121,7 +121,7 @@ pub fn Cx.register_socket(
 }
 
 /// Registers a one-shot wake at the absolute monotonic deadline. Returns null without a reactor or timer hook.
-pub fn Cx.register_timer(self: &mut Cx, at: Instant): Registration? fails io_error::Error {
+pub fn Cx.register_timer(self: &mut Cx, at: Instant): Registration? fails io_error::IoError {
     if let reactor = &mut self.hook {
         let registration = try reactor.register_timer(at, self.current.clone());
         return ok(move registration);
@@ -147,12 +147,12 @@ pub(pkg) fn Cx.reactor_waker(self: &mut Cx): Waker? {
 pub interface Reactor {
     /// Watches `source` until it is signalled, then wakes `waker` (once; a leaf still pending
     /// registers again). The registration deregisters when dropped.
-    fn register(self: &mut Self, source: &wait::WaitHandle, waker: Waker): Registration fails io_error::Error;
+    fn register(self: &mut Self, source: &wait::WaitHandle, waker: Waker): Registration fails io_error::IoError;
     /// Watches raw socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`) until
     /// ready, then wakes `waker` (once). The registration deregisters when dropped.
-    fn register_socket(self: &mut Self, socket: usize, interest: u32, waker: Waker): Registration fails io_error::Error;
+    fn register_socket(self: &mut Self, socket: usize, interest: u32, waker: Waker): Registration fails io_error::IoError;
     /// Wakes once at or after `at`. Dropping the registration cancels a pending wake.
-    fn register_timer(self: &mut Self, at: Instant, waker: Waker): Registration fails io_error::Error;
+    fn register_timer(self: &mut Self, at: Instant, waker: Waker): Registration fails io_error::IoError;
     /// Interrupts the current or next wait from any thread. Must be safe after shutdown.
     fn waker(self: &Self): Waker;
 }
@@ -329,7 +329,7 @@ fn block_timer_release(owner: usize, id: u64) {
     }
 }
 
-fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io_error::Error {
+fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io_error::IoError {
     let sp = handle_slot_ptr(self.handle);
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
@@ -352,7 +352,7 @@ fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io_erro
         }
         k += 1;
     }
-    return err(io_error::Error { kind: .unsupported, code: 0 });
+    return err(io_error::IoError { kind: .unsupported, code: 0 });
 }
 
 fn next_block_deadline_nanos(handle: usize): u64? {

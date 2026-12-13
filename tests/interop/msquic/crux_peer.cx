@@ -59,7 +59,7 @@ fn format_hex32(h: u8[32], out: &mut u8[64]) {
     }
 }
 
-fn run_server(alpn: StringView, expected_streams: usize, expected_close: u64): i32 fails quic::Error {
+fn run_server(alpn: StringView, expected_streams: usize, expected_close: u64): i32 fails quic::QuicError {
     let names: StringView[2] = ["127.0.0.1", "localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -86,7 +86,7 @@ fn run_server(alpn: StringView, expected_streams: usize, expected_close: u64): i
 
     var rx = match OsReactor.new() {
         ok(r) => move r,
-        err(e) => { return err(quic::Error.from_io(e)); },
+        err(e) => { return err(quic::QuicError.from_io(e)); },
     };
     var fin_sent: Map<i64, bool> = Map<i64, bool>.new();
     var rbuf: u8[4096] = [0; 4096];
@@ -97,7 +97,7 @@ fn run_server(alpn: StringView, expected_streams: usize, expected_close: u64): i
     while (iters < 4096 && !saw_close) {
         let out = match rx.block_on(srv.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::Error.from_io(e)); },
+            err(e) => { return err(quic::QuicError.from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -139,7 +139,7 @@ fn drain_echo_step(
     cid: quic::ConnId,
     stream: quic::StreamId,
     expected: Slice<u8>
-): i32 fails quic::Error {
+): i32 fails quic::QuicError {
     var got = ArrayList<u8>.new();
     var tmp: u8[1024] = [0; 1024];
     var iter: usize = 0;
@@ -156,7 +156,7 @@ fn drain_echo_step(
         }
         let out = match rx.block_on(cli.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::Error.from_io(e)); },
+            err(e) => { return err(quic::QuicError.from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -174,7 +174,7 @@ fn run_client(
     pin: u8[32],
     streams: usize,
     close_code: u64
-): i32 fails quic::Error {
+): i32 fails quic::QuicError {
     let alpns: StringView[1] = [alpn];
     var ccfg = try quic::ClientConfig.new(quic::Trust.pinned_one(pin), &alpns[..]);
     ccfg.limits.max_idle_timeout = Duration.from_secs(15);
@@ -183,7 +183,7 @@ fn run_client(
 
     var rx = match OsReactor.new() {
         ok(r) => move r,
-        err(e) => { return err(quic::Error.from_io(e)); },
+        err(e) => { return err(quic::QuicError.from_io(e)); },
     };
     let cid = try cli.engine().connect(Instant.now(), srv_addr, "127.0.0.1");
     var connected = false;
@@ -191,7 +191,7 @@ fn run_client(
     while (h_step < 128 && !connected) {
         let out = match rx.block_on(cli.next()) {
             ok(v) => move v,
-            err(e) => { return err(quic::Error.from_io(e)); },
+            err(e) => { return err(quic::QuicError.from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -225,7 +225,7 @@ fn run_client(
     return ok(0);
 }
 
-fn run_dgram_20hz_loopback(): i32 fails quic::Error {
+fn run_dgram_20hz_loopback(): i32 fails quic::QuicError {
     let names: StringView[1] = ["127.0.0.1"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();

@@ -40,7 +40,7 @@ fn is_outcome(r: wait::WaitOutcome?, want: wait::WaitOutcome): bool {
     return false;
 }
 
-fn is_timed_out(e: &io::Error): bool {
+fn is_timed_out(e: &io::IoError): bool {
     match e.kind {
         .timed_out => {
             return true;
@@ -63,7 +63,7 @@ fn made_wake(ctx: &Context): bool {
     return wait::diagnostic_has_wake(ctx);
 }
 
-fn listen_local(): (tcp::TcpListener, u16) fails io::Error {
+fn listen_local(): (tcp::TcpListener, u16) fails io::IoError {
     let l = try tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0));
     let a = try l.local_addr();
     return ok((move l, a.port));

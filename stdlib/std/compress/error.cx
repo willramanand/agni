@@ -7,18 +7,18 @@ import std::fmt;
 import std::io::error as io_error;
 import std::string::StringView;
 
-/// Error returned by `std::compress` codecs when decoding or encoding fails.
-pub enum Error impl fmt::Describe, Copy {
+/// CompressError returned by `std::compress` codecs when decoding or encoding fails.
+pub enum CompressError impl fmt::Describe, Copy {
     corrupt,
     output_too_small,
     limit_exceeded,
     checksum_mismatch,
     unsupported,
-    io { pub error: io_error::Error },
+    io { pub error: io_error::IoError },
 }
 
 /// Human-readable description of a compression error.
-pub fn Error.description(self: &Self): StringView {
+pub fn CompressError.description(self: &Self): StringView {
     return match self {
         .corrupt => "corrupt compressed data",
         .output_too_small => "output buffer too small",

@@ -247,7 +247,7 @@ fn tls_err_to_smtp(e: tls::TlsError): SmtpError {
                     kind: .cancelled,
                     reply_code: null,
                     enhanced_code: null,
-                    io_error: io_error_::Error { kind: .cancelled, code: 0 },
+                    io_error: io_error_::IoError { kind: .cancelled, code: 0 },
                     detail: move e.detail,
                 };
             },
@@ -256,7 +256,7 @@ fn tls_err_to_smtp(e: tls::TlsError): SmtpError {
                     kind: .timed_out,
                     reply_code: null,
                     enhanced_code: null,
-                    io_error: io_error_::Error { kind: .timed_out, code: 0 },
+                    io_error: io_error_::IoError { kind: .timed_out, code: 0 },
                     detail: move e.detail,
                 };
             },
@@ -265,7 +265,7 @@ fn tls_err_to_smtp(e: tls::TlsError): SmtpError {
                     kind: .tls,
                     reply_code: null,
                     enhanced_code: null,
-                    io_error: io_error_::Error { kind: ik, code: 0 },
+                    io_error: io_error_::IoError { kind: ik, code: 0 },
                     detail: move e.detail,
                 };
             },
@@ -298,21 +298,21 @@ fn stream_clear_context(st: &mut SmtpStream) {
     }
 }
 
-fn stream_read(st: &mut SmtpStream, buf: SliceMut<u8>): usize fails io_error_::Error {
+fn stream_read(st: &mut SmtpStream, buf: SliceMut<u8>): usize fails io_error_::IoError {
     return match st {
         .tcp { s } => (*s).read(buf),
         .tls { s } => (*s).read(buf),
     };
 }
 
-fn stream_write(st: &mut SmtpStream, data: Slice<u8>): usize fails io_error_::Error {
+fn stream_write(st: &mut SmtpStream, data: Slice<u8>): usize fails io_error_::IoError {
     return match st {
         .tcp { s } => (*s).write(data),
         .tls { s } => (*s).write(data),
     };
 }
 
-fn stream_flush(st: &mut SmtpStream) fails io_error_::Error {
+fn stream_flush(st: &mut SmtpStream) fails io_error_::IoError {
     match st {
         .tls { s } => { return (*s).flush(); },
         .tcp { s: _ } => { return ok(); },
@@ -576,7 +576,7 @@ fn SmtpConn.read_crlf_line(
                     if let r = op_ctx.reason() {
                         return err(SmtpError.from_reason(r));
                     }
-                    return err(SmtpError.from_io(io_error_::Error { kind: .unexpected_eof, code: 0 }));
+                    return err(SmtpError.from_io(io_error_::IoError { kind: .unexpected_eof, code: 0 }));
                 }
                 self.rx_len = n;
             },

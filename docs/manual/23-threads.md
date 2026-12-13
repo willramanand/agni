@@ -148,7 +148,7 @@ fn main() {}
 ## Names and stack size: `Builder`
 
 `Builder.new().name("io").stack_size(bytes).start(f)` starts a named thread with its own stack
-size and returns the handle, or an `io::Error` instead of stopping the program: the OS error when it
+size and returns the handle, or an `io::IoError` instead of stopping the program: the OS error when it
 refuses, `invalid_input` for a name with a NUL. A stack size is at least 64 KiB (`0` included) and
 rounds up to a 16 KiB multiple, the same on every OS. A `JoinHandle` is `Transfer` when its
 result is, so another thread may join it.
@@ -450,7 +450,7 @@ fn main(): i32 {
 
 - `Mutex<T>` is `Share` and `Transfer` when `T` is `Transfer` (the `T` moves between threads, one
   at a time); a `Mutex<Shared<i32>>` cannot cross (`E0863`).
-- `try_lock()` returns the guard or `null` without waiting; `get_mut()` (through `&mut Mutex`)
+- `lock_if_free()` returns the guard or `null` without waiting; `get_mut()` (through `&mut Mutex`)
   and `into_inner()` need no lock, since nothing else can reach the mutex then.
 - Locking a mutex again on the thread that holds it deadlocks. There is no poisoning: a panic
   ends the whole program.
@@ -681,7 +681,7 @@ import std::io;
 import std::io::Write;
 import std::thread;
 
-fn main() fails io::Error {
+fn main() fails io::IoError {
     thread::scope(fn(s: &thread::Scope) {
         let other = s.start(fn(): u32 {
             discard io::println("from a thread");

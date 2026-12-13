@@ -10,7 +10,7 @@ import std::string::StringView;
 // Scenario 14: files: write, read whole, stream lines, error mapping into an app error,
 // best-effort cleanup.
 enum ToolError {
-    io wraps io::Error,
+    io wraps io::IoError,
     bad_line { n: usize },
 }
 

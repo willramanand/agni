@@ -266,8 +266,11 @@ fn WebSocket.write_frame_raw(
     var mask_key: u8[4]? = null;
     if (self.role == .client) {
         var mk: u8[4] = [0; 4];
-        if (!os_rand::try_fill(&mut mk[..])) {
-            return err(WsError.with_detail(.io, "OS random source failed for frame mask"));
+        match os_rand::try_fill(&mut mk[..]) {
+            ok() => {},
+            err(_) => {
+                return err(WsError.with_detail(.io, "OS random source failed for frame mask"));
+            },
         }
         mask_key = mk;
     }

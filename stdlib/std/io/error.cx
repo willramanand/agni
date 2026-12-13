@@ -5,7 +5,7 @@ module std::io::error;
 import std::fmt;
 import std::string::StringView;
 
-/// What went wrong, portable across targets. `Error.code` keeps the OS's own number.
+/// What went wrong, portable across targets. `IoError.code` keeps the OS's own number.
 pub enum ErrorKind impl Copy {
     other,
     not_found,
@@ -62,7 +62,7 @@ pub enum ErrorKind impl Copy {
 
 /// An I/O failure: a portable `kind` plus the OS error `code` (errno / Win32 error; 0 when
 /// std itself found the problem).
-pub struct Error impl fmt::Describe, Copy {
+pub struct IoError impl fmt::Describe, Copy {
     /// The portable kind.
     pub kind: ErrorKind;
     /// The OS error number (errno on POSIX, `GetLastError` on Windows), 0 if none.
@@ -70,8 +70,8 @@ pub struct Error impl fmt::Describe, Copy {
 }
 
 /// The kind as readable text ("not found", "permission denied", ..): what `$"{e}"` prints and
-/// what `main(): .. fails io::Error` shows after `error: ` (D851).
-pub fn Error.description(self: &Self): StringView {
+/// what `main(): .. fails io::IoError` shows after `error: ` (D851).
+pub fn IoError.description(self: &Self): StringView {
     return match self.kind {
         .other => "other error",
         .not_found => "not found",
@@ -105,13 +105,13 @@ pub fn Error.description(self: &Self): StringView {
 }
 
 /// Std-internal (SO.1 D945: a sibling leaf calls it; `pub(pkg)`, D939).
-pub(pkg) fn os_error(code: i32): Error {
-    return Error { kind: kind_of(code), code: code };
+pub(pkg) fn os_error(code: i32): IoError {
+    return IoError { kind: kind_of(code), code: code };
 }
 
 /// The error for OS error number `code` (errno on POSIX, a Win32 error on Windows); its kind
 /// comes from the same per-OS map the streams use.
-pub fn Error.from_os(code: i32): Error {
+pub fn IoError.from_os(code: i32): IoError {
     return os_error(code);
 }
 

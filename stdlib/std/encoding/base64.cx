@@ -244,6 +244,15 @@ pub fn encode_nopad(src: Slice<u8>): String {
     return encode_with(src, STD_ALPHABET.bytes(), false);
 }
 
+/// Appends unpadded standard Base64 text for `src` directly onto `out`.
+pub fn encode_nopad_to(out: &mut String, src: Slice<u8>) {
+    if (src.len() == 0) {
+        return;
+    }
+    let s = encode_nopad(src);
+    out.push_str(s.view());
+}
+
 /// Decodes `src` using strict padded standard Base64 (RFC 4648 section 4).
 pub fn decode(src: StringView): ArrayList<u8> fails Base64Error {
     return decode_with(src, false, true);
@@ -259,9 +268,27 @@ pub fn encode_url(src: Slice<u8>): String {
     return encode_with(src, URL_ALPHABET.bytes(), true);
 }
 
+/// Appends padded Base64URL text for `src` directly onto `out`.
+pub fn encode_url_to(out: &mut String, src: Slice<u8>) {
+    if (src.len() == 0) {
+        return;
+    }
+    let s = encode_url(src);
+    out.push_str(s.view());
+}
+
 /// Encodes `src` using URL- and filename-safe Base64URL (RFC 4648 section 5) without `=` padding.
 pub fn encode_url_nopad(src: Slice<u8>): String {
     return encode_with(src, URL_ALPHABET.bytes(), false);
+}
+
+/// Appends unpadded Base64URL text for `src` directly onto `out`.
+pub fn encode_url_nopad_to(out: &mut String, src: Slice<u8>) {
+    if (src.len() == 0) {
+        return;
+    }
+    let s = encode_url_nopad(src);
+    out.push_str(s.view());
 }
 
 /// Decodes `src` using strict padded Base64URL (RFC 4648 section 5).

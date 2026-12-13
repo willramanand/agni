@@ -4,7 +4,7 @@
 @target::family("posix")
 module std::term::sys_posix;
 
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 
 extern C fn isatty(fd: c_int): c_int;

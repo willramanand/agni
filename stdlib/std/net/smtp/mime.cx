@@ -570,8 +570,11 @@ fn random_hex(out: &mut ArrayList<u8>, byte_count: usize) fails SmtpError {
         buf.push(0);
         k += 1;
     }
-    if (!os_rng::try_fill(buf.as_mut_slice())) {
-        return err(SmtpError.with_detail(.io, "OS CSPRNG unavailable for MIME generation"));
+    match os_rng::try_fill(buf.as_mut_slice()) {
+        ok() => {},
+        err(_) => {
+            return err(SmtpError.with_detail(.io, "OS CSPRNG unavailable for MIME generation"));
+        },
     }
     let hex = HEX_LOWER.bytes();
     var i: usize = 0;

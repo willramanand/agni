@@ -216,8 +216,8 @@ pub fn ClientResponse.text(self: &Self): StringView fails HttpError from self {
 
 /// Decodes the JSON response body into `T`.
 ///
-/// @fails Returns `std::json::Error` if the body is invalid UTF-8 or malformed/mismatched JSON.
-pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::Error {
+/// @fails Returns `std::json::JsonError` if the body is invalid UTF-8 or malformed/mismatched JSON.
+pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::JsonError {
     let opts = json_error::Options.new();
     return json_typed::decode_bytes<T>(self.body.as_slice(), &opts);
 }
@@ -753,7 +753,7 @@ fn min_timeout(step_limit: Duration, ctx: &Context): Duration fails HttpError {
     return ok(effective);
 }
 
-fn io_err_to_http(e: io_error::Error): HttpError {
+fn io_err_to_http(e: io_error::IoError): HttpError {
     return match e.kind {
         .cancelled => HttpError.of(.cancelled),
         .timed_out => HttpError.with_detail(.timeout, "HTTP socket operation timed out"),

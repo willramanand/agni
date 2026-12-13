@@ -152,8 +152,8 @@ pub struct DnsError impl fmt::Describe {
     pub kind: DnsErrorKind;
     /// Raw wire or EDNS0 extended RCODE when failure came from a DNS response.
     pub rcode: u16?;
-    /// Underlying `std::io::Error` cause when originated by socket or OS I/O.
-    pub io_error: io_error_::Error?;
+    /// Underlying `std::io::IoError` cause when originated by socket or OS I/O.
+    pub io_error: io_error_::IoError?;
     /// Human-readable error context.
     pub detail: String;
 }
@@ -188,8 +188,8 @@ pub fn DnsError.with_rcode(kind: DnsErrorKind, rcode: u16, detail: StringView): 
     };
 }
 
-/// Converts a `std::io::Error` into a `DnsError`, preserving cancel/timeout kinds and `io_error`.
-pub fn DnsError.from_io(e: io_error_::Error): Self {
+/// Converts a `std::io::IoError` into a `DnsError`, preserving cancel/timeout kinds and `io_error`.
+pub fn DnsError.from_io(e: io_error_::IoError): Self {
     let k = match e.kind {
         .cancelled => DnsErrorKind.cancelled,
         .timed_out => DnsErrorKind.timed_out,

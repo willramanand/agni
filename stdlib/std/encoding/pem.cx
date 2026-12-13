@@ -7,7 +7,7 @@ import std::collection::array_list::ArrayList;
 import std::encoding::base64;
 import std::fmt;
 import std::io::buffered::ByteWriter;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::stream::Write;
 import std::io::stream::WriteRef;
 import std::io::stream::write_all;
@@ -567,4 +567,11 @@ fn encode_view(label: StringView, data: Slice<u8>): String fails PemError {
 /// Encodes `data` as an RFC 7468 PEM block with validated `label`, 64-char Base64 lines, and LF endings.
 pub fn encode<ref T: Text>(label: T, data: Slice<u8>): String fails PemError {
     return encode_view(label.view(), data);
+}
+
+/// Encodes `data` as an RFC 7468 PEM block and appends it directly onto `out`.
+pub fn encode_to<ref T: Text>(out: &mut String, label: T, data: Slice<u8>) fails PemError {
+    let encoded = try encode_view(label.view(), data);
+    out.push_str(encoded.view());
+    return ok();
 }

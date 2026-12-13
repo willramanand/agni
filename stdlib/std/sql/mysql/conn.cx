@@ -48,7 +48,7 @@ import std::sql::mysql::codec::DecodedCell;
 import std::sql::mysql::codec::MySqlParamSink;
 import std::sql::mysql::packet;
 import std::sql::mysql::packet::CompressCodecBox;
-import std::sql::mysql::packet::PacketError;
+import std::sql::mysql::packet::MySqlPacketError;
 import std::sql::mysql::packet::PacketReader;
 import std::sql::mysql::proto;
 import std::sql::mysql::proto::ColumnDef;
@@ -337,7 +337,7 @@ fn parse_uint_param(val: StringView, key: StringView): usize fails SqlError {
 }
 
 fn read_pem_text(path: StringView, label: StringView): String fails SqlError {
-    let bytes = match fs::read_file(path, AllocRef.heap()) {
+    let bytes = match fs::read_file(path) {
         ok(d) => move d,
         err(_) => {
             var msg = String.from("failed to read ");
@@ -357,7 +357,7 @@ fn read_pem_text(path: StringView, label: StringView): String fails SqlError {
 }
 
 fn read_pem_secret(path: StringView, label: StringView): Secret fails SqlError {
-    let bytes = match fs::read_file(path, AllocRef.heap()) {
+    let bytes = match fs::read_file(path) {
         ok(d) => move d,
         err(_) => {
             var msg = String.from("failed to read ");
@@ -628,15 +628,15 @@ struct TlsWireStream impl WireStream {
     tls: TlsStream<TcpStream>;
 }
 
-fn TlsWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
+fn TlsWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::IoError {
     return self.tls.read(buf);
 }
 
-fn TlsWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
+fn TlsWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::IoError {
     return self.tls.write(bytes);
 }
 
-fn TlsWireStream.flush(self: &mut Self) fails io_error_::Error {
+fn TlsWireStream.flush(self: &mut Self) fails io_error_::IoError {
     return self.tls.flush();
 }
 
@@ -751,7 +751,7 @@ fn io_lost_err(msg: StringView): SqlError {
     return move e;
 }
 
-fn io_err_from(e: io_error_::Error, what: StringView): SqlError {
+fn io_err_from(e: io_error_::IoError, what: StringView): SqlError {
     var msg = String.from(what);
     msg.push_str(": ");
     msg.push_str(e.description());
@@ -764,7 +764,7 @@ fn tls_err_to_sql(e: tls::TlsError): SqlError {
     return SqlError.with_detail(.io_error, 0, e.description());
 }
 
-fn pkt_err_to_sql(e: PacketError): SqlError {
+fn pkt_err_to_sql(e: MySqlPacketError): SqlError {
     return SqlError.with_detail(.protocol_error, 0, e.description());
 }
 

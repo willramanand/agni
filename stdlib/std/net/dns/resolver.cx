@@ -105,8 +105,11 @@ fn check_ctx(ctx: &Context) fails DnsError {
 
 fn random_txid(): u16 fails DnsError {
     var b: u8[2] = [0; 2];
-    if (!os_rng::try_fill(&mut b[..])) {
-        return err(DnsError.with_detail(.io, "OS CSPRNG unavailable for DNS TXID"));
+    match os_rng::try_fill(&mut b[..]) {
+        ok() => {},
+        err(_) => {
+            return err(DnsError.with_detail(.io, "OS CSPRNG unavailable for DNS TXID"));
+        },
     }
     return ok(((b[0] as u16) << 8) | (b[1] as u16));
 }

@@ -22,7 +22,7 @@ import std::time::instant::Instant;
 
 /// One spawned operation, in caller storage: the operation, its output once ready, and the
 /// link to the executor entry driving it. Dropping a spawned task removes it from its
-/// executor; moving one while spawned is undefined (`spawn_in` contract).
+/// executor; moving one while spawned is undefined (`spawn_slot` contract).
 @runtime::lang_item("Task")
 pub struct Task<O: task::Operation> {
     op: O;
@@ -132,7 +132,7 @@ pub fn LocalExecutor.len(self: &Self): usize {
 ///
 /// SAFETY: neither the executor nor `slot` moves until `slot` finishes or is dropped
 /// (dropping either one first is fine: each unlinks the other).
-pub unsafe fn LocalExecutor.spawn_in<O: task::Operation>(
+pub unsafe fn LocalExecutor.spawn_slot<O: task::Operation>(
     self: &mut Self,
     slot: &mut Task<O>
 ): bool {

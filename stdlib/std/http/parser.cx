@@ -539,7 +539,7 @@ pub(pkg) fn HttpReader.fixed_body_len(self: &Self): u64? {
 }
 
 /// Reads once from `stream` into the buffer (a non-blocking stream surfaces `would_block`).
-pub(pkg) fn HttpReader.read_more<ref S: io_stream::Read>(self: &mut Self, stream: &mut S): usize fails io_error::Error {
+pub(pkg) fn HttpReader.read_more<ref S: io_stream::Read>(self: &mut Self, stream: &mut S): usize fails io_error::IoError {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
         self.buf.clear();
         self.buf_pos = 0;

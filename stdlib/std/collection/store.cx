@@ -3,7 +3,7 @@
 /// checked on every lookup by store identity (`u64`), slot index (`u32`), and generation
 /// (`u32`).
 ///
-/// - Lookup (`get`, `get_mut`, `try_get_two_mut`) returns scoped borrows tied to the store;
+/// - Lookup (`get`, `get_mut`, `checked_get_two_mut`) returns scoped borrows tied to the store;
 ///   removing or inserting while a reference is live is a borrow error (`E0202`).
 /// - Removal increments the slot's generation so stale handles return `null` (`contains` is
 ///   `false`). When a slot reaches `u32::MAX` (`MAX_GENERATION`), the slot is permanently retired
@@ -435,7 +435,7 @@ pub fn Store.get_mut(self: &mut Self, handle: Handle<T>): &mut T? from self {
 
 /// Returns simultaneous exclusive references to two distinct live items (`a != b`), or `null` if
 /// either handle is stale/foreign or both name the same slot.
-pub fn Store.try_get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T>? from self {
+pub fn Store.checked_get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T>? from self {
     if (a.raw_index == b.raw_index) {
         return null;
     }
@@ -468,7 +468,7 @@ pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::Tw
         a.raw_index != b.raw_index,
         "Store: get_two_mut handles must refer to distinct slots"
     );
-    if let pair = self.try_get_two_mut(a, b) {
+    if let pair = self.checked_get_two_mut(a, b) {
         return move pair;
     }
     assert(false, "Store: invalid or stale handle in get_two_mut");

@@ -147,7 +147,7 @@ fn drive_run_local(reactor: &mut OsReactor, ctx: &Context): Reason? {
     var ex = LocalExecutor.new(1);
     var t = Task.new(ctx.done());
     unsafe {
-        if (!ex.spawn_in(&mut t)) {
+        if (!ex.spawn_slot(&mut t)) {
             return null;
         }
     }
@@ -166,7 +166,7 @@ fn drive_local(reactor: &mut OsReactor, ctx: &Context, limit: Duration, slice: D
     var ex = LocalExecutor.new(1);
     var t = Task.new(ctx.done());
     unsafe {
-        if (!ex.spawn_in(&mut t)) {
+        if (!ex.spawn_slot(&mut t)) {
             return null;
         }
     }
@@ -400,7 +400,7 @@ fn check_drop_before(): bool {
         var ex = LocalExecutor.new(1);
         var t = Task.new(dl3.done());
         unsafe {
-            if (!ex.spawn_in(&mut t)) {
+            if (!ex.spawn_slot(&mut t)) {
                 return false;
             }
         }

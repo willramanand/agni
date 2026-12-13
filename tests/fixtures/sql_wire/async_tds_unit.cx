@@ -1848,8 +1848,8 @@ fn check_attention_mid_row_timeout_and_unknown_token(t: &mut T, rx: &mut OsReact
     );
     var ex = LocalExecutor.new(8);
     unsafe {
-        discard ex.spawn_in(&mut t_q);
-        discard ex.spawn_in(&mut t_c);
+        discard ex.spawn_slot(&mut t_q);
+        discard ex.spawn_slot(&mut t_c);
     }
     discard rx.run_local(&mut ex);
     conn.clear_context();

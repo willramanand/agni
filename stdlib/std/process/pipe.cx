@@ -10,11 +10,11 @@ import std::sys::posix as sys;
 @target::os("windows")
 import std::sys::windows as sys;
 
-fn io_err(code: i32): io_error::Error {
+fn io_err(code: i32): io_error::IoError {
     if (code == sys::NO_MEMORY) {
-        return io_error::Error { kind: .out_of_memory, code: 0 };
+        return io_error::IoError { kind: .out_of_memory, code: 0 };
     }
-    return io_error::Error.from_os(code);
+    return io_error::IoError.from_os(code);
 }
 
 /// Write end of a child's piped `stdin`; closes when dropped.
@@ -29,9 +29,9 @@ pub(pkg) fn child_stdin_new(handle: usize): ChildStdin {
 }
 
 /// Writes bytes into the child's standard input pipe.
-pub fn ChildStdin.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::Error {
+pub fn ChildStdin.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError {
     if (!self.open) {
-        return err(io_error::Error { kind: .broken_pipe, code: 0 });
+        return err(io_error::IoError { kind: .broken_pipe, code: 0 });
     }
     @target::os("windows") {
         match sys::pipe_write_overlapped(self.handle, bytes) {
@@ -74,7 +74,7 @@ pub(pkg) fn child_stdout_new(handle: usize): ChildStdout {
 }
 
 /// Reads bytes from the child's standard output pipe.
-pub fn ChildStdout.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error {
+pub fn ChildStdout.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     if (!self.open) {
         return ok(0);
     }
@@ -119,7 +119,7 @@ pub(pkg) fn child_stderr_new(handle: usize): ChildStderr {
 }
 
 /// Reads bytes from the child's standard error pipe.
-pub fn ChildStderr.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::Error {
+pub fn ChildStderr.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     if (!self.open) {
         return ok(0);
     }

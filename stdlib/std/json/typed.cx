@@ -10,9 +10,9 @@ import std::collection::ordered_map;
 import std::hash;
 
 import std::io::buffered::ByteWriter;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::stream::Write;
-import std::json::error::Error;
+import std::json::error::JsonError;
 import std::json::error::ErrorKind;
 import std::json::error::Options;
 import std::json::reader::Reader;
@@ -62,7 +62,7 @@ struct FieldMask {
     inline_only: bool;
 }
 
-fn FieldMask.new(field_count: usize, r: &Reader): Self fails Error {
+fn FieldMask.new(field_count: usize, r: &Reader): Self fails JsonError {
     if (field_count <= 256) {
         return ok(
             FieldMask {
@@ -107,7 +107,7 @@ fn FieldMask.set(self: &mut Self, idx: usize) {
     self.extra[word] = self.extra[word] | mask;
 }
 
-fn decode_string_owned(s: Str, r: &Reader): String fails Error {
+fn decode_string_owned(s: Str, r: &Reader): String fails JsonError {
     if let v = s.view() {
         match String.try_from(v) {
             ok(out) => {
@@ -141,7 +141,7 @@ fn decode_string_owned(s: Str, r: &Reader): String fails Error {
     }
 }
 
-fn decode_str_view(s: Str, buf: &mut ArrayList<u8>, r: &Reader): StringView fails Error from s, buf {
+fn decode_str_view(s: Str, buf: &mut ArrayList<u8>, r: &Reader): StringView fails JsonError from s, buf {
     if let v = s.view() {
         return ok(v);
     }
@@ -154,7 +154,7 @@ fn decode_str_view(s: Str, buf: &mut ArrayList<u8>, r: &Reader): StringView fail
     return s.decode_to(buf.as_mut_slice());
 }
 
-fn should_insert_duplicate_key(r: &mut Reader): bool fails Error {
+fn should_insert_duplicate_key(r: &mut Reader): bool fails JsonError {
     let dup = r.get_options().duplicates;
     if (dup == .reject) {
         return err(r.error_at_token(.duplicate_key));
@@ -166,7 +166,7 @@ fn should_insert_duplicate_key(r: &mut Reader): bool fails Error {
     return ok(true);
 }
 
-fn decode_signed_range(r: &mut Reader, min_v: i64, max_v: i64): i64 fails Error {
+fn decode_signed_range(r: &mut Reader, min_v: i64, max_v: i64): i64 fails JsonError {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.wrong_type));
@@ -178,7 +178,7 @@ fn decode_signed_range(r: &mut Reader, min_v: i64, max_v: i64): i64 fails Error 
     return ok(val);
 }
 
-fn decode_unsigned_range(r: &mut Reader, max_v: u64): u64 fails Error {
+fn decode_unsigned_range(r: &mut Reader, max_v: u64): u64 fails JsonError {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.wrong_type));
@@ -197,11 +197,11 @@ pub interface Decode {
         return false;
     }
 
-    fn default_json(r: &Reader): Self fails Error {
+    fn default_json(r: &Reader): Self fails JsonError {
         return err(r.error_at_token(.missing_field));
     }
 
-    fn decode_json(r: &mut Reader): Self fails Error {
+    fn decode_json(r: &mut Reader): Self fails JsonError {
         // UA2: checked per conformance; a hidden field could never be filled in.
         static_assert(
             !meta::has_hidden<Self>(),
@@ -221,7 +221,7 @@ pub interface Decode {
         }
         var seen = try FieldMask.new(field_count, &*r);
         var slot = memory::Uninit<Self>.new();
-        var failed: Error? = null;
+        var failed: JsonError? = null;
 
         while (true) {
             var tok = Token.end;
@@ -420,12 +420,12 @@ pub interface Encode {
 
 bool impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn bool.default_json(r: &Reader): bool fails Error {
+pub fn bool.default_json(r: &Reader): bool fails JsonError {
     discard r;
     return ok(false);
 }
 /// Decodes a boolean from the next JSON value.
-pub fn bool.decode_json(r: &mut Reader): bool fails Error {
+pub fn bool.decode_json(r: &mut Reader): bool fails JsonError {
     let tok = try r.next();
     if (tok != .boolean) {
         return err(r.error_at_token(.wrong_type));
@@ -439,12 +439,12 @@ pub fn bool.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 i8 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn i8.default_json(r: &Reader): i8 fails Error {
+pub fn i8.default_json(r: &Reader): i8 fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes an 8-bit signed integer from the next JSON value.
-pub fn i8.decode_json(r: &mut Reader): i8 fails Error {
+pub fn i8.decode_json(r: &mut Reader): i8 fails JsonError {
     let v = try decode_signed_range(r, -128, 127);
     return ok(v as i8); // bounded: value range validated by invariant
 }
@@ -455,12 +455,12 @@ pub fn i8.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 i16 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn i16.default_json(r: &Reader): i16 fails Error {
+pub fn i16.default_json(r: &Reader): i16 fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes a 16-bit signed integer from the next JSON value.
-pub fn i16.decode_json(r: &mut Reader): i16 fails Error {
+pub fn i16.decode_json(r: &mut Reader): i16 fails JsonError {
     let v = try decode_signed_range(r, -32768, 32767);
     return ok(v as i16); // bounded: value range validated by invariant
 }
@@ -471,12 +471,12 @@ pub fn i16.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 i32 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn i32.default_json(r: &Reader): i32 fails Error {
+pub fn i32.default_json(r: &Reader): i32 fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes a 32-bit signed integer from the next JSON value.
-pub fn i32.decode_json(r: &mut Reader): i32 fails Error {
+pub fn i32.decode_json(r: &mut Reader): i32 fails JsonError {
     let v = try decode_signed_range(r, -2147483648, 2147483647);
     return ok(v as i32); // bounded: value range validated by invariant
 }
@@ -487,12 +487,12 @@ pub fn i32.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 i64 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn i64.default_json(r: &Reader): i64 fails Error {
+pub fn i64.default_json(r: &Reader): i64 fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes a 64-bit signed integer from the next JSON value.
-pub fn i64.decode_json(r: &mut Reader): i64 fails Error {
+pub fn i64.decode_json(r: &mut Reader): i64 fails JsonError {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.wrong_type));
@@ -506,12 +506,12 @@ pub fn i64.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 isize impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn isize.default_json(r: &Reader): isize fails Error {
+pub fn isize.default_json(r: &Reader): isize fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes a pointer-sized signed integer from the next JSON value.
-pub fn isize.decode_json(r: &mut Reader): isize fails Error {
+pub fn isize.decode_json(r: &mut Reader): isize fails JsonError {
     let v = try i64.decode_json(r);
     return ok(v as isize);
 }
@@ -522,12 +522,12 @@ pub fn isize.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> 
 
 u8 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn u8.default_json(r: &Reader): u8 fails Error {
+pub fn u8.default_json(r: &Reader): u8 fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes an 8-bit unsigned integer from the next JSON value.
-pub fn u8.decode_json(r: &mut Reader): u8 fails Error {
+pub fn u8.decode_json(r: &mut Reader): u8 fails JsonError {
     let v = try decode_unsigned_range(r, 255);
     return ok(v as u8); // bounded: value range validated by invariant
 }
@@ -538,12 +538,12 @@ pub fn u8.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 u16 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn u16.default_json(r: &Reader): u16 fails Error {
+pub fn u16.default_json(r: &Reader): u16 fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes a 16-bit unsigned integer from the next JSON value.
-pub fn u16.decode_json(r: &mut Reader): u16 fails Error {
+pub fn u16.decode_json(r: &mut Reader): u16 fails JsonError {
     let v = try decode_unsigned_range(r, 65535);
     return ok(v as u16); // bounded: value range validated by invariant
 }
@@ -554,12 +554,12 @@ pub fn u16.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 u32 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn u32.default_json(r: &Reader): u32 fails Error {
+pub fn u32.default_json(r: &Reader): u32 fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes a 32-bit unsigned integer from the next JSON value.
-pub fn u32.decode_json(r: &mut Reader): u32 fails Error {
+pub fn u32.decode_json(r: &mut Reader): u32 fails JsonError {
     let v = try decode_unsigned_range(r, 4294967295);
     return ok(v as u32); // bounded: value range validated by invariant
 }
@@ -570,12 +570,12 @@ pub fn u32.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 u64 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn u64.default_json(r: &Reader): u64 fails Error {
+pub fn u64.default_json(r: &Reader): u64 fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes a 64-bit unsigned integer from the next JSON value.
-pub fn u64.decode_json(r: &mut Reader): u64 fails Error {
+pub fn u64.decode_json(r: &mut Reader): u64 fails JsonError {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.wrong_type));
@@ -589,12 +589,12 @@ pub fn u64.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 usize impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn usize.default_json(r: &Reader): usize fails Error {
+pub fn usize.default_json(r: &Reader): usize fails JsonError {
     discard r;
     return ok(0);
 }
 /// Decodes a pointer-sized unsigned integer from the next JSON value.
-pub fn usize.decode_json(r: &mut Reader): usize fails Error {
+pub fn usize.decode_json(r: &mut Reader): usize fails JsonError {
     let v = try u64.decode_json(r);
     return ok(v as usize);
 }
@@ -605,12 +605,12 @@ pub fn usize.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> 
 
 f32 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn f32.default_json(r: &Reader): f32 fails Error {
+pub fn f32.default_json(r: &Reader): f32 fails JsonError {
     discard r;
     return ok(0.0);
 }
 /// Decodes a 32-bit float from the next JSON value.
-pub fn f32.decode_json(r: &mut Reader): f32 fails Error {
+pub fn f32.decode_json(r: &mut Reader): f32 fails JsonError {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.wrong_type));
@@ -633,12 +633,12 @@ pub fn f32.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 f64 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn f64.default_json(r: &Reader): f64 fails Error {
+pub fn f64.default_json(r: &Reader): f64 fails JsonError {
     discard r;
     return ok(0.0);
 }
 /// Decodes a 64-bit float from the next JSON value.
-pub fn f64.decode_json(r: &mut Reader): f64 fails Error {
+pub fn f64.decode_json(r: &mut Reader): f64 fails JsonError {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.wrong_type));
@@ -652,12 +652,12 @@ pub fn f64.encode_json(self: &Self, w: &mut Writer) fails WriteError<IoError> {
 
 std::string::String impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
-pub fn std::string::String.default_json(r: &Reader): String fails Error {
+pub fn std::string::String.default_json(r: &Reader): String fails JsonError {
     discard r;
     return ok(String.new());
 }
 /// Decodes an owned string from the next JSON value.
-pub fn std::string::String.decode_json(r: &mut Reader): String fails Error {
+pub fn std::string::String.decode_json(r: &mut Reader): String fails JsonError {
     let tok = try r.next();
     if (tok != .string) {
         return err(r.error_at_token(.wrong_type));
@@ -671,12 +671,12 @@ pub fn std::string::String.encode_json(self: &Self, w: &mut Writer) fails WriteE
 
 array_list::ArrayList<T: Decode> impl Decode;
 /// Returns the value used when a JSON member is absent.
-pub fn array_list::ArrayList<T: Decode>.default_json(r: &Reader): Self fails Error {
+pub fn array_list::ArrayList<T: Decode>.default_json(r: &Reader): Self fails JsonError {
     discard r;
     return ok(ArrayList<T>.new());
 }
 /// Decodes a list from the next JSON value.
-pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails Error {
+pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails JsonError {
     let open = try r.next();
     if (open != .begin_array) {
         return err(r.error_at_token(.wrong_type));
@@ -717,12 +717,12 @@ pub fn Option<T: Decode>.is_optional_json(): bool {
     return true;
 }
 /// Returns null when a JSON member is absent.
-pub fn Option<T: Decode>.default_json(r: &Reader): Self fails Error {
+pub fn Option<T: Decode>.default_json(r: &Reader): Self fails JsonError {
     discard r;
     return ok(null);
 }
 /// Decodes null as absent, otherwise the inner value.
-pub fn Option<T: Decode>.decode_json(r: &mut Reader): Self fails Error {
+pub fn Option<T: Decode>.decode_json(r: &mut Reader): Self fails JsonError {
     let next_tok = try r.peek();
     if (next_tok == .null_value) {
         discard try r.next();
@@ -766,12 +766,12 @@ pub fn std::string::String.as_json_key(self: &Self): StringView from self {
 
 hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode> impl Decode;
 /// Returns an empty map when a `@json::Default` / `@json::Skip` map field is absent.
-pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.default_json(r: &Reader): Self fails Error {
+pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.default_json(r: &Reader): Self fails JsonError {
     discard r;
     return ok(hash_map::Map<K, V>.new());
 }
 /// Decodes a JSON object into a `Map<K, V>`, honoring `Options.duplicates`.
-pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r: &mut Reader): Self fails Error {
+pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r: &mut Reader): Self fails JsonError {
     let open = try r.next();
     if (open != .begin_object) {
         return err(r.error_at_token(.wrong_type));
@@ -821,14 +821,14 @@ ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode> impl Decod
 /// Returns an empty ordered map when a `@json::Default` / `@json::Skip` map field is absent.
 pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.default_json(
     r: &Reader
-): Self fails Error {
+): Self fails JsonError {
     discard r;
     return ok(ordered_map::OrderedMap<K, V>.new());
 }
 /// Decodes a JSON object into an `OrderedMap<K, V>`, honoring `Options.duplicates`.
 pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.decode_json(
     r: &mut Reader
-): Self fails Error {
+): Self fails JsonError {
     let open = try r.next();
     if (open != .begin_object) {
         return err(r.error_at_token(.wrong_type));
@@ -982,13 +982,13 @@ pub fn JsonScalar.eq(self: &Self, other: &Self): bool {
 }
 
 /// Returns `JsonScalar.null_value` when a `@json::Default` / `@json::Skip` field is absent.
-pub fn JsonScalar.default_json(r: &Reader): Self fails Error {
+pub fn JsonScalar.default_json(r: &Reader): Self fails JsonError {
     discard r;
     return ok(JsonScalar.null_value);
 }
 
 /// Decodes a JSON scalar value (`null`, `bool`, `i64`/`u64`/`f64`, or `String`); rejects arrays/objects with `.wrong_type`.
-pub fn JsonScalar.decode_json(r: &mut Reader): Self fails Error {
+pub fn JsonScalar.decode_json(r: &mut Reader): Self fails JsonError {
     let tok = try r.next();
     if (tok == .null_value) {
         return ok(JsonScalar.null_value);
@@ -1115,12 +1115,12 @@ pub fn Patch<T: Decode>.is_optional_json(): bool {
     return true;
 }
 /// Returns `Patch.absent` when the JSON member is missing.
-pub fn Patch<T: Decode>.default_json(r: &Reader): Self fails Error {
+pub fn Patch<T: Decode>.default_json(r: &Reader): Self fails JsonError {
     discard r;
     return ok(Patch<T>.absent);
 }
 /// Decodes `null` as `Patch.null_value` and any other value as `Patch.value`.
-pub fn Patch<T: Decode>.decode_json(r: &mut Reader): Self fails Error {
+pub fn Patch<T: Decode>.decode_json(r: &mut Reader): Self fails JsonError {
     let next_tok = try r.peek();
     if (next_tok == .null_value) {
         discard try r.next();
@@ -1191,12 +1191,12 @@ pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer) fails WriteError<Io
 }
 
 /// Decodes `T` from an active streaming `Reader` (useful inside custom `Decode` implementations).
-pub fn decode_value<T: Decode>(r: &mut Reader): T fails Error {
+pub fn decode_value<T: Decode>(r: &mut Reader): T fails JsonError {
     return T.decode_json(r);
 }
 
 /// Decodes `T` directly from raw UTF-8 JSON bytes using custom `options`, rejecting trailing content.
-pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error {
+pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails JsonError {
     var r = Reader.new(bytes, options);
     let val = try T.decode_json(&mut r);
     let tail = try r.next();
@@ -1207,18 +1207,18 @@ pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Err
 }
 
 /// Decodes `T` from a `StringView` (or string literal) using custom `options`.
-pub fn decode_with<T: Decode>(text: StringView, options: &Options): T fails Error {
+pub fn decode_with<T: Decode>(text: StringView, options: &Options): T fails JsonError {
     return decode_bytes<T>(text.bytes(), options);
 }
 
 /// Decodes `T` from a `StringView` (or string literal) using strict RFC 8259 `Options.new()`.
-pub fn decode<T: Decode>(text: StringView): T fails Error {
+pub fn decode<T: Decode>(text: StringView): T fails JsonError {
     let opts = Options.new();
     return decode_bytes<T>(text.bytes(), &opts);
 }
 
 /// Decodes `T` from any `Text` input (requiring both `<T, S>` type arguments or via inference).
-pub fn decode_text<T: Decode, ref S: Text>(text: S, options: &Options): T fails Error {
+pub fn decode_text<T: Decode, ref S: Text>(text: S, options: &Options): T fails JsonError {
     return decode_bytes<T>(text.view().bytes(), options);
 }
 

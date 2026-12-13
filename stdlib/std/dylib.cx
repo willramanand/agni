@@ -37,6 +37,7 @@ module std::dylib;
 
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
+import std::fmt;
 import std::memory::core as memory_core;
 import std::reflect;
 import std::path::PathLike;
@@ -69,7 +70,7 @@ pub enum DylibErrorKind impl Copy {
 /// A failed `Library.open` / `open_beside_exe` / `symbol` / `require_abi`: the kind, the name
 /// asked for, the OS text (`dlerror` / `FormatMessageW`, at most 1 KiB) for `missing` and the
 /// two versions for `abi_mismatch`.
-pub struct DylibError {
+pub struct DylibError impl fmt::Describe {
     /// What failed.
     pub kind: DylibErrorKind;
     /// The library or symbol name asked for (invalid UTF-8 shown as U+FFFD).
@@ -80,6 +81,18 @@ pub struct DylibError {
     pub expected: u32;
     /// `abi_mismatch`: the version the library reported; 0 otherwise.
     pub found: u32;
+}
+
+/// Human-readable description of a dynamic-library error (`fmt::Describe`).
+pub fn DylibError.description(self: &Self): StringView {
+    return match self.kind {
+        .relative_path => "dylib path must not be relative",
+        .unsafe_search_path => "unsafe dynamic library search path",
+        .invalid_name => "invalid dynamic library or symbol name",
+        .missing => "dynamic library or symbol not found",
+        .out_of_memory => "out of memory loading dynamic library",
+        .abi_mismatch => "dynamic library ABI version mismatch",
+    };
 }
 
 /// A loaded shared library; unloaded when dropped.

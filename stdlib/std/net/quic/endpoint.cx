@@ -12,7 +12,7 @@ import std::memory::core as memory_core;
 import std::net::addr as net;
 import std::net::quic::engine::Engine;
 import std::net::quic::engine::ShardRouter;
-import std::net::quic::error::Error;
+import std::net::quic::error::QuicError;
 
 import std::net::quic::error::Event;
 import std::net::quic::error::Transmit;
@@ -149,7 +149,7 @@ pub struct Endpoint {
 }
 
 /// Binds a non-blocking UDP socket on `addr` and pairs it with `engine`.
-pub fn Endpoint.bind(addr: net::SocketAddr, var engine: Engine): Self fails Error {
+pub fn Endpoint.bind(addr: net::SocketAddr, var engine: Engine): Self fails QuicError {
     var opts = udp::UdpOptions.default();
     match addr.ip {
         .v4 { addr: _ } => {
@@ -160,13 +160,13 @@ pub fn Endpoint.bind(addr: net::SocketAddr, var engine: Engine): Self fails Erro
     let sock = match udp::UdpSocket.bind(addr, opts) {
         ok(s) => move s,
         err(e) => {
-            return err(Error.from_io(e));
+            return err(QuicError.from_io(e));
         },
     };
     let bound = match sock.local_addr() {
         ok(a) => a,
         err(e) => {
-            return err(Error.from_io(e));
+            return err(QuicError.from_io(e));
         },
     };
     engine.set_local_addr(bound);
@@ -199,9 +199,9 @@ pub fn Endpoint.bind(addr: net::SocketAddr, var engine: Engine): Self fails Erro
 /// would. A shard endpoint supports `pump`, `pump_once` and `pump_with` (after `register`), not
 /// `next`. Fails with `invalid_input` if `self` is already split or a shard, `inbox_cap` is 0,
 /// or `Engine.split` refuses (`count` outside 2..=256 included).
-pub fn Endpoint.split(self: &mut Self, count: usize, inbox_cap: usize): ArrayList<Endpoint> fails Error {
+pub fn Endpoint.split(self: &mut Self, count: usize, inbox_cap: usize): ArrayList<Endpoint> fails QuicError {
     if (self.inbox != null || !self.outs.is_empty() || inbox_cap == 0) {
-        return err(Error.new(.invalid_input));
+        return err(QuicError.new(.invalid_input));
     }
     var engines = try self.eng.split(count);
     var out = ArrayList<Endpoint>.new();
@@ -251,7 +251,7 @@ pub fn Endpoint.dropped(self: &Self): u64 {
 
 /// Registers this endpoint's packet source with `poller` for `pump_with`: the socket
 /// (READABLE, token 0) on a plain endpoint, the shard inbox's wake-up on a shard endpoint.
-pub fn Endpoint.register(self: &Self, poller: &mut poll::Poller) fails Error {
+pub fn Endpoint.register(self: &Self, poller: &mut poll::Poller) fails QuicError {
     if let ib = &self.inbox {
         var g = ib.get().waker.lock();
         *g.get_mut() = poller.waker();
@@ -262,7 +262,7 @@ pub fn Endpoint.register(self: &Self, poller: &mut poll::Poller) fails Error {
             return ok();
         },
         err(e) => {
-            return err(Error.from_io(e));
+            return err(QuicError.from_io(e));
         },
     }
 }
@@ -323,10 +323,10 @@ fn demux_packet(
 /// queues each on the shard owning its connection ID, waking that shard. Waits up to `max_wait`
 /// for the socket to become readable when nothing was pending. Returns `true` if any datagram
 /// was read. Fails with `invalid_input` if `self` was not split, or on a fatal socket error.
-pub fn Endpoint.demux(self: &mut Self, max_wait: Duration): bool fails Error {
+pub fn Endpoint.demux(self: &mut Self, max_wait: Duration): bool fails QuicError {
     if (max_wait <= Duration.from_millis(0)) {
         if (self.outs.is_empty()) {
-            return err(Error.new(.invalid_input));
+            return err(QuicError.new(.invalid_input));
         }
         return demux_rx(
             self.sock.get(),
@@ -341,9 +341,9 @@ pub fn Endpoint.demux(self: &mut Self, max_wait: Duration): bool fails Error {
 
 /// Context-bounded demultiplexer step: reads pending datagrams, or waits until the socket becomes
 /// readable or `ctx` is done before draining once more.
-pub(pkg) fn Endpoint.demux_ctx(self: &mut Self, ctx: &Context): bool fails Error {
+pub(pkg) fn Endpoint.demux_ctx(self: &mut Self, ctx: &Context): bool fails QuicError {
     if (self.outs.is_empty()) {
-        return err(Error.new(.invalid_input));
+        return err(QuicError.new(.invalid_input));
     }
     var did = try demux_rx(
         self.sock.get(),
@@ -375,7 +375,7 @@ fn demux_rx(
     router: &ShardRouter,
     first: &mut FirstFlightRoutes,
     rx: &mut ArrayList<u8>
-): bool fails Error {
+): bool fails QuicError {
     var did = false;
     var n: usize = 0;
     while (n < IO_BATCH_CAP) {
@@ -394,7 +394,7 @@ fn demux_rx(
                         break;
                     },
                     .invalid_input => {
-                        return err(Error.from_io(e));
+                        return err(QuicError.from_io(e));
                     },
                     // Per-datagram trouble drops that datagram only (as in `drain_rx`).
                     _ => {
@@ -435,14 +435,14 @@ fn drain_inbox(ib: &ShardInbox, eng: &mut Engine, spare: &mut InboxBatch): bool 
 }
 
 // Receives into the engine: from the socket, or from the inbox on a shard endpoint.
-fn Endpoint.drain(self: &mut Self): bool fails Error {
+fn Endpoint.drain(self: &mut Self): bool fails QuicError {
     if let ib = &self.inbox {
         return ok(drain_inbox(ib.get(), &mut self.eng, &mut self.spare));
     }
     return drain_rx(self.sock.get(), &mut self.eng, &mut self.rx_buf);
 }
 
-fn Endpoint.flush(self: &mut Self): bool fails Error {
+fn Endpoint.flush(self: &mut Self): bool fails QuicError {
     return flush_tx(self.sock.get(), &mut self.eng, &mut self.tx);
 }
 
@@ -464,22 +464,22 @@ fn Endpoint.wait_input(self: &Self, d: Duration) {
 }
 
 /// Convenience constructor: creates a server `Engine` from `config` and binds it on `addr`.
-pub fn Endpoint.server(addr: net::SocketAddr, config: ServerConfig): Self fails Error {
+pub fn Endpoint.server(addr: net::SocketAddr, config: ServerConfig): Self fails QuicError {
     let eng = try Engine.server(move config);
     return Endpoint.bind(addr, move eng);
 }
 
 /// Convenience constructor: creates a client `Engine` from `config` and binds it on `addr`.
-pub fn Endpoint.client(addr: net::SocketAddr, config: ClientConfig): Self fails Error {
+pub fn Endpoint.client(addr: net::SocketAddr, config: ClientConfig): Self fails QuicError {
     let eng = try Engine.client(move config);
     return Endpoint.bind(addr, move eng);
 }
 
 /// Returns the actual bound local UDP socket address.
-pub fn Endpoint.local_addr(self: &Self): net::SocketAddr fails Error {
+pub fn Endpoint.local_addr(self: &Self): net::SocketAddr fails QuicError {
     return match self.sock.get().local_addr() {
         ok(a) => ok(a),
-        err(e) => err(Error.from_io(e)),
+        err(e) => err(QuicError.from_io(e)),
     };
 }
 
@@ -488,7 +488,7 @@ pub fn Endpoint.engine(self: &mut Self): &mut Engine from self {
     return &mut self.eng;
 }
 
-fn flush_tx(sock: &udp::UdpSocket, eng: &mut Engine, tx: &mut Transmit): bool fails Error {
+fn flush_tx(sock: &udp::UdpSocket, eng: &mut Engine, tx: &mut Transmit): bool fails QuicError {
     var did = false;
     var n: usize = 0;
     while (n < IO_BATCH_CAP && eng.poll_transmit(Instant.now(), tx)) {
@@ -523,7 +523,7 @@ fn flush_tx(sock: &udp::UdpSocket, eng: &mut Engine, tx: &mut Transmit): bool fa
                         continue;
                     },
                     _ => {
-                        return err(Error.from_io(e));
+                        return err(QuicError.from_io(e));
                     },
                 }
             },
@@ -557,7 +557,7 @@ fn feed_recv_packet(
     }
 }
 
-fn drain_rx(sock: &udp::UdpSocket, eng: &mut Engine, rx: &mut ArrayList<u8>): bool fails Error {
+fn drain_rx(sock: &udp::UdpSocket, eng: &mut Engine, rx: &mut ArrayList<u8>): bool fails QuicError {
     var did = false;
     var n: usize = 0;
     while (n < IO_BATCH_CAP) {
@@ -577,7 +577,7 @@ fn drain_rx(sock: &udp::UdpSocket, eng: &mut Engine, rx: &mut ArrayList<u8>): bo
                     },
                     // A broken socket / buffer: nothing later can be received either.
                     .invalid_input => {
-                        return err(Error.from_io(e));
+                        return err(QuicError.from_io(e));
                     },
                     // NC review NC5: per-datagram trouble (ICMP-driven resets / refusals, an
                     // oversized or truncated datagram, ...) drops that datagram only, so one
@@ -595,7 +595,7 @@ fn drain_rx(sock: &udp::UdpSocket, eng: &mut Engine, rx: &mut ArrayList<u8>): bo
 /// Synchronously drains UDP I/O, advances QUIC timers/transmits, and repeats up to `budget`.
 /// Uses OS socket readiness polling bounded by QUIC timer deadlines when idle.
 /// Call `endpoint.engine().poll_event()` after `pump` to consume any queued events.
-pub fn Endpoint.pump(self: &mut Self, budget: Duration) fails Error {
+pub fn Endpoint.pump(self: &mut Self, budget: Duration) fails QuicError {
     let start = Instant.now();
     let b_ns = budget.as_nanos() ?? 18446744073709551615;
     while (true) {
@@ -626,7 +626,7 @@ pub fn Endpoint.pump(self: &mut Self, budget: Duration) fails Error {
 
 /// Pumps queued QUIC TX/RX once, sleeping in OS readiness wait up to `min(max_wait, next_timeout)`
 /// only when no immediate I/O occurred. Returns `true` if any packets were sent or received.
-pub fn Endpoint.pump_once(self: &mut Self, max_wait: Duration): bool fails Error {
+pub fn Endpoint.pump_once(self: &mut Self, max_wait: Duration): bool fails QuicError {
     let t1 = try self.flush();
     let r1 = try self.drain();
     let t2 = try self.flush();
@@ -668,7 +668,7 @@ pub fn Endpoint.pump_with(
     poller: &mut poll::Poller,
     events: &mut ArrayList<poll::PollEvent>,
     max_wait: Duration
-): bool fails Error {
+): bool fails QuicError {
     return self.pump_with_limit(poller, events, max_wait);
 }
 
@@ -679,7 +679,7 @@ pub(pkg) fn Endpoint.pump_with_limit(
     poller: &mut poll::Poller,
     events: &mut ArrayList<poll::PollEvent>,
     max_wait: Duration?
-): bool fails Error {
+): bool fails QuicError {
     events.clear();
     let t1 = try self.flush();
     let r1 = try self.drain();
@@ -725,7 +725,7 @@ pub(pkg) fn Endpoint.pump_with_limit(
 /// Outcome returned when `NextEvent` finishes (`event` or fatal I/O/engine `error`).
 pub enum NextOutcome impl Copy {
     event { pub event: Event },
-    error { pub error: Error },
+    error { pub error: QuicError },
 }
 
 /// Async operation leaf awaiting the next QUIC connection or stream `Event` on `Endpoint`.
@@ -737,13 +737,13 @@ pub ref struct NextEvent impl task::Operation {
 
 type NextEvent.Output = NextOutcome;
 
-/// Polls socket readability and engine timers until a QUIC `Event` or `Error` is ready.
+/// Polls socket readability and engine timers until a QUIC `Event` or `QuicError` is ready.
 pub fn NextEvent.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<NextOutcome> {
     // A split endpoint has no reactor path: a shard's packets come from its inbox and the
     // demux's go to the shards, so waiting on the socket here would never wake.
     if (self.ep.inbox != null || !self.ep.outs.is_empty()) {
         return task::Poll<NextOutcome>.ready {
-            value: .error { error: Error.new(.invalid_input) }
+            value: .error { error: QuicError.new(.invalid_input) }
         };
     }
     var iter: usize = 0;
@@ -811,7 +811,7 @@ pub fn NextEvent.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<NextOutcom
                         self.timer = null;
                         if let te = value {
                             return task::Poll<NextOutcome>.ready {
-                                value: .error { error: Error.from_io(te) }
+                                value: .error { error: QuicError.from_io(te) }
                             };
                         }
                         continue;
@@ -826,7 +826,7 @@ pub fn NextEvent.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<NextOutcom
             .ready { value } => {
                 if let se = value {
                     return task::Poll<NextOutcome>.ready {
-                        value: .error { error: Error.from_io(se) }
+                        value: .error { error: QuicError.from_io(se) }
                     };
                 }
                 continue;

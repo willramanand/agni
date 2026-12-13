@@ -199,7 +199,7 @@ fn noop_wake(_d: usize) {}
 fn noop_clone(d: usize): usize { return d; }
 fn noop_rel(_d: usize) {}
 
-async fn connect_via_async(port: u16): Result<i32, io_error::Error> {
+async fn connect_via_async(port: u16): Result<i32, io_error::IoError> {
     let ctx = Context.timeout(Duration.from_secs(5));
     let _stream = try await AsyncTcpStream.connect_host(&ctx, "127.0.0.1", port);
     return ok(0);
@@ -416,7 +416,7 @@ fn check_channel_single_wake(): i32 {
         return 37;
     }
 
-    // 2. Bounded backpressure: SendOp wakes once on space, receiver drop wakes pending SendOp with SendError.
+    // 2. Bounded backpressure: SendOp wakes once on space, receiver drop wakes pending SendOp with ChannelSendError.
     let ch = channel::bounded<i32>(1);
     var sop_closed = ch.sender.send(99);
     {
@@ -630,7 +630,7 @@ fn main(): i32 {
         var ex = LocalExecutor.new(2);
         var slot = Task<jobs::Handle<i32>>.new(s.start(fn(): i32 { return 55; }));
         unsafe {
-            if (!ex.spawn_in(&mut slot)) {
+            if (!ex.spawn_slot(&mut slot)) {
                 return -4;
             }
         }
@@ -736,7 +736,7 @@ fn main(): i32 {
     let c0 = AtomicShared<Atomic<u32>>.new(Atomic<u32>.new(0));
     var t0 = Task<YieldForever>.new(YieldForever { ticks: c0.clone() });
     unsafe {
-        if (!ex0.spawn_in(&mut t0)) { return 1; }
+        if (!ex0.spawn_slot(&mut t0)) { return 1; }
     }
     if (ex0.run_for(Duration.from_millis(0)) != 0 || c0.get().load_explicit(.acquire) != 0) {
         return 2;
@@ -763,8 +763,8 @@ fn main(): i32 {
     var s3 = Task<SlowTick>.new(SlowTick { ms: 12, ran: false });
     var s4 = Task<SlowTick>.new(SlowTick { ms: 12, ran: false });
     unsafe {
-        if (!ex_slow.spawn_in(&mut s1) || !ex_slow.spawn_in(&mut s2) ||
-            !ex_slow.spawn_in(&mut s3) || !ex_slow.spawn_in(&mut s4)) {
+        if (!ex_slow.spawn_slot(&mut s1) || !ex_slow.spawn_slot(&mut s2) ||
+            !ex_slow.spawn_slot(&mut s3) || !ex_slow.spawn_slot(&mut s4)) {
             return 5;
         }
     }
@@ -781,7 +781,7 @@ fn main(): i32 {
     var ex_idle = LocalExecutor.new(2);
     var idle_task = Task<NeverWoken>.new(NeverWoken { dummy: 0 });
     unsafe {
-        if (!ex_idle.spawn_in(&mut idle_task)) { return 8; }
+        if (!ex_idle.spawn_slot(&mut idle_task)) { return 8; }
     }
     let idle_t0 = Instant.now();
     let p_idle1 = ex_idle.run_for(Duration.from_millis(500));
@@ -814,7 +814,7 @@ fn main(): i32 {
     var t1 = Task.new(count_step());
     var t2 = Task.new(count_step());
     unsafe {
-        if (!ex.spawn_in(&mut t1) || !ex.spawn_in(&mut t2)) {
+        if (!ex.spawn_slot(&mut t1) || !ex.spawn_slot(&mut t2)) {
             return 1;
         }
     }

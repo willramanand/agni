@@ -46,14 +46,14 @@ export C fn inject_wake() {
 }
 
 // The timeout only bounds a lost wake. The shim triggers the exact interleaving.
-fn wait_once(reactor: &mut OsReactor): bool fails io::Error {
+fn wait_once(reactor: &mut OsReactor): bool fails io::IoError {
     FIRED.store(false);
     let start = Instant.now();
     try reactor.wait(Duration.from_secs(5));
     return ok(FIRED.load() && start.elapsed() < Duration.from_secs(3));
 }
 
-fn run(): i32 fails io::Error {
+fn run(): i32 fails io::IoError {
     var reactor = try OsReactor.new();
     let socket = try udp::UdpSocket.bind(
         SocketAddr.v4(127, 0, 0, 1, 0),
@@ -84,7 +84,7 @@ fn run(): i32 fails io::Error {
         var job = Task.new(src.context().done());
         // SAFETY: the job and executor stay in place until the job drops.
         unsafe {
-            if (!ex.spawn_in(&mut job)) {
+            if (!ex.spawn_slot(&mut job)) {
                 return ok(2);
             }
         }

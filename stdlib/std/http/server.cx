@@ -36,7 +36,7 @@ import std::http::types::QueryParam;
 import std::http::types::ServerLimits;
 import std::http::types::Uri;
 import std::io::stream as io_stream;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::memory::core as memory;
 import std::net::addr::SocketAddr;
@@ -601,7 +601,7 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
     return ok(0);
 }
 
-/// Implements `std::io::Read`, mapping `HttpError` to `std::io::Error`.
+/// Implements `std::io::Read`, mapping `HttpError` to `std::io::IoError`.
 pub fn BodyStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     match self.read_chunk(buf) {
         ok(n) => {
@@ -1746,7 +1746,7 @@ fn accept_one_with_context(listener: &TcpListener, ctx: &Context): (TcpStream, S
 /// Accepts and serves one plaintext TCP connection (ideal for deterministic integration tests),
 /// bounded by `ctx`.
 ///
-/// @fails Returns `io::Error` if `listener.accept()` fails or `ctx` is done before accept.
+/// @fails Returns `io::IoError` if `listener.accept()` fails or `ctx` is done before accept.
 pub fn serve_one<H: ExchangeHandler + Share + Transfer>(
     h: &H,
     listener: &TcpListener,

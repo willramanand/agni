@@ -16,7 +16,7 @@ import std::sql::mysql::compress::CompressReader;
 import std::sql::mysql::conn::MySqlCompressMode;
 import std::sql::mysql::conn::MySqlConfig;
 import std::sql::mysql::packet;
-import std::sql::mysql::packet::PacketError;
+import std::sql::mysql::packet::MySqlPacketError;
 import std::sql::mysql::packet::PacketReader;
 import std::sql::mysql::proto;
 import std::sql::wire::buf::RecvBuf;
@@ -303,7 +303,7 @@ fn test_guards(t: &mut T) {
             t.ok(false, "seq mismatch must fail");
         },
         err(e) => {
-            t.ok(e == PacketError.bad_seq { expected: 0, got: 5 }, "bad_seq error");
+            t.ok(e == MySqlPacketError.bad_seq { expected: 0, got: 5 }, "bad_seq error");
         },
     }
 
@@ -347,7 +347,7 @@ fn test_guards(t: &mut T) {
             t.ok(false, "uncompressed_len > max_packet must fail");
         },
         err(e) => {
-            t.ok(e == PacketError.too_large, "zip bomb header too_large");
+            t.ok(e == MySqlPacketError.too_large, "zip bomb header too_large");
         },
     }
 
@@ -377,7 +377,7 @@ fn test_guards(t: &mut T) {
             t.ok(false, "forged zlib bomb must fail");
         },
         err(e) => {
-            t.ok(e == PacketError.too_large, "forged zlib bomb too_large");
+            t.ok(e == MySqlPacketError.too_large, "forged zlib bomb too_large");
         },
     }
 
@@ -402,7 +402,7 @@ fn test_guards(t: &mut T) {
             t.ok(false, "forged zstd bomb must fail");
         },
         err(e) => {
-            t.ok(e == PacketError.too_large, "forged zstd bomb too_large");
+            t.ok(e == MySqlPacketError.too_large, "forged zstd bomb too_large");
         },
     }
 }

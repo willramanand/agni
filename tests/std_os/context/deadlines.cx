@@ -14,7 +14,7 @@ import std::time::Duration;
 
 const COUNT: usize = 1000;
 
-fn run(): i32 fails io::Error {
+fn run(): i32 fails io::IoError {
     var reactor = try OsReactor.new();
     var ex = LocalExecutor.new(COUNT);
     var jobs = ArrayList<Task<Done>>.new();
@@ -24,7 +24,7 @@ fn run(): i32 fails io::Error {
         jobs.push_within_capacity(Task.new(ctx.done()));
         // SAFETY: storage reserved for all jobs, executor stays in place until they drop.
         unsafe {
-            if (!ex.spawn_in(&mut jobs[i])) {
+            if (!ex.spawn_slot(&mut jobs[i])) {
                 return ok(1);
             }
         }

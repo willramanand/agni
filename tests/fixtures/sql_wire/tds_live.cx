@@ -182,7 +182,7 @@ fn run_checks(t: &mut T) fails SqlError {
     cfg.encrypt = TdsEncrypt.mandatory;
     cfg.stmt_cache_capacity = 2;
     if (!ca_path.is_empty()) {
-        match fs::read_file(ca_path.view(), AllocRef.heap()) {
+        match fs::read_file(ca_path.view()) {
             ok(pem_bytes) => {
                 cfg.ssl_ca_pem = String.from_utf8_lossy(pem_bytes.as_slice());
             },

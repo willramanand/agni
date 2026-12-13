@@ -236,7 +236,7 @@ def math_vector_program(table):
         n = len(cases)
         binary = len(cases[0]) == 3
         lit = lambda col: ", ".join("0x" + c[col] for c in cases)
-        out.append(f"fn {fn}() fails io::Error {{")
+        out.append(f"fn {fn}() fails io::IoError {{")
         out.append(f"    let xs: {bits}[{n}] = [{lit(0)}];")
         if binary:
             out.append(f"    let ys: {bits}[{n}] = [{lit(1)}];")
@@ -258,7 +258,7 @@ def math_vector_program(table):
         out.append("    return ok();")
         out.append("}")
         calls.append(f"    try {fn}();")
-    out.append("fn main() fails io::Error {")
+    out.append("fn main() fails io::IoError {")
     out.extend(calls)
     out.append("    return ok();")
     out.append("}")
@@ -2660,8 +2660,8 @@ fn main(): i32 {
         shared = "(AllocRef.shared(c.clone()))"
         for owner, create in (("ArrayList<Tracked>", "using" + shared),
                               ("collection::InlineList<Tracked, 3>", "new()"),
-                              ("collection::SmallList<Tracked, 3>", "new_in" + shared),
-                              ("collection::SmallList<Tracked, 1>", "new_in" + shared)):
+                              ("collection::SmallList<Tracked, 3>", "using" + shared),
+                              ("collection::SmallList<Tracked, 1>", "using" + shared)):
             with self.subTest(owner=owner):
                 self.native(program.replace("LIST", owner).replace("CREATE", create), 0)
                 self.reject(head + f"fn lose(xs: {owner}) {{}} fn main() {{}}", "E0208")
@@ -7807,7 +7807,7 @@ fn main():i32{
             self.assertEqual(data["diagnostics"][0]["code"], code, (body, data))
             self.assertIn(words, data["diagnostics"][0]["message"], body)
         source = self.fixture("module main;\nimport std::io;\nimport std::fs;\n"
-                              "fn main() fails io::Error {\n"
+                              "fn main() fails io::IoError {\n"
                               "    if (try fs::exists(\"no-such-file-here\")) { try io::println(\"yes\"); }\n"
                               "    else { try io::println(\"no\"); }\n    return ok();\n}\n")
         run = self.invoke("run", source)
@@ -24491,7 +24491,7 @@ fn main(): i32 {
             ("(-1.0 as f32).acos()", f32(math.pi)), ("(1.0 as f32).exp()", f32(math.e)),
         ]
         lines = ["module mathspecial;", "import std::io;", "import std::memory;",
-                 "fn main() fails io::Error {"]
+                 "fn main() fails io::IoError {"]
         for expr, _ in cases:
             bits = "u32" if "as f32" in expr else "u64"
             lines.append(f'    try io::println($"{{memory::bitcast<{bits}>({expr})}}");')
@@ -24593,7 +24593,7 @@ fn main(): i32 {
         cases += [("vh.round()[2] as f32", -3.0, True), ("vh.floor()[3] as f32", 0.0, True)]
         lines = ["module rounding;", "import std::io;", "import std::memory;",
                  "fn id(x: f64): f64 { return x; }", "fn idf(x: f32): f32 { return x; }",
-                 "fn main() fails io::Error {",
+                 "fn main() fails io::IoError {",
                  "    let v4: f32x4 = [idf(-2.5), 0.5, -0.4, 1.5];",
                  "    let v2: f64x2 = [id(-2.5), 0.5];",
                  "    let vh: f16x4 = [1.5, 2.5, -2.5, 0.4];"]
@@ -24759,7 +24759,7 @@ fn main(): i32 {
                  ("fast::pow(idf(2.0), 10.0)", 1024.0), ("fast::recip(idf(-0.0))", -inf),
                  ("fast::pow(idf(-1.0) / 0.0, 0.5)", inf), ("fast::pow(idf(-1.0) / 0.0, -0.5)", 0.0)]
         lines = ["module fastmath;", "import std::io;", "import std::memory;", "import std::math::fast;",
-                 "fn idf(x: f32): f32 { return x; }", "fn main() fails io::Error {"]
+                 "fn idf(x: f32): f32 { return x; }", "fn main() fails io::IoError {"]
         for expr, *_ in approx + exact:
             lines.append(f'    try io::println($"{{memory::bitcast<u32>({expr})}}");')
         lines += ["    return ok();", "}"]
@@ -24792,7 +24792,7 @@ fn main(): i32 {
                  "fn same(a: f32, b: f32): bool { return memory::bitcast<u32>(a) == memory::bitcast<u32>(b); }",
                  "fn same64(a: f64, b: f64): bool { return memory::bitcast<u64>(a) == memory::bitcast<u64>(b); }",
                  "fn idf(x: f32): f32 { return x; }",
-                 "fn main() fails io::Error {",
+                 "fn main() fails io::IoError {",
                  "    let v: f32x8 = [idf(0.5), -1.25, 3.0, 100.0, -80.0, 1.0e-40, 2.0e5, 0.0];",
                  "    let w: f32x8 = [idf(2.0), 0.5, -3.0, 0.25, 7.0, -1.0, 1.5, -0.0];",
                  "    let d: f64x4 = [0.5 as f64, -2.0, 30.0, 1.0e-300];",
@@ -25116,22 +25116,22 @@ fn main(): i32 {
                 return memory::bitcast<u32>(x);
             }
 
-            fn put1(x: f32) fails io::Error {
+            fn put1(x: f32) fails io::IoError {
                 try io::println($"f {bits(x)}");
                 return ok();
             }
 
-            fn put3(v: Vec3) fails io::Error {
+            fn put3(v: Vec3) fails io::IoError {
                 try io::println($"f {bits(v.x)} {bits(v.y)} {bits(v.z)}");
                 return ok();
             }
 
-            fn put4(v: Vec4) fails io::Error {
+            fn put4(v: Vec4) fails io::IoError {
                 try io::println($"f {bits(v.x())} {bits(v.y())} {bits(v.z())} {bits(v.w())}");
                 return ok();
             }
 
-            fn putm(m: Mat4) fails io::Error {
+            fn putm(m: Mat4) fails io::IoError {
                 try put4(m.x_axis);
                 try put4(m.y_axis);
                 try put4(m.z_axis);
@@ -25139,7 +25139,7 @@ fn main(): i32 {
                 return ok();
             }
 
-            fn flag(b: bool) fails io::Error {
+            fn flag(b: bool) fails io::IoError {
                 if (b) {
                     try io::println("b 1");
                 } else {
@@ -25148,7 +25148,7 @@ fn main(): i32 {
                 return ok();
             }
 
-            fn main(): i32 fails io::Error {
+            fn main(): i32 fails io::IoError {
                 let a = Vec3.new(1.0, 2.0, 3.0);
                 let b = Vec3.new(4.0, 5.0, 6.0);
                 try put3(a.cross(b));
@@ -26166,7 +26166,7 @@ fn main(): i32 {
             "import std::io;\n"
             "import std::process;\n"
             "\n"
-            "fn main(): void fails io::Error {\n"
+            "fn main(): void fails io::IoError {\n"
             "    try io::println($\"{process::id()}\");\n"
             "    return ok();\n"
             "}\n"
@@ -26424,7 +26424,7 @@ fn Twice.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<u32> {
     }
 }
 
-fn run(): i32 fails io::Error {
+fn run(): i32 fails io::IoError {
     // No reactor in the context: the leaf blocks in place.
     if (task::block_on(timer::sleep(Duration.from_millis(5))) != null) {
         return ok(1);
@@ -27768,15 +27768,15 @@ fn main(): i32 {
     var a = Task.new(fetch(-1));
     var b = Task.new(fetch(42));
     unsafe {
-        if (!ex.spawn_in(&mut a)) { assert(false, "first spawn"); }
-        if (ex.spawn_in(&mut b)) { assert(false, "full executor"); }
+        if (!ex.spawn_slot(&mut a)) { assert(false, "first spawn"); }
+        if (ex.spawn_slot(&mut b)) { assert(false, "full executor"); }
     }
     ex.run();
     if let r = a.take() {
         match r { ok(_) => { assert(false, "success"); }, err(_) => {}, }
     } else { assert(false, "empty"); }
     if let r = b.take() { discard r; assert(false, "unexpected output"); }
-    unsafe { discard ex.spawn_in(&mut b); }
+    unsafe { discard ex.spawn_slot(&mut b); }
     ex.run();
     if let r = b.take() {
         return match r { ok(n) => n, err(_) => 1, };
@@ -27793,7 +27793,7 @@ fn main(): i32 {
         start = (self.TASK_RESULT + "fn work(flag: bool) {\n"
                  "    var ex = LocalExecutor.new(1);\n"
                  "    var b = Task.new(fetch(42));\n"
-                 "    unsafe { discard ex.spawn_in(&mut b); }\n")
+                 "    unsafe { discard ex.spawn_slot(&mut b); }\n")
         finish = "\nreturn;\n}\nfn main() {}\n"
         for body in (
                 "ex.run();",
@@ -27809,8 +27809,8 @@ fn main(): i32 {
                 "ex.run(); let result = b.take();",
                 "ex.run(); if let result = b.take() {}",
                 "ex.run(); b = Task.new(fetch(1));",
-                "ex.run(); unsafe { discard ex.spawn_in(&mut b); }",
-                "var other = LocalExecutor.new(1); unsafe { discard other.spawn_in(&mut b); } "
+                "ex.run(); unsafe { discard ex.spawn_slot(&mut b); }",
+                "var other = LocalExecutor.new(1); unsafe { discard other.spawn_slot(&mut b); } "
                 "other.run(); discard b.take();",
                 "ex.run(); let alias = &mut b; discard alias.take();"):
             with self.subTest(body=body):
@@ -27896,8 +27896,8 @@ fn main() { var t = Task.new(); discard t.take(); }
                 "    var frame: u32 = 0;\n"
                 "    while (frame < 100) {\n"
                 "        unsafe {\n"
-                "            if (!a.is_spawned()) { a = Task.new(frame_work(1)); discard ex.spawn_in(&mut a); }\n"
-                "            if (!b.is_spawned()) { b = Task.new(frame_work(2)); discard ex.spawn_in(&mut b); }\n"
+                "            if (!a.is_spawned()) { a = Task.new(frame_work(1)); discard ex.spawn_slot(&mut a); }\n"
+                "            if (!b.is_spawned()) { b = Task.new(frame_work(2)); discard ex.spawn_slot(&mut b); }\n"
                 "        }\n"
                 "        discard ex.run_until_stalled();\n"
                 "        if let v = a.take() { total = total + v; }\n"
@@ -27910,12 +27910,12 @@ fn main() { var t = Task.new(); discard t.take(); }
                 "    ex.run();\n"
                 "    // Stale wake: c is dropped while pending, d reuses its entry; the old waker is a no-op.\n"
                 "    var c = Task.new(Park { saved: task::Waker.noop(), polls: 0 });\n"
-                "    unsafe { discard ex.spawn_in(&mut c); }\n"
+                "    unsafe { discard ex.spawn_slot(&mut c); }\n"
                 "    if (ex.run_until_stalled() != 1) { return 3; }\n"
                 "    let stale = c.operation().saved.clone();\n"
                 "    c = Task.new(Park { saved: task::Waker.noop(), polls: 0 });\n"
                 "    var d = Task.new(Park { saved: task::Waker.noop(), polls: 0 });\n"
-                "    unsafe { discard ex.spawn_in(&mut d); }\n"
+                "    unsafe { discard ex.spawn_slot(&mut d); }\n"
                 "    if (ex.run_until_stalled() != 1) { return 4; }\n"
                 "    stale.wake();\n"
                 "    if (ex.run_until_stalled() != 0) { return 5; }\n"
@@ -27954,7 +27954,7 @@ fn main() { var t = Task.new(); discard t.take(); }
             "fn main(): i32 {\n"
             "    var ex = LocalExecutor.new(2);\n"
             "    var t = Task.new(Remote { saved: task::Waker.noop(), polls: 0, goal: 3 });\n"
-            "    unsafe { discard ex.spawn_in(&mut t); }\n"
+            "    unsafe { discard ex.spawn_slot(&mut t); }\n"
             "    var round: u32 = 0;\n"
             "    while (round < 3) {\n"
             "        if (ex.run_until_stalled() != 1) { return 1; }\n"
@@ -28821,9 +28821,9 @@ fn main(): i32 {
     var solo = Mutex<i32>.new(5);
     {
         let held = solo.lock();
-        if (solo.try_lock() != null) { return 5; }
+        if (solo.lock_if_free() != null) { return 5; }
     }
-    if let g = solo.try_lock() { if (*g.get() != 5) { return 6; } } else { return 7; }
+    if let g = solo.lock_if_free() { if (*g.get() != 5) { return 6; } } else { return 7; }
     *solo.get_mut() = 9;
     let quiet = Condvar.new();
     var w = solo.lock();
@@ -28918,20 +28918,20 @@ fn check_rwlock(alloc: &AllocRef): i32 {
         let r1 = lock.read();
         let r2 = lock.read();
         if (r1.get().a != 1 || r2.get().b != 2) { return 1; }
-        if let r3 = lock.try_read() {
+        if let r3 = lock.read_if_free() {
             if (r3.get().a != 1) { return 2; }
         } else { return 3; }
-        if (lock.try_write() != null) { return 4; }
+        if (lock.write_if_free() != null) { return 4; }
     }
 
     // try_write succeeds when unlocked; try_read and try_write fail while writing.
     {
-        if let w = lock.try_write() {
+        if let w = lock.write_if_free() {
             var wg = move w;
             wg.get_mut().a = 5;
             wg.get_mut().b = 10;
-            if (lock.try_read() != null) { return 5; }
-            if (lock.try_write() != null) { return 6; }
+            if (lock.read_if_free() != null) { return 5; }
+            if (lock.write_if_free() != null) { return 6; }
         } else { return 7; }
     }
 
@@ -29392,7 +29392,7 @@ fn main(): i32 {
                             for d in data["diagnostics"]), data)
 
     def test_std_thread_builder(self):
-        # R8.1 slice 2: Builder (name, stack size, io::Error), current_name, ThreadId, sub-ms
+        # R8.1 slice 2: Builder (name, stack size, io::IoError), current_name, ThreadId, sub-ms
         # sleep; a stress loop (8 threads x 50 named start-joins each, time-limited).
         program = (
             "module main; import std::thread; import std::thread::Builder;"
@@ -34340,7 +34340,7 @@ fn test_direct_and_realloc(): i32 fails AllocError {
 fn test_saslprep_cleansing(): i32 {
     let shared = AtomicShared.new(Cleansing<RecordingAlloc>.new(RecordingAlloc.new()));
     {
-        match saslprep::prepare_using("p\\u{00E9}ss\\u{AD}w\\u{2168}\\u{A0}rd", .postgres, AllocRef.shared(shared.clone())) {
+        match saslprep::prepare_in("p\\u{00E9}ss\\u{AD}w\\u{2168}\\u{A0}rd", .postgres, AllocRef.shared(shared.clone())) {
             ok(made) => {
                 if (made != "p\\u{00E9}sswIX rd") { return 20; }
                 // Temporary mapping + NFKC working buffers were already freed and wiped.
@@ -35275,7 +35275,7 @@ fn main(): i32 {
             import std::io;
             import std::math;
 
-            fn main(): i32 fails io::Error {
+            fn main(): i32 fails io::IoError {
                 let x: f64 = 2.675;
                 let y: f32 = 0.1;
                 let inf = f64.from_bits(0x7FF0000000000000);
@@ -35935,7 +35935,7 @@ fn main(): i32 {
         import std::collection::OrderedMapKeys;
         import std::collection::OrderedMapValues;
         import std::collection::OrderedMapValuesMut;
-        import std::collection::ValuesMut;
+        import std::collection::MapValuesMut;
         import std::memory::AllocRef;
         import std::memory::Heap;
         import std::memory::testing::Counting;
@@ -36076,7 +36076,7 @@ fn main(): i32 {
             }
             if (alloc.get().live_blocks() != 0) { return 20; }
 
-            // 5. Map facade imports (KeyValueMut, MapIterMut, ValuesMut) and in-place mutation
+            // 5. Map facade imports (KeyValueMut, MapIterMut, MapValuesMut) and in-place mutation
             {
                 var hm = Map<i32, i32>.new();
                 discard hm.insert(3, 30);
@@ -36086,7 +36086,7 @@ fn main(): i32 {
                     let entry: KeyValueMut<i32, i32> = move kv;
                     *entry.value += *entry.key;
                 }
-                var hvs: ValuesMut<i32, i32> = hm.values_mut();
+                var hvs: MapValuesMut<i32, i32> = hm.values_mut();
                 for (v in move hvs) {
                     *v += 2;
                 }
@@ -37347,11 +37347,11 @@ fn main(): i32 {
             "module main;\nimport std::io;\nimport std::collection::ArrayList;\n"
             "import std::collection;\nimport std::io::Read;\nimport std::io::Write;\n"
             "struct Trickle impl Write { got: ArrayList<u8>; cap: usize; }\n"
-            "fn Trickle.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {\n"
+            "fn Trickle.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails io::IoError {\n"
             "    var n = bytes.len(); if (n > self.cap) { n = self.cap; }\n"
             "    collection::extend_from_slice(&mut self.got, bytes[0..n]); return ok(n); }\n"
             "struct Drip impl Read { left: usize; }\n"
-            "fn Drip.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {\n"
+            "fn Drip.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::IoError {\n"
             "    if (self.left == 0 || buf.len() == 0) { return ok(0); }\n"
             "    buf[0] = b'a' + (self.left % 26) as u8; self.left -= 1; return ok(1); }\n"
             "fn main(): i32 {\n"
@@ -37385,7 +37385,7 @@ fn main(): i32 {
         import std::io::eprintln;
         import std::string::StringView;
 
-        fn run(): i32 fails io::Error {
+        fn run(): i32 fails io::IoError {
             let x: i32 = -42;
             let name: StringView = "wörld";
             try io::println($"x = {x}, {255:X4}, [{name,7}] [{name,-7}] {true} {'é'}");
@@ -37407,7 +37407,7 @@ fn main(): i32 {
             return ok(7);
         }
 
-        fn last(x: i32) fails io::Error {
+        fn last(x: i32) fails io::IoError {
             return io::println($"last {x}");
         }
 
@@ -37446,7 +37446,7 @@ fn main(): i32 {
                 self.assertEqual(run.stderr, b"err -42\ne2 -42\n")
 
     def test_io_print_unhandled(self):
-        # R6a.4e: println fails io::Error, so a bare statement call must be handled (E0301).
+        # R6a.4e: println fails io::IoError, so a bare statement call must be handled (E0301).
         result = self.invoke("check", self.fixture(
             "module main;\nimport std::io;\nfn main() {\n    let x: i32 = 1;\n"
             "    io::println($\"x = {x}\");\n}\n"), "--format", "json")
@@ -37471,7 +37471,7 @@ fn main(): i32 {
 
     def test_io_main_fails(self):
         # R6a.4e slice 2 (D851): `main(): void|i32 fails E` prints `error: <e>` to stderr and
-        # exits 1; io::Error prints its kind text, a user E its `description()`. A BufWriter
+        # exits 1; io::IoError prints its kind text, a user E its `description()`. A BufWriter
         # alive in main still flushes (drop) on the error path.
         io_error = self.build_io_program("""\
             module main;
@@ -37479,7 +37479,7 @@ fn main(): i32 {
             import std::io;
             import std::path::PathView;
 
-            fn main() fails io::Error {
+            fn main() fails io::IoError {
                 try io::println("before");
                 try fs::remove_file("no-such-file.txt");
                 try io::println("after");
@@ -37549,7 +37549,7 @@ fn main(): i32 {
             import std::io;
             import std::string::String;
 
-            fn main(): i32 fails io::Error {
+            fn main(): i32 fails io::IoError {
                 var input = io::stdin();
                 var out = io::BufWriter.with_capacity(64, io::stdout());
                 var lines: i32 = 0;
@@ -37598,7 +37598,7 @@ fn main(): i32 {
             module main;
             import std::io;
 
-            fn main() fails io::Error {
+            fn main() fails io::IoError {
                 var i: i32 = 0;
                 while (i < 1000000) {
                     try io::println($"line {i}");
@@ -37622,10 +37622,10 @@ fn main(): i32 {
         # not death by signal. Fails on the exact-name `std.io` hook (returncode -13).
         executable = self.build_io_program("""\
             module main;
-            import std::io::error::Error;
+            import std::io::error::IoError;
             import std::io::stdio::println;
 
-            fn main() fails Error {
+            fn main() fails IoError {
                 var i: i32 = 0;
                 while (i < 1000000) {
                     try println($"line {i}");
@@ -37830,7 +37830,7 @@ fn main(): i32 {
                 return "bad thing";
             }
 
-            fn run(mode: usize) fails io::Error {
+            fn run(mode: usize) fails io::IoError {
                 try io::println("one");
                 if (mode == 2) {
                     raw("raw|");
@@ -37893,7 +37893,7 @@ fn main(): i32 {
             import std::io;
             import std::string::String;
 
-            fn main() fails io::Error {
+            fn main() fails io::IoError {
                 try io::print("name? ");
                 var line = String.new();
                 discard try io::stdin().read_line(&mut line);
@@ -37920,7 +37920,7 @@ fn main(): i32 {
             module main;
             import std::io;
 
-            fn main(): i32 fails io::Error {
+            fn main(): i32 fails io::IoError {
                 var out = io::BufWriter.line_flushed(io::stdout());
                 try out.write_str("one\\ntw");
                 let tail = out.buffered() as i32;
@@ -37967,7 +37967,7 @@ fn main(): i32 {
                 "fn Problem.description(self: &Self): StringView {\n    return \"input was empty\";\n}\n")
         put = ("fn put<T%s>(buf: &mut fmt::Buffer, t: T) {\n"
                "    discard buf.try_write($\"<{t}>\");\n}\n")
-        main = ("fn main(): i32 fails io::Error {\n    var st: u8[32] = [0; 32];\n"
+        main = ("fn main(): i32 fails io::IoError {\n    var st: u8[32] = [0; 32];\n"
                 "    var buf = fmt::Buffer.over(&mut st);\n    put(&mut buf, Problem.empty);\n"
                 "    var out = io::stdout();\n    try io::write_all(&mut out, buf.as_bytes());\n"
                 "    return ok(0);\n}\n")
@@ -38710,7 +38710,7 @@ fn main(): i32 {
                 return a.size();
             }
 
-            fn main(): i32 fails io::Error {
+            fn main(): i32 fails io::IoError {
                 let b = Box { v: 3 };
                 var c = Box { v: 4 };
                 if (size_of(&b) != 3 || size_of(&mut c) != 4 || size_of(b) != 3) {
@@ -38774,11 +38774,11 @@ fn main(): i32 {
             return true;
         }
 
-        fn read(path: PathView): ArrayList<u8> fails io::Error {
-            return fs::read_file(path, AllocRef.heap());
+        fn read(path: PathView): ArrayList<u8> fails io::IoError {
+            return fs::read_file(path);
         }
 
-        fn kind_is(r: io::Error, want: io::ErrorKind): bool {
+        fn kind_is(r: io::IoError, want: io::ErrorKind): bool {
             match (r.kind) {
                 .not_found => { match (want) { .not_found => { return true; }, _ => { return false; }, } },
                 .already_exists => { match (want) { .already_exists => { return true; }, _ => { return false; }, } },
@@ -38787,7 +38787,7 @@ fn main(): i32 {
             }
         }
 
-        fn run(): i32 fails io::Error {
+        fn run(): i32 fails io::IoError {
             // Empty file.
             try fs::write_file("empty.bin", "".bytes());
             let empty = try read(PathView.new("empty.bin"));
@@ -39167,7 +39167,7 @@ fn main(): i32 {
             return PathView.from_bytes(bytes);
         }
 
-        fn say(out: &mut io::Stdout, key: StringView, value: Slice<u8>) fails io::Error {
+        fn say(out: &mut io::Stdout, key: StringView, value: Slice<u8>) fails io::IoError {
             try io::write_all(out, key.bytes());
             try io::write_all(out, "=".bytes());
             try io::write_all(out, value);
@@ -39196,7 +39196,7 @@ fn main(): i32 {
             return move out;
         }
 
-        fn is_kind(e: io::Error, want: io::ErrorKind): bool {
+        fn is_kind(e: io::IoError, want: io::ErrorKind): bool {
             match (e.kind) {
                 .not_found => { match (want) { .not_found => { return true; }, _ => { return false; }, } },
                 .already_exists => { match (want) { .already_exists => { return true; }, _ => { return false; }, } },
@@ -39215,7 +39215,7 @@ fn main(): i32 {
             }
         }
 
-        fn race(tag: Slice<u8>): i32 fails io::Error {
+        fn race(tag: Slice<u8>): i32 fails io::IoError {
             for (var i: u64 = 0; i < 200; i += 1) {
                 var path = Path.from("race");
                 let n = digits(i);
@@ -39227,7 +39227,7 @@ fn main(): i32 {
             return ok(0);
         }
 
-        fn run(): i32 fails io::Error {
+        fn run(): i32 fails io::IoError {
             let args = env::args();
             if (args.len() >= 2) {
                 return race(args[1].as_bytes());
@@ -39471,21 +39471,21 @@ fn main(): i32 {
         import std::path::PathView;
 
         // `<case> <path> [rounds]`: one OS fault case (R6a.4d). Prints `ok ..` or the error's
-        // readable text (io::Error.description); exit 0 unless the program itself broke.
-        fn report(e: io::Error) fails io::Error {
+        // readable text (io::IoError.description); exit 0 unless the program itself broke.
+        fn report(e: io::IoError) fails io::IoError {
             try io::println($"{e}");
             return ok();
         }
 
-        fn whole(path: PathView) fails io::Error {
-            let data = try fs::read_file(path, AllocRef.heap());
+        fn whole(path: PathView) fails io::IoError {
+            let data = try fs::read_file(path);
             let n = data.len();
             try io::println($"ok {n}");
             return ok();
         }
 
         // Opens `path`, removes it while open, then reads the open file to its end.
-        fn deleted(path: PathView) fails io::Error {
+        fn deleted(path: PathView) fails io::IoError {
             var file = try fs::File.open(path);
             try fs::remove_file(path);
             var buf: u8[64] = [0; 64];
@@ -39507,7 +39507,7 @@ fn main(): i32 {
 
         // read_dir `rounds` times while the harness deletes entries; read_dir never fails and every
         // entry's metadata is there or gone, never another error.
-        fn listing(dir: PathView, rounds: usize) fails io::Error {
+        fn listing(dir: PathView, rounds: usize) fails io::IoError {
             var seen: usize = 0;
             var gone: usize = 0;
             for (var r: usize = 0; r < rounds; r += 1) {
@@ -39540,7 +39540,7 @@ fn main(): i32 {
             return ok();
         }
 
-        fn run(): i32 fails io::Error {
+        fn run(): i32 fails io::IoError {
             let args = env::args();
             if (args.len() < 3) {
                 return ok(2);
@@ -39633,7 +39633,7 @@ fn main(): i32 {
                  "fn kind(e: ParseIntError): StringView {",
                  "    return match e { .empty => \"empty\", .invalid_digit => \"invalid_digit\","
                  " .pos_overflow => \"pos_overflow\", .neg_overflow => \"neg_overflow\", };",
-                 "}", "", "fn main(): i32 fails io::Error {"]
+                 "}", "", "fn main(): i32 fails io::IoError {"]
         for name, text in cases:
             lines.append(f'    match "{text}".parse<{name}>() {{ ok(v) => {{ try io::println($"ok {{v}}"); }},'
                          ' err(e) => { try io::println($"err {kind(e)}"); }, }')
@@ -39653,7 +39653,7 @@ fn main(): i32 {
         rng = random.Random(25)
         formats = {"u16": "H", "u32": "I", "u64": "Q", "i16": "h", "i32": "i", "i64": "q"}
         lines = ["module main;", "import std::io;", "import std::math;", "",
-                 "fn main(): i32 fails io::Error {"]
+                 "fn main(): i32 fails io::IoError {"]
         expected = []
         for name, code in formats.items():
             bits = struct.calcsize(code) * 8
@@ -39710,7 +39710,7 @@ fn main(): i32 {
                 }
             }
 
-            fn main(): i32 fails io::Error {
+            fn main(): i32 fails io::IoError {
                 var buf: u8[4] = [0; 4];
                 let view: SliceMut<u8> = &mut buf;
                 view.fill(9);
@@ -40070,7 +40070,7 @@ fn main(): i32 {
         import std::string::String;
         import std::string::StringView;
 
-        fn seek_via_iface<ref S: Seek>(s: &mut S, pos: SeekFrom): u64 fails io::Error {
+        fn seek_via_iface<ref S: Seek>(s: &mut S, pos: SeekFrom): u64 fails io::IoError {
             return s.seek(pos);
         }
 
@@ -40532,7 +40532,7 @@ import std::io;
 import std::path::Path;
 import std::slice;
 
-fn kind_is(e: io::Error, want: io::ErrorKind): bool {
+fn kind_is(e: io::IoError, want: io::ErrorKind): bool {
     return match (e.kind) {
         .not_found => match (want) { .not_found => true, _ => false, },
         .is_a_directory => match (want) { .is_a_directory => true, _ => false, },
@@ -40912,7 +40912,7 @@ fn main(): i32 {
         import std::path::Path;
         import std::path::PathView;
 
-        fn is_kind(e: io::Error, want: io::ErrorKind): bool {
+        fn is_kind(e: io::IoError, want: io::ErrorKind): bool {
             match (e.kind) {
                 .not_found => { match (want) { .not_found => { return true; }, _ => { return false; }, } },
                 .not_a_directory => { match (want) { .not_a_directory => { return true; }, _ => { return false; }, } },
@@ -41086,7 +41086,7 @@ fn main(): i32 {
         import std::path::PathView;
         import std::string::StringView;
 
-        fn show(tag: StringView, failed: io::Error?) fails io::Error {
+        fn show(tag: StringView, failed: io::IoError?) fails io::IoError {
             if let e = failed {
                 try io::println($"{tag} {e}");
             } else {
@@ -41096,7 +41096,7 @@ fn main(): i32 {
         }
 
         // R6a.5 trust-boundary rows: each prints `<row> ok` or the error's text.
-        fn main(): i32 fails io::Error {
+        fn main(): i32 fails io::IoError {
             // `=` past byte 0 never names a variable (getenv("A=B") would match `A=B=x`).
             if let v = try env::var_os("CRUX_S=SET") {
                 try io::println("eq set");
@@ -41108,11 +41108,11 @@ fn main(): i32 {
             let p = PathView.from_bytes(&bad);
             try show("write", match fs::write_file(p, "x".bytes()) { ok() => null, err(e) => e, });
             try show("atomic", match fs::write_atomic(p, "x".bytes()) { ok() => null, err(e) => e, });
-            try show("read", match fs::read_file(p, AllocRef.heap()) { ok(d) => null, err(e) => e, });
+            try show("read", match fs::read_file(p) { ok(d) => null, err(e) => e, });
             try show("meta", match fs::metadata(p) { ok(m) => null, err(e) => e, });
             // The same rule for an env name (a view made through `unsafe`); POSIX: plain bytes.
             let bad_name: u8[2] = [67, 255];
-            var name_failed: io::Error? = null;
+            var name_failed: io::IoError? = null;
             // SAFETY: deliberately not UTF-8, to reach var_os's D854 refusal.
             unsafe {
                 name_failed = match env::var_os(StringView.from_utf8_unchecked(&bad_name)) {
@@ -41435,7 +41435,7 @@ fn main(): i32 {
             if (utf16::wtf8_validate(&big)) { return 21; }
             // NUL-terminated wide buffer.
             let name: u8[4] = [0x43, 0x3A, 0xC3, 0xA9];
-            match utf16::to_wide_nul(&name, AllocRef.heap()) {
+            match utf16::to_wide_nul(&name) {
                 ok(w) => { if (w.len() != 4 || w[2] != 0xE9 || w[3] != 0) { return 22; } },
                 err(e) => { return 23; },
             }
@@ -41523,7 +41523,7 @@ fn check(x: &String, form: Form, want: &String): bool {
 }
 
 fn run(path: StringView): i32 {
-    let data = match fs::read_file(path, AllocRef.heap()) {
+    let data = match fs::read_file(path) {
         ok(d) => move d,
         err(e) => { return -1; },
     };
@@ -41639,7 +41639,7 @@ import std::string::unicode::Form;
 import std::sync::AtomicShared;
 
 fn copies(c: &AtomicShared<Counting<Heap>>, text: StringView, form: Form): bool {
-    return match unicode::try_normalize_using(text, form, AllocRef.shared(c.clone())) {
+    return match unicode::try_normalize_in(text, form, AllocRef.shared(c.clone())) {
         ok(made) => made == text,
         err(_e) => false,
     };
@@ -41662,7 +41662,7 @@ fn main(): i32 {
         i += 1;
     }
     if (counter.get().allocations() != 5000 || counter.get().live_blocks() != 0) { return 7; }
-    match unicode::try_normalize_using("cafe\u{301}", .nfc, AllocRef.shared(counter.clone())) {
+    match unicode::try_normalize_in("cafe\u{301}", .nfc, AllocRef.shared(counter.clone())) {
         ok(made) => { if (made != "caf\u{E9}") { return 8; } },
         err(_e) => { return 9; },
     }
@@ -41786,14 +41786,14 @@ fn main(): i32 {
     let counter = AtomicShared.new(Counting<Heap>.new(Heap {}));
     var i = 0;
     while (i < 1000) {
-        match saslprep::prepare_using("pencil and paper", .stored, AllocRef.shared(counter.clone())) {
+        match saslprep::prepare_in("pencil and paper", .stored, AllocRef.shared(counter.clone())) {
             ok(made) => { if (made != "pencil and paper") { return 50; } },
             err(_e) => { return 51; },
         }
         i += 1;
     }
     if (counter.get().allocations() != 1000 || counter.get().live_blocks() != 0) { return 52; }
-    match saslprep::prepare_using("I\u{AD}X", .stored, AllocRef.shared(counter.clone())) {
+    match saslprep::prepare_in("I\u{AD}X", .stored, AllocRef.shared(counter.clone())) {
         ok(made) => { if (made != "IX") { return 53; } },
         err(_e) => { return 54; },
     }
@@ -48668,13 +48668,13 @@ fn main(): i32 {
                 if (read_via_iface(&m0) != 3600) { return 5; }
 
                 let clone_m = m0.clone();
-                if (!clone_m.try_advance(Duration.from_millis(500))) { return 6; }
+                if (!clone_m.checked_advance(Duration.from_millis(500))) { return 6; }
                 if (m0.now_system().subsec_nanos() != 500000000) { return 7; }
 
                 // Saturation vs try_advance overflow rollback
                 let max_sys = SystemTime.from_unix_secs(9223372036854775800, 0);
                 let near_max = ManualClock.from_system(max_sys);
-                if (near_max.try_advance(Duration.from_secs(100))) { return 8; }
+                if (near_max.checked_advance(Duration.from_secs(100))) { return 8; }
                 if (near_max.now_system().unix_secs() != 9223372036854775800) { return 9; }
                 near_max.advance(Duration.from_secs(100));
                 if (near_max.now_system().unix_secs() != 9223372036854775807) { return 10; }
@@ -49945,7 +49945,7 @@ fn main(): i32 {
             "module main;\n"
             "import std::collection::ArrayList;\n"
             "import std::json::document as doc;\n"
-            "import std::json::error::Error as JsonError;\n"
+            "import std::json::error::JsonError;\n"
             "import std::json::error::Options;\n"
             "import std::memory::AllocRef;\n"
             "import std::memory::Heap;\n"
@@ -50047,7 +50047,7 @@ fn main(): i32 {
                 "import std::string::StringView;\n"
                 "import std::string::utf8;\n"
                 "\n"
-                "fn check_writer(): i32 fails json::WriteError<io::Error> {\n"
+                "fn check_writer(): i32 fails json::WriteError<io::IoError> {\n"
                 "    // 1. Compact formatting golden with escapes & primitives\n"
                 "    var s1 = io::ByteWriter.new();\n"
                 "    {\n"
@@ -50106,7 +50106,7 @@ fn main(): i32 {
                 "    return ok(0);\n"
                 "}\n"
                 "\n"
-                "fn check_roundtrip_and_file(): i32 fails json::Error {\n"
+                "fn check_roundtrip_and_file(): i32 fails json::JsonError {\n"
                 "    let src = \"{\\\"arr\\\":[true,false,null,-7,18446744073709551615,2.5,\\\"ok\\\"],\\\"nested\\\":{\\\"k\\\":\\\"v\\\"}}\";\n"
                 "    let d1 = try json::parse(src);\n"
                 "    let out_compact = json::to_string(&d1, json::Format.compact());\n"
@@ -50121,7 +50121,7 @@ fn main(): i32 {
                 "    } else { return ok(23); }\n"
                 "\n"
                 "    let opts = json::Options.new();\n"
-                f"    match jfile::load_file(\"{ok_path}\", &opts, AllocRef.heap()) {{\n"
+                f"    match jfile::load_file_in(\"{ok_path}\", &opts, AllocRef.heap()) {{\n"
                 "        ok(fd) => {\n"
                 "            if let tv = fd.root().get(\"tick\").as_i64() {\n"
                 "                if (tv != 60) { return ok(24); }\n"
@@ -50129,7 +50129,7 @@ fn main(): i32 {
                 "        },\n"
                 "        err(_le) => { return ok(25); },\n"
                 "    }\n"
-                f"    match jfile::load_file(\"{bad_path}\", &opts, AllocRef.heap()) {{\n"
+                f"    match jfile::load_file_in(\"{bad_path}\", &opts, AllocRef.heap()) {{\n"
                 "        ok(_fd) => { return ok(26); },\n"
                 "        err(le) => {\n"
                 "            match le {\n"
@@ -50138,7 +50138,7 @@ fn main(): i32 {
                 "            }\n"
                 "        },\n"
                 "    }\n"
-                f"    match jfile::load_file(\"{miss_path}\", &opts, AllocRef.heap()) {{\n"
+                f"    match jfile::load_file_in(\"{miss_path}\", &opts, AllocRef.heap()) {{\n"
                 "        ok(_fd) => { return ok(29); },\n"
                 "        err(le) => {\n"
                 "            match le {\n"
@@ -50150,7 +50150,7 @@ fn main(): i32 {
                 "    // J review J4: an over-limit file is refused while it is read.\n"
                 "    var tiny = json::Options.new();\n"
                 "    tiny.max_input_bytes = 4;\n"
-                f"    match jfile::load_file(\"{ok_path}\", &tiny, AllocRef.heap()) {{\n"
+                f"    match jfile::load_file_in(\"{ok_path}\", &tiny, AllocRef.heap()) {{\n"
                 "        ok(_fd) => { return ok(31); },\n"
                 "        err(le) => {\n"
                 "            match le {\n"
@@ -50291,7 +50291,7 @@ fn main(): i32 {
                 "        },\n"
                 "    }\n"
                 "}\n"
-                "fn check_spawn_parent_inner(): i32 fails io::Error {\n"
+                "fn check_spawn_parent_inner(): i32 fails io::IoError {\n"
                 "    let argv = env::args();\n"
                 "    if (argv.len() == 0) { return ok(50); }\n"
                 "    let exe = PathView.from_bytes(argv[0].as_bytes());\n"
@@ -50435,13 +50435,13 @@ fn main(): i32 {
             "    return 29;\n"
             "}\n"
             "\n"
-            "fn run_parent(): i32 fails io::Error {\n"
+            "fn run_parent(): i32 fails io::IoError {\n"
             "    let argv = env::args();\n"
             "    if (argv.len() == 0) { return ok(40); }\n"
             "    let exe = PathView.from_bytes(argv[0].as_bytes());\n"
             "\n"
             "    // 1. 128 KiB simultaneous stdout + stderr without deadlock via Command.output()\n"
-            "    let out = try Command.new(exe).arg(\"--ro2-child\").arg(\"flood\").output(AllocRef.heap());\n"
+            "    let out = try Command.new(exe).arg(\"--ro2-child\").arg(\"flood\").output();\n"
             "    if (!out.status.success()) { return ok(41); }\n"
             "    if (out.stdout.len() != 131072 || out.stderr.len() != 131072) { return ok(42); }\n"
             "    if (out.stdout[0] != b'O' || out.stdout[131071] != b'O') { return ok(43); }\n"
@@ -50571,7 +50571,7 @@ fn main(): i32 {
                 "    return 0;\n"
                 "}\n"
                 "\n"
-                "fn check_watchers(): i32 fails io::Error {\n"
+                "fn check_watchers(): i32 fails io::IoError {\n"
                 f"    var w = try Watcher.new(\"{watch_dir}\", WatchOptions.new());\n"
                 f"    let p1 = Path.from(\"{watch_dir}/hello.txt\");\n"
                 "    try fs::write_file(&p1, \"v1\".bytes());\n"
@@ -50864,7 +50864,7 @@ fn main(): i32 {
             "            ok(_) => { return 2; },\n"
             "            err(_) => {},\n"
             "        }\n"
-            "        if (s1.try_next() != null) { return 3; }\n"
+            "        if (s1.next_nonblocking() != null) { return 3; }\n"
             "        match s1.next_timeout(Duration.from_millis(2)) {\n"
             "            ok(maybe) => {\n"
             "                if (maybe != null) { return 4; }\n"
@@ -50875,7 +50875,7 @@ fn main(): i32 {
             "    match os::SignalListener.listen() {\n"
             "        ok(s2) => {\n"
             "            var keep = move s2;\n"
-            "            if (keep.try_next() != null) { return 7; }\n"
+            "            if (keep.next_nonblocking() != null) { return 7; }\n"
             "        },\n"
             "        err(_) => { return 6; },\n"
             "    }\n"
@@ -51700,7 +51700,7 @@ fn main(): i32 {
                 "import std::io;\n"
                 "import std::time::Duration;\n"
                 "import std::time::Instant;\n"
-                "fn run(): i32 fails io::Error {\n"
+                "fn run(): i32 fails io::IoError {\n"
                 f"    var pw = try Watcher.polling(\"{esc(tree)}\", Duration.from_millis(1));\n"
                 "    let start = Instant.now();\n"
                 "    if let ev = try pw.next(Duration.from_millis(0)) { discard move ev; return ok(2); }\n"
@@ -51803,7 +51803,7 @@ fn main(): i32 {
         code = (
             "module main;\n"
             "import std::collection::ArrayList;\n"
-            "import std::compress::Error;\n"
+            "import std::compress::CompressError;\n"
             "import std::compress::Limits;\n"
             "import std::compress::lz4;\n"
             "import std::compress::lz4::FrameOptions;\n"
@@ -51813,7 +51813,7 @@ fn main(): i32 {
             "import std::compress::lz4::StreamDecoder;\n"
             "import std::compress::lz4::StreamEncoder;\n"
             "import std::io;\n"
-            "import std::io::error::Error as IoError;\n"
+            "import std::io::error::IoError;\n"
             "import std::io::error::ErrorKind as IoErrorKind;\n"
             "import std::io::stream::Read;\n"
             "import std::io::stream::Write;\n"
@@ -51880,7 +51880,7 @@ fn main(): i32 {
             "        err(_) => { return true; },\n"
             "    }\n"
             "}\n"
-            "fn err_code(e: Error): i32 {\n"
+            "fn err_code(e: CompressError): i32 {\n"
             "    match e {\n"
             "        .corrupt => { return 1; },\n"
             "        .output_too_small => { return 2; },\n"
@@ -52118,7 +52118,7 @@ fn main(): i32 {
         code = (
             "module main;\n"
             "import std::collection::ArrayList;\n"
-            "import std::compress::Error;\n"
+            "import std::compress::CompressError;\n"
             "import std::compress::Limits;\n"
             "import std::compress::zstd;\n"
             "import std::compress::zstd::Decoder;\n"
@@ -52126,7 +52126,7 @@ fn main(): i32 {
             "import std::compress::zstd::Encoder;\n"
             "import std::compress::zstd::FrameReader;\n"
             "import std::compress::zstd::FrameWriter;\n"
-            "import std::io::error::Error as IoError;\n"
+            "import std::io::error::IoError;\n"
             "import std::io::error::ErrorKind as IoErrorKind;\n"
             "import std::io::stream::Read;\n"
             "import std::io::stream::Write;\n"
@@ -52176,7 +52176,7 @@ fn main(): i32 {
             "    while (i < a.len()) { if (a[i] != b[i]) { return false; } i += 1; }\n"
             "    return true;\n"
             "}\n"
-            "fn err_code(e: Error): i32 {\n"
+            "fn err_code(e: CompressError): i32 {\n"
             "    match e {\n"
             "        .corrupt => { return 1; },\n"
             "        .output_too_small => { return 2; },\n"
@@ -52809,7 +52809,7 @@ fn main(): i32 {
         # Key moved into differently aligned homes must still seal the RFC 8452 vector.
         program = """module main;
 import std::crypto::aead;
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::slice;
 struct Pad8 { a: u64; k: aead::Key; }
 struct Pad16 { a: u64; b: u64; k: aead::Key; }
@@ -52824,11 +52824,11 @@ fn seal_ok(k: &aead::Key): bool {
         err(_) => { return false; },
     }
 }
-fn make(): aead::Key fails Error {
+fn make(): aead::Key fails CryptoError {
     let kb: u8[16] = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     return aead::Key.new(.aes_128_gcm_siv, &kb[..]);
 }
-fn run(): i32 fails Error {
+fn run(): i32 fails CryptoError {
     let p8 = new Pad8 { a: 1, k: try make() };
     if (!seal_ok(&p8.k)) { return ok(1); }
     let p16 = new Pad16 { a: 1, b: 2, k: try make() };
@@ -53001,7 +53001,7 @@ fn main(): i32 {
         code = (
             "module nc4_vectors;\n"
             "import std::crypto::aead;\n"
-            "import std::crypto::error::Error;\n"
+            "import std::crypto::error::CryptoError;\n"
             "import std::crypto::kdf;\n"
             "import std::crypto::password;\n"
             "import std::fmt;\n"
@@ -53022,7 +53022,7 @@ fn main(): i32 {
             "    while (i < a.len()) { if (a[i] != 0) { return false; } i += 1; }\n"
             "    return true;\n"
             "}\n"
-            "fn err_code(e: Error): u8 {\n"
+            "fn err_code(e: CryptoError): u8 {\n"
             "    return match e {\n"
             "        .params_out_of_range => 1,\n"
             "        .malformed => 2,\n"
@@ -53032,16 +53032,16 @@ fn main(): i32 {
             "        _ => 9,\n"
             "    };\n"
             "}\n"
-            "fn expect_auth_fail(res: Result<usize, Error>): bool {\n"
+            "fn expect_auth_fail(res: Result<usize, CryptoError>): bool {\n"
             "    return match res { ok(_) => false, err(e) => err_code(e) == 4, };\n"
             "}\n"
-            "fn expect_len_err(res: Result<usize, Error>): bool {\n"
+            "fn expect_len_err(res: Result<usize, CryptoError>): bool {\n"
             "    return match res { ok(_) => false, err(e) => err_code(e) == 5, };\n"
             "}\n"
-            "fn expect_len_err_key(res: Result<aead::Key, Error>): bool {\n"
+            "fn expect_len_err_key(res: Result<aead::Key, CryptoError>): bool {\n"
             "    return match move res { ok(_) => false, err(e) => err_code(e) == 5, };\n"
             "}\n"
-            "fn expect_phc_err(res: Result<void, Error>, want: u8): bool {\n"
+            "fn expect_phc_err(res: Result<void, CryptoError>, want: u8): bool {\n"
             "    return match res { ok() => false, err(e) => err_code(e) == want, };\n"
             "}\n"
             "fn check_aead(): i32 {\n" + "\n".join(aead_body) + "\n    return 0;\n}\n"
@@ -53060,14 +53060,14 @@ fn main(): i32 {
             "    let over_m = \"$argon2id$v=19$m=1048576,t=2,p=2$c29tZXNhbHQ$RdescudvJCsgt3ub+b+dWRWJTmaaJObG\";\n"
             "    let over_t = \"$argon2id$v=19$m=32,t=99,p=2$c29tZXNhbHQ$RdescudvJCsgt3ub+b+dWRWJTmaaJObG\";\n"
             "    let over_p = \"$argon2id$v=19$m=64,t=2,p=8$c29tZXNhbHQ$RdescudvJCsgt3ub+b+dWRWJTmaaJObG\";\n"
-            "    if (!expect_phc_err(password::verify_using(\"pw\".bytes(), over_m, caps, AllocRef.shared(shared_c.clone())), 1)) { return 703; }\n"
-            "    if (!expect_phc_err(password::verify_using(\"pw\".bytes(), over_t, caps, AllocRef.shared(shared_c.clone())), 1)) { return 704; }\n"
-            "    if (!expect_phc_err(password::verify_using(\"pw\".bytes(), over_p, caps, AllocRef.shared(shared_c.clone())), 1)) { return 705; }\n"
+            "    if (!expect_phc_err(password::verify_in(\"pw\".bytes(), over_m, caps, AllocRef.shared(shared_c.clone())), 1)) { return 703; }\n"
+            "    if (!expect_phc_err(password::verify_in(\"pw\".bytes(), over_t, caps, AllocRef.shared(shared_c.clone())), 1)) { return 704; }\n"
+            "    if (!expect_phc_err(password::verify_in(\"pw\".bytes(), over_p, caps, AllocRef.shared(shared_c.clone())), 1)) { return 705; }\n"
             "    if (shared_c.get().allocations() != 0 || shared_c.get().peak_bytes() != 0) { return 706; }\n"
             "    var s_bad = String.using(AllocRef.shared(shared_c.clone()));\n"
             "    if (!expect_phc_err(password::hash(\"pw\".bytes(), kdf::Params.new(8, 1, 2), &mut s_bad), 1)) { return 707; }\n"
             "    if (shared_c.get().allocations() != 0 || s_bad.len() != 0) { return 708; }\n"
-            "    match password::verify_using(\"correct-horse-battery-staple\".bytes(), encoded.view(), caps, AllocRef.shared(shared_c.clone())) {\n"
+            "    match password::verify_in(\"correct-horse-battery-staple\".bytes(), encoded.view(), caps, AllocRef.shared(shared_c.clone())) {\n"
             "        ok() => {}, err(_) => { return 709; }\n"
             "    }\n"
             "    if (shared_c.get().peak_bytes() < 32 * 1024 || shared_c.get().live_bytes() != 0) { return 710; }\n"
@@ -53308,7 +53308,7 @@ fn main(): i32 {
 
         code = r"""module n01_crypto;
 import std::collection::ArrayList;
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::crypto::legacy;
 import std::crypto::rsa;
 import std::sys::vendor::awslc as sys;
@@ -53323,7 +53323,7 @@ fn eq_arr(a: Slice<u8>, b: Slice<u8>): bool {
     return true;
 }
 
-fn err_id(e: Error): i32 {
+fn err_id(e: CryptoError): i32 {
     return match e {
         .invalid_length => 1,
         .params_out_of_range => 4,
@@ -53555,11 +53555,11 @@ import std::string::StringView;
 
 const BIG: usize = 1200000;
 
-fn is_wb(e: &io::Error): bool {
+fn is_wb(e: &io::IoError): bool {
     return match e.kind { .would_block => true, _ => false, };
 }
 
-fn is_inv(e: &io::Error): bool {
+fn is_inv(e: &io::IoError): bool {
     return match e.kind { .invalid_input => true, _ => false, };
 }
 
@@ -53868,15 +53868,15 @@ struct Mock impl io::Read, io::Write {
     pub reads: usize;
 }
 
-fn Mock.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+fn Mock.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::IoError {
     self.reads += 1;
     return ok(0);
 }
 
-fn Mock.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {
+fn Mock.write(self: &mut Self, bytes: Slice<u8>): usize fails io::IoError {
     if (self.fail_writes > 0) {
         self.fail_writes -= 1;
-        return err(io::Error { kind: .timed_out, code: 0 });
+        return err(io::IoError { kind: .timed_out, code: 0 });
     }
     var n = bytes.len();
     if (n > 1000) { n = 1000; }
@@ -54205,7 +54205,7 @@ fn main(): i32 {
             + emit_addr_checks("check_v6_3", v6_chunks[3])
             + emit_addr_checks("check_ip_sa_vectors", ip_sa_lines)
             + r"""
-fn wait_readable_or_recv(sock: &net::UdpSocket, rx: &mut OsReactor, buf: SliceMut<u8>): net::RecvPacket fails io::Error {
+fn wait_readable_or_recv(sock: &net::UdpSocket, rx: &mut OsReactor, buf: SliceMut<u8>): net::RecvPacket fails io::IoError {
     var tries: i32 = 0;
     while (tries < 64) {
         match sock.recv_from(buf) {
@@ -54227,7 +54227,7 @@ fn wait_readable_or_recv(sock: &net::UdpSocket, rx: &mut OsReactor, buf: SliceMu
         }
         tries += 1;
     }
-    return err(io::Error { kind: .timed_out, code: 0 });
+    return err(io::IoError { kind: .timed_out, code: 0 });
 }
 
 fn test_loopback_v4_and_v6(rx: &mut OsReactor): i32 {
@@ -54573,7 +54573,7 @@ fn pump(cli: &mut quic::Engine, srv: &mut quic::Engine, now: Instant) {
     }
 }
 
-fn run(): i32 fails quic::Error {
+fn run(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -54677,7 +54677,7 @@ fn pump(cli: &mut quic::Engine, srv: &mut quic::Engine, now: Instant) {
     }
 }
 
-fn run(): i32 fails quic::Error {
+fn run(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -54805,7 +54805,7 @@ fn pump(cli: &mut quic::Engine, srv: &mut quic::Engine, now: Instant, st: &mut S
     }
 }
 
-fn run(): i32 fails quic::Error {
+fn run(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -54940,14 +54940,14 @@ fn pump(cli: &mut quic::Engine, shards: &mut ArrayList<quic::Engine>, owner_in: 
     return out;
 }
 
-fn client(pin: u8[32], port: u16): quic::Engine fails quic::Error {
+fn client(pin: u8[32], port: u16): quic::Engine fails quic::QuicError {
     let alpn: StringView[1] = ["cairn-test"];
     var ccfg = try quic::ClientConfig.new(quic::Trust.pinned_one(pin), &alpn[..]);
     ccfg.local_addr = net::SocketAddr.v4(127, 0, 0, 1, port);
     return quic::Engine.client(move ccfg);
 }
 
-fn run(): i32 fails quic::Error {
+fn run(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -55067,7 +55067,7 @@ import std::task::reactor::OsReactor;
 import std::time::Duration;
 import std::time::Instant;
 
-fn pump_shards(shards: &mut ArrayList<quic::Endpoint>, buf: &mut u8[64], conns: &mut usize[3]): bool fails quic::Error {
+fn pump_shards(shards: &mut ArrayList<quic::Endpoint>, buf: &mut u8[64], conns: &mut usize[3]): bool fails quic::QuicError {
     var echoed = false;
     var i: usize = 0;
     while (i < shards.len()) {
@@ -55093,7 +55093,7 @@ fn pump_shards(shards: &mut ArrayList<quic::Endpoint>, buf: &mut u8[64], conns: 
     return ok(echoed);
 }
 
-fn run(): i32 fails quic::Error {
+fn run(): i32 fails quic::QuicError {
     let names: StringView[1] = ["127.0.0.1"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -55368,7 +55368,7 @@ fn settle_pair(
     return now;
 }
 
-fn check_staggered_24(): i32 fails quic::Error {
+fn check_staggered_24(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -55561,7 +55561,7 @@ fn check_staggered_24(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn check_close_and_stateless_reset_heap(): i32 fails quic::Error {
+fn check_close_and_stateless_reset_heap(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -55801,7 +55801,7 @@ fn pump(cli: &mut quic::Engine, srv: &mut quic::Engine, now: Instant) {
     }
 }
 
-fn run(): i32 fails quic::Error {
+fn run(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -55901,7 +55901,7 @@ fn pump(cli: &mut quic::Engine, srv: &mut quic::Engine, now: Instant) {
     }
 }
 
-fn verify_handshake_roundtrip(srv_id: quic::Identity, pin: u8[32]): i32 fails quic::Error {
+fn verify_handshake_roundtrip(srv_id: quic::Identity, pin: u8[32]): i32 fails quic::QuicError {
     let alpn: StringView[1] = ["cairn-id-test"];
     var scfg = try quic::ServerConfig.new(move srv_id, &alpn[..]);
     scfg.local_addr = net::SocketAddr.v4(127, 0, 0, 1, 4433);
@@ -56006,7 +56006,7 @@ fn append_slice(dst: &mut ArrayList<u8>, src: Slice<u8>) {
     }
 }
 
-fn run(): i32 fails quic::Error {
+fn run(): i32 fails quic::QuicError {
     let names: StringView[2] = ["localhost", "127.0.0.1"];
     let orig = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let orig_hash = orig.cert_hash();
@@ -56099,7 +56099,7 @@ fn main(): i32 {
             "import std::net::quic;\n"
             "import std::string::StringView;\n"
             "import std::time::Duration;\n"
-            "fn main(): i32 fails quic::Error {\n"
+            "fn main(): i32 fails quic::QuicError {\n"
             "    let names: StringView[1] = [\"localhost\"];\n"
             "    let a = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));\n"
             "    let b = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));\n"
@@ -56206,7 +56206,7 @@ fn make_pair(
     srv_alpn: StringView,
     cli_alpn: StringView,
     limits: quic::TransportLimits
-): (quic::Engine, quic::Engine) fails quic::Error {
+): (quic::Engine, quic::Engine) fails quic::QuicError {
     let names: StringView[2] = ["localhost", "127.0.0.1"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let salpn: StringView[1] = [srv_alpn];
@@ -56224,7 +56224,7 @@ fn make_pair(
     return ok((move cli, move srv));
 }
 
-fn check_handshake_and_1mib(): i32 fails quic::Error {
+fn check_handshake_and_1mib(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -56412,7 +56412,7 @@ fn check_handshake_and_1mib(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn check_flow_control_and_idle(): i32 fails quic::Error {
+fn check_flow_control_and_idle(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -56500,7 +56500,7 @@ fn check_flow_control_and_idle(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn check_pin_and_alpn_refusals(): i32 fails quic::Error {
+fn check_pin_and_alpn_refusals(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id_ok = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let real_pin = id_ok.cert_hash();
@@ -56578,7 +56578,7 @@ fn check_pin_and_alpn_refusals(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn check_udp_pump_loopback(): i32 fails quic::Error {
+fn check_udp_pump_loopback(): i32 fails quic::QuicError {
     let names: StringView[1] = ["127.0.0.1"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -56677,7 +56677,7 @@ fn srv_reactor_worker(var srv: quic::Endpoint): i32 {
     return 64;
 }
 
-fn check_udp_reactor_loopback(): i32 fails quic::Error {
+fn check_udp_reactor_loopback(): i32 fails quic::QuicError {
     let names: StringView[1] = ["127.0.0.1"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -56699,7 +56699,7 @@ fn check_udp_reactor_loopback(): i32 fails quic::Error {
         ok(r) => move r,
         err(e) => {
             discard (move h).join();
-            return err(quic::Error.from_io(e));
+            return err(quic::QuicError.from_io(e));
         },
     };
     let cid = try cli.engine().connect(Instant.now(), srv_addr, "127.0.0.1");
@@ -56710,7 +56710,7 @@ fn check_udp_reactor_loopback(): i32 fails quic::Error {
     while (step < 128 && !echoed) {
         let out = match rx.block_on(cli.next()) {
             ok(r) => move r,
-            err(e) => { return err(quic::Error.from_io(e)); },
+            err(e) => { return err(quic::QuicError.from_io(e)); },
         };
         let ev = match out {
             .event { event } => move event,
@@ -56745,7 +56745,7 @@ fn check_udp_reactor_loopback(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn err_kind_num(e: quic::Error): i32 {
+fn err_kind_num(e: quic::QuicError): i32 {
     return match e.kind {
         .invalid_input => 1,
         .tls => 2,
@@ -56885,7 +56885,7 @@ fn pump_pair(
     return (c_pkts, s_pkts);
 }
 
-fn connect_pair(limits: quic::TransportLimits): (quic::Engine, quic::Engine, quic::ConnId, quic::ConnId, Instant) fails quic::Error {
+fn connect_pair(limits: quic::TransportLimits): (quic::Engine, quic::Engine, quic::ConnId, quic::ConnId, Instant) fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -56915,7 +56915,7 @@ fn connect_pair(limits: quic::TransportLimits): (quic::Engine, quic::Engine, qui
     return ok((move cli, move srv, ccid, scid, t0));
 }
 
-fn check_datagrams(): i32 fails quic::Error {
+fn check_datagrams(): i32 fails quic::QuicError {
     // 1. Disabled -> .unsupported
     var (cli0, srv0, c0, _, t0) = try connect_pair(quic::TransportLimits.default());
     var empty: u8[4] = [1, 2, 3, 4];
@@ -57012,7 +57012,7 @@ fn check_datagrams(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn check_limits_and_counting(): i32 fails quic::Error {
+fn check_limits_and_counting(): i32 fails quic::QuicError {
     var lim = quic::TransportLimits.default();
     lim.max_connections = 3;
     lim.initial_max_stream_data_bidi = 8192;
@@ -57086,7 +57086,7 @@ fn check_limits_and_counting(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn check_retry_65(): i32 fails quic::Error {
+fn check_retry_65(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -57185,7 +57185,7 @@ fn check_retry_65(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn check_stateless_reset_migration_and_stale(): i32 fails quic::Error {
+fn check_stateless_reset_migration_and_stale(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -57326,7 +57326,7 @@ fn check_stateless_reset_migration_and_stale(): i32 fails quic::Error {
 // client does not see, even rounds an active migration onto a fresh CID) keep the
 // connection usable and the per-connection CID lists bounded on both sides (retired CIDs
 // are dropped).
-fn check_rebind_loop(): i32 fails quic::Error {
+fn check_rebind_loop(): i32 fails quic::QuicError {
     var (rc, rs, rcid, rscid, rt0) = try connect_pair(quic::TransportLimits.default());
     let srv_addr = net::SocketAddr.v4(127, 0, 0, 1, 4433);
     var buf: u8[2048] = [0; 2048];
@@ -57373,7 +57373,7 @@ fn check_rebind_loop(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn err_kind_num(e: quic::Error): i32 {
+fn err_kind_num(e: quic::QuicError): i32 {
     return match e.kind {
         .invalid_input => 1,
         .tls => 2,
@@ -57423,7 +57423,7 @@ import std::string::StringView;
 import std::time::Duration;
 import std::time::Instant;
 
-fn fuzz_server_packets_1m(): i32 fails quic::Error {
+fn fuzz_server_packets_1m(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -57506,7 +57506,7 @@ fn fuzz_server_packets_1m(): i32 fails quic::Error {
     return ok(0);
 }
 
-fn fuzz_lossy_link_100k(): i32 fails quic::Error {
+fn fuzz_lossy_link_100k(): i32 fails quic::QuicError {
     let names: StringView[1] = ["localhost"];
     let id = try quic::Identity.self_signed(&names[..], Duration.from_secs(3600));
     let pin = id.cert_hash();
@@ -59701,7 +59701,7 @@ fn main(): i32 {
             '    point { @json::Member { name: "at" } pub x: T, @json::Skip pub tag: T },\n'
             '}\n'
             'fn Shape.encode_json(self: &Self, w: &mut json::Writer) '
-            'fails json::WriteError<io::Error> {\n'
+            'fails json::WriteError<io::IoError> {\n'
             '    return json::encode_enum(self, w);\n'
             '}\n'
             'fn main(): i32 {\n'
@@ -59940,7 +59940,7 @@ fn main(): i32 {
             '    token: i32;\n'
             '}\n'
             'pub fn Secret.encode_json(self: &Self, w: &mut json::Writer) '
-            'fails json::WriteError<io::Error> { return self.name.encode_json(w); }\n'
+            'fails json::WriteError<io::IoError> { return self.name.encode_json(w); }\n'
             'fn main(): i32 { discard Secret { name: 1, token: 2 }; return 0; }\n'
         )
         # The same deferral in a plain generic fn: checked per concrete call, with visibility
@@ -60085,7 +60085,7 @@ fn main(): i32 {
             '    pub y: f32;\n'
             '    pub z: f32;\n'
             '}\n'
-            'fn Vec3.decode_json(r: &mut json::Reader): Vec3 fails json::Error {\n'
+            'fn Vec3.decode_json(r: &mut json::Reader): Vec3 fails json::JsonError {\n'
             '    let open = try r.next();\n'
             '    if (open != .begin_array) { return err(r.error_at_token(.wrong_type)); }\n'
             '    let x = try json::decode_value<f32>(r);\n'
@@ -60095,7 +60095,7 @@ fn main(): i32 {
             '    if (close != .end_array) { return err(r.error_at_token(.wrong_type)); }\n'
             '    return ok(Vec3 { x: x, y: y, z: z });\n'
             '}\n'
-            'fn Vec3.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::Error> {\n'
+            'fn Vec3.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::IoError> {\n'
             '    try w.begin_array();\n'
             '    try self.x.encode_json(w);\n'
             '    try self.y.encode_json(w);\n'
@@ -60109,7 +60109,7 @@ fn main(): i32 {
             '    @json::Member { name: "move_to" }\n'
             '    move_pos { @json::Member { name: "dest" } pub target: Vec3, @json::Skip pub internal_id: i32 },\n'
             '}\n'
-            'fn Action.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::Error> {\n'
+            'fn Action.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::IoError> {\n'
             '    return json::encode_enum(self, w);\n'
             '}\n'
             '\n'
@@ -60155,7 +60155,7 @@ fn main(): i32 {
             f'{wide_fields}\n'
             '}\n'
             '\n'
-            'fn check_all(): i32 fails json::Error {\n'
+            'fn check_all(): i32 fails json::JsonError {\n'
             '    // 1. Rich ServerConfig round-trip with unknown nested objects, escaped key, Member, Default, Skip, Option, ArrayList, custom Vec3\n'
             '    let input = "{\\"host\\":\\"eu\\\\n1\\",\\"extra\\":{\\"nested\\":[1,2,{\\"deep\\":true}]},\\"max_players\\":64,\\"opt_present\\":\\"ok\\",\\"opt_null\\":null,\\"ports\\":[80,443],\\"origin\\":[1.5,2.5,-3.0],\\"strict\\":{\\"addr\\":\\"10.0.0.1\\",\\"port\\":7777},\\"cached_tag\\":999}";\n'
             '    var cfg = try json::decode<ServerConfig>(input);\n'
@@ -60369,11 +60369,11 @@ fn main(): i32 {
             '        @json::Skip pub secret: i32\n'
             '    },\n'
             '}\n'
-            'fn Patch.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::Error> {\n'
+            'fn Patch.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::IoError> {\n'
             '    return json::encode_enum(self, w);\n'
             '}\n'
             '\n'
-            'fn check_all(): i32 fails json::Error {\n'
+            'fn check_all(): i32 fails json::JsonError {\n'
             '    let _facade_check = SkipIfNull {};\n'
             '    // 1. Absent SkipIfNull fields omitted; non-SkipIfNull option emits null; non-optional SkipIfNull emits value\n'
             '    let absent = WithNulls {\n'
@@ -60516,13 +60516,13 @@ fn main(): i32 {
                     pub hidden: i32,
                 },
             }
-            fn UpdateAction.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::Error> {
+            fn UpdateAction.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::IoError> {
                 return json::encode_enum(self, w);
             }
 
             fn check_compact(): i32 {
                 let captured = String.from("ok");
-                let compact = to_compact_string(fn [move captured](w: &mut json::Writer): Result<void, json::WriteError<io::Error>> {
+                let compact = to_compact_string(fn [move captured](w: &mut json::Writer): Result<void, json::WriteError<io::IoError>> {
                     try w.begin_object();
                     try w.key("status");
                     try w.string_view(captured.view());
@@ -60533,7 +60533,7 @@ fn main(): i32 {
                 if (compact != "{\"status\":\"ok\",\"n\":42}") {
                     return 1;
                 }
-                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::Error>> {
+                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::IoError>> {
                     try w.begin_array();
                     try w.boolean(true);
                     try w.null_value();
@@ -60545,7 +60545,7 @@ fn main(): i32 {
                     err(_e) => { return 2; },
                 }
                 // Unbalanced writer caught by w.finish()
-                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::Error>> {
+                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::IoError>> {
                     return w.begin_object();
                 }) {
                     ok(_) => { return 3; },
@@ -60557,7 +60557,7 @@ fn main(): i32 {
                     },
                 }
                 // Non-finite float propagates .non_finite
-                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::Error>> {
+                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::IoError>> {
                     let z = 0.0;
                     return w.float(z / z);
                 }) {
@@ -60572,7 +60572,7 @@ fn main(): i32 {
                 return 0;
             }
 
-            fn check_scalars(): i32 fails json::Error {
+            fn check_scalars(): i32 fails json::JsonError {
                 let s_null = try json::decode<JsonScalar>("null");
                 let s_bool = try json::decode<JsonScalar>("true");
                 let s_neg = try json::decode<JsonScalar>("-42");
@@ -60636,7 +60636,7 @@ fn main(): i32 {
                 return ok(0);
             }
 
-            fn check_maps_and_patch(): i32 fails json::Error {
+            fn check_maps_and_patch(): i32 fails json::JsonError {
                 // 1. Standalone Map<String, i32> + escaped keys
                 let m = try json::decode<Map<String, i32>>("{\"a\\\"b\":10,\"\\u0041\":20}");
                 let k_esc = String.from("a\"b");
@@ -61816,7 +61816,7 @@ fn main(): i32 {
             "    let cref = AllocRef.shared(ctr.clone());\n"
             "    // Inline phase: 0 heap allocations while len <= N, including move-by-value.\n"
             "    {\n"
-            "        var xs = SmallList<Tracked, 3>.new_in(cref.clone());\n"
+            "        var xs = SmallList<Tracked, 3>.using(cref.clone());\n"
             "        xs.push(mk(1, &log)); xs.push(mk(2, &log)); xs.push(mk(3, &log));\n"
             "        if (xs.is_spilled() || ctr.get().live_bytes() != 0 || xs.capacity() != 3) { return 1; }\n"
             "        var moved = move xs;\n"
@@ -61837,12 +61837,12 @@ fn main(): i32 {
             "    log.get().set(0);\n"
             "    let fail_ref = AllocRef.shared(AtomicShared.new(Failing.new(Heap {}, 0)));\n"
             "    {\n"
-            "        var fl = SmallList<Tracked, 2>.new_in(fail_ref.clone());\n"
+            "        var fl = SmallList<Tracked, 2>.using(fail_ref.clone());\n"
             "        match (fl.try_push(mk(1, &log))) { ok() => {} err(_) => { return 8; } }\n"
             "        match (fl.try_insert(0, mk(2, &log))) { ok() => {} err(_) => { return 9; } }\n"
             "        match (fl.try_push(mk(7, &log))) { ok() => { return 10; } err(_) => {} }\n"
             "        let fail_ref2 = AllocRef.shared(AtomicShared.new(Failing.new(Heap {}, 0)));\n"
-            "        var fl_ins = SmallList<Tracked, 1>.new_in(move fail_ref2);\n"
+            "        var fl_ins = SmallList<Tracked, 1>.using(move fail_ref2);\n"
             "        match (fl_ins.try_push(mk(3, &log))) { ok() => {} err(_) => { return 11; } }\n"
             "        match (fl_ins.try_insert(1, mk(8, &log))) { ok() => { return 11; } err(_) => {} }\n"
             "        if (log.get().get() != 78 || fl.len() != 2 || fl[0].id != 2 || fl[1].id != 1 || fl_ins.len() != 1) { return 12; }\n"
@@ -62935,11 +62935,11 @@ fn main(): i32 {
                 "    pub data: ArrayList<u8>;\n"
                 "    pub step: usize;\n"
                 "}\n"
-                "fn OneByteWriter.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {\n"
+                "fn OneByteWriter.write(self: &mut Self, bytes: Slice<u8>): usize fails io::IoError {\n"
                 "    self.step += 1;\n"
                 "    if (bytes.len() == 0) { return ok(0); }\n"
                 "    if ((self.step % 2) == 1) {\n"
-                "        return err(io::Error { kind: .interrupted, code: 0 });\n"
+                "        return err(io::IoError { kind: .interrupted, code: 0 });\n"
                 "    }\n"
                 "    self.data.push(bytes[0]);\n"
                 "    return ok(1);\n"
@@ -62950,20 +62950,20 @@ fn main(): i32 {
                 "    pub data: ArrayList<u8>;\n"
                 "    pub step: usize;\n"
                 "}\n"
-                "fn FailMidWriter.write(self: &mut Self, bytes: Slice<u8>): usize fails io::Error {\n"
+                "fn FailMidWriter.write(self: &mut Self, bytes: Slice<u8>): usize fails io::IoError {\n"
                 "    self.step += 1;\n"
                 "    if (self.step == 1 && bytes.len() > 3) {\n"
                 "        collection::extend_from_slice(&mut self.data, bytes[0..3]);\n"
                 "        return ok(3);\n"
                 "    }\n"
                 "    if (self.step == 2) {\n"
-                "        return err(io::Error { kind: .would_block, code: 0 });\n"
+                "        return err(io::IoError { kind: .would_block, code: 0 });\n"
                 "    }\n"
                 "    collection::extend_from_slice(&mut self.data, bytes);\n"
                 "    return ok(bytes.len());\n"
                 "}\n"
                 "\n"
-                "fn check_interop(): i32 fails io::Error {\n"
+                "fn check_interop(): i32 fails io::IoError {\n"
                 "    let cfg = Config { name: String.from(\"clynx\"), port: 8443, active: true };\n"
                 "    let expected = json::encode(&cfg, json::Format.compact());\n"
                 "\n"
@@ -62993,7 +62993,7 @@ fn main(): i32 {
                 "        ok(f) => { discard move f; },\n"
                 "        err(e) => { return err((move e).abort()); },\n"
                 "    }\n"
-                "    let file_bytes = try fs::read_file(json_path, AllocRef.heap());\n"
+                "    let file_bytes = try fs::read_file(json_path);\n"
                 "    if (!slice::eq<u8>(file_bytes.as_slice(), exp_b)) { return ok(6); }\n"
                 "\n"
                 "    // 2. Partial write + interrupted retry regression via json::encode_to.\n"
@@ -63033,7 +63033,7 @@ fn main(): i32 {
                 "    if (!slice::eq<u8>(doc_bw.as_bytes(), exp_b)) { return ok(15); }\n"
                 "\n"
                 "    var sr = SliceReader.new(exp_b);\n"
-                "    let rdoc = match jfile::load_reader(&mut sr, &opts, AllocRef.heap()) {\n"
+                "    let rdoc = match jfile::load_reader(&mut sr, &opts) {\n"
                 "        ok(d) => move d, err(_) => { return ok(16); },\n"
                 "    };\n"
                 "    if ((rdoc.root().get(\"port\").as_u64() ?? 0) != 8443) { return ok(17); }\n"
@@ -63063,7 +63063,7 @@ fn main(): i32 {
                 f"    let base_view = PathView.new(\"{base_s}\");\n"
                 "    let p_via_str = base_view.join(&rel_name);\n"
                 "    try fs::write_file(&p_via_str, \"hi\".bytes());\n"
-                "    let got_via_os = try fs::read_file(p_via_str.as_os_str(), AllocRef.heap());\n"
+                "    let got_via_os = try fs::read_file(p_via_str.as_os_str());\n"
                 "    if (!slice::eq<u8>(got_via_os.as_slice(), \"hi\".bytes())) { return ok(22); }\n"
                 "    let os_ref = p_via_str.as_os_str();\n"
                 "    let p_dup = match os_ref.to_str() {\n"
@@ -63096,7 +63096,7 @@ fn main(): i32 {
                 "\n"
                 "    let args = env::args();\n"
                 "    let cmd_c = AtomicShared.new(Counting.new(Heap {}));\n"
-                "    let out = try Command.new(&args[0]).arg(\"--child-probe\").output(AllocRef.shared(cmd_c.clone()));\n"
+                "    let out = try Command.new(&args[0]).arg(\"--child-probe\").output_in(AllocRef.shared(cmd_c.clone()));\n"
                 "    if (!out.status.success() || cmd_c.get().allocations() == 0) { return ok(30); }\n"
                 "    if (!slice::eq<u8>(out.stdout.as_slice(), \"ok-out\".bytes()) || !slice::eq<u8>(out.stderr.as_slice(), \"ok-err\".bytes())) {\n"
                 "        return ok(31);\n"
@@ -63161,18 +63161,18 @@ fn main(): i32 {
                 "    pub pos: usize;\n"
                 "    pub step: usize;\n"
                 "}\n"
-                "fn OneByteReader.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {\n"
+                "fn OneByteReader.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::IoError {\n"
                 "    self.step += 1;\n"
                 "    if (self.pos >= self.data.len() || buf.len() == 0) { return ok(0); }\n"
                 "    if ((self.step % 2) == 1) {\n"
-                "        return err(io::Error { kind: .interrupted, code: 0 });\n"
+                "        return err(io::IoError { kind: .interrupted, code: 0 });\n"
                 "    }\n"
                 "    buf[0] = self.data[self.pos];\n"
                 "    self.pos += 1;\n"
                 "    return ok(1);\n"
                 "}\n"
                 "\n"
-                "fn run_checks(): i32 fails io::Error {\n"
+                "fn run_checks(): i32 fails io::IoError {\n"
                 "    // 1. json::encode_to -> zstd::FrameWriter -> ByteWriter -> File -> zstd::FrameReader -> jfile::load_reader\n"
                 "    let rec = Record { tag: String.from(\"vortex\"), seq: 42 };\n"
                 "    var zw = match zstd::FrameWriter<ByteWriter>.new(ByteWriter.new(), 3) {\n"
@@ -63189,7 +63189,7 @@ fn main(): i32 {
                 "    var zf = try File.open(zp);\n"
                 "    var zr = zstd::FrameReader<File>.new(move zf, Limits.new());\n"
                 "    let opts = json::Options.new();\n"
-                "    let loaded = match jfile::load_reader(&mut zr, &opts, AllocRef.heap()) {\n"
+                "    let loaded = match jfile::load_reader(&mut zr, &opts) {\n"
                 "        ok(d) => move d, err(_) => { return ok(4); },\n"
                 "    };\n"
                 "    if ((loaded.root().get(\"seq\").as_u64() ?? 0) != 42) { return ok(5); }\n"
@@ -63479,9 +63479,9 @@ fn main(): i32 {
             "    bump(pair.first, pair.second);\n"
             "    if (xs[0].val != 13 || xs[2].val != 21) { return 1; }\n"
             "    var s: SliceMut<Item> = &mut xs;\n"
-            "    if (s.try_get_two_mut(1, 1) != null) { return 2; }\n"
-            "    if (s.try_get_two_mut(1, 99) != null) { return 3; }\n"
-            "    if let p2 = s.try_get_two_mut(1, 2) {\n"
+            "    if (s.checked_get_two_mut(1, 1) != null) { return 2; }\n"
+            "    if (s.checked_get_two_mut(1, 99) != null) { return 3; }\n"
+            "    if let p2 = s.checked_get_two_mut(1, 2) {\n"
             "        bump(p2.first, p2.second);\n"
             "    } else { return 4; }\n"
             "    var list: ArrayList<i32> = ArrayList<i32>.new();\n"
@@ -63908,12 +63908,12 @@ fn main(): i32 {
             "        let h3 = sa.insert(30);\n"
             "        if (h3.index() != h1.index() || h3.generation() != h1.generation() + 1) { return 7; }\n"
             "        if (sa.contains(h1) || *(sa.get(h3) ?? &0) != 30) { return 8; }\n"
-            "        // Disjoint two_mut + try_get_two_mut.\n"
+            "        // Disjoint two_mut + checked_get_two_mut.\n"
             "        let pair = sa.get_two_mut(h2, h3);\n"
             "        *pair.first += *pair.second;\n"
             "        *pair.second += 1;\n"
             "        if (*(sa.get(h2) ?? &0) != 50 || *(sa.get(h3) ?? &0) != 31) { return 9; }\n"
-            "        if (sa.try_get_two_mut(h2, h2) != null || sa.try_get_two_mut(h2, h1) != null || sa.try_get_two_mut(h2, hb) != null) { return 10; }\n"
+            "        if (sa.checked_get_two_mut(h2, h2) != null || sa.checked_get_two_mut(h2, h1) != null || sa.checked_get_two_mut(h2, hb) != null) { return 10; }\n"
             "        // iter, iter_mut, handles.\n"
             "        var sum: i32 = 0;\n"
             "        for (e in sa.iter()) { sum += *e.value; }\n"
@@ -65283,7 +65283,7 @@ fn main(): i32 {
             "PgConn.",
             "PgConnector.",
             "ScramClient.",
-            "saslprep$prepare_using",
+            "saslprep$prepare_in",
         )
         for label, code in cases:
             with self.subTest(backend=label):
@@ -66898,6 +66898,7 @@ fn main(): i32 {
             'module t::sql_direct;\n'
             'import std::sql;\n'
             'import std::string::String;\n'
+            'import std::time::duration::Duration;\n'
             '\n'
             'struct Wrapped impl sql::SqlDecode {\n'
             '    pub n: i64;\n'
@@ -67619,6 +67620,7 @@ fn main(): i32 {
             'module t::sql_opts;\n'
             'import std::sql;\n'
             'import std::string::String;\n'
+            'import std::time::duration::Duration;\n'
             '\n'
             'fn is_err<T>(r: Result<T, sql::SqlError>): bool {\n'
             '    match move r {\n'
@@ -67648,7 +67650,7 @@ fn main(): i32 {
             '        o.wal = true;\n'
             '        o.synchronous = .normal;\n'
             '        o.foreign_keys = false;\n'
-            '        o.busy_timeout_ms = 250;\n'
+            '        o.busy_timeout = Duration.from_millis(250);\n'
             '        o.cache_size_kib = 4096;\n'
             '        o.mmap_size = 1048576;\n'
             '        o.stmt_cache_size = 0;\n'
@@ -72106,7 +72108,7 @@ fn main(): i32 {
             "            if (k != qpack::QpackErrorKind.dynamic_table_unsupported) { return 8; }\n"
             "        },\n"
             "    }\n"
-            "    let alt = h3::alt_svc_value(8443, 3600);\n"
+            "    let alt = h3::alt_svc_value(8443, Duration.from_secs(3600));\n"
             "    if (!sv_eq(alt.view(), \"h3=\\\":8443\\\"; ma=3600\")) { return 9; }\n"
             "\n"
             "    var si: usize = 0;\n"
@@ -72670,7 +72672,7 @@ fn main(): i32 {
         code = (
             "module main;\n"
             "import std::collection::ArrayList;\n"
-            "import std::compress::Error;\n"
+            "import std::compress::CompressError;\n"
             "import std::compress::gzip;\n"
             "fn make_pattern(n: usize): ArrayList<u8> {\n"
             "    var out = ArrayList<u8>.new();\n"
@@ -72695,7 +72697,7 @@ fn main(): i32 {
             "    while (i < a.len()) { if (a[i] != b[i]) { return false; } i += 1; }\n"
             "    return true;\n"
             "}\n"
-            "fn err_code(e: Error): i32 {\n"
+            "fn err_code(e: CompressError): i32 {\n"
             "    return match e {\n"
             "        .corrupt => 1,\n"
             "        .output_too_small => 2,\n"
@@ -74328,7 +74330,7 @@ import std::encoding;
 import std::encoding::csv;
 import std::fmt;
 import std::io::buffered::ByteWriter;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Read;
 import std::io::stream::Write;
@@ -74887,7 +74889,7 @@ import std::collection::ArrayList;
 import std::encoding;
 import std::encoding::toml;
 import std::io::buffered::ByteWriter;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Write;
 import std::memory::core as memory;
@@ -75500,7 +75502,7 @@ import std::encoding;
 import std::encoding::xml;
 import std::fmt;
 import std::io::buffered::ByteWriter;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Read;
 import std::io::stream::Write;
@@ -76733,10 +76735,10 @@ fn main(): i32 {
 
         code = f"""module test_std_crypto_rsa_verify_jwk;
 import std::collection::ArrayList;
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::crypto::rsa;
 
-fn err_id(e: Error): i32 {{
+fn err_id(e: CryptoError): i32 {{
     return match e {{
         .invalid_length => 1,
         .bad_signature => 2,
@@ -77014,10 +77016,10 @@ fn main(): i32 {{
         code = f"""module test_std_crypto_ecdsa_es256;
 import std::collection::ArrayList;
 import std::crypto::ecdsa;
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::encoding::base64;
 
-fn err_id(e: Error): i32 {{
+fn err_id(e: CryptoError): i32 {{
     return match e {{
         .invalid_length => 1,
         .bad_signature => 2,
@@ -77380,8 +77382,8 @@ fn main(): i32 {{
             "    }\n"
             "}\n"
             "\n"
-            "fn validate_jsonl_file(path_sv: StringView, expected_escaped_substr: StringView?): usize fails io::Error {\n"
-            "    let raw = try fs::read_file(Path.from<StringView>(path_sv), std::memory::AllocRef.heap());\n"
+            "fn validate_jsonl_file(path_sv: StringView, expected_escaped_substr: StringView?): usize fails io::IoError {\n"
+            "    let raw = try fs::read_file(Path.from<StringView>(path_sv));\n"
             "    let text = String.from_utf8_lossy(raw.as_slice());\n"
             "    let tv = text.view();\n"
             "    let bytes = tv.bytes();\n"
@@ -77394,7 +77396,7 @@ fn main(): i32 {{
             "            if (i > start) {\n"
             "                let line = String.from_utf8_lossy(bytes[start..i]);\n"
             "                if (line.view().find(\"\\\"level\\\":\\\"debug\\\"\") != null) {\n"
-            "                    return err(io::Error { kind: io::ErrorKind.invalid_data, code: 0 });\n"
+            "                    return err(io::IoError { kind: io::ErrorKind.invalid_data, code: 0 });\n"
             "                }\n"
             "                if let needle = expected_escaped_substr {\n"
             "                    if (line.view().find(needle) != null) {\n"
@@ -77403,11 +77405,11 @@ fn main(): i32 {{
             "                }\n"
             "                let doc = match json::parse(line.view()) {\n"
             "                    ok(d) => move d,\n"
-            "                    err(_) => { return err(io::Error { kind: io::ErrorKind.invalid_data, code: 0 }); },\n"
+            "                    err(_) => { return err(io::IoError { kind: io::ErrorKind.invalid_data, code: 0 }); },\n"
             "                };\n"
             "                let root = doc.root();\n"
             "                if (root.get(\"ts\").kind() != .number || root.get(\"level\").kind() != .string || root.get(\"msg\").kind() != .string || root.get(\"fields\").kind() != .object) {\n"
-            "                    return err(io::Error { kind: io::ErrorKind.invalid_data, code: 0 });\n"
+            "                    return err(io::IoError { kind: io::ErrorKind.invalid_data, code: 0 });\n"
             "                }\n"
             "                count += 1;\n"
             "            }\n"
@@ -77415,7 +77417,7 @@ fn main(): i32 {{
             "        }\n"
             "        i += 1;\n"
             "    }\n"
-            "    if (!saw_escaped) { return err(io::Error { kind: io::ErrorKind.invalid_data, code: 0 }); }\n"
+            "    if (!saw_escaped) { return err(io::IoError { kind: io::ErrorKind.invalid_data, code: 0 }); }\n"
             "    return ok(count);\n"
             "}\n"
             "\n"
@@ -82054,24 +82056,24 @@ fn main(): i32 {
             "import std::net::async_tcp::AsyncRead; import std::net::async_tcp::AsyncWrite;\n"
             "struct Mem impl AsyncRead, AsyncWrite { data: u8[8]; len: usize; pos: usize; }\n"
             "fn Mem.poll_read(self: &mut Self, cx: &mut task::Cx, buf: SliceMut<u8>):"
-            " task::Poll<Result<usize, io::Error>> {\n"
+            " task::Poll<Result<usize, io::IoError>> {\n"
             "    var n: usize = 0;\n"
             "    while (n < buf.len() && self.pos < self.len) {"
             " buf[n] = self.data[self.pos]; n += 1; self.pos += 1; }\n"
-            "    return task::Poll<Result<usize, io::Error>>.ready"
+            "    return task::Poll<Result<usize, io::IoError>>.ready"
             " { value: ok(n) }; }\n"
             "fn Mem.clear_read_watch(self: &mut Self) {}\n"
             "fn Mem.poll_write(self: &mut Self, cx: &mut task::Cx, bytes: Slice<u8>):"
-            " task::Poll<Result<usize, io::Error>> {\n"
-            "    if (bytes.len() == 0 || self.len >= 8) { return task::Poll<Result<usize, io::Error>>"
+            " task::Poll<Result<usize, io::IoError>> {\n"
+            "    if (bytes.len() == 0 || self.len >= 8) { return task::Poll<Result<usize, io::IoError>>"
             ".ready { value: ok(0) }; }\n"
             "    self.data[self.len] = bytes[0]; self.len += 1;\n"
-            "    return task::Poll<Result<usize, io::Error>>.ready"
+            "    return task::Poll<Result<usize, io::IoError>>.ready"
             " { value: ok(1) }; }\n"
-            "fn Mem.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {"
-            " return task::Poll<io::Error?>.ready { value: null }; }\n"
-            "fn Mem.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io::Error?> {"
-            " return task::Poll<io::Error?>.ready { value: null }; }\n"
+            "fn Mem.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?> {"
+            " return task::Poll<io::IoError?>.ready { value: null }; }\n"
+            "fn Mem.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?> {"
+            " return task::Poll<io::IoError?>.ready { value: null }; }\n"
             "fn Mem.clear_write_watch(self: &mut Self) {}\n"
             "fn main(): i32 {\n"
             "    var m = Mem { data: [0, 0, 0, 0, 0, 0, 0, 0], len: 0, pos: 0 };\n"
@@ -83698,32 +83700,32 @@ fn main(): i32 {
             "    if (pinf64.saturating_to_u64() != 18446744073709551615 || ninf64.saturating_to_u64() != 0) { return 5; }\n"
             "    if ((-1.0 as f32).saturating_to_u8() != 0 || (-0.5 as f32).saturating_to_u8() != 0 || (-0.0 as f32).saturating_to_u8() != 0) { return 6; }\n"
             "    if ((-1.0 as f64).saturating_to_u32() != 0 || (-0.5 as f64).saturating_to_u32() != 0 || (-0.0 as f64).saturating_to_u32() != 0) { return 7; }\n"
-            "    if (nan32.try_to_i32().is_some() || pinf32.try_to_i32().is_some() || ninf32.try_to_i32().is_some()) { return 8; }\n"
-            "    if (nan64.try_to_u64().is_some() || pinf64.try_to_u64().is_some() || ninf64.try_to_u64().is_some()) { return 9; }\n"
-            "    if ((-1.0 as f32).try_to_u32().is_some() || (-1.0 as f64).try_to_u32().is_some()) { return 10; }\n"
-            "    if (((-0.5 as f32).try_to_u32() ?? 99) != 0 || ((-0.5 as f64).try_to_u32() ?? 99) != 0) { return 11; }\n"
-            "    if (((-0.0 as f32).try_to_i32() ?? 99) != 0 || ((-0.0 as f64).try_to_u64() ?? 99) != 0) { return 12; }\n"
+            "    if (nan32.checked_to_i32().is_some() || pinf32.checked_to_i32().is_some() || ninf32.checked_to_i32().is_some()) { return 8; }\n"
+            "    if (nan64.checked_to_u64().is_some() || pinf64.checked_to_u64().is_some() || ninf64.checked_to_u64().is_some()) { return 9; }\n"
+            "    if ((-1.0 as f32).checked_to_u32().is_some() || (-1.0 as f64).checked_to_u32().is_some()) { return 10; }\n"
+            "    if (((-0.5 as f32).checked_to_u32() ?? 99) != 0 || ((-0.5 as f64).checked_to_u32() ?? 99) != 0) { return 11; }\n"
+            "    if (((-0.0 as f32).checked_to_i32() ?? 99) != 0 || ((-0.0 as f64).checked_to_u64() ?? 99) != 0) { return 12; }\n"
             "    // Exact upper boundaries & precision pitfalls\n"
             "    let f32_over_i32: f32 = 2147483648.0;\n"
             "    let f32_near_i32: f32 = 2147483520.0;\n"
             "    let f32_over_u32: f32 = 4294967296.0;\n"
             "    let f64_over_i64: f64 = 9223372036854775808.0;\n"
             "    let f64_over_u64: f64 = 18446744073709551616.0;\n"
-            "    if (f32_over_i32.saturating_to_i32() != 2147483647 || f32_over_i32.try_to_i32().is_some()) { return 13; }\n"
-            "    if (f32_near_i32.saturating_to_i32() != 2147483520 || (f32_near_i32.try_to_i32() ?? 0) != 2147483520) { return 14; }\n"
-            "    if (f32_over_u32.saturating_to_u32() != 4294967295 || f32_over_u32.try_to_u32().is_some()) { return 15; }\n"
-            "    if (f64_over_i64.saturating_to_i64() != 9223372036854775807 || f64_over_i64.try_to_i64().is_some()) { return 16; }\n"
-            "    if (f64_over_u64.saturating_to_u64() != 18446744073709551615 || f64_over_u64.try_to_u64().is_some()) { return 17; }\n"
+            "    if (f32_over_i32.saturating_to_i32() != 2147483647 || f32_over_i32.checked_to_i32().is_some()) { return 13; }\n"
+            "    if (f32_near_i32.saturating_to_i32() != 2147483520 || (f32_near_i32.checked_to_i32() ?? 0) != 2147483520) { return 14; }\n"
+            "    if (f32_over_u32.saturating_to_u32() != 4294967295 || f32_over_u32.checked_to_u32().is_some()) { return 15; }\n"
+            "    if (f64_over_i64.saturating_to_i64() != 9223372036854775807 || f64_over_i64.checked_to_i64().is_some()) { return 16; }\n"
+            "    if (f64_over_u64.saturating_to_u64() != 18446744073709551615 || f64_over_u64.checked_to_u64().is_some()) { return 17; }\n"
             "    // Small widths, negative fractions near MIN, and isize/usize\n"
-            "    if ((-128.5 as f64).saturating_to_i8() != -128 || ((-128.5 as f64).try_to_i8() ?? 0) != -128 || (-129.0 as f64).try_to_i8().is_some()) { return 18; }\n"
-            "    if ((127.9 as f64).saturating_to_i8() != 127 || ((127.9 as f64).try_to_i8() ?? 0) != 127 || (128.0 as f64).try_to_i8().is_some()) { return 19; }\n"
-            "    if ((255.9 as f32).saturating_to_u8() != 255 || ((255.9 as f32).try_to_u8() ?? 0) != 255 || (256.0 as f32).try_to_u8().is_some()) { return 20; }\n"
+            "    if ((-128.5 as f64).saturating_to_i8() != -128 || ((-128.5 as f64).checked_to_i8() ?? 0) != -128 || (-129.0 as f64).checked_to_i8().is_some()) { return 18; }\n"
+            "    if ((127.9 as f64).saturating_to_i8() != 127 || ((127.9 as f64).checked_to_i8() ?? 0) != 127 || (128.0 as f64).checked_to_i8().is_some()) { return 19; }\n"
+            "    if ((255.9 as f32).saturating_to_u8() != 255 || ((255.9 as f32).checked_to_u8() ?? 0) != 255 || (256.0 as f32).checked_to_u8().is_some()) { return 20; }\n"
             "    if ((32767.5 as f64).saturating_to_i16() != 32767 || (-32768.5 as f64).saturating_to_i16() != -32768 || (65536.0 as f32).saturating_to_u16() != 65535) { return 21; }\n"
-            "    if (((-2147483648.5 as f64).try_to_i32() ?? 0) != -2147483648 || (-2147483649.0 as f64).try_to_i32().is_some()) { return 22; }\n"
-            "    if (((-2147483648.0 as f32).try_to_i32() ?? 0) != -2147483648 || (-2147483904.0 as f32).try_to_i32().is_some()) { return 23; }\n"
-            "    if ((-9223372036854775808.0 as f64).saturating_to_i64() != -9223372036854775808 || ((-9223372036854775808.0 as f64).try_to_i64() ?? 0) != -9223372036854775808) { return 24; }\n"
-            "    if (nan64.saturating_to_isize() != 0 || nan64.saturating_to_usize() != 0 || ninf32.saturating_to_usize() != 0 || ((-0.5 as f64).try_to_usize() ?? 99) != 0) { return 25; }\n"
-            "    if (((42.9 as f32).try_to_isize() ?? 0) != 42 || ((42.9 as f64).try_to_usize() ?? 0) != 42) { return 26; }\n"
+            "    if (((-2147483648.5 as f64).checked_to_i32() ?? 0) != -2147483648 || (-2147483649.0 as f64).checked_to_i32().is_some()) { return 22; }\n"
+            "    if (((-2147483648.0 as f32).checked_to_i32() ?? 0) != -2147483648 || (-2147483904.0 as f32).checked_to_i32().is_some()) { return 23; }\n"
+            "    if ((-9223372036854775808.0 as f64).saturating_to_i64() != -9223372036854775808 || ((-9223372036854775808.0 as f64).checked_to_i64() ?? 0) != -9223372036854775808) { return 24; }\n"
+            "    if (nan64.saturating_to_isize() != 0 || nan64.saturating_to_usize() != 0 || ninf32.saturating_to_usize() != 0 || ((-0.5 as f64).checked_to_usize() ?? 99) != 0) { return 25; }\n"
+            "    if (((42.9 as f32).checked_to_isize() ?? 0) != 42 || ((42.9 as f64).checked_to_usize() ?? 0) != 42) { return 26; }\n"
             "    return 0;\n"
             "}\n"
         )
@@ -83741,26 +83743,26 @@ fn main(): i32 {
             "    let big_i32: i32 = 300;\n"
             "    let mid_i32: i32 = 200;\n"
             "    if (neg_i32.saturating_to_u8() != 0 || big_i32.saturating_to_u8() != 255 || mid_i32.saturating_to_u8() != 200) { return 1; }\n"
-            "    if (neg_i32.try_to_u8().is_some() || big_i32.try_to_u8().is_some() || (mid_i32.try_to_u8() ?? 0) != 200) { return 2; }\n"
+            "    if (neg_i32.checked_to_u8().is_some() || big_i32.checked_to_u8().is_some() || (mid_i32.checked_to_u8() ?? 0) != 200) { return 2; }\n"
             "    if (mid_i32.saturating_to_i8() != 127 || (-200 as i32).saturating_to_i8() != -128 || (-128 as i32).saturating_to_i8() != -128) { return 3; }\n"
-            "    if (mid_i32.try_to_i8().is_some() || (-200 as i32).try_to_i8().is_some() || ((-128 as i32).try_to_i8() ?? 0) != -128) { return 4; }\n"
+            "    if (mid_i32.checked_to_i8().is_some() || (-200 as i32).checked_to_i8().is_some() || ((-128 as i32).checked_to_i8() ?? 0) != -128) { return 4; }\n"
             "    let big_u8: u8 = 200;\n"
-            "    if (big_u8.saturating_to_i8() != 127 || big_u8.try_to_i8().is_some() || ((127 as u8).try_to_i8() ?? 0) != 127) { return 5; }\n"
+            "    if (big_u8.saturating_to_i8() != 127 || big_u8.checked_to_i8().is_some() || ((127 as u8).checked_to_i8() ?? 0) != 127) { return 5; }\n"
             "    let neg_i8: i8 = -1;\n"
-            "    if (neg_i8.saturating_to_u8() != 0 || neg_i8.try_to_u8().is_some() || ((127 as i8).try_to_u8() ?? 0) != 127) { return 6; }\n"
+            "    if (neg_i8.saturating_to_u8() != 0 || neg_i8.checked_to_u8().is_some() || ((127 as i8).checked_to_u8() ?? 0) != 127) { return 6; }\n"
             "    let max_u64: u64 = 18446744073709551615;\n"
-            "    if (max_u64.saturating_to_i64() != 9223372036854775807 || max_u64.try_to_i64().is_some()) { return 7; }\n"
-            "    if (max_u64.saturating_to_u32() != 4294967295 || max_u64.try_to_u32().is_some()) { return 8; }\n"
+            "    if (max_u64.saturating_to_i64() != 9223372036854775807 || max_u64.checked_to_i64().is_some()) { return 7; }\n"
+            "    if (max_u64.saturating_to_u32() != 4294967295 || max_u64.checked_to_u32().is_some()) { return 8; }\n"
             "    let min_i64: i64 = -9223372036854775808;\n"
-            "    if (min_i64.saturating_to_u64() != 0 || min_i64.try_to_u64().is_some()) { return 9; }\n"
-            "    if (min_i64.saturating_to_i32() != -2147483648 || min_i64.try_to_i32().is_some()) { return 10; }\n"
+            "    if (min_i64.saturating_to_u64() != 0 || min_i64.checked_to_u64().is_some()) { return 9; }\n"
+            "    if (min_i64.saturating_to_i32() != -2147483648 || min_i64.checked_to_i32().is_some()) { return 10; }\n"
             "    let neg_isize: isize = -42;\n"
             "    let max_usize: usize = (0 as usize) -% 1;\n"
-            "    if (neg_isize.saturating_to_usize() != 0 || neg_isize.try_to_usize().is_some()) { return 11; }\n"
-            "    if (max_usize.saturating_to_isize() != (((0 as usize) -% 1) >> 1).cast_signed() || max_usize.try_to_isize().is_some()) { return 12; }\n"
-            "    if (max_usize.saturating_to_u16() != 65535 || max_usize.try_to_u16().is_some()) { return 13; }\n"
-            "    if (((42 as u8).try_to_usize() ?? 0) != 42 || ((-7 as i16).try_to_isize() ?? 0) != -7) { return 14; }\n"
-            "    if ((250 as u8).saturating_to_i16() != 250 || ((250 as u8).try_to_i16() ?? 0) != 250) { return 15; }\n"
+            "    if (neg_isize.saturating_to_usize() != 0 || neg_isize.checked_to_usize().is_some()) { return 11; }\n"
+            "    if (max_usize.saturating_to_isize() != (((0 as usize) -% 1) >> 1).cast_signed() || max_usize.checked_to_isize().is_some()) { return 12; }\n"
+            "    if (max_usize.saturating_to_u16() != 65535 || max_usize.checked_to_u16().is_some()) { return 13; }\n"
+            "    if (((42 as u8).checked_to_usize() ?? 0) != 42 || ((-7 as i16).checked_to_isize() ?? 0) != -7) { return 14; }\n"
+            "    if ((250 as u8).saturating_to_i16() != 250 || ((250 as u8).checked_to_i16() ?? 0) != 250) { return 15; }\n"
             "    return 0;\n"
             "}\n"
         )
@@ -83851,7 +83853,7 @@ fn main(): i32 {
         code = (
             "module test_crc32_raw_deflate;\n"
             "import std::collection::ArrayList;\n"
-            "import std::compress::Error as CompError;\n"
+            "import std::compress::CompressError as CompError;\n"
             "import std::compress::gzip;\n"
             "import std::hash;\n"
             "import std::hash::Crc32;\n"
@@ -84731,7 +84733,7 @@ fn main(): i32 {
         """std::term::ansi & std::term::style: Color, Style builder, StyledText, zero-alloc io::Write (incl. short writes), to_string."""
         code = (
             "module test_term_style;\n"
-            "import std::io::error::Error as IoError;\n"
+            "import std::io::error::IoError;\n"
             "import std::io::buffered::ByteWriter;\n"
             "import std::io::stream::Write;\n"
             "import std::slice;\n"
@@ -85067,7 +85069,7 @@ fn main(): i32 {
             self.skipTest("Linux PTY test")
         code = (
             "module test_term_pty;\n"
-            "import std::io::error::Error as IoError;\n"
+            "import std::io::error::IoError;\n"
             "import std::io::error::ErrorKind as IoErrorKind;\n"
             "import std::term;\n"
             "import std::term::RawModeGuard;\n"
@@ -85285,7 +85287,7 @@ fn main(): i32 {
             "import std::term;\n"
             "import std::term::Color;\n"
             "import std::term::Style;\n"
-            "fn run() fails io::Error {\n"
+            "fn run() fails io::IoError {\n"
             "    try term::enable_virtual_terminal();\n"
             "    var out = io::stdout();\n"
             "    let st = Style.new().fg(.green).bold();\n"
@@ -85348,7 +85350,7 @@ fn main(): i32 {
             "import std::term::Color;\n"
             "import std::term::Stream;\n"
             "import std::term::Style;\n"
-            "fn run() fails io::Error {\n"
+            "fn run() fails io::IoError {\n"
             "    try term::enable_virtual_terminal();\n"
             "    var out = io::stdout();\n"
             "    let ok_style = Style.new().fg(.green).bold();\n"

@@ -140,7 +140,7 @@ const PLAIN_DRAIN_SECS: u64 = 2;
 
 // A response confirms the accept loop has started. Read through EOF and drop the probe
 // before settling into the same idle wait on every run.
-fn probe_plain_listener(target: addr::SocketAddr): bool fails io::Error {
+fn probe_plain_listener(target: addr::SocketAddr): bool fails io::IoError {
     let timeout = Duration.from_millis(scaled_ms(2000));
     var conn = try tcp::TcpStream.connect(&Context.timeout(timeout), target);
     try conn.set_read_timeout(timeout);
@@ -161,7 +161,7 @@ fn probe_plain_listener(target: addr::SocketAddr): bool fails io::Error {
     return ok(String.from_utf8_lossy(&status[..]) == "HTTP/1.1 200");
 }
 
-fn report_plain_io_failure(run: usize, operation: StringView, e: io::Error): i32 {
+fn report_plain_io_failure(run: usize, operation: StringView, e: io::IoError): i32 {
     discard io::println(
         $"plaintext shutdown run {run} {operation} failed with {e} (OS code {e.code})"
     );
@@ -511,7 +511,7 @@ fn check_exchange_context_cancel(): i32 {
 
 const DEADLINE_DRAIN_MS: u64 = 300;
 
-fn report_deadline_io_failure(operation: StringView, e: io::Error): i32 {
+fn report_deadline_io_failure(operation: StringView, e: io::IoError): i32 {
     discard io::println($"deadline drain {operation} failed with {e} (OS code {e.code})");
     return 16;
 }

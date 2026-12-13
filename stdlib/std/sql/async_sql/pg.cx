@@ -141,7 +141,7 @@ fn AsyncPgTlsStream.poll_read(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: SliceMut<u8>
-): task::Poll<Result<usize, io_error_::Error>> {
+): task::Poll<Result<usize, io_error_::IoError>> {
     return self.inner.poll_read(cx, move buf);
 }
 
@@ -149,15 +149,15 @@ fn AsyncPgTlsStream.poll_write(
     self: &mut Self,
     cx: &mut task::Cx,
     bytes: Slice<u8>
-): task::Poll<Result<usize, io_error_::Error>> {
+): task::Poll<Result<usize, io_error_::IoError>> {
     return self.inner.poll_write(cx, bytes);
 }
 
-fn AsyncPgTlsStream.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
+fn AsyncPgTlsStream.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::IoError?> {
     return self.inner.poll_flush(cx);
 }
 
-fn AsyncPgTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
+fn AsyncPgTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::IoError?> {
     return self.inner.poll_shutdown(cx);
 }
 
@@ -229,7 +229,7 @@ fn load_pg_tls_assets(cfg: &PgConfig, mode: SslMode): PgTlsAssets fails SqlError
     if (verify_peer && !cfg.sslrootcert.is_empty() && !cfg.sslrootcert.view().eq_ignore_ascii_case(
         "system"
     )) {
-        match fs::read_file(cfg.sslrootcert.view(), AllocRef.heap()) {
+        match fs::read_file(cfg.sslrootcert.view()) {
             ok(bytes) => {
                 ca_pem = move bytes;
             },
@@ -250,7 +250,7 @@ fn load_pg_tls_assets(cfg: &PgConfig, mode: SslMode): PgTlsAssets fails SqlError
                 )
             );
         }
-        match fs::read_file(cfg.sslcert.view(), AllocRef.heap()) {
+        match fs::read_file(cfg.sslcert.view()) {
             ok(b) => {
                 cert_pem = move b;
             },
@@ -258,7 +258,7 @@ fn load_pg_tls_assets(cfg: &PgConfig, mode: SslMode): PgTlsAssets fails SqlError
                 return err(io_err("cannot read sslcert file", 0));
             },
         }
-        match fs::read_file(cfg.sslkey.view(), AllocRef.heap()) {
+        match fs::read_file(cfg.sslkey.view()) {
             ok(b) => {
                 key_pem = move b;
             },
@@ -561,7 +561,7 @@ async fn open_async_state_owned(var cfg: PgConfig): PgConnectState fails SqlErro
         return err(io_err("PostgreSQL host resolved to no addresses", 0));
     }
     var tcp_opt: AsyncTcpStream? = null;
-    var last_err: io_error_::Error? = null;
+    var last_err: io_error_::IoError? = null;
     var ai: usize = 0;
     while (ai < addrs.len()) {
         match await async_tcp::TcpConnectOp.new(&conn_ctx, addrs[ai]) {
@@ -2243,7 +2243,7 @@ fn AsyncPgConn.check_cancel_and_timeout(self: &mut Self, cx: &mut task::Cx) {
 fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.io_phase == IO_CANCEL_CONNECT) {
-            var res_opt: Result<AsyncTcpStream, io_error_::Error>? = null;
+            var res_opt: Result<AsyncTcpStream, io_error_::IoError>? = null;
             if let cop = &mut self.cancel_connect_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -2519,13 +2519,17 @@ fn AsyncPgConn.step_cancel_io(self: &mut Self, cx: &mut task::Cx): task::Poll<bo
 }
 
 fn AsyncPgConn.poll_write_buf(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
-    let bytes = self.write_buf.as_slice();
-    while (self.write_pos < bytes.len()) {
+    while (self.write_pos < self.write_buf.len()) {
         self.check_cancel_and_timeout(cx);
         if (self.io_phase >= IO_CANCEL_CONNECT) {
             return task::Poll<SqlError?>.ready { value: null };
         }
-        match self.transport.poll_write(cx, bytes[self.write_pos..bytes.len()]) {
+        let total = self.write_buf.len();
+        let wres = self.transport.poll_write(
+            cx,
+            self.write_buf.as_slice()[self.write_pos..total],
+        );
+        match wres {
             .pending => {
                 return task::Poll<SqlError?>.pending;
             },
@@ -3906,7 +3910,7 @@ pub fn AsyncPgConn.AsyncDriver.has_open_cursor(self: &Self): bool {
 }
 
 /// Attempts to close the cursor without waiting for further I/O.
-pub fn AsyncPgConn.AsyncDriver.try_close_cursor_nowait(self: &mut Self): bool {
+pub fn AsyncPgConn.AsyncDriver.close_cursor_nowait(self: &mut Self): bool {
     if (!self.cursor_open) {
         return true;
     }

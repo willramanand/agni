@@ -54,7 +54,7 @@ fn scaled_ms(n: u64): u64 {
 }
 
 // Outcome: 0 ok, 1 cancelled, 2 timed_out, 3 invalid_input, 4 other error.
-fn kind_id(e: &io::Error): u8 {
+fn kind_id(e: &io::IoError): u8 {
     return match e.kind {
         .cancelled => 1,
         .timed_out => 2,
@@ -63,7 +63,7 @@ fn kind_id(e: &io::Error): u8 {
     };
 }
 
-fn res_kind(r: Result<AsyncTcpStream, io::Error>): u8 {
+fn res_kind(r: Result<AsyncTcpStream, io::IoError>): u8 {
     match move r {
         ok(_) => {
             return 0;
@@ -126,7 +126,7 @@ fn make_blackhole(): Blackhole? {
     return null;
 }
 
-fn live_listener(): (tcp::TcpListener, addr::SocketAddr) fails io::Error {
+fn live_listener(): (tcp::TcpListener, addr::SocketAddr) fails io::IoError {
     let l = try tcp::TcpListener.bind(addr::SocketAddr.v4(127, 0, 0, 1, 0));
     let a = try l.local_addr();
     return ok((move l, a));
@@ -185,7 +185,7 @@ fn check_async_cancel_during_connect(bh: &Blackhole, reactor: &mut OsReactor): b
             var ex = LocalExecutor.new(2);
             var t = Task.new(ConnectKindOp { inner: TcpConnectOp.new(&ctx, bh.at) });
             unsafe {
-                if (!ex.spawn_in(&mut t)) {
+                if (!ex.spawn_slot(&mut t)) {
                     discard (move h).join();
                     return false;
                 }

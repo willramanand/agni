@@ -9,7 +9,7 @@ import std::io::stdio;
 import std::sql::wire::url;
 import std::sql::wire::url::ConnParams;
 import std::sql::wire::url::Scheme;
-import std::sql::wire::url::UrlError;
+import std::sql::wire::url::SqlUrlError;
 import std::string::String;
 import std::string::StringView;
 
@@ -37,9 +37,9 @@ fn scheme_id(s: &Scheme): i32 {
     };
 }
 
-// UrlError.code(): 0 when `r` parsed, else 1 too_long, 2 bad_scheme, 3 malformed, 4 invalid_escape,
+// SqlUrlError.code(): 0 when `r` parsed, else 1 too_long, 2 bad_scheme, 3 malformed, 4 invalid_escape,
 // 5 invalid_utf8, 6 invalid_host, 7 invalid_port, 8 invalid_param, 9 too_many_params.
-fn code_of(r: Result<ConnParams, UrlError>): u32 {
+fn code_of(r: Result<ConnParams, SqlUrlError>): u32 {
     return match move r {
         ok(_) => 0,
         err(e) => e.code(),

@@ -7,7 +7,7 @@ import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::fmt;
 import std::io::buffered::ByteWriter;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Read;
 import std::io::stream::SliceReader;
@@ -190,7 +190,7 @@ pub struct CsvError impl Eq, fmt::Describe, Copy {
     pub record: u64;
     /// 0-based field index within the record.
     pub field: usize;
-    /// Underlying `std::io::Error` when `kind == .io_error`, else `null`.
+    /// Underlying `std::io::IoError` when `kind == .io_error`, else `null`.
     pub io: IoError?;
 }
 
@@ -1334,6 +1334,19 @@ pub fn Writer.finish(self: &Self) fails CsvError {
 pub fn to_string(records: Slice<Record>): String fails CsvError {
     let cfg = CsvConfig.defaults();
     return to_string_with(records, &cfg);
+}
+
+/// Writes `records` as RFC 4180 CSV into `out` using `CsvConfig.defaults()`.
+pub fn write_records_to<ref W: Write>(records: Slice<Record>, out: &mut W) fails CsvError {
+    let cfg = CsvConfig.defaults();
+    var w = try Writer<WriteRef>.with_config(WriteRef.new(move out), cfg);
+    var i: usize = 0;
+    while (i < records.len()) {
+        try w.write_record_of(&records[i]);
+        i += 1;
+    }
+    try w.finish();
+    return ok();
 }
 
 /// Serializes `records` into an owned CSV `String` using `config`.

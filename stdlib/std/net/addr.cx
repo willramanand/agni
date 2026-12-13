@@ -7,7 +7,7 @@ module std::net::addr;
 import std::fmt;
 import std::hash::Hash;
 import std::hash::SipHash13;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::stream::Write;
 import std::io::stream::write_all;
 import std::ops::Eq;

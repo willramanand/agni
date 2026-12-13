@@ -11,7 +11,7 @@ pub import std::net::quic::engine::Engine;
 pub import std::net::quic::engine::ShardRouter;
 pub import std::net::quic::error::CloseReason;
 pub import std::net::quic::error::ConnId;
-pub import std::net::quic::error::Error;
+pub import std::net::quic::error::QuicError;
 pub import std::net::quic::error::ErrorKind;
 pub import std::net::quic::error::Event;
 pub import std::net::quic::error::StreamId;

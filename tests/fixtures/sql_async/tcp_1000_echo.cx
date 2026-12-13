@@ -162,7 +162,7 @@ fn ClientEchoOp.new(addr: SocketAddr, idx: usize): Self {
 fn ClientEchoOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     while (true) {
         if (self.phase == 0) {
-            var res_opt: Result<AsyncTcpStream, io::Error>? = null;
+            var res_opt: Result<AsyncTcpStream, io::IoError>? = null;
             if let cop = &mut self.connect_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -285,7 +285,7 @@ fn AcceptLoopOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                                     }
                                 )
                             );
-                            if (!(*self.executor).spawn_in(
+                            if (!(*self.executor).spawn_slot(
                                 &mut (*self.server_tasks)[slot_idx]
                             )) {
                                 return task::Poll<bool>.ready { value: false };
@@ -340,7 +340,7 @@ fn test_1000_echo(reactor: &mut OsReactor): i32 {
             }
         );
         unsafe {
-            if (!ex.spawn_in(&mut accept_task)) {
+            if (!ex.spawn_slot(&mut accept_task)) {
                 return 3;
             }
         }
@@ -350,7 +350,7 @@ fn test_1000_echo(reactor: &mut OsReactor): i32 {
             let tag_id = round * BATCH_SIZE + i;
             client_tasks.push(Task.new(ClientEchoOp.new(addr, tag_id)));
             unsafe {
-                if (!ex.spawn_in(&mut client_tasks[i])) {
+                if (!ex.spawn_slot(&mut client_tasks[i])) {
                     return 4;
                 }
             }
@@ -476,7 +476,7 @@ fn test_simultaneous_200_and_cancel(reactor: &mut OsReactor): i32 {
         clients.push(move c);
         read_tasks.push(Task.new(WaitReadOp { stream: move as_stream, buf: [0; 4] }));
         unsafe {
-            if (!ex.spawn_in(&mut read_tasks[i])) {
+            if (!ex.spawn_slot(&mut read_tasks[i])) {
                 return 25;
             }
         }
@@ -536,11 +536,11 @@ fn test_simultaneous_200_and_cancel(reactor: &mut OsReactor): i32 {
     return 0;
 }
 
-async fn run_connect_check(cand: Slice<SocketAddr>, unused_addr: SocketAddr, port: u16): AsyncTcpStream fails io::Error {
+async fn run_connect_check(cand: Slice<SocketAddr>, unused_addr: SocketAddr, port: u16): AsyncTcpStream fails io::IoError {
     // 1. connect with 0ms timeout context must fail on unused_addr.
     match await AsyncTcpStream.connect(&Context.timeout(Duration.from_millis(0)), unused_addr) {
         ok(_) => {
-            return err(io::Error { kind: .other, code: 0 });
+            return err(io::IoError { kind: .other, code: 0 });
         },
         err(_) => {},
     }
@@ -560,7 +560,7 @@ async fn run_echo_io_checks(
     client: &mut AsyncTcpStream,
     server: &mut AsyncTcpStream,
     buf: SliceMut<u8>
-): i32 fails io::Error {
+): i32 fails io::IoError {
     try await client.write_all("async-tcp-api-check".bytes());
     try await client.flush();
     try await client.shutdown(.write);
@@ -700,11 +700,11 @@ async fn connect_tcp_opt(addr: SocketAddr): AsyncTcpStream? {
     }
 }
 
-fn connect_pair(reactor: &mut OsReactor, listener: &mut AsyncTcpListener, addr: SocketAddr): (AsyncTcpStream, AsyncTcpStream) fails io::Error {
+fn connect_pair(reactor: &mut OsReactor, listener: &mut AsyncTcpListener, addr: SocketAddr): (AsyncTcpStream, AsyncTcpStream) fails io::IoError {
     var ex = LocalExecutor.new(4);
     var c_task = Task.new(connect_tcp_opt(addr));
     unsafe {
-        discard ex.spawn_in(&mut c_task);
+        discard ex.spawn_slot(&mut c_task);
     }
     discard ex.run_until_stalled_with(&mut *reactor);
     var acc_op = listener.accept();
@@ -716,7 +716,7 @@ fn connect_pair(reactor: &mut OsReactor, listener: &mut AsyncTcpListener, addr: 
             return ok((move cli, move srv));
         }
     }
-    return err(io::Error { kind: .other, code: 0 });
+    return err(io::IoError { kind: .other, code: 0 });
 }
 
 fn test_reactor_lifecycle_and_cancel(reactor: &mut OsReactor): i32 {

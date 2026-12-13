@@ -3,7 +3,7 @@
 /// Layer: os.
 module std::crypto::x25519;
 
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::fmt;
 import std::ops::Eq;
 import std::random::os;
@@ -86,7 +86,7 @@ pub fn Secret.from_bytes(bytes: &u8[32]): Self {
 }
 
 /// Generates a fresh X25519 secret seeded exclusively from `std::random::os`.
-pub fn Secret.generate(): Secret fails Error {
+pub fn Secret.generate(): Secret fails CryptoError {
     var raw: u8[32] = [0; 32];
     os::fill(&mut raw[..]);
     let s = Secret.from_bytes(&raw);
@@ -109,9 +109,9 @@ pub fn Secret.public_key(self: &Self): PublicKey {
     return PublicKey { bytes: pub_bytes };
 }
 
-/// Computes the X25519 shared secret with `peer`. Fails `Error.malformed` if the peer key is
+/// Computes the X25519 shared secret with `peer`. Fails `CryptoError.malformed` if the peer key is
 /// low-order and yields an all-zero output (RFC 7748 sec 6.1).
-pub fn Secret.diffie_hellman(self: &Self, peer: &PublicKey): SharedSecret fails Error {
+pub fn Secret.diffie_hellman(self: &Self, peer: &PublicKey): SharedSecret fails CryptoError {
     var shared: u8[32] = [0; 32];
     var rc: c_int = 0;
     unsafe {
@@ -126,7 +126,7 @@ pub fn Secret.diffie_hellman(self: &Self, peer: &PublicKey): SharedSecret fails 
         unsafe {
             sys::OPENSSL_cleanse((&raw mut shared[0]).cast<void>(), 32);
         }
-        return err(Error.malformed);
+        return err(CryptoError.malformed);
     }
     return ok(SharedSecret { bytes: move shared });
 }

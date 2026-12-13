@@ -12,17 +12,24 @@
 module std::string::utf16;
 
 import std::collection::array_list::ArrayList;
+import std::fmt;
 import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::string::StringView;
 import std::string::utf8;
 
 /// The replacement character U+FFFD, written for each invalid sequence by the lossy helpers.
 pub const REPLACEMENT: u16 = 0xFFFD;
 
 /// An unpaired surrogate in UTF-16 units: its unit offset.
-pub struct Utf16Error impl Copy {
+pub struct Utf16Error impl fmt::Describe, Copy {
     /// Unit offset of the unpaired surrogate.
     pub offset: usize;
+}
+
+/// Human-readable description of a UTF-16 decoding error (`fmt::Describe`).
+pub fn Utf16Error.description(self: &Self): StringView {
+    return "unpaired surrogate in UTF-16 input";
 }
 
 /// A borrowed `Slice<u16>` known to be well-formed UTF-16 (no unpaired surrogate).
@@ -327,10 +334,15 @@ pub fn from_wtf8(bytes: Slice<u8>, out: &mut ArrayList<u16>) fails AllocError {
     return ok();
 }
 
+/// A NUL-terminated UTF-16 copy of WTF-8 `bytes` on the global heap, for Windows `*W` calls.
+pub fn to_wide_nul(bytes: Slice<u8>): ArrayList<u16> fails AllocError {
+    return to_wide_nul_in(bytes, AllocRef.heap());
+}
+
 /// A NUL-terminated UTF-16 copy of WTF-8 `bytes` in memory from `allocator`, for Windows
 /// `*W` calls (`lpFileName` etc.). Invalid stretches become U+FFFD (`from_wtf8`). An embedded
 /// NUL is copied as is (the OS stops there): callers that pass names refuse it first.
-pub fn to_wide_nul(bytes: Slice<u8>, allocator: AllocRef): ArrayList<u16> fails AllocError {
+pub fn to_wide_nul_in(bytes: Slice<u8>, allocator: AllocRef): ArrayList<u16> fails AllocError {
     var out = ArrayList<u16>.using(move allocator);
     try out.try_reserve(wtf16_len(bytes) + 1);
     try from_wtf8(bytes, &mut out);

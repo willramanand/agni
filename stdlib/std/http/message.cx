@@ -25,7 +25,7 @@ import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
 import std::io::stream as io_stream;
 import std::io::buffered::ByteWriter;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::json::typed::Encode;
 import std::json::typed::encode;
 import std::json::writer::Format;
@@ -807,7 +807,7 @@ const H1_PENDING_POLL_MS: u64 = 1;
 /// Serializes the HTTP/1.1 status line, sanitized headers, and response body (or headers-only for
 /// `HEAD`) to `w`. Streams `.file` payloads using a 64 KiB stack buffer and `.stream` payloads using HTTP/1.1 chunked transfer encoding.
 ///
-/// @fails Returns `io::Error` if writing to `w` or reading the underlying `.file` fails.
+/// @fails Returns `io::IoError` if writing to `w` or reading the underlying `.file` fails.
 pub fn Response.write_to<ref W: io_stream::Write>(
     self: &mut Self,
     w: &mut W,

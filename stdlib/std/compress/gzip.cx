@@ -4,8 +4,8 @@
 module std::compress::gzip;
 
 import std::collection::array_list::ArrayList;
-import std::compress::error::Error;
-import std::io::error::Error as IoError;
+import std::compress::error::CompressError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::sys::vendor::zlib as sys;
 
@@ -16,8 +16,8 @@ const DEF_MEM_LEVEL: i32 = 8;
 const SCRATCH_BYTES: usize = 32768;
 const MAX_CHUNK_IN: usize = 0x40000000;
 
-fn oom_err(): Error {
-    return Error.io { error: IoError { kind: IoErrorKind.out_of_memory, code: 0 }, };
+fn oom_err(): CompressError {
+    return CompressError.io { error: IoError { kind: IoErrorKind.out_of_memory, code: 0 }, };
 }
 
 fn empty_stream(): sys::zng_stream {
@@ -67,19 +67,19 @@ drop fn InflateStream(self: &mut InflateStream) {
     }
 }
 
-fn map_init_err(code: i32): Error {
+fn map_init_err(code: i32): CompressError {
     if (code == sys::Z_MEM_ERROR) {
         return oom_err();
     }
     if (code == sys::Z_STREAM_ERROR || code == sys::Z_VERSION_ERROR) {
-        return Error.unsupported;
+        return CompressError.unsupported;
     }
-    return Error.corrupt;
+    return CompressError.corrupt;
 }
 
-fn compress_with_wbits(src: Slice<u8>, level: i32, window_bits: i32): ArrayList<u8> fails Error {
+fn compress_with_wbits(src: Slice<u8>, level: i32, window_bits: i32): ArrayList<u8> fails CompressError {
     if (level < -1 || level > 9) {
-        return err(Error.unsupported);
+        return err(CompressError.unsupported);
     }
     var state = DeflateStream { strm: empty_stream(), inited: false };
     unsafe {
@@ -142,7 +142,7 @@ fn compress_with_wbits(src: Slice<u8>, level: i32, window_bits: i32): ArrayList<
                     return err(oom_err());
                 }
                 if (ret != sys::Z_OK && ret != sys::Z_STREAM_END && ret != sys::Z_BUF_ERROR) {
-                    return err(Error.corrupt);
+                    return err(CompressError.corrupt);
                 }
                 let produced = SCRATCH_BYTES - (state.strm.avail_out as usize);
                 if (produced > 0) {
@@ -158,7 +158,7 @@ fn compress_with_wbits(src: Slice<u8>, level: i32, window_bits: i32): ArrayList<
                 }
                 if (state.strm.avail_out > 0) {
                     if (is_last) {
-                        return err(Error.corrupt);
+                        return err(CompressError.corrupt);
                     }
                     break;
                 }
@@ -168,9 +168,9 @@ fn compress_with_wbits(src: Slice<u8>, level: i32, window_bits: i32): ArrayList<
     }
 }
 
-fn decompress_with_wbits(src: Slice<u8>, max_out: usize, window_bits: i32): ArrayList<u8> fails Error {
+fn decompress_with_wbits(src: Slice<u8>, max_out: usize, window_bits: i32): ArrayList<u8> fails CompressError {
     if (src.len() == 0) {
-        return err(Error.corrupt);
+        return err(CompressError.corrupt);
     }
     var state = InflateStream { strm: empty_stream(), inited: false };
     unsafe {
@@ -200,7 +200,7 @@ fn decompress_with_wbits(src: Slice<u8>, max_out: usize, window_bits: i32): Arra
                 let ret = sys::zng_inflate(&raw mut state.strm, sys::Z_NO_FLUSH);
                 let produced = SCRATCH_BYTES - (state.strm.avail_out as usize);
                 if (produced > max_out - out.len()) {
-                    return err(Error.limit_exceeded);
+                    return err(CompressError.limit_exceeded);
                 }
                 if (produced > 0) {
                     match out.try_extend_from_slice(scratch[0..produced]) {
@@ -213,7 +213,7 @@ fn decompress_with_wbits(src: Slice<u8>, max_out: usize, window_bits: i32): Arra
                 if (ret == sys::Z_STREAM_END) {
                     let consumed = chunk_in - (state.strm.avail_in as usize);
                     if (pos + consumed < src.len()) {
-                        return err(Error.corrupt);
+                        return err(CompressError.corrupt);
                     }
                     return ok(move out);
                 }
@@ -221,11 +221,11 @@ fn decompress_with_wbits(src: Slice<u8>, max_out: usize, window_bits: i32): Arra
                     return err(oom_err());
                 }
                 if (ret != sys::Z_OK && ret != sys::Z_BUF_ERROR) {
-                    return err(Error.corrupt);
+                    return err(CompressError.corrupt);
                 }
                 if (state.strm.avail_out > 0) {
                     if (is_last) {
-                        return err(Error.corrupt);
+                        return err(CompressError.corrupt);
                     }
                     break;
                 }
@@ -233,11 +233,11 @@ fn decompress_with_wbits(src: Slice<u8>, max_out: usize, window_bits: i32): Arra
         }
         pos += chunk_in;
     }
-    return err(Error.corrupt);
+    return err(CompressError.corrupt);
 }
 
 /// Compresses `src` as a gzip stream (RFC 1952, `windowBits = 31`) at `level` (`-1` or `0..=9`).
-pub fn gzip_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails Error {
+pub fn gzip_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails CompressError {
     return compress_with_wbits(src, level, GZIP_WBITS);
 }
 
@@ -247,12 +247,12 @@ pub fn gzip_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails Error {
 /// @fails limit_exceeded if decoded output exceeds `max_out`.
 /// @fails unsupported if the decompressor cannot initialize with these parameters.
 /// @fails io if the decoder runs out of memory.
-pub fn gzip_decompress(src: Slice<u8>, max_out: usize): ArrayList<u8> fails Error {
+pub fn gzip_decompress(src: Slice<u8>, max_out: usize): ArrayList<u8> fails CompressError {
     return decompress_with_wbits(src, max_out, GZIP_WBITS);
 }
 
 /// Compresses `src` as a zlib-wrapped deflate stream (RFC 1950, `windowBits = 15`, HTTP `Content-Encoding: deflate`) at `level` (`-1` or `0..=9`).
-pub fn deflate_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails Error {
+pub fn deflate_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails CompressError {
     return compress_with_wbits(src, level, DEFLATE_WBITS);
 }
 
@@ -262,18 +262,18 @@ pub fn deflate_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails Error {
 /// @fails limit_exceeded if decoded output exceeds `max_out`.
 /// @fails unsupported if the decompressor cannot initialize with these parameters.
 /// @fails io if the decoder runs out of memory.
-pub fn deflate_decompress(src: Slice<u8>, max_out: usize): ArrayList<u8> fails Error {
+pub fn deflate_decompress(src: Slice<u8>, max_out: usize): ArrayList<u8> fails CompressError {
     return decompress_with_wbits(src, max_out, DEFLATE_WBITS);
 }
 
 /// Compresses `src` as a raw deflate stream (RFC 1951, `windowBits = -15`, used by ZIP) at `level` (`-1` or `0..=9`).
-pub fn raw_deflate_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails Error {
+pub fn raw_deflate_compress(src: Slice<u8>, level: i32): ArrayList<u8> fails CompressError {
     return compress_with_wbits(src, level, RAW_DEFLATE_WBITS);
 }
 
 /// Decompresses a single raw deflate stream (RFC 1951) from `src`, capping output at `max_out` bytes.
 ///
-/// Fails with `Error.limit_exceeded` if decoded output exceeds `max_out`, or `Error.corrupt` on malformed, truncated, or trailing-byte input.
-pub fn raw_deflate_decompress(src: Slice<u8>, max_out: usize): ArrayList<u8> fails Error {
+/// Fails with `CompressError.limit_exceeded` if decoded output exceeds `max_out`, or `CompressError.corrupt` on malformed, truncated, or trailing-byte input.
+pub fn raw_deflate_decompress(src: Slice<u8>, max_out: usize): ArrayList<u8> fails CompressError {
     return decompress_with_wbits(src, max_out, RAW_DEFLATE_WBITS);
 }

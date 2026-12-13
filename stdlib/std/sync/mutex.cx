@@ -69,7 +69,7 @@ pub fn Mutex.lock(self: &Self): MutexGuard<T> from self {
 }
 
 /// The lock when it is free right now, else `null` (never blocks).
-pub fn Mutex.try_lock(self: &Self): MutexGuard<T>? from self {
+pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? from self {
     match self.state.compare_exchange_explicit(UNLOCKED, LOCKED, .acquire, .relaxed) {
         ok(_old) => {
             return MutexGuard<T> { mutex: self };

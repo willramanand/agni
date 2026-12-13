@@ -316,7 +316,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     cfg.database = String.from("tempdb");
     cfg.encrypt = TdsEncrypt.mandatory;
     if (!ca_path.is_empty()) {
-        match fs::read_file(ca_path.view(), AllocRef.heap()) {
+        match fs::read_file(ca_path.view()) {
             ok(pem_bytes) => {
                 cfg.ssl_ca_pem = String.from_utf8_lossy(pem_bytes.as_slice());
             },
@@ -620,7 +620,7 @@ fn run_checks(t: &mut T, rx: &mut OsReactor) {
     i = 0;
     while (i < n_tasks) {
         unsafe {
-            if (!ex.spawn_in(&mut qtasks[i])) {
+            if (!ex.spawn_slot(&mut qtasks[i])) {
                 t.ok(false, "spawn_in 1000 async TDS tasks");
                 pool.close();
                 return;

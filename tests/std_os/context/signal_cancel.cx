@@ -126,7 +126,7 @@ fn note_false(what: StringView): bool {
     return false;
 }
 
-fn is_already_exists(e: &io::Error): bool {
+fn is_already_exists(e: &io::IoError): bool {
     return match e.kind {
         .already_exists => true,
         _ => false,

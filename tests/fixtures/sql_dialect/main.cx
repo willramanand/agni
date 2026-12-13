@@ -60,7 +60,7 @@ fn param_text(p: &sql::SqlParam): String {
     return move out;
 }
 
-fn emit(label: StringView, d: sql::Dialect, s: &sql::SqlStatement) fails io::Error {
+fn emit(label: StringView, d: sql::Dialect, s: &sql::SqlStatement) fails io::IoError {
     var params = String.new();
     for (var i: usize = 0; i < s.params.len(); i += 1) {
         if (i > 0) {
@@ -74,7 +74,7 @@ fn emit(label: StringView, d: sql::Dialect, s: &sql::SqlStatement) fails io::Err
     return io::println($"{label} {dn}: {sv} | [{pv}]");
 }
 
-fn emit_err(label: StringView, d: sql::Dialect, e: &sql::SqlError) fails io::Error {
+fn emit_err(label: StringView, d: sql::Dialect, e: &sql::SqlError) fails io::IoError {
     let dn = dname(d);
     let sv = e.description();
     return io::println($"{label} {dn}: ERR {sv}");

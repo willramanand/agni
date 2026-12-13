@@ -9,7 +9,7 @@
 ///   only on the first packet when requested.
 /// - Incoming multi-packet messages are reassembled up to `max_reassembly` (default 64 MiB),
 ///   rejecting `< 8` header lengths, empty non-EOM continuation packets, and mid-message packet
-///   type changes with `PacketError.malformed` (zero panics).
+///   type changes with `TdsPacketError.malformed` (zero panics).
 ///
 /// Layer: os.
 module std::sql::tds::packet;
@@ -90,7 +90,7 @@ pub fn PacketHeader.eq(self: &Self, other: &Self): bool {
 }
 
 /// Why incoming TDS packet framing or reassembly failed.
-pub enum PacketError impl fmt::Describe, Eq, Copy {
+pub enum TdsPacketError impl fmt::Describe, Eq, Copy {
     /// Header length `< 8`, truncated header, empty non-EOM packet, or mixed packet types.
     malformed,
     /// Reassembled message exceeded `max_reassembly`.
@@ -98,20 +98,20 @@ pub enum PacketError impl fmt::Describe, Eq, Copy {
 }
 
 /// Stable numeric id of `self`.
-pub fn PacketError.code(self: &Self): u32 {
+pub fn TdsPacketError.code(self: &Self): u32 {
     return match *self {
         .malformed => 1,
         .too_large => 2,
     };
 }
 
-/// Equality check for `PacketError`.
-pub fn PacketError.eq(self: &Self, other: &Self): bool {
+/// Equality check for `TdsPacketError`.
+pub fn TdsPacketError.eq(self: &Self, other: &Self): bool {
     return self.code() == other.code();
 }
 
 /// Human-readable description of a TDS packet error.
-pub fn PacketError.description(self: &Self): StringView {
+pub fn TdsPacketError.description(self: &Self): StringView {
     return match *self {
         .malformed => "malformed TDS packet header or framing",
         .too_large => "TDS message exceeds max_reassembly limit",
@@ -131,13 +131,13 @@ pub fn clamp_packet_size(packet_size: usize): usize {
 
 /// Parses an 8-byte TDS packet header from `bytes`.
 /// @fails malformed if fewer than eight bytes are available or the declared length is below eight.
-pub fn parse_header(bytes: Slice<u8>): PacketHeader fails PacketError {
+pub fn parse_header(bytes: Slice<u8>): PacketHeader fails TdsPacketError {
     if (bytes.len() < HEADER_LEN) {
-        return err(PacketError.malformed);
+        return err(TdsPacketError.malformed);
     }
     let length = (((bytes[2] as u16) << 8) | (bytes[3] as u16));
     if ((length as usize) < HEADER_LEN) {
-        return err(PacketError.malformed);
+        return err(TdsPacketError.malformed);
     }
     let spid = (((bytes[4] as u16) << 8) | (bytes[5] as u16));
     return ok(
@@ -381,7 +381,7 @@ pub fn PacketReader.reset(self: &mut Self, recv: &mut RecvBuf) {
 /// ready via `payload(recv)`, or `false` when more wire bytes are needed.
 /// @fails malformed on an invalid header, an empty non-final packet or mixed packet types.
 /// @fails too_large if the message exceeds the reassembly limit or cannot be buffered.
-pub fn PacketReader.next_message(self: &mut Self, recv: &mut RecvBuf): bool fails PacketError {
+pub fn PacketReader.next_message(self: &mut Self, recv: &mut RecvBuf): bool fails TdsPacketError {
     self.release_current(recv);
     while (true) {
         if (recv.len() < HEADER_LEN) {
@@ -393,16 +393,16 @@ pub fn PacketReader.next_message(self: &mut Self, recv: &mut RecvBuf): bool fail
         let eom = (hdr.status & STATUS_EOM) != 0;
 
         if (!eom && chunk_len == 0) {
-            return err(PacketError.malformed);
+            return err(TdsPacketError.malformed);
         }
         if (self.in_progress) {
             if (hdr.pkt_type != self.cur_msg_type) {
-                return err(PacketError.malformed);
+                return err(TdsPacketError.malformed);
             }
         }
         let base_len = if (self.in_progress) { self.multi_buf.len() } else { 0 };
         if (chunk_len > self.limit || base_len > self.limit - chunk_len) {
-            return err(PacketError.too_large);
+            return err(TdsPacketError.too_large);
         }
         if (recv.len() < pkt_len) {
             recv.reserve_hint(pkt_len);
@@ -433,7 +433,7 @@ pub fn PacketReader.next_message(self: &mut Self, recv: &mut RecvBuf): bool fail
             match self.multi_buf.try_extend_from_slice(chunk) {
                 ok() => {},
                 err(_) => {
-                    return err(PacketError.too_large);
+                    return err(TdsPacketError.too_large);
                 },
             }
         }
@@ -481,19 +481,19 @@ pub struct PacketFrameInfo impl Copy {
 /// was consumed, or `null` when more wire bytes are needed.
 /// @fails malformed on an invalid header, unexpected packet type or empty non-final packet.
 /// @fails too_large if the token buffer cannot hold the payload.
-pub fn stream_next_packet(recv: &mut RecvBuf, token_buf: &mut RecvBuf, expected_type: u8): PacketFrameInfo? fails PacketError {
+pub fn stream_next_packet(recv: &mut RecvBuf, token_buf: &mut RecvBuf, expected_type: u8): PacketFrameInfo? fails TdsPacketError {
     if (recv.len() < HEADER_LEN) {
         return ok(null);
     }
     let hdr = try parse_header(recv.unread());
     if (expected_type != 0 && hdr.pkt_type != expected_type) {
-        return err(PacketError.malformed);
+        return err(TdsPacketError.malformed);
     }
     let pkt_len = hdr.length as usize;
     let chunk_len = pkt_len - HEADER_LEN;
     let eom = (hdr.status & STATUS_EOM) != 0;
     if (!eom && chunk_len == 0) {
-        return err(PacketError.malformed);
+        return err(TdsPacketError.malformed);
     }
     if (recv.len() < pkt_len) {
         recv.reserve_hint(pkt_len);
@@ -504,7 +504,7 @@ pub fn stream_next_packet(recv: &mut RecvBuf, token_buf: &mut RecvBuf, expected_
         match token_buf.feed(chunk) {
             ok() => {},
             err(_) => {
-                return err(PacketError.too_large);
+                return err(TdsPacketError.too_large);
             },
         }
     }

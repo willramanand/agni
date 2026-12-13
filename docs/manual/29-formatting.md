@@ -39,7 +39,7 @@ module formatting::floats;
 
 import std::io;
 
-fn main(): i32 fails io::Error {
+fn main(): i32 fails io::IoError {
     let x: f64 = 3.14159;
     let speed: f32 = 0.1;
     try io::println($"{x} {x:F2} [{x,8:F1}] [{x,-6:F0}]");
@@ -61,7 +61,7 @@ module formatting::exponent_upper;
 
 import std::io;
 
-fn main() fails io::Error {
+fn main() fails io::IoError {
     try io::println($"{3.14:E}");
 }
 ```
@@ -73,7 +73,7 @@ module formatting::exponent_lower;
 
 import std::io;
 
-fn main() fails io::Error {
+fn main() fails io::IoError {
     try io::println($"{3.14:e}");
 }
 ```
@@ -85,7 +85,7 @@ module formatting::general;
 
 import std::io;
 
-fn main() fails io::Error {
+fn main() fails io::IoError {
     try io::println($"{3.14:G}");
 }
 ```

@@ -6,5 +6,5 @@
 /// Layer: os.
 module std::compress;
 
-pub import std::compress::error::Error;
+pub import std::compress::error::CompressError;
 pub import std::compress::error::Limits;

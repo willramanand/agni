@@ -55,7 +55,7 @@ import std::sql::mysql::codec::MySqlParamSink;
 import std::sql::mysql::conn::MySqlConfig;
 import std::sql::mysql::conn::MySqlSslMode;
 import std::sql::mysql::packet;
-import std::sql::mysql::packet::PacketError;
+import std::sql::mysql::packet::MySqlPacketError;
 import std::sql::mysql::packet::PacketReader;
 import std::sql::mysql::proto;
 import std::sql::mysql::proto::ColumnDef;
@@ -155,7 +155,7 @@ fn AsyncMySqlTlsStream.poll_read(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: SliceMut<u8>
-): task::Poll<Result<usize, io_error_::Error>> {
+): task::Poll<Result<usize, io_error_::IoError>> {
     return self.inner.poll_read(cx, buf);
 }
 
@@ -163,15 +163,15 @@ fn AsyncMySqlTlsStream.poll_write(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: Slice<u8>
-): task::Poll<Result<usize, io_error_::Error>> {
+): task::Poll<Result<usize, io_error_::IoError>> {
     return self.inner.poll_write(cx, buf);
 }
 
-fn AsyncMySqlTlsStream.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
+fn AsyncMySqlTlsStream.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::IoError?> {
     return self.inner.poll_flush(cx);
 }
 
-fn AsyncMySqlTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::Error?> {
+fn AsyncMySqlTlsStream.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error_::IoError?> {
     return self.inner.poll_shutdown(cx);
 }
 
@@ -195,7 +195,7 @@ fn proto_err(detail: StringView): SqlError {
     return SqlError.with_detail(.protocol_error, 0, detail);
 }
 
-fn map_pkt_err(e: PacketError): SqlError {
+fn map_pkt_err(e: MySqlPacketError): SqlError {
     return proto_err(e.description());
 }
 
@@ -729,7 +729,7 @@ async fn open_and_handshake_state(var cfg: MySqlConfig): MySqlConnectState fails
         return err(io_err("MySQL host resolved to no addresses", 0));
     }
     var tcp_opt: AsyncTcpStream? = null;
-    var last_err: io_error_::Error? = null;
+    var last_err: io_error_::IoError? = null;
     var ai: usize = 0;
     while (ai < addrs.len()) {
         match await async_tcp::TcpConnectOp.new(&conn_ctx, addrs[ai]) {
@@ -2863,7 +2863,7 @@ pub fn AsyncMySqlConn.AsyncDriver.row(self: &Self): &ColReader from self {
 }
 
 /// Attempts to close the cursor without waiting for further I/O.
-pub fn AsyncMySqlConn.AsyncDriver.try_close_cursor_nowait(self: &mut Self): bool {
+pub fn AsyncMySqlConn.AsyncDriver.close_cursor_nowait(self: &mut Self): bool {
     self.row_has_current = false;
     self.pkt.release_current(&mut self.recv);
     if (!self.cursor_open) {

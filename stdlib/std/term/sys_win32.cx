@@ -4,7 +4,7 @@
 @target::os("windows")
 module std::term::sys_win32;
 
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 
 extern C fn GetStdHandle(which: u32): c_size;

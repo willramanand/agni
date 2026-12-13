@@ -18,7 +18,7 @@ import std::sys::windows as sys;
 import std::sys::posix as sys;
 import std::sys::rt;
 import std::io::error::ErrorKind;
-import std::io::error::Error;
+import std::io::error::IoError;
 import std::io::error::os_error;
 import std::io::stream::Flush;
 import std::io::stream::Read;
@@ -71,7 +71,7 @@ pub fn stderr(): Stderr {
 }
 
 /// Reads from standard input; a pipe whose writer closed reads as end of input.
-pub fn Stdin.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error {
+pub fn Stdin.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     match sys::read_handle(self.handle, buf) {
         ok(n) => {
             return ok(n);
@@ -83,7 +83,7 @@ pub fn Stdin.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error {
 }
 
 /// One OS write to standard output (may be short), after what `print` buffered.
-pub fn Stdout.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+pub fn Stdout.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     // SAFETY: runtime/stdout.c; a no-op until print buffered something.
     unsafe {
         rt::crux_rt_flush_stdout();
@@ -116,18 +116,18 @@ pub struct StdoutLock impl Write, Flush {
 }
 
 /// Buffers all of `bytes` (writing the buffer out as `print` does) and returns its length.
-pub fn StdoutLock.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+pub fn StdoutLock.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     try out_append(bytes);
     return ok(bytes.len());
 }
 
 /// Writes out what is buffered.
-pub fn StdoutLock.flush(self: &mut Self) fails Error {
+pub fn StdoutLock.flush(self: &mut Self) fails IoError {
     return out_flush(false);
 }
 
 /// Writes all of `text` (any `Text`) through the held stdout lock.
-pub fn StdoutLock.write_str<ref T: Text>(self: &mut Self, text: T) fails Error {
+pub fn StdoutLock.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
 
@@ -142,7 +142,7 @@ drop fn StdoutLock(self: &mut StdoutLock) {
 }
 
 /// One OS write to standard error (may be short), after buffered stdout went out.
-pub fn Stderr.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+pub fn Stderr.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     // SAFETY: runtime/stdout.c; a no-op until print buffered something.
     unsafe {
         rt::crux_rt_flush_stdout();
@@ -168,7 +168,7 @@ fn console_of(_handle: usize): bool {
 // An incomplete trailing sequence is held in `text` and counted as written (D845); invalid
 // UTF-8 shows as U+FFFD.
 @target::os("windows")
-fn write_console(handle: usize, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails Error {
+fn write_console(handle: usize, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails IoError {
     if (bytes.len() == 0) {
         return ok(0);
     }
@@ -179,7 +179,7 @@ fn write_console(handle: usize, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize
         match sys::write_console(handle, units[done..converted.written]) {
             ok(n) => {
                 if (n == 0) {
-                    return err(Error { kind: ErrorKind.write_zero, code: 0 });
+                    return err(IoError { kind: ErrorKind.write_zero, code: 0 });
                 }
                 done += n;
             },
@@ -192,11 +192,11 @@ fn write_console(handle: usize, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize
 }
 
 @target::family("posix")
-fn write_console(handle: usize, _text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails Error {
+fn write_console(handle: usize, _text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails IoError {
     return write_os(handle, bytes);
 }
 
-fn write_os(handle: usize, bytes: Slice<u8>): usize fails Error {
+fn write_os(handle: usize, bytes: Slice<u8>): usize fails IoError {
     match sys::write_handle(handle, bytes) {
         ok(n) => {
             return ok(n);
@@ -214,7 +214,7 @@ fn write_os(handle: usize, bytes: Slice<u8>): usize fails Error {
 /// Writes `text` to standard output. `print($"x = {x}")` formats through a 1 KiB stack
 /// buffer (no heap) and writes it with as few OS calls as it can: one for any line that fits.
 @runtime::print("stdout")
-pub fn print(text: StringView) fails Error {
+pub fn print(text: StringView) fails IoError {
     var p = Printer.to(0);
     p.append(text.bytes());
     return p.finish();
@@ -222,7 +222,7 @@ pub fn print(text: StringView) fails Error {
 
 /// Writes `text` and a newline to standard output; takes `$".."` like `print`.
 @runtime::print("stdout_line")
-pub fn println(text: StringView) fails Error {
+pub fn println(text: StringView) fails IoError {
     var p = Printer.to(1);
     p.append(text.bytes());
     return p.finish();
@@ -230,7 +230,7 @@ pub fn println(text: StringView) fails Error {
 
 /// Writes `text` to standard error; takes `$".."` like `print`.
 @runtime::print("stderr")
-pub fn eprint(text: StringView) fails Error {
+pub fn eprint(text: StringView) fails IoError {
     var p = Printer.to(2);
     p.append(text.bytes());
     return p.finish();
@@ -238,7 +238,7 @@ pub fn eprint(text: StringView) fails Error {
 
 /// Writes `text` and a newline to standard error; takes `$".."` like `print`.
 @runtime::print("stderr_line")
-pub fn eprintln(text: StringView) fails Error {
+pub fn eprintln(text: StringView) fails IoError {
     var p = Printer.to(3);
     p.append(text.bytes());
     return p.finish();
@@ -255,7 +255,7 @@ pub struct Printer impl fmt::Handler {
     // stdout (`print` / `println`): bytes go to the global buffer, not straight to the OS.
     global: bool;
     failed: bool;
-    error: Error;
+    error: IoError;
     used: usize;
     bytes: u8[1024];
 }
@@ -275,7 +275,7 @@ pub fn Printer.to(kind: u8): Printer {
         newline: kind == 1 || kind == 3,
         global: kind < 2,
         failed: false,
-        error: Error { kind: ErrorKind.other, code: 0 },
+        error: IoError { kind: ErrorKind.other, code: 0 },
         used: 0,
         bytes: [0; 1024],
     };
@@ -317,7 +317,7 @@ fn Printer.flush(self: &mut Self) {
             ok(n) => {
                 if (n == 0) {
                     self.failed = true;
-                    self.error = Error { kind: ErrorKind.write_zero, code: 0 };
+                    self.error = IoError { kind: ErrorKind.write_zero, code: 0 };
                 }
                 done += n;
             },
@@ -331,7 +331,7 @@ fn Printer.flush(self: &mut Self) {
     self.used = 0;
 }
 
-fn write_stream(handle: usize, console: bool, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails Error {
+fn write_stream(handle: usize, console: bool, text: &mut Utf8ToUtf16, bytes: Slice<u8>): usize fails IoError {
     if (console) {
         return write_console(handle, text, bytes);
     }
@@ -371,7 +371,7 @@ fn Printer.pad(self: &mut Self, count: u64) {
     }
 }
 
-fn Printer.finish(self: &mut Self) fails Error {
+fn Printer.finish(self: &mut Self) fails IoError {
     if (self.newline) {
         self.put(0x0A);
     }
@@ -388,7 +388,7 @@ pub fn Printer.fmt_begin(self: &mut Self): bool {
 }
 
 /// Ends the write: the newline for `println` / `eprintln`, then everything left goes out.
-pub fn Printer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails Error {
+pub fn Printer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails IoError {
     return self.finish();
 }
 
@@ -697,14 +697,14 @@ fn lock_release(word: &Atomic<u32>) {
 }
 
 // `append_to` / `flush_to` on the buffer; the caller holds it (out_enter).
-fn out_append(bytes: Slice<u8>) fails Error {
+fn out_append(bytes: Slice<u8>) fails IoError {
     // SAFETY: OutLock's invariant; the caller holds the buffer for the whole call.
     unsafe {
         return append_to(&mut *OUT.data.get_ptr(), bytes);
     }
 }
 
-fn out_flush(whole: bool) fails Error {
+fn out_flush(whole: bool) fails IoError {
     // SAFETY: as out_append.
     unsafe {
         return flush_to(&mut *OUT.data.get_ptr(), whole);
@@ -751,14 +751,14 @@ fn out_mode(out: &mut OutBuffer): u32 {
 
 // Appends `bytes` under the lock (one line of `println` stays whole), writing the buffer out
 // whenever it fills; a line-buffered stream also writes it out after any newline.
-fn out_write(bytes: Slice<u8>) fails Error {
+fn out_write(bytes: Slice<u8>) fails IoError {
     let held = out_enter();
     let result = out_append(bytes);
     out_leave(held);
     return result;
 }
 
-fn append_to(out: &mut OutBuffer, bytes: Slice<u8>) fails Error {
+fn append_to(out: &mut OutBuffer, bytes: Slice<u8>) fails IoError {
     let mode = out_mode(out);
     var at: usize = 0;
     while (at < bytes.len()) {
@@ -783,7 +783,7 @@ fn append_to(out: &mut OutBuffer, bytes: Slice<u8>) fails Error {
 // Writes the buffer out; the caller holds it. A console keeps an incomplete trailing UTF-8
 // sequence for the next flush (its UTF-16 conversion cannot split one) unless `whole`. On
 // failure the held bytes are dropped (an unknown prefix went out), as `BufWriter.flush` (D851).
-fn flush_to(out: &mut OutBuffer, whole: bool) fails Error {
+fn flush_to(out: &mut OutBuffer, whole: bool) fails IoError {
     let used = out.used;
     if (used == 0) {
         return ok();
@@ -801,7 +801,7 @@ fn flush_to(out: &mut OutBuffer, whole: bool) fails Error {
             ok(n) => {
                 if (n == 0) {
                     out.used = 0;
-                    return err(Error { kind: ErrorKind.write_zero, code: 0 });
+                    return err(IoError { kind: ErrorKind.write_zero, code: 0 });
                 }
                 done += n;
             },
@@ -848,7 +848,7 @@ fn utf8_tail(bytes: Slice<u8>): usize {
 /// Writes out what `print` / `println` hold for standard output (R6a.4f). Needed only to show
 /// a partial line on a console before a long computation; exit, `eprint*`, `read_line` and
 /// `process::exit` flush on their own.
-pub fn Stdout.flush(self: &mut Self) fails Error {
+pub fn Stdout.flush(self: &mut Self) fails IoError {
     let held = out_enter();
     let result = out_flush(true);
     out_leave(held);
@@ -875,12 +875,12 @@ fn trail(align: i64, width: u64): u64 {
 
 /// Writes all of `text` (any `Text`, D938: `out.write_str("..")` without `.bytes()`); see
 /// `write_all`.
-pub fn Stdout.write_str<ref T: Text>(self: &mut Self, text: T) fails Error {
+pub fn Stdout.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
 
 /// Writes all of `text` (any `Text`, D938); see `write_all`.
-pub fn Stderr.write_str<ref T: Text>(self: &mut Self, text: T) fails Error {
+pub fn Stderr.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
 
@@ -892,7 +892,7 @@ fn has_newline(bytes: Slice<u8>): bool {
 /// in Rust. Returns how many bytes were appended: 0 only at end of input; the last line may
 /// lack its newline. Bytes that are not UTF-8 arrive as U+FFFD (D851). Reads one byte per OS
 /// call, so nothing past the line is taken from the stream (other readers see the rest).
-pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails Error {
+pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails IoError {
     // A prompt printed without a newline shows before the program waits (R6a.4f).
     // SAFETY: runtime/stdout.c; a no-op until print buffered something.
     unsafe {
@@ -908,7 +908,7 @@ pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails Error {
         match line.try_push(one[0]) {
             ok() => {},
             err(_e) => { // fallback: error translated to domain error type
-                return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+                return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
             },
         }
         if (one[0] == 0x0A) {
@@ -919,7 +919,7 @@ pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails Error {
     match out.try_push_utf8_lossy(line.as_slice()) {
         ok() => {},
         err(_e) => { // fallback: error translated to domain error type
-            return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+            return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
         },
     }
     return ok(out.len() - before);

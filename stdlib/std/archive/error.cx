@@ -222,8 +222,8 @@ pub struct ArchiveError impl Eq, fmt::Describe, Copy {
     pub entry_index: usize;
     /// Approximate byte offset in the archive stream (0 if not applicable).
     pub offset: u64;
-    /// Underlying `std::io::Error` when `kind == .io_error`.
-    pub io: io_error_::Error?;
+    /// Underlying `std::io::IoError` when `kind == .io_error`.
+    pub io: io_error_::IoError?;
 }
 
 /// Equality check for `ArchiveError`.
@@ -261,8 +261,8 @@ pub fn make_error_at(kind: ArchiveErrorKind, entry_index: usize, offset: u64): A
     return ArchiveError { kind: kind, entry_index: entry_index, offset: offset, io: null };
 }
 
-/// Wraps an `io::Error` into an `ArchiveError` (mapping `unexpected_eof` and `out_of_memory` cleanly).
-pub fn from_io_error(e: io_error_::Error, entry_index: usize, offset: u64): ArchiveError {
+/// Wraps an `io::IoError` into an `ArchiveError` (mapping `unexpected_eof` and `out_of_memory` cleanly).
+pub fn from_io_error(e: io_error_::IoError, entry_index: usize, offset: u64): ArchiveError {
     let kind = match e.kind {
         .unexpected_eof => ArchiveErrorKind.unexpected_eof,
         .out_of_memory => ArchiveErrorKind.out_of_memory,

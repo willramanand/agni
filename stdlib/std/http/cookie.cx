@@ -10,6 +10,7 @@ import std::http::types::is_valid_header_name;
 import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
+import std::time::duration::Duration;
 
 /// A parsed `Cookie` request name/value pair.
 pub struct Cookie {
@@ -43,7 +44,7 @@ pub struct SetCookie {
     pub value: String;
     path_val: String?;
     domain_val: String?;
-    max_age_val: i64?;
+    max_age_val: Duration?;
     expires_val: String?;
     http_only_val: bool;
     secure_val: bool;
@@ -266,7 +267,7 @@ pub fn SetCookie.domain(self: Self, domain: StringView): Self {
 }
 
 /// Sets the `Max-Age` attribute on `self`.
-pub fn SetCookie.max_age(self: Self, max_age: i64): Self {
+pub fn SetCookie.max_age(self: Self, max_age: Duration): Self {
     var next = move self;
     next.max_age_val = max_age;
     return move next;
@@ -324,8 +325,10 @@ pub fn SetCookie.to_header_value(self: &Self): String fails HttpError {
         buf.extend_from_slice(raw);
     }
     if let ma = self.max_age_val {
+        let secs = ma.as_secs();
+        let clamped: i64 = if (secs > 9223372036854775807) { 9223372036854775807 } else { secs as i64 };
         buf.extend_from_slice("; Max-Age=".bytes());
-        push_i64_dec(&mut buf, ma);
+        push_i64_dec(&mut buf, clamped);
     }
     if let dom = &self.domain_val {
         let raw = (*dom).view().bytes();

@@ -185,8 +185,8 @@ pub enum SqliteSync: u8 impl Copy {
 pub struct SqliteOptions impl Copy {
     /// Open read-only (the file must exist; `wal` is not applied).
     pub read_only: bool;
-    /// Lock-wait busy timeout in milliseconds (`<= 0`: fail at once with `SQLITE_BUSY`).
-    pub busy_timeout_ms: i32;
+    /// Lock-wait busy timeout (`<= 0`: fail at once with `SQLITE_BUSY`).
+    pub busy_timeout: Duration;
     /// `PRAGMA foreign_keys = ON`.
     pub foreign_keys: bool;
     /// `PRAGMA journal_mode = WAL` (file databases; readers no longer block the writer).
@@ -206,7 +206,7 @@ pub struct SqliteOptions impl Copy {
 pub fn SqliteOptions.default(): SqliteOptions {
     return SqliteOptions {
         read_only: false,
-        busy_timeout_ms: 5000,
+        busy_timeout: Duration.from_millis(5000),
         foreign_keys: true,
         wal: false,
         synchronous: null,
@@ -505,7 +505,8 @@ fn open_with_cpath(cpath: &CString, flags: c_int, opts: &SqliteOptions): SqliteC
             }
             return err(move err_val);
         }
-        let ms = if (opts.busy_timeout_ms > 0) { opts.busy_timeout_ms } else { 0 };
+        let raw_ms = opts.busy_timeout.as_millis();
+        let ms: u64 = if (raw_ms > 2147483647) { 2147483647 } else { raw_ms };
         discard sys::sqlite3_busy_timeout(raw_db, ms as c_int);
         if (!pragmas.is_empty()) {
             let prc = sys::sqlite3_exec(raw_db, cpragmas.ptr(), null, null, null);

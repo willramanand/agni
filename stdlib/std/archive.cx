@@ -8,7 +8,7 @@
 module std::archive;
 
 import std::collection::array_list::ArrayList;
-import std::compress::error::Error as CompressError;
+import std::compress::error::CompressError;
 import std::compress::gzip;
 import std::io::stream::SliceReader;
 import std::path::PathLike;

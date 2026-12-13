@@ -184,7 +184,7 @@ struct RotatingSink {
     bytes_written: u64;
 }
 
-fn open_append_file(path: StringView): fs::File fails io_error::Error {
+fn open_append_file(path: StringView): fs::File fails io_error::IoError {
     var opts = fs::OpenOptions.new();
     opts.write = true;
     opts.create = true;
@@ -192,7 +192,7 @@ fn open_append_file(path: StringView): fs::File fails io_error::Error {
     return fs::File.open_with(Path.from<StringView>(path), &opts);
 }
 
-fn open_fresh_file(path: StringView): fs::File fails io_error::Error {
+fn open_fresh_file(path: StringView): fs::File fails io_error::IoError {
     var opts = fs::OpenOptions.new();
     opts.write = true;
     opts.create = true;
@@ -291,13 +291,13 @@ pub fn JsonLogger.to_stdout(min_level: Level): Self {
 /// Creates a `JsonLogger` appending JSON lines to `path`, rotating `path -> path.1 .. path.<max_backups>`
 /// under an internal mutex once `bytes_written >= max_bytes` (when `max_bytes > 0`).
 ///
-/// @fails Returns `io::Error` if `path` cannot be opened for append/creation.
+/// @fails Returns `io::IoError` if `path` cannot be opened for append/creation.
 pub fn JsonLogger.to_rotating_file(
     path: StringView,
     max_bytes: u64,
     max_backups: usize,
     min_level: Level
-): Self fails io_error::Error {
+): Self fails io_error::IoError {
     let f = try open_append_file(path);
     var existing_size: u64 = 0;
     match fs::metadata(Path.from<StringView>(path)) {

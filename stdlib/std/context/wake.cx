@@ -30,9 +30,9 @@ pub(pkg) struct Wake {
 
 /// A new, unsignalled wake object.
 ///
-/// @fails Returns `io::Error` if the OS object cannot be created (socket / eventfd / pipe
+/// @fails Returns `io::IoError` if the OS object cannot be created (socket / eventfd / pipe
 /// limits); nothing is left open then.
-pub(pkg) fn Wake.new(): Wake fails io_error::Error {
+pub(pkg) fn Wake.new(): Wake fails io_error::IoError {
     @target::os("windows") {
         let pair = try wake_pair();
         return ok(Wake { reader: pair.0, writer: pair.1 });
@@ -41,7 +41,7 @@ pub(pkg) fn Wake.new(): Wake fails io_error::Error {
         let efd = match sys::eventfd_new() {
             ok(fd) => fd,
             err(code) => {
-                return err(io_error::Error.from_os(code));
+                return err(io_error::IoError.from_os(code));
             },
         };
         return ok(Wake { reader: efd, writer: efd });
@@ -52,7 +52,7 @@ pub(pkg) fn Wake.new(): Wake fails io_error::Error {
         let p = match sys::create_pipe_pair(true, 0, 0) {
             ok(p) => p,
             err(code) => {
-                return err(io_error::Error.from_os(code));
+                return err(io_error::IoError.from_os(code));
             },
         };
         return ok(Wake { reader: p.parent, writer: p.child });
@@ -232,10 +232,10 @@ fn wsa_startup_once(): i32 {
 }
 
 @target::os("windows")
-fn last_error(): io_error::Error {
+fn last_error(): io_error::IoError {
     // SAFETY: no pointers.
     unsafe {
-        return io_error::Error.from_os(wsa_get_last_error());
+        return io_error::IoError.from_os(wsa_get_last_error());
     }
 }
 
@@ -270,10 +270,10 @@ fn udp_socket(): usize {
 // The poll socket bound to 127.0.0.1:<ephemeral> and the signal socket, each connected to the
 // other. Every error path closes what it opened.
 @target::os("windows")
-fn wake_pair(): (usize, usize) fails io_error::Error {
+fn wake_pair(): (usize, usize) fails io_error::IoError {
     let code = *WSA_ONCE.get_or_init(wsa_startup_once);
     if (code != 0) {
-        return err(io_error::Error.from_os(code));
+        return err(io_error::IoError.from_os(code));
     }
     let recv = udp_socket();
     if (recv == INVALID_SOCKET) {
@@ -283,7 +283,7 @@ fn wake_pair(): (usize, usize) fails io_error::Error {
     sa.family = AF_INET as u16; // ffi: range checked for C ABI / wire boundary
     sa.addr = 0x0100007F; // 127.0.0.1 in network order: never reachable from another host
     var len: c_int = 16;
-    var failed: io_error::Error? = null;
+    var failed: io_error::IoError? = null;
     // Exclusive bind: no other socket (even one with SO_REUSEADDR, same user) can bind this
     // port too and take the cancel datagram.
     var excl: c_int = 1;

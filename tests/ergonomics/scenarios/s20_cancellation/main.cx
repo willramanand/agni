@@ -8,9 +8,9 @@ import std::time::Duration;
 
 // Scenario 20: cooperative cancellation: a worker processes batches until its scope is
 // cancelled (or times out); errors propagate with `try ctx.check()`.
-fn process(ctx: &Context, out: &mut u32): void fails io::Error {
+fn process(ctx: &Context, out: &mut u32): void fails io::IoError {
     while (true) {
-        try ctx.check();                 // cancelled / timed out -> io::Error
+        try ctx.check();                 // cancelled / timed out -> io::IoError
         *out += 1;
         if (*out >= 1000000) {
             return ok();

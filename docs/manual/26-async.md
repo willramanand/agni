@@ -280,7 +280,7 @@ fn main() {
             slot = Task.new(frame_work(frame));
             // SAFETY: neither `executor` nor `slot` moves while `slot` is spawned.
             unsafe {
-                discard executor.spawn_in(&mut slot);
+                discard executor.spawn_slot(&mut slot);
             }
         }
         discard executor.run_until_stalled();
@@ -292,7 +292,7 @@ fn main() {
 }
 ```
 
-`spawn_in` is `unsafe`: neither the executor nor the slot may move while the task is spawned
+`spawn_slot` is `unsafe`: neither the executor nor the slot may move while the task is spawned
 (dropping either one first is fine; each unlinks the other). A waker names its entry and the
 entry's generation, so a wake for a finished or dropped task is a no-op, even once a new task
 holds the entry. A leaf wakes its waker before it returns `pending`, or the task is never polled

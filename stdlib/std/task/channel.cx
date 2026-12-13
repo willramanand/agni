@@ -1,6 +1,6 @@
 /// Async multi-producer, single-consumer (MPSC) bounded and unbounded channels (`std::task::channel`, D6.10).
 ///
-/// Mirrors `std::sync::mpsc` error shapes (`SendError`, `TrySendError`, `TryRecvError`) while
+/// Mirrors `std::sync::mpsc` error shapes (`ChannelSendError`, `ChannelTrySendError`, `ChannelTryRecvError`) while
 /// providing non-blocking `Operation` leaves (`SendOp`, `RecvOp`) that wake registered wakers
 /// at most once per state transition outside internal locks.
 ///
@@ -9,7 +9,9 @@ module std::task::channel;
 
 import std::collection::array_list::ArrayList;
 import std::collection::deque::Deque;
+import std::fmt;
 import std::memory::core as memory_core;
+import std::string::StringView;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Mutex;
 import std::task;
@@ -51,32 +53,50 @@ pub struct Channel<T: Transfer> {
 }
 
 /// `send` / `try_send` found the receiver closed; returns the unsent value.
-pub struct SendError<T> {
+pub struct ChannelSendError<T> impl fmt::Describe {
     /// Value that could not be delivered.
     pub value: T;
 }
 
-SendError<T: Copy> impl Copy;
+ChannelSendError<T: Copy> impl Copy;
+
+/// Human-readable description of a closed async channel send error (`fmt::Describe`).
+pub fn ChannelSendError.description(self: &Self): StringView {
+    return "async channel receiver closed";
+}
 
 /// `try_send` failed because the channel is full or closed.
-pub struct TrySendError<T> {
+pub struct ChannelTrySendError<T> impl fmt::Describe {
     /// Value that was not sent.
     pub value: T;
     /// True when the receiver has closed/dropped; false when the bounded buffer is full.
     pub disconnected: bool;
 }
 
-TrySendError<T: Copy> impl Copy;
+ChannelTrySendError<T: Copy> impl Copy;
+
+/// Human-readable description of a non-blocking async send error (`fmt::Describe`).
+pub fn ChannelTrySendError.description(self: &Self): StringView {
+    return if (self.disconnected) { "async channel receiver closed" } else { "async channel is full" };
+}
 
 /// Non-blocking receive failure reason.
-pub enum TryRecvError impl Copy {
+pub enum ChannelTryRecvError impl fmt::Describe, Copy {
     /// Channel is empty right now, but at least one `Sender` still exists.
     empty,
     /// Channel is empty and all `Sender`s have dropped.
     disconnected,
 }
 
-/// Async send operation (`Operation<Output = SendError<T>?>`, `null` on success).
+/// Human-readable description of a non-blocking async receive error (`fmt::Describe`).
+pub fn ChannelTryRecvError.description(self: &Self): StringView {
+    return match *self {
+        .empty => "async channel is empty",
+        .disconnected => "async channel senders closed",
+    };
+}
+
+/// Async send operation (`Operation<Output = ChannelSendError<T>?>`, `null` on success).
 pub struct SendOp<T: Transfer> impl task::Operation {
     state: AtomicShared<Mutex<ChannelState<T>>>;
     sender: Sender<T>?;
@@ -85,7 +105,7 @@ pub struct SendOp<T: Transfer> impl task::Operation {
     done: bool;
 }
 
-type SendOp.Output = SendError<T>?;
+type SendOp.Output = ChannelSendError<T>?;
 
 /// Async receive operation (`Operation<Output = T?>`).
 pub struct RecvOp<T: Transfer> impl task::Operation {
@@ -147,16 +167,16 @@ pub fn unbounded<T: Transfer>(): Channel<T> {
 }
 
 /// Attempts to enqueue `value` without suspending; wakes the receiver once if waiting.
-pub fn Sender.try_send(self: &Self, value: T) fails TrySendError<T> {
+pub fn Sender.try_send(self: &Self, value: T) fails ChannelTrySendError<T> {
     var wake_recv: Waker? = null;
     {
         var guard = self.state.get().lock();
         let st = guard.get_mut();
         if (st.closed) {
-            return err(TrySendError<T> { value: move value, disconnected: true });
+            return err(ChannelTrySendError<T> { value: move value, disconnected: true });
         }
         if (st.capacity != 0 && st.queue.len() >= st.capacity) {
-            return err(TrySendError<T> { value: move value, disconnected: false });
+            return err(ChannelTrySendError<T> { value: move value, disconnected: false });
         }
         st.queue.push_back(move value);
         wake_recv = memory_core::replace(&mut st.recv_waker, null);
@@ -205,7 +225,7 @@ drop fn Sender(self: &mut Sender<T>) {
 }
 
 /// Attempts to dequeue the oldest message without suspending.
-pub fn Receiver.try_recv(self: &Self): T fails TryRecvError {
+pub fn Receiver.try_recv(self: &Self): T fails ChannelTryRecvError {
     var wake_send: Waker? = null;
     var out: T? = null;
     {
@@ -239,7 +259,7 @@ pub fn Receiver.recv(self: &Self): RecvOp<T> {
     };
 }
 
-/// Closes the receiving end, waking any blocked senders so they observe `SendError`.
+/// Closes the receiving end, waking any blocked senders so they observe `ChannelSendError`.
 drop fn Receiver(self: &mut Receiver<T>) {
     var to_wake = ArrayList<Waker>.new();
     {
@@ -287,7 +307,7 @@ fn remove_send_waiter<T: Transfer>(st: &mut ChannelState<T>, waiter_id: u64) {
 }
 
 /// Polls send readiness; wakes a waiting receiver once on enqueue.
-pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SendError<T>?> {
+pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSendError<T>?> {
     assert(!self.done, "task::channel::SendOp polled after completion");
     var wake_recv: Waker? = null;
     var closed_unsent: T? = null;
@@ -334,14 +354,14 @@ pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SendError<T>?
                     i += 1;
                 }
             }
-            return task::Poll<SendError<T>?>.pending;
+            return task::Poll<ChannelSendError<T>?>.pending;
         }
     }
     if (was_closed) {
         self.sender = null;
         if let unsent = move closed_unsent {
-            return task::Poll<SendError<T>?>.ready {
-                value: SendError<T> { value: move unsent },
+            return task::Poll<ChannelSendError<T>?>.ready {
+                value: ChannelSendError<T> { value: move unsent },
             };
         }
         assert(false, "task::channel::SendOp missing pending value");
@@ -351,7 +371,7 @@ pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SendError<T>?
         wk.wake();
     }
     self.sender = null;
-    return task::Poll<SendError<T>?>.ready { value: null };
+    return task::Poll<ChannelSendError<T>?>.ready { value: null };
 }
 
 /// Removes an unfinished send waiter and passes room notification if already woken.

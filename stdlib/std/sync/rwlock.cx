@@ -65,7 +65,7 @@ pub fn RwLock.read(self: &Self): RwLockReadGuard<T> from self {
 }
 
 /// Acquires a shared read lock if no writer holds it or is waiting, else `null` (never blocks).
-pub fn RwLock.try_read(self: &Self): RwLockReadGuard<T>? from self {
+pub fn RwLock.read_if_free(self: &Self): RwLockReadGuard<T>? from self {
     var s = self.state.load_explicit(.relaxed);
     while (true) {
         if ((s & (WRITER_BIT | WRITERS_WAITING_BIT)) != 0) {
@@ -98,7 +98,7 @@ pub fn RwLock.write(self: &Self): RwLockWriteGuard<T> from self {
 
 /// Acquires an exclusive write lock if the lock is completely free now, else `null` (never
 /// blocks).
-pub fn RwLock.try_write(self: &Self): RwLockWriteGuard<T>? from self {
+pub fn RwLock.write_if_free(self: &Self): RwLockWriteGuard<T>? from self {
     var s = self.state.load_explicit(.relaxed);
     while (true) {
         if ((s & (WRITER_BIT | READER_MASK)) != 0) {

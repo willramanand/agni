@@ -366,7 +366,7 @@ pub fn parse_sha256_hex(raw: StringView): u8[32] fails SqlError {
 }
 
 fn read_pem_text(path: StringView, label: StringView): String fails SqlError {
-    let bytes = match fs::read_file(path, AllocRef.heap()) {
+    let bytes = match fs::read_file(path) {
         ok(d) => move d,
         err(_) => {
             var msg = String.from("failed to read ");
@@ -386,7 +386,7 @@ fn read_pem_text(path: StringView, label: StringView): String fails SqlError {
 }
 
 fn read_pem_secret(path: StringView, label: StringView): Secret fails SqlError {
-    let bytes = match fs::read_file(path, AllocRef.heap()) {
+    let bytes = match fs::read_file(path) {
         ok(d) => move d,
         err(_) => {
             var msg = String.from("failed to read ");

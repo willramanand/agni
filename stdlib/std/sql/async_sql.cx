@@ -2968,7 +2968,7 @@ drop fn AsyncRows(self: &mut AsyncRows) {
         st.open_cursor_dropped = true;
         return;
     }
-    if (st.wire.driver().try_close_cursor_nowait()) {
+    if (st.wire.driver().close_cursor_nowait()) {
         st.open_cursor_dropped = false;
         if (owns_stmt && stmt_id != 0) {
             st.wire.driver().close_stmt(stmt_id);

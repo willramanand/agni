@@ -7,7 +7,7 @@
 /// - Dropping a `JoinHandle` detaches the thread (D-R8.2); a detached thread still running when
 ///   `main` returns ends with the process.
 /// - An OS refusal (no memory, too many threads) panics (D-R8.3); `Builder.start` returns it
-///   as an `io::Error` instead.
+///   as an `io::IoError` instead.
 /// - `Builder` names a thread and sets its stack size (2 MiB by default, D-R8.14).
 module std::thread;
 
@@ -439,12 +439,12 @@ pub fn Builder.stack_size(self: Self, bytes: usize): Builder {
 }
 
 /// Runs `f` on a new thread with these settings; the OS error when it cannot start one.
-pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::Error {
+pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError {
     let label = self.label.as_slice();
     var i: usize = 0;
     while (i < label.len()) {
         if (label[i] == 0) {
-            return err(io_error::Error { kind: io_error::ErrorKind.invalid_input, code: 0 });
+            return err(io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 });
         }
         i += 1;
     }
@@ -453,7 +453,7 @@ pub fn Builder.start<linear R: Transfer, F: FnOnce(): R + Transfer>(self: Self, 
             return ok(move handle);
         },
         err(code) => {
-            return err(io_error::Error.from_os(code));
+            return err(io_error::IoError.from_os(code));
         },
     }
 }

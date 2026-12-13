@@ -7,20 +7,20 @@ import std::fmt;
 import std::io::error as io_error;
 import std::string::StringView;
 
-/// Error returned by cryptographic operations. Secret-dependent failures collapse to a single
+/// CryptoError returned by cryptographic operations. Secret-dependent failures collapse to a single
 /// variant per failure class so callers never leak timing or padding oracles.
-pub enum Error impl fmt::Describe, Copy {
+pub enum CryptoError impl fmt::Describe, Copy {
     invalid_length,
     bad_signature,
     authentication_failed,
     params_out_of_range,
     malformed,
     unsupported,
-    entropy { pub error: io_error::Error },
+    entropy { pub error: io_error::IoError },
 }
 
 /// Human-readable description of a cryptographic error.
-pub fn Error.description(self: &Self): StringView {
+pub fn CryptoError.description(self: &Self): StringView {
     return match self {
         .invalid_length => "invalid cryptographic input or output length",
         .bad_signature => "signature verification failed",

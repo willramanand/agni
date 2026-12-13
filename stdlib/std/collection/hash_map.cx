@@ -268,7 +268,7 @@ pub unsafe fn Map.clear_without_drop(self: &mut Self) {
 pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
     var m = move self;
     if (m.count == 0) {
-        return ok(FrozenMap<K, V>.empty_in(m.alloc.clone()));
+        return ok(FrozenMap<K, V>.using(m.alloc.clone()));
     }
     let n = m.count;
     let keys_buf = try frozen::alloc_buffer<K>(&m.alloc, n);
@@ -870,13 +870,13 @@ pub fn Map.iter(self: &Self): MapIter<K, V> from self {
 }
 
 /// The keys in `iter` order, borrowing the map.
-pub fn Map.keys(self: &Self): Keys<K, V> from self {
-    return Keys<K, V> { inner: self.iter() };
+pub fn Map.keys(self: &Self): MapKeys<K, V> from self {
+    return MapKeys<K, V> { inner: self.iter() };
 }
 
 /// The values in `iter` order, borrowing the map.
-pub fn Map.values(self: &Self): Values<K, V> from self {
-    return Values<K, V> { inner: self.iter() };
+pub fn Map.values(self: &Self): MapValues<K, V> from self {
+    return MapValues<K, V> { inner: self.iter() };
 }
 
 /// Iterator over a map's entries (`Map.iter`); items borrow the map.
@@ -901,14 +901,14 @@ pub fn MapIter.next(self: &mut Self): &KeyValue<K, V>? from self.slots {
 }
 
 /// Iterator over a map's keys (`Map.keys`).
-pub ref struct Keys<K, V> impl iter::Iterator, Copy {
+pub ref struct MapKeys<K, V> impl iter::Iterator, Copy {
     inner: MapIter<K, V>;
 }
 
-type Keys.Item = &K;
+type MapKeys.Item = &K;
 
 /// The next key, or `null` at the end.
-pub fn Keys.next(self: &mut Self): &K? from self.inner.slots {
+pub fn MapKeys.next(self: &mut Self): &K? from self.inner.slots {
     while (self.inner.at < self.inner.ctrl.len()) {
         let i = self.inner.at;
         self.inner.at = i + 1;
@@ -920,14 +920,14 @@ pub fn Keys.next(self: &mut Self): &K? from self.inner.slots {
 }
 
 /// Iterator over a map's values (`Map.values`).
-pub ref struct Values<K, V> impl iter::Iterator, Copy {
+pub ref struct MapValues<K, V> impl iter::Iterator, Copy {
     inner: MapIter<K, V>;
 }
 
-type Values.Item = &V;
+type MapValues.Item = &V;
 
 /// The next value, or `null` at the end.
-pub fn Values.next(self: &mut Self): &V? from self.inner.slots {
+pub fn MapValues.next(self: &mut Self): &V? from self.inner.slots {
     while (self.inner.at < self.inner.ctrl.len()) {
         let i = self.inner.at;
         self.inner.at = i + 1;
@@ -1080,8 +1080,8 @@ pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V> from self {
 }
 
 /// The values in `iter` order, writable, borrowing the map.
-pub fn Map.values_mut(self: &mut Self): ValuesMut<K, V> from self {
-    return ValuesMut<K, V> { inner: self.iter_mut() };
+pub fn Map.values_mut(self: &mut Self): MapValuesMut<K, V> from self {
+    return MapValuesMut<K, V> { inner: self.iter_mut() };
 }
 
 /// One entry seen through `Map.iter_mut`: the key read-only, the value writable.
@@ -1137,14 +1137,14 @@ pub fn MapIterMut.next(self: &mut Self): KeyValueMut<K, V>? from self.slots {
 }
 
 /// Iterator over a map's writable values (`Map.values_mut`).
-pub ref struct ValuesMut<K, V> impl iter::Iterator {
+pub ref struct MapValuesMut<K, V> impl iter::Iterator {
     inner: MapIterMut<K, V>;
 }
 
-type ValuesMut.Item = &mut V;
+type MapValuesMut.Item = &mut V;
 
 /// The next writable value, or `null` at the end.
-pub fn ValuesMut.next(self: &mut Self): &mut V? from self.inner.slots {
+pub fn MapValuesMut.next(self: &mut Self): &mut V? from self.inner.slots {
     if let kv = self.inner.next() {
         return move kv.value;
     }

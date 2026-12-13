@@ -706,7 +706,7 @@ pub fn ZonedDateTime.format_to(self: &Self, out: &mut String) {
 }
 
 /// Writes canonical RFC 9557 text to an `io::Write` sink.
-pub fn ZonedDateTime.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error_::Error {
+pub fn ZonedDateTime.write_to<ref W: io_stream::Write>(self: &Self, out: &mut W): void fails io_error_::IoError {
     let s = self.format_rfc9557();
     return io_stream::write_all(out, s.as_bytes());
 }

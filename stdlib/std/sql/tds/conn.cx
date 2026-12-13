@@ -117,11 +117,11 @@ fn TdsRawAdapter.inner_mut(self: &mut Self): &mut Transport from self {
     return &mut self.t;
 }
 
-fn TdsRawAdapter.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
+fn TdsRawAdapter.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::IoError {
     return self.t.read(buf);
 }
 
-fn TdsRawAdapter.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
+fn TdsRawAdapter.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::IoError {
     return self.t.write_some(bytes);
 }
 
@@ -130,15 +130,15 @@ struct TdsTlsWireStream impl WireStream {
     tls: TlsStream<TdsRawAdapter>;
 }
 
-fn TdsTlsWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
+fn TdsTlsWireStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::IoError {
     return self.tls.read(buf);
 }
 
-fn TdsTlsWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
+fn TdsTlsWireStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::IoError {
     return self.tls.write(bytes);
 }
 
-fn TdsTlsWireStream.flush(self: &mut Self) fails io_error_::Error {
+fn TdsTlsWireStream.flush(self: &mut Self) fails io_error_::IoError {
     return self.tls.flush();
 }
 
@@ -207,7 +207,7 @@ fn io_lost_err(msg: StringView): SqlError {
     return move e;
 }
 
-fn io_err_from(e: io_error_::Error, what: StringView): SqlError {
+fn io_err_from(e: io_error_::IoError, what: StringView): SqlError {
     var msg = String.from(what);
     msg.push_str(": ");
     msg.push_str(e.description());

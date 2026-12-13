@@ -15,7 +15,7 @@ import std::hash::SipHash13;
 import std::net::addr as net;
 import std::net::quic::error::CloseReason;
 import std::net::quic::error::ConnId;
-import std::net::quic::error::Error;
+import std::net::quic::error::QuicError;
 
 import std::net::quic::error::Event;
 import std::net::quic::error::StreamId;
@@ -1370,7 +1370,7 @@ fn lookup_live_slot_idx(st: &EngineState, conn: ConnId): usize? {
 }
 
 /// Creates a sans-IO server QUIC `Engine` configured from `config`.
-pub fn Engine.server(config: ServerConfig): Self fails Error {
+pub fn Engine.server(config: ServerConfig): Self fails QuicError {
     let tls = try TlsContext.new_server(&config);
     var rsec: u8[32] = [0; 32];
     var srsec: u8[32] = [0; 32];
@@ -1415,7 +1415,7 @@ fn new_engine(
 }
 
 /// Creates a sans-IO client QUIC `Engine` configured from `config`.
-pub fn Engine.client(config: ClientConfig): Self fails Error {
+pub fn Engine.client(config: ClientConfig): Self fails QuicError {
     let tls = try TlsContext.new_client(&config);
     var rsec: u8[32] = [0; 32];
     var srsec: u8[32] = [0; 32];
@@ -1433,11 +1433,11 @@ pub fn Engine.client(config: ClientConfig): Self fails Error {
 /// on a client engine, an engine with connections, an already split engine or one of its
 /// shards, or `count` outside 2..=256 (one shard would issue untagged CIDs and could be split
 /// again).
-pub fn Engine.split(self: &mut Self, count: usize): ArrayList<Engine> fails Error {
+pub fn Engine.split(self: &mut Self, count: usize): ArrayList<Engine> fails QuicError {
     let st = &mut *self.state;
     // An already split engine (template or shard) refuses: its CIDs are tagged for one split.
     if (!st.is_server || st.active_count != 0 || count < 2 || count > 256 || st.router.n > 1 || st.shard_conns != null) {
-        return err(Error.new(.invalid_input));
+        return err(QuicError.new(.invalid_input));
     }
     var keys: u8[16] = [0; 16];
     os_rand::fill(&mut keys[..]);
@@ -1495,7 +1495,7 @@ pub fn Engine.connect<ref T: Text>(
     now: Instant,
     remote: net::SocketAddr,
     server_name: T
-): ConnId fails Error {
+): ConnId fails QuicError {
     return self.connect_view(now, remote, server_name.view());
 }
 
@@ -1504,13 +1504,13 @@ fn Engine.connect_view(
     now: Instant,
     remote: net::SocketAddr,
     server_name: StringView
-): ConnId fails Error {
+): ConnId fails QuicError {
     let st = &mut *self.state;
     if (st.is_server) {
-        return err(Error.new(.invalid_input));
+        return err(QuicError.new(.invalid_input));
     }
     if (st.active_count >= st.limits.max_connections) {
-        return err(Error.new(.conn_limit));
+        return err(QuicError.new(.conn_limit));
     }
     let ts = state_to_ts(st, now);
     let laddr = st.local_addr;
@@ -1539,7 +1539,7 @@ fn Engine.connect_view(
         &mut params
     );
 
-    var fail_err: Error? = null;
+    var fail_err: QuicError? = null;
     var ok_gen: u32 = 0;
     var ok_cid = ConnId.from_parts(0, 0);
     if let slot_own = &mut st.slots[idx as usize].slot {
@@ -1573,7 +1573,7 @@ fn Engine.connect_view(
                     (&raw mut *slot_ptr).cast<void>()
                 );
                 if (rc != 0 || conn_out == null) {
-                    fail_err = Error.with_code(.protocol, rc);
+                    fail_err = QuicError.with_code(.protocol, rc);
                 } else {
                     slot_ptr.conn = conn_out;
                     if let cnn = conn_out {
@@ -1591,7 +1591,7 @@ fn Engine.connect_view(
             }
         }
     } else {
-        return err(Error.new(.internal));
+        return err(QuicError.new(.internal));
     }
     if let fe = fail_err {
         free_conn_slot(st, idx);
@@ -2674,28 +2674,28 @@ pub fn Engine.poll_event(self: &mut Self): Event? {
 }
 
 /// Opens a new local-initiated bidirectional stream on `conn`.
-pub fn Engine.open_bidi_stream(self: &mut Self, conn: ConnId): StreamId fails Error {
+pub fn Engine.open_bidi_stream(self: &mut Self, conn: ConnId): StreamId fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     var out_sid: i64 = -1;
     var found_slot = false;
     if let slot = &mut st.slots[idx].slot {
         if (slot.closing) {
-            return err(Error.new(.closed));
+            return err(QuicError.new(.closed));
         }
         if let ngc = slot.conn {
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_open_bidi_stream(ngc, &raw mut out_sid, null);
                 if (rc == ngtcp2::NGTCP2_ERR_STREAM_ID_BLOCKED) {
-                    return err(Error.new(.stream_limit));
+                    return err(QuicError.new(.stream_limit));
                 }
                 if (rc != 0 || out_sid < 0) {
-                    return err(Error.with_code(.protocol, rc));
+                    return err(QuicError.with_code(.protocol, rc));
                 }
             }
             discard slot_ensure_stream(&mut **slot, out_sid);
@@ -2706,32 +2706,32 @@ pub fn Engine.open_bidi_stream(self: &mut Self, conn: ConnId): StreamId fails Er
         sync_slot_timer(st, idx);
         return ok(StreamId.from_raw(out_sid));
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Opens a new local-initiated unidirectional stream on `conn`.
-pub fn Engine.open_uni_stream(self: &mut Self, conn: ConnId): StreamId fails Error {
+pub fn Engine.open_uni_stream(self: &mut Self, conn: ConnId): StreamId fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     var out_sid: i64 = -1;
     var found_slot = false;
     if let slot = &mut st.slots[idx].slot {
         if (slot.closing) {
-            return err(Error.new(.closed));
+            return err(QuicError.new(.closed));
         }
         if let ngc = slot.conn {
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_open_uni_stream(ngc, &raw mut out_sid, null);
                 if (rc == ngtcp2::NGTCP2_ERR_STREAM_ID_BLOCKED) {
-                    return err(Error.new(.stream_limit));
+                    return err(QuicError.new(.stream_limit));
                 }
                 if (rc != 0 || out_sid < 0) {
-                    return err(Error.with_code(.protocol, rc));
+                    return err(QuicError.with_code(.protocol, rc));
                 }
             }
             discard slot_ensure_stream(&mut **slot, out_sid);
@@ -2742,7 +2742,7 @@ pub fn Engine.open_uni_stream(self: &mut Self, conn: ConnId): StreamId fails Err
         sync_slot_timer(st, idx);
         return ok(StreamId.from_raw(out_sid));
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Queues `bytes` (and optional `fin`) on `stream` for transmission; returns bytes queued.
@@ -2752,29 +2752,29 @@ pub fn Engine.write(
     stream: StreamId,
     bytes: Slice<u8>,
     fin: bool
-): usize fails Error {
+): usize fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     if let slot = &mut st.slots[idx].slot {
         if (slot.closing) {
-            return err(Error.new(.closed));
+            return err(QuicError.new(.closed));
         }
         var s_idx: usize = 0;
         if let found_s = slot_find_stream(&**slot, stream.raw) {
             s_idx = found_s;
         } else if (slot_stream_retired(&**slot, stream.raw)) {
-            return err(Error.new(.closed));
+            return err(QuicError.new(.closed));
         } else {
-            return err(Error.new(.stale));
+            return err(QuicError.new(.stale));
         }
         let strm = &mut **slot.streams.index_mut(s_idx);
         if (strm.closed || strm.fin_queued) {
-            return err(Error.new(.closed));
+            return err(QuicError.new(.closed));
         }
         let accept = bytes.len();
         if (accept > 0) {
@@ -2792,7 +2792,7 @@ pub fn Engine.write(
                 match collection_array_list::try_extend_from_slice(&mut last.data, bytes) {
                     ok() => {},
                     err(_) => { // fallback: error translated to domain error type
-                        return err(Error.new(.internal));
+                        return err(QuicError.new(.internal));
                     },
                 }
                 if (fin) {
@@ -2803,7 +2803,7 @@ pub fn Engine.write(
                 match collection_array_list::try_extend_from_slice(&mut data, bytes) {
                     ok() => {},
                     err(_) => { // fallback: error translated to domain error type
-                        return err(Error.new(.internal));
+                        return err(QuicError.new(.internal));
                     },
                 }
                 strm.send_chunks.push(
@@ -2823,7 +2823,7 @@ pub fn Engine.write(
         }
         return ok(accept);
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Returns total unsent payload bytes currently queued for transmission on `(conn, stream)`.
@@ -2854,13 +2854,13 @@ pub fn Engine.stream_queued_bytes(self: &Self, conn: ConnId, stream: StreamId): 
 }
 
 /// Reads buffered inbound bytes from `stream` into `out`, extending QUIC flow-control windows.
-pub fn Engine.read(self: &mut Self, conn: ConnId, stream: StreamId, out: SliceMut<u8>): usize fails Error {
+pub fn Engine.read(self: &mut Self, conn: ConnId, stream: StreamId, out: SliceMut<u8>): usize fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     var did_read = false;
     var want: usize = 0;
@@ -2871,7 +2871,7 @@ pub fn Engine.read(self: &mut Self, conn: ConnId, stream: StreamId, out: SliceMu
         } else if (slot_stream_retired(&**slot, stream.raw)) {
             return ok(0); // freed after its last byte was read
         } else {
-            return err(Error.new(.stale));
+            return err(QuicError.new(.stale));
         }
         let strm = &mut **slot.streams.index_mut(s_idx);
         let avail = strm.recv_buf.len() - strm.recv_head;
@@ -2915,17 +2915,17 @@ pub fn Engine.read(self: &mut Self, conn: ConnId, stream: StreamId, out: SliceMu
         sync_slot_timer(st, idx);
         return ok(want);
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Returns `true` when the peer has sent FIN and all buffered stream bytes have been read.
-pub fn Engine.stream_finished(self: &Self, conn: ConnId, stream: StreamId): bool fails Error {
+pub fn Engine.stream_finished(self: &Self, conn: ConnId, stream: StreamId): bool fails QuicError {
     let st = &*self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     if let slot = &st.slots[idx].slot {
         var s_idx: usize = 0;
@@ -2934,38 +2934,38 @@ pub fn Engine.stream_finished(self: &Self, conn: ConnId, stream: StreamId): bool
         } else if (slot_stream_retired(&**slot, stream.raw)) {
             return ok(true); // freed only once closed and fully read
         } else {
-            return err(Error.new(.stale));
+            return err(QuicError.new(.stale));
         }
         let strm = &*slot.streams[s_idx];
         return ok(strm.peer_fin && strm.recv_head >= strm.recv_buf.len());
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Number of streams and connection IDs `conn` currently tracks (diagnostics + bounded-state
 /// tests: closed, drained streams and retired CIDs must not accumulate).
-pub fn Engine.tracked_counts(self: &Self, conn: ConnId): (usize, usize) fails Error {
+pub fn Engine.tracked_counts(self: &Self, conn: ConnId): (usize, usize) fails QuicError {
     let st = &*self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     if let slot = &st.slots[idx].slot {
         return ok((slot.streams.len(), slot.cids.len()));
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Abruptly resets the send side of `stream` with application `code`.
-pub fn Engine.reset_stream(self: &mut Self, conn: ConnId, stream: StreamId, code: u64) fails Error {
+pub fn Engine.reset_stream(self: &mut Self, conn: ConnId, stream: StreamId, code: u64) fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     var did_reset = false;
     if let slot = &mut st.slots[idx].slot {
@@ -2973,7 +2973,7 @@ pub fn Engine.reset_stream(self: &mut Self, conn: ConnId, stream: StreamId, code
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_shutdown_stream_write(ngc, 0, stream.raw, code);
                 if (rc != 0) {
-                    return err(Error.with_code(.protocol, rc));
+                    return err(QuicError.with_code(.protocol, rc));
                 }
             }
             did_reset = true;
@@ -2983,17 +2983,17 @@ pub fn Engine.reset_stream(self: &mut Self, conn: ConnId, stream: StreamId, code
         sync_slot_timer(st, idx);
         return ok();
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Requests the peer to stop sending on `stream` with application `code` (`STOP_SENDING`).
-pub fn Engine.stop_sending(self: &mut Self, conn: ConnId, stream: StreamId, code: u64) fails Error {
+pub fn Engine.stop_sending(self: &mut Self, conn: ConnId, stream: StreamId, code: u64) fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     var did_stop = false;
     if let slot = &mut st.slots[idx].slot {
@@ -3001,7 +3001,7 @@ pub fn Engine.stop_sending(self: &mut Self, conn: ConnId, stream: StreamId, code
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_shutdown_stream_read(ngc, 0, stream.raw, code);
                 if (rc != 0) {
-                    return err(Error.with_code(.protocol, rc));
+                    return err(QuicError.with_code(.protocol, rc));
                 }
             }
             // NC1 liveness: unread bytes would keep the closed stream from being reaped,
@@ -3027,7 +3027,7 @@ pub fn Engine.stop_sending(self: &mut Self, conn: ConnId, stream: StreamId, code
         sync_slot_timer(st, idx);
         return ok();
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Starts client connection migration of `conn` to the local address `new_local` (RFC 9000
@@ -3040,16 +3040,16 @@ pub fn Engine.migrate(
     now: Instant,
     conn: ConnId,
     new_local: net::SocketAddr
-) fails Error {
+) fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     if (st.is_server) {
-        return err(Error.new(.unsupported));
+        return err(QuicError.new(.unsupported));
     }
     let ts = state_to_ts(st, now);
     var did_migrate = false;
@@ -3061,7 +3061,7 @@ pub fn Engine.migrate(
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_initiate_immediate_migration(ngc, &raw path, ts);
                 if (rc != 0) {
-                    return err(Error.with_code(.protocol, rc));
+                    return err(QuicError.with_code(.protocol, rc));
                 }
             }
             slot.local = new_local;
@@ -3072,17 +3072,17 @@ pub fn Engine.migrate(
         sync_slot_timer(st, idx);
         return ok();
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Initiates an immediate graceful application close with `code` on `conn`.
-pub fn Engine.close(self: &mut Self, now: Instant, conn: ConnId, code: u64) fails Error {
+pub fn Engine.close(self: &mut Self, now: Instant, conn: ConnId, code: u64) fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     let ts = state_to_ts(st, now);
     var emit_close = false;
@@ -3137,27 +3137,27 @@ pub fn Engine.close(self: &mut Self, now: Instant, conn: ConnId, code: u64) fail
         sync_slot_timer(st, idx);
         return ok();
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Queues an unreliable RFC 9221 QUIC datagram on `conn`; returns assigned datagram ID.
-pub fn Engine.send_datagram(self: &mut Self, conn: ConnId, bytes: Slice<u8>): u64 fails Error {
+pub fn Engine.send_datagram(self: &mut Self, conn: ConnId, bytes: Slice<u8>): u64 fails QuicError {
     let st = &mut *self.state;
     if (st.limits.max_datagram_frame_size == 0) {
-        return err(Error.new(.unsupported));
+        return err(QuicError.new(.unsupported));
     }
     if (bytes.len() > MAX_DGRAM_PAYLOAD || (bytes.len() as u64) > st.limits.max_datagram_frame_size) {
-        return err(Error.new(.too_large));
+        return err(QuicError.new(.too_large));
     }
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     if let slot = &mut st.slots[idx].slot {
         if (slot.closing) {
-            return err(Error.new(.closed));
+            return err(QuicError.new(.closed));
         }
         let id = slot.next_dgram_id;
         slot.next_dgram_id += 1;
@@ -3171,24 +3171,24 @@ pub fn Engine.send_datagram(self: &mut Self, conn: ConnId, bytes: Slice<u8>): u6
         slot.dgram_out.push(DgramItem { id: id, data: move copy });
         return ok(id);
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Dequeues the next received RFC 9221 QUIC datagram on `conn`, or `null` if empty.
-pub fn Engine.recv_datagram(self: &mut Self, conn: ConnId, out: SliceMut<u8>): usize? fails Error {
+pub fn Engine.recv_datagram(self: &mut Self, conn: ConnId, out: SliceMut<u8>): usize? fails QuicError {
     let st = &mut *self.state;
     var idx: usize = 0;
     if let found = lookup_live_slot_idx(&*st, conn) {
         idx = found;
     } else {
-        return err(Error.new(.stale));
+        return err(QuicError.new(.stale));
     }
     if let slot = &mut st.slots[idx].slot {
         if (slot.dgram_in.len() == 0) {
             return ok(null);
         }
         if (slot.dgram_in[0].len() > out.len()) {
-            return err(Error.new(.too_large));
+            return err(QuicError.new(.too_large));
         }
         let item = slot.dgram_in.remove(0);
         var i: usize = 0;
@@ -3198,7 +3198,7 @@ pub fn Engine.recv_datagram(self: &mut Self, conn: ConnId, out: SliceMut<u8>): u
         }
         return ok(item.len());
     }
-    return err(Error.new(.stale));
+    return err(QuicError.new(.stale));
 }
 
 /// Returns the configured minimum/maximum TLS protocol versions `(min, max)` on this engine.

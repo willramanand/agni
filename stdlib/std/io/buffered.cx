@@ -6,12 +6,14 @@ module std::io::buffered;
 
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
+import std::fmt;
 
 import std::memory::alloc_ref::AllocRef;
 import std::string::String;
+import std::string::StringView;
 import std::string::view::Text;
 import std::io::error::ErrorKind;
-import std::io::error::Error;
+import std::io::error::IoError;
 import std::io::stream::BufRead;
 import std::io::stream::Flush;
 import std::io::stream::Read;
@@ -21,7 +23,7 @@ import std::io::stream::write_all;
 /// Reads until end of input, appending to `out`, and returns how many bytes were added. Retries
 /// `ErrorKind.interrupted`; on any other read failure the bytes read so far stay in `out`.
 /// Running out of memory fails `out_of_memory`.
-pub fn read_to_end<ref R: Read>(r: &mut R, out: &mut ArrayList<u8>): usize fails Error {
+pub fn read_to_end<ref R: Read>(r: &mut R, out: &mut ArrayList<u8>): usize fails IoError {
     var chunk: u8[8192] = [0; 8192];
     var total: usize = 0;
     while (true) {
@@ -31,12 +33,12 @@ pub fn read_to_end<ref R: Read>(r: &mut R, out: &mut ArrayList<u8>): usize fails
                     return ok(total);
                 }
                 if (n > 8192) {
-                    return err(Error { kind: ErrorKind.other, code: 0 });
+                    return err(IoError { kind: ErrorKind.other, code: 0 });
                 }
                 match collection_array_list::try_extend_from_slice(out, chunk[0..n]) {
                     ok() => {},
                     err(_) => { // fallback: error translated to domain error type
-                        return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+                        return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
                     },
                 }
                 total += n;
@@ -113,13 +115,13 @@ pub fn ByteWriter.into_bytes(self: Self): ArrayList<u8> {
 }
 
 /// Implements `std::io::Write` by appending to the internal buffer (maps OOM to `out_of_memory`).
-pub fn ByteWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+pub fn ByteWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     match collection_array_list::try_extend_from_slice(&mut self.bytes, bytes) {
         ok() => {
             return ok(bytes.len());
         },
         err(_) => { // fallback: error translated to domain error type
-            return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+            return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
         },
     }
 }
@@ -198,13 +200,13 @@ pub fn BufReader.into_inner(self: Self): R {
 }
 
 /// Implements `std::io::BufRead.fill_buf`, returning the unread buffered slice (empty on EOF).
-pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self {
+pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails IoError from self {
     if (self.pos >= self.filled) {
         if (self.buf.len() < self.cap) {
             match self.buf.try_resize_zeroed(self.cap) {
                 ok() => {},
                 err(_) => { // fallback: error translated to domain error type
-                    return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+                    return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
                 },
             }
         }
@@ -214,7 +216,7 @@ pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self {
             match self.inner.read(self.buf.as_mut_slice()[0..self.cap]) {
                 ok(n) => {
                     if (n > self.cap) {
-                        return err(Error { kind: ErrorKind.other, code: 0 });
+                        return err(IoError { kind: ErrorKind.other, code: 0 });
                     }
                     self.filled = n;
                     break;
@@ -245,7 +247,7 @@ pub fn BufReader.consume(self: &mut Self, amt: usize) {
 
 /// Implements `std::io::Read`, serving from the internal buffer or passing large reads straight
 /// to `inner` when empty.
-pub fn BufReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error {
+pub fn BufReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -290,7 +292,7 @@ pub fn BufReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Erro
 
 /// Reads bytes from any `BufRead` until `delim` is found (included) or EOF, appending into `out`
 /// and returning total bytes appended (`0` means EOF).
-pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>): usize fails Error {
+pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>): usize fails IoError {
     var total: usize = 0;
     while (true) {
         let chunk = try r.fill_buf();
@@ -311,7 +313,7 @@ pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>)
         match collection_array_list::try_extend_from_slice(out, chunk[0..n]) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
-                return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+                return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
             },
         }
         r.consume(n);
@@ -324,7 +326,7 @@ pub fn read_until<ref R: BufRead>(r: &mut R, delim: u8, out: &mut ArrayList<u8>)
 
 /// Appends one line (through `\n` if present, or to EOF) from any `BufRead` into `out` and returns
 /// the byte count added (`0` means EOF). Ill-formed UTF-8 bytes are replaced with U+FFFD per chunk.
-pub fn read_line<ref R: BufRead>(r: &mut R, out: &mut String): usize fails Error {
+pub fn read_line<ref R: BufRead>(r: &mut R, out: &mut String): usize fails IoError {
     var total: usize = 0;
     while (true) {
         let chunk = try r.fill_buf();
@@ -346,7 +348,7 @@ pub fn read_line<ref R: BufRead>(r: &mut R, out: &mut String): usize fails Error
         match out.try_push_utf8_lossy(piece) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
-                return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+                return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
             },
         }
         r.consume(consume_n);
@@ -359,12 +361,12 @@ pub fn read_line<ref R: BufRead>(r: &mut R, out: &mut String): usize fails Error
 
 /// Appends one line (through `\n` if present, or to EOF) into `out` and returns the byte count
 /// added (0 means EOF). Ill-formed UTF-8 bytes are replaced with U+FFFD cleanly per chunk.
-pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails Error {
+pub fn BufReader.read_line(self: &mut Self, out: &mut String): usize fails IoError {
     return read_line(self, out);
 }
 
 /// Reads bytes until `delim` (included) or EOF into `out` and returns the byte count added (`0` means EOF).
-pub fn BufReader.read_until(self: &mut Self, delim: u8, out: &mut ArrayList<u8>): usize fails Error {
+pub fn BufReader.read_until(self: &mut Self, delim: u8, out: &mut ArrayList<u8>): usize fails IoError {
     return read_until(self, delim, out);
 }
 
@@ -376,8 +378,8 @@ pub fn BufReader.read_until(self: &mut Self, delim: u8, out: &mut ArrayList<u8>)
 ///
 /// Linear obligation (`LD-035`): `BufWriter` cannot be silently dropped on normal exit paths.
 /// Consume it with `finish()` (flushes buffered bytes and returns `W`, or returns `BufFinishError<W>`
-/// preserving both the `Error` and the unwritten tail for retry or `abort()`), `into_inner()`, or
-/// `abort()` (discards buffered data without retrying writes). Error cleanup (`try` / `err`),
+/// preserving both the `IoError` and the unwritten tail for retry or `abort()`), `into_inner()`, or
+/// `abort()` (discards buffered data without retrying writes). IoError cleanup (`try` / `err`),
 /// cancellation, and `abort()` never flush implicitly. Completion flushes to `W` and does not
 /// imply storage durability (`fsync` / `sync_all` stays separate on the returned `W`).
 pub linear struct BufWriter<W: Write> impl Write, Flush {
@@ -387,13 +389,18 @@ pub linear struct BufWriter<W: Write> impl Write, Flush {
     line: bool;
 }
 
-/// Failure returned by `BufWriter.finish` or `BufWriter.into_inner`, carrying both the `io::Error`
+/// Failure returned by `BufWriter.finish` or `BufWriter.into_inner`, carrying both the `io::IoError`
 /// and the unconsumed `BufWriter<W>` with any unwritten trailing bytes intact.
-pub linear struct BufFinishError<W: Write> {
+pub linear struct BufFinishError<W: Write> impl fmt::Describe {
     /// The write error reported while flushing the buffer.
-    pub error: Error;
+    pub error: IoError;
     /// The `BufWriter` holding the exact unwritten tail for caller-directed retry or `abort`.
     pub writer: BufWriter<W>;
+}
+
+/// Human-readable description of the underlying flush failure (`fmt::Describe`).
+pub fn BufFinishError.description(self: &Self): StringView {
+    return self.error.description();
 }
 
 /// Extracts the unconsumed `BufWriter` from a failed completion so the caller can retry or `abort`.
@@ -403,7 +410,7 @@ pub fn BufFinishError.into_writer(self: Self): BufWriter<W> {
 }
 
 /// Aborts the failed `BufWriter` (dropping buffered bytes without retrying writes) and returns `error`.
-pub fn BufFinishError.abort(self: Self): Error {
+pub fn BufFinishError.abort(self: Self): IoError {
     let BufFinishError { error, writer } = move self;
     let inner = (move writer).abort();
     discard move inner;
@@ -526,7 +533,7 @@ fn BufWriter.discard_written(self: &mut Self, done: usize) {
 
 /// Writes everything held to `W`. Retries `interrupted` writes; if writing fails mid-buffer,
 /// the bytes already accepted are removed while the unwritten tail remains buffered for retry.
-pub fn BufWriter.flush(self: &mut Self) fails Error {
+pub fn BufWriter.flush(self: &mut Self) fails IoError {
     var done: usize = 0;
     let total = self.held.len();
     while (done < total) {
@@ -536,11 +543,11 @@ pub fn BufWriter.flush(self: &mut Self) fails Error {
             ok(n) => {
                 if (n == 0) {
                     self.discard_written(done);
-                    return err(Error { kind: ErrorKind.write_zero, code: 0 });
+                    return err(IoError { kind: ErrorKind.write_zero, code: 0 });
                 }
                 if (n > remaining) {
                     self.discard_written(remaining);
-                    return err(Error { kind: ErrorKind.other, code: 0 });
+                    return err(IoError { kind: ErrorKind.other, code: 0 });
                 }
                 done += n;
             },
@@ -562,7 +569,7 @@ pub fn BufWriter.flush(self: &mut Self) fails Error {
 /// Takes all of `bytes` (buffered or written through); a failure comes from flushing or writing.
 /// A `line_flushed` writer sends complete lines (up to the last newline) together and keeps the
 /// tail after it, as Rust's `LineWriter`.
-pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     if (self.line) {
         let lines = after_last_newline(bytes);
         if (lines > 0) {
@@ -589,7 +596,7 @@ pub fn BufWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Err
 
 // Buffers all of `bytes`, flushing first when they do not fit; one at least as large as the
 // buffer goes straight to `W`.
-fn BufWriter.hold(self: &mut Self, bytes: Slice<u8>) fails Error {
+fn BufWriter.hold(self: &mut Self, bytes: Slice<u8>) fails IoError {
     if (bytes.len() == 0) {
         return ok();
     }
@@ -604,7 +611,7 @@ fn BufWriter.hold(self: &mut Self, bytes: Slice<u8>) fails Error {
         match self.held.try_reserve(room) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
-                return err(Error { kind: ErrorKind.out_of_memory, code: 0 });
+                return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
             },
         }
     }
@@ -626,7 +633,7 @@ pub(pkg) fn after_last_newline(bytes: Slice<u8>): usize {
 }
 
 /// Writes all of `text` (any `Text`, D938; into the buffer while it fits).
-pub fn BufWriter.write_str<ref T: Text>(self: &mut Self, text: T) fails Error {
+pub fn BufWriter.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
 

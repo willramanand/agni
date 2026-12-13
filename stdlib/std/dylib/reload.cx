@@ -115,7 +115,7 @@ fn path_copy(view: PathView): Path {
 }
 
 fn read_stamp(stamp_path: &Path): ArrayList<u8>? {
-    match fs::read_file(stamp_path.view(), AllocRef.heap()) {
+    match fs::read_file(stamp_path.view()) {
         ok(b) => {
             return move b;
         },
@@ -403,7 +403,7 @@ fn copy_to_hot(src: &Path, hot_dir: &Path, gen: u64): Path fails DylibError {
     }
     let hview = hot_dir.view();
     let dst = hview.join(PathView.from_bytes(name.as_slice()));
-    let bytes = match fs::read_file(src.view(), AllocRef.heap()) {
+    let bytes = match fs::read_file(src.view()) {
         ok(b) => move b,
         err(_) => { // non-fatal: caller handles fallback state directly
             return err(dylib_missing(src.as_bytes(), "failed to read reloadable library"));

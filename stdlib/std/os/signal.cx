@@ -129,22 +129,22 @@ pub struct SignalListener {
 
 /// Installs the process-wide signal listener. Fails if not running in an executable or if another
 /// `SignalListener` is already active.
-pub fn SignalListener.listen(): Self fails io_error::Error {
+pub fn SignalListener.listen(): Self fails io_error::IoError {
     return listen_mask(BIT_INTERRUPT | BIT_TERMINATE | BIT_HANGUP);
 }
 
 /// The listener for the signals in `mask` (BIT_* above, not 0 on POSIX); the others keep their
 /// disposition. Windows has no hangup.
-fn listen_mask(mask: u64): SignalListener fails io_error::Error {
+fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
     unsafe {
         if (crux_rt_is_executable() == 0) {
-            return err(io_error::Error { kind: .other, code: 0 });
+            return err(io_error::IoError { kind: .other, code: 0 });
         }
     }
     match LISTENER_ACTIVE.compare_exchange(0 as u64, 1 as u64) {
         ok(_) => {},
         err(_) => { // fallback: error translated to domain error type
-            return err(io_error::Error { kind: .already_exists, code: 0 });
+            return err(io_error::IoError { kind: .already_exists, code: 0 });
         },
     }
     @target::os("windows") {
@@ -155,14 +155,14 @@ fn listen_mask(mask: u64): SignalListener fails io_error::Error {
             if (ev == 0) {
                 let code = GetLastError() as i32; // ffi: range checked for C ABI / wire boundary
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io_error::Error.from_os(code));
+                return err(io_error::IoError.from_os(code));
             }
             ack = CreateEventW(0, 1, 0, 0) as usize;
             if (ack == 0) {
                 let code = GetLastError() as i32; // ffi: range checked for C ABI / wire boundary
                 discard CloseHandle(ev);
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io_error::Error.from_os(code));
+                return err(io_error::IoError.from_os(code));
             }
             WIN_PENDING_MASK.store(0 as u64);
             WIN_ENABLED_MASK.store(mask);
@@ -176,7 +176,7 @@ fn listen_mask(mask: u64): SignalListener fails io_error::Error {
                 discard CloseHandle(ev);
                 discard CloseHandle(ack);
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io_error::Error.from_os(code));
+                return err(io_error::IoError.from_os(code));
             }
             return ok(
                 SignalListener { wait_obj: WaitHandle.from_raw(ev), close_ack: ack, }
@@ -191,7 +191,7 @@ fn listen_mask(mask: u64): SignalListener fails io_error::Error {
         }
         if (rc < 0) {
             LISTENER_ACTIVE.store(0 as u64);
-            return err(io_error::Error.from_os(-(rc as i32)));
+            return err(io_error::IoError.from_os(-(rc as i32)));
         }
         unsafe {
             return ok(
@@ -202,7 +202,7 @@ fn listen_mask(mask: u64): SignalListener fails io_error::Error {
 }
 
 /// Pops one queued signal without blocking, returning `null` if none is pending.
-pub fn SignalListener.try_next(self: &mut Self): Signal? {
+pub fn SignalListener.next_nonblocking(self: &mut Self): Signal? {
     @target::os("windows") {
         var mask = WIN_PENDING_MASK.load();
         while (mask != 0) {
@@ -259,10 +259,10 @@ pub fn SignalListener.try_next(self: &mut Self): Signal? {
 }
 
 /// Waits up to `timeout` for the next signal (`null` on timeout).
-pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? fails io_error::Error {
+pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? fails io_error::IoError {
     let start = Instant.now();
     while (true) {
-        if let sig = self.try_next() {
+        if let sig = self.next_nonblocking() {
             return ok(sig);
         }
         let elapsed = start.elapsed();
@@ -278,9 +278,9 @@ pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? 
 }
 
 /// Blocks until the next signal arrives.
-pub fn SignalListener.wait(self: &mut Self): Signal fails io_error::Error {
+pub fn SignalListener.wait(self: &mut Self): Signal fails io_error::IoError {
     while (true) {
-        if let sig = self.try_next() {
+        if let sig = self.next_nonblocking() {
             return ok(sig);
         }
         try self.wait_obj.wait_forever();
@@ -324,7 +324,7 @@ drop fn SignalListener(self: &mut SignalListener) {
 /// Outcome of async `SignalListener.next()`.
 pub enum SignalOutcome impl Copy {
     signal { pub signal: Signal, },
-    error { pub error: io_error::Error, },
+    error { pub error: io_error::IoError, },
 }
 
 /// Async wait operation returned by `SignalListener.next()`.
@@ -337,7 +337,7 @@ type SignalNext.Output = SignalOutcome;
 
 /// Polls until a signal arrives or registers with the reactor.
 pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SignalOutcome> {
-    if let sig = (*self.listener).try_next() {
+    if let sig = (*self.listener).next_nonblocking() {
         self.reg = null;
         return task::Poll<SignalOutcome>.ready { value: .signal { signal: sig } };
     }
@@ -346,7 +346,7 @@ pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SignalOut
         ok(r) => {
             if (r == null) {
                 return task::Poll<SignalOutcome>.ready {
-                    value: .error { error: io_error::Error { kind: .unsupported, code: 0 } },
+                    value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
                 };
             }
             self.reg = move r;
@@ -394,10 +394,10 @@ pub struct SignalCancel {
 /// is dropped, to finish (Windows ends it once the handler returns); `hangup` never arrives
 /// (a set of only `hangup` installs nothing). After drop the default handler is back: a
 /// Ctrl-C ends the process again.
-/// @fails io::Error `.invalid_input` for an empty set, `.already_exists` while a
+/// @fails io::IoError `.invalid_input` for an empty set, `.already_exists` while a
 /// `SignalListener` or another `SignalCancel` is active, `.other` outside an executable, the OS
 /// error when the handler or the watcher thread cannot start.
-pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io_error::Error {
+pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fails io_error::IoError {
     var mask: u64 = 0;
     var i: usize = 0;
     while (i < signals.len()) {
@@ -415,7 +415,7 @@ pub fn cancel_on(signals: Slice<Signal>, canceller: Canceller): SignalCancel fai
         i += 1;
     }
     if (mask == 0) {
-        return err(io_error::Error { kind: .invalid_input, code: 0 });
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
     let stop = AtomicShared.new(Atomic<bool>.new(false));
     var wake_raw: usize = 0;
@@ -446,7 +446,7 @@ fn watch_signals(
     canceller: &Canceller,
 ): SignalListener {
     while (!stop.get().load_explicit(.acquire)) {
-        if let _sig = listener.try_next() {
+        if let _sig = listener.next_nonblocking() {
             canceller.cancel();
         } else {
             if (stop.get().load_explicit(.acquire)) {

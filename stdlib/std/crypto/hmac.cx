@@ -4,9 +4,9 @@
 module std::crypto::hmac;
 
 import std::crypto::constant_time_eq;
-import std::crypto::error::Error;
+import std::crypto::error::CryptoError;
 import std::fmt;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::stream::Write;
 import std::string::StringView;
 import std::sys::vendor::awslc as sys;
@@ -142,11 +142,11 @@ fn Hmac.reset_internal(self: &mut Self) {
 }
 
 /// Writes the MAC tag into `out`, returns the tag length in bytes, and resets state for reuse
-/// under the same key. Fails `Error.invalid_length` if `out.len() < self.algorithm.digest_len()`.
-pub fn Hmac.finish(self: &mut Self, out: SliceMut<u8>): usize fails Error {
+/// under the same key. Fails `CryptoError.invalid_length` if `out.len() < self.algorithm.digest_len()`.
+pub fn Hmac.finish(self: &mut Self, out: SliceMut<u8>): usize fails CryptoError {
     let need = self.algorithm.digest_len();
     if (out.len() < need) {
-        return err(Error.invalid_length);
+        return err(CryptoError.invalid_length);
     }
     var out_len: c_uint = 0;
     unsafe {
@@ -160,8 +160,8 @@ pub fn Hmac.finish(self: &mut Self, out: SliceMut<u8>): usize fails Error {
 }
 
 /// Finalizes the MAC tag, resets state for reuse, and checks equality against `tag` in constant time.
-/// Fails `Error.authentication_failed` on length mismatch or tag mismatch.
-pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails Error {
+/// Fails `CryptoError.authentication_failed` on length mismatch or tag mismatch.
+pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails CryptoError {
     let need = self.algorithm.digest_len();
     var expected: u8[64] = [0; 64];
     var out_len: c_uint = 0;
@@ -180,7 +180,7 @@ pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails Error {
         sys::OPENSSL_cleanse((&raw mut expected[0]).cast<void>(), 64);
     }
     if (!matches) {
-        return err(Error.authentication_failed);
+        return err(CryptoError.authentication_failed);
     }
     return ok();
 }
@@ -191,7 +191,7 @@ pub fn mac(
     key: Slice<u8>,
     data: Slice<u8>,
     out: SliceMut<u8>
-): usize fails Error {
+): usize fails CryptoError {
     var h = Hmac.new(algorithm, key);
     h.update(data);
     return h.finish(out);
@@ -203,7 +203,7 @@ pub fn verify_mac(
     key: Slice<u8>,
     data: Slice<u8>,
     tag: Slice<u8>
-) fails Error {
+) fails CryptoError {
     var h = Hmac.new(algorithm, key);
     h.update(data);
     return h.verify(tag);

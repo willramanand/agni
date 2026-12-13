@@ -481,7 +481,7 @@ fn main() {
 ```
 
 Use `slice::get_two_mut` to borrow two distinct elements at once. Both
-indices must be in bounds and different. Use `slice::try_get_two_mut`
+indices must be in bounds and different. Use `slice::checked_get_two_mut`
 when the indices might be invalid.
 
 ```crux run expect-exit=42

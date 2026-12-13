@@ -153,11 +153,11 @@ FrozenMap<K: ReloadSafe, V: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty frozen map on the global heap; allocates nothing.
 pub fn FrozenMap.empty(): Self {
-    return FrozenMap<K, V>.empty_in(AllocRef.heap());
+    return FrozenMap<K, V>.using(AllocRef.heap());
 }
 
 /// An empty frozen map associated with `allocator`; allocates nothing.
-pub fn FrozenMap.empty_in(allocator: AllocRef): Self {
+pub fn FrozenMap.using(allocator: AllocRef): Self {
     return FrozenMap<K, V> {
         key_buf: dangling<K>(),
         val_buf: dangling<V>(),
@@ -428,7 +428,7 @@ pub unsafe fn FrozenMap.try_from_owned_buffers(
     if (count == 0) {
         free_typed<K>(&allocator, keys, count);
         free_typed<V>(&allocator, vals, count);
-        return ok(FrozenMap<K, V>.empty_in(move allocator));
+        return ok(FrozenMap<K, V>.using(move allocator));
     }
     if (count <= 8) {
         return ok(
@@ -726,20 +726,20 @@ pub fn FrozenMapIter.next(self: &mut Self): (&K, &V)? from self.map {
 }
 
 /// Forward iterator yielding `&K` across all keys of a `FrozenMap`.
-pub ref struct FrozenKeys<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy {
+pub ref struct FrozenMapKeys<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy {
     map: &FrozenMap<K, V>;
     idx: usize;
 }
 
-type FrozenKeys.Item = &K;
+type FrozenMapKeys.Item = &K;
 
 /// Returns a forward iterator over the map's keys.
-pub fn FrozenMap.keys(self: &Self): FrozenKeys<K, V> from self {
-    return FrozenKeys<K, V> { map: self, idx: 0 };
+pub fn FrozenMap.keys(self: &Self): FrozenMapKeys<K, V> from self {
+    return FrozenMapKeys<K, V> { map: self, idx: 0 };
 }
 
 /// Returns the next `&K`, or `null` at the end.
-pub fn FrozenKeys.next(self: &mut Self): &K? from self.map {
+pub fn FrozenMapKeys.next(self: &mut Self): &K? from self.map {
     if (self.idx >= self.map.count) {
         return null;
     }
@@ -751,20 +751,20 @@ pub fn FrozenKeys.next(self: &mut Self): &K? from self.map {
 }
 
 /// Forward iterator yielding `&V` across all values of a `FrozenMap`.
-pub ref struct FrozenValues<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy {
+pub ref struct FrozenMapValues<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy {
     map: &FrozenMap<K, V>;
     idx: usize;
 }
 
-type FrozenValues.Item = &V;
+type FrozenMapValues.Item = &V;
 
 /// Returns a forward iterator over the map's values.
-pub fn FrozenMap.values(self: &Self): FrozenValues<K, V> from self {
-    return FrozenValues<K, V> { map: self, idx: 0 };
+pub fn FrozenMap.values(self: &Self): FrozenMapValues<K, V> from self {
+    return FrozenMapValues<K, V> { map: self, idx: 0 };
 }
 
 /// Returns the next `&V`, or `null` at the end.
-pub fn FrozenValues.next(self: &mut Self): &V? from self.map {
+pub fn FrozenMapValues.next(self: &mut Self): &V? from self.map {
     if (self.idx >= self.map.count) {
         return null;
     }
@@ -819,13 +819,13 @@ pub fn FrozenSet.empty(): Self {
 }
 
 /// An empty frozen set associated with `allocator`; allocates nothing.
-pub fn FrozenSet.empty_in(allocator: AllocRef): Self {
-    return FrozenSet<K> { map: FrozenMap<K, FrozenUnit>.empty_in(move allocator) };
+pub fn FrozenSet.using(allocator: AllocRef): Self {
+    return FrozenSet<K> { map: FrozenMap<K, FrozenUnit>.using(move allocator) };
 }
 
 /// Builds a `FrozenSet<K>` taking ownership of pre-packed `keys` of exact length `count`.
 /// On `AllocError`, frees the `keys` block WITHOUT dropping any elements.
-pub unsafe fn FrozenSet.try_from_owned_keys(
+pub unsafe fn FrozenSet.try_from_owned_keys_in(
     keys: K*,
     count: usize,
     k0: u64,
@@ -888,7 +888,7 @@ pub fn FrozenSet<K: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &K? from 
 
 /// Forward iterator yielding `&K` across all elements of a `FrozenSet`.
 pub ref struct FrozenSetIter<K: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
-    inner: FrozenKeys<K, FrozenUnit>;
+    inner: FrozenMapKeys<K, FrozenUnit>;
 }
 
 type FrozenSetIter.Item = &K;

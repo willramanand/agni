@@ -9,7 +9,7 @@ import std::sql::Dialect;
 import std::sql::error;
 import std::sql::error::SqlCause;
 import std::sql::tds::packet;
-import std::sql::tds::packet::PacketError;
+import std::sql::tds::packet::TdsPacketError;
 import std::sql::tds::packet::PacketHeader;
 import std::sql::tds::packet::PacketReader;
 import std::sql::tds::prelogin;
@@ -107,7 +107,7 @@ fn check_packets(t: &mut T) {
     let bad_hdr: u8[8] = [0x04, 0x01, 0x00, 0x07, 0x00, 0x00, 0x01, 0x00];
     let bad_res = match packet::parse_header(&bad_hdr) {
         ok(_) => false,
-        err(e) => e == PacketError.malformed,
+        err(e) => e == TdsPacketError.malformed,
     };
     t.ok(bad_res, "reject packet len < 8");
 
@@ -161,7 +161,7 @@ fn check_packets(t: &mut T) {
     var tiny_pr = PacketReader.new(600);
     let oom_err = match tiny_pr.next_message(&mut tiny_recv) {
         ok(_) => false,
-        err(e) => e == PacketError.too_large,
+        err(e) => e == TdsPacketError.too_large,
     };
     t.ok(oom_err, "max_reassembly bound rejects > 600 bytes");
 

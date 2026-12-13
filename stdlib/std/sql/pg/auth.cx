@@ -229,7 +229,7 @@ pub fn compute_md5_password(user: StringView, password: &Secret, salt: u8[4]): S
     return Secret.from_list(move out);
 }
 
-/// Prepares `password` for PostgreSQL SCRAM-SHA-256 using `saslprep::prepare_using(.postgres)`
+/// Prepares `password` for PostgreSQL SCRAM-SHA-256 using `saslprep::prepare_in(.postgres)`
 /// backed by `memory::Cleansing<Heap>`. Falls back to raw password bytes on `prohibited`,
 /// `unassigned`, `bidi`, or invalid UTF-8 (matching libpq); only `out_of_memory` fails.
 pub fn prepare_scram_password(password: &Secret): Secret fails SqlError {
@@ -238,7 +238,7 @@ pub fn prepare_scram_password(password: &Secret): Secret fails SqlError {
     match utf8_res {
         ok(sv) => {
             let cleansing = AllocRef.shared(AtomicShared.new(Cleansing.new(Heap {})));
-            match saslprep::prepare_using(sv, .postgres, move cleansing) {
+            match saslprep::prepare_in(sv, .postgres, move cleansing) {
                 ok(prepared) => {
                     return ok(Secret.from_text(prepared.view()));
                 },

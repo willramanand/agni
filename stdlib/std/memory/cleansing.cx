@@ -2,7 +2,7 @@
 /// volatile zero writes and a compiler fence before handing it back to `A`.
 ///
 /// Use this to back `AllocRef` for secrets, password buffers, and stringprep / normalization
-/// working storage (for example `crypto::saslprep::prepare_using`) so intermediate copies and
+/// working storage (for example `crypto::saslprep::prepare_in`) so intermediate copies and
 /// grown/shrunk buffers never linger in freed heap memory. `secure_zero` is the same wipe for a
 /// slice the caller owns.
 ///

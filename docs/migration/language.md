@@ -764,3 +764,91 @@ lacking `<linear W>` reports `E0126`.
 Verify with `tests/test_ld035_bufwriter.py` (partial short-write failure + exact
 tail retry, zero-retry abort/error/cancel, and `E0208` rejections) and
 `tests/test_manual.py` on `docs/manual/20-io.md`.
+
+## L5.5 — Standard library naming sweep (`try_*`, allocators, `Duration`, iterators, `<Domain>Error`, `_to`)
+
+Phase 5 (`L5.5`) aligns `stdlib/std/**` with canonical Clynx naming rules across six categories:
+
+1. **`try_` functions return `fails E` only.** Non-failing `try_*` functions were renamed, and `std::random::os::try_fill` / `OsRng.try_fill_bytes` now fail with `std::random::os::RandomError`:
+   - Integer checked conversions: `*.try_to_*()` -> `*.checked_to_*()` (`T?`).
+   - Disjoint mutable slice/list/store borrows: `try_get_two_mut` -> `checked_get_two_mut`.
+   - Signal listener: `SignalListener.try_next()` -> `SignalListener.next_nonblocking()`.
+   - Sync locks: `Mutex.try_lock()` -> `lock_if_free()`, `RwLock.{try_read, try_write}()` -> `{read_if_free, write_if_free}()`.
+   - Test clock: `ManualClock.try_advance(span)` -> `checked_advance(span)`.
+   - Async SQL cursor: `try_close_cursor_nowait()` -> `close_cursor_nowait()`.
+   - OS CSPRNG: `os_rng::try_fill(buf)` / `rng.try_fill_bytes(buf)` changed from `bool` to `void fails RandomError`.
+2. **Allocator & slot naming (`using` / `_in` / `spawn_slot`).**
+   - Constructors/helpers: `SmallList.new_in` -> `SmallList.using`; `{FrozenList, FrozenMap, FrozenSet}.empty_in` -> `.using`; `FrozenList.*_alloc` -> `*_in`; `crypto::password::verify_in`, `crypto::saslprep::prepare_in`, and `string::unicode::try_normalize_in` gain `_in`.
+   - Heap defaults added alongside `_in`: `fs::read_file(path)` / `fs::read_file_in(path, alloc)`, `Command.output()` / `Command.output_in(alloc)`, `utf16::to_wide_nul(bytes)` / `utf16::to_wide_nul_in(bytes, alloc)`, and `json::file::{load_reader, load_file}` / `{load_reader_in, load_file_in}`.
+   - Non-allocator `_in` collision removed: `task::spawn_in` -> `task::spawn_slot`.
+3. **Time parameters use `Duration`.**
+   - `SetCookie.max_age(max_age: Duration)` (was `i64` seconds).
+   - `http::h3::alt_svc_value(port: u16, max_age: Duration)` (was `u64` seconds).
+   - `SqliteOptions.busy_timeout: Duration` (was `busy_timeout_ms: i32`) and `PoolConfig.sqlite_busy_timeout: Duration` (was `sqlite_busy_timeout_ms: i32`).
+4. **Canonical iterator names.**
+   - `hash_map::{Keys, Values, ValuesMut}` -> `{MapKeys, MapValues, MapValuesMut}`.
+   - `frozen::{FrozenKeys, FrozenValues}` -> `{FrozenMapKeys, FrozenMapValues}`.
+5. **Unique `<Domain>Error` names + `fmt::Describe` everywhere.**
+   - Bare `Error` types renamed: `io::IoError`, `json::JsonError`, `compress::CompressError`, `crypto::CryptoError`, `crypto::saslprep::SaslprepError`, `net::quic::QuicError`.
+   - Colliding error names disambiguated: `SqlUrlError`, `MySqlPacketError`, `TdsPacketError`, `ChannelSendError`, `ChannelTrySendError`, `ChannelTryRecvError`.
+   - Every public stdlib error type now implements `fmt::Describe` (`"{err}"` interpolation and `.description()`).
+6. **Non-allocating `_to` encoder variants.**
+   - Added `base64::{encode_nopad_to, encode_url_to, encode_url_nopad_to}`, `pem::encode_to`, `csv::write_records_to`, and `xml::writer::write_to`.
+
+Search for affected callsites and type names:
+
+~~~sh
+rg -n -g '*.cx' '\b(try_to_|try_get_two_mut|try_lock|try_read|try_write|try_advance|try_close_cursor_nowait|empty_in|new_in|spawn_in|busy_timeout_ms|sqlite_busy_timeout_ms|max_age_secs|FrozenKeys|FrozenValues|(io|json|compress|crypto|saslprep|quic)::Error)\b'
+~~~
+
+Before:
+
+~~~cx
+import std::io;
+import std::sync::Mutex;
+import std::http::cookie::SetCookie;
+import std::sqlite::SqliteOptions;
+import std::random::os;
+
+fn example(path: StringView, m: &Mutex<i32>, val: i64): u8 fails io::Error {
+    var buf: u8[8] = [0; 8];
+    if (!os::try_fill(buf.as_mut_slice())) { return err(io::Error.other(1)); }
+    let bytes = try std::fs::read_file(path, AllocRef.heap());
+    if let g = m.try_lock() { ... }
+    let byte = val.try_to_u8();
+    let cookie = SetCookie.new("k", "v").max_age(60);
+    var opts = SqliteOptions.default();
+    opts.busy_timeout_ms = 2500;
+    return ok(byte ?? 0);
+}
+~~~
+
+After:
+
+~~~cx
+import std::io;
+import std::sync::Mutex;
+import std::http::cookie::SetCookie;
+import std::sqlite::SqliteOptions;
+import std::random::os;
+import std::time::Duration;
+
+fn example(path: StringView, m: &Mutex<i32>, val: i64): u8 fails io::IoError {
+    var buf: u8[8] = [0; 8];
+    match os::try_fill(buf.as_mut_slice()) {
+        ok() => {},
+        err(_) => { return err(io::IoError.other(1)); },
+    }
+    let bytes = try std::fs::read_file(path);
+    if let g = m.lock_if_free() { ... }
+    let byte = val.checked_to_u8();
+    let cookie = SetCookie.new("k", "v").max_age(Duration.from_secs(60));
+    var opts = SqliteOptions.default();
+    opts.busy_timeout = Duration.from_millis(2500);
+    return ok(byte ?? 0);
+}
+~~~
+
+Diagnostics after `L5.5`: callers referencing renamed symbols or bare `Error` types fail with `E0100` (unknown symbol/type); passing integer literals to `Duration` fields/params or failing to propagate `RandomError` from `os::try_fill` fails with `E0102` (type mismatch) or `E0120` (unhandled error).
+
+Verify with `tests/test_l5_5_naming.py`, `tests/test_ld035_bufwriter.py`, `tests/test_l5_6_consolidation.py`, `tests/test_l5_1a_import_hygiene.py`, and `docs/std-index.md` (`ctest -R std-index`).

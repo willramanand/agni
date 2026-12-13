@@ -127,7 +127,7 @@ fn same(list: &ArrayList<u8>, want: Slice<u8>): bool {
     return true;
 }
 
-fn run(): i32 fails io::Error {
+fn run(): i32 fails io::IoError {
     unsafe {
         fault_install();
         fault_install_reads();
@@ -140,7 +140,7 @@ fn run(): i32 fails io::Error {
         second[i] = b'a' + (i % 26) as u8;
     }
     try fs::write_file(path, &first);
-    let back = try fs::read_file(path, AllocRef.heap());
+    let back = try fs::read_file(path);
     if (!same(&back, &first)) {
         return ok(1);
     }
@@ -176,12 +176,12 @@ fn run(): i32 fails io::Error {
     if (failed == 0) {
         return ok(5);
     }
-    let kept = try fs::read_file(path, AllocRef.heap());
+    let kept = try fs::read_file(path);
     if (!same(&kept, &first)) {
         return ok(6);
     }
     try fs::write_atomic(path, &second);
-    let now = try fs::read_file(path, AllocRef.heap());
+    let now = try fs::read_file(path);
     if (!same(&now, &second)) {
         return ok(7);
     }
@@ -205,17 +205,17 @@ fn run(): i32 fails io::Error {
     unsafe {
         fault_fail_writes_after(-1);
     }
-    let kept_durable = try fs::read_file(path, AllocRef.heap());
+    let kept_durable = try fs::read_file(path);
     if (!same(&kept_durable, &second)) {
         return ok(15);
     }
     try fs::write_atomic_durable(path, &first);
-    let now_durable = try fs::read_file(path, AllocRef.heap());
+    let now_durable = try fs::read_file(path);
     if (!same(&now_durable, &first)) {
         return ok(16);
     }
     try fs::write_atomic(path, &second);
-    let restored = try fs::read_file(path, AllocRef.heap());
+    let restored = try fs::read_file(path);
     if (!same(&restored, &second)) {
         return ok(17);
     }
@@ -223,7 +223,7 @@ fn run(): i32 fails io::Error {
     unsafe {
         fault_fail_reads_after(3);
     }
-    match fs::read_file(path, AllocRef.heap()) {
+    match fs::read_file(path) {
         ok(data) => {
             return ok(8);
         },
@@ -240,7 +240,7 @@ fn run(): i32 fails io::Error {
         fault_fail_reads_after(-1);
     }
     // The harness checks the readable text of both errors (rule 9f).
-    match fs::read_file("missing", AllocRef.heap()) {
+    match fs::read_file("missing") {
         ok(data) => {
             return ok(10);
         },
@@ -254,7 +254,7 @@ fn run(): i32 fails io::Error {
             try io::println($"{e}");
         },
     }
-    let shown = io::Error { kind: io::ErrorKind.device_error, code: 0 };
+    let shown = io::IoError { kind: io::ErrorKind.device_error, code: 0 };
     try io::println($"{shown}");
     // R6a.4d: a plain write_file running out of space fails storage_full (no atomicity promised:
     // the file holds a prefix, removed here so the harness sees only f.txt).

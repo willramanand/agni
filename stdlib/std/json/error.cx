@@ -58,7 +58,7 @@ pub fn ErrorKind.eq(self: &Self, other: &Self): bool {
 }
 
 /// JSON error with kind, byte offset, and 1-based line/column.
-pub struct Error impl fmt::Describe, ops::Eq, Copy {
+pub struct JsonError impl fmt::Describe, ops::Eq, Copy {
     /// What went wrong.
     pub kind: ErrorKind;
     /// Byte offset into the input where the error was detected.
@@ -69,13 +69,13 @@ pub struct Error impl fmt::Describe, ops::Eq, Copy {
     pub column: u32;
 }
 
-/// Equality on `Error`.
-pub fn Error.eq(self: &Self, other: &Self): bool {
+/// Equality on `JsonError`.
+pub fn JsonError.eq(self: &Self, other: &Self): bool {
     return self.kind == other.kind && self.offset == other.offset && self.line == other.line && self.column == other.column;
 }
 
-/// Readable kind description for `$"{err}"` and `main(): .. fails json::Error` (D-GX.33).
-pub fn Error.description(self: &Self): StringView {
+/// Readable kind description for `$"{err}"` and `main(): .. fails json::JsonError` (D-GX.33).
+pub fn JsonError.description(self: &Self): StringView {
     return match self.kind {
         .unexpected_end => "unexpected end of JSON input",
         .unexpected_byte => "unexpected byte in JSON input",
@@ -215,8 +215,8 @@ pub(pkg) fn compute_line_col(bytes: Slice<u8>, offset: usize): (u32, u32) {
     return (line, col);
 }
 
-/// Builds an `Error` with computed line/column at `offset`.
-pub(pkg) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): Error {
+/// Builds an `JsonError` with computed line/column at `offset`.
+pub(pkg) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): JsonError {
     let (line, col) = compute_line_col(bytes, offset);
-    return Error { kind: kind, offset: offset, line: line, column: col };
+    return JsonError { kind: kind, offset: offset, line: line, column: col };
 }

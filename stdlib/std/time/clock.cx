@@ -108,7 +108,7 @@ pub fn ManualClock.advance(self: &Self, span: Duration) {
 
 /// Advances both the monotonic instant and the wall clock by `span`.
 /// Returns `false` (leaving the clock unchanged) if either timestamp would overflow.
-pub fn ManualClock.try_advance(self: &Self, span: Duration): bool {
+pub fn ManualClock.checked_advance(self: &Self, span: Duration): bool {
     var guard = self.state.get().lock();
     let st = guard.get_mut();
     if let next_inst = st.instant.checked_add(span) {

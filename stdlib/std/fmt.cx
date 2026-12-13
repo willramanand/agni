@@ -24,14 +24,54 @@ pub interface Handler {}
 
 /// Readable text for a `$".."` hole (SA.7, D-C304): a hole whose type conforms formats as
 /// `description()`, the way `main(): .. fails E` prints `E` after `error: `. `String` and
-/// `io::Error` conform; a type without the conformance is no hole type, whatever its methods.
+/// `io::IoError` conform; a type without the conformance is no hole type, whatever its methods.
 pub interface Describe {
     fn description(self: &Self): StringView;
 }
 
 /// A write did not fit in a `Buffer`.
-pub enum FormatOverflow impl Copy {
+pub enum FormatOverflow impl Describe, Copy {
     full,
+}
+
+/// Human-readable description of a buffer overflow (`Describe`).
+pub fn FormatOverflow.description(self: &Self): StringView {
+    return "formatting buffer overflow";
+}
+
+memory::AllocError impl Describe;
+
+/// Human-readable description of an allocation failure (`Describe`).
+pub fn memory::AllocError.Describe.description(self: &Self): StringView {
+    return match *self {
+        .out_of_memory => "out of memory",
+        .invalid_layout => "invalid allocation layout",
+    };
+}
+
+float::ParseFloatError impl Describe;
+
+/// Human-readable description of a float parse failure (`Describe`).
+pub fn float::ParseFloatError.Describe.description(self: &Self): StringView {
+    return match *self {
+        .empty => "cannot parse float from empty string",
+        .invalid => "invalid float syntax",
+    };
+}
+
+utf8::Utf8Error impl Describe;
+
+/// Human-readable description of a UTF-8 validation error (`Describe`).
+pub fn utf8::Utf8Error.Describe.description(self: &Self): StringView {
+    return match self.kind {
+        .stray_continuation => "unexpected UTF-8 continuation byte",
+        .invalid_lead => "invalid UTF-8 lead byte",
+        .overlong => "overlong UTF-8 encoding",
+        .surrogate => "UTF-8 surrogate code point",
+        .too_large => "UTF-8 scalar above U+10FFFF",
+        .bad_continuation => "invalid UTF-8 continuation byte",
+        .truncated => "truncated UTF-8 sequence",
+    };
 }
 
 /// Formats into caller storage: `var storage: u8[64] = [0; 64]; var buf = Buffer.over(&mut

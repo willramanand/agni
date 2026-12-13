@@ -562,15 +562,15 @@ struct PgTlsStream impl WireStream {
     inner: TlsStream<TcpStream>;
 }
 
-fn PgTlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
+fn PgTlsStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::IoError {
     return self.inner.read(buf);
 }
 
-fn PgTlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
+fn PgTlsStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::IoError {
     return self.inner.write(bytes);
 }
 
-fn PgTlsStream.flush(self: &mut Self) fails io_error_::Error {
+fn PgTlsStream.flush(self: &mut Self) fails io_error_::IoError {
     return self.inner.flush();
 }
 
@@ -603,7 +603,7 @@ fn build_pg_tls_context(cfg: &PgConfig, mode: SslMode, use_alpn: bool): ClientCo
     if (verify_peer && !cfg.sslrootcert.is_empty() && !cfg.sslrootcert.view().eq_ignore_ascii_case(
         "system"
     )) {
-        let pem = match fs::read_file(cfg.sslrootcert.view(), AllocRef.heap()) {
+        let pem = match fs::read_file(cfg.sslrootcert.view()) {
             ok(bytes) => move bytes,
             err(_) => {
                 return err(io_err("cannot read sslrootcert file", 0));
@@ -641,13 +641,13 @@ fn build_pg_tls_context(cfg: &PgConfig, mode: SslMode, use_alpn: bool): ClientCo
                 )
             );
         }
-        let cert_pem = match fs::read_file(cfg.sslcert.view(), AllocRef.heap()) {
+        let cert_pem = match fs::read_file(cfg.sslcert.view()) {
             ok(b) => move b,
             err(_) => {
                 return err(io_err("cannot read sslcert file", 0));
             },
         };
-        let key_pem = match fs::read_file(cfg.sslkey.view(), AllocRef.heap()) {
+        let key_pem = match fs::read_file(cfg.sslkey.view()) {
             ok(b) => move b,
             err(_) => {
                 return err(io_err("cannot read sslkey file", 0));
@@ -2339,7 +2339,7 @@ fn PgConn.flush_nonblocking(self: &mut Self, deadline: Instant?) fails SqlError 
 
 fn PgConn.write_chunk_result(
     self: &mut Self,
-    res: Result<usize, io_error_::Error>,
+    res: Result<usize, io_error_::IoError>,
     deadline: Instant?
 ): usize fails SqlError {
     match move res {
@@ -4976,7 +4976,7 @@ fn PgConn.copy_in_send_chunk(self: &mut Self, chunk: Slice<u8>) fails SqlError {
         self.write_buf.clear();
         try proto::write_copy_data(&mut self.write_buf, chunk[off..end]);
         let deadline = self.begin_call();
-        let res = self.write_all_nonblocking(self.write_buf.as_slice(), deadline);
+        let res = self.write_buf_nonblocking(deadline);
         self.end_call();
         try move res;
         off = end;

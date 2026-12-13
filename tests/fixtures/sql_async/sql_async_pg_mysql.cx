@@ -1172,8 +1172,8 @@ fn test_timeout_and_cancel(
         }
     );
     unsafe {
-        ck.check(ex.spawn_in(&mut t_query), tag, "spawn sleep query task");
-        ck.check(ex.spawn_in(&mut t_canceller), tag, "spawn cancel task");
+        ck.check(ex.spawn_slot(&mut t_query), tag, "spawn sleep query task");
+        ck.check(ex.spawn_slot(&mut t_canceller), tag, "spawn cancel task");
     }
     let tc0 = Instant.now();
     match rx.run_local(&mut ex) {
@@ -1383,7 +1383,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     i = 0;
     while (i < 12) {
         unsafe {
-            ck.check(ex.spawn_in(&mut qtasks[i]), "PoolAsync", "spawn waiter task");
+            ck.check(ex.spawn_slot(&mut qtasks[i]), "PoolAsync", "spawn waiter task");
         }
         i += 1;
     }
@@ -1586,7 +1586,7 @@ fn test_pool_async(ck: &mut Checker, rx: &mut OsReactor, pg_url: StringView) {
     while (wi < 4) {
         unsafe {
             ck.check(
-                ex_mw.spawn_in(&mut mw_tasks[wi]),
+                ex_mw.spawn_slot(&mut mw_tasks[wi]),
                 "PoolMultiTimeout",
                 "spawn waiter"
             );
@@ -2000,7 +2000,7 @@ fn test_1000_concurrent_async_queries(
     i = 0;
     while (i < n_tasks) {
         unsafe {
-            if (!ex.spawn_in(&mut qtasks[i])) {
+            if (!ex.spawn_slot(&mut qtasks[i])) {
                 ck.check(false, tag, "failed to spawn task");
                 pool.close();
                 return;
@@ -2073,7 +2073,7 @@ fn test_75_simultaneous_sockets(
     while (i < count) {
         unsafe {
             ck.check(
-                ex.spawn_in(&mut qtasks[i]),
+                ex.spawn_slot(&mut qtasks[i]),
                 "75-Sockets",
                 "spawn socket query task"
             );

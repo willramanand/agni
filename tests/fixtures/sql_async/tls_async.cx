@@ -64,7 +64,7 @@ fn make_pattern(len: usize): ArrayList<u8> {
 fn TlsTcpClientOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<i32> {
     while (true) {
         if (self.phase == 0) {
-            var res_opt: Result<AsyncTcpStream, io::Error>? = null;
+            var res_opt: Result<AsyncTcpStream, io::IoError>? = null;
             if let cop = &mut self.connect_op {
                 match cop.poll(cx) {
                     .pending => {
@@ -536,8 +536,8 @@ fn test_tls_over_tcp(reactor: &mut OsReactor): i32 {
         }
     );
     unsafe {
-        discard ex.spawn_in(&mut srv_task);
-        discard ex.spawn_in(&mut cli_task);
+        discard ex.spawn_slot(&mut srv_task);
+        discard ex.spawn_slot(&mut cli_task);
     }
     match reactor.run_local(&mut ex) {
         ok() => {},
@@ -638,9 +638,9 @@ pub fn FragPipeStream.AsyncRead.poll_read(
     self: &mut Self,
     cx: &mut task::Cx,
     buf: SliceMut<u8>
-): task::Poll<Result<usize, io::Error>> {
+): task::Poll<Result<usize, io::IoError>> {
     if (buf.len() == 0) {
-        return task::Poll<Result<usize, io::Error>>.ready { value: ok(0) };
+        return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
     }
     unsafe {
         let c = self.core.get().get_ptr();
@@ -648,10 +648,10 @@ pub fn FragPipeStream.AsyncRead.poll_read(
             let avail = (*c).s2c.len() - (*c).s2c_pos;
             if (avail == 0) {
                 if ((*c).s_closed) {
-                    return task::Poll<Result<usize, io::Error>>.ready { value: ok(0) };
+                    return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
                 }
                 (*c).c_read_waker = cx.waker().clone();
-                return task::Poll<Result<usize, io::Error>>.pending;
+                return task::Poll<Result<usize, io::IoError>>.pending;
             }
             var take = avail;
             if (take > buf.len()) {
@@ -668,15 +668,15 @@ pub fn FragPipeStream.AsyncRead.poll_read(
             (*c).s2c_pos += take;
             compact_if_empty(&mut (*c).s2c, &mut (*c).s2c_pos);
             wake_opt(&mut (*c).s_write_waker);
-            return task::Poll<Result<usize, io::Error>>.ready { value: ok(take) };
+            return task::Poll<Result<usize, io::IoError>>.ready { value: ok(take) };
         } else {
             let avail = (*c).c2s.len() - (*c).c2s_pos;
             if (avail == 0) {
                 if ((*c).c_closed) {
-                    return task::Poll<Result<usize, io::Error>>.ready { value: ok(0) };
+                    return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
                 }
                 (*c).s_read_waker = cx.waker().clone();
-                return task::Poll<Result<usize, io::Error>>.pending;
+                return task::Poll<Result<usize, io::IoError>>.pending;
             }
             var take = avail;
             if (take > buf.len()) {
@@ -693,7 +693,7 @@ pub fn FragPipeStream.AsyncRead.poll_read(
             (*c).c2s_pos += take;
             compact_if_empty(&mut (*c).c2s, &mut (*c).c2s_pos);
             wake_opt(&mut (*c).c_write_waker);
-            return task::Poll<Result<usize, io::Error>>.ready { value: ok(take) };
+            return task::Poll<Result<usize, io::IoError>>.ready { value: ok(take) };
         }
     }
 }
@@ -713,22 +713,22 @@ pub fn FragPipeStream.AsyncWrite.poll_write(
     self: &mut Self,
     cx: &mut task::Cx,
     bytes: Slice<u8>
-): task::Poll<Result<usize, io::Error>> {
+): task::Poll<Result<usize, io::IoError>> {
     if (bytes.len() == 0) {
-        return task::Poll<Result<usize, io::Error>>.ready { value: ok(0) };
+        return task::Poll<Result<usize, io::IoError>>.ready { value: ok(0) };
     }
     unsafe {
         let c = self.core.get().get_ptr();
         if (self.is_client) {
             if ((*c).c_closed) {
-                return task::Poll<Result<usize, io::Error>>.ready {
-                    value: err(io::Error { kind: .broken_pipe, code: 0 }),
+                return task::Poll<Result<usize, io::IoError>>.ready {
+                    value: err(io::IoError { kind: .broken_pipe, code: 0 }),
                 };
             }
             let used = (*c).c2s.len() - (*c).c2s_pos;
             if (used >= (*c).cap) {
                 (*c).c_write_waker = cx.waker().clone();
-                return task::Poll<Result<usize, io::Error>>.pending;
+                return task::Poll<Result<usize, io::IoError>>.pending;
             }
             var put = (*c).cap - used;
             if (put > bytes.len()) {
@@ -743,17 +743,17 @@ pub fn FragPipeStream.AsyncWrite.poll_write(
                 i += 1;
             }
             wake_opt(&mut (*c).s_read_waker);
-            return task::Poll<Result<usize, io::Error>>.ready { value: ok(put) };
+            return task::Poll<Result<usize, io::IoError>>.ready { value: ok(put) };
         } else {
             if ((*c).s_closed) {
-                return task::Poll<Result<usize, io::Error>>.ready {
-                    value: err(io::Error { kind: .broken_pipe, code: 0 }),
+                return task::Poll<Result<usize, io::IoError>>.ready {
+                    value: err(io::IoError { kind: .broken_pipe, code: 0 }),
                 };
             }
             let used = (*c).s2c.len() - (*c).s2c_pos;
             if (used >= (*c).cap) {
                 (*c).s_write_waker = cx.waker().clone();
-                return task::Poll<Result<usize, io::Error>>.pending;
+                return task::Poll<Result<usize, io::IoError>>.pending;
             }
             var put = (*c).cap - used;
             if (put > bytes.len()) {
@@ -768,16 +768,16 @@ pub fn FragPipeStream.AsyncWrite.poll_write(
                 i += 1;
             }
             wake_opt(&mut (*c).c_read_waker);
-            return task::Poll<Result<usize, io::Error>>.ready { value: ok(put) };
+            return task::Poll<Result<usize, io::IoError>>.ready { value: ok(put) };
         }
     }
 }
 
-pub fn FragPipeStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::Error?> {
-    return task::Poll<io::Error?>.ready { value: null };
+pub fn FragPipeStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::IoError?> {
+    return task::Poll<io::IoError?>.ready { value: null };
 }
 
-pub fn FragPipeStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::Error?> {
+pub fn FragPipeStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io::IoError?> {
     self.closed_local = true;
     unsafe {
         let c = self.core.get().get_ptr();
@@ -789,7 +789,7 @@ pub fn FragPipeStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::
             wake_opt(&mut (*c).c_read_waker);
         }
     }
-    return task::Poll<io::Error?>.ready { value: null };
+    return task::Poll<io::IoError?>.ready { value: null };
 }
 
 pub fn FragPipeStream.AsyncWrite.clear_write_watch(self: &mut Self) {
@@ -1254,8 +1254,8 @@ fn test_fragmented_tls_pipe(): i32 {
         }
     );
     unsafe {
-        discard ex.spawn_in(&mut c_task);
-        discard ex.spawn_in(&mut s_task);
+        discard ex.spawn_slot(&mut c_task);
+        discard ex.spawn_slot(&mut s_task);
     }
     ex.run();
 
@@ -1519,8 +1519,8 @@ fn test_tls_errors_and_raw_eof(): i32 {
             }
         );
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         ex.run();
         if ((ct.take() ?? -1) != 0 || (st.take() ?? -1) != 0) {
@@ -1555,8 +1555,8 @@ fn test_tls_errors_and_raw_eof(): i32 {
         );
         var st = Task.new(accept_ignore_err_server(move ss, move s_pipe));
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         ex.run();
         if ((ct.take() ?? -1) != 0) {
@@ -1598,8 +1598,8 @@ fn test_tls_errors_and_raw_eof(): i32 {
         var ct = Task.new(expect_connect_err_client(move cs, move c_pipe, .pin_mismatch));
         var st = Task.new(accept_ignore_err_server(move ss, move s_pipe));
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         ex.run();
         if ((ct.take() ?? -1) != 0) {
@@ -1626,8 +1626,8 @@ fn test_tls_errors_and_raw_eof(): i32 {
         var ct = Task.new(expect_connect_err_client(move cs, move c_pipe, .handshake_failed));
         var st = Task.new(CloseMidHandshakeOp { pipe: move s_pipe });
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         ex.run();
         if ((ct.take() ?? -1) != 0) {
@@ -1943,8 +1943,8 @@ fn test_async_fn_tls_over_tcp(reactor: &mut OsReactor): i32 {
             ServerAcceptTlsOp { srv_ctx: move srv_ctx, listener: move listener, conn_op: null }
         );
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         match reactor.run_local(&mut ex) {
             ok() => {},
@@ -2284,8 +2284,8 @@ fn test_full_duplex_and_output_cap(): i32 {
             }
         );
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         ex.run();
         if ((ct.take() ?? -1) != 0 || (st.take() ?? -1) != 0) {
@@ -2345,8 +2345,8 @@ fn test_full_duplex_and_output_cap(): i32 {
             }
         );
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         ex.run();
         if ((ct.take() ?? -1) != 0 || (st.take() ?? -1) != 0) {
@@ -2361,13 +2361,13 @@ fn test_full_duplex_and_output_cap(): i32 {
 // backpressured socket without UAF; (b) cancelling async_tcp::read / TlsHandshakeOp leaving
 // reactor.len() == 0; (c) no dangling write_reg when poll_write returns .ready; (d) blocked
 // TLS writer with half-closed peer.
-fn take_tls_from_task(opt: (AsyncTlsStream<AsyncTcpStream>?)?): AsyncTlsStream<AsyncTcpStream> fails io::Error {
+fn take_tls_from_task(opt: (AsyncTlsStream<AsyncTcpStream>?)?): AsyncTlsStream<AsyncTcpStream> fails io::IoError {
     if let inner = move opt {
         if let s = move inner {
             return ok(move s);
         }
     }
-    return err(io::Error { kind: .other, code: 0 });
+    return err(io::IoError { kind: .other, code: 0 });
 }
 
 fn test_tls_drop_cancel_and_halfclose(reactor: &mut OsReactor): i32 {
@@ -2439,8 +2439,8 @@ fn test_tls_drop_cancel_and_halfclose(reactor: &mut OsReactor): i32 {
             }
         );
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         match reactor.run_local(&mut ex) {
             ok() => {},
@@ -2586,8 +2586,8 @@ fn test_tls_drop_cancel_and_halfclose(reactor: &mut OsReactor): i32 {
             ServerAcceptTlsOp { srv_ctx: move srv_ctx, listener: move l2, conn_op: null }
         );
         unsafe {
-            discard ex.spawn_in(&mut ct);
-            discard ex.spawn_in(&mut st);
+            discard ex.spawn_slot(&mut ct);
+            discard ex.spawn_slot(&mut st);
         }
         match temp_rx.run_local(&mut ex) {
             ok() => {},

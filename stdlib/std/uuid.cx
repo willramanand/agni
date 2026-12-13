@@ -11,7 +11,7 @@ import std::atomic::Atomic;
 import std::fmt;
 import std::hash::Hash;
 import std::hash::SipHash13;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::stream::Write;
 import std::io::stream::write_all;
 import std::ops;
@@ -428,8 +428,9 @@ fn stamp_v4(buf: &mut u8[16]) {
 /// @fails rng_failed if the OS random source fails.
 pub fn Uuid.v4(): Uuid fails UuidError {
     var buf: u8[16] = [0; 16];
-    if (!os_rng::try_fill(&mut buf[..])) {
-        return err(UuidError.rng_failed);
+    match os_rng::try_fill(&mut buf[..]) {
+        ok() => {},
+        err(_) => { return err(UuidError.rng_failed); },
     }
     stamp_v4(&mut buf);
     return ok(Uuid { bytes: buf });
@@ -501,8 +502,9 @@ fn encode_v7(ts_ms: u64, rand_a: u16, rand_b: Slice<u8>): Uuid {
 pub fn Uuid.v7(): Uuid fails UuidError {
     let now_ms = try system_time_ms(SystemTime.now());
     var rand: u8[10] = [0; 10];
-    if (!os_rng::try_fill(&mut rand[..])) {
-        return err(UuidError.rng_failed);
+    match os_rng::try_fill(&mut rand[..]) {
+        ok() => {},
+        err(_) => { return err(UuidError.rng_failed); },
     }
     // 10 random bits in 12-bit `rand_a`: leaves >= 3072 monotonic increments per ms.
     let rand_seed_a = ((((rand[0] as u64) << 8) | (rand[1] as u64)) & 0x03FF);

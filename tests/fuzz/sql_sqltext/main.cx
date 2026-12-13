@@ -126,7 +126,7 @@ fn main(): i32 {
                 return 2;
             }, // fallback: error translated to an exit code
         };
-        let data = match fs::read_file(path, AllocRef.heap()) {
+        let data = match fs::read_file(path) {
             ok(d) => move d,
             err(_) => {
                 return 3;

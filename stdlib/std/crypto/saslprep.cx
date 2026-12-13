@@ -60,7 +60,7 @@ fn rules(profile: Profile): Rules {
 }
 
 /// Why a string cannot be prepared. The offending code point is not reported: the text is often a secret.
-pub enum Error impl fmt::Describe, Copy {
+pub enum SaslprepError impl fmt::Describe, Copy {
     /// The prepared text holds a prohibited code point (RFC 4013 section 2.3).
     prohibited,
     /// The text holds a code point unassigned in Unicode 3.2 (`stored` and `postgres` profiles, RFC 3454
@@ -74,7 +74,7 @@ pub enum Error impl fmt::Describe, Copy {
 }
 
 /// Human-readable description of a SASLprep error.
-pub fn Error.description(self: &Self): StringView {
+pub fn SaslprepError.description(self: &Self): StringView {
     return match self {
         .prohibited => "SASLprep: prohibited character",
         .unassigned => "SASLprep: unassigned code point",
@@ -108,7 +108,7 @@ pub fn Error.description(self: &Self): StringView {
 ///     };
 /// }
 /// ```
-pub fn prepare<ref T: Text>(text: T, profile: Profile): String fails Error {
+pub fn prepare<ref T: Text>(text: T, profile: Profile): String fails SaslprepError {
     return prepare_view(text.view(), profile, AllocRef.heap());
 }
 
@@ -118,11 +118,11 @@ pub fn prepare<ref T: Text>(text: T, profile: Profile): String fails Error {
 /// @fails unassigned when `profile` is `stored` or `postgres` and the text holds an unassigned code point.
 /// @fails bidi when the prepared text breaks the bidirectional rule.
 /// @fails out_of_memory when `allocator` cannot hold the result or a working buffer.
-pub fn prepare_using<ref T: Text>(text: T, profile: Profile, allocator: AllocRef): String fails Error {
+pub fn prepare_in<ref T: Text>(text: T, profile: Profile, allocator: AllocRef): String fails SaslprepError {
     return prepare_view(text.view(), profile, move allocator);
 }
 
-fn prepare_view(text: StringView, profile: Profile, allocator: AllocRef): String fails Error {
+fn prepare_view(text: StringView, profile: Profile, allocator: AllocRef): String fails SaslprepError {
     let b = text.bytes();
     var i: usize = 0;
     while (i < b.len() && b[i] >= 0x20 && b[i] < 0x7F) {
@@ -130,36 +130,36 @@ fn prepare_view(text: StringView, profile: Profile, allocator: AllocRef): String
     }
     if (i < b.len() && b[i] < 0x80) {
         // ASCII controls are prohibited (table C.2.1) wherever they stand.
-        return err(Error.prohibited);
+        return err(SaslprepError.prohibited);
     }
     let r = rules(profile);
     if (i == b.len()) {
         // Printable ASCII: nothing maps, NFKC changes nothing, nothing is prohibited, no right-to-left.
         if (b.len() == 0 && r.postgres) {
-            return err(Error.prohibited);
+            return err(SaslprepError.prohibited);
         }
         var copy = String.using(move allocator);
         match copy.try_push_str(text) {
             ok() => {},
             err(_e) => { // fallback: error translated to domain error type
-                return err(Error.out_of_memory);
+                return err(SaslprepError.out_of_memory);
             },
         }
         return ok(move copy);
     }
     return match prepare_general(b, r, move allocator) {
         ok(made) => finish(move made),
-        err(_e) => err(Error.out_of_memory), // fallback: error translated to domain error type
+        err(_e) => err(SaslprepError.out_of_memory), // fallback: error translated to domain error type
     };
 }
 
 // The prepared text, or the first rule it breaks.
 struct Prepared {
     text: String;
-    problem: Error?;
+    problem: SaslprepError?;
 }
 
-fn finish(made: Prepared): String fails Error {
+fn finish(made: Prepared): String fails SaslprepError {
     if let problem = made.problem {
         return err(problem);
     }
@@ -178,7 +178,7 @@ fn prepare_general(b: Slice<u8>, r: Rules, allocator: AllocRef): Prepared fails 
         at += s.length;
         let f = flags(s.value);
         if (r.unassigned_input && (f & tbl::FLAG_UNASSIGNED) != 0) {
-            return ok(Prepared { text: String.using(move allocator), problem: Error.unassigned });
+            return ok(Prepared { text: String.using(move allocator), problem: SaslprepError.unassigned });
         }
         if ((f & tbl::FLAG_SPACE) != 0) {
             try mapped.try_push(' ');
@@ -192,16 +192,16 @@ fn prepare_general(b: Slice<u8>, r: Rules, allocator: AllocRef): Prepared fails 
         // pg_saslprep: empty after mapping is prohibited, and steps 3 and 4 run on the mapped text, not on
         // its NFKC form (despite its comments), so U+0340 is prohibited and "\u{627}\u{FE71}" passes bidi.
         if (mapped.is_empty()) {
-            return ok(Prepared { text: String.using(move allocator), problem: Error.prohibited });
+            return ok(Prepared { text: String.using(move allocator), problem: SaslprepError.prohibited });
         }
         if let problem = check(mapped.view(), r.unassigned_output) {
             return ok(Prepared { text: String.using(move allocator), problem: problem });
         }
-        let made = try unicode::try_normalize_using(mapped.view(), .nfkc, move allocator);
+        let made = try unicode::try_normalize_in(mapped.view(), .nfkc, move allocator);
         return ok(Prepared { text: move made, problem: null });
     }
     // Step 2, normalization (RFC 4013 section 2.2): NFKC.
-    let made = try unicode::try_normalize_using(mapped.view(), .nfkc, move allocator);
+    let made = try unicode::try_normalize_in(mapped.view(), .nfkc, move allocator);
     // Steps 3 and 4: prohibited output, bidirectional rule.
     let problem = check(made.view(), r.unassigned_output);
     return ok(Prepared { text: move made, problem: problem });
@@ -209,7 +209,7 @@ fn prepare_general(b: Slice<u8>, r: Rules, allocator: AllocRef): Prepared fails 
 
 // Prohibited output (C.1.2 - C.9), unassigned code points (when `unassigned`) and the bidirectional rule
 // (RFC 3454 section 6: no RandALCat with LCat; RandALCat text starts and ends with RandALCat).
-fn check(text: StringView, unassigned: bool): Error? {
+fn check(text: StringView, unassigned: bool): SaslprepError? {
     let b = text.bytes();
     var randal = false;
     var lcat = false;
@@ -220,10 +220,10 @@ fn check(text: StringView, unassigned: bool): Error? {
         let s = next_scalar(b, at);
         let f = flags(s.value);
         if ((f & tbl::FLAG_PROHIBITED) != 0) {
-            return Error.prohibited;
+            return SaslprepError.prohibited;
         }
         if (unassigned && (f & tbl::FLAG_UNASSIGNED) != 0) {
-            return Error.unassigned;
+            return SaslprepError.unassigned;
         }
         let is_randal = (f & tbl::FLAG_RANDAL) != 0;
         if (at == 0) {
@@ -235,7 +235,7 @@ fn check(text: StringView, unassigned: bool): Error? {
         at += s.length;
     }
     if (randal && (lcat || !first_randal || !last_randal)) {
-        return Error.bidi;
+        return SaslprepError.bidi;
     }
     return null;
 }

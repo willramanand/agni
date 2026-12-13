@@ -347,7 +347,7 @@ import std::io;
 extern C fn litmus_run(which: u32, rounds: u64, ms: u32): u64;
 extern C fn litmus_count(outcome: u32): u64;
 """ + BODIES + """
-fn run(rounds: u64) fails io::Error {
+fn run(rounds: u64) fails io::IoError {
     var t: u32 = 0;
     while (t < TESTS) {
         var done: u64 = 0;
@@ -535,7 +535,7 @@ fn run_test(test: u32, threads: u32, rounds: u64): Tally {
     });
 }
 
-fn run(rounds: u64) fails io::Error {
+fn run(rounds: u64) fails io::IoError {
     var t: u32 = 0;
     while (t < TESTS) {
         var threads: u32 = 2;

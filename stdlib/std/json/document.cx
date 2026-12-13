@@ -8,7 +8,7 @@ import std::collection::array_list as collection_array_list;
 import std::iter;
 import std::json::error as err_mod;
 import std::json::error::Duplicates;
-import std::json::error::Error;
+import std::json::error::JsonError;
 
 import std::json::error::Options;
 import std::json::reader as reader_mod;
@@ -159,7 +159,7 @@ struct ContainerFrame {
     count: u64;
 }
 
-fn push_node(tape: &mut ArrayList<Node>, bytes: Slice<u8>, tag: u64, payload: u64) fails Error {
+fn push_node(tape: &mut ArrayList<Node>, bytes: Slice<u8>, tag: u64, payload: u64) fails JsonError {
     match tape.try_push(Node { tag: tag, payload: payload }) {
         ok() => {
             return ok();
@@ -281,7 +281,7 @@ fn validate_object_duplicates(
     doc: &Document,
     obj_idx: usize,
     scratch: &mut ArrayList<usize>
-) fails Error {
+) fails JsonError {
     let obj = doc.tape[obj_idx];
     let count = (obj.tag >> 32) as usize;
     if (count <= 1) {
@@ -363,7 +363,7 @@ fn validate_object_duplicates(
 /// fail `input_too_large` whatever `Options.max_input_bytes` says (stream them with `Reader`).
 pub const MAX_DOCUMENT_BYTES: usize = 0xFFFFFFFF;
 
-fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef): Document fails Error {
+fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef): Document fails JsonError {
     var input = move owned_input;
     if (input.len() > MAX_DOCUMENT_BYTES) {
         return err(
@@ -594,29 +594,29 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
 }
 
 /// Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`.
-pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
+pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails JsonError {
     return Document.using(bytes, options, AllocRef.heap());
 }
 
 /// Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.new()`).
-pub fn parse<ref T: Text>(text: T): Document fails Error {
+pub fn parse<ref T: Text>(text: T): Document fails JsonError {
     return parse_text_view(text.view());
 }
 
-fn parse_text_view(view: StringView): Document fails Error {
+fn parse_text_view(view: StringView): Document fails JsonError {
     let opts = Options.new();
     return parse_bytes(view.bytes(), &opts);
 }
 
 /// Builds a `Document` taking ownership of `bytes` directly without copying the input buffer,
 /// using `bytes`'s allocator for the parsed node tape.
-pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails Error {
+pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails JsonError {
     let alloc = bytes.allocator().clone();
     return build_document(move bytes, options, move alloc);
 }
 
 /// Builds a `Document` copying `bytes` into an input buffer and node tape backed by `allocator`.
-pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef): Document fails Error {
+pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef): Document fails JsonError {
     if (bytes.len() > options.max_input_bytes) {
         return err(err_mod::fail_at(bytes, .input_too_large, options.max_input_bytes));
     }

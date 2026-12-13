@@ -75,7 +75,7 @@ struct OneByteReader impl io::Read {
     pos: usize;
 }
 
-fn OneByteReader.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::Error {
+fn OneByteReader.read(self: &mut Self, buf: SliceMut<u8>): usize fails io::IoError {
     if (buf.len() == 0 || self.pos >= self.data.len()) {
         return ok(0);
     }

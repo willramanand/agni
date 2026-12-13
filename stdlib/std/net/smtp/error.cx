@@ -120,8 +120,8 @@ pub struct SmtpError impl fmt::Describe {
     pub reply_code: u16?;
     /// Optional RFC 3463 enhanced status code (for example `"5.7.8"`).
     pub enhanced_code: String?;
-    /// Underlying `std::io::Error` when caused by transport I/O, cancellation, or timeout.
-    pub io_error: io_error_::Error?;
+    /// Underlying `std::io::IoError` when caused by transport I/O, cancellation, or timeout.
+    pub io_error: io_error_::IoError?;
     /// Human-readable diagnostic detail.
     pub detail: String;
 }
@@ -159,8 +159,8 @@ pub fn SmtpError.reply(kind: SmtpErrorKind, code: u16, enhanced: String?, detail
     };
 }
 
-/// Translates a `std::io::Error` into an `SmtpError`, preserving `.cancelled`, `.timed_out`, and `io_error`.
-pub fn SmtpError.from_io(e: io_error_::Error): Self {
+/// Translates a `std::io::IoError` into an `SmtpError`, preserving `.cancelled`, `.timed_out`, and `io_error`.
+pub fn SmtpError.from_io(e: io_error_::IoError): Self {
     let k: SmtpErrorKind = match e.kind {
         .cancelled => .cancelled,
         .timed_out => .timed_out,

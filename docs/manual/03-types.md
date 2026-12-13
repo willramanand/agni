@@ -144,8 +144,8 @@ fn main(): i32 {
 }
 ```
 
-Use a `try_to_*` method from `std::math` when a conversion may fail.
-For example, `try_to_u8()` returns `null` if the value falls outside the byte range.
+Use a `checked_to_*` method from `std::math` when a conversion may fail.
+For example, `checked_to_u8()` returns `null` if the value falls outside the byte range.
 
 ```crux run expect-exit=42
 module types::try_byte;
@@ -154,7 +154,7 @@ import std::math;
 
 fn main(): i32 {
     let large: i32 = 300;
-    return (large.try_to_u8() ?? 42) as i32;
+    return (large.checked_to_u8() ?? 42) as i32;
 }
 ```
 

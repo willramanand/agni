@@ -110,26 +110,26 @@ pub const H3_VERSION_FALLBACK: u64 = 0x0110;
 pub const QPACK_DECOMPRESSION_FAILED: u64 = 0x0200;
 
 /// Formats an HTTP `Alt-Svc` header value advertising HTTP/3 on UDP `port` (e.g. `h3=":443"; ma=86400`).
-pub fn alt_svc_value(port: u16, max_age_secs: u64): String {
+pub fn alt_svc_value(port: u16, max_age: Duration): String {
     var s = String.from("h3=\":");
     s.push_str(u64_to_string(port).view());
     s.push_str("\"; ma=");
-    s.push_str(u64_to_string(max_age_secs).view());
+    s.push_str(u64_to_string(max_age.as_secs()).view());
     return move s;
 }
 
 /// Builds a `quic::ServerConfig` advertising the `"h3"` ALPN protocol.
 ///
-/// @fails Returns `quic::Error` if configuration initialization fails.
-pub fn server_config(identity: quic_tls::Identity): quic_tls::ServerConfig fails quic_error::Error {
+/// @fails Returns `quic::QuicError` if configuration initialization fails.
+pub fn server_config(identity: quic_tls::Identity): quic_tls::ServerConfig fails quic_error::QuicError {
     let alpn: StringView[1] = [H3_ALPN];
     return quic_tls::ServerConfig.new(move identity, &alpn[..]);
 }
 
 /// Builds a `quic::ClientConfig` advertising the `"h3"` ALPN protocol with `trust`.
 ///
-/// @fails Returns `quic::Error` if configuration initialization fails.
-pub fn client_config(trust: quic_tls::Trust): quic_tls::ClientConfig fails quic_error::Error {
+/// @fails Returns `quic::QuicError` if configuration initialization fails.
+pub fn client_config(trust: quic_tls::Trust): quic_tls::ClientConfig fails quic_error::QuicError {
     let alpn: StringView[1] = [H3_ALPN];
     return quic_tls::ClientConfig.new(move trust, &alpn[..]);
 }
@@ -1814,7 +1814,7 @@ struct H3ShardShared {
     live: AtomicShared<Atomic<usize>>;
     finished: Atomic<bool>;
     clean: Atomic<bool>;
-    error: Mutex<quic_error::Error?>;
+    error: Mutex<quic_error::QuicError?>;
 }
 
 // Delivers responses of handlers that finished after their runner lost the core; true if any.
@@ -2166,7 +2166,7 @@ fn h3_monitor(
 
 struct H3ShardedOutcome {
     clean: bool;
-    error: quic_error::Error?;
+    error: quic_error::QuicError?;
 }
 
 // Serves `endpoint` on per-CPU shards; null (endpoint untouched) when there is a single CPU
@@ -2358,7 +2358,7 @@ fn serve_service_endpoint(
     endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic_error::Error {
+): bool fails quic_error::QuicError {
     if let o = serve_h3_sharded(app, endpoint, ctx, drain_timeout) {
         let H3ShardedOutcome { clean: c, error: e } = move o;
         if let pe = move e {
@@ -2375,7 +2375,7 @@ fn serve_h3_pooled(
     endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic_error::Error {
+): bool fails quic_error::QuicError {
     var conns = ArrayList<H3ServerConn>.new();
     var conn_index = Map<quic_error::ConnId, usize>.new();
     let app_ref = (*app).get();
@@ -2444,7 +2444,7 @@ fn serve_h3_pooled(
 
     let worker_st = worker_shared.get();
     var in_flight: usize = 0;
-    var pump_err: quic_error::Error? = null;
+    var pump_err: quic_error::QuicError? = null;
     let live = Atomic<usize>.new(0);
     var ready = ArrayList<H3WorkItem>.new();
 
@@ -2666,14 +2666,14 @@ fn shared_service<S: Service + Share + Transfer>(app: &AtomicShared<S>): AtomicS
 /// into one shard per CPU but one (that CPU runs the demultiplexer); shards run handlers inline,
 /// and the endpoint stays split afterwards. Fewer CPUs keep one event loop with a handler pool.
 ///
-/// @fails Returns `quic::Error` on fatal UDP I/O errors.
+/// @fails Returns `quic::QuicError` on fatal UDP I/O errors.
 pub fn serve_handler_endpoint_with_drain<F: Fn(Request): Response + Share + Transfer>(
     handler: F,
     limits: ServerLimits,
     endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic_error::Error {
+): bool fails quic_error::QuicError {
     let svc = handler_service(move handler, limits);
     return serve_service_endpoint(&svc, endpoint, ctx, drain_timeout);
 }
@@ -2681,13 +2681,13 @@ pub fn serve_handler_endpoint_with_drain<F: Fn(Request): Response + Share + Tran
 /// Runs the HTTP/3 server loop over `endpoint` with `handler` until `ctx` is done, draining
 /// in-flight requests for up to 10 seconds.
 ///
-/// @fails Returns `quic::Error` on fatal UDP I/O errors.
+/// @fails Returns `quic::QuicError` on fatal UDP I/O errors.
 pub fn serve_handler_endpoint<F: Fn(Request): Response + Share + Transfer>(
     handler: F,
     limits: ServerLimits,
     endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context
-) fails quic_error::Error {
+) fails quic_error::QuicError {
     let svc = handler_service(move handler, limits);
     discard try serve_service_endpoint(&svc, endpoint, ctx, Duration.from_secs(10));
     return ok();
@@ -2696,7 +2696,7 @@ pub fn serve_handler_endpoint<F: Fn(Request): Response + Share + Transfer>(
 /// Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `handler`
 /// concurrently until `ctx` is done, draining up to `drain_timeout`.
 ///
-/// @fails Returns `quic::Error` if binding or TLS setup fails.
+/// @fails Returns `quic::QuicError` if binding or TLS setup fails.
 pub fn serve_handler_with_drain<F: Fn(Request): Response + Share + Transfer>(
     handler: F,
     limits: ServerLimits,
@@ -2704,7 +2704,7 @@ pub fn serve_handler_with_drain<F: Fn(Request): Response + Share + Transfer>(
     identity: quic_tls::Identity,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic_error::Error {
+): bool fails quic_error::QuicError {
     let scfg = try server_config(move identity);
     var ep = try quic_endpoint::Endpoint.server(addr, move scfg);
     let svc = handler_service(move handler, limits);
@@ -2714,14 +2714,14 @@ pub fn serve_handler_with_drain<F: Fn(Request): Response + Share + Transfer>(
 /// Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `handler`
 /// concurrently until `ctx` is done, draining up to 10 seconds.
 ///
-/// @fails Returns `quic::Error` if binding or TLS setup fails.
+/// @fails Returns `quic::QuicError` if binding or TLS setup fails.
 pub fn serve_handler<F: Fn(Request): Response + Share + Transfer>(
     handler: F,
     limits: ServerLimits,
     addr: net::SocketAddr,
     identity: quic_tls::Identity,
     ctx: &Context
-) fails quic_error::Error {
+) fails quic_error::QuicError {
     discard try serve_handler_with_drain(
         move handler,
         limits,
@@ -2739,13 +2739,13 @@ pub fn serve_handler<F: Fn(Request): Response + Share + Transfer>(
 /// streams to finish. Returns `true` if all active streams drained cleanly before `drain_timeout`.
 /// Sharding as in `serve_handler_endpoint_with_drain`.
 ///
-/// @fails Returns `quic::Error` on fatal UDP I/O errors.
+/// @fails Returns `quic::QuicError` on fatal UDP I/O errors.
 pub fn serve_endpoint_with_drain<S: Service + Share + Transfer>(
     app: &AtomicShared<S>,
     endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic_error::Error {
+): bool fails quic_error::QuicError {
     let svc = shared_service(app);
     return serve_service_endpoint(&svc, endpoint, ctx, drain_timeout);
 }
@@ -2753,12 +2753,12 @@ pub fn serve_endpoint_with_drain<S: Service + Share + Transfer>(
 /// Runs the HTTP/3 server loop over `endpoint` until `ctx` is done, draining in-flight
 /// requests for up to 10 seconds.
 ///
-/// @fails Returns `quic::Error` on fatal UDP I/O errors.
+/// @fails Returns `quic::QuicError` on fatal UDP I/O errors.
 pub fn serve_endpoint<S: Service + Share + Transfer>(
     app: &AtomicShared<S>,
     endpoint: &mut quic_endpoint::Endpoint,
     ctx: &Context
-) fails quic_error::Error {
+) fails quic_error::QuicError {
     discard try serve_endpoint_with_drain(app, endpoint, ctx, Duration.from_secs(10));
     return ok();
 }
@@ -2766,14 +2766,14 @@ pub fn serve_endpoint<S: Service + Share + Transfer>(
 /// Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `app`
 /// concurrently until `ctx` is done, draining up to `drain_timeout`.
 ///
-/// @fails Returns `quic::Error` if binding or TLS setup fails.
+/// @fails Returns `quic::QuicError` if binding or TLS setup fails.
 pub fn serve_with_drain<S: Service + Share + Transfer>(
     app: &AtomicShared<S>,
     addr: net::SocketAddr,
     identity: quic_tls::Identity,
     ctx: &Context,
     drain_timeout: Duration
-): bool fails quic_error::Error {
+): bool fails quic_error::QuicError {
     let scfg = try server_config(move identity);
     var ep = try quic_endpoint::Endpoint.server(addr, move scfg);
     return serve_endpoint_with_drain(app, &mut ep, ctx, drain_timeout);
@@ -2782,13 +2782,13 @@ pub fn serve_with_drain<S: Service + Share + Transfer>(
 /// Binds a QUIC UDP listener on `addr` using `identity` (ALPN `"h3"`) and serves `app`
 /// concurrently until `ctx` is done, draining up to 10 seconds.
 ///
-/// @fails Returns `quic::Error` if binding or TLS setup fails.
+/// @fails Returns `quic::QuicError` if binding or TLS setup fails.
 pub fn serve<S: Service + Share + Transfer>(
     app: &AtomicShared<S>,
     addr: net::SocketAddr,
     identity: quic_tls::Identity,
     ctx: &Context
-) fails quic_error::Error {
+) fails quic_error::QuicError {
     discard try serve_with_drain(app, addr, move identity, ctx, Duration.from_secs(10));
     return ok();
 }
@@ -2858,7 +2858,7 @@ fn h3_cli_setup_poller(ep: &quic_endpoint::Endpoint): poll::Poller? {
     return null;
 }
 
-fn h3_cli_pump_fallback(ep: &mut quic_endpoint::Endpoint, wait_budget: Duration): bool fails quic_error::Error {
+fn h3_cli_pump_fallback(ep: &mut quic_endpoint::Endpoint, wait_budget: Duration): bool fails quic_error::QuicError {
     let step = if (wait_budget < Duration.from_millis(25)) {
         wait_budget
     } else {
@@ -2869,15 +2869,15 @@ fn h3_cli_pump_fallback(ep: &mut quic_endpoint::Endpoint, wait_budget: Duration)
 
 /// Connects an HTTP/3 client to `remote` under `ctx`, expecting TLS identity `server_name` and verifying via `trust`.
 ///
-/// @fails Returns `quic::Error` on cancellation, configuration, UDP bind, or QUIC/TLS handshake failure.
+/// @fails Returns `quic::QuicError` on cancellation, configuration, UDP bind, or QUIC/TLS handshake failure.
 pub fn H3Client.connect(
     ctx: &Context,
     remote: net::SocketAddr,
     server_name: StringView,
     trust: quic_tls::Trust
-): Self fails quic_error::Error {
+): Self fails quic_error::QuicError {
     if let r = (*ctx).reason() {
-        return err(quic_error::Error.from_io(r.to_io_error()));
+        return err(quic_error::QuicError.from_io(r.to_io_error()));
     }
     let cfg = try client_config(move trust);
     let bind_addr = match remote.ip {
@@ -2898,12 +2898,12 @@ pub fn H3Client.connect(
         var ready = false;
         while (!ready) {
             if let r = wait_ctx.reason() {
-                return err(quic_error::Error.from_io(r.to_io_error()));
+                return err(quic_error::QuicError.from_io(r.to_io_error()));
             }
             let rem = wait_ctx.remaining() ?? Duration.from_secs(10);
             if (rem.is_zero()) {
                 return err(
-                    quic_error::Error.from_io(Reason.deadline_exceeded.to_io_error())
+                    quic_error::QuicError.from_io(Reason.deadline_exceeded.to_io_error())
                 );
             }
             if let pl = &mut poller_opt {
@@ -2922,7 +2922,7 @@ pub fn H3Client.connect(
                         },
                         .closed { conn: ev_c, reason: _ } => {
                             if (ev_c == conn) {
-                                return err(quic_error::Error.new(.closed));
+                                return err(quic_error::QuicError.new(.closed));
                             }
                         },
                         _ => {},
@@ -2935,7 +2935,7 @@ pub fn H3Client.connect(
         discard move hook;
     }
     if let r = wait_ctx.reason() {
-        return err(quic_error::Error.from_io(r.to_io_error()));
+        return err(quic_error::QuicError.from_io(r.to_io_error()));
     }
     let ctrl_s = try ep.engine().open_uni_stream(conn);
     let settings_wire = build_settings_stream_init(16384);
@@ -2973,8 +2973,8 @@ pub fn H3Client.conn_id(self: &Self): quic_error::ConnId {
 /// Starts sending HTTP/3 request `req` on a newly opened bidirectional stream without blocking for its response,
 /// enabling full stream multiplexing over `self`.
 ///
-/// @fails Returns `quic::Error` if opening the QUIC stream or queuing frames fails.
-pub fn H3Client.start_request(self: &mut Self, req: &Request): quic_error::StreamId fails quic_error::Error {
+/// @fails Returns `quic::QuicError` if opening the QUIC stream or queuing frames fails.
+pub fn H3Client.start_request(self: &mut Self, req: &Request): quic_error::StreamId fails quic_error::QuicError {
     let stream = try self.ep.engine().open_bidi_stream(self.conn);
     var qh = ArrayList<QpackHeader>.new();
     qh.push(
@@ -3072,7 +3072,7 @@ fn parse_status_u16(s: StringView): u16? {
     return val;
 }
 
-fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic_error::Error {
+fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic_error::QuicError {
     let rs = &mut cli.responses[idx];
     while (true) {
         let sl = rs.buf.as_slice();
@@ -3081,7 +3081,7 @@ fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic_error::Error
         var peek = rs.pos;
         if let h = parse_frame_header(sl, &mut peek) {
             if (h.0 == FRAME_HEADERS && h.1 > max_headers_frame(65536)) {
-                return err(quic_error::Error.new(.protocol));
+                return err(quic_error::QuicError.new(.protocol));
             }
         }
         if let f = parse_next_frame(sl, &mut rs.pos) {
@@ -3102,7 +3102,7 @@ fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic_error::Error
                                     if let code = parse_status_u16(vl) {
                                         rs.status = Status.from_code(code);
                                     } else {
-                                        return err(quic_error::Error.new(.protocol));
+                                        return err(quic_error::QuicError.new(.protocol));
                                     }
                                 } else if (!nm.starts_with(":")) {
                                     discard rs.headers.append(nm, vl);
@@ -3112,12 +3112,12 @@ fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic_error::Error
                         }
                     },
                     err(_) => { // non-fatal: caller handles fallback state directly
-                        return err(quic_error::Error.new(.protocol));
+                        return err(quic_error::QuicError.new(.protocol));
                     },
                 }
             } else if (ftype == FRAME_DATA) {
                 if (!rs.saw_headers) {
-                    return err(quic_error::Error.new(.protocol));
+                    return err(quic_error::QuicError.new(.protocol));
                 }
                 rs.body.extend_from_slice(payload);
             }
@@ -3129,7 +3129,7 @@ fn drain_cli_resp_frames(cli: &mut H3Client, idx: usize) fails quic_error::Error
     return ok();
 }
 
-fn drain_cli_events(cli: &mut H3Client) fails quic_error::Error {
+fn drain_cli_events(cli: &mut H3Client) fails quic_error::QuicError {
     while (true) {
         let ev_opt = cli.ep.engine().poll_event();
         if let ev = move ev_opt {
@@ -3189,7 +3189,7 @@ fn drain_cli_events(cli: &mut H3Client) fails quic_error::Error {
                                 var peek = cli.srv_ctrl_pos;
                                 if let h = parse_frame_header(sl, &mut peek) {
                                     if (h.1 > H3_MAX_CONTROL_FRAME) {
-                                        return err(quic_error::Error.new(.protocol));
+                                        return err(quic_error::QuicError.new(.protocol));
                                     }
                                 }
                                 if let f = parse_next_frame(sl, &mut cli.srv_ctrl_pos) {
@@ -3236,7 +3236,7 @@ fn drain_cli_events(cli: &mut H3Client) fails quic_error::Error {
                 },
                 .closed { conn: ev_c, reason: _ } => {
                     if (ev_c == cli.conn) {
-                        return err(quic_error::Error.new(.closed));
+                        return err(quic_error::QuicError.new(.closed));
                     }
                 },
                 _ => {},
@@ -3269,15 +3269,15 @@ pub fn H3Client.track_stream(self: &mut Self, stream: quic_error::StreamId) {
 
 /// Waits under `ctx` (up to `timeout`) for the HTTP/3 response on `stream` to complete and returns `Response`.
 ///
-/// @fails Returns `quic::Error` on cancellation, timeout, connection closure, or malformed response frames.
+/// @fails Returns `quic::QuicError` on cancellation, timeout, connection closure, or malformed response frames.
 pub fn H3Client.await_response(
     self: &mut Self,
     ctx: &Context,
     stream: quic_error::StreamId,
     timeout: Duration
-): Response fails quic_error::Error {
+): Response fails quic_error::QuicError {
     if let r = (*ctx).reason() {
-        return err(quic_error::Error.from_io(r.to_io_error()));
+        return err(quic_error::QuicError.from_io(r.to_io_error()));
     }
     self.track_stream(stream);
     let wait_ctx = (*ctx).with_timeout(timeout);
@@ -3293,7 +3293,7 @@ pub fn H3Client.await_response(
             if (self.responses[ri].fin_seen) {
                 var item = remove_cli_resp_at(self, ri);
                 if (!item.saw_headers) {
-                    return err(quic_error::Error.new(.protocol));
+                    return err(quic_error::QuicError.new(.protocol));
                 }
                 return ok(
                     Response {
@@ -3305,11 +3305,11 @@ pub fn H3Client.await_response(
             }
         }
         if let r = wait_ctx.reason() {
-            return err(quic_error::Error.from_io(r.to_io_error()));
+            return err(quic_error::QuicError.from_io(r.to_io_error()));
         }
         let wait_budget = wait_ctx.remaining() ?? timeout;
         if (wait_budget.is_zero()) {
-            return err(quic_error::Error.from_io(Reason.deadline_exceeded.to_io_error()));
+            return err(quic_error::QuicError.from_io(Reason.deadline_exceeded.to_io_error()));
         }
         if let pl = &mut self.poller {
             discard try self.ep.pump_with_limit(pl, &mut poll_events, wait_budget);
@@ -3322,10 +3322,10 @@ pub fn H3Client.await_response(
 /// Waits under `ctx` (up to `timeout`) for the server's GOAWAY and returns its stream id: requests on streams
 /// at or above it were not processed and may be retried on a new connection.
 ///
-/// @fails Returns `quic::Error` (`.io`) on cancellation or timeout, or on connection failure.
-pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration): u64 fails quic_error::Error {
+/// @fails Returns `quic::QuicError` (`.io`) on cancellation or timeout, or on connection failure.
+pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration): u64 fails quic_error::QuicError {
     if let r = (*ctx).reason() {
-        return err(quic_error::Error.from_io(r.to_io_error()));
+        return err(quic_error::QuicError.from_io(r.to_io_error()));
     }
     let wait_ctx = (*ctx).with_timeout(timeout);
     var hook: DoneHook? = null;
@@ -3340,13 +3340,13 @@ pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration):
             return ok(gid);
         }
         if let r = wait_ctx.reason() {
-            return err(quic_error::Error.from_io(r.to_io_error()));
+            return err(quic_error::QuicError.from_io(r.to_io_error()));
         }
         let wait_budget = wait_ctx.remaining() ?? timeout;
         if (wait_budget.is_zero()) {
-            return err(quic_error::Error.from_io(Reason.deadline_exceeded.to_io_error()));
+            return err(quic_error::QuicError.from_io(Reason.deadline_exceeded.to_io_error()));
         }
-        var pump_err: quic_error::Error? = null;
+        var pump_err: quic_error::QuicError? = null;
         if let pl = &mut self.poller {
             match self.ep.pump_with_limit(pl, &mut poll_events, wait_budget) {
                 ok(_) => {},
@@ -3375,10 +3375,10 @@ pub fn H3Client.await_goaway(self: &mut Self, ctx: &Context, timeout: Duration):
 
 /// Sends HTTP/3 request `req` under `ctx` and waits up to `timeout` for its complete `Response`.
 ///
-/// @fails Returns `quic::Error` on cancellation, stream send, timeout, or response decoding failure.
-pub fn H3Client.send(self: &mut Self, ctx: &Context, req: &Request, timeout: Duration): Response fails quic_error::Error {
+/// @fails Returns `quic::QuicError` on cancellation, stream send, timeout, or response decoding failure.
+pub fn H3Client.send(self: &mut Self, ctx: &Context, req: &Request, timeout: Duration): Response fails quic_error::QuicError {
     if let r = (*ctx).reason() {
-        return err(quic_error::Error.from_io(r.to_io_error()));
+        return err(quic_error::QuicError.from_io(r.to_io_error()));
     }
     let sid = try self.start_request(req);
     return self.await_response(ctx, sid, timeout);

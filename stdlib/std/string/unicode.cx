@@ -238,7 +238,7 @@ pub fn try_normalize<ref T: Text>(text: T, form: Form): String fails AllocError 
 /// stable prefix, growing if decompositions need more; freed before returning) from `allocator`.
 /// @fails out_of_memory when the allocator cannot hold the result or the working buffer.
 /// @fails invalid_layout when a buffer size overflows `usize`.
-pub fn try_normalize_using<ref T: Text>(text: T, form: Form, allocator: AllocRef): String fails AllocError {
+pub fn try_normalize_in<ref T: Text>(text: T, form: Form, allocator: AllocRef): String fails AllocError {
     return try_normalize_view(text.view(), form, move allocator);
 }
 

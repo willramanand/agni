@@ -701,7 +701,7 @@ struct FakePipe impl WireStream {
     at: usize;
 }
 
-fn FakePipe.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Error {
+fn FakePipe.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::IoError {
     var n: usize = 0;
     while (n < buf.len() && self.at < self.buf.len()) {
         buf[n] = self.buf[self.at];
@@ -715,7 +715,7 @@ fn FakePipe.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::Err
     return ok(n);
 }
 
-fn FakePipe.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::Error {
+fn FakePipe.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::IoError {
     self.buf.extend_from_slice(bytes);
     return ok(bytes.len());
 }

@@ -10,7 +10,7 @@ import std::http::types::HttpError;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
 import std::io::stream as io_stream;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::memory::core as memory;
 import std::slice;

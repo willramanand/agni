@@ -10,7 +10,7 @@
 /// let ctx = src.context();
 /// let c = src.canceller(); // give to another thread
 /// let tight = ctx.with_timeout(Duration.from_secs(5));
-/// try tight.check(); // cancelled / timed_out as an io::Error
+/// try tight.check(); // cancelled / timed_out as an io::IoError
 /// ```
 ///
 /// Hooks (`on_done`) fire when the cancel state is cancelled, never on deadline expiry alone
@@ -56,10 +56,10 @@ pub fn Reason.Eq.eq(self: &Self, other: &Self): bool {
 
 /// The matching io error: `.cancelled` -> `io::ErrorKind.cancelled`, `.deadline_exceeded` ->
 /// `io::ErrorKind.timed_out` (code 0: std found it, not the OS).
-pub fn Reason.to_io_error(self: Reason): io_error::Error {
+pub fn Reason.to_io_error(self: Reason): io_error::IoError {
     return match self {
-        .cancelled => io_error::Error { kind: .cancelled, code: 0 },
-        .deadline_exceeded => io_error::Error { kind: .timed_out, code: 0 },
+        .cancelled => io_error::IoError { kind: .cancelled, code: 0 },
+        .deadline_exceeded => io_error::IoError { kind: .timed_out, code: 0 },
     };
 }
 
@@ -387,7 +387,7 @@ pub fn Context.is_done(self: &Self): bool {
 }
 
 /// Fails with `io::ErrorKind.cancelled` / `.timed_out` once done; ok while live.
-pub fn Context.check(self: &Self): void fails io_error::Error {
+pub fn Context.check(self: &Self): void fails io_error::IoError {
     if let r = self.reason() {
         return err(r.to_io_error());
     }
@@ -507,8 +507,8 @@ pub(pkg) fn Context.hook_waker(self: &Self, w: waker::Waker): DoneHook {
 /// cancelled: check `reason()` (a foreign datagram can reach it on Windows; see
 /// `drain_foreign_wake`).
 ///
-/// @fails Returns `io::Error` if the OS object cannot be created (later calls try again).
-pub(pkg) fn Context.wake_socket(self: &Self): usize? fails io_error::Error {
+/// @fails Returns `io::IoError` if the OS object cannot be created (later calls try again).
+pub(pkg) fn Context.wake_socket(self: &Self): usize? fails io_error::IoError {
     if let s = &self.state {
         let st = s.get();
         var guard = st.mu.lock();

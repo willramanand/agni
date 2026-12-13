@@ -53,7 +53,7 @@ fn all_zero(bytes: Slice<u8>): bool {
     return true;
 }
 
-fn write_hex_bytes<ref W: io_stream::Write>(bytes: Slice<u8>, w: &mut W) fails io_error::Error {
+fn write_hex_bytes<ref W: io_stream::Write>(bytes: Slice<u8>, w: &mut W) fails io_error::IoError {
     var buf: u8[32] = [0; 32];
     let n = bytes.len() * 2;
     if (n <= 32) {
@@ -162,7 +162,7 @@ pub fn TraceId.to_hex(self: &Self): String {
 
 /// Writes this `TraceId` as 32 lowercase hexadecimal ASCII bytes into `w`.
 /// @fails Write error from `w`.
-pub fn TraceId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::Error {
+pub fn TraceId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::IoError {
     return write_hex_bytes(self.bytes[..], w);
 }
 
@@ -253,7 +253,7 @@ pub fn SpanId.to_hex(self: &Self): String {
 
 /// Writes this `SpanId` as 16 lowercase hexadecimal ASCII bytes into `w`.
 /// @fails Write error from `w`.
-pub fn SpanId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::Error {
+pub fn SpanId.write_hex<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::IoError {
     return write_hex_bytes(self.bytes[..], w);
 }
 
@@ -458,7 +458,7 @@ pub fn SpanContext.format_traceparent(self: &Self): String {
 
 /// Writes this `SpanContext` in W3C `traceparent` format into `w`.
 /// @fails Write error from `w`.
-pub fn SpanContext.write_traceparent<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::Error {
+pub fn SpanContext.write_traceparent<ref W: io_stream::Write>(self: &Self, w: &mut W) fails io_error::IoError {
     try io_stream::write_all(w, "00-".bytes());
     try self.trace_id.write_hex(w);
     try io_stream::write_all(w, "-".bytes());

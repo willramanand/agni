@@ -6,7 +6,7 @@ module std::json::writer;
 import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::io::buffered::ByteWriter;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Write;
 import std::io::stream::WriteRef;

@@ -15,7 +15,7 @@ import std::archive::error::ExtractOptions;
 import std::archive::path as apath;
 import std::collection::array_list::ArrayList;
 import std::fs;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Read;
 import std::io::stream::SliceReader;

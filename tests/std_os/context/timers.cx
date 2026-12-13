@@ -70,7 +70,7 @@ fn counted(id: usize): task::Waker {
     }
 }
 
-fn churn(): bool fails io::Error {
+fn churn(): bool fails io::IoError {
     var reactor = try OsReactor.new();
     let now = Instant.now();
     let far = now.checked_add(Duration.from_secs(60)) ?? now;
@@ -108,7 +108,7 @@ fn churn(): bool fails io::Error {
     return ok(reactor.len() == 0 && RELEASES.load() == 101);
 }
 
-fn cancel_and_drop(): bool fails io::Error {
+fn cancel_and_drop(): bool fails io::IoError {
     WAKES.store(0);
     RELEASES.store(0);
     var survivor: task::Registration? = null;
@@ -162,7 +162,7 @@ fn drop_registration(reg: task::Registration) {
 }
 
 // The foreign drop starts inside a callback. It may only return once the wake has finished.
-fn race_wake(): bool fails io::Error {
+fn race_wake(): bool fails io::IoError {
     var reactor = try OsReactor.new();
     let reg = try reactor.register_timer(Instant.now(), counted(3));
     let h = thread::start(
@@ -179,7 +179,7 @@ fn race_wake(): bool fails io::Error {
     return ok((move h).join());
 }
 
-fn repoll_sleep(): bool fails io::Error {
+fn repoll_sleep(): bool fails io::IoError {
     WAKES.store(0);
     var reactor = try OsReactor.new();
     let first = counted(0);
@@ -212,7 +212,7 @@ fn repoll_sleep(): bool fails io::Error {
     return ok(op.poll(&mut cx).is_ready());
 }
 
-fn io_progress(): bool fails io::Error {
+fn io_progress(): bool fails io::IoError {
     var reactor = try OsReactor.new();
     let sock = try udp::UdpSocket.bind(
         SocketAddr.v4(127, 0, 0, 1, 0),
@@ -256,7 +256,7 @@ fn Sleeper.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
 
 const COUNT: usize = 10000;
 
-fn many_sleeps(): bool fails io::Error {
+fn many_sleeps(): bool fails io::IoError {
     var reactor = try OsReactor.new();
     var ex = LocalExecutor.new(COUNT);
     var jobs = ArrayList<Task<Sleeper>>.new();
@@ -267,7 +267,7 @@ fn many_sleeps(): bool fails io::Error {
         );
         // SAFETY: storage is fixed until all tasks finish or drop.
         unsafe {
-            if (!ex.spawn_in(&mut jobs[i])) {
+            if (!ex.spawn_slot(&mut jobs[i])) {
                 return ok(false);
             }
         }
@@ -285,7 +285,7 @@ fn many_sleeps(): bool fails io::Error {
     return ok(reactor.len() == 0);
 }
 
-fn run(): i32 fails io::Error {
+fn run(): i32 fails io::IoError {
     if (!(try churn())) {
         return ok(1);
     }

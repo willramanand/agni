@@ -1293,7 +1293,7 @@ def check_swap(crux, work):
     shutil.copy(crux, copy)
     r = fmt("--check", "a.cx", exe=copy)
     expect("missing-fmt-cx", r.returncode == 1 and b"needs formatting" in r.stderr, r.stderr)
-    (root / "stub.cx").write_text("module stub;\nimport std::io;\nfn main(): i32 fails io::Error {\n"
+    (root / "stub.cx").write_text("module stub;\nimport std::io;\nfn main(): i32 fails io::IoError {\n"
                                   "    try io::println(\"stub\");\n    return ok(1);\n}\n",
                                   encoding="utf-8")
     stub = alone / ("fmt-cx" + pathlib.Path(crux).suffix)

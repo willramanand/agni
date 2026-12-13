@@ -2,7 +2,9 @@
 /// users import it through the facade: `import std::sync::Sender;`.
 module std::sync::mpsc;
 
+import std::fmt;
 import std::memory::core as memory_core;
+import std::string::StringView;
 import std::sync::mutex::Mutex;
 import std::sync::mutex::Condvar;
 import std::sync::arc::AtomicShared;
@@ -145,15 +147,20 @@ pub struct Channel<T> {
 }
 
 /// `send` found the receiver gone; the value comes back.
-pub struct SendError<T> {
+pub struct SendError<T> impl fmt::Describe {
     /// The value that was not sent.
     pub value: T;
 }
 
 SendError<T: Copy> impl Copy;
 
+/// Human-readable description of a disconnected channel send error (`fmt::Describe`).
+pub fn SendError.description(self: &Self): StringView {
+    return "channel receiver disconnected";
+}
+
 /// `try_send` could not queue the value now; it comes back.
-pub struct TrySendError<T> {
+pub struct TrySendError<T> impl fmt::Describe {
     /// The value that was not sent.
     pub value: T;
     /// True when the receiver is gone, false when the channel was full.
@@ -162,12 +169,25 @@ pub struct TrySendError<T> {
 
 TrySendError<T: Copy> impl Copy;
 
+/// Human-readable description of a non-blocking send error (`fmt::Describe`).
+pub fn TrySendError.description(self: &Self): StringView {
+    return if (self.disconnected) { "channel receiver disconnected" } else { "channel is full" };
+}
+
 /// Why `try_recv` returned nothing.
-pub enum TryRecvError impl Copy {
+pub enum TryRecvError impl fmt::Describe, Copy {
     /// Nothing queued right now; a sender still lives.
     empty,
     /// Nothing queued and every sender is gone.
     disconnected,
+}
+
+/// Human-readable description of a non-blocking receive error (`fmt::Describe`).
+pub fn TryRecvError.description(self: &Self): StringView {
+    return match *self {
+        .empty => "channel is empty",
+        .disconnected => "channel senders disconnected",
+    };
 }
 
 /// A bounded channel holding at most `capacity` values (at least 1; 0 stops the program):

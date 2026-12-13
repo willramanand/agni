@@ -5,7 +5,7 @@ module std::http::websocket::error;
 
 import std::context::Reason;
 import std::fmt;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::net::tls::TlsError;
 import std::net::tls::TlsErrorKind;
@@ -137,7 +137,7 @@ pub fn WsError.from_reason(reason: Reason): Self {
     };
 }
 
-/// Maps a transport `std::io::Error` into the matching `WsError`.
+/// Maps a transport `std::io::IoError` into the matching `WsError`.
 pub fn WsError.from_io(e: IoError): Self {
     let kind = match e.kind {
         .cancelled => WsErrorKind.cancelled,

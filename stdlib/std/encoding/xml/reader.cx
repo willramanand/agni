@@ -14,7 +14,7 @@ import std::encoding::xml::event::Attribute;
 import std::encoding::xml::event::Event;
 import std::encoding::xml::event::EventKind;
 import std::hash::SipHash13;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Read;
 import std::io::stream::SliceReader;

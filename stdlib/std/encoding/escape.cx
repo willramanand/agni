@@ -6,7 +6,7 @@ module std::encoding::escape;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::fmt;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::io::stream::Write;
 import std::io::stream::WriteRef;
 import std::io::stream::write_all;

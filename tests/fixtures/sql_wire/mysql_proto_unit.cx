@@ -5,7 +5,7 @@ module t::sql_wire_mysql_proto;
 import std::collection::ArrayList;
 import std::io::stdio;
 import std::sql::mysql::packet;
-import std::sql::mysql::packet::PacketError;
+import std::sql::mysql::packet::MySqlPacketError;
 import std::sql::mysql::packet::PacketReader;
 import std::sql::mysql::proto;
 import std::sql::mysql::proto::AuthStepPacket;
@@ -115,7 +115,7 @@ fn test_packet_framing(t: &mut T) {
             t.ok(false, "bad_seq expected");
         },
         err(e) => {
-            t.ok(e == PacketError.bad_seq { expected: 0, got: 99 }, "bad_seq error");
+            t.ok(e == MySqlPacketError.bad_seq { expected: 0, got: 99 }, "bad_seq error");
         },
     }
 
@@ -129,7 +129,7 @@ fn test_packet_framing(t: &mut T) {
             t.ok(false, "too_large expected");
         },
         err(e) => {
-            t.ok(e == PacketError.too_large, "too_large error");
+            t.ok(e == MySqlPacketError.too_large, "too_large error");
         },
     }
     var pr_big = PacketReader.new(packet::DEFAULT_MAX_PACKET);

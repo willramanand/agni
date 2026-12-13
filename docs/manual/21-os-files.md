@@ -2,7 +2,7 @@
 
 The process's surroundings: its arguments, environment and working directory (`std::env`), paths as
 bytes with Windows and POSIX rules (`std::path`), and files and directories (`std::fs`). Every call that
-reaches the operating system fails with an `io::Error` ([chapter 20](20-io.md)) whose kind reads as
+reaches the operating system fails with an `io::IoError` ([chapter 20](20-io.md)) whose kind reads as
 text (`not found`, `permission denied`, ..). Input the OS would misread is refused before the call, as
 `invalid_input`: a NUL byte inside a path or variable name, and on Windows path bytes that are not
 WTF-8 (the OS would see U+FFFD there, so two different paths would name one file). The last section
@@ -13,7 +13,7 @@ covers standard output next to C code.
 `env::args()` returns the command-line arguments, the program name first, as an
 `ArrayList<ffi::OsString>`. `env::var_os(name)` returns a variable's value or `null` when it is unset
 (`var` is a keyword); set but empty is an empty `OsString`. `env::current_dir()` returns the working
-directory. Both fail with an `io::Error`; a NUL byte in a name is `invalid_input`. A name with `=` past
+directory. Both fail with an `io::IoError`; a NUL byte in a name is `invalid_input`. A name with `=` past
 its first byte names no variable and is always unset (C `getenv("A=B")` would find part of variable
 `A`).
 
@@ -121,7 +121,7 @@ current drive or directory).
 `File.open(path)` opens for reading, `File.create(path)` creates or truncates for writing, and
 `File.open_with(path, &options)` takes an `OpenOptions` (`read`, `write`, `append`, `truncate`, `create`,
 `create_new`). A `File` is an `io::Read` and `io::Write`; the handle closes when the `File` is dropped.
-Whole-file helpers: `fs::read_file(path, allocator)` reads to end of file into an `ArrayList<u8>`,
+Whole-file helpers: `fs::read_file(path)` (`fs::read_file_in(path, allocator)` with an explicit allocator) reads to end of file into an `ArrayList<u8>`,
 `fs::write_file(path, bytes)`, `fs::write_atomic(path, bytes)`, `fs::write_atomic_durable(path, bytes)`,
 and `fs::remove_file(path)`.
 
@@ -133,13 +133,13 @@ import std::io;
 import std::memory::AllocRef;
 import std::path::PathView;
 
-fn run(): i32 fails io::Error {
+fn run(): i32 fails io::IoError {
     let path = PathView.new("manual-fs-demo.txt");
     try fs::write_atomic(path, "old".bytes());
     try fs::write_atomic(path, "new text".bytes());
-    let data = try fs::read_file(path, AllocRef.heap());
+    let data = try fs::read_file(path);
     try fs::remove_file(path);
-    match (fs::read_file(path, AllocRef.heap())) {
+    match (fs::read_file(path)) {
         ok(gone) => {
             return ok(1);
         },
@@ -215,7 +215,7 @@ import std::fs;
 import std::io;
 import std::path::PathView;
 
-fn run(): i32 fails io::Error {
+fn run(): i32 fails io::IoError {
     let top = PathView.new("manual-dirs-demo");
     let deep = PathView.new("manual-dirs-demo/a/b");
     try fs::create_dir_all(deep);
@@ -271,7 +271,7 @@ import std::io;
 import std::process::Child;
 import std::process::Command;
 
-fn launch(): Child fails io::Error {
+fn launch(): Child fails io::IoError {
     return Command.new("sample").start();
 }
 
@@ -346,7 +346,7 @@ module os::handoff;
 
 import std::io;
 
-fn main() fails io::Error {
+fn main() fails io::IoError {
     try io::print("before the C call, ");
     var out = io::stdout();
     try out.flush(); // C code may print from here on

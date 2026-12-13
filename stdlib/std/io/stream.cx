@@ -8,32 +8,32 @@ import std::fmt;
 import std::memory::core as memory;
 import std::string::view::Text;
 import std::io::error::ErrorKind;
-import std::io::error::Error;
+import std::io::error::IoError;
 
 /// A byte source.
 pub interface Read {
     /// Reads up to `buf.len()` bytes into the front of `buf` and returns how many; 0 means end
     /// of input (or an empty `buf`).
-    fn read(self: &mut Self, buf: SliceMut<u8>): usize fails Error;
+    fn read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError;
 }
 
 /// A byte sink. A write may accept fewer bytes than requested (a short write); use `write_all`
 /// when all bytes must be written.
 pub interface Write {
     /// Writes a prefix of `bytes` and returns its length (0 only for an empty `bytes`).
-    fn write(self: &mut Self, bytes: Slice<u8>): usize fails Error;
+    fn write(self: &mut Self, bytes: Slice<u8>): usize fails IoError;
 }
 
 /// A buffered sink that can flush pending bytes to its backing destination.
 pub interface Flush {
     /// Flushes all buffered bytes, failing if the underlying write fails.
-    fn flush(self: &mut Self) fails Error;
+    fn flush(self: &mut Self) fails IoError;
 }
 
 /// A buffered byte source supporting zero-copy buffer inspection and consumption.
 pub interface BufRead {
     /// Returns the buffered bytes, filling from the underlying source if empty (0 bytes = EOF).
-    fn fill_buf(self: &mut Self): Slice<u8> fails Error from self;
+    fn fill_buf(self: &mut Self): Slice<u8> fails IoError from self;
     /// Marks `amt` buffered bytes as read (clamped to the currently buffered byte count).
     fn consume(self: &mut Self, amt: usize);
 }
@@ -51,7 +51,7 @@ pub enum SeekFrom impl Copy {
 /// A stream with a byte cursor that can move and report its position.
 pub interface Seek {
     /// Moves the stream cursor to `pos` and returns the new byte offset from the start.
-    fn seek(self: &mut Self, pos: SeekFrom): u64 fails Error;
+    fn seek(self: &mut Self, pos: SeekFrom): u64 fails IoError;
 }
 
 /// An in-memory `Read`, `BufRead`, and `Seek` adapter over an immutable byte slice `Slice<u8>`.
@@ -84,7 +84,7 @@ pub fn SliceReader.is_empty(self: &Self): bool {
 }
 
 /// Implements `std::io::BufRead` without allocating by returning the unread slice tail.
-pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails Error from self {
+pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails IoError from self {
     return ok(self.remaining());
 }
 
@@ -102,7 +102,7 @@ pub fn SliceReader.consume(self: &mut Self, amt: usize) {
 }
 
 /// Implements `std::io::Read` by copying from the slice without allocating.
-pub fn SliceReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error {
+pub fn SliceReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     if (self.pos >= self.bytes.len() || buf.len() == 0) {
         return ok(0);
     }
@@ -120,36 +120,36 @@ pub fn SliceReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Er
     return ok(n);
 }
 
-fn checked_seek_from_base(base: u64, offset: i64): usize fails Error {
+fn checked_seek_from_base(base: u64, offset: i64): usize fails IoError {
     let max_u = ~(0 as usize) as u64;
     if (offset >= 0) {
         let delta = offset as u64;
         if (base > max_u || delta > max_u - base) {
-            return err(Error { kind: ErrorKind.invalid_input, code: 0 });
+            return err(IoError { kind: ErrorKind.invalid_input, code: 0 });
         }
         return ok((base + delta) as usize);
     }
     // Negating i64::MIN overflows signed i64; compute magnitude via (-(offset + 1)) + 1.
     let mag: u64 = ((-(offset + 1)) as u64) + 1;
     if (mag > base) {
-        return err(Error { kind: ErrorKind.invalid_input, code: 0 });
+        return err(IoError { kind: ErrorKind.invalid_input, code: 0 });
     }
     let next = base - mag;
     if (next > max_u) {
-        return err(Error { kind: ErrorKind.invalid_input, code: 0 });
+        return err(IoError { kind: ErrorKind.invalid_input, code: 0 });
     }
     return ok(next as usize);
 }
 
 /// Implements `std::io::Seek`, allowing seeking to or past the end and failing `invalid_input`
 /// on negative positions or `usize` overflow.
-pub fn SliceReader.Seek.seek(self: &mut Self, pos: SeekFrom): u64 fails Error {
+pub fn SliceReader.Seek.seek(self: &mut Self, pos: SeekFrom): u64 fails IoError {
     var next: usize = 0;
     match (pos) {
         .start { offset } => {
             let max_u = ~(0 as usize) as u64;
             if (offset > max_u) {
-                return err(Error { kind: ErrorKind.invalid_input, code: 0 });
+                return err(IoError { kind: ErrorKind.invalid_input, code: 0 });
             }
             next = offset as usize;
         },
@@ -188,7 +188,7 @@ pub fn WriteRef.new(inner: &mut Write): Self from inner {
 }
 
 /// Forwards `bytes` to the wrapped writer.
-pub fn WriteRef.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+pub fn WriteRef.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynWrite>(move parts).write(bytes);
@@ -210,7 +210,7 @@ pub fn ReadRef.new(inner: &mut Read): Self from inner {
 }
 
 /// Forwards `buf` to the wrapped reader.
-pub fn ReadRef.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error {
+pub fn ReadRef.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynRead>(move parts).read(buf);
@@ -221,13 +221,13 @@ fmt::Buffer impl Write;
 
 /// Appends `bytes` whole into the fixed buffer, or fails `storage_full` without writing partial
 /// bytes.
-pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error {
+pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     match self.write_bytes(bytes) {
         ok() => {
             return ok(bytes.len());
         },
         err(_) => { // fallback: error translated to domain error type
-            return err(Error { kind: ErrorKind.storage_full, code: 0 });
+            return err(IoError { kind: ErrorKind.storage_full, code: 0 });
         },
     }
 }
@@ -235,17 +235,17 @@ pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails E
 /// Writes all of `bytes`, looping over short writes and retrying `ErrorKind.interrupted`. A sink
 /// that accepts nothing fails `write_zero`; on any failure an unknown prefix of `bytes` may
 /// already be written.
-pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails Error {
+pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails IoError {
     var done: usize = 0;
     while (done < bytes.len()) {
         let remaining = bytes.len() - done;
         match w.write(bytes[done..bytes.len()]) {
             ok(n) => {
                 if (n == 0) {
-                    return err(Error { kind: ErrorKind.write_zero, code: 0 });
+                    return err(IoError { kind: ErrorKind.write_zero, code: 0 });
                 }
                 if (n > remaining) {
-                    return err(Error { kind: ErrorKind.other, code: 0 });
+                    return err(IoError { kind: ErrorKind.other, code: 0 });
                 }
                 done += n;
             },
@@ -264,17 +264,17 @@ pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails Error {
 
 /// Fills `buf` completely from `r`, looping over short reads and retrying `ErrorKind.interrupted`.
 /// Fails `unexpected_eof` if end of input is reached before `buf` is filled.
-pub fn read_exact<ref R: Read>(r: &mut R, buf: SliceMut<u8>) fails Error {
+pub fn read_exact<ref R: Read>(r: &mut R, buf: SliceMut<u8>) fails IoError {
     var done: usize = 0;
     while (done < buf.len()) {
         let remaining = buf.len() - done;
         match r.read(buf[done..buf.len()]) {
             ok(n) => {
                 if (n == 0) {
-                    return err(Error { kind: ErrorKind.unexpected_eof, code: 0 });
+                    return err(IoError { kind: ErrorKind.unexpected_eof, code: 0 });
                 }
                 if (n > remaining) {
-                    return err(Error { kind: ErrorKind.other, code: 0 });
+                    return err(IoError { kind: ErrorKind.other, code: 0 });
                 }
                 done += n;
             },
@@ -293,7 +293,7 @@ pub fn read_exact<ref R: Read>(r: &mut R, buf: SliceMut<u8>) fails Error {
 
 /// Copies all remaining bytes from `r` into `w` until end of input, retrying `interrupted` reads
 /// and handling partial writes via `write_all`. Returns total bytes copied.
-pub fn copy(r: &mut Read, w: &mut Write): u64 fails Error {
+pub fn copy(r: &mut Read, w: &mut Write): u64 fails IoError {
     var wr = WriteRef.new(move w);
     var chunk: u8[8192] = [0; 8192];
     var total: u64 = 0;
@@ -304,7 +304,7 @@ pub fn copy(r: &mut Read, w: &mut Write): u64 fails Error {
                     return ok(total);
                 }
                 if (n > 8192) {
-                    return err(Error { kind: ErrorKind.other, code: 0 });
+                    return err(IoError { kind: ErrorKind.other, code: 0 });
                 }
                 try write_all(&mut wr, chunk[0..n]);
                 total += n as u64;
@@ -322,7 +322,7 @@ pub fn copy(r: &mut Read, w: &mut Write): u64 fails Error {
 }
 
 /// Writes all of `text` to any `Write` (accepts `StringView`, `&String`, or string literals).
-pub fn write_str<ref T: Text>(w: &mut Write, text: T) fails Error {
+pub fn write_str<ref T: Text>(w: &mut Write, text: T) fails IoError {
     var wr = WriteRef.new(move w);
     return write_all(&mut wr, text.view().bytes());
 }

@@ -11,7 +11,7 @@ import std::fmt;
 import std::fs;
 import std::json::document::Document;
 import std::json::error as err_mod;
-import std::json::error::Error as JsonError;
+import std::json::error::JsonError;
 import std::json::error::Options;
 import std::memory::alloc_ref::AllocRef;
 import std::path::PathLike;
@@ -19,7 +19,7 @@ import std::string::StringView;
 
 /// Error returned when loading and parsing a JSON file from disk.
 pub enum LoadError impl fmt::Describe, Copy {
-    io { pub error: io_error::Error, },
+    io { pub error: io_error::IoError, },
     parse { pub error: JsonError, },
 }
 
@@ -31,10 +31,15 @@ pub fn LoadError.description(self: &Self): StringView {
     };
 }
 
+/// Reads from any `io::Read` stream using the global heap allocator and parses it as JSON under `options`.
+pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options): Document fails LoadError {
+    return load_reader_in(r, options, AllocRef.heap());
+}
+
 /// Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`.
 /// Reading stops as soon as the stream passes `options.max_input_bytes` (`.parse` with
 /// `input_too_large`), retrying `ErrorKind.interrupted` reads without buffering unboundedly.
-pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails LoadError {
+pub fn load_reader_in<ref R: io_stream::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails LoadError {
     var bytes = ArrayList<u8>.using(move allocator);
     var chunk: u8[8192] = [0; 8192];
     while (true) {
@@ -65,7 +70,7 @@ pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options, allocat
             err(_) => { // fallback: error translated to domain error type
                 return err(
                     LoadError.io {
-                        error: io_error::Error { kind: io_error::ErrorKind.out_of_memory, code: 0 }
+                        error: io_error::IoError { kind: io_error::ErrorKind.out_of_memory, code: 0 }
                     }
                 );
             },
@@ -88,13 +93,18 @@ pub fn load_reader<ref R: io_stream::Read>(r: &mut R, options: &Options, allocat
     }
 }
 
+/// Opens and reads `path` using the global heap allocator and parses it as JSON under `options`.
+pub fn load_file<ref P: PathLike>(path: P, options: &Options): Document fails LoadError {
+    return load_file_in(move path, options, AllocRef.heap());
+}
+
 /// Opens and reads `path` using `allocator` and parses it as JSON under `options`.
-pub fn load_file<ref P: PathLike>(path: P, options: &Options, allocator: AllocRef): Document fails LoadError {
+pub fn load_file_in<ref P: PathLike>(path: P, options: &Options, allocator: AllocRef): Document fails LoadError {
     var file = match fs::File.open(move path) {
         ok(f) => move f,
         err(e) => {
             return err(LoadError.io { error: e });
         },
     };
-    return load_reader(&mut file, options, move allocator);
+    return load_reader_in(&mut file, options, move allocator);
 }

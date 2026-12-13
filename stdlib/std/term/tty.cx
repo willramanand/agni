@@ -5,7 +5,7 @@ module std::term::tty;
 
 import std::env;
 import std::fmt;
-import std::io::error::Error as IoError;
+import std::io::error::IoError;
 import std::ops::Eq;
 import std::slice;
 import std::string::StringView;
