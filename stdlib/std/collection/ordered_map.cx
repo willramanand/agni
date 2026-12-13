@@ -1210,8 +1210,7 @@ fn OrderedMapEntry.try_fill(self: &mut Self, value: V) fails AllocError {
         return ok();
     }
     if let key = memory::replace(&mut self.wanted, null) {
-        let map = &mut *self.map;
-        let loc = match map.try_insert_inner(move key, move value) {
+        let loc = match self.map.try_insert_inner(move key, move value) {
             ok(p) => move p,
             err(e) => {
                 // Re-insert failed before mutation; `key` / `value` are dropped cleanly.
@@ -1290,9 +1289,8 @@ pub fn OrderedMapEntry.remove(self: &mut Self): V? {
     if (!self.occupied) {
         return null;
     }
-    let map = &mut *self.map;
     var dummy = Cursor { node: null_ptr(), idx: 0, height: 0, };
-    let pair = map.erase_at(self.node, self.height, self.idx, false, &mut dummy);
+    let pair = self.map.erase_at(self.node, self.height, self.idx, false, &mut dummy);
     self.wanted = move pair.0;
     self.node = null_ptr();
     self.height = 0;

@@ -742,14 +742,12 @@ type DequeDrain.Item = T;
 
 /// Yields the next front element, or `null` when drained.
 pub fn DequeDrain.next(self: &mut Self): T? {
-    let dq = &mut *self.dq;
-    return dq.pop_front();
+    return self.dq.pop_front();
 }
 
 /// Drops any remaining unconsumed elements so the queue is empty.
 drop fn DequeDrain(self: &mut Self) {
-    let dq = &mut *self.dq;
-    dq.clear();
+    self.dq.clear();
 }
 
 /// Drops every remaining element front to back, then frees the ring buffer.

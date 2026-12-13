@@ -1150,7 +1150,7 @@ pub ref struct Tx impl SqlExecutor {
 drop fn Tx(self: &mut Tx) {
     if (self.active) {
         self.active = false;
-        discard backend_rollback(&mut *self.conn);
+        discard backend_rollback(self.conn);
     }
 }
 
@@ -1216,7 +1216,7 @@ pub fn Tx.commit(self: &mut Self) fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
-    try backend_commit(&mut *self.conn);
+    try backend_commit(self.conn);
     self.active = false;
     return ok();
 }
@@ -1228,7 +1228,7 @@ pub fn Tx.rollback(self: &mut Self) fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
-    try backend_rollback(&mut *self.conn);
+    try backend_rollback(self.conn);
     self.active = false;
     return ok();
 }
@@ -2581,7 +2581,7 @@ pub ref struct Savepoint impl SqlExecutor {
 drop fn Savepoint(self: &mut Savepoint) {
     if (self.active) {
         self.active = false;
-        discard exec_savepoint_rollback(&mut *self.conn, self.name.view());
+        discard exec_savepoint_rollback(self.conn, self.name.view());
     }
 }
 
@@ -2597,7 +2597,7 @@ pub fn Tx.savepoint(self: &mut Self, name: StringView): Savepoint fails SqlError
             SqlError.with_detail(.invalid_argument, 0, "invalid SQL savepoint name")
         );
     }
-    try exec_savepoint_begin(&mut *self.conn, name);
+    try exec_savepoint_begin(self.conn, name);
     return ok(
         Savepoint { conn: &mut *self.conn, name: String.from(name), active: true }
     );
@@ -2610,7 +2610,7 @@ pub fn Savepoint.release(self: &mut Self) fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
-    try exec_savepoint_release(&mut *self.conn, self.name.view());
+    try exec_savepoint_release(self.conn, self.name.view());
     self.active = false;
     return ok();
 }
@@ -2622,7 +2622,7 @@ pub fn Savepoint.rollback(self: &mut Self) fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
-    try exec_savepoint_rollback(&mut *self.conn, self.name.view());
+    try exec_savepoint_rollback(self.conn, self.name.view());
     self.active = false;
     return ok();
 }

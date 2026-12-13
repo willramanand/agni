@@ -71,9 +71,8 @@ drop fn AsyncReadOp(self: &mut AsyncReadOp<R>) {
 
 /// Polls the underlying `AsyncRead` once.
 pub fn AsyncReadOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>> {
-    let s = &mut *self.stream;
     let b = self.buf[0..self.buf.len()];
-    match s.poll_read(cx, b) {
+    match self.stream.poll_read(cx, b) {
         .ready { value } => {
             self.pending = false;
             return task::Poll<AsyncIoResult<usize>>.ready { value: move value };
@@ -103,8 +102,7 @@ drop fn AsyncWriteOp(self: &mut AsyncWriteOp<W>) {
 
 /// Polls the underlying `AsyncWrite` once.
 pub fn AsyncWriteOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<AsyncIoResult<usize>> {
-    let s = &mut *self.stream;
-    match s.poll_write(cx, self.bytes) {
+    match self.stream.poll_write(cx, self.bytes) {
         .ready { value } => {
             self.pending = false;
             return task::Poll<AsyncIoResult<usize>>.ready { value: move value };
@@ -133,8 +131,7 @@ drop fn AsyncFlushOp(self: &mut AsyncFlushOp<W>) {
 
 /// Polls `AsyncWrite.poll_flush` once.
 pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
-    let s = &mut *self.stream;
-    match s.poll_flush(cx) {
+    match self.stream.poll_flush(cx) {
         .ready { value } => {
             self.pending = false;
             return task::Poll<io::Error?>.ready { value: value };
@@ -163,8 +160,7 @@ drop fn AsyncShutdownOp(self: &mut AsyncShutdownOp<W>) {
 
 /// Polls `AsyncWrite.poll_shutdown` once.
 pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
-    let s = &mut *self.stream;
-    match s.poll_shutdown(cx) {
+    match self.stream.poll_shutdown(cx) {
         .ready { value } => {
             self.pending = false;
             return task::Poll<io::Error?>.ready { value: value };

@@ -14220,6 +14220,191 @@ fn Ticket.finish(self: Ticket) {}
             with self.subTest(accept=label):
                 self.accept(head + extra + body, env=recheck)
 
+    def test_l_own3_p05_mut_field_reborrow(self):
+        # D2.6 (L-OWN.3): implicit `&mut` place reborrow through `&mut` (`self.conn.bump()`,
+        # `Conn.bump(self.conn)`, `s.conn.bump()`, and two-phase `self.conn.set(self.conn.n)`)
+        # canonicalizes to `&mut *place`, keeping the operand span and E0202 conflict checks.
+        head = (
+            "module tests::l_own3_p05;\n"
+            "struct Conn { n: i32; }\n"
+            "fn Conn.bump(self: &mut Conn) { self.n += 1; }\n"
+            "fn Conn.set(self: &mut Conn, v: i32) { self.n = v; }\n"
+            "ref struct Session { conn: &mut Conn; }\n"
+            "fn Session.tick(self: &mut Session) { self.conn.bump(); }\n"
+            "fn Session.tick2(self: &mut Session) { Conn.bump(self.conn); }\n"
+            "fn Session.twophase(self: &mut Session) { self.conn.set(self.conn.n + 1); }\n"
+            "fn free_tick(s: &mut Session) { s.conn.bump(); }\n"
+        )
+        valid = head + (
+            "fn main(): i32 {\n"
+            "    var c = Conn { n: 10 };\n"
+            "    var s = Session { conn: &mut c };\n"
+            "    s.tick();\n"
+            "    s.tick2();\n"
+            "    s.twophase();\n"
+            "    free_tick(&mut s);\n"
+            "    return c.n;\n"
+            "}\n"
+        )
+        dense = dict(os.environ, CRUX_INTERNAL_BORROW_DENSE="1")
+        crosscheck = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        for env in (None, dense, crosscheck):
+            with self.subTest(accept=env is None):
+                self.accept(valid, env=env)
+        for mode in ("debug", "release"):
+            with self.subTest(mode=mode):
+                self.native(valid, exit_code=14, mode=mode)
+
+        conflict = head + (
+            "fn bad(self: &mut Session): i32 {\n"
+            "    let a = &self.conn.n;\n"
+            "    self.conn.bump();\n"
+            "    return *a;\n"
+            "}\n"
+            "fn main(): i32 { return 0; }\n"
+        )
+        data = self.structured_report("check", self.fixture(conflict))
+        d, = data["diagnostics"]
+        self.assertEqual((d["code"], d["kind"], d["rule"]),
+                         ("E0202", "proven", "borrow.exclusive-while-shared"))
+        where = d["primary_span"]
+        self.assertEqual(conflict[where["start_byte"]:where["end_byte"]], "self.conn.bump()")
+        free_conflict = head + (
+            "fn bad_free(self: &mut Session): i32 {\n"
+            "    let a = &self.conn.n;\n"
+            "    Conn.bump(self.conn);\n"
+            "    return *a;\n"
+            "}\n"
+            "fn main(): i32 { return 0; }\n"
+        )
+        d2, = self.structured_report("check", self.fixture(free_conflict))["diagnostics"]
+        self.assertEqual((d2["code"], d2["kind"], d2["rule"]),
+                         ("E0202", "proven", "borrow.exclusive-while-shared"))
+        w2 = d2["primary_span"]
+        self.assertEqual(free_conflict[w2["start_byte"]:w2["end_byte"]], "self.conn")
+        self.reject(head + "fn shared_bad(self: &Session) { self.conn.bump(); }\nfn main(): i32 { return 0; }\n",
+                    "E0205")
+
+    def test_l_own4a_p06_same_full_expr_temporaries(self):
+        # D2.6 (L-OWN.4a): temporary owners in the same full expression (`temp().view() == "x"`)
+        # drop after later temporaries in that expression; named locals and cross-arm escapes
+        # still reject with E0902 (`borrow.temporary-loan`) and `"bind"` advice.
+        head = (
+            "module tests::l_own4a_p06;\n"
+            "import std::string::String;\n"
+            "import std::string::StringView;\n"
+            "fn temp(): String { return String.from(\"x\"); }\n"
+        )
+        valid = head + (
+            "fn t1(): bool { return temp().view() == \"x\"; }\n"
+            "fn t12(): bool {\n"
+            "    let b = temp().view() == \"x\";\n"
+            "    let c = temp().view() != \"y\";\n"
+            "    let d = if (b) { temp().view() == \"x\" } else { false };\n"
+            "    return b && c && d;\n"
+            "}\n"
+            "fn main(): i32 { return if (t1() && t12()) { 0 } else { 1 }; }\n"
+        )
+        dense = dict(os.environ, CRUX_INTERNAL_BORROW_DENSE="1")
+        crosscheck = dict(os.environ, CRUX_INTERNAL_SPARSE_CROSSCHECK="1")
+        for env in (None, dense, crosscheck):
+            with self.subTest(accept=env is None):
+                self.accept(valid, env=env)
+        for mode in ("debug", "release"):
+            with self.subTest(mode=mode):
+                self.native(valid, exit_code=0, mode=mode)
+
+        for body in (
+            "fn bad_let() { let v = temp().view(); discard v; }",
+            "fn bad_assign() { var v: StringView = \"a\"; v = temp().view(); discard v; }",
+        ):
+            with self.subTest(body=body):
+                data = self.structured_report("check", self.fixture(head + body + "\nfn main() {}\n"))
+                d, = data["diagnostics"]
+                self.assertEqual((d["code"], d["kind"], d["rule"]),
+                                 ("E0902", "conservative", "borrow.temporary-loan"))
+                self.assertIn("bind", d["message"].lower())
+        self.reject(
+            head + "fn bad_arm(c: bool): bool { let v = if c { temp().view() } else { \"y\" }; return v == \"x\"; }\n"
+            "fn main() {}\n",
+            "E0204",
+        )
+
+    def test_l_own4a_temporary_dropck(self):
+        # Drop-order check (D1000 / L-OWN.4a): a temporary carrying a borrow of an earlier
+        # temporary with a destructor drops first (LIFO cleanup), so its destructor may read the
+        # borrowed temporary, while escaping into a named local or conflicting in the same call fails.
+        head = (
+            "module tests::l_own4a_dropck;\n"
+            "import std::ops;\n"
+            "ref struct Buf {\n"
+            "    val: i32;\n"
+            "    log: &mut i32;\n"
+            "}\n"
+            "drop fn Buf(self: &mut Buf) { *self.log = *self.log * 10 + 2; }\n"
+            "ref struct View impl ops::Eq {\n"
+            "    p: &i32;\n"
+            "    log: &mut i32;\n"
+            "}\n"
+            "drop fn View(self: &mut View) { *self.log = *self.log * 10 + *self.p; }\n"
+            "fn View.eq(self: &Self, other: &Self): bool { return *self.p == *other.p; }\n"
+            "fn mk_buf(v: i32, log: &mut i32): Buf from log { return Buf { val: v, log: move log }; }\n"
+            "fn Buf.view(self: &Self, log: &mut i32): View from self, log {\n"
+            "    return View { p: &self.val, log: move log };\n"
+            "}\n"
+        )
+        runs = head + (
+            "fn check_temp(log1: &mut i32, log2: &mut i32, log3: &mut i32, other: &i32): bool {\n"
+            "    return mk_buf(7, log1).view(log2) == View { p: other, log: move log3 };\n"
+            "}\n"
+            "fn main(): i32 {\n"
+            "    var log1: i32 = 0;\n"
+            "    var log2: i32 = 0;\n"
+            "    var log3: i32 = 0;\n"
+            "    let x: i32 = 7;\n"
+            "    let ok = check_temp(&mut log1, &mut log2, &mut log3, &x);\n"
+            "    // View(mk_buf) reads Buf.val (7) before Buf drops (2); View(other) reads x (7).\n"
+            "    return if (ok && log1 == 2 && log2 == 7 && log3 == 7) { 0 } else { 1 };\n"
+            "}\n"
+        )
+        for mode in ("debug", "release"):
+            with self.subTest(mode=mode):
+                self.native(runs, exit_code=0, mode=mode)
+        self.reject(
+            head + "fn bad(log1: &mut i32, log2: &mut i32) { let v = mk_buf(7, log1).view(log2); discard v; }\n"
+            "fn main() {}\n",
+            "E0902",
+            status="unsupported",
+        )
+        dropck_head = (
+            "module tests::l_own4a_dropck_conflict;\n"
+            "struct Plain { n: i32; }\n"
+            "ref struct Guard { p: &Plain; }\n"
+            "drop fn Guard(self: &mut Guard) { discard self.p.n; }\n"
+            "fn mk_guard(p: &Plain): Guard from p { return Guard { p: p }; }\n"
+            "fn consume(_g: Guard, p: &mut Plain): i32 { return p.n; }\n"
+            "fn touch(_g: Guard): i32 { return 1; }\n"
+        )
+        self.reject(
+            dropck_head + "fn main() { var b = Plain { n: 1 }; discard consume(mk_guard(&b), &mut b); }\n",
+            "E0202",
+        )
+        self.accept(
+            dropck_head + "fn main() { var b = Plain { n: 1 }; discard touch(mk_guard(&b)); b.n = 2; }\n",
+        )
+
+    @unittest.skip("pending L-OWN.4b: requires src/checker.cpp base Temporary materialization for mk().s.view()")
+    def test_l_own4b_p06_rvalue_field_place_pending(self):
+        source = (
+            "module tests::l_own4b_p06;\n"
+            "import std::string::String;\n"
+            "import std::string::StringView;\n"
+            "struct S { s: String; }\n"
+            "fn mk(): S { return S { s: String.from(\"x\") }; }\n"
+            "fn main(): i32 { return if (mk().s.view() == \"x\") { 0 } else { 1 }; }\n"
+        )
+        self.native(source, exit_code=0)
+
     def test_ref_struct_carried_loan_uses(self):
         # HX1.2 (D1000, hardening-debt DF.3b slice 8 row): a use of a ref struct that may reach
         # through the loans it carries (`&t`, `&mut t`, its destructor at scope end) conflicts

@@ -2312,6 +2312,7 @@ struct BorrowTables {
     std::unordered_map<Root, int, RootHash> root_scopes;
     std::unordered_set<Root, RootHash> temporary_resources;
     std::unordered_set<Root, RootHash> temporary_roots;
+    std::unordered_map<Root, uint64_t, RootHash> temporary_full_expr;
     std::unordered_map<Root, size_t, RootHash> parameter_roots;
     std::unordered_map<int, std::vector<Reference>> carried_parameters;
     std::unordered_map<int, size_t> value_loan_parameter;
@@ -2359,6 +2360,7 @@ struct BorrowTables {
         reset_hash(root_scopes);
         reset_hash(temporary_resources);
         reset_hash(temporary_roots);
+        reset_hash(temporary_full_expr);
         reset_hash(parameter_roots);
         reset_hash(carried_parameters);
         reset_hash(value_loan_parameter);
@@ -2489,6 +2491,10 @@ class BorrowChecker {
     std::unordered_map<Root, int, RootHash>& root_scopes = tables.root_scopes;
     std::unordered_set<Root, RootHash>& temporary_resources = tables.temporary_resources;
     std::unordered_set<Root, RootHash>& temporary_roots = tables.temporary_roots;
+    std::unordered_map<Root, uint64_t, RootHash>& temporary_full_expr =
+        tables.temporary_full_expr;
+    uint64_t next_full_expr = 1;
+    std::vector<uint64_t> active_full_exprs;
     std::unordered_map<Root, size_t, RootHash>& parameter_roots = tables.parameter_roots;
     // R4b b7 (D745): per `&R` parameter symbol, the references its referent carries (`at` = the
     // borrowed field path inside R); each loan is a child of the parameter's own loan.
@@ -5568,7 +5574,27 @@ class BorrowChecker {
         }
         return found;
     }
-    void store(State& state, int id, Type type, Value value, int level, Span span) {
+    struct FullExprScope {
+        std::vector<uint64_t>& stack;
+        explicit FullExprScope(BorrowChecker& self) : stack(self.active_full_exprs) {
+            stack.push_back(self.next_full_expr++);
+        }
+        FullExprScope(const FullExprScope&) = delete;
+        FullExprScope& operator=(const FullExprScope&) = delete;
+        ~FullExprScope() {
+            stack.pop_back();
+        }
+    };
+    bool active_temporary_root(const Root& root) const {
+        const auto found = temporary_full_expr.find(root);
+        if (found == temporary_full_expr.end()) {
+            return false;
+        }
+        return std::find(active_full_exprs.begin(), active_full_exprs.end(), found->second) !=
+               active_full_exprs.end();
+    }
+    void store(State& state, int id, Type type, Value value, int level, Span span,
+               bool temp_store = false) {
         SiteScope site_scope(Site::version);
         if (!state.reachable()) {
             return;
@@ -5587,21 +5613,27 @@ class BorrowChecker {
                 }
                 if (hit && !(escape_only && sparse_fault() == Fault::close &&
                              close_fault_store == span.start)) {
-                    store_scan(value.references.check(), level, span);
-                    throw std::logic_error(
-                        "internal error: the replay of a store check raised nothing");
+                    store_scan(value.references.check(), level, span, temp_store);
+                    if (!temp_store || summary.max_scope > level) {
+                        throw std::logic_error(
+                            "internal error: the replay of a store check raised nothing");
+                    }
                 }
             }
         } else {
-            store_scan(region_checks ? value.references.check() : no_loans(), level, span);
+            store_scan(region_checks ? value.references.check() : no_loans(), level, span,
+                       temp_store);
         }
         store_value(state, id, std::move(type), std::move(value), level);
     }
-    void store_scan(const LoanSet& checked, int level, Span span) {
+    void store_scan(const LoanSet& checked, int level, Span span, bool temp_store = false) {
         charge(checked.size()); // one unit per reference checked
         for (const auto& reference : checked) {
             const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
-            if (temporary_resources.contains(path.root)) {
+            // D2.6 (L-OWN.4a): a temporary stored into a later temporary of the same
+            // full expression drops after it in LIFO statement cleanup order.
+            const bool same_full_expr_temp = temp_store && active_temporary_root(path.root);
+            if (!same_full_expr_temp && temporary_resources.contains(path.root)) {
                 diagnostic_rules::fail(
                     source, diagnostic_rules::temporary_loan, span,
                     "bind the owning temporary before retaining a loan into it", "retain-reference",
@@ -5611,7 +5643,7 @@ class BorrowChecker {
                     {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
                       "this reference borrows from a temporary owner"}});
             }
-            if (temporary_roots.contains(path.root)) {
+            if (!same_full_expr_temp && temporary_roots.contains(path.root)) {
                 diagnostic_rules::fail(
                     source, diagnostic_rules::borrow_temporary_receiver, span,
                     "a retained reference cannot borrow a temporary receiver", "retain-reference",
@@ -5858,59 +5890,7 @@ class BorrowChecker {
                 }
                 return result;
             }
-            auto value = expression(*e.args[0], state, true);
-            std::vector<Access> result;
-            // D1031: `*r` names only the pointer's own loans, not those its referent carries.
-            LoanSet value_refs;
-            for (const auto& reference : value.references.def()) {
-                if (reference.at.empty() || reference.at[0] != carried_loans) {
-                    value_refs.insert(reference);
-                }
-            }
-            for (const auto& reference : value_refs) {
-                const auto& loan = loans.at(static_cast<size_t>(reference.loan));
-                result.push_back(
-                    {referent_path(loan, reference.loan), reference.permits,
-                     e.args[0]->type.form == Type::MutableReference && referent_mut(loan),
-                     value_refs.size() == 1});
-                add_parent(result.back(), reference.loan);
-                if (loan.shared_record && e.type.ref_struct()) {
-                    deref_carried.emplace_back(result.back().path,
-                                               shared_fields(reference, e.type));
-                }
-            }
-            if (!state.reachable()) {
-                return {};
-            }
-            if (e.args[0]->type.pointer()) {
-                // `*p` on a raw pointer (unsafe, H2.1c): an untracked place, no loan path (spec
-                // 15 rule 4: validity is the unsafe block's contract; A6 / D585).
-                return {};
-            }
-            if (result.empty()) {
-                diagnostic_rules::fail(
-                    source, diagnostic_rules::dereference_origin, e.span,
-                    "dereference provenance could not be established", "dereference",
-                    "Dereference a reference with one known source.", {},
-                    {{"expression", e.args[0]->span, "no tracked referent for this reference"}});
-            }
-            // D1031: the loans a fresh referent carries, for the value read / reborrow of
-            // this place (fresh_carried_at).
-            std::vector<Reference> carried;
-            for (const auto& reference : value.references.def()) {
-                if (!reference.at.empty() && reference.at[0] == carried_loans) {
-                    auto inner = reference;
-                    inner.at.erase(inner.at.begin());
-                    carried.push_back(std::move(inner));
-                }
-            }
-            for (const auto& place : result) {
-                if (!carried.empty() ||
-                    (!place.path.fields.empty() && fresh_field(place.path.fields.back()))) {
-                    deref_carried.emplace_back(place.path, carried);
-                }
-            }
-            return result;
+            return deref_places(*e.args[0], e.type, e.span, state);
         }
         case Expr::Index: {
             // Element writes and reads conservatively access the whole array or slice referent.
@@ -5941,14 +5921,18 @@ class BorrowChecker {
         }
         case Expr::Temporary: {
             auto value = expression(*e.args[0], state);
-            if (temporary_roots.insert(local_root(e.symbol)).second) {
+            const Root root = local_root(e.symbol);
+            if (temporary_roots.insert(root).second) {
                 ++scope_version;
             }
-            if (e.type.needs_cleanup() && temporary_resources.insert(local_root(e.symbol)).second) {
+            if (e.type.needs_cleanup() && temporary_resources.insert(root).second) {
                 ++scope_version;
             }
-            store(state, e.symbol, e.type, std::move(value), scope, e.span);
-            return {{{local_root(e.symbol), {}}, {}, true, true}};
+            if (!active_full_exprs.empty()) {
+                temporary_full_expr[root] = active_full_exprs.back();
+            }
+            store(state, e.symbol, e.type, std::move(value), scope, e.span, true);
+            return {{{root, {}}, {}, true, true}};
         }
         default:
             diagnostic_rules::fail(
@@ -5957,6 +5941,108 @@ class BorrowChecker {
                 "Bind the owner to a local before borrowing it.", {},
                 {{"expression", e.span, "no tracked storage for this expression"}});
         }
+    }
+    std::vector<Access> deref_places(const Expr& pointer_expr, const Type& referent_type,
+                                     Span span, State& state) {
+        auto value = expression(pointer_expr, state, true);
+        std::vector<Access> result;
+        // D1031: `*r` names only the pointer's own loans, not those its referent carries.
+        LoanSet value_refs;
+        for (const auto& reference : value.references.def()) {
+            if (reference.at.empty() || reference.at[0] != carried_loans) {
+                value_refs.insert(reference);
+            }
+        }
+        for (const auto& reference : value_refs) {
+            const auto& loan = loans.at(static_cast<size_t>(reference.loan));
+            result.push_back({referent_path(loan, reference.loan), reference.permits,
+                              pointer_expr.type.form == Type::MutableReference && referent_mut(loan),
+                              value_refs.size() == 1});
+            add_parent(result.back(), reference.loan);
+            if (loan.shared_record && referent_type.ref_struct()) {
+                deref_carried.emplace_back(result.back().path,
+                                           shared_fields(reference, referent_type));
+            }
+        }
+        if (!state.reachable()) {
+            return {};
+        }
+        if (pointer_expr.type.pointer()) {
+            // `*p` on a raw pointer (unsafe, H2.1c): an untracked place, no loan path (spec
+            // 15 rule 4: validity is the unsafe block's contract; A6 / D585).
+            return {};
+        }
+        if (result.empty()) {
+            diagnostic_rules::fail(
+                source, diagnostic_rules::dereference_origin, span,
+                "dereference provenance could not be established", "dereference",
+                "Dereference a reference with one known source.", {},
+                {{"expression", pointer_expr.span, "no tracked referent for this reference"}});
+        }
+        // D1031: the loans a fresh referent carries, for the value read / reborrow of
+        // this place (fresh_carried_at).
+        std::vector<Reference> carried;
+        for (const auto& reference : value.references.def()) {
+            if (!reference.at.empty() && reference.at[0] == carried_loans) {
+                auto inner = reference;
+                inner.at.erase(inner.at.begin());
+                carried.push_back(std::move(inner));
+            }
+        }
+        for (const auto& place : result) {
+            if (!carried.empty() ||
+                (!place.path.fields.empty() && fresh_field(place.path.fields.back()))) {
+                deref_carried.emplace_back(place.path, carried);
+            }
+        }
+        return result;
+    }
+    Value borrow_places(const Expr& point, const Type& referent_type,
+                        const std::vector<Access>& paths, bool mut, State& state) {
+        Value value;
+        for (auto place : paths) {
+            std::optional<std::vector<Reference>> carried;
+            if (referent_type.contains_borrow()) {
+                // R4b b7 (D745): `&t` of a ref struct also depends on the loans t carries
+                // (its permits + parents), so they stay live while the reference is.
+                carried = carried_references(state, place.path, {}, referent_type);
+                if (!carried) {
+                    lost_carried(point.span,
+                                 "the loans this ref struct carries could not be identified",
+                                 "borrow-record");
+                }
+                for (const auto& reference : *carried) {
+                    place.permits.merge(reference.permits);
+                    add_parent(place, reference.loan);
+                }
+                // HX1.2 (D1000): the reference reaches through those loans (reads, and
+                // writes for `&mut t`), so a reborrow through a field (`&mut *t.f`) that is
+                // still live conflicts.
+                carried_access(*carried, mut, state, point.span);
+            }
+            auto reference = borrow(point, place, mut, state);
+            if (carried) {
+                // t may die right after (its references pruned): the loan remembers them
+                // for a `from p.field` result (the union over every pass through here).
+                auto& slot = borrowed_carried[reference.loan];
+                for (const auto& inner : *carried) {
+                    if (std::find(slot.begin(), slot.end(), inner) == slot.end()) {
+                        slot.push_back(inner);
+                    }
+                }
+                // D1031: a reborrow of a fresh arena place (`&mut *r`) carries the
+                // referent's loans itself, as `r` did: they stay live while it is.
+                if (recorded_carried(place.path.root, place.path.fields) ||
+                    std::any_of(place.path.fields.begin(), place.path.fields.end(), fresh_field)) {
+                    for (auto inner : *carried) {
+                        inner.at.insert(inner.at.begin(), carried_loans);
+                        value.references.add(inner);
+                    }
+                }
+            }
+            value.references.add(reference);
+        }
+        return value;
     }
     // `base.slice(start, end)`: the base is computed before start and end, so it must stay
     // unchanged while they run (shared reservation, as for Index). The result loan is taken
@@ -6074,6 +6160,7 @@ class BorrowChecker {
                 active = previous;
             }
         } guard_scope{checking_guard, std::exchange(checking_guard, true)};
+        FullExprScope full_expr(*this);
         expression(*arm.guard, state);
         if (state.held().size() > held) {
             state.truncate_held(held);
@@ -6735,6 +6822,7 @@ class BorrowChecker {
                 if (!match_arm_possible(e, *arm, scrutinee, has_struct_pattern)) {
                     continue;
                 }
+                FullExprScope arm_expr(*this);
                 auto branch = state;
                 if (referent) {
                     narrow(e, *arm, *referent, branch);
@@ -6899,49 +6987,7 @@ class BorrowChecker {
             }
             deref_carried.clear();
             auto paths = places(*e.args[0], state);
-            for (auto place : paths) {
-                std::optional<std::vector<Reference>> carried;
-                if (e.args[0]->type.contains_borrow()) {
-                    // R4b b7 (D745): `&t` of a ref struct also depends on the loans t carries
-                    // (its permits + parents), so they stay live while the reference is.
-                    carried = carried_references(state, place.path, {}, e.args[0]->type);
-                    if (!carried) {
-                        lost_carried(e.span,
-                                     "the loans this ref struct carries could not be identified",
-                                     "borrow-record");
-                    }
-                    for (const auto& reference : *carried) {
-                        place.permits.merge(reference.permits);
-                        add_parent(place, reference.loan);
-                    }
-                    // HX1.2 (D1000): the reference reaches through those loans (reads, and
-                    // writes for `&mut t`), so a reborrow through a field (`&mut *t.f`) that is
-                    // still live conflicts.
-                    carried_access(*carried, mut, state, e.span);
-                }
-                auto reference = borrow(e, place, mut, state);
-                if (carried) {
-                    // t may die right after (its references pruned): the loan remembers them
-                    // for a `from p.field` result (the union over every pass through here).
-                    auto& slot = borrowed_carried[reference.loan];
-                    for (const auto& inner : *carried) {
-                        if (std::find(slot.begin(), slot.end(), inner) == slot.end()) {
-                            slot.push_back(inner);
-                        }
-                    }
-                    // D1031: a reborrow of a fresh arena place (`&mut *r`) carries the
-                    // referent's loans itself, as `r` did: they stay live while it is.
-                    if (recorded_carried(place.path.root, place.path.fields) ||
-                        std::any_of(place.path.fields.begin(), place.path.fields.end(),
-                                    fresh_field)) {
-                        for (auto inner : *carried) {
-                            inner.at.insert(inner.at.begin(), carried_loans);
-                            value.references.add(inner);
-                        }
-                    }
-                }
-                value.references.add(reference);
-            }
+            value = borrow_places(e, e.args[0]->type, paths, mut, state);
             deref_carried.clear();
             return value;
         }
@@ -7308,12 +7354,68 @@ class BorrowChecker {
                         }
                     }
                 }
-                if (reborrow_root) {
+                auto reserve_receiver = [&](const std::vector<Access>& base_paths, bool two_phase) {
+                    static const std::vector<ReceiverViewEntry> whole_view{
+                        ReceiverViewEntry{{}, {}, true, {}}};
+                    const auto& entries = arg0_view ? arg0_view->entries : whole_view;
+                    const size_t own_end = state.held().size();
+                    std::vector<Access> reserve_places;
+                    Value reservation;
+                    for (const auto& base_place : base_paths) {
+                        for (const auto& entry : entries) {
+                            Access fp = base_place;
+                            fp.path.fields.insert(fp.path.fields.end(), entry.field_indices.begin(),
+                                                  entry.field_indices.end());
+                            fp.mut = entry.exclusive || view_all_exclusive || !arg0_view;
+                            const auto taken = borrow(*arg, fp, fp.mut, state);
+                            argument.references.add(taken);
+                            if (two_phase && fp.mut) {
+                                reservation.references.add(borrow(*arg, fp, false, state, false));
+                                fp.held_limit = argument_start;
+                                reserve_places.push_back(std::move(fp));
+                            } else if (two_phase) {
+                                // F4 verifier: a field the callee only reads stays shared
+                                // borrowed while the later arguments run (no `&mut` / move).
+                                reservation.references.add(taken);
+                            }
+                        }
+                    }
+                    if (!reserve_places.empty()) {
+                        retain(state, reservation);
+                        reserved.push_back({argument_start, own_end, state.held().size(), argument,
+                                            std::move(reserve_places), arg->span, arg.get()});
+                    } else {
+                        retain(state, argument);
+                    }
+                };
+                if (reborrow_root && through_deref) {
+                    // D2.6 (L-OWN.3): canonicalize an implicit `&mut` place reborrow through
+                    // `&mut` / `own` dereference (`self.conn`, `s.conn.bump()`) to `&mut *place`,
+                    // evaluating the base once while keeping `arg->span` and receiver sites.
+                    const bool is_receiver = receiver_views && receiver_views->callee(e).second &&
+                                             receiver_views->callee(e).second->receiver;
+                    const bool two_phase =
+                        argument_index == 0 && is_receiver && e.args.size() > 1 &&
+                        !e.operands_first && !capture && !e.store_into && !e.scoped_spawn &&
+                        arg->type.element && !arg->type.element->contains_borrow() &&
+                        !arg->type.element->contains_result();
+                    deref_carried.clear();
+                    const auto base_paths = deref_places(*arg, *arg->type.element, arg->span, state);
+                    if (!state.reachable()) {
+                        return result;
+                    }
+                    if (argument_index == 0 && (arg0_view || two_phase)) {
+                        reserve_receiver(base_paths, two_phase);
+                    } else {
+                        argument = borrow_places(*arg, *arg->type.element, base_paths, true, state);
+                        retain(state, argument);
+                    }
+                    deref_carried.clear();
+                } else if (reborrow_root) {
                     auto value = expression(*arg, state, true);
                     const bool two_phase = argument_index + 1 < e.args.size() &&
                                            !e.operands_first && !capture && !e.store_into &&
-                                           !e.scoped_spawn && arg->kind != Expr::Dereference &&
-                                           !through_deref;
+                                           !e.scoped_spawn && arg->kind != Expr::Dereference;
                     const size_t own_end = state.held().size();
                     // Review 1 (D1123): the reborrowed reference's own path (`f`, `c.p`) is
                     // accessed exclusively too: a loan of the reference or of the ref struct
@@ -7321,27 +7423,19 @@ class BorrowChecker {
                     // `&mut` both before the reborrow and, for a reservation, at activation.
                     std::optional<Access> holder;
                     if (arg->kind != Expr::Dereference) {
-                        if (through_deref) {
-                            for (auto hp : this->places(*arg, state)) {
-                                hp.mut = true;
-                                hp.held_limit = argument_start;
-                                access(hp, true, state, arg->span, arg.get());
-                            }
-                        } else {
-                            std::vector<const Expr*> chain;
-                            for (const Expr* at = arg.get(); at->kind == Expr::Member;
-                                 at = at->args[0].get()) {
-                                chain.push_back(at);
-                            }
-                            Path path{local_root(reborrow_root->symbol), {}};
-                            for (auto at = chain.rbegin();
-                                 at != chain.rend() && !(*at)->union_member; ++at) {
-                                path.fields.push_back((*at)->field_indices[0]);
-                            }
-                            holder = Access{std::move(path), {}, true, true};
-                            holder->held_limit = argument_start;
-                            access(*holder, true, state, arg->span, arg.get());
+                        std::vector<const Expr*> chain;
+                        for (const Expr* at = arg.get(); at->kind == Expr::Member;
+                             at = at->args[0].get()) {
+                            chain.push_back(at);
                         }
+                        Path path{local_root(reborrow_root->symbol), {}};
+                        for (auto at = chain.rbegin();
+                             at != chain.rend() && !(*at)->union_member; ++at) {
+                            path.fields.push_back((*at)->field_indices[0]);
+                        }
+                        holder = Access{std::move(path), {}, true, true};
+                        holder->held_limit = argument_start;
+                        access(*holder, true, state, arg->span, arg.get());
                     }
                     std::vector<Access> places;
                     Value reservation;
@@ -7414,41 +7508,10 @@ class BorrowChecker {
                     // at the call, as a `&mut` local reborrow is (D1123).
                     const bool two_phase = arg->type.form == Type::MutableReference &&
                                            autoref_two_phase(e, *arg, capture);
-                    static const std::vector<ReceiverViewEntry> whole_view{
-                        ReceiverViewEntry{{}, {}, true, {}}};
-                    const auto& entries = arg0_view ? arg0_view->entries : whole_view;
                     deref_carried.clear();
                     const auto base_paths = places(*arg->args[0], state);
-                    const size_t own_end = state.held().size();
-                    std::vector<Access> reserve_places;
-                    Value reservation;
-                    for (const auto& base_place : base_paths) {
-                        for (const auto& entry : entries) {
-                            Access fp = base_place;
-                            fp.path.fields.insert(fp.path.fields.end(), entry.field_indices.begin(),
-                                                  entry.field_indices.end());
-                            fp.mut = entry.exclusive || view_all_exclusive || !arg0_view;
-                            const auto taken = borrow(*arg, fp, fp.mut, state);
-                            argument.references.add(taken);
-                            if (two_phase && fp.mut) {
-                                reservation.references.add(borrow(*arg, fp, false, state, false));
-                                fp.held_limit = argument_start;
-                                reserve_places.push_back(std::move(fp));
-                            } else if (two_phase) {
-                                // F4 verifier: a field the callee only reads stays shared
-                                // borrowed while the later arguments run (no `&mut` / move).
-                                reservation.references.add(taken);
-                            }
-                        }
-                    }
+                    reserve_receiver(base_paths, two_phase);
                     deref_carried.clear();
-                    if (!reserve_places.empty()) {
-                        retain(state, reservation);
-                        reserved.push_back({argument_start, own_end, state.held().size(), argument,
-                                            std::move(reserve_places), arg->span, arg.get()});
-                    } else {
-                        retain(state, argument);
-                    }
                 } else if (argument_index == 0 && arg0_view &&
                            arg->type.form == Type::SharedReference) {
                     auto value = expression(*arg, state, true);
@@ -8290,6 +8353,7 @@ class BorrowChecker {
     // A straight-line statement (the forward graph's Simple step); its Enter step charged it and
     // pruned at its Before point.
     void simple(const Stmt& st, State& state, State::HeldResults outer = {}) {
+        FullExprScope full_expr(*this);
         switch (st.kind) {
         case Stmt::Binding: {
             generic_results.storage(st.type);
@@ -8701,15 +8765,18 @@ class BorrowChecker {
             case Step::ClearHeld:
                 state.clear_held();
                 break;
-            case Step::ArmExpr:
+            case Step::ArmExpr: {
+                FullExprScope full_expr(*this);
                 expression(*step.arm->expr, state);
                 break;
+            }
             case Step::ArmGuard:
                 guard_expression(*step.arm, state);
                 break;
             case Step::Return: {
                 const auto& st = *step.stmt;
                 if (st.expr) {
+                    FullExprScope full_expr(*this);
                     auto value = expression(*st.expr, state);
                     if (!state.reachable()) {
                         defs_check(); // the expression's writes before it diverged
@@ -8749,6 +8816,7 @@ class BorrowChecker {
         case borrow_cfg::ForwardBlock::Loop: {
             const auto& st = *block.stmt;
             if (st.condition) {
+                FullExprScope full_expr(*this);
                 expression(*st.condition, state);
             }
             if (!state.reachable()) {
@@ -8783,8 +8851,12 @@ class BorrowChecker {
     void branch_if(const Stmt& st, State state, std::vector<std::optional<State>>& outs) {
         // Spec l.263: `if let v = &opt` / `&mut opt` binds `&T` / `&mut T` to the payload.
         const bool borrowed = st.kind == Stmt::IfLet && st.condition->type.reference();
-        auto value =
-            borrowed ? scrutinee_value(*st.condition, state) : expression(*st.condition, state);
+        Value value;
+        {
+            FullExprScope full_expr(*this);
+            value =
+                borrowed ? scrutinee_value(*st.condition, state) : expression(*st.condition, state);
+        }
         if (!state.reachable()) {
             return;
         }
@@ -8820,7 +8892,11 @@ class BorrowChecker {
     void branch_match(const Stmt& st, State state, std::vector<std::optional<State>>& outs) {
         const auto& e = *st.expr;
         const auto outer = state.held_results();
-        auto scrutinee = match_scrutinee(e, state);
+        Value scrutinee;
+        {
+            FullExprScope full_expr(*this);
+            scrutinee = match_scrutinee(e, state);
+        }
         if (!state.reachable()) {
             return;
         }

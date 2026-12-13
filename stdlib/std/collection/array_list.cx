@@ -683,32 +683,30 @@ pub fn ArrayListDrain.next(self: &mut Self): T? {
     }
     let idx = self.cur;
     self.cur += 1;
-    let list = &mut *self.list;
     unsafe {
-        return list.ptr.add(idx).read();
+        return self.list.ptr.add(idx).read();
     }
 }
 
 /// Drops any unconsumed elements in the drained range and compacts the remaining tail back.
 drop fn ArrayListDrain(self: &mut Self) {
-    let list = &mut *self.list;
     var i = self.cur;
     while (i < self.tail_start) {
         unsafe {
-            let _gone = list.ptr.add(i).read();
+            let _gone = self.list.ptr.add(i).read();
         }
         i += 1;
     }
     if (self.tail_len > 0 && self.start != self.tail_start && memory::size_of<T>() != 0) {
         unsafe {
             memory::copy(
-                list.ptr.add(self.tail_start).cast_const(),
-                list.ptr.add(self.start),
+                self.list.ptr.add(self.tail_start).cast_const(),
+                self.list.ptr.add(self.start),
                 self.tail_len
             );
         }
     }
-    list.count = self.start + self.tail_len;
+    self.list.count = self.start + self.tail_len;
 }
 
 /// Ends an empty list and frees its block: the consumer of an `ArrayList` of a linear `T`

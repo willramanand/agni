@@ -975,8 +975,7 @@ pub fn Entry.is_vacant(self: &Self): bool {
 fn Entry.stored(self: &mut Self): &mut V from self {
     assert(self.occupied, "Map: entry is vacant");
     let at = self.at;
-    let map = &mut *self.map;
-    return &mut map.slot_mut(at).value;
+    return &mut self.map.slot_mut(at).value;
 }
 
 /// Inserts the owned key with `value` when vacant; the entry is occupied afterwards. Grows the
@@ -985,16 +984,12 @@ fn Entry.try_fill(self: &mut Self, value: V) fails AllocError {
     if (self.occupied) {
         return ok();
     }
-    {
-        let map = &mut *self.map;
-        if (map.count + map.tombs >= limit(map.room)) {
-            try map.try_reserve(1);
-        }
+    if (self.map.count + self.map.tombs >= limit(self.map.room)) {
+        try self.map.try_reserve(1);
     }
     if let key = memory::replace(&mut self.wanted, null) {
         let h = self.hash;
-        let map = &mut *self.map;
-        self.at = try map.try_add(h, move key, move value);
+        self.at = try self.map.try_add(h, move key, move value);
         self.occupied = true;
     }
     return ok();
@@ -1061,8 +1056,7 @@ pub fn Entry.remove(self: &mut Self): V? {
     }
     self.occupied = false;
     let at = self.at;
-    let map = &mut *self.map;
-    let entry = map.take_slot(at);
+    let entry = self.map.take_slot(at);
     let kv = move entry;
     self.wanted = move kv.key;
     return move kv.value;
@@ -1202,19 +1196,18 @@ type MapDrain.Item = KeyValue<K, V>;
 
 /// The next entry, moved out of the map, or `null` at the end.
 pub fn MapDrain.next(self: &mut Self): KeyValue<K, V>? {
-    let map = &mut *self.map;
-    while (self.at < map.room) {
+    while (self.at < self.map.room) {
         let i = self.at;
         self.at = i + 1;
-        if (map.tag(i) < 0x80) {
+        if (self.map.tag(i) < 0x80) {
             // A tombstone keeps every probe run intact, so a drain ended by `memory::forget`
             // (drop skipped) still leaves a valid map of the entries not taken; the drop's
             // `clear` resets every byte to `EMPTY` and `tombs` to 0.
-            map.set_tag(i, DELETED);
-            map.count = map.count - 1;
-            map.tombs = map.tombs + 1;
+            self.map.set_tag(i, DELETED);
+            self.map.count = self.map.count - 1;
+            self.map.tombs = self.map.tombs + 1;
             unsafe {
-                return map.slots.add(i).read();
+                return self.map.slots.add(i).read();
             }
         }
     }
@@ -1223,8 +1216,7 @@ pub fn MapDrain.next(self: &mut Self): KeyValue<K, V>? {
 
 /// Drops the entries not taken yet and clears every tombstone: the map is empty.
 drop fn MapDrain(self: &mut Self) {
-    let map = &mut *self.map;
-    map.clear();
+    self.map.clear();
 }
 
 /// Drops every entry (slot order), then frees both blocks.
