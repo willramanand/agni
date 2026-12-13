@@ -74,6 +74,7 @@ pub ref struct Reader<ref R: Read> {
     attr_seed0: u64;
     decl_has_encoding: bool;
     cur_decl_standalone: bool?;
+    item_count: usize;
 }
 
 /// Creates a streaming XML `Reader` over `inner` with `Options.default()`.
@@ -107,6 +108,7 @@ pub fn Reader.new(inner: R): Self {
         attr_seed0: 0x584D4C5F41545452,
         decl_has_encoding: false,
         cur_decl_standalone: null,
+        item_count: 0,
     };
 }
 
@@ -1970,6 +1972,16 @@ pub fn Reader.offset(self: &Self): usize {
 /// Returns the active `Options` configured on this `Reader`.
 pub fn Reader.get_options(self: &Self): &Options {
     return &self.options;
+}
+
+/// Increments the cumulative decoded collection item count and checks `options.limits.max_items`.
+/// @fails Error `too_many_items` when `options.limits.max_items` is exceeded.
+pub fn Reader.note_item(self: &mut Self) fails Error {
+    if (self.item_count >= self.options.limits.max_items) {
+        return err(self.err_here(.too_many_items));
+    }
+    self.item_count += 1;
+    return ok();
 }
 
 /// Skips events until the matching `end_element` of the just-entered `start_element`.

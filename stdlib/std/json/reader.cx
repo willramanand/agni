@@ -372,6 +372,7 @@ pub ref struct Reader impl Copy {
     nest_kinds: u64[16];
     depth: u32;
     max_depth: u32;
+    item_count: usize;
     checked_utf8: bool;
     /// First error `next` returned: every later call returns it again (a failed parse never
     /// resumes past the bad byte).
@@ -400,6 +401,7 @@ pub fn Reader.new(input: Slice<u8>, options: &Options): Self from input {
         nest_kinds: [0; 16],
         depth: 0,
         max_depth: eff_depth,
+        item_count: 0,
         checked_utf8: false,
         failed: null,
         has_peek: false,
@@ -447,6 +449,16 @@ fn Reader.fail(self: &Self, kind: ErrorKind, offset: usize): Error {
 /// Returns the active `Options` configured on this `Reader`.
 pub fn Reader.get_options(self: &Self): &Options {
     return &self.options;
+}
+
+/// Increments the cumulative decoded container item count and checks `options.limits.max_items`.
+/// @fails Error `too_many_items` when `options.limits.max_items` is exceeded.
+pub fn Reader.note_item(self: &mut Self) fails Error {
+    if (self.item_count >= self.options.limits.max_items) {
+        return err(self.error_at_token(.too_many_items));
+    }
+    self.item_count += 1;
+    return ok();
 }
 
 /// Constructs a structured `Error` anchored at the start of the most recent token.

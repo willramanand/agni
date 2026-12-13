@@ -83,6 +83,18 @@ pub const fn text_field_count<T: meta::Record>(): usize {
     return count;
 }
 
+/// Returns `true` when any field on `T` combines mutually exclusive `@xml::Attribute`, `@xml::Text`, or `@xml::Wrapper`.
+pub const fn has_conflicting_xml_annotations<T: meta::Record>(): bool {
+    const for (f in meta::fields<T>()) {
+        if ((f.has<Attribute>() && f.has<Text>()) ||
+            (f.has<Attribute>() && f.has<Wrapper>()) ||
+            (f.has<Text>() && f.has<Wrapper>())) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Returns `true` when `T` declares any invalid XML 1.0 `Name` in `@xml::Root`, wire field names, or `@xml::Wrapper`.
 pub fn has_invalid_xml_names<T: meta::Record>(): bool {
     var root_name = meta::of<T>().name();
@@ -225,9 +237,8 @@ pub interface Decode {
     }
 
     /// Appends one decoded child element to a repeated `ArrayList<E>` slot.
-    fn decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>, max_items: usize) fails Error {
+    fn decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>) fails Error {
         discard move r;
-        discard max_items;
         return err(Error.from_kind(.type_mismatch));
     }
 
@@ -239,13 +250,14 @@ pub interface Decode {
         );
         static_assert(!serial::unsupported<Self>(SERIAL), "xml honors @serial::{Rename, Skip, Default, DenyUnknown} only");
         static_assert(text_field_count<Self>() <= 1, "at most one @xml::Text field per struct");
+        static_assert(!has_conflicting_xml_annotations<Self>(), "xml field cannot combine @xml::Attribute, @xml::Text, or @xml::Wrapper");
         // P1: static_assert(!has_invalid_xml_names<Self>(), "invalid XML Name in xml struct mapping");
         if (meta::has_hidden<Self>()) {
             return err(r.err_here(.type_mismatch));
         }
 
         // Runtime defense-in-depth until P1 deferred static_assert lands:
-        if (text_field_count<Self>() > 1 || has_invalid_xml_names<Self>()) {
+        if (text_field_count<Self>() > 1 || has_conflicting_xml_annotations<Self>() || has_invalid_xml_names<Self>()) {
             return err(r.err_here(.invalid_name));
         }
 
@@ -266,7 +278,6 @@ pub interface Decode {
 
         let max_str = r.get_options().limits.max_string_bytes;
         let max_num = r.get_options().limits.max_number_bytes;
-        let max_items = r.get_options().limits.max_items;
         let deny_unknown = meta::of<Self>().has<serial::DenyUnknown>();
 
         // 1. Decode attributes on the current start_element.
@@ -320,6 +331,7 @@ pub interface Decode {
 
         // 2. Decode child elements and accumulated element text until matching end_element.
         var text_acc = ArrayList<u8>.new();
+        var saw_text = false;
         while (failed == null) {
             var evk = std::xml::event::EventKind.eof;
             match r.next_event() {
@@ -339,6 +351,7 @@ pub interface Decode {
             if (evk == .text || evk == .cdata) {
                 let tv = r.text();
                 if (has_text_field) {
+                    saw_text = true;
                     let tb = tv.bytes();
                     if (tb.len() > max_str - text_acc.len()) {
                         failed = r.err_here(.string_too_long);
@@ -442,7 +455,7 @@ pub interface Decode {
                                                 unsafe {
                                                     let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                                                     let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
-                                                    match (*fp).decode_xml_append_item(r, max_items) {
+                                                    match (*fp).decode_xml_append_item(r) {
                                                         ok() => {},
                                                         err(e) => { failed = e; },
                                                     }
@@ -483,7 +496,7 @@ pub interface Decode {
                                     unsafe {
                                         let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                                         let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
-                                        match (*fp).decode_xml_append_item(r, max_items) {
+                                        match (*fp).decode_xml_append_item(r) {
                                             ok() => {},
                                             err(e) => { failed = e; },
                                         }
@@ -523,13 +536,14 @@ pub interface Decode {
             }
         }
 
-        // 3. Populate @xml::Text field from accumulated text.
+        // 3. Populate @xml::Text field from accumulated text (empty element with Option/@serial::Default defers to step 4).
         if (failed == null && has_text_field) {
             match String.from_utf8(move text_acc) {
                 ok(txt_str) => {
                     let txt_v = txt_str.view();
                     const for <F: Decode>(f in meta::fields<Self>()) {
-                        if (failed == null && !f.has<serial::Skip>() && f.has<Text>()) {
+                        if (failed == null && !f.has<serial::Skip>() && f.has<Text>() &&
+                            (saw_text || !(f.has<serial::Default>() || F.is_optional_xml()))) {
                             if (!F.is_decode_scalar_xml()) {
                                 failed = r.err_here(.type_mismatch);
                             } else if (F.is_numeric_xml() && trim_xml_ws(txt_v).byte_len() > max_num) {
@@ -643,8 +657,9 @@ pub interface Encode {
         );
         static_assert(!serial::unsupported<Self>(SERIAL), "xml honors @serial::{Rename, Skip, Default, DenyUnknown} only");
         static_assert(text_field_count<Self>() <= 1, "at most one @xml::Text field per struct");
+        static_assert(!has_conflicting_xml_annotations<Self>(), "xml field cannot combine @xml::Attribute, @xml::Text, or @xml::Wrapper");
         // P1: static_assert(!has_invalid_xml_names<Self>(), "invalid XML Name in xml struct mapping");
-        if (text_field_count<Self>() > 1 || has_invalid_xml_names<Self>()) {
+        if (text_field_count<Self>() > 1 || has_conflicting_xml_annotations<Self>() || has_invalid_xml_names<Self>()) {
             return err(Error.from_kind(.invalid_name));
         }
 
@@ -1025,10 +1040,8 @@ pub fn collection_array_list::ArrayList<T: Decode>.default_xml(r: &Reader<SliceR
     discard r;
     return ok(ArrayList<T>.new());
 }
-pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>, max_items: usize) fails Error {
-    if (self.len() >= max_items) {
-        return err(r.err_here(.too_many_items));
-    }
+pub fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(self: &mut Self, r: &mut Reader<SliceReader>) fails Error {
+    try r.note_item();
     let item = try T.decode_xml_element(r);
     match self.try_push(move item) {
         ok() => { return ok(); },

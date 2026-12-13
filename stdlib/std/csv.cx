@@ -703,6 +703,7 @@ fn Reader.read_quoted_field(
     let quote = self.config.quote;
     let max_field = self.config.limits.max_string_bytes;
     let max_rec = self.config.max_record_bytes;
+    let max_in = self.config.limits.max_input_bytes;
     discard try self.consume_byte(rec_bytes, rec_idx, field_idx);
     var or_bytes: u8 = 0;
 
@@ -711,9 +712,13 @@ fn Reader.read_quoted_field(
             let start = self.io_pos;
             let rem_rec = max_rec - *rec_bytes;
             let rem_field = max_field - (out.buf.len() - field_start);
+            let rem_in: usize = if (self.bytes_read >= max_in) { 0 } else { max_in - self.bytes_read };
             var bound = rem_rec;
             if (rem_field < bound) {
                 bound = rem_field;
+            }
+            if (rem_in < bound) {
+                bound = rem_in;
             }
             let avail = self.io_len - start;
             let scan_limit = if (bound < avail) { start + bound } else { self.io_len };
@@ -745,6 +750,7 @@ fn Reader.read_quoted_field(
                     field_idx
                 );
                 self.io_pos = scan;
+                self.bytes_read += span_len;
                 *rec_bytes += span_len;
             }
             if (scan == scan_limit && bound < avail && self.io_buf[scan] != quote) {
@@ -752,6 +758,17 @@ fn Reader.read_quoted_field(
                     return err(
                         make_err(
                             .record_too_large,
+                            self.cur_line,
+                            self.cur_col,
+                            rec_idx,
+                            field_idx
+                        )
+                    );
+                }
+                if (self.bytes_read >= max_in) {
+                    return err(
+                        make_err(
+                            .input_too_large,
                             self.cur_line,
                             self.cur_col,
                             rec_idx,
@@ -835,6 +852,7 @@ fn Reader.read_unquoted_field(
     let quote = self.config.quote;
     let max_field = self.config.limits.max_string_bytes;
     let max_rec = self.config.max_record_bytes;
+    let max_in = self.config.limits.max_input_bytes;
     var or_bytes: u8 = 0;
 
     while (true) {
@@ -842,9 +860,13 @@ fn Reader.read_unquoted_field(
             let start = self.io_pos;
             let rem_rec = max_rec - *rec_bytes;
             let rem_field = max_field - (out.buf.len() - field_start);
+            let rem_in: usize = if (self.bytes_read >= max_in) { 0 } else { max_in - self.bytes_read };
             var bound = rem_rec;
             if (rem_field < bound) {
                 bound = rem_field;
+            }
+            if (rem_in < bound) {
+                bound = rem_in;
             }
             let avail = self.io_len - start;
             let scan_limit = if (bound < avail) { start + bound } else { self.io_len };
@@ -871,6 +893,7 @@ fn Reader.read_unquoted_field(
                     field_idx
                 );
                 self.io_pos = scan;
+                self.bytes_read += span_len;
                 *rec_bytes += span_len;
             }
             if (scan == scan_limit && bound < avail) {
@@ -880,6 +903,17 @@ fn Reader.read_unquoted_field(
                         return err(
                             make_err(
                                 .record_too_large,
+                                self.cur_line,
+                                self.cur_col,
+                                rec_idx,
+                                field_idx
+                            )
+                        );
+                    }
+                    if (self.bytes_read >= max_in) {
+                        return err(
+                            make_err(
+                                .input_too_large,
                                 self.cur_line,
                                 self.cur_col,
                                 rec_idx,
@@ -1110,6 +1144,7 @@ pub fn Document.Eq.eq(self: &Self, other: &Self): bool {
 
 /// Parses CSV UTF-8 `bytes` into a `Document` using `options`, splitting headers when `options.has_headers` is `true`.
 pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
+    try validate_config(options);
     if (bytes.len() > options.limits.max_input_bytes) {
         return err(make_err(.input_too_large, 1, 1, 0, 0));
     }
@@ -2406,6 +2441,7 @@ pub fn Writer.encode_row<T: Encode>(self: &mut Self, row: &T) fails Error {
 
 /// Decodes all CSV rows from UTF-8 `bytes` as `ArrayList<T>` using `options`.
 pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): ArrayList<T> fails Error {
+    try validate_config(options);
     if (bytes.len() > options.limits.max_input_bytes) {
         return err(make_err(.input_too_large, 1, 1, 0, 0));
     }

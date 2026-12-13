@@ -695,9 +695,7 @@ pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails 
             discard try r.next();
             break;
         }
-        if (out.len() >= r.get_options().limits.max_items) {
-            return err(r.error_at_token(.too_many_items));
-        }
+        try r.note_item();
         let elem = try T.decode_json(r);
         match out.try_push(move elem) {
             ok() => {},
@@ -797,12 +795,11 @@ pub fn hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode>.decode_json(r
         }
         let key_str = try decode_string_owned(r.str(), &*r);
         let key = K.from_json_key(move key_str);
+        try r.note_item();
         if (out.contains_key(&key)) {
             if (!(try should_insert_duplicate_key(r))) {
                 continue;
             }
-        } else if (out.len() >= r.get_options().limits.max_items) {
-            return err(r.error_at_token(.too_many_items));
         }
         let val = try V.decode_json(r);
         match out.try_insert(move key, move val) {
@@ -856,12 +853,11 @@ pub fn ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode>.dec
         }
         let key_str = try decode_string_owned(r.str(), &*r);
         let key = K.from_json_key(move key_str);
+        try r.note_item();
         if (out.contains_key(&key)) {
             if (!(try should_insert_duplicate_key(r))) {
                 continue;
             }
-        } else if (out.len() >= r.get_options().limits.max_items) {
-            return err(r.error_at_token(.too_many_items));
         }
         let val = try V.decode_json(r);
         match out.try_insert(move key, move val) {

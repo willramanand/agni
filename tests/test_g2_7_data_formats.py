@@ -166,6 +166,7 @@ fn main(): i32 {
         """Verify serial::Limits defaults, invalid_config on zero limits, ErrorClass totality, Document identity, and table-driven limits."""
         code = r'''module main;
 
+import std::collection::array_list::ArrayList;
 import std::csv;
 import std::io::buffered::ByteWriter;
 import std::io::stream::SliceReader;
@@ -174,6 +175,10 @@ import std::serial;
 import std::string::String;
 import std::toml;
 import std::xml;
+
+struct CsvRow impl csv::Decode {
+    pub a: i32;
+}
 
 fn check_class(c: serial::ErrorClass): i32 {
     return match c {
@@ -327,6 +332,35 @@ fn main(): i32 {
         err(e) => { if (e.kind != .non_finite_float) { return 81; } },
     }
 
+    // 4e. Regressions: cumulative JSON max_items, CSV max_input_bytes == 0 -> invalid_config,
+    // and CSV fast-path unquoted/quoted max_input_bytes -> input_too_large.
+    var j_nest = json::Options.default();
+    j_nest.limits.max_items = 4;
+    match json::decode_with<ArrayList<ArrayList<i32>>>("[[1,2],[3,4]]", &j_nest) {
+        ok(_) => { return 82; },
+        err(e) => { if (e.kind != .too_many_items) { return 83; } },
+    }
+    var c_zero = csv::Options.default();
+    c_zero.limits.max_input_bytes = 0;
+    match csv::parse_with("a\n1\n", &c_zero) {
+        ok(_) => { return 84; },
+        err(e) => { if (e.kind != .invalid_config) { return 85; } },
+    }
+    match csv::decode_with<CsvRow>("a\n1\n", &c_zero) {
+        ok(_) => { return 86; },
+        err(e) => { if (e.kind != .invalid_config) { return 87; } },
+    }
+    var c_in = csv::Options.default();
+    c_in.limits.max_input_bytes = 8;
+    match csv::parse_with("a,b\n123456789\n", &c_in) {
+        ok(_) => { return 88; },
+        err(e) => { if (e.kind != .input_too_large) { return 89; } },
+    }
+    match csv::parse_with("a\n\"123456789\"\n", &c_in) {
+        ok(_) => { return 90; },
+        err(e) => { if (e.kind != .input_too_large) { return 91; } },
+    }
+
     return 0;
 }
 '''
@@ -368,6 +402,25 @@ struct Catalog impl xml::Decode, xml::Encode {
     @xml::Text
     @serial::Default
     pub summary: String;
+}
+
+@xml::Root { name: "box" }
+struct OptTextBox impl xml::Decode {
+    @xml::Text
+    pub val: i32?;
+}
+
+@xml::Root { name: "box" }
+struct OptStrBox impl xml::Decode {
+    @xml::Text
+    pub val: String?;
+}
+
+@xml::Root { name: "box" }
+struct DefTextBox impl xml::Decode {
+    @xml::Text
+    @serial::Default
+    pub n: i32;
 }
 
 enum Msg impl xml::Encode {
@@ -436,6 +489,31 @@ fn main(): i32 {
         err(_) => { return 36; },
     }
 
+    // Empty element with @xml::Text Option<T> / @serial::Default yields null/default (not type_mismatch or Some("")).
+    let ob1 = match xml::decode<OptTextBox>("<box/>") { ok(v) => v, err(_) => { return 40; } };
+    if (ob1.val != null) { return 41; }
+    let ob2 = match xml::decode<OptTextBox>("<box></box>") { ok(v) => v, err(_) => { return 42; } };
+    if (ob2.val != null) { return 43; }
+    let ob3 = match xml::decode<OptTextBox>("<box>42</box>") { ok(v) => v, err(_) => { return 44; } };
+    if ((ob3.val ?? 0) != 42) { return 45; }
+    let os1 = match xml::decode<OptStrBox>("<box></box>") { ok(v) => move v, err(_) => { return 46; } };
+    if (os1.val != null) { return 47; }
+    let db1 = match xml::decode<DefTextBox>("<box/>") { ok(v) => v, err(_) => { return 48; } };
+    if (db1.n != 0) { return 49; }
+
+    // Cumulative XML max_items across nested collections (entries=2 + tags=2 > max_items=3).
+    var x_lim = xml::Options.default();
+    x_lim.limits.max_items = 3;
+    let xml_over = "<catalog version=\"1.0\">"
+        + "<entry id=\"1\" score=\"1.0\"><label>a</label></entry>"
+        + "<entry id=\"2\" score=\"2.0\"><label>b</label></entry>"
+        + "<tags><tag>t1</tag><tag>t2</tag></tags>"
+        + "</catalog>";
+    match xml::decode_with<Catalog>(xml_over, &x_lim) {
+        ok(_) => { return 50; },
+        err(e) => { if (e.kind != .too_many_items) { return 51; } },
+    }
+
     return 0;
 }
 '''
@@ -455,6 +533,16 @@ fn main(): i32 {
                 "fn main(): i32 { return 0; }\n",
                 "E0835",
                 "at most one @xml::Text",
+            ),
+            (
+                "attr_and_text_xml.cx",
+                "module main;\nimport std::string::String;\nimport std::xml;\n"
+                "struct BadCombo impl xml::Decode {\n"
+                "    @xml::Attribute @xml::Text pub a: String;\n"
+                "}\n"
+                "fn main(): i32 { return 0; }\n",
+                "E0835",
+                "cannot combine @xml::Attribute, @xml::Text, or @xml::Wrapper",
             ),
             (
                 "private_xml.cx",
