@@ -1,0 +1,281 @@
+# G0.3 Automatic C Header Interop (`c-import`)
+
+> Status — proposed. Reviewed at `5421a2f12`.
+
+> Architecture and migration plan for source-level C header imports (`import c "header.h" as alias;` / `@import_c("header.h")`), declarative `[c-interop]` configuration in `clynx.toml`, Tier 1 `libclang` / AST translation, deterministic `.clynx/cimport/` caching, and migration of `stdlib` and `clynx-packages` C-FFI bindings.
+
+---
+
+## 1. Problem Statement & Baseline Audit
+
+Clynx already provides low-level C interop primitives (`extern C fn`, `c struct`, `c union`, `c enum`, `c opaque`), a runtime-loaded `libclang` translator (`clynx bind-c`, implemented in `src/bind_c/`), and manifest-based `[c-import.<name>]` / `[c-source.<name>]` tables (`src/project.hpp`, `src/project.cpp`, `docs/manual/17-c-interop.md`).
+
+However, real C libraries still require multi-step ceremony:
+
+1. **No direct source import:** Calling a C library requires declaring `[c-import.<name>]` in `clynx.toml` or running `clynx bind-c` / custom Python scripts (`scripts/gen_vendor_bindings.py`, `third_party/vendor/*/bind.toml`, `packages/rhift/tools/gen-bindings.py`) to materialize generated `.cx` files before code can compile.
+2. **Split configuration:** Header roots (`include`, `system_include`), preprocessor macros (`define`), link libraries (`libs`, `library-dirs`), vendored stages (`vendor-stage/<lib>/include`), and system package discovery (`pkg-config`) live in separate mechanisms.
+3. **Check / IDE friction:** `[c-import.<name>]` only runs inside `build` / `run` / `test`, causing `clynx check` and `clynx-lsp` to fail with `PKG0002` until an explicit build runs.
+4. **Tier 1 string `#define` gap:** Object-like integer and float `#define`s are bound, while string literal macros (`#define ZLIB_VERSION "1.3.1"`) are skipped with `E0606`.
+
+G0.3 turns C header interop into a zero-ceremony compiler feature backed by the existing verified C ABI lowering and runtime `libclang` infrastructure, while preserving `unsafe { ... }` boundaries and keeping safe idiomatic Clynx wrappers in `std` and first-party packages.
+
+---
+
+## 2. Source Syntax & Ergonomics
+
+### 2.1 Syntax Recommendation: `import c` (Primary) & `@import_c` (Builtin Alias)
+
+G0.3 recommends **`import c "<header>" [as <alias>];`** as the primary source syntax, with **`@import_c("<header>")`** supported as an equivalent module/constant binding form where macro/attribute style is desired:
+
+| Form | Example | Semantics |
+|---|---|---|
+| Primary statement | `import c "zlib.h" as zlib;` | Binds `zlib.h` into a cached module scoped under local identifier `zlib` |
+| Unaliased default | `import c "sqlite3.h";` | Derives module alias from header stem (`sqlite3`) when unambiguous |
+| System / angled root | `import c "<vulkan/vulkan_core.h>" as vk;` | Searches configured system include / `pkg-config` / SDK roots cleanly |
+| Expression alias | `const zlib = @import_c("zlib.h");` | Compiles identically to `import c`; binds a compile-time C namespace handle |
+
+**Why `import c "<header>" as <alias>;` is preferred:**
+- Matches Clynx's existing module import grammar (`src/parser.cpp` `import std::io as io;`), avoiding ad-hoc nested macro syntax.
+- Makes all C symbols visible through an explicit namespace (`zlib::zng_deflate`, `sqlite::sqlite3_open_v2`) so multiple C headers never pollute the calling module scope.
+- Fits cleanly into `clynx-lsp` hover, completion, and go-to-definition (`banner_from` source origin metadata in `src/bind_c/bind_c.hpp`).
+
+Every imported `extern C fn` stays `unsafe` to invoke (`E0830`), enforcing the core safety invariant: raw C header bindings are ergonomic to consume, while safe Clynx facades encapsulate lifetimes, null checks, and error translation.
+
+### 2.2 Before / After Examples
+
+#### Example A: Calling `zlib` (`deflateBound` / `zlibVersion`)
+
+**Before (manual `extern C fn` + build wiring, or Python script + `bind.toml`):**
+```crux
+module app::compress;
+
+c opaque z_stream;
+extern C fn zlibVersion(): (const c_char*)?;
+extern C fn compressBound(sourceLen: c_ulong): c_ulong;
+
+pub fn bound(len: c_ulong): c_ulong {
+    // SAFETY: compressBound is a pure C size computation.
+    unsafe { return compressBound(len); }
+}
+```
+
+**After (`G0.3`):**
+```crux
+module app::compress;
+import c "zlib.h" as zlib;
+
+pub fn bound(len: usize): usize {
+    // SAFETY: compressBound is pure; ZLIB_VERSION is static C string data.
+    unsafe { return zlib::compressBound(len as c_ulong) as usize; }
+}
+```
+
+#### Example B: Calling `sqlite3` (`sqlite3_open_v2` / `sqlite3_close`)
+
+**Before (hand-written FFI declarations + struct/constant copies):**
+```crux
+module app::db;
+
+c opaque sqlite3;
+const SQLITE_OK: c_int = 0;
+const SQLITE_OPEN_READWRITE: c_int = 2;
+const SQLITE_OPEN_CREATE: c_int = 4;
+extern C fn sqlite3_open_v2(
+    filename: const c_char*, ppDb: (sqlite3*?) *?, flags: c_int, zVfs: (const c_char*)?,
+): c_int;
+extern C fn sqlite3_close(db: sqlite3*?): c_int;
+```
+
+**After (`G0.3`):**
+```crux
+module app::db;
+import c "sqlite3.h" as sql;
+
+pub fn probe_memory(): i32 {
+    var db: sql::sqlite3*? = null;
+    // SAFETY: c":memory:" is static NUL-terminated; sqlite3_close handles opened handle.
+    unsafe {
+        let rc = sql::sqlite3_open_v2(
+            c":memory:".ptr(), &db, sql::SQLITE_OPEN_READWRITE | sql::SQLITE_OPEN_CREATE, null,
+        );
+        if db != null { discard sql::sqlite3_close(db); }
+        return rc as i32;
+    }
+}
+```
+
+---
+
+## 3. Package Manifest Configuration (`clynx.toml` `[c-interop]`)
+
+### 3.1 Declarative `[c-interop]` Table
+
+Projects configure include paths, preprocessor defines, libraries, and external package discovery in a unified `[c-interop]` section in `clynx.toml`:
+
+```toml
+[c-interop]
+include_dirs = ["include", "${VULKAN_SDK}/Include"]
+system_includes = ["${VULKAN_SDK}/Include"]
+defines = ["SQLITE_THREADSAFE=1", "WIN32_LEAN_AND_MEAN"]
+libs = ["sqlite3", "z"]
+library_dirs = ["vendor/lib"]
+pkg_config = ["sqlite3 >= 3.40", "zlib"]
+clang_builtins = true
+strip_prefix = "crux_sqlite_3_"
+
+[c-interop.target.windows-x64]
+libs = ["sqlite3"]
+defines = ["_CRT_SECURE_NO_WARNINGS"]
+
+[c-interop.target.linux-x64]
+pkg_config = ["sqlite3", "zlib", "wayland-client"]
+```
+
+For multi-header disambiguation or multiple distinct symbol-prefix / overlay configs in one package, named sub-tables `[c-interop.<name>]` inherit defaults from `[c-interop]`. Existing `[c-import.<name>]` tables (`src/project.hpp`) remain supported as aliases feeding the same cache pipeline (`PKG0001` rejects conflicting duplicate rules).
+
+### 3.2 Field Reference & Security Validation
+
+All manifest values remain untrusted input governed by strict bounds (extending `max_c_imports` / `max_c_import_includes` / `max_c_import_define_bytes` in `src/project.hpp`):
+
+| Field | Semantics | Validation & Confinement |
+|---|---|---|
+| `include_dirs` | Project / SDK header search paths whose declarations ARE bound | Package-relative or `${ENV}/sub` canonicalized inside `$ENV`; no `..` escapes |
+| `system_includes` | Read-only `-isystem` roots (SDK / CRT headers referenced by types only) | Same confinement rules; items in `-isystem` are only emitted if referenced by bound signatures |
+| `defines` | Macro definitions (`NAME` or `NAME=VALUE`) | Printable ASCII only; `NAME` verified as valid C identifier |
+| `libs` | Libraries passed to linker (`-l<name>` / `<name>.lib`) | Non-empty library stem; no flag injection (`-` prefix rejected) |
+| `library_dirs` | Linker library search paths (`-L<dir>` / `/LIBPATH:<dir>`) | Package-relative or `${ENV}/sub` confined |
+| `pkg_config` | `pkg-config` package specs (`name` or `name >= ver`) | Invokes `pkg-config --cflags --libs`; **only** `-I`, `-isystem`, `-D`, `-l`, `-L` tokens are extracted; arbitrary compiler flags (`-fplugin=`, `-Xclang`, `@resp`) fail `PKG0001` |
+| `clang_builtins` | Mount clang resource `include/` (`<stddef.h>`, `<stdint.h>`) | Default `true`; located beside configured `CRUX_CLANG` / `libclang` without loading `libclang` on cache hit |
+| `strip_prefix` | Strip vendored symbol prefix while emitting `@link::name("<raw>")` | Maps C symbols cleanly without losing symbol isolation |
+
+### 3.3 Automatic Discovery of Vendored Dependencies (`vendor-stage/include` & `[c-source.*]`)
+
+When a package (or `stdlib`) declares `[c-source.<name>]` entries or stages built C artifacts in `<build_root>/vendor-stage/<lib>/include` (already established by `CMakeLists.txt` `CRUX_VENDOR_STAGE` for `argon2`, `aws-lc`, `blake3`, `c-ares`, `llhttp`, `lz4`, `nghttp2`, `ngtcp2`, `sqlite`, `zlib-ng`, `zstd`):
+- Any package-local `[c-source.<name>]` `headers` / `includes` directories and `<dep>/include` directories from `vendor-stage` are automatically appended to the effective `include_dirs` list in deterministic dependency order.
+- Libraries produced by `[c-source.<name>]` are automatically linked without duplicating `libs` entries.
+- Header resolution runs in a deterministic fixed search order: calling file's directory -> `[c-interop].include_dirs` -> auto-discovered `[c-source]` / `vendor-stage` dirs -> `[c-interop].system_includes` -> `pkg_config` dirs -> `clang_builtins`.
+
+---
+
+## 4. Header Translation Engine (Tier 1 + Tier 2 Boundary)
+
+### 4.1 Toolchain Architecture: Runtime `libclang` + `clang` AST Dump Fallback
+
+Per `CMakeLists.txt` (`CRUX_CLANG`, `CRUX_LIBCLANG_LIBRARY`, tested at LLVM `23.1.1`) and `src/bind_c/libclang.{hpp,cpp}`:
+- **Primary backend (`libclang`):** Loaded dynamically at runtime (`LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32` on Windows; `dlopen(..., RTLD_LOCAL)` on POSIX) via `CLYNX_LIBCLANG` -> `CRUX_LIBCLANG` -> build-discovered `CRUX_LIBCLANG_LIBRARY`. Normal `clynx` invocations never pay `libclang` startup cost.
+- **Secondary fallback (`clang -Xclang -ast-dump=json`):** If `libclang` is unavailable on a host that has `clang` (`CLYNX_CLANG` / `CRUX_CLANG`), `clynx` can optionally parse `clang -fsyntax-only -Xclang -ast-dump=json -nostdinc ...` into the exact same internal translation AST, failing cleanly with an actionable diagnostic if neither `libclang` nor `clang` exists.
+- Both paths share an explicit 600s parse timeout (`--timeout SECONDS`) and read headers strictly inside confined roots (`manifest.cpp`).
+
+### 4.2 Tier 1 Type, Layout, and Constant Mapping
+
+Tier 1 covers the portable C ABI subset verified against clang codegen (`docs/manual/17-c-interop.md`, `src/bind_c/bind_c.cpp`):
+
+| C Construct | Target-Aware Clynx Emission | Notes |
+|---|---|---|
+| `char` / `signed char` / `unsigned char` | `c_char` / `c_schar` / `c_uchar` | Exact C signedness per target ABI |
+| `short` / `unsigned short` | `c_short` / `c_ushort` | 16-bit |
+| `int` / `unsigned int` | `c_int` / `c_uint` | 32-bit |
+| `long` / `unsigned long` | `c_long` / `c_ulong` | 32-bit LLP64 (Windows) vs 64-bit LP64 (Linux / macOS) |
+| `long long` / `size_t` / `ptrdiff_t` / `_Bool` | `c_longlong` / `c_size` / `c_ptrdiff` / `c_bool` | Fixed per target pointer/ABI width |
+| `<stdint.h>` exact types (`uint32_t`, `int64_t`, ...) | `u32`, `i64`, `i8`..`u64`, `i128`/`u128` | Preserves explicit bit-width ergonomics |
+| `float` / `double` | `f32` / `f64` | IEEE-754 |
+| `T*` / `const T*` in function parameters/returns | `T*?` / `(const T*)?` (or `T*` if `_Nonnull`) | Nullability-safe by default at C edge |
+| `T*` / `const T*` in struct/union fields | `T*` / `const T*` | Preserves flat pointer layout |
+| Fixed parameter array `const float m[4]` | `(const f32*)?` | Decays identically to C pointer ABI |
+| `typedef R (*fn_t)(A, B);` | `pub type fn_t = extern C fn(A, B): R;` | Crosses ABI as `fn_t?` when nullable |
+| Calling conventions (`ms_abi`, `sysv_abi`, `__vectorcall`) | `extern <abi> fn(...)` | Exact ABI attribute propagation |
+| `struct S { ... };` / `union U { ... };` | `pub c struct S` / `pub c union U` | Propagates `@layout::align(N)`, `@layout::packed(N)`, `@layout::bits(K)` |
+| Anonymous C11 fields / unnamed inner structs | `S_0`, `S_inner` synthetic records | Preserves exact byte offset & alignment |
+| Incomplete `struct Handle;` (only via pointer) | `pub c opaque Handle;` | Type-safe opaque handle pointer |
+| Named `enum E { A = 0, B = 7 };` | `pub c enum E: <underlying> { ... }` | Exact signed/unsigned C enum width |
+| Unnamed `enum { N = 4 };` | `pub const N: <underlying> = 4;` | Constant integer values |
+| Integer / float `#define NAME 42` / `2.5` & `static const` | `pub const NAME: <type> = ...;` | Bound when clang constant-evaluates expression |
+| **New in G0.3:** String `#define VER "1.3.1"` | `pub const VER: CStr = c"1.3.1";` | Literal C strings directly usable via `.ptr()` |
+| C name colliding with Clynx keyword (`type`, `in`, ...) | `@link::name("type") pub extern C fn type_(...)` | Symbol preserved; valid Clynx identifier |
+
+Layout verification invariant: every bound `c struct` / `c union` verifies `size`, `align`, and field `offset_bits` reported by `libclang` against Clynx's `record_layout` engine; any record whose ABI layout cannot be represented identically (for example hidden packed union fields or unnamed nonzero bitfield gaps) is rejected from emission rather than mislaid out.
+
+### 4.3 Tier 2 Boundary, Diagnostics & Escape Hatches
+
+Constructs outside Tier 1 **never silently miscompile**:
+1. **Explicit diagnostics:** Unsupported declarations emit structured skip records into the cache manifest (`[[skipped]]`) and a summary diagnostic (or `E0606` / `W0606` with `--c-interop-warn`):
+   - Function-like macros (`#define MIN(a, b) ...`) and token-pasting macros.
+   - `static inline` C header functions (no linker symbol exists in the compiled `.lib` / `.a` / `.so`).
+   - `va_list` APIs (note direct variadic `...` functions are supported; `va_list` is skipped).
+   - Non-C constructs (`class`, templates, namespaces in C++ headers without `extern "C"`).
+   - `long double`, bit-fields in unions, and packed unions.
+2. **Escape hatches (always supported):**
+   - **Tiny C shim via `[c-source.<name>]`:** Wrap complex C macros or `static inline` helpers into plain C functions in 10 lines of C compiled alongside the package.
+   - **Overlay annotations (`src/bind_c/overlay.hpp`):** Supply explicit SAL/nonnull/COM/type overrides when headers lack annotations.
+   - **Manual `extern C fn`:** Always remains valid for single symbols, inline assembly shims, or esoteric ABIs.
+
+---
+
+## 5. Deterministic Caching & Build Pipeline Integration
+
+### 5.1 Cache Key & On-Disk Layout
+
+Generated modules are stored under `.clynx/cimport/` (project root state directory):
+
+```text
+.clynx/
+  cimport/
+    <target>-<hash>.cx              # Deterministic LF-normalized generated Clynx module
+    <target>-<hash>.manifest.toml   # Inputs (paths + BLAKE3), options digest, [[skipped]] report
+```
+
+The 64-hex BLAKE3 `<hash>` covers:
+1. `generator_version` (`src/bind_c/manifest.hpp`).
+2. Canonical target triple (e.g., `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`).
+3. Canonical `[c-interop]` options digest (`header` spec, `defines`, confined `include_dirs`/`system_includes` roots, `clang_builtins`, `strip_prefix`, `dylib_table`, resolved `pkg_config` flags).
+4. Canonicalized contents of every opened header file (`\r\n` normalized to `\n` per `text_digest()` so Windows and Linux checkouts hash identically).
+5. `libclang` / `clang` binary identity digest.
+
+### 5.2 Zero-Overhead Warm Path & Tool Integration
+
+- **`clynx build` / `clynx run` / `clynx test`:**
+  1. Scan `import c` / `@import_c` sites during source planning (`src/source_plan.cpp`) alongside `[c-interop]` manifest rules.
+  2. Compute `<target>-<hash>`; if `.clynx/cimport/<target>-<hash>.cx` and `.manifest.toml` exist and match input header digests (`text_digest`), **skip `libclang` completely** (sub-millisecond stat + BLAKE3 check, zero DLL load).
+  3. On miss, translate once into `.clynx/cimport/<target>-<hash>.cx`, register its module root in the module graph, and propagate `[c-interop]` `libs` / `library_dirs` / `pkg_config` link args to linking (`scripts/link_command.cmake` / `project.cpp`).
+- **`clynx check`:** Unlike legacy `[c-import]` (`PKG0002` failure until `build`), `clynx check` generates `.clynx/cimport/<target>-<hash>.cx` on cache miss unless `--locked` forbids mutation or `vendor/cimport/` is active.
+- **LSP (`clynx-lsp`, `src/lsp/`):** Resolves cached `.clynx/cimport/<target>-<hash>.cx` directly for semantic diagnostics, hover types, autocomplete, and go-to-definition back to the underlying C header line.
+- **`--offline` & `--locked`:**
+  - `--offline`: fully supported — header translation uses only local/vendored headers and local `libclang`/`clang` with zero network I/O.
+  - `--locked`: verifies `clynx.lock` `[[c_import]]` (`headers`, `output`, `options`, `generator`) digests match; teams without `libclang` in CI can commit `vendor/cimport/` (`clynx bind-c --vendor`) so builds and checks read committed `.cx` snapshots directly while `--locked` guarantees zero header drift (`PKG0007`).
+
+---
+
+## 6. Migration Plan (`stdlib`, `clynx-packages`, and Manual)
+
+### 6.1 Stdlib Vendored C Bindings (`stdlib/std/sys/vendor/`)
+
+Currently `stdlib/std/sys/vendor/` holds generated low-level files (`argon2.cx`, `awslc.cx`, `blake3.cx`, `llhttp.cx`, `lz4.cx`, `nghttp2.cx`, `zlib.cx`, `zstd.cx`) produced via `scripts/gen_vendor_bindings.py` + `third_party/vendor/*/bind.toml` (plus `c-ares`, `curl`, `ngtcp2`, `sqlite`).
+
+**Migration rule:** Keep every safe Clynx facade (`std::compress`, `std::crypto`, `std::http::parser`, `std::http::core::h2`, `std::sql`, `std::net`) intact cleanly on top, and replace manual/script-generated vendor leaves with `[c-interop]` + `import c`:
+1. Stage 1 (`sqlite`, `zlib-ng`, `zstd`, `lz4`, `blake3`, `argon2`): switch safe wrappers to `import c` referencing `vendor-stage/<lib>/include`; retire corresponding `third_party/vendor/<lib>/bind.toml` allow-lists once symbol parity & zero unused warnings match.
+2. Stage 2 (`llhttp`, `nghttp2`, `ngtcp2`, `aws-lc`, `c-ares`, `curl`): migrate complex callback/crypto bindings, retaining thin `[c-source]` C shims only where C headers rely on inline functions or complex macros.
+3. Retire `scripts/gen_vendor_bindings.py` cleanly once all 11 vendored libraries build through `[c-interop]`.
+
+### 6.2 `clynx-packages` C-FFI Bindings
+
+Each first-party package in `clynx-packages` moves off custom scripts / manual `extern C fn` blocks onto `[c-interop]` + `import c` behind safe package APIs:
+- **`rhift`:** Replace `packages/rhift/tools/gen-bindings.py` COM/Vulkan binding generation steps with `[c-interop]` (retaining `--com` / overlay integration for `d3d12.h`, `dxgi1_6.h`, `dcomp.h`, `vulkan_core.h`) or phased `[c-interop]` COM flags.
+- **`veyl`:** Migrate DirectWrite (`dwrite_3.h`), FreeType, HarfBuzz, Fontconfig, XCB/Wayland, and UIA/AT-SPI2 C bindings to `[c-interop]` + per-target `[c-interop.target.*]`.
+- **`syn` (secret storage) & OS-driver packages (`warp` SQLite/ODBC drivers):** Replace manual Win32 DPAPI / CredReadW / macOS Keychain / libsecret / ODBC / SQLite `extern C fn` declarations with `import c` behind safe handle wrappers.
+
+### 6.3 Manual & Documentation Updates
+
+Update `docs/manual/17-c-interop.md` (and `docs/manual/README.md` / `25-native-interop.md` where cross-referenced):
+- Promote `import c "header.h" as alias;` (`@import_c`) + `[c-interop]` as the **primary, recommended** way to call C from Clynx.
+- Move manual `extern C fn` declarations into an **"Escape hatch: manual declarations"** subsection clearly scoped to inline-assembly/linker-trick shims or environments where headers cannot be supplied.
+- Run the standing migration sweep (G0.10) across `stdlib/`, `tests/`, `examples/`, and `clynx-packages` for remaining hand-written C header duplicates before marking G0.3 complete.
+
+---
+
+## 7. Implementation Phases & Verification Gates
+
+| Phase | Scope | Verification Gate |
+|---|---|---|
+| **G0.3.1 — Parser & `[c-interop]` Manifest** | Add `import c` / `@import_c` parsing (`src/parser.cpp`), `[c-interop]` schema + `vendor-stage` auto-discovery (`src/project.{hpp,cpp}`), cache key wiring in `.clynx/cimport/` across `check`/`build`/`test` | Unit + integration tests: parse, alias resolution, `PKG0001` untrusted-path & `pkg-config` flag injection rejection, warm cache skips `libclang` load |
+| **G0.3.2 — Tier 1 Engine Polish & AST Fallback** | Add `#define` C string constant emission (`CStr`), `clang -Xclang -ast-dump=json` fallback, clear Tier 2 skip diagnostics, and `clynx-lsp` integration | Differential tests on real headers (`zlib`, `sqlite3`, LLP64 vs LP64 `c_long`, bitfields, `#define` strings, macro/inline skips), offline `--locked` CI test |
+| **G0.3.3 — Migration & Docs Sweep** | Migrate `stdlib/std/sys/vendor/*` + `clynx-packages` (`rhift`, `veyl`, `syn`, SQL drivers) + update `docs/manual/17-c-interop.md` | Full Windows + Linux CI test suites pass; zero broken manual examples (`clynx check` / `clynx test`); clean G0.10 sweep |
