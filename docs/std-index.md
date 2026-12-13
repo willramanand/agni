@@ -126,7 +126,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::io::error` (4 items, `stdlib/std/io/error.cx`)
 - `std::io::stdio` (33 items, `stdlib/std/io/stdio.cx`)
 - `std::io::stream` (26 items, `stdlib/std/io/stream.cx`)
-- `std::iter` (98 items, `stdlib/std/iter.cx`)
+- `std::iter` (99 items, `stdlib/std/iter.cx`)
 - `std::json` (45 items, `stdlib/std/json.cx`)
 - `std::json::document` (27 items, `stdlib/std/json/document.cx`)
 - `std::json::error` (13 items, `stdlib/std/json/error.cx`)
@@ -143,13 +143,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::math::big::uint` (81 items, `stdlib/std/math/big/uint.cx`)
 - `std::math::decimal` (49 items, `stdlib/std/math/decimal.cx`)
 - `std::math::linalg` (405 items, `stdlib/std/math/linalg.cx`)
-- `std::memory` (31 items, `stdlib/std/memory.cx`)
+- `std::memory` (34 items, `stdlib/std/memory.cx`)
 - `std::memory::alloc_ref` (8 items, `stdlib/std/memory/alloc_ref.cx`)
-- `std::memory::arena` (12 items, `stdlib/std/memory/arena.cx`)
-- `std::memory::cleansing` (8 items, `stdlib/std/memory/cleansing.cx`)
-- `std::memory::core` (43 items, `stdlib/std/memory/core.cx`)
+- `std::memory::arena` (13 items, `stdlib/std/memory/arena.cx`)
+- `std::memory::cleansing` (9 items, `stdlib/std/memory/cleansing.cx`)
+- `std::memory::core` (52 items, `stdlib/std/memory/core.cx`)
 - `std::memory::secret` (24 items, `stdlib/std/memory/secret.cx`)
-- `std::memory::testing` (17 items, `stdlib/std/memory/testing.cx`)
+- `std::memory::testing` (19 items, `stdlib/std/memory/testing.cx`)
 - `std::meta` (46 items, `stdlib/std/meta.cx`)
 - `std::net` (42 items, `stdlib/std/net.cx`)
 - `std::net::addr` (59 items, `stdlib/std/net/addr.cx`)
@@ -167,7 +167,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::net::unix` (36 items, `stdlib/std/net/unix.cx`)
 - `std::net::url` (25 items, `stdlib/std/net/url.cx`)
 - `std::net::wait` (22 items, `stdlib/std/net/wait.cx`)
-- `std::ops` (37 items, `stdlib/std/ops.cx`)
+- `std::ops` (41 items, `stdlib/std/ops.cx`)
 - `std::option` (10 items, `stdlib/std/option.cx`)
 - `std::os` (8 items, `stdlib/std/os.cx`)
 - `std::os::signal` (12 items, `stdlib/std/os/signal.cx`)
@@ -238,13 +238,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sys::vendor::zstd` (9 items, `stdlib/std/sys/vendor/zstd.cx`)
 - `std::sys::windows` (4 items, `stdlib/std/sys/windows.cx`)
 - `std::sys::windows::cmdline` (2 items, `stdlib/std/sys/windows/cmdline.cx`)
-- `std::task` (36 items, `stdlib/std/task.cx`)
+- `std::task` (103 items, `stdlib/std/task.cx`)
 - `std::task::blocking` (8 items, `stdlib/std/task/blocking.cx`)
 - `std::task::channel` (21 items, `stdlib/std/task/channel.cx`)
-- `std::task::local` (17 items, `stdlib/std/task/local.cx`)
+- `std::task::erased` (11 items, `stdlib/std/task/erased.cx`)
+- `std::task::group` (21 items, `stdlib/std/task/group.cx`)
+- `std::task::local` (19 items, `stdlib/std/task/local.cx`)
 - `std::task::notify` (8 items, `stdlib/std/task/notify.cx`)
 - `std::task::poll` (16 items, `stdlib/std/task/poll.cx`)
-- `std::task::reactor` (10 items, `stdlib/std/task/reactor.cx`)
+- `std::task::reactor` (11 items, `stdlib/std/task/reactor.cx`)
+- `std::task::scope` (31 items, `stdlib/std/task/scope.cx`)
 - `std::task::timer` (3 items, `stdlib/std/task/timer.cx`)
 - `std::task::waker` (7 items, `stdlib/std/task/waker.cx`)
 - `std::term` (39 items, `stdlib/std/term.cx`)
@@ -424,7 +427,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `fence` | fn | `pub fn fence(order: MemoryOrder)` | Orders atomic operations across threads with the requested memory ordering. |
 | `compiler_fence` | fn | `pub fn compiler_fence(order: MemoryOrder)` | Restricts compiler reordering without issuing a hardware fence. |
 | `Atomic` | struct | `pub struct Atomic<T> impl unsafe Share, unsafe Transfer` | SAFETY(sync): Every access uses LLVM atomic instructions so concurrent shared access is race-free; ownership transfers `T` cleanly (`Atomic` rule 7). |
-| `Atomic.new` | fn | `pub fn Atomic.new(value: T): Self` | An atomic holding `value`. |
+| `fn` | const | `pub const fn Atomic.new(value: T): Self` | An atomic holding `value`. |
 | `Atomic.as_ptr` | fn | `pub fn Atomic.as_ptr(self: &Self): T*` | The value's address, for a C handoff. |
 | `Atomic.get_mut` | fn | `pub fn Atomic.get_mut(self: &mut Self): &mut T` | The value, mutably: the `&mut` proves no other thread can see the atomic, so plain (non-atomic) access is race-free. |
 | `Atomic.is_lock_free` | fn | `pub fn Atomic.is_lock_free(self: &Self): bool` | Whether the operations are lock-free: always true, since an `Atomic<T>` with no lock-free atomic on the target is E0860 where it is formed (D865). |
@@ -435,7 +438,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Cell` | struct | `pub struct Cell<T>` | A mutable slot usable through a shared `&`. |
-| `Cell.new` | fn | `pub fn Cell.new(value: T): Self` | A cell holding `value`. |
+| `fn` | const | `pub const fn Cell.new(value: T): Self` | A cell holding `value`. |
 | `Cell.get` | fn | `pub fn Cell<T: Copy>.get(self: &Self): T` | A copy of the contents. |
 | `Cell.set` | fn | `pub fn Cell.set(self: &Self, value: T)` | Stores `value`; the old contents are dropped (D-C125: any `T`). |
 | `Cell.replace` | fn | `pub fn Cell.replace(self: &Self, value: T): T` | Stores `value` and returns the old contents. |
@@ -3801,6 +3804,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `reduce` | fn | `pub fn reduce<ref I: Iterator, ref F: FnMut(I.Item, I.Item): I.Item>(it: I, f: F): I.Item? from it, f` | Reduces non-empty items using `f(acc, item)`, returning `null` if the iterator is empty. |
 | `for_each` | fn | `pub fn for_each<ref I: Iterator, ref F: FnMut(I.Item)>(it: I, f: F)` | Calls `f(item)` for every remaining item in order. |
 | `count` | fn | `pub fn count<ref I: Iterator>(it: I): usize` | Consumes the iterator and returns the total number of yielded items. |
+| `count_mut` | fn | `pub fn count_mut<ref I: Iterator>(it: &mut I): usize` | Exhausts remaining items by mutable reference and returns the count. |
 | `last` | fn | `pub fn last<ref I: Iterator>(it: I): I.Item? from it` | Consumes the iterator and returns its final item, or `null` if empty. |
 | `nth` | fn | `pub fn nth<ref I: Iterator>(it: &mut I, n: usize): I.Item? from it` | Advances and returns the `n`-th (0-indexed) remaining item, or `null` if fewer remain. |
 | `any` | fn | `pub fn any<ref I: Iterator, ref P: FnMut(I.Item): bool>(it: &mut I, pred: P): bool` | Returns `true` if `pred(item)` returns `true` for any item (short-circuiting). |
@@ -3830,7 +3834,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Iter.fold` | fn | `pub fn Iter.fold<B, ref F: FnMut(B, I.Item): B>(self: Self, init: B, f: F): B` | Fluent `fold`: accumulates items left-to-right starting at `init`. |
 | `Iter.reduce` | fn | `pub fn Iter.reduce<ref F: FnMut(I.Item, I.Item): I.Item>(self: Self, f: F): I.Item? from self, f` | Fluent `reduce`: combines items with `f`, returning `null` if empty. |
 | `Iter.for_each` | fn | `pub fn Iter.for_each<ref F: FnMut(I.Item)>(self: Self, f: F)` | Fluent `for_each`: runs `f(item)` for every remaining item. |
-| `Iter.count` | fn | `pub fn Iter.count(self: Self): usize` | Fluent `count`: returns the number of remaining items. |
+| `Iter.count` | fn | `pub fn Iter.count(self: &mut Self): usize` | Fluent `count`: exhausts remaining items and returns the count. |
 | `Iter.last` | fn | `pub fn Iter.last(self: Self): I.Item? from self.inner` | Fluent `last`: returns the final item, or `null` if empty. |
 | `Iter.nth` | fn | `pub fn Iter.nth(self: &mut Self, n: usize): I.Item? from self.inner` | Fluent `nth`: advances and returns the `n`-th remaining item, or `null`. |
 | `Iter.any` | fn | `pub fn Iter.any<ref P: FnMut(I.Item): bool>(self: &mut Self, pred: P): bool` | Fluent `any`: returns `true` if `pred(item)` matches any item (short-circuiting). |
@@ -5263,6 +5267,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Layout` | re-export | `pub import std::memory::core::Layout` |  |
 | `Allocator` | re-export | `pub import std::memory::core::Allocator` |  |
 | `Heap` | re-export | `pub import std::memory::core::Heap` |  |
+| `Unique` | re-export | `pub import std::memory::core::Unique` |  |
+| `Region` | re-export | `pub import std::memory::core::Region` |  |
+| `StableList` | re-export | `pub import std::memory::core::StableList` |  |
 | `AllocRef` | re-export | `pub import std::memory::alloc_ref::AllocRef` |  |
 | `Arena` | re-export | `pub import std::memory::arena::Arena` |  |
 | `Cleansing` | re-export | `pub import std::memory::cleansing::Cleansing` |  |
@@ -5304,13 +5311,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Arena` | struct | `pub struct Arena` | A region allocator over an owned `AllocRef`. |
+| `Arena` | struct | `pub struct Arena impl unsafe Region` | A region allocator over an owned `AllocRef`. |
 | `Arena.new` | fn | `pub fn Arena.new(alloc: AllocRef): Arena` | An empty arena that allocates from `alloc` (no chunk until the first `create`). |
+| `Arena.alloc_raw` | fn | `pub unsafe fn Arena.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError` | Allocates an uninitialized block for `layout` inside the arena; never moves or invalidates earlier slots across `&Arena`. |
 | `Arena.create` | fn | `pub fn Arena.create<ref T>(self: &Arena, value: T): &mut T` | Moves `value` into the arena; the result lives as long as the arena. |
 | `Arena.try_create` | fn | `pub fn Arena.try_create<ref T>(self: &Arena, value: T): &mut T fails AllocError` | Moves `value` into the arena, or returns the allocator's error (the value is dropped). |
 | `Arena.reset` | fn | `pub fn Arena.reset(self: &mut Arena)` | Clears the arena: every value created so far is gone. |
 | `Arena.chunk_bytes` | fn | `pub fn Arena.chunk_bytes(self: &Arena): usize` | Bytes held in chunks (bump chunks and own chunks), for tests and tuning. |
-| `ArenaList` | ref struct | `pub ref struct ArenaList<ref T> impl Copy` | A growable list whose element block lives in an arena (Rhift R4-5, D1018-D1021). |
+| `ArenaList` | ref struct | `pub ref struct ArenaList<ref T> impl Copy, unsafe StableList` | A growable list whose element block lives in an arena (Rhift R4-5, D1018-D1021). |
 | `ArenaList.new` | fn | `pub fn ArenaList.new(arena: &Arena): Self from arena` | An empty list in `arena`; nothing is allocated until the first push. |
 | `ArenaList.len` | fn | `pub fn ArenaList.len(self: &Self): usize` | The number of elements not yet taken by `pop_front`. |
 | `ArenaList.push` | fn | `pub fn ArenaList.push(self: &mut Self, value: T)` | Appends `value`; the list then carries the loans `value` carries. |
@@ -5321,7 +5329,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Cleansing` | struct | `pub struct Cleansing<A: Allocator> impl unsafe Allocator` | Allocator wrapper that zeroes every block before forwarding `free` or relocating in `realloc`. |
+| `Cleansing` | struct | `pub struct Cleansing<A: Allocator> impl unsafe Allocator, ops::Deref` | Allocator wrapper that zeroes every block before forwarding `free` or relocating in `realloc`. |
+| `Cleansing.deref` | fn | `pub fn Cleansing.deref(self: &Self): &A` | Shared access to the wrapped allocator. |
 | `Cleansing.new` | fn | `pub fn Cleansing.new(inner: A): Self` | Wraps `inner` so every freed or relocated block is wiped before release. |
 | `Cleansing.inner` | fn | `pub fn Cleansing.inner(self: &Self): &A from self` | The wrapped allocator. |
 | `Cleansing.into_inner` | fn | `pub fn Cleansing.into_inner(self: Self): A` | Unwraps the inner allocator (the owner has it exclusively). |
@@ -5356,13 +5365,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `realloc` | fn | `pub unsafe fn realloc(p: u8*, old_size: usize, align: usize, new_size: usize): u8*?` | Grows or shrinks `p` from `alloc` / `realloc` (same `align`); `None` on failure. |
 | `replace` | fn | `pub fn replace<linear ref T>(dest: &mut T, value: T): T from dest` | Stores `value` in `dest` and returns the value that was there (any `T`, moved bitwise; nothing is dropped). |
 | `Uninit` | struct | `pub struct Uninit<linear T>` | A slot with the size and alignment of `T` that may hold no value yet (spec section 15 Raw memory rule 8). |
-| `Uninit.new` | fn | `pub fn Uninit.new(): Self` | A fresh slot; nothing is stored. |
+| `fn` | const | `pub const fn Uninit.new(): Self` | A fresh slot; nothing is stored. |
 | `Uninit.as_ptr` | fn | `pub fn Uninit.as_ptr(self: &Self): const T*` | A pointer to the (possibly uninitialized) contents; reading through it needs a write first. |
 | `Uninit.as_mut_ptr` | fn | `pub fn Uninit.as_mut_ptr(self: &mut Self): T*` | A writable pointer to the contents, for out-parameters and in-place array init. |
 | `Uninit.write` | fn | `pub fn Uninit.write(self: &mut Self, value: T)` | Stores `value` without dropping what was there before (unsafe when `T` is Linear, D589). |
 | `Uninit.assume_init` | fn | `pub unsafe fn Uninit.assume_init(self: &mut Self): T` | Takes the value out (a bitwise move; the slot stays, still never dropped). |
 | `InteriorMut` | struct | `pub struct InteriorMut<linear T>` | The one way to mutate through `&` (spec section 12 Atomics rule 6, GE.1b). |
-| `InteriorMut.new` | fn | `pub fn InteriorMut.new(value: T): Self` | Wraps `value`. |
+| `fn` | const | `pub const fn InteriorMut.new(value: T): Self` | Wraps `value`. |
 | `InteriorMut.get_ptr` | fn | `pub fn InteriorMut.get_ptr(self: &Self): T*` | A writable pointer to the contents, from a shared `&`. |
 | `InteriorMut.into_inner` | fn | `pub fn InteriorMut.into_inner(self: Self): T` | Unwraps the value (the owner has it exclusively). |
 | `AllocError` | enum | `pub enum AllocError impl Copy` | Why an allocation request failed (R5.2a, D819). |
@@ -5377,6 +5386,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Heap.alloc` | fn | `pub fn Heap.alloc(self: &Self, layout: Layout): u8* fails AllocError` | `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`. |
 | `Heap.free` | fn | `pub unsafe fn Heap.free(self: &Self, block: u8*, layout: Layout)` | `memory::free` on the system heap. |
 | `Heap.realloc` | fn | `pub unsafe fn Heap.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError` | `memory::realloc` on the system heap; `new_size` is checked as a `Layout` first. |
+| `Unique` | struct | `pub struct Unique<linear T>` | An owning non-null pointer wrapper (LC5, spec section 15). |
+| `Unique.new_unchecked` | fn | `pub unsafe fn Unique.new_unchecked(ptr: T*): Self` | Wraps a raw non-null `ptr` with unique ownership semantics. |
+| `Unique.dangling` | fn | `pub fn Unique.dangling(): Self` | An aligned non-null sentinel `Unique<T>` with no provenance, for empty or zero-sized containers. |
+| `Unique.as_ptr` | fn | `pub fn Unique.as_ptr(self: &Self): const T*` | Returns the wrapped pointer as `const T*` for shared reads. |
+| `Unique.as_mut_ptr` | fn | `pub fn Unique.as_mut_ptr(self: &mut Self): T*` | Returns the wrapped pointer as `T*` for exclusive mutations or cleanup. |
+| `Unique.set_raw` | fn | `pub unsafe fn Unique.set_raw(self: &mut Self, ptr: T*): T*` | Replaces the wrapped raw pointer with `ptr`, returning the previous pointer without dropping. |
+| `Unique.into_raw` | fn | `pub fn Unique.into_raw(self: Self): T*` | Unwraps the inner raw pointer, consuming this `Unique<T>`. |
+| `Region` | interface | `pub unsafe interface Region` | Sealed contract shape for region allocators (`Arena`, user pools/slabs, LC5). |
+| `StableList` | interface | `pub unsafe interface StableList` | Sealed contract shape for append-only containers whose element slots never relocate or invalidate existing borrows across `&self` queries or `&mut self` appends until cleared or dropped (`ArenaList... |
 
 ## `std::memory::secret`
 
@@ -5411,14 +5429,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Failing` | struct | `pub struct Failing<A: Allocator> impl unsafe Allocator` | Fails the `k`-th request (0-based) and forwards the rest to `inner`. |
+| `Failing` | struct | `pub struct Failing<A: Allocator> impl unsafe Allocator, ops::Deref` | Fails the `k`-th request (0-based) and forwards the rest to `inner`. |
+| `Failing.deref` | fn | `pub fn Failing.deref(self: &Self): &A` | Shared access to the wrapped allocator. |
 | `Failing.new` | fn | `pub fn Failing.new(inner: A, fail_at: usize): Self` | Wraps `inner`; request number `fail_at` (0-based) fails, every other one is forwarded. |
 | `Failing.requests` | fn | `pub fn Failing.requests(self: &Self): usize` | The number of `alloc` + `realloc` requests seen so far (the failed one included). |
 | `Failing.inner` | fn | `pub fn Failing.inner(self: &Self): &A from self` | The wrapped allocator. |
 | `Failing.alloc` | fn | `pub fn Failing.alloc(self: &Self, layout: Layout): u8* fails AllocError` | `inner.alloc`, unless this is the chosen request. |
 | `Failing.free` | fn | `pub unsafe fn Failing.free(self: &Self, block: u8*, layout: Layout)` | `inner.free` (never fails, never counted). |
 | `Failing.realloc` | fn | `pub unsafe fn Failing.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError` | `inner.realloc`, unless this is the chosen request (then `block` stays live). |
-| `Counting` | struct | `pub struct Counting<A: Allocator> impl unsafe Allocator` | Forwards to `inner` and counts live blocks, live bytes and peak live bytes. |
+| `Counting` | struct | `pub struct Counting<A: Allocator> impl unsafe Allocator, ops::Deref` | Forwards to `inner` and counts live blocks, live bytes and peak live bytes. |
+| `Counting.deref` | fn | `pub fn Counting.deref(self: &Self): &A` | Shared access to the wrapped allocator. |
 | `Counting.new` | fn | `pub fn Counting.new(inner: A): Self` | Wraps `inner` with all counters at zero. |
 | `Counting.live_blocks` | fn | `pub fn Counting.live_blocks(self: &Self): usize` | Blocks allocated and not yet deallocated. |
 | `Counting.live_bytes` | fn | `pub fn Counting.live_bytes(self: &Self): usize` | Bytes in the live blocks (sum of their layout sizes). |
@@ -6110,10 +6130,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Ordering.is_ge` | fn | `pub fn Ordering.is_ge(self: Ordering): bool` | `a >= b` is `a.compare(&b).is_ge()`. |
 | `Ordering.reverse` | fn | `pub fn Ordering.reverse(self: Ordering): Ordering` | Reverses the ordering: `less` <-> `greater`, `equal` stays `equal` (Rust `Ordering::reverse`). |
 | `Ordering.then` | fn | `pub fn Ordering.then(self: Ordering, other: Ordering): Ordering` | Chains two comparisons lexicographically: `self` when non-equal, else `other` (Rust `Ordering::then`). |
+| `Deref` | interface | `pub interface Deref` | Shared dereference target contract (L7.2): returns `&Self.Target` borrowed from `self`. |
+| `DerefMut` | interface | `pub interface DerefMut` | Mutable dereference target contract (L7.2): returns `&mut Self.Target` exclusively borrowed from `&mut self`. |
 | `Ordering.then_with` | fn | `pub fn Ordering.then_with<F: Fn(): Ordering>(self: Ordering, f: F): Ordering` | Chains a lazy comparison: `self` when non-equal, else `f()` (Rust `Ordering::then_with`). |
 | `Order` | interface | `pub interface Order` | `a < b`, `a <= b`, `a > b`, `a >= b`. |
 | `sv::StringView.compare` | fn | `pub fn sv::StringView.compare(self: &sv::StringView, other: &sv::StringView): Ordering` | Lexicographical comparison on borrowed text views by unsigned UTF-8 bytes (Rust `str::cmp`). |
-| `Reverse` | struct | `pub struct Reverse<T>` | Wraps a value so its `Order` compares in reverse (turns max-heaps or ascending sorts into min-heaps or descending order, Rust `std::cmp::Reverse`). |
+| `Reverse` | struct | `pub struct Reverse<T> impl Deref, DerefMut` | Wraps a value so its `Order` compares in reverse (turns max-heaps or ascending sorts into min-heaps or descending order, Rust `std::cmp::Reverse`). |
+| `Reverse.deref` | fn | `pub fn Reverse.deref(self: &Self): &T` | Shared access to the wrapped value. |
+| `Reverse.deref_mut` | fn | `pub fn Reverse.deref_mut(self: &mut Self): &mut T` | Mutable access to the wrapped value. |
 | `Reverse.eq` | fn | `pub fn Reverse<T: Eq>.eq(self: &Self, other: &Self): bool` | `a == b` on wrapped values. |
 | `Reverse.compare` | fn | `pub fn Reverse<T: Eq + Order>.compare(self: &Self, other: &Self): Ordering` | Reversed comparison (`other` vs `self`). |
 | `compare` | fn | `pub fn compare<T: Eq + Order>(a: &T, b: &T): Ordering` | Three-way comparison via `ops::Order` (`<` / `>`, Rust `Ord::cmp`). |
@@ -7956,7 +7980,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Mutex` | struct | `pub struct Mutex<linear T>` | A mutual-exclusion lock owning a `T`: `lock` (or `with`) gives one thread at a time access. |
-| `Mutex.new` | fn | `pub fn Mutex.new(value: T): Self` | An unlocked mutex holding `value`. |
+| `fn` | const | `pub const fn Mutex.new(value: T): Self` | An unlocked mutex holding `value`. |
 | `Mutex.lock` | fn | `pub fn Mutex.lock(self: &Self): MutexGuard<T> from self` | Blocks until this thread holds the lock; the guard gives the `T` and unlocks when it drops. |
 | `Mutex.lock_if_free` | fn | `pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? from self` | The lock when it is free right now, else `null` (never blocks). |
 | `Mutex.with` | fn | `pub fn Mutex.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with the locked `T` and returns what it returned; unlocks after. |
@@ -7966,7 +7990,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MutexGuard.get` | fn | `pub fn MutexGuard.get(self: &Self): &T from self` | The locked `T`. |
 | `MutexGuard.get_mut` | fn | `pub fn MutexGuard.get_mut(self: &mut Self): &mut T from self` | The locked `T`, mutably. |
 | `Condvar` | struct | `pub struct Condvar` | A condition variable: `wait` unlocks a guard's mutex and sleeps until `notify_one` / `notify_all` (or a spurious wake), then locks again. |
-| `Condvar.new` | fn | `pub fn Condvar.new(): Condvar` | A condvar nobody waits on. |
+| `fn` | const | `pub const fn Condvar.new(): Condvar` | A condvar nobody waits on. |
 | `Condvar.wait` | fn | `pub fn Condvar.wait<linear T>(self: &Self, guard: &mut MutexGuard<T>)` | Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again (the guard stays valid throughout, D874). |
 | `Condvar.wait_while` | fn | `pub fn Condvar.wait_while<T, F: FnMut(&mut T): bool>(self: &Self, guard: &mut MutexGuard<T>, condition: F )` | Waits (as `wait`) while `condition(&mut T)` holds; returns with the lock held and the condition false. |
 | `Condvar.wait_timeout` | fn | `pub fn Condvar.wait_timeout<linear T>(self: &Self, guard: &mut MutexGuard<T>, span: Duration ): bool` | Waits (as `wait`) at most about `span`; false when the time ran out, true on a notify or a spurious wake. |
@@ -7978,7 +8002,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Once` | struct | `pub struct Once<T>` | A value initialized once, by the first `get_or_init` call; racing callers wait for it and all get the same `&T`. |
-| `Once.new` | fn | `pub fn Once.new(): Once<T>` | An empty once cell. |
+| `fn` | const | `pub const fn Once.new(): Once<T>` | An empty once cell. |
 | `Once.is_completed` | fn | `pub fn Once.is_completed(self: &Self): bool` | True once a `get_or_init` has finished. |
 | `Once.get_or_init` | fn | `pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T from self` | The value: runs `f` to make it when no call has yet (other callers block meanwhile), else returns the stored one (`f` is dropped unrun). |
 | `Once.get` | fn | `pub fn Once.get(self: &Self): (&T)? from self` | The value when one is made, else null; never blocks or runs anything (Rust `OnceLock::get`). |
@@ -8261,10 +8285,55 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Poll` | enum | `pub enum Poll<linear T>` | One poll's outcome. |
 | `Poll.is_ready` | fn | `pub fn Poll.is_ready(self: &Poll<T>): bool` | True when the operation finished. |
 | `Park` | interface | `pub interface Park` | Custom parking strategy for `block_on_with` (embedded `WFI`, interrupt park, or tests). |
-| `Cx` | ref struct | `pub ref struct Cx` | What one `poll` sees: the waker of the task being polled and, under a reactor executor, the reactor native wake sources register with (D1059: reached through `Cx`, never a global; leaves never name... |
-| `Cx.from_waker` | fn | `pub fn Cx.from_waker(waker: &Waker): Cx from waker` | A poll context lending `waker` for one poll, with no reactor. |
-| `Cx.with_reactor` | fn | `pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx from waker, reactor` | A poll context lending `waker` and `reactor` for one poll. |
+| `CancelReason` | enum | `pub enum CancelReason impl Eq, Copy` | Why a task cancellation scope finished early. |
+| `CancelReason.Eq.eq` | fn | `pub fn CancelReason.Eq.eq(self: &Self, other: &Self): bool` | `a == b`: true when both values hold the same cancellation reason. |
+| `CancelReason.to_io_error` | fn | `pub fn CancelReason.to_io_error(self: CancelReason): io_error::IoError` | Converts a cancellation reason into its matching `io::IoError` (`.cancelled` or `.timed_out`). |
+| `CancelHook` | struct | `pub struct CancelHook` | Handle to a registered cancellation wake callback; dropping it deregisters cleanly. |
+| `Scope` | struct | `pub struct Scope` | Ambient read-only cancellation and deadline view carried by `Cx.scope`. |
+| `Scope.none` | fn | `pub fn Scope.none(): Scope` | A scope that is never cancelled and has no deadline (zero allocations, zero atomic checks). |
+| `Scope.timeout` | fn | `pub fn Scope.timeout(span: Duration): Scope` | A deadline-only scope expiring `span` from now (zero allocations). |
+| `Scope.from_deadline` | fn | `pub fn Scope.from_deadline(at: Instant): Scope` | A deadline-only scope expiring at `at` (zero allocations). |
+| `Scope.clone` | fn | `pub fn Scope.clone(self: &Self): Scope` | Returns another handle to the same cancellation scope and deadline. |
+| `Scope.with_timeout` | fn | `pub fn Scope.with_timeout(self: &Self, span: Duration): Scope` | Returns a narrowed scope ending at most `span` from now while sharing the same cancel state. |
+| `Scope.with_deadline` | fn | `pub fn Scope.with_deadline(self: &Self, at: Instant): Scope` | Returns a narrowed scope ending at `at` at the latest while sharing the same cancel state. |
+| `Scope.deadline` | fn | `pub fn Scope.deadline(self: &Self): Instant?` | The scope's deadline, if any. |
+| `Scope.remaining` | fn | `pub fn Scope.remaining(self: &Self): Duration?` | Remaining duration until the deadline (`Duration.ZERO` once expired), or null when unbounded. |
+| `Scope.reason` | fn | `pub fn Scope.reason(self: &Self): CancelReason?` | Reason this scope is cancelled or expired, or null while still active. |
+| `Scope.is_cancelled` | fn | `pub fn Scope.is_cancelled(self: &Self): bool` | True if the scope has been cancelled or its deadline has expired. |
+| `Scope.is_done` | fn | `pub fn Scope.is_done(self: &Self): bool` | True if the scope has been cancelled or its deadline has expired. |
+| `Scope.check` | fn | `pub fn Scope.check(self: &Self): void fails io_error::IoError` | Fails with `io::ErrorKind.cancelled` or `.timed_out` when done; returns `ok()` while active. |
+| `Scope.child` | fn | `pub fn Scope.child(self: &Self): CancelScope` | Creates a child `CancelScope` linked to `self` (cancelling `self` propagates; cancelling the child does not cancel `self`). |
+| `CancelScope` | struct | `pub struct CancelScope` | Owning handle for a structured cancellation scope (drop cancels and unlinks from parent). |
+| `CancelScope.new` | fn | `pub fn CancelScope.new(): CancelScope` | Creates a new root cancellation scope. |
+| `CancelScope.child_of` | fn | `pub fn CancelScope.child_of(parent: &Scope): CancelScope` | Creates a child scope that is cancelled whenever `parent` is cancelled (cancelling the child never cancels `parent`). |
+| `CancelScope.child` | fn | `pub fn CancelScope.child(self: &Self): CancelScope` | Creates a child scope under `self`; cancelling `self` cancels the child, while cancelling the child leaves `self` active. |
+| `CancelScope.scope` | fn | `pub fn CancelScope.scope(self: &Self): Scope` | Returns a read-side `Scope` view backed by this `CancelScope`. |
+| `CancelScope.canceller` | fn | `pub fn CancelScope.canceller(self: &Self): Canceller` | Returns a clonable trigger handle (`Canceller`) for cancelling this scope from another task or thread. |
+| `CancelScope.token` | fn | `pub fn CancelScope.token(self: &Self): Canceller` | Alias for `canceller()`, returning a clonable cancellation token for this scope. |
+| `CancelScope.cancel` | fn | `pub fn CancelScope.cancel(self: &Self)` | Cancels this scope and recursively propagates cancellation to all child scopes. |
+| `CancelScope.is_cancelled` | fn | `pub fn CancelScope.is_cancelled(self: &Self): bool` | True if this scope has been cancelled (or its inherited deadline has expired). |
+| `Canceller` | struct | `pub struct Canceller` | Clonable non-owning trigger to cancel a `CancelScope` from any task or thread (drop is a no-op). |
+| `CancelToken` | type | `pub type CancelToken = Canceller` | Alias for `Canceller` representing a clonable cancellation trigger handle. |
+| `Canceller.cancel` | fn | `pub fn Canceller.cancel(self: &Self)` | Triggers cancellation on the associated scope and propagates to all children. |
+| `Canceller.is_cancelled` | fn | `pub fn Canceller.is_cancelled(self: &Self): bool` | True if the associated scope has been cancelled (or its inherited deadline expired). |
+| `Canceller.clone` | fn | `pub fn Canceller.clone(self: &Self): Canceller` | Returns another handle to the same cancellation trigger. |
+| `Canceller.scope` | fn | `pub fn Canceller.scope(self: &Self): Scope` | Returns a read-side `Scope` view sharing this token's cancellation state and deadline. |
+| `SpawnToken` | struct | `pub struct SpawnToken impl not Transfer` | RAII registration of a spawned task slot with an executor `Spawner`; dropping it unlinks the task. |
+| `SpawnToken.from_raw` | fn | `pub unsafe fn SpawnToken.from_raw(owner: usize, index: usize, gen: u32, unlink_fn: fn(usize, usize, u32) ): SpawnToken` | Creates a `SpawnToken` invoking `unlink_fn(owner, index, gen)` when dropped while active. |
+| `SpawnToken.detach` | fn | `pub fn SpawnToken.detach(self: &mut Self)` | Disarms this token so dropping it will no longer unlink from the executor. |
+| `Spawner` | interface | `pub interface Spawner` | Executor capability allowing structured task `Group`s to spawn sibling child operations concurrently. |
+| `Cx` | ref struct | `pub ref struct Cx` | What one `poll` sees: the waker of the task being polled, ambient cancellation `scope`, and under a reactor executor, the reactor native wake sources register with (D1059: reached through `Cx`, nev... |
+| `Cx.from_waker` | fn | `pub fn Cx.from_waker(waker: &Waker): Cx from waker` | A poll context lending `waker` for one poll, with no reactor and root `Scope.none()`. |
+| `Cx.with_scope` | fn | `pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx from waker` | A poll context lending `waker` and `scope` for one poll, with no reactor. |
+| `Cx.with_scope_spawner` | fn | `pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner): Cx from waker, spawner` | A poll context lending `waker`, `scope`, and `spawner` for one poll, with no reactor. |
+| `Cx.with_reactor` | fn | `pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx from waker, reactor` | A poll context lending `waker` and `reactor` for one poll, with root `Scope.none()`. |
+| `Cx.with_reactor_scope` | fn | `pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx from waker, reactor` | A poll context lending `waker`, `reactor`, and cancellation `scope` for one poll. |
+| `Cx.with_reactor_scope_spawner` | fn | `pub fn Cx.with_reactor_scope_spawner(waker: &Waker, reactor: &mut Reactor, scope: Scope, spawner: &mut Spawner ): Cx from waker, reactor, spawner` | A poll context lending `waker`, `reactor`, cancellation `scope`, and `spawner` for one poll. |
 | `Cx.waker` | fn | `pub fn Cx.waker(self: &Cx): &Waker from self` | The waker of the task being polled; a pending leaf clones it into its wake source. |
+| `Cx.reason` | fn | `pub fn Cx.reason(self: &Cx): CancelReason?` | Reason this poll context is cancelled or timed out, or null while active. |
+| `Cx.is_cancelled` | fn | `pub fn Cx.is_cancelled(self: &Cx): bool` | True if this poll context's ambient scope has been cancelled or timed out. |
+| `Cx.check` | fn | `pub fn Cx.check(self: &Cx): void fails io_error::IoError` | Fails with `io::ErrorKind.cancelled` / `.timed_out` when `self.scope` is done; `ok()` otherwise. |
+| `Cx.deadline` | fn | `pub fn Cx.deadline(self: &Cx): Instant?` | Returns the effective deadline from `self.scope`, if any. |
 | `SOCKET_READABLE:` | const | `pub const SOCKET_READABLE: u32 = 1` | Socket readiness interest bit: readable (incoming data, connection, or peer close). |
 | `SOCKET_WRITABLE:` | const | `pub const SOCKET_WRITABLE: u32 = 2` | Socket readiness interest bit: writable (send buffer space or finished non-blocking connect). |
 | `Cx.register` | fn | `pub fn Cx.register(self: &mut Cx, source: &wait::WaitHandle): Registration? fails io_error::IoError` | Registers `source` with the polling executor's reactor, to wake `cx.waker()` once it is signalled: the registration (dropping it deregisters), or null when the executor has no reactor (the leaf the... |
@@ -8274,7 +8343,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Registration` | struct | `pub struct Registration` | One reactor watch; dropping it deregisters (a no-op once it fired). |
 | `Registration.from_raw` | fn | `pub unsafe fn Registration.from_raw(owner: usize, id: u64, release: fn(usize, u64)): Registration` | A registration that runs `release(owner, id)` when dropped. |
 | `Operation` | interface | `pub interface Operation` | A value that finishes by being polled (a hand-written leaf, or the state machine of an `async fn` call). |
-| `block_on` | fn | `pub fn block_on<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending and servicing deadlines registered via `Cx.register_timer` (for explicit busy-spin use `block_on_spin`). |
+| `block_on` | fn | `pub fn block_on<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion on this thread under root `Scope.none()`, parking via OS futex / `WaitOnAddress` while pending and servicing deadlines registered via `Cx.register_timer` (for explicit busy-... |
+| `block_on_ctx` | fn | `pub fn block_on_ctx<ref O: Operation>(scope: &Scope, var op: O): O.Output` | Runs `op` to completion on this thread under cancellation/deadline `scope`, waking immediately on cancel or deadline expiry. |
 | `block_on_spin` | fn | `pub fn block_on_spin<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking. |
 | `block_on_with` | fn | `pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output` | Runs `op` to completion using the caller-provided `Park` strategy to sleep when pending. |
 | `Either` | enum | `pub enum Either<A, B>` | Result of `select(a, b)`: holds the winning branch's output. |
@@ -8290,8 +8360,29 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Select.poll` | fn | `pub fn Select.poll(self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>>` | Polls branches in alternating order, returning the first ready result and immediately dropping both branches. |
 | `select` | fn | `pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from a, b` | Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted). |
 | `YieldOnce` | struct | `pub struct YieldOnce impl Operation` | One-shot cooperative yield returning `Poll.pending` once after waking `cx.waker()`, then `Poll.ready`. |
-| `YieldOnce.poll` | fn | `pub fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<bool>` | Polls once as pending (re-scheduling immediately via `cx.waker()`), then finishes. |
-| `yield_now` | fn | `pub fn yield_now(): YieldOnce` | Yields control back to the executor once before resuming. |
+| `YieldOnce.poll` | fn | `pub fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<bool>` | Polls once as pending (unless already cancelled), then completes with `!cx.is_cancelled()`. |
+| `yield_now` | fn | `pub fn yield_now(): YieldOnce` | Yields control back to the executor once before resuming, returning `false` when cancelled. |
+| `YieldCheck` | struct | `pub struct YieldCheck impl Operation` | Cooperative yield operation that fails with `io::ErrorKind.cancelled` / `.timed_out` if cancelled before or during the yield. |
+| `YieldCheck.poll` | fn | `pub fn YieldCheck.poll(self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>>` | Checks cancellation, yields once while live, then re-checks cancellation on resume. |
+| `yield_check` | fn | `pub fn yield_check(): YieldCheck` | Cooperatively yields once and checks ambient cancellation, returning `IoError` when cancelled/expired. |
+| `Checkpoint` | struct | `pub struct Checkpoint impl Operation` | Synchronous checkpoint leaf checking `cx.reason()` without yielding (`L10.7`). |
+| `Checkpoint.poll` | fn | `pub fn Checkpoint.poll(self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>>` | Immediately returns `ok()` while active, or `err(IoError { kind: .cancelled / .timed_out })` once done. |
+| `checkpoint` | fn | `pub fn checkpoint(): Checkpoint` | Returns an immediate cancellation checkpoint failing with `.cancelled` / `.timed_out` when `Cx.scope` is done. |
+| `CurrentScope` | struct | `pub struct CurrentScope impl Operation` | Leaf operation that clones and returns the current ambient cancellation `Scope` (`Cx.scope`). |
+| `CurrentScope.poll` | fn | `pub fn CurrentScope.poll(self: &mut Self, cx: &mut Cx): Poll<Scope>` | Immediately resolves to a clone of `cx.scope`. |
+| `current_scope` | fn | `pub fn current_scope(): CurrentScope` | Returns a cloned handle to the current ambient cancellation `Scope`. |
+| `Timeout` | ref struct | `pub ref struct Timeout<ref O: Operation> impl Operation` | Wrapper operation bounding `inner` with an explicit relative deadline (`timeout(d, op)`). |
+| `Timeout.poll` | fn | `pub fn Timeout.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` under a narrowed deadline, returning `err(.timed_out)` once expired (unless an inner `shield` is active). |
+| `timeout` | fn | `pub fn timeout<ref O: Operation>(span: Duration, op: O): Timeout<O> from op` | Runs `op` with at most `span` remaining until it completes or fails with `io::ErrorKind.timed_out`. |
+| `CancelScoped` | ref struct | `pub ref struct CancelScoped<ref O: Operation> impl Operation` | Wrapper operation running `inner` inside a child `CancelScope` that responds to its `Canceller` or parent cancel. |
+| `CancelScoped.poll` | fn | `pub fn CancelScoped.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` under the child cancel scope, waking immediately on cancel and dropping `inner` once when aborted. |
+| `cancel_scope` | fn | `pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) from op` | Runs `op` in a child cancellation scope, returning `(scoped_op, canceller)`. |
+| `Shield` | ref struct | `pub ref struct Shield<ref O: Operation> impl Operation` | Wrapper operation that shields `inner` from outer cancellation and outer deadlines while preserving any pending outer cancellation on exit (`L10.7`). |
+| `Shield.poll` | fn | `pub fn Shield.poll(self: &mut Self, cx: &mut Cx): Poll<O.Output>` | Polls `inner` under uncancelled `Scope.none()`, restoring the outer `Cx.scope` before returning. |
+| `shield` | fn | `pub fn shield<ref O: Operation>(op: O): Shield<O> from op` | Runs `op` shielded from outer cancellation and deadlines while preserving outer cancellation state on return. |
+| `ShieldFor` | ref struct | `pub ref struct ShieldFor<ref O: Operation> impl Operation` | Wrapper operation shielding `inner` from outer cancellation while enforcing its own relative deadline `span`. |
+| `ShieldFor.poll` | fn | `pub fn ShieldFor.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>>` | Polls `inner` shielded from outer cancel under its own `span` deadline, returning `.timed_out` if `span` expires first. |
+| `shield_for` | fn | `pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O> from op` | Runs `op` shielded from outer cancellation with an independent deadline `span`. |
 
 ## `std::task::blocking`
 
@@ -8332,18 +8423,62 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SendOp.poll` | fn | `pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChannelSendError<T>?>` | Polls send readiness; wakes a waiting receiver once on enqueue. |
 | `RecvOp.poll` | fn | `pub fn RecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T?>` | Polls receive readiness, returning `null` once empty and all senders are dropped. |
 
+## `std::task::erased`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `OpVtable` | struct | `pub struct OpVtable<T> impl Copy` | Type-erased vtable for polling and dropping a placed concrete `Operation`. |
+| `vtable_for` | fn | `pub fn vtable_for<ref O: task::Operation>(): OpVtable<O.Output>` | Builds the `OpVtable<O.Output>` for concrete operation type `O`. |
+| `ErasedOp` | ref struct | `pub ref struct ErasedOp<T> impl task::Operation` | Type-erased owning `Operation` holding a concrete child operation in caller-provided buffer storage (`in_buffer`) or explicit allocator storage (`using` / `boxed`). |
+| `BoxedOp` | type | `pub type BoxedOp<T> = ErasedOp<T>` | Heap-allocated alias for `ErasedOp<T>` (explicit allocation for recursive async or type erasure). |
+| `ErasedOp.in_buffer` | fn | `pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>): ErasedOp<O.Output> from op, buf` | Places `op` directly into caller-owned slice `buf` with zero heap allocation (asserts size & alignment fit). |
+| `ErasedOp.using` | fn | `pub fn ErasedOp.using<ref O: task::Operation>(var op: O, allocator: AllocRef): ErasedOp<O.Output> from op` | Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`. |
+| `using` | fn | `pub fn using<ref O: task::Operation>(op: O, allocator: AllocRef): ErasedOp<O.Output> from op` | Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`. |
+| `in_buffer` | fn | `pub fn in_buffer<ref O: task::Operation>(op: O, buf: SliceMut<u8>): ErasedOp<O.Output> from op, buf` | Places `op` directly into caller-owned slice `buf` with zero heap allocation. |
+| `ErasedOp.boxed` | fn | `pub fn ErasedOp.boxed<ref O: task::Operation>(op: O): ErasedOp<O.Output> from op` | Heap-allocates and type-erases `op` via `AllocRef.heap()`. |
+| `boxed` | fn | `pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O.Output> from op` | Convenience wrapper for heap-erasing an operation (`await task::erased::boxed(op)`). |
+| `ErasedOp.poll` | fn | `pub fn ErasedOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T>` | Polls the erased concrete operation and drops it immediately upon returning `Poll.ready`. |
+
+## `std::task::group`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Unobserved` | struct | `pub struct Unobserved<T> impl Copy` | Summary reported by `await (move g).close()` detailing remaining completed outputs dropped unobserved and unfinished tasks that were cancelled. |
+| `Group.new` | fn | `pub fn Group.new(cap: usize): Group<O>` | Creates a structured `Group<O>` backed by the global heap with room for `cap` children (`cap >= 1`). |
+| `Group.using` | fn | `pub fn Group.using(cap: usize, allocator: AllocRef): Group<O>` | Creates a structured `Group<O>` backed by `allocator` with one slot-table allocation for `cap` children (`cap >= 1`). |
+| `Group.capacity` | fn | `pub fn Group.capacity(self: &Self): usize` | Returns the fixed maximum number of concurrent children this group can hold. |
+| `Group.active` | fn | `pub fn Group.active(self: &Self): usize` | Returns the number of child operations currently active (pending, spawned, or running inline). |
+| `Group.len` | fn | `pub fn Group.len(self: &Self): usize` | Returns total occupied slots (both active children and finished results waiting for `next`). |
+| `Group.is_cancelled` | fn | `pub fn Group.is_cancelled(self: &Self): bool` | True if this group's `CancelScope` has been cancelled. |
+| `Group.cancel` | fn | `pub fn Group.cancel(self: &Self)` | Cancels this group's `CancelScope` and propagates cancellation to all spawned children without cancelling the parent scope. |
+| `Group.try_spawn` | fn | `pub fn Group.try_spawn(self: &mut Self, op: O): O? from op` | Attempts to place `op` in a free slot synchronously without waiting; returns `op` back if full. |
+| `GroupSpawn` | ref struct | `pub ref struct GroupSpawn<ref O: task::Operation> impl task::Operation, not Transfer` | Operation spawning `op` onto `group`, waiting cleanly for a free slot if `group` is at capacity. |
+| `GroupSpawn.poll` | fn | `pub fn GroupSpawn.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool>` | Polls until `pending` is claimed into a group slot and scheduled via `cx.spawner` (or inline). |
+| `Group.spawn` | fn | `pub fn Group.spawn(self: &mut Self, op: O): GroupSpawn<O> from op` | Spawns `op` into this group (waiting when the slot table is full for backpressure). |
+| `GroupNext` | struct | `pub struct GroupNext<ref O: task::Operation> impl task::Operation, not Transfer` | Operation returning the next completed child output in completion order, or `null` when empty. |
+| `GroupNext.poll` | fn | `pub fn GroupNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output?>` | Polls for a completed child output; awaits children or drives inline ones when pending. |
+| `Group.next` | fn | `pub fn Group.next(self: &mut Self): GroupNext<O>` | Awaits the next completed child output in completion order (`null` once all children finished). |
+| `GroupWait` | struct | `pub struct GroupWait<ref O: task::Operation> impl task::Operation, not Transfer` | Operation joining all currently spawned children without cancelling, draining their results. |
+| `GroupWait.poll` | fn | `pub fn GroupWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<usize>` | Polls until every child currently in the group completes, returning total outputs drained. |
+| `Group.wait` | fn | `pub fn Group.wait(self: &mut Self): GroupWait<O>` | Awaits and drains all active children cleanly without cancelling them first. |
+| `GroupClose` | ref struct | `pub ref struct GroupClose<ref O: task::Operation> impl task::Operation, not Transfer` | Consuming shutdown operation for `Group`: cancels remaining unfinished children, awaits and drains all running tasks before exit, and releases slot storage cleanly (`await (move g).close()`). |
+| `GroupClose.poll` | fn | `pub fn GroupClose.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Unobserved<O.Output>>` | Cancels any unfinished children, waits for all running children to drain cleanly, and frees slot storage. |
+| `Group.close` | fn | `pub fn Group.close(var self: Self): GroupClose<O> from self` | Consumes `self`, cancels any still-running children, awaits all remaining children cleanly, and returns `Unobserved<O.Output>`. |
+
 ## `std::task::local`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Task` | struct | `pub struct Task<O: task::Operation>` | One spawned operation, in caller storage: the operation, its output once ready, and the link to the executor entry driving it. |
-| `LocalExecutor` | struct | `pub struct LocalExecutor` | The executor: a fixed table of entries. |
-| `Task.new` | fn | `pub fn Task.new(op: O): Self` | A task over `op`, not yet spawned. |
+| `LocalExecutor` | struct | `pub struct LocalExecutor` | The executor: a fixed table of entries driven by an O(ready) FIFO queue. |
+| `Task.new` | fn | `pub fn Task.new(op: O): Self` | A task over `op`, not yet spawned, using root `Scope.none()`. |
+| `Task.with_scope` | fn | `pub fn Task.with_scope(op: O, scope: task::Scope): Self` | A task over `op` running under ambient cancellation/deadline `scope`. |
+| `Task.scope` | fn | `pub fn Task.scope(self: &Self): &task::Scope from self` | Returns a borrowed view of this task's cancellation scope. |
 | `Task.is_spawned` | fn | `pub fn Task.is_spawned(self: &Self): bool` | True while an executor drives this task. |
 | `Task.operation` | fn | `pub fn Task.operation(self: &Self): &O from self` | The operation (finished or not). |
 | `Task.take` | fn | `pub fn Task.take(self: &mut Self): O.Output?` | The output once the operation finished, moved out (null before, and after a take). |
-| `LocalExecutor.new` | fn | `pub fn LocalExecutor.new(capacity: usize): Self` | An executor with room for `capacity` tasks, its table from the heap. |
-| `LocalExecutor.using` | fn | `pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self` | An executor with room for `capacity` tasks, its table from `allocator` (allocated here, once; nothing else allocates). |
+| `LocalExecutor.new` | fn | `pub fn LocalExecutor.new(capacity: usize): Self` | An executor with room for `capacity` tasks, its tables from the heap. |
+| `LocalExecutor.using` | fn | `pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self` | An executor with room for `capacity` tasks, its tables from `allocator` (allocated here, once; nothing else allocates). |
 | `LocalExecutor.capacity` | fn | `pub fn LocalExecutor.capacity(self: &Self): usize` | The most tasks spawned at once. |
 | `LocalExecutor.len` | fn | `pub fn LocalExecutor.len(self: &Self): usize` | The tasks spawned and not yet finished. |
 | `LocalExecutor.spawn_slot` | fn | `pub unsafe fn LocalExecutor.spawn_slot<O: task::Operation>(self: &mut Self, slot: &mut Task<O> ): bool` | Spawns `slot` and schedules its first poll. |
@@ -8400,8 +8535,45 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OsReactor.register_socket` | fn | `pub fn OsReactor.register_socket(self: &mut Self, socket: usize, interest: u32, waker: task::Waker ): task::Registration fails io_error::IoError` | Watches raw OS socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`) through `std::task::poll::Poller` until ready, then wakes `waker` once (`task::Reactor`). |
 | `OsReactor.register_timer` | fn | `pub fn OsReactor.register_timer(self: &mut Self, at: Instant, waker: task::Waker): task::Registration fails io_error::IoError` | Wakes `waker` once when the monotonic clock reaches `at`. |
 | `OsReactor.wait` | fn | `pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io_error::IoError` | Sleeps until a source, socket or timer is ready, `wake` is signalled, or `timeout` runs out (null means no caller limit). |
-| `OsReactor.block_on` | fn | `pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O.Output fails io_error::IoError` | Runs `op` to completion on this thread: polls it with this reactor in its context, and sleeps in `wait` while it is pending. |
+| `OsReactor.block_on` | fn | `pub fn OsReactor.block_on<ref O: task::Operation>(self: &mut Self, var op: O): O.Output fails io_error::IoError` | Runs `op` to completion on this thread: polls it with this reactor and root `Scope.none()`, sleeping in `wait` while pending. |
+| `OsReactor.block_on_ctx` | fn | `pub fn OsReactor.block_on_ctx<ref O: task::Operation>(self: &mut Self, scope: &task::Scope, var op: O ): O.Output fails io_error::IoError` | Runs `op` to completion on this thread under ambient cancellation/deadline `scope`, waking immediately from `wait` when `scope` is cancelled or its deadline expires. |
 | `OsReactor.run_local` | fn | `pub fn OsReactor.run_local(self: &mut Self, executor: &mut local::LocalExecutor) fails io_error::IoError` | Drives all tasks spawned on `executor` to completion on this thread, using this reactor for socket and timer readiness whenever no tasks are immediately runnable. |
+
+## `std::task::scope`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `CancelReason` | re-export | `pub import std::task::CancelReason` | Re-exported cancellation reason from `std::task`. |
+| `Scope` | re-export | `pub import std::task::Scope` | Re-exported ambient cancellation scope view from `std::task`. |
+| `CancelScope` | re-export | `pub import std::task::CancelScope` | Re-exported owning structured cancellation scope from `std::task`. |
+| `Canceller` | re-export | `pub import std::task::Canceller` | Re-exported clonable cancel trigger from `std::task`. |
+| `CancelToken` | re-export | `pub import std::task::CancelToken` | Re-exported cancel token alias from `std::task`. |
+| `CancelHook` | re-export | `pub import std::task::CancelHook` | Re-exported cancellation wake hook handle from `std::task`. |
+| `Checkpoint` | re-export | `pub import std::task::Checkpoint` | Re-exported checkpoint operation from `std::task`. |
+| `YieldOnce` | re-export | `pub import std::task::YieldOnce` | Re-exported cooperative yield operation from `std::task`. |
+| `YieldCheck` | re-export | `pub import std::task::YieldCheck` | Re-exported fallible yield operation from `std::task`. |
+| `CurrentScope` | re-export | `pub import std::task::CurrentScope` | Re-exported current-scope reader operation from `std::task`. |
+| `Timeout` | re-export | `pub import std::task::Timeout` | Re-exported timeout wrapper operation from `std::task`. |
+| `CancelScoped` | re-export | `pub import std::task::CancelScoped` | Re-exported cancel-scope wrapper operation from `std::task`. |
+| `Shield` | re-export | `pub import std::task::Shield` | Re-exported shield wrapper operation from `std::task`. |
+| `ShieldFor` | re-export | `pub import std::task::ShieldFor` | Re-exported timed shield wrapper operation from `std::task`. |
+| `checkpoint` | re-export | `pub import std::task::checkpoint` | Re-exported cancellation checkpoint constructor from `std::task`. |
+| `yield_now` | re-export | `pub import std::task::yield_now` | Re-exported cooperative yield constructor from `std::task`. |
+| `yield_check` | re-export | `pub import std::task::yield_check` | Re-exported fallible yield constructor from `std::task`. |
+| `current_scope` | re-export | `pub import std::task::current_scope` | Re-exported current-scope operation constructor from `std::task`. |
+| `timeout` | re-export | `pub import std::task::timeout` | Re-exported deadline timeout wrapper constructor from `std::task`. |
+| `cancel_scope` | re-export | `pub import std::task::cancel_scope` | Re-exported child cancel-scope wrapper constructor from `std::task`. |
+| `shield` | re-export | `pub import std::task::shield` | Re-exported cancellation shield wrapper constructor from `std::task`. |
+| `shield_for` | re-export | `pub import std::task::shield_for` | Re-exported timed shield wrapper constructor from `std::task`. |
+| `block_on_ctx` | re-export | `pub import std::task::block_on_ctx` | Re-exported scoped `block_on` runner from `std::task`. |
+| `Group` | re-export | `pub import std::task::group::Group` | Re-exported structured `Group` and `Unobserved` from `std::task::group`. |
+| `Unobserved` | re-export | `pub import std::task::group::Unobserved` | Re-exported `Unobserved` close report from `std::task::group`. |
+| `ErasedOp` | re-export | `pub import std::task::erased::ErasedOp` | Re-exported type-erased operation handle `ErasedOp` from `std::task::erased`. |
+| `OpVtable` | re-export | `pub import std::task::erased::OpVtable` | Re-exported operation vtable type `OpVtable` from `std::task::erased`. |
+| `BoxedOp` | re-export | `pub import std::task::erased::BoxedOp` | Re-exported heap-erased operation alias `BoxedOp` from `std::task::erased`. |
+| `boxed` | re-export | `pub import std::task::erased::boxed` | Re-exported `boxed` constructor from `std::task::erased`. |
+| `from_context` | fn | `pub fn from_context(ctx: &context::Context): task::Scope` | Converts a `&std::context::Context` into a `task::Scope` so async leaves and cancellation combinators observe existing `std::context` cancellations and deadlines without changing `std::context` imp... |
+| `block_on_context` | fn | `pub fn block_on_context<ref O: task::Operation>(ctx: &context::Context, var op: O): O.Output` | Runs `op` to completion via `task::block_on_ctx` under a `Scope` bridged from `std::context::Context`. |
 
 ## `std::task::timer`
 
@@ -8589,7 +8761,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `scope` | fn | `pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R` | Runs `f` with a fresh scope, then waits for every thread started in it (also those its threads started), and returns what `f` returned. |
 | `Scope.start` | fn | `pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Self, f: F): JoinHandle<R>` | Runs `f` on a new thread of this scope (unnamed, 2 MiB stack); it may borrow what lives outside the scope body (see `scope`). |
 | `MainThread` | struct | `pub struct MainThread<T>` | State only the main thread may touch (R8.5, D-C128 / D-C129, history.md#game-ergonomics GE.1): a `static UI: MainThread<Ui> = MainThread.new(..)` holds a `T` that need not be `Share` or `Transfer`... |
-| `MainThread.new` | fn | `pub fn MainThread.new(value: T): Self` | A main-thread cell holding `value` (const: fits a `static`). |
+| `fn` | const | `pub const fn MainThread.new(value: T): Self` | A main-thread cell holding `value` (const: fits a `static`). |
 | `MainThread.with` | fn | `pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R` | Runs `f` with `&mut T`. |
 | `adopt_current` | fn | `pub fn adopt_current<ref T: Text>(name: T)` | Adopts a foreign-created OS thread into Crux runtime diagnostics: sets OS thread name (when non-empty) and initializes per-thread stack guard / sigaltstack if `std::crash` is active. |
 

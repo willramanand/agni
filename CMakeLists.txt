@@ -1386,6 +1386,27 @@ if(BUILD_TESTING)
   add_test(NAME lc8-interior-mut COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc8_interior_mut.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(lc8-interior-mut PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l-own-7-union-default COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_7_union_default.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l-own-7-union-default PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-5-async-borrow-defer COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_5_async_borrow_defer.py")
+  set_tests_properties(l10-5-async-borrow-defer PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-4-pin-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_4_pin_parser.py")
+  set_tests_properties(l10-4-pin-parser PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-8-defer-await COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_8_defer_await.py")
+  set_tests_properties(l10-8-defer-await PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME lc5-sealed-contracts COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc5_sealed_contracts.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(lc5-sealed-contracts PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l-dx-7-l7-2-stdlib COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_7_l7_2_stdlib.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l-dx-7-l7-2-stdlib PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l5-7-driver-decoupling COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_7_driver_decoupling.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l5-7-driver-decoupling PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME lc7-const-constructors COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc7_const_constructors.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(lc7-const-constructors PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
