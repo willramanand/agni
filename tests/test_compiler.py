@@ -440,8 +440,11 @@ def _adapt_l57_source(text):
         ("mysql", "_l57_mysql_conn::as_mysql", "import sql_wire::mysql::conn as _l57_mysql_conn;"),
         ("tds", "_l57_tds_conn::as_tds", "import sql_wire::tds::conn as _l57_tds_conn;"),
     ):
-        text, n = re.subn(rf"([A-Za-z_][A-Za-z0-9_]*)\.as_{drv}\(\)", rf"{fn_path}(&mut \1)", text)
-        if n:
+        n_total = 0
+        text, n1 = re.subn(rf"([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\(\))\.as_{drv}\(\)", rf"{fn_path}(\1)", text)
+        text, n2 = re.subn(rf"([A-Za-z_][A-Za-z0-9_]*)\.as_{drv}\(\)", rf"{fn_path}(&mut \1)", text)
+        n_total = n1 + n2
+        if n_total:
             needed.add("sql_wire")
             if not re.search(r"^\s*import\s+sql_wire\s*;", text, re.M):
                 extra_imports.append("import sql_wire;")
@@ -55563,7 +55566,7 @@ fn pump_srv_first(
 }
 
 fn same_conn(a: quic::ConnId, b: quic::ConnId): bool {
-    return a.slot_index() == b.slot_index() && a.gen() == b.gen();
+    return a == b;
 }
 
 // Pumps `cli` and `srv` until neither has a timer earlier than `t0 + idle_floor_ms` (draining
