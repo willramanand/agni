@@ -63,10 +63,6 @@ struct OrderClause {
     dir: SortDir;
 }
 
-fn same_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn require_table<T: meta::Record>(): StringView fails SqlError {
     if (meta::has_hidden<T>()) {
         return err(SqlError.of(.missing_table_metadata));
@@ -111,7 +107,7 @@ fn resolve_col<T: meta::Record>(field_or_col: StringView): StringView fails SqlE
             if let ca = f.annotation<Column>() {
                 cname = ca.name;
             }
-            if (same_sv(f.name(), field_or_col) || same_sv(cname, field_or_col)) {
+            if (f.name() == field_or_col || cname == field_or_col) {
                 found = cname;
             }
         }

@@ -867,16 +867,12 @@ pub fn Row.get_at(self: &Self, index: usize): &SqlValue from self {
     return &self.vals[index];
 }
 
-fn same_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 /// Finds the first cell matching `col` (case-sensitive UTF-8 exact match), or `null`.
 pub fn Row.find_col(self: &Self, col: StringView): &SqlValue? from self {
     let names = self.names_list();
     var i: usize = 0;
     while (i < self.vals.len()) {
-        if (same_sv(names[i].view(), col)) {
+        if (names[i].view() == col) {
             return &self.vals[i];
         }
         i += 1;
@@ -889,12 +885,12 @@ pub fn Row.find_col(self: &Self, col: StringView): &SqlValue? from self {
 fn Row.col_index(self: &Self, col: StringView, hint: usize): usize {
     let names = self.names_list();
     let n = self.vals.len();
-    if (hint < n && hint < names.len() && same_sv(names[hint].view(), col)) {
+    if (hint < n && hint < names.len() && names[hint].view() == col) {
         return hint;
     }
     var i: usize = 0;
     while (i < n && i < names.len()) {
-        if (same_sv(names[i].view(), col)) {
+        if (names[i].view() == col) {
             return i;
         }
         i += 1;
@@ -1841,7 +1837,7 @@ fn check_extra_columns<T: meta::Record>(row: &Row): SqlError? {
                     if let ca = f.annotation<Column>() {
                         target = ca.name;
                     }
-                    if (same_sv(target, cname)) {
+                    if (target == cname) {
                         matched = true;
                     }
                 }
@@ -2037,7 +2033,7 @@ pub(std) fn build_col_map<T: meta::Record>(header: &RowHeader, out: &mut ArrayLi
                     if let ca = f.annotation<Column>() {
                         target = ca.name;
                     }
-                    if (same_sv(target, cname)) {
+                    if (target == cname) {
                         matched = true;
                     }
                 }
@@ -2055,12 +2051,12 @@ pub(std) fn build_col_map<T: meta::Record>(header: &RowHeader, out: &mut ArrayLi
         }
         var idx = NO_COL;
         let hint = f.index();
-        if (hint < n && same_sv(header.name(hint), col_name)) {
+        if (hint < n && header.name(hint) == col_name) {
             idx = hint;
         } else {
             var i: usize = 0;
             while (i < n) {
-                if (same_sv(header.name(i), col_name)) {
+                if (header.name(i) == col_name) {
                     idx = i;
                     break;
                 }

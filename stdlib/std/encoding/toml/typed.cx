@@ -57,10 +57,6 @@ type BytePtr = u8*;
 type FieldPtr<T> = T*;
 const F64_EXP_MASK: u64 = 0x7FF0000000000000;
 
-fn same_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 struct FieldMask {
     inline_words: u64[4];
     extra: ArrayList<u64>;
@@ -169,7 +165,7 @@ pub interface Decode {
                             if let rn = f.annotation<Rename>() {
                                 wire_name = rn.name;
                             }
-                            if (same_sv(k, wire_name)) {
+                            if (k == wire_name) {
                                 known = true;
                             }
                         }

@@ -78,10 +78,6 @@ pub struct FloatRange {
     pub max: f64;
 }
 
-fn same_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 fn is_ascii_ws(b: u8): bool {
     return b == 32 || b == 9 || b == 10 || b == 11 || b == 12 || b == 13;
 }
@@ -107,10 +103,7 @@ pub struct ValidationIssue impl Eq {
 
 /// Equality check for `ValidationIssue`.
 pub fn ValidationIssue.eq(self: &Self, other: &Self): bool {
-    return same_sv(self.field.view(), other.field.view()) && same_sv(
-        self.message.view(),
-        other.message.view()
-    );
+    return self.field == other.field && self.message == other.message;
 }
 
 /// Collection of validation failures accumulated for a struct.
@@ -145,7 +138,7 @@ pub fn ValidationErrors.push(self: &mut Self, field: StringView, message: String
 pub fn ValidationErrors.has_field(self: &Self, field: StringView): bool {
     var i: usize = 0;
     while (i < self.items.len()) {
-        if (same_sv(self.items[i].field.view(), field)) {
+        if (self.items[i].field == field) {
             return true;
         }
         i += 1;
@@ -210,7 +203,7 @@ fn write_problem_obj(w: &mut Writer, items: &ArrayList<ValidationIssue>) fails W
         var seen = false;
         var k: usize = 0;
         while (k < i) {
-            if (same_sv(items[k].field.view(), f)) {
+            if (items[k].field == f) {
                 seen = true;
                 break;
             }
@@ -221,7 +214,7 @@ fn write_problem_obj(w: &mut Writer, items: &ArrayList<ValidationIssue>) fails W
             try w.begin_array();
             var j = i;
             while (j < items.len()) {
-                if (same_sv(items[j].field.view(), f)) {
+                if (items[j].field == f) {
                     try w.string_view(items[j].message.view());
                 }
                 j += 1;

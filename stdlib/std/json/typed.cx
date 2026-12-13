@@ -56,10 +56,6 @@ pub struct DenyUnknown {}
 type BytePtr = u8*;
 type FieldPtr<T> = T*;
 
-fn same_sv(a: StringView, b: StringView): bool {
-    return a.byte_len() == b.byte_len() && a.starts_with(b);
-}
-
 struct FieldMask {
     inline_words: u64[4];
     extra: ArrayList<u64>;
@@ -256,7 +252,7 @@ pub interface Decode {
                                 if let m = f.annotation<Member>() {
                                     wire_name = m.name;
                                 }
-                                if (same_sv(key_sv, wire_name)) {
+                                if (key_sv == wire_name) {
                                     target_idx = f.index() as i64;
                                 }
                             }
