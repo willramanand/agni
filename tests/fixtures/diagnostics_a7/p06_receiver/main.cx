@@ -1,9 +1,10 @@
 module main;
 
-import a::world::World;
+import std::collection::ArrayList;
 
 fn main(): i32 {
-    var w = World { chunks: 42, events: 0 };
-    w.emit(&w.chunks);
-    return w.events;
+    var xs = ArrayList<i32>.new();
+    xs.push(1);
+    xs.extend_from_slice(xs.as_slice());
+    return xs.len() as i32;
 }

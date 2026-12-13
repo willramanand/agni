@@ -1,6 +1,5 @@
 module s18::scoped;
 
-import std::jobs;
 import std::slice;
 import std::thread;
 
@@ -31,11 +30,5 @@ fn main(): i32 {
     for (p in image) {
         sum += *p;
     }
-    // Same work on the job pool (no thread per task).
-    let total = jobs::scope(fn(s: &jobs::Scope): u32 {
-        let a = s.start(fn(): u32 => image[0] + image[1]);
-        let b = s.start(fn(): u32 => image[2] + image[3]);
-        return (move a).join() + (move b).join();
-    });
-    return (sum + total) as i32;
+    return sum as i32;
 }

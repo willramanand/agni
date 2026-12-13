@@ -1,8 +1,8 @@
 module probe::closure_capture;
-
+struct Item { x: i32; }
 fn make(): own Fn(): i32 {
-    let x = 5;
-    return new fn (): i32 { return x; };
+    let x = new Item { x: 5 };
+    return new fn (): i32 { return x.x; };
 }
 
 fn main(): i32 {

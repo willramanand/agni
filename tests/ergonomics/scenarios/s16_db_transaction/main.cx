@@ -2,7 +2,9 @@ module s16::db;
 
 import std::sql::conn::Connection;
 import std::sql::conn::Tx;
+import std::sql::dialect::Dialect;
 import std::sql::error::SqlError;
+import std::sql::testing::FakeServer;
 import std::sql::value::SqlParam;
 import std::meta;
 import std::string::String;
@@ -25,12 +27,8 @@ fn transfer(db: &mut Connection, from_id: i64, to_id: i64, amount: i64) fails Sq
 }
 
 fn main(): i32 {
-    var db = match Connection.open_sqlite_memory() {
-        ok(c) => move c,
-        err(e) => {
-            return 1;
-        },
-    };
+    let server = FakeServer.new(Dialect.sqlite);
+    var db = server.connect();
     let none: SqlParam[0] = [];
     discard db.exec("CREATE TABLE acct (id INTEGER PRIMARY KEY, balance INTEGER)", &none);
     discard db.exec("INSERT INTO acct VALUES (1, 100), (2, 0)", &none);

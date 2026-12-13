@@ -158,25 +158,25 @@
     {
       "code": "E0202",
       "kind": "proven",
-      "line": 7,
+      "line": 8,
       "terms": [
         "shared",
         "whole receiver"
       ],
       "rule": "borrow.exclusive-while-shared",
       "operation": "exclusive-access",
-      "place": "w",
+      "place": "xs",
       "origin": [
         [
           "loan",
           "main.cx",
-          7,
-          "w.chunks"
+          8,
+          "xs.as_slice()"
         ],
         [
           "contract",
-          "a/world.cx",
-          8,
+          "stdlib/std/collection/array_list.cx",
+          841,
           "self"
         ]
       ]
@@ -221,7 +221,7 @@
         [
           "contract",
           "stdlib/std/thread.cx",
-          325,
+          327,
           "F"
         ],
         [
@@ -243,15 +243,15 @@
     {
       "code": "E0209",
       "kind": "conservative",
-      "line": 13,
+      "line": 12,
       "terms": [
         "frame",
-        "await",
+        "yield",
         "borrow",
         "parameter"
       ],
       "rule": "borrow.frame-suspension",
-      "operation": "await",
+      "operation": "yield",
       "origin": [
         [
           "declaration",
@@ -263,7 +263,7 @@
           "suspension",
           "p09_async_frame.cx",
           13,
-          "await step(r)"
+          "yield step(r)"
         ]
       ]
     }
@@ -389,34 +389,6 @@
       ],
       "mechanical": true,
       "applicability": "requires_review"
-    }
-  ],
-  "p17": [
-    {
-      "code": "E0212",
-      "kind": "proven",
-      "line": 3,
-      "terms": [
-        "borrow",
-        "from a, b",
-        "while the result is live"
-      ],
-      "rule": "borrow.ambiguous-result",
-      "operation": "declare-result",
-      "origin": [
-        [
-          "direct-input",
-          "p17_multi_origin.cx",
-          3,
-          "a"
-        ],
-        [
-          "direct-input",
-          "p17_multi_origin.cx",
-          3,
-          "b"
-        ]
-      ]
     }
   ],
   "p18": [

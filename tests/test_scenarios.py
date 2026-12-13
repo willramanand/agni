@@ -21,7 +21,7 @@ SCENARIOS = {
     "s04_borrowed_aggregates": {},
     "s05_generic_containers": {"fail_return_no_move.cx": ""},  # L-DX.2 generic optional
     "s06_generic_fns": {},
-    "s07_interfaces": {"fail_own_iface.cx": "E0901"},  # L-DX.6, shared receiver now works.
+    "s07_interfaces": {"fail_own_iface.cx": "E0102"},  # L-DX.6: own Shape works; (&own Shape).area() needs *s.
     "s08_iteration": {"fail_iter_mut_slice.cx": "E0104"},  # L-DX.7
     "s09_higher_order": {
         "fail_untyped_params.cx": "",  # L7.3: untyped closure params inferred from context.
@@ -43,7 +43,7 @@ SCENARIOS = {
         "fail_void_task.cx": "E0102",  # L3.7
     },
     "s19_async": {
-        "fail_spawn_fallible.cx": "",  # L3.7 tracks the slot until the executor finishes.
+        "fail_spawn_fallible.cx": "E0301",  # spawn_slot leaves task result unhandled until take().
         "probe_seq.cx": "",
     },
     "s20_cancellation": {"probe_enum_eq.cx": ""},  # L-DX.3

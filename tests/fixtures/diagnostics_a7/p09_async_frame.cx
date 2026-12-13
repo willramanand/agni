@@ -1,21 +1,19 @@
 module probe::async_frame;
 
-import std::task;
+import std::iter;
 
-async fn step(v: &mut u32): u32 {
+fn step(v: &mut u32): u32 {
     *v = *v + 1;
     return *v;
 }
 
-async fn run(): u32 {
+gen fn run(): u32 {
     var local: u32 = 0;
     let r = &mut local;
-    let a = await step(r);
-    let b = await step(r);
-    return a + b;
+    yield step(r);
+    yield step(r);
 }
 
 fn main(): u32 {
-    let op = run();
-    return task::block_on(move op);
+    return 0;
 }

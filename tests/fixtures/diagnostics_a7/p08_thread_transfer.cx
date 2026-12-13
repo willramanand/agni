@@ -3,8 +3,12 @@ module probe::thread_transfer;
 import std::thread;
 import std::cell::Cell;
 
-fn main(): i32 {
-    let c = Cell<i32>.new(1);
-    let h = thread::start(fn [move c] (): i32 { return c.get(); });
+fn bad(p: u8*): i32 {
+    let c = Cell<u8*>.new(p);
+    let h = thread::start(fn [move c] (): i32 { return 0; });
     return (move h).join();
+}
+
+fn main(): i32 {
+    return 0;
 }

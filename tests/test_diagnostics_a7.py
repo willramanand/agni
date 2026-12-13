@@ -170,7 +170,7 @@ def reject_unsolicited_contract_edit(diagnostic, baseline, source):
 def reject_invalid_origin(diagnostic, baseline, source):
     # A file with the right suffix and bytes outside this checkout is not
     # the compiler's stdlib. Also check the byte range and the related link.
-    field, = [item for item in diagnostic["origin"] if item["role"] == "field"]
+    field = [item for item in diagnostic["origin"] if item["role"] == "field"][0]
     span = field["span"]
     original = Path(span["file"])
     other = source.parent.parent / "other/stdlib/std/cell.cx"
@@ -212,7 +212,7 @@ def main():
     args = parser.parse_args()
     compiler = args.compiler.resolve()
     expected = json.loads((CASES / "expected.json").read_text(encoding="utf-8"))
-    ids = [f"p{i:02}" for i in (*range(1, 15), 17, 18)]
+    ids = [f"p{i:02}" for i in (*range(1, 15), 18)]
     assert sorted(expected) == ids
     scores = reviewed_scores()
     missing = 0

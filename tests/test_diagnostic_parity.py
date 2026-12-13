@@ -25,9 +25,16 @@ SCHEMAS = {"1.2": a7.SCHEMA,
            "1.1": json.loads((ROOT / "docs/diagnostics.schema.json").read_text(encoding="utf-8"))}
 ORIGINAL = json.loads((a7.CASES / "expected.json").read_text(encoding="utf-8"))
 TABLE = {"E0202", "E0203", "E0204", "E0205", "E0207", "E0208", "E0209", "E0302", "E0863", "E0902"}
-SPLITS = {"E0100", "E0212", "E0213", "E0901"}
-EARLIER_REJECTIONS = {"borrow.exclusive-from-shared", "storage.borrowed-layout",
-                      "borrow.move-restore", "borrow.place-origin"}
+SPLITS = {"E0100", "E0213", "E0901"}  # E0212 retired in L-OWN.7 union inference.
+EARLIER_REJECTIONS = {
+    "borrow.exclusive-from-shared", "storage.borrowed-layout", "borrow.move-restore", "borrow.place-origin",
+    "async.task-group",           # tasks keyword unreserved in L7.12 (0 emitters in src).
+    "borrow.deferred-temporary",  # L7.7 lazy defer (registering_defer is permanently null).
+    "borrow.deferred-loan",       # L7.7 lazy defer.
+    "borrow.deferred-result",     # L7.7 lazy defer.
+    "borrow.temporary-field",     # L-OWN.4b D2.6 materializes Member rvalue base with is_place=true.
+    "linear.projection",          # L-OWN.4b D2.6 materializes Member rvalue base with is_place=true.
+}
 
 # Supplement A7 with paths that cannot be reached by the frozen examples.
 # Each entry gives the source after the module header, code, kind and rule.
@@ -66,8 +73,6 @@ EXTRA = {
     "invariant": ("struct P impl unsafe Transfer{p:u8*;} fn main(){}",
                   "E0863", "proven", "marker.missing-invariant"),
     "assertion": ("struct P impl Share{a:i32;} fn main(){}", "E0863", "proven", "marker.inferred"),
-    "closure": ("fn main(){let a=fn(x:&i32,y:&i32):&i32 {if(true){return x;}return y;};}",
-                "E0212", "proven", "borrow.ambiguous-closure-result"),
     "generic": ("struct Box1<T>{v:T;} fn main():i32{let x=3;let b=Box1<&i32>{v:&x};return *b.v;}",
                 "E0213", "proven", "generic.borrowed-type"),
     "try": ("enum E{bad} fn parse():i32 fails E{return err(E.bad);} fn main(){let v=try parse();}",

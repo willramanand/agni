@@ -4,10 +4,13 @@ import std::thread;
 import std::cell::Cell;
 
 fn send<T: Transfer>(v: T) {
-    discard v;
+    discard move v;
+}
+
+fn check_send(p: u8*) {
+    let c = Cell<u8*>.new(p);
+    send(move c);
 }
 
 fn main() {
-    let c = Cell<i32>.new(1);
-    send(move c);
 }
