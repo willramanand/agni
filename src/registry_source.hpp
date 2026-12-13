@@ -41,6 +41,7 @@ struct RegistryIndexVersion {
 
 struct RegistryOrigin {
     std::string registry;
+    std::string package;
     std::string version;
     std::string archive_sha256;
     std::string checksum;

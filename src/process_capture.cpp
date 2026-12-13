@@ -367,7 +367,7 @@ bool wide_ieq(const std::wstring& a, const std::wstring& b) {
 std::wstring
 build_windows_environment(const std::vector<std::string>* unset_environment,
                           const std::vector<std::pair<std::string, std::string>>* set_environment) {
-    std::vector<std::wstring> drop_keys;
+    std::vector<std::wstring> drop_keys{L"CLYNX_REGISTRY_TOKEN", L"CRUX_REGISTRY_TOKEN"};
     if (unset_environment) {
         for (const auto& name : *unset_environment) {
             drop_keys.push_back(utf8_to_wide(name));
@@ -443,7 +443,7 @@ build_windows_environment(const std::vector<std::string>* unset_environment,
 std::vector<std::string>
 build_posix_environment(const std::vector<std::string>* unset_environment,
                         const std::vector<std::pair<std::string, std::string>>* set_environment) {
-    std::vector<std::string> drop_keys;
+    std::vector<std::string> drop_keys{"CLYNX_REGISTRY_TOKEN", "CRUX_REGISTRY_TOKEN"};
     if (unset_environment) {
         drop_keys.insert(drop_keys.end(), unset_environment->begin(), unset_environment->end());
     }
@@ -523,8 +523,9 @@ ProcessOutput capture_impl(const std::vector<std::string>& arguments, size_t lim
             throw std::runtime_error("cannot prepare tool input");
         }
     }
-    const bool use_custom_env = (unset_environment && !unset_environment->empty()) ||
-                                (set_environment && !set_environment->empty());
+    const bool use_custom_env = true;
+    (void)unset_environment;
+    (void)set_environment;
     int status = 0;
 #ifdef _WIN32
     HandleGuard child_process;

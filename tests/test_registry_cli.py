@@ -53,6 +53,9 @@ class MockRegistryState:
         self.index_etags: dict[str, str] = {}
         self.etag_seq = 0
         self.not_modified_hits = 0
+        self.cdn_index_hits = 0
+        self.custom_index_path: str | None = None
+        self.config_hits = 0
         self.tamper_next_archive = False
         self.allow_network = True
 
@@ -115,10 +118,13 @@ class MockRegistryHandler(http.server.BaseHTTPRequestHandler):
         p = parsed.path
 
         if p == "/config.json":
+            with self.state.lock:
+                self.state.config_hits += 1
+                idx_path = self.state.custom_index_path or "/index"
             base = self.state.base_url
             self._send_json(
                 200,
-                {"api": f"{base}/api/v1", "index": f"{base}/index", "dl": f"{base}/archives"},
+                {"api": f"{base}/api/v1", "index": f"{base}{idx_path}", "dl": f"{base}/archives"},
             )
             return
 
@@ -129,11 +135,22 @@ class MockRegistryHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"github_login": user, "scopes": "publish,yank,owner"})
             return
 
-        if p.startswith("/index/"):
+        idx_prefix = None
+        with self.state.lock:
+            custom_idx = self.state.custom_index_path
+        if custom_idx and p.startswith(custom_idx + "/"):
+            idx_prefix = custom_idx
+        elif p.startswith("/index/"):
+            idx_prefix = "/index"
+
+        if idx_prefix is not None:
             pkg = p.rsplit("/", 1)[-1]
+            sub = p[len(idx_prefix) :]
             with self.state.lock:
+                if idx_prefix != "/index":
+                    self.state.cdn_index_hits += 1
                 vers = self.state.packages.get(pkg)
-                if not vers or p != f"/index/{self.state.sparse_prefix(pkg)}":
+                if not vers or sub != f"/{self.state.sparse_prefix(pkg)}":
                     self._send_json(404, {"error": "package not found"})
                     return
                 etag = self.state.index_etags[pkg]
@@ -655,17 +672,36 @@ class RegistryCliTests(unittest.TestCase):
         finally:
             self.state.allow_network = True
 
-        # Tampering lockfile archive_sha256 causes PKG0007
+        # Tampering HTTP archive download causes PKG0007 (fresh cache miss)
         orig_lock = (app / "clynx.lock").read_text(encoding="utf-8")
+        shutil.rmtree(self.home_dir / "registry", ignore_errors=True)
+        self.state.tamper_next_archive = True
+        http_tamper = self._run(
+            ["fetch", "--manifest-path", str(app / "clynx.toml"), "--locked", "--format", "json"]
+        )
+        self.assertNotEqual(http_tamper.returncode, 0)
+        self.assertEqual(json.loads(http_tamper.stdout)["diagnostics"][0]["code"], "PKG0007")
+
+        # Clean fetch repopulates cache, then tampering lockfile archive_sha256 fails
+        self.assertEqual(
+            self._run(["fetch", "--manifest-path", str(app / "clynx.toml"), "--locked"]).returncode,
+            0,
+        )
         bad_sha = "0" * 64
         tampered_lock = orig_lock.replace(reg_rows[0]["archive_sha256"], bad_sha)
         (app / "clynx.lock").write_text(tampered_lock, encoding="utf-8")
+        shutil.rmtree(self.home_dir / "registry", ignore_errors=True)
         tamper_res = self._run(
             ["fetch", "--manifest-path", str(app / "clynx.toml"), "--locked", "--format", "json"]
         )
         self.assertNotEqual(tamper_res.returncode, 0)
-        # Mock archive route returns 404 or checksum fails PKG0002/PKG0007; restore lock & tamper cached tree!
+
+        # Restore lock, repopulate cache, then tamper cached tree -> PKG0007
         (app / "clynx.lock").write_text(orig_lock, encoding="utf-8")
+        self.assertEqual(
+            self._run(["fetch", "--manifest-path", str(app / "clynx.toml"), "--locked"]).returncode,
+            0,
+        )
         for p in (self.home_dir / "registry").rglob("lib.cx"):
             p.write_text("module math_lib;\npub fn add(a: i32, b: i32): i32 { return 99; }\n", encoding="utf-8")
         tree_tamper = self._run(
@@ -719,6 +755,178 @@ class RegistryCliTests(unittest.TestCase):
         conf = self._run(["fetch", "--manifest-path", str(bad_app / "clynx.toml"), "--format", "json"])
         self.assertNotEqual(conf.returncode, 0)
         self.assertEqual(json.loads(conf.stdout)["diagnostics"][0]["code"], "PKG0001")
+
+    def _publish_raw_mock_pkg(
+        self,
+        index_name: str,
+        version: str,
+        tar_gz_bytes: bytes,
+    ) -> str:
+        cksum = hashlib.sha256(tar_gz_bytes).hexdigest()
+        with self.state.lock:
+            self.state.etag_seq += 1
+            self.state.packages.setdefault(index_name, {})[version] = {
+                "name": index_name,
+                "vers": version,
+                "deps": [],
+                "cksum": cksum,
+                "features": {"default": []},
+                "yanked": False,
+            }
+            self.state.archives[(index_name, version, cksum)] = tar_gz_bytes
+            self.state.index_etags[index_name] = f'"etag-{self.state.etag_seq}"'
+            self.state.owners.setdefault(index_name, [{"github_login": "willram", "added_at": "2026-01-01T00:00:00Z"}])
+        return cksum
+
+    def _build_tar_gz(self, files: dict[str, bytes], *, omit_eof: bool = False, trailer_extra: bytes = b"") -> bytes:
+        import gzip
+
+        tar_buf = bytearray()
+        for rel, data in files.items():
+            hdr = bytearray(512)
+            name_b = rel.encode("utf-8")
+            hdr[: len(name_b)] = name_b
+            hdr[100:108] = b"0000644\0"
+            hdr[108:116] = b"0000000\0"
+            hdr[116:124] = b"0000000\0"
+            hdr[124:136] = f"{len(data):011o}\0".encode("ascii")
+            hdr[136:148] = b"00000000000\0"
+            hdr[148:156] = b"        "
+            hdr[156:157] = b"0"
+            hdr[257:263] = b"ustar\0"
+            hdr[263:265] = b"00"
+            chk = sum(hdr)
+            hdr[148:156] = f"{chk:06o}\0 ".encode("ascii")
+            tar_buf.extend(hdr)
+            tar_buf.extend(data)
+            rem = (-len(data)) % 512
+            tar_buf.extend(b"\0" * rem)
+        if not omit_eof:
+            tar_buf.extend(b"\0" * 1024)
+        gz = gzip.compress(bytes(tar_buf)) + trailer_extra
+        return gz
+
+    def test_04_security_and_resolver_regressions(self) -> None:
+        url = self.state.base_url
+        (self.config_dir / "config.toml").write_text(f'[registries]\ndefault = "{url}"\n', encoding="utf-8")
+        self.assertEqual(self._run(["login", "--token", "clynx_test_token_123456"]).returncode, 0)
+
+        # 1. --offline rejected cleanly on online-only commands, allowed on publish --dry-run
+        dry_pkg = self._make_pkg("offline_dry", "offline_dry", "0.1.0", "module offline_dry;\npub fn x(): i32 { return 1; }\n")
+        for args in (
+            ["login", "--offline", "--token", "clynx_test_token_123456", "--format", "json"],
+            ["publish", "--offline", "--manifest-path", str(dry_pkg / "clynx.toml"), "--format", "json"],
+            ["yank", "--offline", "offline_dry@0.1.0", "--format", "json"],
+            ["owner", "--offline", "--list", "offline_dry", "--format", "json"],
+        ):
+            r = self._run(args)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertEqual(json.loads(r.stdout)["diagnostics"][0]["code"], "PKG0001", args)
+
+        self.state.allow_network = False
+        try:
+            dr_off = self._run(
+                ["publish", "--dry-run", "--offline", "--manifest-path", str(dry_pkg / "clynx.toml"), "--format", "json"]
+            )
+            self.assertEqual(dr_off.returncode, 0, dr_off.stdout + dr_off.stderr)
+        finally:
+            self.state.allow_network = True
+
+        # 2. Named partial [registries.corp] table hydrates omitted endpoints from /config.json
+        corppkg = self._make_pkg("corppkg", "corppkg", "0.1.0", "module corppkg;\npub fn c(): i32 { return 3; }\n")
+        self.assertEqual(self._run(["publish", "--manifest-path", str(corppkg / "clynx.toml")]).returncode, 0)
+        corp_app = self.tmp / "corp_app"
+        (corp_app / "src").mkdir(parents=True)
+        (corp_app / ".clynx").mkdir()
+        (corp_app / ".clynx" / "config.toml").write_text(
+            f'[registries.corp]\nurl = "{url}"\n', encoding="utf-8"
+        )
+        (corp_app / "clynx.toml").write_text(
+            '[package]\nname = "corp_app"\nversion = "0.1.0"\n[dependencies]\ncorppkg = { version = "^0.1", registry = "corp" }\n',
+            encoding="utf-8",
+        )
+        (corp_app / "src" / "main.cx").write_text("module main;\nimport corppkg;\nfn main(): i32 { return corppkg::c(); }\n", encoding="utf-8")
+
+        # Unprepared check must NOT hit /config.json (Finding #10)
+        cfg_before = self.state.config_hits
+        unprep = self._run(["check", "--manifest-path", str(corp_app / "clynx.toml"), "--format", "json"])
+        self.assertNotEqual(unprep.returncode, 0)
+        self.assertEqual(self.state.config_hits, cfg_before)
+
+        with self.state.lock:
+            self.state.custom_index_path = "/cdn-index"
+        cdn_before = self.state.cdn_index_hits
+        try:
+            fetch_corp = self._run(["fetch", "--manifest-path", str(corp_app / "clynx.toml")])
+            self.assertEqual(fetch_corp.returncode, 0, fetch_corp.stdout + fetch_corp.stderr)
+            self.assertGreater(self.state.cdn_index_hits, cdn_before)
+        finally:
+            with self.state.lock:
+                self.state.custom_index_path = None
+
+        # 3. Stale-lock resolution keeps pinned registry versions when an unrelated dep is added
+        pin1 = self._make_pkg("pinpkg_01", "pinpkg", "0.1.0", "module pinpkg;\npub fn v(): i32 { return 1; }\n")
+        self.assertEqual(self._run(["publish", "--manifest-path", str(pin1 / "clynx.toml")]).returncode, 0)
+        pin_app = self.tmp / "pin_app"
+        (pin_app / "src").mkdir(parents=True)
+        (pin_app / "clynx.toml").write_text(
+            '[package]\nname = "pin_app"\nversion = "0.1.0"\n[dependencies]\npinpkg = ">=0.1.0, <1.0.0"\n',
+            encoding="utf-8",
+        )
+        (pin_app / "src" / "main.cx").write_text("module main;\nimport pinpkg;\nfn main(): i32 { return pinpkg::v(); }\n", encoding="utf-8")
+        self.assertEqual(self._run(["fetch", "--manifest-path", str(pin_app / "clynx.toml")]).returncode, 0)
+
+        pin2 = self._make_pkg("pinpkg_02", "pinpkg", "0.2.0", "module pinpkg;\npub fn v(): i32 { return 2; }\n")
+        self.assertEqual(self._run(["publish", "--manifest-path", str(pin2 / "clynx.toml")]).returncode, 0)
+        sib = self._make_pkg("sib_local", "sib_local", "0.1.0", "module sib_local;\npub fn s(): i32 { return 0; }\n")
+        (pin_app / "clynx.toml").write_text(
+            '[package]\nname = "pin_app"\nversion = "0.1.0"\n[dependencies]\n'
+            'pinpkg = ">=0.1.0, <1.0.0"\n'
+            'sib_local = { path = "../sib_local" }\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(self._run(["fetch", "--manifest-path", str(pin_app / "clynx.toml")]).returncode, 0)
+        pin_lock = tomllib.loads((pin_app / "clynx.lock").read_text(encoding="utf-8"))
+        pin_rows = [r for r in pin_lock["packages"] if r["name"] == "pinpkg"]
+        self.assertEqual(len(pin_rows), 1)
+        self.assertEqual(pin_rows[0]["version"], "0.1.0")
+
+        # 4. Spoofed manifest identity + trailing gzip bytes + truncated tar + forbidden char all fail PKG0007
+        evil_gz = self._build_tar_gz({
+            "clynx.toml": b'[package]\nname = "spoofed_other"\nversion = "0.1.0"\n',
+            "src/lib.cx": b"module spoofed_other;\n",
+        })
+        self._publish_raw_mock_pkg("evilpkg", "0.1.0", evil_gz)
+
+        trail_gz = self._build_tar_gz({
+            "clynx.toml": b'[package]\nname = "trailpkg"\nversion = "0.1.0"\n',
+            "src/lib.cx": b"module trailpkg;\n",
+        }, trailer_extra=b"JUNK")
+        self._publish_raw_mock_pkg("trailpkg", "0.1.0", trail_gz)
+
+        noeof_gz = self._build_tar_gz({
+            "clynx.toml": b'[package]\nname = "noeofpkg"\nversion = "0.1.0"\n',
+            "src/lib.cx": b"module noeofpkg;\n",
+        }, omit_eof=True)
+        self._publish_raw_mock_pkg("noeofpkg", "0.1.0", noeof_gz)
+
+        badchar_gz = self._build_tar_gz({
+            "clynx.toml": b'[package]\nname = "badcharpkg"\nversion = "0.1.0"\n',
+            "src/bad<file.cx": b"module badcharpkg;\n",
+        })
+        self._publish_raw_mock_pkg("badcharpkg", "0.1.0", badchar_gz)
+
+        for idx_pkg in ("evilpkg", "trailpkg", "noeofpkg", "badcharpkg"):
+            bad_consumer = self.tmp / f"bad_{idx_pkg}"
+            (bad_consumer / "src").mkdir(parents=True)
+            (bad_consumer / "clynx.toml").write_text(
+                f'[package]\nname = "bad_{idx_pkg}"\nversion = "0.1.0"\n[dependencies]\n{idx_pkg} = "^0.1"\n',
+                encoding="utf-8",
+            )
+            (bad_consumer / "src" / "main.cx").write_text("module main;\nfn main() {}\n", encoding="utf-8")
+            r = self._run(["fetch", "--manifest-path", str(bad_consumer / "clynx.toml"), "--format", "json"])
+            self.assertNotEqual(r.returncode, 0, idx_pkg)
+            self.assertEqual(json.loads(r.stdout)["diagnostics"][0]["code"], "PKG0007", idx_pkg + ": " + r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

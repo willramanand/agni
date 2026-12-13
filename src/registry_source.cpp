@@ -19,6 +19,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -211,58 +212,97 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
             }
             written += static_cast<size_t>(n);
         }
-        if (owner_only) {
-            ::fchmod(fd, 0600);
-        }
-        ::close(fd);
-#else
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            fail("PKG0003", "cannot stage file " + tmp.string());
-        }
-        out.write(content.data(), static_cast<std::streamsize>(content.size()));
-        out.flush();
-        if (!out) {
-            out.close();
+        if (owner_only && ::fchmod(fd, 0600) != 0) {
+            ::close(fd);
             fs::remove(tmp, ec);
-            fail("PKG0003", "cannot write file " + tmp.string());
+            fail("PKG0003", "cannot restrict permissions on " + tmp.string());
         }
-        out.close();
+        if (::close(fd) != 0) {
+            fs::remove(tmp, ec);
+            fail("PKG0003", "cannot finalize file " + tmp.string());
+        }
+#else
         if (owner_only) {
             HANDLE token_handle = nullptr;
-            if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token_handle)) {
-                DWORD needed = 0;
-                GetTokenInformation(token_handle, TokenUser, nullptr, 0, &needed);
-                std::vector<uint8_t> tok_buf(needed);
-                if (needed > 0 && GetTokenInformation(token_handle, TokenUser, tok_buf.data(),
-                                                       needed, &needed)) {
-                    const auto* user = reinterpret_cast<const TOKEN_USER*>(tok_buf.data());
-                    EXPLICIT_ACCESSW ea{};
-                    ea.grfAccessPermissions = FILE_ALL_ACCESS;
-                    ea.grfAccessMode = SET_ACCESS;
-                    ea.grfInheritance = NO_INHERITANCE;
-                    ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-                    ea.Trustee.TrusteeType = TRUSTEE_IS_USER;
-                    ea.Trustee.ptstrName = static_cast<LPWSTR>(user->User.Sid);
-                    PACL new_dacl = nullptr;
-                    if (SetEntriesInAclW(1, &ea, nullptr, &new_dacl) == ERROR_SUCCESS &&
-                        new_dacl) {
-                        const std::wstring wpath = tmp.wstring();
-                        SetNamedSecurityInfoW(
-                            const_cast<LPWSTR>(wpath.c_str()), SE_FILE_OBJECT,
-                            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                            nullptr, nullptr, new_dacl, nullptr);
-                        LocalFree(new_dacl);
-                    }
-                }
-                CloseHandle(token_handle);
+            if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token_handle)) {
+                fail("PKG0003", "cannot query process token for credentials ACL");
             }
+            DWORD needed = 0;
+            GetTokenInformation(token_handle, TokenUser, nullptr, 0, &needed);
+            std::vector<uint8_t> tok_buf(needed);
+            if (needed == 0 ||
+                !GetTokenInformation(token_handle, TokenUser, tok_buf.data(), needed, &needed)) {
+                CloseHandle(token_handle);
+                fail("PKG0003", "cannot query user SID for credentials ACL");
+            }
+            const auto* user = reinterpret_cast<const TOKEN_USER*>(tok_buf.data());
+            EXPLICIT_ACCESSW ea{};
+            ea.grfAccessPermissions = FILE_ALL_ACCESS;
+            ea.grfAccessMode = SET_ACCESS;
+            ea.grfInheritance = NO_INHERITANCE;
+            ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            ea.Trustee.TrusteeType = TRUSTEE_IS_USER;
+            ea.Trustee.ptstrName = static_cast<LPWSTR>(user->User.Sid);
+            PACL new_dacl = nullptr;
+            if (SetEntriesInAclW(1, &ea, nullptr, &new_dacl) != ERROR_SUCCESS || !new_dacl) {
+                CloseHandle(token_handle);
+                fail("PKG0003", "cannot build owner-only DACL for credentials file");
+            }
+            SECURITY_DESCRIPTOR sd{};
+            if (!InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) ||
+                !SetSecurityDescriptorDacl(&sd, TRUE, new_dacl, FALSE) ||
+                !SetSecurityDescriptorControl(&sd, SE_DACL_PROTECTED, SE_DACL_PROTECTED)) {
+                LocalFree(new_dacl);
+                CloseHandle(token_handle);
+                fail("PKG0003", "cannot initialize owner-only security descriptor");
+            }
+            SECURITY_ATTRIBUTES sa{};
+            sa.nLength = sizeof(sa);
+            sa.lpSecurityDescriptor = &sd;
+            sa.bInheritHandle = FALSE;
+            HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, &sa, CREATE_NEW,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+            LocalFree(new_dacl);
+            CloseHandle(token_handle);
+            if (h == INVALID_HANDLE_VALUE) {
+                fail("PKG0003", "cannot create owner-only credentials file " + tmp.string());
+            }
+            size_t written = 0;
+            while (written < content.size()) {
+                const DWORD chunk = static_cast<DWORD>(
+                    std::min<size_t>(content.size() - written, size_t{64} * 1024));
+                DWORD n = 0;
+                if (!WriteFile(h, content.data() + written, chunk, &n, nullptr) || n == 0) {
+                    CloseHandle(h);
+                    fs::remove(tmp, ec);
+                    fail("PKG0003", "cannot write credentials file " + tmp.string());
+                }
+                written += static_cast<size_t>(n);
+            }
+            if (!FlushFileBuffers(h) || !CloseHandle(h)) {
+                fs::remove(tmp, ec);
+                fail("PKG0003", "cannot flush credentials file " + tmp.string());
+            }
+        } else {
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            if (!out) {
+                fail("PKG0003", "cannot stage file " + tmp.string());
+            }
+            out.write(content.data(), static_cast<std::streamsize>(content.size()));
+            out.flush();
+            if (!out) {
+                out.close();
+                fs::remove(tmp, ec);
+                fail("PKG0003", "cannot write file " + tmp.string());
+            }
+            out.close();
         }
 #endif
     }
     try {
         crux::publish_file(tmp, target);
     } catch (const std::exception& err) {
+        fs::remove(tmp, ec);
         fail("PKG0003", err.what());
     }
 }
@@ -270,7 +310,15 @@ void atomic_write_text(const fs::path& target, std::string_view content, bool ow
 void check_credentials_permissions(const fs::path& cred_path) {
 #ifndef _WIN32
     struct stat st{};
-    if (::stat(cred_path.c_str(), &st) == 0) {
+    if (::lstat(cred_path.c_str(), &st) == 0) {
+        if (!S_ISREG(st.st_mode)) {
+            fail("PKG0003", "credentials file " + cred_path.string() +
+                                " must be a regular file (not a symlink)");
+        }
+        if (st.st_uid != ::getuid()) {
+            fail("PKG0003", "credentials file " + cred_path.string() +
+                                " is not owned by the current user");
+        }
         if ((st.st_mode & 0077) != 0) {
             fail("PKG0003", "credentials file " + cred_path.string() +
                                 " is accessible by group/others; fix with `chmod 600`");
@@ -326,7 +374,8 @@ std::string escape_curl_cfg(std::string_view value) {
     out.reserve(value.size() + 4);
     out.push_back('"');
     for (char c : value) {
-        if (c == '\0' || c == '\r' || c == '\n') {
+        const auto b = static_cast<unsigned char>(c);
+        if (b < 0x20 || b == 0x7f) {
             fail("PKG0001", "registry request value contains illegal control characters");
         }
         if (c == '\\' || c == '"') {
@@ -472,7 +521,11 @@ std::string json_text_view(const std::vector<uint8_t>& bytes) {
     return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 }
 
-void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote) {
+void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote,
+                         bool fill_api = true, bool fill_index = true, bool fill_dl = true) {
+    if (!fill_api && !fill_index && !fill_dl) {
+        return;
+    }
     const fs::path cache_dir = registry_cache_root() / registry_dir_id(cfg.canonical_url);
     const fs::path cached_cfg_file = cache_dir / "config.json";
     std::string json_text;
@@ -483,23 +536,29 @@ void hydrate_config_json(RegistryConfig& cfg, bool offline, bool allow_remote) {
             if (!j.is_object()) {
                 return false;
             }
-            if (const auto* api = j.string_at("api"); api && !api->empty()) {
-                if (!valid_registry_url(*api)) {
-                    fail("PKG0001", "registry config.json contains invalid api URL");
+            if (fill_api) {
+                if (const auto* api = j.string_at("api"); api && !api->empty()) {
+                    if (!valid_registry_url(*api)) {
+                        fail("PKG0001", "registry config.json contains invalid api URL");
+                    }
+                    cfg.api_url = canonical_registry_url(*api);
                 }
-                cfg.api_url = canonical_registry_url(*api);
             }
-            if (const auto* idx = j.string_at("index"); idx && !idx->empty()) {
-                if (!valid_registry_url(*idx)) {
-                    fail("PKG0001", "registry config.json contains invalid index URL");
+            if (fill_index) {
+                if (const auto* idx = j.string_at("index"); idx && !idx->empty()) {
+                    if (!valid_registry_url(*idx)) {
+                        fail("PKG0001", "registry config.json contains invalid index URL");
+                    }
+                    cfg.index_url = canonical_registry_url(*idx);
                 }
-                cfg.index_url = canonical_registry_url(*idx);
             }
-            if (const auto* dl = j.string_at("dl"); dl && !dl->empty()) {
-                if (!valid_registry_url(*dl)) {
-                    fail("PKG0001", "registry config.json contains invalid dl URL");
+            if (fill_dl) {
+                if (const auto* dl = j.string_at("dl"); dl && !dl->empty()) {
+                    if (!valid_registry_url(*dl)) {
+                        fail("PKG0001", "registry config.json contains invalid dl URL");
+                    }
+                    cfg.dl_url = canonical_registry_url(*dl);
                 }
-                cfg.dl_url = canonical_registry_url(*dl);
             }
             return true;
         } catch (const Error&) {
@@ -635,8 +694,14 @@ struct HuffTable {
             }
         }
         std::array<uint16_t, max_bits + 1> offsets{};
+        int left = 1;
         uint16_t total = 0;
         for (int b = 1; b <= max_bits; ++b) {
+            left <<= 1;
+            left -= static_cast<int>(counts[static_cast<size_t>(b)]);
+            if (left < 0) {
+                fail("PKG0007", "oversubscribed Huffman code table in archive");
+            }
             offsets[static_cast<size_t>(b)] = total;
             total = static_cast<uint16_t>(total + counts[static_cast<size_t>(b)]);
         }
@@ -849,6 +914,9 @@ std::vector<uint8_t> gunzip_bounded(const std::vector<uint8_t>& gz, size_t max_o
     if (want_crc != got_crc || want_size != got_size) {
         fail("PKG0007", "gzip CRC32/ISIZE mismatch in archive");
     }
+    if (bs.byte_pos != gz.size() || bs.bit_cnt != 0) {
+        fail("PKG0007", "trailing bytes after gzip trailer in archive");
+    }
     return out;
 }
 
@@ -892,9 +960,55 @@ bool is_windows_reserved_stem(std::string_view seg) {
     return false;
 }
 
+bool valid_utf8(std::string_view s) {
+    for (size_t i = 0; i < s.size();) {
+        const auto b0 = static_cast<unsigned char>(s[i]);
+        if (b0 < 0x80U) {
+            ++i;
+            continue;
+        }
+        size_t need = 0;
+        uint32_t cp = 0;
+        uint32_t min_cp = 0;
+        if ((b0 & 0xE0U) == 0xC0U) {
+            need = 2;
+            cp = b0 & 0x1FU;
+            min_cp = 0x80U;
+        } else if ((b0 & 0xF0U) == 0xE0U) {
+            need = 3;
+            cp = b0 & 0x0FU;
+            min_cp = 0x800U;
+        } else if ((b0 & 0xF8U) == 0xF0U) {
+            need = 4;
+            cp = b0 & 0x07U;
+            min_cp = 0x10000U;
+        } else {
+            return false;
+        }
+        if (i + need > s.size()) {
+            return false;
+        }
+        for (size_t k = 1; k < need; ++k) {
+            const auto bk = static_cast<unsigned char>(s[i + k]);
+            if ((bk & 0xC0U) != 0x80U) {
+                return false;
+            }
+            cp = (cp << 6U) | (bk & 0x3FU);
+        }
+        if (cp < min_cp || cp > 0x10FFFFU || (cp >= 0xD800U && cp <= 0xDFFFU)) {
+            return false;
+        }
+        i += need;
+    }
+    return true;
+}
+
 std::string validate_archive_relpath(std::string_view raw, bool is_dir) {
     if (raw.empty()) {
         fail("PKG0007", "archive contains empty entry path");
+    }
+    if (!valid_utf8(raw)) {
+        fail("PKG0007", "archive entry path is not valid UTF-8: " + shown(raw));
     }
     if (raw.front() == '/' || raw.starts_with("./")) {
         fail("PKG0007", "archive entry path escapes root: " + shown(raw));
@@ -910,7 +1024,8 @@ std::string validate_archive_relpath(std::string_view raw, bool is_dir) {
     }
     for (char c : raw) {
         const auto b = static_cast<unsigned char>(c);
-        if (b < 0x20 || b == 0x7f || c == '\\' || c == ':') {
+        if (b < 0x20 || b == 0x7f || c == '\\' || c == ':' || c == '<' || c == '>' ||
+            c == '"' || c == '|' || c == '?' || c == '*') {
             fail("PKG0007", "archive entry path contains forbidden character: " + shown(raw));
         }
     }
@@ -1023,7 +1138,11 @@ void parse_pax_overrides(const uint8_t* buf, size_t len, std::optional<std::stri
         }
         uint64_t rec_len = 0;
         for (size_t k = pos; k < sp; ++k) {
-            rec_len = rec_len * 10 + static_cast<uint64_t>(buf[k] - '0');
+            const uint64_t digit = static_cast<uint64_t>(buf[k] - '0');
+            if (rec_len > (max_pax_bytes - digit) / 10) {
+                fail("PKG0007", "PAX record length overflow in archive");
+            }
+            rec_len = rec_len * 10 + digit;
         }
         if (rec_len < static_cast<uint64_t>(sp - pos + 3) ||
             pos + rec_len > static_cast<uint64_t>(len)) {
@@ -1052,7 +1171,11 @@ void parse_pax_overrides(const uint8_t* buf, size_t len, std::optional<std::stri
                 if (c < '0' || c > '9') {
                     fail("PKG0007", "invalid PAX size override");
                 }
-                parsed = parsed * 10 + static_cast<uint64_t>(c - '0');
+                const uint64_t digit = static_cast<uint64_t>(c - '0');
+                if (parsed > (max_registry_single_file_bytes - digit) / 10) {
+                    fail("PKG0007", "PAX size override exceeds maximum file limit");
+                }
+                parsed = parsed * 10 + digit;
             }
             out_size = parsed;
         }
@@ -1311,8 +1434,15 @@ std::vector<uint8_t> hex_decode_bytes(std::string_view hex) {
     return out;
 }
 
+struct ConfiguredRegistryEntry {
+    RegistryConfig cfg;
+    bool has_api = false;
+    bool has_index = false;
+    bool has_dl = false;
+};
+
 void read_config_table(const fs::path& cfg_path, std::string& default_reg,
-                       std::map<std::string, RegistryConfig>& named) {
+                       std::map<std::string, ConfiguredRegistryEntry>& named) {
     std::error_code ec;
     if (!fs::is_regular_file(cfg_path, ec)) {
         return;
@@ -1344,16 +1474,16 @@ void read_config_table(const fs::path& cfg_path, std::string& default_reg,
             }
             continue;
         }
-        RegistryConfig rc;
-        rc.name = k;
+        ConfiguredRegistryEntry entry;
+        entry.cfg.name = k;
         if (const auto* s = node.as_string()) {
             if (!valid_registry_url(s->get())) {
                 fail("PKG0001", "invalid URL for [registries." + k + "]");
             }
-            rc.canonical_url = canonical_registry_url(s->get());
-            rc.api_url = rc.canonical_url + "/api/v1";
-            rc.index_url = rc.canonical_url + "/index";
-            rc.dl_url = rc.canonical_url + "/archives";
+            entry.cfg.canonical_url = canonical_registry_url(s->get());
+            entry.cfg.api_url = entry.cfg.canonical_url + "/api/v1";
+            entry.cfg.index_url = entry.cfg.canonical_url + "/index";
+            entry.cfg.dl_url = entry.cfg.canonical_url + "/archives";
         } else if (const auto* sub = node.as_table()) {
             const auto str_or = [&](const char* fld) -> std::string {
                 if (const auto* sv = (*sub)[fld].as_string()) {
@@ -1365,36 +1495,39 @@ void read_config_table(const fs::path& cfg_path, std::string& default_reg,
                 }
                 return {};
             };
-            rc.api_url = str_or("api");
-            rc.index_url = str_or("index");
-            rc.dl_url = str_or("dl");
-            rc.canonical_url = str_or("url");
-            if (rc.canonical_url.empty()) {
-                if (!rc.api_url.empty()) {
-                    rc.canonical_url = rc.api_url.ends_with("/api/v1")
-                                           ? rc.api_url.substr(0, rc.api_url.size() - 7)
-                                           : rc.api_url;
-                } else if (!rc.index_url.empty()) {
-                    rc.canonical_url = rc.index_url.ends_with("/index")
-                                           ? rc.index_url.substr(0, rc.index_url.size() - 6)
-                                           : rc.index_url;
+            entry.cfg.api_url = str_or("api");
+            entry.cfg.index_url = str_or("index");
+            entry.cfg.dl_url = str_or("dl");
+            entry.cfg.canonical_url = str_or("url");
+            entry.has_api = !entry.cfg.api_url.empty();
+            entry.has_index = !entry.cfg.index_url.empty();
+            entry.has_dl = !entry.cfg.dl_url.empty();
+            if (entry.cfg.canonical_url.empty()) {
+                if (!entry.cfg.api_url.empty()) {
+                    entry.cfg.canonical_url = entry.cfg.api_url.ends_with("/api/v1")
+                                                  ? entry.cfg.api_url.substr(0, entry.cfg.api_url.size() - 7)
+                                                  : entry.cfg.api_url;
+                } else if (!entry.cfg.index_url.empty()) {
+                    entry.cfg.canonical_url = entry.cfg.index_url.ends_with("/index")
+                                                  ? entry.cfg.index_url.substr(0, entry.cfg.index_url.size() - 6)
+                                                  : entry.cfg.index_url;
                 } else {
                     fail("PKG0001", "[registries." + k + "] requires `url` or `api`/`index`");
                 }
             }
-            if (rc.api_url.empty()) {
-                rc.api_url = rc.canonical_url + "/api/v1";
+            if (entry.cfg.api_url.empty()) {
+                entry.cfg.api_url = entry.cfg.canonical_url + "/api/v1";
             }
-            if (rc.index_url.empty()) {
-                rc.index_url = rc.canonical_url + "/index";
+            if (entry.cfg.index_url.empty()) {
+                entry.cfg.index_url = entry.cfg.canonical_url + "/index";
             }
-            if (rc.dl_url.empty()) {
-                rc.dl_url = rc.canonical_url + "/archives";
+            if (entry.cfg.dl_url.empty()) {
+                entry.cfg.dl_url = entry.cfg.canonical_url + "/archives";
             }
         } else {
             fail("PKG0001", "[registries." + k + "] must be a string or table");
         }
-        named[k] = std::move(rc);
+        named[k] = std::move(entry);
     }
 }
 
@@ -1410,18 +1543,56 @@ bool valid_bearer_token_syntax(std::string_view token) {
 
 void open_browser_url(const std::string& url) {
 #ifdef _WIN32
-    ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-#elif defined(__APPLE__)
-    const pid_t pid = fork();
-    if (pid == 0) {
-        execlp("open", "open", url.c_str(), nullptr);
-        _exit(127);
+    auto read_wenv = [](const wchar_t* name) -> std::optional<std::wstring> {
+        const DWORD need = GetEnvironmentVariableW(name, nullptr, 0);
+        if (need == 0) {
+            return std::nullopt;
+        }
+        std::wstring buf(need, L'\0');
+        const DWORD got = GetEnvironmentVariableW(name, buf.data(), need);
+        if (got == 0 || got >= need) {
+            return std::nullopt;
+        }
+        buf.resize(got);
+        return buf;
+    };
+    const auto saved_clynx = read_wenv(L"CLYNX_REGISTRY_TOKEN");
+    const auto saved_crux = read_wenv(L"CRUX_REGISTRY_TOKEN");
+    SetEnvironmentVariableW(L"CLYNX_REGISTRY_TOKEN", nullptr);
+    SetEnvironmentVariableW(L"CRUX_REGISTRY_TOKEN", nullptr);
+    const int wlen = MultiByteToWideChar(CP_UTF8, 0, url.data(), static_cast<int>(url.size()),
+                                         nullptr, 0);
+    if (wlen > 0) {
+        std::wstring wurl(static_cast<size_t>(wlen), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, url.data(), static_cast<int>(url.size()), wurl.data(), wlen);
+        ShellExecuteW(nullptr, L"open", wurl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+    if (saved_clynx) {
+        SetEnvironmentVariableW(L"CLYNX_REGISTRY_TOKEN", saved_clynx->c_str());
+    }
+    if (saved_crux) {
+        SetEnvironmentVariableW(L"CRUX_REGISTRY_TOKEN", saved_crux->c_str());
     }
 #else
+#if defined(__APPLE__)
+    constexpr const char* opener = "open";
+#else
+    constexpr const char* opener = "xdg-open";
+#endif
     const pid_t pid = fork();
     if (pid == 0) {
-        execlp("xdg-open", "xdg-open", url.c_str(), nullptr);
-        _exit(127);
+        const pid_t grand = fork();
+        if (grand == 0) {
+            ::unsetenv("CLYNX_REGISTRY_TOKEN");
+            ::unsetenv("CRUX_REGISTRY_TOKEN");
+            execlp(opener, opener, url.c_str(), nullptr);
+            _exit(127);
+        }
+        _exit(grand < 0 ? 1 : 0);
+    }
+    if (pid > 0) {
+        int status = 0;
+        (void)::waitpid(pid, &status, 0);
     }
 #endif
 }
@@ -1597,7 +1768,7 @@ RegistryConfig resolve_registry_config(const fs::path& project_root,
                                        const std::string& name_or_url, bool offline,
                                        bool allow_remote_config) {
     std::string chosen_default(default_reg_url);
-    std::map<std::string, RegistryConfig> named;
+    std::map<std::string, ConfiguredRegistryEntry> named;
 
     read_config_table(registry_config_dir() / "config.toml", chosen_default, named);
     if (!project_root.empty()) {
@@ -1621,14 +1792,28 @@ RegistryConfig resolve_registry_config(const fs::path& project_root,
     }
 
     if (const auto it = named.find(key); it != named.end()) {
-        return it->second;
+        RegistryConfig cfg = it->second.cfg;
+        hydrate_config_json(cfg, offline, allow_remote_config, !it->second.has_api,
+                            !it->second.has_index, !it->second.has_dl);
+        return cfg;
     }
 
     if (!valid_registry_url(key)) {
         fail("PKG0001", "invalid or unconfigured registry: " + shown(key));
     }
+    const std::string canon_key = canonical_registry_url(key);
+    for (const auto& [alias, entry] : named) {
+        (void)alias;
+        if (entry.cfg.canonical_url == canon_key) {
+            RegistryConfig cfg = entry.cfg;
+            hydrate_config_json(cfg, offline, allow_remote_config, !entry.has_api,
+                                !entry.has_index, !entry.has_dl);
+            return cfg;
+        }
+    }
+
     RegistryConfig cfg;
-    cfg.canonical_url = canonical_registry_url(key);
+    cfg.canonical_url = canon_key;
     cfg.api_url = cfg.canonical_url + "/api/v1";
     cfg.index_url = cfg.canonical_url + "/index";
     cfg.dl_url = cfg.canonical_url + "/archives";
@@ -1783,14 +1968,20 @@ std::vector<RegistryIndexVersion> fetch_sparse_index(const RegistryConfig& cfg,
     const std::string sub_rel = rel.starts_with("index/") ? rel.substr(6) : rel;
     const std::string url = cfg.index_url + "/" + sub_rel;
 
+    const auto valid_http_hdr_val = [](std::string_view s) {
+        return std::all_of(s.begin(), s.end(), [](char c) {
+            const auto b = static_cast<unsigned char>(c);
+            return b >= 0x20 && b != 0x7f;
+        });
+    };
+
     std::vector<std::pair<std::string, std::string>> req_headers;
     if (has_cache && fs::is_regular_file(etag_file, ec)) {
         std::ifstream ef(etag_file, std::ios::binary);
         std::string etag;
         std::getline(ef, etag);
         etag = trim_copy(etag);
-        if (!etag.empty() && etag.find('\n') == std::string::npos &&
-            etag.find('\r') == std::string::npos) {
+        if (!etag.empty() && valid_http_hdr_val(etag)) {
             req_headers.emplace_back("If-None-Match", etag);
         }
     }
@@ -1817,7 +2008,8 @@ std::vector<RegistryIndexVersion> fetch_sparse_index(const RegistryConfig& cfg,
     const std::string body_str = json_text_view(resp.body);
     auto parsed = parse_sparse_ndjson(body_str, pkg_name);
     atomic_write_text(cache_file, body_str, false);
-    if (const auto eit = resp.headers.find("etag"); eit != resp.headers.end() && !eit->second.empty()) {
+    if (const auto eit = resp.headers.find("etag");
+        eit != resp.headers.end() && !eit->second.empty() && valid_http_hdr_val(eit->second)) {
         atomic_write_text(etag_file, eit->second + "\n", false);
     } else {
         fs::remove(etag_file, ec);
@@ -1841,12 +2033,13 @@ void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& s
     }
 
     std::set<std::string> seen_lower_paths;
-    std::set<std::string> dir_paths;
+    std::map<std::string, std::string> canonical_dirs;
     std::set<std::string> file_paths;
     size_t entries = 0;
     size_t total_file_bytes = 0;
     std::optional<std::string> pax_path;
     std::optional<uint64_t> pax_size;
+    bool saw_eof = false;
 
     size_t offset = 0;
     while (offset + 512 <= tar.size()) {
@@ -1857,6 +2050,7 @@ void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& s
                     fail("PKG0007", "trailing non-zero data after tar EOF marker");
                 }
             }
+            saw_eof = true;
             break;
         }
 
@@ -1923,18 +2117,35 @@ void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& s
             fail("PKG0007", "archive contains case-colliding path: " + shown(rel));
         }
 
+        // Track and validate all parent directory prefixes so files never collide with dirs
+        // and different case variants of an implicit/explicit parent directory cannot coexist.
+        for (size_t slash = rel.find('/'); slash != std::string::npos; slash = rel.find('/', slash + 1)) {
+            const std::string pref = rel.substr(0, slash);
+            const std::string low_pref = ascii_lower(pref);
+            if (file_paths.contains(low_pref)) {
+                fail("PKG0007", "archive entry path traverses through regular file: " + shown(rel));
+            }
+            const auto [it, inserted] = canonical_dirs.emplace(low_pref, pref);
+            if (!inserted && it->second != pref) {
+                fail("PKG0007", "archive contains case-colliding directory: " + shown(rel));
+            }
+        }
+
         const fs::path dst = staging_dir / fs::path(rel);
         if (is_dir) {
             if (file_paths.contains(low_rel)) {
                 fail("PKG0007", "archive entry collides with regular file: " + shown(rel));
             }
-            dir_paths.insert(low_rel);
+            const auto [it, inserted] = canonical_dirs.emplace(low_rel, rel);
+            if (!inserted && it->second != rel) {
+                fail("PKG0007", "archive contains case-colliding directory: " + shown(rel));
+            }
             fs::create_directories(dst, ec);
             if (ec) {
                 fail("PKG0002", "cannot create directory in staging cache: " + shown(rel));
             }
         } else {
-            if (dir_paths.contains(low_rel)) {
+            if (canonical_dirs.contains(low_rel)) {
                 fail("PKG0007", "archive entry collides with directory: " + shown(rel));
             }
             file_paths.insert(low_rel);
@@ -1958,6 +2169,9 @@ void unpack_verified_tar_gz(const std::vector<uint8_t>& bytes, const fs::path& s
         }
         offset += padded;
     }
+    if (!saw_eof) {
+        fail("PKG0007", "truncated tar stream missing EOF marker");
+    }
 }
 
 fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_name,
@@ -1974,6 +2188,16 @@ fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_nam
         pkg_name + "-" + version + "-" + expected_archive_sha256.substr(0, 12);
     const fs::path final_dir = reg_cache / dir_name;
 
+    auto canon_dir = [](const fs::path& p) {
+        std::error_code pec;
+        fs::path c = fs::canonical(p, pec);
+        if (!pec && !c.empty()) {
+            return c;
+        }
+        c = fs::weakly_canonical(p, pec);
+        return (!pec && !c.empty()) ? c : p;
+    };
+
     std::error_code ec;
     if (fs::is_directory(final_dir, ec) && !fs::is_symlink(final_dir, ec)) {
         const std::string got_sum = tree_checksum(final_dir);
@@ -1981,9 +2205,10 @@ fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_nam
             fail("PKG0007", "cached registry package '" + pkg_name + "' (" + version +
                                 ") content does not match expected tree_checksum");
         }
-        origin_map()[final_dir] =
-            RegistryOrigin{cfg.canonical_url, version, expected_archive_sha256, got_sum};
-        return final_dir;
+        const fs::path out_dir = canon_dir(final_dir);
+        origin_map()[out_dir] = RegistryOrigin{cfg.canonical_url, pkg_name, version,
+                                               expected_archive_sha256, got_sum};
+        return out_dir;
     }
 
     if (fetch == GitFetch::offline) {
@@ -2035,14 +2260,24 @@ fs::path registry_checkout(const RegistryConfig& cfg, const std::string& pkg_nam
         staging.dir.clear();
     }
 
-    origin_map()[final_dir] =
-        RegistryOrigin{cfg.canonical_url, version, expected_archive_sha256, got_tree};
-    return final_dir;
+    const fs::path out_dir = canon_dir(final_dir);
+    origin_map()[out_dir] =
+        RegistryOrigin{cfg.canonical_url, pkg_name, version, expected_archive_sha256, got_tree};
+    return out_dir;
 }
 
 const RegistryOrigin* registry_origin(const fs::path& root) {
-    const auto it = origin_map().find(root);
-    return it == origin_map().end() ? nullptr : &it->second;
+    if (const auto it = origin_map().find(root); it != origin_map().end()) {
+        return &it->second;
+    }
+    std::error_code ec;
+    const fs::path canon = fs::canonical(root, ec);
+    if (!ec && !canon.empty()) {
+        if (const auto it = origin_map().find(canon); it != origin_map().end()) {
+            return &it->second;
+        }
+    }
+    return nullptr;
 }
 
 PackedArchive pack_package_tar_gz(const fs::path& package_root) {
@@ -2192,7 +2427,12 @@ std::string registry_whoami(const RegistryConfig& cfg, const std::string& token)
                             std::to_string(resp.status) + "): " + body_error_hint(resp));
     }
     try {
-        const auto j = crux::lsp::parse_json(json_text_view(resp.body));
+        crux::lsp::Json j;
+    try {
+        j = crux::lsp::parse_json(json_text_view(resp.body));
+    } catch (const crux::lsp::JsonError& err) {
+        fail("PKG0002", std::string("malformed JSON from registry owners: ") + err.what());
+    }
         if (const auto* login = j.string_at("github_login"); login && !login->empty()) {
             return *login;
         }
@@ -2262,7 +2502,7 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     const std::string login_url = origin + "/auth/github/start?port=" + std::to_string(port) +
                                   "&code_challenge=" + url_encode(challenge) +
                                   "&state=" + url_encode(state);
-    std::cerr << "Open this URL to log in:\n  " << login_url << "\n";
+    std::cerr << "Open this URL to log in:\n  " << shown(login_url) << "\n";
     open_browser_url(login_url);
 
     // Wait up to 3 minutes for the loopback callback.
@@ -2297,6 +2537,55 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
     const ssize_t n = ::recv(cli, req_buf.data(), req_buf.size() - 1, 0);
 #endif
     const std::string req_str(n > 0 ? req_buf.data() : "", n > 0 ? static_cast<size_t>(n) : 0);
+
+    std::string code, cb_state;
+    bool valid_cb = false;
+    const auto line_end = req_str.find("\r\n");
+    const std::string_view req_line =
+        line_end == std::string_view::npos
+            ? std::string_view(req_str).substr(0, req_str.find('\n'))
+            : std::string_view(req_str).substr(0, line_end);
+    if (req_line.starts_with("GET ")) {
+        const auto sp2 = req_line.find(' ', 4);
+        const std::string_view target =
+            sp2 == std::string_view::npos ? req_line.substr(4) : req_line.substr(4, sp2 - 4);
+        const auto qm = target.find('?');
+        const std::string_view path = qm == std::string_view::npos ? target : target.substr(0, qm);
+        if (path == "/callback" && qm != std::string_view::npos) {
+            const std::string_view qs = target.substr(qm + 1);
+            for (size_t pos = 0; pos <= qs.size();) {
+                const auto amp = qs.find('&', pos);
+                const auto part = qs.substr(pos, amp == std::string_view::npos ? amp : amp - pos);
+                const auto eq = part.find('=');
+                if (eq != std::string_view::npos) {
+                    const auto k = url_decode(part.substr(0, eq));
+                    const auto v = url_decode(part.substr(eq + 1));
+                    if (k == "code") {
+                        code = v;
+                    } else if (k == "state") {
+                        cb_state = v;
+                    }
+                }
+                if (amp == std::string_view::npos) {
+                    break;
+                }
+                pos = amp + 1;
+            }
+            valid_cb = !code.empty() && cb_state == state;
+        }
+    }
+    if (!valid_cb) {
+        const std::string bad_html =
+            "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
+            "<html><body><h1>Clynx login failed</h1><p>Invalid or mismatched OAuth callback.</p></body></html>";
+#ifdef _WIN32
+        ::send(cli, bad_html.data(), static_cast<int>(bad_html.size()), 0);
+#else
+        ::send(cli, bad_html.data(), bad_html.size(), 0);
+#endif
+        fail("PKG0002", "browser login callback failed state verification or lacked code");
+    }
+
     const std::string ok_html =
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n"
         "<html><body><h1>Clynx login complete</h1><p>You can close this tab.</p></body></html>";
@@ -2305,34 +2594,6 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
 #else
     ::send(cli, ok_html.data(), ok_html.size(), 0);
 #endif
-
-    std::string code, cb_state;
-    const auto qm = req_str.find('?');
-    const auto sp = req_str.find(' ', qm == std::string::npos ? 0 : qm);
-    if (qm != std::string::npos && sp != std::string::npos && sp > qm) {
-        const std::string_view qs = std::string_view(req_str).substr(qm + 1, sp - qm - 1);
-        for (size_t pos = 0; pos <= qs.size();) {
-            const auto amp = qs.find('&', pos);
-            const auto part = qs.substr(pos, amp == std::string_view::npos ? amp : amp - pos);
-            const auto eq = part.find('=');
-            if (eq != std::string_view::npos) {
-                const auto k = url_decode(part.substr(0, eq));
-                const auto v = url_decode(part.substr(eq + 1));
-                if (k == "code") {
-                    code = v;
-                } else if (k == "state") {
-                    cb_state = v;
-                }
-            }
-            if (amp == std::string_view::npos) {
-                break;
-            }
-            pos = amp + 1;
-        }
-    }
-    if (code.empty() || cb_state != state) {
-        fail("PKG0002", "browser login callback failed state verification or lacked code");
-    }
 
     auto body = crux::lsp::Json::object();
     body.set("code", crux::lsp::Json::string(code));
@@ -2354,7 +2615,12 @@ std::string registry_login_browser(const RegistryConfig& cfg) {
         fail("PKG0002", "PKCE exchange failed (HTTP " + std::to_string(ex.status) + "): " +
                             body_error_hint(ex));
     }
-    const auto parsed = crux::lsp::parse_json(json_text_view(ex.body));
+    crux::lsp::Json parsed;
+    try {
+        parsed = crux::lsp::parse_json(json_text_view(ex.body));
+    } catch (const crux::lsp::JsonError& err) {
+        fail("PKG0002", std::string("malformed JSON from registry exchange: ") + err.what());
+    }
     const auto* tok = parsed.string_at("token");
     if (!tok || tok->empty()) {
         fail("PKG0002", "registry exchange response did not contain token");
@@ -2375,7 +2641,12 @@ std::string registry_login_device(const RegistryConfig& cfg) {
         fail("PKG0002", "device login start failed (HTTP " + std::to_string(start.status) +
                             "): " + body_error_hint(start));
     }
-    const auto sj = crux::lsp::parse_json(json_text_view(start.body));
+    crux::lsp::Json sj;
+    try {
+        sj = crux::lsp::parse_json(json_text_view(start.body));
+    } catch (const crux::lsp::JsonError& err) {
+        fail("PKG0002", std::string("malformed JSON from registry device flow start: ") + err.what());
+    }
     const auto* dev_code = sj.string_at("device_code");
     const auto* user_code = sj.string_at("user_code");
     const auto* verify_uri = sj.string_at("verification_uri");
@@ -2383,7 +2654,7 @@ std::string registry_login_device(const RegistryConfig& cfg) {
         fail("PKG0002", "malformed device flow start response from registry");
     }
     const int64_t interval_s = std::max<int64_t>(1, sj.integer_at("interval").value_or(5));
-    std::cerr << "Visit " << *verify_uri << " and enter code: " << *user_code << "\n";
+    std::cerr << "Visit " << shown(*verify_uri) << " and enter code: " << shown(*user_code) << "\n";
 
     for (int attempt = 0; attempt < 60; ++attempt) {
         auto pj = crux::lsp::Json::object();
@@ -2396,7 +2667,13 @@ std::string registry_login_device(const RegistryConfig& cfg) {
                                        {{"Content-Type", "application/json"}}, &p_bytes,
                                        size_t{64} * 1024);
         if (poll.status == 200) {
-            const auto res = crux::lsp::parse_json(json_text_view(poll.body));
+            crux::lsp::Json res;
+            try {
+                res = crux::lsp::parse_json(json_text_view(poll.body));
+            } catch (const crux::lsp::JsonError& err) {
+                fail("PKG0002",
+                     std::string("malformed JSON from registry device flow poll: ") + err.what());
+            }
             if (const auto* tok = res.string_at("token"); tok && !tok->empty()) {
                 save_registry_token(cfg, *tok);
                 if (const auto* login = res.string_at("github_login"); login && !login->empty()) {
@@ -2590,7 +2867,12 @@ std::vector<std::pair<std::string, std::string>> registry_owners(const RegistryC
         fail("PKG0002", "failed to list owners for '" + pkg_name + "' (HTTP " +
                             std::to_string(resp.status) + "): " + body_error_hint(resp));
     }
-    const auto j = crux::lsp::parse_json(json_text_view(resp.body));
+    crux::lsp::Json j;
+    try {
+        j = crux::lsp::parse_json(json_text_view(resp.body));
+    } catch (const crux::lsp::JsonError& err) {
+        fail("PKG0002", std::string("malformed JSON from registry owners: ") + err.what());
+    }
     std::vector<std::pair<std::string, std::string>> out;
     const auto* arr = j.is_array() ? &j : j.get("owners");
     if (arr && arr->is_array()) {

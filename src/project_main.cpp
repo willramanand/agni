@@ -3306,6 +3306,13 @@ int run_project(int argc, char** argv) {
              !fuzz)) {
             throw cp::Error("PKG0001", "option does not apply to the requested command");
         }
+        if (report.offline &&
+            (report.command == "login" || report.command == "yank" || report.command == "owner" ||
+             (report.command == "publish" && !dry_run))) {
+            throw cp::Error("PKG0001", "--offline cannot be used with `" + report.command + "`" +
+                                           (report.command == "publish" ? " (without --dry-run)"
+                                                                        : ""));
+        }
         std::string effective_cache_dir = cache_dir;
         if (effective_cache_dir.empty()) {
             if (const auto env_cache = crux::clynx_env("CACHE_DIR");

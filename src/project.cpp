@@ -1432,7 +1432,7 @@ Package package_at(const fs::path& root, const fs::path& workspace,
                     chosen = std::move(*resolved);
                 } else {
                     const auto versions =
-                        fetch_sparse_index(reg_cfg, pkg_name, git_fetch == GitFetch::offline);
+                        fetch_sparse_index(reg_cfg, pkg_name, git_fetch != GitFetch::allowed);
                     const RegistryIndexVersion* best = nullptr;
                     std::optional<SemVer> best_sv;
                     for (const auto& v : versions) {
@@ -2070,7 +2070,7 @@ Graph fresh_graph(
             return it->second;
         }
         return reg_index_cache
-            .emplace(key, fetch_sparse_index(cfg, pkg_name, git_fetch == GitFetch::offline))
+            .emplace(key, fetch_sparse_index(cfg, pkg_name, git_fetch != GitFetch::allowed))
             .first->second;
     };
     const auto try_kept_reg_pin = [](RegGroupState& rg) -> bool {
@@ -2681,7 +2681,7 @@ Graph fresh_graph(
             if (rg.cfg.canonical_url.empty()) {
                 rg.cfg = resolve_registry_config(root, spec.registry,
                                                  git_fetch == GitFetch::offline,
-                                                 git_fetch != GitFetch::offline);
+                                                 git_fetch == GitFetch::allowed);
             }
             const RegConstraint rc{current_requirer_root, requirer_name, alias, spec};
             if (rg.chosen_archive_sha256.empty()) {
@@ -2734,6 +2734,13 @@ Graph fresh_graph(
                 partial_child_root = canonical;
                 return {{}, false};
             }
+            if (const auto* reg = registry_origin(canonical)) {
+                if (package.name != reg->package || package.version != reg->version) {
+                    fail("PKG0007", "registry archive manifest identity mismatch: expected " +
+                                        reg->package + " " + reg->version + ", found " +
+                                        package.name + " " + package.version);
+                }
+            }
             const auto id = package.id;
             loaded[canonical] = id;
             if (!graph.packages.emplace(id, package).second) {
@@ -2746,6 +2753,16 @@ Graph fresh_graph(
         using Requirement = std::pair<const std::string, Dependency>;
         auto link = [&](const std::string& id, const Requirement& edge, const std::string& target) {
             const auto& [alias, requirement] = edge;
+            if (requirement.is_registry_source) {
+                const auto& rg = reg_groups.at({requirement.registry, requirement.registry_package});
+                const auto& target_pkg = graph.packages.at(target);
+                if (target_pkg.name != requirement.registry_package ||
+                    target_pkg.version != rg.chosen_version) {
+                    fail("PKG0007", "registry archive manifest identity mismatch: expected " +
+                                        requirement.registry_package + " " + rg.chosen_version +
+                                        ", found " + target_pkg.name + " " + target_pkg.version);
+                }
+            }
             if (requirement.git.empty() && !requirement.is_registry_source &&
                 !requirement.version.empty() &&
                 graph.packages.at(target).version != requirement.version) {
@@ -3315,7 +3332,7 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
         } else if (!row.registry.empty()) {
             const auto cfg = resolve_registry_config(root, row.registry,
                                                      git_fetch == GitFetch::offline,
-                                                     git_fetch != GitFetch::offline);
+                                                     git_fetch == GitFetch::allowed);
             const auto checkout = registry_checkout(cfg, row.name, row.version,
                                                     row.archive_sha256, row.checksum, git_fetch);
             if (registry_origin(checkout)->checksum != row.checksum) {
@@ -3418,12 +3435,18 @@ std::optional<Graph> locked_selection(const fs::path& root, const toml::table& d
             }
             const auto cfg = resolve_registry_config(root, target.registry,
                                                      git_fetch == GitFetch::offline,
-                                                     git_fetch != GitFetch::offline);
+                                                     git_fetch == GitFetch::allowed);
             return RegistryResolvedChoice{target.version, target.archive_sha256, target.checksum,
                                           cfg};
         };
         auto package = package_at(row.selected, root, row.logical_selected, eff_logical_root,
                                   nullptr, &resolver, true, &reg_resolver);
+        if (!row.registry.empty() && !stale &&
+            (package.name != row.name || package.version != row.version)) {
+            fail("PKG0007", "locked registry archive manifest identity mismatch: expected " +
+                                row.name + " " + row.version + ", found " + package.name + " " +
+                                package.version);
+        }
         if (stale || package.id != id || package.name != row.name ||
             package.version != row.version || package.declaration != row.declaration ||
             package.requirements.size() != row.edges.size()) {
@@ -4232,9 +4255,11 @@ Graph resolve(const fs::path& root, bool locked, bool prepare, bool offline,
             fail("PKG0007", "lockfile is stale; run " + std::string(invoked_brand_cli()) +
                                 " fetch without --locked to resolve the declaration change");
         }
-        const auto kept_pins = extract_lock_pins(data, scope.root, scope.logical_root, root);
+        std::map<std::pair<std::string, std::string>, RegistryKeepPin> kept_reg_pins;
+        const auto kept_pins = extract_lock_pins(data, scope.root, scope.logical_root, root, {},
+                                                 nullptr, &kept_reg_pins);
         auto graph = fresh_graph(scope.root, nullptr, scope.members, {}, scope.logical_root,
-                                 scope.logical_members, &kept_pins);
+                                 scope.logical_members, &kept_pins, &kept_reg_pins);
         write_metadata(lock, text(with_c_import_rows(locked_graph(graph), data)));
         member_view(graph, root, scope);
         return graph;
