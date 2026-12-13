@@ -447,6 +447,12 @@ static constexpr DiagnosticChapter links_W0932[] = {
 static constexpr DiagnosticChapter links_W0933[] = {
     {"06-borrowing.md", "Borrowing and `from`", "Borrowed returns and `from`", "borrowed-returns-and-from"},
     {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0934[] = {
+    {"18-closures.md", "Functions as values: `fn(A): R` and closures", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0935[] = {
+    {"18-closures.md", "Functions as values: `fn(A): R` and closures", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0700[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Doc checks", "doc-checks"},
     {nullptr, nullptr, nullptr, nullptr}};

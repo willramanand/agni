@@ -145,6 +145,8 @@ DIAGNOSTIC(W0930, "lint (`--lint`, editor): redundant `impl unsafe` marker asser
 DIAGNOSTIC(W0931, "capability promise preview: exported `pub` type satisfies `Copy` or `Plain` structurally without an explicit promise", "13")
 DIAGNOSTIC(W0932, "lint (`--lint`, editor): `unsafe { ... }` block or `impl unsafe` opt-in without a valid `/// SAFETY(<class>): ...` justification comment", "14")
 DIAGNOSTIC(W0933, "lint (`--lint`, editor): redundant `from` clause matching the default borrowed source; the fix removes it", "6")
+DIAGNOSTIC(W0934, "lint (`--lint`, editor): callable bound stricter than the body needs (`Fn` / `FnMut` can relax to `FnMut` / `FnOnce`); the fix narrows the bound", "18")
+DIAGNOSTIC(W0935, "lint (`--lint`, editor): redundant `ref` on an `Fn`/`FnMut`/`FnOnce` bound without `Transfer` (`Fn` bounds imply `ref`); the fix removes `ref`", "18")
 DIAGNOSTIC(W0700, "doc check: `pub` item without a `///` doc comment", "13")
 DIAGNOSTIC(E0700, "doc check: `W0700` in a `std` module (an error there)", "13")
 DIAGNOSTIC(W0701, "doc check: `///` block not directly above an item (blank line, `import`, after code)", "13")

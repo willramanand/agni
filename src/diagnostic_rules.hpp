@@ -132,6 +132,8 @@ inline constexpr Rule codegen_inline_keyword{"E0003", "proven", "codegen.inline-
 inline constexpr Rule safety_missing_tag{"W0932", "proven", "safety.missing-tag"};
 inline constexpr Rule safety_invalid_tag{"W0932", "proven", "safety.invalid-tag"};
 inline constexpr Rule borrow_redundant_from{"W0933", "proven", "borrow.redundant-from"};
+inline constexpr Rule callable_stricter_bound{"W0934", "proven", "callable.stricter-bound"};
+inline constexpr Rule callable_redundant_ref{"W0935", "proven", "callable.redundant-ref"};
 inline constexpr Rule module_reexport{"E0901", "unsupported", "import.module-reexport"};
 inline constexpr Rule nested_binding{"E0902", "conservative", "borrow.nested-binding"};
 inline constexpr Rule nested_parameter{"E0902", "conservative", "borrow.nested-parameter"};

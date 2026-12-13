@@ -1365,6 +1365,12 @@ if(BUILD_TESTING)
   add_test(NAME l-own-7-from-lint COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_7_from_lint.py"
     "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
   set_tests_properties(l-own-7-from-lint PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l7-10-callable-hygiene COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_10_callable_hygiene.py"
+    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l7-10-callable-hygiene PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l5-5-naming COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_5_naming.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l5-5-naming PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
