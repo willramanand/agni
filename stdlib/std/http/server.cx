@@ -3264,8 +3264,17 @@ async fn pump_h1_upgrade_bridge(
             }
             if let e = w_res {
                 let b = bridge_tx.get();
-                var g = b.mu.lock();
-                g.get_mut().tx_err = e;
+                {
+                    var g = b.mu.lock();
+                    let st = g.get_mut();
+                    st.tx_err = e;
+                    st.tx_closed = true;
+                    if (!st.rx_eof) {
+                        st.rx_eof = true;
+                        st.rx_err = e;
+                    }
+                }
+                b.rx_cv.notify_all();
                 break;
             }
             continue;
@@ -3403,47 +3412,6 @@ async fn h2_upgrade_rx_task(
         }
     }
     return 0;
-}
-
-@task::local
-async fn h2_wire_rx_task(
-    wire_rx: LocalCell<H1Wire>,
-    rx_h2: H2ConnHandle,
-    rx_done_w: AtomicShared<Atomic<bool>>,
-    conn_n_rx: Notify
-): u8 {
-    var tmp = ArrayList<u8>.new();
-    tmp.resize(READ_CHUNK_BYTES, 0);
-    while (true) {
-        var n: usize = 0;
-        /// SAFETY(confined): `wire_rx` exclusively performs reads while main task performs writes on same shard.
-        unsafe {
-            let wp = wire_rx.as_ptr();
-            match await async_tcp::read(&mut *wp, tmp.as_mut_slice()) {
-                ok(got) => { n = got; },
-                err(_) => {
-                    rx_done_w.get().store_explicit(true, .release);
-                    conn_n_rx.notify_one();
-                    return 0;
-                },
-            }
-            let cp = rx_h2.as_ptr();
-            if (n == 0) {
-                rx_done_w.get().store_explicit(true, .release);
-                conn_n_rx.notify_one();
-                return 0;
-            }
-            match (*cp).core.feed(tmp.as_slice()[0..n]) {
-                ok(_) => {},
-                err(_) => {
-                    rx_done_w.get().store_explicit(true, .release);
-                    conn_n_rx.notify_one();
-                    return 0;
-                },
-            }
-            conn_n_rx.notify_one();
-        }
-    }
 }
 
 fn h2_submit_upgrade_200(h2: &H2ConnHandle, stream_id: i32, r: Response): TransferUpgradeCallback? {
@@ -3869,21 +3837,17 @@ async fn serve_h2_wire<H: AsyncHandler>(
     let peer_str = String.from(peer);
 
     // Flush initial server SETTINGS + WINDOW_UPDATE.
+    // Single task exclusively owns `&mut wire_local` (multiplexes RX/TX/timers via `task::select`, zero aliasing).
+    var wire_local = move wire;
+    var rx_buf = ArrayList<u8>.new();
+    rx_buf.resize(READ_CHUNK_BYTES, 0);
     var tx_buf = ArrayList<u8>.new();
     var closing = false;
     var goaway_deadline: Instant? = null;
     var last_sid: i32 = 0;
     var last_activity = Instant.now();
-
-    // Dedicated async reader feeding bytes into H2SessionCore (stays cleanly reactive).
-    let rx_h2 = h2.clone();
-    let rx_done = AtomicShared.new(Atomic<bool>.new(false));
-    let rx_done_w = rx_done.clone();
-    let conn_n_rx = conn_n.clone();
-    var wire_cell = LocalCell.new(move wire);
-    let wire_rx = wire_cell.clone();
-
-    let reader_task = await task::spawn_local(h2_wire_rx_task(move wire_rx, move rx_h2, move rx_done_w, move conn_n_rx));
+    var r_done = false;
+    var r_eof_notified = false;
 
     let conn_n_hook = conn_n.clone();
     let rw_hook = rw.clone();
@@ -3894,7 +3858,6 @@ async fn serve_h2_wire<H: AsyncHandler>(
         }
     );
 
-    var r_eof_notified = false;
     while (true) {
         // 1. Drain H2SessionCore incoming heads first so newly opened stream slots exist before data/closes drain.
         var pending_heads = ArrayList<h2_core::H2HeadEvent>.new();
@@ -4059,14 +4022,10 @@ async fn serve_h2_wire<H: AsyncHandler>(
         if (!tx_buf.is_empty()) {
             last_activity = Instant.now();
             var tx_err: IoError? = null;
-            /// SAFETY(confined): `wire_cell` writes run exclusively on main connection task.
-            unsafe {
-                let wp = wire_cell.as_ptr();
-                if let we = await write_wire_with_timeout(&mut *wp, tx_buf.as_slice(), limits.write_timeout) {
-                    tx_err = we;
-                } else if let fe = await flush_wire_with_timeout(&mut *wp, limits.write_timeout) {
-                    tx_err = fe;
-                }
+            if let we = await write_wire_with_timeout(&mut wire_local, tx_buf.as_slice(), limits.write_timeout) {
+                tx_err = we;
+            } else if let fe = await flush_wire_with_timeout(&mut wire_local, limits.write_timeout) {
+                tx_err = fe;
             }
             if let we = tx_err {
                 emit_async_event(h, .write_error, peer_str.view(), we.description(), 0);
@@ -4092,7 +4051,6 @@ async fn serve_h2_wire<H: AsyncHandler>(
             continue;
         }
 
-        let r_done = rx_done.get().load_explicit(.acquire);
         if (r_done && !r_eof_notified) {
             r_eof_notified = true;
             /// SAFETY(confined): transport RX closed/reset; wake all open H2 stream readers cleanly.
@@ -4141,12 +4099,25 @@ async fn serve_h2_wire<H: AsyncHandler>(
                     discard (*cp).core.submit_goaway(last_sid, 0);
                 }
             }
-            if (!wants_write) {
-                break;
-            }
             continue;
         }
-        if let dl = wake_dl {
+
+        // Wait cleanly for next inbound frame, outbound stream chunk, idle/GOAWAY deadline, or shutdown.
+        var got_rx: usize? = null;
+        if (r_done) {
+            if let dl = wake_dl {
+                let now = Instant.now();
+                if (now >= dl) {
+                    if (closing) {
+                        break;
+                    }
+                    continue;
+                }
+                discard await task::select(conn_n.notified(), timer::sleep(dl.duration_since(now)));
+            } else {
+                discard await conn_n.notified();
+            }
+        } else if let dl = wake_dl {
             let now = Instant.now();
             if (now >= dl) {
                 if (closing) {
@@ -4154,22 +4125,49 @@ async fn serve_h2_wire<H: AsyncHandler>(
                 }
                 continue;
             }
-            discard await task::select(conn_n.notified(), timer::sleep(dl.duration_since(now)));
+            let rop = async_tcp::read(&mut wire_local, rx_buf.as_mut_slice());
+            match await task::select(move rop, task::select(conn_n.notified(), timer::sleep(dl.duration_since(now)))) {
+                .left { value } => {
+                    match value {
+                        ok(n) => { got_rx = n; },
+                        err(_) => { r_done = true; },
+                    }
+                },
+                .right { value: _ } => {},
+            }
         } else {
-            // Wait purely reactively on `conn_n` with zero background polling timers.
-            discard await conn_n.notified();
+            let rop = async_tcp::read(&mut wire_local, rx_buf.as_mut_slice());
+            match await task::select(move rop, conn_n.notified()) {
+                .left { value } => {
+                    match value {
+                        ok(n) => { got_rx = n; },
+                        err(_) => { r_done = true; },
+                    }
+                },
+                .right { value: _ } => {},
+            }
+        }
+        if let n = got_rx {
+            if (n == 0) {
+                r_done = true;
+            } else {
+                last_activity = Instant.now();
+                /// SAFETY(confined): single-shard access under `LocalCell`.
+                unsafe {
+                    let cp = h2.as_ptr();
+                    match (*cp).core.feed(rx_buf.as_slice()[0..n]) {
+                        ok(_) => {},
+                        err(_) => { r_done = true; },
+                    }
+                }
+            }
         }
     }
 
     discard move done_hook;
     conn_cancel_src.cancel();
-    reader_task.cancel();
-    discard await reader_task;
     discard await (move stream_tasks).close();
-    /// SAFETY(confined): final close_graceful of owned `H1Wire`.
-    unsafe {
-        await (*wire_cell.as_ptr()).close_graceful();
-    }
+    await wire_local.close_graceful();
     return 0;
 }
 
@@ -4738,49 +4736,58 @@ fn SocketReadableOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Res
     self.clear_slot_reg();
     self.timer_reg = null;
     self.ctx_hook = null;
-    match cx.register_socket(self.sock, task::SOCKET_READABLE) {
-        ok(rg) => {
-            if (rg == null) {
-                return task::Poll<Result<bool, IoError>>.ready { value: ok(true) };
+    var stolen = false;
+    var already_ready = false;
+    var reg_err: IoError? = null;
+    {
+        var ig = self.idle_slots.get().lock();
+        let isl = ig.get_mut().as_mut_slice();
+        if (self.slot_idx < isl.len() && (*isl[self.slot_idx]).gen == self.slot_gen && (*isl[self.slot_idx]).conn != null) {
+            match cx.register_socket(self.sock, task::SOCKET_READABLE) {
+                ok(rg) => {
+                    if let guard_reg = move rg {
+                        (*isl[self.slot_idx]).reg = move guard_reg;
+                    } else {
+                        already_ready = true;
+                    }
+                },
+                err(e) => { reg_err = e; },
             }
-            var stolen = false;
-            {
-                var ig = self.idle_slots.get().lock();
-                let isl = ig.get_mut().as_mut_slice();
-                if (self.slot_idx < isl.len() && (*isl[self.slot_idx]).gen == self.slot_gen && (*isl[self.slot_idx]).conn != null) {
-                    (*isl[self.slot_idx]).reg = move rg;
-                } else {
-                    stolen = true;
-                }
-            }
-            if (stolen) {
-                return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
-            }
-            if let dl = self.deadline {
-                match cx.register_timer(dl) {
-                    ok(tr) => { self.timer_reg = move tr; },
-                    err(_) => {},
-                }
-            }
-            let tw = cx.waker().clone();
-            let rw_c = self.rw.clone();
-            self.ctx_hook = self.ctx.on_done(
-                fn [move tw, move rw_c](_r: Reason) {
-                    tw.wake();
-                    wake_shared_reactor(&rw_c);
-                }
-            );
-            if (self.ctx.is_done()) {
-                self.clear_slot_reg();
-                self.timer_reg = null;
-                self.ctx_hook = null;
-                return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
-            }
-            self.armed = true;
-            return task::Poll<Result<bool, IoError>>.pending;
-        },
-        err(e) => { return task::Poll<Result<bool, IoError>>.ready { value: err(e) }; },
+        } else {
+            stolen = true;
+        }
     }
+    if (stolen) {
+        return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
+    }
+    if let e = reg_err {
+        return task::Poll<Result<bool, IoError>>.ready { value: err(e) };
+    }
+    if (already_ready) {
+        return task::Poll<Result<bool, IoError>>.ready { value: ok(true) };
+    }
+    if let dl = self.deadline {
+        match cx.register_timer(dl) {
+            ok(tr) => { self.timer_reg = move tr; },
+            err(_) => {},
+        }
+    }
+    let tw = cx.waker().clone();
+    let rw_c = self.rw.clone();
+    self.ctx_hook = self.ctx.on_done(
+        fn [move tw, move rw_c](_r: Reason) {
+            tw.wake();
+            wake_shared_reactor(&rw_c);
+        }
+    );
+    if (self.ctx.is_done()) {
+        self.clear_slot_reg();
+        self.timer_reg = null;
+        self.ctx_hook = null;
+        return task::Poll<Result<bool, IoError>>.ready { value: err(IoError { kind: .cancelled, code: 0 }) };
+    }
+    self.armed = true;
+    return task::Poll<Result<bool, IoError>>.pending;
 }
 
 struct IdleSlotKey {
@@ -5364,7 +5371,7 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
             while (i < arr.len()) {
                 let sc = arr[i].get();
                 let busy = sc.busy_since_us.get().load_explicit(.acquire);
-                if (busy > 0 && !sc.handed_off.load_explicit(.acquire)) {
+                if (busy > 0 && !sc.handed_off.load_explicit(.acquire) && !sc.stop_flag.load_explicit(.acquire)) {
                     any_busy = true;
                     let now_us = sc.epoch.elapsed().as_micros() + 1;
                     if (now_us > busy && (now_us - busy) >= HANDOFF_THRESHOLD_US) {
@@ -5419,6 +5426,12 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                             }
                             discard move stolen_regs;
                             wake_shared_reactor(&old.reactor_waker);
+                            var old_dl: Instant? = null;
+                            {
+                                var dg = old.drain_deadline.lock();
+                                old_dl = *dg.get();
+                            }
+                            let old_stop = old.stop_flag.load_explicit(.acquire) || old.ctx.is_done();
                             let fresh_ctrl = AtomicShared.new(
                                 ShardControl<H> {
                                     inbox: Mutex<ArrayList<NewConn>>.new(move stolen_new),
@@ -5428,14 +5441,14 @@ fn run_watchdog<H: AsyncHandler + Share + Transfer>(reg: AtomicShared<ShardRegis
                                     reactor_waker: AtomicShared.new(Mutex<task::Waker?>.new(null)),
                                     busy_since_us: AtomicShared.new(Atomic<u64>.new(0)),
                                     handed_off: Atomic<bool>.new(false),
-                                    accept_active: Atomic<bool>.new(true),
+                                    accept_active: Atomic<bool>.new(!old_stop),
                                     next_gen: Atomic<u64>.new(1),
                                     epoch: Instant.now(),
                                     app: old.app.clone(),
                                     ctx: old.ctx.clone(),
                                     pool: old.pool.clone(),
-                                    drain_deadline: Mutex<Instant?>.new(null),
-                                    stop_flag: Atomic<bool>.new(old.stop_flag.load_explicit(.acquire)),
+                                    drain_deadline: Mutex<Instant?>.new(old_dl),
+                                    stop_flag: Atomic<bool>.new(old_stop),
                                     wait_sync_h2_body: old.wait_sync_h2_body,
                                 }
                             );
