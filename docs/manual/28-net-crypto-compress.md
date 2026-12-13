@@ -1,6 +1,6 @@
 # Networking, cryptography, and compression (experimental)
 
-> **Stability: `experimental`.** `std::compress`, `std::crypto`, `std::net`, and `std::net::quic` are newly shipped for initial Vortex and CLI workloads. APIs, error variants, and performance tuning may still evolve before `stable`.
+> **Stability: `experimental`.** `std::compress`, `std::crypto`, and `std::net` are newly shipped for initial Vortex and CLI workloads. APIs, error variants, and performance tuning may still evolve before `stable`. (`std::net::quic` has moved out of `std` into the ecosystem `quic` package.)
 
 Crux wraps vetted C implementations (`lz4`, `zstd`, `AWS-LC`, `libargon2`, and `ngtcp2`) together with pure-Crux `BLAKE3` behind safe, length-checked Crux modules:
 
@@ -185,9 +185,11 @@ fn main(): i32 {
 
 ## QUIC streams and datagrams (`std::net::quic`)
 
+> **Moved to ecosystem package:** `std::net::quic` has moved out of `std` into the ecosystem `quic` package (`clynx-packages/packages/quic`).
+
 `quic::Engine` runs the QUIC state machine purely in memory (useful for deterministic simulation, fuzzing, and custom transports), while `quic::Endpoint` attaches it to a non-blocking `UdpSocket` and exposes `endpoint.next()` for `OsReactor`.
 
-```crux run vendor=ngtcp2,aws-lc
+```crux ignore
 module quic_demo;
 
 import std::net::addr as net;

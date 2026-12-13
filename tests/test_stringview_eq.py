@@ -155,45 +155,17 @@ fn main(): i32 {
 """,
             expected_exit=0,
         )
-        # 5. std::sql::table resolve_col typecheck (conn pulls vendored sqlite on link)
-        self.check_ok(
-            """module main;
-import std::sql::table;
-import std::sql::value as sql;
-import std::string::String;
-
-@sql::Table { name: "users" }
-struct UserRow {
-    @sql::PrimaryKey
-    pub id: i64;
-    @sql::Column { name: "display_name" }
-    pub name: String;
-}
-
-fn main(): i32 {
-    match table::select<UserRow>() {
-        ok(q_init) => {
-            var q = move q_init;
-            match q.order_by("name", .asc) { ok() => {}, err(_) => { return 1; } }
-            match q.order_by("display_name", .desc) { ok() => {}, err(_) => { return 2; } }
-        },
-        err(_) => { return 3; },
-    }
-    return 0;
-}
-"""
-        )
 
     def test_migrated_same_sv_stdlib_callers(self):
         self.build_and_run(
             """module main;
 import std::toml::typed as toml;
 import std::json::typed as json;
+import std::xml::typed as xml;
+import std::csv;
 import std::serial;
-import std::sql::value as sql;
 import std::string::String;
 import std::string::StringView;
-import std::validate;
 
 @serial::DenyUnknown
 struct Cfg impl toml::Decode, json::Decode {
@@ -203,16 +175,23 @@ struct Cfg impl toml::Decode, json::Decode {
     pub label: String;
 }
 
-@sql::Table { name: "users" }
-struct UserRow {
-    @sql::PrimaryKey
+@xml::Root { name: "user" }
+@serial::DenyUnknown
+struct UserXml impl xml::Decode, xml::Encode {
+    @xml::Attribute
     pub id: i64;
-    @sql::Column { name: "display_name" }
+    @xml::Rename { name: "display_name" }
+    pub name: String;
+}
+
+struct CsvRow impl csv::Decode {
+    pub id: i64;
+    @serial::Rename { name: "display_name" }
     pub name: String;
 }
 
 fn main(): i32 {
-    // 1. toml::typed caller (wire_name == k after deleting same_sv)
+    // 1. toml::typed caller (wire_name == k using StringView Eq)
     match toml::decode<Cfg>("port_num = 8080\\nlabel = \\"ok\\"\\n") {
         ok(c) => {
             if (c.port != 8080 || !(c.label == "ok")) { return 1; }
@@ -224,7 +203,7 @@ fn main(): i32 {
         err(_) => {},
     }
 
-    // 2. json::typed caller (wire_name == key_sv after deleting same_sv)
+    // 2. json::typed caller (wire_name == key_sv using StringView Eq)
     match json::decode<Cfg>("{\\"port_num\\":9090,\\"label\\":\\"hi\\"}") {
         ok(c) => {
             if (c.port != 9090 || !(c.label == "hi")) { return 4; }
@@ -232,72 +211,26 @@ fn main(): i32 {
         err(_) => { return 5; },
     }
 
-    // 3. sql::value Row.find_col + decode_row<UserRow> after deleting same_sv
-    var row = sql::Row.new();
-    row.push("id", sql::SqlValue.i64_val { v: 42 });
-    row.push("display_name", sql::SqlValue.text_val { v: String.from("Ada") });
-    if let cell = row.find_col("display_name") {
-        match cell {
-            .text_val { v } => {
-                if (!(*v == "Ada")) { return 6; }
-            },
-            _ => { return 7; },
-        }
-    } else {
-        return 8;
-    }
-    match sql::decode_row<UserRow>(&row) {
+    // 3. xml::typed caller (attribute + renamed element + root matching via StringView Eq)
+    match xml::decode<UserXml>("<user id=\\"42\\"><display_name>Ada</display_name></user>") {
         ok(u) => {
-            if (u.id != 42 || !(u.name == "Ada")) { return 9; }
+            if (u.id != 42 || !(u.name == "Ada")) { return 6; }
         },
-        err(_) => { return 10; },
+        err(_) => { return 7; },
     }
 
-    // 4. std::validate ValidationIssue.eq + has_field + to_problem_json after deleting same_sv
-    var errs = validate::ValidationErrors.new();
-    errs.push("email", "bad format");
-    errs.push("email", "required");
-    errs.push("name", "too short");
-    if (!errs.has_field("email") || errs.has_field("missing")) { return 11; }
-    let a = validate::ValidationIssue { field: String.from("email"), message: String.from("required") };
-    let b = validate::ValidationIssue { field: String.from("email"), message: String.from("required") };
-    let c = validate::ValidationIssue { field: String.from("email"), message: String.from("other") };
-    if (!(a == b) || a == c) { return 12; }
-    let pj = errs.to_problem_json();
-    if (!pj.view().contains("\\"email\\":[\\"bad format\\",\\"required\\"]")) { return 13; }
+    // 4. csv::decode caller (header-name matching via StringView Eq)
+    match csv::decode<CsvRow>("id,display_name\\n42,Ada\\n") {
+        ok(rows) => {
+            if (rows.len() != 1 || rows[0].id != 42 || !(rows[0].name == "Ada")) { return 8; }
+        },
+        err(_) => { return 9; },
+    }
 
     return 0;
 }
 """,
             expected_exit=0,
-        )
-        # 5. std::sql::table resolve_col typecheck (conn pulls vendored sqlite on link)
-        self.check_ok(
-            """module main;
-import std::sql::table;
-import std::sql::value as sql;
-import std::string::String;
-
-@sql::Table { name: "users" }
-struct UserRow {
-    @sql::PrimaryKey
-    pub id: i64;
-    @sql::Column { name: "display_name" }
-    pub name: String;
-}
-
-fn main(): i32 {
-    match table::select<UserRow>() {
-        ok(q_init) => {
-            var q = move q_init;
-            match q.order_by("name", .asc) { ok() => {}, err(_) => { return 1; } }
-            match q.order_by("display_name", .desc) { ok() => {}, err(_) => { return 2; } }
-        },
-        err(_) => { return 3; },
-    }
-    return 0;
-}
-"""
         )
 
 

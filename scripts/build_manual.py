@@ -30,7 +30,7 @@ def versions() -> tuple[str, str]:
     config = (ROOT / "src" / "config.hpp.in").read_text(encoding="utf-8")
     lang = re.search(r'#define\s+CRUX_LANGUAGE_VERSION\s+"([^"]+)"', config)
     cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
-    comp = re.search(r"project\(\s*Crux\s+VERSION\s+([0-9.]+)", cmake)
+    comp = re.search(r"project\(\s*(?:Clynx|Crux)\s+VERSION\s+([0-9.]+)", cmake)
     if not lang or not comp:
         raise BuildError("cannot read CRUX_LANGUAGE_VERSION / project VERSION")
     return lang.group(1), comp.group(1)

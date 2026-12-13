@@ -358,13 +358,15 @@ fn main() {
 
 ## Job pools: `std::jobs`
 
+> **Moved to ecosystem package:** `std::jobs` has moved out of `std` into the ecosystem `jobs` package (`clynx-packages/packages/jobs`). Keep the syntax reference below marked `crux ignore` until package doctests are wired.
+
 A scoped thread costs an OS thread start. For many short pieces of work, `jobs::scope(body)` runs
 them on a pool of worker threads instead: `s.start(f)` queues `f` as a job, `join` waits for it,
 and the scope waits for every job before it returns. The rules are the scoped-thread rules above
 (borrow only what lives outside the body, loans held to its end, `Transfer` closure and result,
 `&jobs::Scope` stays inside), checked the same way.
 
-```crux run expect-exit=42
+```crux ignore
 module manual::threads_jobs;
 
 import std::jobs;
