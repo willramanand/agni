@@ -266,6 +266,8 @@ import std::cell;
 import std::collection::array_list;
 struct Packed { a: u32; b: u32; }
 struct Padded { a: u8; b: u64; }
+struct InnerPad<T> { tag: u8; val: T; }
+struct OuterPad<T> { inner: InnerPad<T>; }
 struct NullablePtr { p: u8*?; }
 linear struct Tok { n: i32; }
 fn need_share<T: Share>(v: &T) {}
@@ -280,6 +282,7 @@ fn need_plain<T: Plain>(v: T) {}
     need_transfer(p);
     need_reload(p);
     need_plain(p);
+    need_plain(OuterPad<u8> { inner: InnerPad<u8> { tag: 1, val: 2 } });
     discard memory::zeroed<Packed>();
     discard memory::c_zeroed<NullablePtr>();
     let m: sync::Mutex<Packed> = sync::Mutex<Packed>.new(p);
@@ -291,6 +294,7 @@ fn need_plain<T: Plain>(v: T) {}
     need_share(&list);
     need_transfer(move list);
 }""", None),
+            ("fail-plain-nested-padded", shared + "fn main() { let o = OuterPad<u64> { inner: InnerPad<u64> { tag: 1, val: 2 } }; need_plain(o); }", "E0832"),
             ("fail-share-cell", shared + "fn main() { let c = cell::Cell<i32>.new(1); need_share(&c); }", "E0863"),
             ("fail-transfer-cell", shared + "fn main() { let c = cell::Cell<i32>.new(1); need_transfer(move c); }", "E0863"),
             ("fail-transfer-ptr-list", shared + """fn main() {

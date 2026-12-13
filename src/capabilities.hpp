@@ -238,7 +238,7 @@ class CapFormulaGraph {
     uint32_t make_or(uint32_t a, uint32_t b);
     uint32_t intern_node(const CapFormulaNode& node);
 
-    uint32_t substitute(uint32_t id,
+    uint32_t substitute(const CapFormulaGraph& src, uint32_t id,
                         const std::vector<std::array<uint32_t, kCapPropCount>>& arg_formulas,
                         const std::vector<uint32_t>& arg_is_opt,
                         const std::vector<uint32_t>& arg_not_opt,

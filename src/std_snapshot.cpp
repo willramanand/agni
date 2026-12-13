@@ -4233,6 +4233,7 @@ struct AstReader {
         }
         auto g = std::make_shared<CapFormulaGraph>();
         std::vector<uint32_t> local_to_id(node_count, 0);
+        std::vector<uint32_t> depth(node_count, 0);
         local_to_id[0] = CapFormulaGraph::kFalse;
         local_to_id[1] = CapFormulaGraph::kTrue;
         for (size_t i = 2; i < node_count; ++i) {
@@ -4249,7 +4250,9 @@ struct AstReader {
             const auto node_op = static_cast<CapFormulaNode::Op>(op);
             switch (node_op) {
             case CapFormulaNode::Param:
-                if (param_idx >= param_count || prop >= kCapPropCount || lhs != 0 || rhs != 0) {
+                if (param_idx >= param_count ||
+                    param_idx > std::numeric_limits<uint16_t>::max() ||
+                    prop >= kCapPropCount || lhs != 0 || rhs != 0) {
                     r.fail();
                     return;
                 }
@@ -4258,7 +4261,9 @@ struct AstReader {
                 break;
             case CapFormulaNode::ParamIsOptional:
             case CapFormulaNode::ParamNotOptional:
-                if (param_idx >= param_count || prop != 0 || lhs != 0 || rhs != 0) {
+                if (param_idx >= param_count ||
+                    param_idx > std::numeric_limits<uint16_t>::max() || prop != 0 || lhs != 0 ||
+                    rhs != 0) {
                     r.fail();
                     return;
                 }
@@ -4266,7 +4271,9 @@ struct AstReader {
                                                    node_op == CapFormulaNode::ParamIsOptional);
                 break;
             case CapFormulaNode::ParamNotLinear:
-                if (param_idx >= param_count || prop != 0 || lhs != 0 || rhs != 0) {
+                if (param_idx >= param_count ||
+                    param_idx > std::numeric_limits<uint16_t>::max() || prop != 0 || lhs != 0 ||
+                    rhs != 0) {
                     r.fail();
                     return;
                 }
@@ -4277,10 +4284,20 @@ struct AstReader {
                     r.fail();
                     return;
                 }
+                depth[i] = 1 + std::max(depth[lhs], depth[rhs]);
+                if (depth[i] > std_snapshot_max_depth) {
+                    r.fail();
+                    return;
+                }
                 local_to_id[i] = g->make_and(local_to_id[lhs], local_to_id[rhs]);
                 break;
             case CapFormulaNode::Or:
                 if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
+                    r.fail();
+                    return;
+                }
+                depth[i] = 1 + std::max(depth[lhs], depth[rhs]);
+                if (depth[i] > std_snapshot_max_depth) {
                     r.fail();
                     return;
                 }

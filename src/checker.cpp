@@ -34830,6 +34830,7 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
         program.alias_bound_checks.clear();
         program.deferred_storage.clear();
         program.deferred_copy.clear();
+        program.deferred_bounds.clear();
         program.unsettled_instances.clear();
         program.instance_nesting = 0;
         program.template_fields = 0;
