@@ -749,7 +749,11 @@ void Backend::emit_entry_point() {
                     auto op_slot = fn.stack_slot("%main.op", ir(f.async_op->type));
                     auto ctor_val = fn.call(ctor, {}, ctor.sret ? &op_slot : nullptr);
                     if (!ctor.sret && ctor_val) {
-                        fn.store(*ctor_val, op_slot);
+                        if (returning(f.async_op->type) == Passing::Direct) {
+                            fn.store_leaves(*ctor_val, op_slot);
+                        } else {
+                            fn.store(*ctor_val, op_slot);
+                        }
                     }
                     std::vector<Arg> run_args;
                     run_args.push_back(Arg{op_slot.value(types)});
