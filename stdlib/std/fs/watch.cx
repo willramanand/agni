@@ -796,19 +796,9 @@ pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Watch
         match cx.register(w) {
             ok(r) => {
                 if (r == null) {
-                    match (*self.watcher).next(null) {
-                        ok(maybe) => {
-                            if let ev = move maybe {
-                                return task::Poll<WatchOutcome>.ready {
-                                    value: .event { event: move ev }
-                                };
-                            }
-                        },
-                        err(e) => {
-                            return task::Poll<WatchOutcome>.ready { value: .error { error: e } };
-                        },
-                    }
-                    return task::Poll<WatchOutcome>.pending;
+                    return task::Poll<WatchOutcome>.ready {
+                        value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                    };
                 }
                 self.reg = move r;
                 return task::Poll<WatchOutcome>.pending;
@@ -818,17 +808,9 @@ pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Watch
             },
         }
     }
-    match (*self.watcher).next(null) {
-        ok(maybe) => {
-            if let ev = move maybe {
-                return task::Poll<WatchOutcome>.ready { value: .event { event: move ev } };
-            }
-        },
-        err(e) => {
-            return task::Poll<WatchOutcome>.ready { value: .error { error: e } };
-        },
-    }
-    return task::Poll<WatchOutcome>.pending;
+    return task::Poll<WatchOutcome>.ready {
+        value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+    };
 }
 
 /// Returns an async `task::Operation` resolving to the next watch event.

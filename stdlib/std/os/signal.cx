@@ -345,10 +345,9 @@ pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Sign
     match cx.register(&self.listener.wait_obj) {
         ok(r) => {
             if (r == null) {
-                if let sig = (*self.listener).try_next() {
-                    return task::Poll<SignalOutcome>.ready { value: .signal { signal: sig } };
-                }
-                return task::Poll<SignalOutcome>.pending;
+                return task::Poll<SignalOutcome>.ready {
+                    value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                };
             }
             self.reg = move r;
             return task::Poll<SignalOutcome>.pending;

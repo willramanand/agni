@@ -6,8 +6,14 @@
 /// nothing is linked by a program that does not import `std::task` (rule 11 (b)).
 module std::task;
 
+@target::os("windows")
+import std::sys::windows as sys;
+@target::family("posix")
+import std::sys::posix as sys;
+import std::atomic::Atomic;
 import std::io;
 import std::memory;
+import std::memory::core::InteriorMut;
 import std::os::wait;
 import std::time::instant::Instant;
 
@@ -110,6 +116,14 @@ fn noop_clone(data: usize): usize {
 
 fn noop_release(_data: usize) {}
 
+/// Custom parking strategy for `block_on_with` (embedded `WFI`, interrupt park, or tests).
+pub interface Park {
+    /// Returns a `Waker` that unparks `self`.
+    fn waker(self: &mut Self): Waker;
+    /// Parks the calling thread until unparked by `waker` (may return early on spurious wakeup).
+    fn park(self: &mut Self);
+}
+
 /// What one `poll` sees: the waker of the task being polled and, under a reactor executor, the
 /// reactor native wake sources register with (D1059: reached through the context, never a
 /// global; leaves never name a backend).
@@ -117,16 +131,21 @@ fn noop_release(_data: usize) {}
 pub ref struct Context {
     current: &Waker;
     hook: (&mut Reactor)?;
+    timer: (&mut BlockTimer)?;
 }
 
 /// A context lending `waker` for one poll, with no reactor.
 pub fn Context.from_waker(waker: &Waker): Context from waker {
-    return Context { current: waker, hook: null };
+    return Context { current: waker, hook: null, timer: null };
 }
 
 /// A context lending `waker` and `reactor` for one poll.
 pub fn Context.with_reactor(waker: &Waker, reactor: &mut Reactor): Context from waker, reactor {
-    return Context { current: waker, hook: move reactor };
+    return Context { current: waker, hook: move reactor, timer: null };
+}
+
+fn Context.with_timer(waker: &Waker, timer: &mut BlockTimer): Context from waker, timer {
+    return Context { current: waker, hook: null, timer: move timer };
 }
 
 /// The waker of the task being polled; a pending leaf clones it into its wake source.
@@ -171,10 +190,14 @@ pub fn Context.register_socket(
     return ok(null);
 }
 
-/// Registers a one-shot wake at the absolute monotonic deadline. Returns null without a reactor.
+/// Registers a one-shot wake at the absolute monotonic deadline. Returns null without a reactor or timer hook.
 pub fn Context.register_timer(self: &mut Context, at: Instant): Registration? fails io::Error {
     if let reactor = &mut self.hook {
         let registration = try reactor.register_timer(at, self.current.clone());
+        return ok(move registration);
+    }
+    if let timer = &mut self.timer {
+        let registration = try timer.register(at);
         return ok(move registration);
     }
     return ok(null);
@@ -237,9 +260,309 @@ pub interface Operation {
     fn poll(self: &mut Self, cx: &mut Context): Poll<Self.Output>;
 }
 
-/// Runs `op` to completion on this thread, polling until it is ready (R9 step 1: a busy-poll
-/// with a no-op waker; leaves that need a wake source use a reactor executor).
+const PARK_SLOT_COUNT: usize = 128;
+const BLOCK_TIMER_CAP: usize = 16;
+const GEN_MASK: u32 = 0x3fff_ffff;
+const TIMER_GEN_MASK: u64 = 0x00ff_ffff_ffff_ffff;
+const PARK_FOREVER: u64 = 18446744073709551615;
+
+struct ParkTimerSlot {
+    // Bit 0: active (1) / inactive (0); bits 1..63: monotonic per-slot generation.
+    state: Atomic<u64>;
+    deadline_nanos: Atomic<u64>;
+}
+
+struct ParkSlot {
+    // Bit 0: notified (1) / clear (0); bit 1: active (1) / free (0); bits 2..31: gen.
+    word: Atomic<u32>;
+    next_timer_gen: Atomic<u64>;
+    timers: ParkTimerSlot[BLOCK_TIMER_CAP];
+}
+
+struct ParkTable {
+    slots: InteriorMut<ParkSlot[PARK_SLOT_COUNT]>;
+}
+
+/// SAFETY: All fields of every `ParkSlot` inside `ParkTable` are `Atomic<u32>` / `Atomic<u64>`,
+/// and `PARK_TABLE` lives in writable static `.bss` for process lifetime.
+ParkTable impl unsafe Share;
+
+static PARK_TABLE: ParkTable = ParkTable {
+    slots: InteriorMut.new(
+        [
+            ParkSlot {
+                word: Atomic.new(0 as u32),
+                next_timer_gen: Atomic.new(0 as u64),
+                timers: [
+                    ParkTimerSlot { state: Atomic.new(0 as u64), deadline_nanos: Atomic.new(0 as u64) };
+                    BLOCK_TIMER_CAP
+                ],
+            };
+            PARK_SLOT_COUNT
+        ]
+    ),
+};
+
+fn slot_ptr(idx: usize): const ParkSlot* {
+    unsafe {
+        let arr = PARK_TABLE.slots.get_ptr().cast_const();
+        return &raw (*arr)[idx];
+    }
+}
+
+struct BlockTimer {
+    slot_idx: usize;
+}
+
+fn empty_slot_guard_clear(slot_idx: usize, slot_gen: u32) {
+    let sp = slot_ptr(slot_idx);
+    var k: usize = 0;
+    while (k < BLOCK_TIMER_CAP) {
+        unsafe {
+            var cur = (*sp).timers[k].state.load_explicit(.relaxed);
+            while ((cur & 1) != 0) {
+                match (*sp).timers[k].state.compare_exchange_weak_explicit(
+                    cur,
+                    cur ^ 1,
+                    .acq_rel,
+                    .relaxed
+                ) {
+                    ok(_) => {
+                        break;
+                    },
+                    err(actual) => {
+                        cur = actual;
+                    },
+                }
+            }
+        }
+        k += 1;
+    }
+    unsafe {
+        (*sp).word.store_explicit(slot_gen << 2, .release);
+    }
+}
+
+struct ParkSlotGuard {
+    slot_idx: usize;
+    slot_gen: u32;
+}
+
+drop fn ParkSlotGuard(self: &mut ParkSlotGuard) {
+    empty_slot_guard_clear(self.slot_idx, self.slot_gen);
+}
+
+fn block_timer_release(owner: usize, id: u64) {
+    let slot_idx = owner & 0xff;
+    let k = (id as usize) & 0xff;
+    if (slot_idx >= PARK_SLOT_COUNT || k >= BLOCK_TIMER_CAP) {
+        return;
+    }
+    let sp = slot_ptr(slot_idx);
+    let expected_tgen = id >> 8;
+    let want_active = (expected_tgen << 1) | 1;
+    unsafe {
+        var cur = (*sp).timers[k].state.load_explicit(.acquire);
+        while (cur == want_active) {
+            match (*sp).timers[k].state.compare_exchange_weak_explicit(
+                cur,
+                expected_tgen << 1,
+                .acq_rel,
+                .acquire
+            ) {
+                ok(_) => {
+                    return;
+                },
+                err(actual) => {
+                    cur = actual;
+                },
+            }
+        }
+    }
+}
+
+fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io::Error {
+    let idx = self.slot_idx;
+    let sp = slot_ptr(idx);
+    var k: usize = 0;
+    while (k < BLOCK_TIMER_CAP) {
+        unsafe {
+            let cur = (*sp).timers[k].state.load_explicit(.relaxed);
+            if ((cur & 1) == 0) {
+                let tgen = ((*sp).next_timer_gen.fetch_add_wrapping_explicit(1, .relaxed) + 1) & TIMER_GEN_MASK;
+                let raw_tgen = if (tgen == 0) { 1 as u64 } else { tgen };
+                (*sp).timers[k].deadline_nanos.store_explicit(at.as_nanos(), .release);
+                (*sp).timers[k].state.store_explicit((raw_tgen << 1) | 1, .release);
+                let owner = idx;
+                let id = (raw_tgen << 8) | (k as u64);
+                // SAFETY: `PARK_TABLE` lives for process lifetime; `block_timer_release` CAS-checks `tgen` atomically.
+                return ok(Registration.from_raw(owner, id, block_timer_release));
+            }
+        }
+        k += 1;
+    }
+    return err(io::Error { kind: .unsupported, code: 0 });
+}
+
+fn next_block_deadline_nanos(slot_idx: usize): u64? {
+    let sp = slot_ptr(slot_idx);
+    var best: u64? = null;
+    var k: usize = 0;
+    while (k < BLOCK_TIMER_CAP) {
+        unsafe {
+            if (((*sp).timers[k].state.load_explicit(.acquire) & 1) != 0) {
+                let d = (*sp).timers[k].deadline_nanos.load_explicit(.acquire);
+                if let prev = best {
+                    if (d < prev) {
+                        best = d;
+                    }
+                } else {
+                    best = d;
+                }
+            }
+        }
+        k += 1;
+    }
+    return best;
+}
+
+@target::any(os("windows"), family("posix"))
+fn futex_park_wake(word: const u32*) {
+    sys::futex_wake(word);
+}
+
+@target::family("freestanding")
+fn futex_park_wake(_word: const u32*) {}
+
+@target::any(os("windows"), family("posix"))
+fn futex_park_wait(word: const u32*, expected: u32, nanos: u64) {
+    if (nanos == PARK_FOREVER) {
+        discard sys::futex_wait(word, expected, sys::FUTEX_FOREVER);
+    } else {
+        let clamped = if (nanos >= sys::FUTEX_FOREVER) { sys::FUTEX_FOREVER - 1 } else { nanos };
+        discard sys::futex_wait(word, expected, clamped);
+    }
+}
+
+@target::family("freestanding")
+fn futex_park_wait(_word: const u32*, _expected: u32, _nanos: u64) {}
+
+fn park_slot_wake(data: usize) {
+    let idx = data & 0xff;
+    if (idx >= PARK_SLOT_COUNT) {
+        return;
+    }
+    let sp = slot_ptr(idx);
+    let expected_gen = ((data >> 8) as u32) & GEN_MASK;
+    unsafe {
+        var cur = (*sp).word.load_explicit(.acquire);
+        while ((cur & 2) != 0 && (cur >> 2) == expected_gen) {
+            if ((cur & 1) != 0) {
+                return;
+            }
+            match (*sp).word.compare_exchange_weak_explicit(
+                cur,
+                cur | 1,
+                .acq_rel,
+                .acquire
+            ) {
+                ok(_) => {
+                    futex_park_wake((*sp).word.as_ptr().cast_const());
+                    return;
+                },
+                err(actual) => {
+                    cur = actual;
+                },
+            }
+        }
+    }
+}
+
+fn park_slot_clone(data: usize): usize {
+    return data;
+}
+
+fn park_slot_release(_data: usize) {}
+
+fn acquire_park_slot(): (usize, u32) {
+    while (true) {
+        var i: usize = 0;
+        while (i < PARK_SLOT_COUNT) {
+            let sp = slot_ptr(i);
+            unsafe {
+                var cur = (*sp).word.load_explicit(.relaxed);
+                if ((cur & 2) == 0) {
+                    let next_gen = ((cur >> 2) +% 1) & GEN_MASK;
+                    let desired = (next_gen << 2) | 2;
+                    match (*sp).word.compare_exchange_weak_explicit(
+                        cur,
+                        desired,
+                        .acq_rel,
+                        .relaxed
+                    ) {
+                        ok(_) => {
+                            return (i, next_gen);
+                        },
+                        err(_) => {},
+                    }
+                }
+            }
+            i += 1;
+        }
+    }
+}
+
+/// Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending
+/// and servicing deadlines registered via `Context.register_timer` (for explicit busy-spin use `block_on_spin`).
 pub fn block_on<ref O: Operation>(var op: O): O.Output {
+    let (slot_idx, slot_gen) = acquire_park_slot();
+    let guard = ParkSlotGuard { slot_idx: slot_idx, slot_gen: slot_gen };
+    var timer = BlockTimer { slot_idx: slot_idx };
+    let data = ((slot_gen as usize) << 8) | slot_idx;
+    let base = (slot_gen << 2) | 2;
+    let sp = slot_ptr(slot_idx);
+    var waker = Waker.noop();
+    unsafe {
+        waker = Waker.from_raw(
+            data,
+            WakerVtable {
+                wake: park_slot_wake,
+                clone: park_slot_clone,
+                release: park_slot_release,
+            }
+        );
+    }
+    {
+        var held_op = move op;
+        while (true) {
+            unsafe {
+                (*sp).word.store_explicit(base, .seq_cst);
+            }
+            var cx = Context.with_timer(&waker, &mut timer);
+            match held_op.poll(&mut cx) {
+                .ready { value } => {
+                    return move value;
+                }
+                .pending => {}
+            }
+            var wait_nanos: u64 = PARK_FOREVER;
+            if let dl = next_block_deadline_nanos(slot_idx) {
+                let now = Instant.now().as_nanos();
+                if (dl <= now) {
+                    continue;
+                }
+                wait_nanos = dl - now;
+            }
+            unsafe {
+                futex_park_wait((*sp).word.as_ptr().cast_const(), base, wait_nanos);
+            }
+        }
+    }
+    discard move guard;
+}
+
+/// Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking.
+pub fn block_on_spin<ref O: Operation>(var op: O): O.Output {
     let waker = Waker.noop();
     var cx = Context.from_waker(&waker);
     while (true) {
@@ -248,6 +571,22 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
                 return move value;
             }
             .pending => {}
+        }
+    }
+}
+
+/// Runs `op` to completion using the caller-provided `Park` strategy to sleep when pending.
+pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output {
+    let waker = parker.waker();
+    while (true) {
+        var cx = Context.from_waker(&waker);
+        match op.poll(&mut cx) {
+            .ready { value } => {
+                return move value;
+            }
+            .pending => {
+                parker.park();
+            }
         }
     }
 }

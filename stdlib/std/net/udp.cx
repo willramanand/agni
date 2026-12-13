@@ -1644,14 +1644,9 @@ fn win_poll_readable(
     match cx.register(&socket.wait_event) {
         ok(reg) => {
             if (reg == null) {
-                match socket.wait_event.wait_forever() {
-                    ok() => {
-                        return task::Poll<io::Error?>.ready { value: null };
-                    },
-                    err(e) => {
-                        return task::Poll<io::Error?>.ready { value: e };
-                    },
-                }
+                return task::Poll<io::Error?>.ready {
+                    value: io::Error { kind: .unsupported, code: 0 },
+                };
             }
             registration.reg = move reg;
         },
@@ -1672,14 +1667,9 @@ fn posix_poll_readable(
     match cx.register(&socket.fd_handle) {
         ok(reg) => {
             if (reg == null) {
-                match socket.fd_handle.wait_forever() {
-                    ok() => {
-                        return task::Poll<io::Error?>.ready { value: null };
-                    },
-                    err(e) => {
-                        return task::Poll<io::Error?>.ready { value: e };
-                    },
-                }
+                return task::Poll<io::Error?>.ready {
+                    value: io::Error { kind: .unsupported, code: 0 },
+                };
             }
             registration.reg = move reg;
         },

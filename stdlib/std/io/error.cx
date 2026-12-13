@@ -55,6 +55,9 @@ pub enum ErrorKind {
     /// The caller cancelled the operation (`std::context`: a `CancelSource` / `Canceller` fired).
     /// Only std reports it; no OS error code maps here (an OS abort alone does not mean cancelled).
     cancelled,
+    /// Operation or executor capability is not supported in the current context (for example,
+    /// polling an OS/timer leaf without a reactor or timer hook).
+    unsupported,
 }
 
 /// An I/O failure: a portable `kind` plus the OS error `code` (errno / Win32 error; 0 when
@@ -97,6 +100,7 @@ pub fn Error.description(self: &Self): StringView {
         .message_too_long => "message too long",
         .timed_out => "operation timed out",
         .cancelled => "operation cancelled",
+        .unsupported => "operation not supported",
     };
 }
 

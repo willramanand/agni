@@ -1,13 +1,8 @@
-/// Timer leaves. A reactor executor shares one timer heap across its pending sleeps.
-/// Without a reactor the polling thread waits on a native timer in place.
+/// Timer leaves. A reactor executor or `task::block_on` drives timer deadlines without
+/// busy-polling or blocking synchronously inside `poll`.
 module std::task::timer;
 
-@target::os("windows")
-import std::sys::windows as sys;
-@target::family("posix")
-import std::sys::posix as sys;
 import std::io;
-import std::os::wait;
 import std::task;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
@@ -28,6 +23,7 @@ pub fn sleep(span: Duration): Sleep {
 }
 
 /// A new poll replaces the registered waker and preserves the original deadline.
+/// Returns `io::ErrorKind.unsupported` if the polling context provides no timer support.
 pub fn Sleep.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?> {
     self.registration = null;
     let now = Instant.now();
@@ -38,24 +34,13 @@ pub fn Sleep.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error
     if (at <= now) {
         return task::Poll<io::Error?>.ready { value: null };
     }
-    if (!cx.has_reactor()) {
-        let handle = match arm(at.duration_since(now)) {
-            ok(timer) => move timer,
-            err(error) => {
-                return task::Poll<io::Error?>.ready { value: error };
-            },
-        };
-        match handle.wait_forever() {
-            ok() => {
-                return task::Poll<io::Error?>.ready { value: null };
-            },
-            err(error) => {
-                return task::Poll<io::Error?>.ready { value: error };
-            },
-        }
-    }
     match cx.register_timer(at) {
         ok(registration) => {
+            if (registration == null) {
+                return task::Poll<io::Error?>.ready {
+                    value: io::Error { kind: .unsupported, code: 0 },
+                };
+            }
             self.registration = move registration;
         },
         err(error) => {
@@ -63,63 +48,4 @@ pub fn Sleep.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error
         },
     }
     return task::Poll<io::Error?>.pending;
-}
-
-// Takes ownership of fresh timer `raw`.
-@target::os("windows")
-fn adopt(raw: usize): wait::WaitHandle {
-    // SAFETY: `raw` is a fresh timer handle only the WaitHandle closes.
-    unsafe {
-        return wait::WaitHandle.from_raw(raw);
-    }
-}
-
-@target::family("posix")
-fn adopt(raw: usize): wait::WaitHandle {
-    // SAFETY: `raw` is a fresh timerfd only the WaitHandle closes.
-    unsafe {
-        return wait::WaitHandle.from_raw(raw as i32); // ffi: POSIX timer fd fits signed 32-bit int
-    }
-}
-
-@target::os("windows")
-fn arm(span: Duration): wait::WaitHandle fails io::Error {
-    var raw: usize = 0;
-    match sys::timer_create() {
-        ok(timer) => {
-            raw = timer;
-        },
-        err(code) => {
-            return err(io::Error.from_os(code));
-        },
-    }
-    let handle = adopt(raw);
-    match sys::timer_arm(raw, span.as_secs(), span.subsec_nanos()) {
-        ok() => {},
-        err(code) => {
-            return err(io::Error.from_os(code));
-        },
-    }
-    return ok(move handle);
-}
-
-@target::family("posix")
-fn arm(span: Duration): wait::WaitHandle fails io::Error {
-    var raw: usize = 0;
-    match sys::timerfd_new() {
-        ok(fd) => {
-            raw = fd;
-        },
-        err(code) => {
-            return err(io::Error.from_os(code));
-        },
-    }
-    let handle = adopt(raw);
-    match sys::timerfd_arm(raw, span.as_secs(), span.subsec_nanos()) {
-        ok() => {},
-        err(code) => {
-            return err(io::Error.from_os(code));
-        },
-    }
-    return ok(move handle);
 }

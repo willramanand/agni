@@ -275,7 +275,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sys::vendor::zlib` (25 items, `stdlib/std/sys/vendor/zlib.cx`)
 - `std::sys::vendor::zstd` (9 items, `stdlib/std/sys/vendor/zstd.cx`)
 - `std::sys::windows::cmdline` (2 items, `stdlib/std/sys/windows/cmdline.cx`)
-- `std::task` (23 items, `stdlib/std/task.cx`)
+- `std::task` (26 items, `stdlib/std/task.cx`)
 - `std::task::local` (14 items, `stdlib/std/task/local.cx`)
 - `std::task::poll` (16 items, `stdlib/std/task/poll.cx`)
 - `std::task::reactor` (10 items, `stdlib/std/task/reactor.cx`)
@@ -10024,6 +10024,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Waker.wake` | fn | `pub fn Waker.wake(self: &Self)` | Schedules the task for another poll. |
 | `Waker.clone` | fn | `pub fn Waker.clone(self: &Self): Waker` | A second waker for the same task. |
 | `Waker.will_wake` | fn | `pub fn Waker.will_wake(self: &Self, other: &Waker): bool` | True when both wakers wake the same task the same way (a leaf keeps its registered waker when the next poll brings an equal one). |
+| `Park` | interface | `pub interface Park` | Custom parking strategy for `block_on_with` (embedded `WFI`, interrupt park, or tests). |
 | `Context` | ref struct | `pub ref struct Context` | What one `poll` sees: the waker of the task being polled and, under a reactor executor, the reactor native wake sources register with (D1059: reached through the context, never a global; leaves nev... |
 | `Context.from_waker` | fn | `pub fn Context.from_waker(waker: &Waker): Context from waker` | A context lending `waker` for one poll, with no reactor. |
 | `Context.with_reactor` | fn | `pub fn Context.with_reactor(waker: &Waker, reactor: &mut Reactor): Context from waker, reactor` | A context lending `waker` and `reactor` for one poll. |
@@ -10037,7 +10038,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Registration` | struct | `pub struct Registration` | One reactor watch; dropping it deregisters (a no-op once it fired). |
 | `Registration.from_raw` | fn | `pub unsafe fn Registration.from_raw(owner: usize, id: u64, release: fn(usize, u64)): Registration` | A registration that runs `release(owner, id)` when dropped. |
 | `Operation` | interface | `pub interface Operation` | A value that finishes by being polled (a hand-written leaf, or the state machine of an `async fn` call). |
-| `block_on` | fn | `pub fn block_on<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion on this thread, polling until it is ready (R9 step 1: a busy-poll with a no-op waker; leaves that need a wake source use a reactor executor). |
+| `block_on` | fn | `pub fn block_on<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending and servicing deadlines registered via `Context.register_timer` (for explicit busy-spin use `block_on_sp... |
+| `block_on_spin` | fn | `pub fn block_on_spin<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking. |
+| `block_on_with` | fn | `pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output` | Runs `op` to completion using the caller-provided `Park` strategy to sleep when pending. |
 
 ## `std::task::local`
 

@@ -1401,14 +1401,9 @@ pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::
         match cx.register(&self.listener.wait_event) {
             ok(reg) => {
                 if (reg == null) {
-                    match self.listener.wait_event.wait_forever() {
-                        ok() => {
-                            return task::Poll<io::Error?>.ready { value: null };
-                        },
-                        err(e) => {
-                            return task::Poll<io::Error?>.ready { value: e };
-                        },
-                    }
+                    return task::Poll<io::Error?>.ready {
+                        value: io::Error { kind: .unsupported, code: 0 },
+                    };
                 }
                 self.registration.reg = move reg;
             },
@@ -1423,14 +1418,9 @@ pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::
         match cx.register(&self.listener.fd_handle) {
             ok(reg) => {
                 if (reg == null) {
-                    match self.listener.fd_handle.wait_forever() {
-                        ok() => {
-                            return task::Poll<io::Error?>.ready { value: null };
-                        },
-                        err(e) => {
-                            return task::Poll<io::Error?>.ready { value: e };
-                        },
-                    }
+                    return task::Poll<io::Error?>.ready {
+                        value: io::Error { kind: .unsupported, code: 0 },
+                    };
                 }
                 self.registration.reg = move reg;
             },
@@ -2453,14 +2443,9 @@ pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io:
         match cx.register(&self.stream.wait_event) {
             ok(reg) => {
                 if (reg == null) {
-                    match self.stream.wait_event.wait_forever() {
-                        ok() => {
-                            return task::Poll<io::Error?>.ready { value: null };
-                        },
-                        err(e) => {
-                            return task::Poll<io::Error?>.ready { value: e };
-                        },
-                    }
+                    return task::Poll<io::Error?>.ready {
+                        value: io::Error { kind: .unsupported, code: 0 },
+                    };
                 }
                 self.registration.reg = move reg;
             },
@@ -2475,14 +2460,9 @@ pub fn TcpReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io:
         match cx.register(&self.stream.fd_handle) {
             ok(reg) => {
                 if (reg == null) {
-                    match self.stream.fd_handle.wait_forever() {
-                        ok() => {
-                            return task::Poll<io::Error?>.ready { value: null };
-                        },
-                        err(e) => {
-                            return task::Poll<io::Error?>.ready { value: e };
-                        },
-                    }
+                    return task::Poll<io::Error?>.ready {
+                        value: io::Error { kind: .unsupported, code: 0 },
+                    };
                 }
                 self.registration.reg = move reg;
             },

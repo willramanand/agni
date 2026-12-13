@@ -728,9 +728,9 @@ pub fn Canceller.clone(self: &Self): Canceller {
 // ---------------------------------------------------------------- Done (async)
 
 /// Async wait for a context. A cancel wakes the task and interrupts its reactor's
-/// wait, including from another thread under `OsReactor.run_local`. With a reactor,
-/// the context deadline also schedules a one-shot wake. Without one, a deadline-only
-/// wait needs a polling executor such as `task::block_on`.
+/// wait, including from another thread under `OsReactor.run_local`. Under `OsReactor` or
+/// `task::block_on`, the context deadline also schedules a parked timer wake. Without timer
+/// support, a deadline-only wait keeps polling through the context waker.
 ///
 /// Holds its own handle on the scope. Dropping it deregisters the cancellation hook
 /// and any pending timer. Neither borrows an OS object from the operation.
@@ -760,7 +760,13 @@ pub fn Done.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Reason> {
     if let at = self.ctx.deadline() {
         match cx.register_timer(at) {
             ok(registration) => {
-                self.timer = move registration;
+                if (registration == null) {
+                    // No timer hook in context: keep the infallible wait runnable so the next poll
+                    // re-checks the deadline.
+                    cx.waker().wake();
+                } else {
+                    self.timer = move registration;
+                }
             },
             err(_) => {
                 // A custom reactor can reject a timer. Keep the infallible operation

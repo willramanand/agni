@@ -371,16 +371,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Child
         match cx.register((*self.child).wait_handle()) {
             ok(r) => {
                 if (r == null) {
-                    match (*self.child).wait() {
-                        ok(st) => {
-                            return task::Poll<ChildOutcome>.ready {
-                                value: .exited { status: st }
-                            };
-                        },
-                        err(e) => {
-                            return task::Poll<ChildOutcome>.ready { value: .error { error: e } };
-                        },
-                    }
+                    return task::Poll<ChildOutcome>.ready {
+                        value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                    };
                 }
                 self.reg = move r;
                 return task::Poll<ChildOutcome>.pending;
@@ -399,16 +392,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Child
                     }
                 },
                 err(_ec) => { // fallback: error translated to domain error type
-                    match (*self.child).wait() {
-                        ok(st) => {
-                            return task::Poll<ChildOutcome>.ready {
-                                value: .exited { status: st }
-                            };
-                        },
-                        err(e) => {
-                            return task::Poll<ChildOutcome>.ready { value: .error { error: e } };
-                        },
-                    }
+                    return task::Poll<ChildOutcome>.ready {
+                        value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                    };
                 },
             }
         }
@@ -416,18 +402,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Child
             match cx.register(w) {
                 ok(r) => {
                     if (r == null) {
-                        match (*self.child).wait() {
-                            ok(st) => {
-                                return task::Poll<ChildOutcome>.ready {
-                                    value: .exited { status: st }
-                                };
-                            },
-                            err(e) => {
-                                return task::Poll<ChildOutcome>.ready {
-                                    value: .error { error: e }
-                                };
-                            },
-                        }
+                        return task::Poll<ChildOutcome>.ready {
+                            value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+                        };
                     }
                     self.reg = move r;
                     return task::Poll<ChildOutcome>.pending;
@@ -437,14 +414,9 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<Child
                 },
             }
         }
-        match (*self.child).wait() {
-            ok(st) => {
-                return task::Poll<ChildOutcome>.ready { value: .exited { status: st } };
-            },
-            err(e) => {
-                return task::Poll<ChildOutcome>.ready { value: .error { error: e } };
-            },
-        }
+        return task::Poll<ChildOutcome>.ready {
+            value: .error { error: io::Error { kind: .unsupported, code: 0 } },
+        };
     }
 }
 
