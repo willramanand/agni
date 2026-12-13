@@ -742,7 +742,7 @@ std::string Backend::linkage(const Function& f) const {
         // original, not the copy (G0.3 A3, function_pointer); `export C fn`s are never copied.
         return "internal";
     }
-    if (f.c_abi == Function::CAbi::Export) {
+    if (f.c_abi == Function::CAbi::Export && !f.instance) {
         // R6a.1: a C caller links to it by its plain name; RF2.a1: a DLL exports it, F-038
         // (D-C387): only the root package's.
         return options.dll_export && current_unit < program.units.size() &&

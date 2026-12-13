@@ -135,7 +135,11 @@ Value Backend::interface_reference(const Expr& coercion) {
         table_name = "crux_vt$" + slot_names[0];
     } else if (static_fn) {
         // L-DX.4: fn item or capture-free closure -> `own Fn` with null env pointer, 0 alloc.
-        slot_names = {once_thunk(coercion.args[0]->type, slot_names[0])};
+        const std::string& target_fn =
+            (!coercion.args.empty() && !coercion.args[0]->link_name.empty())
+                ? coercion.args[0]->link_name.str()
+                : slot_names[0];
+        slot_names = {once_thunk(coercion.args[0]->type, target_fn)};
         table_name = "crux_vt$" + slot_names[0];
     } else if (owned_fnptr) {
         // L-DX.4: runtime `fn(A): R` pointer -> `own Fn` with code pointer as data, 0 alloc.

@@ -22098,8 +22098,7 @@ class Checker {
             }
             if (auto* named = named_function_value(e->text, e->span)) {
                 refuse_builtin_reference(*named, e->span);
-                if (closure_needs_inference(*named) ||
-                    ((e->type_args || parametric_closure(*named)) && !named->generics.empty())) {
+                if (closure_needs_inference(*named) || !named->generics.empty()) {
                     return std::nullopt; // D-C369: typed where it is checked
                 }
                 return function_pointer_of(*named, e->span);
@@ -23565,6 +23564,38 @@ class Checker {
                         args.push_back({Type{g.name}, nullptr, e->span});
                     }
                     e->type_args = std::make_shared<const TypeArguments>(std::move(args));
+                }
+                if (!e->type_args && !e->type_args_on_type && !named->generics.empty() &&
+                    !named->closure && !parametric_closure(*named) && expected) {
+                    const Type* sig = nullptr;
+                    if (expected->fn_pointer()) {
+                        sig = &*expected;
+                    } else if ((expected->reference() || expected->form == Type::Owner) &&
+                               expected->element && expected->element->fn_interface()) {
+                        sig = expected->element.get();
+                    }
+                    if (sig && sig->params && sig->element &&
+                        sig->params->size() == named->parameters.size()) {
+                        Bindings bound(named->generics.size());
+                        bool matched = true;
+                        for (size_t i = 0; i < named->parameters.size() && matched; ++i) {
+                            matched =
+                                unify(*named, named->parameters[i].type, (*sig->params)[i], bound);
+                        }
+                        if (matched) {
+                            matched = unify(*named, named->result, *sig->element, bound);
+                        }
+                        if (matched &&
+                            std::ranges::all_of(bound, [](const auto& b) { return b.has_value(); })) {
+                            TypeArguments args;
+                            args.reserve(bound.size());
+                            for (const auto& b : bound) {
+                                Type arg = *b;
+                                args.push_back({std::move(arg), nullptr, e->span, true});
+                            }
+                            e->type_args = std::make_shared<const TypeArguments>(std::move(args));
+                        }
+                    }
                 }
                 const bool instance = e->type_args && !named->generics.empty();
                 e->type = instance ? generic_function_value(e, *named)
@@ -30021,7 +30052,7 @@ class Phases {
         const Unit* import_unit = f.c_abi == Function::CAbi::Extern ? &unit : nullptr;
         c_symbol_name(unit, f.link_name, f.span, plain, "function", import_unit,
                       static_cast<size_t>(&f - unit.module.functions.data()), &f.annotations);
-        if (!f.generics.empty()) {
+        if (f.c_abi != Function::CAbi::Export && !f.generics.empty()) {
             unit.source->fail("E0609", "a C function cannot be generic", f.span);
         }
     }
@@ -30226,99 +30257,102 @@ class Phases {
     // Spec 14 allowed ABI elements (R6a.1 subset): fixed-width integers / floats, target C
     // scalars, `c_bool`, raw pointers; a void (or `never`) result. `written` = the parsed
     // parameter types then the result, before resolution: a written native `bool` is refused.
-    void c_signature(Unit& unit, const Function& f, const std::vector<Type>& written) {
-        const auto check = [&](const Type& resolved, const Type& spelled, Span span, bool result) {
-            const bool native_bool = spells_native_bool(program, unit, spelled);
-            const bool scalar = resolved.form == Type::Named && !resolved.character() &&
-                                resolved.bits() != 0 && resolved.bits() <= 64;
-            if ((scalar && !native_bool) || resolved.pointer() || resolved.c_fn_pointer() ||
-                c_nullable(resolved) ||
-                (result && resolved.form == Type::Named && resolved.name == "void")) {
-                return;
-            }
-            if (c_distinct_value(program, resolved)) {
-                return; // R6a.7 slice 3 / R6a.9b: a c enum / distinct crosses as its integer
-            }
-            // R6a.6: `c struct` / `c union` by value and `i128` / `u128` (clang `__int128`) per
-            // the target's C rule (lowering/c_abi.cpp); a rule not implemented is refused here,
-            // never lowered by guess.
-            const auto rule = c_aggregate_rule(*program.target, f.abi);
-            const std::string target_name = program.target->name;
-            if (const auto* record = c_record(program, resolved)) {
-                lowering::IrTypes types;
-                std::set<std::string> open;
-                const auto laid = laid_out(types, program, resolved, open);
-                if (laid && types.alloc_size(*laid) == 0) {
-                    // C has no empty struct (clang's GNU one is Ignore); no rule lowers it.
-                    unit.source->fail("E0609",
-                                      std::string(record->c_union ? "c union" : "c struct") + " '" +
-                                          display_name(resolved.name.str()) +
-                                          "' has size zero and cannot pass by value in a C "
-                                          "signature; pass a pointer",
-                                      span);
-                    return;
-                }
-                // R6a.6c: AArch64 passes f16 / bf16 and Simd records (HFA / HVA rule); x86_64
-                // has no f16 class yet, SysV no Simd (SSEUP / AVX) class (Win64 needs none).
-                const char* held =
-                    rule == CAggregateRule::Aapcs64
-                        ? nullptr
-                        : c_record_holds(program, resolved, rule == CAggregateRule::SysV);
-                if (held) {
-                    unit.source->fail("E0609",
-                                      std::string(record->c_union ? "c union" : "c struct") + " '" +
-                                          display_name(resolved.name.str()) + "' holds " + held +
-                                          " field and cannot pass by value in a C signature on "
-                                          "target " +
-                                          target_name + " yet; pass a pointer",
-                                      span);
-                    return;
-                }
-                if (rule != CAggregateRule::Unsupported) {
-                    return;
-                }
+    static void check_c_signature_type(Program& program, Unit& unit, Abi abi,
+                                       const Type& resolved, const Type& spelled, Span span,
+                                       bool result) {
+        const bool native_bool = spells_native_bool(program, unit, spelled);
+        const bool scalar = resolved.form == Type::Named && !resolved.character() &&
+                            resolved.bits() != 0 && resolved.bits() <= 64;
+        if ((scalar && !native_bool) || resolved.pointer() || resolved.c_fn_pointer() ||
+            c_nullable(resolved) ||
+            (result && resolved.form == Type::Named && resolved.name == "void")) {
+            return;
+        }
+        if (c_distinct_value(program, resolved)) {
+            return; // R6a.7 slice 3 / R6a.9b: a c enum / distinct crosses as its integer
+        }
+        const auto rule = c_aggregate_rule(*program.target, abi);
+        const std::string target_name = program.target->name;
+        if (const auto* record = c_record(program, resolved)) {
+            lowering::IrTypes types;
+            std::set<std::string> open;
+            const auto laid = laid_out(types, program, resolved, open);
+            if (laid && types.alloc_size(*laid) == 0) {
                 unit.source->fail("E0609",
                                   std::string(record->c_union ? "c union" : "c struct") + " '" +
                                       display_name(resolved.name.str()) +
-                                      "' cannot pass by value in a C signature on target " +
-                                      target_name +
-                                      " yet (only x86_64 and aarch64 so far); pass a pointer",
+                                      "' has size zero and cannot pass by value in a C "
+                                      "signature; pass a pointer",
                                   span);
                 return;
             }
-            if (resolved.form == Type::Named && resolved.integer() && resolved.bits() == 128) {
-                return; // Win64 result: XMM0 `<2 x i64>`; elsewhere the plain scalar (c_abi.cpp)
-            }
-            if (resolved.is_tuple_type()) {
+            const char* held =
+                rule == CAggregateRule::Aapcs64
+                    ? nullptr
+                    : c_record_holds(program, resolved, rule == CAggregateRule::SysV);
+            if (held) {
                 unit.source->fail("E0609",
-                                  "tuple type '" + display_type(resolved) +
-                                      "' cannot be exposed in a C signature; use a `c struct`",
+                                  std::string(record->c_union ? "c union" : "c struct") + " '" +
+                                      display_name(resolved.name.str()) + "' holds " + held +
+                                      " field and cannot pass by value in a C signature on "
+                                      "target " +
+                                      target_name + " yet; pass a pointer",
                                   span);
                 return;
             }
-            std::string why =
-                native_bool ? "; use `c_bool`"
-                : resolved.form == Type::Optional
-                    ? "; only a nullable raw or C fn pointer (`T*?`) crosses the C boundary"
-                : resolved.form == Type::Result
-                    ? "; wrap it: status result plus an out pointer"
-                    : "; use C scalars (`c_int`, ..), fixed-width numbers or raw "
-                      "pointers";
+            if (rule != CAggregateRule::Unsupported) {
+                return;
+            }
             unit.source->fail("E0609",
-                              std::string("native type '") + display_name(resolved.name.str()) +
-                                  "' cannot be exposed in a C signature" + why,
+                              std::string(record->c_union ? "c union" : "c struct") + " '" +
+                                  display_name(resolved.name.str()) +
+                                  "' cannot pass by value in a C signature on target " +
+                                  target_name +
+                                  " yet (only x86_64 and aarch64 so far); pass a pointer",
                               span);
-        };
-        for (size_t i = 0; i < f.parameters.size(); ++i) {
-            check(f.parameters[i].type, written[i], f.parameters[i].span, false);
+            return;
         }
-        check(f.result, written.back(), f.span, true);
+        if (resolved.form == Type::Named && resolved.integer() && resolved.bits() == 128) {
+            return; // Win64 result: XMM0 `<2 x i64>`; elsewhere the plain scalar (c_abi.cpp)
+        }
+        if (resolved.is_tuple_type()) {
+            unit.source->fail("E0609",
+                              "tuple type '" + display_type(resolved) +
+                                  "' cannot be exposed in a C signature; use a `c struct`",
+                              span);
+            return;
+        }
+        std::string why =
+            native_bool ? "; use `c_bool`"
+            : resolved.form == Type::Optional
+                ? "; only a nullable raw or C fn pointer (`T*?`) crosses the C boundary"
+            : resolved.form == Type::Result
+                ? "; wrap it: status result plus an out pointer"
+                : "; use C scalars (`c_int`, ..), fixed-width numbers or raw "
+                  "pointers";
+        unit.source->fail("E0609",
+                          std::string("native type '") + display_name(resolved.name.str()) +
+                              "' cannot be exposed in a C signature" + why,
+                          span);
+    }
+    void c_signature(Unit& unit, const Function& f, const std::vector<Type>& written) {
+        const bool defer_parametric = f.c_abi == Function::CAbi::Export && !f.generics.empty();
         std::vector<Type> params;
         params.reserve(f.parameters.size());
-        for (const auto& p : f.parameters) {
-            params.push_back(p.type);
+        for (size_t i = 0; i < f.parameters.size(); ++i) {
+            params.push_back(f.parameters[i].type);
+            if (defer_parametric && type_mentions_parameter(f.parameters[i].type)) {
+                continue;
+            }
+            check_c_signature_type(program, unit, f.abi, f.parameters[i].type, written[i],
+                                   f.parameters[i].span, false);
         }
-        abi_supported(program, *unit.source, f.abi, params, f.result, f.span);
+        if (!defer_parametric || !type_mentions_parameter(f.result)) {
+            check_c_signature_type(program, unit, f.abi, f.result, written.back(), f.span, true);
+        }
+        if (!defer_parametric) {
+            abi_supported(program, *unit.source, f.abi, params, f.result, f.span);
+        }
     }
     // One declaration under recovery (D201): skipped when poisoned, poisoned when it fails.
     template <typename Declaration, typename Body>
@@ -31326,6 +31360,20 @@ class Phases {
                     // H6.1: the body form is a Crux fn (mangled below); only its convention is
                     // foreign, so it takes no C symbol and no generics yet (H9.3d thunks).
                     each(*unit->source, f, [&] { local_abi_fn(*unit, f); });
+                } else if (f.c_abi == Function::CAbi::Export && !f.generics.empty()) {
+                    // L7.9 Part 2: generic `export C fn` uses mangled per-instance C-ABI
+                    // trampolines rather than an unmangled header symbol; forbid `@link::name`.
+                    each(*unit->source, f, [&] {
+                        for (const auto& a : f.annotations) {
+                            if (a.space == "link") {
+                                unit->source->fail(
+                                    "E0603",
+                                    "a generic `export C fn` cannot use `@link::" + a.name +
+                                        "`; each specialization gets a mangled symbol",
+                                    a.span);
+                            }
+                        }
+                    });
                 } else if (f.c_abi != Function::CAbi::None) {
                     // R6a.1 (spec 14): the declared name is the linker name, unprefixed;
                     // R6a.8: `@link::name("sym")` names it instead.
@@ -37888,6 +37936,128 @@ class Phases {
                     emit(checkers[index].get());
                 }
             });
+        // L7.9 Part 2: validate concrete instantiations of generic `export C fn`s and reject
+        // uninstantiated ones cleanly with E0609.
+        {
+            std::unordered_set<const Function*> generic_c_exports;
+            for (size_t index : units_in_order()) {
+                for (const auto& f : program.units[index]->module.functions) {
+                    if (f.c_abi == Function::CAbi::Export && !f.generics.empty() && !f.poisoned) {
+                        generic_c_exports.insert(&f);
+                    }
+                }
+            }
+            if (!generic_c_exports.empty()) {
+                std::unordered_set<const Function*> reaches_c_export = generic_c_exports;
+                for (bool grew = true; grew;) {
+                    grew = false;
+                    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+                    for (const auto& [caller, edges] : edges_by_fn) {
+                        if (reaches_c_export.contains(caller)) {
+                            continue;
+                        }
+                        for (const auto& edge : edges) {
+                            if (reaches_c_export.contains(edge.callee)) {
+                                reaches_c_export.insert(caller);
+                                grew = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                std::unordered_set<const Function*> seen_c_exports;
+                for (size_t index : units_in_order()) {
+                    if (!checkers[index]) {
+                        continue;
+                    }
+                    for (const auto& call : checkers[index]->concrete_calls()) {
+                        if (!reaches_c_export.contains(call.fn)) {
+                            continue;
+                        }
+                        recover(*call.unit->source, [&] {
+                            std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
+                                {call.fn, call.args}};
+                            std::set<std::pair<const Function*, std::string>> visited;
+                            for (size_t pos = 0; pos < worklist.size(); ++pos) {
+                                const auto [fn, cur_args] = worklist[pos];
+                                std::string args_key;
+                                for (const auto& a : cur_args) {
+                                    args_key += display_type(a) + ',';
+                                }
+                                if (!visited.emplace(fn, args_key).second) {
+                                    continue;
+                                }
+                                std::vector<std::optional<Type>> bound;
+                                bound.reserve(cur_args.size());
+                                for (const auto& a : cur_args) {
+                                    bound.push_back(a);
+                                }
+                                if (generic_c_exports.contains(fn)) {
+                                    seen_c_exports.insert(fn);
+                                    std::vector<Type> sub_params;
+                                    sub_params.reserve(fn->parameters.size());
+                                    bool all_concrete = true;
+                                    for (const auto& p : fn->parameters) {
+                                        Type sub =
+                                            substitute_generic(program, *fn, p.type, bound);
+                                        if (type_mentions_parameter(sub)) {
+                                            all_concrete = false;
+                                        } else {
+                                            check_c_signature_type(program, *call.unit, fn->abi,
+                                                                   sub, sub, call.call_span, false);
+                                        }
+                                        sub_params.push_back(std::move(sub));
+                                    }
+                                    const Type sub_res =
+                                        substitute_generic(program, *fn, fn->result, bound);
+                                    if (type_mentions_parameter(sub_res)) {
+                                        all_concrete = false;
+                                    } else {
+                                        check_c_signature_type(program, *call.unit, fn->abi,
+                                                               sub_res, sub_res, call.call_span,
+                                                               true);
+                                    }
+                                    if (all_concrete) {
+                                        abi_supported(program, *call.unit->source, fn->abi,
+                                                      sub_params, sub_res, call.call_span);
+                                    }
+                                }
+                                if (const auto found_edges = edges_by_fn.find(fn);
+                                    found_edges != edges_by_fn.end()) {
+                                    for (const auto& edge : found_edges->second) {
+                                        if (!reaches_c_export.contains(edge.callee)) {
+                                            continue;
+                                        }
+                                        std::vector<Type> next_args;
+                                        next_args.reserve(edge.args.size());
+                                        for (const auto& a : edge.args) {
+                                            next_args.push_back(
+                                                substitute_generic(program, *fn, a, bound));
+                                        }
+                                        worklist.emplace_back(edge.callee, std::move(next_args));
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }
+                for (size_t index : units_in_order()) {
+                    auto& unit = *program.units[index];
+                    for (const auto& f : unit.module.functions) {
+                        if (generic_c_exports.contains(&f) && !seen_c_exports.contains(&f)) {
+                            recover(*unit.source, [&] {
+                                unit.source->fail(
+                                    "E0609",
+                                    "uninstantiated generic `export C fn` '" + f.name +
+                                        "' cannot be exported; call or take a specialization or "
+                                        "remove `export C`",
+                                    f.span);
+                            });
+                        }
+                    }
+                }
+            }
+        }
         if (!root_only && saved_non_root && !pending_spec_static_asserts.empty()) {
             saved_non_root->static_assert_reqs.insert(
                 saved_non_root->static_assert_reqs.end(),

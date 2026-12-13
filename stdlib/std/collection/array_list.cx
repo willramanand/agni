@@ -316,44 +316,72 @@ pub fn ArrayList<T>.clear(self: &mut Self) {
 }
 
 /// Keeps only the elements matching `keep(&elem)`, preserving relative order (Rust
-/// `Vec::retain`). Dropped elements are destroyed in order; never allocates.
-pub fn ArrayList<T>.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
+/// `Vec::retain`), stopping early on the first error returned by `keep`. On error, remaining
+/// unvisited elements are compacted into place so no element is leaked or double-dropped.
+pub fn ArrayList<T>.try_retain<E, F: FnMut(&T): bool fails E>(
+    self: &mut Self,
+    var keep: F
+): void fails E {
     let orig = self.count;
     let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
     var write: usize = 0;
     while (read < orig) {
-        var keep_item = false;
-        /// SAFETY(raw-rw): `read < orig` so `self.ptr[read]` is an initialized element borrowed for `keep`.
-        unsafe {
-            keep_item = keep(&*self.ptr.add(read).cast_const());
-        }
-        if (keep_item) {
-            if (write != read && !zst) {
-                /// SAFETY(parts): `write < read < orig` so `ptr[write]` and `ptr[read]` are disjoint slots; moves `T` left.
-                unsafe {
-                    memory_core::copy_nonoverlapping(
-                        self.ptr.add(read).cast_const(),
-                        self.ptr.add(write),
-                        1
-                    );
+        let step = keep(self.index(read));
+        match move step {
+            ok(keep_item) => {
+                if (keep_item) {
+                    if (write != read && !zst) {
+                        /// SAFETY(parts): `write < read < orig` so `ptr[write]` and `ptr[read]` are disjoint slots; moves `T` left.
+                        unsafe {
+                            memory_core::copy_nonoverlapping(
+                                self.ptr.add(read).cast_const(),
+                                self.ptr.add(write),
+                                1
+                            );
+                        }
+                    }
+                    write += 1;
+                } else {
+                    /// SAFETY(raw-rw): `read < orig` is an unkept initialized element moved out to drop.
+                    unsafe {
+                        let _gone = self.ptr.add(read).read();
+                    }
                 }
-            }
-            write += 1;
-        } else {
-            /// SAFETY(raw-rw): `read < orig` is an unkept initialized element moved out to drop.
-            unsafe {
-                let _gone = self.ptr.add(read).read();
-            }
+            },
+            err(e) => {
+                let tail = orig - read;
+                if (write != read && tail > 0 && !zst) {
+                    /// SAFETY(raw-rw): `[0..write)` kept, `[write..read)` dropped, `[read..orig)` still initialized; compact tail onto `write`.
+                    unsafe {
+                        memory_core::copy(
+                            self.ptr.add(read).cast_const(),
+                            self.ptr.add(write),
+                            tail
+                        );
+                    }
+                }
+                self.count = write + tail;
+                return err(move e);
+            },
         }
         read += 1;
     }
     self.count = write;
+    return ok();
+}
+
+/// Keeps only the elements matching `keep(&elem)`, preserving relative order (Rust
+/// `Vec::retain`). Dropped elements are destroyed in order; never allocates.
+pub fn ArrayList<T>.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F) {
+    discard self.try_retain(fn(elem): bool fails u8 {
+        return ok(keep(elem));
+    });
 }
 
 /// Keeps only the elements matching `keep(&mut elem)`, allowing in-place mutation while
 /// retaining (Rust `Vec::retain_mut`). Dropped elements are destroyed in order; never allocates.
-pub fn ArrayList<T>.retain_mut<F: Fn(&mut T): bool>(self: &mut Self, keep: F) {
+pub fn ArrayList<T>.retain_mut<F: FnMut(&mut T): bool>(self: &mut Self, var keep: F) {
     let orig = self.count;
     let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
@@ -389,7 +417,7 @@ pub fn ArrayList<T>.retain_mut<F: Fn(&mut T): bool>(self: &mut Self, keep: F) {
 
 /// Removes consecutive repeated elements according to `same(&mut cur, &mut prev)` (Rust
 /// `Vec::dedup_by`).
-pub fn ArrayList<T>.dedup_by<F: Fn(&mut T, &mut T): bool>(self: &mut Self, same: F) {
+pub fn ArrayList<T>.dedup_by<F: FnMut(&mut T, &mut T): bool>(self: &mut Self, var same: F) {
     let orig = self.count;
     if (orig <= 1) {
         return;
@@ -468,7 +496,7 @@ pub fn ArrayList<T: ops::Eq>.dedup(self: &mut Self) {
 
 /// Removes consecutive elements producing equal keys under `key(&mut elem)` (Rust
 /// `Vec::dedup_by_key`).
-pub fn ArrayList<T>.dedup_by_key<K: ops::Eq, F: Fn(&mut T): K>(self: &mut Self, key: F) {
+pub fn ArrayList<T>.dedup_by_key<K: ops::Eq, F: FnMut(&mut T): K>(self: &mut Self, var key: F) {
     let orig = self.count;
     if (orig <= 1) {
         return;
@@ -1036,6 +1064,23 @@ pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::Two
 /// either index is out of bounds.
 pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? from self {
     return slice::checked_get_two_mut<T>(self.as_mut_slice(), i, j);
+}
+
+/// Stable sort using `compare(&a, &b)` and the list's allocator, returning `AllocError` on
+/// scratch allocation failure.
+pub fn ArrayList<T>.try_sort_by<F: Fn(&T, &T): ops::Ordering>(
+    self: &mut Self,
+    compare: F
+): void fails AllocError {
+    let alloc = self.alloc.clone();
+    return self.as_mut_slice().try_sort_by_in(&alloc, move compare);
+}
+
+/// Stable sort using `compare(&a, &b)` and the list's allocator (panics on scratch allocation
+/// failure).
+pub fn ArrayList<T>.sort_by<F: Fn(&T, &T): ops::Ordering>(self: &mut Self, compare: F) {
+    let alloc = self.alloc.clone();
+    self.as_mut_slice().sort_by_in(&alloc, move compare);
 }
 
 /// `list[i]`: panics (index out of bounds) unless `i < len()`.

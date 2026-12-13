@@ -11,7 +11,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 STD_ROOT = ROOT / "stdlib"
-L7_9_PART2_ENABLED = os.environ.get("CAIRN_ENABLE_L7_9") == "1"
 
 
 def _resolve_compiler() -> Path:
@@ -436,28 +435,83 @@ fn main(): i32 {
             "E0863",
         )
 
-    def test_l7_9_part2_baseline_and_stubs(self):
-        # Current baseline before L7.9 Part 2 in src/checker.cpp: generic C functions emit E0609.
+    def test_l7_9_part2_rejects_invalid_generic_export_c(self):
+        # Uninstantiated generic export C fn -> E0609.
         self.check_reject(
-            "generic_export_c_baseline",
+            "generic_export_c_uninstantiated",
             "module main;\nexport C fn id_c<T>(x: T): T { return x; }\nfn main(): i32 { return 0; }\n",
             "E0609",
         )
+        # Generic export C fn instantiated with non-C type (String) -> E0609.
+        self.check_reject(
+            "generic_export_c_non_c_type",
+            (
+                "module main;\n"
+                "import std::string::String;\n"
+                "export C fn id_c<T>(x: T): T { return x; }\n"
+                "fn main(): i32 { let cf = id_c<String>; discard cf; return 0; }\n"
+            ),
+            "E0609",
+        )
+        # @link::name on generic export C fn -> E0603.
+        self.check_reject(
+            "generic_export_c_link_name",
+            (
+                "module main;\n"
+                '@link::name("c_id")\n'
+                "export C fn id_c<T>(x: T): T { return x; }\n"
+                "fn main(): i32 { unsafe { return id_c<c_int>(0) as i32; } }\n"
+            ),
+            "E0603",
+        )
+        # Header-exported generic export C fn (--lib shared --emit-header) -> E0614.
+        src = self.root / "lib_generic_c.cx"
+        src.write_text(
+            (
+                "module lib_generic_c;\n"
+                "export C fn id_c<T>(x: T): T { return x; }\n"
+                "export C fn wrap(): c_int { unsafe { return id_c<c_int>(1); } }\n"
+            ),
+            encoding="utf-8",
+        )
+        res = self.invoke(
+            "build",
+            "--lib",
+            "shared",
+            "--emit-header",
+            str(self.root / "lib_generic_c.h"),
+            str(src),
+            "-o",
+            str(self.root / ("lib_generic_c" + (".dll" if os.name == "nt" else ".so"))),
+            "--std-root",
+            str(STD_ROOT),
+            "--cache-root",
+            str(self.root / "lib_generic_c_cache"),
+            "--format",
+            "json",
+        )
+        self.assertNotEqual(res.returncode, 0, (res.stdout, res.stderr))
+        diags = json.loads(res.stdout)["diagnostics"]
+        self.assertTrue(any(d["code"] == "E0614" for d in diags), diags)
 
-    @unittest.skipUnless(
-        L7_9_PART2_ENABLED,
-        "Requires L7.9 Part 2 generic fn values & generic export C fn in src/checker.cpp",
-    )
     def test_l7_9_part2_generic_fn_values_and_generic_export_c(self):
         src = """module main;
 fn id<T>(x: T): T { return x; }
 export C fn id_c<T>(x: T): T { return x; }
 
+fn apply_ptr(f: fn(i32): i32, x: i32): i32 { return f(x); }
+fn apply_own(f: own Fn(i32): i32, x: i32): i32 { return f(x); }
+fn make_own<T>(): own Fn(T): T { return id<T>; }
+
 fn main(): i32 {
     let f: fn(i32): i32 = id<i32>;
     let cf: extern C fn(c_int): c_int = id_c<c_int>;
-    var a = f(20);
-    unsafe { a += cf(22); }
+    let mo = make_own<i32>();
+    var a = f(10);
+    a += apply_ptr(id, 5);
+    a += apply_own(id, 3);
+    a += mo(2);
+    unsafe { a += cf(22) as i32; }
     return if (a == 42) { 0 } else { 1 };
 }
 """
