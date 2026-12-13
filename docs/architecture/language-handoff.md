@@ -5,18 +5,17 @@
 
 ## Current checkpoint
 
-**13 December 2026. Hardening & final Phase 2/7 integration at `0e2a4e71c`.**
-The roadmap tracks 104 of 109 rows complete across Phases 0–7 (Phase 0 `22/22`, Phase 1 `12/14`, Phase 2 `9/10`, Phase 3 `12/13`, Phase 4 `12/12`, Phase 5 `15/15`, Phase 6 `13/13`, Phase 7 `9/10`). External consumer checkout `clynx-packages` is pinned at `2d262258` and awaits master [ecosystem roadmap](https://github.com/willramanand/clynx-packages/blob/master/ROADMAP.md) checkbox syncing for the newly closed Phase 1–7 items.
+**13 December 2026. Final Phase 2/7 integration and Phase 1–7 docs sync at `5c165ac13`.**
+The roadmap tracks 105 of 109 rows complete across Phases 0–7 (Phase 0 `22/22`, Phase 1 `12/14`, Phase 2 `10/10`, Phase 3 `12/13`, Phase 4 `12/12`, Phase 5 `15/15`, Phase 6 `13/13`, Phase 7 `9/10`). External consumer checkout `clynx-packages` is pinned at `2d262258` and awaits master [ecosystem roadmap](https://github.com/willramanand/clynx-packages/blob/master/ROADMAP.md) checkbox syncing for the newly closed Phase 1–7 items.
 
-- **Remaining 5 open/partial rows at `0e2a4e71c`:**
-  - **L11.1 ongoing & L11.3 partial:** [language.md](../migration/language.md) covers Phase 0 through `LC8`/`L10.8`; `L4.10`/`L10.10`/`L-OWN.5`/`L-OWN.6`/`L-DX.7`/`L7.2` entries are in flight (`#935`), gating final `L11.1` and `L11.3` ([AGENT-BRIEF.md](../migration/AGENT-BRIEF.md), `packages/syn` pilot at `6b87717eb`) sign-off.
-  - **L-DX.7 partial:** Exclusive `for` (`&mut` yields) and `Iterator` generic defaults merged at `3bec52266` / `0e2a4e71c` (`test_l_dx_7_exclusive_for.py` `3/3`); `s07`/`s08`/`s18` scenario updates and `CMakeLists.txt` CTest registration are in `#935`.
+- **Remaining 4 open/partial/deferred rows at `5c165ac13`:**
+  - **L11.1 ongoing & L11.3 partial:** `ef2cab1bf`/`5c165ac13` synced [Crux_Language_Spec.md](../Crux_Language_Spec.md) and [language.md](../migration/language.md) through `L4.10`, `L10.10`, `L-OWN.5`, `L-OWN.6`, `L-DX.7`, and `L7.2` (completing Phase 0–7 break docs); `L11.1` stays ongoing and `L11.3` ([AGENT-BRIEF.md](../migration/AGENT-BRIEF.md), `packages/syn` pilot at `6b87717eb`) awaits `L11.4` consumer sweep repairs for final closure.
   - **L4.8 deferred (`HD-004`/`HD-010`):** Quiet-host Windows baseline (`1,570`-object link + `O2` edit timing) is deferred to the uncontended Hardening Phase (alongside quiet-host timing reruns for `L4.2b`, `L4.7` C1/C3, `L6.7` F4 1% edit budget, and `L-OWN.6` synthetic Vortex borrow-work verification). No quiet-host numbers are fabricated here.
-  - **L11.4 in progress:** Read-only diagnostic sweep (`#937`) across `clynx-packages` (`rhift`, `veyl`, `weft`, `syn`) at `0e2a4e71c` precedes post-audit package migration (`clynx-packages` → `veyl` → `rhift` → `vortex-crux`).
-- **Completed phase highlights (verified on `main` through `0e2a4e71c`):**
+  - **L11.4 in progress:** Read-only diagnostic baseline (`1a0106b8f`, [l11-4-migration-trial.md](l11-4-migration-trial.md)) across `clynx-packages` (`rhift`, `veyl`, `weft`, `syn`) at `0e2a4e71c` recorded compiler/migration gaps prior to post-audit package migration (`clynx-packages` → `veyl` → `rhift` → `vortex-crux`).
+- **Completed phase highlights (verified on `main` through `5c165ac13`):**
   - **Phase 1 (`12/14`):** `L6.7` (`5cdeafae0`), `L11.2` (`a894cb266`/`4b1ee2b99`), `L3.3` (`0db768956`/`e4bf6a639`), `L6.6` (`e98127ba4`/`e16da0495`), `LC1` (`f6a21d371`/`8275a451a`), `LC3`/`LC6` (`fe9415c29`/`9333f7212`), `LC4a` (`0424dc136`/`8e1c23815`), `L7.12` (`0e2b7b592`).
-  - **Phase 2 (`9/10`):** `L-OWN.3`/`L-OWN.4`/`L-DX.1`/`L-DX.8` (`d3f1f40b8`/`ebc7f3fe7`), `L-OWN.5`/`L-OWN.6` (`1a6b39cdd`/`b18bae8d2`/`292b567d3`), `L-OWN.7` (`4d82ff8d9`/`9b7ad931f`), `L7.2` (`3bec52266`/`0e2a4e71c`).
-  - **Phase 3 (`12/13`):** `L4.2` (`e08ece642`), `L4.2b` (`896ebf0e9`), `L4.3` (`8446c19fb`), `L4.4` & `L-OWN.8` (`f4c476098`/`08abcaff0`), `L4.5` (`abbc8590b`), `L4.6` (`ea789e8f6`), `L4.7` (`aa37d6d98`/`32b3c021e`), `L4.9` (`e33ad52a5`/`11d801304`; `.cxpkgmod` `http3` follow-up `#926`), `L4.10` (`fcb5f90ff`/`650a5316a`), `L1.4` (`438388835`), `L0.4-daemon` (`376f892aa`/`e4bf6a639`).
+  - **Phase 2 (`10/10`):** `L-OWN.3`/`L-OWN.4`/`L-DX.1`/`L-DX.8` (`d3f1f40b8`/`ebc7f3fe7`), `L-OWN.5`/`L-OWN.6` (`1a6b39cdd`/`b18bae8d2`/`292b567d3`), `L-OWN.7` (`4d82ff8d9`/`9b7ad931f`), `L-DX.7`/`L7.2` (`3bec52266`/`0e2a4e71c`/`ef2cab1bf`/`5c165ac13`).
+  - **Phase 3 (`12/13`):** `L4.2` (`e08ece642`), `L4.2b` (`896ebf0e9`), `L4.3` (`8446c19fb`), `L4.4` & `L-OWN.8` (`f4c476098`/`08abcaff0`), `L4.5` (`abbc8590b`), `L4.6` (`ea789e8f6`), `L4.7` (`aa37d6d98`/`32b3c021e`), `L4.9` (`e33ad52a5`/`11d801304`; `.cxpkgmod` `http3` `OrderedMap` follow-up tracked in Hardening), `L4.10` (`fcb5f90ff`/`650a5316a`), `L1.4` (`438388835`), `L0.4-daemon` (`376f892aa`/`e4bf6a639`).
   - **Phase 4 (`12/12`), Phase 5 (`15/15`), Phase 6 (`13/13`), Phase 7 (`9/10`):** `L7.3`–`L7.11`/`L-DX.3`/`L-DX.4`/`L-DX.6`/`LD-035`, `L5.0`–`L5.7`/`L7.1`/`L7.5`/`LD-033`/`LD-034`/`LD-039`/`LC5`, `L10.1`–`L10.11`, `LC4`/`LC7`/`LC8`/`L9.3`/`L9.5`/`L6.4`/`L8.1`–`L8.3` all merged with CTest coverage on `main`.
 
 Refresh this checkpoint after each integrated batch and verification
