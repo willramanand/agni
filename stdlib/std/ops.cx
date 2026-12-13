@@ -248,6 +248,20 @@ pub fn Ordering.then(self: Ordering, other: Ordering): Ordering {
     }
 }
 
+/// Shared dereference target contract (L7.2): returns `&Self.Target` borrowed from `self`.
+/// Never implemented for lock primitives (`Mutex`, `RwLock`) that would hide blocking or locks.
+pub interface Deref {
+    type Target;
+    fn deref(self: &Self): &Self.Target;
+}
+
+/// Mutable dereference target contract (L7.2): returns `&mut Self.Target` exclusively borrowed
+/// from `&mut self`.
+pub interface DerefMut {
+    type Target;
+    fn deref_mut(self: &mut Self): &mut Self.Target;
+}
+
 /// Chains a lazy comparison: `self` when non-equal, else `f()` (Rust `Ordering::then_with`).
 pub fn Ordering.then_with<F: Fn(): Ordering>(self: Ordering, f: F): Ordering {
     match (self) {
@@ -298,9 +312,22 @@ pub fn sv::StringView.compare(self: &sv::StringView, other: &sv::StringView): Or
 
 /// Wraps a value so its `Order` compares in reverse (turns max-heaps or ascending sorts into
 /// min-heaps or descending order, Rust `std::cmp::Reverse`).
-pub struct Reverse<T> {
+pub struct Reverse<T> impl Deref, DerefMut {
     /// The wrapped value.
     pub value: T;
+}
+
+type Reverse.Deref.Target = T;
+type Reverse.DerefMut.Target = T;
+
+/// Shared access to the wrapped value.
+pub fn Reverse.deref(self: &Self): &T {
+    return &self.value;
+}
+
+/// Mutable access to the wrapped value.
+pub fn Reverse.deref_mut(self: &mut Self): &mut T {
+    return &mut self.value;
 }
 
 Reverse<T: Copy> impl Copy;

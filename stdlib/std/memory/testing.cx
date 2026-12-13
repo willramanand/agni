@@ -15,13 +15,29 @@ import std::atomic::Atomic;
 import std::memory::core::Layout;
 import std::memory::core::AllocError;
 import std::memory::core::Allocator;
+import std::ops;
+import std::ops::Deref;
+import std::ops::DerefMut;
 
 /// Fails the `k`-th request (0-based) and forwards the rest to `inner`.
 /// SAFETY(alloc): Returns `OutOfMemory` on the injected failure index and forwards all other `Allocator` calls unchanged to `A`.
-pub struct Failing<A: Allocator> impl unsafe Allocator {
+pub struct Failing<A: Allocator> impl unsafe Allocator, ops::Deref, ops::DerefMut {
     wrapped: A;
     fail_at: usize;
     seen: Atomic<usize>;
+}
+
+type Failing.Deref.Target = A;
+type Failing.DerefMut.Target = A;
+
+/// Shared access to the wrapped allocator.
+pub fn Failing.deref(self: &Self): &A {
+    return &self.wrapped;
+}
+
+/// Mutable access to the wrapped allocator.
+pub fn Failing.deref_mut(self: &mut Self): &mut A {
+    return &mut self.wrapped;
 }
 
 /// Wraps `inner`; request number `fail_at` (0-based) fails, every other one is forwarded.
@@ -78,12 +94,25 @@ pub unsafe fn Failing.realloc(self: &Self, block: u8*, old: Layout, new_size: us
 
 /// Forwards to `inner` and counts live blocks, live bytes and peak live bytes.
 /// SAFETY(alloc): Tracks atomic allocation counters only and forwards every `Allocator` contract unchanged to `A`.
-pub struct Counting<A: Allocator> impl unsafe Allocator {
+pub struct Counting<A: Allocator> impl unsafe Allocator, ops::Deref, ops::DerefMut {
     wrapped: A;
     blocks: Atomic<usize>;
     bytes: Atomic<usize>;
     peak: Atomic<usize>;
     allocated: Atomic<usize>;
+}
+
+type Counting.Deref.Target = A;
+type Counting.DerefMut.Target = A;
+
+/// Shared access to the wrapped allocator.
+pub fn Counting.deref(self: &Self): &A {
+    return &self.wrapped;
+}
+
+/// Mutable access to the wrapped allocator.
+pub fn Counting.deref_mut(self: &mut Self): &mut A {
+    return &mut self.wrapped;
 }
 
 /// Wraps `inner` with all counters at zero.

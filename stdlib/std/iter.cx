@@ -9,10 +9,26 @@ import std::memory::core as memory_core;
 import std::ops;
 
 /// A source of items, one per `next` call until it returns `null`.
+///
+/// Provides non-generic default methods (`count`, `nth`) directly; `last` and generic
+/// combinators/consumers (`map`, `filter`, `fold`, `for_each`, `any`, `all`, `find`, `take`,
+/// `skip`, `enumerate`, `chain`, `zip`) remain available through `iter::*` free functions and
+/// `iter::from` until generic interface requirements and by-value/lending default bodies land in
+/// `checker.cpp` (L-DX.7 Part 2).
 @runtime::lang_item("Iterator")
 pub interface Iterator {
     ref type Item;
     fn next(self: &mut Self): Self.Item?;
+
+    /// Exhausts remaining items and returns the count.
+    fn count(self: &mut Self): usize {
+        return count_mut(self);
+    }
+
+    /// Advances and returns the `n`-th (0-indexed) remaining item, or `null` if fewer remain.
+    fn nth(self: &mut Self, n: usize): Self.Item? from self {
+        return nth(self, n);
+    }
 }
 
 /// An iterator able to yield elements from both ends (`next` and `next_back`).
@@ -457,6 +473,15 @@ pub fn count<ref I: Iterator>(it: I): usize {
     return n;
 }
 
+/// Exhausts remaining items by mutable reference and returns the count.
+pub fn count_mut<ref I: Iterator>(it: &mut I): usize {
+    var n: usize = 0;
+    while let _item = it.next() {
+        n += 1;
+    }
+    return n;
+}
+
 /// Consumes the iterator and returns its final item, or `null` if empty.
 pub fn last<ref I: Iterator>(it: I): I.Item? from it {
     var cur = move it;
@@ -698,9 +723,9 @@ pub fn Iter.for_each<ref F: FnMut(I.Item)>(self: Self, f: F) {
     for_each(move self.inner, move f);
 }
 
-/// Fluent `count`: returns the number of remaining items.
-pub fn Iter.count(self: Self): usize {
-    return count(move self.inner);
+/// Fluent `count`: exhausts remaining items and returns the count.
+pub fn Iter.count(self: &mut Self): usize {
+    return count_mut(&mut self.inner);
 }
 
 /// Fluent `last`: returns the final item, or `null` if empty.
