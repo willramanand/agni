@@ -1418,12 +1418,105 @@ fn main(): i32 {
         op_dir = self.root / "c32_warm_pin"
         op_dir.mkdir(exist_ok=True)
         op_src = op_dir / "main.cx"
-        op_src.write_text(
-            """module c32_warm_pin;
+        good_template = """module c32_warm_pin;
 import std::task::Cx;
 import std::task::Operation;
 import std::task::Poll;
 
+@task::fixed
+struct CustomOp impl Operation {
+    done: bool;
+}
+
+type CustomOp.Output = i32;
+
+fn needs_pin(pin _op: &mut CustomOp) {}
+
+fn CustomOp.poll(pin self: &mut Self, cx: &mut Cx): Poll<i32> {
+    if (cx.is_cancelled()) {
+        return Poll.ready { value: -1 };
+    }
+    needs_pin(self);
+    self.done = true;
+    return Poll.ready { value: %VAL% };
+}
+
+fn main(): i32 {
+    return 0;
+}
+"""
+        cache_dir = self.root / "c32_cache"
+        std_cache = self.root / "c32_std_cache"
+        env = dict(self.env)
+        env["CLYNX_STD_CACHE"] = str(std_cache)
+        env["CLYNX_STD_SNAPSHOT"] = "on"
+
+        op_src.write_text(good_template.replace("%VAL%", "42"), encoding="utf-8")
+        cold_timings = op_dir / "cold_timings.json"
+        cold = subprocess.run(
+            [
+                str(COMPILER),
+                "build",
+                "-j",
+                "1",
+                "--no-daemon",
+                str(op_src),
+                "-o",
+                str(op_dir / f"c32_cold{EXE}"),
+                "--cache-root",
+                str(cache_dir),
+                "--timings",
+                str(cold_timings),
+            ],
+            cwd=op_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(cold.returncode, 0, (cold.stdout, cold.stderr))
+        cold_counters = json.loads(cold_timings.read_text(encoding="utf-8"))["counters"]
+        self.assertEqual(cold_counters["std_snapshot_hit"], 0, cold_counters)
+
+        # Edit user source and run a warm build: std.cxmod must hydrate (std_snapshot_hit == 1)
+        # while preserving Parameter::pinning on std::task::Operation.poll(pin self, ...).
+        op_src.write_text(good_template.replace("%VAL%", "77"), encoding="utf-8")
+        warm_timings = op_dir / "warm_timings.json"
+        warm = subprocess.run(
+            [
+                str(COMPILER),
+                "build",
+                "-j",
+                "1",
+                "--no-daemon",
+                str(op_src),
+                "-o",
+                str(op_dir / f"c32_warm{EXE}"),
+                "--cache-root",
+                str(cache_dir),
+                "--timings",
+                str(warm_timings),
+            ],
+            cwd=op_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(warm.returncode, 0, (warm.stdout, warm.stderr))
+        warm_counters = json.loads(warm_timings.read_text(encoding="utf-8"))["counters"]
+        self.assertEqual(warm_counters["std_snapshot_hit"], 1, warm_counters)
+
+        # Negative warm check: overwriting/replacing pinned `self` inside `poll(pin self)` fails E0211.
+        bad_src = op_dir / "bad.cx"
+        bad_src.write_text(
+            """module c32_warm_pin_bad;
+import std::memory::core as memory;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+
+@task::fixed
 struct CustomOp impl Operation {
     done: bool;
 }
@@ -1434,8 +1527,8 @@ fn CustomOp.poll(pin self: &mut Self, cx: &mut Cx): Poll<i32> {
     if (cx.is_cancelled()) {
         return Poll.ready { value: -1 };
     }
-    self.done = true;
-    return Poll.ready { value: 42 };
+    discard memory::replace(self, CustomOp { done: true });
+    return Poll.ready { value: 99 };
 }
 
 fn main(): i32 {
@@ -1444,26 +1537,27 @@ fn main(): i32 {
 """,
             encoding="utf-8",
         )
-        cache_dir = self.root / "c32_cache"
-        for phase in ("cold", "warm"):
-            res = subprocess.run(
-                [
-                    str(COMPILER),
-                    "check",
-                    "-j",
-                    "1",
-                    "--no-daemon",
-                    str(op_src),
-                    "--cache-root",
-                    str(cache_dir),
-                ],
-                cwd=op_dir,
-                env=self.env,
-                capture_output=True,
-                text=True,
-                timeout=120,
-            )
-            self.assertEqual(res.returncode, 0, (phase, res.stdout, res.stderr))
+        bad = subprocess.run(
+            [
+                str(COMPILER),
+                "build",
+                "-j",
+                "1",
+                "--no-daemon",
+                str(bad_src),
+                "-o",
+                str(op_dir / f"c32_bad{EXE}"),
+                "--cache-root",
+                str(cache_dir),
+            ],
+            cwd=op_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(bad.returncode, 0, (bad.stdout, bad.stderr))
+        self.assertIn("E0211", bad.stdout + bad.stderr)
 
 
 if __name__ == "__main__":

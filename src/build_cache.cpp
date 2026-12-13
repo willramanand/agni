@@ -570,6 +570,7 @@ std::string unit_provider_context_digest(const Program& program, size_t index) {
             std::string pflags;
             pflags += p.params ? '1' : '0';
             pflags += p.raw_address ? '1' : '0';
+            pflags += p.pinning ? '1' : '0';
             field(hasher, pflags);
         }
         field(hasher, f.inline_hint);
