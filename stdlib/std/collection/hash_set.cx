@@ -29,11 +29,18 @@ import std::ops;
 import std::string::view::Text;
 
 /// The zero-sized map value of a set entry.
-pub struct Present impl Copy {}
+pub struct Present impl Copy, ops::Clone {}
 
 /// A hash set (see the module doc).
 pub struct Set<T: hash::Hash + ops::Eq> {
     map: Map<T, Present>;
+}
+
+Set<T: ops::Clone> impl ops::Clone;
+
+/// Deep-clones all elements into a new set (`ops::Clone`).
+pub fn Set<T: ops::Clone>.clone(self: &Self): Self {
+    return Set<T> { map: self.map.clone() };
 }
 
 /// An empty set on the global heap with the default key; nothing is allocated yet.

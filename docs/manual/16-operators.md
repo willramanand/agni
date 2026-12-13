@@ -40,6 +40,31 @@ fn main(): i32 {
 Mixed operand types are separate conformances (`impl ops::Mul<i32>, ops::Mul<Vec2>`), each with a
 qualified method `fn Vec2.ops::Mul<i32>.mul(..)`; the right operand's type picks between them.
 
+## Derived equality (`Eq`) and cloning (`Clone`)
+
+Structs and enums whose fields or variant payloads all implement `ops::Eq` get member-wise `==` and `!=` automatically from `impl ops::Eq` without writing `fn T.eq`. Likewise, structs whose visible fields all implement `ops::Clone` inherit member-wise `fn clone(self: &Self): Self` from `impl ops::Clone` (primitives, `String`, `Option<T: Clone>`, `Result<T: Clone, E: Clone>`, `ArrayList<T: Clone>`, `Map`, `OrderedMap`, and `Set` implement `ops::Clone`). Enums or structs with non-`pub` fields (unless annotated `@meta::fields("all")`) provide their own `fn T.clone`.
+
+```crux run expect-exit=42
+module manual::ops_derive_eq_clone;
+import std::ops::Clone;
+import std::ops::Eq;
+import std::string::String;
+
+pub struct Tag impl Eq, Clone {
+    pub id: i32;
+    pub label: String;
+}
+
+fn main(): i32 {
+    let a = Tag { id: 42, label: String.from("v1") };
+    var b = a.clone();
+    if (a != b) { return 1; }
+    b.label.push_str("-copy");
+    if (a == b) { return 2; }
+    return b.id;
+}
+```
+
 ## Ordering
 
 `a < b` is `a.compare(&b).is_lt()` (likewise `is_le`, `is_gt`, `is_ge`). `compare` returns

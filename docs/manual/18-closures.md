@@ -64,11 +64,19 @@ expression` is the same as `{ return expression; }`. Neither form implicitly ret
 expression of a block. A literal that names nothing from its surroundings is a plain function
 pointer: pass it, store it in a field or an array, or bind it to a local.
 
-For an expression body, you can leave out the result type. The compiler uses
-the expression and any immediate callable type. For example, `let byte: fn(): u8 = fn() => 42;`
-checks the literal as a byte. A later call cannot change the signature. If the
-expression needs more context, give the closure a result type. Keep parameter
-types explicit.
+For an expression body or immediately expected callable type (`fn(A): R`, `own Fn(...)`, or a `F: Fn(...)` generic bound), the compiler infers missing parameter types and expression return types from context (`let inc: fn(i32): i32 = fn(x) => x + 1;`). When there is no immediate expected type, annotate parameter types (and block return types).
+
+```crux run expect-exit=42
+module closures::inferred_and_zero_alloc;
+
+fn add1(x: i32): i32 => x + 1;
+
+fn main(): i32 {
+    let f: own Fn(i32): i32 = fn(x) => x * 2;
+    let g: own FnOnce(i32): i32 = add1;
+    return f(20) + g(1);
+}
+```
 
 ```crux run expect-exit=30
 module closures::literals;
@@ -511,10 +519,11 @@ enclosing closure only borrows `x`, that is `E0205` (list it with `move` there f
 
 `new fn [move x](..) { .. }` boxes a closure on the heap; where an `own Fn(A): R`,
 `own FnMut(A): R` or `own FnOnce(A): R` is expected, the box becomes that owned closure, which a
-struct field can hold, a function can return and a caller can drop at any time. The box must own
-everything it uses (the all-owned rule): a closure that still borrows a name is `E0207` (list it
-with `move`). A closure that captures nothing is a `fn(A): R` pointer and needs no box
-(`E0423`). Calling `own Fn` borrows it; calling `own FnMut` needs a `var` binding (`E0104`
+struct field can hold, a function can return and a caller can drop at any time. Capture-free `fn`
+items, `fn(A): R` function pointers, and capture-free closure literals (`fn(x) => x + 1`) also
+coerce directly to `own Fn`, `own FnMut`, or `own FnOnce` with zero heap allocation (`null` env).
+Captured boxes must own everything they use (the all-owned rule): a boxed closure that still
+borrows a name is `E0207` (list it with `move`). Calling `own Fn` borrows it; calling `own FnMut` needs a `var` binding (`E0104`
 otherwise); calling `own FnOnce` consumes it (a second call is `E0201`) and frees the box. Each
 capture is dropped once, when the owner is dropped or the `FnOnce` call ends. A closure that moves
 a capture out (`FnOnce` by its body) boxes only as `own FnOnce` (`E0423` as `own Fn` / `own
@@ -584,7 +593,8 @@ module closures::owned_borrow;
 
 fn main() {
     let limit = 3;
-    let check: own Fn(i32): bool = new fn(v: i32): bool => v < limit;
+    let r = &limit;
+    let check: own Fn(i32): bool = new fn(v: i32): bool => v < *r;
 }
 ```
 

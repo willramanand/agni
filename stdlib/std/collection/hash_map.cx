@@ -195,6 +195,19 @@ Map<K: Transfer, V: Transfer> impl unsafe Transfer;
 /// SAFETY(owner): `Map<K, V>` holds no DLL-local code pointers when `K: ReloadSafe` and `V: ReloadSafe`.
 Map<K: ReloadSafe, V: ReloadSafe> impl unsafe ReloadSafe;
 
+KeyValue<K: ops::Clone, V: ops::Clone> impl ops::Clone;
+Map<K: ops::Clone, V: ops::Clone> impl ops::Clone;
+
+/// Deep-clones each key-value pair into a new map using a cloned allocator (`ops::Clone`).
+pub fn Map<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self {
+    var out = Map<K, V>.with_alloc_and_seed(self.alloc.clone(), self.k0, self.k1);
+    out.reserve(self.count);
+    for (kv in self.iter()) {
+        discard out.insert(kv.key.clone(), kv.value.clone());
+    }
+    return move out;
+}
+
 /// The most entries `room` slots hold before a rebuild (7/8 load factor).
 fn limit(room: usize): usize {
     return room - room / 8;

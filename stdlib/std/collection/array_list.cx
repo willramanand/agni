@@ -46,6 +46,8 @@ ArrayList<T: Transfer> impl unsafe Transfer;
 /// SAFETY(owner): `ArrayList<T>` holds no code pointers when `T: ReloadSafe`.
 ArrayList<T: ReloadSafe> impl unsafe ReloadSafe;
 
+ArrayList<T: ops::Clone> impl ops::Clone;
+
 type ArrayList.Output = T;
 
 /// A dangling pointer aligned for `T` (no block; never read or written for a non-zero `T`).
@@ -128,6 +130,17 @@ pub fn ArrayList.is_empty(self: &Self): bool {
 /// The allocator the list uses.
 pub fn ArrayList.allocator(self: &Self): &AllocRef {
     return &self.alloc;
+}
+
+/// Returns a deep clone of `self` using a cloned allocator (`ops::Clone`).
+pub fn ArrayList<T: ops::Clone>.clone(self: &Self): Self {
+    var out = ArrayList<T>.with_capacity_in(self.count, self.alloc.clone());
+    var i: usize = 0;
+    while (i < self.count) {
+        out.push(self[i].clone());
+        i += 1;
+    }
+    return move out;
 }
 
 /// A block for `layout`: a fresh one, or the current block resized (its elements kept). On

@@ -378,9 +378,40 @@ task can still produce a result later. If a call through an alias or a branch
 leaves completion uncertain, the compiler keeps the obligation and reports
 E0301 on an overwrite or unhandled exit.
 
-An `async fn` may be generic (`async fn run<B: Backend>(dev: &B.Device)`). Each
-instance has its own operation type, and its body may await generic operations (`FenceWait<B>`)
-or other generic `async fn`s.
+An `async fn` may be generic (`async fn run<B: Backend>(dev: &B.Device)`), and interfaces may declare `async fn` requirements (with or without default `async fn` bodies). Each instance has its own operation type, and its body may await generic operations (`FenceWait<B>`), interface methods (`await self.step(d)`), or other generic `async fn`s.
+
+```crux run expect-exit=42
+module manual::async_interface;
+
+import std::task;
+
+interface Stepper {
+    async fn step(self: &mut Self, delta: i32): i32;
+    async fn double_step(self: &mut Self, delta: i32): i32 {
+        let a = await self.step(delta);
+        let b = await self.step(delta);
+        return a + b;
+    }
+}
+
+struct Counter impl Stepper {
+    value: i32;
+}
+
+async fn Counter.step(self: &mut Self, delta: i32): i32 {
+    self.value += delta;
+    return self.value;
+}
+
+async fn run<H: Stepper>(h: &mut H, d: i32): i32 {
+    return await h.double_step(d);
+}
+
+fn main(): i32 {
+    var c = Counter { value: 12 };
+    return task::block_on(run(&mut c, 6));
+}
+```
 
 An async operation implements `task::Operation`. Include `import std::task;`
 in the program. Omitting the module gives `E0901`.
@@ -454,7 +485,7 @@ async fn read(x: &i32): &i32 { return x; }
 fn main() {}
 ```
 
-**Not yet (E0901)** An async function cannot await itself recursively.
+**Not yet (E0901)** Unboxed self-recursive `async fn` calls (`await count(n - 1)`) have infinite frame size and are rejected; wrap the recursive call in `std::task::erased::boxed(...)` (re-exported as `std::task::scope::boxed`) to heap-erase it into a `BoxedOp<T>`.
 
 ```crux expect-error=E0901
 module manual::recursive_await;
@@ -467,6 +498,22 @@ async fn count(n: i32): i32 {
 }
 
 fn main() {}
+```
+
+```crux run expect-exit=21
+module manual::boxed_recursive_await;
+
+import std::task;
+import std::task::erased;
+
+async fn sum_down(n: i32): i32 {
+    if (n <= 0) { return 0; }
+    return n + await erased::boxed(sum_down(n - 1));
+}
+
+fn main(): i32 {
+    return task::block_on(sum_down(6));
+}
 ```
 
 ### Expressions and statements

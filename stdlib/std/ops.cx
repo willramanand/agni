@@ -9,6 +9,7 @@
 /// parameter prefix (D-C216), not an interface.
 module std::ops;
 
+import std::memory::core as memory;
 import std::string::view as sv;
 import std::meta;
 
@@ -148,7 +149,7 @@ pub fn sv::StringView.eq(self: &sv::StringView, other: &sv::StringView): bool {
 }
 
 /// The result of `Order.compare`: how the receiver sorts against the other value.
-pub enum Ordering impl Eq, Copy {
+pub enum Ordering impl Eq, Copy, Clone {
     less,
     equal,
     greater
@@ -482,7 +483,7 @@ pub interface IndexMut<Idx = usize> {
 /// `for (i in r)` counts like `for (i in a..b)` (the compiler's counting loop, D631) over a
 /// copy, so `r` is unchanged.
 @runtime::lang_item("Range")
-pub struct Range<T: Copy> impl Copy {
+pub struct Range<T: Copy> impl Copy, Clone {
     /// The first value.
     pub start: T;
     /// One past the last value.
@@ -491,7 +492,7 @@ pub struct Range<T: Copy> impl Copy {
 
 /// `a..=b` as a value: the integers from `start` through `end` (see `Range`).
 @runtime::lang_item("RangeInclusive")
-pub struct RangeInclusive<T: Copy> impl Copy {
+pub struct RangeInclusive<T: Copy> impl Copy, Clone {
     /// The first value.
     pub start: T;
     /// The last value.
@@ -722,4 +723,140 @@ pub struct RangeInclusive<T: Copy> impl Copy {
         return Ordering.greater;
     }
     return Ordering.equal;
+}
+
+type CloneBytePtr = u8*;
+type CloneFieldPtr<linear ref T> = T*;
+
+/// Explicit value duplication (Rust `Clone`): returns an owned copy of `*self`.
+/// Structs whose visible fields all implement `Clone` inherit a member-wise implementation via
+/// `const for`; structs with hidden non-`pub` fields must make fields `pub`, annotate
+/// `@meta::fields("all")`, or implement `fn T.clone` explicitly.
+pub interface Clone {
+    fn clone(self: &Self): Self {
+        static_assert(
+            !meta::has_hidden<Self>(),
+            "derived ops::Clone needs every field pub or @meta::fields(\"all\")"
+        );
+        var is_enum = false;
+        const for (_v in meta::variants<Self>()) {
+            is_enum = true;
+        }
+        assert(!is_enum, "ops::Clone: enum must implement fn clone explicitly");
+        var slot = memory::Uninit<Self>.new();
+        const for <linear ref F: Clone> (f in meta::fields<Self>()) {
+            let val = f.get(self).clone();
+            /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` before `assume_init`.
+            unsafe {
+                let base = memory::transmute<CloneBytePtr>(slot.as_mut_ptr());
+                let fp = memory::transmute<CloneFieldPtr<F>>(base.add(f.offset()));
+                fp.write(move val);
+            }
+        }
+        /// SAFETY(init): All visible fields of `Self` have been written into `slot`.
+        unsafe {
+            return slot.assume_init();
+        }
+    }
+}
+
+bool impl Eq, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn bool.clone(self: &Self): Self { return *self; }
+
+char impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn char.clone(self: &Self): Self { return *self; }
+
+f32 impl Eq, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn f32.clone(self: &Self): Self { return *self; }
+
+f64 impl Eq, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn f64.clone(self: &Self): Self { return *self; }
+
+i8 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn i8.clone(self: &Self): Self { return *self; }
+
+i16 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn i16.clone(self: &Self): Self { return *self; }
+
+i32 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn i32.clone(self: &Self): Self { return *self; }
+
+i64 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn i64.clone(self: &Self): Self { return *self; }
+
+i128 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn i128.clone(self: &Self): Self { return *self; }
+
+isize impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn isize.clone(self: &Self): Self { return *self; }
+
+u8 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn u8.clone(self: &Self): Self { return *self; }
+
+u16 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn u16.clone(self: &Self): Self { return *self; }
+
+u32 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn u32.clone(self: &Self): Self { return *self; }
+
+u64 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn u64.clone(self: &Self): Self { return *self; }
+
+u128 impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn u128.clone(self: &Self): Self { return *self; }
+
+usize impl Eq, Order, Clone;
+/// Returns a copy of `*self`.
+@codegen::inline pub fn usize.clone(self: &Self): Self { return *self; }
+
+/// Returns a copy of `*self`.
+@codegen::inline pub fn Ordering.clone(self: &Self): Self { return *self; }
+
+Reverse<T: Clone> impl Clone;
+/// Clones the wrapped value.
+pub fn Reverse<T: Clone>.clone(self: &Self): Self {
+    return Reverse<T> { value: self.value.clone() };
+}
+
+/// Returns a copy of `*self`.
+@codegen::inline pub fn Range.clone(self: &Self): Self { return *self; }
+
+/// Returns a copy of `*self`.
+@codegen::inline pub fn RangeInclusive.clone(self: &Self): Self { return *self; }
+
+Option<T: Clone> impl Clone;
+/// Clones the contained value if present, or returns `null`.
+pub fn Option<T: Clone>.clone(self: &Self): Self {
+    if let v = self {
+        return v.clone();
+    }
+    return null;
+}
+
+Result<T: Clone, E: Clone> impl Clone;
+/// Clones the `ok` value or the `err` value.
+pub fn Result<T: Clone, E: Clone>.clone(self: &Self): Self {
+    match (self) {
+        ok(v) => {
+            return ok(v.clone());
+        }
+        err(e) => {
+            return err(e.clone());
+        }
+    }
 }

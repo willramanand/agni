@@ -33,7 +33,7 @@ import std::string::utf8;
 import std::string::utf8::Utf8Error;
 
 /// Owned, growable, always well-formed UTF-8 text. Invariant: `bytes` holds well-formed UTF-8.
-pub struct String impl Eq, Eq<StringView>, ops::Order, Hash, fmt::Describe, Text, fmt::Handler {
+pub struct String impl Eq, Eq<StringView>, ops::Order, Hash, fmt::Describe, Text, fmt::Handler, ops::Clone {
     bytes: ArrayList<u8>;
 }
 
@@ -77,6 +77,11 @@ fn try_from_view(text: StringView): String fails AllocError {
 /// `try_from`; stops the program when the allocator fails.
 pub fn String.from<ref T: Text>(text: T): Self {
     return from_view(text.view());
+}
+
+/// Returns an independent copy of `self` using a cloned allocator (`ops::Clone`).
+pub fn String.clone(self: &Self): Self {
+    return String { bytes: self.bytes.clone() };
 }
 
 fn from_view(text: StringView): String {

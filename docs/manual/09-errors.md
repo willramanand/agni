@@ -290,18 +290,35 @@ fn main(): i32 {
 }
 ```
 
-The compiler provides no built-in `map_error` method.
+For one-step conversions without a `wraps` variant, import `std::result` and `std::option`:
 
-```crux expect-error=E0102
-module errors::missing_method;
+- `Result.map_err(f)` / `Result.or_err(e2)` translate the `err` case; `Result.map(f)`, `Result.and_then(f)`, `Result.or_else(f)`, and `Result.ok()` transform `ok` values and recover from errors.
+- `Option.ok_or(e)` / `Option.ok_or_else(f)` turn `null` into `err(...)` so `try` propagates it cleanly.
+
+```crux run expect-exit=42
+module errors::combinators;
+
+import std::option;
+import std::result;
 
 enum Input { missing, }
 enum Output { absent, }
 
 fn read(): i32 fails Input { return err(.missing); }
-fn convert(e: Input): Output { return .absent; }
-fn load(): i32 fails Output { return read().map_error(convert); }
-fn main() {}
+fn parse_opt(): i32? { return null; }
+
+fn load(): i32 fails Output {
+    let a = read().map_err(fn(_e: Input): Output => .absent);
+    let b = parse_opt().ok_or_else(fn(): Output => .absent);
+    match (move a) {
+        ok(v) => { discard move b; return ok(v); }
+        err(_) => { return move b; }
+    }
+}
+
+fn main(): i32 {
+    return match load() { ok(n) => n, err(_) => 42, };
+}
 ```
 
 ### C handles and std errors

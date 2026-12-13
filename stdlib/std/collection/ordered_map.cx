@@ -298,6 +298,17 @@ OrderedMap<K: Transfer, V: Transfer> impl unsafe Transfer;
 /// SAFETY(owner): `OrderedMap<K, V>` holds no code pointers when `K: ReloadSafe` and `V: ReloadSafe`.
 OrderedMap<K: ReloadSafe, V: ReloadSafe> impl unsafe ReloadSafe;
 
+OrderedMap<K: ops::Clone, V: ops::Clone> impl ops::Clone;
+
+/// Deep-clones all key-value pairs into a new ordered map (`ops::Clone`).
+pub fn OrderedMap<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self {
+    var out = OrderedMap<K, V>.using(self.alloc.clone());
+    for (entry in self.iter()) {
+        discard out.insert(entry.0.clone(), entry.1.clone());
+    }
+    return move out;
+}
+
 /// An empty map on the global heap; allocates nothing until the first insertion.
 pub fn OrderedMap.new(): Self {
     return OrderedMap<K, V>.using(AllocRef.heap());
