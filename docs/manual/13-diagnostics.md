@@ -595,6 +595,7 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0933` | lint (`--lint`, editor): redundant `from` clause matching the default borrowed source; the fix removes it | [6](06-borrowing.md) |
 | `W0934` | lint (`--lint`, editor): callable bound stricter than the body needs (`Fn` / `FnMut` can relax to `FnMut` / `FnOnce`); the fix narrows the bound | [18](18-closures.md) |
 | `W0935` | lint (`--lint`, editor): redundant `ref` on an `Fn`/`FnMut`/`FnOnce` bound without `Transfer` (`Fn` bounds imply `ref`); the fix removes `ref` | [18](18-closures.md) |
+| `W0936` | lint (`--lint`, editor): outer method or field shadows a member of its `Deref` target; the outer member wins | [11](11-arrays-views.md) |
 | `W0700` | doc check: `pub` item without a `///` doc comment | 13 |
 | `E0700` | doc check: `W0700` in a `std` module (an error there) | 13 |
 | `W0701` | doc check: `///` block not directly above an item (blank line, `import`, after code) | 13 |

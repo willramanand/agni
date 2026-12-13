@@ -3441,7 +3441,7 @@ Type substitute_generic_params(Program& program, const std::vector<GenericParam>
                                const Type& t, const Bindings& bound) {
     if (t.form == Type::Parameter) {
         auto index = generic_parameter_index(generics, t);
-        if (!index || !bound[*index]) {
+        if (!index || *index >= bound.size() || !bound[*index]) {
             return t;
         }
         return projection_parts(t)
@@ -13209,9 +13209,13 @@ class Checker {
             dereference_one(e);
         }
     }
-    std::pair<const Field*, size_t> field(const Type& type, const std::string& name, Span span) {
+    std::pair<const Field*, size_t> field(const Type& type, const std::string& name, Span span,
+                                          bool fail_missing = true) {
         auto found = program.structures->find(type.name);
         if (found == program.structures->end()) {
+            if (!fail_missing) {
+                return {nullptr, 0};
+            }
             probe_member(type, name);
             s.fail("E0102", "type '" + display_type(type) + "' has no fields", span);
         }
@@ -13220,18 +13224,27 @@ class Checker {
             throw Poisoned{};
         }
         if (structure.c_opaque) {
+            if (!fail_missing) {
+                return {nullptr, 0};
+            }
             s.fail("E0607",
                    "c opaque type '" + structure.name +
                        "' has no fields; use its owner library's functions",
                    span);
         }
         if (structure.c_enum) {
+            if (!fail_missing) {
+                return {nullptr, 0};
+            }
             s.fail("E0102",
                    "c enum '" + structure.name + "' has no fields; use '" + structure.name +
                        ".from_raw(value)', its constants and '.raw()'",
                    span);
         }
         if (structure.distinct) {
+            if (!fail_missing) {
+                return {nullptr, 0};
+            }
             // H3.1c (D-C63): no fields, no initializer; the conversions are explicit.
             s.fail("E0102",
                    "distinct type '" + structure.name + "' has no fields; build it with '" +
@@ -13252,6 +13265,9 @@ class Checker {
                 }
                 return {&f, i};
             }
+        }
+        if (!fail_missing) {
+            return {nullptr, 0};
         }
         probe_member(type, name);
         if (structure.tuple) {
@@ -13744,7 +13760,7 @@ class Checker {
     // `qualified` = "I.name" for a static `T.I.name(..)` call (R4-1): only bound I counts,
     // and two bounds giving an unqualified `T.name` / `x.name` are E0416.
     Function* bound_method(const Type& type, const std::string& name, Span span,
-                           const std::string* qualified = nullptr) {
+                           const std::string* qualified = nullptr, bool fail_missing = true) {
         const GenericParam* param = nullptr;
         for (auto it = const_for_params.rbegin(); it != const_for_params.rend(); ++it) {
             if ((*it)->name == type.name) {
@@ -13757,6 +13773,9 @@ class Checker {
                                  [&](const GenericParam& p) { param = &p; });
         }
         if (!param) {
+            if (!fail_missing) {
+                return nullptr;
+            }
             s.fail("E0102", "type parameter '" + type.name + "' has no methods here", span);
         }
         auto& slot = bound_methods[{param, qualified ? *qualified : name}];
@@ -13798,11 +13817,17 @@ class Checker {
             }
         }
         if (qualified && !named) {
+            if (!fail_missing) {
+                return nullptr;
+            }
             s.fail("E0102",
                    "type parameter '" + param->name + "' has no bound '" + interface_name + "'",
                    span);
         }
         if (!requirement) {
+            if (!fail_missing) {
+                return nullptr;
+            }
             s.fail("E0102",
                    "type parameter '" + param->name + "' has no method '" + name +
                        "': add a bound whose interface declares it",
@@ -14033,7 +14058,7 @@ class Checker {
     // CI.3 (D-CI3-2): `v.f(..)`'s callee: a method `f` first; with none, a field `f` of
     // fn-pointer type (`*field`, the call goes through it like `(v.f)(..)`).
     Function* method_or_field(const Type& receiver, const std::string& name, Span span,
-                              const Field** field) {
+                              const Field** field, bool fail_missing = true) {
         *field = nullptr;
         // A hint sees the original &&I. The checked call already reads the inner
         // interface reference before lookup, so use the same dynamic method here.
@@ -14057,7 +14082,7 @@ class Checker {
             }
         } restore{callable_field_probe, callable_field_probe};
         callable_field_probe = field;
-        Function* f = find_method(receiver, name, span);
+        Function* f = find_method(receiver, name, span, fail_missing);
         if (f) {
             *field = nullptr;
         }
@@ -15635,7 +15660,8 @@ class Checker {
         }
         s.fail("E0102", message, span);
     }
-    Function* find_method(const Type& receiver_type, const std::string& name, Span span) {
+    Function* find_method(const Type& receiver_type, const std::string& name, Span span,
+                          bool fail_missing = true) {
         bool mutable_view = false; // the innermost reference was `&mut` (a SliceMut receiver)
         const Type* tp = &receiver_type;
         while (tp->reference() || tp->form == Type::Owner) {
@@ -15644,7 +15670,7 @@ class Checker {
         }
         const Type& type = *tp;
         if (type.form == Type::Parameter) {
-            return bound_method(type, name, span);
+            return bound_method(type, name, span, nullptr, fail_missing);
         }
         if (type.form == Type::Named && (name == "poll" || name == "next")) {
             // R9 step 4: an async fn's operation polls by hand too (an executor, a test); step
@@ -15709,6 +15735,9 @@ class Checker {
                 if (auto* f = impl_method(type, name, span, true)) {
                     return f;
                 }
+                if (!fail_missing) {
+                    return nullptr;
+                }
                 // RF1.l: `T?` methods (`ok_or`) live in std::option.
                 sealed_missing_method(display_type(type), "std.option", {"Option"}, name, span);
             }
@@ -15716,13 +15745,19 @@ class Checker {
                 if (auto* f = impl_method(type, name, span, true)) {
                     return f;
                 }
+                if (!fail_missing) {
+                    return nullptr;
+                }
                 // L7.5: `T fails E` methods (`map_err`, `or_err`, ...) live in std::result.
                 sealed_missing_method(display_type(type), "std.result", {"Result"}, name, span);
             }
             if (impl_target(program, type)) {
-                return impl_method(type, name, span);
+                return impl_method(type, name, span, !fail_missing);
             }
             if (type.form == Type::Array && type.element) {
+                if (!fail_missing) {
+                    return nullptr;
+                }
                 // sv-std3 (sv-std2b debt): a view / array receiver's std methods live in
                 // std::slice (sealed, R5c.1): the same import hint as StringView's (D779).
                 std::string shown = display_type(type);
@@ -15732,6 +15767,9 @@ class Checker {
                     shown += '>';
                 }
                 sealed_missing_method(shown, "std.slice", {"Slice", "SliceMut"}, name, span);
+            }
+            if (!fail_missing) {
+                return nullptr;
             }
             s.fail("E0102", "type '" + display_type(type) + "' has no methods", span);
         }
@@ -15844,9 +15882,15 @@ class Checker {
             }
         }
         if (type.string_view() && !match) {
+            if (!fail_missing) {
+                return nullptr;
+            }
             sealed_missing_method("StringView", "std.string", {"StringView"}, name, span);
         }
         if (type.c_string() && !match) {
+            if (!fail_missing) {
+                return nullptr;
+            }
             // SA.5: CStr / WStr methods all live in their (always loaded) leaf: no hint.
             std::string message = "type '";
             message += display_type(type);
@@ -16965,7 +17009,11 @@ class Checker {
             if (type->reference() || type->form == Type::Owner) {
                 return false;
             }
-            type = &field(*type, name, value.span).first->type;
+            const auto [member, _] = field(*type, name, value.span, false);
+            if (!member) {
+                return false;
+            }
+            type = &member->type;
             return true;
         };
         while (dot != std::string::npos) {
@@ -21605,7 +21653,7 @@ class Checker {
             mutable_view = access == 1;
             const bool writable = operand.reference() ? operand.form == Type::MutableReference
                                                       : e->args[0]->mutable_place;
-            if (mutable_view && !writable) {
+            if (mutable_view && !writable && !mutable_index(*e->args[0])) {
                 s.fail("E0104", "an exclusive view requires a mutable place", e->span);
             }
         }
@@ -21916,6 +21964,7 @@ class Checker {
     // R4c c7 (spec 11 Operators): MethodCall nodes made from an operator on a user type, each
     // with the std::ops conformance method the operand types chose.
     std::unordered_map<const Expr*, Function*> operator_methods;
+    std::unordered_set<const Expr*> synthetic_deref_calls;
     // L-6 (D1045): the `Flags<E>` instance a `.a | ..` left variant literal is checked as.
     std::unordered_map<const Expr*, Type> flag_receivers;
     void site_expression(E& e, const Type& type, const Function* callee = nullptr,
@@ -22936,14 +22985,17 @@ class Checker {
         }
         Function* write = found->second;
         Expr& call = *place.args[0];
+        const bool is_deref = call.text == "deref";
         if (!write) {
             auto base = call.args.empty() ? Type{} : call.args[0]->type;
             while (base.reference()) {
                 base = *base.element;
             }
             s.fail("E0104",
-                   "this `a[i]` needs mutable access: " + display_type(base) +
-                       " implements ops::Index but not ops::IndexMut (spec 11 Operators)",
+                   is_deref ? ("this dereference needs mutable access: " + display_type(base) +
+                               " implements read-only deref without mutable deref")
+                            : ("this `a[i]` needs mutable access: " + display_type(base) +
+                               " implements ops::Index but not ops::IndexMut (spec 11 Operators)"),
                    place.span);
         }
         if (call.args.empty() || call.args[0]->kind != Expr::Borrow || call.args[0]->args.empty()) {
@@ -22959,7 +23011,7 @@ class Checker {
         }
         borrow.text = "&mut";
         borrow.type = Type::compose(Type::MutableReference, *borrow.type.element);
-        call.text = "index_mut";
+        call.text = is_deref ? "deref_mut" : "index_mut";
         call.operands_first = true;
         call.link_name = write->link_name;
         // HX1.4 (L324): conformance (E0413) gives index_mut exactly the owner's generics, so a
@@ -22994,7 +23046,156 @@ class Checker {
         call.type = Type::compose(Type::MutableReference, *call.type.element);
         operator_methods[&call] = write;
         place.mutable_place = true;
+        refresh_deref_notes(&call);
         return true;
+    }
+
+    static constexpr size_t max_deref_steps = 8;
+    struct DerefHop {
+        const Expr* call = nullptr;
+        const Interface* read_iface = nullptr;
+        const Interface* write_iface = nullptr;
+        Type from;
+        Type to;
+    };
+    struct DerefRefTrace {
+        size_t ref_index = 0;
+        std::vector<DerefHop> hops;
+    };
+    std::unordered_map<const Expr*, DerefHop> deref_hops_by_node;
+    std::unordered_map<const Expr*, std::vector<DerefRefTrace>> deref_traces_by_call;
+
+    Function* lookup_deref_fn(const Type& base, LangItem role, std::string_view method, Span span,
+                              bool fail_ambiguous = true) {
+        const Interface* interface = program.lang_interface(role);
+        if (!interface) {
+            return nullptr;
+        }
+        std::vector<Function*> candidates;
+        if (base.form == Type::Parameter) {
+            if (satisfies_interface(program, base, interface)) {
+                candidates.push_back(bound_method(base, std::string(method), span, nullptr, false));
+            }
+        } else {
+            const auto key = conformance_key(program, base);
+            for (auto it = program.conformance_methods.lower_bound({interface, key, "", ""});
+                 it != program.conformance_methods.end() && std::get<0>(it->first) == interface &&
+                 std::get<1>(it->first) == key;
+                 ++it) {
+                if (std::get<3>(it->first) == method && it->second.first) {
+                    candidates.push_back(it->second.first);
+                }
+            }
+        }
+        if (candidates.size() > 1) {
+            if (!fail_ambiguous) {
+                return nullptr;
+            }
+            s.fail("E0416",
+                   "ambiguous " + interface->name + " conformance on " + display_type(base), span);
+        }
+        return candidates.empty() ? nullptr : candidates[0];
+    }
+
+    bool try_deref_step(E& receiver_expr, Span span) {
+        Type base = receiver_expr->type;
+        while (base.reference() || base.form == Type::Owner) {
+            base = *base.element;
+        }
+        Function* read = lookup_deref_fn(base, LangItem::Deref, "deref", span);
+        if (!read) {
+            return false;
+        }
+        Function* write = lookup_deref_fn(base, LangItem::DerefMut, "deref_mut", span);
+        auto call = make_expr();
+        call->kind = Expr::MethodCall;
+        call->text = "deref";
+        call->span = receiver_expr->span;
+        call->args.push_back(std::move(receiver_expr));
+        operator_methods[call.get()] = read;
+        synthetic_deref_calls.insert(call.get());
+        expression(call);
+        if (!call->type.reference() || !call->type.element) {
+            s.fail("E0102", "deref method must return a reference", span);
+        }
+        const Expr* call_ptr = call.get();
+        auto deref = make_expr();
+        deref->kind = Expr::Dereference;
+        deref->span = call->span;
+        deref->type = *call->type.element;
+        deref->is_place = true;
+        deref->mutable_place = false;
+        deref->args.push_back(std::move(call));
+        index_places[deref.get()] = write;
+        deref_hops_by_node[deref.get()] = {
+            call_ptr,
+            program.lang_interface(LangItem::Deref),
+            program.lang_interface(LangItem::DerefMut),
+            base,
+            deref->type,
+        };
+        receiver_expr = std::move(deref);
+        return true;
+    }
+
+    std::string format_deref_note(const std::vector<DerefHop>& hops) const {
+        if (hops.empty()) {
+            return {};
+        }
+        std::string note = "Via deref: `" + display_type(hops.front().from) + "`";
+        for (const auto& hop : hops) {
+            const bool is_mut = hop.call && hop.call->text == "deref_mut";
+            const Interface* iface = is_mut && hop.write_iface ? hop.write_iface : hop.read_iface;
+            note += " -> `";
+            if (iface) {
+                note += iface->name;
+                note += "::";
+            }
+            note += hop.call ? hop.call->text : std::string("deref");
+            note += "` -> `";
+            note += display_type(hop.to);
+            note += '`';
+        }
+        return note;
+    }
+
+    void refresh_deref_notes(const Expr* call) {
+        if (!program.resolutions) {
+            return;
+        }
+        const auto found = deref_traces_by_call.find(call);
+        if (found == deref_traces_by_call.end()) {
+            return;
+        }
+        for (const auto& trace : found->second) {
+            if (trace.ref_index < program.resolutions->references.size()) {
+                program.resolutions->references[trace.ref_index].deref_note =
+                    format_deref_note(trace.hops);
+            }
+        }
+    }
+
+    void attach_deref_trace(std::optional<size_t> ref_index, const Expr* receiver_expr) {
+        if (!ref_index || !receiver_expr || deref_hops_by_node.empty()) {
+            return;
+        }
+        std::vector<DerefHop> hops;
+        for (const Expr* cur = receiver_expr; cur;
+             cur = cur->args.empty() ? nullptr : cur->args[0].get()) {
+            if (const auto it = deref_hops_by_node.find(cur); it != deref_hops_by_node.end()) {
+                hops.push_back(it->second);
+            }
+        }
+        if (hops.empty()) {
+            return;
+        }
+        std::reverse(hops.begin(), hops.end());
+        program.resolutions->references[*ref_index].deref_note = format_deref_note(hops);
+        for (const auto& hop : hops) {
+            if (hop.call) {
+                deref_traces_by_call[hop.call].push_back({*ref_index, hops});
+            }
+        }
     }
     // Whether `place` projects from a `*a.index_mut(i)` (c7 slice 4): the write evaluates its
     // right side first (Stmt::value_first).
@@ -23050,6 +23251,96 @@ class Checker {
             }
         }
         return false;
+    }
+    std::optional<Type> deref_step_hint(Type cur, Span span) {
+        while (cur.reference() || cur.form == Type::Owner) {
+            if (!cur.element) {
+                return {};
+            }
+            cur = *cur.element;
+        }
+        Function* read = lookup_deref_fn(cur, LangItem::Deref, "deref", span, false);
+        if (!read) {
+            return {};
+        }
+        auto res = method_hint(read, cur);
+        if (!res || !res->reference() || !res->element) {
+            return {};
+        }
+        return *res->element;
+    }
+    std::optional<Type> method_call_hint(Type cur, const std::string& method,
+                                         const TypeArguments* type_args, Span span) {
+        for (size_t step = 0;; ++step) {
+            if (cur.pointer() && pointer_method_info(method)) {
+                return pointer_method_type(cur, method, type_args);
+            }
+            if (auto builtin = array_method(cur, method)) {
+                return builtin;
+            }
+            if (auto atomic = atomic_method_type(cur, method, span)) {
+                return atomic;
+            }
+            if (auto bits = int_method_type(cur, method)) {
+                return bits;
+            }
+            if (auto math = float_method_type(cur, method)) {
+                return math;
+            }
+            if (auto lanes = simd_method_type(cur, method)) {
+                return lanes;
+            }
+            if (method == "eq") {
+                Type base = cur;
+                while (base.reference() && base.element) {
+                    base = *base.element;
+                }
+                if (backed_enumeration(program, base) && !enum_method(base, "eq", span) &&
+                    !impl_method(base, "eq", span, true)) {
+                    return Type{"bool"};
+                }
+            }
+            const Field* callee = nullptr;
+            if (auto f = method_or_field(cur, method, span, &callee, false)) {
+                return method_hint(f, cur, type_args);
+            }
+            if (callee) {
+                return *callee->type.element; // D-CI3-2: a call through a fn-pointer field
+            }
+            if (step >= max_deref_steps) {
+                break;
+            }
+            auto next = deref_step_hint(cur, span);
+            if (!next) {
+                break;
+            }
+            cur = *next;
+        }
+        return {};
+    }
+    std::optional<Type> member_field_hint(Type cur, const std::string& name, Span span) {
+        for (size_t step = 0;; ++step) {
+            while (cur.reference() || cur.form == Type::Owner) {
+                cur = *cur.element;
+            }
+            // A generic call's hint keeps its unsubstituted result (`&T`): the field is
+            // known only once the call is checked, so no hint here.
+            if (cur.form == Type::Parameter) {
+                return {};
+            }
+            if (const auto [member, _] = field(cur, name, span, false); member) {
+                return member->type;
+            }
+            if (step >= max_deref_steps) {
+                break;
+            }
+            auto next = deref_step_hint(cur, span);
+            if (!next) {
+                break;
+            }
+            cur = *next;
+        }
+        return {};
     }
     std::optional<Type> hint(const E& e) {
         const size_t idx = infer_hint ? 1 : 0;
@@ -23209,6 +23500,25 @@ class Checker {
                     return *p->const_type;
                 }
             }
+            if (e->text.find('.') != std::string::npos && local_root(e->text)) {
+                auto dot = e->text.find('.');
+                auto root_expr = make_expr();
+                root_expr->kind = Expr::Name;
+                root_expr->text = e->text.substr(0, dot);
+                root_expr->span = e->span;
+                auto base = hint_uncached(root_expr);
+                auto begin = dot + 1;
+                while (base) {
+                    dot = e->text.find('.', begin);
+                    const auto member_name = e->text.substr(begin, dot - begin);
+                    base = member_field_hint(*base, member_name, e->span);
+                    if (!base || dot == std::string::npos) {
+                        return base;
+                    }
+                    begin = dot + 1;
+                }
+                return {};
+            }
             return lookup(e->text, e->span).type;
         }
         if (e->kind == Expr::Call &&
@@ -23232,43 +23542,10 @@ class Checker {
                 object->span = e->span;
                 auto type = hint_uncached(object);
                 const auto method = e->text.substr(dot + 1);
-                if (type && type->pointer() && pointer_method_info(method)) {
-                    return pointer_method_type(*type, method, e->type_args.get());
+                if (type) {
+                    return method_call_hint(*type, method, e->type_args.get(), e->span);
                 }
-                if (auto builtin =
-                        type ? array_method(*type, e->text.substr(dot + 1)) : std::nullopt) {
-                    return builtin;
-                }
-                if (auto atomic =
-                        type ? atomic_method_type(*type, method, e->span) : std::nullopt) {
-                    return atomic;
-                }
-                if (auto bits = type ? int_method_type(*type, method) : std::nullopt) {
-                    return bits;
-                }
-                if (auto math = type ? float_method_type(*type, method) : std::nullopt) {
-                    return math;
-                }
-                if (auto lanes = type ? simd_method_type(*type, method) : std::nullopt) {
-                    return lanes;
-                }
-                if (type && method == "eq") {
-                    Type base = *type;
-                    while (base.reference()) {
-                        base = *base.element;
-                    }
-                    if (backed_enumeration(program, base) && !enum_method(base, "eq", e->span) &&
-                        !impl_method(base, "eq", e->span, true)) {
-                        return Type{"bool"};
-                    }
-                }
-                const Field* callee = nullptr;
-                auto f = type ? method_or_field(*type, e->text.substr(dot + 1), e->span, &callee)
-                              : nullptr;
-                if (callee) {
-                    return *callee->type.element; // D-CI3-2: a call through a fn-pointer field
-                }
-                return method_hint(f, type, e->type_args.get());
+                return {};
             }
             if (static_eq_candidate(e)) {
                 const Type d = resolve_type(program, unit,
@@ -23341,40 +23618,10 @@ class Checker {
         }
         if (e->kind == Expr::MethodCall) {
             auto type = hint(e->args[0]);
-            if (type && type->pointer() && pointer_method_info(e->text)) {
-                return pointer_method_type(*type, e->text, e->type_args.get());
+            if (type) {
+                return method_call_hint(*type, e->text, e->type_args.get(), e->span);
             }
-            if (auto builtin = type ? array_method(*type, e->text) : std::nullopt) {
-                return builtin;
-            }
-            if (auto atomic = type ? atomic_method_type(*type, e->text, e->span) : std::nullopt) {
-                return atomic;
-            }
-            if (auto bits = type ? int_method_type(*type, e->text) : std::nullopt) {
-                return bits;
-            }
-            if (auto math = type ? float_method_type(*type, e->text) : std::nullopt) {
-                return math;
-            }
-            if (auto lanes = type ? simd_method_type(*type, e->text) : std::nullopt) {
-                return lanes;
-            }
-            if (type && e->text == "eq") {
-                Type base = *type;
-                while (base.reference()) {
-                    base = *base.element;
-                }
-                if (backed_enumeration(program, base) && !enum_method(base, "eq", e->span) &&
-                    !impl_method(base, "eq", e->span, true)) {
-                    return Type{"bool"};
-                }
-            }
-            const Field* callee = nullptr;
-            auto f = type ? method_or_field(*type, e->text, e->span, &callee) : nullptr;
-            if (callee) {
-                return *callee->type.element; // D-CI3-2: a call through a fn-pointer field
-            }
-            return method_hint(f, type, e->type_args.get());
+            return {};
         }
         if (e->kind == Expr::Cast) {
             return resolve_local(e->cast_type, e->span);
@@ -23390,17 +23637,8 @@ class Checker {
             return literal_type(*e, std::nullopt);
         }
         if (e->kind == Expr::Member) {
-            auto base = hint(e->args[0]);
-            if (base) {
-                while (base->reference() || base->form == Type::Owner) {
-                    base = *base->element;
-                }
-                // A generic call's hint keeps its unsubstituted result (`&T`): the field is
-                // known only once the call is checked, so no hint here.
-                if (base->form == Type::Parameter) {
-                    return {};
-                }
-                return field(*base, e->text, e->span).first->type;
+            if (auto base = hint(e->args[0])) {
+                return member_field_hint(*base, e->text, e->span);
             }
         }
         if (e->kind == Expr::Length) {
@@ -25169,15 +25407,81 @@ class Checker {
                     e->args[0] = std::move(deref);
                 }
                 const Field* callee = nullptr;
-                if (is_owned_interface(e->args[0]->type) && !e->args[0]->type.owned_closure()) {
-                    const bool mut_recv = !e->args[0]->is_place || e->args[0]->mutable_place ||
-                                          index_places.contains(e->args[0].get());
-                    const Type recv_ref = Type::compose(
-                        mut_recv ? Type::MutableReference : Type::SharedReference,
-                        *e->args[0]->type.element);
-                    function = dyn_method(recv_ref, e->text, e->span);
-                } else {
-                    function = method_or_field(e->args[0]->type, e->text, e->span, &callee);
+                for (size_t deref_steps = 0;; ++deref_steps) {
+                    if (deref_steps > 0) {
+                        if (e->text == "as_ptr" || e->text == "as_mut_ptr") {
+                            if (e->args[0]->type.slice()) {
+                                const bool mut = e->text == "as_mut_ptr";
+                                if (mut && e->args[0]->type.form != Type::MutableReference &&
+                                    !mutable_index(*e->args[0])) {
+                                    s.fail("E0102",
+                                           "as_mut_ptr() needs a SliceMut<T>; use as_ptr()",
+                                           e->span);
+                                }
+                                if (e->args.size() != 1 || e->type_args) {
+                                    s.fail("E0127", e->text + "() takes no arguments", e->span);
+                                }
+                                array_place(e->args[0]);
+                                e->kind = Expr::PointerMethod;
+                                e->type = Type::compose(mut ? Type::Pointer : Type::ConstPointer,
+                                                        *e->args[0]->type.element->element);
+                                e->is_place = false;
+                                break;
+                            }
+                        }
+                        if (const auto post_builtin = array_method(e->args[0]->type, e->text)) {
+                            if (e->type_args) {
+                                s.fail("E0127",
+                                       "'" + e->text + "' is not generic; drop the type arguments",
+                                       e->span);
+                            }
+                            if (e->text == "bytes" || e->text == "byte_len") {
+                                if (e->args.size() != 1) {
+                                    s.fail("E0127", e->text + "() takes no arguments", e->span);
+                                }
+                                dereference(e->args[0]);
+                                e->kind = Expr::Cast;
+                                e->type = *post_builtin;
+                                break;
+                            }
+                            if (e->text == "len") {
+                                if (e->args.size() != 1) {
+                                    s.fail("E0127", "len() takes no arguments", e->span);
+                                }
+                                array_place(e->args[0]);
+                                e->kind = Expr::Length;
+                                e->type = Type{"usize"};
+                                break;
+                            }
+                        }
+                    }
+                    if (is_owned_interface(e->args[0]->type) && !e->args[0]->type.owned_closure()) {
+                        const bool mut_recv = !e->args[0]->is_place || e->args[0]->mutable_place ||
+                                              index_places.contains(e->args[0].get());
+                        const Type recv_ref =
+                            Type::compose(mut_recv ? Type::MutableReference : Type::SharedReference,
+                                          *e->args[0]->type.element);
+                        function = dyn_method(recv_ref, e->text, e->span);
+                        break;
+                    }
+                    function = method_or_field(e->args[0]->type, e->text, e->span, &callee, false);
+                    if (function || callee) {
+                        break;
+                    }
+                    if (deref_steps >= max_deref_steps) {
+                        s.fail("E0102",
+                               "deref recursion limit (" + std::to_string(max_deref_steps) +
+                                   ") reached while looking up method '" + e->text + "'",
+                               e->span);
+                    }
+                    if (!try_deref_step(e->args[0], e->span)) {
+                        function =
+                            method_or_field(e->args[0]->type, e->text, e->span, &callee, true);
+                        break;
+                    }
+                }
+                if (!function && !callee && e->kind != Expr::MethodCall) {
+                    break;
                 }
                 if (callee) {
                     // CI.3 (D-CI3-2): no method `f`, a fn-pointer field `f`: `v.f(x)` is
@@ -26183,17 +26487,43 @@ class Checker {
             st.statements.insert(st.statements.end() - 1, std::move(flag));
         }
     }
+    static void promote_loop_element_borrow_mut(Stmt& st) {
+        if (st.statements.empty() || !st.statements.back() || !st.statements.back()->body) {
+            return;
+        }
+        auto& loop_body = *st.statements.back()->body;
+        if (!loop_body.statements.empty() && loop_body.statements[0] &&
+            loop_body.statements[0]->expr) {
+            Expr* elem = loop_body.statements[0]->expr.get();
+            if (st.for_enumerate && elem->kind == Expr::Initializer && elem->args.size() == 2) {
+                elem = elem->args[1].get();
+            }
+            if (elem && elem->kind == Expr::Borrow && elem->text == "&") {
+                elem->text = "&mut";
+            }
+        }
+    }
     void for_in_form(Stmt& st, size_t at, const std::optional<Type>& told) {
         st.for_in = false;
         if (!told) {
             return;
         }
+        const bool told_mut = told->form == Type::MutableReference;
         Type base = *told;
         while (base.reference() || base.form == Type::Owner) {
             base = *base.element;
         }
-        if (base.form == Type::Array || base.form == Type::Parameter ||
-            !program.structures->contains(base.name)) {
+        if (base.form == Type::Array) {
+            if (!st.for_exclusive && told_mut && st.statements[at] && st.statements[at]->expr &&
+                st.statements[at]->expr->kind == Expr::Borrow &&
+                st.statements[at]->expr->text == "&") {
+                st.for_exclusive = true;
+                st.statements[at]->expr->text = "&mut";
+                promote_loop_element_borrow_mut(st);
+            }
+            return;
+        }
+        if (base.form == Type::Parameter || !program.structures->contains(base.name)) {
             return; // views, arrays and anything else keep the index form (its errors)
         }
         const auto* range_type = program.structures->at(base.name);
@@ -26210,7 +26540,11 @@ class Checker {
         auto& view = *st.statements[at];
         auto& receiver = view.expr->args[0]->args[0];
         const Span head = view.span;
-        const bool exclusive = st.for_exclusive;
+        const bool exclusive = st.for_exclusive || told_mut;
+        if (exclusive && !st.for_exclusive) {
+            st.for_exclusive = true;
+            promote_loop_element_borrow_mut(st);
+        }
         E iterator;
         E place; // `&mut w` over a ref-struct iterator: `w.next()` runs on the place itself
         if (has_method(base, "next")) {
@@ -26231,7 +26565,7 @@ class Checker {
                     moved->args.push_back(std::move(iterator));
                     iterator = std::move(moved);
                 }
-                if (exclusive) {
+                if (exclusive && !told_mut) {
                     auto borrow = make_expr();
                     borrow->kind = Expr::Borrow;
                     borrow->text = "&mut";
@@ -27433,13 +27767,14 @@ class Checker {
         }
         return nullptr;
     }
-    void index_link(Span use, SymbolReference target) {
+    std::optional<size_t> index_link(Span use, SymbolReference target) {
         if (!program.resolutions || use.end <= use.start) {
-            return;
+            return std::nullopt;
         }
         target.file = s.path;
         target.span = use;
         program.resolutions->references.push_back(std::move(target));
+        return program.resolutions->references.size() - 1;
     }
     std::optional<SymbolReference> index_nominal(const std::string& name) {
         Module* target = &module;
@@ -27605,11 +27940,12 @@ class Checker {
             return;
         }
         if (const auto* owner = unit_named(found->second->module_name)) {
-            index_link(at, describe(*owner, *found->second, f));
+            attach_deref_trace(index_link(at, describe(*owner, *found->second, f)),
+                               e.args[0].get());
         }
     }
     void index_call(const Expr& e, const Function& f, bool instance) {
-        if (!program.resolutions) {
+        if (!program.resolutions || synthetic_deref_calls.contains(&e)) {
             return;
         }
         if (const auto bound = bound_requirements.find(&f); bound != bound_requirements.end()) {
@@ -27620,21 +27956,41 @@ class Checker {
                                 ? member_after(s.text, e.args[0]->span.end)
                             : segments.empty() ? Span{}
                                                : segments.back();
-            index_link(at, describe(*bound->second.first, *bound->second.second));
+            attach_deref_trace(
+                index_link(at, describe(*bound->second.first, *bound->second.second)),
+                instance && !e.args.empty() ? e.args[0].get() : nullptr);
             return;
         }
         const auto* owner = unit_owning(f, &Module::functions);
         if (!owner) {
+            for (const auto& cand : program.units) {
+                for (const auto& sm : cand->module.synthesized_methods) {
+                    if (sm.get() == &f) {
+                        owner = cand.get();
+                        break;
+                    }
+                }
+                if (owner) {
+                    break;
+                }
+            }
+        }
+        if (!owner) {
             return;
         }
         if (instance && !e.args.empty() && e.args[0]->span.end < e.span.end) {
-            index_link(member_after(s.text, e.args[0]->span.end), describe(*owner, f));
+            attach_deref_trace(
+                index_link(member_after(s.text, e.args[0]->span.end), describe(*owner, f)),
+                e.args[0].get());
             return;
         }
         const auto segments = instance ? path_spans(s.text, e.span.start, e.span.end)
                                        : index_qualifiers(e.text, e.span);
         if (!segments.empty()) {
-            index_link(segments.back(), describe(*owner, f));
+            const auto ref_idx = index_link(segments.back(), describe(*owner, f));
+            if (instance && !e.args.empty()) {
+                attach_deref_trace(ref_idx, e.args[0].get());
+            }
         } else if (!instance && f.method_type) {
             if (const auto at = on_type_member(e.span, f.name.substr(f.name.rfind('.') + 1));
                 at.end > at.start) {
@@ -27836,8 +28192,25 @@ class Checker {
     }
     // `base.field` once `base` is checked (the Member case; CI.3 a fn-pointer field callee).
     void member_of_checked_base(E& e) {
-        dereference(e->args[0]);
-        auto [f, index] = field(e->args[0]->type, e->text, e->span);
+        const Field* f = nullptr;
+        size_t index = 0;
+        for (size_t deref_steps = 0;; ++deref_steps) {
+            dereference(e->args[0]);
+            std::tie(f, index) = field(e->args[0]->type, e->text, e->span, false);
+            if (f) {
+                break;
+            }
+            if (deref_steps >= max_deref_steps) {
+                s.fail("E0102",
+                       "deref recursion limit (" + std::to_string(max_deref_steps) +
+                           ") reached while looking up field '" + e->text + "'",
+                       e->span);
+            }
+            if (!try_deref_step(e->args[0], e->span)) {
+                std::tie(f, index) = field(e->args[0]->type, e->text, e->span, true);
+                break;
+            }
+        }
         // D2.6 (L-OWN.4b): materialize an rvalue base as a statement temporary so field access
         // produces a real subplace (e.g. `mk().s.view()` borrows `mk()` without copying `s` into
         // a second unconsumed temporary).
@@ -33304,7 +33677,25 @@ class Phases {
                     }
                     std::set<std::string> members;
                     for (const auto& r : interface.requirements) {
-                        refuse_member_generics(source, r.generics, "interface requirements");
+                        if (!r.body) {
+                            refuse_member_generics(source, r.generics, "interface requirements");
+                        } else if (!r.generics.empty()) {
+                            std::set<std::string> rparams;
+                            for (const auto& g : r.generics) {
+                                if (g.const_type) {
+                                    source.fail("E0901",
+                                                "const parameters on interface default methods are "
+                                                "not checked yet",
+                                                g.span);
+                                }
+                                if (g.name == "Self" || parameters.contains(g.name) ||
+                                    !rparams.insert(g.name).second) {
+                                    source.fail("E0101",
+                                                "duplicate type parameter '" + g.name + "'",
+                                                g.span);
+                                }
+                            }
+                        }
                         if (!members.insert(r.name).second) {
                             source.fail("E0101", "duplicate interface member '" + r.name + "'",
                                         r.span);
@@ -33771,13 +34162,19 @@ class Phases {
                 auto& interface = unit->module.interfaces[iface_idx];
                 each(*unit->source, interface, [&] {
                     for (const auto& r : interface.requirements) {
-                        for (const auto& parameter : r.parameters) {
-                            requirement_type(*unit, interface, parameter.type, parameter.span);
+                        if (r.generics.empty()) {
+                            for (const auto& parameter : r.parameters) {
+                                requirement_type(*unit, interface, parameter.type, parameter.span);
+                            }
+                            validate_caller_parameters(program, *unit->source, r.parameters, false);
+                            requirement_type(*unit, interface, r.result, r.span);
+                            if (!r.body) {
+                                requirement_from(*unit, r);
+                            }
                         }
-                        validate_caller_parameters(program, *unit->source, r.parameters, false);
-                        requirement_type(*unit, interface, r.result, r.span);
-                        requirement_from(*unit, r);
-                        requirement_lends_fails(*unit->source, interface, r);
+                        if (!r.body || r.generics.empty()) {
+                            requirement_lends_fails(*unit->source, interface, r);
+                        }
                     }
                     for (const auto& a : interface.types) {
                         associated_type_bound(*unit, a); // R4-2: bounds resolve, used or not
@@ -33810,6 +34207,10 @@ class Phases {
                     GenericParam self_p;
                     self_p.name = "Self";
                     self_p.span = interface.span;
+                    self_p.ref =
+                        std::ranges::any_of(interface.types,
+                                            [](const AssociatedType& a) { return a.ref; }) ||
+                        program.is_lang_item(LangItem::Iterator, &interface);
                     self_p.type = scoped_parameter(*unit, r.span, "Self");
                     self_p.interfaces.emplace_back(unit.get(), &interface);
                     std::vector<Type> self_iargs;
@@ -33842,6 +34243,12 @@ class Phases {
                                                 interface.span, "Self.");
                     tmpl->generics.push_back(std::move(self_p));
                     for (const auto& g : interface.generics) {
+                        GenericParam gp = g;
+                        gp.default_type.reset();
+                        gp.type = scoped_parameter(*unit, r.span, gp.name);
+                        tmpl->generics.push_back(std::move(gp));
+                    }
+                    for (const auto& g : r.generics) {
                         GenericParam gp = g;
                         gp.default_type.reset();
                         gp.type = scoped_parameter(*unit, r.span, gp.name);
@@ -34847,6 +35254,7 @@ class Phases {
         prepare_parameter_traits(generics);
         for (auto& p : generics) {
             if (!p.interfaces.empty() && p.bounds.empty()) {
+                sync_parameter_traits(p);
                 continue;
             }
             p.interfaces.clear();
@@ -37257,13 +37665,45 @@ class Phases {
     static Type substitute_default_type(Program& program, const Function& tmpl, const Type& t,
                                         const std::vector<std::optional<Type>>& bound,
                                         const std::map<std::string, Type>& assoc_types) {
-        if (t.form == Type::Parameter && t.name.starts_with("Self.")) {
-            const auto found = assoc_types.find(t.name.str().substr(5));
-            if (found != assoc_types.end()) {
-                return found->second;
+        if (t.form == Type::Parameter) {
+            if (t.name.starts_with("Self.")) {
+                const auto found = assoc_types.find(t.name.str().substr(5));
+                if (found != assoc_types.end()) {
+                    return found->second;
+                }
             }
+            return substitute_generic(program, tmpl, t, bound);
         }
-        return substitute_generic(program, tmpl, t, bound);
+        if (!mentions_type_parameter(t)) {
+            return t;
+        }
+        if (t.form == Type::Named) {
+            return substitute_instance_type(program, t, [&](const Type& arg) {
+                return substitute_default_type(program, tmpl, arg, bound, assoc_types);
+            });
+        }
+        if (t.signature_leaf()) {
+            return t.map_signature([&](const Type& p) {
+                return substitute_default_type(program, tmpl, p, bound, assoc_types);
+            });
+        }
+        if (t.form == Type::Tuple && t.params) {
+            std::vector<Type> elements;
+            elements.reserve(t.params->size());
+            for (const auto& p : *t.params) {
+                elements.push_back(substitute_default_type(program, tmpl, p, bound, assoc_types));
+            }
+            return Type::tuple(std::move(elements));
+        }
+        auto element = substitute_default_type(program, tmpl, *t.element, bound, assoc_types);
+        if (t.form == Type::Result) {
+            return Type::result(std::move(element), substitute_default_type(program, tmpl, *t.error,
+                                                                            bound, assoc_types));
+        }
+        if (t.form == Type::Array) {
+            return rebuild_array_type(std::move(element), t);
+        }
+        return Type::compose(t.form, std::move(element));
     }
 
     Function* synthesize_default_method(
@@ -37291,15 +37731,36 @@ class Phases {
             made->owner_generics = owner_generics->size();
         }
         std::vector<Type> ic_args;
-        ic_args.reserve(1 + interface_args.size());
+        ic_args.reserve(tmpl->generics.size());
         ic_args.push_back(target);
         for (const auto& a : interface_args) {
             ic_args.push_back(a);
+        }
+        const size_t member_start = 1 + interface_args.size();
+        const size_t member_begin_in_made = made->generics.size();
+        for (size_t gi = member_start; gi < tmpl->generics.size(); ++gi) {
+            GenericParam gp = tmpl->generics[gi];
+            gp.type = scoped_parameter(unit, conformance_span, gp.name);
+            ic_args.push_back(gp.type);
+            made->generics.push_back(std::move(gp));
         }
         std::vector<std::optional<Type>> bound;
         bound.reserve(ic_args.size());
         for (const auto& a : ic_args) {
             bound.push_back(a);
+        }
+        for (size_t mi = member_begin_in_made; mi < made->generics.size(); ++mi) {
+            auto& gp = made->generics[mi];
+            if (gp.fn_signature) {
+                gp.fn_signature = gp.fn_signature->map_signature([&](const Type& p) {
+                    return substitute_default_type(program, *tmpl, p, bound, assoc_types);
+                });
+            }
+            for (auto& ia : gp.interface_args) {
+                for (auto& arg : ia) {
+                    arg = substitute_default_type(program, *tmpl, arg, bound, assoc_types);
+                }
+            }
         }
         made->parameters = tmpl->parameters;
         for (size_t i = 0; i < made->parameters.size(); ++i) {
@@ -37337,7 +37798,7 @@ class Phases {
         auto ic = std::make_shared<InstanceCall>();
         ic->generic = tmpl;
         ic->args = ic_args;
-        if (!type_mentions_parameter(target)) {
+        if (std::ranges::none_of(ic->args, type_mentions_parameter)) {
             call->link_name = instance_link_name(tmpl->link_name, ic->args);
         }
         call->instance_call = std::move(ic);
@@ -37349,7 +37810,7 @@ class Phases {
             arg->type = made->parameters[i].type;
             arg->symbol = made->parameters[i].symbol;
             arg->is_place = true;
-            if (!made->parameters[i].type.copyable()) {
+            if (!made->parameters[i].type.reference()) {
                 auto mv = make_expr();
                 mv->kind = Expr::Move;
                 mv->span = conformance_span;
@@ -37571,7 +38032,11 @@ class Phases {
                     return (program.is_lang_item(LangItem::Index, a) &&
                             program.is_lang_item(LangItem::IndexMut, b)) ||
                            (program.is_lang_item(LangItem::IndexMut, a) &&
-                            program.is_lang_item(LangItem::Index, b));
+                            program.is_lang_item(LangItem::Index, b)) ||
+                           (program.is_lang_item(LangItem::Deref, a) &&
+                            program.is_lang_item(LangItem::DerefMut, b)) ||
+                           (program.is_lang_item(LangItem::DerefMut, a) &&
+                            program.is_lang_item(LangItem::Deref, b));
                 };
                 ListConformance* partner = index_pair() ? found[1] : nullptr;
                 if (partner) {

@@ -3898,6 +3898,7 @@ struct SymbolReference {
     std::string target;         // defining source path
     Span declaration;           // defining identifier bytes
     std::string detail;         // rendered declaration for hover
+    std::string deref_note;     // implicit Deref/DerefMut chain for hover
     bool public_symbol = false; // declared `pub` (semantic tokens' `public` modifier)
 };
 // Completion probe (D207): the editor re-analyzes its text with

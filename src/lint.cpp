@@ -2670,6 +2670,145 @@ void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out)
         }
     }
 }
+void check_deref_shadow_unit(const Program& program, const Unit& unit,
+                             const std::unordered_set<const Function*>& conformance_fns,
+                             std::vector<Diagnostic>& out) {
+    const Interface* deref_iface = program.lang_interface(LangItem::Deref);
+    const Interface* deref_mut_iface = program.lang_interface(LangItem::DerefMut);
+    if (!deref_iface && !deref_mut_iface) {
+        return;
+    }
+    const Source& source = *unit.source;
+    const auto resolve_target = [&](const std::string& key) -> std::optional<Type> {
+        for (const Interface* iface : {deref_iface, deref_mut_iface}) {
+            if (!iface) {
+                continue;
+            }
+            if (const auto it = program.associated_types.find({iface, key});
+                it != program.associated_types.end()) {
+                if (const auto tit = it->second.find("Target"); tit != it->second.end()) {
+                    return tit->second;
+                }
+            }
+        }
+        return std::nullopt;
+    };
+    const auto collect_target_members = [&](const Structure& owner_st, const Type& root_target) {
+        std::unordered_map<std::string, std::string> members;
+        std::unordered_set<std::string> visited;
+        Type cur = root_target;
+        for (size_t hop = 0; hop < 8; ++hop) {
+            while (cur.reference() || cur.form == Type::Owner) {
+                cur = *cur.element;
+            }
+            if (cur.form == Type::Parameter) {
+                for (const auto& gp : owner_st.generics) {
+                    if (gp.name == cur.name.str()) {
+                        for (const auto& [_, iface] : gp.interfaces) {
+                            if (iface) {
+                                for (const auto& req : iface->requirements) {
+                                    members.try_emplace(req.name, iface->name);
+                                }
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+            if (cur.form != Type::Named || !visited.insert(cur.name.str()).second) {
+                break;
+            }
+            if (program.structures) {
+                if (const auto sit = program.structures->find(cur.name);
+                    sit != program.structures->end()) {
+                    const Structure* st = sit->second;
+                    const Structure* base_st = st->instance_of ? st->instance_of : st;
+                    for (const auto& f : st->fields) {
+                        members.try_emplace(f.name, base_st->name);
+                    }
+                    const std::string prefix = base_st->name + '.';
+                    for (const auto& u : program.units) {
+                        if (!u || u->module.name != base_st->module_name) {
+                            continue;
+                        }
+                        for (const auto& fn : u->module.functions) {
+                            if (fn.receiver && fn.name.starts_with(prefix) &&
+                                !fn.conformance_qualifier && !conformance_fns.contains(&fn)) {
+                                members.try_emplace(fn.name.substr(prefix.size()), base_st->name);
+                            }
+                        }
+                    }
+                    for (const auto* table :
+                         {st->interface_methods.get(),
+                          base_st != st ? base_st->interface_methods.get() : nullptr}) {
+                        if (table) {
+                            for (const auto& [mname, _] : *table) {
+                                members.try_emplace(mname, base_st->name);
+                            }
+                        }
+                    }
+                    const auto next = resolve_target(base_st->type.name.str());
+                    if (!next) {
+                        break;
+                    }
+                    cur = *next;
+                    continue;
+                }
+            }
+            break;
+        }
+        return members;
+    };
+    const auto emit_shadow = [&](Span span, const std::string& outer_name,
+                                 const std::string& member_name, const std::string& target_name,
+                                 bool is_method) {
+        Diagnostic d;
+        d.code = diagnostic_rules::shadow_deref_member.code;
+        d.message = std::string(is_method ? "method `" : "field `") + outer_name + '.' +
+                    member_name + "` shadows `" + target_name + '.' + member_name +
+                    "` through deref; the outer member wins";
+        d.span = span;
+        d.location = source.locate(span);
+        auto& facts = d.facts.emplace();
+        facts.kind = diagnostic_rules::shadow_deref_member.kind;
+        facts.rule = diagnostic_rules::shadow_deref_member.name;
+        facts.operation = is_method ? "declare-method" : "declare-field";
+        facts.place = outer_name + '.' + member_name;
+        facts.notes.push_back("Rename the outer member if forwarding through deref was intended.");
+        out.push_back(std::move(d));
+    };
+    for (const auto& st : unit.module.structures) {
+        if (st.poisoned || st.closure || st.tuple || st.instance_of) {
+            continue;
+        }
+        const auto target_opt = resolve_target(st.type.name.str());
+        if (!target_opt) {
+            continue;
+        }
+        const auto target_members = collect_target_members(st, *target_opt);
+        if (target_members.empty()) {
+            continue;
+        }
+        for (const auto& f : st.fields) {
+            if (const auto hit = target_members.find(f.name); hit != target_members.end()) {
+                emit_shadow(f.span, st.name, f.name, hit->second, false);
+            }
+        }
+        const std::string prefix = st.name + '.';
+        for (const auto& f : unit.module.functions) {
+            if (!f.receiver || !f.name.starts_with(prefix) || f.poisoned ||
+                f.conformance_statement.has_value() || f.conformance_qualifier.has_value() ||
+                !f.also_implements.empty() || conformance_fns.contains(&f)) {
+                continue;
+            }
+            const std::string mname = f.name.substr(prefix.size());
+            if (const auto hit = target_members.find(mname); hit != target_members.end()) {
+                emit_shadow(find_decl_name_span(source, f.span, f.name, "fn"), st.name, mname,
+                            hit->second, true);
+            }
+        }
+    }
+}
 } // namespace
 std::vector<Diagnostic> lint(const Program& program, const Source* only) {
     std::vector<Diagnostic> out;
@@ -2730,6 +2869,7 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         redundant_marker_overrides(*unit, out);
         check_redundant_from_unit(*unit, out);
         check_callable_hygiene_unit(*unit, out);
+        check_deref_shadow_unit(program, *unit, conformance_fns, out);
         if (check_safety) {
             unsafe_marker_safety(*unit, index, merged_inactive, out);
         }

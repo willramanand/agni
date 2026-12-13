@@ -453,6 +453,9 @@ static constexpr DiagnosticChapter links_W0934[] = {
 static constexpr DiagnosticChapter links_W0935[] = {
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
+static constexpr DiagnosticChapter links_W0936[] = {
+    {"11-arrays-views.md", "Arrays and views", "", ""},
+    {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0700[] = {
     {"13-diagnostics.md", "Reading diagnostics", "Doc checks", "doc-checks"},
     {nullptr, nullptr, nullptr, nullptr}};

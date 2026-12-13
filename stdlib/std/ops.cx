@@ -275,15 +275,17 @@ pub fn Ordering.then(self: Ordering, other: Ordering): Ordering {
     }
 }
 
-/// Shared dereference target contract (L7.2): returns `&Self.Target` borrowed from `self`.
+/// Shared dereference target contract: returns `&Self.Target` borrowed from `self`.
 /// Never implemented for lock primitives (`Mutex`, `RwLock`) that would hide blocking or locks.
+@runtime::lang_item("Deref")
 pub interface Deref {
     type Target;
     fn deref(self: &Self): &Self.Target;
 }
 
-/// Mutable dereference target contract (L7.2): returns `&mut Self.Target` exclusively borrowed
+/// Mutable dereference target contract: returns `&mut Self.Target` exclusively borrowed
 /// from `&mut self`.
+@runtime::lang_item("DerefMut")
 pub interface DerefMut {
     type Target;
     fn deref_mut(self: &mut Self): &mut Self.Target;

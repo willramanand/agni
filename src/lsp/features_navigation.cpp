@@ -2333,6 +2333,9 @@ Json Server::hover(Document& document, const Json& params) {
     if (instance_call) {
         documentation = *instance_call + (documentation.empty() ? "" : "\n\n" + documentation);
     }
+    if (!found->deref_note.empty()) {
+        documentation = found->deref_note + (documentation.empty() ? "" : "\n\n" + documentation);
+    }
     // The 64 KiB response cap covers the documentation too, so the code block gives way.
     if (explained) { // the error under the name: explain text after the symbol's own docs
         documentation +=
