@@ -302,4 +302,12 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
                                                   const std::filesystem::path& std_root,
                                                   const StdSnapshot* existing_to_merge = nullptr);
 
+// L5.3 Part 1 internal frontend hooks (to be promoted into `crux.hpp` / `BuildConfig` in Part 2).
+Module parse_decl_only(Source& source, const std::vector<Token>& tokens,
+                       SyntaxLayout* layout = nullptr);
+Program load_program_decl_only_std(Source& entry, Module module, const std::filesystem::path& root,
+                                   const SourcePlan* source_plan, const BuildConfig& build,
+                                   const BodySkips* skips = nullptr,
+                                   const StdSnapshot* std_snapshot = nullptr);
+
 } // namespace crux

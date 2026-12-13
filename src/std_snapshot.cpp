@@ -6577,7 +6577,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             return std::nullopt;
         };
         for (const auto& f : u.module.functions) {
-            if (f.summary_skipped) {
+            if (f.summary_skipped || f.lazy_body.end != 0) {
                 return std::nullopt;
             }
             if (f.async_body || (f.async_function != (f.async_op && f.async_poll)) ||
@@ -6586,7 +6586,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             }
         }
         for (const auto& fp : u.module.synthesized_methods) {
-            if (fp && fp->summary_skipped) {
+            if (fp && (fp->summary_skipped || fp->lazy_body.end != 0)) {
                 return std::nullopt;
             }
             if (fp && (fp->async_function || fp->generator)) {

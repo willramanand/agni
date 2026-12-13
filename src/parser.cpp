@@ -2,6 +2,7 @@
 #include "crux.hpp"
 #include "diagnostic_rules.hpp"
 #include "stack.hpp"
+#include "std_snapshot.hpp"
 
 #include <atomic>
 #include <cctype>
@@ -663,6 +664,88 @@ class Parser {
     }
     bool at_lazy_body() const {
         return peek().kind == Token::Symbol && peek().text == lazy_body_text;
+    }
+    bool decl_only_bodies = false;
+    // L5.3: non-generic, non-const, synchronous fn/method bodies in declaration-only std
+    // loading can skip block parsing (`lazy_body` keeps the balanced `{..}` span).
+    bool decl_only_skippable(const Function& f) const {
+        return decl_only_bodies && type_parameter_names.empty() && f.generics.empty() &&
+               f.owner_generics == 0 && f.owner_bounds.empty() && !f.const_fn &&
+               !f.async_function && !f.generator && !f.closure && !f.test && !f.bench &&
+               f.c_abi == Function::CAbi::None && !f.builtin && f.destructor_target.empty() &&
+               !f.conformance_statement && !f.method_type && f.name != "main";
+    }
+    bool body_module_side_effects_clear(const BodyMark& mark) const {
+        const BodyMark now = body_mark();
+        return now.closures == mark.closures && now.closure_count == mark.closure_count &&
+               now.embeds == mark.embeds && now.conditions == mark.conditions &&
+               now.resyncs == mark.resyncs && now.diagnostics == mark.diagnostics &&
+               now.warnings == mark.warnings &&
+               std::equal(std::begin(now.flags), std::end(now.flags), std::begin(mark.flags));
+    }
+    bool try_skip_decl_only_body(Function& f) {
+        if (!at("{")) {
+            return false;
+        }
+        const size_t saved_pos = pos;
+        const bool saved_range = range_value_used;
+        const bool saved_inclusive = inclusive_range_used;
+        const bool saved_layout = layout_query_used;
+        const bool saved_text = text_literals;
+        const bool saved_ctext = c_text_literals;
+        const auto restore = [&]() {
+            pos = saved_pos;
+            range_value_used = saved_range;
+            inclusive_range_used = saved_inclusive;
+            layout_query_used = saved_layout;
+            text_literals = saved_text;
+            c_text_literals = saved_ctext;
+        };
+        const Token lbrace = take();
+        Token rbrace = lbrace;
+        size_t brace_depth = 1;
+        while (brace_depth > 0 && peek().kind != Token::End) {
+            const Token t = take();
+            if (t.kind == Token::Symbol) {
+                if (t.text == "{") {
+                    ++brace_depth;
+                } else if (t.text == "}") {
+                    --brace_depth;
+                    if (brace_depth == 0) {
+                        rbrace = t;
+                    }
+                } else if (t.text == "..") {
+                    range_value_used = true;
+                } else if (t.text == "..=") {
+                    inclusive_range_used = true;
+                } else if (t.text == "@" && peek().kind == Token::Word &&
+                           (peek().text == "build" || peek().text == "target")) {
+                    restore();
+                    return false;
+                }
+            } else if (t.kind == Token::Word) {
+                if (t.text == "size_of" || t.text == "align_of" || t.text == "offset_of") {
+                    layout_query_used = true;
+                }
+            } else if (t.kind == Token::Text) {
+                if (!t.text.empty() && (t.text.front() == 'c' || t.text.front() == 'w')) {
+                    c_text_literals = true;
+                } else if (t.text.empty() || t.text.front() != 'b') {
+                    text_literals = true;
+                }
+            }
+        }
+        if (brace_depth != 0) {
+            restore();
+            return false;
+        }
+        auto empty = make_stmt();
+        empty->kind = Stmt::Block;
+        empty->span = {lbrace.span.start, rbrace.span.end};
+        f.body = std::move(empty);
+        f.lazy_body = f.body->span;
+        f.body_portable = false;
+        return true;
     }
     // The declaration being parsed, from its name on: when it fails, a poisoned placeholder keeps
     // the name, so uses stay silent instead of reporting an unknown name (R3b.2, D227).
@@ -4323,8 +4406,9 @@ class Parser {
     }
 
   public:
-    Parser(Source& s, const std::vector<Token>& ts, SyntaxLayout* layout)
-        : s(s), ts(ts), layout(layout) {}
+    Parser(Source& s, const std::vector<Token>& ts, SyntaxLayout* layout,
+           bool decl_only_bodies = false)
+        : s(s), ts(ts), layout(layout), decl_only_bodies(decl_only_bodies) {}
     std::vector<Module::EmbedSite> take_embeds() {
         return std::move(embeds);
     }
@@ -4359,7 +4443,8 @@ class Parser {
             layout_query_used = true;
         const auto mark = body_mark();
         auto body = block();
-        if (peek().kind != Token::End || !body_unchanged(mark)) {
+        const bool ok = f.body_portable ? body_unchanged(mark) : body_module_side_effects_clear(mark);
+        if (peek().kind != Token::End || !ok) {
             return nullptr;
         }
         return body;
@@ -5395,6 +5480,8 @@ class Parser {
                         f.body = std::move(empty);
                         f.lazy_body = skipped.span;
                         f.body_portable = true;
+                    } else if (decl_only_skippable(f) && try_skip_decl_only_body(f)) {
+                        // L5.3 Part 1: declaration-only std parse skips balanced `{..}` bodies.
                     } else if (at("=>")) {
                         f.body = expression_body(f);
                     } else {
@@ -6330,12 +6417,14 @@ static bool type_scan_report() {
     static const bool report = environment_value("CRUX_INTERNAL_TYPE_SCAN").value_or("") == "1";
     return report;
 }
-Module parse(Source& source, const std::vector<Token>& tokens, SyntaxLayout* layout) {
+namespace {
+Module parse_impl(Source& source, const std::vector<Token>& tokens, SyntaxLayout* layout,
+                  bool decl_only_bodies) {
     auto arena = std::make_shared<AstArena>();
     Module result;
     {
         AstArenaScope scope(arena.get());
-        Parser parser(source, tokens, layout);
+        Parser parser(source, tokens, layout, decl_only_bodies);
         result = parser.module();
         result.embeds = parser.take_embeds();
         result.condition_blocks = parser.take_condition_blocks();
@@ -6348,6 +6437,13 @@ Module parse(Source& source, const std::vector<Token>& tokens, SyntaxLayout* lay
     }
     result.arena = std::move(arena);
     return result;
+}
+} // namespace
+Module parse(Source& source, const std::vector<Token>& tokens, SyntaxLayout* layout) {
+    return parse_impl(source, tokens, layout, false);
+}
+Module parse_decl_only(Source& source, const std::vector<Token>& tokens, SyntaxLayout* layout) {
+    return parse_impl(source, tokens, layout, true);
 }
 bool parse_lazy_body(Source& source, Function& f) {
     const Span span = f.lazy_body;

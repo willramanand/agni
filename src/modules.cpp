@@ -64,14 +64,31 @@ class Loader final {
     const StdSnapshot* std_snapshot = nullptr;
     int64_t snapshot_now_ns = 0;
     std::shared_ptr<StdSnapshotHydration> snapshot_hydration;
+    bool decl_only_std = false;
     // Lexes + parses an imported file, its summarized bodies left lazy when it can; any
     // surprise there (a diagnostic, an unconsumed skip) falls back to the full parse.
     // Touches only `source` and `module` (and body_skips' locked key cache): the prefetch
     // workers run it in parallel.
-    void lex_and_parse(Source& source, Module& module,
-                       std::vector<Span>* used_skips = nullptr) const {
+    void lex_and_parse(Source& source, Module& module, std::vector<Span>* used_skips = nullptr,
+                       bool decl_only = false) const {
         if (used_skips) {
             used_skips->clear();
+        }
+        if (decl_only) {
+            StageScope lex_scope("load_modules.lex");
+            auto tokens = lex(source);
+            lex_scope.stop();
+            StageScope parse_scope("load_modules.parse");
+            module = parse_decl_only(source, tokens);
+            parse_scope.stop();
+            if (used_skips) {
+                for (const auto& f : module.functions) {
+                    if (f.lazy_body.end != 0) {
+                        used_skips->push_back(f.lazy_body);
+                    }
+                }
+            }
+            return;
         }
         if (body_skips) {
             const auto spans = body_skips->skips(source);
@@ -391,6 +408,7 @@ class Loader final {
                 Source{fetched.canonical.string(), std::move(read.text), {}});
         }
         bool ast_reused = false;
+        const bool decl_only = decl_only_std && fetched.candidate.is_std;
         std::vector<Span> used_skips;
         try {
             ast_reused = try_reuse_module_ast(fetched.canonical, cached, *fetched.source,
@@ -399,12 +417,12 @@ class Loader final {
                 if (!source_cached) {
                     fetched.source->validate();
                 }
-                lex_and_parse(*fetched.source, fetched.module, &used_skips);
+                lex_and_parse(*fetched.source, fetched.module, &used_skips, decl_only);
             }
         } catch (const Stop&) {
             fetched.stopped = true;
         }
-        if (!ast_reused && !fetched.stopped && cached.stat &&
+        if (!decl_only && !ast_reused && !fetched.stopped && cached.stat &&
             !daemon_ast_fault_injection_active()) {
             daemon_store_module_ast(fetched.canonical, *cached.stat, *fetched.source, used_skips,
                                     fetched.module);
@@ -1477,9 +1495,10 @@ class Loader final {
                 if (!source_cached) {
                     target.source->validate();
                 }
+                const bool decl_only = decl_only_std && shipped_std;
                 std::vector<Span> used_skips;
-                lex_and_parse(*target.source, target.module, &used_skips);
-                if (!open && cached.stat && !daemon_ast_fault_injection_active()) {
+                lex_and_parse(*target.source, target.module, &used_skips, decl_only);
+                if (!decl_only && !open && cached.stat && !daemon_ast_fault_injection_active()) {
                     daemon_store_module_ast(path, *cached.stat, *target.source, used_skips,
                                             target.module);
                 }
@@ -1789,11 +1808,12 @@ class Loader final {
             if (open->size() > source_size_limit()) {
                 return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
             }
+            const bool decl_only = decl_only_std && req.shipped_std;
             overlay_src = std::make_unique<Source>(Source{path.string(), *open, {}});
             try {
                 overlay_src->validate();
                 std::vector<Span> used_skips;
-                lex_and_parse(*overlay_src, overlay_mod, &used_skips);
+                lex_and_parse(*overlay_src, overlay_mod, &used_skips, decl_only);
             } catch (const Stop&) {
                 return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
             }
@@ -1852,14 +1872,15 @@ class Loader final {
                     }
                     Module mod;
                     bool stopped = false;
+                    const bool decl_only = decl_only_std && req.shipped_std;
                     try {
                         if (!try_reuse_module_ast(path, cached, *src, mod)) {
                             if (!source_cached) {
                                 src->validate();
                             }
                             std::vector<Span> used_skips;
-                            lex_and_parse(*src, mod, &used_skips);
-                            if (cached.stat && !daemon_ast_fault_injection_active()) {
+                            lex_and_parse(*src, mod, &used_skips, decl_only);
+                            if (!decl_only && cached.stat && !daemon_ast_fault_injection_active()) {
                                 daemon_store_module_ast(path, *cached.stat, *src, used_skips, mod);
                             }
                         }
@@ -2326,6 +2347,9 @@ class Loader final {
     void skip_bodies(const BodySkips* skips) {
         body_skips = skips;
     }
+    void set_decl_only_std(bool enabled) {
+        decl_only_std = enabled;
+    }
     void use_std_snapshot(const StdSnapshot* snap) {
         std_snapshot = snap;
         if (snap) {
@@ -2471,10 +2495,11 @@ class Loader final {
 };
 Program run_loader(Source& entry, Module module, const fs::path& root,
                    const SourcePlan* source_plan, const BuildConfig& build, const BodySkips* skips,
-                   const StdSnapshot* std_snapshot = nullptr) {
+                   const StdSnapshot* std_snapshot = nullptr, bool decl_only_std = false) {
     Loader loader(entry, std::move(module), root, source_plan, build);
     loader.skip_bodies(skips);
     loader.use_std_snapshot(std_snapshot);
+    loader.set_decl_only_std(decl_only_std);
     return loader.run();
 }
 } // namespace
@@ -2490,6 +2515,12 @@ Program load_program(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const BuildConfig& build,
                      const BodySkips* skips, const StdSnapshot* std_snapshot) {
     return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot);
+}
+Program load_program_decl_only_std(Source& entry, Module module, const fs::path& root,
+                                   const SourcePlan* source_plan, const BuildConfig& build,
+                                   const BodySkips* skips, const StdSnapshot* std_snapshot) {
+    return run_loader(entry, std::move(module), root, source_plan, build, skips, std_snapshot,
+                      true);
 }
 Program load_program(Source& entry, Module module, const fs::path& root,
                      const SourcePlan* source_plan, const TargetDescription& target,
