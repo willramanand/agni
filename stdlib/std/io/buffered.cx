@@ -130,7 +130,7 @@ pub fn ByteWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Io
 /// OS overhead.
 ///
 /// Owns `inner`; extract it with `into_inner()` or access it via `get_ref()` / `get_mut()`.
-pub struct BufReader<R: Read> impl Read, BufRead {
+pub struct BufReader<ref R: Read> impl Read, BufRead {
     inner: R;
     buf: ArrayList<u8>;
     cap: usize;

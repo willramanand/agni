@@ -11,7 +11,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 STD_ROOT = ROOT / "stdlib"
-L_OWN_5_ENABLED = os.environ.get("CAIRN_ENABLE_L_OWN_5") == "1"
 
 
 def _resolve_compiler() -> Path:
@@ -61,7 +60,7 @@ class Lown5BorrowednessTests(unittest.TestCase):
         res = self.invoke("run", str(src), "--std-root", str(STD_ROOT))
         self.assertEqual(res.returncode, 0, (name, res.stdout, res.stderr))
 
-    def check_reject(self, name: str, source: str, code: str):
+    def check_reject(self, name: str, source: str, code: str, *substrings: str):
         src = self.root / f"{name}.cx"
         src.write_text(source, encoding="utf-8")
         res = self.invoke(
@@ -76,8 +75,14 @@ class Lown5BorrowednessTests(unittest.TestCase):
         )
         self.assertNotEqual(res.returncode, 0, (name, res.stdout, res.stderr))
         report = json.loads(res.stdout)
-        codes = {d["code"] for d in report["diagnostics"] if d["severity"] == "error"}
-        self.assertIn(code, codes, (name, report))
+        matching = [
+            d for d in report["diagnostics"] if d["severity"] == "error" and d["code"] == code
+        ]
+        self.assertTrue(matching, (name, report))
+        if substrings:
+            joined = "\n".join(d.get("message", "") for d in matching)
+            for needle in substrings:
+                self.assertIn(needle, joined, (name, joined))
 
     def test_owned_bufreader_and_borrowed_slice_readers_baseline(self):
         self.run_ok(
@@ -154,25 +159,7 @@ fn main(): i32 {
 """,
         )
 
-    def test_current_declaration_level_borrow_boundaries(self):
-        # Before L-OWN.5 instance-level contains_borrow() in checker.cpp, BufReader<R: Read>
-        # lacks <ref R>, so passing SliceReader/ReadRef hits E0213, and non-ref structs holding
-        # SliceReader or ref W<u32> hit E0207.
-        self.check_reject(
-            "bufreader_rejects_slicereader_before_lown5",
-            """module main;
-import std::io::buffered::BufReader;
-import std::io::stream::SliceReader;
-
-fn main(): i32 {
-    let raw: u8[2] = [1, 2];
-    var br = BufReader<SliceReader>.new(SliceReader.new(&raw[..]));
-    discard br.buffered();
-    return 0;
-}
-""",
-            "E0213",
-        )
+    def test_declaration_and_instance_borrow_boundaries(self):
         self.check_reject(
             "non_ref_struct_rejects_slicereader",
             """module main;
@@ -187,7 +174,23 @@ fn main(): i32 { return 0; }
             "E0207",
         )
         self.check_reject(
-            "ref_wrapper_still_rejected_with_owned_arg_before_lown5",
+            "bufreader_slicereader_rejected_in_owned_struct",
+            """module main;
+import std::io::buffered::BufReader;
+import std::io::stream::SliceReader;
+
+struct BadReaderHolder {
+    br: BufReader<SliceReader>;
+}
+
+fn main(): i32 { return 0; }
+""",
+            "E0207",
+            "inner",
+            "SliceReader",
+        )
+        self.check_reject(
+            "explicit_ref_wrapper_keeps_ref_struct_contract",
             """module main;
 ref struct Wrap<ref T> {
     v: T;
@@ -202,10 +205,6 @@ fn main(): i32 { return 0; }
             "E0207",
         )
 
-    @unittest.skipUnless(
-        L_OWN_5_ENABLED,
-        "Requires L-OWN.5 instance-level contains_borrow() in src/checker.cpp + BufReader<ref R>",
-    )
     def test_lown5_unified_bufreader_and_instance_borrowedness_part2(self):
         self.run_ok(
             "lown5_unified",
@@ -253,6 +252,8 @@ struct BadHost {
 fn main(): i32 { return 0; }
 """,
             "E0207",
+            "v",
+            "&u32",
         )
 
 

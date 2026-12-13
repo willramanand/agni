@@ -5400,7 +5400,7 @@ Type instantiate_type(Program& program, Unit& unit, const Type& type, Span span,
             VoidResultUse::fail(program, active_unit_source(unit), written[i].span,
                                 ValueRequirement::TypeArgument);
         }
-        if (!param.ref && !param.fn_signature && stores_borrow(arg)) {
+        if (!param.ref && !param.owned_bound && !param.fn_signature && stores_borrow(arg)) {
             reject_borrowed_argument(program, active_unit_source(unit), written[i].span, param,
                                      arg, type.name.str(), bound_owner(program, generics), false);
         } else if (!param.ref && param.fn_signature && param.transfer_bound && stores_borrow(arg)) {
@@ -6006,7 +6006,221 @@ static bool try_structural_bound(Source& source, GenericParam& p, const std::str
         source.fail("E0101", "duplicate bound '" + path + "'", p.span);
     }
     flag = true;
+    if (p.owned_bound && p.ref) {
+        source.fail("E0102",
+                    "type parameter '" + p.name +
+                        "' cannot have both `<ref>` and `: Owned` (Owned rejects borrowed types)",
+                    p.span);
+    }
     return true;
+}
+
+static bool field_holds_borrow(const Field& field) {
+    return field.type.contains_borrow() || field.type.contains_ref_struct() ||
+           stores_borrow(field.type);
+}
+
+static void compute_instance_borrows(Structure& instance) {
+    if (instance.ref_struct) {
+        return;
+    }
+    bool borrows = false;
+    bool mut_borrows = instance.type.traits->mutable_borrows;
+    for (const auto& field : instance.fields) {
+        if (field_holds_borrow(field)) {
+            borrows = true;
+            mut_borrows = mut_borrows || field.type.contains_mutable_borrow();
+        }
+    }
+    if (borrows) {
+        instance.ref_struct = true;
+        instance.type.traits->borrows = true;
+        instance.type.traits->mutable_borrows = mut_borrows;
+    }
+}
+
+static void compute_instance_borrows(Enumeration& instance) {
+    if (instance.ref_enum) {
+        return;
+    }
+    bool borrows = false;
+    bool mut_borrows = instance.type.traits->mutable_borrows;
+    for (const auto& variant : instance.variants) {
+        for (const auto& field : variant.fields) {
+            if (field_holds_borrow(field)) {
+                borrows = true;
+                mut_borrows = mut_borrows || field.type.contains_mutable_borrow();
+            }
+        }
+    }
+    if (borrows) {
+        instance.ref_enum = true;
+        instance.type.traits->borrows = true;
+        instance.type.traits->mutable_borrows = mut_borrows;
+    }
+}
+
+static bool field_literally_borrows_rec(const Program& program, const Type& type,
+                                        std::unordered_set<std::string_view>& seen) {
+    if (type.pointer() || type.fn_pointer() || type.form == Type::Parameter) {
+        return false;
+    }
+    if (type.reference()) {
+        return true;
+    }
+    if (type.element) {
+        if (field_literally_borrows_rec(program, *type.element, seen)) {
+            return true;
+        }
+        return type.error && field_literally_borrows_rec(program, *type.error, seen);
+    }
+    if (type.form != Type::Named || !seen.insert(type.name.str()).second) {
+        return false;
+    }
+    if (program.structures) {
+        if (const auto s_it = program.structures->find(type.name);
+            s_it != program.structures->end()) {
+            const Structure* s = s_it->second;
+            if (!s->instance_of) {
+                return s->ref_struct;
+            }
+            if (s->instance_of->ref_struct) {
+                return true;
+            }
+            return std::ranges::any_of(s->fields, [&](const Field& f) {
+                return field_literally_borrows_rec(program, f.type, seen);
+            });
+        }
+    }
+    if (program.enumerations) {
+        if (const auto e_it = program.enumerations->find(type.name);
+            e_it != program.enumerations->end()) {
+            const Enumeration* e = e_it->second;
+            if (!e->instance_of) {
+                return e->ref_enum;
+            }
+            if (e->instance_of->ref_enum) {
+                return true;
+            }
+            return std::ranges::any_of(e->variants, [&](const Variant& v) {
+                return std::ranges::any_of(v.fields, [&](const Field& f) {
+                    return field_literally_borrows_rec(program, f.type, seen);
+                });
+            });
+        }
+    }
+    return false;
+}
+
+static bool field_literally_borrows(const Program& program, const Type& type) {
+    std::unordered_set<std::string_view> seen;
+    return field_literally_borrows_rec(program, type, seen);
+}
+
+static const Type* unwrap_borrowed_instance(const Program& program, const Type& type) {
+    const Type* cur = &type;
+    while (cur) {
+        if (cur->form == Type::Named) {
+            if (program.structures) {
+                if (const auto it = program.structures->find(cur->name);
+                    it != program.structures->end()) {
+                    const Structure* s = it->second;
+                    if (s->tuple) {
+                        for (const auto& f : s->fields) {
+                            if (f.type.contains_ref_struct() || f.type.contains_borrow()) {
+                                if (const Type* nested = unwrap_borrowed_instance(program, f.type)) {
+                                    return nested;
+                                }
+                            }
+                        }
+                        return nullptr;
+                    }
+                    return (s->instance_of && !s->instance_of->ref_struct && s->ref_struct)
+                               ? cur
+                               : nullptr;
+                }
+            }
+            if (program.enumerations) {
+                if (const auto it = program.enumerations->find(cur->name);
+                    it != program.enumerations->end()) {
+                    const Enumeration* e = it->second;
+                    return (e->instance_of && !e->instance_of->ref_enum && e->ref_enum) ? cur
+                                                                                         : nullptr;
+                }
+            }
+            return nullptr;
+        }
+        if (cur->pointer() || cur->fn_pointer() || !cur->element) {
+            return nullptr;
+        }
+        cur = cur->error && (cur->error->contains_ref_struct() || cur->error->contains_borrow())
+                  ? cur->error.get()
+                  : cur->element.get();
+    }
+    return nullptr;
+}
+
+static std::string borrowed_instance_note(const Program& program, const Type& type) {
+    const Type* leaf = unwrap_borrowed_instance(program, type);
+    if (!leaf) {
+        return {};
+    }
+    std::string field_name;
+    const Type* field_type = nullptr;
+    const std::vector<GenericParam>* generics = nullptr;
+    const std::vector<Type>* args = nullptr;
+    if (program.structures) {
+        if (const auto it = program.structures->find(leaf->name); it != program.structures->end()) {
+            const Structure* s = it->second;
+            for (const auto& f : s->fields) {
+                if (field_holds_borrow(f)) {
+                    field_name = f.name;
+                    field_type = &f.type;
+                    break;
+                }
+            }
+            generics = &s->instance_of->generics;
+            args = &s->instance_args;
+        }
+    }
+    if (!field_type && program.enumerations) {
+        if (const auto it = program.enumerations->find(leaf->name);
+            it != program.enumerations->end()) {
+            const Enumeration* e = it->second;
+            for (const auto& v : e->variants) {
+                for (const auto& f : v.fields) {
+                    if (field_holds_borrow(f)) {
+                        field_name = v.name + "." + f.name;
+                        field_type = &f.type;
+                        break;
+                    }
+                }
+                if (field_type) {
+                    break;
+                }
+            }
+            generics = &e->instance_of->generics;
+            args = &e->instance_args;
+        }
+    }
+    if (!field_type) {
+        return {};
+    }
+    std::string note = " (" + display_diagnostic_type(program, *leaf) +
+                       " borrows via field '" + field_name + "' of type " +
+                       display_diagnostic_type(program, *field_type);
+    if (generics && args) {
+        for (size_t i = 0; i < generics->size() && i < args->size(); ++i) {
+            const auto& arg = (*args)[i];
+            if (arg.contains_borrow() || arg.contains_ref_struct() || stores_borrow(arg)) {
+                note += "; generic type argument '" + (*generics)[i].name + "' is " +
+                        display_diagnostic_type(program, arg);
+                break;
+            }
+        }
+    }
+    note += ")";
+    return note;
 }
 
 std::string instance_bound_message(const Program& program, const Type& argument,
@@ -6623,6 +6837,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                                                field.public_symbol, field.package_only, field.doc,
                                                field.annotations});
                 }
+                compute_instance_borrows(instance);
             },
             [&] {
                 instance.linear = structure->linear;
@@ -6670,6 +6885,7 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
                 }
                 instance.variants.push_back(std::move(copy));
             }
+            compute_instance_borrows(instance);
         },
         [&] { settle_instance_traits(instance, program.strict_capability_promises); });
     copy_instance_annotations(instance, *enumeration);
@@ -7096,7 +7312,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
         if (element.contains_ref_struct()) {
             diagnostic_rules::fail(active_unit_source(unit),
                                    diagnostic_rules::storage_owned_ref_struct, span,
-                                   "a ref struct cannot be placed in owned storage",
+                                   "a ref struct cannot be placed in owned storage" +
+                                       borrowed_instance_note(program, element),
                                    "declare-owner",
                                    "Store an owned value and borrow it locally when needed.");
         } else if (stores_borrow(element)) {
@@ -9337,6 +9554,13 @@ std::string const_for_bound_miss(const Program& program, const GenericParam& par
     if (std::optional<std::unordered_set<std::string_view>> seen;
         !param.linear && holds_linear_parameter(program, field_type, seen)) {
         return "type " + shown + " is linear, which '" + param.name + "' does not admit";
+    }
+    if (param.owned_bound) {
+        const GenericParam* declared =
+            field_type.form == Type::Parameter ? scope_type_parameter(program, field_type) : nullptr;
+        if (!satisfies_owned(field_type, declared)) {
+            return "type " + shown + " does not implement Owned";
+        }
     }
     if (!param.ref && !param.fn_signature && stores_borrow(field_type)) {
         return "type " + shown + " holds a borrow, which '" + param.name +
@@ -12411,8 +12635,8 @@ class Checker {
                 message += " { .. }";
                 s.fail("E0102", message, e->span);
             }
-            if (!shape.generics[i].ref && !shape.generics[i].fn_signature &&
-                stores_borrow(*bound[i])) {
+            if (!shape.generics[i].ref && !shape.generics[i].owned_bound &&
+                !shape.generics[i].fn_signature && stores_borrow(*bound[i])) {
                 reject_borrowed_argument(program, s, e->span, generics[i], *bound[i], template_name,
                                          bound_owner(program, generics), false);
             } else if (!shape.generics[i].ref && shape.generics[i].fn_signature &&
@@ -14076,7 +14300,9 @@ class Checker {
         if (concrete.contains_ref_struct()) {
             diagnostic_rules::fail(
                 s, diagnostic_rules::storage_owned_ref_struct, e->span,
-                "a ref struct cannot be placed in owned interface storage", "allocate",
+                "a ref struct cannot be placed in owned interface storage" +
+                    borrowed_instance_note(program, concrete),
+                "allocate",
                 "Store an owned value and borrow it locally when needed.");
         } else if (stores_borrow(concrete)) {
             diagnostic_rules::fail(
@@ -14925,7 +15151,7 @@ class Checker {
             // DF.3a (D122): a borrowed argument needs a `<ref P>` parameter (a plain one may
             // store it anywhere). A closure bound implies `ref` (D122, d3). After the bound
             // checks (D762): an argument that meets no bound reports that first (E0414).
-            if (!p.ref && !p.fn_signature && stores_borrow(argument)) {
+            if (!p.ref && !p.owned_bound && !p.fn_signature && stores_borrow(argument)) {
                 reject_borrowed_argument(program, s, e->span, p, argument, e->text,
                                          unit_owning(f, &Module::functions), true,
                                          callable_argument_span(*e, f, p));
@@ -14986,6 +15212,41 @@ class Checker {
             e->instance_call = std::move(call);
         }
         Type made = substitute_call_result(*e, f, bound);
+        if (!mentions_parameter(made) && !f.generics.empty()) {
+            const auto role = program.contract_role(f);
+            const bool sealed =
+                role == ContractRole::FreshLoan || role == ContractRole::CarriedView ||
+                (program.builtin_family(f) == BuiltinFamily::Meta &&
+                 f.name.starts_with("Field."));
+            const bool allowed_shared_carrier =
+                made.form == Type::SharedReference && made.element->form == Type::Named &&
+                made.element->ref_struct() && !is_tuple(program, *made.element);
+            if (!sealed && references_borrowing(made) && !allowed_shared_carrier) {
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::nested_result, e->span,
+                    "only a top-level shared reference to a ref struct or ref enum can be "
+                    "returned",
+                    "declare-result",
+                    "The checker cannot track nested loans in this result. Return the "
+                    "borrowed record by value or a direct shared reference with only "
+                    "shared loans.",
+                    {},
+                    {{"contract", diagnostic_rules::signature(f),
+                      "this call returns a reference carrying other loans"}});
+            }
+            if (!sealed && allowed_shared_carrier && made.element->contains_mutable_borrow()) {
+                diagnostic_rules::fail(
+                    s, diagnostic_rules::mutable_carrier, e->span,
+                    "a returned shared reference to a ref struct or ref enum cannot carry "
+                    "mutable borrows yet",
+                    "declare-result",
+                    "The checker cannot preserve exclusive access through a shared result. "
+                    "Return a shared view of just the data the caller needs.",
+                    {},
+                    {{"contract", diagnostic_rules::signature(f),
+                      "the referenced result type contains a mutable borrow"}});
+            }
+        }
         // R8.1: `R fails E` with R bound here names a result shape nothing spelled yet
         // (`Result<i32, i32>`); register it so a match on the call finds its enum. Also when it
         // names the caller's own parameters (`JoinHandle<T> fails io::Error` in a generic body:
@@ -24059,7 +24320,9 @@ class Checker {
             if (e->args[0]->type.contains_ref_struct()) {
                 diagnostic_rules::fail(
                     s, diagnostic_rules::storage_boxed_ref_struct, e->span,
-                    "a ref struct cannot be placed in owned storage (`new`)", "allocate",
+                    "a ref struct cannot be placed in owned storage (`new`)" +
+                        borrowed_instance_note(program, e->args[0]->type),
+                    "allocate",
                     "Store an owned value and borrow it locally when needed.", {},
                     {{"expression", e->args[0]->span, "this value carries a borrow"}});
             }
@@ -28704,7 +28967,9 @@ class Checker {
         }
         if (c.type.contains_ref_struct()) {
             diagnostic_rules::fail(s, diagnostic_rules::storage_global_ref_struct, c.span,
-                                   "a ref struct cannot be stored in a global", "declare-global",
+                                   "a ref struct cannot be stored in a global" +
+                                       borrowed_instance_note(program, c.type),
+                                   "declare-global",
                                    "Store an owned value and borrow it locally when needed.",
                                    c.name);
         } else if (c.type.contains_borrow()) {
@@ -31870,7 +32135,9 @@ class Phases {
         if (g.type.contains_ref_struct()) {
             diagnostic_rules::fail(
                 *unit.source, diagnostic_rules::storage_static_ref_struct, g.span,
-                "a ref struct cannot be stored in a static", "declare-static",
+                "a ref struct cannot be stored in a static" +
+                    borrowed_instance_note(program, g.type),
+                "declare-static",
                 "Store an owned value and borrow it locally when needed.", g.name);
         } else if (g.type.contains_borrow()) {
             diagnostic_rules::fail(
@@ -33187,18 +33454,23 @@ class Phases {
                         field.type = resolve_type(program, *unit, field.type, field.span);
                         // R4b b6 (spec 6): borrowed fields only in a `ref struct`; a ref
                         // struct value only in another ref struct (E0207).
-                        if (!structure.ref_struct && field.type.contains_ref_struct()) {
+                        if (!structure.ref_struct &&
+                            field_literally_borrows(program, field.type) &&
+                            field.type.contains_ref_struct()) {
                             diagnostic_rules::fail(
                                 *unit->source, diagnostic_rules::storage_nested_ref_struct,
                                 field.span,
-                                "a ref struct can only be a field of another ref struct",
+                                "a ref struct can only be a field of another ref struct" +
+                                    borrowed_instance_note(program, field.type),
                                 "declare-field",
                                 "Keep the view local or declare the containing structure as a `ref "
                                 "struct`.",
                                 structure.name + "." + field.name,
                                 {{"declaration", structure.span,
                                   "the containing structure is declared here"}});
-                        } else if (!structure.ref_struct && stores_borrow(field.type)) {
+                        } else if (!structure.ref_struct &&
+                                   field_literally_borrows(program, field.type) &&
+                                   stores_borrow(field.type)) {
                             diagnostic_rules::fail(
                                 *unit->source, diagnostic_rules::storage_borrowed_field, field.span,
                                 "borrowed references can only be stored in ref struct fields",
@@ -33339,7 +33611,8 @@ class Phases {
                             if (enumeration.ref_enum) {
                                 // R4-13 (D948): a ref enum payload may borrow, as a ref
                                 // struct field.
-                            } else if (field.type.contains_ref_struct()) {
+                            } else if (field_literally_borrows(program, field.type) &&
+                                       field.type.contains_ref_struct()) {
                                 // DF.3a nit: a `<ref T>` value is not spelled a ref struct.
                                 const Type* leaf = &field.type;
                                 while (!leaf->borrow_parameter() && !leaf->ref_struct() &&
@@ -33355,13 +33628,15 @@ class Phases {
                                         ? "a `ref T` value cannot be stored in a plain enum "
                                           "payload; declare `ref enum`"
                                         : "a ref struct cannot be stored in a plain enum "
-                                          "payload; declare `ref enum`",
+                                          "payload; declare `ref enum`" +
+                                              borrowed_instance_note(program, field.type),
                                     "declare-payload",
                                     "Use a `ref enum` for a borrowed payload or store owned data.",
                                     variant.name + "." + field.name,
                                     {{"declaration", variant.span,
                                       "the containing variant is declared here"}});
-                            } else if (stores_borrow(field.type)) {
+                            } else if (field_literally_borrows(program, field.type) &&
+                                       stores_borrow(field.type)) {
                                 diagnostic_rules::fail(
                                     *unit->source, diagnostic_rules::storage_borrowed_payload,
                                     field.span,
@@ -33550,7 +33825,13 @@ class Phases {
                     }
                     const bool static_slice_result = !has_borrowed_input && f.result.slice() &&
                                                      !references_borrowing(*f.result.element);
+                    const bool defer_param_ref_result =
+                        !f.generics.empty() && f.result.reference() && f.result.element &&
+                        f.result.element->form == Type::Parameter &&
+                        f.result.element->borrow_parameter() &&
+                        !references_borrowing(*f.result.element);
                     if (references_borrowing(f.result) && !sealed_carrier && !static_slice_result &&
+                        !defer_param_ref_result &&
                         !(f.result.form == Type::SharedReference &&
                           f.result.element->form == Type::Named && f.result.element->ref_struct() &&
                           !is_tuple(program, *f.result.element))) {
