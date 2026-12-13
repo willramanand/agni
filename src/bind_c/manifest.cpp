@@ -314,6 +314,11 @@ bool has_parent_segment(std::string_view raw) {
     return false;
 }
 
+bool valid_pkg_config_dir(std::string_view dir) {
+    return !dir.empty() && dir.size() <= manifest_max_string && printable(dir) &&
+           dir.front() != '-' && dir.front() != '@' && !has_parent_segment(dir);
+}
+
 bool tokenize_flags(std::string_view text, std::vector<std::string>& out, std::string& error) {
     std::string cur;
     bool in_token = false;
@@ -554,9 +559,9 @@ std::optional<ResolvedPkgConfig> parse_pkg_config_flags(std::string_view stdout_
         if (tok == "-I" || tok.starts_with("-I")) {
             std::optional<std::string> val =
                 tok.size() == 2 ? need_next("-I") : std::optional<std::string>(tok.substr(2));
-            if (!val || val->empty() || !printable(*val) || has_parent_segment(*val)) {
+            if (!val || !valid_pkg_config_dir(*val)) {
                 if (error.empty()) {
-                    error = "PKG0001: pkg-config -I directory invalid or contains '..'";
+                    error = "PKG0001: pkg-config -I directory invalid or disallowed prefix";
                 }
                 return std::nullopt;
             }
@@ -564,9 +569,9 @@ std::optional<ResolvedPkgConfig> parse_pkg_config_flags(std::string_view stdout_
         } else if (tok == "-isystem" || tok.starts_with("-isystem")) {
             std::optional<std::string> val =
                 tok.size() == 8 ? need_next("-isystem") : std::optional<std::string>(tok.substr(8));
-            if (!val || val->empty() || !printable(*val) || has_parent_segment(*val)) {
+            if (!val || !valid_pkg_config_dir(*val)) {
                 if (error.empty()) {
-                    error = "PKG0001: pkg-config -isystem directory invalid or contains '..'";
+                    error = "PKG0001: pkg-config -isystem directory invalid or disallowed prefix";
                 }
                 return std::nullopt;
             }
@@ -584,9 +589,9 @@ std::optional<ResolvedPkgConfig> parse_pkg_config_flags(std::string_view stdout_
         } else if (tok == "-L" || tok.starts_with("-L")) {
             std::optional<std::string> val =
                 tok.size() == 2 ? need_next("-L") : std::optional<std::string>(tok.substr(2));
-            if (!val || val->empty() || !printable(*val) || has_parent_segment(*val)) {
+            if (!val || !valid_pkg_config_dir(*val)) {
                 if (error.empty()) {
-                    error = "PKG0001: pkg-config -L directory invalid or contains '..'";
+                    error = "PKG0001: pkg-config -L directory invalid or disallowed prefix";
                 }
                 return std::nullopt;
             }
@@ -666,6 +671,7 @@ std::string compute_c_import_request_key(const CImportRequestKeyInput& input) {
     field(input.header_spec);
     field(input.caller_dir);
     field(input.options_digest);
+    field(input.roots_digest);
     field(input.overlay_digest);
     field(input.toolchain_digest);
     return hasher.hex_digest();

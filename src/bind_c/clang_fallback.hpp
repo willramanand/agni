@@ -48,6 +48,8 @@ struct FallbackOptions {
     std::string request_key_override;
     std::string options_digest;
     bool cache_mode = false;
+    bool explicit_confine = false;
+    bool use_clang_builtins = false;
 };
 
 struct FallbackResult {
@@ -182,20 +184,23 @@ inline std::optional<std::string> decode_c_string_token_sequence(std::string_vie
                 case 'x': {
                     unsigned val = 0;
                     size_t digits = 0;
-                    while (i < body.size() && digits < 2 &&
+                    while (i < body.size() &&
                            std::isxdigit(static_cast<unsigned char>(body[i]))) {
                         const char hd = body[i++];
-                        val *= 16;
-                        val += static_cast<unsigned>(
+                        const unsigned nib = static_cast<unsigned>(
                             hd >= '0' && hd <= '9'
                                 ? hd - '0'
                                 : (std::tolower(static_cast<unsigned char>(hd)) - 'a' + 10));
+                        if (val > 0xffU || val * 16U + nib > 0xffU) {
+                            return std::nullopt;
+                        }
+                        val = val * 16U + nib;
                         ++digits;
                     }
                     if (digits == 0 || val == 0) {
                         return std::nullopt;
                     }
-                    decoded.push_back(static_cast<char>(val & 0xffU));
+                    decoded.push_back(static_cast<char>(val));
                     break;
                 }
                 case '0':
@@ -211,10 +216,10 @@ inline std::optional<std::string> decode_c_string_token_sequence(std::string_vie
                          ++k) {
                         val = val * 8U + static_cast<unsigned>(body[i++] - '0');
                     }
-                    if (val == 0) {
+                    if (val == 0 || val > 0xffU) {
                         return std::nullopt;
                     }
-                    decoded.push_back(static_cast<char>(val & 0xffU));
+                    decoded.push_back(static_cast<char>(val));
                     break;
                 }
                 default:
@@ -235,29 +240,72 @@ inline std::optional<std::string> decode_c_string_token_sequence(std::string_vie
     return saw_literal ? std::optional<std::string>(std::move(decoded)) : std::nullopt;
 }
 
-inline std::string encode_c_literal_body(std::string_view raw) {
+inline std::optional<std::string> encode_c_literal_body(std::string_view raw) {
     static constexpr char hex[] = "0123456789abcdef";
     std::string out;
     out.reserve(raw.size() + 4);
-    for (char ch : raw) {
-        const auto c = static_cast<unsigned char>(ch);
-        if (c == '\\') {
-            out += "\\\\";
-        } else if (c == '"') {
-            out += "\\\"";
-        } else if (c == '\n') {
-            out += "\\n";
-        } else if (c == '\r') {
-            out += "\\r";
-        } else if (c == '\t') {
-            out += "\\t";
-        } else if (c < 0x20 || c == 0x7f) {
-            out += "\\x";
-            out.push_back(hex[c >> 4]);
-            out.push_back(hex[c & 0xf]);
-        } else {
-            out.push_back(static_cast<char>(c));
+    size_t i = 0;
+    while (i < raw.size()) {
+        const auto c = static_cast<unsigned char>(raw[i]);
+        if (c == '\0') {
+            return std::nullopt;
         }
+        if (c < 0x80) {
+            ++i;
+            if (c == '\\') {
+                out += "\\\\";
+            } else if (c == '"') {
+                out += "\\\"";
+            } else if (c == '\n') {
+                out += "\\n";
+            } else if (c == '\r') {
+                out += "\\r";
+            } else if (c == '\t') {
+                out += "\\t";
+            } else if (c < 0x20 || c == 0x7f) {
+                out += "\\u{";
+                out.push_back(hex[c >> 4]);
+                out.push_back(hex[c & 0xf]);
+                out.push_back('}');
+            } else {
+                out.push_back(static_cast<char>(c));
+            }
+            continue;
+        }
+        // Validate strict UTF-8 multi-byte code point (no invalid/overlong/surrogate sequences).
+        size_t need = 0;
+        uint32_t cp = 0;
+        if ((c & 0xe0U) == 0xc0U) {
+            need = 2;
+            cp = c & 0x1fU;
+            if (cp < 0x02U) {
+                return std::nullopt;
+            }
+        } else if ((c & 0xf0U) == 0xe0U) {
+            need = 3;
+            cp = c & 0x0fU;
+        } else if ((c & 0xf8U) == 0xf0U) {
+            need = 4;
+            cp = c & 0x07U;
+        } else {
+            return std::nullopt;
+        }
+        if (i + need > raw.size()) {
+            return std::nullopt;
+        }
+        for (size_t k = 1; k < need; ++k) {
+            const auto b = static_cast<unsigned char>(raw[i + k]);
+            if ((b & 0xc0U) != 0x80U) {
+                return std::nullopt;
+            }
+            cp = (cp << 6) | (b & 0x3fU);
+        }
+        if ((need == 3 && (cp < 0x800U || (cp >= 0xd800U && cp <= 0xdfffU))) ||
+            (need == 4 && (cp < 0x10000U || cp > 0x10ffffU))) {
+            return std::nullopt;
+        }
+        out.append(raw.substr(i, need));
+        i += need;
     }
     return out;
 }
@@ -289,6 +337,8 @@ class MacroConstEval {
     explicit MacroConstEval(std::string_view src) : src_(src) {}
     std::string_view src_;
     size_t pos_ = 0;
+    unsigned depth_ = 0;
+    static constexpr unsigned kMaxDepth = 64;
 
     void skip_ws() {
         while (pos_ < src_.size() &&
@@ -526,6 +576,14 @@ class MacroConstEval {
     }
 
     std::optional<Val> parse_unary() {
+        if (depth_ >= kMaxDepth) {
+            return std::nullopt;
+        }
+        ++depth_;
+        struct Guard {
+            unsigned& d;
+            ~Guard() { --d; }
+        } guard{depth_};
         if (consume('+')) {
             return parse_unary();
         }
@@ -536,12 +594,13 @@ class MacroConstEval {
             }
             if (v->is_float) {
                 v->f = -v->f;
-            } else if (v->is_unsigned) {
-                v->u = 0ULL - v->u;
-                v->s = static_cast<int64_t>(v->u);
+                if (!std::isfinite(v->f)) {
+                    return std::nullopt;
+                }
             } else {
-                v->s = -v->s;
-                v->u = static_cast<uint64_t>(v->s);
+                const uint64_t raw = v->is_unsigned ? v->u : static_cast<uint64_t>(v->s);
+                v->u = 0ULL - raw;
+                v->s = static_cast<int64_t>(v->u);
             }
             return v;
         }
@@ -560,6 +619,14 @@ class MacroConstEval {
     std::optional<Val> parse_primary() {
         skip_ws();
         if (consume('(')) {
+            if (depth_ >= kMaxDepth) {
+                return std::nullopt;
+            }
+            ++depth_;
+            struct Guard {
+                unsigned& d;
+                ~Guard() { --d; }
+            } guard{depth_};
             auto inner = parse_or();
             if (!inner || !consume(')')) {
                 return std::nullopt;
@@ -670,19 +737,24 @@ class FallbackTranslator {
         const std::string clang_bin = find_clang_executable(opts_.explicit_clang_bin);
         const fs::path header_canon = canonical_confined_path(opts_.header);
 
-        // 1. Discover clang host system include dirs (so -nostdinc can stay omitted for CRT
-        // headers while any user include escaping declared roots is strictly rejected).
+        const bool strict_roots = !opts_.system_includes.empty() || opts_.sysroot.has_value() ||
+                                  opts_.explicit_confine || opts_.use_clang_builtins;
         std::vector<fs::path> trusted_system_roots = opts_.all_roots;
         if (opts_.sysroot) {
             trusted_system_roots.push_back(canonical_confined_path(*opts_.sysroot));
         }
-        const std::vector<fs::path> probe_roots = probe_clang_system_roots(clang_bin);
-        trusted_system_roots.insert(trusted_system_roots.end(), probe_roots.begin(),
-                                    probe_roots.end());
+        if (!strict_roots) {
+            const std::vector<fs::path> probe_roots = probe_clang_system_roots(clang_bin);
+            trusted_system_roots.insert(trusted_system_roots.end(), probe_roots.begin(),
+                                        probe_roots.end());
+        }
 
         // 2. AST dump pass (-Xclang -ast-dump=json + -H for header inclusion confinement).
         std::vector<std::string> base_args{clang_bin, "-x", "c", "-std=c11", "-target",
                                            target_triple()};
+        if (strict_roots) {
+            base_args.push_back("-nostdinc");
+        }
         if (opts_.sysroot) {
             base_args.push_back("--sysroot=" + opts_.sysroot->string());
         }
@@ -712,11 +784,9 @@ class FallbackTranslator {
             throw std::runtime_error(std::string("clang AST fallback failed to launch: ") +
                                      ex.what());
         }
-        if (ast_proc.exit_code != 0) {
-            throw std::runtime_error("clang AST fallback failed parsing header:\n" + ast_proc.err);
-        }
 
-        // Confinement check over `-H` trace lines (". <path>").
+        // Security: inspect `-H` header inclusion trace BEFORE checking exit_code / echoing
+        // compiler stderr so a rejected external header never leaks diagnostics from outside files.
         std::vector<fs::path> opened_user_files{header_canon};
         std::set<std::pair<size_t, std::string>> manifest_inside;
         record_manifest_input(header_canon, manifest_inside);
@@ -746,6 +816,9 @@ class FallbackTranslator {
                 }
                 record_manifest_input(inc_canon, manifest_inside);
             }
+        }
+        if (ast_proc.exit_code != 0) {
+            throw std::runtime_error("clang AST fallback failed parsing header:\n" + ast_proc.err);
         }
 
         // 3. Macro pass (-E -dM).
@@ -792,12 +865,15 @@ class FallbackTranslator {
 
         const std::string cx_output = render_cx();
         std::vector<ManifestInput> inputs;
+        bool cacheable = true;
         for (const auto& [root_idx, rel] : manifest_inside) {
             const BoundedRead br =
                 read_bounded(opts_.all_roots[root_idx] / fs::path(rel), header_max_bytes);
-            if (br.status == BoundedRead::Ok && safe_relative_path(rel)) {
-                inputs.push_back({root_idx, rel, text_digest(br.text)});
+            if (br.status != BoundedRead::Ok || !safe_relative_path(rel)) {
+                cacheable = false;
+                continue;
             }
+            inputs.push_back({root_idx, rel, text_digest(br.text)});
         }
 
         std::string clang_ver = "clang AST fallback";
@@ -810,8 +886,11 @@ class FallbackTranslator {
             << "module = " << toml_quote(opts_.module) << "\n"
             << "clang = " << toml_quote(clang_ver) << "\n"
             << "key = "
-            << toml_quote(opts_.request_key_override.empty() ? compute_fallback_cache_key(inputs)
-                                                             : opts_.request_key_override)
+            << toml_quote(!cacheable
+                              ? std::string(64, '0')
+                              : (opts_.request_key_override.empty()
+                                     ? compute_fallback_cache_key(inputs)
+                                     : opts_.request_key_override))
             << "\n"
             << "options = " << toml_quote(opts_.options_digest) << "\n"
             << "output = " << toml_quote(text_digest(cx_output)) << "\n";
@@ -840,6 +919,7 @@ class FallbackTranslator {
     std::map<std::string, std::string> enum_const_values_;
     std::set<std::string> complete_records_;
     std::vector<std::string> opaque_order_;
+    std::map<std::string, crux::lsp::Json> anon_records_;
     std::map<std::string, std::string> typedefs_;
     std::set<std::string> seen_fns_;
     bool uses_cstr_ = false;
@@ -1032,11 +1112,12 @@ class FallbackTranslator {
                    qt.substr(qt.front() == 'u' ? 4 : 3, qt.size() - (qt.front() == 'u' ? 6 : 5));
         }
 
-        // Pointer type: e.g., "const char *", "struct Foo *", "void *", "int (*)(int)".
+        // Pointer type: e.g., "const char *", "struct Foo *", "const int **", "int *const *".
         if (qt.ends_with("*")) {
             std::string inner = trim_copy(std::string_view(qt).substr(0, qt.size() - 1));
             bool is_const = false;
-            if (inner.starts_with("const ")) {
+            const bool has_inner_ptr = inner.find('*') != std::string::npos;
+            if (!has_inner_ptr && inner.starts_with("const ")) {
                 is_const = true;
                 inner = trim_copy(std::string_view(inner).substr(6));
             } else if (inner.ends_with(" const")) {
@@ -1047,7 +1128,9 @@ class FallbackTranslator {
             if (pointee.empty()) {
                 return {};
             }
-            std::string base = is_const ? ("const " + pointee + "*") : (pointee + "*");
+            const std::string wrapped =
+                pointee.starts_with("const ") ? ("(" + pointee + ")") : pointee;
+            std::string base = is_const ? ("const " + wrapped + "*") : (wrapped + "*");
             if (is_sig) {
                 return is_const ? ("(" + base + ")?") : (base + "?");
             }
@@ -1056,11 +1139,11 @@ class FallbackTranslator {
 
         // Array parameter decay "const float[4]" or "int[4]" when in signature:
         if (is_sig && qt.ends_with("]")) {
-            const size_t lb = qt.rfind('[');
+            const size_t lb = qt.find('[');
             if (lb != std::string::npos) {
                 std::string elem = trim_copy(std::string_view(qt).substr(0, lb));
                 bool is_const = false;
-                if (elem.starts_with("const ")) {
+                if (elem.find('*') == std::string::npos && elem.starts_with("const ")) {
                     is_const = true;
                     elem = trim_copy(std::string_view(elem).substr(6));
                 }
@@ -1071,16 +1154,20 @@ class FallbackTranslator {
             }
         }
 
-        // Fixed field array "T[N]".
+        // Fixed field array "T[M][N]" -> in Clynx `T[N][M]` (outer C dim [M] wraps inner `T[N]`).
         if (!is_sig && qt.ends_with("]")) {
-            const size_t lb = qt.rfind('[');
-            if (lb != std::string::npos) {
-                const std::string_view n_str =
-                    std::string_view(qt).substr(lb + 1, qt.size() - lb - 2);
-                const std::string mapped_elem =
-                    map_qual_type(std::string_view(qt).substr(0, lb), false, reason_out);
-                if (!mapped_elem.empty() && !n_str.empty()) {
-                    return "[" + mapped_elem + "; " + std::string(n_str) + "]";
+            const size_t lb = qt.find('[');
+            const size_t rb = lb != std::string::npos ? qt.find(']', lb + 1) : std::string::npos;
+            if (lb != std::string::npos && rb != std::string::npos) {
+                const std::string_view dim =
+                    trim_view(std::string_view(qt).substr(lb + 1, rb - lb - 1));
+                const std::string elem_qt =
+                    qt.substr(0, lb) + qt.substr(rb + 1);
+                const std::string mapped_elem = map_qual_type(elem_qt, false, reason_out);
+                if (!mapped_elem.empty() && !dim.empty()) {
+                    return mapped_elem.ends_with('?')
+                               ? ("(" + mapped_elem + ")[" + std::string(dim) + "]")
+                               : (mapped_elem + "[" + std::string(dim) + "]");
                 }
             }
         }
@@ -1177,12 +1264,17 @@ class FallbackTranslator {
         }
     }
 
-    void handle_record(const crux::lsp::Json& node) {
+    void handle_record(const crux::lsp::Json& node, std::string_view typedef_alias = {}) {
         const std::string* name_ptr = node.string_at("name");
-        if (!name_ptr || name_ptr->empty()) {
+        const std::string name = (!typedef_alias.empty())
+                                     ? std::string(typedef_alias)
+                                     : (name_ptr ? *name_ptr : std::string{});
+        if (name.empty()) {
+            if (const std::string* id_ptr = node.string_at("id")) {
+                anon_records_.emplace(*id_ptr, node);
+            }
             return;
         }
-        const std::string name = *name_ptr;
         const std::string* tag = node.string_at("tagUsed");
         const std::string tag_kw = (tag && *tag == "union") ? "union" : "struct";
         const bool is_def = node.get("completeDefinition") &&
@@ -1355,7 +1447,26 @@ class FallbackTranslator {
             }
         }
 
-        // Redundant `typedef struct Foo Foo;` already bound as RecordDecl.
+        // Bind `typedef struct { ... } Name;` anonymous record if inner RecordType refers to one.
+        if (const crux::lsp::Json* inner = node.get("inner");
+            inner && inner->is_array() && !inner->items().empty()) {
+            const crux::lsp::Json& first = inner->items()[0];
+            if (first.string_at("kind") && *first.string_at("kind") == "RecordType") {
+                if (const crux::lsp::Json* decl = first.get("decl")) {
+                    if (const std::string* did = decl->string_at("id")) {
+                        if (const auto anon_it = anon_records_.find(*did);
+                            anon_it != anon_records_.end()) {
+                            handle_record(anon_it->second, raw_name);
+                            anon_records_.erase(anon_it);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Redundant `typedef struct Foo Foo;` already bound (or skipped RecordDecl -> avoid cyclic
+        // `pub type Foo = Foo;`).
         std::string stripped = *qt;
         if (stripped.starts_with("struct ")) {
             stripped = stripped.substr(7);
@@ -1364,7 +1475,10 @@ class FallbackTranslator {
         } else if (stripped.starts_with("enum ")) {
             stripped = stripped.substr(5);
         }
-        if (stripped == raw_name && names_.contains(cname)) {
+        if (stripped == raw_name) {
+            if (!names_.contains(cname)) {
+                add_skip("typedef", raw_name, "unbound or anonymous tag typedef");
+            }
             return;
         }
         std::string reason;
@@ -1405,10 +1519,15 @@ class FallbackTranslator {
             add_skip("function", raw_name, "missing function type spelling");
             return;
         }
-        // Extract return type spelling cleanly before top-level argument `(`:
+        // Extract return type spelling cleanly before top-level argument `(`; reject fn-ptr returns
+        // such as `int (*(int))(double)` where `(*` sits at the return position.
         const size_t open_p = qt->find('(');
         if (open_p == std::string::npos) {
             add_skip("function", raw_name, "malformed function type spelling");
+            return;
+        }
+        if (open_p + 1 < qt->size() && (*qt)[open_p + 1] == '*') {
+            add_skip("function", raw_name, "function-pointer return type unsupported in clang AST fallback");
             return;
         }
         std::string reason;
@@ -1550,18 +1669,24 @@ class FallbackTranslator {
                     str_body = trim_view(str_body.substr(1, str_body.size() - 2));
                 }
                 if (const auto decoded = decode_c_string_token_sequence(str_body)) {
-                    const std::string cname = fb_crux_name(name);
-                    if (claim(cname, "macro", name)) {
-                        uses_cstr_ = true;
-                        constants_.push_back("pub const " + cname + ": CStr = c\"" +
-                                             encode_c_literal_body(*decoded) + "\";\n");
+                    if (const auto encoded = encode_c_literal_body(*decoded)) {
+                        const std::string cname = fb_crux_name(name);
+                        if (claim(cname, "macro", name)) {
+                            uses_cstr_ = true;
+                            constants_.push_back("pub const " + cname + ": CStr = c\"" + *encoded +
+                                                 "\";\n");
+                        }
+                        continue;
                     }
-                    continue;
                 }
             }
             if (const auto val = MacroConstEval::evaluate(body)) {
                 const std::string cname = fb_crux_name(name);
                 if (val->is_float) {
+                    if (!std::isfinite(val->f)) {
+                        add_skip("macro", name, "E0606 non-finite floating constant");
+                        continue;
+                    }
                     char buf[64];
                     const auto [end, ec] = std::to_chars(buf, buf + sizeof(buf), val->f);
                     std::string fl(buf, ec == std::errc() ? end : buf);
@@ -1579,9 +1704,15 @@ class FallbackTranslator {
                     if (val->is_longlong || (long64_ && val->is_long)) {
                         ty = val->is_unsigned ? "u64" : "i64";
                     } else if (val->is_long) {
-                        ty = val->is_unsigned ? "c_ulong" : "c_long";
+                        if (val->is_unsigned) {
+                            ty = val->u > 4294967295ULL ? "u64" : "c_ulong";
+                        } else {
+                            ty = (val->s < -2147483648LL || val->s > 2147483647LL) ? "i64" : "c_long";
+                        }
                     } else if (val->is_unsigned) {
-                        ty = "c_uint";
+                        ty = val->u > 4294967295ULL ? "u64" : "c_uint";
+                    } else if (val->s < -2147483648LL || val->s > 2147483647LL) {
+                        ty = "i64";
                     }
                     if (const auto taken = enum_const_values_.find(cname);
                         taken != enum_const_values_.end() && taken->second == lit) {

@@ -15,6 +15,7 @@ struct CImportRequestKeyInput {
     std::string header_spec;
     std::string caller_dir;
     std::string options_digest;
+    std::string roots_digest;
     std::string overlay_digest;
     std::string toolchain_digest;
 };

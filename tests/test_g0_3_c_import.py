@@ -79,6 +79,14 @@ int main(int argc, char** argv) {
         printf("-Wl,--no-as-needed\n");
         return 0;
     }
+    if (strcmp(mode, "bad_dash_inc") == 0) {
+        printf("-I-evil\n");
+        return 0;
+    }
+    if (strcmp(mode, "bad_rsp_inc") == 0) {
+        printf("-L@evil.rsp\n");
+        return 0;
+    }
     (void)argc;
     (void)argv;
     printf("-I\"%s\" -isystem \"%s\" -DMOCK_PKG_ENABLED=77 -lmyz -L\"%s\"\n",
@@ -135,7 +143,14 @@ class G03CImportTests(unittest.TestCase):
         evil = pkg / "inc" / "evil.h"
         evil.write_text('#include "../../secret.h"\nint ok(void);\n', encoding="utf-8")
 
-        for bad_spec in ("../secret.h", "/abs/foo.h", "C:\\foo.h", "\\\\server\\s\\foo.h", "<bad.h"):
+        for bad_spec in (
+            "../secret.h",
+            "inc\\evil.h",
+            "/abs/foo.h",
+            "C:\\foo.h",
+            "\\\\server\\s\\foo.h",
+            "<bad.h",
+        ):
             res = self.run_bind([
                 "--cimport",
                 "--header", bad_spec,
@@ -228,7 +243,7 @@ class G03CImportTests(unittest.TestCase):
         self.assertIn("PKG0001", dep_pkg.stderr)
 
         # Disallowed compiler flags emitted by pkg-config must be rejected.
-        for bad_mode in ("bad_plugin", "bad_colon_lib", "bad_flag_spec"):
+        for bad_mode in ("bad_plugin", "bad_colon_lib", "bad_flag_spec", "bad_dash_inc", "bad_rsp_inc"):
             res = self.run_bind(
                 [
                     "--cimport",
@@ -245,13 +260,14 @@ class G03CImportTests(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0, bad_mode)
             self.assertIn("PKG0001", res.stderr)
 
-        # Valid pkg-config flags propagate -I and -D cleanly!
+        # Valid pkg-config flags propagate -I and -D cleanly (including under --confine)!
         out_cx = work / "pkg_ok.cx"
         ok = self.run_bind(
             [
                 "--cimport",
                 "--pkg-config", "myz >= 1.0",
                 "--pkg-config-bin", str(self.mock_pkg_exe),
+                "--confine", str(work),
                 "--header", "sample.h",
                 "--module", "c::sample",
                 "--target", HOST_TARGET,
@@ -271,15 +287,19 @@ class G03CImportTests(unittest.TestCase):
         header.write_text(
             '#include "sub.h"\n'
             '#define DEMO_VER "1.3." "1"\n'
+            '#define DEMO_CTRL "a\\x07" "b"\n'
             '#define DEMO_BITS (1u << 5)\n'
+            '#define DEMO_BIG 3000000000\n'
             '#define DEMO_MUL(x) ((x) * 2)\n'
             'struct OpaqueCtx;\n'
-            'struct Vec2 { int x; long w_or_l; };\n'
+            'struct Vec2 { int x; long w_or_l; int grid[2][3]; };\n'
+            'typedef struct { int flag; } AnonRec;\n'
             'union Cell { int i; double d; };\n'
             'enum Mode { MODE_A = 0, MODE_B = 5 };\n'
             'typedef int (*demo_cb)(const char* msg, int code);\n'
             'static inline int helper_inline(int x) { return x + 1; }\n'
-            'int demo_apply(struct OpaqueCtx* ctx, struct Vec2 v, union Cell c, demo_cb cb);\n',
+            'void take_const_pp(const int** pp);\n'
+            'int demo_apply(struct OpaqueCtx* ctx, struct Vec2 v, union Cell c, AnonRec r, demo_cb cb);\n',
             encoding="utf-8",
         )
         (inc / "sub.h").write_text("#define SUB_MAGIC 99\n", encoding="utf-8")
@@ -302,13 +322,18 @@ class G03CImportTests(unittest.TestCase):
             cx_text = out_win.read_text(encoding="utf-8")
             self.assertIn("import std::ffi::CStr;", cx_text)
             self.assertIn('pub const DEMO_VER: CStr = c"1.3.1";', cx_text)
+            self.assertIn('pub const DEMO_CTRL: CStr = c"a\\u{07}b";', cx_text)
             self.assertIn("pub const SUB_MAGIC: c_int = 99;", cx_text)
             self.assertIn("DEMO_BITS", cx_text)
+            self.assertIn("pub const DEMO_BIG: i64 = 3000000000;", cx_text)
             self.assertIn("pub c opaque OpaqueCtx;", cx_text)
             self.assertIn("pub c struct Vec2", cx_text)
+            self.assertIn("pub grid: c_int[3][2];", cx_text)
+            self.assertIn("pub c struct AnonRec", cx_text)
             self.assertIn("pub c union Cell", cx_text)
             self.assertIn("pub c enum Mode: c_int", cx_text)
             self.assertIn("pub type demo_cb = extern C fn", cx_text)
+            self.assertIn("pp: (const c_int*)*?", cx_text)
             self.assertIn("pub extern C fn demo_apply", cx_text)
             self.assertIn("helper_inline: no external linkage (static / inline)", cx_text)
             self.assertIn("DEMO_MUL: function-like macros are not bound", cx_text)
@@ -418,6 +443,27 @@ class G03CImportTests(unittest.TestCase):
         r4 = self.run_bind(base_args)
         self.assertEqual(r4.returncode, 0, r4.stderr)
         self.assertIn("pub const CACHE_VAL: c_int = 22;", cx_path.read_text(encoding="utf-8"))
+
+        # 5. Uncacheable (non-ASCII transitive path) writes zero manifest key so stale hits fail.
+        uncache_dir = work / "uncache"
+        (inc / "sub_café.h").write_text("#define CAFE 1\n", encoding="utf-8")
+        (inc / "cafe_top.h").write_text('#include "sub_café.h"\n', encoding="utf-8")
+        for extra in ([], ["--force-clang-fallback", "--clang-bin", CLANG_BIN]):
+            tag = "fb" if extra else "lc"
+            out_uc = uncache_dir / f"uc_{tag}.cx"
+            out_uc.parent.mkdir(parents=True, exist_ok=True)
+            res_uc = self.run_bind([
+                "--cimport",
+                *extra,
+                "--header", "inc/cafe_top.h",
+                "--module", "c::cafetop",
+                "--target", HOST_TARGET,
+                "--caller-dir", str(work),
+                "--out", str(out_uc),
+            ])
+            self.assertEqual(res_uc.returncode, 0, f"{tag}: {res_uc.stderr}")
+            uc_man = tomllib.loads((uncache_dir / f"uc_{tag}.bind-c.toml").read_text(encoding="utf-8"))
+            self.assertEqual(uc_man["key"], "0" * 64)
 
 
 if __name__ == "__main__":

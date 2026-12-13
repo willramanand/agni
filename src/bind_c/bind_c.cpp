@@ -42,6 +42,7 @@ namespace fs = std::filesystem;
 namespace {
 struct Options {
     fs::path header;
+    std::string raw_header;
     std::string module;
     std::string target;
     std::vector<fs::path> includes;
@@ -187,7 +188,8 @@ Options parse_options(int argc, char** argv) {
             return argv[++i];
         };
         if (arg == "--header") {
-            options.header = take();
+            options.raw_header = take();
+            options.header = options.raw_header;
         } else if (arg == "--module") {
             options.module = take();
         } else if (arg == "--target") {
@@ -546,11 +548,14 @@ class Generator {
         if (it == string_macro_values_.end()) {
             return false;
         }
+        const auto encoded = fallback_detail::encode_c_literal_body(it->second);
+        if (!encoded) {
+            return false;
+        }
         const std::string crux = crux_name(name);
         if (claim(crux, "macro", name)) {
             uses_cstr_ = true;
-            constants_.push_back("pub const " + crux + ": CStr = c\"" +
-                                 fallback_detail::encode_c_literal_body(it->second) + "\";\n");
+            constants_.push_back("pub const " + crux + ": CStr = c\"" + *encoded + "\";\n");
             constant_notes_.push_back({crux, name, "CStr"});
         }
         return true;
@@ -3959,28 +3964,26 @@ int generate(Options options, const Overlay* overlay) {
                                                            : options.caller_dir);
     for (const std::string& entry : options.env_includes) {
         std::string env_err;
-        fs::path env_root;
-        const auto resolved = resolve_interop_path(base_caller_dir, entry,
-                                                   !options.dependency_mode, env_err, &env_root);
+        const auto resolved =
+            resolve_interop_path(base_caller_dir, entry, !options.dependency_mode, env_err);
         if (!resolved) {
             throw Failure(env_err);
         }
         options.includes.push_back(*resolved);
-        if (!env_root.empty() && !options.confine.empty()) {
-            options.confine.push_back(env_root);
+        if (!options.confine.empty()) {
+            options.confine.push_back(*resolved);
         }
     }
     for (const std::string& entry : options.env_system_includes) {
         std::string env_err;
-        fs::path env_root;
-        const auto resolved = resolve_interop_path(base_caller_dir, entry,
-                                                   !options.dependency_mode, env_err, &env_root);
+        const auto resolved =
+            resolve_interop_path(base_caller_dir, entry, !options.dependency_mode, env_err);
         if (!resolved) {
             throw Failure(env_err);
         }
         options.system_includes.push_back(*resolved);
-        if (!env_root.empty() && !options.confine.empty()) {
-            options.confine.push_back(env_root);
+        if (!options.confine.empty()) {
+            options.confine.push_back(*resolved);
         }
     }
     if (!options.pkg_configs.empty()) {
@@ -3992,16 +3995,23 @@ int generate(Options options, const Overlay* overlay) {
         }
         for (const std::string& inc : pkg_cfg->include_dirs) {
             options.includes.emplace_back(inc);
+            if (!options.confine.empty()) {
+                options.confine.emplace_back(inc);
+            }
         }
         for (const std::string& sys_inc : pkg_cfg->system_includes) {
             options.system_includes.emplace_back(sys_inc);
+            if (!options.confine.empty()) {
+                options.confine.emplace_back(sys_inc);
+            }
         }
         for (const std::string& def : pkg_cfg->defines) {
             options.defines.push_back(def);
         }
     }
 
-    const std::string raw_header_spec = options.header.generic_string();
+    const std::string raw_header_spec =
+        options.raw_header.empty() ? options.header.generic_string() : options.raw_header;
     if (options.cimport_mode) {
         std::string h_err;
         const auto spec = validate_header_spec(raw_header_spec, h_err);
@@ -4122,18 +4132,32 @@ int generate(Options options, const Overlay* overlay) {
     std::string request_key_override;
     const std::string opt_dig = options_digest(options);
     if (!options.cache_dir.empty()) {
+        // Resolve active backend consistently on BOTH hit and miss without loading libclang DLL.
+        const fs::path libclang_file = libclang_path();
+        const bool use_libclang = !options.force_clang_fallback && !libclang_file.empty() &&
+                                  fs::is_regular_file(libclang_file, error);
         std::string tool_dig;
-        if (!options.force_clang_fallback && !libclang_path().empty()) {
+        if (use_libclang) {
             tool_dig = libclang_digest();
-        } else {
+        } else if (options.clang_fallback || options.force_clang_fallback) {
             tool_dig = fallback_detail::digest_tool_file(
                 fs::path(fallback_detail::find_clang_executable(options.clang_bin)));
+        } else {
+            tool_dig = "?";
+        }
+        Hasher roots_hasher;
+        for (const fs::path& r : roots) {
+            const std::string rs = r.generic_string();
+            roots_hasher.update(std::to_string(rs.size()));
+            roots_hasher.update(":");
+            roots_hasher.update(rs);
         }
         const CImportRequestKeyInput req_input{
             target->llvm_triple,
             raw_header_spec,
             base_caller_dir.generic_string(),
             opt_dig,
+            roots_hasher.hex_digest(),
             options.overlay_digest,
             tool_dig,
         };
@@ -4193,6 +4217,11 @@ int generate(Options options, const Overlay* overlay) {
             for (const fs::path& dir : options.system_includes) {
                 fb.system_includes.push_back(canonical_or_empty(dir));
             }
+            if (options.clang_builtins) {
+                if (const auto builtins = clang_builtin_include()) {
+                    fb.system_includes.push_back(canonical_or_empty(*builtins));
+                }
+            }
             fb.sysroot = options.sysroot;
             fb.defines = options.defines;
             fb.strip_prefix = options.strip_prefix;
@@ -4203,6 +4232,8 @@ int generate(Options options, const Overlay* overlay) {
             fb.request_key_override = request_key_override;
             fb.options_digest = opt_dig;
             fb.cache_mode = !options.cache_dir.empty();
+            fb.explicit_confine = !options.confine.empty();
+            fb.use_clang_builtins = options.clang_builtins;
 
             fallback_detail::FallbackResult fb_res;
             try {
@@ -4365,10 +4396,10 @@ int generate(Options options, const Overlay* overlay) {
              << "module = " << toml_quote(options.module) << "\n"
              << "clang = " << toml_quote(text(*clang, clang->clang_getClangVersion())) << "\n"
              << "key = "
-             << toml_quote(!request_key_override.empty()
-                               ? request_key_override
-                               : (cacheable ? cache_key(options, roots, inputs)
-                                            : std::string(64, '0')))
+             << toml_quote(!cacheable
+                               ? std::string(64, '0')
+                               : (!request_key_override.empty() ? request_key_override
+                                                                : cache_key(options, roots, inputs)))
              << "\n"
              << "options = " << toml_quote(options_digest(options)) << "\n"
              << "output = " << toml_quote(text_digest(output)) << "\n";
