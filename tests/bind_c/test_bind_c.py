@@ -139,12 +139,12 @@ fn kinds(): i32 {
         let mode_b = shapes::Mode.MODE_B;
         if (shapes::shapes_next_color(shapes::Color.GREEN) != shapes::Color.BLUE) { return 20; }
         if (shapes::shapes_next_color(.BLUE).raw() != 0) { return 21; }
-        if (shapes::shapes_sign(-5) != shapes::Sign.SIGN_NEG || sign_neg.raw() != -2) { return 22; }
-        if (mode_b.raw() != 2147483647) { return 23; }
+        if (shapes::shapes_sign(-5) != shapes::Sign.SIGN_NEG || (move sign_neg).raw() != -2) { return 22; }
+        if ((move mode_b).raw() != 2147483647) { return 23; }
         let n = shapes::shapes_number(0x01020304);
         if (n.bytes[0] != 4 || n.i != 0x01020304) { return 24; }
         let f: shapes::Flags = { a: 1, b: 5, c: 1099511627775, d: 9 };
-        if (shapes::shapes_flags_sum(f) != 1099511627790) { return 25; }
+        if (shapes::shapes_flags_sum(move f) != 1099511627790) { return 25; }
         let poly: shapes::Polygon = {
             points: [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }],
             weights: [shapes::shapes_number(0), shapes::shapes_number(10)],
@@ -167,7 +167,7 @@ fn kinds(): i32 {
         let dev = shapes::shapes_device_open(3);
         if (shapes::shapes_device_id(dev) != 3) { return 32; }
         let b = shapes::shapes_buffer(77);
-        if (shapes::shapes_buffer_id(b) != 77 || b.repr() != 77) { return 33; }
+        if (shapes::shapes_buffer_id(move b) != 77 || shapes::shapes_buffer(77).repr() != 77) { return 33; }
         if (shapes::shapes_buffer_id(shapes::ShapesBuffer.from_repr(5)) != 5) { return 34; }
     }
     if (shapes::SHAPES_MAX != 64 || shapes::SHAPES_NEG != -3 || shapes::SHAPES_MIX != 65) { return 35; }
@@ -188,8 +188,8 @@ fn main(): i32 {
         if (shapes::shapes_scale(1000000000000, 3) != 3000000000000) { return 2; }
         let p = shapes::shapes_point(7, -2);
         if (p.x != 7 || p.y != -2) { return 3; }
-        let r: shapes::Rect = { origin: p, size: { width: 2.0, height: 3.0 }, tag: [1, 2, 3, 4] };
-        if (shapes::shapes_area(r) != 17.0) { return 4; }
+        let r: shapes::Rect = { origin: move p, size: { width: 2.0, height: 3.0 }, tag: [1, 2, 3, 4] };
+        if (shapes::shapes_area(move r) != 17.0) { return 4; }
         if (shapes::shapes_length(c"hi!".ptr()) != 3) { return 5; }
         if (shapes::shapes_length(null) != 0) { return 6; }
         if (shapes::shapes_count(null) != 0) { return 7; }

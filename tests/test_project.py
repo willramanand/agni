@@ -3355,10 +3355,17 @@ class ProjectTests(unittest.TestCase):
             @target::family("posix") pub struct Value{pub n:bool;}
             @target::os("windows") pub struct Value{pub n:i32;}''')
         (app/'src/main.cx').write_text('module main;import library::Value;fn check(){let value:Value={n:true};}')
-        before=self.snapshot(app)
+        # L4.9 caches dependency `.cxpkgmod` snapshots under `.crux/compiler/packages` on `check`;
+        # verify project sources, manifests, and lockfile remain untouched.
+        compiler_cache = ('.crux/compiler/', '.clynx/compiler/')
+        project_files = lambda: {
+            k: v for k, v in self.snapshot(app).items()
+            if not k.replace('\\', '/').startswith(compiler_cache)
+        }
+        before = project_files()
         for target in ('linux-x64','macos-arm64'):
             self.invoke('check','--manifest-path',app/'crux.toml','--offline','--locked','--target',target)
-        self.assertEqual(self.snapshot(app),before)
+        self.assertEqual(project_files(), before)
 
     def test_target_nonhost_build_does_not_execute_host_backend(self):
         app=self.new('target-app')
@@ -3646,23 +3653,23 @@ class ProjectTests(unittest.TestCase):
         app=self.new('app')
         timings=self.root/'out dir'/'timings.json'
         timings.parent.mkdir()
-        for command in ('build','run'):
+        for command in ('build','check','run'):
             self.invoke(command,'--manifest-path',app/'crux.toml','--offline','--timings',timings)
             data=json.loads(timings.read_text())
             self.assertEqual(data['schema_version'],'0.2')
             self.assertIn('counters',data)
-            # P2 a0: a spawned cruxc (the build miss) reports the driver's work before the spawn
-            # as stage `driver` and counts total_ms from the driver's start; the in-process
-            # no-op hit (run) adds no stage, its total_ms still starts at the driver.
-            if command=='build':
+            # P2 a0: a spawned cruxc (build / L4.9 check miss) reports the driver's work before
+            # the spawn as stage `driver` and counts total_ms from the driver's start; the
+            # in-process no-op hit (run) adds no stage, its total_ms still starts at the driver.
+            if command in ('build','check'):
                 self.assertGreater(data['milliseconds']['driver'],0)
                 self.assertGreaterEqual(data['total_ms'],data['milliseconds']['driver'])
             else:
                 self.assertEqual(set(data['milliseconds']),{'input_manifest'})
             self.assertGreaterEqual(data['untimed_ms'],0)
             timings.unlink()
-        # Only build / run compile one program; other commands refuse the option.
-        for command in ('check','test','fetch'):
+        # Only build / check / run report timings; other commands refuse the option.
+        for command in ('test','fetch'):
             failed=self.invoke(command,'--manifest-path',app/'crux.toml','--offline','--timings',timings,expected=1)
             self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
             self.assertFalse(timings.exists())
@@ -4974,6 +4981,8 @@ fn main(): i32 {
         native `$n`, unterminated text) without a panic; with a fuzzer sanitizer set configured,
         `crux fuzz main::parse` also runs it 20000 times from those seeds and must find nothing."""
         repo=Path(__file__).resolve().parents[1]
+        if not (repo/'stdlib/std/sql/wire/sqltext.cx').is_file():
+            self.skipTest('std::sql::wire::sqltext moved to sql-wire package (clynx-packages)')
         seeds=repo/'tests/fuzz/sql_sqltext/seeds'
         app=self.new('sqltext-fuzz')
         shutil.copyfile(repo/'tests/fuzz/sql_sqltext/main.cx',app/'src/main.cx')
