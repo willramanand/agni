@@ -10,6 +10,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 ## Modules
 
+- `std::any` (17 items, `stdlib/std/any.cx`)
 - `std::arch` (1 items, `stdlib/std/arch.cx`)
 - `std::archive` (31 items, `stdlib/std/archive.cx`)
 - `std::archive::error` (28 items, `stdlib/std/archive/error.cx`)
@@ -268,6 +269,28 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::time::zone::tzif` (12 items, `stdlib/std/time/zone/tzif.cx`)
 - `std::time::zone::zoned` (68 items, `stdlib/std/time/zone/zoned.cx`)
 - `std::uuid` (44 items, `stdlib/std/uuid.cx`)
+
+## `std::any`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Any` | struct | `pub struct Any` | Owned type-erased container for any single non-linear `Owned` value. |
+| `Any.new` | fn | `pub fn Any.new<T: Owned>(value: T): Any` | Boxes `value` on the heap (or as an aligned ZST sentinel) and erases its concrete type. |
+| `Any.type_id` | fn | `pub fn Any.type_id(self: &Self): TypeId` | Returns the `TypeId` of the erased concrete payload. |
+| `Any.is` | fn | `pub fn Any.is<T>(self: &Self): bool` | Returns `true` when the erased concrete payload has type `T`. |
+| `Any.downcast_ref` | fn | `pub fn Any.downcast_ref<T>(self: &Self): (&T)?` | Returns a shared borrow of the payload when its runtime type is `T`, else `null`. |
+| `Any.downcast_mut` | fn | `pub fn Any.downcast_mut<T>(self: &mut Self): (&mut T)?` | Returns an exclusive borrow of the payload when its runtime type is `T`, else `null`. |
+| `Any.downcast` | fn | `pub fn Any.downcast<T>(self: Self): T?` | Attempts to recover ownership of `T`. |
+| `Any.try_downcast` | fn | `pub fn Any.try_downcast<T>(self: Self): Result<T, Any>` | Attempts to recover ownership of `T`, returning `self` untouched on type mismatch. |
+| `TransferAny` | struct | `pub struct TransferAny` | Owned type-erased container restricted at construction to `Transfer + Owned` payloads. |
+| `TransferAny.new` | fn | `pub fn TransferAny.new<T: Owned + Transfer>(value: T): TransferAny` | Boxes `value` (`T: Owned + Transfer`) for cross-thread type-erased transfer. |
+| `TransferAny.into_any` | fn | `pub fn TransferAny.into_any(self: Self): Any` | Unwraps the inner `Any` handle on the destination thread. |
+| `TransferAny.type_id` | fn | `pub fn TransferAny.type_id(self: &Self): TypeId` | Returns the `TypeId` of the erased concrete payload. |
+| `TransferAny.is` | fn | `pub fn TransferAny.is<T>(self: &Self): bool` | Returns `true` when the erased concrete payload has type `T`. |
+| `TransferAny.downcast_ref` | fn | `pub fn TransferAny.downcast_ref<T>(self: &Self): (&T)?` | Returns a shared borrow of the payload when its runtime type is `T`, else `null`. |
+| `TransferAny.downcast_mut` | fn | `pub fn TransferAny.downcast_mut<T>(self: &mut Self): (&mut T)?` | Returns an exclusive borrow of the payload when its runtime type is `T`, else `null`. |
+| `TransferAny.downcast` | fn | `pub fn TransferAny.downcast<T>(self: Self): T?` | Attempts to recover ownership of `T` with single-drop semantics. |
+| `TransferAny.try_downcast` | fn | `pub fn TransferAny.try_downcast<T>(self: Self): Result<T, TransferAny>` | Attempts to recover ownership of `T`, returning `self` untouched on type mismatch. |
 
 ## `std::arch`
 

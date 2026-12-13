@@ -1413,6 +1413,8 @@ if(BUILD_TESTING)
   add_test(NAME l-dx-3-derived-ops COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_3_derived_ops.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l-dx-3-derived-ops PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l-dx-6-own-interface-any COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_6_own_interface_any.py")
+  set_tests_properties(l-dx-6-own-interface-any PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-6b-async-let COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6b_async_let.py")
   set_tests_properties(l10-6b-async-let PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-9-ffi-callback COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_9_ffi_callback.py"

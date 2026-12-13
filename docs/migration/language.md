@@ -873,3 +873,34 @@ Add the needed package path(s) under `[dependencies]` in `clynx.toml` and update
 | `std::http::conditional` | `http-conditional` | `http_conditional` |
 
 Diagnostics after `L5.7`: code importing removed `std::*` driver/policy modules fails with `E0100` / missing module file until migrated to the package import. Verify with `tests/test_l5_7_driver_decoupling.py` and `ctest -R "std-index|l5-1a-import-hygiene|l5-1b-link-demand|l5-6-consolidation"`.
+
+## L7.4, L7.7 & L-OWN.7 — Dynamic `FnOnce`, lazy `defer`, and union `from` default
+
+1. **`&mut FnOnce(A): R [+ Transfer]` (`L7.4`).** Callers taking one-shot callbacks can now accept `&mut FnOnce` directly without unsafe closure-erasure helpers (`erase_borrowed_once` removed). Calling a moved/consumed `FnOnce` twice fails with `E0201`; dropping it unused cleans up captures automatically.
+2. **General lazy `defer` (`L7.7`).** `defer stmt;` / `defer { ... }` now works across all lexical blocks (including loops, conditionals, and destructors) with exit-time evaluation. Control transfers (`return`/`break`/`continue`/`try` out of `defer`), `await` inside sync `defer`, and unhandled `Result` values (`E0301`) remain rejected.
+3. **Union `from` default (`L-OWN.7`).** Functions returning borrows with 2+ borrowed inputs default to the union of all borrowed inputs when `from` is omitted on `return` / `?`; redundant explicit full-union `from a, b` emits `W0933` (use `from x` or `from p.f` only when narrowing).
+
+Verify with `ctest -R "l7-4|l7-7|l-own-7|borrow-harness"`.
+
+## L-DX.3 & L-DX.6 — Opt-in derived `Eq`/`Hash`/`Order`, `own I`, and `std::any`
+
+1. **Derived `Eq` / `Order` / `Hash` (`L-DX.3`).** `std::ops::{Eq, Order}` and `std::hash::Hash` provide `const for` default bodies on structs and enums (`struct Item impl ops::Eq;` / `enum Tag impl ops::Eq, ops::Order, hash::Hash;`). Unsatisfiable fields fail with `E0414` and external conformances over private fields fail with `E0111`; compiler-special-cased `std::hash`/`Flags` shortcuts are removed.
+2. **Owned interface objects and `std::any` (`L-DX.6`).** Construct owned objects via `new T as own I` or `move x as own I` (`own I` drops once through its vtable drop slot and borrows as `&I`/`&mut I`). Runtime type erasure moves to `std::any::{Any, TransferAny}` with single-drop `downcast<T>()` / `try_downcast<T>()`. Passing non-`Transfer` `own I` / `Any` across threads fails with `E0863`.
+
+Verify with `ctest -R "l-dx-3-derived-ops|l-dx-6-own-interface-any|std-index"`.
+
+## L10.4–L10.8 — Pinning, async borrows, `async let`, `Group`, cancellation, and `defer await`
+
+1. **`Operation.poll(pin self)` and `spawn_in(pin slot)` (`L10.4`).** Update custom `Operation` implementations from `fn poll(self: &mut Self, cx: &mut Cx)` to `fn poll(pin self: &mut Self, cx: &mut Cx)`. Prefer safe `exec.spawn_in(&mut task_slot)` with local `Task<O>` slots; `ArrayList<Task<O>>` callers use `unsafe exec.spawn_slot(&mut tasks[i])` paired with `unsafe tasks[i].take_slot()` (moving an already-pinned slot is `E0211`).
+2. **Async borrows & guards (`L10.5`, `L10.9`).** Frame locals held across `await` no longer trigger `E0209` and run LIFO destructors/sync `defer` on completion and cancellation. Holding `@task::not_across_await` guards (`MutexGuard`, `RwLockReadGuard`, `RwLockWriteGuard`, `MainThread`) across `await` fails with `E0923`.
+3. **Structured children, cancellation & async cleanup (`L10.6b`–`L10.8`).** Use `async let x = expr;` or `std::task::Group<ref O>` for scoped borrowing children, `Cx.scope` / `timeout` / `cancel_scope` / `shield` / `checkpoint` / `yield_now` for cooperative cancellation, and `defer await expr;` in `async fn` for graceful async cleanup (such as TLS `close_notify`). `task::block_on` parks on OS primitives instead of spinning.
+
+Verify with `ctest -R "l10-2|l10-4|l10-5|l10-6|l10-7|l10-8|l10-9"`.
+
+## LC5, LC7 & LC8 — Sealed contracts, `const fn` statics, and `InteriorMut` `Transfer`
+
+1. **Sealed contracts & bounds (`LC5`).** Standard contracts (`Unique<T>`, `Region`, `StableList`, arena creation, `thread::scope`, `dylib`) use `@runtime::lang_item` provenance plus structural `NoDrop` and `Owned` generic bounds instead of module-name checks.
+2. **`const fn` statics (`LC7`).** `static` items evaluate `const fn` constructors and constant aggregates directly via `const_eval`, eliminating compiler-hardcoded std constructor lists; runtime hooks use explicit `@runtime::hook(...)` and vendor C archives use `@link::vendor`.
+3. **`InteriorMut<T>` concurrency rule (`LC8`).** `InteriorMut<T>` is now `Transfer` whenever `T: Transfer` (remaining `!Share`). Types that must stay thread-local (`MainThread<T>`, reactor local handles) declare `impl not Transfer` explicitly.
+
+Verify with `ctest -R "lc5|lc7|lc8"`.
