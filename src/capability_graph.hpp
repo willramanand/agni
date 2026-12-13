@@ -1,6 +1,9 @@
 #pragma once
 
+#include "capabilities.hpp"
+
 #include <cstddef>
+#include <memory>
 #include <variant>
 #include <vector>
 
@@ -11,9 +14,9 @@ struct Enumeration;
 // Signatures need provisional answers. Instances made later, including
 // generated closures and tuples, use the same field rules.
 bool instance_linear_root(const Structure& instance, bool declared_linear);
-void settle_instance_traits(Structure& instance);
+void settle_instance_traits(Structure& instance, bool no_padding = false);
 void settle_instance_traits(Enumeration& instance);
-void settle_fields(Structure& structure);
+void settle_fields(Structure& structure, bool no_padding = false);
 
 // One signature phase, after layout validation and before body workers.
 // The program owns the declaration and canonical specialization objects.
@@ -21,8 +24,10 @@ class CapabilityGraph {
     struct Entry {
         std::variant<Structure*, Enumeration*> item;
         bool interior;
+        bool no_padding;
     };
     std::vector<Entry> entries;
+    std::shared_ptr<CapFormulaGraph> formula_graph;
 
   public:
     struct Work {
@@ -30,9 +35,18 @@ class CapabilityGraph {
         size_t edges = 0;
         size_t components = 0;
         size_t evaluations = 0;
+        size_t prop_nodes = 0;
+        size_t prop_edges = 0;
+        size_t prop_components = 0;
+        size_t prop_evaluations = 0;
+        size_t formula_nodes = 0;
+        size_t formula_edges = 0;
     };
 
-    void add(Structure& structure, bool interior = false);
+    void set_formula_graph(std::shared_ptr<CapFormulaGraph> graph) {
+        formula_graph = std::move(graph);
+    }
+    void add(Structure& structure, bool interior = false, bool no_padding = false);
     void add(Enumeration& enumeration);
     Work settle() const;
 };

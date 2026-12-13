@@ -1277,6 +1277,10 @@ StorageLayout simd_layout(const Type& simd) {
     const uint64_t lane = static_cast<uint64_t>((simd.element->bits() + 7) / 8);
     return {std::bit_ceil(lane * simd.length), std::bit_ceil(lane * simd.length)};
 }
+bool simd_no_padding(const Type& simd) {
+    return simd.element &&
+           simd_layout(simd).size * 8 == simd.length * static_cast<uint64_t>(simd.element->bits());
+}
 Type Type::result(Type value, Type error) {
     return interned({Result, make_part_key(value), make_part_key(error), 0},
                     [&] { return make_result(std::move(value), std::move(error)); });
@@ -1315,18 +1319,41 @@ const TypeFlags* memoized_type_flags(const Type& type) {
     if (auto found = entries.find(type.name.memo_key()); found != entries.end()) {
         return found->second.cached ? &found->second.flags : nullptr;
     }
-    // Parts first (a leaf part answers in O(1)); then this node's walk reads their entries.
+    // Parts first (a leaf part answers in O(1)); then this node's combine reads their entries.
     bool cached = body_independent(type);
-    for (const auto* part : {type.element.get(), type.error.get()}) {
-        if (part) {
-            cached = cached && (part->element ? memoized_type_flags(*part) != nullptr
-                                              : body_independent(*part));
+    const TypeFlags* elem_flags = nullptr;
+    const TypeFlags* err_flags = nullptr;
+    if (type.element) {
+        if (type.element->element) {
+            elem_flags = memoized_type_flags(*type.element);
+            cached = cached && elem_flags != nullptr;
+        } else {
+            cached = cached && body_independent(*type.element);
+        }
+    }
+    if (type.error) {
+        if (type.error->element) {
+            err_flags = memoized_type_flags(*type.error);
+            cached = cached && err_flags != nullptr;
+        } else {
+            cached = cached && body_independent(*type.error);
         }
     }
     TypeFlagsMemo::Entry entry{type.name, {}, cached};
     if (cached) {
-        entry.flags = {type.contains_result_walk(), type.contains_linear_walk(),
-                       type.contains_borrow_walk()};
+        Caps elem_caps;
+        Caps err_caps;
+        const Caps* elem_ptr = nullptr;
+        const Caps* err_ptr = nullptr;
+        if (type.element) {
+            elem_caps = elem_flags ? elem_flags->caps : Caps::of(*type.element);
+            elem_ptr = &elem_caps;
+        }
+        if (type.error) {
+            err_caps = err_flags ? err_flags->caps : Caps::of(*type.error);
+            err_ptr = &err_caps;
+        }
+        entry.flags.caps = Caps::combine(type, elem_ptr, err_ptr);
     }
     const auto& stored = entries.emplace(type.name.memo_key(), std::move(entry)).first->second;
     return stored.cached ? &stored.flags : nullptr;
@@ -1357,7 +1384,9 @@ void append_parameter_key(std::string& name, const Type& t, std::string_view own
         const unsigned bits =
             traits ? 1u | (traits->copyable ? 2u : 0u) | (traits->borrows ? 4u : 0u) |
                          (traits->mutable_borrows ? 8u : 0u) | (traits->linear ? 16u : 0u) |
-                         (traits->linear_root ? 32u : 0u)
+                         (traits->linear_root ? 32u : 0u) | (traits->share ? 64u : 0u) |
+                         (traits->transfer ? 128u : 0u) | (traits->reload_safe ? 256u : 0u) |
+                         (traits->plain ? 512u : 0u)
                    : 0u;
         // Same-module instances already start with the fully qualified owner. Keep just
         // the site in that case. Cross-module parameters retain the full module name.

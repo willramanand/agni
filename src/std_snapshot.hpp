@@ -45,7 +45,8 @@ inline constexpr char std_snapshot_magic[8] = {'C', 'X', 'M', 'D', '0', '1', '\0
 // 12: inferred value requirements with their originating field locations
 // 13: resolved conditional bounds and operands stored with each conformance
 // 14: preserve checked whole-value moves through a generic Fn bound
-inline constexpr uint32_t std_snapshot_version = 14;
+// 15: TypeTraits marker/plain/zero_valid bits and per-declaration CapFormulas
+inline constexpr uint32_t std_snapshot_version = 15;
 inline constexpr size_t std_snapshot_header_bytes = 48; // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t std_snapshot_max_bytes = size_t{64} << 20; // 64 MiB
 inline constexpr size_t std_snapshot_max_units = 4096;

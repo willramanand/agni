@@ -75,7 +75,7 @@ uint32_t read_u32_le_raw(const char* p) {
 }
 
 uint32_t pack_traits(const TypeTraits& t) {
-    uint32_t bits = static_cast<uint32_t>(t.literal) << 15;
+    uint32_t bits = static_cast<uint32_t>(t.literal) << 20;
     if (t.copyable) {
         bits |= (1u << 0);
     }
@@ -121,12 +121,27 @@ uint32_t pack_traits(const TypeTraits& t) {
     if (t.released_linear) {
         bits |= (1u << 14);
     }
+    if (t.share) {
+        bits |= (1u << 15);
+    }
+    if (t.transfer) {
+        bits |= (1u << 16);
+    }
+    if (t.reload_safe) {
+        bits |= (1u << 17);
+    }
+    if (t.plain) {
+        bits |= (1u << 18);
+    }
+    if (t.zero_valid) {
+        bits |= (1u << 19);
+    }
     return bits;
 }
 
 TypeTraits unpack_traits(uint32_t bits) {
     TypeTraits t;
-    t.literal = static_cast<LiteralRole>(bits >> 15);
+    t.literal = static_cast<LiteralRole>(bits >> 20);
     t.copyable = (bits & (1u << 0)) != 0;
     t.cleanup = (bits & (1u << 1)) != 0;
     t.destructor = (bits & (1u << 2)) != 0;
@@ -142,6 +157,11 @@ TypeTraits unpack_traits(uint32_t bits) {
     t.linear_root = (bits & (1u << 12)) != 0;
     t.linear = (bits & (1u << 13)) != 0;
     t.released_linear = (bits & (1u << 14)) != 0;
+    t.share = (bits & (1u << 15)) != 0;
+    t.transfer = (bits & (1u << 16)) != 0;
+    t.reload_safe = (bits & (1u << 17)) != 0;
+    t.plain = (bits & (1u << 18)) != 0;
+    t.zero_valid = (bits & (1u << 19)) != 0;
     return t;
 }
 
@@ -1846,6 +1866,71 @@ struct AstWriter {
         for (const uint8_t x : s.reload_safe_needs) {
             w.u8(x);
         }
+        write_cap_formulas(s.cap_formulas);
+    }
+
+    void write_cap_formulas(const CapFormulas& f) {
+        const bool valid = f.valid && f.graph != nullptr;
+        w.b(valid);
+        if (!valid) {
+            return;
+        }
+        const auto& src = f.graph->nodes;
+        std::unordered_map<uint32_t, uint32_t> remap;
+        std::vector<CapFormulaNode> local;
+        local.push_back({CapFormulaNode::ConstFalse, 0, 0, 0, 0});
+        local.push_back({CapFormulaNode::ConstTrue, 0, 0, 0, 0});
+        remap.emplace(CapFormulaGraph::kFalse, 0);
+        remap.emplace(CapFormulaGraph::kTrue, 1);
+        struct Frame {
+            uint32_t id;
+            bool post;
+        };
+        std::vector<Frame> stack;
+        for (const uint32_t root : f.props) {
+            if (root < 2 || root >= src.size() || remap.contains(root)) {
+                continue;
+            }
+            stack.push_back({root, false});
+            while (!stack.empty()) {
+                const auto [id, post] = stack.back();
+                stack.pop_back();
+                if (id < 2 || id >= src.size() || remap.contains(id)) {
+                    continue;
+                }
+                CapFormulaNode node = src[id];
+                if (!post && (node.op == CapFormulaNode::And || node.op == CapFormulaNode::Or)) {
+                    stack.push_back({id, true});
+                    if (node.rhs >= 2 && !remap.contains(node.rhs)) {
+                        stack.push_back({node.rhs, false});
+                    }
+                    if (node.lhs >= 2 && !remap.contains(node.lhs)) {
+                        stack.push_back({node.lhs, false});
+                    }
+                    continue;
+                }
+                if (node.op == CapFormulaNode::And || node.op == CapFormulaNode::Or) {
+                    node.lhs = remap[node.lhs];
+                    node.rhs = remap[node.rhs];
+                }
+                const uint32_t local_id = static_cast<uint32_t>(local.size());
+                remap.emplace(id, local_id);
+                local.push_back(node);
+            }
+        }
+        w.varu(local.size());
+        for (size_t i = 2; i < local.size(); ++i) {
+            const auto& n = local[i];
+            w.u8(static_cast<uint8_t>(n.op));
+            w.u8(n.prop);
+            w.varu(n.param_index);
+            w.varu(n.lhs);
+            w.varu(n.rhs);
+        }
+        for (const uint32_t root : f.props) {
+            const auto it = remap.find(root);
+            w.varu(it != remap.end() ? it->second : 0);
+        }
     }
 
     void write_enumeration(const Enumeration& e, bool is_program_owned,
@@ -1932,6 +2017,7 @@ struct AstWriter {
         for (const uint8_t x : e.reload_safe_needs) {
             w.u8(x);
         }
+        write_cap_formulas(e.cap_formulas);
     }
 
     void write_assoc_type(const AssociatedType& a) {
@@ -2617,7 +2703,7 @@ struct AstReader {
         }
         if (flags & (1u << 11)) {
             const auto packed = r.varu();
-            if ((packed >> 15) > static_cast<uint64_t>(LiteralRole::WText)) {
+            if ((packed >> 20) > static_cast<uint64_t>(LiteralRole::WText)) {
                 r.fail();
                 return;
             }
@@ -4130,6 +4216,92 @@ struct AstReader {
         read_u8_vec(s.share_needs);
         read_u8_vec(s.transfer_needs);
         read_u8_vec(s.reload_safe_needs);
+        read_cap_formulas(s.cap_formulas, s.generics.size());
+        s.snapshot_hydrated = true;
+    }
+
+    void read_cap_formulas(CapFormulas& f, size_t param_count) {
+        const bool valid = r.b();
+        if (r.failed || !valid) {
+            f = {};
+            return;
+        }
+        const size_t node_count = r.count(max_vec_items, 4);
+        if (r.failed || node_count < 2) {
+            r.fail();
+            return;
+        }
+        auto g = std::make_shared<CapFormulaGraph>();
+        std::vector<uint32_t> local_to_id(node_count, 0);
+        local_to_id[0] = CapFormulaGraph::kFalse;
+        local_to_id[1] = CapFormulaGraph::kTrue;
+        for (size_t i = 2; i < node_count; ++i) {
+            const uint8_t op = r.u8();
+            const uint8_t prop = r.u8();
+            const uint64_t param_idx = r.varu();
+            const uint64_t lhs = r.varu();
+            const uint64_t rhs = r.varu();
+            if (r.failed || op <= static_cast<uint8_t>(CapFormulaNode::ConstTrue) ||
+                op > static_cast<uint8_t>(CapFormulaNode::Or)) {
+                r.fail();
+                return;
+            }
+            const auto node_op = static_cast<CapFormulaNode::Op>(op);
+            switch (node_op) {
+            case CapFormulaNode::Param:
+                if (param_idx >= param_count || prop >= kCapPropCount || lhs != 0 || rhs != 0) {
+                    r.fail();
+                    return;
+                }
+                local_to_id[i] = g->make_param(static_cast<uint16_t>(param_idx),
+                                               static_cast<CapProp>(prop));
+                break;
+            case CapFormulaNode::ParamIsOptional:
+            case CapFormulaNode::ParamNotOptional:
+                if (param_idx >= param_count || prop != 0 || lhs != 0 || rhs != 0) {
+                    r.fail();
+                    return;
+                }
+                local_to_id[i] = g->make_param_opt(static_cast<uint16_t>(param_idx),
+                                                   node_op == CapFormulaNode::ParamIsOptional);
+                break;
+            case CapFormulaNode::ParamNotLinear:
+                if (param_idx >= param_count || prop != 0 || lhs != 0 || rhs != 0) {
+                    r.fail();
+                    return;
+                }
+                local_to_id[i] = g->make_param_not_linear(static_cast<uint16_t>(param_idx));
+                break;
+            case CapFormulaNode::And:
+                if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
+                    r.fail();
+                    return;
+                }
+                local_to_id[i] = g->make_and(local_to_id[lhs], local_to_id[rhs]);
+                break;
+            case CapFormulaNode::Or:
+                if (param_idx != 0 || prop != 0 || lhs >= i || rhs >= i) {
+                    r.fail();
+                    return;
+                }
+                local_to_id[i] = g->make_or(local_to_id[lhs], local_to_id[rhs]);
+                break;
+            default:
+                r.fail();
+                return;
+            }
+        }
+        f.graph = g;
+        for (size_t p = 0; p < kCapPropCount; ++p) {
+            const uint64_t root = r.varu();
+            if (r.failed || root >= node_count) {
+                r.fail();
+                f = {};
+                return;
+            }
+            f.props[p] = local_to_id[root];
+        }
+        f.valid = true;
     }
 
     void read_enumeration(Enumeration& e, bool is_program_owned, size_t enum_idx) {
@@ -4267,6 +4439,8 @@ struct AstReader {
         read_u8_vec(e.share_needs);
         read_u8_vec(e.transfer_needs);
         read_u8_vec(e.reload_safe_needs);
+        read_cap_formulas(e.cap_formulas, e.generics.size());
+        e.snapshot_hydrated = true;
     }
 
     void read_assoc_type(AssociatedType& a) {

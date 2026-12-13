@@ -192,7 +192,8 @@ uint64_t body_effect_mark(const Program& program, const Source& source) {
             program.conformance_homes.size() + program.conformance_conditions.size() +
             program.sealed_methods.size() + program.instance_bound_checks.size() +
             program.alias_bound_checks.size() + program.deferred_copy.size() +
-            program.deferred_storage.size() + program.unsettled_instances.size() +
+            program.deferred_bounds.size() + program.deferred_storage.size() +
+            program.unsettled_instances.size() +
             program.result_shapes.size() + program.closure_environments.size() +
             program.async_polls.size() + program.structure_instances.size() +
             program.enumeration_instances.size() + program.tuple_structures.size() +
@@ -1548,16 +1549,20 @@ bool c_distinct_value(const Program& program, const Type& t) {
     return repr.integer() && repr.bits() <= 64;
 }
 const GenericParam* scope_type_parameter(const Program& program, const Type& t);
+Caps type_caps(const Program& program, const Type& type);
 // H2.3b (spec section 15 Raw memory rule 7, D672): whether every bit pattern of `t` is a valid
 // value. Plain = integers, floats, sized arrays of Plain, structs (incl. instances) of all-Plain
 // fields with no padding bytes and no destructor; a type parameter is Plain when bounded
 // `T: Plain`. Not Plain: bool, char, enums, pointers, references, owners, optionals, results,
 // views, void. Inferred from the layout the interface already carries (D673).
-// c-raw-mem-ed4: the one rule list; with `why` set it also names the first failing rule for the
-// E0832 message (D-C99, editors show it on hover), so plain_type and plain_failure cannot drift.
+// Explain why `t` is not Plain for E0832 (D-C99, editors show it on hover); valid subtrees
+// short-circuit in O(1) via type_caps().
 bool plain_rule(const Program& program, const Type& t, std::set<std::string>& open,
                 std::string* why) {
-    // Reason text is built only when asked (plain_type runs on hot paths with why == nullptr).
+    if (type_caps(program, t).plain) {
+        return true;
+    }
+    // Reason text is built only when asked.
     const auto fail = [&](auto&& reason) {
         if (why) {
             *why = reason();
@@ -1567,19 +1572,6 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
     const auto shown = [&] { return "`" + display_diagnostic_type(program, t) + "`"; };
     switch (t.form) {
     case Type::Parameter:
-        // The param `t` resolved to: the first non-const one of its name (resolve_type_shape's
-        // rule), not any same-name param with the bound.
-        if (program.type_parameters) {
-            for (const auto& p : *program.type_parameters) {
-                if (p.name == t.name && !p.const_type) {
-                    if (p.plain_bound) {
-                        return true;
-                    }
-                    break;
-                }
-            }
-        }
-        // RF2.d.7 (F-049): a projection `T.Name` of a `type Name: Plain;`.
         if (const auto* q = projection_parts(t) ? scope_type_parameter(program, t) : nullptr;
             q && q->plain_bound) {
             return true;
@@ -1748,11 +1740,13 @@ bool plain_rule(const Program& program, const Type& t, std::set<std::string>& op
     });
 }
 bool plain_type(const Program& program, const Type& t) {
-    std::set<std::string> open;
-    return plain_rule(program, t, open, nullptr);
+    return type_caps(program, t).plain;
 }
 // c-raw-mem-ed3 (D-C99): why `t` is not Plain, for the E0832 message; empty when it is Plain.
 std::string plain_failure(const Program& program, const Type& t) {
+    if (type_caps(program, t).plain) {
+        return {};
+    }
     std::set<std::string> open;
     std::string why;
     plain_rule(program, t, open, &why);
@@ -1769,6 +1763,9 @@ std::string plain_failure_tail(const Program& program, const Type& t) {
 // c unions of such members. Non-null pointers, references, owners, native enums, views and
 // destructors are not. Returns the first failing reason, empty when zero-valid.
 std::string zero_valid_failure(const Program& program, const Type& t, std::set<std::string>& open) {
+    if (type_caps(program, t).zero_valid) {
+        return {};
+    }
     const auto shown = [&] { return "`" + display_diagnostic_type(program, t) + "`"; };
     switch (t.form) {
     case Type::Array:
@@ -1907,10 +1904,19 @@ std::string_view task_policy(const Function& f) {
     }
     return {};
 }
-// H4.1 (spec 12 rules 6-7) + RO.7 (`ReloadSafe`): whether `t` satisfies `Share`, `Transfer`,
-// or `ReloadSafe`. Unified coinductive structural walk.
+// H4.1 (spec 12 rules 6-7) + RO.7 (`ReloadSafe`): explain why `t` fails `Share`, `Transfer`,
+// or `ReloadSafe`. Settled subtrees short-circuit in O(1) via type_caps().
 bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerWalk& walk,
                  std::string* why) {
+    const auto caps_has = [&](const Type& ty, MarkerKind k) {
+        const Caps c = type_caps(program, ty);
+        return k == MarkerKind::Share      ? c.share
+               : k == MarkerKind::Transfer ? c.transfer
+                                           : c.reload_safe;
+    };
+    if (caps_has(t, kind)) {
+        return true;
+    }
     const auto fail = [&](auto&& reason) {
         if (why) {
             *why = reason();
@@ -2154,14 +2160,19 @@ bool marker_rule(const Program& program, const Type& t, MarkerKind kind, MarkerW
     return true;
 }
 bool marker_type(const Program& program, const Type& t, MarkerKind kind) {
-    MarkerWalk walk;
-    return marker_rule(program, t, kind, walk, nullptr);
+    const Caps c = type_caps(program, t);
+    return kind == MarkerKind::Share      ? c.share
+           : kind == MarkerKind::Transfer ? c.transfer
+                                          : c.reload_safe;
 }
 bool marker_type(const Program& program, const Type& t, bool share) {
     return marker_type(program, t, share ? MarkerKind::Share : MarkerKind::Transfer);
 }
 // The E0863/E0864 tail: ": <path to the failing part>" or nothing.
 std::string marker_failure_tail(const Program& program, const Type& t, MarkerKind kind) {
+    if (marker_type(program, t, kind)) {
+        return {};
+    }
     MarkerWalk walk;
     std::string why;
     marker_rule(program, t, kind, walk, &why);
@@ -4311,6 +4322,8 @@ std::string linear_hint_text(const Program& program, const Type& type) {
 // check-only shapes (opaque fields); builds refuse them outside a template (slice 2).
 Type make_instance(Program& program, const Structure* structure, const Enumeration* enumeration,
                    std::vector<Type> args, Unit* use = nullptr, Span use_span = {});
+const GenericParam* associated_type_bound_in(Program& program, Unit& owner,
+                                             const AssociatedType& a);
 // Lays out / storage-checks the instances queued in Program::unsettled_instances (checker.cpp,
 // after validate_array_storage); poisons the group when one fails.
 void settle_pending_instances(Program& program);
@@ -4331,6 +4344,7 @@ void discard_pending_instances(Program& program) {
     program.deferred_storage.clear();
     if (program.traits_final) {
         program.deferred_copy.clear();
+        program.deferred_bounds.clear();
     }
 }
 // While an instance's fields resolve, their storage checks wait (resolve_type).
@@ -5072,8 +5086,6 @@ bool satisfies_fn_bound(const Program& program, const GenericParam& p, const Typ
     }
     return false;
 }
-// Follow the same stored parts as Copy. References and signatures cannot
-// change their Copy verdict when a nominal referent settles.
 bool reads_nominal_copy(const Type& type) {
     const auto* part = &type;
     while (true) {
@@ -5095,6 +5107,62 @@ bool reads_nominal_copy(const Type& type) {
     }
 }
 
+bool reads_nominal_plain(const Type& type) {
+    const auto* part = &type;
+    while (part) {
+        if (part->form == Type::Named) {
+            return part->traits != nullptr;
+        }
+        if (part->form == Type::Array) {
+            part = part->element.get();
+            continue;
+        }
+        return false;
+    }
+    return false;
+}
+
+bool reads_nominal_marker(const Type& type) {
+    switch (cap_leaf_rule(type.form)) {
+    case CapLeafRule::Nominal:
+        return type.traits != nullptr;
+    case CapLeafRule::Optional:
+    case CapLeafRule::Array:
+    case CapLeafRule::Owner:
+    case CapLeafRule::SharedRef:
+    case CapLeafRule::MutRef:
+        return type.element && reads_nominal_marker(*type.element);
+    case CapLeafRule::Result:
+        return (type.element && reads_nominal_marker(*type.element)) ||
+               (type.error && reads_nominal_marker(*type.error));
+    case CapLeafRule::Tuple:
+        return type.params &&
+               std::ranges::any_of(*type.params, [](const Type& p) { return reads_nominal_marker(p); });
+    default:
+        return false;
+    }
+}
+
+bool reads_nominal_reload_safe(const Type& type) {
+    switch (cap_leaf_rule(type.form)) {
+    case CapLeafRule::Nominal:
+        return type.traits != nullptr;
+    case CapLeafRule::Optional:
+    case CapLeafRule::Array:
+    case CapLeafRule::Owner:
+        return type.element && reads_nominal_reload_safe(*type.element);
+    case CapLeafRule::Result:
+        return (type.element && reads_nominal_reload_safe(*type.element)) ||
+               (type.error && reads_nominal_reload_safe(*type.error));
+    case CapLeafRule::Tuple:
+        return type.params && std::ranges::any_of(*type.params, [](const Type& p) {
+                   return reads_nominal_reload_safe(p);
+               });
+    default:
+        return false;
+    }
+}
+
 std::string instance_bound_message(const Program& program, const Type& argument,
                                    const std::string& bound, const std::string& parameter,
                                    const std::string& owner) {
@@ -5103,15 +5171,98 @@ std::string instance_bound_message(const Program& program, const Type& argument,
            display_diagnostic_type(program, Type{owner});
 }
 
-void recheck_copy(const Program& program, const DeferredCopyCheck& check) {
-    for (const auto& [parameter, argument] : check.arguments) {
-        if (!argument.copyable()) {
-            check.unit->source->fail(
-                "E0102",
-                instance_bound_message(program, argument, "Copy", parameter, check.owner) +
-                    bound_failure_tail(program, "Copy", argument),
-                check.span);
+void check_instance_bound_param(Program& program, const std::vector<GenericParam>& generics,
+                                size_t i, const std::vector<Type>& args, const std::string& name,
+                                Unit& use, Span span, bool allow_defer, bool& deferred_out) {
+    const auto& p = generics[i];
+    const auto& argument = args[i];
+    const GenericParam* declared = nullptr;
+    if (argument.form == Type::Parameter) {
+        declared = scope_type_parameter(program, argument);
+        if (!declared) {
+            return; // a projection `T.Name` or a parameter outside any scope: not checked
         }
+    } else if (type_mentions_parameter(argument)) {
+        return; // a parametric composite (`S<Opt<T>>`): checked per concrete instance
+    }
+    const auto unmet = [&](const std::string& bound_name, const char* code,
+                           const std::string& hint = {}) {
+        auto message = instance_bound_message(program, argument, bound_name, p.name, name);
+        if (std::string_view(code) == "E0863") {
+            reject_marker_bound(program, *use.source, span, argument, p,
+                                bound_owner(program, generics), bound_name, "instantiate-type",
+                                std::move(message), hint);
+        }
+        message += bound_failure_tail(program, bound_name, argument);
+        message += hint;
+        use.source->fail(code, message, span);
+    };
+    const bool defer_copy = allow_defer && p.copy_bound && !declared && reads_nominal_copy(argument);
+    const bool defer_plain =
+        allow_defer && p.plain_bound && !declared && reads_nominal_plain(argument);
+    const bool defer_share =
+        allow_defer && p.share_bound && !declared && reads_nominal_marker(argument);
+    const bool defer_transfer =
+        allow_defer && p.transfer_bound && !declared && reads_nominal_marker(argument);
+    const bool defer_reload =
+        allow_defer && p.reload_safe_bound && !declared && reads_nominal_reload_safe(argument);
+    if (defer_copy || defer_plain || defer_share || defer_transfer || defer_reload) {
+        deferred_out = true;
+        return;
+    }
+    if (p.copy_bound &&
+        !(declared ? declared->copy_bound || declared->plain_bound : argument.copyable())) {
+        unmet("Copy", "E0102");
+    }
+    if (p.fn_signature) {
+        const Type expected = substitute_type_params(program, generics, args, *p.fn_signature);
+        if (!satisfies_fn_bound(program, p, expected, argument, declared)) {
+            unmet(std::string(p.fn_bound_once      ? "FnOnce"
+                              : p.fn_bound_mutable ? "FnMut"
+                                                   : "Fn") +
+                      display_diagnostic_type(program, expected).substr(2),
+                  "E0414");
+        }
+    }
+    if (p.plain_bound && !(declared ? declared->plain_bound : plain_type(program, argument))) {
+        unmet("Plain", "E0832");
+    }
+    if (p.share_bound && !marker_type(program, argument, true)) {
+        unmet("Share", "E0863");
+    }
+    if (p.transfer_bound && !marker_type(program, argument, false)) {
+        unmet("Transfer", "E0863");
+    }
+    if (p.reload_safe_bound && !marker_type(program, argument, MarkerKind::ReloadSafe)) {
+        unmet("ReloadSafe", "E0864");
+    }
+    if (p.record_bound && !is_meta_record(program, argument)) {
+        unmet("meta::Record", "E0102");
+    }
+    if (p.enum_bound && !is_meta_enum(program, argument)) {
+        unmet("meta::Enum", "E0102");
+    }
+    for (size_t j = 0; j < p.interfaces.size(); ++j) {
+        const auto* interface = p.interfaces[j].second;
+        const auto& written =
+            j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
+        if (!satisfies_bound(program, argument, interface, written)) {
+            unmet(bound_display(program, interface, written), "E0414",
+                  missing_bound_hint(program, argument, interface));
+        }
+        check_output_is_self(program, p, j, argument, display_diagnostic_type(program, Type{name}),
+                             *use.source, span);
+    }
+}
+
+void recheck_bounds(Program& program, const DeferredBoundCheck& check) {
+    if (!check.generics) {
+        return;
+    }
+    for (const size_t i : check.param_indices) {
+        bool dummy = false;
+        check_instance_bound_param(program, *check.generics, i, check.args, check.owner,
+                                   *check.unit, check.span, false, dummy);
     }
 }
 
@@ -5121,84 +5272,19 @@ void recheck_copy(const Program& program, const DeferredCopyCheck& check) {
 void check_instance_bounds(Program& program, const std::vector<GenericParam>& generics,
                            const std::vector<Type>& args, const std::string& name, Unit& use,
                            Span span) {
-    std::vector<std::pair<std::string, Type>> provisional;
+    const bool allow_defer = !program.traits_final || program.instance_nesting > 0;
+    std::vector<size_t> deferred_indices;
     for (size_t i = 0; i < generics.size() && i < args.size(); ++i) {
-        const auto& p = generics[i];
-        const auto& argument = args[i];
-        const GenericParam* declared = nullptr;
-        if (argument.form == Type::Parameter) {
-            declared = scope_type_parameter(program, argument);
-            if (!declared) {
-                continue; // a projection `T.Name` or a parameter outside any scope: not checked
-            }
-        } else if (type_mentions_parameter(argument)) {
-            continue; // a parametric composite (`S<Opt<T>>`): checked per concrete instance
-        }
-        const auto unmet = [&](const std::string& bound_name, const char* code,
-                               const std::string& hint = {}) {
-            auto message = instance_bound_message(program, argument, bound_name, p.name, name);
-            if (std::string_view(code) == "E0863") {
-                reject_marker_bound(program, *use.source, span, argument, p,
-                                    bound_owner(program, generics), bound_name, "instantiate-type",
-                                    std::move(message), hint);
-            }
-            message += bound_failure_tail(program, bound_name, argument);
-            message += hint;
-            use.source->fail(code, message, span);
-        };
-        if (p.copy_bound &&
-            !(declared ? declared->copy_bound || declared->plain_bound : argument.copyable())) {
-            unmet("Copy", "E0102");
-        }
-        if (p.copy_bound && !declared && (!program.traits_final || program.instance_nesting > 0) &&
-            reads_nominal_copy(argument)) {
-            provisional.emplace_back(p.name, argument);
-        }
-        if (p.fn_signature) {
-            const Type expected = substitute_type_params(program, generics, args, *p.fn_signature);
-            if (!satisfies_fn_bound(program, p, expected, argument, declared)) {
-                unmet(std::string(p.fn_bound_once      ? "FnOnce"
-                                  : p.fn_bound_mutable ? "FnMut"
-                                                       : "Fn") +
-                          display_diagnostic_type(program, expected).substr(2),
-                      "E0414");
-            }
-        }
-        if (p.plain_bound && !(declared ? declared->plain_bound : plain_type(program, argument))) {
-            unmet("Plain", "E0832");
-        }
-        // H4.1: a parameter argument meets the marker bound only by declaring it (marker_rule
-        // reads the scope's bounds); a concrete one structurally.
-        if (p.share_bound && !marker_type(program, argument, true)) {
-            unmet("Share", "E0863");
-        }
-        if (p.transfer_bound && !marker_type(program, argument, false)) {
-            unmet("Transfer", "E0863");
-        }
-        if (p.reload_safe_bound && !marker_type(program, argument, MarkerKind::ReloadSafe)) {
-            unmet("ReloadSafe", "E0864");
-        }
-        if (p.record_bound && !is_meta_record(program, argument)) {
-            unmet("meta::Record", "E0102");
-        }
-        if (p.enum_bound && !is_meta_enum(program, argument)) {
-            unmet("meta::Enum", "E0102");
-        }
-        for (size_t j = 0; j < p.interfaces.size(); ++j) {
-            const auto* interface = p.interfaces[j].second;
-            const auto& written =
-                j < p.interface_args.size() ? p.interface_args[j] : std::vector<Type>{};
-            if (!satisfies_bound(program, argument, interface, written)) {
-                unmet(bound_display(program, interface, written), "E0414",
-                      missing_bound_hint(program, argument, interface));
-            }
-            check_output_is_self(program, p, j, argument,
-                                 display_diagnostic_type(program, Type{name}), *use.source, span);
+        bool deferred = false;
+        check_instance_bound_param(program, generics, i, args, name, use, span, allow_defer,
+                                   deferred);
+        if (deferred) {
+            deferred_indices.push_back(i);
         }
     }
-    // A use already rejected for a different bound needs no second diagnostic.
-    if (!provisional.empty()) {
-        program.deferred_copy.push_back({&use, span, name, std::move(provisional)});
+    if (!deferred_indices.empty()) {
+        program.deferred_bounds.push_back(
+            {&use, span, name, &generics, args, std::move(deferred_indices)});
     }
 }
 // D481: instance nesting depth bound (rustc's default recursion limit is 128, clang's template
@@ -5356,7 +5442,10 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
             if (ta &&
                 (a.traits->copyable != b.traits->copyable ||
                  a.traits->borrows != b.traits->borrows || a.traits->linear != b.traits->linear ||
-                 a.traits->linear_root != b.traits->linear_root)) {
+                 a.traits->linear_root != b.traits->linear_root ||
+                 a.traits->share != b.traits->share || a.traits->transfer != b.traits->transfer ||
+                 a.traits->reload_safe != b.traits->reload_safe ||
+                 a.traits->plain != b.traits->plain)) {
                 return false;
             }
         }
@@ -6090,11 +6179,34 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
             bool declared = false;
             bool borrows = false;
             bool copies = false; // RF2.d.7 (F-049): `type Name: Copy;`
-            for (const auto& [_, interface] : parameter.interfaces) {
+            bool plain_proj = false;
+            bool share_proj = false;
+            bool transfer_proj = false;
+            bool reload_safe_proj = false;
+            for (const auto& [owner, interface] : parameter.interfaces) {
                 for (const auto& a : interface->types) {
-                    declared = declared || a.name == name;
-                    borrows = borrows || (a.name == name && a.ref);
-                    copies = copies || (a.name == name && associated_copies(a));
+                    if (a.name != name) {
+                        continue;
+                    }
+                    declared = true;
+                    borrows = borrows || a.ref;
+                    copies = copies || associated_copies(a);
+                    if (owner) {
+                        if (const auto* b = associated_type_bound_in(program, *owner, a)) {
+                            plain_proj = plain_proj || b->plain_bound;
+                            share_proj = share_proj || b->share_bound;
+                            transfer_proj = transfer_proj || b->transfer_bound;
+                            reload_safe_proj = reload_safe_proj || b->reload_safe_bound;
+                        }
+                    }
+                }
+            }
+            for (const auto& q : parameter.projections) {
+                if (q.name == spelled) {
+                    plain_proj = plain_proj || q.plain_bound;
+                    share_proj = share_proj || q.share_bound;
+                    transfer_proj = transfer_proj || q.transfer_bound;
+                    reload_safe_proj = reload_safe_proj || q.reload_safe_bound;
                 }
             }
             if (declared && parameter.type.form != Type::Parameter) {
@@ -6102,7 +6214,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 // (instantiate binds the template's params to the args): the argument's type.
                 return project_associated(
                     program, parameter, parameter.type,
-                    projection_type(Type{parameter.name}, name, borrows, copies));
+                    projection_type(Type{parameter.name}, name, borrows, copies, plain_proj,
+                                    share_proj, transfer_proj, reload_safe_proj));
             }
             if (!declared) {
                 std::string message = "type parameter '" + parameter.name;
@@ -6118,7 +6231,8 @@ Type resolve_type_shape(Program& program, Unit& unit, const Type& type, Span spa
                 })) {
                 return parameter.type; // D740: `T.Output` of an operator bound is T
             }
-            return projection_type(parameter.type, name, borrows, copies);
+            return projection_type(parameter.type, name, borrows, copies, plain_proj, share_proj,
+                                   transfer_proj, reload_safe_proj);
         }
     }
     Module* target = &unit.module;
@@ -6613,18 +6727,22 @@ std::string atomic_instance_lock_free(const Program& program, const Type& type) 
     }
     return atomic_lock_free(program, atomic->instance_args[0]);
 }
-Type projection_type(const Type& parameter, const std::string& name, bool borrows, bool copies) {
+Type projection_type(const Type& parameter, const std::string& name, bool borrows, bool copies,
+                     bool plain, bool share, bool transfer, bool reload_safe) {
     Type projection{parameter.name.str() + "." + name};
     projection.form = Type::Parameter;
     projection.parameter_scope = parameter.parameter_scope;
-    if (borrows || copies) {
-        projection.traits = std::make_shared<TypeTraits>();
-        projection.traits->copyable = copies;
-    }
+    projection.traits = std::make_shared<TypeTraits>();
+    projection.traits->copyable = copies || plain;
+    projection.traits->plain = plain;
+    projection.traits->share = share;
+    projection.traits->transfer = transfer;
+    projection.traits->reload_safe = reload_safe;
+    projection.traits->zero_valid = false;
     if (borrows) {
         // D124 + D760: one opaque loan set, exclusive (a `&mut` may hide inside) unless Copy.
         projection.traits->borrows = true;
-        projection.traits->mutable_borrows = !copies;
+        projection.traits->mutable_borrows = !(copies || plain);
     }
     return projection;
 }
@@ -6651,8 +6769,10 @@ Type project_associated(const Program& program, const GenericParam& parameter, c
         return projection;
     }
     if (argument.form == Type::Parameter) {
+        const Caps pc = projection.caps();
         return projection_type(argument, parts->second, projection.borrow_parameter(),
-                               projection.copyable());
+                               projection.copyable(), pc.plain, pc.share, pc.transfer,
+                               pc.reload_safe);
     }
     // c7 slice 3 (D735): a builtin scalar's operator Output is the scalar itself.
     // With bound args naming another type (`f32 impl ops::Mul<V>;`, bound `Mul<V>`) the
@@ -7204,29 +7324,35 @@ TypeFacts& type_facts(const Program& program, const Type& type, TypeFacts& ephem
     TypeFacts elem_ephemeral;
     TypeFacts err_ephemeral;
     const TypeFacts* element =
-        type.element ? &type_facts(program, *type.element, elem_ephemeral) : nullptr;
+        type.element && type.form != Type::Named
+            ? &type_facts(program, *type.element, elem_ephemeral)
+            : nullptr;
     const TypeFacts* error =
-        type.error ? &type_facts(program, *type.error, err_ephemeral) : nullptr;
+        type.error && type.form == Type::Result
+            ? &type_facts(program, *type.error, err_ephemeral)
+            : nullptr;
     TypeFacts facts;
     facts.name = type.name;
-    facts.contains_result = !type.reference() && !type.pointer() && !type.signature_leaf() &&
-                            (type.form == Type::Result || (type.traits && type.traits->results) ||
-                             (element && element->contains_result));
-    facts.contains_linear =
-        !type.reference() && !type.pointer() && !type.signature_leaf() &&
-        ((type.traits && type.traits->linear) || (element && element->contains_linear) ||
-         (error && error->contains_linear));
+    facts.caps = Caps::combine(type, element ? &element->caps : nullptr,
+                               error ? &error->caps : nullptr);
     facts.parameter_free = type.form != Type::Parameter && (!element || element->parameter_free) &&
                            (!error || error->parameter_free) &&
                            !(type.form == Type::Named && type.traits && type.traits->parametric);
     // A nested argument check can ask about an unfinished sibling or a
     // wrapper containing it. Existing hits predate this group. Publish
     // new entries only after the outer instance has finished resolving.
-    if (!facts.parameter_free || program.instance_nesting > 0) {
+    if (!facts.parameter_free || program.instance_nesting > 0 || !program.traits_final) {
         ephemeral = std::move(facts);
         return ephemeral;
     }
     return memo.emplace(type.name.memo_key(), std::move(facts)).first->second;
+}
+Caps type_caps(const Program& program, const Type& type) {
+    if (program.type_facts && program.traits_final && program.instance_nesting == 0) {
+        TypeFacts ephemeral;
+        return type_facts(program, type, ephemeral).caps;
+    }
+    return type.caps();
 }
 // storage_layout() through the memo: computed on first need (a reference's referent is never
 // laid out for the reference), then O(1).
@@ -7414,7 +7540,7 @@ bool holds_linear_parameter(const Program& program, const Type& type,
         TypeFacts ephemeral;
         const auto& facts = type_facts(program, type, ephemeral);
         if (facts.parameter_free) {
-            return facts.contains_linear; // DF.4a: a `linear struct` value (or one holding it)
+            return facts.caps.linear; // DF.4a: a `linear struct` value (or one holding it)
         }
     }
     if (type.contains_linear()) {
@@ -7508,7 +7634,7 @@ void check_array_result(const Program& program, Source& source, const Type& type
         program.type_facts = std::make_unique<std::unordered_map<uint64_t, TypeFacts>>();
     }
     TypeFacts ephemeral;
-    if (type_facts(program, *type.element, ephemeral).contains_result) {
+    if (type_facts(program, *type.element, ephemeral).caps.results) {
         source.fail("E0301",
                     "an array element cannot hold a result: handle each result where it "
                     "is made",
@@ -7571,6 +7697,46 @@ void validate_array_storage(const Program& program, Source& source, const Type& 
         facts.storage_valid = true; // unordered_map references survive the rehashes above
     }
 }
+bool structure_has_no_padding(const Program& program, const Structure& s) {
+    if (s.type.traits && (s.type.traits->parametric || s.type.traits->never_drops)) {
+        return false;
+    }
+    if (s.has_destructor() || s.c_union || s.c_opaque || s.closure || s.async_fn ||
+        (s.instance_of && (s.instance_of->closure || s.instance_of->async_fn)) || s.poisoned ||
+        !program.nominal_layouts) {
+        return false;
+    }
+    const auto whole_it = program.nominal_layouts->find(s.type.name.str());
+    if (whole_it == program.nominal_layouts->end()) {
+        return false;
+    }
+    const uint64_t size = whole_it->second.size;
+    auto nominal_size = [&](const Type& named) -> StorageLayout {
+        if (named.name == "void" && named.form == Type::Named) {
+            return StorageLayout{0, 1};
+        }
+        const auto it = program.nominal_layouts->find(named.name.str());
+        return it != program.nominal_layouts->end() ? it->second : StorageLayout{0, 1};
+    };
+    if (layout::has_bitfields(s)) {
+        uint64_t bits = 0;
+        for (const auto& field : s.fields) {
+            const auto width = layout::bit_width(field);
+            if (width != 0) {
+                bits += width;
+            } else {
+                bits += layout_with(field.type, nominal_size).size * 8;
+            }
+        }
+        return bits == size * 8;
+    }
+    uint64_t packed = 0;
+    for (const auto& field : s.fields) {
+        packed += layout_with(field.type, nominal_size).size;
+    }
+    return size == packed;
+}
+
 // R4c c5: the instances made in a body (traits_final) get their layout once the outermost one
 // has every field resolved, through the same measure_layout the layouts pass uses (a by-value
 // cycle is E0102, the size and depth limits E0002), then the storage checks of the field types
@@ -7578,14 +7744,16 @@ void validate_array_storage(const Program& program, Source& source, const Type& 
 void settle_pending_instances(Program& program) {
     const auto names = std::move(program.unsettled_instances);
     const auto checks = std::move(program.deferred_storage);
-    const auto copies = std::move(program.deferred_copy);
+    const auto bounds = std::move(program.deferred_bounds);
     bool revisit = names.size() > 1;
     program.unsettled_instances.clear();
     program.deferred_storage.clear();
     program.deferred_copy.clear();
+    program.deferred_bounds.clear();
     try {
         std::set<std::string> active;
         CapabilityGraph graph;
+        std::vector<Structure*> pending_structs;
         for (const auto& name : names) {
             const Type* type = nullptr;
             const Unit* owner = nullptr;
@@ -7600,9 +7768,7 @@ void settle_pending_instances(Program& program) {
                 // themselves, except a struct destructor can release a
                 // linear duty through an optional owner of Self.
                 revisit = revisit || (type->traits->destructor && type->traits->linear);
-                if (revisit) {
-                    graph.add(*found->second);
-                }
+                pending_structs.push_back(found->second);
             } else {
                 auto& made = *program.enumerations->at(name);
                 type = &made.type;
@@ -7615,14 +7781,23 @@ void settle_pending_instances(Program& program) {
             active.clear();
             measure_layout(program, active, *type, *owner->source, span);
         }
-        // Layout rejects by-value cycles first. A legal recursive owner
-        // can still hide cleanup, Copy or obligations from an earlier
-        // sibling. Only the new records are writable in this graph.
         if (revisit) {
+            for (Structure* s : pending_structs) {
+                graph.add(*s, false, structure_has_no_padding(program, *s));
+            }
             graph.settle();
+        } else {
+            for (Structure* s : pending_structs) {
+                const bool no_pad = structure_has_no_padding(program, *s);
+                if (s->tuple) {
+                    settle_fields(*s, no_pad);
+                } else if (s->instance_of) {
+                    settle_instance_traits(*s, no_pad);
+                }
+            }
         }
-        for (const auto& check : copies) {
-            recheck_copy(program, check);
+        for (const auto& check : bounds) {
+            recheck_bounds(program, check);
         }
         for (const auto& check : checks) {
             const UninitLinearArrayScope uninit_scope(check.allow_uninit);
@@ -7921,6 +8096,29 @@ std::string const_for_bound_miss(const Program& program, const GenericParam& par
 namespace {
 // Resolve all linear parameters before reading bounds. A function signature
 // in one bound can name a parameter declared later in the same list.
+void sync_parameter_traits(GenericParam& p) {
+    if (p.type.form != Type::Parameter) {
+        return;
+    }
+    if (!p.copy_bound && !p.plain_bound && !p.share_bound && !p.transfer_bound &&
+        !p.reload_safe_bound && !p.linear_bound && !p.ref &&
+        !(p.fn_signature && !p.transfer_bound)) {
+        return;
+    }
+    if (!p.type.traits) {
+        p.type.traits = std::make_shared<TypeTraits>();
+    }
+    p.type.traits->copyable = !p.linear_bound && (p.copy_bound || p.plain_bound);
+    p.type.traits->linear = p.linear_bound;
+    p.type.traits->linear_root = p.linear_bound;
+    p.type.traits->plain = p.plain_bound;
+    p.type.traits->share = p.share_bound;
+    p.type.traits->transfer = p.transfer_bound;
+    p.type.traits->reload_safe = p.reload_safe_bound;
+    p.type.traits->borrows = p.ref || (p.fn_signature && !p.transfer_bound);
+    p.type.traits->mutable_borrows = p.type.traits->borrows && !p.type.traits->copyable;
+    p.type.traits->zero_valid = false;
+}
 void prepare_parameter_traits(std::vector<GenericParam>& generics) {
     for (auto& p : generics) {
         if (!p.interfaces.empty() && p.bounds.empty()) {
@@ -7933,6 +8131,11 @@ void prepare_parameter_traits(std::vector<GenericParam>& generics) {
             p.type.traits->copyable = false;
             p.type.traits->linear = true;
             p.type.traits->linear_root = true;
+            p.type.traits->share = false;
+            p.type.traits->transfer = false;
+            p.type.traits->reload_safe = false;
+            p.type.traits->plain = false;
+            p.type.traits->zero_valid = false;
         }
     }
 }
@@ -8223,22 +8426,21 @@ void resolve_bounds_in(Program& program, Unit& unit, std::vector<GenericParam>& 
                     GenericParam q;
                     q.name = p.name + "." + a.name;
                     q.span = p.span;
-                    q.type = projection_type(p.type, a.name, a.ref);
+                    q.type = projection_type(p.type, a.name, a.ref, associated_copies(a),
+                                             bound->plain_bound, bound->share_bound,
+                                             bound->transfer_bound, bound->reload_safe_bound);
                     q.interfaces = bound->interfaces;
                     q.interface_args = bound->interface_args;
+                    q.copy_bound = bound->copy_bound;
+                    q.plain_bound = bound->plain_bound;
+                    q.share_bound = bound->share_bound;
+                    q.transfer_bound = bound->transfer_bound;
+                    q.reload_safe_bound = bound->reload_safe_bound;
                     p.projections.push_back(std::move(q));
                 }
             }
         }
-        if (p.ref || (p.fn_signature && !p.transfer_bound)) {
-            const bool copies = p.copy_bound || p.plain_bound;
-            if (!p.type.traits) {
-                p.type.traits = std::make_shared<TypeTraits>();
-            }
-            p.type.traits->copyable = copies;
-            p.type.traits->borrows = true;
-            p.type.traits->mutable_borrows = !copies;
-        }
+        sync_parameter_traits(p);
     }
 }
 struct ExpectedType {
@@ -11694,7 +11896,25 @@ class Checker {
             const bool copies = bound && std::ranges::any_of(bound->types, [&](const auto& a) {
                                     return a.name == name && associated_copies(a);
                                 });
-            return projection_type(self, name, borrows, copies);
+            bool plain_proj = false;
+            bool share_proj = false;
+            bool transfer_proj = false;
+            bool reload_safe_proj = false;
+            if (bound) {
+                for (const auto& a : bound->types) {
+                    if (a.name != name) {
+                        continue;
+                    }
+                    if (const auto* b = associated_type_bound_in(program, owner, a)) {
+                        plain_proj = plain_proj || b->plain_bound;
+                        share_proj = share_proj || b->share_bound;
+                        transfer_proj = transfer_proj || b->transfer_bound;
+                        reload_safe_proj = reload_safe_proj || b->reload_safe_bound;
+                    }
+                }
+            }
+            return projection_type(self, name, borrows, copies, plain_proj, share_proj,
+                                   transfer_proj, reload_safe_proj);
         }
         if (want.form == Type::Named && want.args && mentions_self(want)) {
             return resolve_self_args(program, owner, bound, want, self,
@@ -19474,6 +19694,9 @@ class Checker {
         // as an operation instance. The transform remeasures the actual frame.
         if (f.generics.empty()) {
             measure_async_frame(program, op, s);
+            settle_fields(op);
+        } else {
+            op.type.traits->reload_safe = false;
         }
         async_poll_method(async_fn, op);
         return op.type;
@@ -24307,6 +24530,11 @@ class Checker {
                 traits->copyable = false;
                 traits->borrows = true;
                 traits->mutable_borrows = true;
+                traits->share = false;
+                traits->transfer = false;
+                traits->reload_safe = false;
+                traits->plain = false;
+                traits->zero_valid = false;
                 field_param.type.traits = std::move(traits);
             }
             st.const_for->param_name = field_param.name;
@@ -28029,6 +28257,10 @@ class Phases {
                             structure.type.traits->literal = lang_item_spec(id).literal;
                         }
                     }
+                    structure.type.traits->never_drops =
+                        program.is_lang_item(LangItem::Uninit, &structure);
+                    structure.type.traits->interior_root =
+                        program.is_lang_item(LangItem::InteriorMut, &structure);
                     structure.type.traits->borrows = structure.ref_struct;
                     structure.type.traits->linear_root = structure.linear;
                     structure.type.traits->linear = structure.linear;
@@ -28265,6 +28497,7 @@ class Phases {
         program.instance_bound_checks.clear();
         program.alias_bound_checks.clear();
         program.deferred_copy.clear();
+        program.deferred_bounds.clear();
         // D478: every template's bounds resolve before any field / signature makes an instance.
         for (size_t index : units_in_index_order()) {
             const Visiting visiting(program, program.units[index].get());
@@ -28612,9 +28845,16 @@ class Phases {
                         GenericParam q;
                         q.name = "Self." + a.name;
                         q.span = interface.span;
-                        q.type = projection_type(self_p.type, a.name, a.ref);
+                        q.type = projection_type(self_p.type, a.name, a.ref, associated_copies(a),
+                                                 bound->plain_bound, bound->share_bound,
+                                                 bound->transfer_bound, bound->reload_safe_bound);
                         q.interfaces = bound->interfaces;
                         q.interface_args = bound->interface_args;
+                        q.copy_bound = bound->copy_bound;
+                        q.plain_bound = bound->plain_bound;
+                        q.share_bound = bound->share_bound;
+                        q.transfer_bound = bound->transfer_bound;
+                        q.reload_safe_bound = bound->reload_safe_bound;
                         self_p.projections.push_back(std::move(q));
                     }
                     tmpl->generics.push_back(std::move(self_p));
@@ -29725,7 +29965,9 @@ class Phases {
                         GenericParam q;
                         q.name = p.name + "." + a.name;
                         q.span = p.span;
-                        q.type = projection_type(p.type, a.name, a.ref, associated_copies(a));
+                        q.type = projection_type(p.type, a.name, a.ref, associated_copies(a),
+                                                 bound->plain_bound, bound->share_bound,
+                                                 bound->transfer_bound, bound->reload_safe_bound);
                         q.interfaces = bound->interfaces;
                         q.interface_args = bound->interface_args;
                         // RF2.d.7 (F-049): the markers too (marker_rule / plain_rule / bound
@@ -29734,6 +29976,7 @@ class Phases {
                         q.plain_bound = bound->plain_bound;
                         q.share_bound = bound->share_bound;
                         q.transfer_bound = bound->transfer_bound;
+                        q.reload_safe_bound = bound->reload_safe_bound;
                         p.projections.push_back(std::move(q));
                     }
                 }
@@ -29741,19 +29984,7 @@ class Phases {
             // R8.1 (D861): `F: FnOnce(): R + Transfer` may outlive the caller's frame (another
             // thread runs it), so a Transfer closure bound does not imply `ref`: the closure
             // must own its captures (E0204 at the call) and the body may box or store it.
-            if (p.ref || (p.fn_signature && !p.transfer_bound)) {
-                // DF.3a (D122): a `ref T` value carries an opaque loan set, stored only where a
-                // ref struct may be. Without `Copy` it may hold an exclusive loan.
-                // DF.3b slice 5 (D766): an `Fn..` bound implies `ref` (a closure may borrow its
-                // captures), so `<F: Fn(): i32>` takes borrowing closures without the prefix.
-                const bool copies = p.copy_bound || p.plain_bound;
-                if (!p.type.traits) {
-                    p.type.traits = std::make_shared<TypeTraits>();
-                }
-                p.type.traits->copyable = copies;
-                p.type.traits->borrows = true;
-                p.type.traits->mutable_borrows = !copies;
-            }
+            sync_parameter_traits(p);
         }
     }
     // R4c c2 (spec 11 Interface conformance), after the unit's signatures resolved. Slice 1:
@@ -32578,35 +32809,55 @@ class Phases {
     // Nominal traits are shared by every resolved use, including forward signatures.
     void traits() {
         CapabilityGraph graph;
+        if (!program.cap_formulas) {
+            program.cap_formulas = std::make_shared<CapFormulaGraph>();
+        }
+        graph.set_formula_graph(program.cap_formulas);
         for (size_t index : units_in_index_order()) {
             auto& unit = program.units[index];
             const Visiting visiting(program, unit.get());
             for (auto& structure : unit->module.structures) {
-                if (!structure.poisoned) {
-                    graph.add(structure, program.is_lang_item(LangItem::InteriorMut, &structure));
+                if (!structure.poisoned && !structure.snapshot_hydrated) {
+                    graph.add(structure, program.is_lang_item(LangItem::InteriorMut, &structure),
+                              structure_has_no_padding(program, structure));
                 }
             }
             for (auto& enumeration : unit->module.enumerations) {
-                if (!enumeration.poisoned) {
+                if (!enumeration.poisoned && !enumeration.snapshot_hydrated) {
                     graph.add(enumeration);
                 }
             }
         }
         for (auto& instance : program.structure_instances) {
-            graph.add(*instance);
+            if (!instance->poisoned && !instance->snapshot_hydrated) {
+                graph.add(*instance, false, structure_has_no_padding(program, *instance));
+            }
         }
         for (auto& instance : program.enumeration_instances) {
-            graph.add(*instance);
+            if (!instance->poisoned && !instance->snapshot_hydrated) {
+                graph.add(*instance);
+            }
         }
         for (auto& tuple : program.tuple_structures) {
-            graph.add(*tuple);
+            if (!tuple->poisoned && !tuple->snapshot_hydrated) {
+                graph.add(*tuple, false, structure_has_no_padding(program, *tuple));
+            }
+        }
+        for (auto& closure : program.closure_environments) {
+            if (!closure->poisoned && !closure->snapshot_hydrated) {
+                graph.add(*closure, false, structure_has_no_padding(program, *closure));
+            }
         }
         graph.settle();
         program.traits_final = true;
-        const auto copies = std::move(program.deferred_copy);
+        if (program.type_facts) {
+            program.type_facts->clear();
+        }
+        const auto bounds = std::move(program.deferred_bounds);
+        program.deferred_bounds.clear();
         program.deferred_copy.clear();
-        for (const auto& check : copies) {
-            recover(*check.unit->source, [&] { recheck_copy(program, check); });
+        for (const auto& check : bounds) {
+            recover(*check.unit->source, [&] { recheck_bounds(program, check); });
         }
         check_instance_arrays();
         // H3.2a (spec section 15 rule 2): packed fields are cleanup-free (dropping one would
@@ -33814,6 +34065,7 @@ void forget_root_checking(Program& program) {
     program.alias_bound_checks.clear();
     program.deferred_storage.clear();
     program.deferred_copy.clear();
+    program.deferred_bounds.clear();
     program.unsettled_instances.clear();
     program.instance_nesting = 0;
     program.template_fields = 0;
@@ -35000,7 +35252,9 @@ UnitBodyRecheckOutcome recheck_non_root_bodies(Program& program,
                              program.conformance_homes.size() != saved_conformance_homes_size ||
                              !program.instance_bound_checks.empty() ||
                              !program.alias_bound_checks.empty() ||
-                             !program.deferred_copy.empty() || !program.deferred_storage.empty() ||
+                             !program.deferred_copy.empty() ||
+                             !program.deferred_bounds.empty() ||
+                             !program.deferred_storage.empty() ||
                              !program.unsettled_instances.empty();
 
     bool any_dirty_diag = check_stopped;
@@ -35635,19 +35889,47 @@ std::string interface_text(const Module& module) {
             }
         }
     };
+    const auto caps_summary = [&](const Caps& storage, const Type& t, const CapFormulas& formulas,
+                                  bool is_generic) {
+        out += " copyable=";
+        append_bool(out, storage.copyable);
+        out += " cleanup=";
+        append_bool(out, storage.cleanup);
+        out += " results=";
+        append_bool(out, t.contains_result());
+        out += " released_linear=";
+        append_bool(out, storage.released_linear);
+        out += " interior=";
+        append_bool(out, storage.interior);
+        out += " borrows=";
+        append_bool(out, storage.borrows);
+        out += " mutable_borrows=";
+        append_bool(out, storage.mutable_borrows);
+        out += " loan_drop=";
+        append_bool(out, storage.loan_drop);
+        out += " share=";
+        append_bool(out, storage.share);
+        out += " transfer=";
+        append_bool(out, storage.transfer);
+        out += " reload_safe=";
+        append_bool(out, storage.reload_safe);
+        out += " plain=";
+        append_bool(out, storage.plain);
+        out += " zero_valid=";
+        append_bool(out, storage.zero_valid);
+        if (is_generic && formulas.valid) {
+            out += " formulas=";
+            out += formulas.canonical_text();
+        }
+    };
     for (const auto& enumeration : module.enumerations) {
         out += "enum ";
         out += enumeration.name;
         append_generic_names(out, enumeration.generics);
         out += " public=";
         append_bool(out, enumeration.public_symbol);
-        const auto storage = enumeration.type.caps();
-        out += " copyable=";
-        append_bool(out, storage.copyable);
-        out += " cleanup=";
-        append_bool(out, storage.cleanup);
-        out += " results=";
-        append_bool(out, enumeration.type.contains_result());
+        caps_summary(enumeration.type.caps(), enumeration.type, enumeration.cap_formulas,
+                     !enumeration.generics.empty());
         // D-P2.20 audit: `linear` (E0208) / `ref` (E0207) decide an importer's check.
         if (enumeration.linear) {
             out += " linear";
@@ -35686,13 +35968,8 @@ std::string interface_text(const Module& module) {
         append_generic_names(out, structure.generics);
         out += " public=";
         append_bool(out, structure.public_symbol);
-        const auto storage = structure.type.caps();
-        out += " copyable=";
-        append_bool(out, storage.copyable);
-        out += " cleanup=";
-        append_bool(out, storage.cleanup);
-        out += " results=";
-        append_bool(out, structure.type.contains_result());
+        caps_summary(structure.type.caps(), structure.type, structure.cap_formulas,
+                     !structure.generics.empty());
         out += " destructor=";
         append_bool(out, structure.destructor != nullptr);
         out += " c="; // H3.1b2: C layout is part of the ABI

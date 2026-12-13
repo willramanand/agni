@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 
@@ -255,6 +256,130 @@ fn main() {
         self.check(source(b="struct B<T> { back: A<T>*; }"), **daemon)
         status = self.invoke("--daemon-status", "--format", "json", **daemon)
         self.assertGreaterEqual(json.loads(status.stdout)["requests_served"], 8)
+
+    def test_std_snapshot_capability_parity(self):
+        std_cache = self.root / "std-cap-cache"
+        shared = """module main;
+import std::memory;
+import std::sync;
+import std::cell;
+import std::collection::array_list;
+struct Packed { a: u32; b: u32; }
+struct Padded { a: u8; b: u64; }
+struct NullablePtr { p: u8*?; }
+linear struct Tok { n: i32; }
+fn need_share<T: Share>(v: &T) {}
+fn need_transfer<T: Transfer>(v: T) {}
+fn need_reload<T: ReloadSafe>(v: T) {}
+fn need_plain<T: Plain>(v: T) {}
+"""
+        cases = [
+            ("ok", shared + """fn main() {
+    let p = Packed { a: 1, b: 2 };
+    need_share(&p);
+    need_transfer(p);
+    need_reload(p);
+    need_plain(p);
+    discard memory::zeroed<Packed>();
+    discard memory::c_zeroed<NullablePtr>();
+    let m: sync::Mutex<Packed> = sync::Mutex<Packed>.new(p);
+    let c: cell::Cell<Packed> = cell::Cell<Packed>.new(p);
+    discard c.get();
+    let list = array_list::ArrayList<Packed>.new();
+    need_share(&m);
+    need_transfer(move m);
+    need_share(&list);
+    need_transfer(move list);
+}""", None),
+            ("fail-share-cell", shared + "fn main() { let c = cell::Cell<i32>.new(1); need_share(&c); }", "E0863"),
+            ("fail-transfer-cell", shared + "fn main() { let c = cell::Cell<i32>.new(1); need_transfer(move c); }", "E0863"),
+            ("fail-transfer-ptr-list", shared + """fn main() {
+    var list = array_list::ArrayList<u8*>.new();
+    need_transfer(move list);
+}""", "E0863"),
+            ("fail-reload-ptr", shared + "fn main() { let x: u8*? = null; need_reload(x); }", "E0864"),
+            ("fail-plain-padded", shared + "fn main() { let p = Padded { a: 1, b: 2 }; need_plain(p); }", "E0832"),
+            ("fail-zero-bool", shared + "fn main() { discard memory::zeroed<bool>(); }", "E0832"),
+            ("fail-linear-cell", shared + "fn main() { let c = cell::Cell<Tok>.new(Tok { n: 1 }); }", "E0126"),
+        ]
+        for label, text, expected in cases:
+            with self.subTest(case=label):
+                src = self.root / f"{label}.cx"
+                src.write_text(text, encoding="utf-8")
+                t_clean = self.root / f"{label}.clean.json"
+                t_warm = self.root / f"{label}.warm.json"
+                clean = self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
+                                    "--timings", t_clean, "-j", "2", CLYNX_STD_SNAPSHOT="off")
+                # First run writes std snapshot if needed; run twice for warm hit.
+                self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
+                            "-j", "2", CLYNX_STD_CACHE=str(std_cache), CLYNX_STD_SNAPSHOT="on")
+                warm = self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
+                                   "--timings", t_warm, "-j", "2",
+                                   CLYNX_STD_CACHE=str(std_cache), CLYNX_STD_SNAPSHOT="on")
+                self.assertEqual(clean.returncode, int(expected is not None), clean.stdout + clean.stderr)
+                self.assertEqual(warm.returncode, clean.returncode, warm.stdout + warm.stderr)
+                clean_rep = json.loads(clean.stdout)
+                warm_rep = json.loads(warm.stdout)
+                clean_codes = [d["code"] for d in clean_rep["diagnostics"] if d["severity"] == "error"]
+                warm_codes = [d["code"] for d in warm_rep["diagnostics"] if d["severity"] == "error"]
+                self.assertEqual(clean_codes, warm_codes)
+                if expected:
+                    self.assertIn(expected, warm_codes, warm_rep)
+                else:
+                    warm_counters = json.loads(t_warm.read_text(encoding="utf-8"))["counters"]
+                    self.assertEqual(warm_counters["std_snapshot_hit"], 1, warm_counters)
+
+        # Corrupted snapshot bytes must fail verification and fall back cleanly.
+        snaps = list(std_cache.rglob("*.cxmod"))
+        self.assertTrue(snaps, list(std_cache.rglob("*")))
+        for snap in snaps:
+            raw = bytearray(snap.read_bytes())
+            self.assertGreater(len(raw), 64)
+            raw[-17] ^= 0xFF
+            snap.write_bytes(bytes(raw))
+        t_corrupt = self.root / "corrupt.json"
+        rebuilt = self.invoke("check", self.root / "ok.cx", "--format", "json",
+                              "--diagnostics-version", "1.2", "--timings", t_corrupt, "-j", "2",
+                              CLYNX_STD_CACHE=str(std_cache), CLYNX_STD_SNAPSHOT="on")
+        self.assertEqual(rebuilt.returncode, 0, rebuilt.stdout + rebuilt.stderr)
+        corrupt_counters = json.loads(t_corrupt.read_text(encoding="utf-8"))["counters"]
+        self.assertEqual(corrupt_counters["std_snapshot_hit"], 0, corrupt_counters)
+
+    def test_p06_linear_scaling(self):
+        std_cache = self.root / "std-p06-cache"
+        env = dict(CLYNX_STD_CACHE=str(std_cache), CLYNX_STD_SNAPSHOT="on")
+        def make_p06(depth, late=False):
+            lines = ["module main;", "struct S0 { v: u64; }"]
+            for i in range(1, depth + 1):
+                lines.append(f"struct S{i} {{ a: (own S{i-1})?; b: (own S{i-1})?; }}")
+            lines.append("fn need<T: Share>(v: &T) {} fn main() {}")
+            if late:
+                lines.append(f"enum E {{ link {{ child: (own E)?, graph: S{depth} }}, bad {{ ptr: u8* }} }}")
+                lines.append("fn probe(e: &E) { need(e); }")
+            else:
+                lines.append(f"fn probe(s: &S{depth}) {{ need(s); }}")
+            return "\n".join(lines) + "\n"
+
+        warm_src = self.root / "p06_warm.cx"
+        warm_src.write_text(make_p06(8), encoding="utf-8")
+        self.assertEqual(self.invoke("check", warm_src, **env).returncode, 0)
+
+        for depth in (8, 16, 24):
+            src = self.root / f"p06_{depth}.cx"
+            src.write_text(make_p06(depth), encoding="utf-8")
+            best = float("inf")
+            for _ in range(3):
+                t0 = time.perf_counter()
+                res = self.invoke("check", src, **env)
+                dt = time.perf_counter() - t0
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                best = min(best, dt)
+            if depth == 24:
+                self.assertLess(best, 0.3, f"p06 depth 24 took {best:.3f}s (>= 0.3s)")
+
+        late_src = self.root / "p06_24_late.cx"
+        late_src.write_text(make_p06(24, late=True), encoding="utf-8")
+        self.check(make_p06(24, late=True), "E0863", "E.bad.ptr", **env)
 
 
 if __name__ == "__main__":
