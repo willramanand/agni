@@ -100,7 +100,7 @@ pub struct Unobserved<T> impl Copy {
 
 /// Linear borrowing task group bounding `cap` concurrent child operations `O` (`L10.6c`).
 /// Must be consumed via `await (move g).close()` (or `group::collect_all` / `group::join_results`).
-pub linear ref struct Group<ref O: task::Operation> {
+pub linear ref struct Group<ref O: task::Operation> impl not Transfer {
     core: AtomicShared<GroupCore>;
     cap: usize;
     // Anchor carries `O` borrow positions onto `*self` so child loans stay tracked by Clynx (`D1023`).
@@ -596,7 +596,7 @@ fn free_completed_slots<ref O: task::Operation>(c: &GroupCore): usize {
 }
 
 /// Operation spawning `op` onto `group`, waiting cleanly for a free slot if `group` is at capacity.
-pub ref struct GroupSpawn<ref O: task::Operation> impl task::Operation {
+pub ref struct GroupSpawn<ref O: task::Operation> impl task::Operation, not Transfer {
     core: AtomicShared<GroupCore>;
     pending: O?;
     done: bool;
@@ -662,7 +662,7 @@ pub fn Group.spawn(self: &mut Self, op: O): GroupSpawn<O> from op {
 }
 
 /// Operation returning the next completed child output in completion order, or `null` when empty.
-pub struct GroupNext<ref O: task::Operation> impl task::Operation {
+pub struct GroupNext<ref O: task::Operation> impl task::Operation, not Transfer {
     core: AtomicShared<GroupCore>;
     done: bool;
 }
@@ -699,7 +699,7 @@ pub fn Group.next(self: &mut Self): GroupNext<O> {
 }
 
 /// Operation joining all currently spawned children without cancelling, draining their results.
-pub struct GroupWait<ref O: task::Operation> impl task::Operation {
+pub struct GroupWait<ref O: task::Operation> impl task::Operation, not Transfer {
     core: AtomicShared<GroupCore>;
     drained: usize;
     done: bool;
@@ -733,7 +733,7 @@ pub fn Group.wait(self: &mut Self): GroupWait<O> {
 
 /// Consuming shutdown operation for `Group`: cancels remaining unfinished children, awaits and
 /// drains all running tasks before exit, and releases slot storage cleanly (`await (move g).close()`).
-pub ref struct GroupClose<ref O: task::Operation> impl task::Operation {
+pub ref struct GroupClose<ref O: task::Operation> impl task::Operation, not Transfer {
     core: AtomicShared<GroupCore>;
     loan_anchor: O?;
     unobserved: usize;

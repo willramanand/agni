@@ -680,6 +680,96 @@ fn main(): void {
             "group_close_not_transfer",
         )
 
+        # 6. GroupNext is !Transfer
+        self.check_fails_with(
+            """module main;
+import std::task;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::group::Group;
+
+struct ConstOp impl Operation {
+    v: i32;
+}
+type ConstOp.Output = i32;
+fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+    return Poll<i32>.ready { value: self.v };
+}
+
+fn need_transfer<T: Transfer>(_v: T): void {}
+
+fn main(): void {
+    var g = Group<ConstOp>.new(2);
+    let n = g.next();
+    need_transfer(move n);
+    discard task::block_on((move g).close());
+}
+""",
+            "Transfer",
+            "group_next_not_transfer",
+        )
+
+        # 7. GroupWait is !Transfer
+        self.check_fails_with(
+            """module main;
+import std::task;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::group::Group;
+
+struct ConstOp impl Operation {
+    v: i32;
+}
+type ConstOp.Output = i32;
+fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+    return Poll<i32>.ready { value: self.v };
+}
+
+fn need_transfer<T: Transfer>(_v: T): void {}
+
+fn main(): void {
+    var g = Group<ConstOp>.new(2);
+    let w = g.wait();
+    need_transfer(move w);
+    discard task::block_on((move g).close());
+}
+""",
+            "Transfer",
+            "group_wait_not_transfer",
+        )
+
+        # 8. GroupSpawn is !Transfer
+        self.check_fails_with(
+            """module main;
+import std::task;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::group::Group;
+
+struct ConstOp impl Operation {
+    v: i32;
+}
+type ConstOp.Output = i32;
+fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+    return Poll<i32>.ready { value: self.v };
+}
+
+fn need_transfer<ref T: Transfer>(_v: T): void {}
+
+fn main(): void {
+    var g = Group<ConstOp>.new(2);
+    let s = g.spawn(ConstOp { v: 1 });
+    need_transfer(move s);
+    discard task::block_on((move g).close());
+}
+""",
+            "Transfer",
+            "group_spawn_not_transfer",
+        )
+
     def test_group_capacity_overflow_guard(self):
         src = self.root / "overflow_cap.cx"
         src.write_text(
