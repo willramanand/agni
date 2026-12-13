@@ -5893,9 +5893,31 @@ class Parser {
                 }
                 bool mut = eat("var");
                 auto name = identifier();
-                need(":");
-                auto ty = type();
-                if (at(".") && pos + 1 < ts.size() && ts[pos + 1].text == "{") {
+                Type ty{""};
+                if (f.closure && !at(":")) {
+                    // L7.3: closure parameter type may be omitted and filled from immediate
+                    // context in the checker.
+                } else {
+                    need(":");
+                    ty = type();
+                }
+                if (!f.closure && f.c_abi == Function::CAbi::None && ty.fn_interface()) {
+                    // L7.3 (D4.1): bare `f: FnMut(A): R` / `Fn` / `FnOnce` desugars to an
+                    // anonymous callable generic bound appended after explicit type params.
+                    GenericParam gp;
+                    gp.name = "$Fn" + std::to_string(f.generics.size());
+                    gp.span = name.span;
+                    std::string kind = ty.name.str();
+                    if (const auto paren = kind.find('('); paren != std::string::npos) {
+                        kind.resize(paren);
+                    }
+                    gp.bounds.push_back(std::move(kind));
+                    gp.bound_args.push_back(nullptr);
+                    gp.fn_bound = Type::function_pointer(*ty.params, *ty.element, false);
+                    f.generics.push_back(std::move(gp));
+                    ty = Type{f.generics.back().name};
+                }
+                if (!ty.name.empty() && at(".") && pos + 1 < ts.size() && ts[pos + 1].text == "{") {
                     if (!f.parameters.empty() || name.text != "self") {
                         s.fail("E0102",
                                "a field-scoped receiver view `.{..}` is only allowed on the "
@@ -5964,12 +5986,17 @@ class Parser {
                    peek().span);
         }
         f.infer_closure_result = f.closure && at("=>");
-        if (eat(":")) {
+        const bool had_explicit_result = eat(":");
+        if (had_explicit_result) {
             f.result = type(FailsOwner::Enclosing);
         }
         if (at("fails")) {
             take();
             f.result = Type::result(std::move(f.result), type());
+        } else if (f.closure && !had_explicit_result && !f.infer_closure_result) {
+            // L7.3: `{ ... }` closure without `: R` may fill return type from immediate context,
+            // defaulting to `void` when no concrete return type is supplied.
+            f.result = Type{""};
         }
         if (eat("from")) {
             if (!f.destructor_target.empty()) {

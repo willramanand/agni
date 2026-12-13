@@ -7060,7 +7060,8 @@ StorageLayout layout_step(const Type& type, const Part& part, const Nominal& nom
         append_field(out, part(*type.element));
         return finish_record(out);
     }
-    if (type.name == "void" || type.form == Type::Parameter || type.form == Type::Interface) {
+    if (type.name == "void" || type.name.empty() || type.form == Type::Parameter ||
+        type.form == Type::Interface) {
         // A type parameter's storage is its instance's (D115: never lowered); an interface
         // leaf exists only behind `&I` (R4d d1).
         return {};
@@ -7515,9 +7516,8 @@ Measured measure_layout(Program& program, std::set<std::string>& active, const T
                         : inner.size * type.length;
         return check({{size, inner.align}, depth + 1});
     }
-    if (type.form == Type::Named && type.name == "void") {
-        // R9 step 4: a generic payload instantiated with void (`task::Poll<void>`, the poll
-        // result of an async fn without a result) holds nothing.
+    if (type.form == Type::Named && (type.name == "void" || type.name.empty())) {
+        // R9 step 4 / L7.3: void generic payloads and uninferred closure placeholders hold nothing.
         return {StorageLayout{0, 1}, 0};
     }
     // A by-value use of a type that failed poisons the containing layout (D201).
@@ -8968,6 +8968,7 @@ class Checker {
         return display_with_alias(program, type);
     }
     StringUnorderedMap<Function*> functions;
+    std::unordered_set<std::string> checked_closures;
     struct ScopeStack {
         std::vector<StringUnorderedMap<Binding>> pool{1};
         size_t active = 1;
@@ -12957,10 +12958,11 @@ class Checker {
     // R4d d4 slice 3 (D753): `new fn [move x](..) { .. }` -> `own Env`, coerced to `own Fn(..)`
     // where one is expected. All-owned rule: an env holding a borrow cannot leave its frame, so
     // every capture must be a `[move x]` (or a copied value without loans).
-    void boxed_closure(E& e, ExpectedType expected) {
-        expression(e->args[0], {},
-                   expected && expected->owned_closure() ? expected->element->element.get()
-                                                         : nullptr);
+    void boxed_closure(E& e, ExpectedType expected, ExpectedType callback_result = {}) {
+        if (expected && expected->owned_closure()) {
+            callback_result = expected->element.get();
+        }
+        expression(e->args[0], {}, callback_result);
         const Type env = e->args[0]->type;
         const auto found = program.structures->find(env.name.str());
         if (env.form != Type::Named || found == program.structures->end() ||
@@ -13388,10 +13390,19 @@ class Checker {
         if (e->type_args) {
             const auto& written = *e->type_args;
             // D476: args written on the type (`Pair<u8>.make()`) bind the template's params;
-            // args on the method (`p.m<T>()` / `Pair.m<T>()`) bind the method's own.
+            // args on the method (`p.m<T>()`) bind the method's own.
+            // L7.3: synthetic `$Fn*` bounds from bare `f: FnMut(..)` params are always inferred.
             const size_t first = e->type_args_on_type ? 0 : f.owner_generics;
-            const size_t want =
-                e->type_args_on_type ? f.owner_generics : f.generics.size() - f.owner_generics;
+            size_t want = 0;
+            if (e->type_args_on_type) {
+                want = f.owner_generics;
+            } else {
+                for (size_t gi = f.owner_generics; gi < f.generics.size(); ++gi) {
+                    if (!f.generics[gi].name.starts_with("$Fn")) {
+                        ++want;
+                    }
+                }
+            }
             if (written.size() != want) {
                 // D459: D115 names an E04xx code, not indexed yet; E0102 until it lands.
                 s.fail("E0102",
@@ -13500,29 +13511,88 @@ class Checker {
             if (deferrable && bare_generic_call(e->args[i])) {
                 return true;
             }
-            // An immediate Fn bound can supply a concrete result (e.g. for ok(v)).
-            // Give the other arguments one chance to bind R in Fn(): R first.
+            // L7.3: an immediate callable parameter (generic `F: Fn..`, `fn(A): R`, `&Fn(A): R`,
+            // `own Fn(A): R`) supplies parameter types (and concrete output if bound) to a
+            // closure literal. Defer when parameter types or an inferred output are not bound yet.
+            std::optional<Type> closure_expected;
             std::optional<Type> callback_result;
-            // Both F and &F / &mut F can carry the bound. Look through the
-            // matching borrow at this call only, never into a prior binding.
             const auto& arg = *e->args[i];
             const bool borrowed = pattern.reference() && arg.kind == Expr::Borrow;
             const auto& value = borrowed ? *arg.args[0] : arg;
             const auto& parameter = borrowed ? *pattern.element : pattern;
-            if (parameter.form == Type::Parameter && value.kind == Expr::Name &&
-                value.text.starts_with("$closure") && functions.contains(value.text) &&
-                functions.at(value.text)->infer_closure_result) {
-                const auto index = parameter_index(f, parameter);
-                if (index && f.generics[*index].fn_signature) {
-                    const auto& output = *f.generics[*index].fn_signature->element;
-                    if (!mentions_unbound(f, output, bound)) {
-                        callback_result = substitute(f, output, bound);
-                    } else if (deferrable) {
+            const auto closure_lit = [&](const Expr& v) -> Function* {
+                const Expr* target = &v;
+                if (target->kind == Expr::New && target->args.size() == 1 && target->args[0]) {
+                    target = target->args[0].get();
+                }
+                if (target->kind == Expr::Name && target->text.starts_with("$closure")) {
+                    const auto it = functions.find(target->text);
+                    return it != functions.end() && it->second->closure ? it->second : nullptr;
+                }
+                return nullptr;
+            };
+            if (Function* cl = closure_lit(value)) {
+                const Type* bound_sig = nullptr;
+                std::string iface_kind = "Fn";
+                if (parameter.form == Type::Parameter) {
+                    const auto index = parameter_index(f, parameter);
+                    if (index && f.generics[*index].fn_signature) {
+                        bound_sig = &*f.generics[*index].fn_signature;
+                        iface_kind = f.generics[*index].fn_bound_once      ? "FnOnce"
+                                     : f.generics[*index].fn_bound_mutable ? "FnMut"
+                                                                           : "Fn";
+                    }
+                } else if (parameter.fn_pointer() || parameter.fn_interface()) {
+                    bound_sig = &parameter;
+                } else if ((parameter.reference() || parameter.form == Type::Owner) &&
+                           parameter.element && parameter.element->fn_interface()) {
+                    bound_sig = parameter.element.get();
+                    iface_kind = parameter.element->name.str();
+                }
+                if (bound_sig && bound_sig->params) {
+                    const bool params_unbound = std::ranges::any_of(
+                        *bound_sig->params,
+                        [&](const Type& pt) { return mentions_unbound(f, pt, bound); });
+                    const bool output_unbound =
+                        bound_sig->element && mentions_unbound(f, *bound_sig->element, bound);
+                    const bool omits_result =
+                        cl->infer_closure_result ||
+                        (cl->result.form == Type::Named && cl->result.name.empty());
+                    if (deferrable && (params_unbound || (omits_result && output_unbound))) {
                         return true;
+                    }
+                    std::vector<Type> resolved_params;
+                    bool any_param_bound = false;
+                    for (const auto& sp : *bound_sig->params) {
+                        if (!mentions_unbound(f, sp, bound)) {
+                            resolved_params.push_back(substitute(f, sp, bound));
+                            any_param_bound = true;
+                        } else {
+                            resolved_params.push_back(Type{""});
+                        }
+                    }
+                    std::optional<Type> resolved_out;
+                    if (bound_sig->element && !output_unbound) {
+                        resolved_out = substitute(f, *bound_sig->element, bound);
+                        callback_result = *resolved_out;
+                    }
+                    if (any_param_bound || resolved_out || bound_sig->params->empty()) {
+                        Type sig_iface = Type::fn_interface_type(
+                            iface_kind, std::move(resolved_params),
+                            resolved_out.value_or(Type{""}));
+                        callback_result = std::move(sig_iface);
+                        if (!output_unbound &&
+                            (parameter.fn_pointer() ||
+                             (pattern.form == Type::Owner && pattern.element &&
+                              pattern.element->fn_interface()) ||
+                             (borrowed && pattern.element && pattern.element->fn_interface()))) {
+                            closure_expected = substitute(f, pattern, bound);
+                        }
                     }
                 }
             }
-            expression(e->args[i], {}, callback_result);
+            expression(e->args[i], closure_expected,
+                       callback_result ? ExpectedType(&*callback_result) : ExpectedType{});
             checked[i] = true;
             if (!unify(f, pattern, e->args[i]->type, bound)) {
                 s.fail("E0102",
@@ -13599,9 +13669,13 @@ class Checker {
                 }
                 message += " does not implement ";
                 message += bound_name;
-                message += ", required by the bound of '";
-                message += p.name;
-                message += "' in '";
+                if (p.name.starts_with("$Fn")) {
+                    message += ", required by callable parameter in '";
+                } else {
+                    message += ", required by the bound of '";
+                    message += p.name;
+                    message += "' in '";
+                }
                 message += e->text;
                 message += '\'';
                 if (std::string_view(code) == "E0863" || std::string_view(code) == "E0864") {
@@ -15701,8 +15775,98 @@ class Checker {
             exchange();
         }
     };
+    static bool closure_needs_inference(const Function& f) {
+        if (!f.closure) {
+            return false;
+        }
+        if (f.infer_closure_result || (f.result.form == Type::Named && f.result.name.empty())) {
+            return true;
+        }
+        return std::ranges::any_of(f.parameters, [](const Parameter& p) {
+            return p.type.form == Type::Named && p.type.name.empty();
+        });
+    }
+    struct ClosureContext {
+        std::optional<std::vector<Type>> params;
+        std::optional<Type> result;
+    };
+    static ClosureContext closure_context_of(const std::optional<Type>& expected,
+                                             ExpectedType callback_result) {
+        ClosureContext ctx;
+        if (expected) {
+            const Type* sig = nullptr;
+            if (expected->fn_pointer() || expected->fn_interface()) {
+                sig = &*expected;
+            } else if ((expected->reference() || expected->form == Type::Owner) &&
+                       expected->element && expected->element->fn_interface()) {
+                sig = expected->element.get();
+            }
+            if (sig && sig->params) {
+                ctx.params = *sig->params;
+                if (sig->element &&
+                    !(sig->element->form == Type::Named && sig->element->name.empty())) {
+                    ctx.result = *sig->element;
+                }
+            }
+        }
+        if (callback_result) {
+            if (callback_result->signature_leaf() && callback_result->params) {
+                if (!ctx.params) {
+                    ctx.params = *callback_result->params;
+                }
+                if (!ctx.result && callback_result->element &&
+                    !(callback_result->element->form == Type::Named &&
+                      callback_result->element->name.empty())) {
+                    ctx.result = *callback_result->element;
+                }
+            } else if (!ctx.result &&
+                       !(callback_result->form == Type::Named && callback_result->name.empty())) {
+                ctx.result = *callback_result;
+            }
+        }
+        return ctx;
+    }
+    void fill_closure_context(Function& f, const ClosureContext& ctx, Span literal_span) {
+        const size_t user_count = f.parameters.size();
+        const bool any_omitted = std::ranges::any_of(f.parameters, [](const Parameter& p) {
+            return p.type.form == Type::Named && p.type.name.empty();
+        });
+        if (ctx.params && any_omitted) {
+            if (ctx.params->size() != user_count) {
+                s.fail("E0102",
+                       "closure takes " + std::to_string(user_count) + " parameter" +
+                           (user_count == 1 ? "" : "s") + ", expected " +
+                           std::to_string(ctx.params->size()),
+                       literal_span);
+            }
+            for (size_t i = 0; i < user_count; ++i) {
+                auto& p = f.parameters[i];
+                if (p.type.form == Type::Named && p.type.name.empty()) {
+                    const Type& fill = (*ctx.params)[i];
+                    if (fill.form == Type::Named && fill.name.empty()) {
+                        continue;
+                    }
+                    if (fill.name == "void") {
+                        s.fail("E0102", "parameters cannot have type void", p.span);
+                    }
+                    p.type = fill;
+                    if (current_function && f.generics.empty() && mentions_parameter(p.type)) {
+                        f.generics = current_function->generics;
+                    }
+                }
+            }
+        }
+        for (const auto& p : f.parameters) {
+            if (p.type.form == Type::Named && p.type.name.empty()) {
+                s.fail("E0102",
+                       "closure parameter '" + p.name +
+                           "' requires a type annotation (no immediate expected callable type)",
+                       p.span);
+            }
+        }
+    }
     void infer_closure(Function& f, ExpectedType output) {
-        if (!f.infer_closure_result) {
+        if (!closure_needs_inference(f) || !checked_closures.insert(f.name).second) {
             return;
         }
         // An outer T can occur solely in the expected result, as in
@@ -15711,6 +15875,17 @@ class Checker {
             f.generics = current_function->generics;
         }
         const ClosureScope scope(*this);
+        if (!f.infer_closure_result) {
+            // `{ ... }` block closure with omitted `: R` or omitted parameter types:
+            // fill omitted result from immediate context if concrete, else default to void.
+            if (f.result.form == Type::Named && f.result.name.empty()) {
+                f.result = (output && !(output->form == Type::Named && output->name.empty()))
+                               ? *output
+                               : canonical_type("void");
+            }
+            body(f);
+            return;
+        }
         // Only an explicit : void permits a value to be ignored. A void target
         // must still check the actual expression type before matching the target.
         if (output && output->name != "void") {
@@ -15779,6 +15954,11 @@ class Checker {
     // gets the hidden first param `$env: &Env` (Fn) / `&mut Env` (FnMut).
     void closure_value(E& e, Function& closure, const std::optional<Type>& expected,
                        ExpectedType output) {
+        const ClosureContext ctx = closure_context_of(expected, output);
+        fill_closure_context(closure, ctx, e->span);
+        const ExpectedType inferred_out =
+            ctx.result ? ExpectedType(&*ctx.result)
+                       : (output && !output->signature_leaf() ? output : ExpectedType{});
         record_body_effect(program, SummaryEffect::Closure);
         // d3 slice 4 (D749): a closure nested in a closure captures the enclosing closure's own
         // params / locals like any local. d3 slice 5 (D750): a name from beyond it is the
@@ -16018,7 +16198,7 @@ class Checker {
         }
         if (!closure.closure_rewritten) {
             closure.closure_rewritten = true;
-            rewrite_closure(closure, env, output);
+            rewrite_closure(closure, env, inferred_out);
         }
         // d4 (D751): an env of only owned (moved) captures borrows nothing: an ordinary struct
         // (may outlive the frame, drops its captures once).
@@ -16086,7 +16266,7 @@ class Checker {
         } else {
             closure.parameters[0].type = param_type;
         }
-        infer_closure(closure, output);
+        infer_closure(closure, inferred_out);
         e->kind = Expr::Initializer;
         e->text.clear();
         e->field_names.clear();
@@ -19980,9 +20160,12 @@ class Checker {
             if (!receiver || f->parameters.empty()) {
                 return {};
             }
-            const size_t method_params = f->generics.size() >= f->owner_generics
-                                             ? f->generics.size() - f->owner_generics
-                                             : 0;
+            size_t method_params = 0;
+            for (size_t gi = f->owner_generics; gi < f->generics.size(); ++gi) {
+                if (!f->generics[gi].name.starts_with("$Fn")) {
+                    ++method_params;
+                }
+            }
             const bool explicit_method_args =
                 type_args && type_args->size() == method_params && !type_args->empty();
             if (f->generics.size() != f->owner_generics && !explicit_method_args) {
@@ -21287,7 +21470,7 @@ class Checker {
             }
             if (auto* named = named_function_value(e->text, e->span)) {
                 refuse_builtin_reference(*named, e->span);
-                if (named->infer_closure_result ||
+                if (closure_needs_inference(*named) ||
                     ((e->type_args || parametric_closure(*named)) && !named->generics.empty())) {
                     return std::nullopt; // D-C369: typed where it is checked
                 }
@@ -21380,12 +21563,22 @@ class Checker {
             // keep the unsubstituted result, but while inferring an outer generic call or when the
             // callee takes explicit `f<..>` arguments we substitute them here.
             if (f && !f->generics.empty() && mentions_parameter(f->result)) {
-                if (e->type_args && e->type_args->size() == f->generics.size() &&
+                size_t explicit_generics = 0;
+                for (const auto& gp : f->generics) {
+                    if (!gp.name.starts_with("$Fn")) {
+                        ++explicit_generics;
+                    }
+                }
+                if (e->type_args && e->type_args->size() == explicit_generics &&
                     !e->type_args_on_type && f->owner_generics == 0) {
                     Bindings explicit_bound(f->generics.size());
                     bool all = true;
+                    size_t arg_i = 0;
                     for (size_t i = 0; i < explicit_bound.size(); ++i) {
-                        const auto& w = (*e->type_args)[i];
+                        if (f->generics[i].name.starts_with("$Fn")) {
+                            continue;
+                        }
+                        const auto& w = (*e->type_args)[arg_i++];
                         if (w.value) {
                             all = false;
                             break;
@@ -22407,7 +22600,7 @@ class Checker {
                 if (fallible) {
                     s.fail("E0901", "`try new` of a closure is not supported yet", e->span);
                 }
-                boxed_closure(e, expected);
+                boxed_closure(e, expected, callback_result);
                 break;
             }
             validate_qualification(e->args[0]); // `new Pair<T> { .. }`: E0901 (R4c c1)
@@ -22488,8 +22681,9 @@ class Checker {
                 }
                 // A borrowed pointer or interface gives a concrete signature.
                 // Otherwise keep the immediate generic bound's result, if any.
-                if (expected && expected->reference() && expected->element->signature_leaf()) {
-                    callback_result = expected->element->element.get();
+                if (expected && expected->reference() && expected->element &&
+                    expected->element->signature_leaf()) {
+                    callback_result = expected->element.get();
                 }
                 expression(e->args[0], operand_expected, callback_result);
             }
@@ -22723,9 +22917,16 @@ class Checker {
             if (auto* named = named_function_value(e->text, e->span)) {
                 refuse_builtin_reference(*named, e->span);
                 inherit_target_features(*named);
-                infer_closure(*named, expected && expected->fn_pointer()
-                                          ? ExpectedType(expected->element.get())
-                                          : callback_result);
+                if (named->closure) {
+                    const ClosureContext ctx = closure_context_of(expected, callback_result);
+                    fill_closure_context(*named, ctx, e->span);
+                    infer_closure(*named,
+                                  ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{});
+                } else {
+                    infer_closure(*named, expected && expected->fn_pointer()
+                                              ? ExpectedType(expected->element.get())
+                                              : callback_result);
+                }
                 // R4d d2: a named function as a value is its `fn(..)` pointer.
                 if (e->type_args && !e->type_args_on_type && named->generics.empty()) {
                     s.fail("E0102", "'" + e->text + "' is not generic; drop the type arguments",
@@ -26906,7 +27107,7 @@ class Checker {
             return out;
         };
         const auto check_body = [&](Function& f) {
-            if (f.infer_closure_result) {
+            if (closure_needs_inference(f) || checked_closures.contains(f.name)) {
                 return; // Checked at the literal, after rewriting any captures.
             }
             // A body the parser resynced (D227) lost statements: checking it would report
@@ -30477,6 +30678,10 @@ class Phases {
                         written.push_back(f.result);
                     }
                     for (auto& parameter : f.parameters) {
+                        if (f.closure && parameter.type.form == Type::Named &&
+                            parameter.type.name.empty()) {
+                            continue;
+                        }
                         parameter.type =
                             resolve_type(program, *unit, parameter.type, parameter.span);
                         if (parameter.type.name == "void") {
@@ -30503,6 +30708,8 @@ class Phases {
                         !f.result.args) {
                         f.never_result = true;
                         f.result = canonical_type("void");
+                    } else if (f.closure && f.result.form == Type::Named && f.result.name.empty()) {
+                        // Omitted block closure result type: filled at literal use site.
                     } else {
                         f.result = resolve_type(program, *unit, f.result, f.span);
                     }
