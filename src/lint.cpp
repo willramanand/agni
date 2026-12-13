@@ -7,6 +7,7 @@
 #include "crux.hpp"
 #include "capability_graph.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -739,6 +740,175 @@ std::vector<Span> merge_inactive_spans(const std::vector<Span>& spans) {
     return out;
 }
 
+bool is_valid_safety_class(std::string_view tag) {
+    if (tag.size() == 2 && tag[0] == 'M' && tag[1] >= '1' && tag[1] <= '7') {
+        return true;
+    }
+    static constexpr std::string_view kClasses[] = {
+        "owner", "immutable", "sync", "handle", "confined", "carried",
+        "ffi",   "init",      "pun",  "raw-rw", "parts",    "alloc",
+    };
+    for (const auto valid : kClasses) {
+        if (tag == valid) {
+            return true;
+        }
+    }
+    return false;
+}
+
+enum class SafetyParse { Missing, Valid, InvalidClass, NonDocComment };
+
+struct SafetyVerdict {
+    SafetyParse kind = SafetyParse::Missing;
+    std::string bad_tag;
+    Span span{};
+};
+
+void collect_preceding_comments(const Source& source, const SourceIndex& index, Span target,
+                                Span trailing_window, std::vector<Span>& out) {
+    const std::string_view text = source.text;
+    const size_t ls = line_start_of(text, target.start);
+    collect_comments_overlapping(index, {ls, target.start}, out);
+    if (trailing_window.start < trailing_window.end && trailing_window.end <= text.size()) {
+        collect_comments_overlapping(index, trailing_window, out);
+    }
+    size_t cursor = ls;
+    while (cursor > 0) {
+        const size_t prev_end = cursor - 1;
+        const size_t prev_start = line_start_of(text, prev_end);
+        const std::string_view line = text.substr(prev_start, prev_end - prev_start);
+        if (line_is_blank(line)) {
+            break;
+        }
+        size_t non_ws = 0;
+        while (non_ws < line.size() && (line[non_ws] == ' ' || line[non_ws] == '\t')) {
+            ++non_ws;
+        }
+        if (non_ws < line.size() && line[non_ws] == '@') {
+            cursor = prev_start;
+            continue;
+        }
+        std::vector<Span> on_line;
+        collect_comments_overlapping(index, {prev_start, prev_end}, on_line);
+        if (on_line.empty()) {
+            break;
+        }
+        const size_t first_c = on_line.front().start;
+        if (first_c > prev_start && !line_is_blank(text.substr(prev_start, first_c - prev_start))) {
+            break;
+        }
+        out.insert(out.end(), on_line.begin(), on_line.end());
+        cursor = prev_start;
+    }
+}
+
+SafetyVerdict inspect_safety_comment(std::string_view text, Span cspan) {
+    SafetyVerdict verdict;
+    if (cspan.start >= cspan.end || cspan.end > text.size()) {
+        return verdict;
+    }
+    const std::string_view raw = text.substr(cspan.start, cspan.end - cspan.start);
+    size_t pos = 0;
+    while (pos < raw.size()) {
+        const size_t nl = raw.find('\n', pos);
+        const size_t line_end = nl == std::string_view::npos ? raw.size() : nl;
+        std::string_view line = raw.substr(pos, line_end - pos);
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
+            line.remove_prefix(1);
+        }
+        const bool is_doc = line.starts_with("///");
+        const size_t safety_pos = line.find("SAFETY");
+        if (safety_pos != std::string_view::npos) {
+            const bool boundary_ok =
+                safety_pos == 0 || !word_byte(line[safety_pos - 1]);
+            const size_t after_kw = safety_pos + 6;
+            const bool after_ok =
+                after_kw == line.size() || !word_byte(line[after_kw]);
+            if (boundary_ok && after_ok) {
+                if (!is_doc) {
+                    if (verdict.kind == SafetyParse::Missing) {
+                        verdict = {SafetyParse::NonDocComment, {}, cspan};
+                    }
+                } else {
+                    std::string_view tail = line.substr(after_kw);
+                    if (tail.starts_with("(")) {
+                        const size_t close = tail.find(')');
+                        if (close == std::string_view::npos) {
+                            return {SafetyParse::InvalidClass, std::string(tail), cspan};
+                        }
+                        std::string_view tag = tail.substr(1, close - 1);
+                        while (!tag.empty() && (tag.front() == ' ' || tag.front() == '\t')) {
+                            tag.remove_prefix(1);
+                        }
+                        while (!tag.empty() && (tag.back() == ' ' || tag.back() == '\t')) {
+                            tag.remove_suffix(1);
+                        }
+                        if (is_valid_safety_class(tag)) {
+                            return {SafetyParse::Valid, {}, cspan};
+                        }
+                        return {SafetyParse::InvalidClass, std::string(tag), cspan};
+                    }
+                    if (verdict.kind == SafetyParse::Missing) {
+                        verdict = {SafetyParse::InvalidClass, "", cspan};
+                    }
+                }
+            }
+        }
+        if (nl == std::string_view::npos) {
+            break;
+        }
+        pos = nl + 1;
+    }
+    return verdict;
+}
+
+void check_safety_target(const Source& source, const SourceIndex& index, Span target,
+                         Span trailing_window, Span extra_doc, std::string op,
+                         std::string missing_msg, std::vector<Diagnostic>& out) {
+    std::vector<Span> comments;
+    if (extra_doc.start < extra_doc.end && extra_doc.end <= source.text.size()) {
+        comments.push_back(extra_doc);
+    }
+    collect_preceding_comments(source, index, target, trailing_window, comments);
+
+    SafetyVerdict best;
+    for (const Span c : comments) {
+        const SafetyVerdict v = inspect_safety_comment(source.text, c);
+        if (v.kind == SafetyParse::Valid) {
+            return;
+        }
+        if (v.kind == SafetyParse::InvalidClass && best.kind != SafetyParse::InvalidClass) {
+            best = v;
+        } else if (v.kind == SafetyParse::NonDocComment && best.kind == SafetyParse::Missing) {
+            best = v;
+        }
+    }
+
+    if (best.kind == SafetyParse::InvalidClass) {
+        std::string msg = best.bad_tag.empty()
+                              ? "invalid `/// SAFETY(...)` tag: specify a safety class in "
+                                "parentheses (owner, immutable, sync, handle, confined, "
+                                "carried, ffi, init, pun, raw-rw, parts, alloc)"
+                              : "invalid SAFETY class '" + best.bad_tag +
+                                    "' (expected owner, immutable, sync, handle, confined, "
+                                    "carried, ffi, init, pun, raw-rw, parts, alloc)";
+        auto d = diagnostic_rules::error(
+            source, diagnostic_rules::safety_invalid_tag, best.span, std::move(msg), std::move(op),
+            "Tag unsafe code with `/// SAFETY(<class>): <justification>`.");
+        out.push_back(std::move(d));
+        return;
+    }
+
+    std::string note = best.kind == SafetyParse::NonDocComment
+                           ? "Use a `/// SAFETY(<class>): <justification>` doc comment rather "
+                             "than `//`."
+                           : "Document the safety invariant above the unsafe construct using "
+                             "`/// SAFETY(<class>): <justification>`.";
+    auto d = diagnostic_rules::error(source, diagnostic_rules::safety_missing_tag, target,
+                                     std::move(missing_msg), std::move(op), std::move(note));
+    out.push_back(std::move(d));
+}
+
 struct Linter {
     const Program& program;
     const Source& source;
@@ -748,6 +918,7 @@ struct Linter {
     std::vector<Diagnostic>& out;
     std::unordered_set<int> used_symbols;
     Span current_fn_span = {};
+    bool check_safety = false;
 
     bool is_inactive(Span s) const {
         if (s.start >= s.end || merged_inactive.empty()) {
@@ -1091,6 +1262,9 @@ struct Linter {
             check_unused_binding(st->name, st->symbol, st->span,
                                  find_ident_span(source, search, st->name));
         } else if (st->kind == Stmt::Block && !st->range_for && !st->for_in) {
+            if (check_safety && st->unsafe_block && !is_inactive(st->span)) {
+                check_unsafe_block_safety(*st);
+            }
             static constexpr std::initializer_list<std::string_view> kUnreachWords = {
                 "unreachable", "dead",  "stub",     "placeholder", "todo",
                 "fixme",       "debug", "fallback", "defensive",   "exhaustive",
@@ -1183,6 +1357,18 @@ struct Linter {
             }
         }
         return false;
+    }
+
+    void check_unsafe_block_safety(const Stmt& st) {
+        if (st.span.start >= st.span.end || st.span.end > source.text.size()) {
+            return;
+        }
+        Span header_end = st.span;
+        const size_t le = line_end_of(source.text, st.span.start);
+        header_end.end = std::min(st.span.end, le);
+        check_safety_target(source, index, st.span, header_end, {}, "unsafe-block",
+                            "untagged `unsafe` block; add a `/// SAFETY(<class>): ...` comment",
+                            out);
     }
 
     void check_receiver_view(const Function& f) {
@@ -1602,6 +1788,45 @@ Span marker_removal_span(std::string_view text, const ConformanceDecl& decl) {
     return decl.span;
 }
 
+void unsafe_marker_safety(const Unit& unit, const SourceIndex& index,
+                          const std::vector<Span>& merged_inactive, std::vector<Diagnostic>& out) {
+    const auto& module = unit.module;
+    const auto& source = *unit.source;
+    auto is_span_inactive = [&](Span s) {
+        if (s.start >= s.end || merged_inactive.empty()) {
+            return false;
+        }
+        const auto it = std::upper_bound(merged_inactive.begin(), merged_inactive.end(), s.start,
+                                         [](size_t pos, Span span) { return pos < span.start; });
+        if (it == merged_inactive.begin()) {
+            return false;
+        }
+        const Span prev = *(it - 1);
+        return prev.start <= s.start && s.end <= prev.end;
+    };
+    for (const auto& decl : module.conformances) {
+        if (decl.poisoned || decl.negated || !decl.unsafe_marker || is_span_inactive(decl.span)) {
+            continue;
+        }
+        Span anchor = decl.target_span.start < decl.span.start ? decl.target_span : decl.span;
+        Span owner_doc{};
+        if (decl.owner && !decl.statement) {
+            if (decl.owner_enumeration && *decl.owner < module.enumerations.size()) {
+                owner_doc = module.enumerations[*decl.owner].doc;
+                anchor = module.enumerations[*decl.owner].span;
+            } else if (!decl.owner_enumeration && *decl.owner < module.structures.size()) {
+                owner_doc = module.structures[*decl.owner].doc;
+                anchor = module.structures[*decl.owner].span;
+            }
+        }
+        const std::string target_name = decl.target.name.str();
+        check_safety_target(source, index, anchor, {}, owner_doc, "unsafe-marker",
+                            "untagged `impl unsafe " + decl.interface_type.name + "` on '" +
+                                target_name + "'; add a `/// SAFETY(<class>): ...` comment",
+                            out);
+    }
+}
+
 void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) {
     const auto& module = unit.module;
     const auto& text = unit.source->text;
@@ -1679,20 +1904,31 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
             facade_names.insert(u->module.name);
         }
     }
+    const bool std_safety_lint =
+        environment_value("CLYNX_STD_SAFETY_LINT") == std::optional<std::string>("1") ||
+        environment_value("CLYNX_STD_SAFETY_LINT") == std::optional<std::string>("error") ||
+        environment_value("CRUX_STD_SAFETY_LINT") == std::optional<std::string>("1") ||
+        environment_value("CRUX_STD_SAFETY_LINT") == std::optional<std::string>("error");
     for (const auto& unit : program.units) {
         if (unit->package_id != package || (only && unit->source != only) ||
             (unit->shipped_std && !program.units[0]->shipped_std)) {
             continue;
         }
+        const bool is_std_unit = unit->shipped_std || unit->module.name == "std" ||
+                                 unit->module.name.starts_with("std.");
+        const bool check_safety = !is_std_unit || std_safety_lint;
         SourceIndex index;
         scan_source(unit->source->text, index);
+        const std::vector<Span> merged_inactive = merge_inactive_spans(unit->inactive_spans);
         Linter linter{program,
                       *unit->source,
                       index,
                       conformance_fns,
-                      merge_inactive_spans(unit->inactive_spans),
+                      merged_inactive,
                       out,
-                      {}};
+                      {},
+                      {},
+                      check_safety};
         for (const auto& f : unit->module.functions) {
             linter.check_function(f);
         }
@@ -1711,6 +1947,9 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         }
         dead_items(*unit, index, conformance_fns, out);
         redundant_marker_overrides(*unit, out);
+        if (check_safety) {
+            unsafe_marker_safety(*unit, index, merged_inactive, out);
+        }
     }
     return out;
 }

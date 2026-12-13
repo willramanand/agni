@@ -1,0 +1,282 @@
+"""LC4 Part 1 tests: `/// SAFETY(<class>)` lint (W0932) for unsafe blocks and impl unsafe opt-ins."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _default_compiler() -> Path:
+    exe = "clynxc.exe" if os.name == "nt" else "clynxc"
+    for build_dir in ("build-release", "build", "build-debug"):
+        candidate = ROOT / build_dir / exe
+        if candidate.is_file():
+            return candidate.resolve()
+    return (ROOT / "build-release" / exe).resolve()
+
+
+COMPILER = _default_compiler()
+
+
+class Lc4SafetyLintTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory(prefix="lc4-")
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.env = dict(
+            os.environ,
+            CLYNX_DAEMON="off",
+            CLYNX_STD_CACHE=str(self.root / "std-cache"),
+            CRUX_INTERNAL_SINK_CHECK="",
+            CRUX_INTERNAL_BORROW_SMALL="",
+        )
+        self.env.pop("CRUX_DAEMON", None)
+        self.env.pop("CLYNX_STD_SAFETY_LINT", None)
+        self.env.pop("CRUX_STD_SAFETY_LINT", None)
+
+    def check_source(self, name: str, source: str, extra_args=(), extra_env=None):
+        src = self.root / f"{name}.cx"
+        src.write_text(source, encoding="utf-8")
+        env = dict(self.env)
+        if extra_env:
+            env.update(extra_env)
+        res = subprocess.run(
+            [
+                str(COMPILER),
+                "check",
+                str(src),
+                "--no-daemon",
+                "--lint",
+                "--format",
+                "json",
+                "--diagnostics-version",
+                "1.2",
+                *extra_args,
+            ],
+            cwd=self.root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        return src, res, json.loads(res.stdout)
+
+    def test_untagged_unsafe_block_emits_warning_and_denies_with_flag(self):
+        code = """module lc4_untagged_block;
+
+pub fn peek_ptr(p: i32*): i32 {
+    var out: i32 = 0;
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+
+fn main(): i32 {
+    return 0;
+}
+"""
+        _, res, data = self.check_source("untagged_block", code)
+        self.assertEqual(res.returncode, 0, data)
+        w932 = [d for d in data.get("diagnostics", []) if d["code"] == "W0932"]
+        self.assertEqual(len(w932), 1, data)
+        self.assertEqual(w932[0].get("rule"), "safety.missing-tag", w932)
+
+        _, deny_res, deny_data = self.check_source(
+            "untagged_block", code, extra_args=("--deny-warnings",)
+        )
+        self.assertNotEqual(deny_res.returncode, 0, deny_data)
+        self.assertTrue(any(d["code"] == "W0932" for d in deny_data.get("diagnostics", [])), deny_data)
+
+    def test_non_doc_or_invalid_safety_class_rejected(self):
+        # Plain // comment without /// is rejected.
+        non_doc = """module lc4_non_doc;
+
+pub fn peek_ptr(p: i32*): i32 {
+    var out: i32 = 0;
+    // SAFETY(raw-rw): caller passes valid pointer
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+
+fn main(): i32 {
+    return 0;
+}
+"""
+        _, _, data_nd = self.check_source("non_doc", non_doc)
+        w932_nd = [d for d in data_nd.get("diagnostics", []) if d["code"] == "W0932"]
+        self.assertEqual(len(w932_nd), 1, data_nd)
+        self.assertEqual(w932_nd[0].get("rule"), "safety.missing-tag", w932_nd)
+
+        # Invalid class tag name.
+        bad_cls = """module lc4_bad_class;
+
+pub fn peek_ptr(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(not_a_real_class): bogus class
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+
+fn main(): i32 {
+    return 0;
+}
+"""
+        _, _, data_bc = self.check_source("bad_class", bad_cls)
+        w932_bc = [d for d in data_bc.get("diagnostics", []) if d["code"] == "W0932"]
+        self.assertEqual(len(w932_bc), 1, data_bc)
+        self.assertEqual(w932_bc[0].get("rule"), "safety.invalid-tag", w932_bc)
+
+        # Unparenthesized /// SAFETY: without (<class>).
+        untagged = """module lc4_unparenthesized;
+
+pub fn peek_ptr(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY: missing class parens
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+
+fn main(): i32 {
+    return 0;
+}
+"""
+        _, _, data_up = self.check_source("unparenthesized", untagged)
+        w932_up = [d for d in data_up.get("diagnostics", []) if d["code"] == "W0932"]
+        self.assertEqual(len(w932_up), 1, data_up)
+        self.assertEqual(w932_up[0].get("rule"), "safety.invalid-tag", w932_up)
+
+    def test_impl_unsafe_optin_requires_valid_safety_tag(self):
+        bad_optin = """module lc4_bad_optin;
+
+pub struct RawHandle {
+    ptr: u8*;
+}
+
+/// Unchecked doc comment without required tag
+RawHandle impl unsafe Transfer;
+
+pub struct TaggedOwner {
+    ptr: u8*;
+}
+
+/// SAFETY(M1): owns unique buffer; never aliased
+TaggedOwner impl unsafe Transfer;
+
+pub struct InvalidTagHandle {
+    ptr: u8*;
+}
+
+/// SAFETY(madeup): invalid tag on impl unsafe
+InvalidTagHandle impl unsafe Transfer;
+
+fn main(): i32 { return 0; }
+"""
+        _, res, data = self.check_source("bad_optin", bad_optin)
+        self.assertEqual(res.returncode, 0, data)
+        w932 = [d for d in data.get("diagnostics", []) if d["code"] == "W0932"]
+        self.assertEqual(len(w932), 2, data)
+        rules = sorted(d.get("rule", "") for d in w932)
+        self.assertEqual(rules, ["safety.invalid-tag", "safety.missing-tag"], w932)
+
+    def test_valid_safety_classes_and_m1_m7_pass_cleanly(self):
+        blocks = []
+        valid_tags = (
+            "owner", "immutable", "sync", "handle", "confined", "carried",
+            "ffi", "init", "pun", "raw-rw", "parts", "alloc",
+            "M1", "M2", "M3", "M4", "M5", "M6", "M7",
+        )
+        for idx, tag in enumerate(valid_tags):
+            blocks.append(
+                f"pub fn f_{idx}(p: i32*): i32 {{\n"
+                f"    var out: i32 = 0;\n"
+                f"    /// SAFETY({tag}): verified precondition\n"
+                f"    unsafe {{\n"
+                f"        out = *p;\n"
+                f"    }}\n"
+                f"    return out;\n"
+                f"}}"
+            )
+        code = (
+            "module lc4_all_valid;\n"
+            "/// SAFETY(owner): uniquely owned backing pointer\n"
+            "pub struct Buf impl unsafe Transfer {\n"
+            "    raw: u8*;\n"
+            "}\n"
+            "/// SAFETY(sync): thread-safe shared guard\n"
+            "Buf impl unsafe Share;\n"
+            + "\n".join(blocks)
+            + "\nfn main(): i32 {\n    return 0;\n}\n"
+        )
+        _, res, data = self.check_source("all_valid", code, extra_args=("--deny-warnings",))
+        w932 = [d for d in data.get("diagnostics", []) if d["code"] == "W0932"]
+        self.assertEqual(w932, [], data)
+        self.assertEqual(res.returncode, 0, data)
+
+    def test_std_safety_lint_opt_in_enforcement_mode(self):
+        std_file = ROOT / "stdlib" / "std" / "atomic.cx"
+        env_default = dict(self.env)
+        res_default = subprocess.run(
+            [
+                str(COMPILER),
+                "check",
+                str(std_file),
+                "--no-daemon",
+                "--lint",
+                "--format",
+                "json",
+                "--diagnostics-version",
+                "1.2",
+            ],
+            cwd=ROOT,
+            env=env_default,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        data_default = json.loads(res_default.stdout)
+        w932_default = [d for d in data_default.get("diagnostics", []) if d["code"] == "W0932"]
+        self.assertEqual(w932_default, [], data_default)
+
+        env_optin = dict(self.env, CLYNX_STD_SAFETY_LINT="1")
+        res_optin = subprocess.run(
+            [
+                str(COMPILER),
+                "check",
+                str(std_file),
+                "--no-daemon",
+                "--lint",
+                "--deny-warnings",
+                "--format",
+                "json",
+                "--diagnostics-version",
+                "1.2",
+            ],
+            cwd=ROOT,
+            env=env_optin,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertNotEqual(res_optin.returncode, 0, res_optin.stdout)
+        data_optin = json.loads(res_optin.stdout)
+        w932_optin = [d for d in data_optin.get("diagnostics", []) if d["code"] == "W0932"]
+        self.assertTrue(w932_optin, data_optin)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        COMPILER = Path(sys.argv.pop(1)).resolve()
+    unittest.main()

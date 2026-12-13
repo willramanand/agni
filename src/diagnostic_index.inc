@@ -143,6 +143,7 @@ DIAGNOSTIC(W0928, "lint (`--lint`, editor): typed error payload discarded via `e
 DIAGNOSTIC(W0929, "lint (`--lint`, editor): written `pub fn` field-scoped receiver view `.{...}` is wider than the method body uses without an intentionality comment; the fix narrows it", "13")
 DIAGNOSTIC(W0930, "lint (`--lint`, editor): redundant `impl unsafe` marker assertion where fields already satisfy it; the fix removes the override", "15")
 DIAGNOSTIC(W0931, "capability promise preview: exported `pub` type satisfies `Copy` or `Plain` structurally without an explicit promise", "13")
+DIAGNOSTIC(W0932, "lint (`--lint`, editor): `unsafe { ... }` block or `impl unsafe` opt-in without a valid `/// SAFETY(<class>): ...` justification comment", "14")
 DIAGNOSTIC(W0700, "doc check: `pub` item without a `///` doc comment", "13")
 DIAGNOSTIC(E0700, "doc check: `W0700` in a `std` module (an error there)", "13")
 DIAGNOSTIC(W0701, "doc check: `///` block not directly above an item (blank line, `import`, after code)", "13")

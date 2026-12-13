@@ -129,6 +129,8 @@ inline constexpr Rule pin_copy_trait{"E0211", "proven", "pin.fixed-copy-trait"};
 inline constexpr Rule visibility_pub_std{"E0003", "proven", "visibility.pub-std"};
 inline constexpr Rule visibility_public_keyword{"E0003", "proven", "visibility.public-keyword"};
 inline constexpr Rule codegen_inline_keyword{"E0003", "proven", "codegen.inline-keyword"};
+inline constexpr Rule safety_missing_tag{"W0932", "proven", "safety.missing-tag"};
+inline constexpr Rule safety_invalid_tag{"W0932", "proven", "safety.invalid-tag"};
 inline constexpr Rule module_reexport{"E0901", "unsupported", "import.module-reexport"};
 inline constexpr Rule nested_binding{"E0902", "conservative", "borrow.nested-binding"};
 inline constexpr Rule nested_parameter{"E0902", "conservative", "borrow.nested-parameter"};

@@ -1344,6 +1344,18 @@ if(BUILD_TESTING)
   add_test(NAME l10-11-runtime COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_11_runtime.py")
   set_tests_properties(l10-11-runtime PROPERTIES LABELS fast TIMEOUT 300
     ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+  add_test(NAME l7-3-closure-typing COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_3_closure_typing.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l7-3-closure-typing PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l7-5-result-adapters COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_5_result_adapters.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l7-5-result-adapters PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l5-6-consolidation COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l5_6_consolidation.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l5-6-consolidation PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME lc4-safety-lint COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc4_safety_lint.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(lc4-safety-lint PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
