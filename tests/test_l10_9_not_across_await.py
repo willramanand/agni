@@ -251,6 +251,77 @@ fn main(): i32 { return 0; }
         )
         self.check_reject("cond_drop", cond_move, "E0923")
 
+        # Reassigned guard after straight-line move and short-circuit && / || / ?? RHS moves -> E0923.
+        sc_helpers = """
+fn consume_guard(g: MutexGuard<i32>): bool {
+    return *g.get() >= 0;
+}
+fn consume_opt(g: MutexGuard<i32>): i32? {
+    return *g.get();
+}
+"""
+        for case_name, body in (
+            (
+                "reassign_after_move",
+                """
+async fn case_fn(m: &Mutex<i32>): u32 {
+    var g = m.lock();
+    discard move g;
+    g = m.lock();
+    return await ReadyOnce { step: 0 };
+}
+""",
+            ),
+            (
+                "cond_reassign_after_move",
+                """
+async fn case_fn(m: &Mutex<i32>, flag: bool): u32 {
+    var g = m.lock();
+    discard move g;
+    if (flag) {
+        g = m.lock();
+    }
+    return await ReadyOnce { step: 0 };
+}
+""",
+            ),
+            (
+                "short_circuit_and",
+                """
+async fn case_fn(m: &Mutex<i32>, flag: bool): u32 {
+    let g = m.lock();
+    if (flag && consume_guard(move g)) {
+        return 0;
+    }
+    return await ReadyOnce { step: 0 };
+}
+""",
+            ),
+            (
+                "short_circuit_or",
+                """
+async fn case_fn(m: &Mutex<i32>, flag: bool): u32 {
+    let g = m.lock();
+    if (flag || consume_guard(move g)) {
+        return 0;
+    }
+    return await ReadyOnce { step: 0 };
+}
+""",
+            ),
+            (
+                "short_circuit_coalesce",
+                """
+async fn case_fn(m: &Mutex<i32>, opt: i32?): u32 {
+    let g = m.lock();
+    let v = opt ?? (consume_opt(move g) ?? 0);
+    return (v as u32) + await ReadyOnce { step: 0 };
+}
+""",
+            ),
+        ):
+            self.check_reject(case_name, PRELUDE + sc_helpers + body + "fn main(): i32 { return 0; }\n", "E0923")
+
     def test_dropped_before_await_positive_controls(self):
         src = (
             PRELUDE

@@ -580,6 +580,7 @@ class Transform {
         int branch_depth = 0;
     };
     std::vector<GuardBinding> guard_bindings;
+    std::map<int, size_t> guard_decl_scope;
     size_t guard_scope_depth = 0;
     int guard_branch_depth = 0;
     void pop_guards(size_t depth) {
@@ -589,8 +590,10 @@ class Transform {
     void retain(const std::string& name, const Type& type, int symbol = -1) {
         if (auto guard = not_across_await_type(program, type); !guard.empty()) {
             if (symbol >= 0) {
+                guard_decl_scope.try_emplace(symbol, guard_scope_depth);
+                const size_t scope = guard_decl_scope[symbol];
                 guard_bindings.push_back(
-                    {symbol, name, type, std::move(guard), guard_scope_depth, guard_branch_depth});
+                    {symbol, name, type, std::move(guard), scope, guard_branch_depth});
             }
             return;
         }
@@ -714,6 +717,32 @@ class Transform {
             guard_branch_depth = outer_branch;
             return;
         }
+        if (st.kind == Stmt::Assign) {
+            for (const E* e : {&st.expr, &st.place}) {
+                if (*e) {
+                    collect(**e);
+                }
+            }
+            const Expr* root = st.place.get();
+            while (root && (root->kind == Expr::Member || root->kind == Expr::Index) &&
+                   !root->args.empty() && root->args[0] && !root->args[0]->type.reference()) {
+                root = root->args[0].get();
+            }
+            if (root && root->kind == Expr::Name && root->symbol >= 0 &&
+                !not_across_await_type(program, root->type).empty()) {
+                const bool active = std::ranges::any_of(
+                    guard_bindings, [&](const GuardBinding& b) { return b.symbol == root->symbol; });
+                if (!active) {
+                    const std::string vname =
+                        root->text.empty() ? std::string("value") : root->text;
+                    retain(vname, root->type, root->symbol);
+                }
+            }
+            conflict = outer;
+            pop_guards(outer_scope);
+            guard_scope_depth = outer_scope;
+            return;
+        }
         for (const E* e : {&st.expr, &st.condition, &st.place}) {
             if (*e) {
                 collect(**e);
@@ -736,9 +765,22 @@ class Transform {
         }
     }
     void collect(const Expr& e) {
-        for (const auto& a : e.args) {
-            if (a) {
-                collect(*a);
+        if (e.kind == Expr::Binary &&
+            (e.text == "&&" || e.text == "||" || e.text == "??") && e.args.size() == 2) {
+            if (e.args[0]) {
+                collect(*e.args[0]);
+            }
+            if (e.args[1]) {
+                const int outer_branch = guard_branch_depth;
+                ++guard_branch_depth;
+                collect(*e.args[1]);
+                guard_branch_depth = outer_branch;
+            }
+        } else {
+            for (const auto& a : e.args) {
+                if (a) {
+                    collect(*a);
+                }
             }
         }
         if (e.kind == Expr::Move && !e.args.empty() && e.args[0] && e.args[0]->kind == Expr::Name &&
