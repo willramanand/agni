@@ -39,8 +39,9 @@ def _find_vendor_stage(compiler: Path) -> Path | None:
         compiler.parent / "vendor-stage",
         compiler.parent.parent / "vendor-stage",
         ROOT / "build-release" / "vendor-stage",
-        ROOT.parents[1] / "cairn" / "build-release" / "vendor-stage",
     ])
+    if len(ROOT.parents) > 1:
+        candidates.append(ROOT.parents[1] / "cairn" / "build-release" / "vendor-stage")
     for cand in candidates:
         if (cand / "aws-lc" / "DEPS").is_file() or (cand / "aws-lc").is_dir():
             return cand

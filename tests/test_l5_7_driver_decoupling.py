@@ -65,8 +65,9 @@ def find_vendor_stage(clynxc):
         clynxc.parent / "vendor-stage",
         clynxc.parent.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
-        REPO.parents[1] / "cairn" / "build-release" / "vendor-stage",
     ))
+    if len(REPO.parents) > 1:
+        cands.append(REPO.parents[1] / "cairn" / "build-release" / "vendor-stage")
     for cand in cands:
         if (cand / "sqlite" / "DEPS").is_file():
             return cand
@@ -143,10 +144,9 @@ def find_packages_root() -> Path | None:
         raw = os.environ.get(key, "").strip()
         if raw:
             cands.append(Path(raw).expanduser().resolve())
-    cands.extend((
-        REPO.parent / "clynx-packages" / "packages",
-        REPO.parents[1] / "clynx-packages" / "packages",
-    ))
+    cands.append(REPO.parent / "clynx-packages" / "packages")
+    if len(REPO.parents) > 1:
+        cands.append(REPO.parents[1] / "clynx-packages" / "packages")
     for cand in cands:
         if (cand / "sql-sqlite" / "clynx.toml").is_file() and (cand / "http3" / "clynx.toml").is_file():
             return cand
