@@ -223,8 +223,12 @@ class Backend {
     // debug is off. Returns the position it replaced (restore with locate()).
     std::pair<size_t, size_t> locate_at(size_t at);
     void locate(std::pair<size_t, size_t> position);
+    bool in_artificial = false;
+    bool in_async_drop = false;
+    const Function* lowering_fn = nullptr;
+    std::unordered_set<const Function*> drop_copied_fns;
     bool debug() const {
-        return options.debug != LoweringOptions::Debug::None;
+        return options.debug != LoweringOptions::Debug::None && !in_artificial;
     }
     // The current debug position (0, 0 = none yet in this function).
     std::pair<size_t, size_t> debug_position{0, 0};
@@ -438,6 +442,7 @@ class Backend {
             Ref storage;
         };
         std::vector<Declared> declared;
+        std::unordered_map<const Stmt*, Addr> defer_flags;
         size_t next_state = 0;
         bool done = false;
     };

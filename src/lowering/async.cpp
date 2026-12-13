@@ -8,6 +8,106 @@
 #include "lowering/backend.hpp"
 
 namespace crux::lowering {
+namespace {
+void collect_defers_expr(const Expr& e, std::vector<const Stmt*>& out, size_t depth);
+void collect_defers_stmt(const Stmt& st, std::vector<const Stmt*>& out, size_t depth = 0) {
+    if (st.kind == Stmt::Defer) {
+        if (depth == 0) {
+            out.push_back(&st);
+        }
+        if (st.body) {
+            collect_defers_stmt(*st.body, out, depth + 1);
+        }
+        return;
+    }
+    if (st.kind == Stmt::IfLet) {
+        if (st.condition) {
+            collect_defers_expr(*st.condition, out, depth);
+        }
+        if (st.body) {
+            collect_defers_stmt(*st.body, out, depth);
+        }
+        if (st.otherwise) {
+            collect_defers_stmt(*st.otherwise, out, depth);
+        }
+        return;
+    }
+    if (st.kind == Stmt::Binding) {
+        for (const E* e : {&st.expr, &st.condition, &st.place}) {
+            if (*e) {
+                collect_defers_expr(**e, out, depth);
+            }
+        }
+        return;
+    }
+    if (st.kind == Stmt::If || st.kind == Stmt::While || st.kind == Stmt::For) {
+        if (st.init) {
+            collect_defers_stmt(*st.init, out, depth);
+        }
+        if (st.kind == Stmt::If && st.condition) {
+            collect_defers_expr(*st.condition, out, depth);
+        }
+        if (st.kind != Stmt::If) {
+            for (const E* e : {&st.expr, &st.condition, &st.place}) {
+                if (*e) {
+                    collect_defers_expr(**e, out, depth);
+                }
+            }
+        }
+        if (st.body) {
+            collect_defers_stmt(*st.body, out, depth);
+        }
+        if (st.otherwise) {
+            collect_defers_stmt(*st.otherwise, out, depth);
+        }
+        if (st.increment) {
+            collect_defers_stmt(*st.increment, out, depth);
+        }
+        return;
+    }
+    if (st.kind == Stmt::Assign) {
+        for (const E* e : {&st.expr, &st.place}) {
+            if (*e) {
+                collect_defers_expr(**e, out, depth);
+            }
+        }
+        return;
+    }
+    for (const E* e : {&st.expr, &st.condition, &st.place}) {
+        if (*e) {
+            collect_defers_expr(**e, out, depth);
+        }
+    }
+    for (const auto& inner : st.statements) {
+        if (inner) {
+            collect_defers_stmt(*inner, out, depth);
+        }
+    }
+    for (const S* branch : {&st.init, &st.body, &st.otherwise, &st.increment}) {
+        if (*branch) {
+            collect_defers_stmt(**branch, out, depth);
+        }
+    }
+}
+void collect_defers_expr(const Expr& e, std::vector<const Stmt*>& out, size_t depth) {
+    for (const auto& a : e.args) {
+        if (a) {
+            collect_defers_expr(*a, out, depth);
+        }
+    }
+    for (const auto& arm : e.arms) {
+        if (arm->guard) {
+            collect_defers_expr(*arm->guard, out, depth);
+        }
+        if (arm->body) {
+            collect_defers_stmt(*arm->body, out, depth);
+        }
+        if (arm->expr) {
+            collect_defers_expr(*arm->expr, out, depth);
+        }
+    }
+}
+} // namespace
 const Type& Backend::lowered_result(const Function& f) {
     return f.async_op ? f.async_op->type : f.result;
 }
@@ -16,6 +116,9 @@ void Backend::lower_async_constructor(const Function& f) {
     auto out = result_slot ? result_slot : fn.stack_slot("%opslot", ir(op.type));
     fn.memset0(out); // state 0, every drop flag clear
     for (const auto& slot : op.async_slots) {
+        if (slot.symbol < 0) {
+            continue;
+        }
         const auto parameter =
             std::find_if(f.parameters.begin(), f.parameters.end(),
                          [&](const crux::Parameter& p) { return p.symbol == slot.symbol; });
@@ -54,8 +157,22 @@ void Backend::lower_async_poll(const Function& p) {
     }
     const auto base = Addr::assume(self, ir(op.type));
     // Every frame address is computed here, in the entry block, so it dominates each resume.
+    std::vector<const Stmt*> defers;
+    if (f.body) {
+        collect_defers_stmt(*f.body, defers);
+    }
     frame.state = fn.field(base, 0);
     for (const auto& slot : op.async_slots) {
+        if (slot.symbol <= -2 && slot.flag != SIZE_MAX) {
+            const size_t idx = static_cast<size_t>(-2 - slot.symbol);
+            if (idx < defers.size()) {
+                frame.defer_flags.emplace(defers[idx], fn.field(base, slot.flag));
+            }
+            continue;
+        }
+        if (slot.symbol < 0) {
+            continue;
+        }
         Local local;
         local.slot = fn.field(base, slot.value);
         if (slot.flag != SIZE_MAX) {
@@ -280,9 +397,84 @@ void Backend::yield_binding(size_t k, const Expr& operand) {
     }
 }
 void Backend::drop_async_frame(const Structure& op, const Addr& object) {
+    std::vector<const Stmt*> defers;
+    if (op.async_fn && op.async_fn->body) {
+        collect_defers_stmt(*op.async_fn->body, defers);
+    }
+    const bool has_defers =
+        !defers.empty() && std::any_of(op.async_slots.begin(), op.async_slots.end(),
+                                       [](const Structure::AsyncSlot& s) { return s.symbol <= -2; });
+    if (has_defers) {
+        const auto saved_frame = std::move(async_frame);
+        const auto saved_locals = std::move(locals);
+        const auto saved_partial = partial_moves;
+        const auto saved_deferred = std::move(deferred_calls);
+        const auto saved_scopes = std::move(scopes);
+        const auto saved_pending = std::move(pending_temporaries);
+        const auto saved_temps = std::move(owned_temporaries);
+        const bool saved_artificial = in_artificial;
+        const bool saved_async_drop = in_async_drop;
+        async_frame.reset();
+        locals.clear();
+        deferred_calls.clear();
+        scopes.clear();
+        pending_temporaries.clear();
+        owned_temporaries.clear();
+        in_artificial = true;
+        in_async_drop = true;
+        auto& frame = async_frame.emplace();
+        frame.body = op.async_fn;
+        partial_moves = &op.async_fn->partial_moves;
+        for (const auto& slot : op.async_slots) {
+            if (slot.symbol >= 0) {
+                Local local;
+                local.slot = fn.field(object, slot.value);
+                if (slot.flag != SIZE_MAX) {
+                    local.live = fn.field(object, slot.flag);
+                }
+                frame.slots.emplace(slot.symbol, local);
+                locals.emplace(slot.symbol, local);
+                if (op.fields[slot.value].type.needs_cleanup()) {
+                    moved_slots(slot.symbol);
+                }
+            } else if (slot.symbol <= -2 && slot.flag != SIZE_MAX) {
+                const size_t idx = static_cast<size_t>(-2 - slot.symbol);
+                if (idx < defers.size()) {
+                    deferred_calls.emplace(defers[idx],
+                                           DeferredSlot{fn.field(object, slot.flag), {}, {}});
+                }
+            }
+        }
+        for (size_t i = op.async_slots.size(); i > 0; --i) {
+            const auto& slot = op.async_slots[i - 1];
+            if (slot.symbol <= -2 && slot.flag != SIZE_MAX) {
+                const size_t idx = static_cast<size_t>(-2 - slot.symbol);
+                if (idx < defers.size()) {
+                    cleanup_deferred(*defers[idx]);
+                }
+                continue;
+            }
+            if (slot.flag == SIZE_MAX) {
+                continue;
+            }
+            ResourceSlot resource{fn.field(object, slot.value), fn.field(object, slot.flag),
+                                  op.fields[slot.value].type};
+            guarded_drop(resource);
+        }
+        in_async_drop = saved_async_drop;
+        in_artificial = saved_artificial;
+        async_frame = std::move(saved_frame);
+        locals = std::move(saved_locals);
+        partial_moves = saved_partial;
+        deferred_calls = std::move(saved_deferred);
+        scopes = std::move(saved_scopes);
+        pending_temporaries = std::move(saved_pending);
+        owned_temporaries = std::move(saved_temps);
+        return;
+    }
     for (size_t i = op.async_slots.size(); i > 0; --i) {
         const auto& slot = op.async_slots[i - 1];
-        if (slot.flag == SIZE_MAX) {
+        if (slot.flag == SIZE_MAX || slot.symbol <= -2) {
             continue;
         }
         ResourceSlot resource{fn.field(object, slot.value), fn.field(object, slot.flag),

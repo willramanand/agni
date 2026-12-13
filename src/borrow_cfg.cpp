@@ -82,6 +82,7 @@ class Builder {
     std::vector<std::vector<Stmt*>> defers;
     size_t defer_eval_depth = 0;
     size_t defer_drops_floor = 0;
+    std::vector<const Stmt*> active_defers;
     // The level a call temporary (Expr::Temporary) of the current statement drops with: the
     // statement's own level, or a `match` statement arm's (D764).
     size_t temp_level = 0;
@@ -248,20 +249,25 @@ class Builder {
             }
             if (level < defers.size()) {
                 for (auto it = defers[level].rbegin(); it != defers[level].rend(); ++it) {
-                    if ((*it)->body) {
+                    const Stmt* defer_st = *it;
+                    if (defer_st->body &&
+                        std::find(active_defers.begin(), active_defers.end(), defer_st) ==
+                            active_defers.end()) {
+                        active_defers.push_back(defer_st);
                         ++defer_eval_depth;
                         const size_t saved_floor = defer_drops_floor;
                         defer_drops_floor = drops.size();
-                        if ((*it)->body->kind != Stmt::Block) {
+                        if (defer_st->body->kind != Stmt::Block) {
                             drop_level({}, {}, [&] {
                                 temp_level = drops.size() - 1;
-                                statement(*(*it)->body);
+                                statement(*defer_st->body);
                             });
                         } else {
-                            statement(*(*it)->body);
+                            statement(*defer_st->body);
                         }
                         defer_drops_floor = saved_floor;
                         --defer_eval_depth;
+                        active_defers.pop_back();
                     }
                 }
             }
@@ -464,7 +470,8 @@ class Builder {
             emit({Instruction::Evaluate, reads ? e.symbol : -1,
                   defer_eval_depth > 0 ? nullptr : &e});
         }
-        if (e.kind == Expr::Try) { // the failure edge returns; run active defer uses on exit
+        if (e.kind == Expr::Try || e.kind == Expr::Await) {
+            // `try` failure and `await` cancellation both exit running active defer uses.
             drop_uses(0);
             const uint32_t next = block();
             edge(current, exit_block);
@@ -747,6 +754,7 @@ class ForwardBuilder {
     std::vector<std::pair<uint32_t, Step>> staged_steps;
     std::vector<StagedEdge> staged_edges;
     std::vector<Loop> loops;
+    std::vector<const Stmt*> active_defers;
 
     uint32_t new_scope() {
         scope_counts.push_back(0);
@@ -755,7 +763,9 @@ class ForwardBuilder {
     bool has_active_defers() const {
         for (int i = 0; i <= level; ++i) {
             for (const auto& item : scope_items[static_cast<size_t>(i)]) {
-                if (item.is_defer) {
+                if (item.is_defer &&
+                    std::find(active_defers.begin(), active_defers.end(), item.defer_st) ==
+                        active_defers.end()) {
                     return true;
                 }
             }
@@ -848,7 +858,10 @@ class ForwardBuilder {
                         graph.blocks[current].step_count++;
                         staged_steps.emplace_back(current, step);
                     }
-                } else if (item.defer_st && item.defer_st->body) {
+                } else if (item.defer_st && item.defer_st->body &&
+                           std::find(active_defers.begin(), active_defers.end(), item.defer_st) ==
+                               active_defers.end()) {
+                    active_defers.push_back(item.defer_st);
                     emit({Step::ClearHeld});
                     if (item.defer_st->body->kind == Stmt::Block) {
                         statement(*item.defer_st->body);
@@ -858,6 +871,7 @@ class ForwardBuilder {
                         close();
                     }
                     emit({Step::ClearHeld});
+                    active_defers.pop_back();
                 }
             }
         }
@@ -930,34 +944,35 @@ class ForwardBuilder {
         }
     }
 
-    static bool has_try(const Expr& e) {
-        if (e.kind == Expr::Try) {
+    static bool has_early_exit(const Expr& e) {
+        if (e.kind == Expr::Try || e.kind == Expr::Await) {
             return true;
         }
         for (const auto& arg : e.args) {
-            if (arg && has_try(*arg)) {
+            if (arg && has_early_exit(*arg)) {
                 return true;
             }
         }
         for (const auto& arm : e.arms) {
-            if (arm->guard && has_try(*arm->guard)) {
+            if (arm->guard && has_early_exit(*arm->guard)) {
                 return true;
             }
             if (arm->body) {
                 for (const auto& inner : arm->body->statements) {
-                    if (inner && (has_try(inner->place) || has_try(inner->expr))) {
+                    if (inner &&
+                        (has_early_exit(inner->place) || has_early_exit(inner->expr))) {
                         return true;
                     }
                 }
             }
-            if (arm->expr && has_try(*arm->expr)) {
+            if (arm->expr && has_early_exit(*arm->expr)) {
                 return true;
             }
         }
         return false;
     }
-    static bool has_try(const E& e) {
-        return e && has_try(*e);
+    static bool has_early_exit(const E& e) {
+        return e && has_early_exit(*e);
     }
     void try_failure_branch() {
         if (!has_active_defers()) {
@@ -992,7 +1007,7 @@ class ForwardBuilder {
         case Stmt::Binding:
             emit({Step::Simple, 0, &st});
             temporaries(st.expr);
-            if (has_try(st.expr)) {
+            if (has_early_exit(st.expr)) {
                 try_failure_branch();
             }
             declare(st.symbol);
@@ -1007,7 +1022,7 @@ class ForwardBuilder {
             emit({Step::Simple, 0, &st});
             temporaries(st.place);
             temporaries(st.expr);
-            if (has_try(st.place) || has_try(st.expr)) {
+            if (has_early_exit(st.place) || has_early_exit(st.expr)) {
                 try_failure_branch();
             }
             // H2.1d: a `never` call ends the path; no return-time obligation checks run, the
@@ -1040,7 +1055,7 @@ class ForwardBuilder {
             const uint32_t from = current, yes = block(), join = block();
             edge(from, yes);
             current = yes;
-            if (has_try(st.condition)) {
+            if (has_early_exit(st.condition)) {
                 try_failure_branch();
             }
             if (st.kind == Stmt::IfLet) {
@@ -1074,7 +1089,7 @@ class ForwardBuilder {
                 edge(from, current);
                 if (!checked_scrutinee_try) {
                     checked_scrutinee_try = true;
-                    if (has_try(*st.expr->args[0])) {
+                    if (has_early_exit(*st.expr->args[0])) {
                         try_failure_branch();
                     }
                 }
@@ -1087,7 +1102,7 @@ class ForwardBuilder {
                     guard.arm = arm.get();
                     emit(guard);
                     temporaries(*arm->guard);
-                    if (has_try(*arm->guard)) {
+                    if (has_early_exit(*arm->guard)) {
                         try_failure_branch();
                     }
                 }
@@ -1098,7 +1113,7 @@ class ForwardBuilder {
                     step.arm = arm.get();
                     emit(step);
                     temporaries(*arm->expr);
-                    if (has_try(*arm->expr)) {
+                    if (has_early_exit(*arm->expr)) {
                         try_failure_branch();
                     }
                 }
@@ -1130,7 +1145,7 @@ class ForwardBuilder {
             }
             loops.push_back({exit, next, level});
             current = body;
-            if (has_try(st.condition)) {
+            if (has_early_exit(st.condition)) {
                 try_failure_branch();
             }
             statement(*st.body);

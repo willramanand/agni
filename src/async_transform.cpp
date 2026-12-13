@@ -212,7 +212,6 @@ class Transform {
     Function& f;
     int next = 0;
     size_t awaits = 0;
-    bool defers = false;
 
     [[noreturn]] void refuse(const std::string& what, Span span) {
         source.fail("E0901",
@@ -529,7 +528,6 @@ class Transform {
             break;
         }
         case Stmt::Defer:
-            defers = true;
             if (statement_awaits(*st)) {
                 refuse("an `await` in a `defer`", st->span);
             }
@@ -556,7 +554,7 @@ class Transform {
     std::vector<std::pair<int, std::pair<std::string, Type>>> frame;
     std::set<int> seen;
     void slot(int symbol, const std::string& name, const Type& type) {
-        if (symbol >= 0 && seen.insert(symbol).second) {
+        if ((symbol >= 0 || symbol <= -2) && seen.insert(symbol).second) {
             frame.push_back({symbol, {name, type}});
         }
     }
@@ -583,6 +581,8 @@ class Transform {
     std::map<int, size_t> guard_decl_scope;
     size_t guard_scope_depth = 0;
     int guard_branch_depth = 0;
+    size_t defer_depth = 0;
+    size_t next_defer = 0;
     void pop_guards(size_t depth) {
         std::erase_if(guard_bindings,
                       [depth](const GuardBinding& b) { return b.scope_depth > depth; });
@@ -741,6 +741,22 @@ class Transform {
             conflict = outer;
             pop_guards(outer_scope);
             guard_scope_depth = outer_scope;
+            return;
+        }
+        if (st.kind == Stmt::Defer) {
+            if (defer_depth == 0) {
+                slot(-2 - static_cast<int>(next_defer++), "$defer", Type{"u8"});
+            }
+            if (st.body) {
+                ++defer_depth;
+                collect(*st.body);
+                --defer_depth;
+            }
+            if (!arm_scope) {
+                conflict = outer;
+                pop_guards(outer_scope);
+                guard_scope_depth = outer_scope;
+            }
             return;
         }
         for (const E* e : {&st.expr, &st.condition, &st.place}) {
@@ -1168,9 +1184,6 @@ class Transform {
         next = top + 1;
         std::vector<S> before;
         statement(f.body, before);
-        if (defers && awaits > 0) {
-            refuse("`defer`", f.span);
-        }
         if (!f.partial_moves.empty() && awaits > 0) {
             refuse("moving a field out of a local (a partial move)", f.span);
         }
@@ -1185,7 +1198,9 @@ class Transform {
             }
         }
         collect(*f.body);
-        if (awaits > 0) {
+        // L10.5: E0209 lifted for `async fn` (frames are pinned by `pin self` once polled, D6.3);
+        // `gen fn` (`Iterator.next` takes `&mut self`) still keeps frame-loan E0209.
+        if (awaits > 0 && f.generator) {
             frame_loans();
         }
         // A syntactic move to the left of a nested await executes only after
@@ -1218,10 +1233,15 @@ class Transform {
             const auto& [name, type] = named;
             Structure::AsyncSlot entry;
             entry.symbol = symbol;
-            const bool empty = type.form == Type::Named && type.name == "void";
-            entry.value = field(name + "$" + std::to_string(symbol), empty ? Type{"u8"} : type);
-            if (type.needs_cleanup()) {
-                entry.flag = field("$live" + std::to_string(symbol), Type{"bool"});
+            if (symbol <= -2) {
+                entry.flag = field("$defer" + std::to_string(-2 - symbol), Type{"bool"});
+                entry.value = entry.flag;
+            } else {
+                const bool empty = type.form == Type::Named && type.name == "void";
+                entry.value = field(name + "$" + std::to_string(symbol), empty ? Type{"u8"} : type);
+                if (type.needs_cleanup()) {
+                    entry.flag = field("$live" + std::to_string(symbol), Type{"bool"});
+                }
             }
             op.async_slots.push_back(entry);
         }

@@ -487,8 +487,18 @@ void Backend::lower_statement(const Stmt& st) {
     case Stmt::Defer: {
         auto found = deferred_calls.find(&st);
         if (found == deferred_calls.end()) {
-            auto name = "%defer" + std::to_string(deferred_calls.size());
-            DeferredSlot slots{fn.flag(name + ".live"), {}, {}};
+            Addr flag;
+            if (async_frame) {
+                if (const auto df = async_frame->defer_flags.find(&st);
+                    df != async_frame->defer_flags.end()) {
+                    flag = df->second;
+                }
+            }
+            if (!flag.ptr) {
+                auto name = "%defer" + std::to_string(deferred_calls.size());
+                flag = fn.flag(name + ".live");
+            }
+            DeferredSlot slots{flag, {}, {}};
             found = deferred_calls.emplace(&st, std::move(slots)).first;
         }
         fn.store(fn.boolean(true), found->second.flag);

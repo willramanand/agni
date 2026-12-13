@@ -544,6 +544,17 @@ FnLookup build_fn_lookup(const Program& program) {
             }
         }
     }
+    for (const auto& fp : program.async_polls) {
+        if (!fp) {
+            continue;
+        }
+        if (!fp->link_name.empty()) {
+            out.by_link.try_emplace(fp->link_name, fp.get());
+        }
+        if (fp->async_body && !fp->async_body->generator) {
+            out.op_poll_fns.insert(fp.get());
+        }
+    }
     for (const auto& [iface, target] : program.conformances) {
         if (iface && (iface->name == "Copy" || iface->name == "Plain")) {
             out.copy_or_plain_nominals.insert(target);

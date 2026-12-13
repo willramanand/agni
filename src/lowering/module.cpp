@@ -601,6 +601,42 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
         if (this->partition.cross_unit_inline && import_body(*found->second)) {
             return std::nullopt; // registered here, so ModuleBuilder::callee finds it
         }
+        if ((in_async_drop || (lowering_fn && drop_copied_fns.contains(lowering_fn))) &&
+            !this->cgu.whole_program && !found->second->instance &&
+            !found->second->summary_skipped) {
+            std::optional<size_t> fn_unit;
+            size_t fn_buckets = 1;
+            if (const auto unit = this->partition.function_units.find(found->second);
+                unit != this->partition.function_units.end()) {
+                fn_unit = unit->second;
+                if (unit->second < this->partition.unit_buckets.size()) {
+                    fn_buckets = this->partition.unit_buckets[unit->second];
+                }
+            } else {
+                for (const auto& candidate : this->partition.cgus) {
+                    if (candidate.instances) {
+                        continue;
+                    }
+                    const bool in_cgu = std::ranges::any_of(candidate.fns, [&](const auto& cf) {
+                        return cf.function == found->second;
+                    });
+                    if (in_cgu) {
+                        fn_unit = candidate.unit;
+                        fn_buckets = candidate.buckets;
+                        break;
+                    }
+                }
+            }
+            if (fn_unit && !cgu_visible(this->partition, *found->second, fn_buckets)) {
+                auto copy = signature(*found->second);
+                copies.insert(found->second);
+                drop_copied_fns.insert(found->second);
+                module.declare(copy);
+                lower_queue.push_back(this->cgu.fns.size() + imports.size());
+                imports.push_back({*fn_unit, found->second});
+                return std::nullopt;
+            }
+        }
         return signature(*found->second);
     };
     // The runtime (runtime/panic.c); run() prints these declarations.
@@ -829,6 +865,13 @@ void Backend::run() {
         const CguFunction queued = i < cgu.fns.size() ? cgu.fns[i] : imports[i - cgu.fns.size()];
         const auto [index, function] = queued;
         const auto& f = *function;
+        struct RestoreLoweringFn {
+            const Function*& slot;
+            const Function* prev;
+            ~RestoreLoweringFn() {
+                slot = prev;
+            }
+        } restore_lowering_fn{lowering_fn, std::exchange(lowering_fn, function)};
         if (index != lowered_unit) {
             lowered_unit = index;
             current_unit = index;
