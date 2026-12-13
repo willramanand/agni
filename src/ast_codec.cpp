@@ -1831,7 +1831,9 @@ struct AstEncoder {
             w.span(cd.span);
             w.span(cd.interface_span);
             w.span(cd.target_span);
+            w.span(cd.statement_span);
             w.b(cd.unsafe_marker);
+            w.b(cd.negated);
             w.b(cd.statement);
             write_target_preds(cd.target_conditions);
             write_generic_params(cd.statement_generics);
@@ -3494,7 +3496,9 @@ struct AstDecoder {
             cd.span = r.span();
             cd.interface_span = r.span();
             cd.target_span = r.span();
+            cd.statement_span = r.span();
             cd.unsafe_marker = r.b();
+            cd.negated = r.b();
             cd.statement = r.b();
             read_target_preds(cd.target_conditions);
             read_generic_params(cd.statement_generics);
@@ -4316,7 +4320,9 @@ struct EquivChecker {
             const auto& x = a.conformances[i];
             const auto& y = b.conformances[i];
             if (!eq_type(x.interface_type, y.interface_type) || !eq_type(x.target, y.target) ||
-                !eq_span(x.span, y.span, "cd.span") || x.unsafe_marker != y.unsafe_marker ||
+                !eq_span(x.span, y.span, "cd.span") ||
+                !eq_span(x.statement_span, y.statement_span, "cd.statement_span") ||
+                x.unsafe_marker != y.unsafe_marker || x.negated != y.negated ||
                 x.statement != y.statement ||
                 !eq_target_preds(x.target_conditions, y.target_conditions) ||
                 !eq_generic_params(x.statement_generics, y.statement_generics) ||
@@ -4553,6 +4559,13 @@ pub struct PlainConfig {
 pub struct Widget<T> impl Measurable {
     pub value: T;
 }
+
+pub struct OwnBox<linear T> {
+    pub value: T;
+}
+
+OwnBox<T> impl not Copy;
+OwnBox<T: Share> impl unsafe Share;
 
 type Widget.Item = i32;
 

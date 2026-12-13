@@ -29,7 +29,7 @@
 namespace crux {
 
 inline constexpr char ast_codec_magic[8] = {'C', 'L', 'X', 'A', '0', '1', '\0', '\0'};
-inline constexpr uint32_t ast_codec_version = 1;
+inline constexpr uint32_t ast_codec_version = 2;
 inline constexpr size_t ast_codec_prefix_bytes = 20;
 inline constexpr size_t ast_codec_header_bytes = 52; // 8 magic + 4 ver + 4 flags + 4 len + 32 BLAKE3
 

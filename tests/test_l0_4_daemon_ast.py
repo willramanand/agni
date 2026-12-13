@@ -59,6 +59,8 @@ class DaemonAstCodecTests(unittest.TestCase):
             f"module m1;\n"
             f"pub enum Tag {{ Alpha, Beta {{ v: i32 }} }}\n"
             f"pub interface Eval {{ fn eval(self: &Self): i32 {{ return 7; }} }}\n"
+            f"pub struct OwnBox<linear T> {{ pub value: T; }}\n"
+            f"OwnBox<T> impl not Copy;\n"
             f"{mod_body}\n",
             encoding="utf-8",
         )
@@ -73,7 +75,8 @@ class DaemonAstCodecTests(unittest.TestCase):
         )
         (case_dir / "main2.cx").write_text(
             "module main2;\nimport m1;\nimport m2;\n"
-            "fn main(): i32 { return m1::fn_3(5, 6) + m2::fn_4(7, 8); }\n",
+            "fn main(): i32 { let b = m1::OwnBox<i32> { value: 1 }; "
+            "return m1::fn_3(5, 6) + m2::fn_4(7, 8) + b.value; }\n",
             encoding="utf-8",
         )
         (case_dir / "main3.cx").write_text(
