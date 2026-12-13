@@ -872,15 +872,24 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
                     bool args = false, ignore_sigpipe = false, main_thread = false,
                          executable = false;
                     for (const auto& unit : program.units) {
-                        if (unit->shipped_std) {
-                            const std::string_view name = unit->module.name;
-                            args = args || (posix && name == "std.env");
-                            ignore_sigpipe =
-                                ignore_sigpipe ||
-                                (posix && (name == "std.io" || name.starts_with("std.io.")));
-                            main_thread = main_thread || name == "std.thread";
-                            executable =
-                                executable || name == "std.crash" || name == "std.os.signal";
+                        if (!unit->shipped_std) {
+                            continue;
+                        }
+                        for (const auto& f : unit->module.functions) {
+                            for (const auto& a : f.annotations) {
+                                if (a.space != "runtime" || a.name != "hook" || !a.text) {
+                                    continue;
+                                }
+                                if (*a.text == "args") {
+                                    args = args || posix;
+                                } else if (*a.text == "ignore_sigpipe") {
+                                    ignore_sigpipe = ignore_sigpipe || posix;
+                                } else if (*a.text == "main_thread") {
+                                    main_thread = true;
+                                } else if (*a.text == "executable") {
+                                    executable = true;
+                                }
+                            }
                         }
                     }
                     std::string panic_hook;

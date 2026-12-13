@@ -2623,10 +2623,23 @@ void validate_declared_link_libraries(const Program& program) {
     std::vector<std::string_view> names;
     auto check_annotations = [&](const Unit& unit, const std::vector<BuiltinAnnotation>& anns,
                                  bool allow_extern, std::set<std::string, std::less<>>& mod_libs) {
+        std::optional<Span> vendor_span;
+        bool has_library = false;
         for (const auto& a : anns) {
+            if (a.space == "link" && a.name == "vendor") {
+                if (!allow_extern) {
+                    fail_at(
+                        unit,
+                        "'@link::vendor' attaches only to an 'extern' function or 'extern' variable",
+                        a.span);
+                }
+                vendor_span = a.span;
+                continue;
+            }
             if (a.space != "link" || a.name != "library") {
                 continue;
             }
+            has_library = true;
             if (!allow_extern) {
                 fail_at(
                     unit,
@@ -2667,6 +2680,10 @@ void validate_declared_link_libraries(const Program& program) {
                 }
             }
         }
+        if (vendor_span && !has_library) {
+            fail_at(unit, "'@link::vendor' requires '@link::library(...)' on the same declaration",
+                    *vendor_span);
+        }
     };
     for (const auto& unit : program.units) {
         std::set<std::string, std::less<>> mod_libs;
@@ -2695,10 +2712,13 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
         if (unit_idx >= program.units.size()) {
             return;
         }
-        const auto& unit = *program.units[unit_idx];
-        // Keep the shipped std.sys.vendor.* guard until Part 2 replaces it with an explicit vendor marker.
-        const bool is_std_vendor =
-            unit.shipped_std && std::string_view(unit.module.name).starts_with("std.sys.vendor.");
+        bool marked_vendor = false;
+        for (const auto& a : anns) {
+            if (a.space == "link" && a.name == "vendor") {
+                marked_vendor = true;
+                break;
+            }
+        }
         std::vector<std::string_view> names;
         for (const auto& a : anns) {
             if (a.space != "link" || a.name != "library") {
@@ -2710,7 +2730,7 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
                 if (!valid_declared_link_library(name)) {
                     continue;
                 }
-                bool is_vendor = is_std_vendor;
+                bool is_vendor = marked_vendor;
                 if (!is_vendor) {
                     std::error_code ec;
                     const auto& vdir = vendor_dir();

@@ -89,9 +89,7 @@ class LangItemInventory(unittest.TestCase):
         # structural-capabilities.md §7. Retire each entry with the owning row.
         contracts = ['std.memory.arena'] * 4 + ['std.dylib'] * 2 + ['std.thread', 'std.jobs']
         lc5 = [('checker.cpp', name) for name in contracts]
-        hooks = ['std.env', 'std.io', 'std.io.', 'std.thread', 'std.crash', 'std.os.signal']
-        lc7 = [(source, name) for source in ('lowering/abi.cpp', 'build_cache.cpp') for name in hooks]
-        lc7 += [('checker.cpp', 'std.fmt'), ('checker.cpp', 'std.sys.vendor.')]
+        lc7 = [('checker.cpp', 'std.fmt'), ('checker.cpp', 'std.sys.vendor.')]
         # Literal imports avoid importing their own unit. Simd is a primitive.
         language = [('parser.cpp', 'std.string.view'), ('parser.cpp', 'std.ffi.cstr'),
                     ('checker.cpp', 'std.simd.Simd')]

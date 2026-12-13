@@ -47,51 +47,61 @@ ZSTD_ErrorCode impl Copy, Plain;
 /// Binding of the C function `ZSTD_versionNumber`.
 @link::name("crux_zstd_1_5_ZSTD_versionNumber")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_versionNumber(): c_uint;
 
 /// Binding of the C function `ZSTD_getFrameContentSize`.
 @link::name("crux_zstd_1_5_ZSTD_getFrameContentSize")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_getFrameContentSize(src: (const void*)?, srcSize: c_size): c_ulonglong;
 
 /// Binding of the C function `ZSTD_findFrameCompressedSize`.
 @link::name("crux_zstd_1_5_ZSTD_findFrameCompressedSize")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_findFrameCompressedSize(src: (const void*)?, srcSize: c_size): c_size;
 
 /// Binding of the C function `ZSTD_compressBound`.
 @link::name("crux_zstd_1_5_ZSTD_compressBound")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_compressBound(srcSize: c_size): c_size;
 
 /// Binding of the C function `ZSTD_isError`.
 @link::name("crux_zstd_1_5_ZSTD_isError")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_isError(result: c_size): c_uint;
 
 /// Binding of the C function `ZSTD_getErrorCode`.
 @link::name("crux_zstd_1_5_ZSTD_getErrorCode")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_getErrorCode(functionResult: c_size): ZSTD_ErrorCode;
 
 /// Binding of the C function `ZSTD_getErrorName`.
 @link::name("crux_zstd_1_5_ZSTD_getErrorName")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_getErrorName(result: c_size): (const c_char*)?;
 
 /// Binding of the C function `ZSTD_minCLevel`.
 @link::name("crux_zstd_1_5_ZSTD_minCLevel")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_minCLevel(): c_int;
 
 /// Binding of the C function `ZSTD_maxCLevel`.
 @link::name("crux_zstd_1_5_ZSTD_maxCLevel")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_maxCLevel(): c_int;
 
 /// Binding of the C function `ZSTD_defaultCLevel`.
 @link::name("crux_zstd_1_5_ZSTD_defaultCLevel")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_defaultCLevel(): c_int;
 
 /// Binding of the C type `ZSTD_CCtx`.
@@ -100,11 +110,13 @@ pub c opaque ZSTD_CCtx;
 /// Binding of the C function `ZSTD_createCCtx`.
 @link::name("crux_zstd_1_5_ZSTD_createCCtx")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_createCCtx(): ZSTD_CCtx*?;
 
 /// Binding of the C function `ZSTD_freeCCtx`.
 @link::name("crux_zstd_1_5_ZSTD_freeCCtx")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_freeCCtx(cctx: ZSTD_CCtx*?): c_size;
 
 /// Binding of the C type `ZSTD_DCtx`.
@@ -113,16 +125,19 @@ pub c opaque ZSTD_DCtx;
 /// Binding of the C function `ZSTD_createDCtx`.
 @link::name("crux_zstd_1_5_ZSTD_createDCtx")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_createDCtx(): ZSTD_DCtx*?;
 
 /// Binding of the C function `ZSTD_freeDCtx`.
 @link::name("crux_zstd_1_5_ZSTD_freeDCtx")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_freeDCtx(dctx: ZSTD_DCtx*?): c_size;
 
 /// Binding of the C function `ZSTD_decompressDCtx`.
 @link::name("crux_zstd_1_5_ZSTD_decompressDCtx")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_decompressDCtx(
     dctx: ZSTD_DCtx*?,
     dst: void*?,
@@ -178,6 +193,7 @@ ZSTD_cParameter impl Copy, Plain;
 /// Binding of the C function `ZSTD_CCtx_setParameter`.
 @link::name("crux_zstd_1_5_ZSTD_CCtx_setParameter")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_CCtx_setParameter(
     cctx: ZSTD_CCtx*?,
     param: ZSTD_cParameter,
@@ -195,11 +211,13 @@ ZSTD_ResetDirective impl Copy, Plain;
 /// Binding of the C function `ZSTD_CCtx_reset`.
 @link::name("crux_zstd_1_5_ZSTD_CCtx_reset")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_CCtx_reset(cctx: ZSTD_CCtx*?, reset: ZSTD_ResetDirective): c_size;
 
 /// Binding of the C function `ZSTD_compress2`.
 @link::name("crux_zstd_1_5_ZSTD_compress2")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_compress2(
     cctx: ZSTD_CCtx*?,
     dst: void*?,
@@ -223,6 +241,7 @@ ZSTD_dParameter impl Copy, Plain;
 /// Binding of the C function `ZSTD_DCtx_setParameter`.
 @link::name("crux_zstd_1_5_ZSTD_DCtx_setParameter")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_DCtx_setParameter(
     dctx: ZSTD_DCtx*?,
     param: ZSTD_dParameter,
@@ -232,6 +251,7 @@ pub extern C fn ZSTD_DCtx_setParameter(
 /// Binding of the C function `ZSTD_DCtx_reset`.
 @link::name("crux_zstd_1_5_ZSTD_DCtx_reset")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_DCtx_reset(dctx: ZSTD_DCtx*?, reset: ZSTD_ResetDirective): c_size;
 
 /// Binding of the C type `ZSTD_inBuffer_s`.
@@ -271,6 +291,7 @@ ZSTD_EndDirective impl Copy, Plain;
 /// Binding of the C function `ZSTD_compressStream2`.
 @link::name("crux_zstd_1_5_ZSTD_compressStream2")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_compressStream2(
     cctx: ZSTD_CCtx*?,
     output: ZSTD_outBuffer*?,
@@ -281,6 +302,7 @@ pub extern C fn ZSTD_compressStream2(
 /// Binding of the C function `ZSTD_CStreamOutSize`.
 @link::name("crux_zstd_1_5_ZSTD_CStreamOutSize")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_CStreamOutSize(): c_size;
 
 /// Binding of the C type `ZSTD_DStream`.
@@ -289,6 +311,7 @@ pub type ZSTD_DStream = ZSTD_DCtx;
 /// Binding of the C function `ZSTD_decompressStream`.
 @link::name("crux_zstd_1_5_ZSTD_decompressStream")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_decompressStream(
     zds: ZSTD_DStream*?,
     output: ZSTD_outBuffer*?,
@@ -298,11 +321,13 @@ pub extern C fn ZSTD_decompressStream(
 /// Binding of the C function `ZSTD_DStreamInSize`.
 @link::name("crux_zstd_1_5_ZSTD_DStreamInSize")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_DStreamInSize(): c_size;
 
 /// Binding of the C function `ZSTD_DStreamOutSize`.
 @link::name("crux_zstd_1_5_ZSTD_DStreamOutSize")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_DStreamOutSize(): c_size;
 
 /// Binding of the C type `ZSTD_CDict`.
@@ -311,6 +336,7 @@ pub c opaque ZSTD_CDict;
 /// Binding of the C function `ZSTD_createCDict`.
 @link::name("crux_zstd_1_5_ZSTD_createCDict")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_createCDict(
     dictBuffer: (const void*)?,
     dictSize: c_size,
@@ -320,6 +346,7 @@ pub extern C fn ZSTD_createCDict(
 /// Binding of the C function `ZSTD_freeCDict`.
 @link::name("crux_zstd_1_5_ZSTD_freeCDict")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_freeCDict(CDict: ZSTD_CDict*?): c_size;
 
 /// Binding of the C type `ZSTD_DDict`.
@@ -328,26 +355,31 @@ pub c opaque ZSTD_DDict;
 /// Binding of the C function `ZSTD_createDDict`.
 @link::name("crux_zstd_1_5_ZSTD_createDDict")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_createDDict(dictBuffer: (const void*)?, dictSize: c_size): ZSTD_DDict*?;
 
 /// Binding of the C function `ZSTD_freeDDict`.
 @link::name("crux_zstd_1_5_ZSTD_freeDDict")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_freeDDict(ddict: ZSTD_DDict*?): c_size;
 
 /// Binding of the C function `ZSTD_CCtx_refCDict`.
 @link::name("crux_zstd_1_5_ZSTD_CCtx_refCDict")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_CCtx_refCDict(cctx: ZSTD_CCtx*?, cdict: (const ZSTD_CDict*)?): c_size;
 
 /// Binding of the C function `ZSTD_DCtx_refDDict`.
 @link::name("crux_zstd_1_5_ZSTD_DCtx_refDDict")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZSTD_DCtx_refDDict(dctx: ZSTD_DCtx*?, ddict: (const ZSTD_DDict*)?): c_size;
 
 /// Binding of the C function `ZDICT_trainFromBuffer`.
 @link::name("crux_zstd_1_5_ZDICT_trainFromBuffer")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZDICT_trainFromBuffer(
     dictBuffer: void*?,
     dictBufferCapacity: c_size,
@@ -359,11 +391,13 @@ pub extern C fn ZDICT_trainFromBuffer(
 /// Binding of the C function `ZDICT_isError`.
 @link::name("crux_zstd_1_5_ZDICT_isError")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZDICT_isError(errorCode: c_size): c_uint;
 
 /// Binding of the C function `ZDICT_getErrorName`.
 @link::name("crux_zstd_1_5_ZDICT_getErrorName")
 @link::library("zstd")
+@link::vendor
 pub extern C fn ZDICT_getErrorName(errorCode: c_size): (const c_char*)?;
 
 /// Binding of the C constant `ZSTD_VERSION_NUMBER`.

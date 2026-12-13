@@ -408,16 +408,19 @@ pub c opaque nghttp2_session_callbacks;
 /// Binding of the C function `nghttp2_session_callbacks_new`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_new")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_callbacks_new(callbacks_ptr: nghttp2_session_callbacks**?): c_int;
 
 /// Binding of the C function `nghttp2_session_callbacks_del`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_del")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_callbacks_del(callbacks: nghttp2_session_callbacks*?);
 
 /// Binding of the C function `nghttp2_session_callbacks_set_on_frame_recv_callback`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_set_on_frame_recv_callback")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_callbacks_set_on_frame_recv_callback(
     cbs: nghttp2_session_callbacks*?,
     on_frame_recv_callback: nghttp2_on_frame_recv_callback?
@@ -426,6 +429,7 @@ pub extern C fn nghttp2_session_callbacks_set_on_frame_recv_callback(
 /// Binding of the C function `nghttp2_session_callbacks_set_on_data_chunk_recv_callback`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_set_on_data_chunk_recv_callback")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
     cbs: nghttp2_session_callbacks*?,
     on_data_chunk_recv_callback: nghttp2_on_data_chunk_recv_callback?
@@ -434,6 +438,7 @@ pub extern C fn nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
 /// Binding of the C function `nghttp2_session_callbacks_set_on_stream_close_callback`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_set_on_stream_close_callback")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_callbacks_set_on_stream_close_callback(
     cbs: nghttp2_session_callbacks*?,
     on_stream_close_callback: nghttp2_on_stream_close_callback?
@@ -442,6 +447,7 @@ pub extern C fn nghttp2_session_callbacks_set_on_stream_close_callback(
 /// Binding of the C function `nghttp2_session_callbacks_set_on_begin_headers_callback`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_set_on_begin_headers_callback")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_callbacks_set_on_begin_headers_callback(
     cbs: nghttp2_session_callbacks*?,
     on_begin_headers_callback: nghttp2_on_begin_headers_callback?
@@ -450,6 +456,7 @@ pub extern C fn nghttp2_session_callbacks_set_on_begin_headers_callback(
 /// Binding of the C function `nghttp2_session_callbacks_set_on_header_callback`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_set_on_header_callback")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_callbacks_set_on_header_callback(
     cbs: nghttp2_session_callbacks*?,
     on_header_callback: nghttp2_on_header_callback?
@@ -461,26 +468,31 @@ pub c opaque nghttp2_option;
 /// Binding of the C function `nghttp2_option_new`.
 @link::name("crux_nghttp2_1_66_nghttp2_option_new")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_option_new(option_ptr: nghttp2_option**?): c_int;
 
 /// Binding of the C function `nghttp2_option_del`.
 @link::name("crux_nghttp2_1_66_nghttp2_option_del")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_option_del(option: nghttp2_option*?);
 
 /// Binding of the C function `nghttp2_option_set_no_auto_window_update`.
 @link::name("crux_nghttp2_1_66_nghttp2_option_set_no_auto_window_update")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_option_set_no_auto_window_update(option: nghttp2_option*?, val: c_int);
 
 /// Binding of the C function `nghttp2_option_set_no_http_messaging`.
 @link::name("crux_nghttp2_1_66_nghttp2_option_set_no_http_messaging")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_option_set_no_http_messaging(option: nghttp2_option*?, val: c_int);
 
 /// Binding of the C function `nghttp2_session_client_new`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_client_new")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_client_new(
     session_ptr: nghttp2_session**?,
     callbacks: (const nghttp2_session_callbacks*)?,
@@ -490,6 +502,7 @@ pub extern C fn nghttp2_session_client_new(
 /// Binding of the C function `nghttp2_session_server_new`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_server_new")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_server_new(
     session_ptr: nghttp2_session**?,
     callbacks: (const nghttp2_session_callbacks*)?,
@@ -499,6 +512,7 @@ pub extern C fn nghttp2_session_server_new(
 /// Binding of the C function `nghttp2_session_client_new2`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_client_new2")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_client_new2(
     session_ptr: nghttp2_session**?,
     callbacks: (const nghttp2_session_callbacks*)?,
@@ -509,6 +523,7 @@ pub extern C fn nghttp2_session_client_new2(
 /// Binding of the C function `nghttp2_session_server_new2`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_server_new2")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_server_new2(
     session_ptr: nghttp2_session**?,
     callbacks: (const nghttp2_session_callbacks*)?,
@@ -519,11 +534,13 @@ pub extern C fn nghttp2_session_server_new2(
 /// Binding of the C function `nghttp2_session_del`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_del")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_del(session: nghttp2_session*?);
 
 /// Binding of the C function `nghttp2_session_mem_send2`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_mem_send2")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_mem_send2(
     session: nghttp2_session*?,
     data_ptr: (const u8*)*?
@@ -532,6 +549,7 @@ pub extern C fn nghttp2_session_mem_send2(
 /// Binding of the C function `nghttp2_session_mem_recv2`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_mem_recv2")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_mem_recv2(
     session: nghttp2_session*?,
     in: (const u8*)?,
@@ -541,26 +559,31 @@ pub extern C fn nghttp2_session_mem_recv2(
 /// Binding of the C function `nghttp2_session_resume_data`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_resume_data")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_resume_data(session: nghttp2_session*?, stream_id: i32): c_int;
 
 /// Binding of the C function `nghttp2_session_want_read`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_want_read")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_want_read(session: nghttp2_session*?): c_int;
 
 /// Binding of the C function `nghttp2_session_want_write`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_want_write")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_want_write(session: nghttp2_session*?): c_int;
 
 /// Binding of the C function `nghttp2_session_terminate_session`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_terminate_session")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_terminate_session(session: nghttp2_session*?, error_code: u32): c_int;
 
 /// Binding of the C function `nghttp2_session_get_remote_settings`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_get_remote_settings")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_get_remote_settings(
     session: nghttp2_session*?,
     id: nghttp2_settings_id
@@ -569,6 +592,7 @@ pub extern C fn nghttp2_session_get_remote_settings(
 /// Binding of the C function `nghttp2_session_consume`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_consume")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_consume(
     session: nghttp2_session*?,
     stream_id: i32,
@@ -578,11 +602,13 @@ pub extern C fn nghttp2_session_consume(
 /// Binding of the C function `nghttp2_strerror`.
 @link::name("crux_nghttp2_1_66_nghttp2_strerror")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_strerror(lib_error_code: c_int): (const c_char*)?;
 
 /// Binding of the C function `nghttp2_submit_request2`.
 @link::name("crux_nghttp2_1_66_nghttp2_submit_request2")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_submit_request2(
     session: nghttp2_session*?,
     pri_spec: (const nghttp2_priority_spec*)?,
@@ -595,6 +621,7 @@ pub extern C fn nghttp2_submit_request2(
 /// Binding of the C function `nghttp2_submit_response2`.
 @link::name("crux_nghttp2_1_66_nghttp2_submit_response2")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_submit_response2(
     session: nghttp2_session*?,
     stream_id: i32,
@@ -606,6 +633,7 @@ pub extern C fn nghttp2_submit_response2(
 /// Binding of the C function `nghttp2_submit_rst_stream`.
 @link::name("crux_nghttp2_1_66_nghttp2_submit_rst_stream")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_submit_rst_stream(
     session: nghttp2_session*?,
     flags: u8,
@@ -616,6 +644,7 @@ pub extern C fn nghttp2_submit_rst_stream(
 /// Binding of the C function `nghttp2_submit_settings`.
 @link::name("crux_nghttp2_1_66_nghttp2_submit_settings")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_submit_settings(
     session: nghttp2_session*?,
     flags: u8,
@@ -626,6 +655,7 @@ pub extern C fn nghttp2_submit_settings(
 /// Binding of the C function `nghttp2_submit_goaway`.
 @link::name("crux_nghttp2_1_66_nghttp2_submit_goaway")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_submit_goaway(
     session: nghttp2_session*?,
     flags: u8,
@@ -638,11 +668,13 @@ pub extern C fn nghttp2_submit_goaway(
 /// Binding of the C function `nghttp2_session_get_last_proc_stream_id`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_get_last_proc_stream_id")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_get_last_proc_stream_id(session: nghttp2_session*?): i32;
 
 /// Binding of the C function `nghttp2_submit_window_update`.
 @link::name("crux_nghttp2_1_66_nghttp2_submit_window_update")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_submit_window_update(
     session: nghttp2_session*?,
     flags: u8,
@@ -653,6 +685,7 @@ pub extern C fn nghttp2_submit_window_update(
 /// Binding of the C function `nghttp2_session_set_local_window_size`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_set_local_window_size")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_session_set_local_window_size(
     session: nghttp2_session*?,
     flags: u8,
@@ -663,6 +696,7 @@ pub extern C fn nghttp2_session_set_local_window_size(
 /// Binding of the C function `nghttp2_version`.
 @link::name("crux_nghttp2_1_66_nghttp2_version")
 @link::library("nghttp2")
+@link::vendor
 pub extern C fn nghttp2_version(least_version: c_int): nghttp2_info*?;
 
 /// Binding of the C constant `NGHTTP2_VERSION_NUM`.

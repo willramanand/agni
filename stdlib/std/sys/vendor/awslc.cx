@@ -607,221 +607,265 @@ pub c opaque X509_STORE;
 /// Binding of the C function `ERR_get_error`.
 @link::name("crux_aws_lc_5_12_ERR_get_error")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ERR_get_error(): u32;
 
 /// Binding of the C function `ERR_error_string_n`.
 @link::name("crux_aws_lc_5_12_ERR_error_string_n")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ERR_error_string_n(packed_error: u32, buf: c_char*?, len: c_size): c_char*?;
 
 /// Binding of the C function `ERR_clear_error`.
 @link::name("crux_aws_lc_5_12_ERR_clear_error")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ERR_clear_error();
 
 /// Binding of the C function `SHA1_Init`.
 @link::name("crux_aws_lc_5_12_SHA1_Init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA1_Init(sha: SHA_CTX*?): c_int;
 
 /// Binding of the C function `SHA1_Update`.
 @link::name("crux_aws_lc_5_12_SHA1_Update")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA1_Update(sha: SHA_CTX*?, data: (const void*)?, len: c_size): c_int;
 
 /// Binding of the C function `SHA1_Final`.
 @link::name("crux_aws_lc_5_12_SHA1_Final")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA1_Final(out: c_uchar*?, sha: SHA_CTX*?): c_int;
 
 /// Binding of the C function `SHA1`.
 @link::name("crux_aws_lc_5_12_SHA1")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA1(data: (const u8*)?, len: c_size, out: c_uchar*?): u8*?;
 
 /// Binding of the C function `SHA256_Init`.
 @link::name("crux_aws_lc_5_12_SHA256_Init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA256_Init(sha: SHA256_CTX*?): c_int;
 
 /// Binding of the C function `SHA256_Update`.
 @link::name("crux_aws_lc_5_12_SHA256_Update")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA256_Update(sha: SHA256_CTX*?, data: (const void*)?, len: c_size): c_int;
 
 /// Binding of the C function `SHA256_Final`.
 @link::name("crux_aws_lc_5_12_SHA256_Final")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA256_Final(out: c_uchar*?, sha: SHA256_CTX*?): c_int;
 
 /// Binding of the C function `SHA256`.
 @link::name("crux_aws_lc_5_12_SHA256")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA256(data: (const u8*)?, len: c_size, out: c_uchar*?): u8*?;
 
 /// Binding of the C function `SHA384_Init`.
 @link::name("crux_aws_lc_5_12_SHA384_Init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA384_Init(sha: SHA512_CTX*?): c_int;
 
 /// Binding of the C function `SHA384_Update`.
 @link::name("crux_aws_lc_5_12_SHA384_Update")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA384_Update(sha: SHA512_CTX*?, data: (const void*)?, len: c_size): c_int;
 
 /// Binding of the C function `SHA384_Final`.
 @link::name("crux_aws_lc_5_12_SHA384_Final")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA384_Final(out: c_uchar*?, sha: SHA512_CTX*?): c_int;
 
 /// Binding of the C function `SHA384`.
 @link::name("crux_aws_lc_5_12_SHA384")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA384(data: (const u8*)?, len: c_size, out: c_uchar*?): u8*?;
 
 /// Binding of the C function `SHA512_Init`.
 @link::name("crux_aws_lc_5_12_SHA512_Init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA512_Init(sha: SHA512_CTX*?): c_int;
 
 /// Binding of the C function `SHA512_Update`.
 @link::name("crux_aws_lc_5_12_SHA512_Update")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA512_Update(sha: SHA512_CTX*?, data: (const void*)?, len: c_size): c_int;
 
 /// Binding of the C function `SHA512_Final`.
 @link::name("crux_aws_lc_5_12_SHA512_Final")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA512_Final(out: c_uchar*?, sha: SHA512_CTX*?): c_int;
 
 /// Binding of the C function `SHA512`.
 @link::name("crux_aws_lc_5_12_SHA512")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA512(data: (const u8*)?, len: c_size, out: c_uchar*?): u8*?;
 
 /// Binding of the C function `SHA512_256_Init`.
 @link::name("crux_aws_lc_5_12_SHA512_256_Init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA512_256_Init(sha: SHA512_CTX*?): c_int;
 
 /// Binding of the C function `SHA512_256_Update`.
 @link::name("crux_aws_lc_5_12_SHA512_256_Update")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA512_256_Update(sha: SHA512_CTX*?, data: (const void*)?, len: c_size): c_int;
 
 /// Binding of the C function `SHA512_256_Final`.
 @link::name("crux_aws_lc_5_12_SHA512_256_Final")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA512_256_Final(out: c_uchar*?, sha: SHA512_CTX*?): c_int;
 
 /// Binding of the C function `SHA512_256`.
 @link::name("crux_aws_lc_5_12_SHA512_256")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SHA512_256(data: (const u8*)?, len: c_size, out: c_uchar*?): u8*?;
 
 /// Binding of the C function `OPENSSL_free`.
 @link::name("crux_aws_lc_5_12_OPENSSL_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OPENSSL_free(ptr: void*?);
 
 /// Binding of the C function `OPENSSL_cleanse`.
 @link::name("crux_aws_lc_5_12_OPENSSL_cleanse")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OPENSSL_cleanse(ptr: void*?, len: c_size);
 
 /// Binding of the C function `CRYPTO_memcmp`.
 @link::name("crux_aws_lc_5_12_CRYPTO_memcmp")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn CRYPTO_memcmp(a: (const void*)?, b: (const void*)?, len: c_size): c_int;
 
 /// Binding of the C function `CRYPTO_library_init`.
 @link::name("crux_aws_lc_5_12_CRYPTO_library_init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn CRYPTO_library_init();
 
 /// Binding of the C function `EVP_sha1`.
 @link::name("crux_aws_lc_5_12_EVP_sha1")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_sha1(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_sha224`.
 @link::name("crux_aws_lc_5_12_EVP_sha224")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_sha224(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_sha256`.
 @link::name("crux_aws_lc_5_12_EVP_sha256")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_sha256(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_sha384`.
 @link::name("crux_aws_lc_5_12_EVP_sha384")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_sha384(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_sha512`.
 @link::name("crux_aws_lc_5_12_EVP_sha512")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_sha512(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_sha512_256`.
 @link::name("crux_aws_lc_5_12_EVP_sha512_256")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_sha512_256(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_sha3_256`.
 @link::name("crux_aws_lc_5_12_EVP_sha3_256")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_sha3_256(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_sha3_512`.
 @link::name("crux_aws_lc_5_12_EVP_sha3_512")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_sha3_512(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_shake128`.
 @link::name("crux_aws_lc_5_12_EVP_shake128")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_shake128(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_shake256`.
 @link::name("crux_aws_lc_5_12_EVP_shake256")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_shake256(): (const EVP_MD*)?;
 
 /// Binding of the C function `EVP_MD_CTX_init`.
 @link::name("crux_aws_lc_5_12_EVP_MD_CTX_init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_MD_CTX_init(ctx: EVP_MD_CTX*?);
 
 /// Binding of the C function `EVP_MD_CTX_new`.
 @link::name("crux_aws_lc_5_12_EVP_MD_CTX_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_MD_CTX_new(): EVP_MD_CTX*?;
 
 /// Binding of the C function `EVP_MD_CTX_cleanup`.
 @link::name("crux_aws_lc_5_12_EVP_MD_CTX_cleanup")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_MD_CTX_cleanup(ctx: EVP_MD_CTX*?): c_int;
 
 /// Binding of the C function `EVP_MD_CTX_cleanse`.
 @link::name("crux_aws_lc_5_12_EVP_MD_CTX_cleanse")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_MD_CTX_cleanse(ctx: EVP_MD_CTX*?);
 
 /// Binding of the C function `EVP_MD_CTX_free`.
 @link::name("crux_aws_lc_5_12_EVP_MD_CTX_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_MD_CTX_free(ctx: EVP_MD_CTX*?);
 
 /// Binding of the C function `EVP_MD_CTX_reset`.
 @link::name("crux_aws_lc_5_12_EVP_MD_CTX_reset")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_MD_CTX_reset(ctx: EVP_MD_CTX*?): c_int;
 
 /// Binding of the C function `EVP_DigestInit_ex`.
 @link::name("crux_aws_lc_5_12_EVP_DigestInit_ex")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_DigestInit_ex(
     ctx: EVP_MD_CTX*?,
     type_: (const EVP_MD*)?,
@@ -831,16 +875,19 @@ pub extern C fn EVP_DigestInit_ex(
 /// Binding of the C function `EVP_DigestUpdate`.
 @link::name("crux_aws_lc_5_12_EVP_DigestUpdate")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_DigestUpdate(ctx: EVP_MD_CTX*?, data: (const void*)?, len: c_size): c_int;
 
 /// Binding of the C function `EVP_DigestFinal_ex`.
 @link::name("crux_aws_lc_5_12_EVP_DigestFinal_ex")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_DigestFinal_ex(ctx: EVP_MD_CTX*?, md_out: u8*?, out_size: c_uint*?): c_int;
 
 /// Binding of the C function `EVP_Digest`.
 @link::name("crux_aws_lc_5_12_EVP_Digest")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_Digest(
     data: (const void*)?,
     len: c_size,
@@ -853,56 +900,67 @@ pub extern C fn EVP_Digest(
 /// Binding of the C function `EVP_MD_size`.
 @link::name("crux_aws_lc_5_12_EVP_MD_size")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_MD_size(md: (const EVP_MD*)?): c_size;
 
 /// Binding of the C function `EVP_DigestFinalXOF`.
 @link::name("crux_aws_lc_5_12_EVP_DigestFinalXOF")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_DigestFinalXOF(ctx: EVP_MD_CTX*?, out: u8*?, len: c_size): c_int;
 
 /// Binding of the C function `BLAKE2B256_Init`.
 @link::name("crux_aws_lc_5_12_BLAKE2B256_Init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BLAKE2B256_Init(b2b: BLAKE2B_CTX*?);
 
 /// Binding of the C function `BLAKE2B256_Update`.
 @link::name("crux_aws_lc_5_12_BLAKE2B256_Update")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BLAKE2B256_Update(b2b: BLAKE2B_CTX*?, data: (const void*)?, len: c_size);
 
 /// Binding of the C function `BLAKE2B256_Final`.
 @link::name("crux_aws_lc_5_12_BLAKE2B256_Final")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BLAKE2B256_Final(out: c_uchar*?, b2b: BLAKE2B_CTX*?);
 
 /// Binding of the C function `BLAKE2B256`.
 @link::name("crux_aws_lc_5_12_BLAKE2B256")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BLAKE2B256(data: (const u8*)?, len: c_size, out: c_uchar*?);
 
 /// Binding of the C function `MD5_Init`.
 @link::name("crux_aws_lc_5_12_MD5_Init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn MD5_Init(md5: MD5_CTX*?): c_int;
 
 /// Binding of the C function `MD5_Update`.
 @link::name("crux_aws_lc_5_12_MD5_Update")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn MD5_Update(md5: MD5_CTX*?, data: (const void*)?, len: c_size): c_int;
 
 /// Binding of the C function `MD5_Final`.
 @link::name("crux_aws_lc_5_12_MD5_Final")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn MD5_Final(out: c_uchar*?, md5: MD5_CTX*?): c_int;
 
 /// Binding of the C function `MD5`.
 @link::name("crux_aws_lc_5_12_MD5")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn MD5(data: (const u8*)?, len: c_size, out: c_uchar*?): u8*?;
 
 /// Binding of the C function `HMAC`.
 @link::name("crux_aws_lc_5_12_HMAC")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC(
     evp_md: (const EVP_MD*)?,
     key: (const void*)?,
@@ -916,31 +974,37 @@ pub extern C fn HMAC(
 /// Binding of the C function `HMAC_CTX_init`.
 @link::name("crux_aws_lc_5_12_HMAC_CTX_init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_CTX_init(ctx: HMAC_CTX*?);
 
 /// Binding of the C function `HMAC_CTX_new`.
 @link::name("crux_aws_lc_5_12_HMAC_CTX_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_CTX_new(): HMAC_CTX*?;
 
 /// Binding of the C function `HMAC_CTX_cleanup`.
 @link::name("crux_aws_lc_5_12_HMAC_CTX_cleanup")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_CTX_cleanup(ctx: HMAC_CTX*?);
 
 /// Binding of the C function `HMAC_CTX_cleanse`.
 @link::name("crux_aws_lc_5_12_HMAC_CTX_cleanse")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_CTX_cleanse(ctx: HMAC_CTX*?);
 
 /// Binding of the C function `HMAC_CTX_free`.
 @link::name("crux_aws_lc_5_12_HMAC_CTX_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_CTX_free(ctx: HMAC_CTX*?);
 
 /// Binding of the C function `HMAC_Init_ex`.
 @link::name("crux_aws_lc_5_12_HMAC_Init_ex")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_Init_ex(
     ctx: HMAC_CTX*?,
     key: (const void*)?,
@@ -952,26 +1016,31 @@ pub extern C fn HMAC_Init_ex(
 /// Binding of the C function `HMAC_Update`.
 @link::name("crux_aws_lc_5_12_HMAC_Update")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_Update(ctx: HMAC_CTX*?, data: (const u8*)?, data_len: c_size): c_int;
 
 /// Binding of the C function `HMAC_Final`.
 @link::name("crux_aws_lc_5_12_HMAC_Final")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_Final(ctx: HMAC_CTX*?, out: u8*?, out_len: c_uint*?): c_int;
 
 /// Binding of the C function `HMAC_size`.
 @link::name("crux_aws_lc_5_12_HMAC_size")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_size(ctx: (const HMAC_CTX*)?): c_size;
 
 /// Binding of the C function `HMAC_CTX_reset`.
 @link::name("crux_aws_lc_5_12_HMAC_CTX_reset")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HMAC_CTX_reset(ctx: HMAC_CTX*?);
 
 /// Binding of the C function `HKDF`.
 @link::name("crux_aws_lc_5_12_HKDF")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HKDF(
     out_key: u8*?,
     out_len: c_size,
@@ -987,6 +1056,7 @@ pub extern C fn HKDF(
 /// Binding of the C function `HKDF_extract`.
 @link::name("crux_aws_lc_5_12_HKDF_extract")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HKDF_extract(
     out_key: u8*?,
     out_len: c_size*?,
@@ -1000,6 +1070,7 @@ pub extern C fn HKDF_extract(
 /// Binding of the C function `HKDF_expand`.
 @link::name("crux_aws_lc_5_12_HKDF_expand")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn HKDF_expand(
     out_key: u8*?,
     out_len: c_size,
@@ -1013,61 +1084,73 @@ pub extern C fn HKDF_expand(
 /// Binding of the C function `EVP_aead_aes_128_gcm`.
 @link::name("crux_aws_lc_5_12_EVP_aead_aes_128_gcm")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_aead_aes_128_gcm(): (const EVP_AEAD*)?;
 
 /// Binding of the C function `EVP_aead_aes_256_gcm`.
 @link::name("crux_aws_lc_5_12_EVP_aead_aes_256_gcm")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_aead_aes_256_gcm(): (const EVP_AEAD*)?;
 
 /// Binding of the C function `EVP_aead_chacha20_poly1305`.
 @link::name("crux_aws_lc_5_12_EVP_aead_chacha20_poly1305")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_aead_chacha20_poly1305(): (const EVP_AEAD*)?;
 
 /// Binding of the C function `EVP_aead_xchacha20_poly1305`.
 @link::name("crux_aws_lc_5_12_EVP_aead_xchacha20_poly1305")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_aead_xchacha20_poly1305(): (const EVP_AEAD*)?;
 
 /// Binding of the C function `EVP_aead_aes_128_gcm_siv`.
 @link::name("crux_aws_lc_5_12_EVP_aead_aes_128_gcm_siv")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_aead_aes_128_gcm_siv(): (const EVP_AEAD*)?;
 
 /// Binding of the C function `EVP_aead_aes_256_gcm_siv`.
 @link::name("crux_aws_lc_5_12_EVP_aead_aes_256_gcm_siv")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_aead_aes_256_gcm_siv(): (const EVP_AEAD*)?;
 
 /// Binding of the C function `EVP_AEAD_key_length`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_key_length")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_key_length(aead: (const EVP_AEAD*)?): c_size;
 
 /// Binding of the C function `EVP_AEAD_nonce_length`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_nonce_length")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_nonce_length(aead: (const EVP_AEAD*)?): c_size;
 
 /// Binding of the C function `EVP_AEAD_max_overhead`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_max_overhead")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_max_overhead(aead: (const EVP_AEAD*)?): c_size;
 
 /// Binding of the C function `EVP_AEAD_max_tag_len`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_max_tag_len")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_max_tag_len(aead: (const EVP_AEAD*)?): c_size;
 
 /// Binding of the C function `EVP_AEAD_CTX_zero`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_CTX_zero")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_CTX_zero(ctx: EVP_AEAD_CTX*?);
 
 /// Binding of the C function `EVP_AEAD_CTX_init`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_CTX_init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_CTX_init(
     ctx: EVP_AEAD_CTX*?,
     aead: (const EVP_AEAD*)?,
@@ -1080,11 +1163,13 @@ pub extern C fn EVP_AEAD_CTX_init(
 /// Binding of the C function `EVP_AEAD_CTX_cleanup`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_CTX_cleanup")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_CTX_cleanup(ctx: EVP_AEAD_CTX*?);
 
 /// Binding of the C function `EVP_AEAD_CTX_seal`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_CTX_seal")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_CTX_seal(
     ctx: (const EVP_AEAD_CTX*)?,
     out: u8*?,
@@ -1101,6 +1186,7 @@ pub extern C fn EVP_AEAD_CTX_seal(
 /// Binding of the C function `EVP_AEAD_CTX_open`.
 @link::name("crux_aws_lc_5_12_EVP_AEAD_CTX_open")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_AEAD_CTX_open(
     ctx: (const EVP_AEAD_CTX*)?,
     out: u8*?,
@@ -1117,11 +1203,13 @@ pub extern C fn EVP_AEAD_CTX_open(
 /// Binding of the C function `OBJ_obj2nid`.
 @link::name("crux_aws_lc_5_12_OBJ_obj2nid")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OBJ_obj2nid(obj: (const ASN1_OBJECT*)?): c_int;
 
 /// Binding of the C function `OBJ_find_sigid_algs`.
 @link::name("crux_aws_lc_5_12_OBJ_find_sigid_algs")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OBJ_find_sigid_algs(
     sign_nid: c_int,
     out_digest_nid: c_int*?,
@@ -1134,66 +1222,79 @@ pub c opaque OPENSSL_STACK;
 /// Binding of the C function `OPENSSL_sk_new_null`.
 @link::name("crux_aws_lc_5_12_OPENSSL_sk_new_null")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OPENSSL_sk_new_null(): OPENSSL_STACK*?;
 
 /// Binding of the C function `OPENSSL_sk_num`.
 @link::name("crux_aws_lc_5_12_OPENSSL_sk_num")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OPENSSL_sk_num(sk: (const OPENSSL_STACK*)?): c_size;
 
 /// Binding of the C function `OPENSSL_sk_value`.
 @link::name("crux_aws_lc_5_12_OPENSSL_sk_value")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OPENSSL_sk_value(sk: (const OPENSSL_STACK*)?, i: c_size): void*?;
 
 /// Binding of the C function `OPENSSL_sk_free`.
 @link::name("crux_aws_lc_5_12_OPENSSL_sk_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OPENSSL_sk_free(sk: OPENSSL_STACK*?);
 
 /// Binding of the C function `OPENSSL_sk_push`.
 @link::name("crux_aws_lc_5_12_OPENSSL_sk_push")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn OPENSSL_sk_push(sk: OPENSSL_STACK*?, p: void*?): c_size;
 
 /// Binding of the C function `BIO_new`.
 @link::name("crux_aws_lc_5_12_BIO_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_new(method: (const BIO_METHOD*)?): BIO*?;
 
 /// Binding of the C function `BIO_free`.
 @link::name("crux_aws_lc_5_12_BIO_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_free(bio: BIO*?): c_int;
 
 /// Binding of the C function `BIO_read`.
 @link::name("crux_aws_lc_5_12_BIO_read")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_read(bio: BIO*?, data: void*?, len: c_int): c_int;
 
 /// Binding of the C function `BIO_write`.
 @link::name("crux_aws_lc_5_12_BIO_write")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_write(bio: BIO*?, data: (const void*)?, len: c_int): c_int;
 
 /// Binding of the C function `BIO_pending`.
 @link::name("crux_aws_lc_5_12_BIO_pending")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_pending(bio: (const BIO*)?): c_size;
 
 /// Binding of the C function `BIO_s_mem`.
 @link::name("crux_aws_lc_5_12_BIO_s_mem")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_s_mem(): (const BIO_METHOD*)?;
 
 /// Binding of the C function `BIO_new_mem_buf`.
 @link::name("crux_aws_lc_5_12_BIO_new_mem_buf")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_new_mem_buf(buf: (const void*)?, len: ossl_ssize_t): BIO*?;
 
 /// Binding of the C function `BIO_mem_contents`.
 @link::name("crux_aws_lc_5_12_BIO_mem_contents")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_mem_contents(
     bio: (const BIO*)?,
     out_contents: (const u8*)*?,
@@ -1203,16 +1304,19 @@ pub extern C fn BIO_mem_contents(
 /// Binding of the C function `BIO_set_mem_eof_return`.
 @link::name("crux_aws_lc_5_12_BIO_set_mem_eof_return")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BIO_set_mem_eof_return(bio: BIO*?, eof_value: c_int): c_int;
 
 /// Binding of the C function `BN_free`.
 @link::name("crux_aws_lc_5_12_BN_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BN_free(bn: BIGNUM*?);
 
 /// Binding of the C function `BN_bin2bn`.
 @link::name("crux_aws_lc_5_12_BN_bin2bn")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BN_bin2bn(in: (const u8*)?, len: c_size, ret: BIGNUM*?): BIGNUM*?;
 
 /// Binding of the C type `ASN1_VALUE`.
@@ -1221,76 +1325,91 @@ pub type ASN1_VALUE = ASN1_VALUE_st;
 /// Binding of the C function `ASN1_STRING_get0_data`.
 @link::name("crux_aws_lc_5_12_ASN1_STRING_get0_data")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ASN1_STRING_get0_data(str: (const ASN1_STRING*)?): (const c_uchar*)?;
 
 /// Binding of the C function `ASN1_STRING_length`.
 @link::name("crux_aws_lc_5_12_ASN1_STRING_length")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ASN1_STRING_length(str: (const ASN1_STRING*)?): c_int;
 
 /// Binding of the C function `ASN1_STRING_to_UTF8`.
 @link::name("crux_aws_lc_5_12_ASN1_STRING_to_UTF8")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ASN1_STRING_to_UTF8(out: c_uchar**?, in: (const ASN1_STRING*)?): c_int;
 
 /// Binding of the C function `BN_to_ASN1_INTEGER`.
 @link::name("crux_aws_lc_5_12_BN_to_ASN1_INTEGER")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BN_to_ASN1_INTEGER(bn: (const BIGNUM*)?, ai: ASN1_INTEGER*?): ASN1_INTEGER*?;
 
 /// Binding of the C function `ASN1_INTEGER_to_BN`.
 @link::name("crux_aws_lc_5_12_ASN1_INTEGER_to_BN")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ASN1_INTEGER_to_BN(ai: (const ASN1_INTEGER*)?, bn: BIGNUM*?): BIGNUM*?;
 
 /// Binding of the C function `ASN1_TIME_set_posix`.
 @link::name("crux_aws_lc_5_12_ASN1_TIME_set_posix")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ASN1_TIME_set_posix(s: ASN1_TIME*?, posix_time: i64): ASN1_TIME*?;
 
 /// Binding of the C function `ASN1_TIME_to_posix`.
 @link::name("crux_aws_lc_5_12_ASN1_TIME_to_posix")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ASN1_TIME_to_posix(t: (const ASN1_TIME*)?, out: i64*?): c_int;
 
 /// Binding of the C function `EVP_PKEY_new`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_new(): EVP_PKEY*?;
 
 /// Binding of the C function `EVP_PKEY_free`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_free(pkey: EVP_PKEY*?);
 
 /// Binding of the C function `EVP_PKEY_bits`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_bits")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_bits(pkey: (const EVP_PKEY*)?): c_int;
 
 /// Binding of the C function `EVP_PKEY_id`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_id")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_id(pkey: (const EVP_PKEY*)?): c_int;
 
 /// Binding of the C function `EVP_PKEY_assign_RSA`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_assign_RSA")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_assign_RSA(pkey: EVP_PKEY*?, key: RSA*?): c_int;
 
 /// Binding of the C function `EVP_PKEY_assign_EC_KEY`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_assign_EC_KEY")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_assign_EC_KEY(pkey: EVP_PKEY*?, key: EC_KEY*?): c_int;
 
 /// Binding of the C function `EVP_PKEY_get0_EC_KEY`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_get0_EC_KEY")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_get0_EC_KEY(pkey: (const EVP_PKEY*)?): EC_KEY*?;
 
 /// Binding of the C function `EVP_PKEY_new_raw_private_key`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_new_raw_private_key")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_new_raw_private_key(
     type_: c_int,
     unused: ENGINE*?,
@@ -1301,6 +1420,7 @@ pub extern C fn EVP_PKEY_new_raw_private_key(
 /// Binding of the C function `EVP_DigestVerifyInit`.
 @link::name("crux_aws_lc_5_12_EVP_DigestVerifyInit")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_DigestVerifyInit(
     ctx: EVP_MD_CTX*?,
     pctx: EVP_PKEY_CTX**?,
@@ -1312,6 +1432,7 @@ pub extern C fn EVP_DigestVerifyInit(
 /// Binding of the C function `EVP_DigestVerifyUpdate`.
 @link::name("crux_aws_lc_5_12_EVP_DigestVerifyUpdate")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_DigestVerifyUpdate(
     ctx: EVP_MD_CTX*?,
     data: (const void*)?,
@@ -1321,6 +1442,7 @@ pub extern C fn EVP_DigestVerifyUpdate(
 /// Binding of the C function `EVP_DigestVerifyFinal`.
 @link::name("crux_aws_lc_5_12_EVP_DigestVerifyFinal")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_DigestVerifyFinal(
     ctx: EVP_MD_CTX*?,
     sig: (const u8*)?,
@@ -1330,6 +1452,7 @@ pub extern C fn EVP_DigestVerifyFinal(
 /// Binding of the C function `PKCS5_PBKDF2_HMAC`.
 @link::name("crux_aws_lc_5_12_PKCS5_PBKDF2_HMAC")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn PKCS5_PBKDF2_HMAC(
     password: (const c_char*)?,
     password_len: c_size,
@@ -1344,6 +1467,7 @@ pub extern C fn PKCS5_PBKDF2_HMAC(
 /// Binding of the C function `EVP_PBE_scrypt`.
 @link::name("crux_aws_lc_5_12_EVP_PBE_scrypt")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PBE_scrypt(
     password: (const c_char*)?,
     password_len: c_size,
@@ -1360,21 +1484,25 @@ pub extern C fn EVP_PBE_scrypt(
 /// Binding of the C function `EVP_PKEY_CTX_new`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_CTX_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_CTX_new(pkey: EVP_PKEY*?, e: ENGINE*?): EVP_PKEY_CTX*?;
 
 /// Binding of the C function `EVP_PKEY_CTX_free`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_CTX_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_CTX_free(ctx: EVP_PKEY_CTX*?);
 
 /// Binding of the C function `EVP_PKEY_encrypt_init`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_encrypt_init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_encrypt_init(ctx: EVP_PKEY_CTX*?): c_int;
 
 /// Binding of the C function `EVP_PKEY_encrypt`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_encrypt")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_encrypt(
     ctx: EVP_PKEY_CTX*?,
     out: u8*?,
@@ -1386,11 +1514,13 @@ pub extern C fn EVP_PKEY_encrypt(
 /// Binding of the C function `EVP_PKEY_decrypt_init`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_decrypt_init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_decrypt_init(ctx: EVP_PKEY_CTX*?): c_int;
 
 /// Binding of the C function `EVP_PKEY_decrypt`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_decrypt")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_decrypt(
     ctx: EVP_PKEY_CTX*?,
     out: u8*?,
@@ -1402,31 +1532,37 @@ pub extern C fn EVP_PKEY_decrypt(
 /// Binding of the C function `EVP_PKEY_CTX_set_rsa_padding`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_CTX_set_rsa_padding")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_CTX_set_rsa_padding(ctx: EVP_PKEY_CTX*?, padding: c_int): c_int;
 
 /// Binding of the C function `EVP_PKEY_CTX_set_rsa_oaep_md`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_CTX_set_rsa_oaep_md")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_CTX_set_rsa_oaep_md(ctx: EVP_PKEY_CTX*?, md: (const EVP_MD*)?): c_int;
 
 /// Binding of the C function `EVP_PKEY_CTX_set_rsa_mgf1_md`.
 @link::name("crux_aws_lc_5_12_EVP_PKEY_CTX_set_rsa_mgf1_md")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EVP_PKEY_CTX_set_rsa_mgf1_md(ctx: EVP_PKEY_CTX*?, md: (const EVP_MD*)?): c_int;
 
 /// Binding of the C function `i2d_PrivateKey`.
 @link::name("crux_aws_lc_5_12_i2d_PrivateKey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn i2d_PrivateKey(key: (const EVP_PKEY*)?, outp: u8**?): c_int;
 
 /// Binding of the C function `d2i_AutoPrivateKey`.
 @link::name("crux_aws_lc_5_12_d2i_AutoPrivateKey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn d2i_AutoPrivateKey(out: EVP_PKEY**?, inp: (const u8*)*?, len: c_long): EVP_PKEY*?;
 
 /// Binding of the C function `X25519`.
 @link::name("crux_aws_lc_5_12_X25519")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X25519(
     out_shared_key: c_uchar*?,
     private_key: (const c_uchar*)?,
@@ -1436,6 +1572,7 @@ pub extern C fn X25519(
 /// Binding of the C function `X25519_public_from_private`.
 @link::name("crux_aws_lc_5_12_X25519_public_from_private")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X25519_public_from_private(
     out_public_value: c_uchar*?,
     private_key: (const c_uchar*)?
@@ -1444,6 +1581,7 @@ pub extern C fn X25519_public_from_private(
 /// Binding of the C function `ED25519_sign`.
 @link::name("crux_aws_lc_5_12_ED25519_sign")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ED25519_sign(
     out_sig: c_uchar*?,
     message: (const u8*)?,
@@ -1454,6 +1592,7 @@ pub extern C fn ED25519_sign(
 /// Binding of the C function `ED25519_verify`.
 @link::name("crux_aws_lc_5_12_ED25519_verify")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ED25519_verify(
     message: (const u8*)?,
     message_len: c_size,
@@ -1464,6 +1603,7 @@ pub extern C fn ED25519_verify(
 /// Binding of the C function `ED25519_keypair_from_seed`.
 @link::name("crux_aws_lc_5_12_ED25519_keypair_from_seed")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn ED25519_keypair_from_seed(
     out_public_key: c_uchar*?,
     out_private_key: c_uchar*?,
@@ -1476,31 +1616,37 @@ pub c opaque stack_st_CRYPTO_BUFFER;
 /// Binding of the C function `EC_GROUP_get_curve_name`.
 @link::name("crux_aws_lc_5_12_EC_GROUP_get_curve_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EC_GROUP_get_curve_name(group: (const EC_GROUP*)?): c_int;
 
 /// Binding of the C function `EC_KEY_new_by_curve_name`.
 @link::name("crux_aws_lc_5_12_EC_KEY_new_by_curve_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EC_KEY_new_by_curve_name(nid: c_int): EC_KEY*?;
 
 /// Binding of the C function `EC_KEY_free`.
 @link::name("crux_aws_lc_5_12_EC_KEY_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EC_KEY_free(key: EC_KEY*?);
 
 /// Binding of the C function `EC_KEY_get0_group`.
 @link::name("crux_aws_lc_5_12_EC_KEY_get0_group")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EC_KEY_get0_group(key: (const EC_KEY*)?): (const EC_GROUP*)?;
 
 /// Binding of the C function `EC_KEY_check_key`.
 @link::name("crux_aws_lc_5_12_EC_KEY_check_key")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EC_KEY_check_key(key: (const EC_KEY*)?): c_int;
 
 /// Binding of the C function `EC_KEY_set_public_key_affine_coordinates`.
 @link::name("crux_aws_lc_5_12_EC_KEY_set_public_key_affine_coordinates")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EC_KEY_set_public_key_affine_coordinates(
     key: EC_KEY*?,
     x: (const BIGNUM*)?,
@@ -1510,106 +1656,127 @@ pub extern C fn EC_KEY_set_public_key_affine_coordinates(
 /// Binding of the C function `EC_KEY_generate_key`.
 @link::name("crux_aws_lc_5_12_EC_KEY_generate_key")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn EC_KEY_generate_key(key: EC_KEY*?): c_int;
 
 /// Binding of the C function `CRYPTO_BUFFER_free`.
 @link::name("crux_aws_lc_5_12_CRYPTO_BUFFER_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn CRYPTO_BUFFER_free(buf: CRYPTO_BUFFER*?);
 
 /// Binding of the C function `CRYPTO_BUFFER_data`.
 @link::name("crux_aws_lc_5_12_CRYPTO_BUFFER_data")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn CRYPTO_BUFFER_data(buf: (const CRYPTO_BUFFER*)?): (const u8*)?;
 
 /// Binding of the C function `CRYPTO_BUFFER_len`.
 @link::name("crux_aws_lc_5_12_CRYPTO_BUFFER_len")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn CRYPTO_BUFFER_len(buf: (const CRYPTO_BUFFER*)?): c_size;
 
 /// Binding of the C function `RSA_new`.
 @link::name("crux_aws_lc_5_12_RSA_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn RSA_new(): RSA*?;
 
 /// Binding of the C function `RSA_free`.
 @link::name("crux_aws_lc_5_12_RSA_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn RSA_free(rsa: RSA*?);
 
 /// Binding of the C function `RSA_set0_key`.
 @link::name("crux_aws_lc_5_12_RSA_set0_key")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn RSA_set0_key(rsa: RSA*?, n: BIGNUM*?, e: BIGNUM*?, d: BIGNUM*?): c_int;
 
 /// Binding of the C function `X509_up_ref`.
 @link::name("crux_aws_lc_5_12_X509_up_ref")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_up_ref(x509: X509*?): c_int;
 
 /// Binding of the C function `X509_free`.
 @link::name("crux_aws_lc_5_12_X509_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_free(x509: X509*?);
 
 /// Binding of the C function `d2i_X509`.
 @link::name("crux_aws_lc_5_12_d2i_X509")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn d2i_X509(out: X509**?, inp: (const u8*)*?, len: c_long): X509*?;
 
 /// Binding of the C function `i2d_X509`.
 @link::name("crux_aws_lc_5_12_i2d_X509")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn i2d_X509(x509: X509*?, outp: u8**?): c_int;
 
 /// Binding of the C function `X509_get_version`.
 @link::name("crux_aws_lc_5_12_X509_get_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_version(x509: (const X509*)?): c_long;
 
 /// Binding of the C function `X509_get0_serialNumber`.
 @link::name("crux_aws_lc_5_12_X509_get0_serialNumber")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get0_serialNumber(x509: (const X509*)?): (const ASN1_INTEGER*)?;
 
 /// Binding of the C function `X509_get0_notBefore`.
 @link::name("crux_aws_lc_5_12_X509_get0_notBefore")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get0_notBefore(x509: (const X509*)?): (const ASN1_TIME*)?;
 
 /// Binding of the C function `X509_get0_notAfter`.
 @link::name("crux_aws_lc_5_12_X509_get0_notAfter")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get0_notAfter(x509: (const X509*)?): (const ASN1_TIME*)?;
 
 /// Binding of the C function `X509_get_issuer_name`.
 @link::name("crux_aws_lc_5_12_X509_get_issuer_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_issuer_name(x509: (const X509*)?): X509_NAME*?;
 
 /// Binding of the C function `X509_get_subject_name`.
 @link::name("crux_aws_lc_5_12_X509_get_subject_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_subject_name(x509: (const X509*)?): X509_NAME*?;
 
 /// Binding of the C function `X509_get0_pubkey`.
 @link::name("crux_aws_lc_5_12_X509_get0_pubkey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get0_pubkey(x509: (const X509*)?): EVP_PKEY*?;
 
 /// Binding of the C function `X509_get_pubkey`.
 @link::name("crux_aws_lc_5_12_X509_get_pubkey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_pubkey(x509: (const X509*)?): EVP_PKEY*?;
 
 /// Binding of the C function `X509_check_private_key`.
 @link::name("crux_aws_lc_5_12_X509_check_private_key")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_check_private_key(x509: (const X509*)?, pkey: (const EVP_PKEY*)?): c_int;
 
 /// Binding of the C function `X509_get_extension_flags`.
 @link::name("crux_aws_lc_5_12_X509_get_extension_flags")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_extension_flags(x509: X509*?): u32;
 
 /// Binding of the C type `GENERAL_NAMES`.
@@ -1621,16 +1788,19 @@ pub c opaque stack_st_X509_EXTENSION;
 /// Binding of the C function `X509_get_ext_by_NID`.
 @link::name("crux_aws_lc_5_12_X509_get_ext_by_NID")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_ext_by_NID(x: (const X509*)?, nid: c_int, lastpos: c_int): c_int;
 
 /// Binding of the C function `X509_get_ext`.
 @link::name("crux_aws_lc_5_12_X509_get_ext")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_ext(x: (const X509*)?, loc: c_int): X509_EXTENSION*?;
 
 /// Binding of the C function `X509_get_ext_d2i`.
 @link::name("crux_aws_lc_5_12_X509_get_ext_d2i")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_ext_d2i(
     x509: (const X509*)?,
     nid: c_int,
@@ -1641,111 +1811,133 @@ pub extern C fn X509_get_ext_d2i(
 /// Binding of the C function `X509_get_signature_nid`.
 @link::name("crux_aws_lc_5_12_X509_get_signature_nid")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_signature_nid(x509: (const X509*)?): c_int;
 
 /// Binding of the C function `X509_verify`.
 @link::name("crux_aws_lc_5_12_X509_verify")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_verify(x509: X509*?, pkey: EVP_PKEY*?): c_int;
 
 /// Binding of the C function `X509_new`.
 @link::name("crux_aws_lc_5_12_X509_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_new(): X509*?;
 
 /// Binding of the C function `X509_set_version`.
 @link::name("crux_aws_lc_5_12_X509_set_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_set_version(x509: X509*?, version: c_long): c_int;
 
 /// Binding of the C function `X509_getm_notBefore`.
 @link::name("crux_aws_lc_5_12_X509_getm_notBefore")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_getm_notBefore(x509: X509*?): ASN1_TIME*?;
 
 /// Binding of the C function `X509_getm_notAfter`.
 @link::name("crux_aws_lc_5_12_X509_getm_notAfter")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_getm_notAfter(x: X509*?): ASN1_TIME*?;
 
 /// Binding of the C function `X509_set_issuer_name`.
 @link::name("crux_aws_lc_5_12_X509_set_issuer_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_set_issuer_name(x509: X509*?, name: X509_NAME*?): c_int;
 
 /// Binding of the C function `X509_set_subject_name`.
 @link::name("crux_aws_lc_5_12_X509_set_subject_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_set_subject_name(x509: X509*?, name: X509_NAME*?): c_int;
 
 /// Binding of the C function `X509_set_pubkey`.
 @link::name("crux_aws_lc_5_12_X509_set_pubkey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_set_pubkey(x509: X509*?, pkey: EVP_PKEY*?): c_int;
 
 /// Binding of the C function `X509_add_ext`.
 @link::name("crux_aws_lc_5_12_X509_add_ext")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_add_ext(x: X509*?, ex: (const X509_EXTENSION*)?, loc: c_int): c_int;
 
 /// Binding of the C function `X509_sign`.
 @link::name("crux_aws_lc_5_12_X509_sign")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_sign(x509: X509*?, pkey: EVP_PKEY*?, md: (const EVP_MD*)?): c_int;
 
 /// Binding of the C function `X509_REQ_free`.
 @link::name("crux_aws_lc_5_12_X509_REQ_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_free(req: X509_REQ*?);
 
 /// Binding of the C function `d2i_X509_REQ`.
 @link::name("crux_aws_lc_5_12_d2i_X509_REQ")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn d2i_X509_REQ(out: X509_REQ**?, inp: (const u8*)*?, len: c_long): X509_REQ*?;
 
 /// Binding of the C function `i2d_X509_REQ`.
 @link::name("crux_aws_lc_5_12_i2d_X509_REQ")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn i2d_X509_REQ(req: X509_REQ*?, outp: u8**?): c_int;
 
 /// Binding of the C function `X509_REQ_get_subject_name`.
 @link::name("crux_aws_lc_5_12_X509_REQ_get_subject_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_get_subject_name(req: (const X509_REQ*)?): X509_NAME*?;
 
 /// Binding of the C function `X509_REQ_get0_pubkey`.
 @link::name("crux_aws_lc_5_12_X509_REQ_get0_pubkey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_get0_pubkey(req: (const X509_REQ*)?): EVP_PKEY*?;
 
 /// Binding of the C function `X509_REQ_get_extensions`.
 @link::name("crux_aws_lc_5_12_X509_REQ_get_extensions")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_get_extensions(req: (const X509_REQ*)?): stack_st_X509_EXTENSION*?;
 
 /// Binding of the C function `X509_REQ_verify`.
 @link::name("crux_aws_lc_5_12_X509_REQ_verify")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_verify(req: X509_REQ*?, pkey: EVP_PKEY*?): c_int;
 
 /// Binding of the C function `X509_REQ_new`.
 @link::name("crux_aws_lc_5_12_X509_REQ_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_new(): X509_REQ*?;
 
 /// Binding of the C function `X509_REQ_set_version`.
 @link::name("crux_aws_lc_5_12_X509_REQ_set_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_set_version(req: X509_REQ*?, version: c_long): c_int;
 
 /// Binding of the C function `X509_REQ_set_pubkey`.
 @link::name("crux_aws_lc_5_12_X509_REQ_set_pubkey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_set_pubkey(req: X509_REQ*?, pkey: EVP_PKEY*?): c_int;
 
 /// Binding of the C function `X509_REQ_add_extensions`.
 @link::name("crux_aws_lc_5_12_X509_REQ_add_extensions")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_add_extensions(
     req: X509_REQ*?,
     exts: (const stack_st_X509_EXTENSION*)?
@@ -1754,11 +1946,13 @@ pub extern C fn X509_REQ_add_extensions(
 /// Binding of the C function `X509_REQ_sign`.
 @link::name("crux_aws_lc_5_12_X509_REQ_sign")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_REQ_sign(req: X509_REQ*?, pkey: EVP_PKEY*?, md: (const EVP_MD*)?): c_int;
 
 /// Binding of the C function `X509_NAME_get_index_by_NID`.
 @link::name("crux_aws_lc_5_12_X509_NAME_get_index_by_NID")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_NAME_get_index_by_NID(
     name: (const X509_NAME*)?,
     nid: c_int,
@@ -1768,11 +1962,13 @@ pub extern C fn X509_NAME_get_index_by_NID(
 /// Binding of the C function `X509_NAME_get_entry`.
 @link::name("crux_aws_lc_5_12_X509_NAME_get_entry")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_NAME_get_entry(name: (const X509_NAME*)?, loc: c_int): X509_NAME_ENTRY*?;
 
 /// Binding of the C function `X509_NAME_add_entry_by_txt`.
 @link::name("crux_aws_lc_5_12_X509_NAME_add_entry_by_txt")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_NAME_add_entry_by_txt(
     name: X509_NAME*?,
     field: (const c_char*)?,
@@ -1786,21 +1982,25 @@ pub extern C fn X509_NAME_add_entry_by_txt(
 /// Binding of the C function `X509_NAME_ENTRY_get_data`.
 @link::name("crux_aws_lc_5_12_X509_NAME_ENTRY_get_data")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_NAME_ENTRY_get_data(entry: (const X509_NAME_ENTRY*)?): ASN1_STRING*?;
 
 /// Binding of the C function `X509_EXTENSION_free`.
 @link::name("crux_aws_lc_5_12_X509_EXTENSION_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_EXTENSION_free(ex: X509_EXTENSION*?);
 
 /// Binding of the C function `X509_EXTENSION_get_object`.
 @link::name("crux_aws_lc_5_12_X509_EXTENSION_get_object")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_EXTENSION_get_object(ex: (const X509_EXTENSION*)?): ASN1_OBJECT*?;
 
 /// Binding of the C function `X509V3_EXT_d2i`.
 @link::name("crux_aws_lc_5_12_X509V3_EXT_d2i")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509V3_EXT_d2i(ext: (const X509_EXTENSION*)?): void*?;
 
 /// Binding of the C type `OTHERNAME`.
@@ -1812,51 +2012,61 @@ pub type EDIPARTYNAME = EDIPartyName_st;
 /// Binding of the C function `GENERAL_NAMES_free`.
 @link::name("crux_aws_lc_5_12_GENERAL_NAMES_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn GENERAL_NAMES_free(gens: GENERAL_NAMES*?);
 
 /// Binding of the C function `GENERAL_NAME_get0_value`.
 @link::name("crux_aws_lc_5_12_GENERAL_NAME_get0_value")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn GENERAL_NAME_get0_value(gen: (const GENERAL_NAME*)?, out_type: c_int*?): void*?;
 
 /// Binding of the C function `X509_STORE_new`.
 @link::name("crux_aws_lc_5_12_X509_STORE_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_new(): X509_STORE*?;
 
 /// Binding of the C function `X509_STORE_up_ref`.
 @link::name("crux_aws_lc_5_12_X509_STORE_up_ref")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_up_ref(store: X509_STORE*?): c_int;
 
 /// Binding of the C function `X509_STORE_free`.
 @link::name("crux_aws_lc_5_12_X509_STORE_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_free(store: X509_STORE*?);
 
 /// Binding of the C function `X509_STORE_add_cert`.
 @link::name("crux_aws_lc_5_12_X509_STORE_add_cert")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_add_cert(store: X509_STORE*?, x509: X509*?): c_int;
 
 /// Binding of the C function `X509_STORE_set_flags`.
 @link::name("crux_aws_lc_5_12_X509_STORE_set_flags")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_set_flags(store: X509_STORE*?, flags: c_ulong): c_int;
 
 /// Binding of the C function `X509_STORE_CTX_new`.
 @link::name("crux_aws_lc_5_12_X509_STORE_CTX_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_CTX_new(): X509_STORE_CTX*?;
 
 /// Binding of the C function `X509_STORE_CTX_free`.
 @link::name("crux_aws_lc_5_12_X509_STORE_CTX_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_CTX_free(ctx: X509_STORE_CTX*?);
 
 /// Binding of the C function `X509_STORE_CTX_init`.
 @link::name("crux_aws_lc_5_12_X509_STORE_CTX_init")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_CTX_init(
     ctx: X509_STORE_CTX*?,
     store: X509_STORE*?,
@@ -1867,41 +2077,49 @@ pub extern C fn X509_STORE_CTX_init(
 /// Binding of the C function `X509_verify_cert`.
 @link::name("crux_aws_lc_5_12_X509_verify_cert")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_verify_cert(ctx: X509_STORE_CTX*?): c_int;
 
 /// Binding of the C function `X509_STORE_CTX_get_error`.
 @link::name("crux_aws_lc_5_12_X509_STORE_CTX_get_error")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_CTX_get_error(ctx: X509_STORE_CTX*?): c_int;
 
 /// Binding of the C function `X509_verify_cert_error_string`.
 @link::name("crux_aws_lc_5_12_X509_verify_cert_error_string")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_verify_cert_error_string(err: c_long): (const c_char*)?;
 
 /// Binding of the C function `X509_STORE_CTX_get0_param`.
 @link::name("crux_aws_lc_5_12_X509_STORE_CTX_get0_param")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_CTX_get0_param(ctx: X509_STORE_CTX*?): X509_VERIFY_PARAM*?;
 
 /// Binding of the C function `X509_VERIFY_PARAM_set_flags`.
 @link::name("crux_aws_lc_5_12_X509_VERIFY_PARAM_set_flags")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_VERIFY_PARAM_set_flags(param: X509_VERIFY_PARAM*?, flags: c_ulong): c_int;
 
 /// Binding of the C function `X509_VERIFY_PARAM_set_depth`.
 @link::name("crux_aws_lc_5_12_X509_VERIFY_PARAM_set_depth")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_VERIFY_PARAM_set_depth(param: X509_VERIFY_PARAM*?, depth: c_int);
 
 /// Binding of the C function `X509_VERIFY_PARAM_set_time_posix`.
 @link::name("crux_aws_lc_5_12_X509_VERIFY_PARAM_set_time_posix")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_VERIFY_PARAM_set_time_posix(param: X509_VERIFY_PARAM*?, t: i64);
 
 /// Binding of the C function `X509_VERIFY_PARAM_set1_host`.
 @link::name("crux_aws_lc_5_12_X509_VERIFY_PARAM_set1_host")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_VERIFY_PARAM_set1_host(
     param: X509_VERIFY_PARAM*?,
     name: (const c_char*)?,
@@ -1911,11 +2129,13 @@ pub extern C fn X509_VERIFY_PARAM_set1_host(
 /// Binding of the C function `X509_VERIFY_PARAM_set_hostflags`.
 @link::name("crux_aws_lc_5_12_X509_VERIFY_PARAM_set_hostflags")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_VERIFY_PARAM_set_hostflags(param: X509_VERIFY_PARAM*?, flags: c_uint);
 
 /// Binding of the C function `X509_VERIFY_PARAM_set1_ip`.
 @link::name("crux_aws_lc_5_12_X509_VERIFY_PARAM_set1_ip")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_VERIFY_PARAM_set1_ip(
     param: X509_VERIFY_PARAM*?,
     ip: (const u8*)?,
@@ -1925,6 +2145,7 @@ pub extern C fn X509_VERIFY_PARAM_set1_ip(
 /// Binding of the C function `X509_VERIFY_PARAM_set1_ip_asc`.
 @link::name("crux_aws_lc_5_12_X509_VERIFY_PARAM_set1_ip_asc")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_VERIFY_PARAM_set1_ip_asc(
     param: X509_VERIFY_PARAM*?,
     ipasc: (const c_char*)?
@@ -1933,6 +2154,7 @@ pub extern C fn X509_VERIFY_PARAM_set1_ip_asc(
 /// Binding of the C function `X509_STORE_load_locations`.
 @link::name("crux_aws_lc_5_12_X509_STORE_load_locations")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_load_locations(
     store: X509_STORE*?,
     file: (const c_char*)?,
@@ -1942,11 +2164,13 @@ pub extern C fn X509_STORE_load_locations(
 /// Binding of the C function `X509_STORE_set_default_paths`.
 @link::name("crux_aws_lc_5_12_X509_STORE_set_default_paths")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_STORE_set_default_paths(store: X509_STORE*?): c_int;
 
 /// Binding of the C function `X509_digest`.
 @link::name("crux_aws_lc_5_12_X509_digest")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_digest(
     x509: (const X509*)?,
     md: (const EVP_MD*)?,
@@ -1957,16 +2181,19 @@ pub extern C fn X509_digest(
 /// Binding of the C function `X509_gmtime_adj`.
 @link::name("crux_aws_lc_5_12_X509_gmtime_adj")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_gmtime_adj(s: ASN1_TIME*?, offset_sec: c_long): ASN1_TIME*?;
 
 /// Binding of the C function `X509_check_ca`.
 @link::name("crux_aws_lc_5_12_X509_check_ca")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_check_ca(x509: X509*?): c_int;
 
 /// Binding of the C function `X509V3_EXT_conf_nid`.
 @link::name("crux_aws_lc_5_12_X509V3_EXT_conf_nid")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509V3_EXT_conf_nid(
     conf: lhash_st_CONF_VALUE*?,
     ctx: (const X509V3_CTX*)?,
@@ -1977,16 +2204,19 @@ pub extern C fn X509V3_EXT_conf_nid(
 /// Binding of the C function `X509_get_serialNumber`.
 @link::name("crux_aws_lc_5_12_X509_get_serialNumber")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn X509_get_serialNumber(x509: X509*?): ASN1_INTEGER*?;
 
 /// Binding of the C function `BASIC_CONSTRAINTS_free`.
 @link::name("crux_aws_lc_5_12_BASIC_CONSTRAINTS_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn BASIC_CONSTRAINTS_free(bcons: BASIC_CONSTRAINTS*?);
 
 /// Binding of the C function `PEM_read_bio_X509`.
 @link::name("crux_aws_lc_5_12_PEM_read_bio_X509")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn PEM_read_bio_X509(
     bp: BIO*?,
     x: X509**?,
@@ -1997,11 +2227,13 @@ pub extern C fn PEM_read_bio_X509(
 /// Binding of the C function `PEM_write_bio_X509`.
 @link::name("crux_aws_lc_5_12_PEM_write_bio_X509")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn PEM_write_bio_X509(bp: BIO*?, x: X509*?): c_int;
 
 /// Binding of the C function `PEM_read_bio_X509_REQ`.
 @link::name("crux_aws_lc_5_12_PEM_read_bio_X509_REQ")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn PEM_read_bio_X509_REQ(
     bp: BIO*?,
     x: X509_REQ**?,
@@ -2012,11 +2244,13 @@ pub extern C fn PEM_read_bio_X509_REQ(
 /// Binding of the C function `PEM_write_bio_X509_REQ`.
 @link::name("crux_aws_lc_5_12_PEM_write_bio_X509_REQ")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn PEM_write_bio_X509_REQ(bp: BIO*?, x: X509_REQ*?): c_int;
 
 /// Binding of the C function `PEM_read_bio_PrivateKey`.
 @link::name("crux_aws_lc_5_12_PEM_read_bio_PrivateKey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn PEM_read_bio_PrivateKey(
     bp: BIO*?,
     x: EVP_PKEY**?,
@@ -2027,6 +2261,7 @@ pub extern C fn PEM_read_bio_PrivateKey(
 /// Binding of the C function `PEM_write_bio_PrivateKey`.
 @link::name("crux_aws_lc_5_12_PEM_write_bio_PrivateKey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn PEM_write_bio_PrivateKey(
     bp: BIO*?,
     x: EVP_PKEY*?,
@@ -2040,6 +2275,7 @@ pub extern C fn PEM_write_bio_PrivateKey(
 /// Binding of the C function `PEM_read_bio_PUBKEY`.
 @link::name("crux_aws_lc_5_12_PEM_read_bio_PUBKEY")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn PEM_read_bio_PUBKEY(
     bp: BIO*?,
     x: EVP_PKEY**?,
@@ -2050,161 +2286,193 @@ pub extern C fn PEM_read_bio_PUBKEY(
 /// Binding of the C function `TLS_method`.
 @link::name("crux_aws_lc_5_12_TLS_method")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn TLS_method(): (const SSL_METHOD*)?;
 
 /// Binding of the C function `SSL_CTX_new`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_new(method: (const SSL_METHOD*)?): SSL_CTX*?;
 
 /// Binding of the C function `SSL_CTX_free`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_free(ctx: SSL_CTX*?);
 
 /// Binding of the C function `SSL_new`.
 @link::name("crux_aws_lc_5_12_SSL_new")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_new(ctx: SSL_CTX*?): SSL*?;
 
 /// Binding of the C function `SSL_free`.
 @link::name("crux_aws_lc_5_12_SSL_free")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_free(ssl: SSL*?);
 
 /// Binding of the C function `SSL_set_connect_state`.
 @link::name("crux_aws_lc_5_12_SSL_set_connect_state")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_set_connect_state(ssl: SSL*?);
 
 /// Binding of the C function `SSL_set_accept_state`.
 @link::name("crux_aws_lc_5_12_SSL_set_accept_state")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_set_accept_state(ssl: SSL*?);
 
 /// Binding of the C function `SSL_set_bio`.
 @link::name("crux_aws_lc_5_12_SSL_set_bio")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_set_bio(ssl: SSL*?, rbio: BIO*?, wbio: BIO*?);
 
 /// Binding of the C function `SSL_do_handshake`.
 @link::name("crux_aws_lc_5_12_SSL_do_handshake")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_do_handshake(ssl: SSL*?): c_int;
 
 /// Binding of the C function `SSL_read`.
 @link::name("crux_aws_lc_5_12_SSL_read")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_read(ssl: SSL*?, buf: void*?, num: c_int): c_int;
 
 /// Binding of the C function `SSL_pending`.
 @link::name("crux_aws_lc_5_12_SSL_pending")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_pending(ssl: (const SSL*)?): c_int;
 
 /// Binding of the C function `SSL_write`.
 @link::name("crux_aws_lc_5_12_SSL_write")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_write(ssl: SSL*?, buf: (const void*)?, num: c_int): c_int;
 
 /// Binding of the C function `SSL_shutdown`.
 @link::name("crux_aws_lc_5_12_SSL_shutdown")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_shutdown(ssl: SSL*?): c_int;
 
 /// Binding of the C function `SSL_get_error`.
 @link::name("crux_aws_lc_5_12_SSL_get_error")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get_error(ssl: (const SSL*)?, ret_code: c_int): c_int;
 
 /// Binding of the C function `SSL_CTX_set_min_proto_version`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_min_proto_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_min_proto_version(ctx: SSL_CTX*?, version: u16): c_int;
 
 /// Binding of the C function `SSL_CTX_set_max_proto_version`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_max_proto_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_max_proto_version(ctx: SSL_CTX*?, version: u16): c_int;
 
 /// Binding of the C function `SSL_CTX_get_min_proto_version`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_get_min_proto_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_get_min_proto_version(ctx: (const SSL_CTX*)?): u16;
 
 /// Binding of the C function `SSL_CTX_get_max_proto_version`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_get_max_proto_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_get_max_proto_version(ctx: (const SSL_CTX*)?): u16;
 
 /// Binding of the C function `SSL_version`.
 @link::name("crux_aws_lc_5_12_SSL_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_version(ssl: (const SSL*)?): c_int;
 
 /// Binding of the C function `SSL_CTX_set_options`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_options")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_options(ctx: SSL_CTX*?, options: u32): u32;
 
 /// Binding of the C function `SSL_CTX_set_mode`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_mode")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_mode(ctx: SSL_CTX*?, mode: u32): u32;
 
 /// Binding of the C function `SSL_set_mode`.
 @link::name("crux_aws_lc_5_12_SSL_set_mode")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_set_mode(ssl: SSL*?, mode: u32): u32;
 
 /// Binding of the C function `SSL_CTX_use_certificate`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_use_certificate")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_use_certificate(ctx: SSL_CTX*?, x509: X509*?): c_int;
 
 /// Binding of the C function `SSL_CTX_use_PrivateKey`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_use_PrivateKey")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_use_PrivateKey(ctx: SSL_CTX*?, pkey: EVP_PKEY*?): c_int;
 
 /// Binding of the C function `SSL_CTX_add1_chain_cert`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_add1_chain_cert")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_add1_chain_cert(ctx: SSL_CTX*?, x509: X509*?): c_int;
 
 /// Binding of the C function `SSL_CTX_add_extra_chain_cert`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_add_extra_chain_cert")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_add_extra_chain_cert(ctx: SSL_CTX*?, x509: X509*?): c_int;
 
 /// Binding of the C function `SSL_CTX_check_private_key`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_check_private_key")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_check_private_key(ctx: (const SSL_CTX*)?): c_int;
 
 /// Binding of the C function `SSL_CIPHER_get_name`.
 @link::name("crux_aws_lc_5_12_SSL_CIPHER_get_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CIPHER_get_name(cipher: (const SSL_CIPHER*)?): (const c_char*)?;
 
 /// Binding of the C function `SSL_get_peer_cert_chain`.
 @link::name("crux_aws_lc_5_12_SSL_get_peer_cert_chain")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get_peer_cert_chain(ssl: (const SSL*)?): stack_st_X509*?;
 
 /// Binding of the C function `SSL_get0_peer_certificates`.
 @link::name("crux_aws_lc_5_12_SSL_get0_peer_certificates")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get0_peer_certificates(ssl: (const SSL*)?): (const stack_st_CRYPTO_BUFFER*)?;
 
 /// Binding of the C function `SSL_get_current_cipher`.
 @link::name("crux_aws_lc_5_12_SSL_get_current_cipher")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get_current_cipher(ssl: (const SSL*)?): (const SSL_CIPHER*)?;
 
 /// Binding of the C function `SSL_CTX_set_verify`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_verify")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_verify(
     ctx: SSL_CTX*?,
     mode: c_int,
@@ -2222,6 +2490,7 @@ ssl_verify_result_t impl Copy, Plain;
 /// Binding of the C function `SSL_CTX_set_custom_verify`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_custom_verify")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_custom_verify(
     ctx: SSL_CTX*?,
     mode: c_int,
@@ -2231,31 +2500,37 @@ pub extern C fn SSL_CTX_set_custom_verify(
 /// Binding of the C function `SSL_set1_host`.
 @link::name("crux_aws_lc_5_12_SSL_set1_host")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_set1_host(ssl: SSL*?, hostname: (const c_char*)?): c_int;
 
 /// Binding of the C function `SSL_CTX_set_verify_depth`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_verify_depth")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_verify_depth(ctx: SSL_CTX*?, depth: c_int);
 
 /// Binding of the C function `SSL_get0_param`.
 @link::name("crux_aws_lc_5_12_SSL_get0_param")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get0_param(ssl: SSL*?): X509_VERIFY_PARAM*?;
 
 /// Binding of the C function `SSL_CTX_get_cert_store`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_get_cert_store")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_get_cert_store(ctx: (const SSL_CTX*)?): X509_STORE*?;
 
 /// Binding of the C function `SSL_CTX_set_default_verify_paths`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_default_verify_paths")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_default_verify_paths(ctx: SSL_CTX*?): c_int;
 
 /// Binding of the C function `SSL_CTX_load_verify_locations`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_load_verify_locations")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_load_verify_locations(
     ctx: SSL_CTX*?,
     ca_file: (const c_char*)?,
@@ -2265,21 +2540,25 @@ pub extern C fn SSL_CTX_load_verify_locations(
 /// Binding of the C function `SSL_get_verify_result`.
 @link::name("crux_aws_lc_5_12_SSL_get_verify_result")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get_verify_result(ssl: (const SSL*)?): c_long;
 
 /// Binding of the C function `SSL_set_tlsext_host_name`.
 @link::name("crux_aws_lc_5_12_SSL_set_tlsext_host_name")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_set_tlsext_host_name(ssl: SSL*?, name: (const c_char*)?): c_int;
 
 /// Binding of the C function `SSL_get_servername`.
 @link::name("crux_aws_lc_5_12_SSL_get_servername")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get_servername(ssl: (const SSL*)?, type_: c_int): (const c_char*)?;
 
 /// Binding of the C function `SSL_CTX_set_alpn_protos`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_alpn_protos")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_alpn_protos(
     ctx: SSL_CTX*?,
     protos: (const u8*)?,
@@ -2289,6 +2568,7 @@ pub extern C fn SSL_CTX_set_alpn_protos(
 /// Binding of the C function `SSL_CTX_set_alpn_select_cb`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_alpn_select_cb")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_CTX_set_alpn_select_cb(
     ctx: SSL_CTX*?,
     cb: (extern C fn(SSL*?, (const u8*)*?, u8*?, (const u8*)?, c_uint, void*?): c_int)?,
@@ -2298,6 +2578,7 @@ pub extern C fn SSL_CTX_set_alpn_select_cb(
 /// Binding of the C function `SSL_get0_alpn_selected`.
 @link::name("crux_aws_lc_5_12_SSL_get0_alpn_selected")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get0_alpn_selected(
     ssl: (const SSL*)?,
     out_data: (const u8*)*?,
@@ -2307,6 +2588,7 @@ pub extern C fn SSL_get0_alpn_selected(
 /// Binding of the C function `SSL_select_next_proto`.
 @link::name("crux_aws_lc_5_12_SSL_select_next_proto")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_select_next_proto(
     out: u8**?,
     out_len: u8*?,
@@ -2319,29 +2601,35 @@ pub extern C fn SSL_select_next_proto(
 /// Binding of the C function `SSL_set_ex_data`.
 @link::name("crux_aws_lc_5_12_SSL_set_ex_data")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_set_ex_data(ssl: SSL*?, idx: c_int, data: void*?): c_int;
 
 /// Binding of the C function `SSL_get_ex_data`.
 @link::name("crux_aws_lc_5_12_SSL_get_ex_data")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get_ex_data(ssl: (const SSL*)?, idx: c_int): void*?;
 
 /// Binding of the C function `TLS_server_method`.
 @link::name("crux_aws_lc_5_12_TLS_server_method")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn TLS_server_method(): (const SSL_METHOD*)?;
 
 /// Binding of the C function `TLS_client_method`.
 @link::name("crux_aws_lc_5_12_TLS_client_method")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn TLS_client_method(): (const SSL_METHOD*)?;
 
 /// Binding of the C function `SSL_get_version`.
 @link::name("crux_aws_lc_5_12_SSL_get_version")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn SSL_get_version(ssl: (const SSL*)?): (const c_char*)?;
 
 /// Binding of the C function `RAND_bytes`.
 @link::name("crux_aws_lc_5_12_RAND_bytes")
 @link::library("aws-lc")
+@link::vendor
 pub extern C fn RAND_bytes(buf: u8*?, len: c_size): c_int;

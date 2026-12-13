@@ -34,21 +34,25 @@ pub c struct blake3_hasher impl Copy {
 /// Binding of the C function `blake3_version`.
 @link::name("crux_blake3_1_8_blake3_version")
 @link::library("blake3")
+@link::vendor
 pub extern C fn blake3_version(): (const c_char*)?;
 
 /// Binding of the C function `blake3_hasher_init`.
 @link::name("crux_blake3_1_8_blake3_hasher_init")
 @link::library("blake3")
+@link::vendor
 pub extern C fn blake3_hasher_init(self: blake3_hasher*?);
 
 /// Binding of the C function `blake3_hasher_init_keyed`.
 @link::name("crux_blake3_1_8_blake3_hasher_init_keyed")
 @link::library("blake3")
+@link::vendor
 pub extern C fn blake3_hasher_init_keyed(self: blake3_hasher*?, key: (const c_uchar*)?);
 
 /// Binding of the C function `blake3_hasher_init_derive_key_raw`.
 @link::name("crux_blake3_1_8_blake3_hasher_init_derive_key_raw")
 @link::library("blake3")
+@link::vendor
 pub extern C fn blake3_hasher_init_derive_key_raw(
     self: blake3_hasher*?,
     context: (const void*)?,
@@ -58,6 +62,7 @@ pub extern C fn blake3_hasher_init_derive_key_raw(
 /// Binding of the C function `blake3_hasher_update`.
 @link::name("crux_blake3_1_8_blake3_hasher_update")
 @link::library("blake3")
+@link::vendor
 pub extern C fn blake3_hasher_update(
     self: blake3_hasher*?,
     input: (const void*)?,
@@ -67,6 +72,7 @@ pub extern C fn blake3_hasher_update(
 /// Binding of the C function `blake3_hasher_finalize`.
 @link::name("crux_blake3_1_8_blake3_hasher_finalize")
 @link::library("blake3")
+@link::vendor
 pub extern C fn blake3_hasher_finalize(
     self: (const blake3_hasher*)?,
     out: u8*?,
@@ -76,6 +82,7 @@ pub extern C fn blake3_hasher_finalize(
 /// Binding of the C function `blake3_hasher_finalize_seek`.
 @link::name("crux_blake3_1_8_blake3_hasher_finalize_seek")
 @link::library("blake3")
+@link::vendor
 pub extern C fn blake3_hasher_finalize_seek(
     self: (const blake3_hasher*)?,
     seek: u64,
@@ -86,6 +93,7 @@ pub extern C fn blake3_hasher_finalize_seek(
 /// Binding of the C function `blake3_hasher_reset`.
 @link::name("crux_blake3_1_8_blake3_hasher_reset")
 @link::library("blake3")
+@link::vendor
 pub extern C fn blake3_hasher_reset(self: blake3_hasher*?);
 
 /// Binding of the C constant `BLAKE3_KEY_LEN`.

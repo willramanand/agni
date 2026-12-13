@@ -38,7 +38,7 @@ constexpr unsigned record = Struct | CStruct | CUnion;
 // on struct since H3.2a, c struct since H3.2b, bits on c struct fields since H3.3a (native +
 // packed H3.3b, checker), gpu (std140 / std430 / scalar) + vec H3.4a, hlsl_cbuffer + cb_element
 // H3.4b.
-constexpr std::array<Entry, 31> table = {{
+constexpr std::array<Entry, 32> table = {{
     {"task", "local", Function, Argument::None, {}, "async fn declarations", Function},
     {"task", "no_share", Function, Argument::None, {}, "async fn declarations", Function},
     {"task",
@@ -115,6 +115,15 @@ constexpr std::array<Entry, 31> table = {{
      "library",
      CFunction | Static,
      Argument::FeatureList,
+     {},
+     "extern C fn, extern C let / var",
+     CFunction | Static},
+    // LC7: marks declared `@link::library(...)` on this extern as vendored C archive(s) so
+    // missing vendor `DEPS` errors (E9002) instead of falling back to OS `-l` system links.
+    {"link",
+     "vendor",
+     CFunction | Static,
+     Argument::None,
      {},
      "extern C fn, extern C let / var",
      CFunction | Static},

@@ -1,4 +1,4 @@
-"""Tests for LC7 Part 1: zero D-bucket std string compares in modules/abi/annotations + @runtime::hook."""
+"""Tests for LC7 Part 2b: zero D-bucket std string compares in modules/abi/build_cache/annotations + @runtime::hook + @link::vendor."""
 
 import json
 import os
@@ -38,7 +38,7 @@ def strip_comments(text: str) -> str:
 
 
 class Lc7DBucketTests(unittest.TestCase):
-    def test_zero_unexpected_d_bucket_std_string_compares_in_part1_files(self):
+    def test_zero_unexpected_d_bucket_std_string_compares_in_cleaned_files(self):
         d_bucket_patterns = (
             r'"std\.env"',
             r'"std\.io"',
@@ -52,22 +52,161 @@ class Lc7DBucketTests(unittest.TestCase):
             r'"std\.hash"',
         )
         combined = re.compile("|".join(d_bucket_patterns))
-        ann_text = strip_comments((ROOT / "src/annotations.cpp").read_text(encoding="utf-8"))
-        self.assertEqual(combined.findall(ann_text), [])
+        for rel in (
+            "src/annotations.cpp",
+            "src/lowering/abi.cpp",
+            "src/build_cache.cpp",
+            "src/modules.cpp",
+        ):
+            text = strip_comments((ROOT / rel).read_text(encoding="utf-8"))
+            self.assertEqual(combined.findall(text), [], msg=f"unexpected D-bucket match in {rel}")
 
-        # abi.cpp reads @runtime::hook first and keeps the exact documented Part 1 fallback until
-        # stdlib/std/** is annotated in Part 2.
-        abi_text = strip_comments((ROOT / "src/lowering/abi.cpp").read_text(encoding="utf-8"))
-        for token in ('a.space != "runtime"', 'a.name != "hook"', '"args"', '"ignore_sigpipe"', '"main_thread"', '"executable"'):
-            self.assertIn(token, abi_text)
-        self.assertCountEqual(
-            combined.findall(abi_text),
-            ['"std.env"', '"std.io"', '"std.io."', '"std.thread"', '"std.crash"', '"std.os.signal"'],
-        )
+        # abi.cpp and build_cache.cpp both derive startup hooks strictly from `@runtime::hook`.
+        for rel in ("src/lowering/abi.cpp", "src/build_cache.cpp"):
+            text = strip_comments((ROOT / rel).read_text(encoding="utf-8"))
+            for token in (
+                'a.space != "runtime"',
+                'a.name != "hook"',
+                '"args"',
+                '"ignore_sigpipe"',
+                '"main_thread"',
+                '"executable"',
+            ):
+                self.assertIn(token, text, msg=f"missing {token} in {rel}")
 
-        # modules.cpp keeps only the documented Part 1 std.sys.vendor. guard until explicit vendor marker.
+        # modules.cpp uses explicit `@link::vendor` marker rather than `std.sys.vendor.` prefix check.
         mod_text = strip_comments((ROOT / "src/modules.cpp").read_text(encoding="utf-8"))
-        self.assertCountEqual(combined.findall(mod_text), ['"std.sys.vendor."'])
+        self.assertIn('a.space == "link" && a.name == "vendor"', mod_text)
+
+    def test_link_vendor_annotation_and_demand(self):
+        caps_proc = subprocess.run(
+            [str(CLYNXC_EXE), "capabilities"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+            timeout=60,
+        )
+        caps = json.loads(caps_proc.stdout)
+        by_name = {row["name"]: row for row in caps["builtin_annotations"]}
+        self.assertIn("link::vendor", by_name)
+        vendor_row = by_name["link::vendor"]
+        self.assertEqual(vendor_row["argument"], "none")
+        self.assertTrue(vendor_row["effective"])
+
+        with tempfile.TemporaryDirectory(prefix="lc7-vendor-") as td:
+            tmp = Path(td)
+            empty_vendor = tmp / "empty_vendor"
+            empty_vendor.mkdir()
+            env = dict(
+                os.environ,
+                CLYNX_DAEMON="off",
+                CLYNX_STD_CACHE=str(tmp / "std-cache"),
+                CRUX_INTERNAL_VENDOR_ROOT=str(empty_vendor),
+            )
+
+            bad_target = tmp / "bad_vendor_target.cx"
+            bad_target.write_text(
+                "module main;\n@link::vendor fn helper() {}\nfn main() {}\n",
+                encoding="utf-8",
+            )
+            r_target = subprocess.run(
+                [str(CLYNXC_EXE), "check", str(bad_target), "--format", "json"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+            )
+            self.assertNotEqual(r_target.returncode, 0)
+            self.assertEqual(json.loads(r_target.stdout)["diagnostics"][0]["code"], "E0801")
+
+            bad_arg = tmp / "bad_vendor_arg.cx"
+            bad_arg.write_text(
+                'module main;\n@link::vendor("sqlite") extern C fn ext(): c_int;\nfn main() {}\n',
+                encoding="utf-8",
+            )
+            r_arg = subprocess.run(
+                [str(CLYNXC_EXE), "check", str(bad_arg), "--format", "json"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+            )
+            self.assertNotEqual(r_arg.returncode, 0)
+            self.assertEqual(json.loads(r_arg.stdout)["diagnostics"][0]["code"], "E0802")
+
+            no_lib = tmp / "vendor_without_lib.cx"
+            no_lib.write_text(
+                "module main;\n@link::vendor extern C fn ext(): c_int;\nfn main() {}\n",
+                encoding="utf-8",
+            )
+            r_nolib = subprocess.run(
+                [str(CLYNXC_EXE), "check", str(no_lib), "--format", "json"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+            )
+            self.assertNotEqual(r_nolib.returncode, 0)
+            self.assertEqual(json.loads(r_nolib.stdout)["diagnostics"][0]["code"], "E0801")
+
+            # Dead @link::vendor extern produces no link demand; reached @link::vendor extern fails E9002.
+            dead_cx = tmp / "dead_vendor.cx"
+            dead_cx.write_text(
+                'module main;\n'
+                '@link::library("myvendor")\n'
+                '@link::vendor\n'
+                'extern C fn unreached_ext(): c_int;\n'
+                "fn main(): i32 { return 0; }\n",
+                encoding="utf-8",
+            )
+            r_dead = subprocess.run(
+                [str(CLYNXC_EXE), "build", str(dead_cx), "-o", str(tmp / f"dead{EXE}"), "--cache-root", str(tmp / "c1")],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=120,
+            )
+            self.assertEqual(r_dead.returncode, 0, msg=r_dead.stdout + r_dead.stderr)
+
+            live_cx = tmp / "live_vendor.cx"
+            live_cx.write_text(
+                'module main;\n'
+                '@link::library("myvendor")\n'
+                '@link::vendor\n'
+                'extern C fn reached_ext(): c_int;\n'
+                "fn main(): i32 { unsafe { discard reached_ext(); } return 0; }\n",
+                encoding="utf-8",
+            )
+            r_live = subprocess.run(
+                [str(CLYNXC_EXE), "build", str(live_cx), "-o", str(tmp / f"live{EXE}"), "--cache-root", str(tmp / "c2")],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=120,
+            )
+            self.assertNotEqual(r_live.returncode, 0)
+            self.assertIn("E9002", r_live.stdout + r_live.stderr)
+            self.assertIn("myvendor", r_live.stdout + r_live.stderr)
+
+            # Stdlib vendor leaf triggers E9002 purely via `@link::vendor` without module-name special case.
+            std_sql = tmp / "std_sql.cx"
+            std_sql.write_text(
+                "module main;\n"
+                "import std::sys::vendor::sqlite;\n"
+                "fn main(): i32 { unsafe { discard sqlite::sqlite3_libversion(); } return 0; }\n",
+                encoding="utf-8",
+            )
+            r_std = subprocess.run(
+                [str(CLYNXC_EXE), "build", str(std_sql), "-o", str(tmp / f"stdsql{EXE}"), "--cache-root", str(tmp / "c3")],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=120,
+            )
+            self.assertNotEqual(r_std.returncode, 0)
+            self.assertIn("E9002", r_std.stdout + r_std.stderr)
+            self.assertIn("sqlite", r_std.stdout + r_std.stderr)
 
     def test_runtime_hook_in_capabilities_and_parser_validation(self):
         caps_proc = subprocess.run(
@@ -141,6 +280,38 @@ class Lc7DBucketTests(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(r_ok.returncode, 0, msg=r_ok.stdout + r_ok.stderr)
+
+            # Cold + warm build+run exercising `@runtime::hook` scanning in both abi.cpp and build_cache.cpp.
+            hooks_prog = tmp / "hooks_e2e.cx"
+            hooks_prog.write_text(
+                "module main;\n"
+                "import std::env;\n"
+                "import std::io;\n"
+                "fn main(): i32 {\n"
+                "    let args = env::args();\n"
+                "    if (args.len() < 1) { return 1; }\n"
+                '    match io::println("hooks-ok") {\n'
+                "        ok() => {},\n"
+                "        err(_) => { return 2; },\n"
+                "    }\n"
+                "    return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            cache_root = tmp / "build-cache"
+            for idx in (1, 2):
+                exe = tmp / f"hooks_e2e_{idx}{EXE}"
+                r_build = subprocess.run(
+                    [str(CLYNXC_EXE), "build", str(hooks_prog), "-o", str(exe), "--cache-root", str(cache_root)],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=120,
+                )
+                self.assertEqual(r_build.returncode, 0, msg=r_build.stdout + r_build.stderr)
+                r_run = subprocess.run([str(exe), "arg1"], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r_run.returncode, 0, msg=r_run.stdout + r_run.stderr)
+                self.assertIn("hooks-ok", r_run.stdout)
 
 
 if __name__ == "__main__":
