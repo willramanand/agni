@@ -302,6 +302,53 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
                                                   const std::filesystem::path& std_root,
                                                   const StdSnapshot* existing_to_merge = nullptr);
 
+// L4.9: Generalized per-package checked snapshots (`.cxpkgmod`).
+inline constexpr char pkg_snapshot_magic[8] = {'C', 'X', 'P', 'K', '0', '1', '\0', '\0'};
+inline constexpr uint32_t pkg_snapshot_version = 1;
+inline constexpr size_t pkg_snapshot_max_deps = 4096;
+
+struct PackageSnapshot {
+    std::string package_id;
+    SplitSurfaceHash package_surface{};
+    std::vector<PackageSnapshotDep> upstream_deps;
+    StdSnapshot bundle;
+};
+
+Digest package_snapshot_context_digest(std::string_view summary_context,
+                                       std::string_view package_id,
+                                       const std::filesystem::path& package_root,
+                                       const std::vector<PackageSnapshotDep>& upstream_deps = {});
+
+std::optional<std::string>
+serialize_package_snapshot(const Digest& secret, const Digest& context_digest,
+                           std::string_view package_id, const std::filesystem::path& package_root,
+                           const SplitSurfaceHash& package_surface,
+                           const std::vector<PackageSnapshotDep>& upstream_deps,
+                           const Program& program);
+
+std::optional<PackageSnapshot> parse_package_snapshot(
+    const Digest& secret, std::string_view expected_package_id,
+    const Digest& expected_context_digest, std::string bytes,
+    size_t max_bytes = std_snapshot_max_bytes);
+
+std::optional<PackageSnapshot> read_package_snapshot(
+    const Digest& secret, std::string_view expected_package_id,
+    const Digest& expected_context_digest, const std::filesystem::path& file,
+    size_t max_bytes = std_snapshot_max_bytes);
+
+bool write_package_snapshot(const std::filesystem::path& dir, std::string_view filename,
+                            const std::string& bytes);
+
+size_t hydrate_package_snapshot_program(
+    Program& program, const PackageSnapshot& snapshot,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states = {},
+    bool require_surface_match = false);
+
+bool hydrate_package_snapshot_units(
+    const PackageSnapshot& snapshot, const std::filesystem::path& package_root, Program& program,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states = {},
+    bool require_surface_match = false, int64_t now_ns = std_snapshot_now_ns());
+
 // L5.3 Part 1 internal frontend hooks (to be promoted into `crux.hpp` / `BuildConfig` in Part 2).
 Module parse_decl_only(Source& source, const std::vector<Token>& tokens,
                        SyntaxLayout* layout = nullptr);

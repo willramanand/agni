@@ -25,6 +25,8 @@ namespace {
 constexpr std::string_view snapshot_mac_domain = "crux-std-cxmod-mac-1\n";
 constexpr std::string_view snapshot_ctx_domain = "crux-std-cxmod-ctx-1\n";
 constexpr std::string_view snapshot_manifest_domain = "crux-std-cxmod-manifest-1\n";
+constexpr std::string_view pkg_snapshot_mac_domain = "crux-pkg-cxpkgmod-mac-1\n";
+constexpr std::string_view pkg_snapshot_ctx_domain = "crux-pkg-cxpkgmod-ctx-1\n";
 
 constexpr size_t max_vec_items = size_t{1} << 20;
 
@@ -516,6 +518,7 @@ class BinReader {
 // NOLINTNEXTLINE(bugprone-exception-escape): unordered_set move allocates on MSVC
 struct PtrLookup {
     std::unordered_set<std::string> std_modules;
+    std::unordered_set<std::string> external_modules;
     std::unordered_map<const Unit*, std::string> unit_to_mod;
     std::unordered_map<const Module*, std::string> mod_to_name;
     std::unordered_map<const Interface*, SnapIfaceRef> iface_to_ref;
@@ -524,20 +527,27 @@ struct PtrLookup {
     std::unordered_map<const Enumeration*, SnapEnumRef> enum_to_ref;
     std::unordered_map<const Constant*, SnapConstRef> const_to_ref;
     std::unordered_map<std::string, std::string> nominal_to_mod;
-    // Closure env templates of `shipped_std` closures -> the closure's module. They live in
+    // Closure env templates of owned closures -> the closure's module. They live in
     // `program.closure_environments` (no `module.structures` index), so a generic closure's env
     // instance names its `instance_of` by type name (`SnapStructRef::env_name`).
     std::unordered_map<const Structure*, std::string> closure_env_to_mod;
 
-    static PtrLookup build(const Program& program) {
+    [[nodiscard]] bool knows_module(std::string_view mod) const {
+        return std_modules.contains(std::string(mod)) ||
+               external_modules.contains(std::string(mod));
+    }
+
+    static PtrLookup build_filtered(const Program& program,
+                                    const std::unordered_set<size_t>& owned_indices,
+                                    bool allow_external) {
         PtrLookup p;
-        for (size_t i = 0; i < program.units.size(); ++i) {
-            const auto& u = *program.units[i];
-            if (!u.shipped_std || i == 0) {
-                continue;
-            }
+        auto index_unit = [&](const Unit& u, bool is_owned) {
             const std::string& mname = u.module.name;
-            p.std_modules.insert(mname);
+            if (is_owned) {
+                p.std_modules.insert(mname);
+            } else {
+                p.external_modules.insert(mname);
+            }
             p.unit_to_mod.emplace(&u, mname);
             p.mod_to_name.emplace(&u.module, mname);
             for (size_t k = 0; k < u.module.interfaces.size(); ++k) {
@@ -547,8 +557,6 @@ struct PtrLookup {
             for (size_t k = 0; k < u.module.functions.size(); ++k) {
                 p.fn_to_ref.emplace(&u.module.functions[k],
                                     SnapFnRef{mname, 1, static_cast<uint32_t>(k)});
-                // G5.0: an `async fn`'s synthesized poll (a `gen fn`'s next) lives in
-                // `program.async_polls`; refs name it through its owning fn (kind 3).
                 if (const Function* poll = u.module.functions[k].async_poll) {
                     p.fn_to_ref.emplace(poll, SnapFnRef{mname, 3, static_cast<uint32_t>(k)});
                 }
@@ -573,9 +581,38 @@ struct PtrLookup {
                 p.const_to_ref.emplace(&u.module.constants[k],
                                        SnapConstRef{mname, static_cast<uint32_t>(k)});
             }
+        };
+
+        for (size_t i = 0; i < program.units.size(); ++i) {
+            if (owned_indices.contains(i)) {
+                index_unit(*program.units[i], true);
+            }
+        }
+        if (allow_external) {
+            // Index imported upstream units reachable from `owned_indices` so cross-package
+            // types, interfaces, and symbols resolve cleanly without duplicating upstream units.
+            std::vector<size_t> q(owned_indices.begin(), owned_indices.end());
+            std::unordered_set<size_t> visited = owned_indices;
+            for (size_t qi = 0; qi < q.size(); ++qi) {
+                const auto& u = *program.units[q[qi]];
+                for (const auto& [_, dep_idx] : u.imports) {
+                    if (dep_idx < program.units.size() && visited.insert(dep_idx).second) {
+                        q.push_back(dep_idx);
+                    }
+                }
+                for (const auto& [_, sym] : u.imported_symbols) {
+                    if (sym.unit < program.units.size() && visited.insert(sym.unit).second) {
+                        q.push_back(sym.unit);
+                    }
+                }
+            }
+            for (const size_t idx : visited) {
+                if (!owned_indices.contains(idx)) {
+                    index_unit(*program.units[idx], false);
+                }
+            }
         }
         for (const auto& env : program.closure_environments) {
-            // A closure's env (`closure`) or, G5.0, an async fn's operation type (`async_fn`).
             const Function* owner = env ? (env->closure ? env->closure : env->async_fn) : nullptr;
             if (!owner) {
                 continue;
@@ -585,6 +622,16 @@ struct PtrLookup {
             }
         }
         return p;
+    }
+
+    static PtrLookup build(const Program& program) {
+        std::unordered_set<size_t> std_indices;
+        for (size_t i = 1; i < program.units.size(); ++i) {
+            if (program.units[i]->shipped_std) {
+                std_indices.insert(i);
+            }
+        }
+        return build_filtered(program, std_indices, false);
     }
 };
 
@@ -5042,7 +5089,7 @@ bool collect_type_std_modules(
                 return false;
             }
             auto origin = scope.substr(0, split);
-            if (!ptrs.std_modules.contains(origin)) {
+            if (!ptrs.knows_module(origin)) {
                 return false;
             }
             out_mods.insert(std::move(origin));
@@ -5088,7 +5135,7 @@ bool collect_type_std_modules(
         const auto dot = n.rfind('.');
         if (dot != std::string::npos) {
             const std::string mod = n.substr(0, dot);
-            if (ptrs.std_modules.contains(mod)) {
+            if (ptrs.knows_module(mod)) {
                 out_mods.insert(mod);
                 return true;
             }
@@ -5878,13 +5925,32 @@ bool attach_std_async_poll(Program& program, StdSnapshotUnitFixups::AsyncFnFixup
     return true;
 }
 
-size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapshot) {
+size_t hydrate_snapshot_impl(Program& program, const StdSnapshot& snapshot,
+                              std::string_view pkg_id_filter, bool strict_completeness) {
     auto hydration = std::move(program.snapshot_hydration);
     program.snapshot_hydration.reset();
 
-    auto abort_all = [&]() -> size_t {
-        for (auto& u : program.units) {
-            u->snapshot_hydrated = false;
+    const bool pkg_mode = !pkg_id_filter.empty();
+    auto is_target_unit = [&](size_t idx, const Unit& u) {
+        return pkg_mode ? (!u.shipped_std && u.package_id == pkg_id_filter)
+                        : (u.shipped_std && idx > 0);
+    };
+
+    auto abort_all = [&](const char* why = nullptr) -> size_t {
+        if (why &&
+            environment_value("CRUX_INTERNAL_TRACE_PKG_SNAP") == std::optional<std::string>("1")) {
+            std::fprintf(stderr, "[pkg-snap] abort_all: %s\n", why);
+        }
+        for (size_t i = 0; i < program.units.size(); ++i) {
+            auto& u = program.units[i];
+            if (!pkg_mode || is_target_unit(i, *u)) {
+                u->snapshot_hydrated = false;
+            }
+        }
+        if (pkg_mode) {
+            program.has_snapshot_hydrated = std::any_of(
+                program.units.begin(), program.units.end(),
+                [](const auto& u) { return u && u->snapshot_hydrated; });
         }
         return 0;
     };
@@ -5896,39 +5962,58 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
 
     // 1. Propagate transitive validity in dependency post-order (`program.order`).
     //    All-or-nothing atomicity: if ANY unit that was decoded from the snapshot cannot be
-    //    hydrated (missing fixup or unhydrated dependency), cancel hydration for EVERY unit and
-    //    return `0` so the driver reloads cleanly from disk without leaving a half-converted AST.
+    //    hydrated (missing fixup or unhydrated dependency), cancel hydration cleanly.
     for (const size_t idx : program.order) {
         auto& u = *program.units[idx];
-        if (!u.snapshot_hydrated) {
+        if (!u.snapshot_hydrated || (pkg_mode && !is_target_unit(idx, u))) {
             continue;
         }
-        if (!u.shipped_std || idx == 0 || !hydration->unit_fixups[idx]) {
+        if (!is_target_unit(idx, u) || !hydration->unit_fixups[idx]) {
             return abort_all();
         }
         for (const auto& [_, dep_idx] : u.imports) {
-            if (dep_idx >= program.units.size() || !program.units[dep_idx]->snapshot_hydrated) {
+            if (dep_idx >= program.units.size()) {
+                return abort_all();
+            }
+            const auto& dep = *program.units[dep_idx];
+            if (is_target_unit(dep_idx, dep) ? !dep.snapshot_hydrated : !pkg_mode) {
                 return abort_all();
             }
         }
         for (const auto& [_, sym] : u.imported_symbols) {
-            if (sym.unit >= program.units.size() || !program.units[sym.unit]->snapshot_hydrated) {
+            if (sym.unit >= program.units.size()) {
+                return abort_all();
+            }
+            const auto& dep = *program.units[sym.unit];
+            if (is_target_unit(sym.unit, dep) ? !dep.snapshot_hydrated : !pkg_mode) {
                 return abort_all();
             }
         }
     }
 
-    // Build `live_by_mod` for strictly hydrated `shipped_std` units.
+    // Build `live_by_mod` for hydrated target units (plus live upstream units in package mode).
     StringUnorderedMap<size_t> live_by_mod;
     size_t hydrated_count = 0;
     for (size_t i = 0; i < program.units.size(); ++i) {
-        if (program.units[i]->snapshot_hydrated) {
-            live_by_mod.emplace(program.units[i]->module.name, i);
+        const auto& u = *program.units[i];
+        if (u.snapshot_hydrated && is_target_unit(i, u)) {
+            if (u.module.name.empty() || !snapshot.find_module(u.module.name)) {
+                return abort_all();
+            }
+            live_by_mod.emplace(u.module.name, i);
             ++hydrated_count;
         }
     }
     if (hydrated_count == 0) {
         return 0;
+    }
+    if (pkg_mode) {
+        for (size_t i = 0; i < program.units.size(); ++i) {
+            const auto& u = *program.units[i];
+            if (!is_target_unit(i, u) && !u.module.name.empty()) {
+                live_by_mod.try_emplace(u.module.name, i);
+            }
+        }
     }
 
     // Helpers to resolve references into `live_by_mod`.
@@ -5991,13 +6076,21 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
     }
 
     // 2. Apply all per-unit pointer fixups and populate base structures/enumerations/sealed/const.
-    program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
-    program.enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
-    program.nominal_layouts = std::make_unique<StringUnorderedMap<StorageLayout>>();
-    program.nominal_depths = std::make_unique<StringUnorderedMap<size_t>>();
+    if (!program.structures) {
+        program.structures = std::make_unique<StringUnorderedMap<Structure*>>();
+    }
+    if (!program.enumerations) {
+        program.enumerations = std::make_unique<StringUnorderedMap<Enumeration*>>();
+    }
+    if (!program.nominal_layouts) {
+        program.nominal_layouts = std::make_unique<StringUnorderedMap<StorageLayout>>();
+    }
+    if (!program.nominal_depths) {
+        program.nominal_depths = std::make_unique<StringUnorderedMap<size_t>>();
+    }
 
     for (size_t i = 0; i < program.units.size(); ++i) {
-        if (!program.units[i]->snapshot_hydrated) {
+        if (!program.units[i]->snapshot_hydrated || !is_target_unit(i, *program.units[i])) {
             continue;
         }
         auto& u = *program.units[i];
@@ -6180,8 +6273,8 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
     program.type_name_bytes_full = static_cast<size_t>(pt.type_name_bytes_spent);
 
     Unit* fallback_std_unit = nullptr;
-    for (size_t i = 1; i < program.units.size(); ++i) {
-        if (program.units[i]->snapshot_hydrated) {
+    for (size_t i = 0; i < program.units.size(); ++i) {
+        if (program.units[i]->snapshot_hydrated && is_target_unit(i, *program.units[i])) {
             fallback_std_unit = program.units[i].get();
             break;
         }
@@ -6252,7 +6345,7 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
     // G5.0: link each hydrated async fn to its operation type (decoded just above as a
     // `closure_environments` entry whose `async_fn` already names that fn).
     for (size_t i = 0; i < program.units.size(); ++i) {
-        if (!program.units[i]->snapshot_hydrated) {
+        if (!program.units[i]->snapshot_hydrated || !is_target_unit(i, *program.units[i])) {
             continue;
         }
         for (const auto& a : hydration->unit_fixups[i]->async_fns) {
@@ -6268,11 +6361,17 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
 
     // Nominal layouts & depths for hydrated structures / enumerations.
     for (const auto& [k, lay] : pt.nominal_layouts) {
+        if (k.empty() || lay.align == 0) {
+            return abort_all();
+        }
         if (program.structures->contains(k) || program.enumerations->contains(k)) {
             (*program.nominal_layouts)[k] = lay;
         }
     }
     for (const auto& [k, d] : pt.nominal_depths) {
+        if (k.empty()) {
+            return abort_all();
+        }
         if (program.structures->contains(k) || program.enumerations->contains(k)) {
             (*program.nominal_depths)[k] = static_cast<size_t>(d);
         }
@@ -6458,7 +6557,8 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
     }
 
     // Non-root body checks (`const for`, generic call edges, deferred `static_assert`).
-    auto checks = std::make_shared<ProgramBodyChecks>();
+    auto checks = program.non_root_body_checks ? program.non_root_body_checks
+                                               : std::make_shared<ProgramBodyChecks>();
     for (const auto& entry : pt.const_for_reqs) {
         if (!all_reqs_live(entry.req_modules, live_by_mod)) {
             continue;
@@ -6527,7 +6627,74 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
         checks->static_assert_reqs.push_back(std::move(req));
     }
     program.non_root_body_checks = std::move(checks);
-    program.has_snapshot_hydrated = (hydrated_count > 0);
+
+    if (strict_completeness) {
+        auto has_conf = [&](const Interface* iface, const std::string& tgt) -> bool {
+            if (program.conformances.contains({iface, tgt})) {
+                return true;
+            }
+            if (const auto pipe = tgt.find('|'); pipe != std::string::npos) {
+                return program.conformances.contains({iface, tgt.substr(0, pipe)});
+            }
+            return false;
+        };
+        for (size_t i = 0; i < program.units.size(); ++i) {
+            const auto& u = *program.units[i];
+            if (!u.snapshot_hydrated || !is_target_unit(i, u)) {
+                continue;
+            }
+            for (const auto& st : u.module.structures) {
+                if (!st.poisoned && st.generics.empty() && !st.type.name.empty()) {
+                    const std::string& nm = st.type.name.str();
+                    if (!program.nominal_layouts->contains(nm) ||
+                        !program.nominal_depths->contains(nm)) {
+                        return abort_all(("missing_struct_layout_or_depth:" + nm).c_str());
+                    }
+                }
+            }
+            for (const auto& en : u.module.enumerations) {
+                if (!en.poisoned && en.generics.empty() && !en.type.name.empty()) {
+                    const std::string& nm = en.type.name.str();
+                    if (!program.nominal_layouts->contains(nm) ||
+                        !program.nominal_depths->contains(nm)) {
+                        return abort_all(("missing_enum_layout_or_depth:" + nm).c_str());
+                    }
+                }
+            }
+            for (const auto& fn : u.module.functions) {
+                if (fn.async_function && !fn.poisoned) {
+                    if (!fn.async_op || !fn.async_poll) {
+                        return abort_all("missing_async_wiring");
+                    }
+                }
+            }
+        }
+        for (const auto& [key, _] : program.associated_types) {
+            if (!has_conf(key.first, key.second)) {
+                return abort_all(("missing_conf_for_assoc_type:" + key.second).c_str());
+            }
+        }
+        for (const auto& [key, _] : program.associated_consts) {
+            if (!has_conf(key.first, key.second)) {
+                return abort_all(("missing_conf_for_assoc_const:" + key.second).c_str());
+            }
+        }
+        for (const auto& [key, _] : program.conformance_conditions) {
+            if (!has_conf(key.first, key.second)) {
+                return abort_all(("missing_conf_for_cond:" + key.second).c_str());
+            }
+        }
+        for (const auto& [key, _] : program.conformance_homes) {
+            const auto& [iface, tgt, args_text] = key;
+            const bool found =
+                has_conf(iface, tgt) || (!args_text.empty() && has_conf(iface, tgt + "|" + args_text));
+            if (!found) {
+                return abort_all(("missing_conf_for_home:" + tgt + "|" + args_text).c_str());
+            }
+        }
+    }
+
+    program.has_snapshot_hydrated = program.has_snapshot_hydrated || (hydrated_count > 0);
     if (hydrated_count > 0 && !hydration->export_routes.empty()) {
         auto keep_routes = std::make_shared<StdSnapshotHydration>();
         keep_routes->export_routes = std::move(hydration->export_routes);
@@ -6537,38 +6704,36 @@ size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapsho
     return hydrated_count;
 }
 
-std::optional<std::string> serialize_std_snapshot(const Digest& secret,
-                                                  const Digest& context_digest,
-                                                  const Program& program, const fs::path& std_root,
-                                                  const StdSnapshot* existing_to_merge) {
-    if (!program.phases_complete || !program.borrows_checked || program.units.empty() ||
-        program.units[0]->shipped_std || std_root.empty()) {
+size_t hydrate_std_snapshot_program(Program& program, const StdSnapshot& snapshot) {
+    return hydrate_snapshot_impl(program, snapshot, {}, false);
+}
+
+std::optional<std::string> serialize_snapshot_impl(
+    const Digest& secret, const Digest& context_digest, const Program& program,
+    const fs::path& root_dir, const PtrLookup& ptrs,
+    const std::vector<size_t>& owned_unit_indices, const StdSnapshot* existing_to_merge,
+    bool is_pkg_mode) {
+    if (ptrs.std_modules.empty() || owned_unit_indices.empty() ||
+        owned_unit_indices.size() > std_snapshot_max_units) {
         return std::nullopt;
     }
 
-    const PtrLookup ptrs = PtrLookup::build(program);
-    if (ptrs.std_modules.empty()) {
-        return std::nullopt;
-    }
+    const bool strict_std_audit =
+        !is_pkg_mode &&
+        environment_value("CRUX_INTERNAL_STD_SNAPSHOT_STRICT") == std::optional<std::string>("1");
 
-    // Refuse if any `shipped_std` unit had diagnostics, warnings, summary-skipped bodies or
-    // embeds — a snapshot must be 100% clean, complete, and self-contained. G5.0: an `async fn` /
-    // `gen fn` is carried (transformed body + operation type + poll) unless its async wiring is
-    // incomplete; a synthesized async method has no snapshot ref for its poll.
-    std::vector<size_t> std_unit_indices;
-    for (size_t i = 1; i < program.units.size(); ++i) {
+    // Refuse if any owned unit had diagnostics, warnings, summary-skipped bodies or embeds —
+    // a snapshot must be 100% clean, complete, and self-contained.
+    std::vector<size_t> valid_unit_indices;
+    valid_unit_indices.reserve(owned_unit_indices.size());
+    for (const size_t i : owned_unit_indices) {
         const auto& u = *program.units[i];
-        if (!u.shipped_std) {
-            continue;
-        }
         if (!u.source || !u.source->diagnostics.empty() || !u.source->warnings.empty() ||
             !u.embedded.empty() || !u.module.embeds.empty() || !u.module.condition_blocks.empty()) {
             return std::nullopt;
         }
-        // An async wiring refusal is a permanent warm miss: the STRICT audit names it.
         const auto refuse_async = [&](const Function& f, const char* why) {
-            if (environment_value("CRUX_INTERNAL_STD_SNAPSHOT_STRICT") ==
-                std::optional<std::string>("1")) {
+            if (strict_std_audit) {
                 std::fprintf(stderr, "internal: std.cxmod refuses %s: %s `%s`\n",
                              u.module.name.c_str(), why, f.name.c_str());
                 std::fflush(stderr);
@@ -6593,13 +6758,22 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
                 return refuse_async(*fp, "synthesized async method");
             }
         }
-        std_unit_indices.push_back(i);
-    }
-    if (std_unit_indices.empty() || std_unit_indices.size() > std_snapshot_max_units) {
-        return std::nullopt;
+        valid_unit_indices.push_back(i);
     }
 
-    // 1. Serialize each fresh `shipped_std` unit into a self-contained blob.
+    auto touches_owned = [&](const std::set<std::string>& deps) -> bool {
+        if (!is_pkg_mode) {
+            return true;
+        }
+        for (const auto& d : deps) {
+            if (ptrs.std_modules.contains(d)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // 1. Serialize each fresh owned unit into a self-contained blob.
     struct UnitRecord {
         StdSnapshotUnitIndex index;
         std::string source_bytes;
@@ -6608,10 +6782,10 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
     std::map<std::string, UnitRecord> merged_units;
     const int64_t now_ns = std_snapshot_now_ns();
 
-    for (const size_t idx : std_unit_indices) {
+    for (const size_t idx : valid_unit_indices) {
         const auto& u = *program.units[idx];
         std::error_code ec;
-        const fs::path rel = fs::path(u.source->path).lexically_relative(std_root);
+        const fs::path rel = fs::path(u.source->path).lexically_relative(root_dir);
         if (rel.empty() || *rel.begin() == "..") {
             return std::nullopt;
         }
@@ -6645,12 +6819,14 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
         rec.index.stored_at_ns = now_ns;
         std::set<std::string> deps;
         for (const auto& [_, dep_idx] : u.imports) {
-            if (dep_idx < program.units.size() && program.units[dep_idx]->shipped_std) {
+            if (dep_idx < program.units.size() &&
+                ptrs.std_modules.contains(program.units[dep_idx]->module.name)) {
                 deps.insert(program.units[dep_idx]->module.name);
             }
         }
         for (const auto& [_, sym] : u.imported_symbols) {
-            if (sym.unit < program.units.size() && program.units[sym.unit]->shipped_std) {
+            if (sym.unit < program.units.size() &&
+                ptrs.std_modules.contains(program.units[sym.unit]->module.name)) {
                 deps.insert(program.units[sym.unit]->module.name);
             }
         }
@@ -6861,15 +7037,19 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
     pt.has_const_for = program.has_const_for;
     // Persist strictly `shipped_std` budget spend so union-merged snapshots never accumulate
     // user/root `alias_result_positions` or `type_name_bytes_spent` across projects.
-    pt.alias_result_positions = program.std_result_positions;
+    pt.alias_result_positions =
+        is_pkg_mode ? program.alias_result_positions : program.std_result_positions;
     uint64_t std_type_name_bytes = 0;
-    for (const size_t idx : std_unit_indices) {
+    std::unordered_set<std::string> owned_nominals;
+    for (const size_t idx : valid_unit_indices) {
         const auto& u = *program.units[idx];
         for (const auto& st : u.module.structures) {
             std_type_name_bytes += st.type.name.str().size();
+            owned_nominals.insert(st.type.name.str());
         }
         for (const auto& en : u.module.enumerations) {
             std_type_name_bytes += en.type.name.str().size();
+            owned_nominals.insert(en.type.name.str());
         }
     }
     for (const Structure* s : keep_struct_insts) {
@@ -6894,6 +7074,9 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
     std::unordered_set<const Structure*> written_envs;
     for (const Structure* s : keep_closures) {
         std::set<std::string> deps = instance_deps[s->type.name.str()];
+        if (!touches_owned(deps)) {
+            continue;
+        }
         BinWriter bw;
         AstWriter aw{bw, ptrs, true, &deps};
         aw.write_structure(*s, true);
@@ -6901,6 +7084,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             continue;
         }
         written_envs.insert(s);
+        owned_nominals.insert(s->type.name.str());
         pt.closure_environments.push_back(
             {s->type.name.str(), to_sorted_vec(deps), bw.finish_with_strings()});
     }
@@ -6920,7 +7104,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
     {
         std::vector<std::string> dropped_ops;
         // (Synthesized methods are never async: the unit refusal above rejects one that is.)
-        for (const size_t idx : std_unit_indices) {
+        for (const size_t idx : valid_unit_indices) {
             for (const auto& f : program.units[idx]->module.functions) {
                 if (f.async_function && !written_envs.contains(f.async_op)) {
                     dropped_ops.push_back(f.async_op->type.name.str());
@@ -6928,8 +7112,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             }
         }
         if (!dropped_ops.empty()) {
-            if (environment_value("CRUX_INTERNAL_STD_SNAPSHOT_STRICT") ==
-                std::optional<std::string>("1")) {
+            if (strict_std_audit) {
                 std::string names;
                 for (const auto& n : dropped_ops) {
                     names += (names.empty() ? "" : ", ") + n;
@@ -6951,6 +7134,9 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             continue;
         }
         std::set<std::string> deps = instance_deps[s->type.name.str()];
+        if (!touches_owned(deps)) {
+            continue;
+        }
         BinWriter bw;
         AstWriter aw{bw, ptrs, true, &deps};
         aw.write_structure(*s, true);
@@ -6958,11 +7144,15 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             unwritable.push_back(s->type.name.str());
             continue;
         }
+        owned_nominals.insert(s->type.name.str());
         pt.struct_instances.push_back(
             {s->type.name.str(), to_sorted_vec(deps), bw.finish_with_strings()});
     }
     for (const Enumeration* e : keep_enum_insts) {
         std::set<std::string> deps = instance_deps[e->type.name.str()];
+        if (!touches_owned(deps)) {
+            continue;
+        }
         BinWriter bw;
         AstWriter aw{bw, ptrs, true, &deps};
         aw.write_enumeration(*e, true);
@@ -6970,24 +7160,28 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             unwritable.push_back(e->type.name.str());
             continue;
         }
+        owned_nominals.insert(e->type.name.str());
         pt.enum_instances.push_back(
             {e->type.name.str(), to_sorted_vec(deps), bw.finish_with_strings()});
     }
     for (const Structure* s : keep_tuples) {
         std::set<std::string> deps = instance_deps[s->type.name.str()];
+        if (!touches_owned(deps)) {
+            continue;
+        }
         BinWriter bw;
         AstWriter aw{bw, ptrs, true, &deps};
         aw.write_structure(*s, true);
         if (!aw.ok || bw.failed) {
             continue;
         }
+        owned_nominals.insert(s->type.name.str());
         pt.tuple_structures.push_back(
             {s->type.name.str(), to_sorted_vec(deps), bw.finish_with_strings()});
     }
     // Debug assert (lanes / tests): a std-pure instance the snapshot cannot carry is a warm-build
     // miss waiting to happen; fail loudly instead of publishing without it.
-    if (!unwritable.empty() &&
-        environment_value("CRUX_INTERNAL_STD_SNAPSHOT_STRICT") == std::optional<std::string>("1")) {
+    if (!unwritable.empty() && strict_std_audit) {
         std::string names;
         for (const auto& n : unwritable) {
             names += (names.empty() ? "" : ", ") + n;
@@ -6999,6 +7193,9 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
     }
     for (const Enumeration* rs : keep_results) {
         std::set<std::string> deps = instance_deps[rs->name];
+        if (!touches_owned(deps)) {
+            continue;
+        }
         const std::string norm_mod = ptrs.std_modules.contains(rs->module_name)
                                          ? rs->module_name
                                          : (deps.empty() ? std::string("std") : *deps.begin());
@@ -7008,19 +7205,20 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
         if (!aw.ok || bw.failed) {
             continue;
         }
+        owned_nominals.insert(rs->name);
         pt.result_shapes.push_back({rs->name, to_sorted_vec(deps), bw.finish_with_strings()});
     }
 
     if (program.nominal_layouts) {
         for (const auto& [k, lay] : *program.nominal_layouts) {
-            if (pure_nominals.contains(k)) {
+            if (is_pkg_mode ? owned_nominals.contains(k) : pure_nominals.contains(k)) {
                 pt.nominal_layouts.emplace(k, lay);
             }
         }
     }
     if (program.nominal_depths) {
         for (const auto& [k, d] : *program.nominal_depths) {
-            if (pure_nominals.contains(k)) {
+            if (is_pkg_mode ? owned_nominals.contains(k) : pure_nominals.contains(k)) {
                 pt.nominal_depths.emplace(k, d);
             }
         }
@@ -7054,15 +7252,17 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
         if (!aw.ok || bw.failed) {
             continue;
         }
-        std::string k = iit->second.module_name;
-        k.push_back('#');
-        k += std::to_string(iit->second.iface_idx);
-        k.push_back('|');
-        k += target;
-        k.push_back('|');
-        k += args_text;
-        pt.conformance_homes.push_back(
-            {std::move(k), to_sorted_vec(deps), bw.finish_with_strings()});
+        if (touches_owned(deps)) {
+            std::string k = iit->second.module_name;
+            k.push_back('#');
+            k += std::to_string(iit->second.iface_idx);
+            k.push_back('|');
+            k += target;
+            k.push_back('|');
+            k += args_text;
+            pt.conformance_homes.push_back(
+                {std::move(k), to_sorted_vec(deps), bw.finish_with_strings()});
+        }
     }
 
     auto split_target_args = [](const std::string& full_target, std::string& base_target,
@@ -7140,7 +7340,8 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
                             program.conformance_homes.find({iface, target, head.first});
                         if (registered != program.conformance_homes.end() &&
                             std::ranges::any_of(program.units, [&](const auto& unit) {
-                                return !unit->shipped_std && &unit->module == registered->second;
+                                return !ptrs.std_modules.contains(unit->module.name) &&
+                                       &unit->module == registered->second;
                             })) {
                             continue;
                         }
@@ -7183,7 +7384,9 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             if (!home_mod.empty()) {
                 k += "|@" + home_mod;
             }
-            pt.conformances.push_back({k, to_sorted_vec(deps), bw.finish_with_strings()});
+            if (touches_owned(deps)) {
+                pt.conformances.push_back({k, to_sorted_vec(deps), bw.finish_with_strings()});
+            }
             if (!has_args && std_async_ops.contains(base_target)) {
                 op_tables_written.insert(base_target + "|" + iface->name);
             }
@@ -7211,7 +7414,8 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
         if (!collect_target_key_std_modules(base_target, ptrs, pure_nominals, instance_deps,
                                             base_deps) ||
             !collect_args_text_std_modules(args_text, ptrs, pure_nominals, instance_deps,
-                                           base_deps)) {
+                                           base_deps) ||
+            !touches_owned(base_deps)) {
             continue;
         }
         bool ok = true;
@@ -7262,7 +7466,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
     }
     // G5.0 review S2: a std operation type without its conformance or associated type is a
     // warm-build type error waiting to happen; the STRICT audit names every gap.
-    if (environment_value("CRUX_INTERNAL_STD_SNAPSHOT_STRICT") == std::optional<std::string>("1")) {
+    if (strict_std_audit) {
         std::vector<std::string> gaps;
         for (const Structure* s : keep_closures) {
             if (!s->async_fn || !written_envs.contains(s)) {
@@ -7325,7 +7529,8 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
         if (!collect_target_key_std_modules(base_target, ptrs, pure_nominals, instance_deps,
                                             base_deps) ||
             !collect_args_text_std_modules(args_text, ptrs, pure_nominals, instance_deps,
-                                           base_deps)) {
+                                           base_deps) ||
+            !touches_owned(base_deps)) {
             continue;
         }
         bool ok = true;
@@ -7378,7 +7583,8 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
         }
         std::set<std::string> deps{iit->second.module_name, fit->second.module_name, mit->second};
         if (!collect_target_key_std_modules(target, ptrs, pure_nominals, instance_deps, deps) ||
-            !collect_args_text_std_modules(args_text, ptrs, pure_nominals, instance_deps, deps)) {
+            !collect_args_text_std_modules(args_text, ptrs, pure_nominals, instance_deps, deps) ||
+            !touches_owned(deps)) {
             continue;
         }
         BinWriter bw;
@@ -7441,7 +7647,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
                 {std::move(k), to_sorted_vec(deps), bw.finish_with_strings()});
         }
     };
-    for (const size_t idx : std_unit_indices) {
+    for (const size_t idx : valid_unit_indices) {
         const auto& u = *program.units[idx];
         const std::set<std::string> u_deps{u.module.name};
         for (const auto& st : u.module.structures) {
@@ -7501,7 +7707,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
             }
             std::set<std::string> deps{caller_it->second.module_name,
                                        callee_it->second.module_name};
-            bool ok = true;
+            bool ok = touches_owned(deps);
             for (const auto& a : edge.args) {
                 if (!collect_type_std_modules(a, program, ptrs, pure_nominals, instance_deps,
                                               deps)) {
@@ -7567,7 +7773,7 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
                 break;
             }
             FileStatMeta dummy{};
-            const fs::path full = std_root / fs::path(eu.rel_path);
+            const fs::path full = root_dir / fs::path(eu.rel_path);
             if (!verify_std_snapshot_unit_fresh(eu, full, now_ns, dummy)) {
                 continue;
             }
@@ -7796,6 +8002,359 @@ std::optional<std::string> serialize_std_snapshot(const Digest& secret,
                                               out.size() - std_snapshot_header_bytes));
     std::memcpy(out.data() + 16, mac.data(), hash_size);
     return out;
+}
+
+std::optional<std::string> serialize_std_snapshot(const Digest& secret,
+                                                  const Digest& context_digest,
+                                                  const Program& program, const fs::path& std_root,
+                                                  const StdSnapshot* existing_to_merge) {
+    if (!program.phases_complete || !program.borrows_checked || program.units.empty() ||
+        program.units[0]->shipped_std || std_root.empty()) {
+        return std::nullopt;
+    }
+    const PtrLookup ptrs = PtrLookup::build(program);
+    std::vector<size_t> std_unit_indices;
+    for (size_t i = 1; i < program.units.size(); ++i) {
+        if (program.units[i]->shipped_std) {
+            std_unit_indices.push_back(i);
+        }
+    }
+    return serialize_snapshot_impl(secret, context_digest, program, std_root, ptrs,
+                                   std_unit_indices, existing_to_merge, false);
+}
+
+Digest package_snapshot_context_digest(std::string_view summary_context,
+                                       std::string_view package_id, const fs::path& package_root,
+                                       const std::vector<PackageSnapshotDep>& upstream_deps) {
+    Hasher h;
+    h.update(pkg_snapshot_ctx_domain);
+    h.update(std::to_string(std_snapshot_version)).update("\n");
+    h.update(std::to_string(pkg_snapshot_version)).update("\n");
+    h.update(std::to_string(summary_context.size()))
+        .update(":")
+        .update(summary_context)
+        .update("\n");
+    h.update(std::to_string(package_id.size())).update(":").update(package_id).update("\n");
+    const std::string root_str = package_root.generic_string();
+    h.update(std::to_string(root_str.size())).update(":").update(root_str).update("\n");
+    if (strict_capability_promises_enabled()) {
+        h.update("strict_cap_promises=1\n");
+    }
+    const Digest surface_ctx = package_surface_context_digest(
+        Digest{}, summary_context, package_id, package_root, upstream_deps);
+    h.update(surface_ctx.data(), surface_ctx.size());
+    return h.digest();
+}
+
+std::optional<std::string> serialize_package_snapshot(
+    const Digest& secret, const Digest& context_digest, std::string_view package_id,
+    const fs::path& package_root, const SplitSurfaceHash& package_surface,
+    const std::vector<PackageSnapshotDep>& upstream_deps, const Program& program) {
+    if (!program.phases_complete || !program.borrows_checked || program.units.empty() ||
+        package_id.empty() || package_root.empty() || upstream_deps.size() > pkg_snapshot_max_deps) {
+        return std::nullopt;
+    }
+    std::vector<PackageSnapshotDep> sorted_deps = upstream_deps;
+    std::sort(sorted_deps.begin(), sorted_deps.end(),
+              [](const PackageSnapshotDep& a, const PackageSnapshotDep& b) {
+                  return a.package_id < b.package_id;
+              });
+    for (size_t i = 0; i < sorted_deps.size(); ++i) {
+        if (sorted_deps[i].package_id.empty() || !valid_surface_mask(sorted_deps[i].consumed_mask) ||
+            sorted_deps[i].package_id == package_id ||
+            (i > 0 && sorted_deps[i - 1].package_id == sorted_deps[i].package_id)) {
+            return std::nullopt;
+        }
+    }
+
+    std::unordered_set<size_t> owned_set;
+    std::vector<size_t> owned_indices;
+    for (size_t i = 0; i < program.units.size(); ++i) {
+        const auto& u = *program.units[i];
+        if (!u.shipped_std && u.package_id == package_id) {
+            owned_set.insert(i);
+            owned_indices.push_back(i);
+        }
+    }
+    if (owned_indices.empty()) {
+        return std::nullopt;
+    }
+
+    const PtrLookup ptrs = PtrLookup::build_filtered(program, owned_set, true);
+    const auto inner_bundle = serialize_snapshot_impl(
+        secret, context_digest, program, package_root, ptrs, owned_indices, nullptr, true);
+    if (!inner_bundle || inner_bundle->size() > std_snapshot_max_bytes) {
+        return std::nullopt;
+    }
+
+    BinWriter pw;
+    pw.raw_str(package_id);
+    pw.bytes(package_surface.decl.data(), hash_size);
+    pw.bytes(package_surface.layout.data(), hash_size);
+    pw.bytes(package_surface.borrow_export.data(), hash_size);
+    pw.bytes(package_surface.inline_body.data(), hash_size);
+    pw.varu(sorted_deps.size());
+    for (const auto& dep : sorted_deps) {
+        pw.raw_str(dep.package_id);
+        pw.bytes(dep.surface_key.data(), hash_size);
+        pw.u8(dep.consumed_mask);
+        pw.u8(dep.replace_bit ? 1u : 0u);
+        pw.bytes(dep.surface.decl.data(), hash_size);
+        pw.bytes(dep.surface.layout.data(), hash_size);
+        pw.bytes(dep.surface.borrow_export.data(), hash_size);
+        pw.bytes(dep.surface.inline_body.data(), hash_size);
+    }
+    pw.u32(static_cast<uint32_t>(inner_bundle->size()));
+    pw.bytes(inner_bundle->data(), inner_bundle->size());
+    if (pw.failed || std_snapshot_header_bytes + pw.buf.size() > std_snapshot_max_bytes) {
+        return std::nullopt;
+    }
+
+    std::string out;
+    out.reserve(std_snapshot_header_bytes + pw.buf.size());
+    out.append(pkg_snapshot_magic, sizeof(pkg_snapshot_magic));
+    append_u32_le(out, pkg_snapshot_version);
+    append_u32_le(out, 0u);
+    out.append(hash_size, '\0');
+    out.append(pw.buf);
+
+    Hasher mh(secret);
+    mh.update(pkg_snapshot_mac_domain)
+        .update(std::string_view(out.data(), 16))
+        .update(std::string_view(out.data() + std_snapshot_header_bytes,
+                                 out.size() - std_snapshot_header_bytes));
+    const Digest mac = mh.digest();
+    std::memcpy(out.data() + 16, mac.data(), hash_size);
+    return out;
+}
+
+std::optional<PackageSnapshot> parse_package_snapshot(const Digest& secret,
+                                                      std::string_view expected_package_id,
+                                                      const Digest& expected_context_digest,
+                                                      std::string bytes, size_t max_bytes) {
+    max_bytes = std::min(max_bytes, std_snapshot_max_bytes);
+    if (bytes.size() < std_snapshot_header_bytes || bytes.size() > max_bytes ||
+        std::memcmp(bytes.data(), pkg_snapshot_magic, sizeof(pkg_snapshot_magic)) != 0) {
+        return std::nullopt;
+    }
+    const uint32_t version = read_u32_le_raw(bytes.data() + 8);
+    const uint32_t flags = read_u32_le_raw(bytes.data() + 12);
+    if (version != pkg_snapshot_version || flags != 0) {
+        return std::nullopt;
+    }
+    Digest recorded_mac{};
+    std::memcpy(recorded_mac.data(), bytes.data() + 16, hash_size);
+    const std::string_view header16(bytes.data(), 16);
+    const std::string_view payload(bytes.data() + std_snapshot_header_bytes,
+                                   bytes.size() - std_snapshot_header_bytes);
+    Hasher mh(secret);
+    mh.update(pkg_snapshot_mac_domain).update(header16).update(payload);
+    if (!digest_equal(recorded_mac, mh.digest())) {
+        return std::nullopt;
+    }
+
+    BinReader r(payload.data(), payload.size());
+    PackageSnapshot snap;
+    snap.package_id = r.raw_str();
+    if (r.failed || snap.package_id.empty() ||
+        (!expected_package_id.empty() && snap.package_id != expected_package_id)) {
+        return std::nullopt;
+    }
+    if (!r.read_bytes(snap.package_surface.decl.data(), hash_size) ||
+        !r.read_bytes(snap.package_surface.layout.data(), hash_size) ||
+        !r.read_bytes(snap.package_surface.borrow_export.data(), hash_size) ||
+        !r.read_bytes(snap.package_surface.inline_body.data(), hash_size)) {
+        return std::nullopt;
+    }
+    const size_t dep_count = r.count(pkg_snapshot_max_deps, 130);
+    if (r.failed) {
+        return std::nullopt;
+    }
+    snap.upstream_deps.resize(dep_count);
+    for (size_t i = 0; i < dep_count; ++i) {
+        auto& dep = snap.upstream_deps[i];
+        dep.package_id = r.raw_str();
+        if (!r.read_bytes(dep.surface_key.data(), hash_size)) {
+            return std::nullopt;
+        }
+        dep.consumed_mask = r.u8();
+        const uint8_t rep_byte = r.u8();
+        if (!r.read_bytes(dep.surface.decl.data(), hash_size) ||
+            !r.read_bytes(dep.surface.layout.data(), hash_size) ||
+            !r.read_bytes(dep.surface.borrow_export.data(), hash_size) ||
+            !r.read_bytes(dep.surface.inline_body.data(), hash_size)) {
+            return std::nullopt;
+        }
+        if (r.failed || dep.package_id.empty() || dep.package_id == snap.package_id ||
+            !valid_surface_mask(dep.consumed_mask) || (rep_byte != 0 && rep_byte != 1) ||
+            (i > 0 && !(snap.upstream_deps[i - 1].package_id < dep.package_id))) {
+            return std::nullopt;
+        }
+        dep.replace_bit = (rep_byte == 1);
+    }
+    const uint32_t bundle_size = r.u32();
+    if (r.failed || bundle_size < std_snapshot_header_bytes || bundle_size != r.remaining()) {
+        return std::nullopt;
+    }
+    std::string bundle_bytes(bundle_size, '\0');
+    if (!r.read_bytes(bundle_bytes.data(), bundle_size) || r.failed || r.remaining() != 0) {
+        return std::nullopt;
+    }
+    auto parsed_bundle =
+        parse_std_snapshot(secret, expected_context_digest, std::move(bundle_bytes), max_bytes);
+    if (!parsed_bundle) {
+        return std::nullopt;
+    }
+    snap.bundle = std::move(*parsed_bundle);
+    return snap;
+}
+
+std::optional<PackageSnapshot> read_package_snapshot(const Digest& secret,
+                                                     std::string_view expected_package_id,
+                                                     const Digest& expected_context_digest,
+                                                     const fs::path& file, size_t max_bytes) {
+    max_bytes = std::min(max_bytes, std_snapshot_max_bytes);
+    const auto raw = read_regular_cache_file(file, "package snapshot file", max_bytes);
+    if (!raw) {
+        return std::nullopt;
+    }
+    return parse_package_snapshot(secret, expected_package_id, expected_context_digest, *raw,
+                                  max_bytes);
+}
+
+bool write_package_snapshot(const fs::path& dir, std::string_view filename,
+                            const std::string& bytes) {
+    return write_regular_cache_file(dir, filename, "package snapshot", bytes);
+}
+
+size_t hydrate_package_snapshot_program(
+    Program& program, const PackageSnapshot& snapshot,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states,
+    bool require_surface_match) {
+    if (snapshot.package_id.empty()) {
+        return 0;
+    }
+    if (!upstream_states.empty() || (require_surface_match && !snapshot.upstream_deps.empty())) {
+        if (!package_snapshot_deps_match(snapshot.upstream_deps, upstream_states)) {
+            for (auto& u : program.units) {
+                if (u && !u->shipped_std && u->package_id == snapshot.package_id) {
+                    u->snapshot_hydrated = false;
+                }
+            }
+            return 0;
+        }
+    }
+    return hydrate_snapshot_impl(program, snapshot.bundle, snapshot.package_id, true);
+}
+
+bool hydrate_package_snapshot_units(
+    const PackageSnapshot& snapshot, const fs::path& package_root, Program& program,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states,
+    bool require_surface_match, int64_t now_ns) {
+    if (snapshot.package_id.empty() || snapshot.bundle.units.empty()) {
+        return false;
+    }
+    const size_t base_units = program.units.size();
+    const size_t base_order = program.order.size();
+    auto rollback = [&]() -> bool {
+        program.units.resize(base_units);
+        program.order.resize(base_order);
+        program.snapshot_hydration.reset();
+        program.has_snapshot_hydrated = std::any_of(
+            program.units.begin(), program.units.end(),
+            [](const auto& u) { return u && u->snapshot_hydrated; });
+        return false;
+    };
+
+    auto hydration = std::make_shared<StdSnapshotHydration>();
+    hydration->unit_fixups.resize(base_units + snapshot.bundle.units.size());
+    hydration->export_routes = snapshot.bundle.export_routes;
+
+    StringUnorderedMap<size_t> by_mod;
+    for (size_t i = 0; i < base_units; ++i) {
+        if (program.units[i] && !program.units[i]->module.name.empty()) {
+            by_mod.try_emplace(program.units[i]->module.name, i);
+        }
+    }
+
+    for (size_t si = 0; si < snapshot.bundle.units.size(); ++si) {
+        const auto& u_idx = snapshot.bundle.units[si];
+        const fs::path full_path =
+            package_root.empty() ? fs::path(u_idx.rel_path) : (package_root / u_idx.rel_path);
+        if (!package_root.empty()) {
+            FileStatMeta dummy{};
+            if (!verify_std_snapshot_unit_fresh(u_idx, full_path, now_ns, dummy)) {
+                return rollback();
+            }
+        }
+        auto unit = std::make_unique<Unit>();
+        unit->storage = std::make_unique<Source>();
+        unit->source = unit->storage.get();
+        unit->package_id = snapshot.package_id;
+        unit->runtime_path = u_idx.runtime_path;
+        unit->shipped_std = false;
+        unit->snapshot_hydrated = true;
+
+        StdSnapshotUnitFixups fixups;
+        if (!snapshot.bundle.decode_unit(si, full_path, *unit->source, unit->module,
+                                         unit->inactive_spans, fixups)) {
+            return rollback();
+        }
+        const size_t new_idx = program.units.size();
+        by_mod[unit->module.name] = new_idx;
+        hydration->unit_fixups[new_idx] = std::move(fixups);
+        program.units.push_back(std::move(unit));
+    }
+
+    for (size_t si = 0; si < snapshot.bundle.units.size(); ++si) {
+        const size_t idx = base_units + si;
+        auto& u = *program.units[idx];
+        for (const auto& imp : u.module.imports) {
+            if (const auto it = by_mod.find(imp.path); it != by_mod.end()) {
+                u.imports.emplace(imp.path, it->second);
+            }
+        }
+        for (const auto& dep_mod : snapshot.bundle.units[si].dep_modules) {
+            if (const auto it = by_mod.find(dep_mod); it != by_mod.end()) {
+                u.imports.try_emplace(dep_mod, it->second);
+            }
+        }
+    }
+
+    // Topological post-order across decoded package units.
+    std::vector<uint8_t> vis(snapshot.bundle.units.size(), 0);
+    auto dfs = [&](auto& self, size_t si) -> bool {
+        if (vis[si] == 2) {
+            return true;
+        }
+        if (vis[si] == 1) {
+            return false;
+        }
+        vis[si] = 1;
+        for (const auto& dep_mod : snapshot.bundle.units[si].dep_modules) {
+            if (const auto s_opt = snapshot.bundle.find_module(dep_mod)) {
+                if (!self(self, *s_opt)) {
+                    return false;
+                }
+            }
+        }
+        vis[si] = 2;
+        program.order.push_back(base_units + si);
+        return true;
+    };
+    for (size_t si = 0; si < snapshot.bundle.units.size(); ++si) {
+        if (!dfs(dfs, si)) {
+            return rollback();
+        }
+    }
+
+    program.snapshot_hydration = std::move(hydration);
+    const size_t hydrated = hydrate_package_snapshot_program(program, snapshot, upstream_states,
+                                                             require_surface_match);
+    if (hydrated != snapshot.bundle.units.size()) {
+        return rollback();
+    }
+    return true;
 }
 
 } // namespace crux

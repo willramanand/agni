@@ -4424,4 +4424,77 @@ bool write_surface_deps(const Digest& secret, const fs::path& dir,
         return false;
     }
 }
+
+Digest package_surface_context_digest(const Digest& secret, std::string_view summary_context,
+                                      std::string_view package_id, const fs::path& package_root,
+                                      const std::vector<PackageSnapshotDep>& upstream_deps) {
+    std::vector<PackageSnapshotDep> sorted = upstream_deps;
+    std::sort(sorted.begin(), sorted.end(),
+              [](const PackageSnapshotDep& a, const PackageSnapshotDep& b) {
+                  return a.package_id < b.package_id;
+              });
+    Hasher hasher(secret);
+    hasher.update("crux-pkg-snapshot-ctx-1\n");
+    field(hasher, summary_context);
+    field(hasher, package_id);
+    field(hasher, package_root.generic_string());
+    field(hasher, std::to_string(sorted.size()));
+    for (const auto& dep : sorted) {
+        field(hasher, dep.package_id);
+        field(hasher, consumed_surface_digest(secret, dep.surface_key, dep.consumed_mask,
+                                              dep.replace_bit, dep.surface));
+    }
+    return hasher.digest();
+}
+
+bool package_snapshot_deps_match(
+    const std::vector<PackageSnapshotDep>& recorded,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states) {
+    for (const auto& dep : recorded) {
+        const auto it = upstream_states.find(dep.package_id);
+        if (it == upstream_states.end()) {
+            return false;
+        }
+        const SurfaceDependency rec{dep.surface_key, dep.consumed_mask, dep.replace_bit,
+                                    dep.surface};
+        if (!surface_dependency_matches(rec, it->second.first, it->second.second)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool write_regular_cache_file(const fs::path& dir, std::string_view name, std::string_view label,
+                              std::string_view bytes) {
+    try {
+        return atomic_write_file(dir, std::string(name), label, std::string(bytes));
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+std::optional<std::string> read_regular_cache_file(const fs::path& file, std::string_view label,
+                                                   size_t max_bytes) {
+    try {
+        if (file.empty()) {
+            return std::nullopt;
+        }
+        const fs::path norm = file.lexically_normal();
+        const fs::path parent = norm.parent_path();
+        if (!parent.empty()) {
+            if (!parent.parent_path().empty() && !parent.filename().empty()) {
+                require_no_links(parent.parent_path(), parent.filename() / norm.filename(),
+                                 std::string(label));
+            }
+            require_no_links(parent, norm.filename(), std::string(label));
+        }
+        const auto read = read_bounded(file, max_bytes);
+        if (read.status != BoundedRead::Ok) {
+            return std::nullopt;
+        }
+        return read.text;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
 } // namespace crux
