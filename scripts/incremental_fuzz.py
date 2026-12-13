@@ -121,7 +121,7 @@ def reexport_struct(order):
     first field. `order` permutes the fields (a layout edit an importer sees only through the
     provider's `pub import` lines); every order returns 5 for main's `Rexp { a: 5, b: 9 }`."""
     fields = {"a": "    pub a: u64;\n", "b": "    pub b: u32;\n"}
-    return ("\npub struct Rexp {\n" + "".join(fields[f] for f in order) + "}\n\n"
+    return ("\npub struct Rexp impl Copy {\n" + "".join(fields[f] for f in order) + "}\n\n"
             "pub fn rexp_get(r: Rexp): u64 {\n    return r.a;\n}\n").encode()
 
 
@@ -129,13 +129,13 @@ def static_struct(order):
     """D-P2.20 audit: the static overlay's struct in the provider's first import; `order` permutes
     its fields (main reads the provider's `SROOT.a`: 5 in every order)."""
     fields = {"a": "    pub a: u64;\n", "b": "    pub b: u32;\n"}
-    return ("\npub struct Sroot {\n" + "".join(fields[f] for f in order) + "}\n").encode()
+    return ("\npub struct Sroot impl Copy {\n" + "".join(fields[f] for f in order) + "}\n").encode()
 
 
 def conform_items(value):
     """b5 verifier: the conform overlay's provider items; the conformance const is private, read
     by main only through a generic bound (never 0, so main's exit stays the evaluator's)."""
-    return ("\npub interface Cnf {\n    const N: u64;\n}\n\npub struct Cnfs impl Cnf {\n    pub a: u64;\n}\n\n"
+    return ("\npub interface Cnf {\n    const N: u64;\n}\n\npub struct Cnfs impl Cnf, Copy {\n    pub a: u64;\n}\n\n"
             f"const Cnfs.N: u64 = {value};\n").encode()
 
 
@@ -153,17 +153,17 @@ def annotation_items(module, state):
     skip_attr = f"    @{module}::ASkip\n" if skip_b else ""
     return (
         "\n@meta::annotation(\"field\")\n"
-        "pub struct ATag {\n"
+        "pub struct ATag impl Copy {\n"
         "    pub weight: u64;\n"
         "}\n\n"
         "@meta::annotation(\"struct\")\n"
-        "pub struct AStruct {\n"
+        "pub struct AStruct impl Copy {\n"
         "    pub bonus: u64;\n"
         "}\n\n"
         "@meta::annotation(\"field\")\n"
-        "pub struct ASkip {}\n\n"
+        "pub struct ASkip impl Copy {}\n\n"
         f"@{module}::AStruct {{ bonus: {bonus} }}\n"
-        "pub struct AnnRec {\n"
+        "pub struct AnnRec impl Copy {\n"
         f"    @{module}::ATag {{ weight: {weight} }}\n"
         "    pub a: u64;\n"
         f"{skip_attr}"

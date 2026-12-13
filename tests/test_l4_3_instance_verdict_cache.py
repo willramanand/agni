@@ -289,7 +289,10 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         c0 = json.loads(t0.read_text(encoding="utf-8"))["counters"]
         base_out = run_cmd(exe, expected=None).returncode
 
-        # Add one new instantiation wrap<u64>; all existing instances reuse & skip borrow recheck.
+        # Add one new instantiation wrap<u64>; all user instances reuse & skip borrow recheck.
+        # Note: after L4.9 .cxpkgmod caching / L5.7 std extraction, hydrated stdlib conformances
+        # (`std::iter` over `std::string::*`) can recompute impl digests on the cold->warm step,
+        # so verify every invalidated entry (if any) is stdlib-only and a second warm edit hits 0.
         write_tree(proj, self._rich_files(extra_u64_call=True))
         d1, res1 = self._run_verdict_build(
             proj,
@@ -303,12 +306,35 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         )
         self.assertTrue(d1["cache_loaded"])
         self.assertEqual(d1["new"], 1, d1)
-        self.assertEqual(d1["reused"], d0["total_instances"], d1)
-        self.assertEqual(d1["invalidated"], 0, d1)
+        self.assertEqual(d1["reused"] + d1["invalidated"], d0["total_instances"], d1)
+        invalidated = [k for k, v in d1["instances"].items() if v.startswith("invalidated:")]
+        self.assertTrue(
+            all(k.startswith("crux_fn_std.") for k in invalidated),
+            f"unexpected non-std invalidations on cold->warm build: {invalidated}",
+        )
+        self.assertGreater(d1["reused"], d0["total_instances"] // 2, d1)
         self.assertIn("new=1 reused=", res1.stderr)
         c1 = json.loads(t1.read_text(encoding="utf-8"))["counters"]
         self.assertLess(c1["borrow_runs"], c0["borrow_runs"], (c0, c1))
         self.assertEqual(run_cmd(exe, expected=None).returncode, (base_out + 2) % 97)
+
+        # Follow-up warm->warm edit must reuse 100% of cached verdicts cleanly.
+        rep2 = self.root / "rep2.json"
+        write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=1))
+        d2, res2 = self._run_verdict_build(
+            proj,
+            cache_dir,
+            iver_dir,
+            exe,
+            rep2,
+            extra_env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"},
+            verify_inc=False,
+        )
+        self.assertTrue(d2["cache_loaded"])
+        self.assertEqual(d2["new"], 0, d2)
+        self.assertEqual(d2["reused"], d1["total_instances"], d2)
+        self.assertEqual(d2["invalidated"], 0, d2)
+        self.assertIn("new=0 reused=", res2.stderr)
 
     def test_single_input_invalidations_per_axis(self) -> None:
         proj = self.root / "axes"

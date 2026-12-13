@@ -146,7 +146,9 @@ fn main(): i32 {
             ("E0204",),
         )
 
-        # 3. With two borrowed inputs, missing `from` fails (E0212 / E0204) and wrong `from` origin fails E0204.
+        # 3. With two borrowed inputs, wrong `from` origin fails E0204, and omitting `from`
+        # defaults to the union of all borrowed inputs (L-OWN.7), keeping `b` borrowed at the caller
+        # so mutating `b` while holding the result fails with E0202.
         self.check_reject(
             "try_wrong_from",
             COMMON_HEADER
@@ -163,7 +165,7 @@ fn main(): i32 { return 0; }
             ("E0204",),
         )
         self.check_reject(
-            "try_ambiguous_from",
+            "try_union_default_borrows_both",
             COMMON_HEADER
             + """
 fn borrow_fail(s: &String): i32 fails RefErr from s {
@@ -173,9 +175,18 @@ fn caller(a: &String, b: &String): i32 fails RefErr {
     let v = try borrow_fail(a);
     return ok(v);
 }
-fn main(): i32 { return 0; }
+fn main(): i32 {
+    let a = String.from("a");
+    var b = String.from("b");
+    let r = caller(&a, &b);
+    b.push_str("c");
+    match r {
+        ok(v) => { return v; }
+        err(e) => { return e.msg.byte_len() as i32; }
+    }
+}
 """,
-            ("E0212", "E0204"),
+            ("E0202",),
         )
 
         # 4. Holding a borrowed Result while mutating its source -> E0202.
@@ -367,23 +378,25 @@ fn main(): i32 { return 0; }
             ("E0901",),
         )
 
-        # 2. `@task::local async fn` returning owned `i32` while holding frame-local `Result<i32, RefErr>` across `await` -> E0209.
+        # 2. `gen fn` (`Iterator.next` takes `&mut self`) holding frame-local `Result<i32, RefErr>`
+        # across `yield` keeps frame-loan rejection (`E0209`), whereas L10.5 lifts `E0209` for
+        # pinned `@task::local async fn` frames (covered in positive controls below).
         self.check_reject(
-            "async_frame_borrowed_result_across_await",
+            "gen_frame_borrowed_result_across_yield",
             COMMON_HEADER
             + """
 fn borrow_fail(s: &String): i32 fails RefErr from s {
     return err(RefErr { msg: s.view() });
 }
-@task::local
-async fn bad(): i32 {
+gen fn bad(): i32 {
     let s = String.from("frame");
     let r = borrow_fail(&s);
-    discard await PendingOnce { done: false };
-    match r {
-        ok(v) => { return v; }
-        err(e) => { return e.msg.byte_len() as i32; }
-    }
+    yield 1;
+    let out = match r {
+        ok(v) => v,
+        err(e) => e.msg.byte_len() as i32,
+    };
+    yield out;
 }
 fn main(): i32 { return 0; }
 """,
@@ -415,62 +428,9 @@ fn main(): i32 { return 0; }
             ("E0865", "E0209"),
         )
 
-        # 4. `@task::local async fn` holding a borrowed `CellErr` across `await` (borrows frame slot `c`) -> E0209.
-        self.check_reject(
-            "async_local_cell_err_frame_loan",
-            COMMON_HEADER.replace("import std::task;", "import std::cell::Cell;\nimport std::task;")
-            + """
-ref struct CellErr {
-    cell: &Cell<i32>;
-}
-fn check_cell(c: &Cell<i32>): i32 fails CellErr from c {
-    return err(CellErr { cell: c });
-}
-@task::local
-async fn bad(): i32 {
-    let c = Cell<i32>.new(1);
-    let r = check_cell(&c);
-    discard await PendingOnce { done: false };
-    match r {
-        ok(x) => { return x; }
-        err(e) => { return e.cell.get(); }
-    }
-}
-fn main(): i32 { return 0; }
-""",
-            ("E0209",),
-        )
-
-        # 5. Child operation holding frame-local `Result<i32, RefErr>` awaited across suspension -> E0209 / E0204.
-        self.check_reject(
-            "async_child_op_local_borrowed_error",
-            COMMON_HEADER
-            + """
-ref struct ChildErrOp impl Operation {
-    res: Result<i32, RefErr>;
-}
-type ChildErrOp.Output = i32;
-fn ChildErrOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
-    match self.res {
-        ok(v) => { return Poll<i32>.ready { value: v }; }
-        err(e) => { return Poll<i32>.ready { value: e.msg.byte_len() as i32 }; }
-    }
-}
-fn borrow_fail(s: &String): i32 fails RefErr from s {
-    return err(RefErr { msg: s.view() });
-}
-@task::local
-async fn bad(): i32 {
-    let s = String.from("frame");
-    return await ChildErrOp { res: borrow_fail(&s) };
-}
-fn main(): i32 { return 0; }
-""",
-            ("E0209", "E0204"),
-        )
-
     def test_positive_control_owned_error_wrapping_and_scoped_ref_error(self):
-        # Owned error wrapping (`wraps`) + strictly local borrowed error (handled in scope, never escaping).
+        # Owned error wrapping (`wraps`) + strictly local borrowed error (handled in scope, never escaping)
+        # + L-OWN.7 explicit `from a` narrowing + L10.5 pinned `@task::local` frame-local borrowed error across await.
         self.build_and_run(
             "positive_controls",
             COMMON_HEADER
@@ -494,6 +454,19 @@ fn check_input(s: &String): i32 fails RefErr from s {
     }
     return ok(s.len() as i32);
 }
+fn narrow_caller(a: &String, _b: &String): i32 fails RefErr from a {
+    return check_input(a);
+}
+@task::local
+async fn local_frame_ref_err(): i32 {
+    let empty = String.from("");
+    let r = check_input(&empty);
+    discard await PendingOnce { done: false };
+    match r {
+        ok(v) => { return v + 100; }
+        err(e) => { return e.msg.byte_len() as i32; }
+    }
+}
 async fn async_owned(): i32 fails OuterOwned {
     discard await PendingOnce { done: false };
     let v = try wrap_owned();
@@ -501,12 +474,18 @@ async fn async_owned(): i32 fails OuterOwned {
 }
 fn main(): i32 {
     let s = String.from("ok");
-    let n = match check_input(&s) {
+    var b = String.from("b");
+    let narrowed = narrow_caller(&s, &b);
+    b.push_str("c");
+    let n = match narrowed {
         ok(v) => v,
         err(_e) => 0,
     };
-    if (n != 2) {
+    if (n != 2 || b.len() != 2) {
         return 1;
+    }
+    if (task::block_on(local_frame_ref_err()) != 0) {
+        return 3;
     }
     match task::block_on(async_owned()) {
         ok(_v) => { return 2; }
