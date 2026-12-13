@@ -12,10 +12,14 @@ import std::sys::windows as sys;
 import std::sys::posix as sys;
 import std::atomic;
 import std::atomic::Atomic;
+import std::collection::array_list::ArrayList;
 import std::io::error as io_error;
 import std::memory::core as memory_core;
 import std::memory::core::InteriorMut;
+import std::ops::Eq;
 import std::os::wait;
+import std::sync::arc::AtomicShared;
+import std::time::duration::Duration;
 import std::time::instant::Instant;
 
 /// Re-exported waker handle from `std::task::waker`.
@@ -54,33 +58,738 @@ pub interface Park {
     fn park(self: &mut Self);
 }
 
-/// What one `poll` sees: the waker of the task being polled and, under a reactor executor, the
-/// reactor native wake sources register with (D1059: reached through `Cx`, never a global; leaves
-/// never name a backend; LD-015 / D1126).
+/// Why a task cancellation scope finished early.
+pub enum CancelReason impl Eq, Copy {
+    /// A `CancelScope` / `Canceller` (or parent scope) cancelled the task.
+    cancelled,
+    /// The scope deadline expired.
+    deadline_exceeded,
+}
+
+fn cancel_reason_tag(r: CancelReason): u8 {
+    return match r {
+        .cancelled => 0,
+        .deadline_exceeded => 1,
+    };
+}
+
+/// `a == b`: true when both values hold the same cancellation reason.
+pub fn CancelReason.Eq.eq(self: &Self, other: &Self): bool {
+    return cancel_reason_tag(*self) == cancel_reason_tag(*other);
+}
+
+/// Converts a cancellation reason into its matching `io::IoError` (`.cancelled` or `.timed_out`).
+pub fn CancelReason.to_io_error(self: CancelReason): io_error::IoError {
+    return match self {
+        .cancelled => io_error::IoError { kind: .cancelled, code: 0 },
+        .deadline_exceeded => io_error::IoError { kind: .timed_out, code: 0 },
+    };
+}
+
+fn noop_cancel_cleanup(_data: usize) {}
+
+struct CancelHookEntry {
+    gen: u32;
+    active: bool;
+    waker: Waker?;
+    reactor: Waker?;
+}
+
+struct CancelChildLink {
+    gen: u32;
+    active: bool;
+    state: AtomicShared<CancelState>?;
+}
+
+struct CancelLinks {
+    hooks: ArrayList<CancelHookEntry>;
+    free_hooks: ArrayList<u32>;
+    children: ArrayList<CancelChildLink>;
+    free_children: ArrayList<u32>;
+    parent: AtomicShared<CancelState>?;
+    parent_slot: u32;
+    parent_gen: u32;
+    has_cleanup: bool;
+    cleanup_fn: fn(usize);
+    cleanup_data: usize;
+}
+
+const NO_CANCEL_SLOT: u32 = 4294967295;
+
+struct CancelState {
+    cancelled: Atomic<u8>;
+    lock: Atomic<u32>;
+    inner: InteriorMut<CancelLinks>;
+}
+
+/// SAFETY(sync): `cancelled` and `lock` are atomic; `lock` serializes all mutations of `inner`, and all stored wakers and child handles are `Share + Transfer`.
+CancelState impl unsafe Share;
+
+drop fn CancelState(self: &mut CancelState) {
+    var cleanup_fn = noop_cancel_cleanup;
+    var cleanup_data: usize = 0;
+    var has_cleanup = false;
+    /// SAFETY(sync): Last `AtomicShared<CancelState>` owner is dropping `self`; reads cleanup callback exclusively before releasing `self.inner`.
+    unsafe {
+        var anchor: u8 = 0;
+        let view = SliceMut.from_raw_parts_mut(&mut anchor, self.inner.get_ptr(), 1);
+        let links = &mut view[0];
+        has_cleanup = links.has_cleanup;
+        cleanup_fn = links.cleanup_fn;
+        cleanup_data = links.cleanup_data;
+        links.has_cleanup = false;
+        links.cleanup_fn = noop_cancel_cleanup;
+        links.cleanup_data = 0;
+    }
+    if (has_cleanup) {
+        cleanup_fn(cleanup_data);
+    }
+}
+
+ref struct CancelLockGuard impl not Transfer {
+    state: &CancelState;
+}
+
+drop fn CancelLockGuard(self: &mut CancelLockGuard) {
+    self.state.lock.store_explicit(0 as u32, .release);
+}
+
+fn CancelState.acquire_lock(self: &Self): CancelLockGuard from self {
+    while (true) {
+        match self.lock.compare_exchange_weak_explicit(0 as u32, 1 as u32, .acquire, .relaxed) {
+            ok(_) => {
+                return CancelLockGuard { state: self };
+            },
+            err(_) => {},
+        }
+    }
+}
+
+fn new_cancel_state(initial_cancelled: u8): AtomicShared<CancelState> {
+    return AtomicShared.new(
+        CancelState {
+            cancelled: Atomic<u8>.new(initial_cancelled),
+            lock: Atomic<u32>.new(0 as u32),
+            inner: InteriorMut.new(
+                CancelLinks {
+                    hooks: ArrayList<CancelHookEntry>.new(),
+                    free_hooks: ArrayList<u32>.new(),
+                    children: ArrayList<CancelChildLink>.new(),
+                    free_children: ArrayList<u32>.new(),
+                    parent: null,
+                    parent_slot: NO_CANCEL_SLOT,
+                    parent_gen: 0,
+                    has_cleanup: false,
+                    cleanup_fn: noop_cancel_cleanup,
+                    cleanup_data: 0,
+                }
+            ),
+        }
+    );
+}
+
+fn CancelState.is_cancelled(self: &Self): bool {
+    return self.cancelled.load_explicit(.acquire) != 0;
+}
+
+fn fire_wake_pair(waker: Waker, reactor: Waker?) {
+    waker.wake();
+    if let r = &reactor {
+        r.wake();
+    }
+}
+
+fn fire_single_state(
+    st: &CancelState,
+    work: &mut ArrayList<AtomicShared<CancelState>>
+) {
+    if (st.cancelled.swap_explicit(1 as u8, .acq_rel) != 0) {
+        return;
+    }
+    var fired_hooks = ArrayList<CancelHookEntry>.new();
+    {
+        let _guard = st.acquire_lock();
+        /// SAFETY(sync): `st.lock` is held by `_guard` for exclusive access to `st.inner`.
+        unsafe {
+            var anchor: u8 = 0;
+            let view = SliceMut.from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
+            let links = &mut view[0];
+            var i: usize = 0;
+            while (i < links.hooks.len()) {
+                if (links.hooks[i].active) {
+                    let w = memory_core::replace(&mut links.hooks[i].waker, null);
+                    let r = memory_core::replace(&mut links.hooks[i].reactor, null);
+                    links.hooks[i].active = false;
+                    links.hooks[i].gen +%= 1;
+                    links.free_hooks.push(i as u32);
+                    fired_hooks.push(CancelHookEntry { gen: 0, active: false, waker: move w, reactor: move r });
+                }
+                i += 1;
+            }
+            var j: usize = 0;
+            while (j < links.children.len()) {
+                if (links.children[j].active) {
+                    if let child = memory_core::replace(&mut links.children[j].state, null) {
+                        work.push(move child);
+                    }
+                    links.children[j].active = false;
+                    links.children[j].gen +%= 1;
+                    links.free_children.push(j as u32);
+                }
+                j += 1;
+            }
+        }
+    }
+    // Invoke wakes and drop drained entries strictly outside `st.lock`.
+    var k: usize = 0;
+    while (k < fired_hooks.len()) {
+        let w_opt = memory_core::replace(&mut fired_hooks[k].waker, null);
+        let r_opt = memory_core::replace(&mut fired_hooks[k].reactor, null);
+        if let w = move w_opt {
+            fire_wake_pair(move w, move r_opt);
+        }
+        k += 1;
+    }
+}
+
+fn cancel_tree(root: &CancelState) {
+    if (root.is_cancelled()) {
+        return;
+    }
+    var work = ArrayList<AtomicShared<CancelState>>.new();
+    fire_single_state(root, &mut work);
+    while (true) {
+        if let next = work.pop() {
+            fire_single_state(next.get(), &mut work);
+        } else {
+            break;
+        }
+    }
+}
+
+fn earlier_instant(a: Instant?, b: Instant?): Instant? {
+    if let x = a {
+        if let y = b {
+            if (y < x) {
+                return y;
+            }
+        }
+        return x;
+    }
+    return b;
+}
+
+/// Handle to a registered cancellation wake callback; dropping it deregisters cleanly.
+pub struct CancelHook {
+    state: AtomicShared<CancelState>?;
+    slot: u32;
+    gen: u32;
+}
+
+drop fn CancelHook(self: &mut CancelHook) {
+    if let s = &self.state {
+        var taken_w: Waker? = null;
+        var taken_r: Waker? = null;
+        {
+            let st = s.get();
+            let _guard = st.acquire_lock();
+            /// SAFETY(sync): `st.lock` is held by `_guard` for exclusive access to `hooks` slab.
+            unsafe {
+                var anchor: u8 = 0;
+                let view = SliceMut.from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
+                let links = &mut view[0];
+                let idx = self.slot as usize;
+                if (idx < links.hooks.len() && links.hooks[idx].active && links.hooks[idx].gen == self.gen) {
+                    taken_w = memory_core::replace(&mut links.hooks[idx].waker, null);
+                    taken_r = memory_core::replace(&mut links.hooks[idx].reactor, null);
+                    links.hooks[idx].active = false;
+                    links.hooks[idx].gen +%= 1;
+                    links.free_hooks.push(self.slot);
+                }
+            }
+        }
+        taken_w = null;
+        taken_r = null;
+    }
+}
+
+/// Ambient read-only cancellation and deadline view carried by `Cx.scope`.
+pub struct Scope {
+    state: AtomicShared<CancelState>?;
+    due: Instant?;
+}
+
+/// A scope that is never cancelled and has no deadline (zero allocations, zero atomic checks).
+pub fn Scope.none(): Scope {
+    return Scope { state: null, due: null };
+}
+
+/// A deadline-only scope expiring `span` from now (zero allocations).
+pub fn Scope.timeout(span: Duration): Scope {
+    return Scope { state: null, due: Instant.now().checked_add(span) };
+}
+
+/// A deadline-only scope expiring at `at` (zero allocations).
+pub fn Scope.from_deadline(at: Instant): Scope {
+    return Scope { state: null, due: at };
+}
+
+fn Scope.share_state(self: &Self): AtomicShared<CancelState>? {
+    if let s = &self.state {
+        return s.clone();
+    }
+    return null;
+}
+
+/// Returns another handle to the same cancellation scope and deadline.
+pub fn Scope.clone(self: &Self): Scope {
+    return Scope { state: self.share_state(), due: self.due };
+}
+
+/// Returns a narrowed scope ending at most `span` from now while sharing the same cancel state.
+pub fn Scope.with_timeout(self: &Self, span: Duration): Scope {
+    return Scope {
+        state: self.share_state(),
+        due: earlier_instant(self.due, Instant.now().checked_add(span)),
+    };
+}
+
+/// Returns a narrowed scope ending at `at` at the latest while sharing the same cancel state.
+pub fn Scope.with_deadline(self: &Self, at: Instant): Scope {
+    return Scope {
+        state: self.share_state(),
+        due: earlier_instant(self.due, at),
+    };
+}
+
+/// The scope's deadline, if any.
+pub fn Scope.deadline(self: &Self): Instant? {
+    return self.due;
+}
+
+/// Remaining duration until the deadline (`Duration.ZERO` once expired), or null when unbounded.
+pub fn Scope.remaining(self: &Self): Duration? {
+    if let d = self.due {
+        return d.duration_since(Instant.now());
+    }
+    return null;
+}
+
+/// Reason this scope is cancelled or expired, or null while still active.
+pub fn Scope.reason(self: &Self): CancelReason? {
+    if let s = &self.state {
+        if (s.get().is_cancelled()) {
+            return CancelReason.cancelled;
+        }
+    }
+    if let d = self.due {
+        if (Instant.now() >= d) {
+            return CancelReason.deadline_exceeded;
+        }
+    }
+    return null;
+}
+
+/// True if the scope has been cancelled or its deadline has expired.
+pub fn Scope.is_cancelled(self: &Self): bool {
+    return self.reason() != null;
+}
+
+/// True if the scope has been cancelled or its deadline has expired.
+pub fn Scope.is_done(self: &Self): bool {
+    return self.reason() != null;
+}
+
+/// Fails with `io::ErrorKind.cancelled` or `.timed_out` when done; returns `ok()` while active.
+pub fn Scope.check(self: &Self): void fails io_error::IoError {
+    if let r = self.reason() {
+        return err(r.to_io_error());
+    }
+    return ok();
+}
+
+/// Creates a child `CancelScope` linked to `self` (cancelling `self` propagates; cancelling the child does not cancel `self`).
+pub fn Scope.child(self: &Self): CancelScope {
+    return CancelScope.child_of(self);
+}
+
+/// Std-internal: true when this scope carries a cancellable token state.
+pub(pkg) fn Scope.has_state(self: &Self): bool {
+    return self.state != null;
+}
+
+/// Std-internal: true when this scope's cancel token itself has been signalled (ignoring deadline).
+pub(pkg) fn Scope.is_token_cancelled(self: &Self): bool {
+    if let s = &self.state {
+        return s.get().is_cancelled();
+    }
+    return false;
+}
+
+/// Std-internal: creates an unowned cancellable `Scope` + `Canceller` pair backed by `cleanup(data)` on final `CancelState` drop.
+pub(pkg) fn Scope.from_bridged(
+    cleanup: fn(usize),
+    data: usize,
+    due: Instant?
+): (Scope, Canceller) {
+    let st = new_cancel_state(0 as u8);
+    {
+        let s = st.get();
+        let _guard = s.acquire_lock();
+        /// SAFETY(sync): `s.lock` is held by `_guard` during exclusive initialization of bridged cleanup hook.
+        unsafe {
+            var anchor: u8 = 0;
+            let view = SliceMut.from_raw_parts_mut(&mut anchor, s.inner.get_ptr(), 1);
+            let links = &mut view[0];
+            links.has_cleanup = true;
+            links.cleanup_fn = cleanup;
+            links.cleanup_data = data;
+        }
+    }
+    let sc = Scope { state: st.clone(), due: due };
+    let trigger = Canceller { state: move st, due: due };
+    return (move sc, move trigger);
+}
+
+/// Std-internal: returns a pre-cancelled `Scope` (`CancelReason.cancelled`), allocating only the done atomic.
+pub(pkg) fn Scope.cancelled(due: Instant?): Scope {
+    return Scope { state: new_cancel_state(1 as u8), due: due };
+}
+
+/// Std-internal: attaches a wake pair run once if this scope is cancelled (or immediately if already cancelled).
+pub(pkg) fn Scope.hook_waker(self: &Self, waker: Waker, reactor: Waker?): CancelHook {
+    if let s = &self.state {
+        var immediate = false;
+        var slot: u32 = NO_CANCEL_SLOT;
+        var gen: u32 = 0;
+        {
+            let st = s.get();
+            let _guard = st.acquire_lock();
+            if (st.is_cancelled()) {
+                immediate = true;
+            } else {
+                /// SAFETY(sync): `st.lock` is held by `_guard` for exclusive insertion into `hooks` slab.
+                unsafe {
+                    var anchor: u8 = 0;
+                    let view = SliceMut.from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
+                    let links = &mut view[0];
+                    if let free = links.free_hooks.pop() {
+                        let idx = free as usize;
+                        gen = links.hooks[idx].gen;
+                        links.hooks[idx].active = true;
+                        links.hooks[idx].waker = waker.clone();
+                        if let r = &reactor {
+                            links.hooks[idx].reactor = r.clone();
+                        } else {
+                            links.hooks[idx].reactor = null;
+                        }
+                        slot = free;
+                    } else {
+                        slot = links.hooks.len() as u32;
+                        var r_copy: Waker? = null;
+                        if let r = &reactor {
+                            r_copy = r.clone();
+                        }
+                        links.hooks.push(
+                            CancelHookEntry {
+                                gen: 0,
+                                active: true,
+                                waker: waker.clone(),
+                                reactor: move r_copy,
+                            }
+                        );
+                        gen = 0;
+                    }
+                }
+            }
+        }
+        if (immediate) {
+            fire_wake_pair(move waker, move reactor);
+            return CancelHook { state: null, slot: NO_CANCEL_SLOT, gen: 0 };
+        }
+        return CancelHook { state: s.clone(), slot: slot, gen: gen };
+    }
+    return CancelHook { state: null, slot: NO_CANCEL_SLOT, gen: 0 };
+}
+
+/// Owning handle for a structured cancellation scope (drop cancels and unlinks from parent).
+pub struct CancelScope {
+    state: AtomicShared<CancelState>;
+    due: Instant?;
+}
+
+/// Creates a new root cancellation scope.
+pub fn CancelScope.new(): CancelScope {
+    return CancelScope { state: new_cancel_state(0 as u8), due: null };
+}
+
+/// Creates a child scope that is cancelled whenever `parent` is cancelled (cancelling the child never cancels `parent`).
+pub fn CancelScope.child_of(parent: &Scope): CancelScope {
+    if let p = &parent.state {
+        let pst = p.get();
+        if (pst.is_cancelled()) {
+            return CancelScope { state: new_cancel_state(1 as u8), due: parent.due };
+        }
+        let child = new_cancel_state(0 as u8);
+        var slot: u32 = NO_CANCEL_SLOT;
+        var gen: u32 = 0;
+        var parent_already_done = false;
+        {
+            let _guard = pst.acquire_lock();
+            if (pst.is_cancelled()) {
+                parent_already_done = true;
+            } else {
+                /// SAFETY(sync): `pst.lock` is held by `_guard` for exclusive insertion into `children` slab.
+                unsafe {
+                    var anchor: u8 = 0;
+                    let view = SliceMut.from_raw_parts_mut(&mut anchor, pst.inner.get_ptr(), 1);
+                    let plinks = &mut view[0];
+                    if let free = plinks.free_children.pop() {
+                        let idx = free as usize;
+                        gen = plinks.children[idx].gen;
+                        plinks.children[idx].active = true;
+                        plinks.children[idx].state = child.clone();
+                        slot = free;
+                    } else {
+                        slot = plinks.children.len() as u32;
+                        plinks.children.push(
+                            CancelChildLink { gen: 0, active: true, state: child.clone() }
+                        );
+                        gen = 0;
+                    }
+                }
+            }
+        }
+        if (parent_already_done) {
+            child.get().cancelled.store_explicit(1 as u8, .release);
+        } else {
+            let cst = child.get();
+            let _cguard = cst.acquire_lock();
+            /// SAFETY(sync): `cst.lock` is held by `_cguard` while setting parent link on fresh `child`.
+            unsafe {
+                var anchor: u8 = 0;
+                let view = SliceMut.from_raw_parts_mut(&mut anchor, cst.inner.get_ptr(), 1);
+                let clinks = &mut view[0];
+                clinks.parent = p.clone();
+                clinks.parent_slot = slot;
+                clinks.parent_gen = gen;
+            }
+        }
+        return CancelScope { state: move child, due: parent.due };
+    }
+    return CancelScope { state: new_cancel_state(0 as u8), due: parent.due };
+}
+
+/// Creates a child scope under `self`; cancelling `self` cancels the child, while cancelling the child leaves `self` active.
+pub fn CancelScope.child(self: &Self): CancelScope {
+    let sc = self.scope();
+    return CancelScope.child_of(&sc);
+}
+
+/// Returns a read-side `Scope` view backed by this `CancelScope`.
+pub fn CancelScope.scope(self: &Self): Scope {
+    return Scope { state: self.state.clone(), due: self.due };
+}
+
+/// Returns a clonable trigger handle (`Canceller`) for cancelling this scope from another task or thread.
+pub fn CancelScope.canceller(self: &Self): Canceller {
+    return Canceller { state: self.state.clone(), due: self.due };
+}
+
+/// Alias for `canceller()`, returning a clonable cancellation token for this scope.
+pub fn CancelScope.token(self: &Self): Canceller {
+    return Canceller { state: self.state.clone(), due: self.due };
+}
+
+/// Cancels this scope and recursively propagates cancellation to all child scopes.
+pub fn CancelScope.cancel(self: &Self) {
+    cancel_tree(self.state.get());
+}
+
+/// True if this scope has been cancelled (or its inherited deadline has expired).
+pub fn CancelScope.is_cancelled(self: &Self): bool {
+    if (self.state.get().is_cancelled()) {
+        return true;
+    }
+    if let d = self.due {
+        return Instant.now() >= d;
+    }
+    return false;
+}
+
+/// Std-internal: registers a cleanup callback run once when this scope's underlying `CancelState` drops.
+pub(pkg) fn CancelScope.set_cleanup(self: &Self, cleanup: fn(usize), data: usize) {
+    let st = self.state.get();
+    let _guard = st.acquire_lock();
+    /// SAFETY(sync): `st.lock` is held by `_guard` for exclusive update of cleanup fields.
+    unsafe {
+        var anchor: u8 = 0;
+        let view = SliceMut.from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
+        let links = &mut view[0];
+        links.has_cleanup = true;
+        links.cleanup_fn = cleanup;
+        links.cleanup_data = data;
+    }
+}
+
+drop fn CancelScope(self: &mut CancelScope) {
+    let st = self.state.get();
+    cancel_tree(st);
+    var parent: AtomicShared<CancelState>? = null;
+    var slot = NO_CANCEL_SLOT;
+    var gen: u32 = 0;
+    {
+        let _guard = st.acquire_lock();
+        /// SAFETY(sync): `st.lock` is held by `_guard` while detaching parent back-link.
+        unsafe {
+            var anchor: u8 = 0;
+            let view = SliceMut.from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
+            let links = &mut view[0];
+            parent = memory_core::replace(&mut links.parent, null);
+            slot = links.parent_slot;
+            gen = links.parent_gen;
+            links.parent_slot = NO_CANCEL_SLOT;
+        }
+    }
+    if let p = &parent {
+        var detached: AtomicShared<CancelState>? = null;
+        {
+            let pst = p.get();
+            let _pguard = pst.acquire_lock();
+            /// SAFETY(sync): `pst.lock` is held by `_pguard` while clearing matching child slot.
+            unsafe {
+                var anchor: u8 = 0;
+                let view = SliceMut.from_raw_parts_mut(&mut anchor, pst.inner.get_ptr(), 1);
+                let plinks = &mut view[0];
+                let idx = slot as usize;
+                if (idx < plinks.children.len() && plinks.children[idx].active && plinks.children[idx].gen == gen) {
+                    detached = memory_core::replace(&mut plinks.children[idx].state, null);
+                    plinks.children[idx].active = false;
+                    plinks.children[idx].gen +%= 1;
+                    plinks.free_children.push(slot);
+                }
+            }
+        }
+        detached = null;
+    }
+}
+
+/// Clonable non-owning trigger to cancel a `CancelScope` from any task or thread (drop is a no-op).
+pub struct Canceller {
+    state: AtomicShared<CancelState>;
+    due: Instant?;
+}
+
+/// Alias for `Canceller` representing a clonable cancellation trigger handle.
+pub type CancelToken = Canceller;
+
+/// Triggers cancellation on the associated scope and propagates to all children.
+pub fn Canceller.cancel(self: &Self) {
+    cancel_tree(self.state.get());
+}
+
+/// True if the associated scope has been cancelled (or its inherited deadline expired).
+pub fn Canceller.is_cancelled(self: &Self): bool {
+    if (self.state.get().is_cancelled()) {
+        return true;
+    }
+    if let d = self.due {
+        return Instant.now() >= d;
+    }
+    return false;
+}
+
+/// Returns another handle to the same cancellation trigger.
+pub fn Canceller.clone(self: &Self): Canceller {
+    return Canceller { state: self.state.clone(), due: self.due };
+}
+
+/// Returns a read-side `Scope` view sharing this token's cancellation state and deadline.
+pub fn Canceller.scope(self: &Self): Scope {
+    return Scope { state: self.state.clone(), due: self.due };
+}
+
+/// What one `poll` sees: the waker of the task being polled, ambient cancellation `scope`, and
+/// under a reactor executor, the reactor native wake sources register with (D1059: reached through
+/// `Cx`, never a global; leaves never name a backend; LD-015 / D1126; L10.7).
 @runtime::lang_item("Cx")
 pub ref struct Cx {
     current: &Waker;
     hook: (&mut Reactor)?;
     timer: (&mut BlockTimer)?;
+    /// Ambient cancellation scope and deadline for cooperative cancellation and shields.
+    pub scope: Scope;
+    shielded_active: bool;
 }
 
-/// A poll context lending `waker` for one poll, with no reactor.
+/// A poll context lending `waker` for one poll, with no reactor and root `Scope.none()`.
 pub fn Cx.from_waker(waker: &Waker): Cx from waker {
-    return Cx { current: waker, hook: null, timer: null };
+    return Cx { current: waker, hook: null, timer: null, scope: Scope.none(), shielded_active: false };
 }
 
-/// A poll context lending `waker` and `reactor` for one poll.
+/// A poll context lending `waker` and `scope` for one poll, with no reactor.
+pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx from waker {
+    return Cx { current: waker, hook: null, timer: null, scope: move scope, shielded_active: false };
+}
+
+/// A poll context lending `waker` and `reactor` for one poll, with root `Scope.none()`.
 pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx from waker, reactor {
-    return Cx { current: waker, hook: move reactor, timer: null };
+    return Cx { current: waker, hook: move reactor, timer: null, scope: Scope.none(), shielded_active: false };
+}
+
+/// A poll context lending `waker`, `reactor`, and cancellation `scope` for one poll.
+pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx from waker, reactor {
+    return Cx { current: waker, hook: move reactor, timer: null, scope: move scope, shielded_active: false };
 }
 
 fn Cx.with_timer(waker: &Waker, timer: &mut BlockTimer): Cx from waker, timer {
-    return Cx { current: waker, hook: null, timer: move timer };
+    return Cx { current: waker, hook: null, timer: move timer, scope: Scope.none(), shielded_active: false };
+}
+
+fn Cx.with_timer_scope(waker: &Waker, timer: &mut BlockTimer, scope: Scope): Cx from waker, timer {
+    return Cx { current: waker, hook: null, timer: move timer, scope: move scope, shielded_active: false };
 }
 
 /// The waker of the task being polled; a pending leaf clones it into its wake source.
 pub fn Cx.waker(self: &Cx): &Waker from self {
     return self.current;
+}
+
+/// Reason this poll context is cancelled or timed out, or null while active.
+pub fn Cx.reason(self: &Cx): CancelReason? {
+    return self.scope.reason();
+}
+
+/// True if this poll context's ambient scope has been cancelled or timed out.
+pub fn Cx.is_cancelled(self: &Cx): bool {
+    return self.scope.is_cancelled();
+}
+
+/// Fails with `io::ErrorKind.cancelled` / `.timed_out` when `self.scope` is done; `ok()` otherwise.
+pub fn Cx.check(self: &Cx): void fails io_error::IoError {
+    return self.scope.check();
+}
+
+/// Returns the effective deadline from `self.scope`, if any.
+pub fn Cx.deadline(self: &Cx): Instant? {
+    return self.scope.deadline();
+}
+
+/// Std-internal: swaps `self.scope` in-place and returns the previous scope without cloning atomics.
+pub(pkg) fn Cx.replace_scope(self: &mut Cx, next: Scope): Scope {
+    return memory_core::replace(&mut self.scope, move next);
+}
+
+/// Std-internal: updates whether an active `shield` section is currently running on `self`.
+pub(pkg) fn Cx.mark_shielded(self: &mut Cx, active: bool): bool {
+    let prev = self.shielded_active;
+    self.shielded_active = active;
+    return prev;
+}
+
+/// Std-internal: reads whether an active `shield` section ran during the just-completed child poll.
+pub(pkg) fn Cx.is_shielded_active(self: &Cx): bool {
+    return self.shielded_active;
 }
 
 /// Socket readiness interest bit: readable (incoming data, connection, or peer close).
@@ -547,9 +1256,19 @@ fn acquire_park_slot(): (usize, u32) {
     return alloc_overflow_slot();
 }
 
-/// Runs `op` to completion on this thread, parking via OS futex / `WaitOnAddress` while pending
-/// and servicing deadlines registered via `Cx.register_timer` (for explicit busy-spin use `block_on_spin`).
-pub fn block_on<ref O: Operation>(var op: O): O.Output {
+fn earliest_nanos(a: u64?, b: u64?): u64? {
+    if let x = a {
+        if let y = b {
+            if (y < x) {
+                return y;
+            }
+        }
+        return x;
+    }
+    return b;
+}
+
+fn block_on_inner<ref O: Operation>(var scope: Scope, var op: O): O.Output {
     let (handle, slot_gen) = acquire_park_slot();
     let guard = ParkSlotGuard { handle: handle, slot_gen: slot_gen };
     var timer = BlockTimer { handle: handle };
@@ -572,6 +1291,7 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
             }
         );
     }
+    let cancel_hook = scope.hook_waker(waker.clone(), null);
     {
         var held_op = move op;
         while (true) {
@@ -580,15 +1300,23 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
                 (*sp).word.store_explicit(base, .seq_cst);
             }
             atomic::fence(.seq_cst);
-            var cx = Cx.with_timer(&waker, &mut timer);
-            match held_op.poll(&mut cx) {
+            var cx = Cx.with_timer_scope(&waker, &mut timer, memory_core::replace(&mut scope, Scope.none()));
+            let poll_res = held_op.poll(&mut cx);
+            scope = cx.replace_scope(Scope.none());
+            match move poll_res {
                 .ready { value } => {
+                    discard move cancel_hook;
                     return move value;
                 }
                 .pending => {}
             }
+            var scope_dl: u64? = null;
+            if let sdl = scope.deadline() {
+                scope_dl = sdl.as_nanos();
+            }
+            let effective_dl = earliest_nanos(next_block_deadline_nanos(handle), scope_dl);
             var wait_nanos: u64 = PARK_FOREVER;
-            if let dl = next_block_deadline_nanos(handle) {
+            if let dl = effective_dl {
                 let now = Instant.now().as_nanos();
                 if (dl <= now) {
                     continue;
@@ -601,7 +1329,19 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
             }
         }
     }
+    discard move cancel_hook;
     discard move guard;
+}
+
+/// Runs `op` to completion on this thread under root `Scope.none()`, parking via OS futex / `WaitOnAddress`
+/// while pending and servicing deadlines registered via `Cx.register_timer` (for explicit busy-spin use `block_on_spin`).
+pub fn block_on<ref O: Operation>(var op: O): O.Output {
+    return block_on_inner(Scope.none(), move op);
+}
+
+/// Runs `op` to completion on this thread under cancellation/deadline `scope`, waking immediately on cancel or deadline expiry.
+pub fn block_on_ctx<ref O: Operation>(scope: &Scope, var op: O): O.Output {
+    return block_on_inner(scope.clone(), move op);
 }
 
 /// Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking.
@@ -865,14 +1605,18 @@ pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from
 }
 
 /// One-shot cooperative yield returning `Poll.pending` once after waking `cx.waker()`, then `Poll.ready`.
+/// Returns `false` if the ambient `Cx.scope` is already cancelled/timed out before resuming, or `true` otherwise.
 pub struct YieldOnce impl Operation {
     yielded: bool;
 }
 
 type YieldOnce.Output = bool;
 
-/// Polls once as pending (re-scheduling immediately via `cx.waker()`), then finishes.
+/// Polls once as pending (unless already cancelled), then completes with `!cx.is_cancelled()`.
 pub fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<bool> {
+    if (cx.is_cancelled()) {
+        return Poll<bool>.ready { value: false };
+    }
     if (!self.yielded) {
         self.yielded = true;
         cx.waker().wake();
@@ -881,7 +1625,468 @@ pub fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<bool> {
     return Poll<bool>.ready { value: true };
 }
 
-/// Yields control back to the executor once before resuming.
+/// Yields control back to the executor once before resuming, returning `false` when cancelled.
 pub fn yield_now(): YieldOnce {
     return YieldOnce { yielded: false };
+}
+
+/// Cooperative yield operation that fails with `io::ErrorKind.cancelled` / `.timed_out` if cancelled before or during the yield.
+pub struct YieldCheck impl Operation {
+    yielded: bool;
+}
+
+type YieldCheck.Output = Result<void, io_error::IoError>;
+
+/// Checks cancellation, yields once while live, then re-checks cancellation on resume.
+pub fn YieldCheck.poll(self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>> {
+    if let r = cx.reason() {
+        return Poll<Result<void, io_error::IoError>>.ready { value: err(r.to_io_error()) };
+    }
+    if (!self.yielded) {
+        self.yielded = true;
+        cx.waker().wake();
+        return Poll<Result<void, io_error::IoError>>.pending;
+    }
+    return Poll<Result<void, io_error::IoError>>.ready { value: ok() };
+}
+
+/// Cooperatively yields once and checks ambient cancellation, returning `IoError` when cancelled/expired.
+pub fn yield_check(): YieldCheck {
+    return YieldCheck { yielded: false };
+}
+
+/// Synchronous checkpoint leaf checking `cx.reason()` without yielding (`L10.7`).
+pub struct Checkpoint impl Operation {
+    done: bool;
+}
+
+type Checkpoint.Output = Result<void, io_error::IoError>;
+
+/// Immediately returns `ok()` while active, or `err(IoError { kind: .cancelled / .timed_out })` once done.
+pub fn Checkpoint.poll(self: &mut Self, cx: &mut Cx): Poll<Result<void, io_error::IoError>> {
+    assert(!self.done, "task::Checkpoint polled after completion");
+    self.done = true;
+    if let r = cx.reason() {
+        return Poll<Result<void, io_error::IoError>>.ready { value: err(r.to_io_error()) };
+    }
+    return Poll<Result<void, io_error::IoError>>.ready { value: ok() };
+}
+
+/// Returns an immediate cancellation checkpoint failing with `.cancelled` / `.timed_out` when `Cx.scope` is done.
+pub fn checkpoint(): Checkpoint {
+    return Checkpoint { done: false };
+}
+
+/// Leaf operation that clones and returns the current ambient cancellation `Scope` (`Cx.scope`).
+pub struct CurrentScope impl Operation {
+    done: bool;
+}
+
+type CurrentScope.Output = Scope;
+
+/// Immediately resolves to a clone of `cx.scope`.
+pub fn CurrentScope.poll(self: &mut Self, cx: &mut Cx): Poll<Scope> {
+    assert(!self.done, "task::CurrentScope polled after completion");
+    self.done = true;
+    return Poll<Scope>.ready { value: cx.scope.clone() };
+}
+
+/// Returns a cloned handle to the current ambient cancellation `Scope`.
+pub fn current_scope(): CurrentScope {
+    return CurrentScope { done: false };
+}
+
+/// Wrapper operation bounding `inner` with an explicit relative deadline (`timeout(d, op)`).
+/// Shares outer cancel state without allocation and drops `inner` once on timeout, completion, or drop.
+pub ref struct Timeout<ref O: Operation> impl Operation {
+    inner: O?;
+    span: Duration;
+    deadline: Instant?;
+    timer: Registration?;
+    armed: bool;
+    polled: bool;
+    in_shield: bool;
+    done: bool;
+}
+
+type Timeout.Output = Result<O.Output, io_error::IoError>;
+
+/// Polls `inner` under a narrowed deadline, returning `err(.timed_out)` once expired (unless an inner `shield` is active).
+pub fn Timeout.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
+    assert(!self.done, "task::Timeout polled after completion");
+    self.timer = null;
+    if (!self.armed) {
+        self.armed = true;
+        self.deadline = Instant.now().checked_add(self.span);
+    }
+    var expired = false;
+    if let dl = self.deadline {
+        if (Instant.now() >= dl) {
+            expired = true;
+        }
+    }
+    if (expired && (!self.polled || !self.in_shield)) {
+        self.done = true;
+        self.inner = null;
+        if let r = cx.reason() {
+            if (r == .cancelled) {
+                return Poll<Result<O.Output, io_error::IoError>>.ready {
+                    value: err(r.to_io_error()),
+                };
+            }
+        }
+        return Poll<Result<O.Output, io_error::IoError>>.ready {
+            value: err(io_error::IoError { kind: .timed_out, code: 0 }),
+        };
+    }
+    let inner_scope = if let dl = self.deadline {
+        cx.scope.with_deadline(dl)
+    } else {
+        cx.scope.clone()
+    };
+    var prev_scope = cx.replace_scope(move inner_scope);
+    let prev_shield = cx.mark_shielded(false);
+    self.polled = true;
+    var ready_val: O.Output? = null;
+    var was_ready = false;
+    if let op = &mut self.inner {
+        match op.poll(cx) {
+            .ready { value } => {
+                ready_val = move value;
+                was_ready = true;
+            },
+            .pending => {},
+        }
+    }
+    discard cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
+    let child_shielded = cx.is_shielded_active();
+    self.in_shield = child_shielded;
+    discard cx.mark_shielded(prev_shield || child_shielded);
+    if (was_ready) {
+        self.done = true;
+        self.inner = null;
+        if let out = move ready_val {
+            return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
+        }
+    }
+    if (expired && !child_shielded) {
+        self.done = true;
+        self.inner = null;
+        if let r = cx.reason() {
+            if (r == .cancelled) {
+                return Poll<Result<O.Output, io_error::IoError>>.ready {
+                    value: err(r.to_io_error()),
+                };
+            }
+        }
+        return Poll<Result<O.Output, io_error::IoError>>.ready {
+            value: err(io_error::IoError { kind: .timed_out, code: 0 }),
+        };
+    }
+    if (!child_shielded) {
+        if let dl = self.deadline {
+            match cx.register_timer(dl) {
+                ok(reg) => {
+                    if (reg == null) {
+                        cx.waker().wake();
+                    } else {
+                        self.timer = move reg;
+                    }
+                },
+                err(_) => {
+                    cx.waker().wake();
+                },
+            }
+        }
+    }
+    return Poll<Result<O.Output, io_error::IoError>>.pending;
+}
+
+/// Runs `op` with at most `span` remaining until it completes or fails with `io::ErrorKind.timed_out`.
+pub fn timeout<ref O: Operation>(span: Duration, op: O): Timeout<O> from op {
+    return Timeout<O> {
+        inner: move op,
+        span: span,
+        deadline: null,
+        timer: null,
+        armed: false,
+        polled: false,
+        in_shield: false,
+        done: false,
+    };
+}
+
+/// Wrapper operation running `inner` inside a child `CancelScope` that responds to its `Canceller` or parent cancel.
+pub ref struct CancelScoped<ref O: Operation> impl Operation {
+    inner: O?;
+    scope: CancelScope;
+    linked: bool;
+    hook: CancelHook?;
+    done: bool;
+}
+
+type CancelScoped.Output = Result<O.Output, io_error::IoError>;
+
+/// Polls `inner` under the child cancel scope, waking immediately on cancel and dropping `inner` once when aborted.
+pub fn CancelScoped.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
+    assert(!self.done, "task::CancelScoped polled after completion");
+    self.hook = null;
+    if (!self.linked) {
+        self.linked = true;
+        if let pst = &cx.scope.state {
+            if (pst.get().is_cancelled()) {
+                self.scope.cancel();
+            } else {
+                let child_state = self.scope.state.clone();
+                let parent_st = pst.get();
+                var slot: u32 = NO_CANCEL_SLOT;
+                var gen: u32 = 0;
+                var already = false;
+                {
+                    let _guard = parent_st.acquire_lock();
+                    if (parent_st.is_cancelled()) {
+                        already = true;
+                    } else {
+                        /// SAFETY(sync): `parent_st.lock` is held while appending `CancelChildLink` to parent children slab.
+                        unsafe {
+                            var anchor: u8 = 0;
+                            let view = SliceMut.from_raw_parts_mut(&mut anchor, parent_st.inner.get_ptr(), 1);
+                            let plinks = &mut view[0];
+                            if let free = plinks.free_children.pop() {
+                                let idx = free as usize;
+                                gen = plinks.children[idx].gen;
+                                plinks.children[idx].active = true;
+                                plinks.children[idx].state = move child_state;
+                                slot = free;
+                            } else {
+                                slot = plinks.children.len() as u32;
+                                plinks.children.push(
+                                    CancelChildLink { gen: 0, active: true, state: move child_state }
+                                );
+                                gen = 0;
+                            }
+                        }
+                    }
+                }
+                if (already) {
+                    self.scope.cancel();
+                } else {
+                    let cst = self.scope.state.get();
+                    let _cguard = cst.acquire_lock();
+                    /// SAFETY(sync): `cst.lock` is held while wiring parent link on `self.scope`.
+                    unsafe {
+                        var anchor: u8 = 0;
+                        let view = SliceMut.from_raw_parts_mut(&mut anchor, cst.inner.get_ptr(), 1);
+                        let clinks = &mut view[0];
+                        clinks.parent = pst.clone();
+                        clinks.parent_slot = slot;
+                        clinks.parent_gen = gen;
+                    }
+                }
+            }
+        }
+    } else if (cx.scope.is_token_cancelled()) {
+        self.scope.cancel();
+    }
+    let child_scope = Scope { state: self.scope.state.clone(), due: cx.scope.deadline() };
+    var prev_scope = cx.replace_scope(move child_scope);
+    let prev_shield = cx.mark_shielded(false);
+    var ready_val: O.Output? = null;
+    var was_ready = false;
+    if let op = &mut self.inner {
+        match op.poll(cx) {
+            .ready { value } => {
+                ready_val = move value;
+                was_ready = true;
+            },
+            .pending => {},
+        }
+    }
+    let restored_outer = memory_core::replace(&mut prev_scope, Scope.none());
+    let outer_reason = restored_outer.reason();
+    discard cx.replace_scope(move restored_outer);
+    let child_shielded = cx.is_shielded_active();
+    discard cx.mark_shielded(prev_shield || child_shielded);
+    if (was_ready) {
+        self.done = true;
+        self.inner = null;
+        if let out = move ready_val {
+            return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
+        }
+    }
+    if (!child_shielded) {
+        if (self.scope.state.get().is_cancelled()) {
+            self.done = true;
+            self.inner = null;
+            return Poll<Result<O.Output, io_error::IoError>>.ready {
+                value: err(io_error::IoError { kind: .cancelled, code: 0 }),
+            };
+        }
+        if let r = outer_reason {
+            self.done = true;
+            self.inner = null;
+            return Poll<Result<O.Output, io_error::IoError>>.ready { value: err(r.to_io_error()) };
+        }
+    }
+    let reactor_w = cx.reactor_waker();
+    self.hook = self.scope.scope().hook_waker(cx.waker().clone(), move reactor_w);
+    return Poll<Result<O.Output, io_error::IoError>>.pending;
+}
+
+/// Runs `op` in a child cancellation scope, returning `(scoped_op, canceller)`.
+pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) from op {
+    let cs = CancelScope.new();
+    let cancel = cs.canceller();
+    let wrapped = CancelScoped<O> {
+        inner: move op,
+        scope: move cs,
+        linked: false,
+        hook: null,
+        done: false,
+    };
+    return (move wrapped, move cancel);
+}
+
+/// Wrapper operation that shields `inner` from outer cancellation and outer deadlines
+/// while preserving any pending outer cancellation on exit (`L10.7`).
+pub ref struct Shield<ref O: Operation> impl Operation {
+    inner: O?;
+    done: bool;
+}
+
+type Shield.Output = O.Output;
+
+/// Polls `inner` under uncancelled `Scope.none()`, restoring the outer `Cx.scope` before returning.
+pub fn Shield.poll(self: &mut Self, cx: &mut Cx): Poll<O.Output> {
+    assert(!self.done, "task::Shield polled after completion");
+    var prev_scope = cx.replace_scope(Scope.none());
+    let prev_shield = cx.mark_shielded(true);
+    var ready_val: O.Output? = null;
+    var was_ready = false;
+    if let op = &mut self.inner {
+        match op.poll(cx) {
+            .ready { value } => {
+                ready_val = move value;
+                was_ready = true;
+            },
+            .pending => {},
+        }
+    }
+    discard cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
+    if (was_ready) {
+        discard cx.mark_shielded(prev_shield);
+        self.done = true;
+        self.inner = null;
+        if let out = move ready_val {
+            return Poll<O.Output>.ready { value: move out };
+        }
+    }
+    discard cx.mark_shielded(true);
+    return Poll<O.Output>.pending;
+}
+
+/// Runs `op` shielded from outer cancellation and deadlines while preserving outer cancellation state on return.
+pub fn shield<ref O: Operation>(op: O): Shield<O> from op {
+    return Shield<O> { inner: move op, done: false };
+}
+
+/// Wrapper operation shielding `inner` from outer cancellation while enforcing its own relative deadline `span`.
+pub ref struct ShieldFor<ref O: Operation> impl Operation {
+    inner: O?;
+    span: Duration;
+    deadline: Instant?;
+    timer: Registration?;
+    armed: bool;
+    polled: bool;
+    done: bool;
+}
+
+type ShieldFor.Output = Result<O.Output, io_error::IoError>;
+
+/// Polls `inner` shielded from outer cancel under its own `span` deadline, returning `.timed_out` if `span` expires first.
+pub fn ShieldFor.poll(self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_error::IoError>> {
+    assert(!self.done, "task::ShieldFor polled after completion");
+    self.timer = null;
+    if (!self.armed) {
+        self.armed = true;
+        self.deadline = Instant.now().checked_add(self.span);
+    }
+    var expired = false;
+    if let dl = self.deadline {
+        if (Instant.now() >= dl) {
+            expired = true;
+        }
+    }
+    if (expired) {
+        self.done = true;
+        self.inner = null;
+        return Poll<Result<O.Output, io_error::IoError>>.ready {
+            value: err(io_error::IoError { kind: .timed_out, code: 0 }),
+        };
+    }
+    let own_scope = if let dl = self.deadline {
+        Scope.from_deadline(dl)
+    } else {
+        Scope.none()
+    };
+    var prev_scope = cx.replace_scope(move own_scope);
+    let prev_shield = cx.mark_shielded(true);
+    self.polled = true;
+    var ready_val: O.Output? = null;
+    var was_ready = false;
+    if let op = &mut self.inner {
+        match op.poll(cx) {
+            .ready { value } => {
+                ready_val = move value;
+                was_ready = true;
+            },
+            .pending => {},
+        }
+    }
+    discard cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
+    if (was_ready) {
+        discard cx.mark_shielded(prev_shield);
+        self.done = true;
+        self.inner = null;
+        if let out = move ready_val {
+            return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
+        }
+    }
+    if (expired) {
+        discard cx.mark_shielded(prev_shield);
+        self.done = true;
+        self.inner = null;
+        return Poll<Result<O.Output, io_error::IoError>>.ready {
+            value: err(io_error::IoError { kind: .timed_out, code: 0 }),
+        };
+    }
+    discard cx.mark_shielded(true);
+    if let dl = self.deadline {
+        match cx.register_timer(dl) {
+            ok(reg) => {
+                if (reg == null) {
+                    cx.waker().wake();
+                } else {
+                    self.timer = move reg;
+                }
+            },
+            err(_) => {
+                cx.waker().wake();
+            },
+        }
+    }
+    return Poll<Result<O.Output, io_error::IoError>>.pending;
+}
+
+/// Runs `op` shielded from outer cancellation with an independent deadline `span`.
+pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O> from op {
+    return ShieldFor<O> {
+        inner: move op,
+        span: span,
+        deadline: null,
+        timer: null,
+        armed: false,
+        polled: false,
+        done: false,
+    };
 }

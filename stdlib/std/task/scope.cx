@@ -1,0 +1,127 @@
+/// Structured task cancellation wrappers and `std::context::Context` bridge (`std::task::scope`, L10.7 / D6.5).
+///
+/// Re-exports `std::task`'s cancellation primitives (`Scope`, `CancelScope`, `Canceller`, `CancelToken`,
+/// `CancelReason`, `timeout`, `shield`, `shield_for`, `cancel_scope`, `checkpoint`, `yield_now`,
+/// `yield_check`, `scope`, `block_on_ctx`) and bridges `&std::context::Context` into `task::Scope`.
+///
+/// Layer: os.
+module std::task::scope;
+
+import std::context;
+import std::memory::core as memory_core;
+import std::task;
+
+/// Re-exported cancellation reason from `std::task`.
+pub import std::task::CancelReason;
+/// Re-exported ambient cancellation scope view from `std::task`.
+pub import std::task::Scope;
+/// Re-exported owning structured cancellation scope from `std::task`.
+pub import std::task::CancelScope;
+/// Re-exported clonable cancel trigger from `std::task`.
+pub import std::task::Canceller;
+/// Re-exported cancel token alias from `std::task`.
+pub import std::task::CancelToken;
+/// Re-exported cancellation wake hook handle from `std::task`.
+pub import std::task::CancelHook;
+/// Re-exported checkpoint operation from `std::task`.
+pub import std::task::Checkpoint;
+/// Re-exported cooperative yield operation from `std::task`.
+pub import std::task::YieldOnce;
+/// Re-exported fallible yield operation from `std::task`.
+pub import std::task::YieldCheck;
+/// Re-exported current-scope reader operation from `std::task`.
+pub import std::task::CurrentScope;
+/// Re-exported timeout wrapper operation from `std::task`.
+pub import std::task::Timeout;
+/// Re-exported cancel-scope wrapper operation from `std::task`.
+pub import std::task::CancelScoped;
+/// Re-exported shield wrapper operation from `std::task`.
+pub import std::task::Shield;
+/// Re-exported timed shield wrapper operation from `std::task`.
+pub import std::task::ShieldFor;
+
+/// Re-exported cancellation checkpoint constructor from `std::task`.
+pub import std::task::checkpoint;
+/// Re-exported cooperative yield constructor from `std::task`.
+pub import std::task::yield_now;
+/// Re-exported fallible yield constructor from `std::task`.
+pub import std::task::yield_check;
+/// Re-exported current-scope operation constructor from `std::task`.
+pub import std::task::current_scope;
+/// Re-exported deadline timeout wrapper constructor from `std::task`.
+pub import std::task::timeout;
+/// Re-exported child cancel-scope wrapper constructor from `std::task`.
+pub import std::task::cancel_scope;
+/// Re-exported cancellation shield wrapper constructor from `std::task`.
+pub import std::task::shield;
+/// Re-exported timed shield wrapper constructor from `std::task`.
+pub import std::task::shield_for;
+/// Re-exported scoped `block_on` runner from `std::task`.
+pub import std::task::block_on_ctx;
+
+type DoneHookPtr = context::DoneHook*;
+
+fn drop_bridged_done_hook(raw: usize) {
+    if (raw == 0) {
+        return;
+    }
+    /// SAFETY(alloc): Reclaims heap-allocated `DoneHook` boxed by `from_context` once when the final bridged `Scope` drops.
+    unsafe {
+        let ptr = memory_core::with_exposed_provenance<context::DoneHook>(raw);
+        let boxed = ptr.cast_const().read();
+        discard move boxed;
+        memory_core::free(
+            ptr.cast<u8>(),
+            memory_core::size_of<context::DoneHook>(),
+            memory_core::align_of<context::DoneHook>()
+        );
+    }
+}
+
+/// Converts a `&std::context::Context` into a `task::Scope` so async leaves and cancellation combinators
+/// observe existing `std::context` cancellations and deadlines without changing `std::context` imports.
+pub fn from_context(ctx: &context::Context): task::Scope {
+    let dl = ctx.deadline();
+    if let r = ctx.reason() {
+        if (r == .cancelled) {
+            return task::Scope.cancelled(dl);
+        }
+        if let at = dl {
+            return task::Scope.from_deadline(at);
+        }
+        return task::Scope.none();
+    }
+    if (!ctx.is_cancellable()) {
+        if let at = dl {
+            return task::Scope.from_deadline(at);
+        }
+        return task::Scope.none();
+    }
+    let raw = memory_core::alloc(
+        memory_core::size_of<context::DoneHook>(),
+        memory_core::align_of<context::DoneHook>()
+    );
+    if let buf = raw {
+        let addr = buf.expose_provenance();
+        let (sc, trigger) = task::Scope.from_bridged(drop_bridged_done_hook, addr, dl);
+        let hook = ctx.on_done(
+            fn [move trigger](_r: context::Reason) {
+                trigger.cancel();
+            }
+        );
+        /// SAFETY(alloc): Initializes freshly allocated `DoneHook` slot owned exclusively by `CancelState` cleanup.
+        unsafe {
+            let typed = memory_core::transmute<DoneHookPtr>(buf);
+            typed.write(move hook);
+        }
+        return move sc;
+    }
+    assert(false, "task::scope::from_context: hook allocation failed");
+    return task::Scope.none();
+}
+
+/// Runs `op` to completion via `task::block_on_ctx` under a `Scope` bridged from `std::context::Context`.
+pub fn block_on_context<ref O: task::Operation>(ctx: &context::Context, var op: O): O.Output {
+    let sc = from_context(ctx);
+    return task::block_on_ctx(&sc, move op);
+}

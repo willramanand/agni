@@ -23,9 +23,12 @@ pub fn sleep(span: Duration): Sleep {
 }
 
 /// A new poll replaces the registered waker and preserves the original deadline.
-/// Returns `io::ErrorKind.unsupported` if the polling context provides no timer support.
+/// Returns `io::ErrorKind.cancelled` / `.timed_out` once `cx.scope` is done, or `io::ErrorKind.unsupported` if the polling context provides no timer support.
 pub fn Sleep.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?> {
     self.registration = null;
+    if let r = cx.reason() {
+        return task::Poll<io_error::IoError?>.ready { value: r.to_io_error() };
+    }
     let now = Instant.now();
     let at = self.deadline ?? (now.checked_add(self.span) ?? Instant.from_nanos(
         18446744073709551615

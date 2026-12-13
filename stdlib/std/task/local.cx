@@ -28,6 +28,7 @@ pub struct Task<O: task::Operation> {
     op: O;
     output: O.Output?;
     link: Link;
+    task_scope: task::Scope;
 }
 
 // Where a spawned task sits: its executor's address (0 when not spawned) and entry index.
@@ -36,12 +37,14 @@ struct Link {
     index: usize;
 }
 
-// One executor slot: the task address (0 when free), its poll thunk and link address, the
-// generation wakers compare against, and the woken flag `wake` sets.
+// One executor slot: the task address (0 when free), its poll thunk and link/scope addresses,
+// the generation wakers compare against, optional cancel wake hook, and the woken flag `wake` sets.
 struct Entry {
     task: usize;
     link: usize;
+    scope: usize;
     poll: fn(usize, &mut task::Cx): bool;
+    cancel_hook: task::CancelHook?;
     generation: Atomic<u32>;
     woken: Atomic<u32>;
 }
@@ -61,9 +64,19 @@ const ADDRESS_BITS: usize = 48;
 const ADDRESS_MASK: usize = 281474976710655;
 const GENERATION_MASK: u32 = 65535;
 
-/// A task over `op`, not yet spawned.
+/// A task over `op`, not yet spawned, using root `Scope.none()`.
 pub fn Task.new(op: O): Self {
-    return Task { op: move op, output: null, link: Link { owner: 0, index: 0 } };
+    return Task { op: move op, output: null, link: Link { owner: 0, index: 0 }, task_scope: task::Scope.none() };
+}
+
+/// A task over `op` running under ambient cancellation/deadline `scope`.
+pub fn Task.with_scope(op: O, scope: task::Scope): Self {
+    return Task { op: move op, output: null, link: Link { owner: 0, index: 0 }, task_scope: move scope };
+}
+
+/// Returns a borrowed view of this task's cancellation scope.
+pub fn Task.scope(self: &Self): &task::Scope from self {
+    return &self.task_scope;
 }
 
 /// True while an executor drives this task.
@@ -107,7 +120,9 @@ pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self {
             Entry {
                 task: 0,
                 link: 0,
+                scope: 0,
                 poll: poll_none,
+                cancel_hook: null,
                 generation: Atomic.new(0 as u32),
                 woken: Atomic.new(0 as u32),
             }
@@ -145,7 +160,9 @@ pub unsafe fn LocalExecutor.spawn_slot<O: task::Operation>(
         if (entry.task == 0) {
             entry.task = (&raw mut *slot).expose_provenance();
             entry.link = (&raw mut slot.link).expose_provenance();
+            entry.scope = (&raw mut slot.task_scope).expose_provenance();
             entry.poll = poll_task<O>;
+            entry.cancel_hook = null;
             entry.woken.store(1);
             slot.link = Link { owner: (&raw mut *self).expose_provenance(), index: i };
             self.live += 1;
@@ -263,13 +280,25 @@ fn LocalExecutor.poll_run(
                 self.cursor = (idx + 1) % n;
             }
             checked += 1;
-            let entry = &self.entries[idx];
-            if (entry.task != 0 && entry.woken.swap(0) != 0) {
-                let generation = (entry.generation.load() & GENERATION_MASK) as usize;
-                let data = (&raw *entry).expose_provenance() | generation << ADDRESS_BITS;
-                let task_address = entry.task;
-                let poll = entry.poll;
+            var task_address: usize = 0;
+            var scope_address: usize = 0;
+            var poll = poll_none;
+            var data: usize = 0;
+            var need_hook = false;
+            {
+                let entry = &self.entries[idx];
+                if (entry.task != 0 && entry.woken.swap(0) != 0) {
+                    let generation = (entry.generation.load() & GENERATION_MASK) as usize;
+                    data = (&raw *entry).expose_provenance() | generation << ADDRESS_BITS;
+                    task_address = entry.task;
+                    scope_address = entry.scope;
+                    poll = entry.poll;
+                    need_hook = entry.cancel_hook == null;
+                }
+            }
+            if (task_address != 0) {
                 var done = false;
+                var hook_to_store: task::CancelHook? = null;
                 // SAFETY: the entry outlives the waker's wakes it can see (generation check);
                 /// SAFETY(confined): Executor owns live unmoved `Task` slot (`spawn_slot` contract) and polls it via thread-safe `Waker`.
                 unsafe {
@@ -277,13 +306,43 @@ fn LocalExecutor.poll_run(
                         data,
                         task::WakerVtable { wake: wake, clone: same, release: nothing }
                     );
-                    if let r = &mut reactor {
-                        var cx = task::Cx.with_reactor(&waker, *r);
-                        done = poll(task_address, &mut cx);
-                    } else {
-                        var cx = task::Cx.from_waker(&waker);
-                        done = poll(task_address, &mut cx);
+                    var task_scope = task::Scope.none();
+                    if (scope_address != 0) {
+                        var anchor: u8 = 0;
+                        let sp = memory_core::with_exposed_provenance<task::Scope>(scope_address);
+                        let sview = SliceMut.from_raw_parts_mut(&mut anchor, sp, 1);
+                        task_scope = memory_core::replace(&mut sview[0], task::Scope.none());
                     }
+                    let arm_hook = need_hook && task_scope.has_state();
+                    if let r = &mut reactor {
+                        var cx = task::Cx.with_reactor_scope(&waker, *r, move task_scope);
+                        if (arm_hook) {
+                            let rw = cx.reactor_waker();
+                            hook_to_store = cx.scope.hook_waker(waker.clone(), move rw);
+                        }
+                        done = poll(task_address, &mut cx);
+                        task_scope = cx.replace_scope(task::Scope.none());
+                    } else {
+                        var cx = task::Cx.with_scope(&waker, move task_scope);
+                        if (arm_hook) {
+                            hook_to_store = cx.scope.hook_waker(waker.clone(), null);
+                        }
+                        done = poll(task_address, &mut cx);
+                        task_scope = cx.replace_scope(task::Scope.none());
+                    }
+                    if (scope_address != 0) {
+                        var anchor_back: u8 = 0;
+                        let sp_back = memory_core::with_exposed_provenance<task::Scope>(scope_address);
+                        let sview_back = SliceMut.from_raw_parts_mut(&mut anchor_back, sp_back, 1);
+                        sview_back[0] = move task_scope;
+                    }
+                }
+                if (!done) {
+                    if let h = move hook_to_store {
+                        self.entries[idx].cancel_hook = move h;
+                    }
+                } else {
+                    discard move hook_to_store;
                 }
                 pass_polls += 1;
                 total_polls += 1;
@@ -335,7 +394,9 @@ fn release_entry(executor: &mut LocalExecutor, i: usize) {
     }
     entry.task = 0;
     entry.link = 0;
+    entry.scope = 0;
     entry.poll = poll_none;
+    entry.cancel_hook = null;
     entry.woken.store(0);
     entry.generation.store(entry.generation.load() + 1);
     executor.live -= 1;
