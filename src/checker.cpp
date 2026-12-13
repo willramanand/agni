@@ -23118,6 +23118,25 @@ class Checker {
         if (!call->type.reference() || !call->type.element) {
             s.fail("E0102", "deref method must return a reference", span);
         }
+        if (write) {
+            std::optional<Type> write_result;
+            if (write->generics.empty()) {
+                write_result = write->result;
+            } else {
+                write_result = method_hint(write, base);
+            }
+            const bool mismatched_generics =
+                call->instance_call && write->generics.size() != call->instance_call->args.size();
+            if (mismatched_generics ||
+                (base.form != Type::Parameter &&
+                 (!write_result || write_result->form != Type::MutableReference ||
+                  !write_result->element || *write_result->element != *call->type.element))) {
+                s.fail("E0102",
+                       display_type(base) +
+                           ": the ops::DerefMut Target must match ops::Deref Target",
+                       span);
+            }
+        }
         const Expr* call_ptr = call.get();
         auto deref = make_expr();
         deref->kind = Expr::Dereference;
@@ -25412,8 +25431,7 @@ class Checker {
                         if (e->text == "as_ptr" || e->text == "as_mut_ptr") {
                             if (e->args[0]->type.slice()) {
                                 const bool mut = e->text == "as_mut_ptr";
-                                if (mut && e->args[0]->type.form != Type::MutableReference &&
-                                    !mutable_index(*e->args[0])) {
+                                if (mut && e->args[0]->type.form != Type::MutableReference) {
                                     s.fail("E0102",
                                            "as_mut_ptr() needs a SliceMut<T>; use as_ptr()",
                                            e->span);

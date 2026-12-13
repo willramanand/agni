@@ -175,6 +175,31 @@ fn main(): i32 {
 """,
             "E0104",
         )
+        self.check_reject(
+            "shared_slice_rejects_as_mut_ptr",
+            """module test;
+fn main(): i32 {
+    let arr: i32[3] = [1, 2, 3];
+    let view: Slice<i32> = &arr[..];
+    let _p = view.as_mut_ptr();
+    return 0;
+}
+""",
+            "E0102",
+        )
+        self.check_reject(
+            "as_slice_rejects_as_mut_ptr",
+            """module test;
+import std::collection::ArrayList;
+fn main(): i32 {
+    var xs = ArrayList<i32>.new();
+    xs.push(1);
+    let _p = xs.as_slice().as_mut_ptr();
+    return 0;
+}
+""",
+            "E0102",
+        )
 
     def test_iterator_generic_and_lending_default_methods_directly(self):
         self.run_ok(

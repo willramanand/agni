@@ -169,6 +169,7 @@ class L72DerefTests(unittest.TestCase):
         self.assertNotEqual(rc, 0, (name, report, stderr))
         codes = {d["code"] for d in report["diagnostics"] if d["severity"] == "error"}
         self.assertIn(code, codes, (name, report))
+        return report
 
     def test_deref_deref_mut_receiver_and_field_chains(self):
         self.run_ok(
@@ -456,6 +457,46 @@ fn main(): i32 {
             self.assertIn("Deref::deref", get_val, get_val)
         finally:
             client.close()
+
+    def test_mismatched_deref_mut_target_rejected(self):
+        res = self.check_reject(
+            "mismatched_deref_mut_target",
+            """module test;
+import std::ops;
+
+struct Small {
+    pub x: i32;
+}
+
+struct Big {
+    pub x: i32;
+    pub pad: i64;
+}
+
+struct Bad impl ops::Deref, ops::DerefMut {
+    a: Small;
+    b: Big;
+}
+type Bad.ops::Deref.Target = Small;
+type Bad.ops::DerefMut.Target = Big;
+
+fn Bad.deref(self: &Self): &Small from self {
+    return &self.a;
+}
+
+fn Bad.deref_mut(self: &mut Self): &mut Big from self {
+    return &mut self.b;
+}
+
+fn main(): i32 {
+    var bad = Bad { a: Small { x: 1 }, b: Big { x: 2, pad: 3 } };
+    bad.x = 4;
+    return 0;
+}
+""",
+            "E0102",
+        )
+        self.assertTrue(any("DerefMut Target" in d["message"] for d in res["diagnostics"]), res)
 
 
 if __name__ == "__main__":
