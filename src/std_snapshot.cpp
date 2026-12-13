@@ -8980,6 +8980,7 @@ struct PkgReachState {
     std::unordered_map<std::string, std::pair<const Structure*, const Module*>> structs_by_name;
     std::unordered_map<std::string, std::pair<const Enumeration*, const Module*>> enums_by_name;
     std::unordered_map<std::string, std::pair<const Function*, const Module*>> fns_by_link;
+    std::unordered_map<const Function*, const Module*> owned_fn_modules;
     std::unordered_map<std::string, std::pair<const Constant*, const Module*>> consts_by_link;
     std::unordered_set<const Structure*> visited_structs;
     std::unordered_set<const Enumeration*> visited_enums;
@@ -9116,7 +9117,14 @@ void PkgReachState::mark_expr(const Expr& e) {
         }
     }
     if (e.instance_call && e.instance_call->generic) {
-        mark_fn(e.instance_call->generic, nullptr);
+        const Function* gen = e.instance_call->generic;
+        if (!gen->link_name.empty()) {
+            if (const auto fit = fns_by_link.find(gen->link_name); fit != fns_by_link.end()) {
+                mark_fn(fit->second.first, fit->second.second);
+            }
+        } else if (const auto oit = owned_fn_modules.find(gen); oit != owned_fn_modules.end()) {
+            mark_fn(gen, oit->second);
+        }
     }
     for (const auto& a : e.args) {
         if (a) {
@@ -9236,6 +9244,7 @@ SplitSurfaceHash compute_package_split_surface(const Program& program, std::stri
             }
         }
         for (const auto& f : u.module.functions) {
+            reach.owned_fn_modules.emplace(&f, &u.module);
             if (!f.link_name.empty()) {
                 reach.fns_by_link.emplace(f.link_name, std::pair{&f, &u.module});
             }
