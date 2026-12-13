@@ -11,10 +11,12 @@ const EMPTY_BYTE: u8 = 0;
 
 fn data_ptr(bytes: Slice<u8>): (const void*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null pointer for zero-length SHA-3 / SHAKE inputs.
         unsafe {
             return (&raw EMPTY_BYTE).cast<void>();
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` points to `bytes.len()` valid bytes.
     unsafe {
         return (&raw bytes[0]).cast<void>();
     }
@@ -43,6 +45,7 @@ pub fn Sha3_256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoEr
 }
 
 drop fn Sha3_256(self: &mut Sha3_256) {
+    /// SAFETY(ffi): `&mut self.ctx` is an owned `EVP_MD_CTX` cleansed on drop via `EVP_MD_CTX_cleanse`.
     unsafe {
         sys::EVP_MD_CTX_cleanse(&raw mut self.ctx);
     }
@@ -51,6 +54,7 @@ drop fn Sha3_256(self: &mut Sha3_256) {
 /// Creates a fresh SHA3-256 hasher.
 pub fn Sha3_256.new(): Self {
     var ctx = zero_evp_md_ctx();
+    /// SAFETY(ffi): `ctx` is an owned stack `EVP_MD_CTX` initialized via `EVP_MD_CTX_init` and `EVP_DigestInit_ex(EVP_sha3_256())`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::EVP_MD_CTX_init(&raw mut ctx);
@@ -64,6 +68,7 @@ pub fn Sha3_256.new(): Self {
 
 /// Feeds `bytes` into the hash state.
 pub fn Sha3_256.update(self: &mut Self, bytes: Slice<u8>) {
+    /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `EVP_DigestUpdate`.
     unsafe {
         assert(
             sys::EVP_DigestUpdate(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
@@ -74,6 +79,7 @@ pub fn Sha3_256.update(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets the hasher back to its initial state.
 pub fn Sha3_256.reset(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `EVP_DigestInit_ex(EVP_sha3_256())`.
     unsafe {
         assert(
             sys::EVP_DigestInit_ex(&raw mut self.ctx, sys::EVP_sha3_256(), null) == 1,
@@ -86,6 +92,7 @@ pub fn Sha3_256.reset(self: &mut Self) {
 pub fn Sha3_256.finish(self: &mut Self): u8[32] {
     var out: u8[32] = [0; 32];
     var out_len: c_uint = 0;
+    /// SAFETY(ffi): `out` has 32 writable bytes matching SHA3-256 digest length for `EVP_DigestFinal_ex`.
     unsafe {
         assert(
             sys::EVP_DigestFinal_ex(&raw mut self.ctx, &raw mut out[0], &raw mut out_len) == 1,
@@ -100,6 +107,7 @@ pub fn Sha3_256.finish(self: &mut Self): u8[32] {
 pub fn sha3_256(bytes: Slice<u8>): u8[32] {
     var out: u8[32] = [0; 32];
     var out_len: c_uint = 0;
+    /// SAFETY(ffi): `data_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 32 writable bytes for `EVP_Digest(EVP_sha3_256())`.
     unsafe {
         sys::CRYPTO_library_init();
         assert(
@@ -129,6 +137,7 @@ pub fn Sha3_512.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoEr
 }
 
 drop fn Sha3_512(self: &mut Sha3_512) {
+    /// SAFETY(ffi): `&mut self.ctx` is an owned `EVP_MD_CTX` cleansed on drop via `EVP_MD_CTX_cleanse`.
     unsafe {
         sys::EVP_MD_CTX_cleanse(&raw mut self.ctx);
     }
@@ -137,6 +146,7 @@ drop fn Sha3_512(self: &mut Sha3_512) {
 /// Creates a fresh SHA3-512 hasher.
 pub fn Sha3_512.new(): Self {
     var ctx = zero_evp_md_ctx();
+    /// SAFETY(ffi): `ctx` is an owned stack `EVP_MD_CTX` initialized via `EVP_MD_CTX_init` and `EVP_DigestInit_ex(EVP_sha3_512())`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::EVP_MD_CTX_init(&raw mut ctx);
@@ -150,6 +160,7 @@ pub fn Sha3_512.new(): Self {
 
 /// Feeds `bytes` into the hash state.
 pub fn Sha3_512.update(self: &mut Self, bytes: Slice<u8>) {
+    /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `EVP_DigestUpdate`.
     unsafe {
         assert(
             sys::EVP_DigestUpdate(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
@@ -160,6 +171,7 @@ pub fn Sha3_512.update(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets the hasher back to its initial state.
 pub fn Sha3_512.reset(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `EVP_DigestInit_ex(EVP_sha3_512())`.
     unsafe {
         assert(
             sys::EVP_DigestInit_ex(&raw mut self.ctx, sys::EVP_sha3_512(), null) == 1,
@@ -172,6 +184,7 @@ pub fn Sha3_512.reset(self: &mut Self) {
 pub fn Sha3_512.finish(self: &mut Self): u8[64] {
     var out: u8[64] = [0; 64];
     var out_len: c_uint = 0;
+    /// SAFETY(ffi): `out` has 64 writable bytes matching SHA3-512 digest length for `EVP_DigestFinal_ex`.
     unsafe {
         assert(
             sys::EVP_DigestFinal_ex(&raw mut self.ctx, &raw mut out[0], &raw mut out_len) == 1,
@@ -186,6 +199,7 @@ pub fn Sha3_512.finish(self: &mut Self): u8[64] {
 pub fn sha3_512(bytes: Slice<u8>): u8[64] {
     var out: u8[64] = [0; 64];
     var out_len: c_uint = 0;
+    /// SAFETY(ffi): `data_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 64 writable bytes for `EVP_Digest(EVP_sha3_512())`.
     unsafe {
         sys::CRYPTO_library_init();
         assert(
@@ -215,6 +229,7 @@ pub fn Shake128.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoEr
 }
 
 drop fn Shake128(self: &mut Shake128) {
+    /// SAFETY(ffi): `&mut self.ctx` is an owned `EVP_MD_CTX` cleansed on drop via `EVP_MD_CTX_cleanse`.
     unsafe {
         sys::EVP_MD_CTX_cleanse(&raw mut self.ctx);
     }
@@ -223,6 +238,7 @@ drop fn Shake128(self: &mut Shake128) {
 /// Creates a fresh SHAKE128 XOF state.
 pub fn Shake128.new(): Self {
     var ctx = zero_evp_md_ctx();
+    /// SAFETY(ffi): `ctx` is an owned stack `EVP_MD_CTX` initialized via `EVP_MD_CTX_init` and `EVP_DigestInit_ex(EVP_shake128())`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::EVP_MD_CTX_init(&raw mut ctx);
@@ -236,6 +252,7 @@ pub fn Shake128.new(): Self {
 
 /// Absorbs `bytes` into the SHAKE128 sponge.
 pub fn Shake128.update(self: &mut Self, bytes: Slice<u8>) {
+    /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `EVP_DigestUpdate`.
     unsafe {
         assert(
             sys::EVP_DigestUpdate(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
@@ -246,6 +263,7 @@ pub fn Shake128.update(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets the SHAKE128 state for reuse.
 pub fn Shake128.reset(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `EVP_DigestInit_ex(EVP_shake128())`.
     unsafe {
         assert(
             sys::EVP_DigestInit_ex(&raw mut self.ctx, sys::EVP_shake128(), null) == 1,
@@ -260,6 +278,7 @@ pub fn Shake128.finish_xof(self: &mut Self, out: SliceMut<u8>) {
         self.reset();
         return;
     }
+    /// SAFETY(ffi): `out.len() > 0` ensures `&raw mut out[0]` is a valid writable `out.len()`-byte buffer for `EVP_DigestFinalXOF` (SHAKE128).
     unsafe {
         assert(
             sys::EVP_DigestFinalXOF(&raw mut self.ctx, &raw mut out[0], out.len()) == 1,
@@ -288,6 +307,7 @@ pub fn Shake256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoEr
 }
 
 drop fn Shake256(self: &mut Shake256) {
+    /// SAFETY(ffi): `&mut self.ctx` is an owned `EVP_MD_CTX` cleansed on drop via `EVP_MD_CTX_cleanse`.
     unsafe {
         sys::EVP_MD_CTX_cleanse(&raw mut self.ctx);
     }
@@ -296,6 +316,7 @@ drop fn Shake256(self: &mut Shake256) {
 /// Creates a fresh SHAKE256 XOF state.
 pub fn Shake256.new(): Self {
     var ctx = zero_evp_md_ctx();
+    /// SAFETY(ffi): `ctx` is an owned stack `EVP_MD_CTX` initialized via `EVP_MD_CTX_init` and `EVP_DigestInit_ex(EVP_shake256())`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::EVP_MD_CTX_init(&raw mut ctx);
@@ -309,6 +330,7 @@ pub fn Shake256.new(): Self {
 
 /// Absorbs `bytes` into the SHAKE256 sponge.
 pub fn Shake256.update(self: &mut Self, bytes: Slice<u8>) {
+    /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `EVP_DigestUpdate`.
     unsafe {
         assert(
             sys::EVP_DigestUpdate(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
@@ -319,6 +341,7 @@ pub fn Shake256.update(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets the SHAKE256 state for reuse.
 pub fn Shake256.reset(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `EVP_DigestInit_ex(EVP_shake256())`.
     unsafe {
         assert(
             sys::EVP_DigestInit_ex(&raw mut self.ctx, sys::EVP_shake256(), null) == 1,
@@ -333,6 +356,7 @@ pub fn Shake256.finish_xof(self: &mut Self, out: SliceMut<u8>) {
         self.reset();
         return;
     }
+    /// SAFETY(ffi): `out.len() > 0` ensures `&raw mut out[0]` is a valid writable `out.len()`-byte buffer for `EVP_DigestFinalXOF` (SHAKE256).
     unsafe {
         assert(
             sys::EVP_DigestFinalXOF(&raw mut self.ctx, &raw mut out[0], out.len()) == 1,

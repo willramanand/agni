@@ -186,6 +186,7 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
 
     let first_semi = find_param_sep(b, 0);
     let (mt_s, mt_e) = trim_ows_bounds(b, 0, first_semi);
+    /// SAFETY(pun): `b` is a `StringView` UTF-8 slice and `trim_ows_bounds`/`find_param_sep` split on ASCII `;`/OWS.
     unsafe {
         let media_type = StringView.from_utf8_unchecked(b[mt_s..mt_e]);
         if (!media_type.eq_ignore_ascii_case("multipart/form-data")) {
@@ -217,6 +218,7 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
             if let eq = eq_idx {
                 let (ns, ne) = trim_ows_bounds(b, ps, eq);
                 let (vs, ve) = trim_ows_bounds(b, eq + 1, pe);
+                /// SAFETY(pun): `b` is a `StringView` UTF-8 slice and `b[ns..ne]` splits on ASCII `;`/`=`/OWS.
                 unsafe {
                     let pname = StringView.from_utf8_unchecked(b[ns..ne]);
                     if (pname.eq_ignore_ascii_case("boundary")) {
@@ -486,6 +488,7 @@ struct RawReadAdapter impl io_stream::Read {
 fn RawReadAdapter.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     var got: usize = 0;
     var err_val: IoError? = null;
+    /// SAFETY(pun): `self.data` and `self.table` preserve the live `DynIoRead` vtable/data pair tied to `MultipartReader`'s borrowed reader lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         match memory::transmute<DynIoRead>(move parts).read(buf) {
@@ -815,6 +818,7 @@ fn parse_content_disposition(val: StringView): (String, String?) fails HttpError
     let b = val.bytes();
     let first_semi = find_param_sep(b, 0);
     let (ds, de) = trim_ows_bounds(b, 0, first_semi);
+    /// SAFETY(pun): `b` is a `StringView` UTF-8 slice and `b[ds..de]` splits on ASCII `;`/OWS.
     unsafe {
         let disp = StringView.from_utf8_unchecked(b[ds..de]);
         if (!disp.eq_ignore_ascii_case("form-data")) {
@@ -844,6 +848,7 @@ fn parse_content_disposition(val: StringView): (String, String?) fails HttpError
             if let eq = eq_idx {
                 let (ns, ne) = trim_ows_bounds(b, ps, eq);
                 let (vs, ve) = trim_ows_bounds(b, eq + 1, pe);
+                /// SAFETY(pun): `b` is a `StringView` UTF-8 slice and `b[ns..ne]` splits on ASCII `;`/`=`/OWS.
                 unsafe {
                     let pname = StringView.from_utf8_unchecked(b[ns..ne]);
                     if (pname.eq_ignore_ascii_case("name")) {
@@ -1052,6 +1057,7 @@ pub fn MultipartReader.new(reader: &mut R, boundary: StringView, limits: Multipa
     var dummy_usize: usize = 0;
     var r_data: u8* = &raw mut dummy_u8;
     var r_table: usize* = &raw mut dummy_usize;
+    /// SAFETY(pun): `reader` is a live `&mut R` coerced to `DynIoRead` and split into `(data, table)` tied to `MultipartReader`'s `from reader` lifetime.
     unsafe {
         let dyn_r: DynIoRead = move reader;
         let parts = memory::transmute<RawIfaceParts>(move dyn_r);

@@ -181,6 +181,7 @@ pub ref struct WriteRef impl Write, Copy {
 
 /// Wraps `&mut Write` as a concrete `Write` value whose lifetime is tied to `inner`.
 pub fn WriteRef.new(inner: &mut Write): Self from inner {
+    /// SAFETY(pun): Packs `&mut Write` `(data, table)` words with lifetime anchored `from inner`.
     unsafe {
         let parts = memory::transmute<RawIfaceParts>(move inner);
         return WriteRef { data: parts.data, table: parts.table };
@@ -189,6 +190,7 @@ pub fn WriteRef.new(inner: &mut Write): Self from inner {
 
 /// Forwards `bytes` to the wrapped writer.
 pub fn WriteRef.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+    /// SAFETY(raw-rw): `WriteRef` loan (`from inner`) guarantees `self.data`/`self.table` remain live `&mut Write`.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynWrite>(move parts).write(bytes);
@@ -203,6 +205,7 @@ pub ref struct ReadRef impl Read, Copy {
 
 /// Wraps `&mut Read` as a concrete `Read` value whose lifetime is tied to `inner`.
 pub fn ReadRef.new(inner: &mut Read): Self from inner {
+    /// SAFETY(pun): Packs `&mut Read` `(data, table)` words with lifetime anchored `from inner`.
     unsafe {
         let parts = memory::transmute<RawIfaceParts>(move inner);
         return ReadRef { data: parts.data, table: parts.table };
@@ -211,6 +214,7 @@ pub fn ReadRef.new(inner: &mut Read): Self from inner {
 
 /// Forwards `buf` to the wrapped reader.
 pub fn ReadRef.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+    /// SAFETY(raw-rw): `ReadRef` loan (`from inner`) guarantees `self.data`/`self.table` remain live `&mut Read`.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynRead>(move parts).read(buf);

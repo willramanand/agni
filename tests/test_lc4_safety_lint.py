@@ -1,11 +1,14 @@
 """LC4 Part 1 tests: `/// SAFETY(<class>)` lint (W0932) for unsafe blocks and impl unsafe opt-ins."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 
@@ -270,10 +273,98 @@ fn main(): i32 { return 0; }
             text=True,
             timeout=120,
         )
-        self.assertNotEqual(res_optin.returncode, 0, res_optin.stdout)
+        self.assertEqual(res_optin.returncode, 0, res_optin.stdout + res_optin.stderr)
         data_optin = json.loads(res_optin.stdout)
         w932_optin = [d for d in data_optin.get("diagnostics", []) if d["code"] == "W0932"]
-        self.assertTrue(w932_optin, data_optin)
+        self.assertEqual(w932_optin, [], data_optin)
+
+    def test_std_zero_untagged_safety_gate(self):
+        std_dir = ROOT / "stdlib" / "std"
+        valid_classes = {
+            "owner", "immutable", "sync", "handle", "confined", "carried",
+            "ffi", "init", "pun", "raw-rw", "parts", "alloc",
+            "M1", "M2", "M3", "M4", "M5", "M6", "M7",
+        }
+        tag_re = re.compile(r"///\s*SAFETY\(([A-Za-z0-9_-]+)\):")
+
+        # 1. Source gate (catches uninstantiated generic bodies too).
+        check_files = set()
+        for path in sorted(std_dir.rglob("*.cx")):
+            rel = path.relative_to(std_dir).as_posix()
+            if rel == "result.cx":
+                continue
+            text = path.read_text(encoding="utf-8")
+            if path.parent == std_dir or "unsafe" in text:
+                check_files.add(path)
+            lines = text.splitlines()
+            for idx, line in enumerate(lines):
+                for m in tag_re.finditer(line):
+                    self.assertIn(
+                        m.group(1),
+                        valid_classes,
+                        f"invalid SAFETY class in {rel}:{idx + 1}",
+                    )
+                code = line.split("//")[0].strip()
+                if not code:
+                    continue
+                if re.search(r"\bimpl\b[^;\n]*\bunsafe\b", code) or re.search(
+                    r"\bunsafe\s*\{", code
+                ):
+                    j = idx - 1
+                    found = False
+                    while j >= 0:
+                        prev = lines[j].strip()
+                        if tag_re.search(prev):
+                            found = True
+                            break
+                        if prev.startswith("///") or prev.startswith("@"):
+                            j -= 1
+                            continue
+                        break
+                    self.assertTrue(found, f"missing /// SAFETY(<class>) above {rel}:{idx + 1}: {code}")
+
+        # 2. Compiler lint gate under CLYNX_STD_SAFETY_LINT=1 across all 3 targets.
+        targets = ("windows-x64", "linux-x64", "macos-arm64")
+        tls = threading.local()
+
+        def run_one(args):
+            path, target = args
+            cache_dir = getattr(tls, "cache_dir", None)
+            if cache_dir is None:
+                cache_dir = str(self.root / f"std-gate-{threading.get_ident()}")
+                tls.cache_dir = cache_dir
+            env = dict(self.env, CLYNX_STD_SAFETY_LINT="1", CLYNX_STD_CACHE=cache_dir)
+            res = subprocess.run(
+                [
+                    str(COMPILER),
+                    "check",
+                    str(path),
+                    "--no-daemon",
+                    "--lint",
+                    "--target",
+                    target,
+                    "--format",
+                    "json",
+                    "--diagnostics-version",
+                    "1.2",
+                ],
+                cwd=ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            data = json.loads(res.stdout)
+            w932 = [d for d in data.get("diagnostics", []) if d["code"] == "W0932"]
+            errs = [d for d in data.get("diagnostics", []) if d["severity"] == "error"]
+            return (path.relative_to(std_dir).as_posix(), target, res.returncode, w932, errs)
+
+        jobs = [(p, t) for p in sorted(check_files) for t in targets]
+        with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as ex:
+            for rel, target, rc, w932, errs in ex.map(run_one, jobs):
+                self.assertEqual(w932, [], f"W0932 in {rel} [{target}]: {w932}")
+                self.assertEqual(errs, [], f"errors in {rel} [{target}]: {errs}")
+                self.assertEqual(rc, 0, f"non-zero exit for {rel} [{target}]")
 
 
 if __name__ == "__main__":

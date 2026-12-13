@@ -51,12 +51,13 @@ pub(pkg) struct StreamBox {
     release: ReleaseFn;
 }
 
-/// SAFETY: `new` takes `S: Transfer`, and nothing else reaches the block.
+/// SAFETY(owner): `new` requires `S: Transfer`, and `StreamBox` exclusively owns its `box_value<S>` allocation until drop.
 StreamBox impl unsafe Transfer;
 
 /// Takes ownership of the stream and erases its concrete type.
 pub(pkg) fn StreamBox.new<S: WireStream + Transfer>(stream: S): StreamBox {
     let raw = box_value<S>(move stream);
+    /// SAFETY(pun): `raw` is a fresh `box_value<S>` allocation transmuted to `&mut WireStream` to capture fat-pointer parts.
     unsafe {
         let typed = memory::transmute<BoxPtr<S>>(raw);
         let erased: &mut WireStream = &mut *typed;
@@ -68,6 +69,7 @@ pub(pkg) fn StreamBox.new<S: WireStream + Transfer>(stream: S): StreamBox {
 
 /// Borrows the boxed stream exclusively for I/O.
 pub(pkg) fn StreamBox.get(self: &mut Self): &mut WireStream from self {
+    /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `S` at `self.data` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynStreamMut>(
             RawParts { data: self.data, table: self.table }
@@ -77,6 +79,7 @@ pub(pkg) fn StreamBox.get(self: &mut Self): &mut WireStream from self {
 
 /// Borrows the stream through its shared interface.
 pub(pkg) fn StreamBox.get_ref(self: &Self): &WireStream from self {
+    /// SAFETY(pun): `&self` shares an immutable borrow of the live `S` at `self.data` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynStream>(RawParts { data: self.data, table: self.table });
     }

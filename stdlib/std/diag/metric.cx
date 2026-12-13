@@ -139,6 +139,7 @@ pub(pkg) fn set_metric_hook(dispatch_addr: usize, count: u32) {
 fn emit_metric(info: &InstrumentInfo, value: MetricValue, tags: Slice<Tag>) {
     let addr = METRIC_DISPATCH.load_explicit(.acquire);
     if (addr != 0) {
+        /// SAFETY(pun): Non-zero `addr` was published via `release` from a valid `MetricDispatchFn` function pointer.
         unsafe {
             let dispatch = memory::transmute<MetricDispatchFn>(addr);
             dispatch(info, value, tags);

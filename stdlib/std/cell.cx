@@ -21,6 +21,7 @@ pub fn Cell.new(value: T): Self {
 /// A copy of the contents. `T` must be Copy (a bounded member, SA.6).
 /// help: a non-Copy `T` moves out with `replace` or `into_inner`
 pub fn Cell<T: Copy>.get(self: &Self): T {
+    /// SAFETY(raw-rw): Single-threaded (`not Share`) `Cell` keeps `inner` aligned and initialized for bitwise `Copy` read.
     unsafe {
         return self.inner.get_ptr().read();
     }
@@ -33,6 +34,7 @@ pub fn Cell.set(self: &Self, value: T) {
 
 /// Stores `value` and returns the old contents.
 pub fn Cell.replace(self: &Self, value: T): T {
+    /// SAFETY(raw-rw): Single-threaded (`not Share`) `Cell` reads the initialized slot once and overwrites it before returning.
     unsafe {
         let p = self.inner.get_ptr();
         let old = p.read();
@@ -43,6 +45,7 @@ pub fn Cell.replace(self: &Self, value: T): T {
 
 /// Exchanges the contents of two cells (the same cell twice is a no-op).
 pub fn Cell.swap(self: &Self, other: &Cell<T>) {
+    /// SAFETY(raw-rw): Both `self` and `other` hold initialized `T` on the current thread (same-cell reads then writes in order).
     unsafe {
         let a = self.inner.get_ptr();
         let b = other.inner.get_ptr();
@@ -55,8 +58,7 @@ pub fn Cell.swap(self: &Self, other: &Cell<T>) {
 
 /// Unwraps the contents.
 pub fn Cell.into_inner(self: Self): T {
-    // Read + forget, as InteriorMut.into_inner (a field move out of a generic `self` is not
-    // lowered yet).
+    /// SAFETY(raw-rw): Caller owns `self` uniquely, reads `inner` once, and `forget` avoids double-drop of `self`.
     unsafe {
         let value = self.inner.get_ptr().read();
         memory::forget(move self);

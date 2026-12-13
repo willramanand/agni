@@ -190,6 +190,7 @@ fn odbc_ok(rc: c_short): bool {
 
 @target::os("windows")
 fn open_odbc_library(): Library fails SqlError {
+    /// SAFETY(ffi): opens the system `odbc32.dll` driver manager once via `Library.open`.
     unsafe {
         match Library.open("odbc32.dll") {
             ok(lib) => {
@@ -206,6 +207,7 @@ fn open_odbc_library(): Library fails SqlError {
 
 @target::os("linux")
 fn open_odbc_library(): Library fails SqlError {
+    /// SAFETY(ffi): opens `libodbc.so.2` or fallback `libodbc.so` once via `Library.open`.
     unsafe {
         match Library.open("libodbc.so.2") {
             ok(lib) => {
@@ -233,6 +235,7 @@ fn open_odbc_library(): Library fails SqlError {
 
 @target::os("macos")
 fn open_odbc_library(): Library fails SqlError {
+    /// SAFETY(ffi): opens `libodbc.2.dylib` once via `Library.open`.
     unsafe {
         match Library.open("libodbc.2.dylib") {
             ok(lib) => {
@@ -261,6 +264,7 @@ pub fn is_odbc_available(): bool {
 }
 
 fn load_sym<F>(lib: &Library, name: StringView): F fails SqlError {
+    /// SAFETY(ffi): resolves a matching C ABI ODBC symbol `name` from the loaded `Library`.
     unsafe {
         match lib.symbol<F>(name) {
             ok(s) => {
@@ -458,6 +462,7 @@ fn diag_error(api: &OdbcApi, htype: c_short, handle: void*?): SqlError {
     var msg: u16[512] = [0; 512];
     var native_err: c_int = 0;
     var text_len: c_short = 0;
+    /// SAFETY(ffi): `state` (`u16[6]`), `msg` (`u16[512]`), and scalar out-ptrs match `SQLGetDiagRecW` buffer capacity.
     unsafe {
         let rc = (api.get_diag_rec)(
             htype,
@@ -512,6 +517,7 @@ struct OdbcStmtGuard {
 
 drop fn OdbcStmtGuard(self: &mut OdbcStmtGuard) {
     if (self.handle != null) {
+        /// SAFETY(ffi): `self.handle` is a uniquely owned `SQLHSTMT` freed once via `SQLFreeHandle`.
         unsafe {
             discard (self.free_handle)(SQL_HANDLE_STMT, self.handle);
         }
@@ -521,8 +527,7 @@ drop fn OdbcStmtGuard(self: &mut OdbcStmtGuard) {
 
 /// Dynamic ODBC 3.8 connection for SQL Server, PostgreSQL, MySQL, and compatible drivers.
 ///
-/// SAFETY: `OdbcConn` holds exclusive ownership of its DBC/ENV handles (`&mut self` on all
-/// queries/transactions), so moving an `OdbcConn` between threads or through a pool is race-free.
+/// SAFETY(handle): `OdbcConn` holds exclusive ownership of its `SQLHENV`/`SQLHDBC` and cached `SQLHSTMT` handles (`&mut self` on queries/tx).
 pub struct OdbcConn impl unsafe Transfer {
     api: OdbcApi;
     env: void*?;
@@ -557,6 +562,7 @@ struct CachedOdbcStmt {
 fn OdbcConn.clear_stmt_cache(self: &mut Self) {
     for (var i: usize = 0; i < self.stmt_cache.len(); i += 1) {
         if (self.stmt_cache[i].handle != null) {
+            /// SAFETY(ffi): `&mut self` owns each cached `SQLHSTMT` exclusively and frees it once via `SQLFreeHandle`.
             unsafe {
                 discard (self.api.free_handle)(SQL_HANDLE_STMT, self.stmt_cache[i].handle);
             }
@@ -574,6 +580,7 @@ drop fn OdbcConn(self: &mut OdbcConn) {
         QueryControl.clear_context(c);
     }
     self.clear_stmt_cache();
+    /// SAFETY(ffi): on drop, `&mut self` rolls back open tx via `SQLEndTran`, disconnects `SQLDisconnect`, and frees `dbc`/`env` handles once.
     unsafe {
         if (self.connected && self.dbc != null) {
             // SQLDisconnect refuses (25000) while a transaction is open and the server session
@@ -620,6 +627,7 @@ pub fn OdbcConn.connect<ref S: Text>(conn_str: S, dialect: Dialect): OdbcConn fa
     let api = try odbc_api();
     var env: void*? = null;
     var dbc: void*? = null;
+    /// SAFETY(ffi): allocates `SQLHENV`/`SQLHDBC`, sets ODBC v3 via `SQLSetEnvAttr`, connects `SQLDriverConnectW` with NUL-terminated `wconn`, and cleans up on error.
     unsafe {
         if (!odbc_ok(
             (api.alloc_handle)(
@@ -690,6 +698,7 @@ pub fn OdbcConn.connect<ref S: Text>(conn_str: S, dialect: Dialect): OdbcConn fa
 /// A 16-bit `SQLGetInfo` value, or `SQL_CB_DELETE` (the cautious answer) when the driver fails.
 fn OdbcConn.info_u16(self: &Self, info: c_ushort): c_ushort {
     var v: c_ushort = SQL_CB_DELETE;
+    /// SAFETY(ffi): `self.dbc` is a connected `SQLHDBC` and `v` provides 2 writable bytes for `SQLGetInfoW`.
     unsafe {
         let rc = (self.api.get_info)(
             self.dbc,
@@ -737,6 +746,7 @@ pub fn dialect_from_dbms_name(name: StringView): Dialect? {
 pub fn OdbcConn.dbms_name(self: &Self): String fails SqlError {
     var buf: u16[256] = [0; 256];
     var out_len: c_short = 0;
+    /// SAFETY(ffi): `self.dbc` is connected and `buf` (`u16[256]`) provides 512 writable bytes for `SQLGetInfoW(SQL_DBMS_NAME)`.
     unsafe {
         let rc = (self.api.get_info)(
             self.dbc,
@@ -789,6 +799,7 @@ fn apply_query_timeout(conn: &OdbcConn, handle: void*?) fails SqlError {
     if (conn.query_timeout_secs == 0) {
         return ok();
     }
+    /// SAFETY(ffi): passes integer timeout attribute `SQL_ATTR_QUERY_TIMEOUT` as `SQLPOINTER` to `SQLSetStmtAttrW` on valid `handle`.
     unsafe {
         let v = memory::transmute<void*?>(conn.query_timeout_secs);
         if (!odbc_ok(
@@ -802,6 +813,7 @@ fn apply_query_timeout(conn: &OdbcConn, handle: void*?) fails SqlError {
 
 /// `f(handle)` (`SQLExecute` / `SQLFetch`), registered for context cancellation while it runs.
 fn odbc_call(api: &OdbcApi, handle: void*?, f: SqlExecuteFn): c_short {
+    /// SAFETY(ffi): `api.ctl` (when non-zero) points to live `AtomicShared<QueryControl>` on `OdbcConn` across `begin_odbc_call`..`end_odbc_call` around `f(handle)`.
     unsafe {
         if (api.ctl == 0) {
             return f(handle);
@@ -817,6 +829,7 @@ fn odbc_call(api: &OdbcApi, handle: void*?, f: SqlExecuteFn): c_short {
 
 /// `SQLExecDirectW`, registered for context cancellation while it runs.
 fn exec_direct_call(api: &OdbcApi, handle: void*?, wsql: (const u16*)?): c_short {
+    /// SAFETY(ffi): `wsql` is NUL-terminated UTF-16 (`SQL_NTS`) and `api.ctl` (when non-zero) points to live `QueryControl` during `SQLExecDirectW`.
     unsafe {
         if (api.ctl == 0) {
             return (api.exec_direct)(handle, wsql, SQL_NTS);
@@ -857,6 +870,7 @@ pub fn OdbcConn.set_context(self: &mut Self, ctx: &Context) {
         cur.clone()
     } else {
         let created = QueryControl.new();
+        /// SAFETY(pun): stores pointer to `AtomicShared<QueryControl>` held in `self.ctl` as `usize` for `OdbcApi` cancellation hooks.
         unsafe {
             self.api.ctl = memory::transmute<usize>(created.get());
         }
@@ -879,6 +893,7 @@ fn prepare_stmt_handle(conn: &OdbcConn, sql: StringView): void*? fails SqlError 
     }
     let wsql = try wide_nul(sql);
     var raw_stmt: void*? = null;
+    /// SAFETY(ffi): `conn.dbc` is a valid `SQLHDBC` and `&raw mut raw_stmt` receives the new `SQLHSTMT` from `SQLAllocHandle`.
     unsafe {
         if (!odbc_ok(
             (conn.api.alloc_handle)(
@@ -892,6 +907,7 @@ fn prepare_stmt_handle(conn: &OdbcConn, sql: StringView): void*? fails SqlError 
     }
     var guard = OdbcStmtGuard { free_handle: conn.api.free_handle, handle: raw_stmt };
     try apply_query_timeout(conn, guard.handle);
+    /// SAFETY(ffi): `guard.handle` is an owned `SQLHSTMT` and `wsql` is NUL-terminated UTF-16 (`SQL_NTS`) for `SQLPrepareW`.
     unsafe {
         if (!odbc_ok(
             (conn.api.prepare)(guard.handle, wsql.as_slice().as_ptr(), SQL_NTS)
@@ -905,6 +921,7 @@ fn prepare_stmt_handle(conn: &OdbcConn, sql: StringView): void*? fails SqlError 
 }
 
 fn execute_prepared_handle(api: &OdbcApi, handle: void*?, params: Slice<SqlParam>) fails SqlError {
+    /// SAFETY(ffi): `handle` is a valid `SQLHSTMT`; `SQLFreeStmt` resets state and `SQLNumParams` writes `markers`.
     unsafe {
         discard (api.free_stmt)(handle, SQL_CLOSE);
         discard (api.free_stmt)(handle, SQL_RESET_PARAMS);
@@ -948,6 +965,7 @@ fn execute_prepared_handle(api: &OdbcApi, handle: void*?, params: Slice<SqlParam
                 var dsize: usize = 0;
                 var ddigits: c_short = 0;
                 var dnullable: c_short = 0;
+                /// SAFETY(ffi): parameter index `i + 1` and output pointers are valid for `SQLDescribeParam` on `handle`.
                 unsafe {
                     if (
                         odbc_ok(
@@ -979,6 +997,7 @@ fn execute_prepared_handle(api: &OdbcApi, handle: void*?, params: Slice<SqlParam
         var digits: c_short = 0;
         var val_ptr: void*? = null;
         var buf_len: isize = 0;
+        /// SAFETY(ffi): `slots[i]` and `wstrs`/`cstrs` buffers live across `SQLBindParameter` and `SQLExecute` below.
         unsafe {
             match &params[i] {
                 .null_val => {
@@ -1153,6 +1172,7 @@ fn execute_prepared_handle(api: &OdbcApi, handle: void*?, params: Slice<SqlParam
         }
         i += 1;
     }
+    /// SAFETY(ffi): all bound parameter buffers (`slots`, `wstrs`, `cstrs`) remain live during `SQLExecute` via `odbc_call`.
     unsafe {
         let erc = odbc_call(api, handle, api.execute);
         if (!odbc_ok(erc) && erc != SQL_NO_DATA) {
@@ -1172,6 +1192,7 @@ fn prepare_and_execute(conn: &mut OdbcConn, sql: StringView, params: Slice<SqlPa
 fn exec_prepared_odbc_raw(api: &OdbcApi, handle: void*?, params: Slice<SqlParam>): u64 fails SqlError {
     try execute_prepared_handle(api, handle, params);
     var count: isize = 0;
+    /// SAFETY(ffi): `handle` is an executed `SQLHSTMT` and `&raw mut count` is a valid `SQLLEN*` for `SQLRowCount`.
     unsafe {
         let rc = (api.row_count)(handle, &raw mut count);
         if (!odbc_ok(rc)) {
@@ -1193,6 +1214,7 @@ fn exec_direct_odbc(conn: &OdbcConn, sql: StringView): u64 fails SqlError {
     }
     let wsql = try wide_nul(sql);
     var raw_stmt: void*? = null;
+    /// SAFETY(ffi): `conn.dbc` is a valid `SQLHDBC` and `&raw mut raw_stmt` receives the new `SQLHSTMT` from `SQLAllocHandle`.
     unsafe {
         if (!odbc_ok(
             (conn.api.alloc_handle)(
@@ -1207,6 +1229,7 @@ fn exec_direct_odbc(conn: &OdbcConn, sql: StringView): u64 fails SqlError {
     var guard = OdbcStmtGuard { free_handle: conn.api.free_handle, handle: raw_stmt };
     try apply_query_timeout(conn, guard.handle);
     var count: isize = 0;
+    /// SAFETY(ffi): `guard.handle` owns the `SQLHSTMT`, `wsql` is NUL-terminated for `exec_direct_call`, and `SQLRowCount` writes `count`.
     unsafe {
         let erc = exec_direct_call(
             &conn.api,
@@ -1289,6 +1312,7 @@ fn OdbcConn.store_stmt_for(self: &mut Self, sql: StringView, guard: &mut OdbcStm
     if (raw == null || !stmt_cache_allowed(self.cache_dies_at_tx_end, self.in_tx)) {
         return;
     }
+    /// SAFETY(ffi): `raw` is a valid `SQLHSTMT` transferred from `guard`, closed and unbound via `SQLFreeStmt` before caching.
     unsafe {
         discard (self.api.free_stmt)(raw, SQL_CLOSE);
         discard (self.api.free_stmt)(raw, SQL_RESET_PARAMS);
@@ -1297,6 +1321,7 @@ fn OdbcConn.store_stmt_for(self: &mut Self, sql: StringView, guard: &mut OdbcStm
     if (self.stmt_cache.len() >= MAX_STMT_CACHE) {
         let evicted = self.stmt_cache.remove(0);
         if (evicted.handle != null) {
+            /// SAFETY(ffi): `evicted.handle` is an owned cached `SQLHSTMT` freed once via `SQLFreeHandle` on eviction.
             unsafe {
                 discard (self.api.free_handle)(SQL_HANDLE_STMT, evicted.handle);
             }
@@ -1370,6 +1395,7 @@ fn read_var_data(api: &OdbcApi, stmt: void*?, col: c_ushort, ctype: c_short): Ar
     var out = ArrayList<u8>.new();
     var chunk: u8[8192] = [0; 8192];
     var first_chunk = true;
+    /// SAFETY(ffi): `chunk` (`u8[8192]`) receives up to 8192 bytes per `SQLGetData` call and `got` is clamped to `<= 8192`.
     unsafe {
         while (true) {
             var ind: isize = 0;
@@ -1423,6 +1449,7 @@ fn read_var_data(api: &OdbcApi, stmt: void*?, col: c_ushort, ctype: c_short): Ar
 fn read_wide_text(api: &OdbcApi, stmt: void*?, col: c_ushort, long_col: bool): String? fails SqlError {
     var out = ArrayList<u16>.new();
     var chunk: u16[4096] = [0; 4096];
+    /// SAFETY(ffi): `SQLGetData(SQL_C_WCHAR)` writes bounded UTF-16 units into `chunk` (`u16[4096]`) or capped `out` allocation.
     unsafe {
         if (long_col) {
             var total: isize = 0;
@@ -1530,6 +1557,7 @@ fn describe_result_cols(
     // walk is capped.
     var skipped: usize = 0;
     while (true) {
+        /// SAFETY(ffi): `handle` is an executed `SQLHSTMT` and `&raw mut col_count` receives the column count from `SQLNumResultCols`.
         unsafe {
             if (!odbc_ok((api.num_result_cols)(handle, &raw mut col_count))) {
                 return err(diag_error(api, SQL_HANDLE_STMT, handle));
@@ -1548,6 +1576,7 @@ fn describe_result_cols(
             );
         }
         var mrc: c_short = SQL_SUCCESS;
+        /// SAFETY(ffi): `handle` is a valid `SQLHSTMT` advanced through batch results via `SQLMoreResults` under `odbc_call`.
         unsafe {
             // Registered for context cancellation: SQLMoreResults runs the batch's later statements.
             mrc = odbc_call(api, handle, api.more_results);
@@ -1569,6 +1598,7 @@ fn describe_result_cols(
         var col_size: usize = 0;
         var dec: c_short = 0;
         var nullable: c_short = 0;
+        /// SAFETY(ffi): `name_buf` (`u16[256]`) and scalar output pointers satisfy `SQLDescribeColW` for column `c`.
         unsafe {
             let drc = (api.describe_col)(
                 handle,
@@ -1634,6 +1664,7 @@ fn fetch_row_into(
         return ok(false);
     }
     var frc: c_short = SQL_SUCCESS;
+    /// SAFETY(ffi): `handle` is a valid open cursor `SQLHSTMT` advanced via `SQLFetch` under `odbc_call`.
     unsafe {
         frc = odbc_call(api, handle, api.fetch);
     }
@@ -1651,6 +1682,7 @@ fn fetch_row_into(
         if (stype == SQL_BIT) {
             var bv: u8 = 0;
             var ind: isize = 0;
+            /// SAFETY(ffi): `bv` provides 1 writable byte and `&raw mut ind` receives length/null indicator in `SQLGetData(SQL_C_BIT)`.
             unsafe {
                 let rc = (api.get_data)(
                     handle,
@@ -1672,6 +1704,7 @@ fn fetch_row_into(
         } else if (is_integer_sql_type(stype)) {
             var iv: i64 = 0;
             var ind: isize = 0;
+            /// SAFETY(ffi): `iv` provides 8 writable bytes and `&raw mut ind` receives length/null indicator in `SQLGetData(SQL_C_SBIGINT)`.
             unsafe {
                 let rc = (api.get_data)(
                     handle,
@@ -1693,6 +1726,7 @@ fn fetch_row_into(
         } else if (is_float_sql_type(stype)) {
             var fv: f64 = 0.0;
             var ind: isize = 0;
+            /// SAFETY(ffi): `fv` provides 8 writable bytes and `&raw mut ind` receives length/null indicator in `SQLGetData(SQL_C_DOUBLE)`.
             unsafe {
                 let rc = (api.get_data)(
                     handle,
@@ -1745,6 +1779,7 @@ fn query_rows_prepared_odbc_raw(api: &OdbcApi, handle: void*?, params: Slice<Sql
             break;
         }
     }
+    /// SAFETY(ffi): closes the open cursor on `handle` via `SQLFreeStmt(SQL_CLOSE)` after all rows are read.
     unsafe {
         discard (api.free_stmt)(handle, SQL_CLOSE);
     }
@@ -1830,6 +1865,7 @@ pub ref struct OdbcRows {
 
 drop fn OdbcRows(self: &mut OdbcRows) {
     if (self.handle != null) {
+        /// SAFETY(ffi): `self.conn` outlives `OdbcRows` (`from self`), closing cursor `self.handle` via `SQLFreeStmt(SQL_CLOSE)`.
         unsafe {
             discard ((*self.conn).api.free_stmt)(self.handle, SQL_CLOSE);
         }
@@ -2064,6 +2100,7 @@ fn OdbcRows.fetch_into(self: &mut Self, row: &mut Row): bool fails SqlError {
         ok(got) => {
             if (!got) {
                 self.done = true;
+                /// SAFETY(ffi): `self.conn` outlives `OdbcRows` (`from self`), closing exhausted cursor `self.handle` via `SQLFreeStmt(SQL_CLOSE)`.
                 unsafe {
                     discard ((*self.conn).api.free_stmt)(self.handle, SQL_CLOSE);
                 }
@@ -2135,6 +2172,7 @@ fn OdbcConn.connection_dead(self: &Self): bool {
         return false;
     }
     var dead: u32 = 0;
+    /// SAFETY(ffi): `self.dbc` is connected and `&mut dead` points to a stack `u32` for `SQLGetConnectAttrW(SQL_ATTR_CONNECTION_DEAD)`.
     unsafe {
         let pp = memory::transmute<void*?>(&mut dead);
         if (!odbc_ok(
@@ -2160,6 +2198,7 @@ fn broken_error(): SqlError {
 
 fn OdbcConn.set_autocommit(self: &mut Self, on: bool): bool {
     let mode = if (on) { SQL_AUTOCOMMIT_ON } else { SQL_AUTOCOMMIT_OFF };
+    /// SAFETY(ffi): passes scalar `SQL_AUTOCOMMIT_*` integer as `SQLPOINTER` to `SQLSetConnectAttrW(SQL_ATTR_AUTOCOMMIT)` on `self.dbc`.
     unsafe {
         let mode_ptr = memory::transmute<void*?>(mode);
         let rc = (self.api.set_connect_attr)(
@@ -2205,6 +2244,7 @@ fn txn_isolation_bits(level: IsolationLevel): usize {
 }
 
 fn OdbcConn.set_conn_uint(self: &mut Self, attr: c_int, v: usize): bool {
+    /// SAFETY(ffi): passes integer attribute `v` as `SQLPOINTER` to `SQLSetConnectAttrW` on `self.dbc`.
     unsafe {
         return odbc_ok(
             (self.api.set_connect_attr)(
@@ -2233,6 +2273,7 @@ pub fn OdbcConn.begin_tx_with(self: &mut Self, opts: &TxOptions) fails SqlError 
     if (d == .mssql) {
         if let level = opts.isolation {
             var prev: u64 = 0;
+            /// SAFETY(ffi): `&mut prev` points to a stack `u64` receiving `SQL_ATTR_TXN_ISOLATION` from `SQLGetConnectAttrW`.
             unsafe {
                 let pp = memory::transmute<void*?>(&mut prev);
                 if (!odbc_ok(
@@ -2344,6 +2385,7 @@ pub fn OdbcConn.commit_tx(self: &mut Self) fails SqlError {
     if (self.broken) {
         return err(broken_error());
     }
+    /// SAFETY(ffi): `&mut self` commits the active transaction on `self.dbc` via `SQLEndTran(SQL_COMMIT)`.
     unsafe {
         let rc = (self.api.end_tran)(SQL_HANDLE_DBC, self.dbc, SQL_COMMIT);
         if (!odbc_ok(rc)) {
@@ -2373,6 +2415,7 @@ pub fn OdbcConn.rollback_tx(self: &mut Self) fails SqlError {
     if (self.broken) {
         return err(broken_error());
     }
+    /// SAFETY(ffi): `&mut self` rolls back the active transaction on `self.dbc` via `SQLEndTran(SQL_ROLLBACK)`.
     unsafe {
         let rc = (self.api.end_tran)(SQL_HANDLE_DBC, self.dbc, SQL_ROLLBACK);
         if (!odbc_ok(rc)) {

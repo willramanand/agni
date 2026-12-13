@@ -48,7 +48,7 @@ pub(pkg) fn std_handle(which: u32): usize {
         _ => STD_ERROR_HANDLE,
     };
     var h: c_size = 0;
-    // SAFETY: GetStdHandle only reads the process parameter block.
+    /// SAFETY(ffi): `GetStdHandle` queries Win32 standard handle id with no pointer inputs.
     unsafe {
         h = GetStdHandle(id);
     }
@@ -63,7 +63,7 @@ pub(pkg) fn is_terminal_handle(handle: usize): bool {
     var file_type: u32 = 0;
     var mode: u32 = 0;
     var ok_mode: c_int = 0;
-    // SAFETY: GetFileType and GetConsoleMode only inspect `handle` and write `mode`.
+    /// SAFETY(ffi): `GetFileType` and `GetConsoleMode` write stack-live `mode` for console handle check.
     unsafe {
         file_type = GetFileType(handle);
         if (file_type != FILE_TYPE_CHAR) {
@@ -101,7 +101,7 @@ pub(pkg) fn size_handle(handle: usize): (u16, u16)? {
     var ok_info: c_int = 0;
     {
         let into: SliceMut<u8> = &mut csbi.bytes;
-        // SAFETY: `CsbiBuf` is 22 bytes, 2-byte aligned, matching CONSOLE_SCREEN_BUFFER_INFO.
+        /// SAFETY(ffi): `CsbiBuf` provides 22 bytes matching `CONSOLE_SCREEN_BUFFER_INFO` for `GetConsoleScreenBufferInfo`.
         unsafe {
             ok_info = GetConsoleScreenBufferInfo(handle, into.as_mut_ptr());
         }
@@ -134,7 +134,7 @@ pub(pkg) fn enable_vt_stream(which: u32): bool fails IoError {
     var mode: u32 = 0;
     var got: c_int = 0;
     var err_code: u32 = 0;
-    // SAFETY: `handle` was validated as a console and `mode` outlives the call.
+    /// SAFETY(ffi): Reads mode of console handle into stack-live `mode` via `GetConsoleMode`.
     unsafe {
         got = GetConsoleMode(handle, &raw mut mode);
         if (got == 0) {
@@ -154,7 +154,7 @@ pub(pkg) fn enable_vt_stream(which: u32): bool fails IoError {
         return ok(true);
     }
     var set_ok: c_int = 0;
-    // SAFETY: `handle` is a valid console handle.
+    /// SAFETY(ffi): Applies console mode bits on validated console handle via `SetConsoleMode`.
     unsafe {
         set_ok = SetConsoleMode(handle, next_mode);
         if (set_ok == 0) {
@@ -176,7 +176,7 @@ pub(pkg) fn enter_raw_handle(handle: usize): RawState fails IoError {
     var orig: u32 = 0;
     var got: c_int = 0;
     var err_code: u32 = 0;
-    // SAFETY: `handle` is a validated console handle and `orig` outlives the call.
+    /// SAFETY(ffi): Captures existing console mode into stack-live `orig` before enabling raw mode.
     unsafe {
         got = GetConsoleMode(handle, &raw mut orig);
         if (got == 0) {
@@ -189,7 +189,7 @@ pub(pkg) fn enter_raw_handle(handle: usize): RawState fails IoError {
     let clear_mask = ENABLE_PROCESSED_INPUT | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT;
     let raw_mode = (orig & (~clear_mask)) | ENABLE_VIRTUAL_TERMINAL_INPUT;
     var set_ok: c_int = 0;
-    // SAFETY: `handle` is a validated console handle.
+    /// SAFETY(ffi): Updates validated console handle to raw mode flags via `SetConsoleMode`.
     unsafe {
         set_ok = SetConsoleMode(handle, raw_mode);
         if (set_ok == 0) {
@@ -207,7 +207,7 @@ pub(pkg) fn enter_raw_handle(handle: usize): RawState fails IoError {
 pub(pkg) fn restore_raw(state: &RawState) fails IoError {
     var set_ok: c_int = 0;
     var err_code: u32 = 0;
-    // SAFETY: `state.handle` was a valid console handle when `RawState` was captured.
+    /// SAFETY(ffi): Restores saved console mode on validated `state.handle` via `SetConsoleMode`.
     unsafe {
         set_ok = SetConsoleMode(state.handle, state.orig_mode);
         if (set_ok == 0) {

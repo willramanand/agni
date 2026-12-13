@@ -83,7 +83,7 @@ pub fn Task.take(self: &mut Self): O.Output? {
 
 drop fn Task(self: &mut Self) {
     if (self.link.owner != 0) {
-        // SAFETY: a spawned task's owner is the live, unmoved executor (spawn_in contract).
+        /// SAFETY(confined): Owner `LocalExecutor` outlives or detaches `link.owner` (`spawn_slot` contract) on this thread.
         unsafe {
             let executor = memory_core::with_exposed_provenance<LocalExecutor>(self.link.owner);
             release_entry(&mut *executor, self.link.index);
@@ -271,8 +271,7 @@ fn LocalExecutor.poll_run(
                 let poll = entry.poll;
                 var done = false;
                 // SAFETY: the entry outlives the waker's wakes it can see (generation check);
-                // its vtable entry points are atomic flag stores, thread-safe. `task_address` is a
-                // spawned, unmoved `Task` (spawn_in contract), and `poll` is its operation's thunk.
+                /// SAFETY(confined): Executor owns live unmoved `Task` slot (`spawn_slot` contract) and polls it via thread-safe `Waker`.
                 unsafe {
                     let waker = task::Waker.from_raw(
                         data,
@@ -313,7 +312,7 @@ drop fn LocalExecutor(self: &mut LocalExecutor) {
     while (i < self.entries.len()) {
         let entry = &self.entries[i];
         if (entry.task != 0) {
-            // SAFETY: the link of a spawned task is in its live, unmoved slot.
+            /// SAFETY(raw-rw): Live unmoved `Task` slot `entry.link` gets `owner = 0` detached during executor drop.
             unsafe {
                 let link = memory_core::with_exposed_provenance<Link>(entry.link);
                 (*link).owner = 0;
@@ -329,7 +328,7 @@ fn release_entry(executor: &mut LocalExecutor, i: usize) {
     if (entry.task == 0) {
         return;
     }
-    // SAFETY: the link of a spawned task is in its live, unmoved slot.
+    /// SAFETY(raw-rw): Unmoved `Task` slot `entry.link` gets `owner = 0` detached before freeing entry.
     unsafe {
         let link = memory_core::with_exposed_provenance<Link>(entry.link);
         (*link).owner = 0;
@@ -344,7 +343,7 @@ fn release_entry(executor: &mut LocalExecutor, i: usize) {
 
 // The poll thunk for `Task<O>`: true once the operation finished (its output stored).
 fn poll_task<O: task::Operation>(address: usize, cx: &mut task::Cx): bool {
-    // SAFETY: `address` is a spawned, unmoved `Task<O>` (spawn_in contract).
+    /// SAFETY(confined): `address` points to live unmoved `Task<O>` slot owned for this poll on executor thread.
     unsafe {
         let slot = memory_core::with_exposed_provenance<Task<O>>(address);
         match (*slot).op.poll(cx) {
@@ -365,7 +364,7 @@ fn poll_none(_address: usize, _cx: &mut task::Cx): bool {
 
 // Sets the woken flag of the entry `data` names, if its generation still matches.
 fn wake(data: usize) {
-    // SAFETY: the executor (and so the entry) outlives its wakers (module contract).
+    /// SAFETY(sync): Executor entry remains allocated across waker lifetime and updates atomic `generation`/`woken`.
     unsafe {
         let entry = memory_core::with_exposed_provenance<Entry>(data & ADDRESS_MASK);
         let generation = (data >> ADDRESS_BITS) as u32;

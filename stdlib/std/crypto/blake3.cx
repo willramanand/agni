@@ -15,10 +15,12 @@ const EMPTY_BYTE: u8 = 0;
 
 fn data_ptr(bytes: Slice<u8>): (const void*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a valid non-null pointer for zero-length `blake3_hasher` inputs.
         unsafe {
             return (&raw EMPTY_BYTE).cast<void>();
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` guarantees `&raw bytes[0]` is in-bounds for `bytes.len()` bytes.
     unsafe {
         return (&raw bytes[0]).cast<void>();
     }
@@ -56,6 +58,7 @@ pub fn Blake3.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoErro
 }
 
 drop fn Blake3(self: &mut Blake3) {
+    /// SAFETY(ffi): `&mut self.hasher` is uniquely owned on drop and scrubbed over `size_of::<blake3_hasher>()` bytes with `OPENSSL_cleanse`.
     unsafe {
         awslc::OPENSSL_cleanse(
             (&raw mut self.hasher).cast<void>(),
@@ -72,6 +75,7 @@ pub fn Blake3.description(self: &Self): StringView {
 /// Creates a fresh standard BLAKE3 hasher.
 pub fn Blake3.new(): Self {
     var h = zero_hasher();
+    /// SAFETY(ffi): `h` is an owned stack `blake3_hasher` initialized via `blake3_hasher_init`.
     unsafe {
         sys::blake3_hasher_init(&raw mut h);
     }
@@ -81,6 +85,7 @@ pub fn Blake3.new(): Self {
 /// Creates a BLAKE3 keyed-hashing (PRF / MAC) instance under the 32-byte `key`.
 pub fn Blake3.keyed(key: &u8[32]): Self {
     var h = zero_hasher();
+    /// SAFETY(ffi): `key` points to 32 valid bytes and `h` is an owned `blake3_hasher` for `blake3_hasher_init_keyed`.
     unsafe {
         sys::blake3_hasher_init_keyed(&raw mut h, (&raw key[0]).cast<c_uchar>());
     }
@@ -91,6 +96,7 @@ pub fn Blake3.keyed(key: &u8[32]): Self {
 pub fn Blake3.derive_key(context: StringView): Self {
     var h = zero_hasher();
     let ctx_bytes = context.bytes();
+    /// SAFETY(ffi): `data_ptr(ctx_bytes)` is valid for `ctx_bytes.len()` bytes in `blake3_hasher_init_derive_key_raw`.
     unsafe {
         sys::blake3_hasher_init_derive_key_raw(
             &raw mut h,
@@ -106,6 +112,7 @@ pub fn Blake3.update(self: &mut Self, bytes: Slice<u8>) {
     if (bytes.len() == 0) {
         return;
     }
+    /// SAFETY(ffi): `bytes.len() > 0` ensures `&raw bytes[0]` is valid for `bytes.len()` bytes in `blake3_hasher_update`.
     unsafe {
         sys::blake3_hasher_update(
             &raw mut self.hasher,
@@ -117,6 +124,7 @@ pub fn Blake3.update(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets the hasher back to its initial chunk state (preserving the mode and key).
 pub fn Blake3.reset(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.hasher` is uniquely borrowed for `blake3_hasher_reset`.
     unsafe {
         sys::blake3_hasher_reset(&raw mut self.hasher);
     }
@@ -125,6 +133,7 @@ pub fn Blake3.reset(self: &mut Self) {
 /// Finalizes the 32-byte BLAKE3 digest and resets the hasher for reuse.
 pub fn Blake3.finish(self: &mut Self): u8[32] {
     var out: u8[32] = [0; 32];
+    /// SAFETY(ffi): `&self.hasher` is initialized and `out` has 32 writable bytes for `blake3_hasher_finalize`.
     unsafe {
         sys::blake3_hasher_finalize(&raw self.hasher, &raw mut out[0], 32);
     }
@@ -137,6 +146,7 @@ pub fn Blake3.finish_xof(self: &Self, out: SliceMut<u8>) {
     if (out.len() == 0) {
         return;
     }
+    /// SAFETY(ffi): `out.len() > 0` ensures `&raw mut out[0]` is a valid writable `out.len()`-byte buffer for `blake3_hasher_finalize`.
     unsafe {
         sys::blake3_hasher_finalize(&raw self.hasher, &raw mut out[0], out.len());
     }
@@ -147,6 +157,7 @@ pub fn Blake3.finish_xof_seek(self: &Self, seek: u64, out: SliceMut<u8>) {
     if (out.len() == 0) {
         return;
     }
+    /// SAFETY(ffi): `out.len() > 0` ensures `&raw mut out[0]` is a valid writable `out.len()`-byte buffer for `blake3_hasher_finalize_seek`.
     unsafe {
         sys::blake3_hasher_finalize_seek(
             &raw self.hasher,

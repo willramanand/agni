@@ -127,6 +127,7 @@ fn conn_err_broken(detail: StringView): SqlError {
 }
 
 /// Concrete forwarding wrapper so generic `O: task::Operation + Transfer` can be `await`ed cleanly.
+/// SAFETY(carried): `op: O` is constrained by `O: Transfer`, so moving `ForwardOp<O>` across threads preserves `Transfer`.
 struct ForwardOp<O: task::Operation + Transfer> impl task::Operation, unsafe Transfer {
     op: O;
 }
@@ -138,6 +139,7 @@ fn ForwardOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output> {
 }
 
 /// Type-erased `Transfer` async operation handle returning value type `T` without borrowing `self` across `await`.
+/// SAFETY(owner): `erase_op` requires `O: Transfer`, and `AsyncOp<T>` exclusively owns the boxed `O` at `ptr` until `drop_fn` frees it.
 pub struct AsyncOp<T: Transfer> impl task::Operation, unsafe Transfer {
     ptr: u8*;
     has_ptr: bool;
@@ -161,6 +163,7 @@ pub fn AsyncOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
 }
 
 fn async_op_poll_impl<O: task::Operation>(raw: u8*, cx: &mut task::Cx): task::Poll<O.Output> {
+    /// SAFETY(pun): `raw` was boxed by `box_value<O>` in `erase_op` and remains exclusively owned until `AsyncOp` drops.
     unsafe {
         let typed = memory::transmute<BoxPtr<O>>(raw);
         return (*typed).poll(cx);
@@ -180,6 +183,7 @@ pub(pkg) fn erase_op<O: task::Operation + Transfer>(op: O): AsyncOp<O.Output> {
 }
 
 /// Type-erased `Transfer` async operation handle returning `Result<T, SqlError>`.
+/// SAFETY(owner): constructed via `into_result_op` from `AsyncOp<Result<T, SqlError>>`, exclusively owning boxed `O: Transfer` at `ptr`.
 pub struct AsyncResultOp<T: Transfer> impl task::Operation, unsafe Transfer {
     ptr: u8*;
     has_ptr: bool;
@@ -1244,6 +1248,7 @@ pub(pkg) fn AsyncConnection.into_boxed(self: Self): u8* {
 /// Pool helper: unboxes `AsyncConnection` from an erased `u8*` pointer and frees its box.
 pub(pkg) fn async_conn_from_boxed(raw: u8*): AsyncConnection {
     var out: AsyncConnection? = null;
+    /// SAFETY(pun): `raw` was allocated by `box_value<AsyncConnection?>` in `into_boxed`; `replace` moves it out before `release_boxed`.
     unsafe {
         let typed = memory::transmute<BoxPtr<AsyncConnection?>>(raw);
         out = memory::replace(&mut *typed, null);
@@ -1715,7 +1720,7 @@ const QO_POLL_CLOSE: u8 = 6;
 /// `async fn` coroutines or allocating `AsyncRows` / `RowHeader` / column name `String`s.
 /// The four constructors check field visibility before erasing the operation. The checker
 /// cannot follow the indirect call to `poll` to reach the row decoder.
-/// SAFETY: holds `AtomicShared<AsyncConnBox>` which enforces single-flight `busy` access.
+/// SAFETY(sync): holds `AtomicShared<AsyncConnBox>` (`Share + Transfer`) enforcing single-flight `busy` access, with `T: Transfer` and `QueryControl` atomic state.
 struct QueryOneOp<T: meta::Record + Transfer> impl task::Operation, unsafe Transfer {
     conn: AtomicShared<AsyncConnBox>;
     sql: String?;
@@ -4188,6 +4193,7 @@ pub(pkg) type AsyncPoolReleaseFn = fn(u8*, AsyncConnection?, bool);
 /// When dropped (or via `await lease.release()`), a clean connection is returned to the idle
 /// pool and wakes any waiting `acquire()` or `acquire_async()` caller; a broken connection or
 /// one dropped with an uncommitted transaction / un-drained cursor is discarded and replaced.
+/// SAFETY(owner): owns `inner: AsyncConnection?` (`Transfer`) and unique boxed `AsyncLeaseCookie?` (`pool_ptr`) consumed once on drop or `release()`.
 pub struct AsyncPooledConn impl unsafe Transfer, not Share {
     inner: AsyncConnection?;
     pool_ptr: u8*;
@@ -4236,7 +4242,7 @@ fn unwrap_conn_opt(opt: AsyncConnection?): AsyncConnection {
     while (true) {}
 }
 
-/// SAFETY: owns `AtomicShared<AsyncConnBox>?`, `AsyncOp<bool>?`, and the pool lease cookie exclusively.
+/// SAFETY(owner): owns `AtomicShared<AsyncConnBox>?`, `AsyncOp<bool>?`, and the unique boxed `AsyncLeaseCookie?` (`pool_ptr`) consumed once on completion or drop.
 struct PoolReleaseOp impl task::Operation, unsafe Transfer {
     conn: AtomicShared<AsyncConnBox>?;
     reset_op: AsyncOp<bool>?;

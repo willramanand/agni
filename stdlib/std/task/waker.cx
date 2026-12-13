@@ -48,6 +48,7 @@ pub fn Waker.noop(): Waker {
 
 /// Schedules the task for another poll.
 pub fn Waker.wake(self: &Self) {
+    /// SAFETY(handle): Invokes valid non-null `vtable.wake` paired with `self.data` by `Waker.from_raw`.
     unsafe {
         (self.vtable.wake)(self.data);
     }
@@ -55,6 +56,7 @@ pub fn Waker.wake(self: &Self) {
 
 /// A second waker for the same task.
 pub fn Waker.clone(self: &Self): Waker {
+    /// SAFETY(handle): Invokes valid `vtable.clone` to retain a matching waker `data` handle.
     unsafe {
         return Waker { data: (self.vtable.clone)(self.data), vtable: self.vtable };
     }
@@ -63,8 +65,8 @@ pub fn Waker.clone(self: &Self): Waker {
 /// True when both wakers wake the same task the same way (a leaf keeps its registered waker
 /// when the next poll brings an equal one).
 pub fn Waker.will_wake(self: &Self, other: &Waker): bool {
+    /// SAFETY(pun): Compares `vtable.wake` function pointers as address words without dereferencing.
     unsafe {
-        // SAFETY: a fn pointer is one code address word; only compared, never called.
         return self.data == other.data && memory_core::transmute<usize>(self.vtable.wake) == memory_core::transmute<usize>(
             other.vtable.wake
         );
@@ -72,6 +74,7 @@ pub fn Waker.will_wake(self: &Self, other: &Waker): bool {
 }
 
 drop fn Waker(self: &mut Waker) {
+    /// SAFETY(handle): Invokes `vtable.release` once on drop to free `self.data` ref.
     unsafe {
         (self.vtable.release)(self.data);
     }

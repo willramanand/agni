@@ -1855,6 +1855,7 @@ fn check_extra_columns<T: meta::Record>(row: &Row): SqlError? {
 fn drop_decoded_prefix<T: meta::Record>(slot: &mut memory::Uninit<T>, init_count: usize) {
     const for <F>(f in meta::fields<T>()) {
         if (f.index() < init_count) {
+            /// SAFETY(init): `f.index() < init_count` ensures field `f` at `f.offset()` was initialized and is dropped once on unwind.
             unsafe {
                 let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                 let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
@@ -1908,6 +1909,7 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
             } else {
                 match F.from_sql(&row.vals[idx]) {
                     ok(v) => {
+                        /// SAFETY(init): `f.offset()` addresses uninitialized field `f: F` inside `slot` written once in declaration order.
                         unsafe {
                             let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                             let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
@@ -1926,6 +1928,7 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
         drop_decoded_prefix<T>(&mut slot, init_count);
         return err(move err_val);
     }
+    /// SAFETY(init): all `meta::fields<T>()` succeeded and initialized `slot` without error.
     unsafe {
         return ok(slot.assume_init());
     }
@@ -1956,6 +1959,7 @@ pub(pkg) fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
             } else if (f.is<String>()) {
                 match row.take_text(idx) {
                     ok(v) => {
+                        /// SAFETY(init): `f.is<String>()` matched and `f.offset()` addresses uninitialized `String` field `f` in `slot`.
                         unsafe {
                             let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                             let fp = memory::transmute<FieldPtr<String>>(
@@ -1972,6 +1976,7 @@ pub(pkg) fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
             } else if (f.is<SqlBytes>()) {
                 match row.take_bytes(idx) {
                     ok(v) => {
+                        /// SAFETY(init): `f.is<SqlBytes>()` matched and `f.offset()` addresses uninitialized `SqlBytes` field `f` in `slot`.
                         unsafe {
                             let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                             let fp = memory::transmute<FieldPtr<SqlBytes>>(
@@ -1988,6 +1993,7 @@ pub(pkg) fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
             } else {
                 match F.from_sql(&row.vals[idx]) {
                     ok(v) => {
+                        /// SAFETY(init): `f.offset()` addresses uninitialized field `f: F` inside `slot` written once in declaration order.
                         unsafe {
                             let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                             let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
@@ -2006,6 +2012,7 @@ pub(pkg) fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
         drop_decoded_prefix<T>(&mut slot, init_count);
         return err(move err_val);
     }
+    /// SAFETY(init): all `meta::fields<T>()` succeeded and initialized `slot` without error.
     unsafe {
         return ok(slot.assume_init());
     }
@@ -2091,8 +2098,8 @@ pub(pkg) fn decode_reader_row<T: meta::Record>(rd: &ColReader, map: Slice<usize>
                 let col = SqlCol.of_reader(rd, idx);
                 match F.from_col(&col) {
                     ok(v) => {
+                        /// SAFETY(init): `f.offset()` addresses uninitialized field `f: F` inside `slot`, written once in declaration order.
                         unsafe {
-                            // SAFETY: field `f` of the uninitialized slot, written once in order.
                             let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                             let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
                             fp.write(move v);
@@ -2110,6 +2117,7 @@ pub(pkg) fn decode_reader_row<T: meta::Record>(rd: &ColReader, map: Slice<usize>
         drop_decoded_prefix<T>(&mut slot, init_count);
         return err(move err_val);
     }
+    /// SAFETY(init): all `meta::fields<T>()` succeeded via `from_col` and initialized `slot`.
     unsafe {
         return ok(slot.assume_init());
     }

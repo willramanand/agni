@@ -102,10 +102,7 @@ struct ReactorCore {
 
 /// Heap-pinned reactor core and lifecycle/thread guard shared with `task::Registration`s.
 ///
-/// Invariant: `core` lives at a fixed heap address independent of `OsReactor` moves, is mutated
-/// only on `owner_thread` while `alive` is true, and is replaced with `null` in `drop fn OsReactor`
-/// after clearing `cross.alive` and `alive`. Cross-thread drops queue IO cancellations into
-/// `cross` or remove timers under their own lock without touching `core`.
+/// SAFETY(sync): `core` sits on a pinned heap allocation touched solely on `owner_thread` while `alive`; cross-thread drops use `cross`/`timers` mutexes and atomics.
 struct ReactorPin impl unsafe Share, unsafe Transfer {
     alive: Atomic<bool>;
     owner_thread: Atomic<u64>;
@@ -260,7 +257,7 @@ pub fn OsReactor.new(): OsReactor fails io_error::IoError {
 
 fn pin_into_raw(p: AtomicShared<ReactorPin>): usize {
     var slot = memory_core::Uninit<AtomicShared<ReactorPin>>.new();
-    // SAFETY: `AtomicShared` is a single pointer word; ownership moves into the raw word.
+    /// SAFETY(pun): Packs pointer-sized `AtomicShared<ReactorPin>` into raw `usize` registration owner word.
     unsafe {
         slot.write(move p);
         return (&raw slot).cast<usize>().read();
@@ -268,7 +265,7 @@ fn pin_into_raw(p: AtomicShared<ReactorPin>): usize {
 }
 
 fn pin_from_raw(data: usize): AtomicShared<ReactorPin> {
-    // SAFETY: consumes the `AtomicShared<ReactorPin>` strong ref created by `pin_into_raw`.
+    /// SAFETY(handle): Reclaims single `AtomicShared<ReactorPin>` strong ref created by `pin_into_raw`.
     unsafe {
         return (&raw data).cast<AtomicShared<ReactorPin>>().read();
     }
@@ -305,6 +302,7 @@ pub fn OsReactor.len(self: &Self): usize {
     if (!pin.alive.load_explicit(.acquire)) {
         return 0;
     }
+    /// SAFETY(confined): `OsReactor` runs on `owner_thread`, granting exclusive mutable access to `pin.core`.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
@@ -322,8 +320,7 @@ pub fn OsReactor.len(self: &Self): usize {
 /// A waker that interrupts `wait` from any thread (it signals the wake source; the task it
 /// names is the one `block_on` / `run_local` drives).
 pub fn OsReactor.waker(self: &Self): task::Waker {
-    // SAFETY: `wake_into_raw` moves one strong `AtomicShared` ref into the raw pointer word,
-    // balanced by `clone_wake` and `release_wake`.
+    /// SAFETY(handle): Packs `AtomicShared<ReactorWake>` clone into thread-safe `Waker` with paired `clone`/`release` vtable.
     unsafe {
         let data = wake_into_raw(self.pin.get().wake.clone());
         return task::Waker.from_raw(
@@ -340,6 +337,7 @@ pub fn OsReactor.register(
     waker: task::Waker
 ): task::Registration fails io_error::IoError {
     let pin = self.pin.get();
+    /// SAFETY(confined): `&mut OsReactor` runs on `owner_thread`, granting exclusive mutable access to `pin.core`.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
@@ -376,6 +374,7 @@ pub fn OsReactor.register_socket(
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
     let pin = self.pin.get();
+    /// SAFETY(confined): `&mut OsReactor` runs on `owner_thread`, granting exclusive mutable access to `pin.core`.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
@@ -449,7 +448,7 @@ pub fn OsReactor.register_timer(self: &mut Self, at: Instant, waker: task::Waker
         }
         id = timers.insert(at, move waker);
     }
-    // SAFETY: release_timer consumes this strong ref and validates the slot generation.
+    /// SAFETY(handle): Transfers cloned `AtomicShared<ReactorPin>` into `Registration` cleared once by `release_timer`.
     unsafe {
         let owner = pin_into_raw(self.pin.clone());
         return ok(task::Registration.from_raw(owner, id, release_timer));
@@ -487,6 +486,7 @@ pub fn OsReactor.wait(self: &mut Self, timeout: Duration?) fails io_error::IoErr
             millis += 1;
         }
     }
+    /// SAFETY(confined): `OsReactor.poll` runs on `owner_thread`, granting exclusive mutable access to `pin.core`.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
@@ -549,6 +549,7 @@ drop fn OsReactor(self: &mut OsReactor) {
         // Waker release can itself drop a registration. Keep it outside the lock.
         discard move pending;
     }
+    /// SAFETY(confined): `drop fn OsReactor` already cleared `alive`/`cross.alive`; exclusively takes and frees `pin.core`.
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
@@ -761,8 +762,7 @@ fn watch_handle(reactor: &mut ReactorCore, raw: usize, id: u64) fails io_error::
 
 @target::os("windows")
 extern C fn mixed_wait_cb(ctx: usize, _timed_out: u8) {
-    // SAFETY: `ctx` points to a stable `MixedWaitSlot` inside `ReactorCore.mixed_slots`, and
-    // `UnregisterWaitEx(..., WIN_INVALID_HANDLE)` blocks until this callback returns.
+    /// SAFETY(sync): `ctx` points to pinned `MixedWaitSlot` while `UnregisterWaitEx(WIN_INVALID_HANDLE)` synchronizes callback teardown.
     unsafe {
         let slot = memory_core::with_exposed_provenance<MixedWaitSlot>(ctx);
         (*slot).fired.store(1);
@@ -868,8 +868,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
         reactor.mixed_slots[registered].fired.store(0);
         var wh: usize = 0;
         var ok_reg: i32 = 0;
-        // SAFETY: `mixed_slots` is pre-reserved to 64 and not reallocated; every registered wait
-        // is unregistered synchronously with `WIN_INVALID_HANDLE` before leaving this function.
+        /// SAFETY(ffi): `mixed_slots` is pre-reserved to 64 elements and every wait handle is synchronously unregistered before return.
         unsafe {
             let slot_addr = (&raw mut reactor.mixed_slots[registered]).expose_provenance();
             ok_reg = RegisterWaitForSingleObject(
@@ -903,7 +902,7 @@ fn wait_backend(reactor: &mut ReactorCore, timeout: Duration?, millis: u64) fail
 
     var j: usize = 0;
     while (j < registered) {
-        // SAFETY: passing `WIN_INVALID_HANDLE` waits for any running callback to finish.
+        /// SAFETY(ffi): `WIN_INVALID_HANDLE` blocks in `UnregisterWaitEx` until any active `mixed_wait_cb` finishes.
         unsafe {
             discard UnregisterWaitEx(wait_handles[j], WIN_INVALID_HANDLE);
         }
@@ -1015,6 +1014,7 @@ fn release_handle(owner: usize, id: u64) {
         return;
     }
     if (sys::current_thread_id() == pin.owner_thread.load_explicit(.acquire)) {
+        /// SAFETY(confined): Thread matches `owner_thread` while `alive` is checked, allowing direct `release_handle_local`.
         unsafe {
             var anchor: u8 = 0;
             let view = SliceMut.from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
@@ -1285,6 +1285,7 @@ fn release_socket(owner: usize, id: u64) {
         return;
     }
     if (sys::current_thread_id() == pin.owner_thread.load_explicit(.acquire)) {
+        /// SAFETY(confined): Thread matches `owner_thread` while `alive` is checked, allowing direct `release_socket_local`.
         unsafe {
             var anchor: u8 = 0;
             let view = SliceMut.from_raw_parts_mut(&mut anchor, pin.core.get_ptr(), 1);
@@ -1310,7 +1311,7 @@ fn release_socket(owner: usize, id: u64) {
 
 fn wake_into_raw(w: AtomicShared<ReactorWake>): usize {
     var slot = memory_core::Uninit<AtomicShared<ReactorWake>>.new();
-    // SAFETY: `AtomicShared` is a single pointer word; ownership moves into the raw word.
+    /// SAFETY(pun): Packs pointer-sized `AtomicShared<ReactorWake>` into raw `usize` waker word.
     unsafe {
         slot.write(move w);
         return (&raw slot).cast<usize>().read();
@@ -1332,7 +1333,7 @@ fn wake_reactor_target(rw: &ReactorWake) {
 }
 
 fn signal_wake(data: usize) {
-    // SAFETY: `data` encodes a live `AtomicShared<ReactorWake>` clone until `release_wake`.
+    /// SAFETY(handle): `data` holds a live retained `AtomicShared<ReactorWake>` until `release_wake`.
     unsafe {
         let ptr = memory_core::transmute<SharedWakePtr>(&raw data);
         wake_reactor_target((*ptr).get());
@@ -1340,7 +1341,7 @@ fn signal_wake(data: usize) {
 }
 
 fn clone_wake(data: usize): usize {
-    // SAFETY: `data` encodes a live `AtomicShared<ReactorWake>`.
+    /// SAFETY(handle): `data` holds a live retained `AtomicShared<ReactorWake>` cloned via `AtomicShared.clone`.
     unsafe {
         let ptr = memory_core::transmute<SharedWakePtr>(&raw data);
         return wake_into_raw((*ptr).clone());
@@ -1348,7 +1349,7 @@ fn clone_wake(data: usize): usize {
 }
 
 fn release_wake(data: usize) {
-    // SAFETY: consumes the `AtomicShared<ReactorWake>` strong ref created by `wake_into_raw`.
+    /// SAFETY(handle): Consumes and drops the single `AtomicShared<ReactorWake>` strong ref from `wake_into_raw`.
     unsafe {
         let _owned = (&raw data).cast<AtomicShared<ReactorWake>>().read();
     }

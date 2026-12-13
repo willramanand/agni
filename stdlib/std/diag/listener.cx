@@ -47,14 +47,14 @@ struct ErasedMetric {
     call: own Fn(&InstrumentInfo, MetricValue, Slice<Tag>): void;
 }
 
-/// Invariant: constructed solely from `AtomicShared<L>` where `L: MetricListener + Share + Transfer`.
+/// SAFETY(carried): Constructed solely from `AtomicShared<L>` where `L: MetricListener + Share + Transfer`.
 ErasedMetric impl unsafe Share, unsafe Transfer;
 
 struct ErasedTrace {
     call: own Fn(&SpanRecord): void;
 }
 
-/// Invariant: constructed solely from `AtomicShared<L>` where `L: TraceListener + Share + Transfer`.
+/// SAFETY(carried): Constructed solely from `AtomicShared<L>` where `L: TraceListener + Share + Transfer`.
 ErasedTrace impl unsafe Share, unsafe Transfer;
 
 struct ActiveInvocation {
@@ -80,10 +80,9 @@ struct Registry<L: Share + Transfer> {
     cv: Condvar;
 }
 
-/// Invariant: all mutable state is guarded by `mu` (`Mutex`), `cv` (`Condvar`) is thread-safe,
-/// and `L: Share + Transfer` allows concurrent listener dispatch and cross-thread drop.
+/// SAFETY(sync): All mutable listener state is guarded by `mu` (`Mutex`), `cv` is thread-safe, and `L: Share + Transfer` allows concurrent dispatch and drop.
 Registry<L: Share + Transfer> impl unsafe Share;
-/// Invariant: `Registry` owns its mutex, condvar, and `L: Share + Transfer` listener slots.
+/// SAFETY(owner): `Registry` owns its mutex, condvar, and `L: Share + Transfer` listener slots.
 Registry<L: Share + Transfer> impl unsafe Transfer;
 
 fn new_registry<L: Share + Transfer>(): Registry<L> {
@@ -309,6 +308,7 @@ type TraceDispatchFn = fn(&SpanRecord);
 
 fn update_metric_count(count: u32) {
     let f: MetricDispatchFn = dispatch_metric_impl;
+    /// SAFETY(pun): Encodes static `dispatch_metric_impl` fn pointer as `usize` for atomic hook publication.
     unsafe {
         metric::set_metric_hook(mem_core::transmute<usize>(f), count);
     }
@@ -316,6 +316,7 @@ fn update_metric_count(count: u32) {
 
 fn update_trace_count(count: u32) {
     let f: TraceDispatchFn = dispatch_trace_impl;
+    /// SAFETY(pun): Encodes static `dispatch_trace_impl` fn pointer as `usize` for atomic hook publication.
     unsafe {
         trace::set_trace_hook(mem_core::transmute<usize>(f), count);
     }

@@ -2031,6 +2031,7 @@ fn pg_wake(wait_addr: usize) {
     if (wait_addr == 0) {
         return;
     }
+    /// SAFETY(sync): `wait_addr` is the exposed provenance of a live `Interrupter` inside `PgConn` during `begin_wire_call` until `end_call()`.
     unsafe {
         let p = memory::with_exposed_provenance<Interrupter>(wait_addr);
         (*p).interrupt();
@@ -2239,6 +2240,7 @@ fn PgConn.begin_call(self: &mut Self): Instant? {
     self.cancel_drain_deadline = null;
     discard self.waiter.take_interrupt();
     var addr: usize = 0;
+    /// SAFETY(raw-rw): `self.interrupter` is a valid field on `&mut self` unregistered by `end_call()` before returning.
     unsafe {
         addr = (&raw self.interrupter).expose_provenance();
     }
@@ -6559,6 +6561,7 @@ pub fn PgConn.wait_notification(self: &mut Self, timeout: Duration): PgNotificat
     let deadline = Instant.now().checked_add(Duration.from_nanos(ns));
     discard self.waiter.take_interrupt();
     var addr: usize = 0;
+    /// SAFETY(raw-rw): `self.interrupter` is a valid field on `&mut self` unregistered by `end_call()` before `drain_async_frames` returns.
     unsafe {
         addr = (&raw self.interrupter).expose_provenance();
     }
@@ -6605,6 +6608,7 @@ type PgConnPtr = PgConn*;
 /// Downcasts `wc` to `&mut PgConn` when it wraps a `PgConn`.
 pub(pkg) fn as_pg_mut(wc: &mut WireConn): &mut PgConn? from wc {
     if let raw = wc.as_driver_ptr(PG_DRIVER_TAG) {
+        /// SAFETY(pun): `as_driver_ptr(PG_DRIVER_TAG)` matched the Postgres type tag, so `raw` points to a live `PgConn` owned by `wc`.
         unsafe {
             return &mut *memory::transmute<PgConnPtr>(raw);
         }

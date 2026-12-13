@@ -19,6 +19,7 @@ pub fn constant_time_eq(a: Slice<u8>, b: Slice<u8>): bool {
     if (n == 0) {
         return true;
     }
+    /// SAFETY(ffi): `n == a.len() == b.len() > 0`, so `&raw a[0]` and `&raw b[0]` point to `n` valid bytes for `CRYPTO_memcmp`.
     unsafe {
         let pa = (&raw a[0]).cast<void>();
         let pb = (&raw b[0]).cast<void>();
@@ -30,11 +31,13 @@ pub fn constant_time_eq(a: Slice<u8>, b: Slice<u8>): bool {
 pub fn cleanse(bytes: SliceMut<u8>) {
     if (bytes.len() == 0) {
         var dummy: u8 = 0;
+        /// SAFETY(ffi): `dummy` is a valid stack `u8` and `len == 0` so `OPENSSL_cleanse` touches zero bytes.
         unsafe {
             sys::OPENSSL_cleanse((&raw mut dummy).cast<void>(), 0);
         }
         return;
     }
+    /// SAFETY(ffi): `bytes.len() > 0`, so `&raw mut bytes[0]` is a valid writable buffer of `bytes.len()` bytes for `OPENSSL_cleanse`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut bytes[0]).cast<void>(), bytes.len());
     }

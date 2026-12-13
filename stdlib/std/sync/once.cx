@@ -27,14 +27,10 @@ pub struct Once<T> {
     value: InteriorMut<Uninit<T>>;
 }
 
-/// Invariant: `value` is written once, by the one thread that moved `state` INCOMPLETE ->
-/// RUNNING, before its release store of COMPLETE; it is read only after an acquire load of
-/// COMPLETE and never written again, so readers on any thread see the whole value. Shared
-/// `&T` reach every thread (`T: Share`) and the value may be made on one thread and dropped
-/// on another (`T: Transfer`).
+/// SAFETY(sync): `Once` initializes `value` once before publishing `state == COMPLETE` (`release`), so concurrent `&T` (`T: Share + Transfer`) reads are race-free.
 Once<T: Share + Transfer> impl unsafe Share;
 
-/// Invariant: the cell owns its (maybe made) `T` outright, so moving it moves a `Transfer` `T`.
+/// SAFETY(owner): `Once` owns its uninitialized or initialized `T: Transfer` outright.
 Once<T: Transfer> impl unsafe Transfer;
 
 /// An empty once cell.
@@ -57,6 +53,7 @@ pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T from self {
     if (self.state.load_explicit(.acquire) != COMPLETE) {
         self.initialize(move f);
     }
+    /// SAFETY(sync): `state == COMPLETE` was observed with `acquire` (or completed inline), ensuring initialized `&T`.
     unsafe {
         return &*(*self.value.get_ptr()).as_ptr();
     }
@@ -84,6 +81,7 @@ pub fn Once.get(self: &Self): (&T)? from self {
     if (self.state.load_explicit(.acquire) != COMPLETE) {
         return null;
     }
+    /// SAFETY(sync): `state == COMPLETE` observed with `acquire` ensures `value` is fully initialized for `&T`.
     unsafe {
         return &*(*self.value.get_ptr()).as_ptr();
     }
@@ -95,6 +93,7 @@ pub fn Once.get_mut(self: &mut Self): (&mut T)? from self {
     if (self.state.load_explicit(.relaxed) != COMPLETE) {
         return null;
     }
+    /// SAFETY(raw-rw): `&mut Once<T>` guarantees exclusivity and `state == COMPLETE` confirms initialization.
     unsafe {
         return &mut *(*self.value.get_ptr()).as_mut_ptr();
     }
@@ -105,11 +104,13 @@ pub fn Once.get_mut(self: &mut Self): (&mut T)? from self {
 /// waiting callers wake up to try. Returns `&T` on success or `f`'s error.
 pub fn Once.get_or_try_init<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F): &T fails E from self {
     if (self.state.load_explicit(.acquire) == COMPLETE) {
+        /// SAFETY(sync): `acquire` load observed `COMPLETE`, synchronizing the initialized `T`.
         unsafe {
             return ok(&*(*self.value.get_ptr()).as_ptr());
         }
     }
     try self.try_initialize<E, F>(move f);
+    /// SAFETY(sync): `try_initialize` succeeded and published `COMPLETE` before returning.
     unsafe {
         return ok(&*(*self.value.get_ptr()).as_ptr());
     }
@@ -121,6 +122,7 @@ pub fn Once.take(self: &mut Self): T? {
         return null;
     }
     self.state.store_explicit(INCOMPLETE, .relaxed);
+    /// SAFETY(init): `&mut Once<T>` exclusively moves initialized `T` out via `assume_init` after clearing `state`.
     unsafe {
         let value = (*self.value.get_ptr()).assume_init();
         return move value;
@@ -151,6 +153,7 @@ pub fn Once.set(self: &Self, value: T): T? {
                 .acquire
             ) {
                 ok(_old) => {
+                    /// SAFETY(init): Caller won CAS to `IN_PROGRESS`, so it uniquely writes `value` before publishing `COMPLETE`.
                     unsafe {
                         (*self.value.get_ptr()).write(move value);
                     }
@@ -200,6 +203,7 @@ fn Once.initialize<F: FnOnce(): T>(self: &Self, f: F) {
                 ok(_old) => {
                     if let run = move held {
                         let made = run();
+                        /// SAFETY(init): Initializer holds `IN_PROGRESS` exclusively, writing `made` before `COMPLETE` release.
                         unsafe {
                             (*self.value.get_ptr()).write(move made);
                         }
@@ -237,6 +241,7 @@ fn Once.try_initialize<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F) fails E 
                     if let run = move held {
                         match run() {
                             ok(made) => {
+                                /// SAFETY(init): Winning `IN_PROGRESS` initializer writes `made` before releasing `COMPLETE`.
                                 unsafe {
                                     (*self.value.get_ptr()).write(move made);
                                 }
@@ -269,6 +274,7 @@ fn Once.try_initialize<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F) fails E 
 /// Drops the value when one was made.
 drop fn Once(self: &mut Self) {
     if (self.state.load_explicit(.relaxed) == COMPLETE) {
+        /// SAFETY(init): `&mut Self` in drop uniquely extracts and drops initialized `T` when `COMPLETE`.
         unsafe {
             let _value = (*self.value.get_ptr()).assume_init();
         }

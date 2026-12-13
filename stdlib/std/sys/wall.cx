@@ -22,7 +22,7 @@ extern C fn crux_rt_localtime(secs: i64, out: i32*): c_int;
 @target::os("windows")
 pub(pkg) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
     var ft: u32[2] = [0, 0];
-    // SAFETY: `ft` holds two `u32` words matching Win32 `FILETIME`.
+    /// SAFETY(ffi): `ft` is a live 2-`u32` stack buffer matching Win32 `FILETIME` for `GetSystemTimePreciseAsFileTime`.
     unsafe {
         GetSystemTimePreciseAsFileTime(&raw mut ft[0]);
     }
@@ -75,7 +75,7 @@ pub(pkg) fn wall_local_calendar(
     ];
     var local_st: u16[8] = [0, 0, 0, 0, 0, 0, 0, 0];
     var ok_call: c_int = 0;
-    // SAFETY: `utc_st` and `local_st` match the 8-word Win32 `SYSTEMTIME` layout.
+    /// SAFETY(ffi): `utc_st` and `local_st` are live 8-`u16` stack buffers matching Win32 `SYSTEMTIME` for `SystemTimeToTzSpecificLocalTime`.
     unsafe {
         ok_call = SystemTimeToTzSpecificLocalTime(
             0,
@@ -100,7 +100,7 @@ pub(pkg) fn wall_local_calendar(
 pub(pkg) fn wall_unix_time(out_secs: &mut i64, out_nanos: &mut u32) {
     var ts: i64[2] = [0, 0];
     var status: c_int = -1;
-    // SAFETY: `ts` is a live two-i64 timespec buffer; clock_id 0 is `CLOCK_REALTIME`.
+    /// SAFETY(ffi): `ts` is a live 2-`i64` `timespec` stack buffer for `clock_gettime(CLOCK_REALTIME)`.
     unsafe {
         status = clock_gettime(0, &raw mut ts[0]);
     }
@@ -133,7 +133,7 @@ pub(pkg) fn wall_local_calendar(
     discard utc_minute;
     discard utc_second;
     var ok_call: c_int = 0;
-    // SAFETY: `out` is a live 6-element `i32` array.
+    /// SAFETY(ffi): `out` is a live 6-`i32` stack buffer writable by `crux_rt_localtime`.
     unsafe {
         ok_call = crux_rt_localtime(secs, &raw mut out[0]);
     }

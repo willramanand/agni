@@ -156,7 +156,7 @@ struct DgramItem {
 }
 
 /// Per-connection ngtcp2 + TLS state owned inside a heap `own ConnSlot`.
-/// Transfer invariant: Moving `Engine`/`EngineState` keeps this heap address fixed, and exclusive ownership prevents concurrent mutation across threads.
+/// SAFETY(owner): moving `Engine`/`EngineState` keeps the heap `own ConnSlot` address fixed, and exclusive ownership prevents concurrent cross-thread mutation.
 struct ConnSlot impl unsafe Transfer {
     pub engine_raw: void*?;
     pub slot_idx: u32;
@@ -186,6 +186,7 @@ struct ConnSlot impl unsafe Transfer {
 drop fn ConnSlot(self: &mut ConnSlot) {
     self.active = false;
     self.binding.conn_ptr = null;
+    /// SAFETY(ffi): `self.conn` (`ngtcp2_conn*`) and `self.ssl` (`SSL*`) are uniquely owned by `ConnSlot`; `ngtcp2_conn` is deleted before `SSL` and nulled.
     unsafe {
         if (self.conn != null) {
             ngtcp2::ngtcp2_conn_del(self.conn);
@@ -248,6 +249,7 @@ pub struct Engine {
 }
 
 fn fill_ng_sockaddr(addr: net::SocketAddr, out: &mut ngtcp2::ngtcp2_sockaddr_union): ngtcp2::ngtcp2_socklen {
+    /// SAFETY(raw-rw): writes IPv4 (`16` bytes) or IPv6 (`28` bytes) socket address layout into zeroed `ngtcp2_sockaddr_union` (`>= 28` bytes).
     unsafe {
         *out = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
         let p = (&raw mut *out).cast<u8>();
@@ -286,6 +288,7 @@ fn read_ng_sockaddr(
     sa: (const ngtcp2::ngtcp2_sockaddr*)?,
     salen: ngtcp2::ngtcp2_socklen
 ): net::SocketAddr {
+    /// SAFETY(raw-rw): checks `salen >= 24` for AF_INET6 (`10`) and `salen >= 8` for AF_INET (`2`) before reading `sa` bytes.
     unsafe {
         if let ptr = sa {
             let p = ptr.cast<u8>();
@@ -430,6 +433,7 @@ fn reap_closed_streams(slot: &mut ConnSlot) {
             discard slot.stream_index.insert(moved_id, i);
         }
         if let c = slot.conn {
+            /// SAFETY(ffi): `slot.conn` is a live `ngtcp2_conn*` extending peer stream limits upon reaping closed streams.
             unsafe {
                 let is_srv = ngtcp2::ngtcp2_conn_is_server2(c.cast_const()) != 0;
                 let client_init = (id & 1) == 0;
@@ -485,6 +489,7 @@ fn decode_dcid(datagram: Slice<u8>, out: &mut u8[20]): usize? {
         return null;
     }
     var vc = memory_core::c_zeroed<ngtcp2::ngtcp2_version_cid>();
+    /// SAFETY(ffi): `datagram` is non-empty and `vc.dcidlen <= 20` is bounds-checked before copying into `out: u8[20]`.
     unsafe {
         if (ngtcp2::ngtcp2_pkt_decode_version_cid(
             &raw mut vc,
@@ -635,6 +640,7 @@ extern C fn cb_rand(
     destlen: c_size,
     rand_ctx: (const ngtcp2::ngtcp2_rand_ctx*)?
 ) {
+    /// SAFETY(raw-rw): `ngtcp2` provides `dest` writable for `destlen` bytes when non-null.
     unsafe {
         if let p = dest {
             let n = destlen as usize;
@@ -666,6 +672,7 @@ extern C fn cb_get_new_cid2(
     cidlen: c_size,
     user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `cid` (`ngtcp2_cid*`) and `user_data` (`ConnSlot*`) / `engine_raw` (`EngineState*`) are live for the callback.
     unsafe {
         let len = cidlen as usize;
         if let c_out = cid {
@@ -729,6 +736,7 @@ extern C fn cb_remove_cid(
     cid: (const ngtcp2::ngtcp2_cid*)?,
     user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `cid` and `user_data` (`ConnSlot*`) are live during `ngtcp2_conn_read_pkt_versioned`.
     unsafe {
         if let c_in = cid {
             if let ud = user_data {
@@ -754,6 +762,7 @@ extern C fn cb_remove_cid(
 }
 
 extern C fn cb_handshake_completed(conn: ngtcp2::ngtcp2_conn*?, user_data: void*?): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) and `slot.engine_raw` (`EngineState*`) are live during the callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -774,6 +783,7 @@ extern C fn cb_stream_open(
     stream_id: i64,
     user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) and `slot.engine_raw` (`EngineState*`) are live during the callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -803,6 +813,7 @@ extern C fn cb_recv_stream_data(
     user_data: void*?,
     stream_user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) is live and `(data, datalen)` points into `ngtcp2` packet buffer for the callback.
     unsafe {
         if let u = user_data {
             let slot = u.cast<ConnSlot>();
@@ -863,6 +874,7 @@ extern C fn cb_acked_stream_data_offset(
     user_data: void*?,
     stream_user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) is live for the `acked_stream_data_offset` callback.
     unsafe {
         if let u = user_data {
             let slot = u.cast<ConnSlot>();
@@ -901,6 +913,7 @@ extern C fn cb_stream_close(
     user_data: void*?,
     stream_user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) is live for the `stream_close` callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -923,6 +936,7 @@ extern C fn cb_stream_reset(
     user_data: void*?,
     stream_user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) and `slot.engine_raw` (`EngineState*`) are live for the `stream_reset` callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -954,6 +968,7 @@ extern C fn cb_recv_stop_sending(
     user_data: void*?,
     stream_user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) and `slot.engine_raw` (`EngineState*`) are live for the `recv_stop_sending` callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -980,6 +995,7 @@ extern C fn cb_extend_max_stream_data(
     user_data: void*?,
     stream_user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) and `slot.engine_raw` (`EngineState*`) are live for the `extend_max_stream_data` callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -1009,6 +1025,7 @@ extern C fn cb_extend_max_data(
     max_data: u64,
     user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) and `slot.engine_raw` (`EngineState*`) are live for the `extend_max_data` callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -1042,6 +1059,7 @@ extern C fn cb_recv_datagram(
     datalen: c_size,
     user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) is live and `(data, datalen)` points into the active QUIC packet buffer.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -1075,6 +1093,7 @@ extern C fn cb_lost_datagram(
     dgram_id: u64,
     user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) and `slot.engine_raw` (`EngineState*`) are live for the `lost_datagram` callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -1095,6 +1114,7 @@ extern C fn cb_recv_stateless_reset2(
     sr: (const ngtcp2::ngtcp2_pkt_stateless_reset2*)?,
     user_data: void*?
 ): c_int {
+    /// SAFETY(raw-rw): `user_data` (`ConnSlot*`) and `slot.engine_raw` (`EngineState*`) are live for the `recv_stateless_reset2` callback.
     unsafe {
         if let ud = user_data {
             let slot = ud.cast<ConnSlot>();
@@ -1165,6 +1185,7 @@ fn fill_settings_and_params(
     settings: &mut ngtcp2::ngtcp2_settings,
     params: &mut ngtcp2::ngtcp2_transport_params
 ) {
+    /// SAFETY(ffi): initializes `&mut settings` and `&mut params` via versioned `ngtcp2_*_default_versioned` functions.
     unsafe {
         ngtcp2::ngtcp2_settings_default_versioned(
             ngtcp2::NGTCP2_SETTINGS_VERSION,
@@ -1202,6 +1223,7 @@ fn fill_settings_and_params(
             settings.tokenlen = retry_tokenlen;
             settings.token_type = ngtcp2::ngtcp2_token_type.NGTCP2_TOKEN_TYPE_RETRY;
         }
+        /// SAFETY(ffi): writes 16-byte reset token into `params.stateless_reset_token` from 32-byte `reset_secret` and live `scid`.
         unsafe {
             if (ngtcp2::ngtcp2_crypto_generate_stateless_reset_token(
                 &raw mut params.stateless_reset_token[0],
@@ -1556,6 +1578,7 @@ fn Engine.connect_view(
         if (fail_err == null) {
             slot_ptr.ssl = ssl;
             var conn_out: ngtcp2::ngtcp2_conn*? = null;
+            /// SAFETY(ffi): creates client `ngtcp2_conn*` with live `slot_ptr` user_data and `ssl` handle (`ngtcp2_conn_set_tls_native_handle`).
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_client_new_versioned(
                     (&raw mut conn_out).cast<ngtcp2::ngtcp2_conn*>(),
@@ -1653,6 +1676,7 @@ fn spawn_server_conn(
         if let ssl_nn = ssl {
             slot_ptr.ssl = ssl_nn;
             var conn_out: ngtcp2::ngtcp2_conn*? = null;
+            /// SAFETY(ffi): creates server `ngtcp2_conn*` with live `slot_ptr` user_data and `ssl_nn` handle (`ngtcp2_conn_set_tls_native_handle`).
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_server_new_versioned(
                     (&raw mut conn_out).cast<ngtcp2::ngtcp2_conn*>(),
@@ -1711,6 +1735,7 @@ fn handle_conn_fatal(
                 if (rc == ngtcp2::NGTCP2_ERR_IDLE_CLOSE || rc == ngtcp2::NGTCP2_ERR_HANDSHAKE_TIMEOUT) {
                     close_reason = CloseReason.idle_timeout;
                 } else {
+                    /// SAFETY(ffi): `conn` is a live `ngtcp2_conn*` queried for its last connection-close error.
                     unsafe {
                         if let cc = ngtcp2::ngtcp2_conn_get_ccerr2(conn.cast_const()) {
                             close_reason = classify_close_reason(&*cc, &slot.binding);
@@ -1719,6 +1744,7 @@ fn handle_conn_fatal(
                 }
                 emit_close = true;
             }
+            /// SAFETY(ffi): `conn` is live `ngtcp2_conn*`; writes at most `TX_PACKET_CAP` bytes into `tmp` via `ngtcp2_conn_write_connection_close_versioned`.
             unsafe {
                 let in_close = ngtcp2::ngtcp2_conn_in_closing_period2(conn.cast_const()) != 0 || ngtcp2::ngtcp2_conn_in_draining_period2(
                     conn.cast_const()
@@ -1890,6 +1916,7 @@ fn sync_slot_timer(st: &mut EngineState, slot_idx: usize) {
     if let slot = &st.slots[slot_idx].slot {
         if (slot.active) {
             if let conn = slot.conn {
+                /// SAFETY(ffi): `conn` is a live `ngtcp2_conn*` queried for its next timer expiry.
                 unsafe {
                     exp = ngtcp2::ngtcp2_conn_get_expiry(conn);
                 }
@@ -1924,6 +1951,7 @@ fn expire_connections(st: &mut EngineState, now: Instant) {
             if (slot.active) {
                 still_active = true;
                 if let conn = slot.conn {
+                    /// SAFETY(ffi): `conn` is a live `ngtcp2_conn*` driven through `ngtcp2_conn_get_expiry` and `ngtcp2_conn_handle_expiry`.
                     unsafe {
                         let exp = ngtcp2::ngtcp2_conn_get_expiry(conn);
                         if (exp <= ts) {
@@ -1981,6 +2009,7 @@ fn queue_retry_packet(
     let retry_scid = issue_cid(&*st, SCID_LEN);
     var tok: u8[128] = [0; 128];
     var pkt: u8[TX_PACKET_CAP] = [0; TX_PACKET_CAP];
+    /// SAFETY(ffi): generates Retry token and Retry packet into fixed `tok[128]` and `pkt[TX_PACKET_CAP]` buffers via `ngtcp2`.
     unsafe {
         let sa_ptr = (&raw remote_u).cast<ngtcp2::ngtcp2_sockaddr>();
         let toklen = ngtcp2::ngtcp2_crypto_generate_retry_token2(
@@ -2039,6 +2068,7 @@ fn queue_stateless_reset_packet(
     var rand_buf: u8[32] = [0; 32];
     os_rand::fill(&mut rand_buf[0..rand_len]);
     var pkt: u8[64] = [0; 64];
+    /// SAFETY(ffi): writes stateless reset token and packet into fixed `pkt[64]` (`out_len <= 64`) from 32-byte `stateless_reset_secret`.
     unsafe {
         if (ngtcp2::ngtcp2_crypto_generate_stateless_reset_token(
             &raw mut token.data[0],
@@ -2084,6 +2114,7 @@ pub fn Engine.handle_datagram(
     }
     let ts = state_to_ts(st, now);
     var vc = memory_core::c_zeroed<ngtcp2::ngtcp2_version_cid>();
+    /// SAFETY(ffi): `bytes` is a non-empty datagram slice passed to `ngtcp2_pkt_decode_version_cid`.
     unsafe {
         if (ngtcp2::ngtcp2_pkt_decode_version_cid(
             &raw mut vc,
@@ -2100,6 +2131,7 @@ pub fn Engine.handle_datagram(
         return;
     }
     dcid.datalen = vc.dcidlen;
+    /// SAFETY(raw-rw): `dlen <= 20` is bounds-checked and `vc.dcid` points into `bytes` from `ngtcp2_pkt_decode_version_cid`.
     unsafe {
         if let dp = vc.dcid {
             var i: usize = 0;
@@ -2122,6 +2154,7 @@ pub fn Engine.handle_datagram(
     if (target_idx == null && st.is_server) {
         var hd = memory_core::c_zeroed<ngtcp2::ngtcp2_pkt_hd>();
         var accept_rc: c_int = -1;
+        /// SAFETY(ffi): `bytes` is non-empty and `&raw mut hd` is a stack `ngtcp2_pkt_hd` passed to `ngtcp2_accept`.
         unsafe {
             accept_rc = ngtcp2::ngtcp2_accept(&raw mut hd, &raw bytes[0], bytes.len());
         }
@@ -2132,6 +2165,7 @@ pub fn Engine.handle_datagram(
                 var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
                 let rlen = fill_ng_sockaddr(from, &mut remote_u);
                 var vrc: c_int = -1;
+                /// SAFETY(ffi): verifies Retry token `hd.token[0..hd.tokenlen]` against 32-byte `st.retry_secret` into stack `odcid`.
                 unsafe {
                     let sa_ptr = (&raw remote_u).cast<ngtcp2::ngtcp2_sockaddr>();
                     vrc = ngtcp2::ngtcp2_crypto_verify_retry_token2(
@@ -2180,6 +2214,7 @@ pub fn Engine.handle_datagram(
                                 &mut remote_u
                             );
                             let pi = ngtcp2::ngtcp2_pkt_info { ecn: ecn };
+                            /// SAFETY(ffi): `conn` is live `ngtcp2_conn*` and `bytes` is non-empty datagram passed to `ngtcp2_conn_read_pkt_versioned`.
                             unsafe {
                                 discard ngtcp2::ngtcp2_conn_read_pkt_versioned(
                                     conn,
@@ -2223,6 +2258,7 @@ pub fn Engine.handle_datagram(
                 var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
                 let path = make_ng_path(slot.local, from, &mut local_u, &mut remote_u);
                 let pi = ngtcp2::ngtcp2_pkt_info { ecn: ecn };
+                /// SAFETY(ffi): `conn` is live `ngtcp2_conn*`; `bytes` is non-empty; updates `slot.remote` from `ngtcp2_conn_get_path2` if present.
                 unsafe {
                     read_rc = ngtcp2::ngtcp2_conn_read_pkt_versioned(
                         conn,
@@ -2292,6 +2328,7 @@ fn slot_write_one_stream(
             }
             let d = ch.data.as_slice();
             let rem_len = ch.data.len() - ch.sent;
+            /// SAFETY(raw-rw): `ch.sent < ch.data.len()` guarantees `&d[ch.sent]` is valid for `rem_len` bytes while `vecs` is consumed by `writev_stream`.
             unsafe {
                 vecs[vcnt] = ngtcp2::ngtcp2_vec {
                     base: (&raw d[ch.sent]).cast_mut(),
@@ -2316,6 +2353,7 @@ fn slot_write_one_stream(
     var datalen: ngtcp2::ngtcp2_ssize = -1;
     var nwrite: ngtcp2::ngtcp2_ssize = 0;
     if let conn = slot.conn {
+        /// SAFETY(ffi): `conn` is live `ngtcp2_conn*`; `vecs[0..vcnt]` and `out_ptr[0..out_cap]` are live for `ngtcp2_conn_writev_stream_versioned`.
         unsafe {
             var vptr: (const ngtcp2::ngtcp2_vec*)? = null;
             if (vcnt > 0) {
@@ -2423,6 +2461,7 @@ fn try_poll_slot_packet(
                 if let conn = slot.conn {
                     let item = &slot.dgram_out[0];
                     let d = item.data.as_slice();
+                    /// SAFETY(ffi): `conn` is live `ngtcp2_conn*`; `dptr` (`d.len()`) and `pkt_ptr[0..pkt_cap]` are live for `ngtcp2_conn_write_datagram_versioned`.
                     unsafe {
                         var dptr: (const u8*)? = null;
                         if (d.len() > 0) {
@@ -2491,6 +2530,7 @@ fn try_poll_slot_packet(
         // share one datagram instead of one datagram each.
         if (fatal_rc == 0 && !slot.closing) {
             if let conn = slot.conn {
+                /// SAFETY(ffi): `conn` is live `ngtcp2_conn*` and `pkt_ptr[0..pkt_cap]` is writable for `ngtcp2_conn_write_pkt_versioned`.
                 unsafe {
                     let nw = ngtcp2::ngtcp2_conn_write_pkt_versioned(
                         conn,
@@ -2689,6 +2729,7 @@ pub fn Engine.open_bidi_stream(self: &mut Self, conn: ConnId): StreamId fails Qu
             return err(QuicError.new(.closed));
         }
         if let ngc = slot.conn {
+            /// SAFETY(ffi): `ngc` is a live `ngtcp2_conn*` and `&raw mut out_sid` is a valid stack `i64` out-pointer.
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_open_bidi_stream(ngc, &raw mut out_sid, null);
                 if (rc == ngtcp2::NGTCP2_ERR_STREAM_ID_BLOCKED) {
@@ -2725,6 +2766,7 @@ pub fn Engine.open_uni_stream(self: &mut Self, conn: ConnId): StreamId fails Qui
             return err(QuicError.new(.closed));
         }
         if let ngc = slot.conn {
+            /// SAFETY(ffi): `ngc` is a live `ngtcp2_conn*` and `&raw mut out_sid` is a valid stack `i64` out-pointer.
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_open_uni_stream(ngc, &raw mut out_sid, null);
                 if (rc == ngtcp2::NGTCP2_ERR_STREAM_ID_BLOCKED) {
@@ -2881,6 +2923,7 @@ pub fn Engine.read(self: &mut Self, conn: ConnId, stream: StreamId, out: SliceMu
         }
         if (want > 0) {
             let src_slice = &strm.recv_buf.as_slice()[strm.recv_head..strm.recv_head + want];
+            /// SAFETY(raw-rw): `want <= out.len()` and `want <= strm.recv_buf.len() - strm.recv_head` on distinct buffers.
             unsafe {
                 memory_core::copy_nonoverlapping(&raw src_slice[0], &raw mut out[0], want);
             }
@@ -2898,6 +2941,7 @@ pub fn Engine.read(self: &mut Self, conn: ConnId, stream: StreamId, out: SliceMu
         }
         if (want > 0) {
             if let ngc = slot.conn {
+                /// SAFETY(ffi): `ngc` is a live `ngtcp2_conn*` extending flow-control credit by `want > 0` consumed bytes.
                 unsafe {
                     discard ngtcp2::ngtcp2_conn_extend_max_stream_offset(
                         ngc,
@@ -2970,6 +3014,7 @@ pub fn Engine.reset_stream(self: &mut Self, conn: ConnId, stream: StreamId, code
     var did_reset = false;
     if let slot = &mut st.slots[idx].slot {
         if let ngc = slot.conn {
+            /// SAFETY(ffi): `ngc` is a live `ngtcp2_conn*` shutting down write side of `stream.raw`.
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_shutdown_stream_write(ngc, 0, stream.raw, code);
                 if (rc != 0) {
@@ -2998,6 +3043,7 @@ pub fn Engine.stop_sending(self: &mut Self, conn: ConnId, stream: StreamId, code
     var did_stop = false;
     if let slot = &mut st.slots[idx].slot {
         if let ngc = slot.conn {
+            /// SAFETY(ffi): `ngc` is a live `ngtcp2_conn*` shutting down read side of `stream.raw`.
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_shutdown_stream_read(ngc, 0, stream.raw, code);
                 if (rc != 0) {
@@ -3014,6 +3060,7 @@ pub fn Engine.stop_sending(self: &mut Self, conn: ConnId, stream: StreamId, code
                 strm.recv_buf = ArrayList<u8>.new();
                 strm.recv_head = 0;
                 if (unread > 0) {
+                    /// SAFETY(ffi): `ngc` is a live `ngtcp2_conn*` returning `unread > 0` flow-control bytes.
                     unsafe {
                         ngtcp2::ngtcp2_conn_extend_max_offset(ngc, unread as u64);
                     }
@@ -3058,6 +3105,7 @@ pub fn Engine.migrate(
             var local_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
             var remote_u = memory_core::c_zeroed<ngtcp2::ngtcp2_sockaddr_union>();
             let path = make_ng_path(new_local, slot.remote, &mut local_u, &mut remote_u);
+            /// SAFETY(ffi): `ngc` is a live `ngtcp2_conn*` and `&raw path` holds initialized local/remote `sockaddr` pointers.
             unsafe {
                 let rc = ngtcp2::ngtcp2_conn_initiate_immediate_migration(ngc, &raw path, ts);
                 if (rc != 0) {
@@ -3107,6 +3155,7 @@ pub fn Engine.close(self: &mut Self, now: Instant, conn: ConnId, code: u64) fail
             var path = make_ng_path(slot.local, slot.remote, &mut local_u, &mut remote_u);
             var pi = ngtcp2::ngtcp2_pkt_info { ecn: 0 };
             var tmp: u8[TX_PACKET_CAP] = [0; TX_PACKET_CAP];
+            /// SAFETY(ffi): `ngc` is live `ngtcp2_conn*`; writes at most `TX_PACKET_CAP` bytes into `tmp` via `ngtcp2_conn_write_connection_close_versioned`.
             unsafe {
                 let n = ngtcp2::ngtcp2_conn_write_connection_close_versioned(
                     ngc,

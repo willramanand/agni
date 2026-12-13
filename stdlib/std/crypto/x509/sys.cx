@@ -88,6 +88,7 @@ pub(pkg) struct BioGuard {
 }
 
 drop fn BioGuard(self: &mut BioGuard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `BIO_free`.
     unsafe {
         if let p = self.ptr {
             discard awslc::BIO_free(p);
@@ -103,6 +104,7 @@ pub(pkg) struct PkeyGuard {
 }
 
 drop fn PkeyGuard(self: &mut PkeyGuard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `EVP_PKEY_free`.
     unsafe {
         if let p = self.ptr {
             awslc::EVP_PKEY_free(p);
@@ -118,6 +120,7 @@ pub(pkg) struct StoreCtxGuard {
 }
 
 drop fn StoreCtxGuard(self: &mut StoreCtxGuard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `X509_STORE_CTX_free`.
     unsafe {
         if let p = self.ptr {
             awslc::X509_STORE_CTX_free(p);
@@ -133,6 +136,7 @@ pub(pkg) struct StackGuard {
 }
 
 drop fn StackGuard(self: &mut StackGuard) {
+    /// SAFETY(ffi): `self.ptr` is an owned non-owning-elements `OPENSSL_STACK*` freed via `OPENSSL_sk_free`.
     unsafe {
         if let p = self.ptr {
             awslc::OPENSSL_sk_free(p);
@@ -148,6 +152,7 @@ pub(pkg) struct ExtGuard {
 }
 
 drop fn ExtGuard(self: &mut ExtGuard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `X509_EXTENSION_free`.
     unsafe {
         if let p = self.ptr {
             awslc::X509_EXTENSION_free(p);
@@ -163,6 +168,7 @@ pub(pkg) struct ExtStackGuard {
 }
 
 drop fn ExtStackGuard(self: &mut ExtStackGuard) {
+    /// SAFETY(ffi): `self.ptr` owns the `stack_st_X509_EXTENSION` and each element, freeing elements via `X509_EXTENSION_free` then `OPENSSL_sk_free`.
     unsafe {
         if let p = self.ptr {
             let sk = p.cast<awslc::OPENSSL_STACK>();
@@ -187,6 +193,7 @@ pub(pkg) struct GeneralNamesGuard {
 }
 
 drop fn GeneralNamesGuard(self: &mut GeneralNamesGuard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `GENERAL_NAMES_free`.
     unsafe {
         if let p = self.ptr {
             awslc::GENERAL_NAMES_free(p);
@@ -348,6 +355,7 @@ pub(pkg) fn extract_cn_from_name(name: awslc::X509_NAME*?): String? fails X509Er
     if (name == null) {
         return ok(null);
     }
+    /// SAFETY(ffi): `name` is a non-null borrowed `X509_NAME*`; `ASN1_STRING_to_UTF8` output `utf8_ptr` is copied over `n` bytes and freed via `OPENSSL_free`.
     unsafe {
         if let nm = name {
             let idx = awslc::X509_NAME_get_index_by_NID(
@@ -410,6 +418,7 @@ pub(pkg) fn collect_sans_from_gens(
     want_ips: bool,
     out_ips: &mut ArrayList<IpAddr>
 ) fails X509Error {
+    /// SAFETY(ffi): `gens` is a live `GENERAL_NAMES*` stack whose `ASN1_STRING` elements are read within `ASN1_STRING_length` bounds.
     unsafe {
         let sk = gens.cast<awslc::OPENSSL_STACK>().cast_const();
         let count = awslc::OPENSSL_sk_num(sk) as usize;
@@ -486,6 +495,7 @@ pub(pkg) fn collect_sans_from_gens(
 }
 
 fn cleanse_mem_bio(b: awslc::BIO*) {
+    /// SAFETY(ffi): `BIO_mem_contents` returns the internal buffer pointer and byte length of `b` for scrubbing via `OPENSSL_cleanse`.
     unsafe {
         var ptr: (const u8*)? = null;
         var len: c_size = 0;
@@ -505,6 +515,7 @@ fn cleanse_mem_bio(b: awslc::BIO*) {
 
 /// Copies a memory BIO's contents into a `String`, optionally scrubbing the BIO buffer with `OPENSSL_cleanse`.
 pub(pkg) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fails X509Error {
+    /// SAFETY(ffi): `bio.ptr` is a live memory `BIO*`; `BIO_mem_contents` slice `[ptr..ptr+len)` is copied into `bytes` and optionally cleansed.
     unsafe {
         if let b = bio.ptr {
             var ptr: (const u8*)? = null;
@@ -560,6 +571,7 @@ pub(pkg) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fai
 
 /// Generates a fresh ECDSA P-256 key pair wrapped in `PkeyGuard`.
 pub(pkg) fn generate_p256_pkey(): PkeyGuard fails X509Error {
+    /// SAFETY(ffi): `EC_KEY` and `EVP_PKEY` allocations are checked and freed on failure before transferring ownership to `PkeyGuard`.
     unsafe {
         awslc::CRYPTO_library_init();
         let ec_opt = awslc::EC_KEY_new_by_curve_name(NID_X9_62_PRIME256V1);
@@ -595,6 +607,7 @@ pub(pkg) fn generate_p256_pkey(): PkeyGuard fails X509Error {
 pub(pkg) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
     var seed: u8[32] = [0; 32];
     os_rand::fill(&mut seed[..]);
+    /// SAFETY(ffi): `seed` is a 32-byte stack key passed to `EVP_PKEY_new_raw_private_key` and cleansed via `OPENSSL_cleanse`.
     unsafe {
         awslc::CRYPTO_library_init();
         let pkey_opt = awslc::EVP_PKEY_new_raw_private_key(
@@ -614,6 +627,7 @@ pub(pkg) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
 
 /// Selects the AWS-LC signing digest for `pkey` (`null` for Ed25519, `EVP_sha256()` for ECDSA/RSA).
 pub(pkg) fn signing_md_for_pkey(pkey: (const awslc::EVP_PKEY*)?): (const awslc::EVP_MD*)? fails X509Error {
+    /// SAFETY(ffi): `EVP_PKEY_id` inspects `pkey` and `EVP_sha256()` returns a static immutable `EVP_MD*`.
     unsafe {
         let kid = awslc::EVP_PKEY_id(pkey);
         if (kid == NID_ED25519) {
@@ -628,6 +642,7 @@ pub(pkg) fn signing_md_for_pkey(pkey: (const awslc::EVP_PKEY*)?): (const awslc::
 
 /// Exports `pkey` as an unencrypted PKCS#8 PEM string, cleansing temporary BIO memory.
 pub(pkg) fn export_pkey_pem(pkey: awslc::EVP_PKEY*): String fails X509Error {
+    /// SAFETY(ffi): `BioGuard` owns the memory `BIO*` for `PEM_write_bio_PrivateKey` and cleanses it on error or export.
     unsafe {
         var bio = BioGuard { ptr: awslc::BIO_new(awslc::BIO_s_mem()) };
         if (bio.ptr == null) {
@@ -657,6 +672,7 @@ pub(pkg) fn set_random_serial(cert: awslc::X509*): bool {
     var serial_bytes: u8[16] = [0; 16];
     os_rand::fill(&mut serial_bytes[..]);
     serial_bytes[0] = (serial_bytes[0] & 0x7F) | 0x40;
+    /// SAFETY(ffi): `serial_bytes` is 16 bytes for `BN_bin2bn`; `bn` is freed via `BN_free` after `BN_to_ASN1_INTEGER`.
     unsafe {
         if let bn = awslc::BN_bin2bn(&raw serial_bytes[0], 16, null) {
             let s = awslc::X509_get_serialNumber(cert);
@@ -674,6 +690,7 @@ pub(pkg) fn add_x509_ext_nid(
     nid: c_int,
     val_cstr: (const c_char*)?
 ): bool {
+    /// SAFETY(ffi): `val_cstr` is a NUL-terminated extension value string; `ExtGuard` frees the temporary `X509_EXTENSION*` after `X509_add_ext`.
     unsafe {
         var ext = ExtGuard { ptr: awslc::X509V3_EXT_conf_nid(null, null, nid, val_cstr) };
         if let e = ext.ptr {

@@ -86,6 +86,7 @@ fn next_store_id(): u64 {
 
 /// Dangling pointer aligned for `Slot<T>` when no backing block is allocated.
 fn dangling<T>(): Slot<T>* {
+    /// SAFETY(pun): synthesizes an aligned non-null sentinel `Slot<T>*` with no provenance for `room == 0`.
     unsafe {
         return memory_core::without_provenance<Slot<T>>(memory_core::align_of<Slot<T>>());
     }
@@ -165,14 +166,13 @@ pub struct Store<T> {
     alloc: AllocRef;
 }
 
-/// Share invariant: `&Store<T>` reads only slot metadata and `T` slots, which never mutate
-/// without `&mut Store<T>`.
+/// SAFETY(owner): `&Store<T>` only reads slot metadata and occupied `T` values without interior mutation.
 Store<T: Share> impl unsafe Share;
 
-/// Transfer invariant: `Store<T>` uniquely owns its heap buffer and its `AllocRef` is `Transfer`.
+/// SAFETY(owner): `Store<T>` uniquely owns its heap slot buffer and its `AllocRef` is `Transfer`.
 Store<T: Transfer> impl unsafe Transfer;
 
-/// ReloadSafe invariant: `Store<T>` holds no local function pointers and owns its heap block.
+/// SAFETY(owner): `Store<T>` holds no local code pointers when `T: ReloadSafe`.
 Store<T: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty store on the global heap; nothing is allocated until the first insert.
@@ -276,6 +276,7 @@ fn Store.grown(self: &Self, layout: Layout): u8* fails AllocError {
         return self.alloc.alloc(layout);
     }
     let old = try block_layout<T>(self.room);
+    /// SAFETY(alloc): `self.slots` was allocated with `old = block_layout<T>(self.room)` from `self.alloc` and grows to `layout`.
     unsafe {
         return self.alloc.realloc(
             memory_core::transmute<BytePtr>(self.slots),
@@ -309,6 +310,7 @@ pub fn Store.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     }
     let layout = try block_layout<T>(wanted);
     let block = try self.grown(layout);
+    /// SAFETY(pun): `block` is freshly allocated with `block_layout<T>(wanted)` alignment and size for `Slot<T>`.
     unsafe {
         self.slots = memory_core::transmute<SlotPtr<T>>(block);
     }
@@ -334,6 +336,7 @@ fn Store.valid_index(self: &Self, handle: Handle<T>): usize? {
     if (idx >= self.used) {
         return null;
     }
+    /// SAFETY(raw-rw): `idx < self.used <= self.room` checked above so `self.slots[0..self.used)` is initialized `Slot<T>` metadata.
     unsafe {
         let s = Slice.from_raw_parts(self, self.slots.cast_const(), self.used);
         if (s[idx].state == SLOT_OCCUPIED && s[idx].generation == handle.raw_generation) {
@@ -355,6 +358,7 @@ pub fn Store.contains(self: &Self, handle: Handle<T>): bool {
 pub fn Store.try_insert(self: &mut Self, value: T): Handle<T> fails AllocError {
     if (self.free_head != NO_FREE) {
         let idx = self.free_head as usize;
+        /// SAFETY(raw-rw): `self.free_head` is a valid index `< self.used` on the free list pointing to a vacant `Slot<T>`.
         unsafe {
             let slot = self.slots.add(idx);
             let gen = (*slot).generation;
@@ -384,6 +388,7 @@ pub fn Store.try_insert(self: &mut Self, value: T): Handle<T> fails AllocError {
         state: SLOT_OCCUPIED,
     };
     fresh.value.write(move value);
+    /// SAFETY(init): `idx == self.used < self.room` after `try_reserve(1)`, so slot `idx` is uninitialized and writable.
     unsafe {
         self.slots.add(idx).write(move fresh);
     }
@@ -410,6 +415,7 @@ pub fn Store.insert(self: &mut Self, value: T): Handle<T> {
 /// Returns a shared reference to the item identified by `handle`, or `null` if stale or foreign.
 pub fn Store.get(self: &Self, handle: Handle<T>): &T? from self {
     if let idx = self.valid_index(handle) {
+        /// SAFETY(raw-rw): `valid_index` verified `idx < self.used` and `SLOT_OCCUPIED`, so `slots[idx].value` is initialized.
         unsafe {
             let slots = Slice.from_raw_parts(self, self.slots.cast_const(), self.used);
             let vp = slots[idx].value.as_ptr();
@@ -424,6 +430,7 @@ pub fn Store.get(self: &Self, handle: Handle<T>): &T? from self {
 /// foreign.
 pub fn Store.get_mut(self: &mut Self, handle: Handle<T>): &mut T? from self {
     if let idx = self.valid_index(handle) {
+        /// SAFETY(raw-rw): `valid_index` verified `idx < self.used` and `SLOT_OCCUPIED`, so `slots[idx].value` is initialized and exclusively borrowed.
         unsafe {
             let p = self.slots.add(idx);
             let s = SliceMut.from_raw_parts_mut(self, (*p).value.as_mut_ptr(), 1);
@@ -441,6 +448,7 @@ pub fn Store.checked_get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): s
     }
     if let ia = self.valid_index(a) {
         if let ib = self.valid_index(b) {
+            /// SAFETY(parts): `a.raw_index != b.raw_index` and both are valid occupied indices `< self.used`, yielding disjoint slot pointers.
             unsafe {
                 let pa = self.slots.add(ia);
                 let pb = self.slots.add(ib);
@@ -472,6 +480,7 @@ pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::Tw
         return move pair;
     }
     assert(false, "Store: invalid or stale handle in get_two_mut");
+    /// SAFETY(pun): unreachable fallback after `assert(false, ...)` returning a typed dummy `TwoMut<T>` that never executes.
     unsafe {
         let p = memory_core::without_provenance<T>(memory_core::align_of<T>());
         let sa = SliceMut.from_raw_parts_split(self, p, 1);
@@ -486,6 +495,7 @@ pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::Tw
 /// slot is permanently retired rather than returned to the free list.
 pub fn Store.remove(self: &mut Self, handle: Handle<T>): T? {
     if let idx = self.valid_index(handle) {
+        /// SAFETY(raw-rw): `valid_index` verified `idx < self.used` and `SLOT_OCCUPIED`, so `(*slot).value` is initialized and moved out.
         unsafe {
             let slot = self.slots.add(idx);
             let out = (*slot).value.assume_init();
@@ -511,6 +521,7 @@ pub fn Store.remove(self: &mut Self, handle: Handle<T>): T? {
 pub fn Store.clear(self: &mut Self) {
     var i: usize = 0;
     while (i < self.used) {
+        /// SAFETY(raw-rw): `0 <= i < self.used <= self.room` iterates initialized `Slot<T>` headers and drops occupied values once.
         unsafe {
             let slot = self.slots.add(i);
             if ((*slot).state == SLOT_OCCUPIED) {
@@ -568,6 +579,7 @@ pub fn StoreIter.next(self: &mut Self): StoreEntry<T>? from self.slots {
                 raw_index: i as u32, // bounded: value range validated by invariant
                 raw_generation: self.slots[i].generation,
             };
+            /// SAFETY(raw-rw): `self.slots[i]` is checked `SLOT_OCCUPIED` within `0..self.slots.len()`, so `value` is initialized.
             unsafe {
                 let s = Slice.from_raw_parts(
                     &self.slots[i],
@@ -588,6 +600,7 @@ fn slot_entry_mut<T>(store_id: u64, index: u32, slot: &mut Slot<T>): StoreEntryM
         raw_index: index,
         raw_generation: slot.generation,
     };
+    /// SAFETY(raw-rw): `slot` is an occupied `&mut Slot<T>`, so `slot.value` is initialized and exclusively borrowed.
     unsafe {
         let s = SliceMut.from_raw_parts_mut(slot, slot.value.as_mut_ptr(), 1);
         return StoreEntryMut<T> { handle: h, value: &mut s[0] };
@@ -658,6 +671,7 @@ pub fn StoreHandles.next(self: &mut Self): Handle<T>? {
 
 /// Iterates every live `(handle, &value)` entry in slot order, borrowing the store.
 pub fn Store.iter(self: &Self): StoreIter<T> from self {
+    /// SAFETY(raw-rw): `self.slots[0..self.used)` holds initialized `Slot<T>` entries borrowed from `self`.
     unsafe {
         return StoreIter<T> {
             store_id: self.raw_id,
@@ -672,6 +686,7 @@ pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T> from self {
     let id = self.raw_id;
     let used = self.used;
     let ptr = self.slots;
+    /// SAFETY(raw-rw): `self.slots[0..used)` holds initialized `Slot<T>` entries exclusively borrowed from `self`.
     unsafe {
         return StoreIterMut<T> {
             store_id: id,
@@ -683,6 +698,7 @@ pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T> from self {
 
 /// Iterates every live `Handle<T>` in slot order without holding a loan past handle copy.
 pub fn Store.handles(self: &Self): StoreHandles<T> from self {
+    /// SAFETY(raw-rw): `self.slots[0..self.used)` holds initialized `Slot<T>` entries borrowed from `self`.
     unsafe {
         return StoreHandles<T> {
             store_id: self.raw_id,
@@ -696,6 +712,7 @@ pub fn Store.handles(self: &Self): StoreHandles<T> from self {
 drop fn Store(self: &mut Self) {
     var i: usize = 0;
     while (i < self.used) {
+        /// SAFETY(raw-rw): `0 <= i < self.used <= self.room` drops each remaining `SLOT_OCCUPIED` value once before freeing.
         unsafe {
             let slot = self.slots.add(i);
             if ((*slot).state == SLOT_OCCUPIED) {
@@ -709,6 +726,7 @@ drop fn Store(self: &mut Self) {
     }
     match block_layout<T>(self.room) {
         ok(layout) => {
+            /// SAFETY(alloc): `self.room > 0` and `self.slots` was allocated from `self.alloc` with `block_layout<T>(self.room)`.
             unsafe {
                 self.alloc.free(memory_core::transmute<BytePtr>(self.slots), layout);
             }

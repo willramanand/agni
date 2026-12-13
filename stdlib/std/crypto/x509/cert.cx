@@ -21,11 +21,13 @@ import std::time::system::SystemTime;
 ///
 /// Automatically frees its underlying `X509*` on drop and increments its atomic reference count
 /// on `clone()`. Safe to send and share across threads.
+/// SAFETY(immutable): `raw` is an immutable AWS-LC `X509*` (cached flags warmed in `from_raw`), shared via atomic `X509_up_ref` and freed via `X509_free`.
 pub struct Certificate impl unsafe Transfer, unsafe Share {
     raw: awslc::X509*?;
 }
 
 drop fn Certificate(self: &mut Certificate) {
+    /// SAFETY(ffi): `self.raw` is a valid owned `X509*` refcount released at most once via `X509_free`.
     unsafe {
         if let x = self.raw {
             awslc::X509_free(x);
@@ -36,6 +38,7 @@ drop fn Certificate(self: &mut Certificate) {
 
 /// Wraps an owned AWS-LC `X509*` handle and warms its cached extension flags.
 pub(pkg) fn Certificate.from_raw(raw: awslc::X509*): Certificate {
+    /// SAFETY(ffi): `raw` is a valid newly constructed `X509*`; `X509_get_extension_flags` initializes cached flags before sharing.
     unsafe {
         // Warm cached extension flags before this Certificate can be shared across threads.
         discard awslc::X509_get_extension_flags(raw);
@@ -51,6 +54,7 @@ pub(pkg) fn Certificate.as_raw(self: &Self): awslc::X509*? {
 
 /// Clones the certificate handle by incrementing AWS-LC's atomic `X509` reference count.
 pub fn Certificate.clone(self: &Self): Certificate {
+    /// SAFETY(ffi): `self.raw` is a live `X509*` whose atomic refcount is incremented via `X509_up_ref`.
     unsafe {
         if let x = self.raw {
             assert(awslc::X509_up_ref(x) == 1, "X509_up_ref failed");
@@ -71,6 +75,7 @@ pub fn Certificate.from_der(der: Slice<u8>): Certificate fails X509Error {
     if (der.len() > DEFAULT_MAX_DER_BYTES) {
         return err(X509Error.limit_exceeded);
     }
+    /// SAFETY(ffi): `der.len()` is bounded in `(0..=DEFAULT_MAX_DER_BYTES]` for `d2i_X509`; trailing bytes free `x509` via `X509_free`.
     unsafe {
         awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
@@ -180,6 +185,7 @@ pub fn Certificate.from_pem_bundle<ref T: Text>(pem_text: T): ArrayList<Certific
 
 /// Serializes the certificate as ASN.1 DER bytes.
 pub fn Certificate.to_der(self: &Self): ArrayList<u8> fails X509Error {
+    /// SAFETY(ffi): `self.raw` is a live `X509*`; `i2d_X509` allocates `raw_ptr` of `n` bytes which is copied and freed via `OPENSSL_free`.
     unsafe {
         if let x = self.raw {
             var raw_ptr: u8*? = null;
@@ -229,6 +235,7 @@ pub fn Certificate.to_pem(self: &Self): String fails X509Error {
 
 /// Returns the certificate's Subject Common Name (`CN`), or `null` if absent.
 pub fn Certificate.subject_cn(self: &Self): String? fails X509Error {
+    /// SAFETY(ffi): `self.raw` is a live `X509*`; `X509_get_subject_name` returns an interior `X509_NAME*` borrowed for this call.
     unsafe {
         if let x = self.raw {
             let name = awslc::X509_get_subject_name(x.cast_const());
@@ -240,6 +247,7 @@ pub fn Certificate.subject_cn(self: &Self): String? fails X509Error {
 
 /// Returns the certificate's Issuer Common Name (`CN`), or `null` if absent.
 pub fn Certificate.issuer_cn(self: &Self): String? fails X509Error {
+    /// SAFETY(ffi): `self.raw` is a live `X509*`; `X509_get_issuer_name` returns an interior `X509_NAME*` borrowed for this call.
     unsafe {
         if let x = self.raw {
             let name = awslc::X509_get_issuer_name(x.cast_const());
@@ -251,6 +259,7 @@ pub fn Certificate.issuer_cn(self: &Self): String? fails X509Error {
 
 /// Returns the big-endian certificate serial number bytes.
 pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
+    /// SAFETY(ffi): `X509_get0_serialNumber` returns a borrowed `ASN1_INTEGER*` whose `ASN1_STRING_get0_data` buffer has `ASN1_STRING_length` bytes.
     unsafe {
         if let x = self.raw {
             if let sn = awslc::X509_get0_serialNumber(x.cast_const()) {
@@ -284,6 +293,7 @@ pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
 
 /// Returns the certificate's `notBefore` validity start as a UTC `SystemTime`.
 pub fn Certificate.not_before(self: &Self): SystemTime fails X509Error {
+    /// SAFETY(ffi): `X509_get0_notBefore` returns a borrowed `ASN1_TIME*` converted into stack `secs` via `ASN1_TIME_to_posix`.
     unsafe {
         if let x = self.raw {
             if let t = awslc::X509_get0_notBefore(x.cast_const()) {
@@ -300,6 +310,7 @@ pub fn Certificate.not_before(self: &Self): SystemTime fails X509Error {
 
 /// Returns the certificate's `notAfter` validity end as a UTC `SystemTime`.
 pub fn Certificate.not_after(self: &Self): SystemTime fails X509Error {
+    /// SAFETY(ffi): `X509_get0_notAfter` returns a borrowed `ASN1_TIME*` converted into stack `secs` via `ASN1_TIME_to_posix`.
     unsafe {
         if let x = self.raw {
             if let t = awslc::X509_get0_notAfter(x.cast_const()) {
@@ -318,6 +329,7 @@ pub fn Certificate.not_after(self: &Self): SystemTime fails X509Error {
 pub fn Certificate.san_dns_names(self: &Self): ArrayList<String> fails X509Error {
     var out = ArrayList<String>.new();
     var dummy_ips = ArrayList<IpAddr>.new();
+    /// SAFETY(ffi): `X509_get_ext_d2i(NID_SUBJECT_ALT_NAME)` returns an owned `GENERAL_NAMES*` guarded by `GeneralNamesGuard`.
     unsafe {
         if let x = self.raw {
             var crit: c_int = -1;
@@ -346,6 +358,7 @@ pub fn Certificate.san_dns_names(self: &Self): ArrayList<String> fails X509Error
 pub fn Certificate.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error {
     var dummy_dns = ArrayList<String>.new();
     var out = ArrayList<IpAddr>.new();
+    /// SAFETY(ffi): `X509_get_ext_d2i(NID_SUBJECT_ALT_NAME)` returns an owned `GENERAL_NAMES*` guarded by `GeneralNamesGuard`.
     unsafe {
         if let x = self.raw {
             var crit: c_int = -1;
@@ -372,6 +385,7 @@ pub fn Certificate.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error 
 
 /// True if the certificate has `BasicConstraints` with `CA:TRUE`.
 pub fn Certificate.is_ca(self: &Self): bool {
+    /// SAFETY(ffi): `self.raw` is a live `X509*` queried read-only via `X509_get_extension_flags`.
     unsafe {
         if let x = self.raw {
             let flags = awslc::X509_get_extension_flags(x);
@@ -384,6 +398,7 @@ pub fn Certificate.is_ca(self: &Self): bool {
 /// Returns the SHA-256 fingerprint of the certificate's DER encoding.
 pub fn Certificate.fingerprint_sha256(self: &Self): u8[32] fails X509Error {
     var digest: u8[32] = [0; 32];
+    /// SAFETY(ffi): `digest` has 32 writable bytes matching `EVP_sha256()` output in `X509_digest`.
     unsafe {
         if let x = self.raw {
             var out_len: c_uint = 0;

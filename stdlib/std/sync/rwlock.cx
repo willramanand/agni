@@ -35,13 +35,10 @@ pub struct RwLock<linear T> {
     value: InteriorMut<T>;
 }
 
-/// Invariant: `value` is shared through `&T` by concurrent `RwLockReadGuard`s (needing `T: Share`)
-/// and accessed exclusively through `&mut T` by `RwLockWriteGuard` (needing `T: Transfer`), with
-/// acquire/release synchronization on `state` ordering every release before the next acquire.
+/// SAFETY(sync): `state` atomic acquire/release protocol permits concurrent `&T` readers (`T: Share`) or one exclusive `&mut T` writer (`T: Transfer`).
 RwLock<T: Share + Transfer> impl unsafe Share;
 
-/// Invariant: the lock owns its `T` outright with no thread-bound state, so moving it moves a
-/// `Transfer` `T`.
+/// SAFETY(owner): `RwLock` owns its `T: Transfer` outright with no thread-bound state.
 RwLock<T: Transfer> impl unsafe Transfer;
 
 /// An unlocked reader-writer lock holding `value`.
@@ -135,6 +132,7 @@ pub fn RwLock.with_write<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
 
 /// The `T`, mutably, without locking: the `&mut` proves no other thread can reach the lock.
 pub fn RwLock.get_mut(self: &mut Self): &mut T from self {
+    /// SAFETY(raw-rw): `&mut RwLock<T>` proves exclusive access with no live read/write guards.
     unsafe {
         return &mut *self.value.get_ptr();
     }
@@ -144,6 +142,7 @@ pub fn RwLock.get_mut(self: &mut Self): &mut T from self {
 pub fn RwLock.into_inner(self: Self): T {
     // The husk ends in a never-dropped slot: `forget` refuses a linear T (F-044).
     var spent = Uninit<RwLock<T>>.new();
+    /// SAFETY(raw-rw): Exclusive ownership moves `T` out once and places `self` in `Uninit` to skip drop.
     unsafe {
         let value = (&raw self.value).read().into_inner();
         spent.write(move self);
@@ -329,6 +328,7 @@ pub ref struct RwLockReadGuard<linear T> {
 
 /// The locked `T`, shared.
 pub fn RwLockReadGuard.get(self: &Self): &T from self {
+    /// SAFETY(sync): Live `RwLockReadGuard` holds shared read state, excluding writers while `&T` lives.
     unsafe {
         return &*self.lock.value.get_ptr();
     }
@@ -349,6 +349,7 @@ pub ref struct RwLockWriteGuard<linear T> {
 
 /// The locked `T`, shared.
 pub fn RwLockWriteGuard.get(self: &Self): &T from self {
+    /// SAFETY(sync): Live `RwLockWriteGuard` holds exclusive write lock over `self.lock.value`.
     unsafe {
         return &*self.lock.value.get_ptr();
     }
@@ -356,6 +357,7 @@ pub fn RwLockWriteGuard.get(self: &Self): &T from self {
 
 /// The locked `T`, mutably.
 pub fn RwLockWriteGuard.get_mut(self: &mut Self): &mut T from self {
+    /// SAFETY(sync): `&mut RwLockWriteGuard` holds exclusive write lock over `self.lock.value`.
     unsafe {
         return &mut *self.lock.value.get_ptr();
     }

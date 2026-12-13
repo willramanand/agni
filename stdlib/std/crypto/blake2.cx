@@ -11,10 +11,12 @@ const EMPTY_BYTE: u8 = 0;
 
 fn data_ptr(bytes: Slice<u8>): (const void*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a valid non-null pointer for zero-length `BLAKE2B256_Update` inputs.
         unsafe {
             return (&raw EMPTY_BYTE).cast<void>();
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` is valid for `bytes.len()` bytes.
     unsafe {
         return (&raw bytes[0]).cast<void>();
     }
@@ -22,10 +24,12 @@ fn data_ptr(bytes: Slice<u8>): (const void*)? {
 
 fn data_u8_ptr(bytes: Slice<u8>): (const u8*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a valid non-null `const u8*` for zero-length one-shot `BLAKE2B256`.
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` is valid for `bytes.len()` bytes.
     unsafe {
         return &raw bytes[0];
     }
@@ -55,6 +59,7 @@ pub fn Blake2b256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Io
 /// Creates a fresh BLAKE2b-256 hasher.
 pub fn Blake2b256.new(): Self {
     var ctx = zero_blake2b_ctx();
+    /// SAFETY(ffi): `ctx` is an owned stack `BLAKE2B_CTX` initialized by `CRYPTO_library_init` and `BLAKE2B256_Init`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::BLAKE2B256_Init(&raw mut ctx);
@@ -64,6 +69,7 @@ pub fn Blake2b256.new(): Self {
 
 /// Feeds `bytes` into the hash state.
 pub fn Blake2b256.update(self: &mut Self, bytes: Slice<u8>) {
+    /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `BLAKE2B256_Update`.
     unsafe {
         sys::BLAKE2B256_Update(&raw mut self.ctx, data_ptr(bytes), bytes.len());
     }
@@ -71,6 +77,7 @@ pub fn Blake2b256.update(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets the hasher back to its initial state.
 pub fn Blake2b256.reset(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `BLAKE2B256_Init`.
     unsafe {
         sys::BLAKE2B256_Init(&raw mut self.ctx);
     }
@@ -79,6 +86,7 @@ pub fn Blake2b256.reset(self: &mut Self) {
 /// Finalizes the digest, returns the 32-byte hash, and resets the hasher for reuse.
 pub fn Blake2b256.finish(self: &mut Self): u8[32] {
     var out: u8[32] = [0; 32];
+    /// SAFETY(ffi): `out` has 32 writable bytes and `&mut self.ctx` is an initialized `BLAKE2B_CTX` for `BLAKE2B256_Final`.
     unsafe {
         sys::BLAKE2B256_Final(
             (&raw mut out[0]).cast<c_uchar>(),
@@ -92,6 +100,7 @@ pub fn Blake2b256.finish(self: &mut Self): u8[32] {
 /// Computes the one-shot BLAKE2b-256 digest of `bytes`.
 pub fn blake2b_256(bytes: Slice<u8>): u8[32] {
     var out: u8[32] = [0; 32];
+    /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 32 writable bytes for `BLAKE2B256`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::BLAKE2B256(

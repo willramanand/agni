@@ -23,8 +23,7 @@ import std::memory::core::Layout;
 /// block, and frees it through `A.free`. On allocation or layout failure the old block stays live
 /// and untouched.
 ///
-/// Unsafe impl: forwards allocation contracts to `A`, which must hold `Allocator` itself.
-/// `Share` + `Transfer` are inferred when `A` is `Share + Transfer` (no extra mutable state).
+/// SAFETY(alloc): Scrubs released blocks before delegating unchanged `Allocator` calls to inner `A: Allocator`.
 pub struct Cleansing<A: Allocator> impl unsafe Allocator {
     wrapped: A;
 }
@@ -44,6 +43,7 @@ pub fn Cleansing.into_inner(self: Self): A {
     // Bitwise read + never-dropped Uninit husk, matching InteriorMut.into_inner (avoids E9000 on
     // generic field move when `A` has a destructor, e.g. `Cleansing<AllocRef>`).
     var spent = memory::Uninit<Cleansing<A>>.new();
+    /// SAFETY(raw-rw): Moves `self.wrapped` out once and retires `self` in `Uninit` without double-dropping `A`.
     unsafe {
         let inner = (&raw self.wrapped).read();
         spent.write(move self);
@@ -61,7 +61,7 @@ pub fn Cleansing.into_inner(self: Self): A {
 ///
 /// Layer: core (no allocator, no AWS-LC); one loop for every target, no libc dependency.
 pub fn secure_zero(bytes: SliceMut<u8>) {
-    // SAFETY: `bytes` is a live, exclusively borrowed slice of `bytes.len()` writable bytes.
+    /// SAFETY(raw-rw): `bytes` is an exclusive `SliceMut<u8>` whose `[0..bytes.len())` bytes are live and writable.
     unsafe {
         cleanse_ptr(bytes.as_mut_ptr(), bytes.len());
     }
@@ -72,6 +72,7 @@ pub fn secure_zero(bytes: SliceMut<u8>) {
 /// 8-aligned address, then aligned `u64` stores (each still one volatile access), then the
 /// remaining tail bytes.
 unsafe fn cleanse_ptr(block: u8*, len: usize) {
+    /// SAFETY(raw-rw): Caller guarantees `block` is valid and writable for `len` bytes; uses volatile writes plus `seq_cst` fence.
     unsafe {
         var i: usize = 0;
         while (i < len && (block.add(i).addr() & 7) != 0) {
@@ -97,6 +98,7 @@ pub fn Cleansing.alloc(self: &Self, layout: Layout): u8* fails AllocError {
 
 /// Wipes `layout.size()` bytes of `block` (when non-zero) and forwards `free` to `A`.
 pub unsafe fn Cleansing.free(self: &Self, block: u8*, layout: Layout) {
+    /// SAFETY(alloc): Caller guarantees `block` belongs to `self.wrapped` with `layout`; wipes `layout.size()` bytes before freeing.
     unsafe {
         if (layout.size() > 0) {
             cleanse_ptr(block, layout.size());
@@ -114,6 +116,7 @@ pub unsafe fn Cleansing.realloc(self: &Self, block: u8*, old: Layout, new_size: 
     let fresh = try self.wrapped.alloc(resized);
     let old_size = old.size();
     let copy_len = if (old_size < new_size) { old_size } else { new_size };
+    /// SAFETY(alloc): Copies `copy_len` bytes to newly allocated `fresh`, scrubs `old_size` in `block`, then frees `block`.
     unsafe {
         if (copy_len > 0) {
             memory::copy_nonoverlapping(block, fresh, copy_len);

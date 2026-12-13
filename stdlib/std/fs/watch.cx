@@ -293,6 +293,7 @@ fn watcher_new_view(root: PathView, options: WatchOptions): Watcher fails io_err
             },
         }
         w.dir_handle = dir_h;
+        /// SAFETY(handle): `ev_h` is a freshly created Win32 auto-reset event wrapped into `WaitHandle`.
         unsafe {
             w.wait_obj = WaitHandle.from_raw(ev_h);
         }
@@ -310,6 +311,7 @@ fn watcher_new_view(root: PathView, options: WatchOptions): Watcher fails io_err
                 return err(io_err(ec));
             },
         }
+        /// SAFETY(handle): `infd` is a freshly opened inotify/kqueue file descriptor wrapped into `WaitHandle`.
         unsafe {
             w.wait_obj = WaitHandle.from_raw(infd as i32); // bounded: value range validated by invariant
         }

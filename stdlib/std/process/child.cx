@@ -105,7 +105,7 @@ pub(pkg) fn child_from_spawned(
     has_err: bool,
     err_h: usize
 ): Child {
-    // SAFETY: `spawned.handle` is a newly created OS process HANDLE owned uniquely here.
+    /// SAFETY(handle): `spawned.handle` is a uniquely owned OS process handle wrapped in `WaitHandle`.
     unsafe {
         return Child {
             pid: spawned.pid,
@@ -387,6 +387,7 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
         if (self.child.wait_obj == null) {
             match sys::process_wait_fd(self.child.pid) {
                 ok(fd) => {
+                    /// SAFETY(handle): `fd` is a freshly opened pidfd/process wait fd uniquely owned by `self.child`.
                     unsafe {
                         self.child.wait_obj = WaitHandle.from_raw(fd as i32); // ffi: range checked for C ABI / wire boundary
                     }

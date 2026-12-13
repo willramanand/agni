@@ -111,6 +111,7 @@ fn frame_prefs(options: &FrameOptions): sys::LZ4F_preferences_t {
 }
 
 fn classify_frame_error(code: sys::LZ4F_errorCode_t): CompressError {
+    /// SAFETY(ffi): `LZ4F_getErrorName` returns a static NUL-terminated error literal read via bounded `CStr`.
     unsafe {
         if let name_ptr = sys::LZ4F_getErrorName(code) {
             let anchor: u8 = 0;
@@ -138,6 +139,7 @@ pub fn compress_bound(len: usize): usize {
     if (len > (sys::LZ4_MAX_INPUT_SIZE as usize)) {
         return 0;
     }
+    /// SAFETY(ffi): Calls pure `LZ4_compressBound` after overflow check above.
     unsafe {
         let bound = sys::LZ4_compressBound(len as c_int); // ffi: range checked for C ABI / wire boundary
         if (bound <= 0) {
@@ -157,6 +159,7 @@ pub fn compress(src: Slice<u8>, dst: SliceMut<u8>, level: Level): usize fails Co
         dst_cap = dst.len() as c_int; // ffi: range checked for C ABI / wire boundary
     }
     var dummy: u8 = 0;
+    /// SAFETY(ffi): `sp` and `dp` span valid `src`/`dst` slice lengths checked against `LZ4_compressBound` for `LZ4_compress_fast`/`HC`.
     unsafe {
         var sp = (&raw dummy).cast<c_char>();
         if (src.len() > 0) {
@@ -222,6 +225,7 @@ pub fn decompress(src: Slice<u8>, dst: SliceMut<u8>): usize fails CompressError 
         return err(CompressError.limit_exceeded);
     }
     var dummy: u8 = 0;
+    /// SAFETY(ffi): `sp` and `dp` match `src.len()`/`dst.len()` limits passed to `LZ4_decompress_safe`.
     unsafe {
         var sp = (&raw dummy).cast<c_char>();
         if (src.len() > 0) {
@@ -250,6 +254,7 @@ pub struct StreamEncoder {
 }
 
 drop fn StreamEncoder(self: &mut StreamEncoder) {
+    /// SAFETY(ffi): Frees owned LZ4 fast/HC stream handles once on `StreamEncoder` drop.
     unsafe {
         if let s = self.fast_stream {
             discard sys::LZ4_freeStream(s);
@@ -273,6 +278,7 @@ pub fn StreamEncoder.new(level: Level, dictionary: Slice<u8>): Self fails Compre
         },
     }
     var dummy: u8 = 0;
+    /// SAFETY(ffi): Allocates LZ4 fast/HC stream and loads `dictionary`/`dict_buf` bytes inside checked range.
     unsafe {
         var dp = (&raw dummy).cast<c_char>();
         if (dictionary.len() > 0) {
@@ -339,6 +345,7 @@ pub fn StreamEncoder.compress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u8>
         dst_cap = dst.len() as c_int; // ffi: range checked for C ABI / wire boundary
     }
     var dummy: u8 = 0;
+    /// SAFETY(ffi): Passes valid `src`/`dst` spans to live `fast_stream`/`hc_stream` with synced dictionary ring.
     unsafe {
         var sp = (&raw dummy).cast<c_char>();
         if (src.len() > 0) {
@@ -393,6 +400,7 @@ pub struct StreamDecoder {
 }
 
 drop fn StreamDecoder(self: &mut StreamDecoder) {
+    /// SAFETY(ffi): Frees owned `LZ4_streamDecode_t` context once on `StreamDecoder` drop.
     unsafe {
         if let ptr = self.stream {
             discard sys::LZ4_freeStreamDecode(ptr);
@@ -423,6 +431,7 @@ pub fn StreamDecoder.new(dictionary: Slice<u8>): Self fails CompressError {
             dictionary[tail_start..dictionary.len()]
         );
     }
+    /// SAFETY(ffi): Creates `LZ4_streamDecode_t` and binds preallocated `history[0..hlen]` buffer.
     unsafe {
         let dec = sys::LZ4_createStreamDecode();
         if let ptr = dec {
@@ -440,6 +449,7 @@ pub fn StreamDecoder.decompress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u
         return err(CompressError.limit_exceeded);
     }
     var dummy: u8 = 0;
+    /// SAFETY(ffi): Passes owned `history` slice and checked `src`/`dst` spans to `LZ4_decompress_safe_continue`.
     unsafe {
         if let ptr = self.stream {
             let hp = (&raw self.history.as_slice()[0]).cast<c_char>();
@@ -497,6 +507,7 @@ struct DctxGuard {
 }
 
 drop fn DctxGuard(self: &mut DctxGuard) {
+    /// SAFETY(ffi): Frees temporary `LZ4F_dctx` handle once when `DctxGuard` drops.
     unsafe {
         if let p = self.ptr {
             discard sys::LZ4F_freeDecompressionContext(p);
@@ -511,6 +522,7 @@ pub fn compress_frame_to(
     options: FrameOptions
 ) fails CompressError {
     var prefs = frame_prefs(&options);
+    /// SAFETY(ffi): Resizes `out` to `LZ4F_compressFrameBound` and compresses `src` into `out[start..]`.
     unsafe {
         let bound = sys::LZ4F_compressFrameBound(src.len(), &raw prefs) as usize;
         let start = out.len();
@@ -546,6 +558,7 @@ pub fn decompress_frame_to(src: Slice<u8>, out: &mut ArrayList<u8>, limits: Limi
         return err(CompressError.corrupt);
     }
     var raw_dctx: sys::LZ4F_dctx*? = null;
+    /// SAFETY(ffi): Initializes owned `LZ4F_dctx*` out-parameter with `LZ4F_VERSION`.
     unsafe {
         let rc = sys::LZ4F_createDecompressionContext(
             (&raw mut raw_dctx).cast<sys::LZ4F_dctx*>(),
@@ -567,6 +580,7 @@ pub fn decompress_frame_to(src: Slice<u8>, out: &mut ArrayList<u8>, limits: Limi
         var pos: usize = 0;
         var total_out: u64 = 0;
 
+        /// SAFETY(ffi): Reads header and decompresses `src[pos..]` chunks into `scratch` under checked frame limits.
         unsafe {
             while (pos < src.len()) {
                 var info = sys::LZ4F_frameInfo_t {
@@ -660,6 +674,7 @@ drop fn FrameWriter(self: &mut Self) {
     if (!self.finished && !self.failed) {
         discard self.finish();
     }
+    /// SAFETY(ffi): Frees owned `LZ4F_cctx` handle once in `FrameWriter` destructor.
     unsafe {
         if let p = self.cctx {
             discard sys::LZ4F_freeCompressionContext(p);
@@ -678,6 +693,7 @@ pub fn FrameWriter.new(inner: W, options: FrameOptions): Self fails CompressErro
             return err(oom_err());
         },
     }
+    /// SAFETY(ffi): Initializes owned `LZ4F_cctx*` out-parameter with `LZ4F_VERSION`.
     unsafe {
         let rc = sys::LZ4F_createCompressionContext(
             (&raw mut raw_cctx).cast<sys::LZ4F_cctx*>(),
@@ -695,6 +711,7 @@ pub fn FrameWriter.new(inner: W, options: FrameOptions): Self fails CompressErro
         finished: false,
         failed: false,
     };
+    /// SAFETY(ffi): Writes LZ4 frame header via `LZ4F_compressBegin` into pre-sized `w.out_buf`.
     unsafe {
         if let cctx = w.cctx {
             let cap = w.out_buf.len() as c_size;
@@ -730,6 +747,7 @@ fn FrameWriter.write_compressed(self: &mut Self, bytes: Slice<u8>): usize fails 
         return ok(0);
     }
     if let cctx = self.cctx {
+        /// SAFETY(ffi): Compresses `bytes` chunks via `LZ4F_compressUpdate` into `self.out_buf` sized for chunk bound.
         unsafe {
             var pos: usize = 0;
             while (pos < bytes.len()) {
@@ -797,6 +815,7 @@ pub fn FrameWriter.flush(self: &mut Self) fails CompressError {
         return ok();
     }
     if let cctx = self.cctx {
+        /// SAFETY(ffi): Resizes `self.out_buf` to `LZ4F_compressBound(0)` before calling `LZ4F_flush`.
         unsafe {
             let need = sys::LZ4F_compressBound(0, &raw self.prefs) as usize;
             if (self.out_buf.len() < need) {
@@ -843,6 +862,7 @@ pub fn FrameWriter.finish(self: &mut Self) fails CompressError {
     }
     self.finished = true;
     if let cctx = self.cctx {
+        /// SAFETY(ffi): Resizes `self.out_buf` to `LZ4F_compressBound(0)` before calling `LZ4F_compressEnd`.
         unsafe {
             let need = sys::LZ4F_compressBound(0, &raw self.prefs) as usize;
             if (self.out_buf.len() < need) {
@@ -893,6 +913,7 @@ pub fn FrameWriter.get_mut(self: &mut Self): &mut W from self {
 pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
     var me = move self;
     try me.finish();
+    /// SAFETY(raw-rw): Frees `cctx`, reads `me.inner` out once, and moves `me` into `Uninit` to skip drop.
     unsafe {
         if let p = me.cctx {
             discard sys::LZ4F_freeCompressionContext(p);
@@ -923,6 +944,7 @@ pub struct FrameReader<R: Read> impl Read {
 }
 
 drop fn FrameReader(self: &mut Self) {
+    /// SAFETY(ffi): Frees owned `LZ4F_dctx` handle once in `FrameReader` destructor.
     unsafe {
         if let p = self.dctx {
             discard sys::LZ4F_freeDecompressionContext(p);
@@ -934,6 +956,7 @@ drop fn FrameReader(self: &mut Self) {
 pub fn FrameReader.new(inner: R, limits: Limits): Self {
     var raw_dctx: sys::LZ4F_dctx*? = null;
     var init_err = false;
+    /// SAFETY(ffi): Initializes owned `LZ4F_dctx*` out-parameter with `LZ4F_VERSION`.
     unsafe {
         let rc = sys::LZ4F_createDecompressionContext(
             (&raw mut raw_dctx).cast<sys::LZ4F_dctx*>(),
@@ -1065,6 +1088,7 @@ pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Io
                     }
                     return err(IoError { kind: IoErrorKind.unexpected_eof, code: 0 });
                 }
+                /// SAFETY(ffi): Calls `LZ4F_getFrameInfo` with valid buffered input range and stack-live `info`/`consumed`.
                 unsafe {
                     var info = sys::LZ4F_frameInfo_t {
                         blockSizeID: sys::LZ4F_blockSizeID_t.LZ4F_default,
@@ -1101,6 +1125,7 @@ pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Io
                 return err(IoError { kind: IoErrorKind.unexpected_eof, code: 0 });
             }
 
+            /// SAFETY(ffi): Decompresses `[in_pos..in_len]` from `self.in_buf` directly into caller `buf` within exact lengths.
             unsafe {
                 var dst_cap = buf.len() as c_size;
                 var src_avail = (self.in_len - self.in_pos) as c_size;
@@ -1147,6 +1172,7 @@ pub fn FrameReader.get_mut(self: &mut Self): &mut R from self {
 /// Unwraps and returns ownership of the underlying reader `R`.
 pub fn FrameReader.into_inner(self: Self): R {
     var me = move self;
+    /// SAFETY(raw-rw): Frees `dctx`, reads `me.inner` out once, and places `me` into `Uninit` without running destructor.
     unsafe {
         if let p = me.dctx {
             discard sys::LZ4F_freeDecompressionContext(p);

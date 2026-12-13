@@ -77,10 +77,9 @@ pub struct BlockingOp<T: Transfer> impl task::Operation {
     consumed: bool;
 }
 
-/// Invariant: `packet` is synchronized via `Mutex<PacketState<T>>` and atomically ref-counted;
-/// `&BlockingOp<T>` exposes no concurrent shared access (`poll`/`drop` require `&mut self`).
+/// SAFETY(sync): `packet` is mutex-protected and atomically refcounted; `&BlockingOp<T>` exposes no unsynchronized access.
 BlockingOp<T: Transfer> impl unsafe Share;
-/// Invariant: moving `BlockingOp<T>` moves only the pointer to the heap-allocated `Packet<T>`.
+/// SAFETY(handle): `BlockingOp<T>` transfers ownership of its refcounted `Packet<T>` handle across threads.
 BlockingOp<T: Transfer> impl unsafe Transfer;
 
 type BlockingOp.Output = T;
@@ -95,6 +94,7 @@ fn block_of(size: usize, align: usize): u8* {
 }
 
 fn release_packet<T: Transfer>(packet: Packet<T>*) {
+    /// SAFETY(alloc): Atomic `refs` guarantees last decrement exclusively owns `Packet<T>` for drop and free.
     unsafe {
         if ((*packet).refs.fetch_sub_wrapping(1) != 1) {
             return;
@@ -111,6 +111,7 @@ fn release_packet<T: Transfer>(packet: Packet<T>*) {
 
 fn finish_packet<T: Transfer>(packet: Packet<T>*, value: T) {
     var wake_target: Waker? = null;
+    /// SAFETY(sync): Locks live refcounted `packet.mu` to publish `result`, `done`, and extract `waker`.
     unsafe {
         {
             var guard = (*packet).mu.lock();
@@ -129,6 +130,7 @@ fn finish_packet<T: Transfer>(packet: Packet<T>*, value: T) {
 }
 
 fn run_erased_job<T: Transfer, F: FnOnce(): T + Transfer>(raw: usize) {
+    /// SAFETY(alloc): Worker owns sole queued `JobData<T, F>` allocation; reads job out and frees block before running.
     unsafe {
         let ptr = memory_core::transmute<JobDataPtr<T, F>>(raw);
         let job = ptr.read();
@@ -143,6 +145,7 @@ fn run_erased_job<T: Transfer, F: FnOnce(): T + Transfer>(raw: usize) {
 }
 
 fn worker_loop(state: usize) {
+    /// SAFETY(sync): `PoolState` at `state` remains live behind `mu: Mutex` until `Pool` drop joins all workers.
     unsafe {
         let pool = memory_core::transmute<ConstStatePtr>(state);
         while (true) {
@@ -171,6 +174,7 @@ fn worker_loop(state: usize) {
 pub fn Pool.new(max_threads: usize): Pool {
     let cap = if (max_threads > 0) { max_threads } else { 1 as usize };
     let spot = block_of(memory_core::size_of<PoolState>(), memory_core::align_of<PoolState>());
+    /// SAFETY(alloc): `spot` is sized for `PoolState` and initialized once via `write`.
     unsafe {
         memory_core::transmute<StatePtr>(spot).write(
             PoolState {
@@ -206,6 +210,7 @@ pub fn Pool.with_defaults(): Pool {
 
 /// Upper bound on worker threads this pool will spawn.
 pub fn Pool.max_threads(self: &Self): usize {
+    /// SAFETY(sync): `self.state` points to live `PoolState` read under `mu: Mutex`.
     unsafe {
         let pool = memory_core::transmute<ConstStatePtr>(self.state);
         var guard = (*pool).mu.lock();
@@ -215,6 +220,7 @@ pub fn Pool.max_threads(self: &Self): usize {
 
 /// Number of worker threads spawned so far by this pool.
 pub fn Pool.active_threads(self: &Self): usize {
+    /// SAFETY(sync): `self.state` points to live `PoolState` read under `mu: Mutex`.
     unsafe {
         let pool = memory_core::transmute<ConstStatePtr>(self.state);
         var guard = (*pool).mu.lock();
@@ -226,6 +232,7 @@ pub fn Pool.active_threads(self: &Self): usize {
 pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): BlockingOp<T> {
     let pkt_raw = block_of(memory_core::size_of<Packet<T>>(), memory_core::align_of<Packet<T>>());
     var pkt: Packet<T>* = pkt_raw.cast<Packet<T>>();
+    /// SAFETY(alloc): `pkt` points to a fresh `Packet<T>` block initialized with `refs = 2`.
     unsafe {
         pkt.write(
             Packet<T> {
@@ -246,6 +253,7 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): Bloc
         memory_core::align_of<JobData<T, F>>()
     );
     var job_ptr: JobData<T, F>* = job_raw.cast<JobData<T, F>>();
+    /// SAFETY(sync): Initializes `job_ptr` and enqueues it onto `PoolState` under `pool.mu` lock.
     unsafe {
         job_ptr.write(JobData<T, F> { func: move f, packet: pkt });
         let qjob = QueuedJob {
@@ -284,6 +292,7 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(self: &Self, f: F): Bloc
 /// Polls completion of the submitted blocking job.
 pub fn BlockingOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
     assert(!self.consumed, "task::blocking::BlockingOp polled after completion");
+    /// SAFETY(sync): Locks `packet.mu` on live refcounted `Packet<T>` to take completion or register `waker`.
     unsafe {
         var guard = (*self.packet).mu.lock();
         let st = guard.get_mut();
@@ -311,6 +320,7 @@ pub fn BlockingOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
 
 /// Abandons the operation if incomplete and releases this reference to the shared packet.
 drop fn BlockingOp(self: &mut BlockingOp<T>) {
+    /// SAFETY(sync): Marks `abandoned` and clears `waker`/`result` under `packet.mu` before releasing ref.
     unsafe {
         {
             var guard = (*self.packet).mu.lock();
@@ -325,6 +335,7 @@ drop fn BlockingOp(self: &mut BlockingOp<T>) {
 
 /// Stops all workers, waits for queued work to drain and join, and frees pool state.
 drop fn Pool(self: &mut Pool) {
+    /// SAFETY(sync): Signals `stop` under `pool.mu`, joins every worker handle, then frees `PoolState`.
     unsafe {
         let pool = memory_core::transmute<ConstStatePtr>(self.state);
         var handles = ArrayList<thread::JoinHandle<u8>>.new();

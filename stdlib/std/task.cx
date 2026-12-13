@@ -174,6 +174,7 @@ pub unsafe fn Registration.from_raw(owner: usize, id: u64, release: fn(usize, u6
 }
 
 drop fn Registration(self: &mut Registration) {
+    /// SAFETY(handle): Invokes registration release callback once with valid owner/id pair on drop.
     unsafe {
         (self.release)(self.owner, self.id);
     }
@@ -217,8 +218,7 @@ struct ParkTable {
     slots: InteriorMut<ParkSlot[PARK_SLOT_COUNT]>;
 }
 
-/// SAFETY: All fields of every `ParkSlot` inside `ParkTable` are `Atomic<u32>` / `Atomic<u64>` /
-/// `Atomic<usize>`, and `PARK_TABLE` lives in writable static `.bss` for process lifetime.
+/// SAFETY(sync): Every `ParkSlot` field in static `PARK_TABLE` uses atomic operations for process lifetime.
 ParkTable impl unsafe Share;
 
 static PARK_TABLE: ParkTable = ParkTable {
@@ -239,6 +239,7 @@ static PARK_TABLE: ParkTable = ParkTable {
 };
 
 fn static_slot_ptr(idx: usize): const ParkSlot* {
+    /// SAFETY(raw-rw): `idx < PARK_SLOT_COUNT` indexes static `.bss` `PARK_TABLE.slots`.
     unsafe {
         let arr = PARK_TABLE.slots.get_ptr().cast_const();
         return &raw (*arr)[idx];
@@ -249,6 +250,7 @@ fn handle_slot_ptr(handle: usize): const ParkSlot* {
     if ((handle & 1) == 0) {
         return static_slot_ptr(handle >> 1);
     }
+    /// SAFETY(pun): Odd `handle` encodes `ParkSlot* + 1` provenance allocated via `block_of` with active `refs >= 1`.
     unsafe {
         return memory_core::with_exposed_provenance<ParkSlot>(handle - 1).cast_const();
     }
@@ -262,6 +264,7 @@ fn empty_slot_guard_clear(handle: usize, slot_gen: u32) {
     let sp = handle_slot_ptr(handle);
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
+        /// SAFETY(sync): Clears active timer bit atomically (`acq_rel`) on live owned `ParkSlot` before slot release.
         unsafe {
             var cur = (*sp).timers[k].state.load_explicit(.relaxed);
             while ((cur & 1) != 0) {
@@ -282,6 +285,7 @@ fn empty_slot_guard_clear(handle: usize, slot_gen: u32) {
         }
         k += 1;
     }
+    /// SAFETY(sync): Publishes cleared generation word (`release`) so static slot becomes reusable.
     unsafe {
         (*sp).word.store_explicit(slot_gen << 2, .release);
     }
@@ -305,6 +309,7 @@ fn block_timer_release(owner: usize, id: u64) {
         let sp = handle_slot_ptr(owner);
         let expected_tgen = id >> 8;
         let want_active = (expected_tgen << 1) | 1;
+        /// SAFETY(sync): Disarms matching timer slot generation via `acq_rel` CAS loop on live `sp`.
         unsafe {
             var cur = (*sp).timers[k].state.load_explicit(.acquire);
             while (cur == want_active) {
@@ -333,6 +338,7 @@ fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io_erro
     let sp = handle_slot_ptr(self.handle);
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
+        /// SAFETY(sync): Claims inactive timer slot `k` and publishes deadline (`release`) on live `sp`.
         unsafe {
             let cur = (*sp).timers[k].state.load_explicit(.relaxed);
             if ((cur & 1) == 0) {
@@ -360,6 +366,7 @@ fn next_block_deadline_nanos(handle: usize): u64? {
     var best: u64? = null;
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
+        /// SAFETY(sync): Scans armed timer deadlines via `acquire` loads on live `sp`.
         unsafe {
             if (((*sp).timers[k].state.load_explicit(.acquire) & 1) != 0) {
                 let d = (*sp).timers[k].deadline_nanos.load_explicit(.acquire);
@@ -402,6 +409,7 @@ fn park_slot_wake(data: usize) {
     atomic::fence(.seq_cst);
     if ((data & 1) != 0) {
         let sp = handle_slot_ptr(data);
+        /// SAFETY(sync): `seq_cst` CAS sets wake bit (`1`) and wakes futex on live refcounted `ParkSlot`.
         unsafe {
             var cur = (*sp).word.load_explicit(.seq_cst);
             while ((cur & 2) != 0) {
@@ -432,6 +440,7 @@ fn park_slot_wake(data: usize) {
     }
     let sp = static_slot_ptr(idx);
     let expected_gen = ((data >> 8) as u32) & GEN_MASK;
+    /// SAFETY(sync): Static `ParkSlot` lives in `.bss`; CAS only sets wake bit when packed generation matches.
     unsafe {
         var cur = (*sp).word.load_explicit(.seq_cst);
         while ((cur & 2) != 0 && (cur >> 2) == expected_gen) {
@@ -459,6 +468,7 @@ fn park_slot_wake(data: usize) {
 fn park_slot_clone(data: usize): usize {
     if ((data & 1) != 0) {
         let sp = handle_slot_ptr(data);
+        /// SAFETY(sync): Increments live heap `ParkSlot` refcount for cloned `Waker`.
         unsafe {
             discard (*sp).refs.fetch_add_wrapping_explicit(1, .relaxed);
         }
@@ -472,6 +482,7 @@ fn park_slot_release(data: usize) {
     }
     let raw_addr = data - 1;
     let sp = handle_slot_ptr(data);
+    /// SAFETY(alloc): Decrements `ParkSlot` refcount (`acq_rel`) and frees `ParkSlot` allocation on final drop.
     unsafe {
         if ((*sp).refs.fetch_sub_wrapping_explicit(1, .acq_rel) == 1) {
             memory_core::free(
@@ -487,6 +498,7 @@ fn alloc_overflow_slot(): (usize, u32) {
     if let raw = memory_core::alloc(memory_core::size_of<ParkSlot>(), memory_core::align_of<ParkSlot>()) {
         let slot_gen: u32 = 1;
         var addr: usize = 0;
+        /// SAFETY(alloc): Initializes freshly allocated `ParkSlot` atomics before encoding tagged pointer.
         unsafe {
             let typed = memory_core::transmute<ParkSlotPtr>(raw);
             (&raw mut (*typed).word).write(Atomic.new((slot_gen << 2) | 2));
@@ -510,6 +522,7 @@ fn acquire_park_slot(): (usize, u32) {
     var i: usize = 0;
     while (i < PARK_SLOT_COUNT) {
         let sp = static_slot_ptr(i);
+        /// SAFETY(sync): Claims free static `.bss` `ParkSlot` using atomic CAS.
         unsafe {
             var cur = (*sp).word.load_explicit(.relaxed);
             if ((cur & 2) == 0) {
@@ -547,6 +560,7 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
     let base = (slot_gen << 2) | 2;
     let sp = handle_slot_ptr(handle);
     var waker = Waker.noop();
+    /// SAFETY(handle): `park_slot_wake`/`clone`/`release` preserve `ParkSlot` generation and refcount contract.
     unsafe {
         waker = Waker.from_raw(
             data,
@@ -560,6 +574,7 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
     {
         var held_op = move op;
         while (true) {
+            /// SAFETY(sync): Publishes unparked `base` state (`seq_cst`) on live `ParkSlot` prior to polling.
             unsafe {
                 (*sp).word.store_explicit(base, .seq_cst);
             }
@@ -579,6 +594,7 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
                 }
                 wait_nanos = dl - now;
             }
+            /// SAFETY(sync): `(*sp).word` stays pinned and live while `block_on` parks on futex.
             unsafe {
                 futex_park_wait((*sp).word.as_ptr().cast_const(), base, wait_nanos);
             }

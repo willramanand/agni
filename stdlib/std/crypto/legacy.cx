@@ -17,10 +17,12 @@ const EMPTY_BYTE: u8 = 0;
 
 fn data_ptr(bytes: Slice<u8>): (const void*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null pointer for zero-length legacy digest updates.
         unsafe {
             return (&raw EMPTY_BYTE).cast<void>();
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` points to `bytes.len()` valid bytes.
     unsafe {
         return (&raw bytes[0]).cast<void>();
     }
@@ -28,10 +30,12 @@ fn data_ptr(bytes: Slice<u8>): (const void*)? {
 
 fn data_u8_ptr(bytes: Slice<u8>): (const u8*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null `const u8*` for zero-length one-shot MD5/SHA-1.
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` points to `bytes.len()` valid bytes.
     unsafe {
         return &raw bytes[0];
     }
@@ -51,6 +55,7 @@ pub struct Md5 impl Write {
 }
 
 drop fn Md5(self: &mut Md5) {
+    /// SAFETY(ffi): `&mut self` grants exclusive access to cleanse `ctx.h` (16B) and `ctx.data` (64B) via `OPENSSL_cleanse`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut self.ctx.h[0]).cast<void>(), 16);
         sys::OPENSSL_cleanse((&raw mut self.ctx.data[0]).cast<void>(), 64);
@@ -69,6 +74,7 @@ pub fn Md5.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
 /// Creates a fresh MD5 hasher.
 pub fn Md5.new(): Self {
     var ctx = zero_md5_ctx();
+    /// SAFETY(ffi): `ctx` is an owned stack `MD5_CTX` initialized via `CRYPTO_library_init` and `MD5_Init`.
     unsafe {
         sys::CRYPTO_library_init();
         assert(sys::MD5_Init(&raw mut ctx) == 1, "MD5_Init failed");
@@ -78,6 +84,7 @@ pub fn Md5.new(): Self {
 
 /// Feeds `bytes` into the hash state.
 pub fn Md5.update(self: &mut Self, bytes: Slice<u8>) {
+    /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `MD5_Update`.
     unsafe {
         assert(
             sys::MD5_Update(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
@@ -88,6 +95,7 @@ pub fn Md5.update(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets the hasher back to its initial state.
 pub fn Md5.reset(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `MD5_Init`.
     unsafe {
         assert(sys::MD5_Init(&raw mut self.ctx) == 1, "MD5_Init failed");
     }
@@ -96,6 +104,7 @@ pub fn Md5.reset(self: &mut Self) {
 /// Finalizes the digest, returns the 16-byte hash, and resets the hasher for reuse.
 pub fn Md5.finish(self: &mut Self): u8[16] {
     var out: u8[16] = [0; 16];
+    /// SAFETY(ffi): `out` has 16 writable bytes and `&mut self.ctx` is an initialized `MD5_CTX` for `MD5_Final`.
     unsafe {
         assert(
             sys::MD5_Final((&raw mut out[0]).cast<c_uchar>(), &raw mut self.ctx) == 1,
@@ -109,6 +118,7 @@ pub fn Md5.finish(self: &mut Self): u8[16] {
 /// Computes the one-shot MD5 digest of `bytes`. Legacy: protocol compatibility only.
 pub fn md5(bytes: Slice<u8>): u8[16] {
     var out: u8[16] = [0; 16];
+    /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 16 writable bytes for `MD5`.
     unsafe {
         sys::CRYPTO_library_init();
         discard sys::MD5(
@@ -134,6 +144,7 @@ pub fn Sha1.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError 
 /// Creates a fresh SHA-1 hasher.
 pub fn Sha1.new(): Self {
     var ctx = zero_sha1_ctx();
+    /// SAFETY(ffi): `ctx` is an owned stack `SHA_CTX` initialized via `CRYPTO_library_init` and `SHA1_Init`.
     unsafe {
         sys::CRYPTO_library_init();
         assert(sys::SHA1_Init(&raw mut ctx) == 1, "SHA1_Init failed");
@@ -143,6 +154,7 @@ pub fn Sha1.new(): Self {
 
 /// Feeds `bytes` into the hash state.
 pub fn Sha1.update(self: &mut Self, bytes: Slice<u8>) {
+    /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `SHA1_Update`.
     unsafe {
         assert(
             sys::SHA1_Update(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
@@ -153,6 +165,7 @@ pub fn Sha1.update(self: &mut Self, bytes: Slice<u8>) {
 
 /// Resets the hasher back to its initial state.
 pub fn Sha1.reset(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `SHA1_Init`.
     unsafe {
         assert(sys::SHA1_Init(&raw mut self.ctx) == 1, "SHA1_Init failed");
     }
@@ -161,6 +174,7 @@ pub fn Sha1.reset(self: &mut Self) {
 /// Finalizes the digest, returns the 20-byte hash, and resets the hasher for reuse.
 pub fn Sha1.finish(self: &mut Self): u8[20] {
     var out: u8[20] = [0; 20];
+    /// SAFETY(ffi): `out` has 20 writable bytes and `&mut self.ctx` is an initialized `SHA_CTX` for `SHA1_Final`.
     unsafe {
         assert(
             sys::SHA1_Final((&raw mut out[0]).cast<c_uchar>(), &raw mut self.ctx) == 1,
@@ -174,6 +188,7 @@ pub fn Sha1.finish(self: &mut Self): u8[20] {
 /// Computes the one-shot SHA-1 digest of `bytes`. Legacy: protocol compatibility only.
 pub fn sha1(bytes: Slice<u8>): u8[20] {
     var out: u8[20] = [0; 20];
+    /// SAFETY(ffi): `data_u8_ptr(bytes)` is valid for `bytes.len()` bytes and `out` has 20 writable bytes for `SHA1`.
     unsafe {
         sys::CRYPTO_library_init();
         discard sys::SHA1(
@@ -290,6 +305,7 @@ fn md4_compress(state: &mut u32[4], block: Slice<u8>) {
     state[2] = state[2] +% c;
     state[3] = state[3] +% d;
 
+    /// SAFETY(ffi): `x` is a local `u32[16]` (64 bytes) scrubbed via `OPENSSL_cleanse`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut x[0]).cast<void>(), 64);
     }
@@ -305,6 +321,7 @@ pub struct Md4 impl Write {
 }
 
 drop fn Md4(self: &mut Md4) {
+    /// SAFETY(ffi): `&mut self` grants exclusive access to scrub `state` (16B) and `buf` (64B) via `OPENSSL_cleanse`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut self.state[0]).cast<void>(), 16);
         sys::OPENSSL_cleanse((&raw mut self.buf[0]).cast<void>(), 64);
@@ -375,6 +392,7 @@ pub fn Md4.reset(self: &mut Self) {
     self.state[3] = 0x10325476;
     self.count = 0;
     self.buf_len = 0;
+    /// SAFETY(ffi): `&mut self.buf` is a 64-byte array scrubbed via `OPENSSL_cleanse` on reset.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut self.buf[0]).cast<void>(), 64);
     }

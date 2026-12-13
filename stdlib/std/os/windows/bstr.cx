@@ -37,11 +37,9 @@ pub struct Bstr {
     raw: u16*?;
 }
 
-/// Invariant: a `Bstr` is never written after allocation and `SysFreeString` may run on any
-/// thread (the OLE task allocator is thread-safe), so the owner may move and be read across
-/// threads.
+/// SAFETY(immutable): Immutable OLE-allocated `BSTR` buffer uses a thread-safe allocator and moves safely across threads.
 Bstr impl unsafe Transfer;
-/// Invariant: shared access only reads the units (see `Transfer`).
+/// SAFETY(immutable): `&Bstr` permits read-only UTF-16 access over immutable buffer.
 Bstr impl unsafe Share;
 
 /// The empty string (a null `BSTR`; nothing allocated).
@@ -61,8 +59,7 @@ pub fn Bstr.from_units(units: Slice<u16>): Bstr fails AllocError {
         return err(AllocError.invalid_layout);
     }
     var raw: u16*? = null;
-    // SAFETY: `units` is `n` readable units; SysAllocStringLen copies them and adds the prefix
-    // and a terminator.
+    /// SAFETY(ffi): `units` holds `n` valid `u16` elements for `SysAllocStringLen` to copy.
     unsafe {
         raw = SysAllocStringLen(units.as_ptr(), n as u32); // ffi: range checked for C ABI / wire boundary
     }
@@ -100,7 +97,7 @@ pub fn Bstr.as_raw(self: &Self): u16*? {
 /// Number of UTF-16 units (the length prefix; 0 for null).
 pub fn Bstr.len(self: &Self): usize {
     if let p = self.raw {
-        // SAFETY: a live BSTR: the u32 byte count sits in the 4 bytes before the first unit.
+        /// SAFETY(raw-rw): Valid non-null `BSTR` stores its `u32` byte count immediately at `p - 2` `u16` words.
         unsafe {
             let prefix: const u32* = p.cast_const().sub(2).cast<u32>();
             return *prefix / 2;
@@ -118,12 +115,12 @@ pub fn Bstr.is_empty(self: &Self): bool {
 pub fn Bstr.units(self: &Self): Slice<u16> from self {
     let n = self.len();
     if let p = self.raw {
-        // SAFETY: a live BSTR of `n` units, owned by `self` for the borrow.
+        /// SAFETY(raw-rw): Live `Bstr` owns `n` initialized `u16` units at `p` for the borrow of `self`.
         unsafe {
             return Slice.from_raw_parts(self, p.cast_const(), n);
         }
     }
-    // SAFETY: zero units are never read; the pointer only needs alignment.
+    /// SAFETY(pun): Returns empty 0-length aligned `Slice<u16>` anchored to `self` without dereferencing.
     unsafe {
         return Slice.from_raw_parts(
             self,
@@ -170,7 +167,7 @@ pub fn Bstr.to_string(self: &Self): String {
 /// The `BSTR*` out slot over `out` (a callee-allocated `[out]` parameter).
 /// Unsafe: the callee must write null or a `BSTR` the caller then owns.
 pub unsafe fn out_slot(out: &mut (u16*?)): u16** {
-    // SAFETY: `u16*?` and `u16*` share the pointer representation (null = None).
+    /// SAFETY(pun): `u16*?` and `u16*` have identical nullable pointer layout.
     unsafe {
         return memory_core::transmute<U16PtrPtr>(&raw mut *out);
     }
@@ -179,7 +176,7 @@ pub unsafe fn out_slot(out: &mut (u16*?)): u16** {
 type U16PtrPtr = u16**;
 
 drop fn Bstr(self: &mut Bstr) {
-    // SAFETY: we own the string (null is a no-op).
+    /// SAFETY(ffi): `Bstr` uniquely owns its `BSTR` allocation (`SysFreeString` tolerates null).
     unsafe {
         SysFreeString(self.raw);
     }

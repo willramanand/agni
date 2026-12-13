@@ -432,20 +432,19 @@ type DynConnect = &WireConnect;
 /// Invariant (what every unsafe block below relies on): `data` is the heap block `box_value<D>`
 /// made for the driver `D` given to `new`, owned by this `WireConn` alone; `table` is the
 /// `&WireDriver` vtable of `D`; `release` is `release_boxed<D>`.
-///
-/// SAFETY (`Transfer`): `new` takes `D: Transfer`, and nothing else reaches the block.
 pub(pkg) struct WireConn {
     data: u8*;
     table: usize*;
     release: ReleaseFn;
 }
 
-/// SAFETY: see `WireConn`.
+/// SAFETY(owner): `new` requires `D: Transfer`, and `WireConn` exclusively owns the `box_value<D>` allocation until drop.
 WireConn impl unsafe Transfer;
 
 /// Takes ownership of `driver`.
 pub(pkg) fn WireConn.new<D: WireDriver + Transfer>(driver: D): WireConn {
     let raw = box_value<D>(move driver);
+    /// SAFETY(pun): `raw` is a fresh `box_value<D>` allocation transmuted to `&mut WireDriver` to extract `(data, table)` fat-pointer parts.
     unsafe {
         let typed = memory::transmute<BoxPtr<D>>(raw);
         let erased: &mut WireDriver = &mut *typed;
@@ -457,8 +456,8 @@ pub(pkg) fn WireConn.new<D: WireDriver + Transfer>(driver: D): WireConn {
 
 /// The driver, exclusively.
 pub(pkg) fn WireConn.driver(self: &mut Self): &mut WireDriver from self {
+    /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `D` at `self.data` with matching vtable `self.table`.
     unsafe {
-        // Type invariant: `data` + `table` are a live `&mut WireDriver` owned by `self`.
         return memory::transmute<DynDriverMut>(
             RawParts { data: self.data, table: self.table }
         );
@@ -467,8 +466,8 @@ pub(pkg) fn WireConn.driver(self: &mut Self): &mut WireDriver from self {
 
 /// The driver, shared.
 pub(pkg) fn WireConn.driver_ref(self: &Self): &WireDriver from self {
+    /// SAFETY(pun): `&self` shares an immutable borrow of the live `D` at `self.data` with matching vtable `self.table`.
     unsafe {
-        // Type invariant, as `driver`.
         return memory::transmute<DynDriver>(RawParts { data: self.data, table: self.table });
     }
 }
@@ -494,22 +493,21 @@ pub(pkg) interface WireConnect {
 }
 
 /// An owned `WireConnect`, erased like `WireConn` (same invariant, over `WireConnect`).
-///
-/// SAFETY (`Share` + `Transfer`): `new` takes `C: Share + Transfer`; `connect` only reads it.
 pub(pkg) struct WireConnector {
     data: u8*;
     table: usize*;
     release: ReleaseFn;
 }
 
-/// SAFETY: see `WireConnector`.
+/// SAFETY(sync): `new` requires `C: Share + Transfer` and `connect()` only borrows `C` shared read-only.
 WireConnector impl unsafe Share;
-/// SAFETY: see `WireConnector`.
+/// SAFETY(owner): `new` requires `C: Share + Transfer` and `WireConnector` exclusively owns the `box_value<C>` block until drop.
 WireConnector impl unsafe Transfer;
 
 /// Takes ownership of `connector`.
 pub(pkg) fn WireConnector.new<C: WireConnect + Share + Transfer>(connector: C): WireConnector {
     let raw = box_value<C>(move connector);
+    /// SAFETY(pun): `raw` is a fresh `box_value<C>` allocation transmuted to `&WireConnect` to capture fat-pointer parts.
     unsafe {
         let typed = memory::transmute<BoxPtr<C>>(raw);
         let erased: &WireConnect = &*typed;
@@ -522,8 +520,8 @@ pub(pkg) fn WireConnector.new<C: WireConnect + Share + Transfer>(connector: C): 
 /// A new connection from the held connector.
 /// @fails SqlError when connecting fails.
 pub(pkg) fn WireConnector.connect(self: &Self): WireConn fails SqlError {
+    /// SAFETY(pun): `&self` borrows the live `C: Share` at `self.data` with matching vtable `self.table` for `connect()`.
     unsafe {
-        // Type invariant: `data` + `table` are a live `&WireConnect` owned by `self`.
         return memory::transmute<DynConnect>(
             RawParts { data: self.data, table: self.table }
         ).connect();

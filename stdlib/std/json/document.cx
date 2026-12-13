@@ -113,6 +113,7 @@ pub fn Members.next(self: &mut Self): Member? from self.doc {
     let kstart = (key_node.payload & 0xFFFFFFFF) as usize;
     let klen = (key_node.payload >> 32) as usize;
     var key_view = "";
+    /// SAFETY(pun): Parsed JSON key slice `[kstart..kstart+klen]` is validated UTF-8 inside `doc.input`.
     unsafe {
         key_view = StringView.from_utf8_unchecked(
             self.doc.input.as_slice()[kstart..kstart + klen]
@@ -793,6 +794,7 @@ fn Value.pointer_view(self: Self, path: StringView): Value from self {
         let cur_nk = self.doc.tape[cur_idx].tag & 0xF;
         if (!has_tilde) {
             if (cur_nk == NK_OBJECT) {
+                /// SAFETY(pun): JSON Pointer `raw_seg` is delimited by ASCII `/` in validated UTF-8 `path`.
                 unsafe {
                     cur_idx = (Value { doc: self.doc, index: cur_idx }).get_view(
                         StringView.from_utf8_unchecked(raw_seg)
@@ -842,6 +844,7 @@ fn Value.pointer_view(self: Self, path: StringView): Value from self {
                 }
             }
             if (cur_nk == NK_OBJECT) {
+                /// SAFETY(pun): Unescaped JSON Pointer segment contains only valid UTF-8 bytes.
                 unsafe {
                     if (use_heap) {
                         cur_idx = (Value { doc: self.doc, index: cur_idx }).get_view(
@@ -927,6 +930,7 @@ pub fn Value.as_str(self: Self): StringView? {
     }
     let start = (node.payload & 0xFFFFFFFF) as usize;
     let len = (node.payload >> 32) as usize;
+    /// SAFETY(pun): Raw JSON tape span `[start..start+len]` is validated UTF-8 from `doc.input`.
     unsafe {
         return StringView.from_utf8_unchecked(
             self.doc.input.as_slice()[start..start + len]
@@ -964,6 +968,7 @@ pub(pkg) fn Value.bignum_raw(self: Self): StringView? {
     }
     let start = (node.payload & 0xFFFFFFFF) as usize;
     let len = (node.payload >> 32) as usize;
+    /// SAFETY(pun): Raw JSON tape span `[start..start+len]` is validated UTF-8 from `doc.input`.
     unsafe {
         return StringView.from_utf8_unchecked(
             self.doc.input.as_slice()[start..start + len]

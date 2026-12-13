@@ -411,12 +411,13 @@ pub(pkg) struct CompressCodecBox {
     release: ReleaseFn;
 }
 
-/// SAFETY: All concrete codecs implementing `MySqlCompressCodec` passed to `new` are `Transfer`.
+/// SAFETY(owner): `new` requires `C: Transfer`, and `CompressCodecBox` exclusively owns its `box_value<C>` allocation until drop.
 CompressCodecBox impl unsafe Transfer;
 
 /// Boxes `codec` into a type-erased `CompressCodecBox`.
 pub(pkg) fn CompressCodecBox.new<C: MySqlCompressCodec + Transfer>(codec: C): CompressCodecBox {
     let raw = box_value<C>(move codec);
+    /// SAFETY(pun): `raw` is a fresh `box_value<C>` allocation transmuted to `&mut MySqlCompressCodec` to capture fat-pointer parts.
     unsafe {
         let typed = memory::transmute<BoxPtr<C>>(raw);
         let erased: &mut MySqlCompressCodec = &mut *typed;
@@ -428,6 +429,7 @@ pub(pkg) fn CompressCodecBox.new<C: MySqlCompressCodec + Transfer>(codec: C): Co
 
 /// Returns a mutable reference to the boxed `MySqlCompressCodec`.
 pub(pkg) fn CompressCodecBox.get(self: &mut Self): &mut MySqlCompressCodec from self {
+    /// SAFETY(pun): `&mut self` grants exclusive access to the live `C` at `self.data` with vtable `self.table`.
     unsafe {
         return memory::transmute<DynCodecMut>(
             RawParts { data: self.data, table: self.table }
@@ -437,6 +439,7 @@ pub(pkg) fn CompressCodecBox.get(self: &mut Self): &mut MySqlCompressCodec from 
 
 /// Returns a shared reference to the boxed `MySqlCompressCodec`.
 pub(pkg) fn CompressCodecBox.get_ref(self: &Self): &MySqlCompressCodec from self {
+    /// SAFETY(pun): `&self` shares an immutable borrow of the live `C` at `self.data` with vtable `self.table`.
     unsafe {
         return memory::transmute<DynCodec>(RawParts { data: self.data, table: self.table });
     }

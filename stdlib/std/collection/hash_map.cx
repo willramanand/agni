@@ -137,6 +137,7 @@ fn lowest(g: usize, bits: u64): usize {
 /// Group `g`'s 8 control bytes as one word, byte j = bits 8j..8j+7 on the little-endian
 /// targets Crux ships (x86-64, AArch64); `from_le` is not implemented yet (same friction row).
 fn load_group(ctrl: u8*, g: usize): u64 {
+    /// SAFETY(pun): `ctrl` is 8-byte aligned (`GROUP`) and `g < room / 8`, so reading a `u64` control word is aligned and in-bounds.
     unsafe {
         let words = memory_core::transmute<WordPtr>(ctrl);
         return words.add(g).read();
@@ -184,16 +185,13 @@ pub struct Map<K: hash::Hash + ops::Eq, V> {
     alloc: AllocRef;
 }
 
-/// Share invariant (Rhift G2 `DeviceCore` tables): through `&Map<K, V>` the map only reads its
-/// words, control bytes and full slots (as `&K` / `&V`; hashing reads `k0` / `k1` and `&K`);
-/// every write goes through `&mut Map<K, V>`.
+/// SAFETY(owner): `&Map<K, V>` only reads control bytes and occupied `KeyValue<K, V>` slots without interior mutation.
 Map<K: Share, V: Share> impl unsafe Share;
 
-/// Transfer invariant: the map owns its `ctrl` / `slots` blocks alone (no other alias) and
-/// `alloc` is Transfer (D860 carry), so moving the map moves its entries with it.
+/// SAFETY(owner): `Map<K, V>` uniquely owns `ctrl` and `slots` heap blocks and its `AllocRef` is `Transfer`.
 Map<K: Transfer, V: Transfer> impl unsafe Transfer;
 
-/// ReloadSafe invariant: the map holds no DLL-local code pointers and owns its heap blocks cleanly when `K: ReloadSafe` and `V: ReloadSafe`.
+/// SAFETY(owner): `Map<K, V>` holds no DLL-local code pointers when `K: ReloadSafe` and `V: ReloadSafe`.
 Map<K: ReloadSafe, V: ReloadSafe> impl unsafe ReloadSafe;
 
 /// The most entries `room` slots hold before a rebuild (7/8 load factor).
@@ -217,6 +215,7 @@ fn slot_layout<K, V>(room: usize): Layout fails AllocError {
 
 /// A dangling pointer aligned for `T` (no block).
 fn dangling<T>(): T* {
+    /// SAFETY(pun): synthesizes an aligned non-null sentinel `T*` with no provenance when `room == 0`.
     unsafe {
         return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
@@ -255,6 +254,7 @@ pub fn Map.seed(self: &Self): (u64, u64) {
 /// bitwise moved into a `FrozenMap` / `FrozenSet`).
 pub unsafe fn Map.clear_without_drop(self: &mut Self) {
     if (self.room > 0) {
+        /// SAFETY(init): `self.ctrl` holds `self.room` bytes; setting all tags to `EMPTY` after bitwise move avoids double-drop.
         unsafe {
             memory_core::set_bytes(self.ctrl, EMPTY, self.room);
         }
@@ -278,6 +278,7 @@ pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
             vals_buf = p;
         },
         err(e) => {
+            /// SAFETY(alloc): `keys_buf` was just allocated from `&m.alloc` with `n` elements and must be freed on `vals_buf` failure.
             unsafe {
                 frozen::free_buffer<K>(&m.alloc, keys_buf, n);
             }
@@ -288,6 +289,7 @@ pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
     var w: usize = 0;
     while (i < m.room) {
         if (m.tag(i) < 0x80) {
+            /// SAFETY(raw-rw): `m.tag(i) < 0x80` means `m.slot(i)` is live and `w < n` is within `keys_buf`/`vals_buf` capacity.
             unsafe {
                 if (memory_core::size_of<K>() > 0) {
                     memory_core::copy_nonoverlapping(
@@ -308,6 +310,7 @@ pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
         }
         i += 1;
     }
+    /// SAFETY(init): `keys_buf[0..n)` and `vals_buf[0..n)` are initialized and `m.clear_without_drop()` transfers ownership to `FrozenMap`.
     unsafe {
         let fm = try FrozenMap<K, V>.try_from_owned_buffers(
             keys_buf,
@@ -369,7 +372,7 @@ fn Map.default_keys(): (u64, u64) {
     }
     var buf: u8[16] = [0; 16];
     var status: i32 = -1;
-    // SAFETY: `buf` is live and writable for 16 bytes.
+    /// SAFETY(ffi): `buf` is a live 16-byte stack buffer writable by `crux_rt_os_random`.
     unsafe {
         status = crux_rt_os_random(&raw mut buf[0], 16);
     }
@@ -407,18 +410,21 @@ pub fn Map.allocator(self: &Self): &AllocRef from self {
 }
 
 fn Map.tag(self: &Self, i: usize): u8 {
+    /// SAFETY(raw-rw): caller ensures `i < self.room`, where `self.ctrl[0..self.room)` is initialized control bytes.
     unsafe {
         return self.ctrl.add(i).read();
     }
 }
 
 fn Map.set_tag(self: &mut Self, i: usize, tag: u8) {
+    /// SAFETY(raw-rw): caller ensures `i < self.room`, where `self.ctrl[0..self.room)` is writable control bytes.
     unsafe {
         self.ctrl.add(i).write(tag);
     }
 }
 
 fn Map.slot(self: &Self, i: usize): &KeyValue<K, V> from self {
+    /// SAFETY(raw-rw): caller ensures `i < self.room` and slot `i` is occupied (`tag < 0x80`), borrowed from `self`.
     unsafe {
         let view = Slice.from_raw_parts(self, self.slots.cast_const(), self.room);
         return &view[i];
@@ -428,6 +434,7 @@ fn Map.slot(self: &Self, i: usize): &KeyValue<K, V> from self {
 fn Map.slot_mut(self: &mut Self, i: usize): &mut KeyValue<K, V> from self {
     let p = self.slots;
     let n = self.room;
+    /// SAFETY(raw-rw): caller ensures `i < self.room` and slot `i` is occupied (`tag < 0x80`), exclusively borrowed from `self`.
     unsafe {
         let view = SliceMut.from_raw_parts_mut(self, p, n);
         return &mut view[i];
@@ -505,6 +512,7 @@ fn Map.place(self: &mut Self, i: usize, h: u64, entry: KeyValue<K, V>) {
         self.tombs = self.tombs - 1;
     }
     self.set_tag(i, (h & 0x7f) as u8);
+    /// SAFETY(init): `i < self.room` was `EMPTY` or `DELETED` so `self.slots[i]` is uninitialized and writable.
     unsafe {
         self.slots.add(i).write(move entry);
     }
@@ -522,11 +530,13 @@ fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
     if (memory_core::size_of<KeyValue<K, V>>() != 0) {
         match self.alloc.alloc(slot_lay) {
             ok(block) => {
+                /// SAFETY(pun): `block` is freshly allocated with `slot_layout<K, V>(room)` alignment and size.
                 unsafe {
                     slots_new = memory_core::transmute<SlotPtr<K, V>>(block);
                 }
             },
             err(e) => {
+                /// SAFETY(alloc): `ctrl_new` was allocated from `self.alloc` with `ctrl_lay` and must be freed on slot alloc error.
                 unsafe {
                     self.alloc.free(ctrl_new, ctrl_lay);
                 }
@@ -534,6 +544,7 @@ fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
             },
         }
     }
+    /// SAFETY(init): `ctrl_new` has capacity `room` bytes initialized to `EMPTY`.
     unsafe {
         memory_core::set_bytes(ctrl_new, EMPTY, room);
     }
@@ -543,6 +554,7 @@ fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
             let h = self.hash_of(&self.slot(i).key);
             // The fresh table has no tombstones, so the first free byte is `EMPTY`.
             let j = free_in(ctrl_new, room, h);
+            /// SAFETY(raw-rw): `i < self.room` is occupied and `j < room` is an empty slot in the disjoint new buffers `ctrl_new`/`slots_new`.
             unsafe {
                 ctrl_new.add(j).write((h & 0x7f) as u8);
                 memory_core::copy_nonoverlapping(
@@ -570,6 +582,7 @@ fn Map.free_blocks(self: &mut Self) {
     // Both layouts were valid when the blocks were made, so the error arms never run.
     match ctrl_layout(self.room) {
         ok(layout) => {
+            /// SAFETY(alloc): `self.room > 0` and `self.ctrl` was allocated from `self.alloc` with `ctrl_layout(self.room)`.
             unsafe {
                 self.alloc.free(self.ctrl, layout);
             }
@@ -581,6 +594,7 @@ fn Map.free_blocks(self: &mut Self) {
     }
     match slot_layout<K, V>(self.room) {
         ok(layout) => {
+            /// SAFETY(alloc): `self.room > 0` and `self.slots` was allocated from `self.alloc` with `slot_layout<K, V>(self.room)`.
             unsafe {
                 self.alloc.free(memory_core::transmute<BytePtr>(self.slots), layout);
             }
@@ -638,6 +652,7 @@ pub fn Map.get(self: &Self, key: &K): &V? from self {
 /// `m.get(&k) ?? &fallback`, D-R5c.3).
 pub fn Map<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V {
     if let v = self.get(key) {
+        /// SAFETY(raw-rw): `v` borrows a live `V: Copy` entry inside `self`, so bitwise read is valid and drop-free.
         unsafe {
             // Sound: `V: Copy` is enforced at the call site, so bitwise copy has no drop effect.
             let p = &raw *v;
@@ -749,6 +764,7 @@ fn Map.take_slot(self: &mut Self, i: usize): KeyValue<K, V> {
         self.tombs = self.tombs + 1;
     }
     self.count = self.count - 1;
+    /// SAFETY(raw-rw): `i < self.room` was an occupied slot (`tag < 0x80`), now marked empty/deleted and moved out.
     unsafe {
         return self.slots.add(i).read();
     }
@@ -848,6 +864,7 @@ pub fn Map.clear(self: &mut Self) {
         self.set_tag(i, EMPTY);
         if (tag < 0x80) {
             self.count = self.count - 1;
+            /// SAFETY(raw-rw): `i < self.room` held an occupied entry (`tag < 0x80`), now `EMPTY` and moved out to drop.
             unsafe {
                 let _entry = self.slots.add(i).read();
             }
@@ -860,6 +877,7 @@ pub fn Map.clear(self: &mut Self) {
 /// The entries in slot order (unspecified, stable while the map is unchanged), borrowing the
 /// map: `for (kv in map) { .. kv.key .. kv.value .. }`.
 pub fn Map.iter(self: &Self): MapIter<K, V> from self {
+    /// SAFETY(raw-rw): `self.ctrl[0..self.room)` and `self.slots[0..self.room)` span the live table borrowed from `self`.
     unsafe {
         return MapIter<K, V> {
             ctrl: Slice.from_raw_parts(self, self.ctrl.cast_const(), self.room),
@@ -1070,6 +1088,7 @@ pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V> from self {
     let ctrl = self.ctrl;
     let room = self.room;
     let p = self.slots;
+    /// SAFETY(raw-rw): `self.ctrl[0..room)` and `self.slots[0..room)` span the live table exclusively borrowed from `self`.
     unsafe {
         return MapIterMut<K, V> {
             ctrl: ctrl,
@@ -1112,6 +1131,7 @@ type MapIterMut.Item = KeyValueMut<K, V>;
 fn MapIterMut.advance(self: &Self): usize? {
     var j: usize = 0;
     while (j < self.slots.len()) {
+        /// SAFETY(raw-rw): `self.at + j < self.room`, matching the remaining `self.slots.len()` tail in `self.ctrl`.
         unsafe {
             if (self.ctrl.add(self.at + j).read() < 0x80) {
                 return j;
@@ -1208,6 +1228,7 @@ pub fn MapDrain.next(self: &mut Self): KeyValue<K, V>? {
             self.map.set_tag(i, DELETED);
             self.map.count = self.map.count - 1;
             self.map.tombs = self.map.tombs + 1;
+            /// SAFETY(raw-rw): `i < self.map.room` held an occupied entry (`tag < 0x80`), now marked `DELETED` and moved out.
             unsafe {
                 return self.map.slots.add(i).read();
             }
@@ -1226,6 +1247,7 @@ drop fn Map(self: &mut Self) {
     var i: usize = 0;
     while (i < self.room) {
         if (self.tag(i) < 0x80) {
+            /// SAFETY(raw-rw): `0 <= i < self.room` drops each remaining occupied entry (`tag < 0x80`) once before freeing blocks.
             unsafe {
                 let _entry = self.slots.add(i).read();
             }

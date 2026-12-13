@@ -28,6 +28,7 @@ const MAX_REFS: usize = 9223372036854775807;
 /// laid out at byte offset 0). Unsafe: `block` must point to a live `AtomicBlock<T>` whose
 /// strong count is non-zero (used by `AllocRef.clone` for `ByShared<A>`).
 pub unsafe fn retain_erased_block(block: u8*) {
+    /// SAFETY(sync): Caller guarantees `block` points to a live `AtomicBlock` header whose first field is strong `Atomic<usize>`.
     unsafe {
         let strong = memory::transmute<AtomicUsizePtr>(block);
         add_ref(&*strong);
@@ -48,16 +49,13 @@ pub struct AtomicWeak<linear T> {
     block: AtomicBlock<T>*;
 }
 
-/// Invariant: every thread holding a clone reaches the `T` only by `&T` (needs `T: Share`) and
-/// the last one, on whatever thread, drops it (needs `T: Transfer`); the counts are atomic, the
-/// final decrement (release) + acquire load orders every holder's use before the drop.
+/// SAFETY(handle): `AtomicShared<T>` accesses `T` only via `&T` (`T: Share`), synchronizes drop via release/acquire atomic refcounts, and drops `T` once (`T: Transfer`).
 AtomicShared<T: Share + Transfer> impl unsafe Share;
-/// Invariant: as the `Share` opt-in; moving a clone to a thread lets that thread drop the `T`.
+/// SAFETY(handle): Moving `AtomicShared<T>` across threads transfers one atomic strong refcount handle (`T: Share + Transfer`).
 AtomicShared<T: Share + Transfer> impl unsafe Transfer;
-/// Invariant: a weak reference reaches the `T` only through `upgrade` (an `AtomicShared`), so
-/// it needs the same bounds.
+/// SAFETY(handle): `AtomicWeak<T>` reads `T` only after atomic `upgrade` to `AtomicShared<T>`.
 AtomicWeak<T: Share + Transfer> impl unsafe Share;
-/// Invariant: as `AtomicWeak`'s `Share` opt-in.
+/// SAFETY(handle): Moving `AtomicWeak<T>` across threads transfers one atomic weak refcount handle.
 AtomicWeak<T: Share + Transfer> impl unsafe Transfer;
 
 /// Adds one to a count (relaxed: the caller already holds a reference, so the block lives);
@@ -69,6 +67,7 @@ fn add_ref(count: &Atomic<usize>) {
 
 /// Gives up one weak share; the last one frees the block (the value is already gone).
 fn release_weak<linear T>(block: AtomicBlock<T>*) {
+    /// SAFETY(alloc): Atomic `weak` release/acquire guarantees sole ownership of dead `AtomicBlock<T>` before freeing.
     unsafe {
         if ((*block).weak.fetch_sub_wrapping_explicit(1, .release) != 1) {
             return;
@@ -91,6 +90,7 @@ pub fn AtomicShared.new(value: T): Self {
         memory::align_of<AtomicBlock<T>>()
     );
     assert(found != null, "allocation failed");
+    /// SAFETY(alloc): `found` is non-null with `AtomicBlock<T>` layout and initialized before sharing.
     unsafe {
         let block = memory::transmute<AtomicBlockPtr<T>>(
             found ?? memory::without_provenance<u8>(0)
@@ -109,6 +109,7 @@ pub fn AtomicShared.new(value: T): Self {
 /// The block as a one-element view anchored on `self` (as `Shared.inner`); a strong reference
 /// keeps the block and the value.
 fn AtomicShared.inner(self: &Self): &AtomicBlock<T> from self {
+    /// SAFETY(raw-rw): Strong count >= 1 keeps `self.block` and its `T` live for the returned `&AtomicBlock<T>` loan.
     unsafe {
         let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);
         return &view[0];
@@ -154,6 +155,7 @@ pub fn AtomicShared.into_inner(self: Self): T? {
     let block = self.block;
     // The handle ends without its drop (that would drop the value); `forget` refuses a linear T.
     var spent = memory::Uninit<AtomicShared<T>>.new();
+    /// SAFETY(sync): Moves `self` into `Uninit` without running drop and takes `value` once if release/acquire decrement hits 1.
     unsafe {
         spent.write(move self);
         if ((*block).strong.fetch_sub_wrapping_explicit(1, .release) != 1) {
@@ -174,6 +176,7 @@ drop fn AtomicShared(self: &mut Self) {
         return;
     }
     discard self.inner().strong.load_explicit(.acquire);
+    /// SAFETY(sync): Preceding acquire load pairs with every holder's release decrement, giving exclusive drop access to `(*block).value`.
     unsafe {
         (&raw mut (*block).value).drop_in_place();
     }
@@ -182,6 +185,7 @@ drop fn AtomicShared(self: &mut Self) {
 
 /// The block (anchored view); only the counts are read through it, the value may be gone.
 fn AtomicWeak.inner(self: &Self): &AtomicBlock<T> from self {
+    /// SAFETY(raw-rw): Weak count >= 1 keeps the `AtomicBlock<T>` count header allocated.
     unsafe {
         let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);
         return &view[0];

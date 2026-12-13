@@ -302,8 +302,7 @@ pub fn view(bytes: Slice<u8>): StringView fails Utf8Error {
     if let error = first_error(bytes) {
         return err(error);
     }
-    // SAFETY: `first_error` found no invalid sequence, so `bytes` is well-formed UTF-8: the
-    // StringView invariant. The view shares `bytes`' storage and loan (D556).
+    /// SAFETY(pun): `first_error` returned null, certifying `bytes` is well-formed UTF-8 sharing the caller loan.
     unsafe {
         return ok(StringView.from_utf8_unchecked(bytes));
     }

@@ -261,6 +261,7 @@ pub(pkg) fn QueryControl.set_sqlite_db(
 ) {
     var g = self.target.lock();
     g.get_mut().sqlite_db = db;
+    /// SAFETY(pun): stores static function pointer `SqliteInterruptFn` as `usize` under `self.target` mutex.
     unsafe {
         g.get_mut().sqlite_interrupt = memory::transmute<usize>(interrupt_fn);
     }
@@ -277,6 +278,7 @@ pub(pkg) fn QueryControl.begin_odbc_call(
         var g = self.target.lock();
         self.cancel_sent.store(0);
         self.timed_out.store(0);
+        /// SAFETY(pun): stores active ODBC `SQLHSTMT` and static `OdbcCancelFn` as `usize` while `self.target` mutex is held.
         unsafe {
             g.get_mut().odbc_stmt = memory::transmute<usize>(stmt);
             g.get_mut().odbc_cancel = memory::transmute<usize>(cancel_fn);
@@ -287,6 +289,7 @@ pub(pkg) fn QueryControl.begin_odbc_call(
         }
     }
     if (fire_now) {
+        /// SAFETY(ffi): `stmt` is the active `SQLHSTMT` in this call and `cancel_fn` is `SQLCancel`.
         unsafe {
             discard cancel_fn(stmt);
         }
@@ -316,6 +319,7 @@ pub(pkg) fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireWak
         self.cancel_sent.store(0);
         self.timed_out.store(0);
         g.get_mut().wire_wait = wait;
+        /// SAFETY(pun): stores static `WireWakeFn` pointer as `usize` paired with `wire_wait` under `self.target` mutex.
         unsafe {
             g.get_mut().wire_wake = memory::transmute<usize>(wake);
         }
@@ -352,6 +356,7 @@ pub(pkg) fn QueryControl.cancel_for(self: &Self, r: Reason) {
 pub(pkg) fn QueryControl.cancel(self: &Self) {
     var g = self.target.lock();
     let t = g.get_mut();
+    /// SAFETY(ffi): `self.target` mutex guarantees non-zero target handles/function pointers remain live until the driver's `end_*_call` clears them.
     unsafe {
         if (t.sqlite_db != 0 && t.sqlite_interrupt != 0) {
             let f = memory::transmute<SqliteInterruptFn>(t.sqlite_interrupt);
@@ -375,6 +380,7 @@ pub(pkg) extern C fn sqlite_progress_cb(ctx: void*?): c_int {
     if (ctx == null) {
         return 0;
     }
+    /// SAFETY(pun): SQLite passes the registered `QueryControl*` from `AtomicShared<QueryControl>` kept alive by `SqliteConn`.
     unsafe {
         let cp = memory::transmute<const QueryControl*>(ctx);
         let ctl = &*cp;

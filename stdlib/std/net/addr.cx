@@ -191,6 +191,7 @@ pub fn Ipv4Addr.format_buf(self: &Self, out: &mut u8[16]): usize {
 pub fn Ipv4Addr.format_to(self: &Self, out: &mut String) {
     var buf: u8[16] = [0; 16];
     let n = self.format_buf(&mut buf);
+    /// SAFETY(pun): `Ipv4Addr.format_buf` writes only ASCII digits and `.` into `&buf[0..n]` (`n <= 15`).
     unsafe {
         out.push_str(StringView.from_utf8_unchecked(&buf[0..n]));
     }
@@ -577,6 +578,7 @@ pub fn Ipv6Addr.format_buf(self: &Self, out: &mut u8[46]): usize {
 pub fn Ipv6Addr.format_to(self: &Self, out: &mut String) {
     var buf: u8[46] = [0; 46];
     let n = self.format_buf(&mut buf);
+    /// SAFETY(pun): `Ipv6Addr.format_buf` writes only ASCII hex digits, `:`, and `.` into `&buf[0..n]` (`n <= 45`).
     unsafe {
         out.push_str(StringView.from_utf8_unchecked(&buf[0..n]));
     }
@@ -791,6 +793,7 @@ fn socket_parse_view(text: StringView): SocketAddr fails AddrParseError {
         }
         var addr = Ipv6Addr.unspecified();
         var ok_v6 = false;
+        /// SAFETY(pun): `raw` is a `StringView` UTF-8 byte slice and `raw[1..end]` is delimited by ASCII `[` and `]`.
         unsafe {
             let v6_view = StringView.from_utf8_unchecked(raw[1..end]);
             match Ipv6Addr.parse(v6_view) {
@@ -823,6 +826,7 @@ fn socket_parse_view(text: StringView): SocketAddr fails AddrParseError {
     }
     var addr4 = Ipv4Addr.unspecified();
     var ok_v4 = false;
+    /// SAFETY(pun): `raw` is a `StringView` UTF-8 byte slice and `raw[0..sep]` splits at an ASCII `:` boundary.
     unsafe {
         let v4_view = StringView.from_utf8_unchecked(raw[0..sep]);
         match Ipv4Addr.parse(v4_view) {
@@ -890,6 +894,7 @@ pub fn SocketAddr.format_buf(self: &Self, out: &mut u8[64]): usize {
 pub fn SocketAddr.format_to(self: &Self, out: &mut String) {
     var buf: u8[64] = [0; 64];
     let n = self.format_buf(&mut buf);
+    /// SAFETY(pun): `SocketAddr.format_buf` writes only ASCII IPv4/IPv6 digits, `[`, `]`, and `:` into `&buf[0..n]` (`n <= 64`).
     unsafe {
         out.push_str(StringView.from_utf8_unchecked(&buf[0..n]));
     }

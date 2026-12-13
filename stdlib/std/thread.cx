@@ -77,7 +77,7 @@ extern C fn crux_rt_crash_thread_stack_init();
 /// Whether the calling thread is the main thread the runtime recorded.
 fn is_main_thread(): bool {
     var main: u64 = 0;
-    // SAFETY: no arguments; reads the runtime's main-thread id.
+    /// SAFETY(ffi): `crux_rt_main_thread` takes no pointers and reads static main-thread identity.
     unsafe {
         main = crux_rt_main_thread();
     }
@@ -107,7 +107,7 @@ fn put_label(out: u8*, capacity: usize, text: Slice<u8>): usize {
     }
     var i: usize = 0;
     while (i < size) {
-        // SAFETY: the runtime passes `capacity` writable bytes at `out`; `i < capacity`.
+        /// SAFETY(raw-rw): Runtime C caller provides writable `out` buffer of `capacity >= size` bytes.
         unsafe {
             out.add(i).write(text[i]);
         }
@@ -142,13 +142,12 @@ pub struct JoinHandle<linear R> {
     packet: Packet<R>*;
 }
 
-/// Invariant: the packet's ownership is linear: one handle, consumed by one `join` (or its
-/// drop), so whichever thread holds the handle is the only joiner; the packet's reference count
-/// is atomic and the result slot is read only after the child ends.
+/// SAFETY(handle): `JoinHandle<R>` holds a linear handle to an atomically refcounted `Packet<R>`, read only after child completion (`R: Transfer`).
 JoinHandle<R: Transfer> impl unsafe Transfer;
 
 /// Lets go of one reference; the last one drops an unclaimed result and frees the block.
 fn release<linear R>(packet: Packet<R>*) {
+    /// SAFETY(alloc): Atomic `refs` decrement ensures the final holder exclusively drops/frees `Packet<R>`.
     unsafe {
         let refs = &(*packet).refs;
         if (refs.fetch_sub_wrapping(1) != 1) {
@@ -169,6 +168,7 @@ fn release<linear R>(packet: Packet<R>*) {
 
 /// Runs the job a new thread was given (the thread's whole life).
 fn run_job(parameter: void*) {
+    /// SAFETY(alloc): Thread entry owns `Job` allocation at `parameter`; reads `Job` out and frees block before running.
     unsafe {
         let block = memory_core::transmute<JobPtr>(parameter);
         let job = block.read();
@@ -207,6 +207,7 @@ export C fn crux_rt_thread_start(parameter: void*): void*? {
 
 /// Stores the child's result and lets go of the child's reference.
 fn finish<linear R>(packet: Packet<R>*, value: R) {
+    /// SAFETY(raw-rw): Child writes `packet.result` before decrementing `refs` and returning to joiner.
     unsafe {
         (&raw mut (*packet).result).write(move value);
     }
@@ -225,6 +226,7 @@ fn block_of(size: usize, align: usize): u8* {
 
 /// A packet with both references and no result, in `bytes` (a fresh block sized for it).
 fn new_packet<linear R>(bytes: u8*): Packet<R>* {
+    /// SAFETY(alloc): `bytes` is a fresh `Packet<R>` heap allocation initialized with `refs = 2`.
     unsafe {
         let packet = memory_core::transmute<PacketPtr<R>>(bytes);
         packet.write(Packet<R> { refs: Atomic<u32>.new(2), result: null });
@@ -267,7 +269,7 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
         let copy = block_of(name.len(), 1);
         var i: usize = 0;
         while (i < name.len()) {
-            // SAFETY: `copy` is a fresh block of `name.len()` bytes; `i` is in range.
+            /// SAFETY(raw-rw): `copy` was freshly allocated for `name.len()` bytes and `i < name.len()`.
             unsafe {
                 copy.add(i).write(name[i]);
             }
@@ -276,8 +278,7 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
         label = copy;
     }
     // SAFETY: the hooks are this module's exported C functions; the first call installs them
-    // (and, in a library build, records the caller as the main thread); later calls do
-    // nothing.
+    /// SAFETY(ffi): Registers C runtime thread label/lookup callbacks and main-thread id once.
     unsafe {
         crux_rt_threads_started(
             crux_rt_thread_label,
@@ -289,6 +290,7 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
     var started: usize = 0;
     var failed = false;
     var code: i32 = 0;
+    /// SAFETY(ffi): Initializes `Job` at `spot` and spawns OS thread via `sys::thread_create`.
     unsafe {
         let block = memory_core::transmute<JobPtr>(spot);
         block.write(Job { run: move run, name: label, name_len: name.len() });
@@ -341,6 +343,7 @@ pub fn JoinHandle.join(self: Self): R {
     // the handle linear (D869), which `memory::forget` refuses; a never-dropped slot ends it.
     var spent = memory_core::Uninit<JoinHandle<R>>.new();
     var taken: R? = null;
+    /// SAFETY(raw-rw): Thread has joined so `packet.result` is complete; moves `self` to `Uninit` and takes result once.
     unsafe {
         spent.write(move self);
         taken = (&raw mut (*packet).result).read();
@@ -518,12 +521,14 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
     // child, and S3 (`Transfer`) lets them cross threads.
     let cell = block_of(memory_core::size_of<F?>(), memory_core::align_of<F?>());
     let held: F? = move f;
+    /// SAFETY(alloc): Writes closure option into freshly allocated `cell` sized for `F?`.
     unsafe {
         memory_core::transmute<SlotPtr<F>>(cell).write(move held);
     }
     let counter: ScopePtr = &raw *self;
     let run: own FnOnce(): void = new fn [move cell, move packet, move counter]() {
         var taken: F? = null;
+        /// SAFETY(alloc): Scoped child moves `F?` out of `cell` once via `copy_nonoverlapping` before freeing `cell`.
         unsafe {
             memory_core::copy_nonoverlapping(
                 memory_core::transmute<ConstSlotPtr<F>>(cell),
@@ -537,6 +542,7 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
         }
         // The child's last touch of the scope: once the count drops, `scope` may return and
         // free it, so the wake uses the word's address only as a key (never dereferenced).
+        /// SAFETY(sync): `scope` blocks until `running` hits 0, keeping `&owner.running` live through `fetch_sub_wrapping` before `futex_wake_all`.
         unsafe {
             let at = counter;
             let owner = &*at;
@@ -569,11 +575,7 @@ pub struct MainThread<T> {
     value: InteriorMut<T>;
 }
 
-/// Invariant: `value` is reached only inside `with`, which first checks that the calling
-/// thread is the main thread (any other thread panics before touching `busy` or `value`) and
-/// then sets `busy` (a nested `with` on this value panics), so at most one `&mut T` exists,
-/// only on the main thread, and no `T` reaches another thread: no bound on `T`. Never
-/// `Transfer` (no impl): a moved `MainThread` would carry its `T` to another thread.
+/// SAFETY(confined): `with` panics off the main thread or on reentrant entry, keeping `&mut T` strictly single-threaded.
 MainThread<T> impl unsafe Share;
 
 /// A main-thread cell holding `value` (const: fits a `static`).
@@ -593,7 +595,7 @@ pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
         "MainThread.with re-entered: its value is already borrowed"
     );
     self.busy.store_explicit(1, .relaxed);
-    // SAFETY: the Share invariant above: main thread only, `busy` set, one `&mut T` at a time.
+    /// SAFETY(confined): Main-thread check and `busy == 1` guard guarantee exclusive mutable access to `self.value`.
     unsafe {
         let result = f(&mut *self.value.get_ptr());
         self.busy.store_explicit(0, .relaxed);
@@ -609,7 +611,7 @@ extern C fn crux_rt_claim_main_thread(id: u64): u64;
 fn on_main_thread(): bool {
     let me = sys::current_thread_id();
     var main: u64 = 0;
-    // SAFETY: a plain value argument; one compare-exchange in the runtime.
+    /// SAFETY(ffi): `crux_rt_claim_main_thread` atomically claims main-thread ownership from value argument `me`.
     unsafe {
         main = crux_rt_claim_main_thread(me);
     }
@@ -624,7 +626,7 @@ pub fn adopt_current<ref T: Text>(name: T) {
     if (view.bytes().len() > 0) {
         sys::thread_set_name(view.bytes());
     }
-    // SAFETY: allocation-free, idempotent hook inside runtime/panic.c.
+    /// SAFETY(ffi): Allocation-free idempotent stack registration hook `crux_rt_crash_thread_stack_init`.
     unsafe {
         crux_rt_crash_thread_stack_init();
     }

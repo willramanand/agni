@@ -463,7 +463,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MemoryOrder` | enum | `pub enum MemoryOrder impl Copy` | The C11 / C++20 orderings (no `consume`). |
 | `fence` | fn | `pub fn fence(order: MemoryOrder)` | Orders atomic operations across threads with the requested memory ordering. |
 | `compiler_fence` | fn | `pub fn compiler_fence(order: MemoryOrder)` | Restricts compiler reordering without issuing a hardware fence. |
-| `Atomic` | struct | `pub struct Atomic<T> impl unsafe Share, unsafe Transfer` | Every access goes through one LLVM atomic instruction, so concurrent use from several threads is race-free (spec section 12 Atomics rule 7). |
+| `Atomic` | struct | `pub struct Atomic<T> impl unsafe Share, unsafe Transfer` | SAFETY(sync): Every access uses LLVM atomic instructions so concurrent shared access is race-free; ownership transfers `T` cleanly (`Atomic` rule 7). |
 | `Atomic.new` | fn | `pub fn Atomic.new(value: T): Self` | An atomic holding `value`. |
 | `Atomic.as_ptr` | fn | `pub fn Atomic.as_ptr(self: &Self): T*` | The value's address, for a C handoff. |
 | `Atomic.get_mut` | fn | `pub fn Atomic.get_mut(self: &mut Self): &mut T` | The value, mutably: the `&mut` proves no other thread can see the atomic, so plain (non-atomic) access is race-free. |

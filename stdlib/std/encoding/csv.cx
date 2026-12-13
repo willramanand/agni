@@ -287,7 +287,7 @@ pub fn Record.get(self: &Self, idx: usize): StringView? from self {
     }
     let start: usize = if (idx == 0) { 0 } else { self.ends[idx - 1] };
     let end = self.ends[idx];
-    // SAFETY: every field pushed into `self.buf` is validated as UTF-8 on insertion.
+    /// SAFETY(pun): All field slices stored in `self.buf` are validated UTF-8 with field boundaries `start..end`.
     unsafe {
         return StringView.from_utf8_unchecked(self.buf.as_slice()[start..end]);
     }
@@ -1616,6 +1616,7 @@ pub interface Decode {
                 if (f.has<Skip>() || col_idx < 0) {
                     if (f.has<Skip>() || f.has<Default>() || F.is_optional_csv()) {
                         let dv = F.default_csv();
+                        /// SAFETY(init): Initializes `f.offset()` slot inside uninitialized `Uninit<Self>` via default value before marking `seen`.
                         unsafe {
                             let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                             let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
@@ -1630,6 +1631,7 @@ pub interface Decode {
                     if let cell = rec.get(col_u) {
                         match F.decode_csv_field(cell) {
                             ok(v) => {
+                                /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` from decoded CSV cell before marking `seen`.
                                 unsafe {
                                     let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                                     let fp = memory::transmute<FieldPtr<F>>(
@@ -1653,6 +1655,7 @@ pub interface Decode {
                     } else {
                         if (f.has<Default>() || F.is_optional_csv()) {
                             let dv = F.default_csv();
+                            /// SAFETY(init): Initializes missing trailing CSV field slot at `f.offset()` inside `Uninit<Self>` before marking `seen`.
                             unsafe {
                                 let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                                 let fp = memory::transmute<FieldPtr<F>>(
@@ -1672,6 +1675,7 @@ pub interface Decode {
         if let e = failed {
             const for <F: DecodeField>(f in meta::fields<Self>()) {
                 if (seen.get(f.index())) {
+                    /// SAFETY(init): Reads and drops only initialized `seen` field slots on decode error unwind.
                     unsafe {
                         let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                         let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
@@ -1682,6 +1686,7 @@ pub interface Decode {
             return err(e);
         }
 
+        /// SAFETY(init): All fields of `Self` were verified/initialized via `seen` before `slot.assume_init()`.
         unsafe {
             return ok(slot.assume_init());
         }

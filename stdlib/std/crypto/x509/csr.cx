@@ -20,6 +20,7 @@ import std::sys::vendor::awslc as awslc;
 /// An immutable PKCS#10 Certificate Signing Request backed by AWS-LC `X509_REQ*`.
 ///
 /// Automatically frees its `X509_REQ*` on drop. Safe to send and share across threads.
+/// SAFETY(immutable): `raw` is an immutable AWS-LC `X509_REQ*` initialized on construction and freed on unique drop.
 pub struct Csr impl unsafe Transfer, unsafe Share {
     raw: awslc::X509_REQ*?;
 }
@@ -28,6 +29,7 @@ pub struct Csr impl unsafe Transfer, unsafe Share {
 pub type CertificateRequest = Csr;
 
 drop fn Csr(self: &mut Csr) {
+    /// SAFETY(ffi): `self.raw` is uniquely owned and freed at most once via `X509_REQ_free`.
     unsafe {
         if let r = self.raw {
             awslc::X509_REQ_free(r);
@@ -119,6 +121,7 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
         .ecdsa_p256 => try xsys::generate_p256_pkey(),
         .ed25519 => try xsys::generate_ed25519_pkey(),
     };
+    /// SAFETY(ffi): `X509_REQ_new()` handle is owned by `Csr` (`drop` frees on error); `pkey_guard` and `ext_stack` clean up on every path.
     unsafe {
         var req = Csr { raw: awslc::X509_REQ_new() };
         if (req.raw == null) {
@@ -214,6 +217,7 @@ pub fn Csr.from_der(der: Slice<u8>): Csr fails X509Error {
     if (der.len() > DEFAULT_MAX_DER_BYTES) {
         return err(X509Error.limit_exceeded);
     }
+    /// SAFETY(ffi): `der.len()` is bounded in `(0..=DEFAULT_MAX_DER_BYTES]` for `d2i_X509_REQ`; trailing bytes free `req` via `X509_REQ_free`.
     unsafe {
         awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
@@ -276,6 +280,7 @@ pub fn Csr.from_pem<ref T: Text>(pem_text: T): Csr fails X509Error {
 
 /// Serializes the CSR as ASN.1 DER bytes.
 pub fn Csr.to_der(self: &Self): ArrayList<u8> fails X509Error {
+    /// SAFETY(ffi): `self.raw` is a live `X509_REQ*`; `i2d_X509_REQ` output buffer is copied and freed via `OPENSSL_free`.
     unsafe {
         if let r = self.raw {
             var raw_ptr: u8*? = null;
@@ -328,6 +333,7 @@ pub fn Csr.to_pem(self: &Self): String fails X509Error {
 /// Fails `X509Error.bad_signature` if signature verification fails, or `X509Error.invalid_key`
 /// if the embedded public key cannot be decoded.
 pub fn Csr.verify_signature(self: &Self) fails X509Error {
+    /// SAFETY(ffi): `X509_REQ_get0_pubkey` borrows the embedded `EVP_PKEY*` for `X509_REQ_verify` during this call.
     unsafe {
         if let r = self.raw {
             let pk_opt = awslc::X509_REQ_get0_pubkey(r.cast_const());
@@ -348,6 +354,7 @@ pub fn Csr.verify_signature(self: &Self) fails X509Error {
 
 /// Returns the CSR's Subject Common Name (`CN`), or `null` if absent.
 pub fn Csr.subject_cn(self: &Self): String? fails X509Error {
+    /// SAFETY(ffi): `X509_REQ_get_subject_name` returns a borrowed `X509_NAME*` read via `extract_cn_from_name`.
     unsafe {
         if let r = self.raw {
             let name = awslc::X509_REQ_get_subject_name(r.cast_const());
@@ -364,6 +371,7 @@ fn collect_csr_sans(
     want_ips: bool,
     out_ips: &mut ArrayList<IpAddr>
 ) fails X509Error {
+    /// SAFETY(ffi): `X509_REQ_get_extensions` returns an owned extension stack guarded by `ExtStackGuard`.
     unsafe {
         var ext_stack = xsys::ExtStackGuard {
             ptr: awslc::X509_REQ_get_extensions(req.cast_const()),

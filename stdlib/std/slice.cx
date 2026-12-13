@@ -24,9 +24,8 @@ pub fn swap<T>(view: SliceMut<T>, i: usize, j: usize) {
     if (i == j) {
         return;
     }
+    /// SAFETY(raw-rw): Both indices were bounds-checked and `i != j`, granting non-aliasing swaps inside `SliceMut`.
     unsafe {
-        // Sound: both indexes were bounds-checked above and differ, so the two slots are
-        // distinct live elements of one exclusive view.
         let t = pi.read();
         pi.write(pj.read());
         pj.write(move t);
@@ -142,6 +141,7 @@ pub fn split_first_mut<T>(view: SliceMut<T>): SplitFirstMut<T> {
     let n = view.len();
     let head = &raw mut view[0];
     let tail = data_mut<T>(view[1..n]);
+    /// SAFETY(parts): Bounds-checked `[0]` and `[1..n]` split `view` into disjoint non-overlapping regions.
     unsafe {
         // Sound: index 0 and the range 1..n were bounds-checked above, so the one-element
         // view at 0 and the rest are disjoint parts of `view` (the split anchor, D772).
@@ -166,6 +166,7 @@ pub fn split_last_mut<T>(view: SliceMut<T>): SplitLastMut<T> {
     let n = view.len();
     let tail = &raw mut view[n - 1];
     let head = data_mut<T>(view[0..n - 1]);
+    /// SAFETY(parts): Bounds-checked `[n-1]` and `[0..n-1]` split `view` into disjoint non-overlapping regions.
     unsafe {
         let last = SliceMut.from_raw_parts_split(view, tail, 1);
         let rest = SliceMut.from_raw_parts_split(view, head, n - 1);
@@ -193,6 +194,7 @@ pub fn split_at_mut<T>(view: SliceMut<T>, mid: usize): SplitAtMut<T> {
     let n = view.len();
     let tail = data_mut<T>(view[mid..n]);
     let head = view.as_mut_ptr();
+    /// SAFETY(parts): `mid <= n` checked above splits `view` into disjoint `[0..mid)` and `[mid..n)` slices.
     unsafe {
         // Sound: mid <= n was bounds-checked above, so 0..mid and mid..n are disjoint parts
         // of `view` (the split anchor, D772).
@@ -209,6 +211,7 @@ pub fn get_two_mut<T>(view: SliceMut<T>, i: usize, j: usize): TwoMut<T> {
     assert(i != j, "get_two_mut: indices must be distinct");
     let pi = &raw mut view[i];
     let pj = &raw mut view[j];
+    /// SAFETY(parts): `i != j` and both indices `< n` produce two disjoint 1-element mutable loans.
     unsafe {
         // Sound: `i != j` and both indices were bounds-checked above, so `pi` and `pj` point to
         // distinct live elements of `view` (the split anchor, D772).
@@ -227,6 +230,7 @@ pub fn checked_get_two_mut<T>(view: SliceMut<T>, i: usize, j: usize): TwoMut<T>?
     }
     let pi = &raw mut view[i];
     let pj = &raw mut view[j];
+    /// SAFETY(parts): `i != j` and both indices `< n` produce two disjoint `TwoMut` element loans.
     unsafe {
         // Sound: `i != j` and both indices are `< n`, so `pi` and `pj` point to distinct live
         // elements of `view` (the split anchor, D772).
@@ -242,6 +246,7 @@ pub fn checked_get_two_mut<T>(view: SliceMut<T>, i: usize, j: usize): TwoMut<T>?
 pub fn copy_from<T: Copy>(dest: SliceMut<T>, source: Slice<T>) {
     let count = source.len();
     assert(dest.len() == count, "copy_from: length mismatch");
+    /// SAFETY(raw-rw): Equal lengths verified; borrow rules ensure disjoint `source` and `dest` for `Copy` `T`.
     unsafe {
         // Sound: lengths equal (checked above), the views are disjoint (borrow rules), T is
         // Copy (a bitwise copy duplicates nothing that owns).
@@ -254,6 +259,7 @@ pub fn copy_from<T: Copy>(dest: SliceMut<T>, source: Slice<T>) {
 pub fn fill<T: Copy>(dest: SliceMut<T>, value: T) {
     let count = dest.len();
     if (memory::size_of<T>() == 1) {
+        /// SAFETY(pun): Reads 1-byte `Copy` `T` representation as `u8` and fills `dest` over `count` bytes.
         unsafe {
             // Sound: T is one byte, so its value is exactly the byte read here; `count`
             // elements = `count` bytes, all inside `dest`.
@@ -279,6 +285,7 @@ pub fn copy_within<T: Copy>(view: SliceMut<T>, start: usize, end: usize, dest: u
     assert(start <= end && end <= len, "copy_within: source range out of bounds");
     let count = end - start;
     assert(dest <= len - count, "copy_within: destination out of bounds");
+    /// SAFETY(raw-rw): Source `[start..end)` and `[dest..dest+count)` lie inside `view`; `memory::copy` handles overlap.
     unsafe {
         // Sound: both ranges lie inside `view` (checked above); `copy` allows overlap.
         let base = view.as_mut_ptr();
@@ -749,6 +756,7 @@ pub fn SliceMut.rotate_left(self: Self, mid: usize) {
     var r = n;
     while (l + 1 < r) {
         r -= 1;
+        /// SAFETY(raw-rw): `l < r < view.len()` points to two distinct live slots swapped inside `view`.
         unsafe {
             let pl = p.add(l);
             let pr = p.add(r);
@@ -1111,6 +1119,7 @@ struct ScratchBuf<T> {
 
 fn ScratchBuf.new(cap: usize, alloc: AllocRef): ScratchBuf<T> fails AllocError {
     if (cap == 0 || memory::size_of<T>() == 0) {
+        /// SAFETY(pun): Aligned dangling sentinel pointer for zero-byte scratch buffer (`room == 0`).
         unsafe {
             return ok(
                 ScratchBuf<T> {
@@ -1127,6 +1136,7 @@ fn ScratchBuf.new(cap: usize, alloc: AllocRef): ScratchBuf<T> fails AllocError {
     }
     let lay = try Layout.from_size_align(cap * elem, memory::align_of<T>());
     let raw = try alloc.alloc(lay);
+    /// SAFETY(alloc): Transfers ownership of `lay`-sized allocation into `ScratchBuf<T>`.
     unsafe {
         return ok(
             ScratchBuf<T> {
@@ -1145,6 +1155,7 @@ drop fn ScratchBuf(self: &mut Self) {
     let elem = memory::size_of<T>();
     match Layout.from_size_align(self.room * elem, memory::align_of<T>()) {
         ok(lay) => {
+            /// SAFETY(alloc): Releases `self.ptr` with exact allocation `Layout` when `room * size_of<T>() > 0`.
             unsafe {
                 self.alloc.free(memory::transmute<SortBytePtr>(self.ptr), lay);
             }
@@ -1158,6 +1169,7 @@ unsafe fn swap_raw<T>(ptr: T*, i: usize, j: usize) {
     if (i == j) {
         return;
     }
+    /// SAFETY(raw-rw): Caller ensures distinct bounds-checked indices `i != j < len` inside `ptr`.
     unsafe {
         let pi = ptr.add(i);
         let pj = ptr.add(j);
@@ -1169,6 +1181,7 @@ unsafe fn swap_raw<T>(ptr: T*, i: usize, j: usize) {
 
 /// Compares `ptr[i]` and `ptr[j]` via `compare` (both already known to be `< len`).
 unsafe fn cmp_raw<T, F: Fn(&T, &T): ops::Ordering>(ptr: T*, i: usize, j: usize, compare: &F): ops::Ordering {
+    /// SAFETY(raw-rw): Caller ensures `i, j < len` inside live slice allocation `ptr`.
     unsafe {
         return compare(&*ptr.add(i).cast_const(), &*ptr.add(j).cast_const());
     }
@@ -1180,6 +1193,7 @@ unsafe fn reverse_raw<T>(ptr: T*, lo: usize, hi: usize) {
     var r = hi;
     while (l + 1 < r) {
         r -= 1;
+        /// SAFETY(raw-rw): `lo <= l < r < hi <= len` swaps distinct in-bounds slots.
         unsafe {
             swap_raw(ptr, l, r);
         }
@@ -1199,6 +1213,7 @@ unsafe fn insertion_sort_from<T, F: Fn(&T, &T): ops::Ordering>(
     while (i < hi) {
         var j = i;
         while (j > lo) {
+            /// SAFETY(raw-rw): `lo <= j - 1 < j < hi <= len` lies inside live slice `ptr`.
             unsafe {
                 if (!cmp_raw(ptr, j - 1, j, compare).is_gt()) {
                     break;
@@ -1217,6 +1232,7 @@ pub fn insertion_sort_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, com
     if (n <= 1 || memory::size_of<T>() == 0) {
         return;
     }
+    /// SAFETY(raw-rw): `0..n` matches `view.len()` for in-place `insertion_sort_from`.
     unsafe {
         insertion_sort_from(view.as_mut_ptr(), 0, 1, n, &compare);
     }
@@ -1235,6 +1251,7 @@ unsafe fn sift_down<T, F: Fn(&T, &T): ops::Ordering>(
         if (child >= len) {
             break;
         }
+        /// SAFETY(raw-rw): `root` and `child` (`< len`) stay within `[base..base+len)` inside `ptr`.
         unsafe {
             if (child + 1 < len && cmp_raw(ptr, base + child, base + child + 1, compare).is_lt()) {
                 child += 1;
@@ -1262,6 +1279,7 @@ unsafe fn heapsort_range<T, F: Fn(&T, &T): ops::Ordering>(
     var i = len / 2;
     while (i > 0) {
         i -= 1;
+        /// SAFETY(raw-rw): Heapifies `[lo..lo+len)` within verified slice bounds.
         unsafe {
             sift_down(ptr, lo, len, i, compare);
         }
@@ -1269,6 +1287,7 @@ unsafe fn heapsort_range<T, F: Fn(&T, &T): ops::Ordering>(
     var end = len;
     while (end > 1) {
         end -= 1;
+        /// SAFETY(raw-rw): Swaps root `lo` with `lo + end` and sifts `[lo..lo+end)` within bounds.
         unsafe {
             swap_raw(ptr, lo, lo + end);
             sift_down(ptr, lo, end, 0, compare);
@@ -1285,6 +1304,7 @@ unsafe fn sort3<T, F: Fn(&T, &T): ops::Ordering>(
     c: usize,
     compare: &F
 ) {
+    /// SAFETY(raw-rw): `a`, `b`, `c` are valid distinct/bounded indices inside `ptr[lo..hi]`.
     unsafe {
         if (cmp_raw(ptr, b, a, compare).is_lt()) {
             swap_raw(ptr, a, b);
@@ -1307,6 +1327,7 @@ unsafe fn choose_pivot<T, F: Fn(&T, &T): ops::Ordering>(
 ) {
     let len = hi - lo;
     let mid = lo + len / 2;
+    /// SAFETY(raw-rw): All pivot sample indices and `lo` stay within `lo..hi`.
     unsafe {
         if (len > 128) {
             let s = len / 8;
@@ -1333,6 +1354,7 @@ unsafe fn partition_range<T, F: Fn(&T, &T): ops::Ordering>(
     var j = hi;
     var swapped = false;
     while (true) {
+        /// SAFETY(raw-rw): `i` and `j` stay bounded inside `(lo..hi]` while partitioning around `ptr[lo]`.
         unsafe {
             while (i < j && cmp_raw(ptr, i, lo, compare).is_lt()) {
                 i += 1;
@@ -1350,6 +1372,7 @@ unsafe fn partition_range<T, F: Fn(&T, &T): ops::Ordering>(
         j -= 1;
     }
     let p_pos = i - 1;
+    /// SAFETY(raw-rw): Places pivot `lo` into final partition index `lo <= p_pos < hi`.
     unsafe {
         swap_raw(ptr, lo, p_pos);
     }
@@ -1365,6 +1388,7 @@ unsafe fn is_sorted_raw<T, F: Fn(&T, &T): ops::Ordering>(
 ): bool {
     var i = lo + 1;
     while (i < hi) {
+        /// SAFETY(raw-rw): `lo <= i - 1 < i < hi` checks adjacency within live slice `ptr`.
         unsafe {
             if (cmp_raw(ptr, i - 1, i, compare).is_gt()) {
                 return false;
@@ -1385,12 +1409,14 @@ unsafe fn introsort_loop<T, F: Fn(&T, &T): ops::Ordering>(
 ) {
     while (hi - lo > SMALL_SORT) {
         if (depth == 0) {
+            /// SAFETY(raw-rw): Falls back to `heapsort_range` over verified bounds `[lo..hi)`.
             unsafe {
                 heapsort_range(ptr, lo, hi, compare);
             }
             return;
         }
         depth -= 1;
+        /// SAFETY(raw-rw): Partitions valid subrange `[lo..hi)` around chosen pivot.
         unsafe {
             choose_pivot(ptr, lo, hi, compare);
             let (p, swapped) = partition_range(ptr, lo, hi, compare);
@@ -1413,6 +1439,7 @@ unsafe fn introsort_loop<T, F: Fn(&T, &T): ops::Ordering>(
         }
     }
     if (hi - lo > 1) {
+        /// SAFETY(raw-rw): Finishes small tail range `[lo..hi)` with `insertion_sort_from`.
         unsafe {
             insertion_sort_from(ptr, lo, lo + 1, hi, compare);
         }
@@ -1481,12 +1508,14 @@ pub fn sort_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(view: SliceMut<T>, comp
         return;
     }
     if (n <= SMALL_SORT) {
+        /// SAFETY(raw-rw): `0..n` covers live mutable slice `view`.
         unsafe {
             insertion_sort_from(view.as_mut_ptr(), 0, 1, n, &compare);
         }
         return;
     }
     let depth = 2 * floor_log2(n);
+    /// SAFETY(raw-rw): Sorts `[0..n)` within exclusive `view` allocation.
     unsafe {
         introsort_loop(view.as_mut_ptr(), 0, n, depth, &compare);
     }
@@ -1511,12 +1540,14 @@ pub fn select_nth_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(
     var depth = 2 * floor_log2(n) + 2;
     while (hi - lo > SMALL_SORT) {
         if (depth == 0) {
+            /// SAFETY(raw-rw): Falls back to `heapsort_range` over valid `[lo..hi)`.
             unsafe {
                 heapsort_range(ptr, lo, hi, &compare);
             }
             return;
         }
         depth -= 1;
+        /// SAFETY(raw-rw): Partitions valid `[lo..hi)` around pivot for quickselect step.
         unsafe {
             choose_pivot(ptr, lo, hi, &compare);
             let (p, swapped) = partition_range(ptr, lo, hi, &compare);
@@ -1532,6 +1563,7 @@ pub fn select_nth_unstable_by<T, F: Fn(&T, &T): ops::Ordering>(
         }
     }
     if (hi - lo > 1) {
+        /// SAFETY(raw-rw): Finishes small selection window `[lo..hi)` via insertion sort.
         unsafe {
             insertion_sort_from(ptr, lo, lo + 1, hi, &compare);
         }
@@ -1558,6 +1590,7 @@ unsafe fn merge_lo<T, F: Fn(&T, &T): ops::Ordering>(
     buf: T*,
     compare: &F
 ) {
+    /// SAFETY(raw-rw): `buf` has capacity `>= len1` and does not overlap `ptr[start1..]` (`Copy` elements).
     unsafe {
         memory::copy_nonoverlapping(ptr.add(start1).cast_const(), buf, len1);
     }
@@ -1566,6 +1599,7 @@ unsafe fn merge_lo<T, F: Fn(&T, &T): ops::Ordering>(
     let end2 = ri + len2;
     var dest = start1;
     while (li < len1 && ri < end2) {
+        /// SAFETY(raw-rw): Merged cursor `dest` never overtakes `ri` and reads within `buf[0..len1)` / `ptr[..end2)`.
         unsafe {
             // Pick from the left run (`buf`) on `equal` to preserve stability.
             if (compare(
@@ -1590,6 +1624,7 @@ unsafe fn merge_lo<T, F: Fn(&T, &T): ops::Ordering>(
         dest += 1;
     }
     if (li < len1) {
+        /// SAFETY(raw-rw): Copies remaining `len1 - li` elements from non-overlapping scratch `buf` into `[dest..)`.
         unsafe {
             memory::copy_nonoverlapping(
                 buf.add(li).cast_const(),
@@ -1611,6 +1646,7 @@ unsafe fn merge_hi<T, F: Fn(&T, &T): ops::Ordering>(
     compare: &F
 ) {
     let start2 = start1 + len1;
+    /// SAFETY(raw-rw): Scratch `buf` has capacity `>= len2` and is disjoint from `ptr[start2..]`.
     unsafe {
         memory::copy_nonoverlapping(ptr.add(start2).cast_const(), buf, len2);
     }
@@ -1618,6 +1654,7 @@ unsafe fn merge_hi<T, F: Fn(&T, &T): ops::Ordering>(
     var ri = len2;
     var dest = start2 + len2;
     while (li > 0 && ri > 0) {
+        /// SAFETY(raw-rw): Merges backward within disjoint `buf[0..ri)` and `ptr[start1..dest)`.
         unsafe {
             // Pick from the right run (`buf`) on `equal` so equal left items stay earlier.
             if (compare(
@@ -1643,6 +1680,7 @@ unsafe fn merge_hi<T, F: Fn(&T, &T): ops::Ordering>(
         }
     }
     if (ri > 0) {
+        /// SAFETY(raw-rw): Copies remaining `ri` prefix items from scratch `buf` into `ptr[start1..]`.
         unsafe {
             memory::copy_nonoverlapping(buf.cast_const(), ptr.add(start1), ri);
         }
@@ -1659,6 +1697,7 @@ unsafe fn merge_at<T, F: Fn(&T, &T): ops::Ordering>(
     buf: T*,
     compare: &F
 ) {
+    /// SAFETY(raw-rw): `idx + 1 < *stack_len <= 64`; merges adjacent in-bounds runs using scratch `buf`.
     unsafe {
         let s1 = starts.add(idx).read();
         let l1 = lens.add(idx).read();
@@ -1691,6 +1730,7 @@ unsafe fn next_sorted_run<T, F: Fn(&T, &T): ops::Ordering>(
 ): usize {
     var end = pos + 1;
     if (end < n) {
+        /// SAFETY(raw-rw): Scans natural monotonic run `[pos..end)` inside `[0..n)` and reverses descending runs.
         unsafe {
             if (cmp_raw(ptr, end, pos, compare).is_lt()) {
                 end += 1;
@@ -1713,6 +1753,7 @@ unsafe fn next_sorted_run<T, F: Fn(&T, &T): ops::Ordering>(
     }
     if (end < target) {
         end = target;
+        /// SAFETY(raw-rw): Extends sorted run `[pos..sorted_end)` up to `end <= n` via `insertion_sort_from`.
         unsafe {
             insertion_sort_from(ptr, pos, sorted_end, end, compare);
         }
@@ -1734,6 +1775,7 @@ pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(
     }
     let ptr = view.as_mut_ptr();
     if (n <= SMALL_SORT) {
+        /// SAFETY(raw-rw): `0..n` covers live `SliceMut<T>` for small `insertion_sort_from`.
         unsafe {
             insertion_sort_from(ptr, 0, 1, n, &compare);
         }
@@ -1749,6 +1791,7 @@ pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(
     var pos: usize = 0;
     while (pos < n && stack_len < 63) {
         var end: usize = 0;
+        /// SAFETY(raw-rw): Builds initial TimSort run inside `ptr[pos..n)`.
         unsafe {
             end = next_sorted_run(ptr, pos, n, min_run, &compare);
         }
@@ -1777,12 +1820,14 @@ pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(
                 if (run_len[at - 1] < run_len[at + 1]) {
                     at -= 1;
                 }
+                /// SAFETY(raw-rw): Stack invariant (`stack_len <= 63`) ensures valid `at`/`at+1` merge into `buf`.
                 unsafe {
                     merge_at(ptr, sp, lp, &mut stack_len, at, buf, &compare);
                 }
                 continue;
             }
             if (stack_len >= 3 && run_len[at] <= run_len[at + 1]) {
+                /// SAFETY(raw-rw): Balances TimSort run stack at valid `at < stack_len - 1`.
                 unsafe {
                     merge_at(ptr, sp, lp, &mut stack_len, at, buf, &compare);
                 }
@@ -1790,6 +1835,7 @@ pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(
             }
             if (pos < n) {
                 if (stack_len >= 62) {
+                    /// SAFETY(raw-rw): Collapses top TimSort runs before fixed stack reaches capacity (`62`).
                     unsafe {
                         merge_at(ptr, sp, lp, &mut stack_len, at, buf, &compare);
                     }
@@ -1800,6 +1846,7 @@ pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(
             if (at > 0 && run_len[at - 1] < run_len[at + 1]) {
                 at -= 1;
             }
+            /// SAFETY(raw-rw): Merges remaining TimSort stack runs to complete sort of `[0..n)`.
             unsafe {
                 merge_at(ptr, sp, lp, &mut stack_len, at, buf, &compare);
             }
@@ -1808,6 +1855,7 @@ pub fn try_sort_by_in<T, F: Fn(&T, &T): ops::Ordering>(
             break;
         }
         var end: usize = 0;
+        /// SAFETY(raw-rw): Advances TimSort run inside `ptr[pos..n)` after draining stack.
         unsafe {
             end = next_sorted_run(ptr, pos, n, min_run, &compare);
         }

@@ -30,6 +30,7 @@ pub fn Algorithm.digest_len(self: &Self): usize {
 }
 
 fn evp_md(alg: Algorithm): (const sys::EVP_MD*)? {
+    /// SAFETY(ffi): AWS-LC `EVP_sha*()` return static immutable `EVP_MD` descriptors.
     unsafe {
         return match alg {
             .sha256 => sys::EVP_sha256(),
@@ -41,10 +42,12 @@ fn evp_md(alg: Algorithm): (const sys::EVP_MD*)? {
 
 fn key_ptr(bytes: Slice<u8>): (const void*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null pointer for empty HMAC keys.
         unsafe {
             return (&raw EMPTY_BYTE).cast<void>();
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` guarantees `&raw bytes[0]` is valid for `bytes.len()` bytes.
     unsafe {
         return (&raw bytes[0]).cast<void>();
     }
@@ -52,10 +55,12 @@ fn key_ptr(bytes: Slice<u8>): (const void*)? {
 
 fn data_ptr(bytes: Slice<u8>): (const u8*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null `const u8*` for zero-length HMAC inputs.
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` guarantees `&raw bytes[0]` is valid for `bytes.len()` bytes.
     unsafe {
         return &raw bytes[0];
     }
@@ -89,6 +94,7 @@ pub fn Hmac.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError 
 }
 
 drop fn Hmac(self: &mut Hmac) {
+    /// SAFETY(ffi): `&mut self.ctx` is an owned initialized `HMAC_CTX` scrubbed on drop via `HMAC_CTX_cleanse`.
     unsafe {
         sys::HMAC_CTX_cleanse(&raw mut self.ctx);
     }
@@ -102,6 +108,7 @@ pub fn Hmac.description(self: &Self): StringView {
 /// Creates a streaming HMAC instance initialized with `algorithm` and `key`.
 pub fn Hmac.new(algorithm: Algorithm, key: Slice<u8>): Self {
     var ctx = zero_hmac_ctx();
+    /// SAFETY(ffi): `ctx` is an owned `HMAC_CTX` initialized via `HMAC_CTX_init` and `HMAC_Init_ex` with `key_ptr(key)`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::HMAC_CTX_init(&raw mut ctx);
@@ -124,6 +131,7 @@ pub fn Hmac.update(self: &mut Self, bytes: Slice<u8>) {
     if (bytes.len() == 0) {
         return;
     }
+    /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `HMAC_Update`.
     unsafe {
         assert(
             sys::HMAC_Update(&raw mut self.ctx, data_ptr(bytes), bytes.len()) == 1,
@@ -133,6 +141,7 @@ pub fn Hmac.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 fn Hmac.reset_internal(self: &mut Self) {
+    /// SAFETY(ffi): `&mut self.ctx` is an initialized `HMAC_CTX` reset in place via `HMAC_Init_ex`.
     unsafe {
         assert(
             sys::HMAC_Init_ex(&raw mut self.ctx, null, 0, null, null) == 1,
@@ -149,6 +158,7 @@ pub fn Hmac.finish(self: &mut Self, out: SliceMut<u8>): usize fails CryptoError 
         return err(CryptoError.invalid_length);
     }
     var out_len: c_uint = 0;
+    /// SAFETY(ffi): `out.len() >= need` (digest size <= 64B) provides sufficient writable space for `HMAC_Final`.
     unsafe {
         assert(
             sys::HMAC_Final(&raw mut self.ctx, &raw mut out[0], &raw mut out_len) == 1,
@@ -165,6 +175,7 @@ pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails CryptoError {
     let need = self.algorithm.digest_len();
     var expected: u8[64] = [0; 64];
     var out_len: c_uint = 0;
+    /// SAFETY(ffi): `expected` is a 64-byte stack buffer (>= max SHA-512 digest) for `HMAC_Final`.
     unsafe {
         assert(
             sys::HMAC_Final(&raw mut self.ctx, &raw mut expected[0], &raw mut out_len) == 1,
@@ -176,6 +187,7 @@ pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails CryptoError {
         &expected[0..need],
         tag
     );
+    /// SAFETY(ffi): `expected` is a 64-byte local array cleansed via `OPENSSL_cleanse` before returning.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut expected[0]).cast<void>(), 64);
     }

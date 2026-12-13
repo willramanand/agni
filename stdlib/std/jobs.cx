@@ -78,8 +78,7 @@ fn key(word: &Atomic<u32>): const u32* {
 /// Queues the boxed `run` on the pool at `state` and wakes one idle worker.
 fn submit(state: usize, run: own FnOnce(): void) {
     let spot = block_of(memory_core::size_of<Task>(), memory_core::align_of<Task>());
-    // SAFETY: `spot` is a fresh block sized for a Task; `state` is the live pool block (a
-    // scope or handle only exists while its pool does, see `Pool.scope`).
+    /// SAFETY(sync): `spot` is sized for `Task` and `state` points to live `PoolState` protected by `queue: Mutex` until `Pool` drop joins workers.
     unsafe {
         memory_core::transmute<TaskPtr>(spot).write(Task { run: move run });
         let pool = memory_core::transmute<ConstStatePtr>(state);
@@ -91,7 +90,7 @@ fn submit(state: usize, run: own FnOnce(): void) {
 
 /// Takes the newest queued job of the pool at `state`, or 0 when none is queued.
 fn try_take(state: usize): usize {
-    // SAFETY: as in `submit`.
+    /// SAFETY(sync): `state` points to live `PoolState` guarded by `queue: Mutex` while worker threads are unjoined.
     unsafe {
         let pool = memory_core::transmute<ConstStatePtr>(state);
         var guard = (*pool).queue.lock();
@@ -104,7 +103,7 @@ fn try_take(state: usize): usize {
 
 /// Runs and frees the task block at `task` (taken from a queue: this thread owns it now).
 fn run_task(task: usize) {
-    // SAFETY: `task` is a block `submit` wrote and one `try_take` / worker took off the queue.
+    /// SAFETY(alloc): `task` was initialized by `submit` and popped uniquely by this worker; read drops/runs `Task` once before freeing.
     unsafe {
         let block = memory_core::transmute<TaskPtr>(task);
         let taken = block.read();
@@ -139,7 +138,7 @@ fn help_until(state: usize, word: &Atomic<u32>, until: u32) {
 fn work(state: usize) {
     while (true) {
         var task: usize = 0;
-        // SAFETY: the pool joins its workers before it frees `state` (`Pool` drop).
+        /// SAFETY(sync): `state` stays live until `Pool` drop joins workers; `queue: Mutex` + `ready: Condvar` synchronize pop/stop checks.
         unsafe {
             let pool = memory_core::transmute<ConstStatePtr>(state);
             var guard = (*pool).queue.lock();
@@ -164,9 +163,7 @@ pub struct Pool {
     threads: ArrayList<thread::JoinHandle<u8>>;
 }
 
-/// Invariant: `state` is a heap block only this pool frees (in its drop, after joining the
-/// workers); everything in it is behind its `Mutex` or is a `Condvar`, so any thread may use
-/// it through `&Pool`, and moving the pool moves only the address and the worker handles.
+/// SAFETY(sync): `PoolState` is heap-pinned and freed only after joining workers; all mutable fields sit behind `Mutex<Queue>` and `Condvar`.
 Pool impl unsafe Share;
 
 /// Invariant: as above; the worker handles carry a plain `u8`.
@@ -176,7 +173,7 @@ Pool impl unsafe Share;
 /// Panics when the OS cannot start a thread.
 pub fn Pool.new(workers: usize): Pool {
     let spot = block_of(memory_core::size_of<PoolState>(), memory_core::align_of<PoolState>());
-    // SAFETY: a fresh block sized for a PoolState.
+    /// SAFETY(alloc): `spot` is freshly allocated with `PoolState` layout and initialized via `write` before workers start.
     unsafe {
         memory_core::transmute<StatePtr>(spot).write(
             PoolState {
@@ -188,7 +185,7 @@ pub fn Pool.new(workers: usize): Pool {
         );
     }
     var state: usize = 0;
-    // SAFETY: an address as an integer (the pool keeps it as a plain key).
+    /// SAFETY(pun): Preserves provenance of heap `PoolState` pointer inside `state: usize` key passed to workers.
     unsafe {
         state = memory_core::transmute<usize>(spot);
     }
@@ -226,7 +223,7 @@ pub fn Pool.scope<linear R, F: FnOnce(&Scope): R>(self: &Self, f: F): R {
 /// Stops the workers (each finishes its job first; the queue is empty: see `Pool`), joins
 /// them and frees the shared block.
 drop fn Pool(self: &mut Pool) {
-    // SAFETY: `state` is this pool's live block; after the joins no thread uses it.
+    /// SAFETY(sync): `&mut Pool` ensures sole drop access; acquires `queue: Mutex` to set `stop = true` and wakes workers.
     unsafe {
         let pool = memory_core::transmute<ConstStatePtr>(self.state);
         var guard = (*pool).queue.lock();
@@ -240,6 +237,7 @@ drop fn Pool(self: &mut Pool) {
             break;
         }
     }
+    /// SAFETY(alloc): All worker threads have joined above, so `self.state` is exclusively owned for final read-drop and free.
     unsafe {
         let block = memory_core::transmute<StatePtr>(self.state);
         let _left = block.read();
@@ -284,17 +282,16 @@ pub struct Handle<linear R> impl task::Operation {
     state: usize;
 }
 
-/// Invariant: `&Handle<R>` exposes no shared access (`join` consumes `self`, `poll` takes `&mut self`).
+/// SAFETY(handle): `&Handle<R>` exposes no unsynchronized shared mutation (`join` consumes `self`, `poll` takes `&mut self`).
 Handle<R: Transfer> impl unsafe Share;
-/// Invariant: one handle, consumed by one `join` (or polled once via `Operation`, or dropped)
-/// per packet; the packet's count is atomic, the result is read only after an acquire load of
-/// `done`, and `waker` is protected by `Mutex`.
+/// SAFETY(handle): One linear-counted `Packet<R>` per handle; atomic `refs`/`done` (release/acquire) and `waker: Mutex` synchronize cross-thread completion.
 Handle<R: Transfer> impl unsafe Transfer;
 
 type Handle.Output = R;
 
 /// Lets go of one reference; the last one drops an unclaimed result and frees the block.
 fn release<linear R>(packet: Packet<R>*) {
+    /// SAFETY(alloc): `packet` stays live while `refs > 0`; final `fetch_sub_wrapping` owns the last ref and drops/frees `Packet<R>`.
     unsafe {
         let refs = &(*packet).refs;
         if (refs.fetch_sub_wrapping(1) != 1) {
@@ -319,6 +316,7 @@ fn release<linear R>(packet: Packet<R>*) {
 /// Stores the job's result, marks it done (waking a joiner or async waker) and lets go of the job's reference.
 fn finish<linear R>(packet: Packet<R>*, value: R) {
     var wake_target: Waker? = null;
+    /// SAFETY(sync): Worker holds the sole producer slot for `packet.result`; writes result, publishes `done=1` with release, and takes `waker` under `Mutex`.
     unsafe {
         (&raw mut (*packet).result).write(move value);
         let done = &(*packet).done;
@@ -344,6 +342,7 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
         memory_core::align_of<Packet<R>>()
     );
     var packet: Packet<R>* = bytes.cast<Packet<R>>();
+    /// SAFETY(alloc): `packet` points to a fresh `Packet<R>` allocation initialized with refcount `2` before handoff.
     unsafe {
         packet.write(
             Packet<R> {
@@ -359,12 +358,14 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
     // exclusive until the scope has waited for this job; S3 (`Transfer`) lets them cross.
     let cell = block_of(memory_core::size_of<F?>(), memory_core::align_of<F?>());
     let held: F? = move f;
+    /// SAFETY(alloc): `cell` is sized for `F?` and initialized with `held` via `write` before worker submission.
     unsafe {
         memory_core::transmute<SlotPtr<F>>(cell).write(move held);
     }
     let counter: ScopePtr = &raw *self;
     let run: own FnOnce(): void = new fn [move cell, move packet, move counter]() {
         var taken: F? = null;
+        /// SAFETY(alloc): Worker uniquely moves `F?` out of `cell` via `copy_nonoverlapping` before freeing the exact `F?` block.
         unsafe {
             memory_core::copy_nonoverlapping(
                 memory_core::transmute<ConstSlotPtr<F>>(cell),
@@ -377,7 +378,7 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
             finish(packet, g());
         }
         // The job's last touch of the scope: once the count drops, the scope may end, so the
-        // wake uses the word's address only as a key.
+        /// SAFETY(sync): `Scope` cannot return until `running` drops to 0; atomic `fetch_sub_wrapping` precedes `futex_wake_all` on `&owner.running`.
         unsafe {
             let owner = &*counter;
             let word = key(&owner.running);
@@ -396,13 +397,14 @@ pub fn Handle.join(self: Self): R {
     let packet = self.packet;
     let state = self.state;
     // A finished job reads `done` = 1 first, so a handle kept past its scope never touches the
-    // pool (which may be gone then).
+    /// SAFETY(sync): Caller checks `done != 1` (so scope/pool remain live) before helping until `packet.done` acquires `1`.
     unsafe {
         help_until(state, &(*packet).done, 1);
     }
     // The handle ends here without its drop (as `thread::JoinHandle.join`, D869).
     var spent = memory_core::Uninit<Handle<R>>.new();
     var taken: R? = null;
+    /// SAFETY(raw-rw): Job published `done=1` with release; moves `self` into `Uninit` without drop and takes `packet.result` once.
     unsafe {
         spent.write(move self);
         taken = (&raw mut (*packet).result).read();
@@ -418,6 +420,7 @@ pub fn Handle.join(self: Self): R {
 
 /// Clears any registered waker and lets the job finish on its own; its result is dropped when it ends.
 drop fn Handle(self: &mut Self) {
+    /// SAFETY(sync): Locks `packet.waker` under `Mutex` to clear dangling waker before `release`.
     unsafe {
         var guard = (*self.packet).waker.lock();
         *guard.get_mut() = null;
@@ -427,6 +430,7 @@ drop fn Handle(self: &mut Self) {
 
 fn take_handle_result<linear R>(packet: Packet<R>*): R {
     var taken: R? = null;
+    /// SAFETY(raw-rw): Caller observed `done == 1` (`acquire`) and owns sole `Handle<R>`; reads `packet.result` once and writes `null`.
     unsafe {
         taken = (&raw mut (*packet).result).read();
         (&raw mut (*packet).result).write(null);
@@ -441,6 +445,7 @@ fn take_handle_result<linear R>(packet: Packet<R>*): R {
 /// Polls completion asynchronously (`Operation`), registering `cx.waker()` while pending.
 pub fn Handle.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<R> {
     let packet = self.packet;
+    /// SAFETY(sync): Checks `packet.done` with `acquire` ordering and registers/clears `waker` under `packet.waker` mutex.
     unsafe {
         if ((*packet).done.load_explicit(.acquire) == 1) {
             return task::Poll<R>.ready { value: take_handle_result(packet) };

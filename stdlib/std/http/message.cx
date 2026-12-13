@@ -233,6 +233,7 @@ pub fn Request.cookie(self: &Self, name: StringView): StringView? from self {
             while (pos <= raw.len()) {
                 if (pos == raw.len() || raw[pos] == 59) {
                     if let bounds = parse_cookie_pair_bounds(raw, start, pos) {
+                        /// SAFETY(pun): `raw` is a `StringView` UTF-8 slice and `parse_cookie_pair_bounds` splits on ASCII `;`/`=`/OWS.
                         unsafe {
                             let c_name = StringView.from_utf8_unchecked(
                                 raw[bounds.0..bounds.1]
@@ -336,7 +337,7 @@ pub struct TransferChunkProducer {
     produce: ChunkProducer;
 }
 
-/// SAFETY: `TransferChunkProducer.new` requires `F: Transfer`, and `produce` is owned exclusively.
+/// SAFETY(carried): `TransferChunkProducer.new` requires `F: Transfer`, and `produce` is owned exclusively.
 TransferChunkProducer impl unsafe Transfer;
 
 /// Boxes a `Transfer`-safe chunk producer closure.
@@ -365,7 +366,7 @@ pub struct TransferUpgradeCallback {
     cb: UpgradeCallback;
 }
 
-/// SAFETY: `TransferUpgradeCallback.new` requires `F: Transfer`, and `cb` is owned exclusively.
+/// SAFETY(carried): `TransferUpgradeCallback.new` requires `F: Transfer`, and `cb` is owned exclusively.
 TransferUpgradeCallback impl unsafe Transfer;
 
 /// Boxes a `Transfer`-safe upgrade callback closure.
@@ -624,6 +625,7 @@ pub fn Response.body_bytes(self: &Self): Slice<u8> from self {
             return (*data).as_slice();
         },
         _ => {
+            /// SAFETY(raw-rw): constructs a zero-length `Slice<u8>` (`len == 0`) anchored to `&self.status` so no bytes are dereferenced.
             unsafe {
                 return Slice.from_raw_parts(self, (&raw self.status).cast<u8>(), 0);
             }

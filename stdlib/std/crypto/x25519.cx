@@ -46,6 +46,7 @@ pub struct SharedSecret impl fmt::Describe {
 }
 
 drop fn SharedSecret(self: &mut SharedSecret) {
+    /// SAFETY(ffi): `&mut self` grants exclusive access to scrub the 32-byte shared secret via `OPENSSL_cleanse`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut self.bytes[0]).cast<void>(), 32);
     }
@@ -70,6 +71,7 @@ pub struct Secret impl fmt::Describe {
 }
 
 drop fn Secret(self: &mut Secret) {
+    /// SAFETY(ffi): `&mut self` grants exclusive access to scrub the 32-byte private key via `OPENSSL_cleanse`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut self.bytes[0]).cast<void>(), 32);
     }
@@ -90,6 +92,7 @@ pub fn Secret.generate(): Secret fails CryptoError {
     var raw: u8[32] = [0; 32];
     os::fill(&mut raw[..]);
     let s = Secret.from_bytes(&raw);
+    /// SAFETY(ffi): `raw` is a 32-byte local array cleansed via `OPENSSL_cleanse` after copying into `Secret`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut raw[0]).cast<void>(), 32);
     }
@@ -99,6 +102,7 @@ pub fn Secret.generate(): Secret fails CryptoError {
 /// Derives the corresponding 32-byte X25519 public key.
 pub fn Secret.public_key(self: &Self): PublicKey {
     var pub_bytes: u8[32] = [0; 32];
+    /// SAFETY(ffi): `pub_bytes` and `self.bytes` are 32-byte arrays matching `X25519_public_from_private` preconditions.
     unsafe {
         sys::CRYPTO_library_init();
         sys::X25519_public_from_private(
@@ -114,6 +118,7 @@ pub fn Secret.public_key(self: &Self): PublicKey {
 pub fn Secret.diffie_hellman(self: &Self, peer: &PublicKey): SharedSecret fails CryptoError {
     var shared: u8[32] = [0; 32];
     var rc: c_int = 0;
+    /// SAFETY(ffi): `shared`, `self.bytes`, and `peer.bytes` are 32-byte arrays matching `X25519` preconditions.
     unsafe {
         sys::CRYPTO_library_init();
         rc = sys::X25519(
@@ -123,6 +128,7 @@ pub fn Secret.diffie_hellman(self: &Self, peer: &PublicKey): SharedSecret fails 
         );
     }
     if (rc != 1) {
+        /// SAFETY(ffi): `shared` is a 32-byte local buffer cleansed via `OPENSSL_cleanse` before error return.
         unsafe {
             sys::OPENSSL_cleanse((&raw mut shared[0]).cast<void>(), 32);
         }

@@ -29,8 +29,7 @@ pub fn fence(order: MemoryOrder);
 @runtime::builtin
 pub fn compiler_fence(order: MemoryOrder);
 
-/// Every access goes through one LLVM atomic instruction, so concurrent use from several
-/// threads is race-free (spec section 12 Atomics rule 7).
+/// SAFETY(sync): Every access uses LLVM atomic instructions so concurrent shared access is race-free; ownership transfers `T` cleanly (`Atomic` rule 7).
 @runtime::lang_item("Atomic")
 pub struct Atomic<T> impl unsafe Share, unsafe Transfer {
     value: InteriorMut<T>;
@@ -50,6 +49,7 @@ pub fn Atomic.as_ptr(self: &Self): T* {
 /// The value, mutably: the `&mut` proves no other thread can see the atomic, so plain
 /// (non-atomic) access is race-free.
 pub fn Atomic.get_mut(self: &mut Self): &mut T {
+    /// SAFETY(raw-rw): `&mut Self` grants exclusive access, so non-atomic dereference of `value.get_ptr()` cannot race.
     unsafe {
         return &mut *self.value.get_ptr();
     }
@@ -63,6 +63,7 @@ pub fn Atomic.is_lock_free(self: &Self): bool {
 
 /// Unwraps the value (the owner has it exclusively, no other thread can see it).
 pub fn Atomic.into_inner(self: Self): T {
+    /// SAFETY(raw-rw): Caller owns `self` exclusively and `forget` suppresses double-drop after reading `self.value`.
     unsafe {
         let value = (&raw self.value).read().into_inner();
         memory::forget(move self);

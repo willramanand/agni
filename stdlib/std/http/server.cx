@@ -75,6 +75,7 @@ struct RawReadAdapter impl io_stream::Read {
 fn RawReadAdapter.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
     var got: usize = 0;
     var err_val: IoError? = null;
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynIoRead` vtable/data pair tied to `BodyLink`/`H1ErasedUpgradeStream` scope.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         match memory::transmute<DynIoRead>(move parts).read(buf) {
@@ -100,6 +101,7 @@ struct RawWriteAdapter impl io_stream::Write {
 fn RawWriteAdapter.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     var wrote: usize = 0;
     var err_val: IoError? = null;
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynIoWrite` vtable/data pair tied to `H1ErasedUpgradeStream` scope.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         match memory::transmute<DynIoWrite>(move parts).write(bytes) {
@@ -128,6 +130,7 @@ fn H1ErasedUpgradeStream.new<ref S: io_stream::Read + io_stream::Write>(
     pending: ArrayList<u8>,
     stream: &mut S
 ): Self {
+    /// SAFETY(pun): `stream` is borrowed `&mut S` for the upgrade callback duration and decomposed via `DynIoRead`/`DynIoWrite` into `RawIfaceParts`.
     unsafe {
         let dr: DynIoRead = &mut *stream;
         let pr = memory::transmute<RawIfaceParts>(move dr);
@@ -212,12 +215,14 @@ fn H1TcpUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize f
         }
         return ok(avail);
     }
+    /// SAFETY(raw-rw): `self.stream` points to the live stack/conn `TcpStream` for the synchronous upgrade callback scope.
     unsafe {
         return (*self.stream).read(buf);
     }
 }
 
 fn H1TcpUpgradeStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+    /// SAFETY(raw-rw): `self.stream` points to the live stack/conn `TcpStream` for the synchronous upgrade callback scope.
     unsafe {
         return (*self.stream).write(bytes);
     }
@@ -228,12 +233,14 @@ fn H1TcpUpgradeStream.flush_upgraded(self: &mut Self) fails IoError {
 }
 
 fn H1TcpUpgradeStream.set_upgrade_context(self: &mut Self, ctx: &Context) fails IoError {
+    /// SAFETY(raw-rw): `self.stream` points to the live stack/conn `TcpStream` for the synchronous upgrade callback scope.
     unsafe {
         return (*self.stream).set_context(ctx);
     }
 }
 
 fn H1TcpUpgradeStream.clear_upgrade_context(self: &mut Self) {
+    /// SAFETY(raw-rw): `self.stream` points to the live stack/conn `TcpStream` for the synchronous upgrade callback scope.
     unsafe {
         (*self.stream).clear_context();
     }
@@ -244,6 +251,7 @@ fn H1TcpUpgradeStream.has_buffered_input(self: &Self): bool {
 }
 
 fn H1TcpUpgradeStream.close_write(self: &mut Self) fails IoError {
+    /// SAFETY(raw-rw): `self.stream` points to the live stack/conn `TcpStream` for the synchronous upgrade callback scope.
     unsafe {
         return (*self.stream).shutdown(.write);
     }
@@ -273,12 +281,14 @@ fn H1TlsUpgradeStream.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize f
         }
         return ok(avail);
     }
+    /// SAFETY(raw-rw): `self.tls` points to the live `TlsStream<TcpStream>` for the synchronous upgrade callback scope.
     unsafe {
         return (*self.tls).read(buf);
     }
 }
 
 fn H1TlsUpgradeStream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+    /// SAFETY(raw-rw): `self.tls` points to the live `TlsStream<TcpStream>` for the synchronous upgrade callback scope.
     unsafe {
         return (*self.tls).write(bytes);
     }
@@ -289,12 +299,14 @@ fn H1TlsUpgradeStream.flush_upgraded(self: &mut Self) fails IoError {
 }
 
 fn H1TlsUpgradeStream.set_upgrade_context(self: &mut Self, ctx: &Context) fails IoError {
+    /// SAFETY(raw-rw): `self.tls` points to the live `TlsStream<TcpStream>` for the synchronous upgrade callback scope.
     unsafe {
         return (*self.tls).get_mut().set_context(ctx);
     }
 }
 
 fn H1TlsUpgradeStream.clear_upgrade_context(self: &mut Self) {
+    /// SAFETY(raw-rw): `self.tls` points to the live `TlsStream<TcpStream>` for the synchronous upgrade callback scope.
     unsafe {
         (*self.tls).get_mut().clear_context();
     }
@@ -304,12 +316,14 @@ fn H1TlsUpgradeStream.has_buffered_input(self: &Self): bool {
     if (self.pos < self.pending.len()) {
         return true;
     }
+    /// SAFETY(raw-rw): `self.tls` points to the live `TlsStream<TcpStream>` for the synchronous upgrade callback scope.
     unsafe {
         return (*self.tls).has_buffered_input();
     }
 }
 
 fn H1TlsUpgradeStream.close_write(self: &mut Self) fails IoError {
+    /// SAFETY(raw-rw): `self.tls` points to the live `TlsStream<TcpStream>` for the synchronous upgrade callback scope.
     unsafe {
         discard (*self.tls).shutdown();
         return ok();
@@ -371,6 +385,7 @@ fn BodyLink.new<ref S: io_stream::Read + io_stream::Write>(
 ): BodyLink {
     var link = BodyLink.read_only(reader, stream);
     if (expect_100) {
+        /// SAFETY(pun): `stream` outlives `BodyLink` on the connection frame; `DynIoWrite` is split into `RawIfaceParts` for `100-continue` writes.
         unsafe {
             let dyn_w: DynIoWrite = &mut *stream;
             let parts_w = memory::transmute<RawIfaceParts>(move dyn_w);
@@ -384,6 +399,7 @@ fn BodyLink.new<ref S: io_stream::Read + io_stream::Write>(
 fn BodyLink.read_only<ref S: io_stream::Read>(reader: &mut HttpReader, stream: &mut S): BodyLink {
     var s_data: u8*? = null;
     var s_table: usize*? = null;
+    /// SAFETY(pun): `stream` and `reader` outlive `BodyLink` on the connection frame; `DynIoRead` is split into `RawIfaceParts`.
     unsafe {
         let dyn_r: DynIoRead = &mut *stream;
         let parts_r = memory::transmute<RawIfaceParts>(move dyn_r);
@@ -478,6 +494,7 @@ pub fn BodySource.read_body(self: &mut Self, req: &mut Request): Slice<u8> fails
                 if let tp = (*l).stream_table {
                     var adapter = RawReadAdapter { data: dp, table: tp };
                     let rp = (*l).reader;
+                    /// SAFETY(raw-rw): `(*l).reader` and stream pointers in `BodyLink` remain live across the synchronous `Exchange` handler call.
                     unsafe {
                         try (*rp).read_body(&mut adapter, &mut req.body_buf, self.limit);
                     }
@@ -585,6 +602,7 @@ pub fn BodyStream.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails Ht
                 var adapter = RawReadAdapter { data: dp, table: tp };
                 let rp = (*l).reader;
                 var n: usize = 0;
+                /// SAFETY(raw-rw): `(*l).reader` and stream pointers in `BodyLink` remain live across the synchronous `Exchange` handler call.
                 unsafe {
                     n = try (*rp).read_body_chunk(&mut adapter, buf, self.max_bytes);
                 }
@@ -749,9 +767,7 @@ pub type ExchangeFn = own Fn(&mut Exchange): Response;
 
 /// HTTP/1.1 + HTTP/2 server: one handler, `ServerLimits`, and transport event callbacks.
 ///
-/// Invariant (unsafe Share/Transfer): the handler and event callbacks are boxed from
-/// `Share + Transfer` closures and never mutated while serving, so `&Server` is shared across
-/// connection threads without data races.
+/// SAFETY(carried): `handler` and `on_event` callbacks are boxed from `Share + Transfer` closures and never mutated while serving, so `&Server` is safe to share and transfer.
 pub struct Server impl unsafe Share, unsafe Transfer, Service, ExchangeHandler {
     server_limits: ServerLimits;
     handler: ExchangeFn;
@@ -988,6 +1004,7 @@ fn check_expect_header(req: &Request): ExpectHeaderState {
             while (end > start && (b[end - 1] == 32 || b[end - 1] == 9)) {
                 end -= 1;
             }
+            /// SAFETY(pun): `b` is a `StringView` UTF-8 slice split at ASCII `,`, space, and tab boundaries.
             unsafe {
                 let trimmed = StringView.from_utf8_unchecked(b[start..end]);
                 if (!trimmed.eq_ignore_ascii_case("100-continue")) {
@@ -1175,6 +1192,7 @@ fn serve_tls_h1_conn<H: ExchangeHandler + Share + Transfer>(
                     if (is_upgrade) {
                         discard tls.get_ref().set_read_timeout(null);
                         let pending = reader.take_pending();
+                        /// SAFETY(raw-rw): `tls` remains live on the connection loop stack for the entire `run_upgrade_callback` call.
                         unsafe {
                             var us = H1TlsUpgradeStream {
                                 pending: move pending,
@@ -1268,6 +1286,7 @@ fn serve_tcp_conn<H: ExchangeHandler + Share + Transfer>(
                     if (is_upgrade) {
                         discard stream.set_read_timeout(null);
                         let pending = reader.take_pending();
+                        /// SAFETY(raw-rw): `stream` remains live on the connection loop stack for the entire `run_upgrade_callback` call.
                         unsafe {
                             var us = H1TcpUpgradeStream {
                                 pending: move pending,
@@ -2030,9 +2049,7 @@ fn run_parsed<H: ExchangeHandler + Share + Transfer, ref S: io_stream::Read>(
 }
 
 /// One plain h1 connection on a shard.
-/// Invariant (unsafe Transfer): `reader` holds llhttp state whose self pointers are re-synced
-/// before every parse; a connection is owned by exactly one runner thread at a time (in a core,
-/// checked out for a step, or queued in `done`).
+/// SAFETY(confined): `reader` holds `llhttp` state whose self-pointers are re-synced before every parse; each `H1Conn` is owned by one runner thread at a time.
 struct H1Conn impl unsafe Transfer {
     stream: TcpStream;
     reader: HttpReader;
@@ -2156,6 +2173,7 @@ fn H1Conn.finish<H: ExchangeHandler + Share + Transfer>(
             discard self.stream.set_read_timeout(null);
             discard self.stream.set_write_timeout(limits.write_timeout);
             let pending = self.reader.take_pending();
+            /// SAFETY(raw-rw): `self.stream` remains live in `H1Conn` for the duration of the synchronous `run_upgrade_callback` call.
             unsafe {
                 var us = H1TcpUpgradeStream {
                     pending: move pending,

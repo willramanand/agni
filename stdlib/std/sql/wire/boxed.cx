@@ -26,6 +26,7 @@ pub(pkg) type ReleaseFn = fn(u8*);
 pub(pkg) fn box_value<T>(v: T): u8* {
     let size = if (memory::size_of<T>() == 0) { 1 as usize } else { memory::size_of<T>() };
     if let raw = memory::alloc(size, memory::align_of<T>()) {
+        /// SAFETY(alloc): `raw` was just allocated with `(size, align_of::<T>())` and initialized once via `write`.
         unsafe {
             memory::transmute<BoxPtr<T>>(raw).write(move v);
         }
@@ -38,6 +39,7 @@ pub(pkg) fn box_value<T>(v: T): u8* {
 /// Drops the `T` boxed at `raw` by `box_value<T>` and frees its block.
 pub(pkg) fn release_boxed<T>(raw: u8*) {
     let size = if (memory::size_of<T>() == 0) { 1 as usize } else { memory::size_of<T>() };
+    /// SAFETY(alloc): `raw` is a live `box_value<T>` allocation with matching `(size, align_of::<T>())`, read out once before `memory::free`.
     unsafe {
         let value = memory::transmute<BoxPtr<T>>(raw).read();
         memory::free(raw, size, memory::align_of<T>());

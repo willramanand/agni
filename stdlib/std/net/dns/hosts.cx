@@ -128,6 +128,7 @@ pub fn parse_hosts(raw: Slice<u8>): ArrayList<HostEntry> fails DnsError {
                 let ip_clean = strip_ipv6_zone(ip_tok);
                 if (utf8::first_error(ip_clean) == null) {
                     var ip_view: StringView = "";
+                    /// SAFETY(pun): `utf8::first_error(ip_clean) == null` confirmed valid UTF-8 before `StringView.from_utf8_unchecked`.
                     unsafe {
                         ip_view = StringView.from_utf8_unchecked(ip_clean);
                     }

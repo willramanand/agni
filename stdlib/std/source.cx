@@ -32,6 +32,7 @@ pub struct Caller impl ops::Eq, Copy {
 
 /// Returns the caller's remapped source file path.
 pub fn Caller.file(self: &Self): StringView from self {
+    /// SAFETY(raw-rw): Static compiler `SourceLoc` record holds valid UTF-8 `file_ptr[0..file_len]`.
     unsafe {
         let rec = self.record.read();
         let bytes = Slice.from_raw_parts(self, rec.file_ptr, rec.file_len);
@@ -41,6 +42,7 @@ pub fn Caller.file(self: &Self): StringView from self {
 
 /// Returns the caller's enclosing function name.
 pub fn Caller.function(self: &Self): StringView from self {
+    /// SAFETY(raw-rw): Static compiler `SourceLoc` record holds valid UTF-8 `fn_ptr[0..fn_len]`.
     unsafe {
         let rec = self.record.read();
         let bytes = Slice.from_raw_parts(self, rec.fn_ptr, rec.fn_len);
@@ -50,6 +52,7 @@ pub fn Caller.function(self: &Self): StringView from self {
 
 /// Returns the 1-based source line number of the call site.
 pub fn Caller.line(self: &Self): u32 {
+    /// SAFETY(raw-rw): Reads `line` field from static compiler `SourceLoc` pointer `self.record`.
     unsafe {
         return self.record.read().line;
     }
@@ -57,6 +60,7 @@ pub fn Caller.line(self: &Self): u32 {
 
 /// Returns the 1-based source column number of the call site.
 pub fn Caller.column(self: &Self): u32 {
+    /// SAFETY(raw-rw): Reads `column` field from static compiler `SourceLoc` pointer `self.record`.
     unsafe {
         return self.record.read().column;
     }
@@ -64,6 +68,7 @@ pub fn Caller.column(self: &Self): u32 {
 
 /// Returns the caller's NUL-terminated file path as a `CStr` (for zero-copy C/Tracy interop).
 pub fn Caller.file_c(self: &Self): CStr from self {
+    /// SAFETY(raw-rw): Static compiler `SourceLoc` file string includes trailing NUL at `file_ptr[file_len]`.
     unsafe {
         let rec = self.record.read();
         let bytes = Slice.from_raw_parts(self, rec.file_ptr, rec.file_len + 1);

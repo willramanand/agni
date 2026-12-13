@@ -66,7 +66,7 @@ pub fn OsString.to_str(self: &Self): StringView fails Utf8Error {
     if let error = utf8::first_error(bytes) {
         return err(error);
     }
-    // SAFETY: just validated; the view borrows `self`.
+    /// SAFETY(pun): `bytes` passed `utf8::first_error` check above; borrows `self` immutably.
     unsafe {
         return ok(StringView.from_utf8_unchecked(bytes));
     }
@@ -92,7 +92,7 @@ pub fn OsStr.to_str(self: &Self): StringView fails Utf8Error {
     if let error = utf8::first_error(self.bytes) {
         return err(error);
     }
-    // SAFETY: just validated; the view borrows `self`.
+    /// SAFETY(pun): `self.bytes` passed `utf8::first_error` check above; borrows `self` immutably.
     unsafe {
         return ok(StringView.from_utf8_unchecked(self.bytes));
     }
@@ -189,7 +189,7 @@ fn c_string_from_view(text: StringView): CString fails NulError {
 /// The bytes for a C `const char*` parameter, NUL-terminated; valid while `self` lives
 /// unchanged.
 pub fn CString.ptr(self: &Self): const c_char* {
-    // SAFETY: a u8 and a c_char share size and alignment; the pointer is never written.
+    /// SAFETY(pun): `u8` and `c_char` have identical 1-byte layout; `self.data` is NUL-terminated.
     unsafe {
         return memory_core::transmute<const c_char*>(self.data.as_slice().as_ptr());
     }
@@ -207,7 +207,7 @@ pub fn CString.bytes(self: &Self): Slice<u8> from self {
 
 /// A borrowed `CStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`.
 pub fn CString.as_cstr(self: &Self): CStr from self {
-    // SAFETY: `data` ends in its only NUL (the CString invariant).
+    /// SAFETY(pun): `CString` maintains the single trailing NUL invariant checked on construction.
     unsafe {
         return CStr.from_bytes_with_nul_unchecked(self.data.as_slice());
     }
@@ -273,7 +273,7 @@ pub fn WString.units(self: &Self): Slice<u16> from self {
 
 /// A borrowed `WStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`.
 pub fn WString.as_wstr(self: &Self): WStr from self {
-    // SAFETY: `data` ends in its only NUL (the WString invariant).
+    /// SAFETY(pun): `WString` maintains the single trailing UTF-16 NUL invariant checked on construction.
     unsafe {
         return WStr.from_units_with_nul_unchecked(self.data.as_slice());
     }
@@ -305,6 +305,7 @@ pub fn UserData.new(value: T): Self {
     }
     let align = memory_core::align_of<T>();
     if let raw = memory_core::alloc(alloc_size, align) {
+        /// SAFETY(alloc): `raw` is freshly allocated with `(alloc_size, align)` for `T` and initialized once.
         unsafe {
             let typed = memory_core::transmute<T*>(raw);
             typed.write(move value);
@@ -317,6 +318,7 @@ pub fn UserData.new(value: T): Self {
 
 /// Raw opaque pointer to pass as the `void*` context argument of a C callback.
 pub fn UserData.as_raw(self: &Self): void* {
+    /// SAFETY(pun): Casts owned `UserData<T>.ptr` (`u8*`) to opaque C callback pointer `void*`.
     unsafe {
         return memory_core::transmute<void*>(self.ptr);
     }
@@ -327,6 +329,7 @@ pub fn UserData.as_raw(self: &Self): void* {
 /// SAFETY: `raw` must come from a live `UserData<T>.as_raw()` that outlives this borrow and is not
 /// mutated/dropped concurrently.
 pub unsafe fn UserData.borrow_raw(raw: void*): &T {
+    /// SAFETY(raw-rw): Caller guarantees `raw` is a live `UserData<T>.as_raw()` outliving this `&T` borrow without concurrent mutation.
     unsafe {
         return &*memory_core::transmute<const T*>(raw);
     }
@@ -339,6 +342,7 @@ drop fn UserData(self: &mut UserData<T>) {
         alloc_size = 1;
     }
     let align = memory_core::align_of<T>();
+    /// SAFETY(alloc): Sole drop of `UserData<T>` reads `T` out to run its destructor then frees `(alloc_size, align)`.
     unsafe {
         let typed = memory_core::transmute<T*>(self.ptr);
         discard typed.read();

@@ -179,7 +179,7 @@ pub fn StringView.get(self: Self, start: usize, end: usize): StringView? from se
     if (start > end || end > len || !self.is_char_boundary(start) || !self.is_char_boundary(end)) {
         return null;
     }
-    // SAFETY: `start <= end <= len` and both lie on UTF-8 scalar boundaries.
+    /// SAFETY(pun): Caller bounds check confirmed `start <= end <= len` on UTF-8 scalar boundaries.
     unsafe {
         return StringView.from_utf8_unchecked(bytes[start..end]);
     }
@@ -194,7 +194,7 @@ pub fn StringView.slice(self: Self, start: usize, end: usize): StringView from s
         start <= end && end <= len && self.is_char_boundary(start) && self.is_char_boundary(end),
         "StringView.slice: invalid range or non-boundary index"
     );
-    // SAFETY: range and scalar boundaries were asserted above.
+    /// SAFETY(pun): Range `start..end` and UTF-8 scalar boundaries were asserted above.
     unsafe {
         return StringView.from_utf8_unchecked(bytes[start..end]);
     }
@@ -231,7 +231,7 @@ pub fn StringView.trim_start(self: Self): StringView from self {
             at += decoded.1;
         }
     }
-    // SAFETY: `at` advances only by whole scalar lengths from 0, so it is a scalar boundary.
+    /// SAFETY(pun): `at` advances by whole scalar byte lengths from 0, staying on a UTF-8 scalar boundary.
     unsafe {
         return StringView.from_utf8_unchecked(bytes[at..len]);
     }
@@ -260,7 +260,7 @@ pub fn StringView.trim_end(self: Self): StringView from self {
             end = s;
         }
     }
-    // SAFETY: `end` starts at `len` and retreats only to scalar start `s` or ASCII bytes.
+    /// SAFETY(pun): `end` starts at `len` and retreats only to UTF-8 scalar start offsets.
     unsafe {
         return StringView.from_utf8_unchecked(bytes[0..end]);
     }
@@ -279,7 +279,7 @@ pub fn StringView.trim_ascii_start(self: Self): StringView from self {
     while (at < len && ascii::is_whitespace(bytes[at])) {
         at += 1;
     }
-    // SAFETY: ASCII whitespace bytes are single-byte scalars, so `at` is a scalar boundary.
+    /// SAFETY(pun): Leading trim advances past 1-byte ASCII whitespace so `at` stays on a scalar boundary.
     unsafe {
         return StringView.from_utf8_unchecked(bytes[at..len]);
     }
@@ -292,7 +292,7 @@ pub fn StringView.trim_ascii_end(self: Self): StringView from self {
     while (end > 0 && ascii::is_whitespace(bytes[end - 1])) {
         end -= 1;
     }
-    // SAFETY: ASCII whitespace bytes are single-byte scalars, so `end` is a scalar boundary.
+    /// SAFETY(pun): Trailing trim retreats past 1-byte ASCII whitespace so `end` stays on a scalar boundary.
     unsafe {
         return StringView.from_utf8_unchecked(bytes[0..end]);
     }
@@ -309,8 +309,7 @@ pub fn StringView.strip_prefix(self: Self, prefix: StringView): StringView? from
         return null;
     }
     let bytes = self.bytes();
-    // SAFETY: `prefix` is well-formed UTF-8 matching a prefix of `bytes`, so `prefix.byte_len()`
-    // is a scalar boundary.
+    /// SAFETY(pun): Matching UTF-8 prefix guarantees `prefix.byte_len()` falls on a scalar boundary.
     unsafe {
         return StringView.from_utf8_unchecked(bytes[prefix.byte_len()..bytes.len()]);
     }
@@ -322,8 +321,7 @@ pub fn StringView.strip_suffix(self: Self, suffix: StringView): StringView? from
         return null;
     }
     let bytes = self.bytes();
-    // SAFETY: `suffix` is well-formed UTF-8 matching a suffix of `bytes`, so
-    // `bytes.len() - suffix.byte_len()` is a scalar boundary.
+    /// SAFETY(pun): Matching UTF-8 suffix guarantees `bytes.len() - suffix.byte_len()` falls on a scalar boundary.
     unsafe {
         return StringView.from_utf8_unchecked(
             bytes[0..bytes.len() - suffix.byte_len()]
@@ -360,7 +358,7 @@ pub fn StringView.rfind(self: Self, needle: StringView): usize? {
 fn StringView.split_at_match(self: Self, at: usize, sep_len: usize): (StringView, StringView) from self {
     let bytes = self.bytes();
     let after = at + sep_len;
-    // SAFETY: `at` and `at + sep_len` lie on UTF-8 scalar boundaries of `bytes`.
+    /// SAFETY(pun): Pattern `find` guarantees `at` and `at + sep_len` are UTF-8 scalar boundaries.
     unsafe {
         return (
             StringView.from_utf8_unchecked(bytes[0..at]),

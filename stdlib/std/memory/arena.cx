@@ -52,9 +52,7 @@ pub struct Arena {
     next_size: Cell<usize>;
 }
 
-/// Transfer invariant: the arena owns every chunk on its list alone (allocations are loans of
-/// `&Arena`, so none is live when the arena moves) and `alloc` is Transfer (D860 carry); the
-/// `Cell` words are plain chunk pointers / counts read and written by one thread at a time.
+/// SAFETY(owner): Arena uniquely owns all chunks (`alloc` is `Transfer` and no `&Arena` loans survive a move).
 Arena impl unsafe Transfer;
 
 /// An empty arena that allocates from `alloc` (no chunk until the first `create`).
@@ -82,6 +80,7 @@ fn round_up(n: usize, align: usize): usize? {
 fn Arena.chunk(self: &Arena, size: usize, align: usize): u8* fails AllocError {
     let layout = try Layout.from_size_align(size, align);
     let block = try self.alloc.alloc(layout);
+    /// SAFETY(alloc): `block` is freshly allocated with `size >= header_bytes` and alignment matching `ChunkHeader`.
     unsafe {
         let header: ChunkHeader* = memory::transmute<HeaderPtr>(block);
         header.write(ChunkHeader { prev: self.head.get(), size: size, align: align });
@@ -123,6 +122,7 @@ fn Arena.bump(self: &Arena, size: usize, align: usize): u8* fails AllocError {
             align
         ) {
             self.used.set(start + size);
+            /// SAFETY(raw-rw): `start + size <= current_chunk.size` was verified above inside owned live `block`.
             unsafe {
                 return ok(block.add(start));
             }
@@ -149,6 +149,7 @@ fn Arena.bump(self: &Arena, size: usize, align: usize): u8* fails AllocError {
             return err(AllocError.invalid_layout);
         }
         let solo = try self.chunk(offset + size, chunk_align);
+        /// SAFETY(raw-rw): Dedicated chunk `solo` has capacity `offset + size` bytes beyond `ChunkHeader`.
         unsafe {
             return ok(solo.add(offset));
         }
@@ -165,6 +166,7 @@ fn Arena.bump(self: &Arena, size: usize, align: usize): u8* fails AllocError {
     let start = bump_in(block, hdr, next, size, align) ?? MAX_BYTES;
     assert(start != MAX_BYTES, "Arena: a fresh chunk cannot hold the request");
     self.used.set(start + size);
+    /// SAFETY(raw-rw): Fresh chunk `block` fits `start + size` bytes within allocated `next` bytes.
     unsafe {
         return ok(block.add(start));
     }
@@ -184,6 +186,7 @@ fn Arena.free_until(self: &Arena, from: u8*?, keep: u8*?) {
     var at = from;
     while (address(at) != stop) {
         if let block = at {
+            /// SAFETY(alloc): `block` is a linked owned arena chunk whose `ChunkHeader` holds its exact `Layout` before freeing.
             unsafe {
                 let at_header: ChunkHeader* = memory::transmute<HeaderPtr>(block);
                 let header = at_header.read();
@@ -214,6 +217,7 @@ pub fn Arena.create<ref T>(self: &Arena, value: T): &mut T {
         err(_e) => null, // fallback: error translated to domain error type
     };
     assert(found != null, "Arena: allocation failed");
+    /// SAFETY(alloc): `found` is bump-allocated non-null memory aligned for `T`, initialized via `write` and loaned from `self`.
     unsafe {
         let slot = memory::transmute<SlotPtr<T>>(
             found ?? memory::without_provenance<u8>(0)
@@ -228,6 +232,7 @@ pub fn Arena.create<ref T>(self: &Arena, value: T): &mut T {
 /// Moves `value` into the arena, or returns the allocator's error (the value is dropped).
 pub fn Arena.try_create<ref T>(self: &Arena, value: T): &mut T fails AllocError {
     let found = try self.bump(memory::size_of<T>(), memory::align_of<T>());
+    /// SAFETY(alloc): `found` is bump-allocated non-null memory aligned for `T`, initialized via `write` and loaned from `self`.
     unsafe {
         let slot = memory::transmute<SlotPtr<T>>(found);
         slot.write(move value);
@@ -244,6 +249,7 @@ pub fn Arena.reset(self: &mut Arena) {
     self.free_until(self.head.get(), keep);
     // Own chunks made before the first bump chunk sit behind it: free them too.
     if let block = keep {
+        /// SAFETY(alloc): `&mut Arena` guarantees exclusive reset access; frees older chunks before `keep` and zeroes `keep.prev`.
         unsafe {
             let header: ChunkHeader* = memory::transmute<HeaderPtr>(block);
             let older = header.read();
@@ -269,6 +275,7 @@ pub fn Arena.chunk_bytes(self: &Arena): usize {
     var at = self.head.get();
     while (address(at) != 0) {
         if let block = at {
+            /// SAFETY(raw-rw): Reads `ChunkHeader` stored at base of owned live chunk `block`.
             unsafe {
                 let at_header: ChunkHeader* = memory::transmute<HeaderPtr>(block);
                 let header = at_header.read();
@@ -308,6 +315,7 @@ pub ref struct ArenaList<ref T> impl Copy {
 
 /// An empty list in `arena`; nothing is allocated until the first push.
 pub fn ArenaList.new(arena: &Arena): Self from arena {
+    /// SAFETY(pun): Empty `ArenaList` uses aligned dangling non-dereferenced sentinel with `count == 0` and `room == 0`.
     unsafe {
         return ArenaList<T> {
             arena: arena,
@@ -339,6 +347,7 @@ pub fn ArenaList.push(self: &mut Self, value: T) {
             err(_e) => null, // fallback: error translated to domain error type
         };
         assert(found != null, "ArenaList: allocation failed");
+        /// SAFETY(alloc): Copies `self.count` initialized slots into larger arena buffer `found` (old slice stays arena-owned).
         unsafe {
             let block = memory::transmute<ListSlot<T>>(
                 found ?? memory::without_provenance<u8>(0)
@@ -349,6 +358,7 @@ pub fn ArenaList.push(self: &mut Self, value: T) {
         self.room = room;
     }
     let slot: T? = move value;
+    /// SAFETY(raw-rw): `self.count < self.room`; writes `slot` bitwise at `self.ptr + self.count` and forgets duplicate `slot`.
     unsafe {
         memory::copy_nonoverlapping(&raw slot, self.ptr.add(self.count), 1);
         memory::forget(move slot);
@@ -364,6 +374,7 @@ pub fn ArenaList.get(self: &Self, i: usize): &T? from self {
     if (i >= self.count - self.start) {
         return null;
     }
+    /// SAFETY(raw-rw): Index `i` was bounds-checked against `self.len()` inside live `self.ptr`.
     unsafe {
         let slot = self.ptr.add(self.start + i).cast_const();
         if let element = &*slot {
@@ -382,6 +393,7 @@ pub fn ArenaList.pop_front(self: &mut Self): T? from self {
     let at = self.start;
     self.start = at + 1;
     var taken: T? = null;
+    /// SAFETY(raw-rw): `at < self.count`; moves initialized element out via bitwise copy after advancing `self.start`.
     unsafe {
         memory::copy_nonoverlapping(self.ptr.add(at).cast_const(), &raw mut taken, 1);
     }

@@ -190,6 +190,7 @@ pub interface Decode {
                     if (f.has<Skip>()) {
                         match F.default_toml() {
                             ok(dv) => {
+                                /// SAFETY(init): Initializes skipped `f.offset()` slot inside `Uninit<Self>` via `default_toml` before marking `seen`.
                                 unsafe {
                                     let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                                     let fp = memory::transmute<FieldPtr<F>>(
@@ -211,6 +212,7 @@ pub interface Decode {
                         if let fval = tbl.get(wire_name) {
                             match F.decode_toml(fval) {
                                 ok(v) => {
+                                    /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` from decoded TOML value before marking `seen`.
                                     unsafe {
                                         let base = memory::transmute<BytePtr>(
                                             slot.as_mut_ptr()
@@ -229,6 +231,7 @@ pub interface Decode {
                         } else if (f.has<Default>() || F.is_optional_toml()) {
                             match F.default_toml() {
                                 ok(dv) => {
+                                    /// SAFETY(init): Initializes omitted `f.offset()` slot inside `Uninit<Self>` via `default_toml` before marking `seen`.
                                     unsafe {
                                         let base = memory::transmute<BytePtr>(
                                             slot.as_mut_ptr()
@@ -254,6 +257,7 @@ pub interface Decode {
             if let e = failed {
                 const for <F: Decode>(f in meta::fields<Self>()) {
                     if (seen.get(f.index())) {
+                        /// SAFETY(init): Reads and drops only initialized `seen` field slots inside `Uninit<Self>` on decode error.
                         unsafe {
                             let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                             let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
@@ -264,6 +268,7 @@ pub interface Decode {
                 return err(e);
             }
 
+            /// SAFETY(init): All fields of `Self` were initialized (via decode or default) before `slot.assume_init()`.
             unsafe {
                 return ok(slot.assume_init());
             }

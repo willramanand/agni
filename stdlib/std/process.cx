@@ -28,7 +28,7 @@ pub import std::process::pipe::ChildStdout;
 /// the parent sees `code & 0xFF`, on Windows the low 32 bits. Any integer up to `i64` (or
 /// `u32`) passes without `as` (SO.2 D-B5, lossless widening D935): `process::exit(count)`.
 pub fn exit(code: i64): never {
-    // SAFETY: runtime/stdout.c; never blocks, a no-op until print buffered something.
+    /// SAFETY(ffi): Flushes buffered runtime stdout prior to terminating process.
     unsafe {
         rt::crux_rt_flush_stdout();
     }

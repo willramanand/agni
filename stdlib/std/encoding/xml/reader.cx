@@ -1183,6 +1183,7 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails XmlError {
     try self.expect_byte(b'=', .invalid_xml_decl, .invalid_xml_decl);
     discard try self.skip_ws();
     let (vs, ve) = try self.read_decl_attr_quoted(32);
+    /// SAFETY(pun): `self.tok_buf[vs..ve]` holds UTF-8 bytes decoded cleanly into `tok_buf`.
     unsafe {
         let ver_view = StringView.from_utf8_unchecked(self.tok_buf.as_slice()[vs..ve]);
         if (!chars::is_valid_version_num(ver_view)) {
@@ -1211,6 +1212,7 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails XmlError {
             try self.expect_byte(b'=', .invalid_xml_decl, .invalid_xml_decl);
             discard try self.skip_ws();
             let (es, ee) = try self.read_decl_attr_quoted(128);
+            /// SAFETY(pun): `self.tok_buf[es..ee]` holds UTF-8 bytes decoded cleanly into `tok_buf`.
             unsafe {
                 let enc_view = StringView.from_utf8_unchecked(
                     self.tok_buf.as_slice()[es..ee]
@@ -1848,6 +1850,7 @@ pub fn Reader.next(self: &mut Self): Event fails XmlError {
 
 /// Zero-copy `StringView` of the current element name or PI target (empty if not applicable).
 pub fn Reader.name(self: &Self): StringView from self {
+    /// SAFETY(pun): `self.tok_buf` maintains valid UTF-8 across element-name token boundaries.
     unsafe {
         return StringView.from_utf8_unchecked(
             self.tok_buf.as_slice()[self.name_start..self.name_end]
@@ -1857,6 +1860,7 @@ pub fn Reader.name(self: &Self): StringView from self {
 
 /// Zero-copy `StringView` of the current `text`, `cdata`, `comment`, or `processing_instruction` data.
 pub fn Reader.text(self: &Self): StringView from self {
+    /// SAFETY(pun): `self.tok_buf` maintains valid UTF-8 across text/CDATA/comment/PI boundaries.
     unsafe {
         return StringView.from_utf8_unchecked(
             self.tok_buf.as_slice()[self.text_start..self.text_end]
@@ -1875,6 +1879,7 @@ pub fn Reader.attr_name(self: &Self, idx: usize): StringView? from self {
         return null;
     }
     let sp = self.attr_spans[idx];
+    /// SAFETY(pun): `sp.name_start..sp.name_end` brackets a validated UTF-8 attribute name in `tok_buf`.
     unsafe {
         return StringView.from_utf8_unchecked(
             self.tok_buf.as_slice()[sp.name_start..sp.name_end]
@@ -1888,6 +1893,7 @@ pub fn Reader.attr_value(self: &Self, idx: usize): StringView? from self {
         return null;
     }
     let sp = self.attr_spans[idx];
+    /// SAFETY(pun): `sp.val_start..sp.val_end` brackets a validated UTF-8 attribute value in `tok_buf`.
     unsafe {
         return StringView.from_utf8_unchecked(
             self.tok_buf.as_slice()[sp.val_start..sp.val_end]
@@ -1903,6 +1909,7 @@ pub fn Reader.attr(self: &Self, name: StringView): StringView? from self {
     while (i < self.attr_spans.len()) {
         let sp = self.attr_spans[i];
         if (slice::eq<u8>(tok[sp.name_start..sp.name_end], nb)) {
+            /// SAFETY(pun): `sp.val_start..sp.val_end` brackets a validated UTF-8 attribute value in `tok`.
             unsafe {
                 return StringView.from_utf8_unchecked(tok[sp.val_start..sp.val_end]);
             }
@@ -1922,6 +1929,7 @@ pub fn Reader.decl_encoding(self: &Self): StringView? from self {
     if (!self.decl_has_encoding) {
         return null;
     }
+    /// SAFETY(pun): `self.tok_buf[text_start..text_end]` holds validated UTF-8 PI data.
     unsafe {
         return StringView.from_utf8_unchecked(
             self.tok_buf.as_slice()[self.text_start..self.text_end]

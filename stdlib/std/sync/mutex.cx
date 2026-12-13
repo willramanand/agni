@@ -43,14 +43,10 @@ pub struct Mutex<linear T> {
     value: InteriorMut<T>;
 }
 
-/// Invariant: `value` is reached only through a `MutexGuard`, made only while this thread
-/// holds `state` (acquired with acquire ordering, released with release), so at most one
-/// thread touches the `T` at a time and its writes happen before the next holder's reads;
-/// the `T` itself moves between threads, hence `T: Transfer` (not `Share`).
+/// SAFETY(sync): Acquire/release protocol on `state` ensures at most one holder touches `T: Transfer` at a time.
 Mutex<T: Transfer> impl unsafe Share;
 
-/// Invariant: the mutex owns its `T` outright (no thread-bound state, the futex word is a
-/// plain atomic), so moving it moves a `Transfer` `T`.
+/// SAFETY(owner): `Mutex` owns its `T: Transfer` outright with plain atomic lock state.
 Mutex<T: Transfer> impl unsafe Transfer;
 
 /// An unlocked mutex holding `value`.
@@ -89,6 +85,7 @@ pub fn Mutex.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
 
 /// The `T`, mutably, without locking: the `&mut` proves no other thread can reach the mutex.
 pub fn Mutex.get_mut(self: &mut Self): &mut T from self {
+    /// SAFETY(raw-rw): `&mut Mutex<T>` proves exclusive access with no concurrent lock holders.
     unsafe {
         return &mut *self.value.get_ptr();
     }
@@ -98,6 +95,7 @@ pub fn Mutex.get_mut(self: &mut Self): &mut T from self {
 pub fn Mutex.into_inner(self: Self): T {
     // The husk ends in a never-dropped slot: `forget` refuses a linear T (F-044).
     var spent = Uninit<Mutex<T>>.new();
+    /// SAFETY(raw-rw): Owns `Mutex<T>` exclusively; moves inner `T` out once and retires husk in `Uninit`.
     unsafe {
         let value = (&raw self.value).read().into_inner();
         spent.write(move self);
@@ -169,13 +167,12 @@ pub ref struct MutexGuard<linear T> {
     mutex: &Mutex<T>;
 }
 
-/// Invariant: a shared guard hands out only `&T` (`get`), so several threads read the `T` at
-/// once; that is sound only when the `T` itself is `Share`. Without this opt-in the guard would
-/// be `Share` structurally (through `&Mutex<T>`, whose `Share` needs only `T: Transfer`).
+/// SAFETY(sync): `&MutexGuard<T>` exposes only shared `&T` (`T: Share`), preventing data races when a guard reference is shared.
 MutexGuard<T: Share> impl unsafe Share;
 
 /// The locked `T`.
 pub fn MutexGuard.get(self: &Self): &T from self {
+    /// SAFETY(sync): Guard holds the mutex lock, granting shared read access to `self.mutex.value`.
     unsafe {
         return &*self.mutex.value.get_ptr();
     }
@@ -183,6 +180,7 @@ pub fn MutexGuard.get(self: &Self): &T from self {
 
 /// The locked `T`, mutably.
 pub fn MutexGuard.get_mut(self: &mut Self): &mut T from self {
+    /// SAFETY(sync): `&mut MutexGuard` holds the mutex lock exclusively, granting `&mut T` access.
     unsafe {
         return &mut *self.mutex.value.get_ptr();
     }

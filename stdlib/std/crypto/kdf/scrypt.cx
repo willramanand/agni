@@ -13,10 +13,12 @@ const DEFAULT_SCRYPT_MAX_MEM: usize = 33554432;
 
 fn slice_u8_ptr(bytes: Slice<u8>): (const u8*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null `const u8*` for zero-length scrypt salts.
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` points to `bytes.len()` valid bytes.
     unsafe {
         return &raw bytes[0];
     }
@@ -24,10 +26,12 @@ fn slice_u8_ptr(bytes: Slice<u8>): (const u8*)? {
 
 fn slice_cchar_ptr(bytes: Slice<u8>): (const c_char*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null `const c_char*` for empty scrypt passwords.
         unsafe {
             return (&raw EMPTY_BYTE).cast<c_char>();
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` points to `bytes.len()` valid bytes.
     unsafe {
         return (&raw bytes[0]).cast<c_char>();
     }
@@ -75,6 +79,7 @@ pub fn scrypt(
     }
     let n: u64 = (1 as u64) << (params.log_n as u64);
     var ok_kdf: c_int = 0;
+    /// SAFETY(ffi): `params.validate()` and `out.len() > 0` are checked; `password`/`salt`/`out` pointers match lengths for `EVP_PBE_scrypt`.
     unsafe {
         sys::CRYPTO_library_init();
         ok_kdf = sys::EVP_PBE_scrypt(

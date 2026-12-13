@@ -58,6 +58,7 @@ pub ref struct Str impl Copy {
 
 /// Raw encoded bytes inside quotes (without surrounding quotes).
 pub fn Str.raw(self: Self): StringView {
+    /// SAFETY(pun): `Str.data` holds validated raw UTF-8 JSON token payload bytes.
     unsafe {
         return StringView.from_utf8_unchecked(self.data);
     }
@@ -73,6 +74,7 @@ pub fn Str.view(self: Self): StringView? {
     if (self.has_escapes) {
         return null;
     }
+    /// SAFETY(pun): Unescaped `Str.data` contains validated UTF-8 directly from the JSON source.
     unsafe {
         return StringView.from_utf8_unchecked(self.data);
     }
@@ -190,6 +192,7 @@ pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails JsonError 
             return err(err_mod::fail_at(self.data, .invalid_escape, src - 1));
         }
     }
+    /// SAFETY(pun): Decoded JSON string bytes in `buf[0..dst]` were validated UTF-8 during escape decoding.
     unsafe {
         return ok(StringView.from_utf8_unchecked(buf[0..dst]));
     }
@@ -266,6 +269,7 @@ pub ref struct Number impl Copy {
 
 /// Exact raw JSON number slice.
 pub fn Number.raw(self: Self): StringView {
+    /// SAFETY(pun): `Number.raw_bytes` contains strictly ASCII JSON number grammar bytes, hence valid UTF-8.
     unsafe {
         return StringView.from_utf8_unchecked(self.raw_bytes);
     }

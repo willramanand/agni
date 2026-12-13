@@ -30,18 +30,19 @@ pub struct SmallList<linear T, const N: usize> impl ops::Index, ops::IndexMut {
     alloc: AllocRef;
 }
 
-/// Share invariant: through `&SmallList<T, N>` only initialized slots `0..len()` are read.
+/// SAFETY(owner): `&SmallList<T, N>` only reads initialized slots `0..len()` without interior mutation.
 SmallList<T: Share, const N: usize> impl unsafe Share;
 
-/// Transfer invariant: the buffer owns its inline or heap elements exclusively when `T: Transfer`.
+/// SAFETY(owner): `SmallList<T, N>` owns its inline or heap elements exclusively when `T: Transfer`.
 SmallList<T: Transfer, const N: usize> impl unsafe Transfer;
 
-/// ReloadSafe invariant: no DLL-local code pointers exist when `T: ReloadSafe`.
+/// SAFETY(owner): `SmallList<T, N>` holds no code pointers when `T: ReloadSafe`.
 SmallList<T: ReloadSafe, const N: usize> impl unsafe ReloadSafe;
 
 type SmallList.Output = T;
 
 fn dangling<linear T>(): T* {
+    /// SAFETY(pun): synthesizes an aligned non-null sentinel `T*` with no provenance while inline.
     unsafe {
         return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
@@ -59,6 +60,7 @@ fn SmallList.active_ptr(self: &Self): const T* {
     if (self.is_spilled()) {
         return self.heap_ptr.cast_const();
     }
+    /// SAFETY(pun): not spilled so `self.inline_data.as_ptr()` points to aligned `T[N]` inline storage.
     unsafe {
         return memory_core::transmute<ConstElementPtr<T>>(self.inline_data.as_ptr());
     }
@@ -68,6 +70,7 @@ fn SmallList.active_mut_ptr(self: &mut Self): T* {
     if (self.is_spilled()) {
         return self.heap_ptr;
     }
+    /// SAFETY(pun): not spilled so `self.inline_data.as_mut_ptr()` points to aligned `T[N]` inline storage.
     unsafe {
         return memory_core::transmute<ElementPtr<T>>(self.inline_data.as_mut_ptr());
     }
@@ -165,6 +168,7 @@ pub fn SmallList.try_reserve(self: &mut Self, additional: usize) fails AllocErro
     let layout = try block_layout<T>(wanted);
     if (!self.is_spilled()) {
         let block = try self.alloc.alloc(layout);
+        /// SAFETY(init): `block` fits `wanted >= count` elements; `0..self.count` inline elements move bitwise to heap.
         unsafe {
             let new_ptr = memory_core::transmute<ElementPtr<T>>(block);
             if (self.count > 0) {
@@ -177,6 +181,7 @@ pub fn SmallList.try_reserve(self: &mut Self, additional: usize) fails AllocErro
         return ok();
     }
     let old = try block_layout<T>(self.room);
+    /// SAFETY(alloc): `self.heap_ptr` was allocated from `self.alloc` with `old = block_layout<T>(self.room)` and grows to `layout`.
     unsafe {
         let block = try self.alloc.realloc(
             memory_core::transmute<BytePtr>(self.heap_ptr),
@@ -201,6 +206,7 @@ pub fn SmallList.reserve(self: &mut Self, additional: usize) {
 /// Appends `value` without allocating (`len() < capacity()` required).
 pub fn SmallList.push_within_capacity(self: &mut Self, value: T) {
     assert(self.count < self.room, "SmallList: push_within_capacity on a full list");
+    /// SAFETY(init): `self.count < self.room` asserted above; slot `self.count` in active storage is uninitialized and writable.
     unsafe {
         self.active_mut_ptr().add(self.count).write(move value);
     }
@@ -230,6 +236,7 @@ pub fn SmallList.pop(self: &mut Self): T? {
         return null;
     }
     self.count -= 1;
+    /// SAFETY(raw-rw): `self.count` was nonzero and decremented; slot `self.count` holds an initialized `T` moved out.
     unsafe {
         return self.active_mut_ptr().add(self.count).read();
     }
@@ -240,6 +247,7 @@ pub fn SmallList.get(self: &Self, i: usize): &T? from self {
     if (i >= self.count) {
         return null;
     }
+    /// SAFETY(raw-rw): `i < self.count` checked above so slot `i` is initialized and borrowed from `self`.
     unsafe {
         return &*self.active_ptr().add(i);
     }
@@ -250,6 +258,7 @@ pub fn SmallList.get_mut(self: &mut Self, i: usize): &mut T? from self {
     if (i >= self.count) {
         return null;
     }
+    /// SAFETY(raw-rw): `i < self.count` checked above so slot `i` is initialized and exclusively borrowed from `self`.
     unsafe {
         return &mut *self.active_mut_ptr().add(i);
     }
@@ -270,6 +279,7 @@ pub fn SmallList.last(self: &Self): &T? from self {
 
 fn SmallList.place(self: &mut Self, index: usize, value: T) {
     let base = self.active_mut_ptr();
+    /// SAFETY(raw-rw): caller ensures `index <= self.count < self.room` so overlapping shift and write stay within capacity.
     unsafe {
         let at = base.add(index);
         if (index < self.count) {
@@ -304,6 +314,7 @@ pub fn SmallList.remove(self: &mut Self, index: usize): T {
     assert(index < self.count, "SmallList: remove index out of range");
     self.count -= 1;
     let base = self.active_mut_ptr();
+    /// SAFETY(raw-rw): `index < old_count` asserted above; reads `index` and shifts `self.count - index` elements left.
     unsafe {
         let at = base.add(index);
         let value = at.read();
@@ -319,6 +330,7 @@ pub fn SmallList.swap_remove(self: &mut Self, index: usize): T {
     assert(index < self.count, "SmallList: swap_remove index out of range");
     self.count -= 1;
     let base = self.active_mut_ptr();
+    /// SAFETY(raw-rw): `index < old_count` asserted above; reads `index` and copies non-overlapping last element when `index != self.count`.
     unsafe {
         let at = base.add(index);
         let value = at.read();
@@ -339,6 +351,7 @@ pub fn SmallList<T, const N: usize>.truncate(self: &mut Self, n: usize) {
     let base = self.active_mut_ptr();
     var i = n;
     while (i < end) {
+        /// SAFETY(raw-rw): `n <= i < end` ranges over initialized elements no longer owned after `self.count = n`.
         unsafe {
             let _gone = base.add(i).read();
         }
@@ -364,6 +377,7 @@ pub fn SmallList.shrink_to_fit(self: &mut Self) {
         }
     };
     if (self.count <= N) {
+        /// SAFETY(alloc): moves `0..self.count` (`<= N`) back into `inline_data` and frees `self.heap_ptr` with `old`.
         unsafe {
             if (self.count > 0) {
                 let dst = memory_core::transmute<ElementPtr<T>>(self.inline_data.as_mut_ptr());
@@ -381,6 +395,7 @@ pub fn SmallList.shrink_to_fit(self: &mut Self) {
             return;
         }
     };
+    /// SAFETY(alloc): `self.heap_ptr` was allocated from `self.alloc` with `old` and shrinks to `wanted = block_layout<T>(self.count)`.
     unsafe {
         match self.alloc.realloc(
             memory_core::transmute<BytePtr>(self.heap_ptr),
@@ -398,6 +413,7 @@ pub fn SmallList.shrink_to_fit(self: &mut Self) {
 
 /// Shared slice view of elements.
 pub fn SmallList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self {
+    /// SAFETY(raw-rw): `0..self.count` are initialized contiguous `T` elements in active storage borrowed from `self`.
     unsafe {
         return Slice.from_raw_parts(self, self.active_ptr(), self.count);
     }
@@ -407,6 +423,7 @@ pub fn SmallList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self {
 pub fn SmallList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> from self {
     let p = self.active_mut_ptr();
     let n = self.count;
+    /// SAFETY(raw-rw): `0..n` are initialized contiguous `T` elements in active storage exclusively borrowed from `self`.
     unsafe {
         return SliceMut.from_raw_parts_mut(self, p, n);
     }
@@ -442,6 +459,7 @@ pub fn SmallList<T: ops::Eq, const N: usize>.eq(self: &Self, other: &Self): bool
 /// `list[i]`: panics unless `i < len()`.
 pub fn SmallList.index(self: &Self, i: usize): &T from self {
     assert(i < self.count, "SmallList: index out of bounds");
+    /// SAFETY(raw-rw): `i < self.count` asserted above so slot `i` is initialized and borrowed from `self`.
     unsafe {
         return &*self.active_ptr().add(i);
     }
@@ -450,6 +468,7 @@ pub fn SmallList.index(self: &Self, i: usize): &T from self {
 /// `list[i] = v`, `&mut list[i]`: panics unless `i < len()`.
 pub fn SmallList.index_mut(self: &mut Self, i: usize): &mut T from self {
     assert(i < self.count, "SmallList: index out of bounds");
+    /// SAFETY(raw-rw): `i < self.count` asserted above so slot `i` is initialized and exclusively borrowed from `self`.
     unsafe {
         return &mut *self.active_mut_ptr().add(i);
     }
@@ -465,6 +484,7 @@ drop fn SmallList(self: &mut Self) {
     let base = self.active_mut_ptr();
     var i: usize = 0;
     while (i < self.count) {
+        /// SAFETY(raw-rw): `0..self.count` are initialized elements dropped once before freeing any spilled heap buffer.
         unsafe {
             base.add(i).drop_in_place();
         }
@@ -476,6 +496,7 @@ drop fn SmallList(self: &mut Self) {
     }
     match block_layout<T>(self.room) {
         ok(layout) => {
+            /// SAFETY(alloc): `self.is_spilled()` is true (`self.room > N`) and `self.heap_ptr` was allocated from `self.alloc` with `layout`.
             unsafe {
                 self.alloc.free(memory_core::transmute<BytePtr>(self.heap_ptr), layout);
             }

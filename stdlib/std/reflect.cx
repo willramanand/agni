@@ -220,7 +220,7 @@ fn kind_of(code: u32): FieldKind {
 
 // The text of the descriptor entry `at..end` of `T`.
 fn entry_text<T>(at: usize, end: usize): StringView {
-    // SAFETY: the compiler writes descriptor names as ASCII identifiers (valid UTF-8).
+    /// SAFETY(pun): Compiler emits field descriptor names purely as ASCII identifiers (valid UTF-8).
     unsafe {
         return StringView.from_utf8_unchecked(
             reflect_descriptor<T>().bytes()[at..end]
@@ -406,8 +406,7 @@ pub fn FieldInfo.get<V>(self: &Self, value: &T): V? {
     if (!accepts<V>(self.code, self.size)) {
         return null;
     }
-    // SAFETY: the descriptor of `T` places a field of exactly `V`'s kind and size at `offset`
-    // inside `*value`, which the shared loan keeps alive.
+    /// SAFETY(raw-rw): Reflect descriptor guarantees aligned `V` at `offset` inside borrowed `&T` `*value`.
     unsafe {
         let base = memory_core::transmute<const u8*>(&raw *value);
         return memory_core::transmute<const V*>(base.add(self.offset)).read();
@@ -420,7 +419,7 @@ pub fn FieldInfo.set<V>(self: &Self, value: &mut T, v: V): bool {
     if (!accepts<V>(self.code, self.size)) {
         return false;
     }
-    // SAFETY: as `get`; the unique loan makes the write the only access to `*value`.
+    /// SAFETY(raw-rw): `&mut T` grants exclusive access and descriptor confirms `V` layout at `self.offset`.
     unsafe {
         let base = memory_core::transmute<u8*>(&raw mut *value);
         memory_core::transmute<V*>(base.add(self.offset)).write(move v);

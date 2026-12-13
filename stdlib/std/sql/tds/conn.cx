@@ -185,6 +185,7 @@ fn tds_wire_wake(addr: usize) {
     if (addr == 0) {
         return;
     }
+    /// SAFETY(pun): `addr` was derived from `&self.wake_box.intr` while `TdsConn` is live until `end_call()`.
     unsafe {
         let p = memory::transmute<IntrPtr>(addr);
         (*p).interrupt();
@@ -864,6 +865,7 @@ drop fn TdsConn(self: &mut TdsConn) {
 }
 
 fn TdsConn.wake_addr(self: &Self): usize {
+    /// SAFETY(pun): `&self.wake_box.intr` is heap-pinned inside `WakeBox` (`new WakeBox`) for the connection lifetime.
     unsafe {
         return memory::transmute<usize>(&self.wake_box.intr);
     }

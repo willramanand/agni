@@ -1609,6 +1609,7 @@ fn AsyncMySqlConn.begin_call_controls(self: &mut Self) {
     self.wake_slot.get().disarm();
 
     var addr: usize = 0;
+    /// SAFETY(raw-rw): `self.wake_slot` lives inside `AtomicShared<AsyncWakeSlot>` kept alive and paired with `end_call()` before drop.
     unsafe {
         addr = (&raw *self.wake_slot.get()).expose_provenance();
     }

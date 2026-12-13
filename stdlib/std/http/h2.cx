@@ -410,6 +410,7 @@ unsafe fn string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
     out.reserve(len);
     if (len > 0) {
         if let p = ptr {
+            /// SAFETY(raw-rw): caller `nghttp2` callback passes valid `(ptr, len)` byte slice for the duration of the callback.
             unsafe {
                 var i: usize = 0;
                 while (i < len) {
@@ -489,6 +490,7 @@ fn remove_upgraded_stream(
                 if (rem < 2147483647) {
                     inc = rem as i32; // bounded: < i32::MAX
                 }
+                /// SAFETY(ffi): `session` is live `nghttp2_session*` and `inc` is bounded to `<= i32::MAX`.
                 unsafe {
                     discard nghttp2::nghttp2_submit_window_update(
                         session,
@@ -538,6 +540,7 @@ fn pump_upgraded_streams(session: nghttp2::nghttp2_session*?, state: &mut H2Conn
         }
         if (consume_delta > 0) {
             did_work = true;
+            /// SAFETY(ffi): `session` is live `nghttp2_session*` and `consume_delta > 0` for stream `sid`.
             unsafe {
                 discard nghttp2::nghttp2_session_consume(session, sid, consume_delta as c_size);
             }
@@ -547,6 +550,7 @@ fn pump_upgraded_streams(session: nghttp2::nghttp2_session*?, state: &mut H2Conn
             while (obi < state.outbound_bodies.len()) {
                 if ((*state.outbound_bodies[obi]).stream_id == sid) {
                     did_work = true;
+                    /// SAFETY(ffi): `session` is live and `&raw *state.outbound_bodies[obi]` is uniquely owned by `state` on the connection thread.
                     unsafe {
                         let bp = &raw *state.outbound_bodies[obi];
                         (*bp.cast_mut()).deferred = false;
@@ -559,6 +563,7 @@ fn pump_upgraded_streams(session: nghttp2::nghttp2_session*?, state: &mut H2Conn
         }
         if (do_rst) {
             did_work = true;
+            /// SAFETY(ffi): `session` is live `nghttp2_session*` submitting `NGHTTP2_CANCEL` for stream `sid`.
             unsafe {
                 discard nghttp2::nghttp2_submit_rst_stream(
                     session,
@@ -605,6 +610,7 @@ fn resume_deferred_bodies(session: nghttp2::nghttp2_session*?, state: &mut H2Con
     while (i < state.outbound_bodies.len()) {
         if ((*state.outbound_bodies[i]).deferred) {
             let sid = (*state.outbound_bodies[i]).stream_id;
+            /// SAFETY(ffi): `session` is live and `&raw *state.outbound_bodies[i]` is uniquely accessed on the connection thread.
             unsafe {
                 // Same raw-pointer access the nghttp2 read callback uses for this body.
                 let bp = &raw *state.outbound_bodies[i];
@@ -756,6 +762,7 @@ fn finalize_stream(state: &mut H2ConnState, idx: usize) {
 
 fn state_from_user(user_data: void*?): H2ConnState*? {
     if let p = user_data {
+        /// SAFETY(pun): `user_data` is the heap-pinned `own H2ConnState` pointer passed to `nghttp2_session_server_new2`.
         unsafe {
             return memory::transmute<H2ConnState*>(p);
         }
@@ -771,6 +778,7 @@ extern C fn h2_on_begin_headers(
     discard session;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2ConnState*`) and `fp` (`const nghttp2_frame*`) are live for the `h2_on_begin_headers` callback.
             unsafe {
                 let ftype = (*fp).hd.type_ as c_uint;
                 let cat = (*fp).headers.cat.raw();
@@ -801,6 +809,7 @@ extern C fn h2_on_header(
     discard flags;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2ConnState*`) and `fp` (`const nghttp2_frame*`) are live; `(name, namelen)` and `(value, valuelen)` are valid callback slices.
             unsafe {
                 let ftype = (*fp).hd.type_ as c_uint;
                 let cat = (*fp).headers.cat.raw();
@@ -925,6 +934,7 @@ extern C fn h2_on_data_chunk_recv(
 ): c_int {
     discard flags;
     if let sp = state_from_user(user_data) {
+        /// SAFETY(raw-rw): `sp` (`H2ConnState*`) is live and `(data, len)` points into `nghttp2` input buffer bounded by `H2_MAX_UPGRADE_RX_BYTES`.
         unsafe {
             let state = &mut *sp;
             if let ui = find_upgraded_index(&state.upgraded, stream_id) {
@@ -988,6 +998,7 @@ extern C fn h2_on_frame_recv(
     discard session;
     if let sp = state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2ConnState*`) and `fp` (`const nghttp2_frame*`) are live for the `h2_on_frame_recv` callback.
             unsafe {
                 let state = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
@@ -1034,6 +1045,7 @@ extern C fn h2_on_stream_close(
     discard session;
     discard error_code;
     if let sp = state_from_user(user_data) {
+        /// SAFETY(raw-rw): `sp` (`H2ConnState*`) and `session` are live for the `h2_on_stream_close` callback.
         unsafe {
             let state = &mut *sp;
             if let idx = find_stream_index(&state.streams, stream_id) {
@@ -1066,6 +1078,7 @@ unsafe fn read_outbound_body(
     max_len: usize,
     data_flags: u32*?
 ): nghttp2::nghttp2_ssize {
+    /// SAFETY(raw-rw): `b.duplex` is live `AtomicShared`, `buf` has capacity `max_len` (`copy_n <= max_len`), and `data_flags` is non-null.
     unsafe {
         if let ch_sh = &b.duplex {
             let ch = (*ch_sh).get();
@@ -1272,6 +1285,7 @@ extern C fn h2_data_read_cb(
     if (source == null || data_flags == null) {
         return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
     }
+    /// SAFETY(pun): `source.ptr` is a live `own H2OutboundBody` owned by `H2ConnState.outbound_bodies`; `data_flags` is verified non-null.
     unsafe {
         var bp: H2OutboundBody*? = null;
         if let src = source {
@@ -1345,6 +1359,7 @@ fn is_forbidden_h2_resp_header(nm: StringView): bool {
 fn make_nv(name: &String, value: &String): nghttp2::nghttp2_nv {
     let n_b = (*name).view().bytes();
     let v_b = (*value).view().bytes();
+    /// SAFETY(raw-rw): `name` and `value` strings remain alive in `owned_names`/`owned_vals` across `nghttp2_submit_response2`.
     unsafe {
         var n_ptr: u8*? = null;
         if (n_b.len() > 0) {
@@ -1492,6 +1507,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
         if let ui = find_upgraded_index(&state.upgraded, stream_id) {
             if (!try_acquire_h2_ws_slot()) {
                 remove_upgraded_stream(session, state, stream_id);
+                /// SAFETY(ffi): `session` is live `nghttp2_session*` refusing upgraded stream `stream_id` via `NGHTTP2_REFUSED_STREAM`.
                 unsafe {
                     discard nghttp2::nghttp2_submit_rst_stream(
                         session,
@@ -1523,6 +1539,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
                 deferred: false,
             };
             var raw_ptr: void*? = null;
+            /// SAFETY(pun): `ob` is heap-allocated `own H2OutboundBody` pushed into `state.outbound_bodies` so its address remains pinned.
             unsafe {
                 raw_ptr = memory::transmute<void*>(&raw *ob);
             }
@@ -1532,6 +1549,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
                 read_callback: h2_data_read_cb,
             };
             var rc: c_int = 0;
+            /// SAFETY(ffi): `session` is live `nghttp2_session*`; `nva_s` (`nghttp2_nv`) and `&raw prd` (`nghttp2_data_provider2`) are valid for the call.
             unsafe {
                 let nva_s = nva.as_slice();
                 rc = nghttp2::nghttp2_submit_response2(
@@ -1600,6 +1618,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
 
     if (!has_body) {
         var rc: c_int = 0;
+        /// SAFETY(ffi): `session` is live `nghttp2_session*` and `nva_s` holds valid `nghttp2_nv` entries for header-only response.
         unsafe {
             let nva_s = nva.as_slice();
             rc = nghttp2::nghttp2_submit_response2(
@@ -1638,6 +1657,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
         deferred: false,
     };
     var raw_ptr: void*? = null;
+    /// SAFETY(pun): `ob` is heap-allocated `own H2OutboundBody` pushed into `state.outbound_bodies` so its address remains pinned.
     unsafe {
         raw_ptr = memory::transmute<void*>(&raw *ob);
     }
@@ -1648,6 +1668,7 @@ fn submit_h2_response<E: Fn(&ServerEvent): void>(
         read_callback: h2_data_read_cb,
     };
     var rc: c_int = 0;
+    /// SAFETY(ffi): `session` is live `nghttp2_session*`; `nva_s` (`nghttp2_nv`) and `&raw prd` (`nghttp2_data_provider2`) are valid for the call.
     unsafe {
         let nva_s = nva.as_slice();
         rc = nghttp2::nghttp2_submit_response2(
@@ -1718,6 +1739,7 @@ fn flush_h2_send<S: io_stream::Write>(
     while (sent < H2_FLUSH_CAP) {
         var data_ptr: (const u8*)? = null;
         var n: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
+        /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw mut data_ptr` receives the library-owned frame slice.
         unsafe {
             n = nghttp2::nghttp2_session_mem_send2(
                 session,
@@ -1734,6 +1756,7 @@ fn flush_h2_send<S: io_stream::Write>(
         }
         sent += ni as usize; // ffi: range checked for C ABI / wire boundary
         if let dp = data_ptr {
+            /// SAFETY(raw-rw): `nghttp2_session_mem_send2` guarantees `dp` points to `ni` valid bytes until the next `nghttp2` call.
             unsafe {
                 let anchor: u8 = 0;
                 let slice = Slice.from_raw_parts(&anchor, dp, ni as usize); // ffi: range checked for C ABI / wire boundary
@@ -1823,9 +1846,7 @@ struct H2TaskQueue {
 
 /// Shared task queue and worker pool for non-blocking HTTP/2 handler execution.
 ///
-/// SAFETY: All queue mutations go through `queue: Mutex<...>` and `ready: Condvar`, and every
-/// queued task is an `own FnOnce(): void` built from a `Transfer` closure, moved out once by a
-/// single worker thread.
+/// SAFETY(sync): all queue mutations go through `queue: Mutex<H2TaskQueue>` and `ready: Condvar`, and every queued task is an `own FnOnce(): void` built from a `Transfer` closure moved out once by one worker.
 struct H2TaskPool impl unsafe Share, unsafe Transfer {
     queue: Mutex<H2TaskQueue>;
     ready: Condvar;
@@ -1979,6 +2000,7 @@ fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request)
             let cur_inflight = (*done_sh).get().inflight.load_explicit(.acquire);
             if (cur_inflight >= (*state).max_conc) {
                 discard move req;
+                /// SAFETY(ffi): `session` is live `nghttp2_session*` rejecting excess concurrent stream `sid` with `NGHTTP2_REFUSED_STREAM`.
                 unsafe {
                     discard nghttp2::nghttp2_submit_rst_stream(
                         session,
@@ -2015,6 +2037,7 @@ fn dispatch_h2_batch_async<S: io_stream::Read + io_stream::Write, F: Fn(Request)
                     submitted += 1;
                 } else {
                     discard (*done_sh).get().inflight.fetch_sub_wrapping_explicit(1, .acq_rel);
+                    /// SAFETY(ffi): `session` is live `nghttp2_session*` rejecting unqueued stream `sid` with `NGHTTP2_REFUSED_STREAM`.
                     unsafe {
                         discard nghttp2::nghttp2_submit_rst_stream(
                             session,
@@ -2092,6 +2115,7 @@ fn wait_h2_async_done(done_sh: &AtomicShared<H2AsyncDone>, timeout: Duration) {
 
 // Queues the graceful-shutdown GOAWAY (NO_ERROR, last processed stream id).
 fn submit_shutdown_goaway(session: nghttp2::nghttp2_session*?) {
+    /// SAFETY(ffi): `session` is live `nghttp2_session*` for `nghttp2_session_get_last_proc_stream_id` and `nghttp2_submit_goaway`.
     unsafe {
         let last_id = nghttp2::nghttp2_session_get_last_proc_stream_id(session);
         discard nghttp2::nghttp2_submit_goaway(
@@ -2138,6 +2162,7 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
     var wait_fn = move wait_inflight;
     var wait_read_fn = move wait_read;
     var cbs: nghttp2::nghttp2_session_callbacks*? = null;
+    /// SAFETY(ffi): allocates `nghttp2_session_callbacks*` via `nghttp2_session_callbacks_new` and registers static `extern C` callbacks.
     unsafe {
         if (nghttp2::nghttp2_session_callbacks_new(
             (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
@@ -2176,11 +2201,13 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
         max_conc: 100,
     };
     var state_ptr: void*? = null;
+    /// SAFETY(pun): `state` is heap-allocated `own H2ConnState` that outlives `session` (deleted before `state` drops).
     unsafe {
         state_ptr = memory::transmute<void*>(&raw *state);
     }
 
     var session: nghttp2::nghttp2_session*? = null;
+    /// SAFETY(ffi): allocates `nghttp2_option*` and `nghttp2_session*` via `nghttp2_option_new`/`nghttp2_session_server_new2` and frees `opt`/`cbs` before returning.
     unsafe {
         var opt: nghttp2::nghttp2_option*? = null;
         if (nghttp2::nghttp2_option_new((&raw mut opt).cast<nghttp2::nghttp2_option*>()) != 0) {
@@ -2250,6 +2277,7 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
             value: 1,
         }
     ];
+    /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw settings[0]` points to 4 initialized `nghttp2_settings_entry` items.
     unsafe {
         discard nghttp2::nghttp2_submit_settings(
             session,
@@ -2336,6 +2364,7 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
         // After GOAWAY nghttp2 wants neither once no stream is active: the drain is complete.
         var want_r: c_int = 0;
         var want_w: c_int = 0;
+        /// SAFETY(ffi): `session` is a live `nghttp2_session*` queried for `want_read` and `want_write`.
         unsafe {
             want_r = nghttp2::nghttp2_session_want_read(session);
             want_w = nghttp2::nghttp2_session_want_write(session);
@@ -2421,6 +2450,7 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
                 var feed_err = false;
                 while (off < n) {
                     var consumed: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
+                    /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw rbuf[off]` is valid for `n - off` bytes (`off < n`).
                     unsafe {
                         consumed = nghttp2::nghttp2_session_mem_recv2(
                             session,
@@ -2507,6 +2537,7 @@ fn serve_h2_conn_core<S: io_stream::Read + io_stream::Write, G: Fn(): bool, R: F
         }
     }
     discard flush_h2_send(session, stream, &mut out_buf);
+    /// SAFETY(ffi): `session` is a non-null `nghttp2_session*` freed once before `state` drops.
     unsafe {
         nghttp2::nghttp2_session_del(session);
     }

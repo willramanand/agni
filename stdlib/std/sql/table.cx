@@ -294,6 +294,7 @@ pub fn SelectQuery.to_sql(self: &Self, dialect: Dialect): SqlStatement fails Sql
             var storage: u8[32] = [0; 32];
             var fbuf = fmt::Buffer.over(&mut storage);
             discard fbuf.try_write($"{lim}");
+            /// SAFETY(pun): `fbuf` contains only formatted ASCII digits of `lim: usize`, which is guaranteed valid UTF-8.
             unsafe {
                 sql.push_str(StringView.from_utf8_unchecked(fbuf.as_bytes()));
             }

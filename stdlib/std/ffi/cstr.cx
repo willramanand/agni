@@ -67,7 +67,7 @@ pub fn CStr.bytes(self: Self): Slice<u8> {
 pub unsafe fn CStr.from_ptr_bounded<ref A>(anchor: &A, ptr: const c_char*, max_len: usize): CStr? from anchor {
     let bytes: const u8* = ptr.cast<u8>();
     var n: usize = 0;
-    // SAFETY: the caller vouches for the first `max_len` bytes; the walk stops at the NUL.
+    /// SAFETY(raw-rw): Caller guarantees `ptr` is readable up to NUL or `max_len` bytes under `anchor` lifetime.
     unsafe {
         while (n < max_len) {
             if (*bytes.add(n) == 0) {
@@ -112,8 +112,8 @@ pub fn CStr.to_ascii_lossy(self: Self, out: SliceMut<u8>): StringView from out {
         }
         i += 1;
     }
+    /// SAFETY(pun): All bytes in `out[0..n]` were masked/mapped to ASCII, guaranteeing valid UTF-8.
     unsafe {
-        // Sound: bytes 0..n are all ASCII, so well-formed UTF-8.
         return StringView.from_utf8_unchecked(out[0..n]);
     }
 }

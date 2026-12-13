@@ -264,6 +264,7 @@ fn report_status(
         dw_check_point: checkpoint,
         dw_wait_hint: wait_hint,
     };
+    /// SAFETY(ffi): `&raw st` points to live `ServiceStatus` for SCM handle `handle`.
     unsafe {
         discard SetServiceStatus(handle, &raw st);
     }
@@ -278,6 +279,7 @@ fn stop_ticker(ptr: usize, wake: &Context, finish: &Context) {
         return;
     }
     var hint_ms: u64 = 0;
+    /// SAFETY(sync): Host waits for ticker exit before dropping `ServiceHostContext` on stack.
     unsafe {
         let ctx = memory::transmute<ServiceHostContext*>(ptr);
         hint_ms = (*ctx).stop_wait_hint_ms as u64;
@@ -296,6 +298,7 @@ fn stop_ticker(ptr: usize, wake: &Context, finish: &Context) {
         if (finish.is_done() || started.elapsed().as_millis() >= hint_ms) {
             return;
         }
+        /// SAFETY(sync): `ServiceHostContext` stays live until ticker finishes; mutates checkpoint under `status` mutex.
         unsafe {
             let ctx = memory::transmute<ServiceHostContext*>(ptr);
             var guard = (*ctx).status.lock();
@@ -318,6 +321,7 @@ fn stop_ticker(ptr: usize, wake: &Context, finish: &Context) {
 
 /// Sets the preshutdown timeout of service `wname`: 0 on success, else the Win32 error.
 fn preshutdown_config(wname: (const u16*)?, timeout_ms: u32): u32 {
+    /// SAFETY(ffi): Opens SCM and service handle with live NUL-terminated `wname`, updates timeout, and closes both.
     unsafe {
         let scm = OpenSCManagerW(null, null, SC_MANAGER_CONNECT);
         if (scm == 0) {
@@ -371,6 +375,7 @@ extern C fn service_ctrl_handler(
         // Runs on the dispatcher thread, which cannot return (and free `ctx`) while this
         // handler runs; after SERVICE_STOPPED it touches nothing but the status flag.
         if let raw_ctx = context {
+            /// SAFETY(sync): SCM holds dispatch until `SERVICE_STOPPED`; handler checks `stopped_reported` under `status` mutex.
             unsafe {
                 let ctx = memory::transmute<ServiceHostContext*>(raw_ctx);
                 var live = false;
@@ -413,6 +418,7 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
     if (ptr == 0) {
         return;
     }
+    /// SAFETY(ffi): Registers SCM control handler with live NUL-terminated `wname_ptr` and pinned `ServiceHostContext`.
     unsafe {
         let ctx = memory::transmute<ServiceHostContext*>(ptr);
         let h = RegisterServiceCtrlHandlerExW(
@@ -563,6 +569,7 @@ pub fn run_service_with_options<ref F: FnOnce(&Context): i32 + Transfer>(
     // This frame outlives the run (StartServiceCtrlDispatcherW returns after it), and the
     // box is dropped inside `run_service_boxed`, before `held`.
     var boxed: (own FnOnce(&Context): i32)? = null;
+    /// SAFETY(carried): `held` outlives `run_service_boxed` dispatch on this stack and runs at most once.
     unsafe {
         boxed = erase_borrowed_once(&raw mut held);
     }
@@ -584,12 +591,14 @@ pub(pkg) unsafe fn erase_borrowed_once<ref F: FnOnce(&Context): i32 + Transfer>(
     held: MainSlotPtr<F>,
 ): own FnOnce(&Context): i32 {
     var slot: usize = 0;
+    /// SAFETY(pun): Encodes live `&mut F?` pointer provenance as `usize` for non-capturing SCM thunk.
     unsafe {
         slot = memory::transmute<usize>(held);
     }
     return new fn [move slot](scope: &Context): i32 {
         var taken: F? = null;
         let empty: F? = null;
+        /// SAFETY(carried): Moves `F?` out of caller-live stack slot and overwrites it with `null` once.
         unsafe {
             memory::copy_nonoverlapping(
                 memory::transmute<ConstMainSlotPtr<F>>(slot),
@@ -649,6 +658,7 @@ fn run_service_boxed(
         exit_code: 0,
         reg_error: null,
     };
+    /// SAFETY(ffi): Publishes stack `ctx` pointer for `StartServiceCtrlDispatcherW` dispatch and clears before return.
     unsafe {
         ACTIVE_HOST_PTR.store_explicit(memory::transmute<usize>(&raw mut ctx), .release);
         let table: ServiceTableEntryW[2] = [
@@ -752,6 +762,7 @@ pub fn run_service_or_console_with<ref F: FnOnce(&Context): i32 + Transfer>(
     let scope = stop.context();
     var held: F? = move main;
     var boxed: (own FnOnce(&Context): i32)? = null;
+    /// SAFETY(carried): `held` outlives `b(&scope)` invocation on this stack and runs at most once.
     unsafe {
         boxed = erase_borrowed_once(&raw mut held);
     }

@@ -32,6 +32,7 @@ extern C fn CertCloseStore(store: usize, flags: u32): c_int;
 @target::family("posix")
 fn try_load_ca_file(store: awslc::X509_STORE*, path: StringView): bool {
     if let cpath = xsys::make_cstr(path) {
+        /// SAFETY(ffi): `cpath` is NUL-terminated and `store` is a valid `X509_STORE*` for `X509_STORE_load_locations`.
         unsafe {
             let rc = awslc::X509_STORE_load_locations(
                 store,
@@ -55,6 +56,7 @@ fn try_load_ca_dir(store: awslc::X509_STORE*, path: StringView): bool {
         return false;
     }
     if let cpath = xsys::make_cstr(path) {
+        /// SAFETY(ffi): `cpath` is a NUL-terminated directory path and `store` is a valid `X509_STORE*` for `X509_STORE_load_locations`.
         unsafe {
             let rc = awslc::X509_STORE_load_locations(
                 store,
@@ -72,6 +74,7 @@ fn try_load_ca_dir(store: awslc::X509_STORE*, path: StringView): bool {
 pub(pkg) fn load_into_store(store: awslc::X509_STORE*): bool {
     @target::os("windows") {
         var root_name: u16[5] = [82, 79, 79, 84, 0]; // "ROOT\0"
+        /// SAFETY(ffi): `root_name` is NUL-terminated UTF-16 (`"ROOT\0"`), `cert_len <= DEFAULT_MAX_DER_BYTES`, `CertEnumCertificatesInStore` advances/frees `cur`, and `CertCloseStore` closes `h_store`.
         unsafe {
             let h_store = CertOpenSystemStoreW(0, &raw root_name[0]);
             if (h_store == 0) {
@@ -104,6 +107,7 @@ pub(pkg) fn load_into_store(store: awslc::X509_STORE*): bool {
     }
     @target::family("posix") {
         var loaded = false;
+        /// SAFETY(ffi): `store` is a valid owned `X509_STORE*` configured via `X509_STORE_set_default_paths`.
         unsafe {
             discard awslc::X509_STORE_set_default_paths(store);
             awslc::ERR_clear_error();

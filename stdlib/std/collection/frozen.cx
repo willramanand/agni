@@ -41,12 +41,14 @@ pub struct FrozenUnit impl Copy {}
 
 
 fn dangling<T>(): T* {
+    /// SAFETY(pun): synthesizes an aligned non-null sentinel `T*` with no provenance for `count == 0` or ZST.
     unsafe {
         return memory::without_provenance<T>(memory::align_of<T>());
     }
 }
 
 fn null_bytes(): u8* {
+    /// SAFETY(pun): synthesizes an 8-byte aligned sentinel `u8*` with no provenance for unused tables.
     unsafe {
         return memory::without_provenance<u8>(8);
     }
@@ -66,6 +68,7 @@ fn alloc_typed_mut<T>(alloc: &AllocRef, count: usize): T* fails AllocError {
     }
     let lay = try block_layout<T>(count);
     let raw = try alloc.alloc(lay);
+    /// SAFETY(pun): `raw` is freshly allocated with `block_layout<T>(count)` alignment and size for `T`.
     unsafe {
         return ok(memory::transmute<ElementPtr<T>>(raw));
     }
@@ -77,6 +80,7 @@ fn free_typed<T>(alloc: &AllocRef, ptr: T*, count: usize) {
     }
     match block_layout<T>(count) {
         ok(lay) => {
+            /// SAFETY(alloc): `ptr` was allocated from `alloc` with `block_layout<T>(count)` when `count > 0 && size_of<T>() > 0`.
             unsafe {
                 alloc.free(memory::transmute<BytePtr>(ptr), lay);
             }
@@ -144,11 +148,11 @@ pub struct FrozenMap<K: hash::Hash + ops::Eq, V> {
     alloc: AllocRef;
 }
 
-/// Share invariant: all keys/values/tables are immutable once frozen and `K: Share, V: Share`.
+/// SAFETY(immutable): `FrozenMap<K, V>` keys, values, and index tables are immutable once constructed and `K: Share, V: Share`.
 FrozenMap<K: Share, V: Share> impl unsafe Share;
-/// Transfer invariant: uniquely owns its dense arrays and index tables when `K: Transfer, V: Transfer`.
+/// SAFETY(immutable): `FrozenMap<K, V>` uniquely owns its frozen dense buffers and tables when `K: Transfer, V: Transfer`.
 FrozenMap<K: Transfer, V: Transfer> impl unsafe Transfer;
-/// ReloadSafe invariant: owns no code pointers when `K: ReloadSafe, V: ReloadSafe`.
+/// SAFETY(immutable): `FrozenMap<K, V>` holds no code pointers when `K: ReloadSafe, V: ReloadSafe`.
 FrozenMap<K: ReloadSafe, V: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty frozen map on the global heap; allocates nothing.
@@ -267,6 +271,7 @@ fn try_build_mph<K: hash::Hash + ops::Eq>(
         let seeds = seed_pair(base_k0, base_k1, attempt);
         let sk0 = seeds.0;
         let sk1 = seeds.1;
+        /// SAFETY(init): `pilots[0..num_buckets)`, `slots[0..table_cap)`, and scratch arrays `0..count` are uniquely owned and initialized within capacity.
         unsafe {
             memory::set_bytes(pilots, 0, num_buckets);
             var s_i: usize = 0;
@@ -393,6 +398,7 @@ fn build_fallback_table<K: hash::Hash + ops::Eq>(
 ): usize* fails AllocError {
     let table = try alloc_typed_mut<usize>(alloc, cap);
     let mask = cap - 1;
+    /// SAFETY(init): `table` holds `cap` slots (power of two `> count`) initialized to `0` before probing `keys[0..count)`.
     unsafe {
         var i: usize = 0;
         while (i < cap) {
@@ -542,6 +548,7 @@ fn FrozenMap.find_index(self: &Self, key: &K): usize? {
     if (self.mode == MODE_EMPTY || self.count == 0) {
         return null;
     }
+    /// SAFETY(raw-rw): `key_buf[0..self.count)`, `pilots[0..self.num_buckets)`, and `slots[0..self.slot_cap)` are live frozen tables with 1-based slot indices `<= self.count`.
     unsafe {
         if (self.mode == MODE_LINEAR) {
             var i: usize = 0;
@@ -594,6 +601,7 @@ pub fn FrozenMap.contains_key(self: &Self, key: &K): bool {
 /// Returns a reference to the value for `key`, or `null` when absent.
 pub fn FrozenMap.get(self: &Self, key: &K): &V? from self {
     if let i = self.find_index(key) {
+        /// SAFETY(raw-rw): `find_index` returned `i < self.count` so `self.val_buf[i]` is initialized and borrowed from `self`.
         unsafe {
             return &*self.val_buf.add(i).cast_const();
         }
@@ -604,6 +612,7 @@ pub fn FrozenMap.get(self: &Self, key: &K): &V? from self {
 /// Returns references to `(stored_key, value)` for `key`, or `null` when absent.
 pub fn FrozenMap.get_key_value(self: &Self, key: &K): (&K, &V)? from self {
     if let i = self.find_index(key) {
+        /// SAFETY(raw-rw): `find_index` returned `i < self.count` so `key_buf[i]` and `val_buf[i]` are initialized and borrowed from `self`.
         unsafe {
             return (
                 &*self.key_buf.add(i).cast_const(),
@@ -618,6 +627,7 @@ fn FrozenMap<K: Text, V>.find_index_str(self: &Self, key: StringView): usize? {
     if (self.mode == MODE_EMPTY || self.count == 0) {
         return null;
     }
+    /// SAFETY(raw-rw): `key_buf[0..self.count)`, `pilots[0..self.num_buckets)`, and `slots[0..self.slot_cap)` are live frozen tables with 1-based slot indices `<= self.count`.
     unsafe {
         if (self.mode == MODE_LINEAR) {
             var i: usize = 0;
@@ -673,6 +683,7 @@ pub fn FrozenMap<K: Text, V>.contains_str<ref Q: Text>(self: &Self, key: Q): boo
 /// Returns a reference to the value matching borrowed `Text` `key`, or `null` when absent.
 pub fn FrozenMap<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from self {
     if let i = self.find_index_str(key.view()) {
+        /// SAFETY(raw-rw): `find_index_str` returned `i < self.count` so `self.val_buf[i]` is initialized and borrowed from `self`.
         unsafe {
             return &*self.val_buf.add(i).cast_const();
         }
@@ -683,6 +694,7 @@ pub fn FrozenMap<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from
 /// Returns references to `(stored_key, value)` matching borrowed `Text` `key`, or `null`.
 pub fn FrozenMap<K: Text, V>.get_key_value_str<ref Q: Text>(self: &Self, key: Q): (&K, &V)? from self {
     if let i = self.find_index_str(key.view()) {
+        /// SAFETY(raw-rw): `find_index_str` returned `i < self.count` so `key_buf[i]` and `val_buf[i]` are initialized and borrowed from `self`.
         unsafe {
             return (
                 &*self.key_buf.add(i).cast_const(),
@@ -694,6 +706,7 @@ pub fn FrozenMap<K: Text, V>.get_key_value_str<ref Q: Text>(self: &Self, key: Q)
 }
 
 fn borrow_kv_idx<K: hash::Hash + ops::Eq, V>(map: &FrozenMap<K, V>, i: usize): (&K, &V) from map {
+    /// SAFETY(raw-rw): caller passes `i < map.count` so `key_buf[i]` and `val_buf[i]` are initialized and borrowed from `map`.
     unsafe {
         return (
             &*map.key_buf.add(i).cast_const(),
@@ -745,6 +758,7 @@ pub fn FrozenMapKeys.next(self: &mut Self): &K? from self.map {
     }
     let i = self.idx;
     self.idx = i + 1;
+    /// SAFETY(raw-rw): `i < self.map.count` checked above so `key_buf[i]` is initialized and borrowed from `self.map`.
     unsafe {
         return &*self.map.key_buf.add(i).cast_const();
     }
@@ -770,6 +784,7 @@ pub fn FrozenMapValues.next(self: &mut Self): &V? from self.map {
     }
     let i = self.idx;
     self.idx = i + 1;
+    /// SAFETY(raw-rw): `i < self.map.count` checked above so `val_buf[i]` is initialized and borrowed from `self.map`.
     unsafe {
         return &*self.map.val_buf.add(i).cast_const();
     }
@@ -779,6 +794,7 @@ pub fn FrozenMapValues.next(self: &mut Self): &V? from self.map {
 drop fn FrozenMap(self: &mut Self) {
     var i: usize = 0;
     while (i < self.count) {
+        /// SAFETY(raw-rw): `0 <= i < self.count` moves each owned key and value out once before freeing `key_buf` and `val_buf`.
         unsafe {
             let k = self.key_buf.add(i).read();
             let v = self.val_buf.add(i).read();
@@ -806,11 +822,11 @@ pub struct FrozenSet<K: hash::Hash + ops::Eq> {
     map: FrozenMap<K, FrozenUnit>;
 }
 
-/// Share invariant: all elements are immutable once frozen and `K: Share`.
+/// SAFETY(immutable): `FrozenSet<K>` elements are immutable once frozen and `K: Share`.
 FrozenSet<K: Share> impl unsafe Share;
-/// Transfer invariant: uniquely owns its backing `FrozenMap` when `K: Transfer`.
+/// SAFETY(immutable): `FrozenSet<K>` uniquely owns its backing `FrozenMap` when `K: Transfer`.
 FrozenSet<K: Transfer> impl unsafe Transfer;
-/// ReloadSafe invariant: owns no code pointers when `K: ReloadSafe`.
+/// SAFETY(immutable): `FrozenSet<K>` holds no code pointers when `K: ReloadSafe`.
 FrozenSet<K: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty frozen set on the global heap; allocates nothing.
@@ -832,6 +848,7 @@ pub unsafe fn FrozenSet.try_from_owned_keys_in(
     k1: u64,
     allocator: AllocRef
 ): Self fails AllocError {
+    /// SAFETY(owner): caller transfers unique ownership of initialized `keys[0..count)` allocated by `allocator`.
     unsafe {
         let fm = try FrozenMap<K, FrozenUnit>.try_from_owned_buffers(
             keys,

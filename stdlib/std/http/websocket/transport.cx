@@ -53,6 +53,7 @@ pub struct RawUpgradeAdapter impl Copy {
 
 /// Wraps a borrowed `&mut UpgradeStream` into a `RawUpgradeAdapter` for `std::http::websocket::conn`.
 pub(pkg) fn RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream): Self {
+    /// SAFETY(pun): `stream` is borrowed `&mut UpgradeStream` outliving `RawUpgradeAdapter`, decomposed into `RawIfaceParts`.
     unsafe {
         let parts = memory::transmute<RawIfaceParts>(move stream);
         return RawUpgradeAdapter { data: parts.data, table: parts.table };
@@ -62,6 +63,7 @@ pub(pkg) fn RawUpgradeAdapter.from_ref(stream: &mut UpgradeStream): Self {
 /// Reads upgraded bytes into `buf` and returns the count.
 /// @fails The stream could not provide data.
 pub fn RawUpgradeAdapter.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynUpgradeStream>(move parts).read_upgraded(buf);
@@ -71,6 +73,7 @@ pub fn RawUpgradeAdapter.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usiz
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
 pub fn RawUpgradeAdapter.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynUpgradeStream>(move parts).write_upgraded(bytes);
@@ -80,6 +83,7 @@ pub fn RawUpgradeAdapter.write_upgraded(self: &mut Self, bytes: Slice<u8>): usiz
 /// Flushes pending output on the underlying stream.
 /// @fails The transport could not flush its output.
 pub fn RawUpgradeAdapter.flush_upgraded(self: &mut Self) fails IoError {
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynUpgradeStream>(move parts).flush_upgraded();
@@ -89,6 +93,7 @@ pub fn RawUpgradeAdapter.flush_upgraded(self: &mut Self) fails IoError {
 /// Applies the deadline and cancellation context to subsequent operations.
 /// @fails The transport could not apply the context.
 pub fn RawUpgradeAdapter.set_upgrade_context(self: &mut Self, ctx: &Context) fails IoError {
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynUpgradeStream>(move parts).set_upgrade_context(ctx);
@@ -97,6 +102,7 @@ pub fn RawUpgradeAdapter.set_upgrade_context(self: &mut Self, ctx: &Context) fai
 
 /// Removes the deadline and cancellation context from subsequent operations.
 pub fn RawUpgradeAdapter.clear_upgrade_context(self: &mut Self) {
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         memory::transmute<DynUpgradeStream>(move parts).clear_upgrade_context();
@@ -105,6 +111,7 @@ pub fn RawUpgradeAdapter.clear_upgrade_context(self: &mut Self) {
 
 /// Reports whether the transport already holds unread input.
 pub fn RawUpgradeAdapter.has_buffered_input(self: &Self): bool {
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynUpgradeStream>(move parts).has_buffered_input();
@@ -114,6 +121,7 @@ pub fn RawUpgradeAdapter.has_buffered_input(self: &Self): bool {
 /// Ends the write side of the upgraded stream.
 /// @fails The transport could not finish writing.
 pub fn RawUpgradeAdapter.close_write(self: &mut Self) fails IoError {
+    /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynUpgradeStream>(move parts).close_write();
@@ -309,6 +317,7 @@ fn H2WsCliState.new(max_header_bytes: usize, max_header_count: usize): own Self 
 
 fn h2_ws_state_from_user(user_data: void*?): H2WsCliState*? {
     if let p = user_data {
+        /// SAFETY(pun): `user_data` is the heap-pinned `own H2WsCliState` pointer registered on `nghttp2_session_client_new2`.
         unsafe {
             return memory::transmute<H2WsCliState*>(p);
         }
@@ -321,6 +330,7 @@ unsafe fn h2_ws_string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
     out.reserve(len);
     if (len > 0) {
         if let p = ptr {
+            /// SAFETY(raw-rw): caller `nghttp2` callback passes valid `(ptr, len)` byte slice for the callback duration.
             unsafe {
                 var i: usize = 0;
                 while (i < len) {
@@ -364,6 +374,7 @@ extern C fn h2_ws_cli_on_begin_headers(
     discard session;
     if let sp = h2_ws_state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) and `fp` (`const nghttp2_frame*`) are live for the `on_begin_headers` callback.
             unsafe {
                 let st = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
@@ -396,6 +407,7 @@ extern C fn h2_ws_cli_on_header(
     discard flags;
     if let sp = h2_ws_state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) and `fp` (`const nghttp2_frame*`) are live; `(name, namelen)` and `(value, valuelen)` are valid callback slices.
             unsafe {
                 let st = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
@@ -474,6 +486,7 @@ extern C fn h2_ws_cli_on_data_chunk_recv(
     discard session;
     discard flags;
     if let sp = h2_ws_state_from_user(user_data) {
+        /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) is live and `(data, len)` points into `nghttp2` input buffer bounded by `H2_WS_MAX_RX_BYTES`.
         unsafe {
             let st = &mut *sp;
             if (stream_id != st.stream_id) {
@@ -504,6 +517,7 @@ extern C fn h2_ws_cli_on_frame_recv(
     discard session;
     if let sp = h2_ws_state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) and `fp` (`const nghttp2_frame*`) are live for the `on_frame_recv` callback.
             unsafe {
                 let st = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
@@ -548,6 +562,7 @@ extern C fn h2_ws_cli_on_stream_close(
 ): c_int {
     discard session;
     if let sp = h2_ws_state_from_user(user_data) {
+        /// SAFETY(raw-rw): `sp` (`H2WsCliState*`) is live for the `on_stream_close` callback.
         unsafe {
             let st = &mut *sp;
             if (stream_id == st.stream_id) {
@@ -578,6 +593,7 @@ extern C fn h2_ws_cli_data_read_cb(
     if (source == null || data_flags == null) {
         return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
     }
+    /// SAFETY(raw-rw): `source.ptr` is `own H2WsCliState` pointer, `data_flags` is non-null, and `buf` has capacity `length` (`copy_n <= length`).
     unsafe {
         var sp: H2WsCliState*? = null;
         if let src = source {
@@ -633,8 +649,7 @@ extern C fn h2_ws_cli_data_read_cb(
 
 /// Owned client HTTP/2 RFC 8441 Extended `CONNECT` WebSocket transport.
 ///
-/// SAFETY: Single-owner access to `session` (`nghttp2_session*`) and heap-pinned `state`.
-/// `drop fn` frees `session` before `state` and `tls`.
+/// SAFETY(owner): single-owner access to `session` (`nghttp2_session*`) and heap-pinned `state`; `drop fn` frees `session` before `state` and `tls`.
 pub struct WsClientH2Stream impl unsafe Transfer {
     tls: tls::TlsStream<TcpStream>;
     session: nghttp2::nghttp2_session*?;
@@ -643,6 +658,7 @@ pub struct WsClientH2Stream impl unsafe Transfer {
 }
 
 drop fn WsClientH2Stream(self: &mut WsClientH2Stream) {
+    /// SAFETY(ffi): `self.session` is non-null and uniquely owned by `WsClientH2Stream`; freed once in drop before `state` drops.
     unsafe {
         if (self.session != null) {
             nghttp2::nghttp2_session_del(self.session);
@@ -659,6 +675,7 @@ fn h2_ws_flush_send(
     while (true) {
         var data_ptr: (const u8*)? = null;
         var n: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
+        /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw mut data_ptr` receives the library-owned frame pointer.
         unsafe {
             n = nghttp2::nghttp2_session_mem_send2(
                 session,
@@ -673,6 +690,7 @@ fn h2_ws_flush_send(
             break;
         }
         if let dp = data_ptr {
+            /// SAFETY(raw-rw): `nghttp2_session_mem_send2` guarantees `dp` points to `ni` valid bytes until the next `nghttp2` call.
             unsafe {
                 let anchor: u8 = 0;
                 out.extend_from_slice(Slice.from_raw_parts(&anchor, dp, ni as usize)); // ffi: range checked for C ABI / wire boundary
@@ -701,6 +719,7 @@ fn h2_ws_pump_recv(
     var off: usize = 0;
     while (off < n) {
         var consumed: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
+        /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw rbuf[off]` is valid for `n - off` bytes (`off < n`).
         unsafe {
             consumed = nghttp2::nghttp2_session_mem_recv2(session, &raw rbuf[off], n - off);
         }
@@ -725,6 +744,7 @@ fn WsClientH2Stream.consume_if_needed(self: &mut Self, force: bool) fails IoErro
     }
     let amt = self.state.rx_to_consume;
     self.state.rx_to_consume = 0;
+    /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `amt` is the consumed byte count on `self.state.stream_id`.
     unsafe {
         discard nghttp2::nghttp2_session_consume(self.session, self.state.stream_id, amt as c_size);
     }
@@ -831,6 +851,7 @@ pub fn WsClientH2Stream.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize
             self.tls.get_mut().clear_context();
             return err(r.to_io_error());
         }
+        /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `self.state.stream_id` is the active Extended CONNECT stream.
         unsafe {
             discard nghttp2::nghttp2_session_resume_data(self.session, self.state.stream_id);
         }
@@ -895,6 +916,7 @@ pub fn WsClientH2Stream.has_buffered_input(self: &Self): bool {
 /// @fails The context could not be set or the transport could not flush the frames.
 pub fn WsClientH2Stream.close_write(self: &mut Self) fails IoError {
     self.state.tx_eof = true;
+    /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `self.state.stream_id` is the active Extended CONNECT stream.
     unsafe {
         discard nghttp2::nghttp2_session_resume_data(self.session, self.state.stream_id);
     }
@@ -1246,6 +1268,7 @@ pub enum H2WsAttempt {
 }
 
 fn clone_nv(name: &String, val: &String): nghttp2::nghttp2_nv {
+    /// SAFETY(raw-rw): `name` and `val` strings remain alive in `owned_names`/`owned_vals` across `nghttp2_submit_request2`.
     unsafe {
         let nb = (*name).view().bytes();
         let vb = (*val).view().bytes();
@@ -1287,6 +1310,7 @@ fn try_h2_extended_connect(
     }
 
     var cbs: nghttp2::nghttp2_session_callbacks*? = null;
+    /// SAFETY(ffi): allocates `nghttp2_session_callbacks*` via `nghttp2_session_callbacks_new` and registers static `extern C` callbacks.
     unsafe {
         if (nghttp2::nghttp2_session_callbacks_new(
             (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
@@ -1314,11 +1338,13 @@ fn try_h2_extended_connect(
 
     var state = H2WsCliState.new(max_header_bytes, max_header_count);
     var state_ptr: void*? = null;
+    /// SAFETY(pun): `state` is a heap-allocated `own H2WsCliState` moved into `WsClientH2Stream` so its address stays pinned.
     unsafe {
         state_ptr = memory::transmute<void*>(&raw *state);
     }
 
     var session: nghttp2::nghttp2_session*? = null;
+    /// SAFETY(ffi): allocates `nghttp2_option*` and `nghttp2_session*` via `nghttp2_option_new`/`nghttp2_session_client_new2` and frees `opt`/`cbs` on exit.
     unsafe {
         var opt: nghttp2::nghttp2_option*? = null;
         if (nghttp2::nghttp2_option_new((&raw mut opt).cast<nghttp2::nghttp2_option*>()) != 0) {
@@ -1364,6 +1390,7 @@ fn try_h2_extended_connect(
             value: H2_WS_STREAM_WINDOW,
         }
     ];
+    /// SAFETY(ffi): `h2_stream.session` is live `nghttp2_session*` and `&raw settings[0]` points to 2 initialized `nghttp2_settings_entry` items.
     unsafe {
         discard nghttp2::nghttp2_submit_settings(
             h2_stream.session,
@@ -1405,6 +1432,7 @@ fn try_h2_extended_connect(
     }
 
     var enable_connect: u32 = 0;
+    /// SAFETY(ffi): `h2_stream.session` is a live `nghttp2_session*` queried for `NGHTTP2_SETTINGS_ENABLE_CONNECT_PROTOCOL`.
     unsafe {
         enable_connect = nghttp2::nghttp2_session_get_remote_settings(
             h2_stream.session,
@@ -1483,6 +1511,7 @@ fn try_h2_extended_connect(
     }
 
     var raw_state_ptr: void*? = null;
+    /// SAFETY(pun): `h2_stream.state` is heap-pinned `own H2WsCliState` outliving the `nghttp2_session` (freed first in `drop fn`).
     unsafe {
         raw_state_ptr = memory::transmute<void*>(&raw *h2_stream.state);
     }
@@ -1491,6 +1520,7 @@ fn try_h2_extended_connect(
         read_callback: h2_ws_cli_data_read_cb,
     };
     var sid: i32 = -1;
+    /// SAFETY(ffi): `h2_stream.session` is live; `nva_s` (`nghttp2_nv`) and `&raw prd` (`nghttp2_data_provider2`) remain valid through the call.
     unsafe {
         let nva_s = nva.as_slice();
         sid = nghttp2::nghttp2_submit_request2(

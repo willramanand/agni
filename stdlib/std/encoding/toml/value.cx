@@ -1196,6 +1196,7 @@ fn get_path_rec(cur: &Table, bytes: Slice<u8>, start: usize): &Value? from cur {
     while (i < bytes.len() && bytes[i] != b'.') {
         i += 1;
     }
+    /// SAFETY(pun): `bytes[start..i]` is bounded by ASCII `.` in validated UTF-8 path input.
     unsafe {
         let seg = StringView.from_utf8_unchecked(bytes[start..i]);
         if let val = cur.get_view(seg) {

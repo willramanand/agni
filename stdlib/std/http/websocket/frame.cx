@@ -246,6 +246,7 @@ pub fn xor_mask_in_place(buf: SliceMut<u8>, mask_key: u8[4]) {
         return;
     }
     var i: usize = 0;
+    /// SAFETY(raw-rw): `n > 0` checked; aligns `base_addr + i` to 8 bytes then XORs 32-byte and 8-byte chunks strictly within `buf[0..n]`.
     unsafe {
         let base_addr = memory::transmute<usize>(&raw mut buf[0]);
         while (i < n && ((base_addr + i) & 7) != 0) {

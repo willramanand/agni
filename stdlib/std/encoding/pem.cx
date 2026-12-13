@@ -233,7 +233,7 @@ pub fn PemIter.remaining(self: &Self): StringView from self {
     if (self.pos >= bytes.len()) {
         return "";
     }
-    // SAFETY: `self.pos` stops only at `\n` boundaries (single-byte ASCII scalar) or end of input.
+    /// SAFETY(pun): `self.pos` advances only past ASCII `\n` delimiters in validated UTF-8 input.
     unsafe {
         return StringView.from_utf8_unchecked(bytes[self.pos..bytes.len()]);
     }
@@ -376,8 +376,8 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
             return err(PemError.invalid_base64);
         },
     }
-    // SAFETY: `label_slice` was validated to contain only `[A-Z0-9 -]`, which is ASCII/UTF-8.
     var label_view: StringView = "";
+    /// SAFETY(pun): `label_slice` passed ASCII `[A-Z0-9 -]` label validation, hence valid UTF-8.
     unsafe {
         label_view = StringView.from_utf8_unchecked(label_slice);
     }

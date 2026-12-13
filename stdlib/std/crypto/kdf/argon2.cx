@@ -122,6 +122,7 @@ extern C fn argon2_alloc_cb(out_mem: u8**?, bytes: c_size): c_int {
         },
     };
     if let mem_slot = out_mem {
+        /// SAFETY(alloc): `ACTIVE_ALLOC` holds the exposed `AllocRef` provenance under `ALLOC_LOCK` for `argon2_using` and `out_mem` is non-null.
         unsafe {
             let aref = core::with_exposed_provenance<AllocRef>(raw_ptr);
             let blk = match (*aref).alloc(layout) {
@@ -149,6 +150,7 @@ extern C fn argon2_free_cb(block: u8*?, bytes: c_size) {
         },
     };
     if let blk_ptr = block {
+        /// SAFETY(alloc): `ACTIVE_ALLOC` holds the matching `AllocRef` provenance under `ALLOC_LOCK` to free `blk_ptr` with `layout`.
         unsafe {
             let aref = core::with_exposed_provenance<AllocRef>(raw_ptr);
             (*aref).free(blk_ptr, layout);
@@ -160,6 +162,7 @@ fn slice_opt_mut_ptr(bytes: Slice<u8>): u8*? {
     if (bytes.len() == 0) {
         return null;
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` guarantees `&raw bytes[0]` is valid for `bytes.len()` read-only bytes in `Argon2_Context`.
     unsafe {
         return (&raw bytes[0]).cast_mut();
     }
@@ -191,6 +194,7 @@ fn argon2_impl(
         threads = params.p;
     }
     var out_ptr: u8*? = null;
+    /// SAFETY(raw-rw): `out.len() >= 4` is validated above so `&raw mut out[0]` is a valid writable output buffer.
     unsafe {
         out_ptr = &raw mut out[0];
     }
@@ -215,6 +219,7 @@ fn argon2_impl(
         flags: 0,
     };
     var rc: c_int = 0;
+    /// SAFETY(ffi): `ctx` carries validated `u32` lengths and non-null `out` / `salt` / optional allocator callbacks for `argon2_ctx`.
     unsafe {
         rc = a2::argon2_ctx(&raw mut ctx, to_sys_argon2_type(variant));
     }
@@ -257,6 +262,7 @@ pub fn argon2_using(
     let lock = ALLOC_LOCK.get_or_init(fn(): Mutex<u8> => Mutex<u8>.new(0));
     var _guard = lock.lock();
     var exposed: usize = 0;
+    /// SAFETY(sync): `ALLOC_LOCK` serializes `argon2_using` callers so `allocator` outlives `ACTIVE_ALLOC` across `argon2_impl`.
     unsafe {
         exposed = (&raw allocator).expose_provenance();
     }

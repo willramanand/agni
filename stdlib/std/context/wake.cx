@@ -75,6 +75,7 @@ pub(pkg) fn Wake.signal(self: &Self) {
         // retry): waiters with a deadline still end at it, but a wait on a ctx with no deadline
         // blocks until its socket is ready. Known gap, accepted: bounding it would need timed
         // poll slices on every no-deadline wait.
+        /// SAFETY(ffi): Sends 1 wake byte to loopback UDP `self.writer` socket kept open by `self`.
         unsafe {
             discard wsa_send(self.writer, &raw one, 1, 0);
         }
@@ -100,7 +101,7 @@ pub(pkg) fn Wake.port(self: &Self): u16 {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<SockAddrIn>();
         var len: c_int = 16;
-        // SAFETY: `sa` / `len` are live for the call; the socket stays open while `self` lives.
+        /// SAFETY(ffi): `sa` and `len` are stack-live output storage for `wsa_getsockname` on open `self.reader`.
         unsafe {
             if (wsa_getsockname(self.reader, (&raw mut sa).cast<u8>(), &raw mut len) != 0) {
                 return 0;
@@ -225,7 +226,7 @@ static WSA_ONCE: Once<i32> = Once.new();
 @target::os("windows")
 fn wsa_startup_once(): i32 {
     var data = memory_core::c_zeroed<WsaData>();
-    // SAFETY: `data` is a live, writable WSADATA for the call.
+    /// SAFETY(ffi): `data` is stack-live writable `WSADATA` passed to `wsa_startup`.
     unsafe {
         return wsa_startup(0x0202, &raw mut data);
     }
@@ -233,7 +234,7 @@ fn wsa_startup_once(): i32 {
 
 @target::os("windows")
 fn last_error(): io_error::IoError {
-    // SAFETY: no pointers.
+    /// SAFETY(ffi): Calls parameterless `wsa_get_last_error()` returning WinSock thread-local code.
     unsafe {
         return io_error::IoError.from_os(wsa_get_last_error());
     }
@@ -242,7 +243,7 @@ fn last_error(): io_error::IoError {
 @target::os("windows")
 fn close_socket(sock: usize) {
     if (sock != INVALID_SOCKET) {
-        // SAFETY: the caller owns `sock` and never uses it again.
+        /// SAFETY(ffi): Caller transfers sole ownership of valid socket handle `sock` for final `wsa_closesocket`.
         unsafe {
             discard wsa_closesocket(sock);
         }
@@ -253,7 +254,7 @@ fn close_socket(sock: usize) {
 @target::os("windows")
 fn udp_socket(): usize {
     var nb: u32 = 1;
-    // SAFETY: `nb` is a live u32 for the call.
+    /// SAFETY(ffi): Creates non-blocking UDP socket via `wsa_socket_w` and passes stack-live `nb` to `wsa_ioctlsocket`.
     unsafe {
         let s = wsa_socket_w(AF_INET, SOCK_DGRAM, IPPROTO_UDP, null, 0, WSA_FLAGS);
         if (s == INVALID_SOCKET) {
@@ -287,7 +288,7 @@ fn wake_pair(): (usize, usize) fails io_error::IoError {
     // Exclusive bind: no other socket (even one with SO_REUSEADDR, same user) can bind this
     // port too and take the cancel datagram.
     var excl: c_int = 1;
-    // SAFETY: `sa` / `len` / `excl` are live for the calls; `sa` is a 16-byte sockaddr_in.
+    /// SAFETY(ffi): `excl`, `sa`, and `len` are stack-live for `SO_EXCLUSIVEADDRUSE`, loopback bind, and `getsockname`.
     unsafe {
         if (wsa_setsockopt(
             recv,
@@ -321,8 +322,7 @@ fn wake_pair(): (usize, usize) fails io_error::IoError {
     send_sa.family = AF_INET as u16; // ffi: range checked for C ABI / wire boundary
     send_sa.addr = 0x0100007F;
     var send_len: c_int = 16;
-    // SAFETY: `sa` holds the bound address of `recv`; `send_sa` / `send_len` / `excl` are live
-    // for the calls and `send_sa` is a 16-byte sockaddr_in.
+    /// SAFETY(ffi): `excl`, `send_sa`, and `send_len` are stack-live to exclusively bind/connect paired UDP sender.
     unsafe {
         if (wsa_setsockopt(
             send,
@@ -367,7 +367,7 @@ fn drain_socket(sock: usize) {
     var buf: u8[64] = [0; 64];
     var n: usize = 0;
     while (n < DRAIN_CAP) {
-        // SAFETY: `buf` is 64 live bytes; `sock` is open and non-blocking.
+        /// SAFETY(ffi): `buf` is 64 stack-live bytes draining open non-blocking UDP `sock`.
         unsafe {
             if (wsa_recv(sock, &raw mut buf[0], 64, 0) < 0) {
                 let code = wsa_get_last_error();

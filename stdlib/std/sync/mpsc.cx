@@ -32,13 +32,13 @@ struct Ring<T> {
     receiving: bool;
 }
 
-/// Invariant: the ring owns its queued `T`s outright (the slot block is its own), so moving
-/// it moves `Transfer` values.
+/// SAFETY(owner): `Ring<T>` uniquely owns its heap slot buffer and queued `T: Transfer` items.
 Ring<T: Transfer> impl unsafe Transfer;
 
 type SlotPtr<T> = T*;
 
 fn dangling<T>(): T* {
+    /// SAFETY(pun): Creates aligned non-dereferenced sentinel pointer for zero-capacity `Ring<T>` (`room == 0`).
     unsafe {
         return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
@@ -53,6 +53,7 @@ fn Ring.with_room(room: usize): Ring<T> {
         assert(room <= MAX_RING_BYTES / size, "channel capacity too large");
         let found = memory_core::alloc(room * size, memory_core::align_of<T>());
         assert(found != null, "allocation failed");
+        /// SAFETY(alloc): Casts freshly allocated `room * size_of::<T>()` heap buffer to `T*`.
         unsafe {
             slots = memory_core::transmute<SlotPtr<T>>(
                 found ?? memory_core::without_provenance<u8>(0)
@@ -77,6 +78,7 @@ fn Ring.push(self: &mut Self, value: T) {
     if (at >= self.room) {
         at -= self.room;
     }
+    /// SAFETY(raw-rw): Queue lock holds exclusive slot access and `at < self.room` points to an uninitialized slot.
     unsafe {
         self.slots.add(at).write(move value);
     }
@@ -91,6 +93,7 @@ fn Ring.pop(self: &mut Self): T {
         self.head = 0;
     }
     self.count -= 1;
+    /// SAFETY(raw-rw): `count > 0` checked by caller; reads initialized slot at `self.head` (`at < self.room`) once.
     unsafe {
         return self.slots.add(at).read();
     }
@@ -110,6 +113,7 @@ drop fn Ring(self: &mut Self) {
     }
     let size = memory_core::size_of<T>();
     if (size != 0) {
+        /// SAFETY(alloc): All live elements were popped before drop; frees `room * size_of::<T>()` allocation.
         unsafe {
             memory_core::free(
                 memory_core::transmute<BytePtr>(self.slots),

@@ -450,7 +450,7 @@ pub fn SpanContext.format_traceparent(self: &Self): String {
     buf[52] = b'-';
     let flag_slice: u8[1] = [self.trace_flags];
     discard write_hex_to_buf(&mut buf[53..55], flag_slice[..]);
-    // SAFETY: all 55 bytes are strictly ASCII (`0-9`, `a-f`, `-`).
+    /// SAFETY(pun): All 55 formatted `traceparent` bytes are ASCII hex digits and `-`, hence valid UTF-8.
     unsafe {
         return String.from(StringView.from_utf8_unchecked(buf[0..55]));
     }
@@ -679,6 +679,7 @@ pub(pkg) fn set_trace_hook(dispatch_addr: usize, count: u32) {
 fn emit_trace(rec: &SpanRecord) {
     let addr = TRACE_DISPATCH.load_explicit(.acquire);
     if (addr != 0) {
+        /// SAFETY(pun): Non-zero `addr` was published via `release` from a valid `TraceDispatchFn` function pointer.
         unsafe {
             let dispatch = memory::transmute<TraceDispatchFn>(addr);
             dispatch(rec);
@@ -740,8 +741,7 @@ pub struct Span {
     ctx: SpanContext;
 }
 
-/// Invariant: `self.record` is either `null` or uniquely owned by this `Span`, and every field of
-/// `SpanRecord` is `Transfer`, so moving `Span` across threads is sound.
+/// SAFETY(owner): `self.record` is either `null` or uniquely owned by this `Span`, and all `SpanRecord` fields are `Transfer`.
 Span impl unsafe Transfer;
 
 fn alloc_span_record(rec: SpanRecord): SpanRecord* {
@@ -750,6 +750,7 @@ fn alloc_span_record(rec: SpanRecord): SpanRecord* {
         memory::align_of<SpanRecord>()
     );
     assert(mem != null, "diag: span record allocation failed");
+    /// SAFETY(alloc): `mem` is non-null with `SpanRecord` layout and initialized once before returning `SpanRecord*`.
     unsafe {
         let ptr = memory::transmute<SpanRecordPtr>(
             mem ?? memory::without_provenance<u8>(0)
@@ -869,6 +870,7 @@ pub fn Span.context(self: &Self): &SpanContext from self {
 /// Attaches a single attribute tag to this span (no-op when not recording).
 pub fn Span.set_tag(self: &mut Self, tag: Tag) {
     if let ptr = self.record {
+        /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
             (*ptr).tags.push(tag.to_owned());
         }
@@ -878,6 +880,7 @@ pub fn Span.set_tag(self: &mut Self, tag: Tag) {
 /// Attaches multiple attribute tags to this span (no-op when not recording).
 pub fn Span.set_tags(self: &mut Self, tags: Slice<Tag>) {
     if let ptr = self.record {
+        /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
             var i: usize = 0;
             while (i < tags.len()) {
@@ -898,6 +901,7 @@ pub fn Span.add_event<ref N: Text>(self: &mut Self, name: N, tags: Slice<Tag>) {
             owned_tags.push(tags[i].to_owned());
             i += 1;
         }
+        /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
             (*ptr).events.push(
                 SpanEvent {
@@ -913,6 +917,7 @@ pub fn Span.add_event<ref N: Text>(self: &mut Self, name: N, tags: Slice<Tag>) {
 /// Sets the span's final status (no-op when not recording).
 pub fn Span.set_status(self: &mut Self, status: SpanStatus) {
     if let ptr = self.record {
+        /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
             (*ptr).status = move status;
         }
@@ -922,6 +927,7 @@ pub fn Span.set_status(self: &mut Self, status: SpanStatus) {
 /// Marks this span's status as `.ok` (no-op when not recording).
 pub fn Span.set_ok(self: &mut Self) {
     if let ptr = self.record {
+        /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
             (*ptr).status = SpanStatus.ok();
         }
@@ -931,6 +937,7 @@ pub fn Span.set_ok(self: &mut Self) {
 /// Marks this span's status as `.error` with `message` (zero-alloc no-op when not recording).
 pub fn Span.set_error<ref M: Text>(self: &mut Self, message: M) {
     if let ptr = self.record {
+        /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
             (*ptr).status = SpanStatus.error(message.view());
         }
@@ -940,6 +947,7 @@ pub fn Span.set_error<ref M: Text>(self: &mut Self, message: M) {
 fn finish_span(span: &mut Span) {
     if let ptr = span.record {
         span.record = null;
+        /// SAFETY(alloc): `span` exclusively owned `ptr`; `read()` drops `SpanRecord` before freeing the matching allocation.
         unsafe {
             var rec = ptr.read();
             memory::free(

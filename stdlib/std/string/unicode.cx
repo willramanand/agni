@@ -248,7 +248,7 @@ fn try_normalize_view(text: StringView, form: Form, allocator: AllocRef): String
     var made = String.using(move allocator);
     let b = text.bytes();
     try made.try_reserve(b.len());
-    // SAFETY: `stable` is a scalar boundary of well-formed UTF-8 (the scan only stops at one).
+    /// SAFETY(pun): Normalization quick-check stops only at a UTF-8 scalar boundary `found.stable`.
     unsafe {
         try made.try_push_str(StringView.from_utf8_unchecked(b[0..found.stable]));
     }

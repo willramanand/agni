@@ -207,6 +207,7 @@ fn add_standard_extensions(
     }
     bc_z.push(0);
     ku_z.push(0);
+    /// SAFETY(ffi): `bc_z` and `ku_z` are NUL-terminated C strings passed to `X509V3_EXT_conf_nid` via `add_x509_ext_nid`.
     unsafe {
         if (!xsys::add_x509_ext_nid(
             x509,
@@ -268,6 +269,7 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
         .ecdsa_p256 => try xsys::generate_p256_pkey(),
         .ed25519 => try xsys::generate_ed25519_pkey(),
     };
+    /// SAFETY(ffi): `X509_new()` handle is wrapped in `Certificate.from_raw` (or freed via `X509_free` on error) with `pkey_guard` valid for `X509_sign`.
     unsafe {
         let raw_opt = awslc::X509_new();
         if (raw_opt == null) {
@@ -383,6 +385,7 @@ pub fn sign_csr<ref T: Text>(
     if let sb = move san_cstr_opt {
         san_buf = move sb;
     }
+    /// SAFETY(ffi): `key_bytes` is bounded in `(0..=DEFAULT_MAX_PEM_BYTES]` for `BIO_new_mem_buf`; `BioGuard`, `PkeyGuard`, and `X509` handle ownership cleanly.
     unsafe {
         awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();

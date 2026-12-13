@@ -20,11 +20,13 @@ import std::time::system::SystemTime;
 /// A collection of trusted CA or pinned root certificates backed by AWS-LC `X509_STORE*`.
 ///
 /// Automatically frees its `X509_STORE*` on drop. Safe to send and share across threads.
+/// SAFETY(sync): `store` is an owned AWS-LC `X509_STORE*` with internal locking for concurrent lookups (`&Self`), `&mut Self` for `add_cert`, and `X509_STORE_free` on drop.
 pub struct TrustStore impl unsafe Transfer, unsafe Share {
     store: awslc::X509_STORE*?;
 }
 
 drop fn TrustStore(self: &mut TrustStore) {
+    /// SAFETY(ffi): `self.store` is uniquely owned and freed at most once via `X509_STORE_free`.
     unsafe {
         if let s = self.store {
             awslc::X509_STORE_free(s);
@@ -35,6 +37,7 @@ drop fn TrustStore(self: &mut TrustStore) {
 
 /// Creates an empty `TrustStore` with strict chain verification flags enabled.
 pub fn TrustStore.new(): TrustStore fails X509Error {
+    /// SAFETY(ffi): `X509_STORE_new` allocation is null-checked before `X509_STORE_set_flags` and wrapped in `TrustStore`.
     unsafe {
         awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
@@ -53,6 +56,7 @@ pub fn TrustStore.new(): TrustStore fails X509Error {
 
 /// Adds a trusted root (or pinned) certificate to `self`.
 pub fn TrustStore.add_cert(self: &mut Self, cert: &Certificate) fails X509Error {
+    /// SAFETY(ffi): `&mut self` grants exclusive mutation access to `self.store` and `cert.as_raw()` is a live `X509*` for `X509_STORE_add_cert`.
     unsafe {
         if let s = self.store {
             if let x = cert.as_raw() {
@@ -209,6 +213,7 @@ fn configure_verify_param(
     options: &VerifyOptions,
     host_cstr: Slice<u8>
 ) fails X509Error {
+    /// SAFETY(ffi): `param` is a valid `X509_VERIFY_PARAM*` owned by `ctx`, `max_depth` is bounded in `1..=64`, and `host_cstr` is NUL-terminated when `len > 1`.
     unsafe {
         awslc::X509_VERIFY_PARAM_set_depth(param, options.max_depth as c_int); // ffi: bounded 1..=64
         discard awslc::X509_VERIFY_PARAM_set_flags(param, xsys::X509_V_FLAG_CHECK_SS_SIGNATURE);
@@ -259,6 +264,7 @@ fn run_store_ctx_verify(
     options: &VerifyOptions,
     host_cstr: Slice<u8>
 ): c_int fails X509Error {
+    /// SAFETY(ffi): `StackGuard` and `StoreCtxGuard` manage `OPENSSL_STACK*` and `X509_STORE_CTX*` lifetimes while `store`, `leaf`, and `intermediates` are borrowed for this call.
     unsafe {
         var sk_guard = xsys::StackGuard { ptr: awslc::OPENSSL_sk_new_null() };
         if (sk_guard.ptr == null) {
@@ -356,6 +362,7 @@ pub fn verify_chain(
         // Verify leaf's own signature before trusting it in an ephemeral store so
         // CA-signed leaves cannot bypass trust anchors via allow_self_signed.
         var self_signed = false;
+        /// SAFETY(ffi): `leaf.as_raw()` is a live `X509*` whose borrowed `EVP_PKEY*` is verified via `X509_verify`.
         unsafe {
             if let x = leaf.as_raw() {
                 if ((awslc::X509_get_extension_flags(x) & xsys::EXFLAG_SI) != 0) {

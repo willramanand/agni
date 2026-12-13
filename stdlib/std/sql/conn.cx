@@ -191,6 +191,7 @@ pub fn Connection.as_mysql(self: &mut Self): &mut MySqlConn? from self {
     match &mut self.backend {
         .wire { conn } => {
             if let raw = conn.as_driver_ptr(MYSQL_DRIVER_TAG) {
+                /// SAFETY(pun): `as_driver_ptr(MYSQL_DRIVER_TAG)` matched the MySQL type tag, so `raw` points to a live `MySqlConn` owned by `self`.
                 unsafe {
                     return &mut *memory::transmute<MySqlConnPtr>(raw);
                 }
@@ -218,6 +219,7 @@ pub fn Connection.as_tds(self: &mut Self): &mut TdsConn? from self {
     match &mut self.backend {
         .wire { conn } => {
             if let raw = conn.as_driver_ptr(TDS_DRIVER_TAG) {
+                /// SAFETY(pun): `as_driver_ptr(TDS_DRIVER_TAG)` matched the TDS type tag, so `raw` points to a live `TdsConn` owned by `self`.
                 unsafe {
                     return &mut *memory::transmute<TdsConnPtr>(raw);
                 }

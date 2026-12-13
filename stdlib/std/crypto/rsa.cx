@@ -46,6 +46,7 @@ pub fn OaepHash.digest_len(self: &Self): usize {
 }
 
 fn evp_md(hash: OaepHash): (const sys::EVP_MD*)? {
+    /// SAFETY(ffi): AWS-LC `EVP_sha*()` return static immutable `EVP_MD` descriptors.
     unsafe {
         return match hash {
             .sha1 => sys::EVP_sha1(),
@@ -55,6 +56,7 @@ fn evp_md(hash: OaepHash): (const sys::EVP_MD*)? {
 }
 
 fn sig_evp_md(hash: RsaSigHash): (const sys::EVP_MD*)? {
+    /// SAFETY(ffi): AWS-LC `EVP_sha*()` return static immutable `EVP_MD` descriptors.
     unsafe {
         return match hash {
             .sha256 => sys::EVP_sha256(),
@@ -109,12 +111,14 @@ extern C fn reject_pem_password(
 ///
 /// Holds only public material. Immutable after parsing, so it may be shared and sent across
 /// threads.
+/// SAFETY(immutable): `pkey` is an immutable AWS-LC RSA `EVP_PKEY*` validated at construction and freed on unique drop.
 pub struct RsaPublicKey impl unsafe Transfer, unsafe Share {
     pkey: sys::EVP_PKEY*?;
     bit_len: usize;
 }
 
 drop fn RsaPublicKey(self: &mut RsaPublicKey) {
+    /// SAFETY(ffi): `self.pkey` is uniquely owned and freed at most once via `EVP_PKEY_free`.
     unsafe {
         if (self.pkey != null) {
             sys::EVP_PKEY_free(self.pkey);
@@ -132,6 +136,7 @@ pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
     if (pem.len() == 0 || pem.len() > MAX_PEM_BYTES) {
         return err(CryptoError.params_out_of_range);
     }
+    /// SAFETY(ffi): `pem` length is bounded in `(0..=MAX_PEM_BYTES]` for `BIO_new_mem_buf`/`PEM_read_bio_PUBKEY`, and `bio` is freed.
     unsafe {
         sys::CRYPTO_library_init();
         sys::ERR_clear_error();
@@ -185,6 +190,7 @@ pub fn RsaPublicKey.from_components(n_be: Slice<u8>, e_be: Slice<u8>): Self fail
     if (be_ge(e, n)) {
         return err(CryptoError.params_out_of_range);
     }
+    /// SAFETY(ffi): `n` and `e` slice bounds are validated; `BIGNUM`, `RSA`, and `EVP_PKEY` ownership transfers cleanly or frees on failure.
     unsafe {
         sys::CRYPTO_library_init();
         sys::ERR_clear_error();
@@ -249,6 +255,7 @@ pub fn RsaPublicKey.from_x509_der(der: Slice<u8>): Self fails CryptoError {
     if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
         return err(CryptoError.params_out_of_range);
     }
+    /// SAFETY(ffi): `der` length is bounded in `(0..=MAX_PEM_BYTES]` for `d2i_X509`, and `x509`/`pkey` are checked and freed on failure.
     unsafe {
         sys::CRYPTO_library_init();
         sys::ERR_clear_error();
@@ -323,6 +330,7 @@ pub fn RsaPublicKey.encrypt_oaep(self: &Self, hash: OaepHash, msg: Slice<u8>): A
     var buf: u8[2048] = [0; 2048];
     var out_len: c_size = k;
     var empty: u8 = 0;
+    /// SAFETY(ffi): `k <= 2048` fits `buf`, `in_ptr` is non-null, and `ctx` is freed via `EVP_PKEY_CTX_free` after `EVP_PKEY_encrypt`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::ERR_clear_error();
@@ -379,6 +387,7 @@ pub fn RsaPublicKey.verify_pkcs1v15(
         return ok(false);
     }
     var empty: u8 = 0;
+    /// SAFETY(ffi): `self.pkey` is valid, `sig.len() == modulus_len()`, `msg_ptr` is non-null, and `mctx` is freed after `EVP_DigestVerifyFinal`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::ERR_clear_error();

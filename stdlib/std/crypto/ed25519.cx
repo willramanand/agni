@@ -14,10 +14,12 @@ const EMPTY_BYTE: u8 = 0;
 
 fn data_ptr(bytes: Slice<u8>): (const u8*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` supplies a valid non-null `const u8*` for zero-length Ed25519 messages.
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` points to `bytes.len()` valid bytes.
     unsafe {
         return &raw bytes[0];
     }
@@ -81,6 +83,7 @@ pub fn VerifyingKey.as_bytes(self: &Self): &u8[32] from self {
 /// Fails `CryptoError.bad_signature` if verification fails.
 pub fn VerifyingKey.verify(self: &Self, message: Slice<u8>, signature: &Signature) fails CryptoError {
     var ok_sig: c_int = 0;
+    /// SAFETY(ffi): `data_ptr(message)` is valid for `message.len()`, `signature.bytes` is 64B, and `self.bytes` is 32B for `ED25519_verify`.
     unsafe {
         sys::CRYPTO_library_init();
         ok_sig = sys::ED25519_verify(
@@ -106,6 +109,7 @@ pub struct SigningKey impl fmt::Describe {
 }
 
 drop fn SigningKey(self: &mut SigningKey) {
+    /// SAFETY(ffi): `&mut self` grants exclusive access to scrub the 64-byte `priv_key` via `OPENSSL_cleanse`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut self.priv_key[0]).cast<void>(), 64);
     }
@@ -120,6 +124,7 @@ pub fn SigningKey.description(self: &Self): StringView {
 pub fn SigningKey.from_seed(seed: &u8[32]): Self {
     var pub_key: u8[32] = [0; 32];
     var priv_key: u8[64] = [0; 64];
+    /// SAFETY(ffi): `pub_key` (32B), `priv_key` (64B), and `seed` (32B) match `ED25519_keypair_from_seed` buffer sizes.
     unsafe {
         sys::CRYPTO_library_init();
         sys::ED25519_keypair_from_seed(
@@ -136,6 +141,7 @@ pub fn SigningKey.generate(): SigningKey fails CryptoError {
     var seed: u8[32] = [0; 32];
     os::fill(&mut seed[..]);
     let key = SigningKey.from_seed(&seed);
+    /// SAFETY(ffi): `seed` is an owned 32-byte stack array cleansed via `OPENSSL_cleanse` before return.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut seed[0]).cast<void>(), 32);
     }
@@ -145,6 +151,7 @@ pub fn SigningKey.generate(): SigningKey fails CryptoError {
 /// Signs `message` with `self`.
 pub fn SigningKey.sign(self: &Self, message: Slice<u8>): Signature {
     var sig: u8[64] = [0; 64];
+    /// SAFETY(ffi): `sig` (64B), `data_ptr(message)` (`message.len()`), and `self.priv_key` (64B) satisfy `ED25519_sign` preconditions.
     unsafe {
         assert(
             sys::ED25519_sign(

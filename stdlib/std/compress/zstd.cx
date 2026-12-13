@@ -22,6 +22,7 @@ fn oom_err(): CompressError {
 }
 
 fn map_zstd_code(res: c_size): CompressError {
+    /// SAFETY(ffi): Calls `ZSTD_getErrorCode` on integer status value `res`.
     unsafe {
         let code = sys::ZSTD_getErrorCode(res).raw();
         if (code == sys::ZSTD_ErrorCode.ZSTD_error_frameParameter_windowTooLarge.raw()) {
@@ -44,6 +45,7 @@ fn map_zstd_code(res: c_size): CompressError {
 }
 
 fn valid_level(level: i32): bool {
+    /// SAFETY(ffi): Queries constant `ZSTD_minCLevel`/`ZSTD_maxCLevel` bounds with no pointer inputs.
     unsafe {
         let min_l = sys::ZSTD_minCLevel() as i32;
         let max_l = sys::ZSTD_maxCLevel() as i32;
@@ -127,6 +129,7 @@ pub fn Dictionary.train(samples: Slice<Slice<u8>>, max_size: usize): Self fails 
             return err(oom_err());
         },
     }
+    /// SAFETY(ffi): Passes populated `dict_buf`, `flat`, and sample `sizes` within verified lengths to `ZDICT_trainFromBuffer`.
     unsafe {
         let dp = (&raw mut dict_buf.as_mut_slice()[0]).cast<void>();
         let sp = (&raw flat.as_slice()[0]).cast<void>();
@@ -147,6 +150,7 @@ pub fn Dictionary.bytes(self: &Self): Slice<u8> from self {
 
 /// Returns the worst-case compressed size for a single Zstandard frame of `len` bytes.
 pub fn compress_bound(len: usize): usize {
+    /// SAFETY(ffi): Calls pure `ZSTD_compressBound(len)` with no pointer inputs.
     unsafe {
         return sys::ZSTD_compressBound(len);
     }
@@ -191,6 +195,7 @@ pub struct Encoder {
 }
 
 drop fn Encoder(self: &mut Encoder) {
+    /// SAFETY(ffi): Frees owned `ZSTD_CCtx` and `ZSTD_CDict` handles once on `Encoder` drop.
     unsafe {
         if let p = self.cctx {
             discard sys::ZSTD_freeCCtx(p);
@@ -206,6 +211,7 @@ pub fn Encoder.new(level: i32): Self fails CompressError {
     if (!valid_level(level)) {
         return err(CompressError.unsupported);
     }
+    /// SAFETY(ffi): Allocates owned `ZSTD_CCtx` and sets valid compression level parameter.
     unsafe {
         let raw = sys::ZSTD_createCCtx();
         if let cctx = raw {
@@ -231,6 +237,7 @@ pub fn Encoder.with_dictionary(level: i32, dict: &Dictionary): Self fails Compre
     }
     let db = dict.bytes();
     var dummy: u8 = 0;
+    /// SAFETY(ffi): Creates `ZSTD_CCtx` and digested `ZSTD_CDict` from `db` slice bounds.
     unsafe {
         let raw_cctx = sys::ZSTD_createCCtx();
         if (raw_cctx == null) {
@@ -259,6 +266,7 @@ pub fn Encoder.with_dictionary(level: i32, dict: &Dictionary): Self fails Compre
 /// Sets the LZ77 window log (`0` resets to default, or `10..31`) written into subsequent frames.
 pub fn Encoder.set_window_log(self: &mut Self, window_log: u8) fails CompressError {
     if let cctx = self.cctx {
+        /// SAFETY(ffi): Applies `ZSTD_c_windowLog` on live owned `cctx` handle.
         unsafe {
             let r = sys::ZSTD_CCtx_setParameter(
                 cctx,
@@ -282,6 +290,7 @@ pub fn Encoder.set_checksum(self: &mut Self, enabled: bool) fails CompressError 
         if (enabled) {
             flag = 1;
         }
+        /// SAFETY(ffi): Applies `ZSTD_c_checksumFlag` on live owned `cctx` handle.
         unsafe {
             let r = sys::ZSTD_CCtx_setParameter(
                 cctx,
@@ -301,6 +310,7 @@ pub fn Encoder.set_checksum(self: &mut Self, enabled: bool) fails CompressError 
 pub fn Encoder.compress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u8>): usize fails CompressError {
     if let cctx = self.cctx {
         var dummy: u8 = 0;
+        /// SAFETY(ffi): Resets session on `cctx` and compresses `src` into `dst` within slice bounds.
         unsafe {
             let rr = sys::ZSTD_CCtx_reset(
                 cctx,
@@ -389,6 +399,7 @@ pub struct Decoder {
 }
 
 drop fn Decoder(self: &mut Decoder) {
+    /// SAFETY(ffi): Frees owned `ZSTD_DCtx` and `ZSTD_DDict` handles once on `Decoder` drop.
     unsafe {
         if let p = self.dctx {
             discard sys::ZSTD_freeDCtx(p);
@@ -401,6 +412,7 @@ drop fn Decoder(self: &mut Decoder) {
 
 /// Creates a `Decoder` enforcing `limits`.
 pub fn Decoder.new(limits: Limits): Self fails CompressError {
+    /// SAFETY(ffi): Allocates owned `ZSTD_DCtx` and applies `window_log_max` limit.
     unsafe {
         let raw = sys::ZSTD_createDCtx();
         if let dctx = raw {
@@ -423,6 +435,7 @@ pub fn Decoder.new(limits: Limits): Self fails CompressError {
 pub fn Decoder.with_dictionary(limits: Limits, dict: &Dictionary): Self fails CompressError {
     let db = dict.bytes();
     var dummy: u8 = 0;
+    /// SAFETY(ffi): Allocates `ZSTD_DCtx` and digested `ZSTD_DDict` from `db` bytes.
     unsafe {
         let raw_dctx = sys::ZSTD_createDCtx();
         if (raw_dctx == null) {
@@ -464,6 +477,7 @@ pub fn Decoder.decompress(self: &mut Self, src: Slice<u8>, dst: SliceMut<u8>): u
     }
     if let dctx = self.dctx {
         var dummy: u8 = 0;
+        /// SAFETY(ffi): Resets `dctx`, references `ddict` if present, and decompresses `src` into `dst` within slice bounds.
         unsafe {
             let rr = sys::ZSTD_DCtx_reset(
                 dctx,
@@ -507,6 +521,7 @@ pub fn Decoder.decompress_to(self: &mut Self, src: Slice<u8>, out: &mut ArrayLis
         return err(CompressError.corrupt);
     }
     if let dctx = self.dctx {
+        /// SAFETY(ffi): Resets `dctx` and streams `src` frame into dynamically grown `out` buffer under `limits.max_output`.
         unsafe {
             let rr = sys::ZSTD_DCtx_reset(
                 dctx,
@@ -591,6 +606,7 @@ drop fn FrameWriter(self: &mut Self) {
     if (!self.finished && !self.failed) {
         discard self.finish();
     }
+    /// SAFETY(ffi): Frees owned `ZSTD_CCtx` and `ZSTD_CDict` once when `FrameWriter` drops.
     unsafe {
         if let p = self.cctx {
             discard sys::ZSTD_freeCCtx(p);
@@ -604,6 +620,7 @@ drop fn FrameWriter(self: &mut Self) {
 fn init_writer_buf(): ArrayList<u8> fails CompressError {
     var out_buf = ArrayList<u8>.new();
     var cap = FRAME_OUT_CHUNK;
+    /// SAFETY(ffi): Queries constant `ZSTD_CStreamOutSize` buffer recommendation.
     unsafe {
         let rec = sys::ZSTD_CStreamOutSize() as usize;
         if (rec > cap) {
@@ -625,6 +642,7 @@ pub fn FrameWriter.new(inner: W, level: i32): Self fails CompressError {
         return err(CompressError.unsupported);
     }
     var out_buf = try init_writer_buf();
+    /// SAFETY(ffi): Allocates owned `ZSTD_CCtx` and configures streaming level.
     unsafe {
         let raw = sys::ZSTD_createCCtx();
         if let cctx = raw {
@@ -660,6 +678,7 @@ pub fn FrameWriter.with_dictionary(inner: W, level: i32, dict: &Dictionary): Sel
     var out_buf = try init_writer_buf();
     let db = dict.bytes();
     var dummy: u8 = 0;
+    /// SAFETY(ffi): Allocates `ZSTD_CCtx` and `ZSTD_CDict` for streaming dictionary `FrameWriter`.
     unsafe {
         let raw_cctx = sys::ZSTD_createCCtx();
         if (raw_cctx == null) {
@@ -697,6 +716,7 @@ pub fn FrameWriter.with_dictionary(inner: W, level: i32, dict: &Dictionary): Sel
 fn FrameWriter.pump(self: &mut Self, bytes: Slice<u8>, op: sys::ZSTD_EndDirective): CompressError? {
     if let cctx = self.cctx {
         var dummy: u8 = 0;
+        /// SAFETY(ffi): Streams `bytes` input buffer into `self.out_buf` via `ZSTD_compressStream2`.
         unsafe {
             var sp = (&raw dummy).cast<void>();
             if (bytes.len() > 0) {
@@ -815,6 +835,7 @@ pub fn FrameWriter.get_mut(self: &mut Self): &mut W from self {
 pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
     var me = move self;
     try me.finish();
+    /// SAFETY(raw-rw): Frees `cctx`/`cdict`, reads `me.inner` out once, and places `me` into `Uninit` to skip drop.
     unsafe {
         if let p = me.cctx {
             discard sys::ZSTD_freeCCtx(p);
@@ -850,6 +871,7 @@ pub struct FrameReader<R: Read> impl Read {
 }
 
 drop fn FrameReader(self: &mut Self) {
+    /// SAFETY(ffi): Frees owned `ZSTD_DCtx` and `ZSTD_DDict` once when `FrameReader` drops.
     unsafe {
         if let p = self.dctx {
             discard sys::ZSTD_freeDCtx(p);
@@ -863,6 +885,7 @@ drop fn FrameReader(self: &mut Self) {
 fn init_reader_buf(): ArrayList<u8> fails CompressError {
     var in_buf = ArrayList<u8>.new();
     var cap = FRAME_IN_CHUNK;
+    /// SAFETY(ffi): Queries constant `ZSTD_DStreamInSize` input chunk size recommendation.
     unsafe {
         let rec = sys::ZSTD_DStreamInSize() as usize;
         if (rec > cap) {
@@ -882,6 +905,7 @@ fn init_reader_buf(): ArrayList<u8> fails CompressError {
 pub fn FrameReader.new(inner: R, limits: Limits): Self {
     var raw_dctx: sys::ZSTD_DCtx*? = null;
     var init_err = false;
+    /// SAFETY(ffi): Creates `ZSTD_DCtx` and configures `ZSTD_d_windowLogMax` for streaming `FrameReader`.
     unsafe {
         let raw = sys::ZSTD_createDCtx();
         if (raw == null) {
@@ -932,6 +956,7 @@ pub fn FrameReader.with_dictionary(inner: R, limits: Limits, dict: &Dictionary):
     var init_err = false;
     let db = dict.bytes();
     var dummy: u8 = 0;
+    /// SAFETY(ffi): Creates `ZSTD_DCtx` and `ZSTD_DDict` for dictionary `FrameReader`.
     unsafe {
         let raw = sys::ZSTD_createDCtx();
         if (raw == null) {
@@ -1033,6 +1058,7 @@ pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Io
                 }
                 return ok(0);
             }
+            /// SAFETY(ffi): Streams `self.in_buf[in_pos..in_len]` into caller `buf` via `ZSTD_decompressStream`.
             unsafe {
                 var in_b = sys::ZSTD_inBuffer {
                     src: (&raw self.in_buf.as_slice()[0]).cast<void>(),
@@ -1082,6 +1108,7 @@ pub fn FrameReader.get_mut(self: &mut Self): &mut R from self {
 /// Unwraps and returns ownership of the underlying reader `R`.
 pub fn FrameReader.into_inner(self: Self): R {
     var me = move self;
+    /// SAFETY(raw-rw): Frees `dctx`/`ddict`, reads `me.inner` out once, and places `me` into `Uninit` without drop.
     unsafe {
         if let p = me.dctx {
             discard sys::ZSTD_freeDCtx(p);

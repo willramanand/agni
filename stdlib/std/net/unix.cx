@@ -89,10 +89,12 @@ fn min_timeout_us(user_us: u64, rem: Duration?): u64 {
 
 fn payload_ptr_const(bytes: Slice<u8>): const u8* {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): returns non-null sentinel pointer `&raw EMPTY_BYTE` for zero-length `Slice<u8>` (never dereferenced when len == 0).
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` checked above so `&raw bytes[0]` points to live slice data for the FFI call.
     unsafe {
         return &raw bytes[0];
     }
@@ -100,10 +102,12 @@ fn payload_ptr_const(bytes: Slice<u8>): const u8* {
 
 fn payload_ptr_mut(buf: SliceMut<u8>): u8* {
     if (buf.len() == 0) {
+        /// SAFETY(raw-rw): returns non-null sentinel pointer `&raw EMPTY_BYTE` for zero-length `SliceMut<u8>` (never written when len == 0).
         unsafe {
             return (&raw EMPTY_BYTE).cast_mut();
         }
     }
+    /// SAFETY(raw-rw): `buf.len() > 0` checked above so `&raw mut buf[0]` points to writable slice data for the FFI call.
     unsafe {
         return &raw mut buf[0];
     }
@@ -301,6 +305,7 @@ static UNIX_WSA_ONCE: Once<i32> = Once.new();
 @target::os("windows")
 fn win_wsa_startup_once(): i32 {
     var data = memory_core::c_zeroed<WinWsaData>();
+    /// SAFETY(ffi): initializes stack `WinWsaData` via `WSAStartup(0x0202)` once under `UNIX_WSA_ONCE`.
     unsafe {
         return wsa_startup(0x0202, &raw mut data);
     }
@@ -360,6 +365,7 @@ fn win_decode_sockaddr_un(sa: &WinSockAddrUn, len: c_int): UnixAddr {
 @target::os("windows")
 fn win_set_nonblocking(sock: usize, nonblocking: bool) fails io_error::IoError {
     var nb: u32 = if (nonblocking) { 1 } else { 0 };
+    /// SAFETY(ffi): `sock` is live and `&raw mut nb` is a 4-byte `u32` passed to `ioctlsocket(FIONBIO)`.
     unsafe {
         if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
             return err(io_error::IoError.from_os(wsa_get_last_error()));
@@ -378,6 +384,7 @@ fn win_set_timeout(sock: usize, opt: c_int, timeout: Duration?) fails io_error::
         }
         ms = m as u32; // ffi: range checked for C ABI / wire boundary
     }
+    /// SAFETY(ffi): `sock` is live and `&raw ms` points to a 4-byte `u32` timeout for `setsockopt`.
     unsafe {
         if (wsa_setsockopt(sock, WIN_SOL_SOCKET, opt, (&raw ms).cast<u8>(), 4) != 0) {
             return err(io_error::IoError.from_os(wsa_get_last_error()));
@@ -390,6 +397,7 @@ fn win_set_timeout(sock: usize, opt: c_int, timeout: Duration?) fails io_error::
 fn win_get_so_error(sock: usize): i32 {
     var err_val: i32 = 0;
     var len: c_int = 4;
+    /// SAFETY(ffi): `sock` is live; `&raw mut err_val` (`4` bytes) and `&raw mut len` receive `getsockopt(SO_ERROR)`.
     unsafe {
         if (wsa_getsockopt(
             sock,
@@ -406,6 +414,7 @@ fn win_get_so_error(sock: usize): i32 {
 
 @target::family("posix")
 fn posix_adopt(fd: i32): wait::WaitHandle {
+    /// SAFETY(handle): `fd` is a valid open Unix socket descriptor (`fd >= 0`) transferred into `WaitHandle` ownership.
     unsafe {
         return wait::WaitHandle.from_raw(fd);
     }
@@ -428,6 +437,7 @@ pub struct UnixListener {
 @target::os("windows")
 drop fn UnixListener(self: &mut UnixListener) {
     if (self.sock != WIN_INVALID_SOCKET) {
+        /// SAFETY(ffi): `self.sock != WIN_INVALID_SOCKET` and `UnixListener` owns the socket handle exclusively on drop.
         unsafe {
             discard wsa_closesocket(self.sock);
         }
@@ -457,6 +467,7 @@ pub fn UnixListener.bind_with(addr: &UnixAddr, options: UnixOptions): Self fails
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
         let salen = try win_fill_sockaddr_un(addr, &mut sa);
         var sock: usize = WIN_INVALID_SOCKET;
+        /// SAFETY(ffi): opens `AF_UNIX` Winsock handle via `WSASocketW`, binds `&raw sa.data[0]` (`salen`), and calls `listen`, closing on error.
         unsafe {
             sock = wsa_socket_w(
                 WIN_AF_UNIX,
@@ -484,6 +495,7 @@ pub fn UnixListener.bind_with(addr: &UnixAddr, options: UnixOptions): Self fails
             match win_set_nonblocking(sock, true) {
                 ok() => {},
                 err(e) => {
+                    /// SAFETY(ffi): `sock` is an owned socket handle closed on `win_set_nonblocking` error.
                     unsafe {
                         discard wsa_closesocket(sock);
                     }
@@ -517,6 +529,7 @@ pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::
         var addr_len: c_int = 110;
         var client: usize = WIN_INVALID_SOCKET;
         var err_code: i32 = 0;
+        /// SAFETY(ffi): `self.sock` is live; `wsa_accept` writes peer `sockaddr_un` into `sa.data[110]` with `addr_len = 110`.
         unsafe {
             client = wsa_accept(self.sock, &raw mut sa.data[0], &raw mut addr_len);
             if (client == WIN_INVALID_SOCKET) {
@@ -529,6 +542,7 @@ pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::
         match win_set_nonblocking(client, false) {
             ok() => {},
             err(e) => {
+                /// SAFETY(ffi): `client` is an owned accepted socket handle closed on `win_set_nonblocking` error.
                 unsafe {
                     discard wsa_closesocket(client);
                 }
@@ -565,6 +579,7 @@ pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
         var len: c_int = 110;
+        /// SAFETY(ffi): `self.sock` is live and `sa.data[110]` with `len = 110` receives `getsockname`.
         unsafe {
             if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
                 return err(io_error::IoError.from_os(wsa_get_last_error()));
@@ -624,6 +639,7 @@ fn stream_abort_hook(data: usize) {
     if (data == 0) {
         return;
     }
+    /// SAFETY(pun): `data` is `&raw *self.abort_state.get()` (`AtomicShared<StreamAbort>`), kept alive until `clear_abort_hook()` joins the `DoneHook`.
     unsafe {
         let p = memory_core::transmute<StreamAbort*>(data);
         if ((*p).active.load_explicit(.acquire) == 0) {
@@ -724,6 +740,7 @@ drop fn UnixStream(self: &mut UnixStream) {
     // Must drop/join `DoneHook` BEFORE `closesocket` so an abort can never hit a reused handle.
     self.clear_abort_hook();
     if (self.sock != WIN_INVALID_SOCKET) {
+        /// SAFETY(ffi): `clear_abort_hook()` has already detached/joined any cancel callback before closing `self.sock`.
         unsafe {
             discard wsa_closesocket(self.sock);
         }
@@ -771,6 +788,7 @@ fn connect_blocking(addr: &UnixAddr): UnixStream fails io_error::IoError {
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
         let salen = try win_fill_sockaddr_un(addr, &mut sa);
         var sock: usize = WIN_INVALID_SOCKET;
+        /// SAFETY(ffi): opens `AF_UNIX` Winsock handle via `WSASocketW` and connects to `&raw sa.data[0]` (`salen`), closing on error.
         unsafe {
             sock = wsa_socket_w(
                 WIN_AF_UNIX,
@@ -827,6 +845,7 @@ fn retry_pause(ctx: &Context) {
         return;
     }
     @target::os("windows") {
+        /// SAFETY(ffi): `Sleep` takes a scalar millisecond count (`<= 2 ms`) with no pointer arguments.
         unsafe {
             win_sleep(((ns + 999999) / 1000000) as u32); // bounded: <= 2
         }
@@ -845,6 +864,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
         let salen = try win_fill_sockaddr_un(addr, &mut sa);
         var sock: usize = WIN_INVALID_SOCKET;
+        /// SAFETY(ffi): opens `AF_UNIX` Winsock handle via `WSASocketW` for non-blocking context-aware connect.
         unsafe {
             sock = wsa_socket_w(
                 WIN_AF_UNIX,
@@ -865,6 +885,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
         while (!connected) {
             try ctx.check();
             var code: i32 = 0;
+            /// SAFETY(ffi): `sock` is live and `&raw sa.data[0]` holds `salen` initialized `sockaddr_un` bytes for `connect`.
             unsafe {
                 if (wsa_connect(sock, &raw sa.data[0], salen) == 0) {
                     connected = true;
@@ -973,6 +994,7 @@ pub fn UnixStream.local_addr(self: &Self): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
         var len: c_int = 110;
+        /// SAFETY(ffi): `self.sock` is live and `sa.data[110]` with `len = 110` receives `getsockname`.
         unsafe {
             if (wsa_getsockname(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
                 return err(io_error::IoError.from_os(wsa_get_last_error()));
@@ -997,6 +1019,7 @@ pub fn UnixStream.peer_addr(self: &Self): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
         var len: c_int = 110;
+        /// SAFETY(ffi): `self.sock` is live and `sa.data[110]` with `len = 110` receives `getpeername`.
         unsafe {
             if (wsa_getpeername(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
                 return err(io_error::IoError.from_os(wsa_get_last_error()));
@@ -1114,10 +1137,12 @@ pub fn UnixStream.set_context(self: &mut Self, ctx: &Context) fails io_error::Io
         var data: usize = 0;
         if let st = &self.abort_state {
             st.get().active.store_explicit(1, .release);
+            /// SAFETY(pun): `st` is `AtomicShared<StreamAbort>` cloned into `self.abort_state` and joined in `clear_abort_hook()` before drop.
             unsafe {
                 data = memory_core::transmute<usize>(&raw *st.get());
             }
         }
+        /// SAFETY(ffi): registers `stream_abort_hook` with `data` pointing to live `self.abort_state`, guaranteed joined before `UnixStream` closes.
         unsafe {
             self.abort_hook = ctx.hook_raw(stream_abort_hook, data);
         }
@@ -1193,6 +1218,7 @@ pub fn UnixStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error
 pub fn UnixStream.shutdown(self: &Self, how: Shutdown) fails io_error::IoError {
     let how_i = shutdown_id(how);
     @target::os("windows") {
+        /// SAFETY(ffi): `self.sock` is a live `UnixStream` socket handle for `shutdown`.
         unsafe {
             if (wsa_shutdown(self.sock, how_i) != 0) {
                 return err(io_error::IoError.from_os(wsa_get_last_error()));
@@ -1218,6 +1244,7 @@ pub fn UnixStream.read_ready(self: &Self): bool fails io_error::IoError {
         var pfd = WinPollFd { fd: self.sock, events: WIN_POLLRDNORM, revents: 0 };
         var rc: c_int = 0;
         var err_code: i32 = 0;
+        /// SAFETY(ffi): `pfd` is a live `WinPollFd` passed with `nfds = 1` and `timeout = 0` to `WSAPoll`.
         unsafe {
             rc = wsa_poll(&raw mut pfd, 1, 0);
             if (rc < 0) {
@@ -1255,6 +1282,7 @@ pub fn UnixStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error
     @target::os("windows") {
         var n: c_int = -1;
         var err_code: i32 = 0;
+        /// SAFETY(ffi): `self.sock` is live and `payload_ptr_mut(buf)` points to `count` writable bytes (`count <= i32::MAX`).
         unsafe {
             n = wsa_recv(self.sock, payload_ptr_mut(buf), count as c_int, 0); // ffi: range checked for C ABI / wire boundary
             if (n < 0) {
@@ -1298,6 +1326,7 @@ pub fn UnixStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error
     @target::os("windows") {
         var n: c_int = -1;
         var err_code: i32 = 0;
+        /// SAFETY(ffi): `self.sock` is live and `payload_ptr_const(bytes)` points to `count` readable bytes (`count <= i32::MAX`).
         unsafe {
             n = wsa_send(self.sock, payload_ptr_const(bytes), count as c_int, 0); // ffi: range checked for C ABI / wire boundary
             if (n < 0) {

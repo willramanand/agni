@@ -509,6 +509,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
         }
         let span = self.bytes[fast_start..self.pos];
         self.pos += 1;
+        /// SAFETY(pun): Fast-path scan verified `span` contains only valid unescaped UTF-8 bytes from validated TOML input.
         unsafe {
             match String.try_from(StringView.from_utf8_unchecked(span)) {
                 ok(s) => {
@@ -689,6 +690,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
             }
             let span = self.bytes[fast_start..self.pos];
             self.pos += 1;
+            /// SAFETY(pun): Fast-path literal scan verified `span` contains only unescaped UTF-8 scalar bytes.
             unsafe {
                 match String.try_from(StringView.from_utf8_unchecked(span)) {
                     ok(s) => {
@@ -730,6 +732,7 @@ fn Parser.parse_key_segment(self: &mut Self): String fails TomlError {
     if (raw_len > self.opts.max_string_bytes) {
         return err(self.error_at(.string_too_long, start));
     }
+    /// SAFETY(pun): Bare key bytes in `start..self.pos` are validated ASCII key characters `[A-Za-z0-9_-]`.
     unsafe {
         match String.try_from(
             StringView.from_utf8_unchecked(self.bytes[start..self.pos])
@@ -1042,6 +1045,7 @@ fn parse_float_tok(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): f64 fail
         k += 1;
     }
     if (!has_underscore && tok.len() <= 4096) {
+        /// SAFETY(pun): TOML float scanner verified `tok` contains only ASCII digits, `.`, `e`/`E`, `+`, `-`, `inf`/`nan`.
         unsafe {
             match float::parse_f64(StringView.from_utf8_unchecked(tok)) {
                 ok(v) => {
@@ -1066,6 +1070,7 @@ fn parse_float_tok(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): f64 fail
         }
         k += 1;
     }
+    /// SAFETY(pun): `clean[0..clen]` holds only validated ASCII float token characters with `_` stripped.
     unsafe {
         match float::parse_f64(StringView.from_utf8_unchecked((&clean)[0..clen])) {
             ok(v) => {

@@ -78,7 +78,7 @@ pub fn CaaRecord.value_str(self: &Self): StringView? from self {
     if (utf8::first_error(raw) != null) {
         return null;
     }
-    // SAFETY: `utf8::first_error(raw)` returned `null`.
+    /// SAFETY(pun): `utf8::first_error(raw)` returned `null`, guaranteeing valid UTF-8 for `StringView.from_utf8_unchecked`.
     unsafe {
         return StringView.from_utf8_unchecked(raw);
     }

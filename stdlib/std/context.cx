@@ -116,12 +116,7 @@ struct State {
     cv: Condvar;
 }
 
-/// Invariant: `done` is atomic and every other field is reached only under `mu` (the slab, the
-/// running handshake, the parent link). The non-`Transfer` part is `Hook.call`'s
-/// `own FnOnce(Reason)`: it is boxed only by `Context.on_done` from an `F: FnOnce(Reason) +
-/// Transfer`, so running or dropping it on whatever thread cancels (or frees) the state is
-/// sound. `Hook.raw` fns are std-internal and thread-safe by `hook_raw`'s contract; wakers are
-/// `Share + Transfer` (D1062).
+/// SAFETY(sync): `done` is `Atomic<u8>`, `mu` guards all mutable fields, `Hook.raw` fns are thread-safe, and hooks/wakers are boxed from `Transfer`/`Share + Transfer`.
 State impl unsafe Share, unsafe Transfer;
 
 fn new_state(): AtomicShared<State> {

@@ -11,10 +11,12 @@ const EMPTY_BYTE: u8 = 0;
 
 fn slice_u8_ptr(bytes: Slice<u8>): (const u8*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null `const u8*` for zero-length HKDF slices.
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` is in-bounds for `bytes.len()` bytes.
     unsafe {
         return &raw bytes[0];
     }
@@ -24,12 +26,14 @@ fn slice_mut_u8_ptr(bytes: SliceMut<u8>): u8*? {
     if (bytes.len() == 0) {
         return null;
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` guarantees `&raw mut bytes[0]` is valid for `bytes.len()` writable bytes.
     unsafe {
         return &raw mut bytes[0];
     }
 }
 
 fn evp_md(alg: Algorithm): (const sys::EVP_MD*)? {
+    /// SAFETY(ffi): AWS-LC `EVP_sha*()` return static immutable `EVP_MD` descriptors.
     unsafe {
         return match alg {
             .sha256 => sys::EVP_sha256(),
@@ -52,6 +56,7 @@ pub fn extract(
         return err(CryptoError.invalid_length);
     }
     var produced: c_size = 0;
+    /// SAFETY(ffi): `out.len() >= need` is checked and `ikm`/`salt` pointers match slice lengths for `HKDF_extract`.
     unsafe {
         sys::CRYPTO_library_init();
         if (sys::HKDF_extract(
@@ -84,6 +89,7 @@ pub fn expand(
     if (out.len() == 0) {
         return ok();
     }
+    /// SAFETY(ffi): `out.len() > 0` and `prk`/`info` pointers match slice lengths for `HKDF_expand`.
     unsafe {
         sys::CRYPTO_library_init();
         if (sys::HKDF_expand(
@@ -117,6 +123,7 @@ pub fn derive(
     if (out.len() == 0) {
         return ok();
     }
+    /// SAFETY(ffi): `out.len() > 0` and `ikm`/`salt`/`info` pointers match slice lengths for `HKDF`.
     unsafe {
         sys::CRYPTO_library_init();
         if (sys::HKDF(

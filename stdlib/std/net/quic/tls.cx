@@ -42,6 +42,7 @@ const MAX_IDENTITY_BYTES: usize = 1048576;
 
 /// Server TLS identity holding a P-256 key pair and self-signed or loaded X.509 certificate.
 /// Never implements `Eq`; `fmt::Describe` prints redacted output; secret key DER is scrubbed on drop.
+/// SAFETY(owner): `Identity` exclusively owns its `X509*` and `EVP_PKEY*` handles (freed in `drop fn`) with no shared aliases.
 pub struct Identity impl fmt::Describe, unsafe Transfer {
     cert_der_bytes: ArrayList<u8>;
     key_der_bytes: ArrayList<u8>;
@@ -52,6 +53,7 @@ pub struct Identity impl fmt::Describe, unsafe Transfer {
 
 drop fn Identity(self: &mut Identity) {
     crypto::cleanse(self.key_der_bytes.as_mut_slice());
+    /// SAFETY(ffi): `self.pkey` and `self.x509` are uniquely owned aws-lc handles freed at most once in `drop fn` and nulled immediately.
     unsafe {
         if (self.pkey != null) {
             awslc::EVP_PKEY_free(self.pkey);
@@ -161,6 +163,7 @@ fn build_san_and_cn(names: Slice<StringView>): (ArrayList<u8>, ArrayList<u8>) fa
 }
 
 fn add_x509_ext_nid(cert: awslc::X509*, nid: c_int, val_cstr: (const c_char*)?): bool {
+    /// SAFETY(ffi): `cert` is a live `X509*`; `val_cstr` is NUL-terminated; `X509_EXTENSION` returned by `X509V3_EXT_conf_nid` is freed via `X509_EXTENSION_free`.
     unsafe {
         if let ext = awslc::X509V3_EXT_conf_nid(null, null, nid, val_cstr) {
             let added = awslc::X509_add_ext(cert, ext.cast_const(), -1);
@@ -175,6 +178,7 @@ fn set_random_serial(cert: awslc::X509*): bool {
     var serial_bytes: u8[16] = [0; 16];
     os_rand::fill(&mut serial_bytes[..]);
     serial_bytes[0] = (serial_bytes[0] & 0x7F) | 0x40;
+    /// SAFETY(ffi): `serial_bytes` is a 16-byte stack array passed to `BN_bin2bn`, copied into `X509_get_serialNumber(cert)`, and `bn` is freed with `BN_free`.
     unsafe {
         if let bn = awslc::BN_bin2bn(&raw serial_bytes[0], 16, null) {
             let s = awslc::X509_get_serialNumber(cert);
@@ -193,6 +197,7 @@ fn populate_x509_fields(
     cn_bytes: Slice<u8>,
     san_cstr: Slice<u8>
 ): bool {
+    /// SAFETY(ffi): `cert` and `pkey` are live handles; `cn_bytes` and `san_cstr` are NUL-terminated slices passed to `X509_NAME_add_entry_by_txt` and `add_x509_ext_nid`.
     unsafe {
         var ok_all = awslc::X509_set_version(cert, 2) == 1 && set_random_serial(cert) && awslc::X509_gmtime_adj(
             awslc::X509_getm_notBefore(cert),
@@ -245,6 +250,7 @@ fn populate_x509_fields(
 }
 
 fn export_cert_der(cert: awslc::X509*): ArrayList<u8> fails QuicError {
+    /// SAFETY(ffi): `cert` is a live `X509*`; `i2d_X509` allocates `n` DER bytes copied into `out` and freed via `OPENSSL_free`.
     unsafe {
         var raw_ptr: u8*? = null;
         let n = awslc::i2d_X509(cert, (&raw mut raw_ptr).cast<u8*>());
@@ -270,6 +276,7 @@ fn export_cert_der(cert: awslc::X509*): ArrayList<u8> fails QuicError {
 }
 
 fn export_key_der(pkey: awslc::EVP_PKEY*): ArrayList<u8> fails QuicError {
+    /// SAFETY(ffi): `pkey` is a live `EVP_PKEY*`; `i2d_PrivateKey` allocates `n` DER bytes copied into `out`, cleansed, and freed via `OPENSSL_free`.
     unsafe {
         var raw_ptr: u8*? = null;
         let n = awslc::i2d_PrivateKey(
@@ -305,6 +312,7 @@ fn identity_from_handles(cert: awslc::X509*, pkey: awslc::EVP_PKEY*): Identity f
             cert_der = move d;
         },
         err(e) => {
+            /// SAFETY(ffi): frees owned `cert` (`X509*`) and `pkey` (`EVP_PKEY*`) once on `export_cert_der` error cleanup.
             unsafe {
                 awslc::X509_free(cert);
                 awslc::EVP_PKEY_free(pkey);
@@ -318,6 +326,7 @@ fn identity_from_handles(cert: awslc::X509*, pkey: awslc::EVP_PKEY*): Identity f
             key_der = move d;
         },
         err(e) => {
+            /// SAFETY(ffi): frees owned `cert` (`X509*`) and `pkey` (`EVP_PKEY*`) once on `export_key_der` error cleanup.
             unsafe {
                 awslc::X509_free(cert);
                 awslc::EVP_PKEY_free(pkey);
@@ -347,6 +356,7 @@ extern C fn reject_pem_password(
 }
 
 fn export_mem_bio_bytes(bio: awslc::BIO*, cleanse: bool): ArrayList<u8> fails QuicError {
+    /// SAFETY(ffi): `bio` is an owned memory `BIO*` whose `BIO_mem_contents` slice of length `len` is copied out before `BIO_free`.
     unsafe {
         var ptr: (const u8*)? = null;
         var len: c_size = 0;
@@ -381,6 +391,7 @@ fn export_mem_bio_bytes(bio: awslc::BIO*, cleanse: bool): ArrayList<u8> fails Qu
 /// Generates a P-256 EC key pair and self-signed X.509v3 certificate covering `names`
 /// (IP addresses or DNS hostnames) for `validity` duration (`D-GX.60`).
 pub fn Identity.self_signed(names: Slice<StringView>, validity: Duration): Identity fails QuicError {
+    /// SAFETY(ffi): `CRYPTO_library_init()` is thread-safe and idempotent in aws-lc.
     unsafe {
         discard awslc::CRYPTO_library_init();
     }
@@ -393,6 +404,7 @@ pub fn Identity.self_signed(names: Slice<StringView>, validity: Duration): Ident
         secs = 315360000;
     }
 
+    /// SAFETY(ffi): creates and owns P-256 `EC_KEY*`, `EVP_PKEY*`, and `X509*` handles, freeing each on every failure path before transfer to `identity_from_handles`.
     unsafe {
         if let ec_nn = awslc::EC_KEY_new_by_curve_name(NID_X9_62_PRIME256V1) {
             if (awslc::EC_KEY_generate_key(ec_nn) != 1) {
@@ -435,6 +447,7 @@ pub fn Identity.from_der(cert_der: Slice<u8>, key_der: Slice<u8>): Identity fail
     if (cert_der.len() == 0 || key_der.len() == 0 || cert_der.len() > MAX_IDENTITY_BYTES || key_der.len() > MAX_IDENTITY_BYTES) {
         return err(QuicError.new(.invalid_input));
     }
+    /// SAFETY(ffi): `cert_der` and `key_der` are non-empty validated slices passed to `d2i_X509` and `d2i_AutoPrivateKey`, freeing partial handles on failure.
     unsafe {
         discard awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
@@ -486,6 +499,7 @@ pub fn Identity.from_pem(cert_pem: Slice<u8>, key_pem: Slice<u8>): Identity fail
     if (cert_pem.len() == 0 || key_pem.len() == 0 || cert_pem.len() > MAX_IDENTITY_BYTES || key_pem.len() > MAX_IDENTITY_BYTES) {
         return err(QuicError.new(.invalid_input));
     }
+    /// SAFETY(ffi): `cert_pem` and `key_pem` are non-empty slices wrapped in read-only `BIO_new_mem_buf`, parsed with `PEM_read_bio_*`, and freed cleanly.
     unsafe {
         discard awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
@@ -536,6 +550,7 @@ pub fn Identity.from_pem(cert_pem: Slice<u8>, key_pem: Slice<u8>): Identity fail
 
 /// Exports the X.509 certificate in PEM format.
 pub fn Identity.cert_pem(self: &Self): ArrayList<u8> fails QuicError {
+    /// SAFETY(ffi): `self.x509` is live while borrowed `&self`; writes PEM into a fresh `BIO_s_mem()` exported by `export_mem_bio_bytes`.
     unsafe {
         if let cert = self.x509 {
             if let bio = awslc::BIO_new(awslc::BIO_s_mem()) {
@@ -555,6 +570,7 @@ pub fn Identity.cert_pem(self: &Self): ArrayList<u8> fails QuicError {
 /// This exposes sensitive private key material; persist only with restrictive permissions and
 /// scrub the returned buffer with `std::crypto::cleanse` once written.
 pub fn Identity.key_pem(self: &Self): ArrayList<u8> fails QuicError {
+    /// SAFETY(ffi): `self.pkey` is live while borrowed `&self`; writes PKCS#8 PEM into a fresh `BIO_s_mem()` exported by `export_mem_bio_bytes`.
     unsafe {
         if let pkey = self.pkey {
             if let bio = awslc::BIO_new(awslc::BIO_s_mem()) {
@@ -668,6 +684,7 @@ pub(pkg) struct PinList {
 }
 
 /// Per-connection bridge connecting `ngtcp2_conn*`, BoringSSL `SSL` ex_data, and pin failure state.
+/// SAFETY(confined): `TlsBinding` holds `conn_ptr`/`conn_ref` pointers bound inside its owning heap `ConnSlot` and immutable `pin_list` from `TlsContext`, moved only with `ConnSlot`.
 pub(pkg) struct TlsBinding impl unsafe Transfer, Copy {
     /// Pointer to the owning ngtcp2 connection once it exists.
     pub conn_ptr: void*?;
@@ -682,6 +699,7 @@ pub(pkg) struct TlsBinding impl unsafe Transfer, Copy {
 }
 
 extern C fn binding_get_conn_cb(conn_ref: ngtcp2::ngtcp2_crypto_conn_ref*?): ngtcp2::ngtcp2_conn*? {
+    /// SAFETY(raw-rw): `conn_ref.user_data` points to the live owning `ConnSlot.binding` (`TlsBinding`) registered via `SSL_set_ex_data`.
     unsafe {
         if let cref = conn_ref {
             if let udata = (*cref).user_data {
@@ -696,6 +714,7 @@ extern C fn binding_get_conn_cb(conn_ref: ngtcp2::ngtcp2_crypto_conn_ref*?): ngt
 }
 
 fn mark_alpn_failed(ssl: awslc::SSL*?) {
+    /// SAFETY(ffi): `SSL_get_ex_data(s, 0)` returns `&mut binding.conn_ref` whose `user_data` points to the live `TlsBinding` for the connection.
     unsafe {
         if let s = ssl {
             if let ref_raw = awslc::SSL_get_ex_data(s.cast_const(), 0) {
@@ -717,6 +736,7 @@ extern C fn server_alpn_select_cb(
     inlen: c_uint,
     arg: void*?
 ): c_int {
+    /// SAFETY(ffi): `arg` points to `TlsContext.alpn_wire` (immutable for `Engine` lifetime); `in_buf`/`out`/`outlen` are non-null `SSL_select_next_proto` args.
     unsafe {
         if let arg_p = arg {
             if (in_buf == null || out == null || outlen == null) {
@@ -754,6 +774,7 @@ extern C fn server_alpn_select_cb(
 }
 
 fn reject_pin(out_alert: u8*?): awslc::ssl_verify_result_t {
+    /// SAFETY(raw-rw): `out_alert` is verified non-null via `if let alert = out_alert` before writing TLS alert byte.
     unsafe {
         if let alert = out_alert {
             *alert = SSL_AD_BAD_CERTIFICATE;
@@ -763,6 +784,7 @@ fn reject_pin(out_alert: u8*?): awslc::ssl_verify_result_t {
 }
 
 extern C fn client_pin_verify_cb(ssl: awslc::SSL*?, out_alert: u8*?): awslc::ssl_verify_result_t {
+    /// SAFETY(ffi): reads `SSL_get_ex_data` `TlsBinding` (`pin_list` live via `TlsContext`) and `SSL_get0_peer_certificates` leaf cert DER via `i2d_X509`.
     unsafe {
         if let s = ssl {
             if let ref_raw = awslc::SSL_get_ex_data(s.cast_const(), 0) {
@@ -842,18 +864,18 @@ fn encode_alpn_wire(alpn: &ArrayList<String>): own AlpnWire fails QuicError {
 }
 
 /// Shared TLS 1.3 `SSL_CTX` wrapper for an `Engine`.
+/// SAFETY(owner): `TlsContext` exclusively owns its configured `SSL_CTX*` (freed in `drop fn`), `alpn_wire`, and `pins`.
 pub(pkg) struct TlsContext impl unsafe Transfer {
     ctx: awslc::SSL_CTX*?;
     alpn_wire: own AlpnWire;
     pins: own PinList;
 }
 
-/// Invariant: after construction nothing mutates a `TlsContext` (only `&self` methods exist):
-/// `SSL_new` on a configured `SSL_CTX` is thread-safe in aws-lc, and the ALPN wire / pin list
-/// the callbacks read are immutable, so the shards of `Engine.split` share one context.
+/// SAFETY(immutable): after construction nothing mutates `TlsContext` (only `&self` methods exist); `SSL_new` on a configured `SSL_CTX` is thread-safe in aws-lc and `alpn_wire`/`pins` are immutable.
 TlsContext impl unsafe Share;
 
 drop fn TlsContext(self: &mut TlsContext) {
+    /// SAFETY(ffi): `self.ctx` is a uniquely owned `SSL_CTX*` freed once in `drop fn` and nulled.
     unsafe {
         if (self.ctx != null) {
             awslc::SSL_CTX_free(self.ctx);
@@ -864,11 +886,13 @@ drop fn TlsContext(self: &mut TlsContext) {
 
 /// Constructs a server-side `TlsContext` enforcing TLS 1.3, ticket-off, ALPN, and `identity`.
 pub(pkg) fn TlsContext.new_server(cfg: &ServerConfig): Self fails QuicError {
+    /// SAFETY(ffi): `CRYPTO_library_init()` is thread-safe and idempotent in aws-lc.
     unsafe {
         discard awslc::CRYPTO_library_init();
     }
     var wire = try encode_alpn_wire(&cfg.alpn);
     var pins = new PinList { hashes: ArrayList<u8[32]>.new() };
+    /// SAFETY(ffi): allocates server `SSL_CTX*`, configures it via `ngtcp2_crypto_boringssl_configure_server_context`, loads `identity` cert/key and `alpn_wire`, freeing on error.
     unsafe {
         if let ctx = awslc::SSL_CTX_new(awslc::TLS_server_method()) {
             if (ngtcp2::ngtcp2_crypto_boringssl_configure_server_context(
@@ -901,6 +925,7 @@ pub(pkg) fn TlsContext.new_server(cfg: &ServerConfig): Self fails QuicError {
 
 /// Constructs a client-side `TlsContext` enforcing TLS 1.3, ALPN, and strict SHA-256 pinning.
 pub(pkg) fn TlsContext.new_client(cfg: &ClientConfig): Self fails QuicError {
+    /// SAFETY(ffi): `CRYPTO_library_init()` is thread-safe and idempotent in aws-lc.
     unsafe {
         discard awslc::CRYPTO_library_init();
     }
@@ -916,6 +941,7 @@ pub(pkg) fn TlsContext.new_client(cfg: &ClientConfig): Self fails QuicError {
         },
     }
     var pins = new PinList { hashes: move pin_hashes };
+    /// SAFETY(ffi): allocates client `SSL_CTX*`, configures it via `ngtcp2_crypto_boringssl_configure_client_context`, sets ALPN from `wslice` and custom verify callback, freeing on error.
     unsafe {
         if let ctx = awslc::SSL_CTX_new(awslc::TLS_client_method()) {
             if (ngtcp2::ngtcp2_crypto_boringssl_configure_client_context(
@@ -941,6 +967,7 @@ pub(pkg) fn TlsContext.new_client(cfg: &ClientConfig): Self fails QuicError {
 
 /// Returns the configured minimum TLS protocol version (`0x0304` = TLS 1.3).
 pub(pkg) fn TlsContext.min_proto_version(self: &Self): u16 {
+    /// SAFETY(ffi): `self.ctx` is a live `SSL_CTX*` while `&self` is borrowed.
     unsafe {
         if let ctx = self.ctx {
             return awslc::SSL_CTX_get_min_proto_version(ctx.cast_const());
@@ -951,6 +978,7 @@ pub(pkg) fn TlsContext.min_proto_version(self: &Self): u16 {
 
 /// Returns the configured maximum TLS protocol version (`0x0304` = TLS 1.3).
 pub(pkg) fn TlsContext.max_proto_version(self: &Self): u16 {
+    /// SAFETY(ffi): `self.ctx` is a live `SSL_CTX*` while `&self` is borrowed.
     unsafe {
         if let ctx = self.ctx {
             return awslc::SSL_CTX_get_max_proto_version(ctx.cast_const());
@@ -972,6 +1000,7 @@ pub(pkg) fn TlsContext.new_ssl(
     binding.alpn_failed = false;
     binding.conn_ref.get_conn = binding_get_conn_cb;
     binding.conn_ref.user_data = (&raw mut *binding).cast<void>();
+    /// SAFETY(ffi): `self.ctx` is live; creates `SSL*` via `SSL_new`, binds `&mut binding.conn_ref` via `SSL_set_ex_data`, and sets NUL-terminated SNI if provided.
     unsafe {
         if let ssl = awslc::SSL_new(self.ctx) {
             discard awslc::SSL_set_ex_data(

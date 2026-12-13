@@ -26,24 +26,26 @@ pub struct InlineList<linear T, const N: usize> impl ops::Index, ops::IndexMut {
     length: usize;
 }
 
-/// Share invariant: through `&InlineList<T, N>` only initialized slots `0..len()` are read.
+/// SAFETY(owner): `&InlineList<T, N>` only reads initialized slots `0..len()` without interior mutation.
 InlineList<T: Share, const N: usize> impl unsafe Share;
 
-/// Transfer invariant: the buffer owns its `0..len()` elements exclusively and moves them bitwise.
+/// SAFETY(owner): `InlineList<T, N>` owns its inline `0..len()` elements exclusively and moves `T: Transfer` bitwise.
 InlineList<T: Transfer, const N: usize> impl unsafe Transfer;
 
-/// ReloadSafe invariant: no DLL-local code pointers exist when `T: ReloadSafe`.
+/// SAFETY(owner): `InlineList<T, N>` holds no code pointers when `T: ReloadSafe`.
 InlineList<T: ReloadSafe, const N: usize> impl unsafe ReloadSafe;
 
 type InlineList.Output = T;
 
 fn elem_ptr<linear T, const N: usize>(data: &InlineList<T, N>): const T* {
+    /// SAFETY(pun): `data.data.as_ptr()` points to `T[N]` storage aligned and typed as `const T*`.
     unsafe {
         return memory_core::transmute<ConstElemPtr<T>>(data.data.as_ptr());
     }
 }
 
 fn elem_mut_ptr<linear T, const N: usize>(data: &mut InlineList<T, N>): T* {
+    /// SAFETY(pun): `data.data.as_mut_ptr()` points to `T[N]` storage aligned and typed as `T*`.
     unsafe {
         return memory_core::transmute<ElemPtr<T>>(data.data.as_mut_ptr());
     }
@@ -82,6 +84,7 @@ pub fn InlineList.is_full(self: &Self): bool {
 /// Appends `value`. Traps (`P0009`) if the list is already full (`len() == N`).
 pub fn InlineList.push(self: &mut Self, value: T) {
     assert(self.length < N, "InlineList: push on a full list");
+    /// SAFETY(init): `self.length < N` asserted above; slot `self.length` is uninitialized and writable.
     unsafe {
         elem_mut_ptr(self).add(self.length).write(move value);
     }
@@ -93,6 +96,7 @@ pub fn InlineList<T, const N: usize>.try_push(self: &mut Self, value: T) fails F
     if (self.length >= N) {
         return err(Full {});
     }
+    /// SAFETY(init): `self.length < N` checked above; slot `self.length` is uninitialized and writable.
     unsafe {
         elem_mut_ptr(self).add(self.length).write(move value);
     }
@@ -106,6 +110,7 @@ pub fn InlineList.pop(self: &mut Self): T? {
         return null;
     }
     self.length -= 1;
+    /// SAFETY(raw-rw): `self.length` was nonzero and decremented; slot `self.length` holds an initialized `T` moved out.
     unsafe {
         return elem_mut_ptr(self).add(self.length).read();
     }
@@ -116,6 +121,7 @@ pub fn InlineList.get(self: &Self, i: usize): &T? from self {
     if (i >= self.length) {
         return null;
     }
+    /// SAFETY(raw-rw): `i < self.length` checked above so slot `i` is initialized and borrowed from `self`.
     unsafe {
         return &*elem_ptr(self).add(i);
     }
@@ -126,6 +132,7 @@ pub fn InlineList.get_mut(self: &mut Self, i: usize): &mut T? from self {
     if (i >= self.length) {
         return null;
     }
+    /// SAFETY(raw-rw): `i < self.length` checked above so slot `i` is initialized and exclusively borrowed from `self`.
     unsafe {
         return &mut *elem_mut_ptr(self).add(i);
     }
@@ -147,6 +154,7 @@ pub fn InlineList.last(self: &Self): &T? from self {
 /// Shifts `index..length` one slot right and writes `value` at `index`.
 fn InlineList.place(self: &mut Self, index: usize, value: T) {
     let base = elem_mut_ptr(self);
+    /// SAFETY(raw-rw): caller ensures `index <= self.length < N` so overlapping shift and write stay within `0..N`.
     unsafe {
         let at = base.add(index);
         if (index < self.length) {
@@ -179,6 +187,7 @@ pub fn InlineList.remove(self: &mut Self, index: usize): T {
     assert(index < self.length, "InlineList: remove index out of range");
     self.length -= 1;
     let base = elem_mut_ptr(self);
+    /// SAFETY(raw-rw): `index < old_len` asserted above; reads initialized `index` and shifts `self.length - index` elements left.
     unsafe {
         let at = base.add(index);
         let value = at.read();
@@ -194,6 +203,7 @@ pub fn InlineList.swap_remove(self: &mut Self, index: usize): T {
     assert(index < self.length, "InlineList: swap_remove index out of range");
     self.length -= 1;
     let base = elem_mut_ptr(self);
+    /// SAFETY(raw-rw): `index < old_len` asserted above; reads `index` and copies non-overlapping last element when `index != self.length`.
     unsafe {
         let at = base.add(index);
         let value = at.read();
@@ -214,6 +224,7 @@ pub fn InlineList<T, const N: usize>.truncate(self: &mut Self, n: usize) {
     let base = elem_mut_ptr(self);
     var i = n;
     while (i < end) {
+        /// SAFETY(raw-rw): `n <= i < end` ranges over initialized elements no longer owned after `self.length = n`.
         unsafe {
             let _gone = base.add(i).read();
         }
@@ -228,6 +239,7 @@ pub fn InlineList<T, const N: usize>.clear(self: &mut Self) {
 
 /// Shared slice view of initialized elements.
 pub fn InlineList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self {
+    /// SAFETY(raw-rw): `0..self.length` are initialized contiguous `T` elements borrowed from `self`.
     unsafe {
         return Slice.from_raw_parts(self, elem_ptr(self), self.length);
     }
@@ -237,6 +249,7 @@ pub fn InlineList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self {
 pub fn InlineList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> from self {
     let p = elem_mut_ptr(self);
     let n = self.length;
+    /// SAFETY(raw-rw): `0..n` are initialized contiguous `T` elements exclusively borrowed from `self`.
     unsafe {
         return SliceMut.from_raw_parts_mut(self, p, n);
     }
@@ -272,6 +285,7 @@ pub fn InlineList<T: ops::Eq, const N: usize>.eq(self: &Self, other: &Self): boo
 /// `list[i]`: panics unless `i < len()`.
 pub fn InlineList.index(self: &Self, i: usize): &T from self {
     assert(i < self.length, "InlineList: index out of bounds");
+    /// SAFETY(raw-rw): `i < self.length` asserted above so slot `i` is initialized and borrowed from `self`.
     unsafe {
         return &*elem_ptr(self).add(i);
     }
@@ -280,6 +294,7 @@ pub fn InlineList.index(self: &Self, i: usize): &T from self {
 /// `list[i] = v`, `&mut list[i]`: panics unless `i < len()`.
 pub fn InlineList.index_mut(self: &mut Self, i: usize): &mut T from self {
     assert(i < self.length, "InlineList: index out of bounds");
+    /// SAFETY(raw-rw): `i < self.length` asserted above so slot `i` is initialized and exclusively borrowed from `self`.
     unsafe {
         return &mut *elem_mut_ptr(self).add(i);
     }
@@ -295,6 +310,7 @@ drop fn InlineList(self: &mut Self) {
     let base = elem_mut_ptr(self);
     var i: usize = 0;
     while (i < self.length) {
+        /// SAFETY(raw-rw): `0..self.length` are initialized elements dropped once before `self.length = 0`.
         unsafe {
             base.add(i).drop_in_place();
         }

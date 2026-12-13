@@ -18,13 +18,13 @@ pub struct OrderedSet<T: ops::Eq + ops::Order> {
     map: OrderedMap<T, u8>;
 }
 
-/// Share invariant: shared references only inspect elements.
+/// SAFETY(owner): `&OrderedSet<T>` only inspects elements in the owned `OrderedMap<T, u8>` without interior mutation.
 OrderedSet<T: Share> impl unsafe Share;
 
-/// Transfer invariant: uniquely owns its backing B-tree.
+/// SAFETY(owner): `OrderedSet<T>` uniquely owns its backing B-tree via `OrderedMap<T, u8>` and transfers `T: Transfer` across threads.
 OrderedSet<T: Transfer> impl unsafe Transfer;
 
-/// ReloadSafe invariant: owns no code pointers when `T: ReloadSafe`.
+/// SAFETY(owner): `OrderedSet<T>` holds no code pointers when `T: ReloadSafe`.
 OrderedSet<T: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty ordered set on the global heap; allocates nothing until the first insertion.
@@ -391,6 +391,7 @@ ref struct OrderedSetPair<T: ops::Eq + ops::Order> {
 }
 
 fn borrow_from_pair<T: ops::Eq + ops::Order>(_pair: OrderedSetPair<T>, ptr: const T*): &T from _pair {
+    /// SAFETY(raw-rw): `ptr` points to a live element inside one of the borrowed sets in `_pair` for the returned loan.
     unsafe {
         return &*ptr.add(0);
     }

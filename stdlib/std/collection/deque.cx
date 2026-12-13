@@ -31,19 +31,19 @@ pub struct Deque<T> impl ops::Index, ops::IndexMut {
     alloc: AllocRef;
 }
 
-/// Share invariant: through `&Deque<T>` the queue only reads its buffer and initialized
-/// slots; every mutation goes through `&mut Deque<T>`.
+/// SAFETY(owner): `&Deque<T>` only reads initialized ring-buffer elements without interior mutation.
 Deque<T: Share> impl unsafe Share;
 
-/// Transfer invariant: the queue owns its buffer alone and `alloc` is Transfer.
+/// SAFETY(owner): `Deque<T>` uniquely owns its ring buffer and `alloc` is `Transfer`.
 Deque<T: Transfer> impl unsafe Transfer;
 
-/// ReloadSafe invariant: owns no code pointers when `T: ReloadSafe`.
+/// SAFETY(owner): `Deque<T>` holds no code pointers when `T: ReloadSafe`.
 Deque<T: ReloadSafe> impl unsafe ReloadSafe;
 
 type Deque.Output = T;
 
 fn dangling<T>(): T* {
+    /// SAFETY(pun): synthesizes an aligned non-null sentinel `T*` with no provenance when `room == 0`.
     unsafe {
         return memory_core::without_provenance<T>(memory_core::align_of<T>());
     }
@@ -154,11 +154,13 @@ pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     let layout = try block_layout<T>(wanted);
     let raw = try self.alloc.alloc(layout);
     var new_ptr = dangling<T>();
+    /// SAFETY(pun): `raw` is freshly allocated with `block_layout<T>(wanted)` alignment and size for `T`.
     unsafe {
         new_ptr = memory_core::transmute<ElementPtr<T>>(raw);
     }
     if (self.count > 0) {
         if (!self.is_wrapped()) {
+            /// SAFETY(raw-rw): contiguous initialized `self.count` elements at `self.ptr + self.head` move to disjoint `new_ptr`.
             unsafe {
                 memory_core::copy_nonoverlapping(
                     self.ptr.add(self.head).cast_const(),
@@ -169,6 +171,7 @@ pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
         } else {
             let first_len = self.room - self.head;
             let second_len = self.count - first_len;
+            /// SAFETY(raw-rw): wrapped tail `first_len` and head `second_len` (`<= self.room`) copy into disjoint `new_ptr[0..self.count)`.
             unsafe {
                 memory_core::copy_nonoverlapping(
                     self.ptr.add(self.head).cast_const(),
@@ -186,6 +189,7 @@ pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     if (self.room > 0) {
         match block_layout<T>(self.room) {
             ok(old_lay) => {
+                /// SAFETY(alloc): `self.ptr` was allocated from `self.alloc` with `old_lay = block_layout<T>(self.room)`.
                 unsafe {
                     self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), old_lay);
                 }
@@ -214,6 +218,7 @@ pub fn Deque.try_push_back(self: &mut Self, value: T) fails AllocError {
         try self.try_reserve(1);
     }
     let idx = self.phys(self.count);
+    /// SAFETY(init): `self.count < self.room` after `try_reserve`; slot `idx` is uninitialized and writable.
     unsafe {
         self.ptr.add(idx).write(move value);
     }
@@ -227,6 +232,7 @@ pub fn Deque.push_back(self: &mut Self, value: T) {
         self.reserve(1);
     }
     let idx = self.phys(self.count);
+    /// SAFETY(init): `self.count < self.room` after `reserve`; slot `idx` is uninitialized and writable.
     unsafe {
         self.ptr.add(idx).write(move value);
     }
@@ -245,6 +251,7 @@ pub fn Deque.try_push_front(self: &mut Self, value: T) fails AllocError {
             self.head -= 1;
         }
     }
+    /// SAFETY(init): `self.count < self.room` after `try_reserve`; decremented `self.head` slot is uninitialized and writable.
     unsafe {
         self.ptr.add(self.head).write(move value);
     }
@@ -264,6 +271,7 @@ pub fn Deque.push_front(self: &mut Self, value: T) {
             self.head -= 1;
         }
     }
+    /// SAFETY(init): `self.count < self.room` after `reserve`; decremented `self.head` slot is uninitialized and writable.
     unsafe {
         self.ptr.add(self.head).write(move value);
     }
@@ -283,6 +291,7 @@ pub fn Deque.pop_front(self: &mut Self): T? {
         }
     }
     self.count -= 1;
+    /// SAFETY(raw-rw): `slot` was the initialized front element before `head` advanced and `count` decremented.
     unsafe {
         return self.ptr.add(slot).read();
     }
@@ -295,6 +304,7 @@ pub fn Deque.pop_back(self: &mut Self): T? {
     }
     self.count -= 1;
     let slot = self.phys(self.count);
+    /// SAFETY(raw-rw): `slot = phys(old_count - 1)` holds the initialized back element moved out.
     unsafe {
         return self.ptr.add(slot).read();
     }
@@ -331,6 +341,7 @@ pub fn Deque.get(self: &Self, i: usize): &T? from self {
     if (i >= self.count) {
         return null;
     }
+    /// SAFETY(raw-rw): `i < self.count` checked above so `phys(i)` holds an initialized `T` borrowed from `self`.
     unsafe {
         return &*self.ptr.add(self.phys(i)).cast_const();
     }
@@ -341,6 +352,7 @@ pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T? from self {
     if (i >= self.count) {
         return null;
     }
+    /// SAFETY(raw-rw): `i < self.count` checked above so `phys(i)` holds an initialized `T` exclusively borrowed from `self`.
     unsafe {
         return &mut *self.ptr.add(self.phys(i));
     }
@@ -349,6 +361,7 @@ pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T? from self {
 /// `dq[i]`: panics unless `i < len()`.
 pub fn Deque.index(self: &Self, i: usize): &T from self {
     assert(i < self.count, "Deque: index out of bounds");
+    /// SAFETY(raw-rw): `i < self.count` asserted above so `phys(i)` holds an initialized `T` borrowed from `self`.
     unsafe {
         return &*self.ptr.add(self.phys(i)).cast_const();
     }
@@ -357,6 +370,7 @@ pub fn Deque.index(self: &Self, i: usize): &T from self {
 /// `dq[i] = v`, `&mut dq[i]`: panics unless `i < len()`.
 pub fn Deque.index_mut(self: &mut Self, i: usize): &mut T from self {
     assert(i < self.count, "Deque: index out of bounds");
+    /// SAFETY(raw-rw): `i < self.count` asserted above so `phys(i)` holds an initialized `T` exclusively borrowed from `self`.
     unsafe {
         return &mut *self.ptr.add(self.phys(i));
     }
@@ -370,6 +384,7 @@ pub fn Deque.swap(self: &mut Self, i: usize, j: usize) {
     }
     let pi = self.phys(i);
     let pj = self.phys(j);
+    /// SAFETY(parts): `i != j` and both `< self.count`, so `pi` and `pj` are distinct initialized slots in `self.ptr`.
     unsafe {
         let a = self.ptr.add(pi);
         let b = self.ptr.add(pj);
@@ -388,6 +403,7 @@ pub fn Deque.truncate(self: &mut Self, n: usize) {
     self.count = n;
     var i = n;
     while (i < orig) {
+        /// SAFETY(raw-rw): `n <= i < orig` ranges over initialized ring slots no longer owned after `self.count = n`.
         unsafe {
             let _gone = self.ptr.add(self.phys(i)).read();
         }
@@ -409,12 +425,14 @@ pub fn Deque.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
     while (read < orig) {
         let src = self.phys(read);
         var ok_keep = false;
+        /// SAFETY(raw-rw): `read < orig` so `self.ptr[src]` is an initialized element borrowed for `keep`.
         unsafe {
             ok_keep = keep(&*self.ptr.add(src).cast_const());
         }
         if (ok_keep) {
             if (write != read && !zst) {
                 let dst = self.phys(write);
+                /// SAFETY(parts): `write < read < orig` so `src` and `dst` are distinct ring slots; moves `T` into `dst`.
                 unsafe {
                     memory_core::copy_nonoverlapping(
                         self.ptr.add(src).cast_const(),
@@ -425,6 +443,7 @@ pub fn Deque.retain<F: Fn(&T): bool>(self: &mut Self, keep: F) {
             }
             write += 1;
         } else {
+            /// SAFETY(raw-rw): `src` is an unkept initialized element moved out to drop.
             unsafe {
                 let _gone = self.ptr.add(src).read();
             }
@@ -475,6 +494,7 @@ pub ref struct DequeSlices<T> impl Copy {
 /// Returns two read-only slices covering all elements in order (`DequeSlices`).
 pub fn Deque.as_slices(self: &Self): DequeSlices<T> from self {
     if (self.count == 0 || memory_core::size_of<T>() == 0 || !self.is_wrapped()) {
+        /// SAFETY(raw-rw): `!self.is_wrapped()` so `self.ptr[self.head .. self.head + self.count)` is contiguous initialized `T`.
         unsafe {
             return DequeSlices<T> {
                 first: Slice.from_raw_parts(
@@ -488,6 +508,7 @@ pub fn Deque.as_slices(self: &Self): DequeSlices<T> from self {
     }
     let first_len = self.room - self.head;
     let second_len = self.count - first_len;
+    /// SAFETY(parts): wrapped ring splits into disjoint ranges `[self.head..self.room)` and `[0..second_len)` borrowed from `self`.
     unsafe {
         return DequeSlices<T> {
             first: Slice.from_raw_parts(
@@ -515,6 +536,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self {
     let h = self.head;
     let r = self.room;
     if (n == 0 || memory_core::size_of<T>() == 0 || !self.is_wrapped()) {
+        /// SAFETY(raw-rw): `!is_wrapped` so `p[h .. h + n)` is contiguous initialized `T` exclusively borrowed from `self`.
         unsafe {
             let whole = SliceMut.from_raw_parts_mut(self, p.add(h), n);
             let cut = slice::split_at_mut<T>(move whole, n);
@@ -522,6 +544,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self {
         }
     }
     let second_len = n - (r - h);
+    /// SAFETY(parts): `second_len < h` when wrapped, so `split_at_mut` yields disjoint `[h..r)` and `[0..second_len)` slices.
     unsafe {
         let whole = SliceMut.from_raw_parts_mut(self, p, r);
         let c1 = slice::split_at_mut<T>(move whole, h);
@@ -535,6 +558,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self {
 pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self {
     if (self.count == 0 || memory_core::size_of<T>() == 0) {
         self.head = 0;
+        /// SAFETY(raw-rw): `self.count == 0` or ZST so `SliceMut` spans `self.count` elements from `self.ptr`.
         unsafe {
             return SliceMut.from_raw_parts_mut(self, self.ptr, self.count);
         }
@@ -544,6 +568,7 @@ pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self {
         let second_len = self.count - first_len;
         let free = self.room - self.count;
         if (free >= first_len) {
+            /// SAFETY(raw-rw): `free >= first_len` guarantees `self.ptr[0..second_len)` shifts to `first_len..self.count` before copying `head..room` to `0..first_len`.
             unsafe {
                 memory_core::copy(
                     self.ptr.cast_const(),
@@ -557,6 +582,7 @@ pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self {
                 );
             }
         } else {
+            /// SAFETY(raw-rw): `free < first_len` so copying `head..room` to `second_len..self.count` and rotating left by `second_len` stays within `0..self.room`.
             unsafe {
                 memory_core::copy(
                     self.ptr.add(self.head).cast_const(),
@@ -569,6 +595,7 @@ pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self {
         }
         self.head = 0;
     }
+    /// SAFETY(raw-rw): elements are contiguous at `self.ptr[self.head .. self.head + self.count)` and exclusively borrowed from `self`.
     unsafe {
         return SliceMut.from_raw_parts_mut(self, self.ptr.add(self.head), self.count);
     }
@@ -611,6 +638,7 @@ pub fn Deque.shrink_to_fit(self: &mut Self) {
 fn Deque.shrink_block(self: &mut Self) fails AllocError {
     if (self.count == 0) {
         let old = try block_layout<T>(self.room);
+        /// SAFETY(alloc): `self.ptr` was allocated from `self.alloc` with `old = block_layout<T>(self.room)` and has 0 live items.
         unsafe {
             self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), old);
         }
@@ -623,9 +651,11 @@ fn Deque.shrink_block(self: &mut Self) fails AllocError {
     let new_lay = try block_layout<T>(self.count);
     let raw = try self.alloc.alloc(new_lay);
     var new_ptr = dangling<T>();
+    /// SAFETY(pun): `raw` is freshly allocated with `block_layout<T>(self.count)` alignment and size for `T`.
     unsafe {
         new_ptr = memory_core::transmute<ElementPtr<T>>(raw);
     }
+    /// SAFETY(raw-rw): `make_contiguous()` placed all `self.count` initialized items at `self.ptr + self.head` for copy into disjoint `new_ptr`.
     unsafe {
         memory_core::copy_nonoverlapping(
             self.ptr.add(self.head).cast_const(),
@@ -635,6 +665,7 @@ fn Deque.shrink_block(self: &mut Self) fails AllocError {
     }
     match block_layout<T>(self.room) {
         ok(old_lay) => {
+            /// SAFETY(alloc): `self.ptr` was allocated from `self.alloc` with `old_lay = block_layout<T>(self.room)`.
             unsafe {
                 self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), old_lay);
             }
@@ -754,6 +785,7 @@ drop fn DequeDrain(self: &mut Self) {
 drop fn Deque(self: &mut Self) {
     var i: usize = 0;
     while (i < self.count) {
+        /// SAFETY(raw-rw): `0 <= i < self.count` reads and drops each initialized ring element once before freeing the buffer.
         unsafe {
             let _gone = self.ptr.add(self.phys(i)).read();
         }
@@ -764,6 +796,7 @@ drop fn Deque(self: &mut Self) {
     }
     match block_layout<T>(self.room) {
         ok(lay) => {
+            /// SAFETY(alloc): `self.room > 0` and `self.ptr` was allocated from `self.alloc` with `block_layout<T>(self.room)`.
             unsafe {
                 self.alloc.free(memory_core::transmute<BytePtr>(self.ptr), lay);
             }

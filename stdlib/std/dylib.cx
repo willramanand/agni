@@ -106,6 +106,7 @@ extern C fn crux_rt_host_table(): const void*;
 /// built with `--lib reloadable` (`crux_rt_bind_host`). Safe no-op if the library does not
 /// export `crux_rt_bind_host`.
 pub unsafe fn Library.bind_host_runtime(self: &Self) {
+    /// SAFETY(ffi): Caller guarantees target DLL exports `crux_rt_bind_host` matching `extern C fn(const void*)`.
     unsafe {
         match self.symbol<extern C fn(const void*)>("crux_rt_bind_host") {
             ok(sym) => {
@@ -263,6 +264,7 @@ fn open_view(path: PathView): Library fails DylibError {
 /// prefer the static CRT (`-C target-feature=+crt-static`, `/MT`) or ship its dependencies
 /// in the same directory.
 pub unsafe fn Library.open_beside_exe<ref T: Text>(name: T): Library fails DylibError {
+    /// SAFETY(ffi): Caller upholds `open_beside_exe_view` dynamic library loading contract.
     unsafe {
         return open_beside_exe_view(name.view());
     }
@@ -325,6 +327,7 @@ pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fai
 /// library this way instead of misreading its records. Unsafe: nothing checks that `symbol`
 /// really has that type, and the function runs now.
 pub unsafe fn Library.require_abi(self: &Library, symbol: StringView, expected: u32) fails DylibError {
+    /// SAFETY(ffi): Caller guarantees `symbol` resolves to `extern C fn(): u32` inside `self`.
     unsafe {
         let version = try self.symbol<extern C fn(): u32>(symbol);
         let found = version.get()();
@@ -342,7 +345,7 @@ pub unsafe fn Library.require_abi(self: &Library, symbol: StringView, expected: 
 /// borrows the library; using it after the library is dropped is the caller's obligation.
 pub fn Symbol.get(self: &Self): F {
     let at: const (u8*)* = &raw self.address;
-    // SAFETY: E0872 limits `F` to pointer types (one address word); `symbol` made the address.
+    /// SAFETY(pun): `E0872` constrains `F` to pointer size, matching `self.address` resolved via `symbol`.
     unsafe {
         return at.cast<F>().read();
     }
@@ -379,8 +382,7 @@ pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError {
                     )
                 );
             }
-            // SAFETY: E0872 makes every field of T one pub pointer word at its descriptor
-            // offset inside `slot`.
+            /// SAFETY(raw-rw): `E0872` guarantees each field of `T` is one pointer word at `f.offset` inside `slot`.
             unsafe {
                 base.add(f.offset).cast<u8*?>().write(found);
             }
@@ -388,7 +390,7 @@ pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError {
             break;
         }
     }
-    // SAFETY: the loop wrote every word: each field of T.
+    /// SAFETY(init): Preceding loop initialized every field slot of `T` before `assume_init()`.
     unsafe {
         return ok(Loaded<T> { table: slot.assume_init(), library: move self });
     }
@@ -421,7 +423,7 @@ pub unsafe fn resolve_table<T>(lookup: &mut FnMut(const c_char*): void*?): T fai
                     )
                 );
             }
-            // SAFETY: as `load_table`: one pub pointer word per field at its descriptor offset.
+            /// SAFETY(raw-rw): `E0872` guarantees each field of `T` is one pointer word at `f.offset` inside `slot`.
             unsafe {
                 base.add(f.offset).cast<void*?>().write(found);
             }
@@ -429,7 +431,7 @@ pub unsafe fn resolve_table<T>(lookup: &mut FnMut(const c_char*): void*?): T fai
             break;
         }
     }
-    // SAFETY: the loop wrote every word: each field of T.
+    /// SAFETY(init): Preceding loop initialized every field slot of `T` before `assume_init()`.
     unsafe {
         return ok(slot.assume_init());
     }

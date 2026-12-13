@@ -650,10 +650,7 @@ pub(pkg) struct MySqlConnector impl WireConnect {
     codec: Mutex<CompressCodecBox?>;
 }
 
-/// SAFETY: `cfg.compress_codec` is always `null` (all remaining `MySqlConfig` fields are immutable
-/// `Share + Transfer` values: `String`, `Secret`, `Duration`, enums, primitives, and `bool`), and
-/// any `CompressCodecBox` template is guarded by `codec: Mutex<CompressCodecBox?>` so concurrent
-/// `connect()` calls clone it under mutual exclusion.
+/// SAFETY(sync): `cfg.compress_codec` is always `null` (remaining `MySqlConfig` fields are immutable `Share + Transfer`), and `codec: Mutex<CompressCodecBox?>` synchronizes cloning.
 MySqlConnector impl unsafe Share;
 
 /// Takes ownership of the configuration used for new MySQL connections.
@@ -739,6 +736,7 @@ fn mysql_wire_wake(addr: usize) {
     if (addr == 0) {
         return;
     }
+    /// SAFETY(pun): `addr` was derived from `&self.wake_box.intr` while `MySqlConn` is live until `end_call()`.
     unsafe {
         let p = memory::transmute<IntrPtr>(addr);
         (*p).interrupt();
@@ -1037,6 +1035,7 @@ fn require_compress_codec(cfg: &MySqlConfig) fails SqlError {
 }
 
 fn MySqlConn.wake_addr(self: &Self): usize {
+    /// SAFETY(pun): `&self.wake_box.intr` is heap-pinned inside `WakeBox` (`new WakeBox`) for the connection lifetime.
     unsafe {
         return memory::transmute<usize>(&self.wake_box.intr);
     }

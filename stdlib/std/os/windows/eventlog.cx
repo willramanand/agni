@@ -90,6 +90,7 @@ pub fn EventLog.open(source_name: StringView): Self fails io_error::IoError {
     let wide = try encode_wide_nul(source_name, false);
     var handle: c_size = 0;
     var err_code: u32 = 0;
+    /// SAFETY(ffi): `wide` holds null-terminated UTF-16 source name for `RegisterEventSourceW`.
     unsafe {
         handle = RegisterEventSourceW(null, wide.as_slice().as_ptr());
         if (handle == 0) {
@@ -109,6 +110,7 @@ pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: Str
     let wide = try encode_wide_nul(message, true);
     var ok_call: c_int = 0;
     var err_code: u32 = 0;
+    /// SAFETY(ffi): `self.handle` is registered and `msg_ptr` is stack-live NUL-terminated UTF-16 for `ReportEventW`.
     unsafe {
         var msg_ptr = wide.as_slice().as_ptr();
         ok_call = ReportEventW(
@@ -134,6 +136,7 @@ pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: Str
 
 drop fn EventLog(self: &mut EventLog) {
     if (self.handle != 0) {
+        /// SAFETY(ffi): Deregisters owned Win32 event source handle once on drop.
         unsafe {
             discard DeregisterEventSource(self.handle);
         }

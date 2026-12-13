@@ -46,6 +46,7 @@ struct DeflateStream {
 
 drop fn DeflateStream(self: &mut DeflateStream) {
     if (self.inited) {
+        /// SAFETY(ffi): `self.strm` was initialized by `zng_deflateInit2` and is finalized once via `zng_deflateEnd`.
         unsafe {
             discard sys::zng_deflateEnd(&raw mut self.strm);
         }
@@ -60,6 +61,7 @@ struct InflateStream {
 
 drop fn InflateStream(self: &mut InflateStream) {
     if (self.inited) {
+        /// SAFETY(ffi): `self.strm` was initialized by `zng_inflateInit2` and is finalized once via `zng_inflateEnd`.
         unsafe {
             discard sys::zng_inflateEnd(&raw mut self.strm);
         }
@@ -82,6 +84,7 @@ fn compress_with_wbits(src: Slice<u8>, level: i32, window_bits: i32): ArrayList<
         return err(CompressError.unsupported);
     }
     var state = DeflateStream { strm: empty_stream(), inited: false };
+    /// SAFETY(ffi): `&raw mut state.strm` points to stack-live `zng_stream` for `zng_deflateInit2`.
     unsafe {
         let rc = sys::zng_deflateInit2(
             &raw mut state.strm,
@@ -99,6 +102,7 @@ fn compress_with_wbits(src: Slice<u8>, level: i32, window_bits: i32): ArrayList<
 
     var out = ArrayList<u8>.new();
     if (src.len() > 0 && src.len() <= 0x40000000) {
+        /// SAFETY(ffi): Calls `zng_deflateBound` on initialized `state.strm` with checked input length.
         unsafe {
             let bound = sys::zng_deflateBound(&raw mut state.strm, src.len() as c_ulong) as usize;
             var cap = bound;
@@ -127,6 +131,7 @@ fn compress_with_wbits(src: Slice<u8>, level: i32, window_bits: i32): ArrayList<
         }
         let is_last = (pos + chunk_in) == src.len();
         let flush = if (is_last) { sys::Z_FINISH } else { sys::Z_NO_FLUSH };
+        /// SAFETY(ffi): `state.strm.next_in`/`next_out` point to live `src[pos..]` (or dummy) and `scratch` for `zng_deflate`.
         unsafe {
             if (chunk_in > 0) {
                 state.strm.next_in = &raw src[pos];
@@ -173,6 +178,7 @@ fn decompress_with_wbits(src: Slice<u8>, max_out: usize, window_bits: i32): Arra
         return err(CompressError.corrupt);
     }
     var state = InflateStream { strm: empty_stream(), inited: false };
+    /// SAFETY(ffi): `&raw mut state.strm` points to stack-live `zng_stream` for `zng_inflateInit2`.
     unsafe {
         let rc = sys::zng_inflateInit2(&raw mut state.strm, window_bits);
         if (rc != sys::Z_OK) {
@@ -191,6 +197,7 @@ fn decompress_with_wbits(src: Slice<u8>, max_out: usize, window_bits: i32): Arra
             chunk_in = MAX_CHUNK_IN;
         }
         let is_last = (pos + chunk_in) == src.len();
+        /// SAFETY(ffi): `state.strm` points into live `src[pos..]` and stack `scratch` for `zng_inflate` loop.
         unsafe {
             state.strm.next_in = &raw src[pos];
             state.strm.avail_in = chunk_in as u32;

@@ -365,7 +365,7 @@ fn compact_buf(buf: &mut ArrayList<u8>, pos: &mut usize) {
     }
     if (*pos >= 4096) {
         let rem = total - *pos;
-        // SAFETY: `*pos < total`, so source and destination lie within `buf`'s live buffer.
+        /// SAFETY(raw-rw): `*pos < total` guarantees `rem = total - *pos` bytes at `p.add(*pos)` and `p` lie within `buf`'s live allocation.
         unsafe {
             let sl = buf.as_mut_slice();
             let p = &raw mut sl[0];
@@ -2623,8 +2623,7 @@ fn serve_h3_pooled(
 }
 
 /// Type-erased HTTP/3 request handler: the `ServerLimits` to serve under plus one boxed handler.
-/// Invariant (unsafe Share/Transfer): the handler is boxed from a `Share + Transfer` closure and
-/// never mutated while serving, so `&H3Service` is shared across shard / worker threads.
+/// SAFETY(carried): `handler` is boxed from a `Share + Transfer` closure and never mutated while serving, so `&H3Service` is safe to share and transfer.
 struct H3Service impl unsafe Share, unsafe Transfer {
     server_limits: ServerLimits;
     handler: own Fn(Request): Response;

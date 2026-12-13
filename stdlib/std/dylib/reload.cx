@@ -166,13 +166,14 @@ fn push_u64_hex(out: &mut ArrayList<u8>, val: u64) {
 
 fn current_pid(): u64 {
     var pid: u64 = 0;
-    // SAFETY: getpid / GetCurrentProcessId take nothing and cannot fail.
     @target::family("posix") {
+        /// SAFETY(ffi): POSIX `getpid` takes no arguments and cannot fail.
         unsafe {
             pid = getpid() as u64; // ffi: range checked for C ABI / wire boundary
         }
     }
     @target::os("windows") {
+        /// SAFETY(ffi): Win32 `GetCurrentProcessId` takes no arguments and cannot fail.
         unsafe {
             pid = GetCurrentProcessId() as u64;
         }
@@ -182,13 +183,14 @@ fn current_pid(): u64 {
 
 fn last_errno(): c_int {
     var code: c_int = 0;
-    // SAFETY: __errno_location / __error return this thread's errno slot.
     @target::os("linux") {
+        /// SAFETY(ffi): Linux `__errno_location` returns a valid thread-local `c_int*` errno slot.
         unsafe {
             code = *__errno_location();
         }
     }
     @target::os("macos") {
+        /// SAFETY(ffi): macOS `__error` returns a valid thread-local `c_int*` errno slot.
         unsafe {
             code = *__error();
         }
@@ -204,7 +206,7 @@ fn pid_alive(pid: u64): bool {
         if (pid == 0 || pid > 0x7FFFFFFF) {
             return false;
         }
-        // SAFETY: signal 0 only checks that the process exists.
+        /// SAFETY(ffi): POSIX `kill(..., 0)` probes PID liveness without sending a signal or accessing pointers.
         unsafe {
             if (kill(pid as c_int, 0) != 0 && last_errno() == POSIX_ESRCH) { // ffi: range checked for C ABI / wire boundary
                 alive = false;
@@ -215,7 +217,7 @@ fn pid_alive(pid: u64): bool {
         if (pid == 0 || pid > 0xFFFFFFFF) {
             return false;
         }
-        // SAFETY: the handle is closed before return; `code` outlives the call.
+        /// SAFETY(ffi): `code` is stack-live for `GetExitCodeProcess` and `h` is closed in all branches.
         unsafe {
             let h = OpenProcess(WIN_PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32); // ffi: range checked for C ABI / wire boundary
             if (h == 0) {
@@ -249,7 +251,7 @@ fn make_private_dir(dir: &Path, exist_ok: bool): bool {
     @target::family("posix") {
         let c = c_path(dir.as_bytes());
         let cs: Slice<u8> = c.as_slice();
-        // SAFETY: `c` is NUL-terminated and outlives the call.
+        /// SAFETY(ffi): `c` provides a NUL-terminated path pointer valid for the duration of POSIX `mkdir`.
         unsafe {
             made = mkdir(cs.as_ptr(), 448) == 0; // 0700
         }
@@ -420,6 +422,7 @@ fn copy_to_hot(src: &Path, hot_dir: &Path, gen: u64): Path fails DylibError {
 }
 
 unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fails DylibError {
+    /// SAFETY(ffi): Staged DLL path is opened and its `reload_info` + `Api` symbol ABI contract is upheld by caller.
     unsafe {
         let lib = try Library.open(staged_dll.view());
         lib.bind_host_runtime();
@@ -476,6 +479,7 @@ pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {
 
     let gen: u64 = 1;
     let staged = try copy_to_hot(&src, &hot_dir, gen);
+    /// SAFETY(ffi): `Reloadable.open` caller guarantees the DLL exports compatible `reload_info` and `Api` vtable.
     unsafe {
         let (loaded, info_val) = try load_candidate<Api>(&staged);
         return ok(
@@ -530,6 +534,7 @@ unsafe fn Reloadable.stage_next(self: &mut Self): (Loaded<Api>?, ReloadInfo?, Re
 
     self.generation += 1;
     let staged = try copy_to_hot(&self.dll_path, &self.hot_dir, self.generation);
+    /// SAFETY(ffi): Staged reload candidate ABI and migration contract are upheld by `Reloadable` caller.
     unsafe {
         let lib = match Library.open(staged.view()) {
             ok(v) => move v,
@@ -585,6 +590,7 @@ unsafe fn Reloadable.stage_next(self: &mut Self): (Loaded<Api>?, ReloadInfo?, Re
 /// Polls for a newly published `.reload` stamp and swaps to the new guest if API and state
 /// layouts match (refusing state layout changes without migration).
 pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError {
+    /// SAFETY(ffi): Caller ensures no incompatible live state borrows across hot-reload candidate swap.
     unsafe {
         let (maybe_loaded, maybe_info, maybe_err) = try self.stage_next();
         if let r = move maybe_err {
@@ -620,6 +626,7 @@ pub unsafe fn Reloadable.poll_migrating(
     ctx: u8*,
     migrate: fn(&Api, &Api, &ReloadInfo, &ReloadInfo, u8*): bool
 ): ReloadOutcome? fails DylibError {
+    /// SAFETY(ffi): Caller ensures migration callback safely transitions `Api` state before reload swap.
     unsafe {
         let (maybe_loaded, maybe_info, maybe_err) = try self.stage_next();
         if let r = move maybe_err {

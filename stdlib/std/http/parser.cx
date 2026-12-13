@@ -124,6 +124,7 @@ unsafe fn append_c_bytes(dst: &mut ArrayList<u8>, at: (const c_char*)?, len: usi
         return;
     }
     if let p = at {
+        /// SAFETY(raw-rw): caller `llhttp_execute` passes `(at, len)` pointing into the live input slice for the duration of the callback.
         unsafe {
             let up = memory::transmute<const u8*>(p);
             let anchor: u8 = 0;
@@ -135,6 +136,7 @@ unsafe fn append_c_bytes(dst: &mut ArrayList<u8>, at: (const c_char*)?, len: usi
 
 fn state_from_parser(p: llhttp::llhttp__internal_s*?): ParseState*? {
     if let parser = p {
+        /// SAFETY(pun): `parser.data` is synchronized by `sync_parser_ptrs()` to point to the owning `HttpReader.state` (`ParseState*`).
         unsafe {
             if let dp = (*parser).data {
                 return memory::transmute<ParseState*>(dp);
@@ -201,6 +203,7 @@ extern C fn cb_on_url(
     len: c_ulong
 ): c_int {
     if let sp = state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is the exclusive `&mut ParseState` set by `sync_parser_ptrs()` for `llhttp_execute`, and `(at, len)` is valid during the callback.
         unsafe {
             let st = &mut *sp;
             let n = len as usize;
@@ -223,6 +226,7 @@ extern C fn cb_on_header_field(
     len: c_ulong
 ): c_int {
     if let sp = state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is the exclusive `&mut ParseState` set by `sync_parser_ptrs()` for `llhttp_execute`, and `(at, len)` is valid during the callback.
         unsafe {
             let st = &mut *sp;
             if (st.in_header_value) {
@@ -258,6 +262,7 @@ extern C fn cb_on_header_value(
     len: c_ulong
 ): c_int {
     if let sp = state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is the exclusive `&mut ParseState` set by `sync_parser_ptrs()` for `llhttp_execute`, and `(at, len)` is valid during the callback.
         unsafe {
             let st = &mut *sp;
             st.in_header_value = true;
@@ -277,6 +282,7 @@ extern C fn cb_on_header_value(
 
 extern C fn cb_on_header_value_complete(p: llhttp::llhttp__internal_s*?): c_int {
     if let sp = state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is the exclusive `&mut ParseState` set by `sync_parser_ptrs()` during `llhttp_execute`.
         unsafe {
             let st = &mut *sp;
             if (!flush_current_header(st)) {
@@ -290,6 +296,7 @@ extern C fn cb_on_header_value_complete(p: llhttp::llhttp__internal_s*?): c_int 
 
 extern C fn cb_on_headers_complete(p: llhttp::llhttp__internal_s*?): c_int {
     if let sp = state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is the exclusive `&mut ParseState` set by `sync_parser_ptrs()` during `llhttp_execute`.
         unsafe {
             let st = &mut *sp;
             if (!flush_current_header(st)) {
@@ -308,6 +315,7 @@ extern C fn cb_on_body(
     len: c_ulong
 ): c_int {
     if let sp = state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is exclusive `&mut ParseState`; `take <= min(n, body_out_cap - body_out_len)` bounds `copy_nonoverlapping` into `out_p` and `Slice.from_raw_parts` over `at[copied..n]`.
         unsafe {
             let st = &mut *sp;
             let n = len as usize;
@@ -350,6 +358,7 @@ extern C fn cb_on_body(
 
 extern C fn cb_on_message_complete(p: llhttp::llhttp__internal_s*?): c_int {
     if let sp = state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is the exclusive `&mut ParseState` set by `sync_parser_ptrs()` during `llhttp_execute`.
         unsafe {
             let st = &mut *sp;
             st.message_complete = true;
@@ -361,6 +370,7 @@ extern C fn cb_on_message_complete(p: llhttp::llhttp__internal_s*?): c_int {
 
 unsafe fn method_from_parser(parser: llhttp::llhttp_t*?): Method {
     var code: c_uint = 0;
+    /// SAFETY(raw-rw): caller guarantees `parser` is a non-null `llhttp_t*` when present (`if let p = parser`).
     unsafe {
         if let p = parser {
             code = (*p).method as c_uint;
@@ -394,6 +404,7 @@ unsafe fn method_from_parser(parser: llhttp::llhttp_t*?): Method {
 }
 
 unsafe fn raw_method_from_parser(parser: llhttp::llhttp_t*?): String {
+    /// SAFETY(ffi): `parser` is live from caller and `llhttp_method_name` returns a static NUL-terminated ASCII C string bounded to `i < 32`.
     unsafe {
         if let p = parser {
             let m = (*p).method as c_uint;
@@ -427,6 +438,7 @@ fn c_error_to_http(st: &ParseState, parser: &llhttp::llhttp_t): HttpError {
     if let k = st.error_kind {
         return HttpError.with_detail(k, st.error_detail.view());
     }
+    /// SAFETY(ffi): `&raw *parser` is live and `llhttp_get_error_reason` returns a static NUL-terminated C string bounded to `i < 256`.
     unsafe {
         if let rp = llhttp::llhttp_get_error_reason(&raw *parser) {
             let up = memory::transmute<const u8*>(rp);
@@ -567,6 +579,7 @@ pub(pkg) fn HttpReader.take_pending(self: &mut Self): ArrayList<u8> {
 pub fn HttpReader.new(limits: ServerLimits): Self {
     var settings = memory::c_zeroed<llhttp::llhttp_settings_t>();
     var parser = memory::c_zeroed<llhttp::llhttp_t>();
+    /// SAFETY(ffi): initializes stack-allocated `llhttp_settings_t` and `llhttp_t` via `llhttp_settings_init` and `llhttp_init`.
     unsafe {
         llhttp::llhttp_settings_init(&raw mut settings);
         settings.on_url = cb_on_url;
@@ -611,12 +624,14 @@ fn HttpReader.sync_parser_ptrs(self: &mut Self) {
 fn HttpReader.exec_slice(self: &mut Self, start: usize, len: usize): (llhttp::llhttp_errno_t, usize) {
     self.sync_parser_ptrs();
     if (len == 0) {
+        /// SAFETY(ffi): `self.parser` is synced via `sync_parser_ptrs()` and `EMPTY_SENTINEL` with `len == 0` satisfies `llhttp_execute` non-null buffer check.
         unsafe {
             let dp = (&raw EMPTY_SENTINEL).cast<c_char>();
             let rc = llhttp::llhttp_execute(&raw mut self.parser, dp, 0);
             return (rc, 0);
         }
     }
+    /// SAFETY(ffi): `self.parser` is synced; `dp` points to `self.buf[start..start+len]`; `llhttp_get_error_pos` is verified within `[base_addr, base_addr + len]`.
     unsafe {
         let base = self.buf.as_slice();
         let dp = (&raw base[start]).cast<c_char>();
@@ -681,6 +696,7 @@ fn check_body_min_rate(st: &ParseState): HttpError? {
 fn HttpReader.finish_body_at_eof(self: &mut Self): HttpError? {
     self.sync_parser_ptrs();
     var fin = llhttp::llhttp_errno.HPE_OK;
+    /// SAFETY(ffi): `self.parser` is initialized and synced via `sync_parser_ptrs()` before calling `llhttp_finish`.
     unsafe {
         fin = llhttp::llhttp_finish(&raw mut self.parser);
     }
@@ -729,6 +745,7 @@ pub fn HttpReader.read_head<ref S: io_stream::Read>(
     self.compact_buffer();
     self.state.reset_for_next(limits);
     self.sync_parser_ptrs();
+    /// SAFETY(ffi): `self.parser` is initialized and synced via `sync_parser_ptrs()` before calling `llhttp_reset`.
     unsafe {
         llhttp::llhttp_reset(&raw mut self.parser);
     }
@@ -787,6 +804,7 @@ pub fn HttpReader.read_head<ref S: io_stream::Read>(
     // Resume with 0 bytes so llhttp runs `after_headers_complete`: validates Transfer-Encoding and
     // marks bodyless requests (`on_message_complete`) without touching body bytes yet.
     self.sync_parser_ptrs();
+    /// SAFETY(ffi): `self.parser` is initialized and synced via `sync_parser_ptrs()` before calling `llhttp_resume`.
     unsafe {
         llhttp::llhttp_resume(&raw mut self.parser);
     }
@@ -813,6 +831,7 @@ pub fn HttpReader.read_head<ref S: io_stream::Read>(
     var method = Method.other;
     var raw_method = String.new();
     var keep_alive = false;
+    /// SAFETY(ffi): `&raw mut self.parser` is live and initialized; invokes `method_from_parser`, `raw_method_from_parser`, and `llhttp_should_keep_alive`.
     unsafe {
         method = method_from_parser(&raw mut self.parser);
         raw_method = raw_method_from_parser(&raw mut self.parser);

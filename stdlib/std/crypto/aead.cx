@@ -71,6 +71,7 @@ pub fn Algorithm.tag_len(self: &Self): usize {
 }
 
 fn evp_aead(alg: Algorithm): (const sys::EVP_AEAD*)? {
+    /// SAFETY(ffi): AWS-LC `EVP_aead_*()` accessors return static immutable `EVP_AEAD` descriptors.
     unsafe {
         return match alg {
             .aes_128_gcm => sys::EVP_aead_aes_128_gcm(),
@@ -85,10 +86,12 @@ fn evp_aead(alg: Algorithm): (const sys::EVP_AEAD*)? {
 
 fn slice_u8_ptr(bytes: Slice<u8>): (const u8*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` is a static `u8` providing a non-null pointer for zero-length FFI slices.
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` guarantees `&raw bytes[0]` is in-bounds for `bytes.len()` bytes.
     unsafe {
         return &raw bytes[0];
     }
@@ -110,6 +113,7 @@ pub struct Key impl fmt::Describe {
 }
 
 drop fn Key(self: &mut Key) {
+    /// SAFETY(ffi): `self.ctx.ctx` is an owned heap-pinned `EVP_AEAD_CTX` initialized or zeroed before cleanup and `OPENSSL_cleanse`.
     unsafe {
         sys::EVP_AEAD_CTX_cleanup(&raw mut self.ctx.ctx);
         sys::OPENSSL_cleanse(
@@ -134,6 +138,7 @@ pub fn Key.new(algorithm: Algorithm, bytes: Slice<u8>): Self fails CryptoError {
     // NC review NC4: init in place at the context's final (heap) address.
     var boxed = new AeadCtx { ctx: memory_core::c_zeroed<sys::EVP_AEAD_CTX>() };
     var ok_init: c_int = 0;
+    /// SAFETY(ffi): `boxed.ctx` is pinned in heap `AeadCtx` with valid key length checked against `algorithm.key_len()` for `EVP_AEAD_CTX_init`.
     unsafe {
         sys::CRYPTO_library_init();
         sys::EVP_AEAD_CTX_zero(&raw mut boxed.ctx);
@@ -147,6 +152,7 @@ pub fn Key.new(algorithm: Algorithm, bytes: Slice<u8>): Self fails CryptoError {
         );
     }
     if (ok_init != 1) {
+        /// SAFETY(ffi): `boxed.ctx` owns a `size_of::<EVP_AEAD_CTX>()` allocation scrubbed via `OPENSSL_cleanse` on init failure.
         unsafe {
             sys::OPENSSL_cleanse(
                 (&raw mut boxed.ctx).cast<void>(),
@@ -181,6 +187,7 @@ pub fn Key.seal(
     }
     var out_len: c_size = 0;
     var ok_seal: c_int = 0;
+    /// SAFETY(ffi): `out.len() >= plain.len() + max_overhead` and `nonce.len() == nonce_len` are validated; `out[0]` and `slice_u8_ptr` pointers match slice lengths for `EVP_AEAD_CTX_seal`.
     unsafe {
         ok_seal = sys::EVP_AEAD_CTX_seal(
             &raw self.ctx.ctx,
@@ -227,6 +234,7 @@ pub fn Key.open(
     var out_len: c_size = 0;
     var ok_open: c_int = 0;
     var empty_out: u8 = 0;
+    /// SAFETY(ffi): `nonce`, `sealed`, and `out` capacity (`>= sealed.len() - tag_len`) are validated; `out_ptr` is non-null for `EVP_AEAD_CTX_open`.
     unsafe {
         var out_ptr: u8*? = &raw mut empty_out;
         if (out.len() != 0) {
@@ -263,6 +271,7 @@ pub struct Sealer impl fmt::Describe {
 }
 
 drop fn Sealer(self: &mut Sealer) {
+    /// SAFETY(ffi): `&mut self` grants exclusive access to scrub `prefix` (4B) and `count` (8B) via `OPENSSL_cleanse`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut self.prefix).cast<void>(), 4);
         sys::OPENSSL_cleanse((&raw mut self.count).cast<void>(), 8);

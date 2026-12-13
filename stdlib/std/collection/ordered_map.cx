@@ -48,12 +48,14 @@ struct InternalNode<K, V> {
 }
 
 fn null_ptr(): u8* {
+    /// SAFETY(pun): synthesizes an 8-byte aligned sentinel `u8*` with no provenance for empty/missing B-tree node links.
     unsafe {
         return memory_core::without_provenance<u8>(8);
     }
 }
 
 fn leaf_of<K, V>(node: u8*, height: u16): LeafNode<K, V>* {
+    /// SAFETY(pun): `node` points to an allocated `LeafNode` (`height == 0`) or `InternalNode` whose prefix field `data` is `LeafNode`.
     unsafe {
         if (height == 0) {
             return memory_core::transmute<LeafNode<K, V>*>(node);
@@ -64,6 +66,7 @@ fn leaf_of<K, V>(node: u8*, height: u16): LeafNode<K, V>* {
 }
 
 fn internal_of<K, V>(node: u8*): InternalNode<K, V>* {
+    /// SAFETY(pun): caller passes a live internal node pointer (`height > 0`) allocated with `internal_layout<K, V>()`.
     unsafe {
         return memory_core::transmute<InternalNode<K, V>*>(node);
     }
@@ -84,6 +87,7 @@ fn internal_layout<K, V>(): Layout fails AllocError {
 }
 
 fn alloc_leaf<K, V>(alloc: &AllocRef): u8* fails AllocError {
+    /// SAFETY(alloc): `raw` is freshly allocated with `leaf_layout<K, V>()` and its header fields (`parent`, `parent_idx`, `len`) are initialized before returning.
     unsafe {
         let lay = try leaf_layout<K, V>();
         let raw = try alloc.alloc(lay);
@@ -96,6 +100,7 @@ fn alloc_leaf<K, V>(alloc: &AllocRef): u8* fails AllocError {
 }
 
 fn alloc_internal<K, V>(alloc: &AllocRef): u8* fails AllocError {
+    /// SAFETY(alloc): `raw` is freshly allocated with `internal_layout<K, V>()` and its header fields are initialized before returning.
     unsafe {
         let lay = try internal_layout<K, V>();
         let raw = try alloc.alloc(lay);
@@ -108,6 +113,7 @@ fn alloc_internal<K, V>(alloc: &AllocRef): u8* fails AllocError {
 }
 
 fn free_node<K, V>(alloc: &AllocRef, node: u8*, height: u16) {
+    /// SAFETY(alloc): `node` was allocated from `alloc` with `leaf_layout` (`height == 0`) or `internal_layout` (`height > 0`).
     unsafe {
         if (height == 0) {
             match leaf_layout<K, V>() {
@@ -128,24 +134,28 @@ fn free_node<K, V>(alloc: &AllocRef, node: u8*, height: u16) {
 }
 
 fn key_ptr<K, V>(lp: LeafNode<K, V>*, i: usize): const K* {
+    /// SAFETY(raw-rw): caller ensures `lp` is valid and `i < (*lp).len <= CAPACITY`.
     unsafe {
         return (*lp).keys[i].as_ptr();
     }
 }
 
 fn val_ptr<K, V>(lp: LeafNode<K, V>*, i: usize): V* {
+    /// SAFETY(raw-rw): caller ensures `lp` is valid and `i < (*lp).len <= CAPACITY`.
     unsafe {
         return (*lp).vals[i].as_mut_ptr();
     }
 }
 
 fn val_const_ptr<K, V>(lp: LeafNode<K, V>*, i: usize): const V* {
+    /// SAFETY(raw-rw): caller ensures `lp` is valid and `i < (*lp).len <= CAPACITY`.
     unsafe {
         return (*lp).vals[i].as_ptr();
     }
 }
 
 fn write_kv<K, V>(lp: LeafNode<K, V>*, i: usize, key: K, val: V) {
+    /// SAFETY(init): caller ensures `lp` is valid and `i < CAPACITY` points to uninitialized key/val slots.
     unsafe {
         (*lp).keys[i].as_mut_ptr().write(move key);
         (*lp).vals[i].as_mut_ptr().write(move val);
@@ -153,12 +163,14 @@ fn write_kv<K, V>(lp: LeafNode<K, V>*, i: usize, key: K, val: V) {
 }
 
 fn read_k<K, V>(lp: LeafNode<K, V>*, i: usize): K {
+    /// SAFETY(raw-rw): caller ensures `lp` is valid and `i < CAPACITY` holds an initialized `K` moved out.
     unsafe {
         return (*lp).keys[i].as_mut_ptr().read();
     }
 }
 
 fn read_v<K, V>(lp: LeafNode<K, V>*, i: usize): V {
+    /// SAFETY(raw-rw): caller ensures `lp` is valid and `i < CAPACITY` holds an initialized `V` moved out.
     unsafe {
         return (*lp).vals[i].as_mut_ptr().read();
     }
@@ -174,6 +186,7 @@ fn copy_keys<K, V>(
     if (count == 0 || memory_core::size_of<K>() == 0) {
         return;
     }
+    /// SAFETY(raw-rw): caller ensures `src_i + count <= CAPACITY` and `dst_i + count <= CAPACITY` in live `LeafNode` buffers.
     unsafe {
         memory_core::copy(
             (*src_lp).keys[src_i].as_ptr(),
@@ -193,6 +206,7 @@ fn copy_vals<K, V>(
     if (count == 0 || memory_core::size_of<V>() == 0) {
         return;
     }
+    /// SAFETY(raw-rw): caller ensures `src_i + count <= CAPACITY` and `dst_i + count <= CAPACITY` in live `LeafNode` buffers.
     unsafe {
         memory_core::copy(
             (*src_lp).vals[src_i].as_ptr(),
@@ -212,6 +226,7 @@ fn copy_edges<K, V>(
     if (count == 0) {
         return;
     }
+    /// SAFETY(raw-rw): caller ensures `src_i + count <= CAPACITY + 1` and `dst_i + count <= CAPACITY + 1` in live `InternalNode`s.
     unsafe {
         let s = &raw (*src_ip).edges[src_i];
         let d = &raw mut (*dst_ip).edges[dst_i];
@@ -221,6 +236,7 @@ fn copy_edges<K, V>(
 
 fn set_child_parent<K, V>(child: u8*, child_h: u16, parent: u8*, idx: usize) {
     let cl = leaf_of<K, V>(child, child_h);
+    /// SAFETY(raw-rw): `child` is a live B-tree node at height `child_h` whose `parent` and `parent_idx` are updated.
     unsafe {
         (*cl).parent = parent;
         (*cl).parent_idx = idx as u16; // bounded: value range validated by invariant
@@ -237,6 +253,7 @@ fn sync_children<K, V>(
     let ch = height - 1;
     var j = from;
     while (j <= to) {
+        /// SAFETY(raw-rw): `ip` is a live internal node and `from <= j <= to <= (*ip).data.len <= CAPACITY`.
         unsafe {
             set_child_parent<K, V>((*ip).edges[j], ch, node_raw, j);
         }
@@ -246,6 +263,7 @@ fn sync_children<K, V>(
 
 /// Linear scan over a node's keys (`0..len`): returns `(found, index)`.
 fn search_node<K: ops::Eq + ops::Order, V>(lp: LeafNode<K, V>*, key: &K): (bool, usize) {
+    /// SAFETY(raw-rw): `lp` is a live node with `(*lp).len <= CAPACITY` initialized keys in `0..len`.
     unsafe {
         let n = (*lp).len as usize;
         var i: usize = 0;
@@ -271,13 +289,13 @@ pub struct OrderedMap<K: ops::Eq + ops::Order, V> {
     alloc: AllocRef;
 }
 
-/// Share invariant: shared references only read keys/values/tree structure; writes require `&mut`.
+/// SAFETY(owner): `&OrderedMap<K, V>` only reads B-tree nodes and initialized entries without interior mutation.
 OrderedMap<K: Share, V: Share> impl unsafe Share;
 
-/// Transfer invariant: the map uniquely owns its tree nodes and `alloc` is Transfer.
+/// SAFETY(owner): `OrderedMap<K, V>` uniquely owns its heap B-tree nodes and `alloc` is `Transfer`.
 OrderedMap<K: Transfer, V: Transfer> impl unsafe Transfer;
 
-/// ReloadSafe invariant: owns no code pointers when `K: ReloadSafe` and `V: ReloadSafe`.
+/// SAFETY(owner): `OrderedMap<K, V>` holds no code pointers when `K: ReloadSafe` and `V: ReloadSafe`.
 OrderedMap<K: ReloadSafe, V: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty map on the global heap; allocates nothing until the first insertion.
@@ -326,6 +344,7 @@ fn OrderedMap.find_slot(self: &Self, key: &K): (u8*, u16, usize)? {
         if (h == 0) {
             return null;
         }
+        /// SAFETY(raw-rw): `h > 0` so `cur` is an `InternalNode` and `res.1 <= (*cur).data.len` indexes a valid child edge.
         unsafe {
             cur = (*internal_of<K, V>(cur)).edges[res.1];
         }
@@ -352,6 +371,7 @@ pub fn OrderedMap.get_key_value(self: &Self, key: &K): (&K, &V)? from self {
 pub fn OrderedMap.get(self: &Self, key: &K): &V? from self {
     if let pos = self.find_slot(key) {
         let lp = leaf_of<K, V>(pos.0, pos.1);
+        /// SAFETY(raw-rw): `find_slot` returned a live node `pos.0` and occupied slot `pos.2 < (*lp).len`, borrowed from `self`.
         unsafe {
             return &*val_const_ptr(lp, pos.2);
         }
@@ -363,6 +383,7 @@ pub fn OrderedMap.get(self: &Self, key: &K): &V? from self {
 pub fn OrderedMap.get_mut(self: &mut Self, key: &K): &mut V? from self {
     if let pos = self.find_slot(key) {
         let lp = leaf_of<K, V>(pos.0, pos.1);
+        /// SAFETY(raw-rw): `find_slot` returned a live node `pos.0` and occupied slot `pos.2 < (*lp).len`, exclusively borrowed from `self`.
         unsafe {
             return &mut *val_ptr(lp, pos.2);
         }
@@ -373,6 +394,7 @@ pub fn OrderedMap.get_mut(self: &mut Self, key: &K): &mut V? from self {
 /// A copy of the value for `key`, or `default` when absent (`V: Copy`).
 pub fn OrderedMap<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V {
     if let v = self.get(key) {
+        /// SAFETY(raw-rw): `v` borrows a live `V: Copy` value inside `self`, so bitwise read has no drop effect.
         unsafe {
             let p = &raw *v;
             return p.read();
@@ -385,6 +407,7 @@ fn leftmost_leaf<K, V>(root: u8*, height: u16): u8* {
     var cur = root;
     var h = height;
     while (h > 0) {
+        /// SAFETY(raw-rw): `h > 0` so `cur` is a live `InternalNode` with a valid leftmost child `edges[0]`.
         unsafe {
             cur = (*internal_of<K, V>(cur)).edges[0];
         }
@@ -398,6 +421,7 @@ fn rightmost_leaf<K, V>(root: u8*, height: u16): u8* {
     var h = height;
     while (h > 0) {
         let lp = leaf_of<K, V>(cur, h);
+        /// SAFETY(raw-rw): `h > 0` so `cur` is a live `InternalNode` and `edges[(*lp).len]` is its rightmost child.
         unsafe {
             let idx = (*lp).len as usize;
             cur = (*internal_of<K, V>(cur)).edges[idx];
@@ -414,6 +438,7 @@ pub fn OrderedMap.first(self: &Self): (&K, &V)? from self {
     }
     let leaf = leftmost_leaf<K, V>(self.root, self.height);
     let lp = leaf_of<K, V>(leaf, 0);
+    /// SAFETY(raw-rw): `leaf` is a live leaf node; when `len > 0` slot `0` is initialized and borrowed from `self`.
     unsafe {
         if ((*lp).len == 0) {
             return null;
@@ -429,6 +454,7 @@ pub fn OrderedMap.last(self: &Self): (&K, &V)? from self {
     }
     let leaf = rightmost_leaf<K, V>(self.root, self.height);
     let lp = leaf_of<K, V>(leaf, 0);
+    /// SAFETY(raw-rw): `leaf` is a live leaf node; when `n > 0` slot `n - 1` is initialized and borrowed from `self`.
     unsafe {
         let n = (*lp).len as usize;
         if (n == 0) {
@@ -448,6 +474,7 @@ fn insert_nonfull<K, V>(
     right_child: u8*
 ) {
     let lp = leaf_of<K, V>(node, height);
+    /// SAFETY(raw-rw): `node` has `(*lp).len < CAPACITY` and `idx <= n`, so shifting `[idx..n)` to `idx+1..n+1` and writing `idx` fits.
     unsafe {
         let n = (*lp).len as usize;
         let tail = n - idx;
@@ -478,6 +505,7 @@ fn split_node<K, V>(
 ): (K, V, u8*) {
     let lp = leaf_of<K, V>(node, height);
     let rlp = leaf_of<K, V>(right_node, height);
+    /// SAFETY(parts): `node` (full, `CAPACITY` keys) and freshly allocated `right_node` are disjoint nodes splitting keys/vals/edges around the median.
     unsafe {
         (*rlp).len = (CAPACITY - MIN_KEYS) as u16;
         (*lp).len = MIN_KEYS as u16;
@@ -549,6 +577,7 @@ fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome
         let leaf = try alloc_leaf<K, V>(&self.alloc);
         let lp = leaf_of<K, V>(leaf, 0);
         write_kv(lp, 0, move key, move value);
+        /// SAFETY(init): `lp` is a newly allocated leaf whose slot `0` was just initialized above.
         unsafe {
             (*lp).len = 1;
         }
@@ -565,6 +594,7 @@ fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome
         let res = search_node<K, V>(lp, &key);
         if (res.0) {
             var replaced: V? = null;
+            /// SAFETY(raw-rw): `res.0` is true so `res.1 < (*lp).len` holds an initialized `V` replaced in place.
             unsafe {
                 replaced = memory_core::replace(&mut *val_ptr(lp, res.1), move value);
             }
@@ -576,6 +606,7 @@ fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome
         if (h == 0) {
             break;
         }
+        /// SAFETY(raw-rw): `h > 0` so `cur` is a live `InternalNode` and `edges[idx]` is a valid child pointer.
         unsafe {
             cur = (*internal_of<K, V>(cur)).edges[idx];
         }
@@ -587,6 +618,7 @@ fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome
     var walk_h: u16 = 0;
     while (walk != null_ptr()) {
         let wlp = leaf_of<K, V>(walk, walk_h);
+        /// SAFETY(raw-rw): `walk` is a live node along the ancestor chain up to `root` (`parent == null_ptr()`).
         unsafe {
             if (((*wlp).len as usize) < CAPACITY) {
                 break;
@@ -642,6 +674,7 @@ fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome
         let lp = leaf_of<K, V>(cur_node, cur_h);
         var p: u8* = null_ptr();
         var pidx: usize = 0;
+        /// SAFETY(raw-rw): `cur_node` is a live node in the pre-counted split chain (`step < splits`).
         unsafe {
             p = (*lp).parent;
             pidx = (*lp).parent_idx as usize;
@@ -683,6 +716,7 @@ fn OrderedMap.try_insert_inner(self: &mut Self, key: K, value: V): InsertOutcome
         let rlp = leaf_of<K, V>(new_root, old_h + 1);
         let rip = internal_of<K, V>(new_root);
         write_kv(rlp, 0, move carry_k, move carry_v);
+        /// SAFETY(init): `new_root` is a freshly allocated `InternalNode` with slot `0` initialized and two child edges `old_root`, `carry_child`.
         unsafe {
             (*rlp).len = 1;
             (*rip).edges[0] = old_root;
@@ -753,6 +787,7 @@ fn OrderedMap.rebalance_after_remove(
     var h: u16 = 0;
     while (true) {
         let lp = leaf_of<K, V>(node, h);
+        /// SAFETY(raw-rw): `node` is a live B-tree node at height `h`; rebalancing borrows/merges valid siblings and updates parent/root links.
         unsafe {
             let n = (*lp).len as usize;
             if (node == self.root) {
@@ -930,6 +965,7 @@ fn OrderedMap.erase_at(
     cur: &mut Cursor
 ): (K, V) {
     let lp = leaf_of<K, V>(node, h);
+    /// SAFETY(raw-rw): `node` is a live node at height `h` and `idx < (*lp).len` holds the initialized `(K, V)` erased/moved out.
     unsafe {
         let out_k = read_k(lp, idx);
         let out_v = read_v(lp, idx);
@@ -996,6 +1032,7 @@ pub fn OrderedMap.pop_last(self: &mut Self): (K, V)? {
     }
     let leaf = rightmost_leaf<K, V>(self.root, self.height);
     let lp = leaf_of<K, V>(leaf, 0);
+    /// SAFETY(raw-rw): tree is non-empty so `leaf` has `(*lp).len >= 1`, making `last_idx = len - 1` valid.
     unsafe {
         let last_idx = ((*lp).len as usize) - 1;
         var dummy = Cursor { node: null_ptr(), idx: 0, height: 0 };
@@ -1013,6 +1050,7 @@ pub fn OrderedMap.clear(self: &mut Self) {
     var idx: usize = 0;
     while (cur != null_ptr()) {
         let lp = leaf_of<K, V>(cur, h);
+        /// SAFETY(raw-rw): post-order traversal over live B-tree nodes moves out and drops each initialized `(K, V)` once before freeing `cur`.
         unsafe {
             let n = (*lp).len as usize;
             if (idx < n) {
@@ -1053,6 +1091,7 @@ fn advance_cursor<K, V>(cur: &mut Cursor) {
         return;
     }
     let _lp = leaf_of<K, V>(cur.node, cur.height);
+    /// SAFETY(raw-rw): `cur.node` is a live B-tree node with `cur.idx < (*lp).len`; advances in-order across live nodes.
     unsafe {
         if (cur.height > 0) {
             let child = (*internal_of<K, V>(cur.node)).edges[cur.idx + 1];
@@ -1099,6 +1138,7 @@ pub fn OrderedMap.retain<F: FnMut(&K, &mut V): bool>(self: &mut Self, keep: F) {
     while (cur.node != null_ptr()) {
         let lp = leaf_of<K, V>(cur.node, cur.height);
         var keep_entry = false;
+        /// SAFETY(raw-rw): `cur.node` is a live node and `cur.idx < (*lp).len`, borrowing `&K` and `&mut V` for `pred`.
         unsafe {
             keep_entry = pred(&*key_ptr(lp, cur.idx), &mut *val_ptr(lp, cur.idx));
         }
@@ -1125,6 +1165,7 @@ pub fn OrderedMap.retain_keys<F: FnMut(&K): bool>(self: &mut Self, keep: F) {
     while (cur.node != null_ptr()) {
         let lp = leaf_of<K, V>(cur.node, cur.height);
         var keep_entry = false;
+        /// SAFETY(raw-rw): `cur.node` is a live node and `cur.idx < (*lp).len`, borrowing `&K` for `pred`.
         unsafe {
             keep_entry = pred(&*key_ptr(lp, cur.idx));
         }
@@ -1202,6 +1243,7 @@ pub fn OrderedMapEntry.is_vacant(self: &Self): bool {
 fn OrderedMapEntry.stored(self: &mut Self): &mut V from self {
     assert(self.occupied, "OrderedMap: entry is vacant");
     let lp = leaf_of<K, V>(self.node, self.height);
+    /// SAFETY(raw-rw): `self.occupied` asserted true so `self.node` is live and `self.idx < (*lp).len`, exclusively borrowed from `self`.
     unsafe {
         return &mut *val_ptr(lp, self.idx);
     }
@@ -1307,6 +1349,7 @@ fn retreat_cursor<K, V>(cur: &mut Cursor) {
     if (cur.node == null_ptr()) {
         return;
     }
+    /// SAFETY(raw-rw): `cur.node` is a live B-tree node with `cur.idx < (*lp).len`; retreats in-order across live nodes.
     unsafe {
         if (cur.height > 0) {
             let child = (*internal_of<K, V>(cur.node)).edges[cur.idx];
@@ -1352,6 +1395,7 @@ fn OrderedMap.seek_lower(self: &Self, target: &K, inclusive: bool): Cursor {
             }
             return pos;
         }
+        /// SAFETY(raw-rw): `cur` is a live B-tree node at height `h` searched via `search_node`.
         unsafe {
             let n = (*lp).len as usize;
             if (h == 0) {
@@ -1379,6 +1423,7 @@ fn borrow_pair<K: ops::Eq + ops::Order, V>(
     lp: LeafNode<K, V>*,
     idx: usize
 ): (&K, &V) from _map {
+    /// SAFETY(raw-rw): `lp` is a live leaf/node inside `_map` and `idx < (*lp).len`, tying the returned loan to `_map`.
     unsafe {
         return (&*key_ptr(lp, idx), &*val_const_ptr(lp, idx));
     }
@@ -1393,6 +1438,7 @@ fn borrow_pair_mut<K: ops::Eq + ops::Order, V>(
     lp: LeafNode<K, V>*,
     idx: usize
 ): (&K, &mut V) from _token {
+    /// SAFETY(parts): `_token` is a unique ZST slice element yielded once per visited entry, giving disjoint `&mut V` loans.
     unsafe {
         return (&*key_ptr(lp, idx), &mut *val_ptr(lp, idx));
     }
@@ -1507,6 +1553,7 @@ pub fn OrderedMap.iter_mut(self: &mut Self): OrderedMapIterMut<K, V> from self {
     } else {
         leftmost_leaf<K, V>(self.root, self.height)
     };
+    /// SAFETY(parts): `IterToken` is zero-sized so `SliceMut` of `count` ZST tokens borrows `self` exclusively and splits disjoint tokens per step.
     unsafe {
         return OrderedMapIterMut<K, V> {
             rest: SliceMut.from_raw_parts_mut(
@@ -1579,6 +1626,7 @@ pub fn OrderedMap.iter_rev(self: &Self): OrderedMapRevIter<K, V> from self {
         };
     }
     let leaf = rightmost_leaf<K, V>(self.root, self.height);
+    /// SAFETY(raw-rw): `self.root` is non-null so `leaf` is a live leaf node in `self`.
     unsafe {
         let n = (*leaf_of<K, V>(leaf, 0)).len as usize;
         if (n == 0) {
@@ -1677,6 +1725,7 @@ pub fn OrderedMapRange.next(self: &mut Self): (&K, &V)? from self.map {
     }
     let lp = leaf_of<K, V>(self.node, self.height);
     let slot = self.idx;
+    /// SAFETY(raw-rw): `self.node` is a live node in `self.map` and `slot < (*lp).len`.
     unsafe {
         let kp = key_ptr(lp, slot);
         if (!within_upper<K>(&*kp, &self.end)) {
@@ -1719,6 +1768,7 @@ pub fn OrderedMap.drain(self: &mut Self): OrderedMapDrain<K, V> from self {
 
 /// Removes and returns the next `(K, V)` pair in ascending key order, or `null` when empty.
 pub fn OrderedMapDrain.next(self: &mut Self): (K, V)? {
+    /// SAFETY(raw-rw): post-order traversal over live B-tree nodes moves each `(K, V)` out once and frees drained nodes before clearing `self.cur`.
     unsafe {
         while (self.cur != null_ptr()) {
             let lp = leaf_of<K, V>(self.cur, self.h);
@@ -1751,6 +1801,7 @@ pub fn OrderedMapDrain.next(self: &mut Self): (K, V)? {
 
 /// Drops any remaining entries and frees remaining B-tree nodes if the drain stops early.
 drop fn OrderedMapDrain(self: &mut Self) {
+    /// SAFETY(raw-rw): post-order traversal drops remaining `(K, V)` entries and frees all remaining B-tree nodes owned by the drain.
     unsafe {
         while (self.cur != null_ptr()) {
             let lp = leaf_of<K, V>(self.cur, self.h);

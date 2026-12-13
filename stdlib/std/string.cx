@@ -307,7 +307,7 @@ pub fn String.allocator(self: &Self): &AllocRef from self {
 
 /// The text as a read-only view, borrowing the string (no copy).
 pub fn String.view(self: &Self): StringView {
-    // SAFETY: `bytes` is well-formed UTF-8 (the String invariant); the view borrows `self`.
+    /// SAFETY(pun): `String.bytes` maintains the invariant of well-formed UTF-8.
     unsafe {
         return StringView.from_utf8_unchecked(self.bytes.as_slice());
     }
@@ -397,8 +397,7 @@ pub fn Split.next(self: &mut Self): StringView? from self.rest {
     let bytes = self.rest.bytes();
     if let at = self.rest.find(self.sep) {
         let after = at + self.sep.bytes().len();
-        // SAFETY: `find` matched `sep` (well-formed UTF-8) at `at`, a scalar boundary of the
-        // well-formed `rest`, so both sides are well-formed; both keep `rest`'s loan.
+        /// SAFETY(pun): `find` matched UTF-8 `sep` at scalar boundary `at`, splitting `rest` cleanly.
         unsafe {
             self.rest = StringView.from_utf8_unchecked(bytes[after..bytes.len()]);
             return StringView.from_utf8_unchecked(bytes[0..at]);
@@ -434,8 +433,7 @@ pub fn Lines.next(self: &mut Self): StringView? from self.rest {
             if (line_end > 0 && bytes[line_end - 1] == b'\r') {
                 line_end -= 1;
             }
-            // SAFETY: `\n` and `\r` are single-byte ASCII scalars, so `line_end` and `i + 1` lie
-            // on UTF-8 scalar boundaries.
+            /// SAFETY(pun): `\n` and `\r` are single-byte ASCII scalars, so `line_end` and `i + 1` are UTF-8 scalar boundaries.
             unsafe {
                 self.rest = StringView.from_utf8_unchecked(bytes[i + 1..len]);
                 return StringView.from_utf8_unchecked(bytes[0..line_end]);
@@ -443,7 +441,7 @@ pub fn Lines.next(self: &mut Self): StringView? from self.rest {
         }
         i += 1;
     }
-    // SAFETY: `bytes[0..len]` is well-formed UTF-8 and `bytes[len..len]` is empty.
+    /// SAFETY(pun): `bytes[0..len]` is already valid UTF-8 and `bytes[len..len]` is empty.
     unsafe {
         self.rest = StringView.from_utf8_unchecked(bytes[len..len]);
         return StringView.from_utf8_unchecked(bytes[0..len]);
@@ -476,7 +474,7 @@ pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest {
         let b = bytes[at];
         if (b < 0x80) {
             if (sv::is_unicode_whitespace(b as u32)) {
-                // SAFETY: `at` and `at + 1` lie on UTF-8 scalar boundaries.
+                /// SAFETY(pun): ASCII byte `b` places `at` and `at + 1` on UTF-8 scalar boundaries.
                 unsafe {
                     self.rest = StringView.from_utf8_unchecked(bytes[at + 1..len]);
                     return StringView.from_utf8_unchecked(bytes[0..at]);
@@ -486,7 +484,7 @@ pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest {
         } else {
             if let decoded = utf8::decode_next(bytes, at) {
                 if (sv::is_unicode_whitespace(decoded.scalar as u32)) {
-                    // SAFETY: `at` and `at + decoded.length` lie on UTF-8 scalar boundaries.
+                    /// SAFETY(pun): `decoded.length` spans one valid UTF-8 scalar from boundary `at`.
                     unsafe {
                         self.rest = StringView.from_utf8_unchecked(
                             bytes[at + decoded.length..len]
@@ -500,7 +498,7 @@ pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest {
             }
         }
     }
-    // SAFETY: `bytes[0..len]` is well-formed UTF-8 and `bytes[len..len]` is empty.
+    /// SAFETY(pun): `bytes[0..len]` is already valid UTF-8 and `bytes[len..len]` is empty.
     unsafe {
         self.rest = StringView.from_utf8_unchecked(bytes[len..len]);
         return StringView.from_utf8_unchecked(bytes[0..len]);
@@ -531,7 +529,7 @@ pub fn SplitAsciiWhitespace.next(self: &mut Self): StringView? from self.rest {
     var at: usize = 0;
     while (at < len) {
         if (ascii::is_whitespace(bytes[at])) {
-            // SAFETY: ASCII whitespace is 1 byte, so `at` and `at + 1` lie on scalar boundaries.
+            /// SAFETY(pun): ASCII whitespace is 1 byte so `at` and `at + 1` are UTF-8 scalar boundaries.
             unsafe {
                 self.rest = StringView.from_utf8_unchecked(bytes[at + 1..len]);
                 return StringView.from_utf8_unchecked(bytes[0..at]);
@@ -539,7 +537,7 @@ pub fn SplitAsciiWhitespace.next(self: &mut Self): StringView? from self.rest {
         }
         at += 1;
     }
-    // SAFETY: `bytes[0..len]` is well-formed UTF-8 and `bytes[len..len]` is empty.
+    /// SAFETY(pun): `bytes[0..len]` is already valid UTF-8 and `bytes[len..len]` is empty.
     unsafe {
         self.rest = StringView.from_utf8_unchecked(bytes[len..len]);
         return StringView.from_utf8_unchecked(bytes[0..len]);
@@ -567,14 +565,14 @@ pub fn Chars.next(self: &mut Self): char? {
     }
     if (bytes[0] < 0x80) {
         let ch = char.from_u32(bytes[0] as u32);
-        // SAFETY: `bytes[0]` is a single-byte ASCII scalar, so `1..len` is well-formed UTF-8.
+        /// SAFETY(pun): Leading byte is 1-byte ASCII so `bytes[1..len]` begins on a UTF-8 scalar boundary.
         unsafe {
             self.rest = StringView.from_utf8_unchecked(bytes[1..len]);
         }
         return ch;
     }
     if let decoded = utf8::decode_next(bytes, 0) {
-        // SAFETY: `decoded.length` is the UTF-8 byte length of the leading scalar.
+        /// SAFETY(pun): `decoded.length` equals the byte length of the valid leading UTF-8 scalar.
         unsafe {
             self.rest = StringView.from_utf8_unchecked(bytes[decoded.length..len]);
         }
@@ -599,7 +597,7 @@ pub fn StringView.try_replace(self: Self, from: StringView, to: StringView): Str
                     step_len = decoded.length;
                 }
             }
-            // SAFETY: `at` and `at + step_len` lie on scalar boundaries of `bytes`.
+            /// SAFETY(pun): `at` and `at + step_len` lie on UTF-8 scalar boundaries in `bytes`.
             unsafe {
                 try out.try_push_view(
                     StringView.from_utf8_unchecked(bytes[at..at + step_len])
@@ -613,14 +611,14 @@ pub fn StringView.try_replace(self: Self, from: StringView, to: StringView): Str
     let from_len = from.byte_len();
     var at: usize = 0;
     while (at < len) {
-        // SAFETY: `at` starts at 0 and advances only by `rel + from_len` after matching `from`.
         var rest: StringView = "";
+        /// SAFETY(pun): `at` starts at 0 and advances by `rel + from_len`, keeping `bytes[at..len]` valid UTF-8.
         unsafe {
             rest = StringView.from_utf8_unchecked(bytes[at..len]);
         }
         if let rel = rest.find(from) {
             if (rel > 0) {
-                // SAFETY: `rel` is a scalar boundary found by `find`.
+                /// SAFETY(pun): `rel` was matched by `find` on a UTF-8 scalar boundary inside `bytes`.
                 unsafe {
                     try out.try_push_view(
                         StringView.from_utf8_unchecked(bytes[at..at + rel])

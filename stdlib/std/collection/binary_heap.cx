@@ -114,6 +114,7 @@ fn BinaryHeap.sift_up(self: &mut Self, start: usize, var pos: usize) {
         return;
     }
     let ptr = self.data.as_mut_slice().as_mut_ptr();
+    /// SAFETY(raw-rw): `start <= pos < self.len()`, `ptr` points to `self.data` buffer, and hole moves preserve initialization.
     unsafe {
         let hole = ptr.add(pos).read();
         while (pos > start) {
@@ -138,6 +139,7 @@ fn BinaryHeap.sift_down_range(self: &mut Self, var pos: usize, end: usize) {
         return;
     }
     let ptr = self.data.as_mut_slice().as_mut_ptr();
+    /// SAFETY(raw-rw): `pos < end <= self.len()`, `ptr` points to `self.data` buffer, and hole moves preserve initialization.
     unsafe {
         let hole = ptr.add(pos).read();
         var child = pos * 2 + 1;

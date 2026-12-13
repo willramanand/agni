@@ -10,6 +10,7 @@ import std::sys::vendor::awslc as sys;
 const EMPTY_BYTE: u8 = 0;
 
 fn evp_md(alg: hmac::Algorithm): (const sys::EVP_MD*)? {
+    /// SAFETY(ffi): AWS-LC `EVP_sha*()` return static immutable `EVP_MD` descriptors.
     unsafe {
         return match alg {
             .sha256 => sys::EVP_sha256(),
@@ -21,10 +22,12 @@ fn evp_md(alg: hmac::Algorithm): (const sys::EVP_MD*)? {
 
 fn slice_u8_ptr(bytes: Slice<u8>): (const u8*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null `const u8*` for zero-length PBKDF2 salts.
         unsafe {
             return &raw EMPTY_BYTE;
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` points to `bytes.len()` valid bytes.
     unsafe {
         return &raw bytes[0];
     }
@@ -32,10 +35,12 @@ fn slice_u8_ptr(bytes: Slice<u8>): (const u8*)? {
 
 fn slice_cchar_ptr(bytes: Slice<u8>): (const c_char*)? {
     if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` provides a non-null `const c_char*` for empty PBKDF2 passwords.
         unsafe {
             return (&raw EMPTY_BYTE).cast<c_char>();
         }
     }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` points to `bytes.len()` valid bytes.
     unsafe {
         return (&raw bytes[0]).cast<c_char>();
     }
@@ -56,6 +61,7 @@ pub fn pbkdf2(
         return err(CryptoError.invalid_length);
     }
     var ok_kdf: c_int = 0;
+    /// SAFETY(ffi): `iterations >= 1` and `out.len() > 0` are checked; `password`/`salt`/`out` pointers match lengths for `PKCS5_PBKDF2_HMAC`.
     unsafe {
         sys::CRYPTO_library_init();
         ok_kdf = sys::PKCS5_PBKDF2_HMAC(

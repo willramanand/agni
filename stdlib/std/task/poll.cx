@@ -210,7 +210,7 @@ pub fn PollWaker.wake(self: &Self) {
 // Signals the wake source `h` (the IOCP / eventfd of a live `WakeSource`).
 fn signal_source(h: usize) {
     @target::os("windows") {
-        // SAFETY: `h` is the live IOCP (kept open by its `WakeSource`); a packet with no overlapped.
+        /// SAFETY(ffi): `h` is a live IOCP handle kept open by `WakeSource` for `PostQueuedCompletionStatus`.
         unsafe {
             discard PostQueuedCompletionStatus(h, 0, 1, 0);
         }
@@ -226,8 +226,7 @@ fn signal_source(h: usize) {
 /// not per connection.
 pub fn PollWaker.to_waker(self: &Self): waker::Waker {
     // SAFETY: `source_into_raw` moves one strong `AtomicShared` ref into the data word, balanced
-    // by `clone_source_wake` (one more ref per clone) and `release_source_wake` (one per drop);
-    // `signal_source_wake` only reads it. The entry points are thread-safe (see `WakeSource`).
+    /// SAFETY(handle): Packs cloned `AtomicShared<WakeSource>` into thread-safe `Waker` with paired `clone`/`release` vtable.
     unsafe {
         return waker::Waker.from_raw(
             source_into_raw(self.source.clone()),
@@ -244,7 +243,7 @@ type SourcePtr = const AtomicShared<WakeSource>*;
 
 fn source_into_raw(s: AtomicShared<WakeSource>): usize {
     var slot = memory_core::Uninit<AtomicShared<WakeSource>>.new();
-    // SAFETY: `AtomicShared` is a single pointer word; ownership moves into the raw word.
+    /// SAFETY(pun): Transfers pointer-sized `AtomicShared<WakeSource>` ownership into raw `usize` waker data.
     unsafe {
         slot.write(move s);
         return (&raw slot).cast<usize>().read();
@@ -252,7 +251,7 @@ fn source_into_raw(s: AtomicShared<WakeSource>): usize {
 }
 
 fn signal_source_wake(data: usize) {
-    // SAFETY: `data` encodes a live `AtomicShared<WakeSource>` until `release_source_wake`.
+    /// SAFETY(handle): `data` holds a live retained `AtomicShared<WakeSource>` word until `release_source_wake`.
     unsafe {
         let ptr = memory_core::transmute<SourcePtr>(&raw data);
         signal_source((*ptr).get().handle);
@@ -260,7 +259,7 @@ fn signal_source_wake(data: usize) {
 }
 
 fn clone_source_wake(data: usize): usize {
-    // SAFETY: `data` encodes a live `AtomicShared<WakeSource>`.
+    /// SAFETY(handle): `data` holds a live retained `AtomicShared<WakeSource>` word cloned via `AtomicShared.clone`.
     unsafe {
         let ptr = memory_core::transmute<SourcePtr>(&raw data);
         return source_into_raw((*ptr).clone());
@@ -268,7 +267,7 @@ fn clone_source_wake(data: usize): usize {
 }
 
 fn release_source_wake(data: usize) {
-    // SAFETY: consumes the strong ref `source_into_raw` created.
+    /// SAFETY(handle): Consumes and drops the single `AtomicShared<WakeSource>` strong ref stored by `source_into_raw`.
     unsafe {
         let _owned = (&raw data).cast<AtomicShared<WakeSource>>().read();
     }
@@ -302,7 +301,7 @@ pub struct Poller {
 pub fn Poller.new(): Poller fails io_error::IoError {
     @target::os("windows") {
         var port: usize = 0;
-        // SAFETY: plain handle-creating call.
+        /// SAFETY(ffi): Creates a new Windows I/O completion port with valid zero-null arguments.
         unsafe {
             port = CreateIoCompletionPort(INVALID_HANDLE, 0, 0, 1);
         }
@@ -330,8 +329,7 @@ pub fn Poller.new(): Poller fails io_error::IoError {
         };
         var iosb = IoStatusBlock { status: 0, information: 0 };
         var status: i32 = 0;
-        // SAFETY: every pointer is a live local for the call; SYNCHRONIZE access, share r/w,
-        // FILE_OPEN, no options (what wepoll passes).
+        /// SAFETY(ffi): `afd`, `attrs`, and `iosb` are live stack storage for `NtCreateFile` on `\\Device\\Afd`.
         unsafe {
             status = NtCreateFile(&raw mut afd, 1048576, &raw attrs, &raw mut iosb, 0, 0, 3, 1, 0, 0, 0);
         }
@@ -339,7 +337,7 @@ pub fn Poller.new(): Poller fails io_error::IoError {
             return err(io_error::IoError.from_os(status));
         }
         var ok_assoc = false;
-        // SAFETY: `afd` and `port` are live handles; FILE_SKIP_SET_EVENT_ON_HANDLE = 2.
+        /// SAFETY(ffi): Both `afd` and `port` are open Win32 handles bound via `CreateIoCompletionPort`.
         unsafe {
             ok_assoc = CreateIoCompletionPort(afd, port, 0, 0) != 0 && SetFileCompletionNotificationModes(afd, 2) != 0;
         }
@@ -408,7 +406,7 @@ extern C fn NtSetTimerResolution(desired: u32, set: u8, current: u32*): i32;
 pub fn request_fine_timer() {
     @target::os("windows") {
         var current: u32 = 0;
-        // SAFETY: `current` is a live local; 10000 x 100 ns = 1 ms.
+        /// SAFETY(ffi): `&raw mut current` points to a stack-live `u32` for `NtSetTimerResolution`.
         unsafe {
             discard NtSetTimerResolution(10000, 1, &raw mut current);
         }
@@ -610,7 +608,7 @@ pub fn Poller.wait(self: &mut Self, out: &mut ArrayList<PollEvent>, timeout: Dur
         var entries: OverlappedEntry[BATCH] = [OverlappedEntry { key: 0, overlapped: 0, internal: 0, bytes: 0, pad: 0 }; BATCH];
         var removed: u32 = 0;
         var okw: i32 = 0;
-        // SAFETY: `entries` holds BATCH live entries for the call.
+        /// SAFETY(ffi): `entries` holds `BATCH` writable entries and `removed` is stack-live for `GetQueuedCompletionStatusEx`.
         unsafe {
             okw = GetQueuedCompletionStatusEx(
                 self.wake.get().handle,
@@ -691,7 +689,7 @@ drop fn Poller(self: &mut Poller) {
             var entries: OverlappedEntry[BATCH] = [OverlappedEntry { key: 0, overlapped: 0, internal: 0, bytes: 0, pad: 0 }; BATCH];
             var removed: u32 = 0;
             var okw: i32 = 0;
-            // SAFETY: as in `wait`.
+            /// SAFETY(ffi): `entries` holds `BATCH` writable entries and `removed` is stack-live for `GetQueuedCompletionStatusEx`.
             unsafe {
                 okw = GetQueuedCompletionStatusEx(self.wake.get().handle, &raw mut entries[0], BATCH as u32, &raw mut removed, 100, 0);
             }
@@ -737,7 +735,7 @@ fn memory_forget(reg: own SockReg) {
 @target::os("windows")
 fn last_error(): i32 {
     var code: u32 = 0;
-    // SAFETY: plain call.
+    /// SAFETY(ffi): `GetLastError` reads thread-local Win32 error state with no pointer args.
     unsafe {
         code = GetLastError();
     }
@@ -750,14 +748,14 @@ fn base_socket(sock: usize): usize fails io_error::IoError {
     var base: usize = 0;
     var bytes: u32 = 0;
     var rc: i32 = 0;
-    // SAFETY: `base` / `bytes` are live locals for the call.
+    /// SAFETY(ffi): `base` (8B) and `bytes` are stack-live output buffers for `wsa_ioctl(SIO_BASE_HANDLE)`.
     unsafe {
         rc = wsa_ioctl(sock, SIO_BASE_HANDLE, null, 0, (&raw mut base).cast<void>(), 8, &raw mut bytes, null, null);
     }
     if (rc == 0 && base != 0 && base != INVALID_HANDLE) {
         return ok(base);
     }
-    // SAFETY: as above.
+    /// SAFETY(ffi): `base` (8B) and `bytes` are stack-live output buffers for `wsa_ioctl(SIO_BSP_HANDLE_POLL)`.
     unsafe {
         rc = wsa_ioctl(sock, SIO_BSP_HANDLE_POLL, null, 0, (&raw mut base).cast<void>(), 8, &raw mut bytes, null, null);
     }
@@ -814,8 +812,7 @@ fn Poller.submit_rearms(self: &mut Self, out: &mut ArrayList<PollEvent>) {
                 reg.iosb.status = STATUS_PENDING as isize;
                 reg.iosb.information = 0;
                 var status: i32 = 0;
-                // SAFETY: `reg` is boxed (stable) and stays allocated until this poll's
-                // completion is taken (`pending`); `info` is both input and output.
+                /// SAFETY(ffi): `reg` is heap-stable until completion/cancel (`pending`); passes `reg.info` and `reg.iosb` to `NtDeviceIoControlFile`.
                 unsafe {
                     let info_ptr = (&raw mut reg.info).cast<void>();
                     status = NtDeviceIoControlFile(
@@ -852,8 +849,7 @@ fn Poller.submit_rearms(self: &mut Self, out: &mut ArrayList<PollEvent>) {
 fn Poller.cancel_poll(self: &mut Self, id: usize) {
     if let reg = &mut self.regs[id] {
         var cancel_iosb = IoStatusBlock { status: 0, information: 0 };
-        // SAFETY: cancels the poll whose iosb is `reg.iosb` (live, boxed); a poll already
-        // completed makes this a no-op (its completion is still queued and taken by `wait`).
+        /// SAFETY(ffi): `self.afd` and boxed `reg.iosb`/`cancel_iosb` are live for `NtCancelIoFileEx`.
         unsafe {
             discard NtCancelIoFileEx(self.afd, &raw mut reg.iosb, &raw mut cancel_iosb);
         }

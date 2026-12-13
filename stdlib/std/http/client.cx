@@ -209,6 +209,7 @@ pub fn ClientResponse.text(self: &Self): StringView fails HttpError from self {
     if (!utf8::validate(self.body.as_slice())) {
         return err(HttpError.with_detail(.protocol, "response body is not valid UTF-8"));
     }
+    /// SAFETY(pun): `utf8::validate(self.body.as_slice())` returned `true` immediately above.
     unsafe {
         return ok(StringView.from_utf8_unchecked(self.body.as_slice()));
     }
@@ -535,6 +536,7 @@ fn path_part(pq: StringView): StringView {
     var i: usize = 0;
     while (i < b.len()) {
         if (b[i] == 63) {
+            /// SAFETY(pun): `b` is a `StringView` UTF-8 slice split at ASCII `?` (`63`).
             unsafe {
                 return StringView.from_utf8_unchecked(b[0..i]);
             }
@@ -869,6 +871,7 @@ unsafe fn h1_append_c_bytes(dst: &mut ArrayList<u8>, at: (const c_char*)?, len: 
         return;
     }
     if let p = at {
+        /// SAFETY(raw-rw): `llhttp_execute` passes `(at, len)` pointing into the live response input buffer for the duration of the callback.
         unsafe {
             let up = memory::transmute<const u8*>(p);
             let anchor: u8 = 0;
@@ -879,6 +882,7 @@ unsafe fn h1_append_c_bytes(dst: &mut ArrayList<u8>, at: (const c_char*)?, len: 
 
 fn h1_state_from_parser(p: llhttp::llhttp__internal_s*?): H1RespState*? {
     if let parser = p {
+        /// SAFETY(pun): `parser.data` is set to `&raw mut state` (`H1RespState*`) before `llhttp_execute` and `llhttp_finish`.
         unsafe {
             if let dp = (*parser).data {
                 return memory::transmute<H1RespState*>(dp);
@@ -950,6 +954,7 @@ extern C fn h1_cb_status(
 ): c_int {
     discard at;
     if let sp = h1_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is the exclusive `&mut H1RespState` on the `run_h1_exchange` stack frame.
         unsafe {
             let st = &mut *sp;
             let n = len as usize;
@@ -971,6 +976,7 @@ extern C fn h1_cb_header_field(
     len: c_ulong
 ): c_int {
     if let sp = h1_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is exclusive `&mut H1RespState` and `(at, len)` is valid during `llhttp_execute`.
         unsafe {
             let st = &mut *sp;
             if (st.in_header_value) {
@@ -1008,6 +1014,7 @@ extern C fn h1_cb_header_value(
     len: c_ulong
 ): c_int {
     if let sp = h1_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is exclusive `&mut H1RespState` and `(at, len)` is valid during `llhttp_execute`.
         unsafe {
             let st = &mut *sp;
             st.in_header_value = true;
@@ -1029,6 +1036,7 @@ extern C fn h1_cb_header_value(
 
 extern C fn h1_cb_header_value_complete(p: llhttp::llhttp__internal_s*?): c_int {
     if let sp = h1_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is exclusive `&mut H1RespState` on the `run_h1_exchange` stack frame.
         unsafe {
             let st = &mut *sp;
             if (!h1_flush_header(st)) {
@@ -1042,6 +1050,7 @@ extern C fn h1_cb_header_value_complete(p: llhttp::llhttp__internal_s*?): c_int 
 
 extern C fn h1_cb_headers_complete(p: llhttp::llhttp__internal_s*?): c_int {
     if let sp = h1_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is exclusive `&mut H1RespState` on the `run_h1_exchange` stack frame.
         unsafe {
             let st = &mut *sp;
             if (!h1_flush_header(st)) {
@@ -1064,6 +1073,7 @@ extern C fn h1_cb_body(
     len: c_ulong
 ): c_int {
     if let sp = h1_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is exclusive `&mut H1RespState` and `(at, len)` is valid during `llhttp_execute`.
         unsafe {
             let st = &mut *sp;
             let n = len as usize;
@@ -1081,6 +1091,7 @@ extern C fn h1_cb_body(
 
 extern C fn h1_cb_message_complete(p: llhttp::llhttp__internal_s*?): c_int {
     if let sp = h1_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is exclusive `&mut H1RespState` on the `run_h1_exchange` stack frame.
         unsafe {
             let st = &mut *sp;
             st.message_complete = true;
@@ -1094,6 +1105,7 @@ fn h1_error_to_http(st: &H1RespState, parser: &llhttp::llhttp_t): HttpError {
     if let k = st.error_kind {
         return HttpError.with_detail(k, st.error_detail.view());
     }
+    /// SAFETY(ffi): `&raw *parser` is live and `llhttp_get_error_reason` returns a static NUL-terminated C string bounded to `i < 256`.
     unsafe {
         if let rp = llhttp::llhttp_get_error_reason(&raw *parser) {
             let up = memory::transmute<const u8*>(rp);
@@ -1213,6 +1225,7 @@ fn run_h1_exchange<ref S: io_stream::Read + io_stream::Write + io_stream::Flush,
         (*cfg).max_response_bytes,
         is_head
     );
+    /// SAFETY(ffi): initializes stack `llhttp_settings_t` and `llhttp_t` via `llhttp_settings_init` and `llhttp_init`.
     unsafe {
         llhttp::llhttp_settings_init(&raw mut settings);
         settings.on_status = h1_cb_status;
@@ -1237,6 +1250,7 @@ fn run_h1_exchange<ref S: io_stream::Read + io_stream::Write + io_stream::Flush,
             let avail = buf.len() - start;
             var rc: llhttp::llhttp_errno_t = .HPE_OK;
             var consumed: usize = avail;
+            /// SAFETY(ffi): binds stack `settings`/`state` to `parser`, passes `buf[start..len]` to `llhttp_execute`, and bounds `llhttp_get_error_pos` within `[base_addr, base_addr + avail]`.
             unsafe {
                 parser.settings = (&raw mut settings).cast<void>();
                 parser.data = (&raw mut state).cast<void>();
@@ -1268,6 +1282,7 @@ fn run_h1_exchange<ref S: io_stream::Read + io_stream::Write + io_stream::Flush,
                         );
                     }
                     state.reset_for_final();
+                    /// SAFETY(ffi): `parser` is live and initialized on the stack for `llhttp_resume` after 1xx response.
                     unsafe {
                         llhttp::llhttp_resume(&raw mut parser);
                     }
@@ -1301,6 +1316,7 @@ fn run_h1_exchange<ref S: io_stream::Read + io_stream::Write + io_stream::Flush,
         if (n == 0) {
             try check_http_ctx(ctx);
             var fin: llhttp::llhttp_errno_t = .HPE_OK;
+            /// SAFETY(ffi): binds stack `settings`/`state` to `parser` before `llhttp_finish` at EOF.
             unsafe {
                 parser.settings = (&raw mut settings).cast<void>();
                 parser.data = (&raw mut state).cast<void>();
@@ -1323,6 +1339,7 @@ fn run_h1_exchange<ref S: io_stream::Read + io_stream::Write + io_stream::Flush,
 
     var needs_eof = false;
     var should_ka = false;
+    /// SAFETY(ffi): `&raw parser` is live and initialized for `llhttp_message_needs_eof` and `llhttp_should_keep_alive`.
     unsafe {
         needs_eof = llhttp::llhttp_message_needs_eof(&raw parser) != 0;
         should_ka = llhttp::llhttp_should_keep_alive(&raw parser) != 0;
@@ -1403,6 +1420,7 @@ fn H2ClientState.reset_for_stream(
 
 fn h2_state_from_user(user_data: void*?): H2ClientState*? {
     if let p = user_data {
+        /// SAFETY(pun): `user_data` is the heap-pinned `own H2ClientState` pointer registered on `nghttp2_session_client_new`.
         unsafe {
             return memory::transmute<H2ClientState*>(p);
         }
@@ -1415,6 +1433,7 @@ unsafe fn h2_string_from_c_slice(ptr: (const u8*)?, len: usize): String? {
     out.reserve(len);
     if (len > 0) {
         if let p = ptr {
+            /// SAFETY(raw-rw): caller `nghttp2` callback passes valid `(ptr, len)` byte slice for the callback duration.
             unsafe {
                 var i: usize = 0;
                 while (i < len) {
@@ -1465,6 +1484,7 @@ extern C fn h2_cli_on_begin_headers(
     discard session;
     if let sp = h2_state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2ClientState*`) and `fp` (`const nghttp2_frame*`) are live for `h2_cli_on_begin_headers`.
             unsafe {
                 let st = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
@@ -1500,6 +1520,7 @@ extern C fn h2_cli_on_header(
     discard flags;
     if let sp = h2_state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2ClientState*`) and `fp` (`const nghttp2_frame*`) are live; `(name, namelen)` and `(value, valuelen)` are valid callback slices.
             unsafe {
                 let st = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
@@ -1584,6 +1605,7 @@ extern C fn h2_cli_on_data_chunk_recv(
     discard session;
     discard flags;
     if let sp = h2_state_from_user(user_data) {
+        /// SAFETY(raw-rw): `sp` (`H2ClientState*`) is live and `(data, len)` points into `nghttp2` input buffer bounded by `max_response_bytes`.
         unsafe {
             let st = &mut *sp;
             if (stream_id != st.active_stream_id) {
@@ -1621,6 +1643,7 @@ extern C fn h2_cli_on_frame_recv(
     discard session;
     if let sp = h2_state_from_user(user_data) {
         if let fp = frame {
+            /// SAFETY(raw-rw): `sp` (`H2ClientState*`) and `fp` (`const nghttp2_frame*`) are live for `h2_cli_on_frame_recv`.
             unsafe {
                 let st = &mut *sp;
                 let ftype = (*fp).hd.type_ as c_uint;
@@ -1665,6 +1688,7 @@ extern C fn h2_cli_on_stream_close(
 ): c_int {
     discard session;
     if let sp = h2_state_from_user(user_data) {
+        /// SAFETY(raw-rw): `sp` (`H2ClientState*`) is live for `h2_cli_on_stream_close`.
         unsafe {
             let st = &mut *sp;
             if (stream_id == st.active_stream_id) {
@@ -1691,6 +1715,7 @@ extern C fn h2_cli_data_read_cb(
     if (source == null || data_flags == null) {
         return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
     }
+    /// SAFETY(raw-rw): `source.ptr` is `own H2ClientState`, `data_flags` is non-null, and `buf` has capacity `length` (`copy_n <= length`).
     unsafe {
         var sp: H2ClientState*? = null;
         if let src = source {
@@ -1730,8 +1755,7 @@ extern C fn h2_cli_data_read_cb(
     }
 }
 
-/// Transfer invariant: `H2Conn` exclusively owns its `nghttp2_session`, heap-pinned
-/// `H2ClientState`, and `TlsStream<TcpStream>`; `drop fn` frees the session before `state`.
+/// SAFETY(owner): `H2Conn` exclusively owns its `nghttp2_session`, heap-pinned `H2ClientState`, and `TlsStream<TcpStream>`; `drop fn` frees the session before `state`.
 struct H2Conn impl unsafe Transfer {
     tls: tls::TlsStream<TcpStream>;
     session: nghttp2::nghttp2_session*?;
@@ -1739,6 +1763,7 @@ struct H2Conn impl unsafe Transfer {
 }
 
 drop fn H2Conn(self: &mut H2Conn) {
+    /// SAFETY(ffi): `self.session` is non-null and uniquely owned by `H2Conn`; freed once in drop before `state` drops.
     unsafe {
         if (self.session != null) {
             nghttp2::nghttp2_session_del(self.session);
@@ -1749,6 +1774,7 @@ drop fn H2Conn(self: &mut H2Conn) {
 
 fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails HttpError {
     var cbs: nghttp2::nghttp2_session_callbacks*? = null;
+    /// SAFETY(ffi): allocates `nghttp2_session_callbacks*` via `nghttp2_session_callbacks_new` and registers static `extern C` callbacks.
     unsafe {
         if (nghttp2::nghttp2_session_callbacks_new(
             (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
@@ -1800,10 +1826,12 @@ fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails Ht
         err_detail: String.new(),
     };
     var state_ptr: void*? = null;
+    /// SAFETY(pun): `state` is heap-allocated `own H2ClientState` moved into `H2Conn` so its address remains pinned.
     unsafe {
         state_ptr = memory::transmute<void*>(&raw *state);
     }
     var session: nghttp2::nghttp2_session*? = null;
+    /// SAFETY(ffi): creates `nghttp2_session*` via `nghttp2_session_client_new` and frees `cbs` on exit.
     unsafe {
         var cbs_c: (const nghttp2::nghttp2_session_callbacks*)? = null;
         if let cp = cbs {
@@ -1832,6 +1860,7 @@ fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails Ht
             value: H2_CLIENT_WINDOW,
         }
     ];
+    /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw settings[0]` points to 2 initialized `nghttp2_settings_entry` items.
     unsafe {
         discard nghttp2::nghttp2_submit_settings(
             session,
@@ -1857,6 +1886,7 @@ fn h2_flush_send(
     while (true) {
         var data_ptr: (const u8*)? = null;
         var n: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
+        /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw mut data_ptr` receives the library-owned frame pointer.
         unsafe {
             n = nghttp2::nghttp2_session_mem_send2(
                 session,
@@ -1871,6 +1901,7 @@ fn h2_flush_send(
             break;
         }
         if let dp = data_ptr {
+            /// SAFETY(raw-rw): `nghttp2_session_mem_send2` guarantees `dp` points to `ni` valid bytes until the next `nghttp2` call.
             unsafe {
                 let anchor: u8 = 0;
                 let sl = Slice.from_raw_parts(&anchor, dp, ni as usize); // ffi: range checked for C ABI / wire boundary
@@ -1925,6 +1956,7 @@ fn h2_flush_send(
 fn h2_make_nv(name: &String, value: &String): nghttp2::nghttp2_nv {
     let nb = (*name).view().bytes();
     let vb = (*value).view().bytes();
+    /// SAFETY(raw-rw): `name` and `value` strings remain alive in `owned_names`/`owned_vals` across `nghttp2_submit_request2`.
     unsafe {
         var np: u8*? = null;
         if (nb.len() > 0) {
@@ -2021,6 +2053,7 @@ fn H2Conn.send_request(
     self.state.reset_for_stream(cfg, (*req).body.as_slice());
 
     var sid: i32 = -1;
+    /// SAFETY(ffi): `self.session` is live; `nva_s` (`nghttp2_nv`) and `&raw prd` (`nghttp2_data_provider2`) remain valid through `nghttp2_submit_request2`.
     unsafe {
         let nva_s = nva.as_slice();
         if (body_len == 0) {
@@ -2093,6 +2126,7 @@ fn H2Conn.send_request(
         var off: usize = 0;
         while (off < n) {
             var consumed: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
+            /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `&raw rbuf[off]` is valid for `n - off` bytes (`off < n`).
             unsafe {
                 consumed = nghttp2::nghttp2_session_mem_recv2(
                     self.session,
@@ -2126,6 +2160,7 @@ fn H2Conn.send_request(
         }
         if (self.state.end_stream || self.state.stream_closed) {
             var want_w: c_int = 0;
+            /// SAFETY(ffi): `self.session` is a live `nghttp2_session*` queried via `nghttp2_session_want_write`.
             unsafe {
                 want_w = nghttp2::nghttp2_session_want_write(self.session);
             }
@@ -2169,6 +2204,7 @@ fn H2Conn.is_reusable(self: &Self): bool {
     if (self.state.saw_goaway || self.state.err_kind != null || self.session == null) {
         return false;
     }
+    /// SAFETY(ffi): `self.session` is a live `nghttp2_session*` queried via `nghttp2_session_want_read`.
     unsafe {
         if (nghttp2::nghttp2_session_want_read(self.session) == 0) {
             return false;

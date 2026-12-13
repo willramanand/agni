@@ -54,13 +54,14 @@ pub(pkg) struct RawState impl Copy {
 
 fn errno(): i32 {
     var code: c_int = 0;
-    // SAFETY: __errno_location / __error return this thread's errno slot.
     @target::os("linux") {
+        /// SAFETY(ffi): `__errno_location` returns valid thread-local `errno` pointer on Linux.
         unsafe {
             code = *__errno_location();
         }
     }
     @target::os("macos") {
+        /// SAFETY(ffi): `__error` returns valid thread-local `errno` pointer on macOS.
         unsafe {
             code = *__error();
         }
@@ -74,7 +75,7 @@ pub(pkg) fn is_terminal_fd(fd: i32): bool {
         return false;
     }
     var rc: c_int = 0;
-    // SAFETY: isatty safely checks any integer descriptor.
+    /// SAFETY(ffi): `isatty` takes only an integer fd with no pointer inputs.
     unsafe {
         rc = isatty(fd);
     }
@@ -90,7 +91,7 @@ pub(pkg) fn size_fd(fd: i32): (u16, u16)? {
     let req = tiocgwinsz();
     while (true) {
         var rc: c_int = 0;
-        // SAFETY: `ws` outlives the variadic ioctl(TIOCGWINSZ) call.
+        /// SAFETY(ffi): `&raw mut ws` passes stack-live `Winsize` buffer matching `TIOCGWINSZ`.
         unsafe {
             rc = ioctl(fd, req, &raw mut ws);
         }
@@ -118,7 +119,7 @@ pub(pkg) fn enter_raw_fd(fd: i32): RawState fails IoError {
     var orig = TermiosBuf { words: [0; 10] };
     {
         var rc: c_int = 0;
-        // SAFETY: `orig.words` is 8-byte aligned and 80 bytes (>= sizeof(struct termios)).
+        /// SAFETY(ffi): `orig.words` provides 80-byte 8-byte-aligned storage for `tcgetattr`.
         unsafe {
             rc = tcgetattr(fd, (&raw mut orig.words[0]).cast<u8>());
         }
@@ -131,13 +132,13 @@ pub(pkg) fn enter_raw_fd(fd: i32): RawState fails IoError {
         }
     }
     var raw = orig;
-    // SAFETY: `raw.words` holds a valid `struct termios` populated by `tcgetattr`.
+    /// SAFETY(ffi): `raw.words` holds initialized `struct termios` mutated by `cfmakeraw`.
     unsafe {
         cfmakeraw((&raw mut raw.words[0]).cast<u8>());
     }
     while (true) {
         var rc: c_int = 0;
-        // SAFETY: `raw.words` is a valid `struct termios` outliving `tcsetattr`.
+        /// SAFETY(ffi): `raw.words` passes valid initialized `struct termios` to `tcsetattr(TCSAFLUSH)`.
         unsafe {
             rc = tcsetattr(fd, TCSAFLUSH, (&raw raw.words[0]).cast<u8>());
         }
@@ -156,7 +157,7 @@ pub(pkg) fn enter_raw_fd(fd: i32): RawState fails IoError {
 pub(pkg) fn restore_raw(state: &RawState) fails IoError {
     while (true) {
         var rc: c_int = 0;
-        // SAFETY: `state.orig.words` holds the original `struct termios` from `tcgetattr`.
+        /// SAFETY(ffi): Restores saved `struct termios` buffer in `state.orig.words` via `tcsetattr`.
         unsafe {
             rc = tcsetattr(
                 state.fd,

@@ -17,7 +17,7 @@ import std::memory::core::AllocError;
 import std::memory::core::Allocator;
 
 /// Fails the `k`-th request (0-based) and forwards the rest to `inner`.
-/// Unsafe impl: a failure returns `err` (no block); the rest forward unchanged to `A`.
+/// SAFETY(alloc): Returns `OutOfMemory` on the injected failure index and forwards all other `Allocator` calls unchanged to `A`.
 pub struct Failing<A: Allocator> impl unsafe Allocator {
     wrapped: A;
     fail_at: usize;
@@ -59,6 +59,7 @@ pub fn Failing.alloc(self: &Self, layout: Layout): u8* fails AllocError {
 
 /// `inner.free` (never fails, never counted).
 pub unsafe fn Failing.free(self: &Self, block: u8*, layout: Layout) {
+    /// SAFETY(alloc): Caller guarantees `block`/`layout` match a live allocation from `self.wrapped`.
     unsafe {
         self.wrapped.free(block, layout);
     }
@@ -69,13 +70,14 @@ pub unsafe fn Failing.realloc(self: &Self, block: u8*, old: Layout, new_size: us
     if (self.take_turn()) {
         return err(AllocError.out_of_memory);
     }
+    /// SAFETY(alloc): Caller guarantees `block`/`old` match a live allocation from `self.wrapped`.
     unsafe {
         return self.wrapped.realloc(block, old, new_size);
     }
 }
 
 /// Forwards to `inner` and counts live blocks, live bytes and peak live bytes.
-/// Unsafe impl: forwards every request unchanged to `A`; the counters never touch blocks.
+/// SAFETY(alloc): Tracks atomic allocation counters only and forwards every `Allocator` contract unchanged to `A`.
 pub struct Counting<A: Allocator> impl unsafe Allocator {
     wrapped: A;
     blocks: Atomic<usize>;
@@ -143,6 +145,7 @@ pub fn Counting.alloc(self: &Self, layout: Layout): u8* fails AllocError {
 
 /// `inner.free`; removes one live block of `layout.size()` bytes.
 pub unsafe fn Counting.free(self: &Self, block: u8*, layout: Layout) {
+    /// SAFETY(alloc): Caller guarantees `block`/`layout` match a live allocation from `self.wrapped` before atomic decrement.
     unsafe {
         self.wrapped.free(block, layout);
     }
@@ -153,6 +156,7 @@ pub unsafe fn Counting.free(self: &Self, block: u8*, layout: Layout) {
 
 /// `inner.realloc`; a success moves the block's bytes from `old.size()` to `new_size`.
 pub unsafe fn Counting.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
+    /// SAFETY(alloc): Caller guarantees `block`/`old` match a live allocation from `self.wrapped` before counter update.
     unsafe {
         let moved = try self.wrapped.realloc(block, old, new_size);
         self.shrink(old.size());

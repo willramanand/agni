@@ -89,7 +89,7 @@ extern C fn __error(): i32*?;
 @target::family("posix")
 fn posix_errno(): i32 {
     @target::os("linux") {
-        // SAFETY: libc's thread-local errno slot.
+        /// SAFETY(ffi): `__errno_location()` returns libc's valid thread-local `errno` pointer on Linux.
         unsafe {
             if let p = __errno_location() {
                 return *p;
@@ -97,7 +97,7 @@ fn posix_errno(): i32 {
         }
     }
     @target::os("macos") {
-        // SAFETY: libSystem's thread-local errno slot.
+        /// SAFETY(ffi): `__error()` returns libSystem's valid thread-local `errno` pointer on macOS.
         unsafe {
             if let p = __error() {
                 return *p;
@@ -173,12 +173,12 @@ fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, 
             count = 2;
         }
         var rc: c_int = 0;
-        // SAFETY: `pair` is two contiguous live pollfds; `count` <= 2.
+        /// SAFETY(ffi): `pair` holds two contiguous initialized `PollFd` structs and `count <= 2` in `wsa_poll`.
         unsafe {
             rc = wsa_poll((&raw mut pair).cast<PollFd>(), count, timeout_ms);
         }
         if (rc < 0) {
-            // SAFETY: no pointers.
+            /// SAFETY(ffi): `wsa_get_last_error()` takes no pointers and reads Winsock thread-local error state.
             unsafe {
                 return err(io_error::IoError.from_os(wsa_get_last_error()));
             }
@@ -193,7 +193,7 @@ fn poll_once(sock: usize, events: i16, wake: usize?, timeout_ms: c_int): (bool, 
             count = 2;
         }
         var rc: c_int = 0;
-        // SAFETY: `pair` is two contiguous live pollfds; `count` <= 2.
+        /// SAFETY(ffi): `pair` holds two contiguous initialized `PollFd` structs and `count <= 2` in `sys_poll`.
         unsafe {
             rc = sys_poll((&raw mut pair).cast<PollFd>(), count as c_ulong, timeout_ms);
         }

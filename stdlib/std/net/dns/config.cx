@@ -215,6 +215,7 @@ fn parse_resolv_ip(tok: Slice<u8>): IpAddr? {
         return null;
     }
     var view: StringView = "";
+    /// SAFETY(pun): `utf8::first_error(tok[0..end]) == null` confirmed valid UTF-8 before `StringView.from_utf8_unchecked`.
     unsafe {
         view = StringView.from_utf8_unchecked(tok[0..end]);
     }
@@ -233,6 +234,7 @@ fn add_search_token(search: &mut ArrayList<String>, tok: Slice<u8>) {
         return;
     }
     var view: StringView = "";
+    /// SAFETY(pun): `utf8::first_error(tok) == null` confirmed valid UTF-8 before `StringView.from_utf8_unchecked`.
     unsafe {
         view = StringView.from_utf8_unchecked(tok);
     }
@@ -444,6 +446,7 @@ struct RegKeyGuard {
 @target::os("windows")
 drop fn RegKeyGuard(self: &mut RegKeyGuard) {
     if (self.handle != 0) {
+        /// SAFETY(ffi): `self.handle` is a non-zero `HKEY` from `RegOpenKeyExW` and `self.close_fn` is `RegCloseKey` from `advapi32.dll`.
         unsafe {
             discard (self.close_fn)(self.handle);
         }
@@ -491,6 +494,7 @@ unsafe fn win_decode_sockaddr(ptr: const u8*, len: c_int): SocketAddr? {
     if (len < 2) {
         return null;
     }
+    /// SAFETY(raw-rw): `len >= 2` is checked above and `len >= 16`/`28` is guarded before reading `AF_INET`/`AF_INET6` `sockaddr` bytes.
     unsafe {
         let fam = (*ptr as u16) | ((*(ptr.add(1)) as u16) << 8);
         if (fam == WIN_AF_INET && len >= 16) {
@@ -524,6 +528,7 @@ unsafe fn win_decode_sockaddr(ptr: const u8*, len: c_int): SocketAddr? {
 unsafe fn win_wide_ptr_to_utf8(wptr: const u16*, max_units: usize): ArrayList<u8> {
     var units = ArrayList<u16>.new();
     var i: usize = 0;
+    /// SAFETY(raw-rw): caller guarantees `wptr` is readable for up to `max_units` `u16` elements or until a NUL unit.
     unsafe {
         while (i < max_units) {
             let u = *(wptr.add(i));
@@ -571,6 +576,7 @@ fn win_zero_bytes(len: usize): ArrayList<u8> {
 
 @target::os("windows")
 fn win_read_registry_search_list(search: &mut ArrayList<String>) {
+    /// SAFETY(ffi): calls `RegOpenKeyExW`/`RegQueryValueExW`/`RegCloseKey` in `advapi32.dll` with NUL-terminated UTF-16 buffers and `MAX_REG_VALUE_BYTES` cap.
     unsafe {
         let advapi = match Library.open("advapi32.dll") {
             ok(lib) => move lib,
@@ -660,6 +666,7 @@ fn win_ptr_in_buf(ptr_addr: usize, need: usize, base: usize, total: usize): bool
 
 @target::os("windows")
 fn win_fallback_network_params(iphlpapi: &Library, cfg: &mut DnsConfig) {
+    /// SAFETY(ffi): calls `iphlpapi.dll` `GetNetworkParams` into sized buffer `buf` and validates all `WinFixedInfo`/`WinIpAddrString` pointers via `win_ptr_in_buf`.
     unsafe {
         let get_np = match iphlpapi.symbol<extern C fn(u8*?, u32*?): u32>("GetNetworkParams") {
             ok(s) => s.get(),
@@ -716,6 +723,7 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
     var loopback_ns = ArrayList<SocketAddr>.new();
     var site_local_fallback = ArrayList<SocketAddr>.new();
 
+    /// SAFETY(ffi): calls `iphlpapi.dll` `GetAdaptersAddresses` under a 4 MiB cap and bounds-checks every adapter/`sockaddr`/UTF-16 pointer via `win_ptr_in_buf`.
     unsafe {
         let iphlpapi = match Library.open("iphlpapi.dll") {
             ok(lib) => move lib,

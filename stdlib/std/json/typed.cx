@@ -296,6 +296,7 @@ pub interface Decode {
                         } else {
                             match F.decode_json(r) {
                                 ok(v) => {
+                                    /// SAFETY(init): Slot already marked `seen`; drops prior initialized field value before writing replacement `v`.
                                     unsafe {
                                         let base = memory::transmute<BytePtr>(
                                             slot.as_mut_ptr()
@@ -315,6 +316,7 @@ pub interface Decode {
                     } else {
                         match F.decode_json(r) {
                             ok(v) => {
+                                /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` from decoded JSON value before marking `seen`.
                                 unsafe {
                                     let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                                     let fp = memory::transmute<FieldPtr<F>>(
@@ -342,6 +344,7 @@ pub interface Decode {
                     if (f.has<Skip>() || f.has<Default>() || F.is_optional_json()) {
                         match F.default_json(&*r) {
                             ok(v) => {
+                                /// SAFETY(init): Initializes missing/skipped `f.offset()` slot inside `Uninit<Self>` via `default_json` before marking `seen`.
                                 unsafe {
                                     let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                                     let fp = memory::transmute<FieldPtr<F>>(
@@ -365,6 +368,7 @@ pub interface Decode {
         if let e = failed {
             const for <F: Decode>(f in meta::fields<Self>()) {
                 if (seen.get(f.index())) {
+                    /// SAFETY(init): Drops only initialized `seen` field slots inside `Uninit<Self>` on decode error.
                     unsafe {
                         let base = memory::transmute<BytePtr>(slot.as_mut_ptr());
                         let fp = memory::transmute<FieldPtr<F>>(base.add(f.offset()));
@@ -375,6 +379,7 @@ pub interface Decode {
             return err(e);
         }
 
+        /// SAFETY(init): Every field of `Self` is initialized via decoded object keys or `default_json` before `slot.assume_init()`.
         unsafe {
             return ok(slot.assume_init());
         }
