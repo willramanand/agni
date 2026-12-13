@@ -2588,6 +2588,7 @@ static int run_compiler(int argc, char** argv) {
             // objects reference the runtime (`crux_panic` ..) undefined; linking them is the
             // caller's (H8 owns cross links). Sequential, one LLVM context per CGU.
             active = "code_generation";
+            const lowering::ErrorTraceScope error_trace_scope(error_traces);
             const auto cgus = partition(program, opt_level);
             const LoweringOptions lowering_options{
                 trace_resources, false, false, false, false,

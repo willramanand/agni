@@ -205,6 +205,83 @@ fn main() {
     assert re.match(r"^try top at .*:7:\d+$", trace_lines[2]), trace_lines[2]
 
 
+    # 3. Handled error followed by a fresh error: origin resets ring so handled errors are dropped.
+    handled_case = work / "handled_reset"
+    handled_case.mkdir(parents=True, exist_ok=True)
+    handled_src = handled_case / "main.cx"
+    handled_lines = [
+        "module main;",
+        "fn first_leaf(): i32 fails i32 { return err(1); }",
+        "fn first_mid(): i32 fails i32 { return ok(try first_leaf()); }",
+        "fn second_leaf(): i32 fails i32 { return err(2); }",
+        "fn second_mid(): i32 fails i32 { return ok(try second_leaf()); }",
+        "fn main() {",
+        "    match first_mid() {",
+        "        ok(_) => assert(false, \"expected err\"),",
+        "        err(e) => assert(e == 1),",
+        "    }",
+        "    match second_mid() {",
+        "        ok(v) => assert(v >= 0),",
+        "        err(_) => assert(false, \"second error unhandled\"),",
+        "    }",
+        "}",
+    ]
+    handled_src.write_text("\n".join(handled_lines) + "\n", encoding="utf-8")
+    handled_exe = handled_case / f"handled{EXE}"
+    run_cmd(
+        [str(clynxc), "build", "--error-traces", "--cache-root", str(handled_case / "cache"), "-o", str(handled_exe), str(handled_src)],
+        cwd=handled_case,
+    )
+    handled_panic = run_cmd([str(handled_exe)], cwd=handled_case, check=False)
+    assert handled_panic.returncode != 0
+    assert "crux-error-trace count=2" in handled_panic.stderr, handled_panic.stderr
+    handled_trace = [
+        ln.strip()
+        for ln in handled_panic.stderr.splitlines()
+        if ln.startswith("  err ") or ln.startswith("  try ")
+    ]
+    assert len(handled_trace) == 2, handled_panic.stderr
+    assert re.match(r"^err second_leaf at .*:4:\d+$", handled_trace[0]), handled_trace[0]
+    assert re.match(r"^try second_mid at .*:5:\d+$", handled_trace[1]), handled_trace[1]
+
+
+def test_emit_obj_error_traces(clynxc, work):
+    case = work / "emit_obj"
+    case.mkdir(parents=True, exist_ok=True)
+    src = case / "main.cx"
+    src.write_text(
+        """
+module main;
+
+fn leaf(): i32 fails i32 {
+    return err(3);
+}
+
+fn main() {
+    match leaf() {
+        ok(v) => assert(v >= 0),
+        err(e) => assert(e == 3),
+    }
+}
+""".lstrip(),
+        encoding="utf-8",
+    )
+    obj_off = case / "obj_off"
+    obj_on = case / "obj_on"
+    run_cmd(
+        [str(clynxc), "build", "--emit-obj", "-o", str(obj_off), str(src)],
+        cwd=case,
+    )
+    run_cmd(
+        [str(clynxc), "build", "--emit-obj", "--error-traces", "-o", str(obj_on), str(src)],
+        cwd=case,
+    )
+    off_bytes = sorted(obj_off.glob("cgu-*.o"))[0].read_bytes()
+    on_bytes = sorted(obj_on.glob("cgu-*.o"))[0].read_bytes()
+    assert b"crux_error_trace_record" not in off_bytes, "--emit-obj without --error-traces leaked trace hook"
+    assert b"crux_error_trace_record" in on_bytes, "--emit-obj --error-traces dropped trace hook"
+
+
 def test_zero_cost_ir_parity_when_disabled(clynxc, work):
     case = work / "zero_cost_ir"
     case.mkdir(parents=True, exist_ok=True)
@@ -333,6 +410,7 @@ def main():
 
     test_panic_trace_and_line_numbers(clynxc, work)
     test_ok_path_and_wraps_chain(clynxc, work)
+    test_emit_obj_error_traces(clynxc, work)
     test_zero_cost_ir_parity_when_disabled(clynxc, work)
     test_cache_invalidation_between_modes(clynxc, work)
     print("TESTS: OK (LD-033)")

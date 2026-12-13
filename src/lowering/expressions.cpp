@@ -681,9 +681,6 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         for (const auto& arg : e.args) {
             consume(*arg);
         }
-        if (e.type.form == Type::Result && e.symbol == 1) {
-            record_error_trace(0, e.span.start);
-        }
         return;
     case Expr::ArrayLiteral: {
         if (e.args.empty()) {
@@ -707,9 +704,6 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         // built, so a `try` exit midway drops them in reverse (as a struct initializer does).
         for (const auto& arg : e.args) {
             consume(*arg);
-        }
-        if (e.type.form == Type::Result && e.symbol == 1) {
-            record_error_trace(0, e.span.start);
         }
         return;
     }

@@ -25,7 +25,7 @@ When `--error-traces` is passed:
 
 ### Runtime Storage and Inspection (`runtime/panic.c`)
 
-1. Each OS thread gets a lazily allocated fixed-capacity (64-entry) `CruxErrorTraceRing` via `TlsAlloc` (`_WIN32`) / `pthread_key_create` (POSIX), safe across both executables and shared libraries.
-2. `crux_error_trace_record` registers `crux_rt_error_trace_print` once on the panic report hook and appends chronological `(kind, fn, file, line, col)` frames.
+1. Each OS thread gets a lazily allocated fixed-capacity (64-entry) `CruxErrorTraceRing` via `FlsAlloc` (`_WIN32`) / `pthread_key_create` (POSIX) with thread-exit cleanup, safe across both executables and shared libraries.
+2. `crux_error_trace_record` registers `crux_rt_error_trace_print` once on the panic report hook, resets the ring on a fresh error origin (`kind = 0`), and appends chronological `(kind, fn, file, line, col)` frames.
 3. On panic (`crux_report`), non-empty traces are printed to `stderr` after the stack trace (`crux-error-trace count=<N>` followed by `  <err|try> <fn> at <file>:<line>:<col>`).
 4. Callers and tests can also inspect or clear the current thread's ring via `crux_rt_error_trace_count`, `crux_rt_error_trace_clear`, `crux_rt_error_trace_kind`, `crux_rt_error_trace_line`, `crux_rt_error_trace_col`, `crux_rt_error_trace_fn`, `crux_rt_error_trace_file`, and `crux_rt_error_trace_print`.

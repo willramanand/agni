@@ -958,6 +958,9 @@ typedef struct {
 static int crux_error_trace_tls_state = 0; // 0 = uninit, 1 = creating, 2 = ready, -1 = failed
 #ifdef _WIN32
 static DWORD crux_error_trace_tls_key = 0;
+static void WINAPI crux_error_trace_fls_free(PVOID ptr) {
+    free(ptr);
+}
 #else
 static pthread_key_t crux_error_trace_tls_key;
 #endif
@@ -974,8 +977,8 @@ static int crux_error_trace_init_key(void) {
     if (__atomic_compare_exchange_n(&crux_error_trace_tls_state, &expected, 1, 0,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
 #ifdef _WIN32
-        DWORD key = TlsAlloc();
-        if (key == TLS_OUT_OF_INDEXES) {
+        DWORD key = FlsAlloc(crux_error_trace_fls_free);
+        if (key == FLS_OUT_OF_INDEXES) {
             __atomic_store_n(&crux_error_trace_tls_state, -1, __ATOMIC_RELEASE);
             return 0;
         }
@@ -1005,10 +1008,10 @@ static CruxErrorTraceRing* crux_error_trace_ring_get(int create) {
         return NULL;
     }
 #ifdef _WIN32
-    CruxErrorTraceRing* ring = (CruxErrorTraceRing*)TlsGetValue(crux_error_trace_tls_key);
+    CruxErrorTraceRing* ring = (CruxErrorTraceRing*)FlsGetValue(crux_error_trace_tls_key);
     if (!ring && create) {
         ring = (CruxErrorTraceRing*)calloc(1, sizeof(CruxErrorTraceRing));
-        if (ring && !TlsSetValue(crux_error_trace_tls_key, ring)) {
+        if (ring && !FlsSetValue(crux_error_trace_tls_key, ring)) {
             free(ring);
             ring = NULL;
         }
@@ -1065,6 +1068,10 @@ void crux_error_trace_record(uint32_t kind, const char* fn, const char* file, ui
     CruxErrorTraceRing* ring = crux_error_trace_ring_get(1);
     if (!ring) {
         return;
+    }
+    if (kind == CRUX_ERROR_TRACE_ORIGIN) {
+        ring->count = 0u;
+        ring->total = 0ULL;
     }
     uint32_t slot = (uint32_t)(ring->total % (uint64_t)CRUX_ERROR_TRACE_CAP);
     ring->entries[slot].fn = fn;
