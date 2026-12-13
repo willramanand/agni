@@ -26,6 +26,7 @@
 #include "doc/html.hpp"
 #include "doc/model.hpp"
 #include "feature_inventory.inc"
+#include "lowering/ir.hpp"
 #include "natvis.hpp"
 #include "noop.hpp"
 #include "process_tuning.hpp"
@@ -198,7 +199,7 @@ void help() {
                  "DIRECTORY, --target "
               << host
               << ", --timings PATH.json, --emit-layout PATH.json (record layouts), "
-                 "--trace-resources, --emit-llvm (keep the cache slot's "
+                 "--trace-resources, --error-traces, --emit-llvm (keep the cache slot's "
                  "ir/<cgu>.ll), --emit-obj (build: one object per CGU into the -o directory, "
                  "no link; any --target), --lib shared|static (build: a library of the "
                  "`export C fn`s, no main), --emit-header PATH.h (with --lib: their C "
@@ -493,8 +494,9 @@ void write_borrow_facts(const std::string& path, const BorrowFacts& facts) {
 
 } // namespace
 static int run_compiler(int argc, char** argv) {
-    bool json = false, release = false, trace_resources = false, emit_llvm = false,
-         emit_obj = false, doc_check = false, lint_check = false, deny_warnings = false;
+    bool json = false, release = false, trace_resources = false, error_traces = false,
+         emit_llvm = false, emit_obj = false, doc_check = false, lint_check = false,
+         deny_warnings = false;
     std::string command = argc > 1 ? argv[1] : "help", target = host;
     fs::path input, output, timings_path, emit_deps_path, module_root, source_plan_path, doc_out,
         std_root, layout_path;
@@ -641,6 +643,8 @@ static int run_compiler(int argc, char** argv) {
                 deny_warnings = true;
             } else if (arg == "--trace-resources") {
                 trace_resources = true;
+            } else if (arg == "--error-traces") {
+                error_traces = true;
             } else if (arg == "--emit-llvm") {
                 emit_llvm = true;
             } else if (arg == "--emit-obj") {
@@ -1182,6 +1186,9 @@ static int run_compiler(int argc, char** argv) {
         if (library) {
             sanitize_key +=
                 (sanitize_key.empty() ? "" : " ") + library_key(library_kind, header_path.string());
+        }
+        if (error_traces) {
+            sanitize_key += (sanitize_key.empty() ? "" : " ") + std::string("error-traces");
         }
         // H2.4a (D581): the checks shape every CGU's object, so a setting other than the
         // optimization level's default is keyed (CGU keys + no-op manifest); the default keeps
@@ -3171,6 +3178,7 @@ static int run_compiler(int argc, char** argv) {
         }
         if (!hit) {
             active = "code_generation";
+            const lowering::ErrorTraceScope error_trace_scope(error_traces);
             // staged_ir: scratch for a rejected CGU's text (reject); the --emit-llvm texts go
             // to staging/ir/<i>.ll, the objects to staging/cgu-<i>.o.
             const auto staged_ir = staging.path / "module.ll", staged_irs = staging.path / "ir",

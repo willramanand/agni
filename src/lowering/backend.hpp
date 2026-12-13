@@ -25,6 +25,7 @@ class Backend {
     const Partition& partition;
     const Cgu& cgu;
     Type current_result;
+    std::string current_function_name{};
     LoweringOptions options;
     // The current unit's path, for panics.
     Addr source_global;
@@ -586,6 +587,7 @@ class Backend {
     Value attempt(const Expr& e, const Addr& dest = {});
     // `try new T { .. }` (RF1.l): crux_try_allocate; null -> drop the payload, return the error.
     Value attempt_new(const Expr& e, const Addr& dest);
+    void record_error_trace(uint32_t kind, size_t offset);
 
     // module.cpp: drop helper synthesis.
     void emit_drop(const Type& type);

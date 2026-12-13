@@ -1,5 +1,6 @@
 #include "codegen/fast_x64.hpp"
 
+#include "lowering/ir.hpp"
 #include "lowering/sink.hpp"
 
 #include <algorithm>
@@ -6346,7 +6347,7 @@ bool fast_x64_eligible(const TargetDescription& target, int opt_level,
     if (options.debug == LoweringOptions::Debug::Full || options.address_sanitizer ||
         options.thread_sanitizer || !options.fuzz_target.empty() || options.dll_export ||
         options.type_fault || options.width_fault || options.verify_fault || options.fatal_fault ||
-        !options.abi_symbol.empty()) {
+        !options.abi_symbol.empty() || lowering::error_traces_enabled()) {
         return false;
     }
     if (cgu.whole_program) {

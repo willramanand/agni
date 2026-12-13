@@ -681,6 +681,9 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         for (const auto& arg : e.args) {
             consume(*arg);
         }
+        if (e.type.form == Type::Result && e.symbol == 1) {
+            record_error_trace(0, e.span.start);
+        }
         return;
     case Expr::ArrayLiteral: {
         if (e.args.empty()) {
@@ -705,6 +708,9 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         for (const auto& arg : e.args) {
             consume(*arg);
         }
+        if (e.type.form == Type::Result && e.symbol == 1) {
+            record_error_trace(0, e.span.start);
+        }
         return;
     }
     case Expr::ArrayRepeat:
@@ -728,6 +734,9 @@ void Backend::construct(const Expr& e, const Addr& dest) {
         }
         for (const auto& arg : e.args) {
             consume(*arg);
+        }
+        if (e.type.form == Type::Result && e.symbol == 1) {
+            record_error_trace(0, e.span.start);
         }
         return;
     case Expr::Present:
@@ -2260,6 +2269,7 @@ Value Backend::attempt_new(const Expr& e, const Addr& dest) {
     } else {
         into(*made.args[1], error_slot);
     }
+    record_error_trace(1, e.span.start);
     auto temporaries = pending_temporaries;
     finish_return();
     begin(success);
@@ -2298,6 +2308,7 @@ Value Backend::attempt(const Expr& e, const Addr& dest) {
     } else {
         transfer(error_slot, error_value, *from.error);
     }
+    record_error_trace(1, e.span.start);
     auto temporaries = pending_temporaries;
     finish_return();
     begin(success);
@@ -2311,6 +2322,20 @@ Value Backend::attempt(const Expr& e, const Addr& dest) {
         return {};
     }
     return fn.load(payload);
+}
+
+void Backend::record_error_trace(uint32_t kind, size_t offset) {
+    if (!error_traces_enabled() || current_function_name.empty() || !source || fn.ended()) {
+        return;
+    }
+    const auto [line, column] = source->position(offset);
+    (void)text_global_name(current_function_name);
+    const auto fn_global = text_constants.at(current_function_name).first.value(types);
+    const auto file_global = source_global.value(types);
+    fn.call(module.callee("crux_error_trace_record"),
+            {fn.integer(types.i32(), std::to_string(kind)), fn_global, file_global,
+             fn.integer(types.i32(), std::to_string(line)),
+             fn.integer(types.i32(), std::to_string(column))});
 }
 // Spill slot and drop flags for an owned scrutinee, one set per match expression. The spill slot
 // is a pooled statement slot: arms copy bindings out of it, and every drop that reads it (the

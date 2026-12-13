@@ -1,13 +1,23 @@
 #include "lowering/backend.hpp"
 #include "summary.hpp"
 
+#include <atomic>
 #include <cctype>
 
 namespace crux::lowering {
 namespace {
 // G0.3 A3 (C5): appended to the symbol of an optional cross-unit copy (import_body).
 constexpr char copy_suffix[] = ".copy";
+std::atomic<bool> g_error_traces_enabled{false};
 } // namespace
+
+bool error_traces_enabled() {
+    return g_error_traces_enabled.load(std::memory_order_relaxed);
+}
+
+void set_error_traces_enabled(bool enabled) {
+    g_error_traces_enabled.store(enabled, std::memory_order_relaxed);
+}
 std::string Backend::fn_pointer_thunk(const Type& pointer) {
     Function shape;
     shape.result = *pointer.element;
@@ -409,6 +419,10 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
             if (name == "crux_rt_reallocate") {
                 return Callee{name, p, {p, i64, i64, i64}, {}, {}};
             }
+            if (name == "crux_error_trace_record") {
+                const auto i32 = ir_types.i32();
+                return Callee{name, ir_types.void_type(), {i32, p, p, i32, i32}, {}, {}};
+            }
             return std::nullopt;
         }
         if (found->second->builtin) {
@@ -657,6 +671,13 @@ void Backend::run() {
             source_global = known;
         }
         current_result = f.result;
+        current_function_name = f.name.empty() ? f.link_name : f.name;
+        struct ClearFnName {
+            std::string& name;
+            ~ClearFnName() {
+                name.clear();
+            }
+        } clear_fn_name{current_function_name};
         owned_temporary_id = 0;
         scratch_id = 0;
         locals.clear();

@@ -353,6 +353,10 @@ void crux_rt_set_panic_hook(CruxPanicHook hook) {
 // empty literal (the MSVC STL's) onto it, which then reads into the redzone.
 static char crux_no_text[1];
 
+// LD-033: registered only when an --error-traces binary calls crux_error_trace_record; zero
+// cost and no TLS linkage when error tracing is disabled.
+static void (*crux_error_trace_reporter)(void) = NULL;
+
 // `skip` = runtime frames above this one the trace drops, so `crux-frame 0` is the code that
 // panicked (or a panic hook calling crux_rt_panic_report), never the runtime (H1.6 D85).
 __attribute__((noinline)) static void crux_report(const CruxPanicInfo* info, unsigned skip) {
@@ -369,6 +373,12 @@ __attribute__((noinline)) static void crux_report(const CruxPanicInfo* info, uns
                 info->message.ptr ? info->message.ptr : crux_no_text);
     }
     crux_trace(skip + 1);
+    {
+        void (*err_reporter)(void) = __atomic_load_n(&crux_error_trace_reporter, __ATOMIC_ACQUIRE);
+        if (err_reporter) {
+            err_reporter();
+        }
+    }
     fflush(stderr);
 }
 
@@ -924,6 +934,187 @@ int crux_bench_main(int argc, char** argv, uint64_t count, const CruxBench* benc
 #include "cpu.c"
 // RO.6: crash dump / report handler + P0007 stack overflow guard (unloaded until std::crash).
 #include "crash.c"
+
+// LD-033: opt-in per-thread error-return trace ring buffer (compiled with -ffunction-sections
+// -fdata-sections and unreferenced unless the binary was built with --error-traces).
+#define CRUX_ERROR_TRACE_CAP 64u
+#define CRUX_ERROR_TRACE_ORIGIN 0u
+#define CRUX_ERROR_TRACE_PROPAGATE 1u
+
+typedef struct {
+    const char* fn;
+    const char* file;
+    uint32_t line;
+    uint32_t col;
+    uint32_t kind;
+} CruxErrorTraceEntry;
+
+typedef struct {
+    CruxErrorTraceEntry entries[CRUX_ERROR_TRACE_CAP];
+    uint32_t count;
+    uint64_t total;
+} CruxErrorTraceRing;
+
+static int crux_error_trace_tls_state = 0; // 0 = uninit, 1 = creating, 2 = ready, -1 = failed
+#ifdef _WIN32
+static DWORD crux_error_trace_tls_key = 0;
+#else
+static pthread_key_t crux_error_trace_tls_key;
+#endif
+
+static int crux_error_trace_init_key(void) {
+    int state = __atomic_load_n(&crux_error_trace_tls_state, __ATOMIC_ACQUIRE);
+    if (state == 2) {
+        return 1;
+    }
+    if (state < 0) {
+        return 0;
+    }
+    int expected = 0;
+    if (__atomic_compare_exchange_n(&crux_error_trace_tls_state, &expected, 1, 0,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+#ifdef _WIN32
+        DWORD key = TlsAlloc();
+        if (key == TLS_OUT_OF_INDEXES) {
+            __atomic_store_n(&crux_error_trace_tls_state, -1, __ATOMIC_RELEASE);
+            return 0;
+        }
+        crux_error_trace_tls_key = key;
+#else
+        if (pthread_key_create(&crux_error_trace_tls_key, free) != 0) {
+            __atomic_store_n(&crux_error_trace_tls_state, -1, __ATOMIC_RELEASE);
+            return 0;
+        }
+#endif
+        __atomic_store_n(&crux_error_trace_tls_state, 2, __ATOMIC_RELEASE);
+        return 1;
+    }
+    for (;;) {
+        state = __atomic_load_n(&crux_error_trace_tls_state, __ATOMIC_ACQUIRE);
+        if (state == 2) {
+            return 1;
+        }
+        if (state < 0) {
+            return 0;
+        }
+    }
+}
+
+static CruxErrorTraceRing* crux_error_trace_ring_get(int create) {
+    if (!crux_error_trace_init_key()) {
+        return NULL;
+    }
+#ifdef _WIN32
+    CruxErrorTraceRing* ring = (CruxErrorTraceRing*)TlsGetValue(crux_error_trace_tls_key);
+    if (!ring && create) {
+        ring = (CruxErrorTraceRing*)calloc(1, sizeof(CruxErrorTraceRing));
+        if (ring && !TlsSetValue(crux_error_trace_tls_key, ring)) {
+            free(ring);
+            ring = NULL;
+        }
+    }
+#else
+    CruxErrorTraceRing* ring = (CruxErrorTraceRing*)pthread_getspecific(crux_error_trace_tls_key);
+    if (!ring && create) {
+        ring = (CruxErrorTraceRing*)calloc(1, sizeof(CruxErrorTraceRing));
+        if (ring && pthread_setspecific(crux_error_trace_tls_key, ring) != 0) {
+            free(ring);
+            ring = NULL;
+        }
+    }
+#endif
+    return ring;
+}
+
+static const CruxErrorTraceEntry* crux_error_trace_at(uint32_t index) {
+    const CruxErrorTraceRing* ring = crux_error_trace_ring_get(0);
+    if (!ring || index >= ring->count) {
+        return NULL;
+    }
+    uint64_t oldest = ring->total > (uint64_t)CRUX_ERROR_TRACE_CAP
+                          ? ring->total - (uint64_t)CRUX_ERROR_TRACE_CAP
+                          : 0ULL;
+    uint32_t slot = (uint32_t)((oldest + (uint64_t)index) % (uint64_t)CRUX_ERROR_TRACE_CAP);
+    return &ring->entries[slot];
+}
+
+void crux_rt_error_trace_print(void) {
+    const CruxErrorTraceRing* ring = crux_error_trace_ring_get(0);
+    if (!ring || ring->count == 0) {
+        return;
+    }
+    fprintf(stderr, "crux-error-trace count=%u\n", (unsigned)ring->count);
+    for (uint32_t i = 0; i < ring->count; ++i) {
+        const CruxErrorTraceEntry* entry = crux_error_trace_at(i);
+        if (!entry) {
+            continue;
+        }
+        const char* kind = entry->kind == CRUX_ERROR_TRACE_ORIGIN ? "err" : "try";
+        fprintf(stderr, "  %s %s at %s:%u:%u\n", kind, entry->fn ? entry->fn : "<unknown>",
+                entry->file ? entry->file : "<unknown>", (unsigned)entry->line,
+                (unsigned)entry->col);
+    }
+    fflush(stderr);
+}
+
+void crux_error_trace_record(uint32_t kind, const char* fn, const char* file, uint32_t line,
+                             uint32_t col) {
+    if (!__atomic_load_n(&crux_error_trace_reporter, __ATOMIC_RELAXED)) {
+        __atomic_store_n(&crux_error_trace_reporter, crux_rt_error_trace_print, __ATOMIC_RELEASE);
+    }
+    CruxErrorTraceRing* ring = crux_error_trace_ring_get(1);
+    if (!ring) {
+        return;
+    }
+    uint32_t slot = (uint32_t)(ring->total % (uint64_t)CRUX_ERROR_TRACE_CAP);
+    ring->entries[slot].fn = fn;
+    ring->entries[slot].file = file;
+    ring->entries[slot].line = line;
+    ring->entries[slot].col = col;
+    ring->entries[slot].kind = kind;
+    ring->total += 1ULL;
+    if (ring->count < CRUX_ERROR_TRACE_CAP) {
+        ring->count += 1u;
+    }
+}
+
+uint32_t crux_rt_error_trace_count(void) {
+    const CruxErrorTraceRing* ring = crux_error_trace_ring_get(0);
+    return ring ? ring->count : 0u;
+}
+
+void crux_rt_error_trace_clear(void) {
+    CruxErrorTraceRing* ring = crux_error_trace_ring_get(0);
+    if (ring) {
+        ring->count = 0u;
+        ring->total = 0ULL;
+    }
+}
+
+uint32_t crux_rt_error_trace_kind(uint32_t index) {
+    const CruxErrorTraceEntry* entry = crux_error_trace_at(index);
+    return entry ? entry->kind : 0u;
+}
+
+uint32_t crux_rt_error_trace_line(uint32_t index) {
+    const CruxErrorTraceEntry* entry = crux_error_trace_at(index);
+    return entry ? entry->line : 0u;
+}
+
+uint32_t crux_rt_error_trace_col(uint32_t index) {
+    const CruxErrorTraceEntry* entry = crux_error_trace_at(index);
+    return entry ? entry->col : 0u;
+}
+
+const char* crux_rt_error_trace_fn(uint32_t index) {
+    const CruxErrorTraceEntry* entry = crux_error_trace_at(index);
+    return entry && entry->fn ? entry->fn : crux_no_text;
+}
+
+const char* crux_rt_error_trace_file(uint32_t index) {
+    const CruxErrorTraceEntry* entry = crux_error_trace_at(index);
+    return entry && entry->file ? entry->file : crux_no_text;
+}
 
 const CruxHostRt* crux_rt_host_table(void) {
     static const CruxHostRt table = {
