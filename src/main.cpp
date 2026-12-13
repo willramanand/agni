@@ -2695,24 +2695,59 @@ static int run_compiler(int argc, char** argv) {
             active = "types";
             program.library_build = library;
             program.executable_build = is_exec;
+            const auto recheck_val =
+                environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("");
             if (summaries && summaries->read && instance_verdict_cache_enabled() &&
-                !program.units.empty()) {
+                recheck_val != "fault" && !program.units.empty()) {
                 if (const auto dir = instance_verdict_cache_directory()) {
                     const bool wp = optimize && o2_cgus() == O2Cgus::whole;
                     const bool cui = opt_level >= 2 && o2_cgus() == O2Cgus::module;
-                    const bool recheck =
-                        !environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("").empty();
+                    const bool recheck = !recheck_val.empty();
                     const Digest slot_key = compute_instance_verdict_slot_key(
                         summaries->secret, program, wp, cui, recheck);
                     const fs::path iver_file = *dir / (to_hex(slot_key) + ".iver");
                     if (auto prev = read_instance_verdict_cache(summaries->secret, iver_file,
                                                                 instance_verdict_max_bytes);
                         prev && digest_equal(prev->slot_key, slot_key)) {
+                        std::unordered_set<std::string> passed_verdict_keys;
+                        passed_verdict_keys.reserve(prev->entries.size());
+                        for (const auto& ve : prev->entries) {
+                            if (ve.passed && ve.verdict_key != Digest{} &&
+                                ve.template_digest != Digest{} && ve.layout_digest != Digest{} &&
+                                ve.impl_digest != Digest{} && ve.const_digest != Digest{}) {
+                                passed_verdict_keys.emplace(
+                                    reinterpret_cast<const char*>(ve.verdict_key.data()),
+                                    ve.verdict_key.size());
+                            }
+                        }
                         program.verified_instance_verdicts.reserve(prev->entries.size());
                         for (const auto& verdict_entry : prev->entries) {
-                            if (verdict_entry.passed) {
-                                program.verified_instance_verdicts.emplace(verdict_entry.instance_id, true);
+                            if (!verdict_entry.passed || verdict_entry.verdict_key == Digest{} ||
+                                verdict_entry.template_digest == Digest{} ||
+                                verdict_entry.layout_digest == Digest{} ||
+                                verdict_entry.impl_digest == Digest{} ||
+                                verdict_entry.const_digest == Digest{}) {
+                                continue;
                             }
+                            const bool deps_ok = std::ranges::all_of(
+                                verdict_entry.dep_keys, [&](const Digest& dk) {
+                                    return passed_verdict_keys.contains(std::string(
+                                        reinterpret_cast<const char*>(dk.data()), dk.size()));
+                                });
+                            if (!deps_ok) {
+                                continue;
+                            }
+                            program.verified_instance_verdicts.emplace(
+                                verdict_entry.instance_id,
+                                Program::VerifiedInstanceVerdict{
+                                    verdict_entry.verdict_key,
+                                    verdict_entry.template_digest,
+                                    verdict_entry.layout_digest,
+                                    verdict_entry.impl_digest,
+                                    verdict_entry.const_digest,
+                                    true,
+                                    verdict_entry.is_async,
+                                });
                         }
                     }
                 }
@@ -2807,6 +2842,7 @@ static int run_compiler(int argc, char** argv) {
                 }
                 write();
             });
+            collect_consumed_surfaces(program);
             verify_post_borrow_surfaces(program);
             // R9 step 4: the async state-machine layout needs the checked, borrow-checked bodies.
             check_pinning_or_stop(program, source);

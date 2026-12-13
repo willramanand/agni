@@ -3451,10 +3451,19 @@ struct Program {
     // L-OWN.8: package-internal inferred receiver-view summary edges verified across modules.
     mutable uint64_t summary_view_edges = 0;
     // L4.3 Part 2: checker-phase concrete generic instance verdict hits and misses, and preloaded
-    // `.iver` pass/fail verdicts (`instance_id -> passed`).
+    // `.iver` pass/fail verdicts (`instance_id -> verified digests`).
+    struct VerifiedInstanceVerdict {
+        Digest verdict_key{};
+        Digest template_digest{};
+        Digest layout_digest{};
+        Digest impl_digest{};
+        Digest const_digest{};
+        bool passed = false;
+        bool is_async = false;
+    };
     mutable uint64_t instance_verdict_checker_hits = 0;
     mutable uint64_t instance_verdict_checker_misses = 0;
-    std::unordered_map<std::string, bool> verified_instance_verdicts;
+    std::unordered_map<std::string, VerifiedInstanceVerdict> verified_instance_verdicts;
     // P2 b4 (src/summary.hpp): the build's module summaries (owned by the driver; null = off)
     // and a count of program-wide effects a body check made (instances, closure environments,
     // result shapes, async frames); a plain body that changes it is never summarized.
@@ -3823,6 +3832,7 @@ bool unit_has_replace_bit(const Program& program, size_t unit);
 Digest unit_surface_key(const Program& program, size_t unit);
 void record_consumed_surface(const Program& program, size_t importer, size_t imported,
                              uint8_t mask);
+void collect_consumed_surfaces(const Program& program);
 // Phase 5B: fills program.interface_surfaces for all units in parallel across `workers` threads
 // before concurrent unit_input_digest calls read it. Exact match with serial
 // interface_surface_hash.

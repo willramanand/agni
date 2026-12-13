@@ -2297,7 +2297,7 @@ struct ResolvedCallReceiverView {
 static bool same_package_units(const Program& program, size_t unit_a, size_t unit_b) {
     return unit_a < program.units.size() && unit_b < program.units.size() &&
            program.units[unit_a] && program.units[unit_b] &&
-           program.units[unit_a]->package_id == program.units[unit_b]->package_id;
+           same_package(*program.units[unit_a], *program.units[unit_b]);
 }
 
 // L-OWN.8: unified call-site receiver-view resolution shared by borrow checking and diagnostics.

@@ -75,6 +75,7 @@ constexpr size_t summary_size_file_bound = 256;
 struct SummaryReceiverView {
     uint32_t fn_index = 0;
     bool is_synthesized = false;
+    std::string link_name;
     ReceiverView view;
 };
 struct SummaryFunction {

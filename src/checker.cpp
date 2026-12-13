@@ -29882,102 +29882,293 @@ build_fn_unit_map(const Program& program) {
     return map;
 }
 
-static bool instance_verdict_unit_unchanged(const Program& program, size_t unit) {
-    if (unit >= program.units.size() || !program.units[unit]) {
-        return false;
-    }
-    if (program.units[unit]->snapshot_hydrated) {
-        return true;
-    }
-    return program.body_summaries && program.body_summaries->skips(unit);
-}
+struct VerdictBypassContext {
+    Program& program;
+    std::unordered_map<const Function*, size_t> fn_unit;
+    std::unordered_map<std::string_view, size_t> nominal_unit;
+    std::unordered_map<const Module*, size_t> module_unit;
+    std::unordered_map<const Interface*, size_t> iface_unit;
+    std::unordered_map<std::string, std::vector<size_t>> nominal_impl_units;
 
-static bool type_args_units_unchanged(const Program& program, const Type& t) {
-    if (type_mentions_parameter(t)) {
-        return false;
+    explicit VerdictBypassContext(Program& p) : program(p) {
+        if (program.verified_instance_verdicts.empty()) {
+            return;
+        }
+        fn_unit = build_fn_unit_map(program);
+        for (size_t u = 0; u < program.units.size(); ++u) {
+            if (!program.units[u]) {
+                continue;
+            }
+            const auto& mod = program.units[u]->module;
+            module_unit.emplace(&mod, u);
+            for (const auto& s : mod.structures) {
+                if (!s.type.name.empty()) {
+                    nominal_unit.emplace(s.type.name.str(), u);
+                }
+            }
+            for (const auto& e : mod.enumerations) {
+                if (!e.type.name.empty()) {
+                    nominal_unit.emplace(e.type.name.str(), u);
+                }
+            }
+            for (const auto& iface : mod.interfaces) {
+                iface_unit.emplace(&iface, u);
+            }
+        }
+        auto add_impl_unit = [&](const std::string& target_name, size_t u) {
+            if (target_name.empty() || u >= program.units.size()) {
+                return;
+            }
+            auto& list = nominal_impl_units[target_name];
+            if (std::ranges::find(list, u) == list.end()) {
+                list.push_back(u);
+            }
+        };
+        for (const auto& [key, mod] : program.conformance_homes) {
+            if (const auto mit = module_unit.find(mod); mit != module_unit.end()) {
+                add_impl_unit(std::get<1>(key), mit->second);
+            }
+        }
+        for (const auto& [key, entry] : program.conformance_methods) {
+            if (const auto mit = module_unit.find(entry.second); mit != module_unit.end()) {
+                add_impl_unit(std::get<1>(key), mit->second);
+            }
+        }
+        for (size_t u = 0; u < program.units.size(); ++u) {
+            if (!program.units[u]) {
+                continue;
+            }
+            for (const auto& sr : program.units[u]->module.statement_records) {
+                if (sr.resolved_target && !sr.resolved_target->name.empty()) {
+                    add_impl_unit(sr.resolved_target->name.str(), u);
+                } else if (!sr.target.name.empty()) {
+                    add_impl_unit(sr.target.name.str(), u);
+                }
+            }
+        }
     }
-    if (t.form == Type::Named) {
+
+    bool unit_unchanged(size_t unit) const {
+        if (unit >= program.units.size() || !program.units[unit]) {
+            return false;
+        }
+        if (program.units[unit]->snapshot_hydrated) {
+            return true;
+        }
+        if (!program.body_summaries || !program.body_summaries->skips(unit) ||
+            unit >= program.body_summaries->predict.size() ||
+            unit >= program.body_summaries->used.size() || !program.body_summaries->used[unit]) {
+            return false;
+        }
+        // Only treat the unit unchanged for generic verdicts when its full upstream surface
+        // prediction matches (`by_predict`), never on a partial `by_source` facet cutoff.
+        return digest_equal(program.body_summaries->used[unit]->predict,
+                            program.body_summaries->predict[unit]);
+    }
+
+    size_t nominal_owner_unit(const Type& t, const Structure*& st_out,
+                              const Enumeration*& en_out) const {
+        st_out = nullptr;
+        en_out = nullptr;
         if (program.structures) {
             if (const auto sit = program.structures->find(t.name.str());
-                sit != program.structures->end()) {
-                const Structure* st = sit->second->instance_of ? sit->second->instance_of : sit->second;
-                if (st && st->generic_unit) {
-                    for (size_t u = 0; u < program.units.size(); ++u) {
-                        if (program.units[u].get() == st->generic_unit &&
-                            !instance_verdict_unit_unchanged(program, u)) {
-                            return false;
-                        }
-                    }
-                }
+                sit != program.structures->end() && sit->second) {
+                st_out = sit->second->instance_of ? sit->second->instance_of : sit->second;
             }
         }
         if (program.enumerations) {
             if (const auto eit = program.enumerations->find(t.name.str());
-                eit != program.enumerations->end()) {
-                const Enumeration* en =
-                    eit->second->instance_of ? eit->second->instance_of : eit->second;
-                if (en && en->generic_unit) {
-                    for (size_t u = 0; u < program.units.size(); ++u) {
-                        if (program.units[u].get() == en->generic_unit &&
-                            !instance_verdict_unit_unchanged(program, u)) {
+                eit != program.enumerations->end() && eit->second) {
+                en_out = eit->second->instance_of ? eit->second->instance_of : eit->second;
+            }
+        }
+        if (const auto nit = nominal_unit.find(t.name.str()); nit != nominal_unit.end()) {
+            return nit->second;
+        }
+        if (st_out) {
+            if (!st_out->type.name.empty()) {
+                if (const auto nit = nominal_unit.find(st_out->type.name.str());
+                    nit != nominal_unit.end()) {
+                    return nit->second;
+                }
+            }
+            if (st_out->generic_unit) {
+                for (size_t u = 0; u < program.units.size(); ++u) {
+                    if (program.units[u].get() == st_out->generic_unit) {
+                        return u;
+                    }
+                }
+            }
+        }
+        if (en_out) {
+            if (!en_out->type.name.empty()) {
+                if (const auto nit = nominal_unit.find(en_out->type.name.str());
+                    nit != nominal_unit.end()) {
+                    return nit->second;
+                }
+            }
+            if (en_out->generic_unit) {
+                for (size_t u = 0; u < program.units.size(); ++u) {
+                    if (program.units[u].get() == en_out->generic_unit) {
+                        return u;
+                    }
+                }
+            }
+        }
+        return SIZE_MAX;
+    }
+
+    bool impl_units_unchanged(std::string_view name) const {
+        const auto it = nominal_impl_units.find(std::string(name));
+        if (it == nominal_impl_units.end()) {
+            return true;
+        }
+        return std::ranges::all_of(it->second, [&](size_t u) { return unit_unchanged(u); });
+    }
+
+    bool type_unchanged(const Type& t, std::unordered_set<std::string>& visited_nominals) const {
+        if (type_mentions_parameter(t)) {
+            return false;
+        }
+        if (t.form == Type::Named) {
+            const Structure* st = nullptr;
+            const Enumeration* en = nullptr;
+            const size_t owner = nominal_owner_unit(t, st, en);
+            if (owner == SIZE_MAX || !unit_unchanged(owner) || !impl_units_unchanged(t.name.str())) {
+                return false;
+            }
+            if (st && !st->type.name.empty() && !impl_units_unchanged(st->type.name.str())) {
+                return false;
+            }
+            if (en && !en->type.name.empty() && !impl_units_unchanged(en->type.name.str())) {
+                return false;
+            }
+            if (visited_nominals.insert(t.name.str()).second) {
+                if (st) {
+                    for (const auto& fld : st->fields) {
+                        if (!type_unchanged(fld.type, visited_nominals)) {
                             return false;
+                        }
+                    }
+                }
+                if (en) {
+                    for (const auto& var : en->variants) {
+                        for (const auto& fld : var.fields) {
+                            if (!type_unchanged(fld.type, visited_nominals)) {
+                                return false;
+                            }
                         }
                     }
                 }
             }
         }
-    }
-    if (t.element && !type_args_units_unchanged(program, *t.element)) {
-        return false;
-    }
-    if (t.error && !type_args_units_unchanged(program, *t.error)) {
-        return false;
-    }
-    if (t.args) {
-        for (const auto& a : *t.args) {
-            if (!type_args_units_unchanged(program, a.type)) {
-                return false;
+        if (t.element && !type_unchanged(*t.element, visited_nominals)) {
+            return false;
+        }
+        if (t.error && !type_unchanged(*t.error, visited_nominals)) {
+            return false;
+        }
+        if (t.args) {
+            for (const auto& a : *t.args) {
+                if (!type_unchanged(a.type, visited_nominals)) {
+                    return false;
+                }
             }
         }
-    }
-    if (t.params) {
-        for (const auto& p : *t.params) {
-            if (!type_args_units_unchanged(program, p)) {
-                return false;
+        if (t.params) {
+            for (const auto& p : *t.params) {
+                if (!type_unchanged(p, visited_nominals)) {
+                    return false;
+                }
             }
         }
+        return true;
     }
-    return true;
-}
 
-static bool instance_verdict_cached_pass(
-    const Program& program, const Function& fn, const std::vector<Type>& args,
-    const std::unordered_map<const Function*, size_t>& fn_unit_map) {
-    if (program.verified_instance_verdicts.empty() || fn.link_name.empty()) {
-        return false;
-    }
-    const auto u_it = fn_unit_map.find(&fn);
-    if (u_it == fn_unit_map.end() || !instance_verdict_unit_unchanged(program, u_it->second)) {
-        return false;
-    }
-    std::string id = fn.link_name + "(";
-    for (size_t i = 0; i < args.size(); ++i) {
-        if (!type_args_units_unchanged(program, args[i])) {
+    bool cached_pass(
+        const Function& root_fn, const std::vector<Type>& root_args,
+        const std::unordered_map<const Function*, std::vector<Checker::GenericCallEdge>>& edges_by_fn)
+        const {
+        if (program.verified_instance_verdicts.empty() || root_fn.link_name.empty()) {
             return false;
         }
-        if (i > 0) {
-            id.push_back(',');
+        std::string id = root_fn.link_name + "(";
+        for (size_t i = 0; i < root_args.size(); ++i) {
+            if (i > 0) {
+                id.push_back(',');
+            }
+            const std::string enc = encode_memo_type(program, root_args[i]);
+            if (enc.empty()) {
+                return false;
+            }
+            id += enc;
         }
-        const std::string enc = encode_memo_type(program, args[i]);
-        if (enc.empty()) {
+        id.push_back(')');
+        const auto vit = program.verified_instance_verdicts.find(id);
+        if (vit == program.verified_instance_verdicts.end()) {
             return false;
         }
-        id += enc;
+        const auto& v = vit->second;
+        if (!v.passed || v.is_async || v.verdict_key == Digest{} ||
+            v.template_digest == Digest{} || v.layout_digest == Digest{} ||
+            v.impl_digest == Digest{} || v.const_digest == Digest{}) {
+            return false;
+        }
+        std::unordered_set<std::string> visited_nominals;
+        std::set<std::pair<const Function*, std::string>> visited_calls;
+        std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
+            {&root_fn, root_args}};
+        for (size_t pos = 0; pos < worklist.size(); ++pos) {
+            const auto [fn, cur_args] = worklist[pos];
+            if (!fn) {
+                return false;
+            }
+            std::string args_key;
+            for (const auto& a : cur_args) {
+                args_key += display_type(a) + ',';
+            }
+            if (!visited_calls.emplace(fn, args_key).second) {
+                continue;
+            }
+            const auto u_it = fn_unit.find(fn);
+            if (u_it == fn_unit.end() || !unit_unchanged(u_it->second)) {
+                return false;
+            }
+            for (const auto& gp : fn->generics) {
+                for (const auto& [iu, iface] : gp.interfaces) {
+                    (void)iu;
+                    if (iface) {
+                        const auto iit = iface_unit.find(iface);
+                        if (iit == iface_unit.end() || !unit_unchanged(iit->second)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            for (const auto& a : cur_args) {
+                if (!type_unchanged(a, visited_nominals)) {
+                    return false;
+                }
+            }
+            if (const auto edge_it = edges_by_fn.find(fn); edge_it != edges_by_fn.end()) {
+                std::vector<std::optional<Type>> bound;
+                bound.reserve(cur_args.size());
+                for (const auto& a : cur_args) {
+                    bound.push_back(a);
+                }
+                for (const auto& edge : edge_it->second) {
+                    std::vector<Type> next_args;
+                    next_args.reserve(edge.args.size());
+                    for (const auto& ea : edge.args) {
+                        next_args.push_back(substitute_generic(program, *fn, ea, bound));
+                    }
+                    worklist.emplace_back(edge.callee, std::move(next_args));
+                }
+            }
+        }
+        return true;
     }
-    id.push_back(')');
-    const auto vit = program.verified_instance_verdicts.find(id);
-    return vit != program.verified_instance_verdicts.end() && vit->second;
-}
+};
 
 template <typename EachChecker>
 static void check_concrete_calls_const_for(
@@ -30009,10 +30200,7 @@ static void check_concrete_calls_const_for(
             }
         }
     }
-    const auto fn_unit_map =
-        program.verified_instance_verdicts.empty()
-            ? std::unordered_map<const Function*, size_t>{}
-            : build_fn_unit_map(program);
+    const VerdictBypassContext bypass_ctx(program);
     for_each_checker([&](const Checker* ch) {
         if (!ch) {
             return;
@@ -30021,7 +30209,7 @@ static void check_concrete_calls_const_for(
             if (!reaches_req.contains(call.fn)) {
                 continue;
             }
-            if (instance_verdict_cached_pass(program, *call.fn, call.args, fn_unit_map)) {
+            if (bypass_ctx.cached_pass(*call.fn, call.args, edges_by_fn)) {
                 ++program.instance_verdict_checker_hits;
                 continue;
             }
@@ -38010,10 +38198,7 @@ class Phases {
                     }
                 }
             }
-            const auto fn_unit_map_asserts =
-                program.verified_instance_verdicts.empty()
-                    ? std::unordered_map<const Function*, size_t>{}
-                    : build_fn_unit_map(program);
+            const VerdictBypassContext assert_bypass_ctx(program);
             std::set<std::pair<const Function*, std::string>> visited;
             for (size_t index : units_in_order()) {
                 if (!checkers[index]) {
@@ -38023,8 +38208,7 @@ class Phases {
                     if (reaches_assert.count(call.fn) == 0) {
                         continue;
                     }
-                    if (instance_verdict_cached_pass(program, *call.fn, call.args,
-                                                     fn_unit_map_asserts)) {
+                    if (assert_bypass_ctx.cached_pass(*call.fn, call.args, edges_by_fn)) {
                         ++program.instance_verdict_checker_hits;
                         continue;
                     }
@@ -38353,7 +38537,6 @@ void spell_item_paths(const Program& program, Source& root, size_t start) {
     }
 }
 namespace {
-void collect_consumed_surfaces(const Program& program);
 void run_phases(Program& program, bool executable, bool root_only) {
     // Every unit keeps checking after an error (D201); its diagnostics reach the entry source
     // once, in report order, so the first is the one a stop-at-first checker would report (D202).
@@ -40324,7 +40507,8 @@ struct SplitInterfaceText {
     std::string inline_body;
 };
 
-static SplitInterfaceText split_interface_text(const Module& module) {
+static SplitInterfaceText split_interface_text(const Program& program, size_t unit_idx) {
+    const Module& module = program.units[unit_idx]->module;
     SplitInterfaceText parts;
     parts.decl.reserve(256 + module.functions.size() * 64 + module.structures.size() * 64);
     parts.layout.reserve(128 + module.structures.size() * 64);
@@ -40908,11 +41092,13 @@ static SplitInterfaceText split_interface_text(const Module& module) {
             }
         }
     }
+    parts.decl += "reexports\n";
+    parts.decl += imported_symbol_identities(program, unit_idx, true);
     return parts;
 }
 
-static SplitSurfaceHash compute_unit_split_surface_hash(const Module& module) {
-    const auto parts = split_interface_text(module);
+static SplitSurfaceHash compute_unit_split_surface_hash(const Program& program, size_t unit) {
+    const auto parts = split_interface_text(program, unit);
     return compute_split_surface_hash(parts.decl, parts.layout, parts.borrow_export,
                                       parts.inline_body);
 }
@@ -41678,14 +41864,10 @@ const std::string& deep_interface_hash(const Program& program, size_t unit) {
 }
 
 SplitSurfaceHash unit_split_surface_hash(const Program& program, size_t unit) {
-    if (unit >= program.units.size()) {
+    if (unit >= program.units.size() || !program.units[unit]) {
         throw std::logic_error("unit_split_surface_hash: unit index out of range");
     }
-    (void)interface_surface_hash(program, unit);
-    if (program.interface_surfaces && unit < program.interface_surfaces->split_hashes.size()) {
-        return program.interface_surfaces->split_hashes[unit];
-    }
-    return compute_unit_split_surface_hash(program.units[unit]->module);
+    return compute_unit_split_surface_hash(program, unit);
 }
 
 bool unit_has_replace_bit(const Program& program, size_t unit) {
@@ -41723,7 +41905,6 @@ void record_consumed_surface(const Program& program, size_t importer, size_t imp
     program.consumed_surfaces[importer][imported] |= mask;
 }
 
-namespace {
 void collect_consumed_surfaces(const Program& program) {
     const size_t n = program.units.size();
     if (n == 0) {
@@ -41735,7 +41916,10 @@ void collect_consumed_surfaces(const Program& program) {
 
     std::unordered_map<std::string_view, size_t> nominal_unit;
     std::unordered_map<std::string_view, std::pair<size_t, const Function*>> fn_by_link;
+    std::unordered_map<std::string_view, size_t> const_by_link;
     std::unordered_map<const Function*, size_t> unit_of_fn;
+    std::vector<uint8_t> unit_has_inline_or_const(n, 0);
+    std::vector<std::unordered_set<std::string_view>> unit_inline_const_names(n);
     for (size_t u = 0; u < n; ++u) {
         if (!program.units[u]) {
             continue;
@@ -41751,10 +41935,23 @@ void collect_consumed_surfaces(const Program& program) {
                 nominal_unit.emplace(e.type.name.str(), u);
             }
         }
+        for (const auto& c : m.constants) {
+            if (!c.link_name.empty()) {
+                const_by_link.emplace(c.link_name, u);
+            }
+            if (c.public_symbol) {
+                unit_has_inline_or_const[u] = 1;
+                unit_inline_const_names[u].insert(c.name);
+            }
+        }
         for (const auto& f : m.functions) {
             unit_of_fn.emplace(&f, u);
             if (!f.link_name.empty()) {
                 fn_by_link.emplace(f.link_name, std::pair{u, &f});
+            }
+            if (f.const_fn) {
+                unit_has_inline_or_const[u] = 1;
+                unit_inline_const_names[u].insert(f.name);
             }
         }
         for (const auto& fp : m.synthesized_methods) {
@@ -41822,9 +42019,19 @@ void collect_consumed_surfaces(const Program& program) {
         for (const size_t dep : deep_import_order(program, u)) {
             mark(dep, m_decl);
         }
+        for (const auto& [sym_name, sym] : program.units[u]->imported_symbols) {
+            (void)sym_name;
+            if (sym.unit < n && unit_inline_const_names[sym.unit].contains(sym.name)) {
+                mark(sym.unit, m_decl | m_inline);
+            }
+        }
+        bool saw_folded_const = false;
 
         std::unordered_set<std::string> visited_layout_nominals;
         std::function<void(const Type&, bool)> mark_type = [&](const Type& t, bool by_value) {
+            if (t.form == Type::Array) {
+                saw_folded_const = true;
+            }
             if (t.form == Type::Named) {
                 const Structure* st = nullptr;
                 const Enumeration* en = nullptr;
@@ -41916,6 +42123,19 @@ void collect_consumed_surfaces(const Program& program) {
             }
         };
         walk_expr = [&](const Expr& e) {
+            if ((e.kind != Expr::Integer && e.kind != Expr::Boolean &&
+                 (e.constant || e.floating_constant)) ||
+                e.kind == Expr::ArrayRepeat ||
+                (e.kind == Expr::Integer && e.literal == Expr::Literal::Text &&
+                 e.type.string_view() && e.link_name.empty()) ||
+                (e.kind == Expr::PointerMethod && e.text == "static_assert")) {
+                saw_folded_const = true;
+            }
+            if (!e.link_name.empty()) {
+                if (const auto cit = const_by_link.find(e.link_name); cit != const_by_link.end()) {
+                    mark(cit->second, m_decl | m_inline);
+                }
+            }
             const bool reads_layout = e.kind == Expr::Initializer || e.kind == Expr::Variant ||
                                       e.kind == Expr::Match || e.kind == Expr::Member ||
                                       e.kind == Expr::New || e.kind == Expr::Temporary ||
@@ -41949,14 +42169,24 @@ void collect_consumed_surfaces(const Program& program) {
                         callee->owner_generics != 0 || e.instance_call != nullptr) {
                         bits |= m_inline;
                     }
+                    const bool mut_or_borrow_param =
+                        std::ranges::any_of(callee->parameters, [](const Parameter& p) {
+                            return p.type.form == Type::MutableReference ||
+                                   (p.type.reference() && p.type.element &&
+                                    p.type.element->contains_borrow());
+                        });
                     if (callee->receiver || callee->exported_receiver_view.active ||
                         callee->borrow_source || callee->borrow_carried || callee->store_into ||
+                        mut_or_borrow_param || callee->result.contains_borrow() ||
                         std::ranges::any_of(callee->replaces_parameters,
                                             [](bool b) { return b; })) {
                         bits |= m_borrow;
                     }
                     mark(callee_unit, bits);
                 }
+            }
+            if (e.count) {
+                walk_expr(*e.count);
             }
             for (const auto& arg : e.args) {
                 if (arg) {
@@ -42023,9 +42253,15 @@ void collect_consumed_surfaces(const Program& program) {
                 walk_expr(*g.initializer);
             }
         }
+        if (saw_folded_const) {
+            for (const size_t dep : deep_import_order(program, u)) {
+                if (unit_has_inline_or_const[dep]) {
+                    mark(dep, m_inline);
+                }
+            }
+        }
     }
 }
-} // namespace
 namespace {
 // interface_surface_hash: the units a `[A-Za-z0-9_.]` run of interface text names (a superset:
 // a false match only folds one more surface). Canonical type names spell their module, so every
@@ -42124,7 +42360,7 @@ void prepare_unit_surface(const Program& program, const Program::InterfaceSurfac
     const auto& here = *program.units[at];
     const auto& module = here.module;
     const std::string surface = interface_text(module);
-    out.split = compute_unit_split_surface_hash(module);
+    out.split = compute_unit_split_surface_hash(program, at);
     out.replace_bit = compute_module_replace_bit(module);
     out.fp = {fingerprint(surface), surface.size()};
     const std::string reexports = imported_symbol_identities(program, at, true);
@@ -42295,7 +42531,7 @@ const std::string& interface_surface_hash(const Program& program, size_t unit) {
         const auto& module = here.module;
         const auto surface = interface_text(module);
         surfaces.interface_fingerprints[at] = {fingerprint(surface), surface.size()};
-        surfaces.split_hashes[at] = compute_unit_split_surface_hash(module);
+        surfaces.split_hashes[at] = compute_unit_split_surface_hash(program, at);
         surfaces.replace_bits[at] = compute_module_replace_bit(module) ? 1 : 0;
         const auto reexports = imported_symbol_identities(program, at, true);
         named.clear();

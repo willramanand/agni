@@ -306,6 +306,62 @@ class L44SplitSurfaceTests(unittest.TestCase):
         )
         self.assertEqual(c["units_summarized"], 0, c)
 
+    def test_pub_import_facade_rebind_and_const_count_invalidation(self) -> None:
+        proj = self.root / "facade"
+        cache_dir = proj / ".clynx"
+        exe = self.root / f"facade{EXE}"
+
+        def write_facade(*, use_right: bool, count_val: int) -> None:
+            target = "right::val" if use_right else "left::val"
+            write_tree(
+                proj,
+                {
+                    "left.cx": "module left;\npub fn val(): i32 { return 11; }\n",
+                    "right.cx": "module right;\npub fn val(): i32 { return 29; }\n",
+                    "facade.cx": f"module facade;\npub import {target};\n",
+                    "consts.cx": (
+                        "module consts;\n"
+                        f"pub const fn buf_len(): usize {{ return {count_val}; }}\n"
+                    ),
+                    "caller.cx": (
+                        "module caller;\n"
+                        "import facade::val;\n"
+                        "import consts::buf_len;\n\n"
+                        "pub fn compute(): i32 {\n"
+                        "    let arr: i32[buf_len()] = [1; buf_len()];\n"
+                        "    return val() + (arr.len() as i32);\n"
+                        "}\n"
+                    ),
+                    "main.cx": (
+                        "module main;\n"
+                        "import caller::compute;\n\n"
+                        "fn main(): i32 { return compute(); }\n"
+                    ),
+                },
+            )
+
+        write_facade(use_right=False, count_val=4)
+        _, code0 = self._build_and_verify_parity(
+            proj, cache_dir, exe, self.root / "fac0.json", "fac_cold"
+        )
+        self.assertEqual(code0, 15)
+
+        # Rebinding `pub import` in facade must invalidate `caller` (`Decl` carries reexports).
+        write_facade(use_right=True, count_val=4)
+        c1, code1 = self._build_and_verify_parity(
+            proj, cache_dir, exe, self.root / "fac1.json", "fac_rebind"
+        )
+        self.assertEqual(code1, 33)
+        self.assertGreaterEqual(c1["split_surface_invalidations"], 1, c1)
+
+        # Editing `const fn buf_len()` used inside `[1; buf_len()]` (`e.count`) must invalidate `caller`.
+        write_facade(use_right=True, count_val=7)
+        c2, code2 = self._build_and_verify_parity(
+            proj, cache_dir, exe, self.root / "fac2.json", "fac_const_count"
+        )
+        self.assertEqual(code2, 36)
+        self.assertGreaterEqual(c2["split_surface_invalidations"], 1, c2)
+
 
 if __name__ == "__main__":
     unittest.main()

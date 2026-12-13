@@ -409,6 +409,94 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
         res2 = run_cmd(CLYNXC_EXE, "check", proj / "main.cx", expected=1)
         self.assertIn("E0202", res2.stderr)
 
+    def test_shipped_std_isolated_from_loose_build_and_fn_reorder(self) -> None:
+        loose = self.root / "loose_std"
+        tim = self.root / "loose_tim.json"
+        exe = self.root / f"loose{EXE}"
+        write_tree(
+            loose,
+            {
+                "main.cx": (
+                    "module main;\n"
+                    "import std::collection::ArrayList;\n\n"
+                    "fn main(): i32 {\n"
+                    "    var xs = ArrayList<i32>.new();\n"
+                    "    xs.push(42);\n"
+                    "    return xs[0];\n"
+                    "}\n"
+                ),
+            },
+        )
+        run_cmd(
+            CLYNXC_EXE,
+            "build",
+            loose / "main.cx",
+            "--cache-root",
+            loose / ".clynx",
+            "--timings",
+            tim,
+            "-o",
+            exe,
+        )
+        # In a loose build (`package_id == ""`), shipped `std` units are a distinct package, so
+        # `std` -> `main` must never create package-internal inferred-view edges (`std` edges stay inside `std`).
+        self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
+        c_loose = json.loads(tim.read_text(encoding="utf-8"))["counters"]
+
+        # Function reorder + insertion + widened view in `storage.cx` must still invalidate `main.cx`.
+        proj = self.root / "reorder"
+        cache_dir = proj / ".clynx"
+        re_exe = self.root / f"reorder{EXE}"
+
+        def write_reordered(widen_and_reorder: bool) -> None:
+            if not widen_and_reorder:
+                storage = (
+                    "module storage;\n"
+                    "pub struct Pair { pub a: i32; pub b: i32; }\n"
+                    "pub fn Pair.read_a(self: &Self): i32 { return self.a; }\n"
+                )
+            else:
+                storage = (
+                    "module storage;\n"
+                    "pub struct Pair { pub a: i32; pub b: i32; }\n"
+                    "pub fn added_top(): i32 { return 0; }\n"
+                    "pub fn Pair.read_a(self: &Self): i32 { return self.a + self.b; }\n"
+                )
+            write_tree(
+                proj,
+                {
+                    "storage.cx": storage,
+                    "main.cx": (
+                        "module main;\n"
+                        "import storage::Pair;\n\n"
+                        "fn main(): i32 {\n"
+                        "    var p = Pair { a: 12, b: 30 };\n"
+                        "    let rb = &mut p.b;\n"
+                        "    let va = p.read_a();\n"
+                        "    *rb += va;\n"
+                        "    return p.b;\n"
+                        "}\n"
+                    ),
+                },
+            )
+
+        write_reordered(widen_and_reorder=False)
+        run_cmd(CLYNXC_EXE, "build", proj / "main.cx", "--cache-root", cache_dir, "-o", re_exe)
+        self.assertEqual(run_cmd(re_exe, expected=None).returncode, 42)
+
+        write_reordered(widen_and_reorder=True)
+        bad = run_cmd(
+            CLYNXC_EXE,
+            "build",
+            proj / "main.cx",
+            "--cache-root",
+            cache_dir,
+            "-o",
+            re_exe,
+            expected=1,
+        )
+        self.assertIn("E0202", bad.stderr, c_loose)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -591,6 +591,97 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         self.assertEqual(d_noinc["reused"], 0)
         self.assertFalse(d_noinc["cache_loaded"])
 
+    def test_nongeneric_nominal_type_arg_and_recheck_fault(self) -> None:
+        proj = self.root / "nom_fault"
+        cache_dir = proj / ".clynx"
+        iver_dir = self.root / "nom_fault_iver"
+        exe = self.root / f"nom_fault{EXE}"
+
+        def write_proj(*, bad_item: bool = False, nonce: int = 0) -> None:
+            extra_fld = "    pub pad: NonCopy;\n" if bad_item else ""
+            non_copy = "pub struct NonCopy { pub p: &i32; }\n" if bad_item else ""
+            write_tree(
+                proj,
+                {
+                    "item.cx": (
+                        "module item;\n\n"
+                        + non_copy
+                        + "pub struct Item {\n"
+                        + "    pub x: i32;\n"
+                        + extra_fld
+                        + "}\n"
+                    ),
+                    "gen.cx": (
+                        "module gen;\n"
+                        "import std::meta;\n\n"
+                        "pub fn check_copy_fields<T: meta::Record>(v: &T): i32 {\n"
+                        "    discard v;\n"
+                        "    const for <F: Copy> (f in meta::fields<T>()) {\n"
+                        "        discard f.index();\n"
+                        "    }\n"
+                        "    return 40;\n"
+                        "}\n"
+                    ),
+                    "main.cx": (
+                        "module main;\n"
+                        "import item;\n"
+                        "import gen::check_copy_fields;\n\n"
+                        "fn main(): i32 {\n"
+                        + (
+                            "    let y = 9;\n    let it = item::Item { x: 1, pad: item::NonCopy { p: &y } };\n"
+                            if bad_item
+                            else "    let it = item::Item { x: 1 };\n"
+                        )
+                        + f"    return check_copy_fields(&it) + {nonce};\n"
+                        + "}\n"
+                    ),
+                },
+            )
+
+        env = {
+            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "CRUX_INTERNAL_RECHECK_INSTANCES": "1",
+        }
+        write_proj(bad_item=False, nonce=2)
+        run_cmd(CLYNXC_EXE, "build", proj / "main.cx", "--cache-root", cache_dir, "-o", exe, env=env)
+        self.assertEqual(run_cmd(exe, expected=None).returncode, 42)
+        self.assertEqual(len(find_iver_files(iver_dir)), 1)
+
+        # Editing non-generic `Item` MUST invalidate cached `check_copy_fields<Item>` verdict!
+        write_proj(bad_item=True, nonce=2)
+        bad_res = run_cmd(
+            CLYNXC_EXE,
+            "build",
+            proj / "main.cx",
+            "--cache-root",
+            cache_dir,
+            "-o",
+            exe,
+            env=env,
+            expected=1,
+        )
+        self.assertIn("E0", bad_res.stderr)
+
+        # Under CRUX_INTERNAL_RECHECK_INSTANCES=fault, `.iver` verdicts must NOT be preloaded.
+        write_proj(bad_item=False, nonce=3)
+        fault_tim = self.root / "fault_t.json"
+        fault_env = {
+            "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+            "CRUX_INTERNAL_RECHECK_INSTANCES": "fault",
+        }
+        run_cmd(
+            CLYNXC_EXE,
+            "check",
+            proj / "main.cx",
+            "--cache-root",
+            cache_dir,
+            "--timings",
+            fault_tim,
+            env=fault_env,
+        )
+        fc = json.loads(fault_tim.read_text(encoding="utf-8"))["counters"]
+        self.assertEqual(fc["instance_verdict_hits"], 0, fc)
+
 
 if __name__ == "__main__":
     unittest.main()
