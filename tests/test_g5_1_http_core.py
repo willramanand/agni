@@ -24,6 +24,7 @@ def find_clynxc() -> Path:
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
         cand = Path(sys.argv[1])
         if cand.is_file():
+            sys.argv.pop(1)
             return cand.resolve()
     env_val = os.environ.get("CRUX_BIN", "").strip()
     if env_val and Path(env_val).is_file():
@@ -39,11 +40,13 @@ CLYNXC = find_clynxc()
 
 
 def find_vendor_stage() -> Path | None:
-    for cand in (
+    cands = [
         CLYNXC.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
-        REPO.parents[1] / "cairn" / "build-release" / "vendor-stage",
-    ):
+    ]
+    if len(REPO.parents) > 1:
+        cands.append(REPO.parents[1] / "cairn" / "build-release" / "vendor-stage")
+    for cand in cands:
         if cand.is_dir():
             return cand.resolve()
     return None
@@ -266,6 +269,58 @@ fn test_sans_io_h1() {
         }
     }
     assert(slice::eq<u8>(rbody.as_slice(), "ok-chunk".bytes()), "client chunk body mismatch");
+
+    // Verify encode_request_head rejects CRLF / space request splitting in target & host.
+    let empty_hdrs = http::Headers.new();
+    var bad_req = ArrayList<u8>.new();
+    match http_core::encode_request_head(&mut bad_req, .get, "/bad path", "example.com", &empty_hdrs, null, false, true) {
+        ok() => { assert(false, "target space must fail"); },
+        err(_) => {},
+    }
+    match http_core::encode_request_head(&mut bad_req, .get, "/x\r\nInjected: 1", "example.com", &empty_hdrs, null, false, true) {
+        ok() => { assert(false, "target CRLF must fail"); },
+        err(_) => {},
+    }
+    match http_core::encode_request_head(&mut bad_req, .get, "/", "bad host", &empty_hdrs, null, false, true) {
+        ok() => { assert(false, "host space must fail"); },
+        err(_) => {},
+    }
+    match http_core::encode_request_head(&mut bad_req, .get, "/", "bad\r\nhost", &empty_hdrs, null, false, true) {
+        ok() => { assert(false, "host CRLF must fail"); },
+        err(_) => {},
+    }
+
+    // Verify HEAD response with Content-Length completes with has_body=false and clean finish_eof().
+    var head_cli = http_core::H1ClientCore.new(16384, 64, 65536);
+    head_cli.feed("HTTP/1.1 200 OK\r\nContent-Length: 123\r\n\r\n".bytes());
+    match head_cli.poll_head(true) {
+        ok(rh_opt) => {
+            if let rh = move rh_opt {
+                assert(rh.status.code == 200, "HEAD status 200");
+                assert(!rh.has_body, "HEAD has_body == false");
+            } else {
+                assert(false, "HEAD missing head");
+            }
+        },
+        err(_) => { assert(false, "HEAD poll_head"); },
+    }
+    assert(head_cli.finish_eof() == null, "HEAD finish_eof clean");
+
+    // Verify 101 Switching Protocols accepts HPE_PAUSED_UPGRADE with has_body=false and clean finish_eof().
+    var upg_cli = http_core::H1ClientCore.new(16384, 64, 65536);
+    upg_cli.feed("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n".bytes());
+    match upg_cli.poll_head(false) {
+        ok(rh_opt) => {
+            if let rh = move rh_opt {
+                assert(rh.status.code == 101, "101 status");
+                assert(!rh.has_body, "101 has_body == false");
+            } else {
+                assert(false, "101 missing head");
+            }
+        },
+        err(_) => { assert(false, "101 poll_head"); },
+    }
+    assert(upg_cli.finish_eof() == null, "101 finish_eof clean");
 }
 
 fn test_sans_io_h2() {
@@ -347,6 +402,11 @@ fn test_sans_io_h2() {
         ok() => {},
         err(_) => { assert(false, "h2 submit_response"); },
     }
+    // Duplicate submit_response on active streaming stream_id must be rejected cleanly.
+    match srv.submit_response(sid, 200, &resp_h, "dup".bytes(), true) {
+        ok() => { assert(false, "duplicate submit_response must fail"); },
+        err(_) => {},
+    }
     match srv.write_stream_data(sid, "done".bytes(), true) {
         ok(_) => {},
         err(_) => { assert(false, "h2 write_stream_data resp"); },
@@ -407,9 +467,100 @@ fn test_sans_io_h2() {
     } else {
         assert(false, "expected invalid scheme event");
     }
+
+    // Large streaming StreamTx (> 80 KiB queued) exercises StreamTx.buf compaction across chunks.
+    var big_srv = match http_core::H2SessionCore.server(http_core::H2Config.default(true)) {
+        ok(s) => move s,
+        err(_) => { assert(false, "big h2 server"); return; },
+    };
+    var big_cli = match http_core::H2SessionCore.client(http_core::H2Config.default(true)) {
+        ok(c) => move c,
+        err(_) => { assert(false, "big h2 client"); return; },
+    };
+    discard pump_h2_wire(&mut big_cli, &mut big_srv);
+    discard pump_h2_wire(&mut big_srv, &mut big_cli);
+    discard pump_h2_wire(&mut big_cli, &mut big_srv);
+    let big_sid = match big_cli.submit_request("GET", "https", "stream.test", "/big", &empty_h, "".bytes(), true) {
+        ok(id) => id,
+        err(_) => { assert(false, "big req"); return; },
+    };
+    discard pump_h2_wire(&mut big_cli, &mut big_srv);
+    discard big_srv.pop_head();
+    var chunk = ArrayList<u8>.new();
+    var ci: usize = 0;
+    while (ci < 24576) {
+        chunk.push((ci & 0x7f) as u8);
+        ci += 1;
+    }
+    var big_ok_hdr = http::Headers.new();
+    // 4 chunks * 24 KiB = 96 KiB (> 32 KiB compaction threshold)
+    match big_srv.submit_response(big_sid, 200, &big_ok_hdr, chunk.as_slice(), false) {
+        ok() => {},
+        err(_) => { assert(false, "big submit_response"); },
+    }
+    match big_srv.write_stream_data(big_sid, chunk.as_slice(), false) {
+        ok(_) => {},
+        err(_) => { assert(false, "big write 1"); },
+    }
+    match big_srv.write_stream_data(big_sid, chunk.as_slice(), false) {
+        ok(_) => {},
+        err(_) => { assert(false, "big write 2"); },
+    }
+    match big_srv.write_stream_data(big_sid, chunk.as_slice(), true) {
+        ok(_) => {},
+        err(_) => { assert(false, "big write 3"); },
+    }
+    var pump_guard = 0;
+    var big_got: usize = 0;
+    var big_done = false;
+    while (!big_done && pump_guard < 32) {
+        discard pump_h2_wire(&mut big_srv, &mut big_cli);
+        discard pump_h2_wire(&mut big_cli, &mut big_srv);
+        while (true) {
+            if let d = big_cli.pop_data() {
+                big_got += d.data.len();
+                if (d.end_stream) {
+                    big_done = true;
+                }
+            } else {
+                break;
+            }
+        }
+        pump_guard += 1;
+    }
+    assert(big_done && big_got == 98304, "h2 large StreamTx compaction byte count");
 }
 
 fn test_sans_io_ws() {
+    let mask_chk: u8[4] = [0x11, 0x22, 0x33, 0x44];
+    // max_fragments == 0 must reject initial fragmented frame without mutating state.
+    var srv_no_frag = http_core::WsConnCore.with_limits(.server, 65536, 16, 0);
+    var nf_wire = ArrayList<u8>.new();
+    websocket::encode_frame_header(&mut nf_wire, false, .text, 2, mask_chk);
+    let nf_start = nf_wire.len();
+    nf_wire.extend_from_slice("ab".bytes());
+    let nf_end = nf_wire.len();
+    websocket::xor_mask_in_place(nf_wire.as_mut_slice()[nf_start..nf_end], mask_chk);
+    srv_no_frag.feed(nf_wire.as_slice());
+    match srv_no_frag.poll_event() {
+        ok(_) => { assert(false, "max_fragments=0 must reject !fin frame"); },
+        err(_) => {},
+    }
+
+    // max_message_bytes must reject oversized masked single frame cleanly.
+    var srv_small = http_core::WsConnCore.with_limits(.server, 65536, 4, 4);
+    var ov_wire = ArrayList<u8>.new();
+    websocket::encode_frame_header(&mut ov_wire, true, .text, 5, mask_chk);
+    let ov_start = ov_wire.len();
+    ov_wire.extend_from_slice("12345".bytes());
+    let ov_end = ov_wire.len();
+    websocket::xor_mask_in_place(ov_wire.as_mut_slice()[ov_start..ov_end], mask_chk);
+    srv_small.feed(ov_wire.as_slice());
+    match srv_small.poll_event() {
+        ok(_) => { assert(false, "max_message_bytes must reject 5-byte frame"); },
+        err(_) => {},
+    }
+
     var cli = http_core::WsConnCore.new(.client);
     var srv = http_core::WsConnCore.new(.server);
     let mask: u8[4] = [0x12, 0x34, 0x56, 0x78];

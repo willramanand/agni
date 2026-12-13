@@ -16,6 +16,7 @@ import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
 import std::memory::core as memory;
 import std::ops::Eq;
+import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::nghttp2;
@@ -575,6 +576,12 @@ extern C fn core_data_read_cb(
                 if ((*tx).off >= (*tx).buf.len()) {
                     (*tx).buf.clear();
                     (*tx).off = 0;
+                } else if ((*tx).off >= 32768 && (*tx).off * 2 >= (*tx).buf.len()) {
+                    let len = (*tx).buf.len();
+                    let rem = len - (*tx).off;
+                    slice::copy_within((*tx).buf.as_mut_slice(), (*tx).off, len, 0);
+                    (*tx).buf.truncate(rem);
+                    (*tx).off = 0;
                 }
             }
             if ((*tx).off >= (*tx).buf.len() && (*tx).eof) {
@@ -678,6 +685,13 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
 
     // Queue initial SETTINGS + connection flow-control window update.
     if (role == .server) {
+        let max_hdr_u32_limit: usize = 4294967295;
+        let max_hdr_u32_val: u32 = 4294967295;
+        let clamped_hdr = if (cfg.limits.max_header_bytes > max_hdr_u32_limit) {
+            max_hdr_u32_val
+        } else {
+            cfg.limits.max_header_bytes as u32
+        };
         var settings: nghttp2::nghttp2_settings_entry[4] = [
             nghttp2::nghttp2_settings_entry {
                 settings_id: nghttp2::nghttp2_settings_id.NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS.raw() as i32,
@@ -685,7 +699,7 @@ fn init_session(role: H2Role, cfg: H2Config): H2SessionCore fails HttpError {
             },
             nghttp2::nghttp2_settings_entry {
                 settings_id: nghttp2::nghttp2_settings_id.NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE.raw() as i32,
-                value: cfg.limits.max_header_bytes as u32,
+                value: clamped_hdr,
             },
             nghttp2::nghttp2_settings_entry {
                 settings_id: nghttp2::nghttp2_settings_id.NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE.raw() as i32,
@@ -954,6 +968,9 @@ pub fn H2SessionCore.submit_response(
     body: Slice<u8>,
     end_stream: bool
 ) fails HttpError {
+    if (find_tx_idx(&(*self.state).tx_queues, stream_id) != null) {
+        return err(HttpError.with_detail(.protocol, "duplicate submit_response for stream"));
+    }
     var names = ArrayList<String>.new();
     var vals = ArrayList<String>.new();
     names.push(String.from(":status"));

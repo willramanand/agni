@@ -2337,8 +2337,8 @@ fn free_local_box<O: Operation>(box_addr: usize) {
 /// Handle to a child operation spawned on the polling thread via `task::spawn_local`.
 ///
 /// Awaiting `LocalTask<O>` joins the child and returns `O.Output`; dropping it before completion
-/// cancels the child scope and unlinks it cleanly (`not Transfer`).
-pub struct LocalTask<O: Operation> impl Operation, not Transfer {
+/// cancels the child scope and unlinks it cleanly (`not Transfer, not Share`).
+pub struct LocalTask<O: Operation> impl Operation, not Transfer, not Share {
     box_addr: usize;
     token: SpawnToken?;
     inline_only: bool;
@@ -2416,7 +2416,7 @@ pub fn LocalTask.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
 
 /// Operation that links `op` onto the current executor's `Cx.spawner` (or keeps it inline when
 /// no spawner is active) and yields a `LocalTask<O>` join handle.
-pub struct SpawnLocal<O: Operation> impl Operation, not Transfer {
+pub struct SpawnLocal<O: Operation> impl Operation, not Transfer, not Share {
     op: O?;
     done: bool;
 }

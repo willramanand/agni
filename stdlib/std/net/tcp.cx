@@ -2221,15 +2221,26 @@ fn TcpStream.wait_read_ctx_ready(self: &Self) fails io_error::IoError {
     }
     let user_us = self.read_timeout_us.load_explicit(.acquire);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
+    var deadline: Instant? = null;
+    if (eff_us > 0) {
+        if let at = Instant.now().checked_add(Duration.from_micros(eff_us)) {
+            deadline = at;
+        }
+    }
     while (true) {
         try self.ctx.check();
         try self.read_ctx.check();
         if (try stream_is_readable(self)) {
             return ok();
         }
+        if let dl = deadline {
+            if (Instant.now() >= dl) {
+                return err(io_error::IoError { kind: .timed_out, code: 0 });
+            }
+        }
         var outcome = wait::WaitOutcome.ready;
-        if (eff_us > 0) {
-            let wait_ctx = self.read_ctx.with_timeout(Duration.from_micros(eff_us));
+        if let dl = deadline {
+            let wait_ctx = self.read_ctx.with_deadline(dl);
             outcome = try net_wait::wait(self.raw_socket(), .readable, &wait_ctx);
         } else {
             outcome = try net_wait::wait(self.raw_socket(), .readable, &self.read_ctx);
