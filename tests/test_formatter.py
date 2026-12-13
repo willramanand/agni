@@ -597,7 +597,7 @@ class FormatterTests(unittest.TestCase):
             '@meta::fields("all")\n'
             'pub struct Tag{pub name:StringView="a";pub count:u32=1;}\n'
             '@tags::Tag{name:"p",count:2}@layout::align(8) pub struct Player{'
-            '@tags::Tag{name:"hp",count:1}@json::Skip pub hp:u32;'
+            '@tags::Tag{name:"hp",count:1}@serial::Skip pub hp:u32;'
             'score:i32;}\n'
             '@tags::Tag enum Msg{@tags::Tag Ping{@tags::Tag{name:"v",count:3} pub v:u32},Pong}\n'
             '@tags::Tag fn walk<T>(v:&T){'
@@ -608,7 +608,7 @@ class FormatterTests(unittest.TestCase):
         formatted=self.stable(source)
         self.assertIn(b'@meta::annotation("field", "struct")\n@meta::fields("all")\npub struct Tag {',formatted)
         self.assertIn(b'@tags::Tag { name: "p", count: 2 }\n@layout::align(8)\npub struct Player {',formatted)
-        self.assertIn(b'    @tags::Tag { name: "hp", count: 1 }\n    @json::Skip\n    pub hp: u32;\n',formatted)
+        self.assertIn(b'    @tags::Tag { name: "hp", count: 1 }\n    @serial::Skip\n    pub hp: u32;\n',formatted)
         self.assertIn(b'@tags::Tag\nenum Msg {',formatted)
         self.assertIn(b'    @tags::Tag\n    Ping {\n        @tags::Tag { name: "v", count: 3 }\n        pub v: u32\n    },',formatted)
         self.assertIn(b'@tags::Tag\nfn walk<T>(v: &T) {',formatted)

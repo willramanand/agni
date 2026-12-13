@@ -6901,7 +6901,7 @@ fn main(): i32 {
             'import std::fs;\n'
             'import std::string::String;\n'
             'fn main(): i32 {\n'
-            '    let s = json::encode(&String.from("copyto"), json::Format.compact());\n'
+            '    let s = match json::encode_with(&String.from("copyto"), json::Format.compact()) { ok(v) => move v, err(_) => { return 2; } };\n'
             '    var so = io::stdout();\n'
             '    discard io::write_all(&mut so, s.as_bytes());\n'
             '    if (s.len() == 999999) { discard fs::exists("nope"); }\n'

@@ -8,7 +8,7 @@ import std::collection::array_list as collection_array_list;
 import std::iter;
 import std::json::error as err_mod;
 import std::json::error::Duplicates;
-import std::json::error::JsonError;
+import std::json::error::Error;
 
 import std::json::error::Options;
 import std::json::reader as reader_mod;
@@ -18,12 +18,13 @@ import std::memory::alloc_ref::AllocRef;
 import std::memory::core as memory;
 import std::ops as ops;
 import std::slice;
+import std::string::String;
 import std::string::StringView;
 import std::string::float;
 import std::string::view::Text;
 
 /// JSON value discriminator (`Value.kind()`).
-pub enum Kind impl ops::Eq, Copy {
+pub enum ValueKind impl ops::Eq, Copy {
     missing,
     null_value,
     boolean,
@@ -33,7 +34,7 @@ pub enum Kind impl ops::Eq, Copy {
     object,
 }
 
-fn Kind.code(self: &Self): u32 {
+fn ValueKind.code(self: &Self): u32 {
     return match *self {
         .missing => 0,
         .null_value => 1,
@@ -45,8 +46,8 @@ fn Kind.code(self: &Self): u32 {
     };
 }
 
-/// Equality on `Kind`.
-pub fn Kind.eq(self: &Self, other: &Self): bool {
+/// Equality on `ValueKind`.
+pub fn ValueKind.eq(self: &Self, other: &Self): bool {
     return self.code() == other.code();
 }
 
@@ -81,7 +82,7 @@ pub struct Document {
     duplicates: Duplicates;
 }
 
-/// Borrowed cursor into a parsed `Document` (`Kind.missing` when lookup missed).
+/// Borrowed cursor into a parsed `Document` (`ValueKind.missing` when lookup missed).
 pub ref struct Value impl Copy {
     doc: &Document;
     index: usize;
@@ -160,7 +161,7 @@ struct ContainerFrame {
     count: u64;
 }
 
-fn push_node(tape: &mut ArrayList<Node>, bytes: Slice<u8>, tag: u64, payload: u64) fails JsonError {
+fn push_node(tape: &mut ArrayList<Node>, bytes: Slice<u8>, tag: u64, payload: u64) fails Error {
     match tape.try_push(Node { tag: tag, payload: payload }) {
         ok() => {
             return ok();
@@ -169,6 +170,14 @@ fn push_node(tape: &mut ArrayList<Node>, bytes: Slice<u8>, tag: u64, payload: u6
             return err(err_mod::fail_at(bytes, .out_of_memory, 0));
         },
     }
+}
+
+fn bump_item(count: &mut usize, max_items: usize, r: &Reader) fails Error {
+    *count += 1;
+    if (*count > max_items) {
+        return err(r.error_at_token(.too_many_items));
+    }
+    return ok();
 }
 
 fn check_dup_slice(a: Slice<u8>, b: Slice<u8>): i32 {
@@ -282,7 +291,7 @@ fn validate_object_duplicates(
     doc: &Document,
     obj_idx: usize,
     scratch: &mut ArrayList<usize>
-) fails JsonError {
+) fails Error {
     let obj = doc.tape[obj_idx];
     let count = (obj.tag >> 32) as usize;
     if (count <= 1) {
@@ -364,7 +373,8 @@ fn validate_object_duplicates(
 /// fail `input_too_large` whatever `Options.max_input_bytes` says (stream them with `Reader`).
 pub const MAX_DOCUMENT_BYTES: usize = 0xFFFFFFFF;
 
-fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef): Document fails JsonError {
+fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef): Document fails Error {
+    try err_mod::validate_options(options);
     var input = move owned_input;
     if (input.len() > MAX_DOCUMENT_BYTES) {
         return err(
@@ -373,6 +383,7 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
     }
     var tape = ArrayList<Node>.using(alloc.clone());
     var frames = ArrayList<ContainerFrame>.using(alloc.clone());
+    var item_count: usize = 0;
 
     // Slot 0 = sentinel missing node, Slot 1 = root value.
     try push_node(&mut tape, input.as_slice(), NK_MISSING, 0);
@@ -390,6 +401,7 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
                 break;
             }
             if (tok == .begin_object || tok == .begin_array) {
+                try bump_item(&mut item_count, options.limits.max_items, &r);
                 if (frames.len() > 0) {
                     let top = frames.len() - 1;
                     // parent counts elements/members
@@ -432,6 +444,7 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
                 }
                 try push_node(&mut tape, input_slice, tag, off | (len << 32));
             } else if (tok == .string) {
+                try bump_item(&mut item_count, options.limits.max_items, &r);
                 if (frames.len() > 0) {
                     let top = frames.len() - 1;
                     if ((tape[frames[top].tape_idx].tag & 0xF) == NK_ARRAY) {
@@ -448,6 +461,7 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
                 }
                 try push_node(&mut tape, input_slice, tag, off | (len << 32));
             } else if (tok == .number) {
+                try bump_item(&mut item_count, options.limits.max_items, &r);
                 if (frames.len() > 0) {
                     let top = frames.len() - 1;
                     if ((tape[frames[top].tape_idx].tag & 0xF) == NK_ARRAY) {
@@ -537,6 +551,7 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
                     }
                 }
             } else if (tok == .boolean) {
+                try bump_item(&mut item_count, options.limits.max_items, &r);
                 if (frames.len() > 0) {
                     let top = frames.len() - 1;
                     if ((tape[frames[top].tape_idx].tag & 0xF) == NK_ARRAY) {
@@ -549,6 +564,7 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
                 }
                 try push_node(&mut tape, input_slice, NK_BOOL, bv);
             } else if (tok == .null_value) {
+                try bump_item(&mut item_count, options.limits.max_items, &r);
                 if (frames.len() > 0) {
                     let top = frames.len() - 1;
                     if ((tape[frames[top].tape_idx].tag & 0xF) == NK_ARRAY) {
@@ -595,31 +611,38 @@ fn build_document(owned_input: ArrayList<u8>, options: &Options, alloc: AllocRef
 }
 
 /// Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`.
-pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails JsonError {
+pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     return Document.using(bytes, options, AllocRef.heap());
 }
 
-/// Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.new()`).
-pub fn parse<ref T: Text>(text: T): Document fails JsonError {
+/// Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.default()`).
+pub fn parse<ref T: Text>(text: T): Document fails Error {
     return parse_text_view(text.view());
 }
 
-fn parse_text_view(view: StringView): Document fails JsonError {
-    let opts = Options.new();
+/// Parses any `Text` (`StringView`, `&String`) using custom `options`.
+pub fn parse_with<ref T: Text>(text: T, options: &Options): Document fails Error {
+    return parse_bytes(text.view().bytes(), options);
+}
+
+fn parse_text_view(view: StringView): Document fails Error {
+    let opts = Options.default();
     return parse_bytes(view.bytes(), &opts);
 }
 
 /// Builds a `Document` taking ownership of `bytes` directly without copying the input buffer,
 /// using `bytes`'s allocator for the parsed node tape.
-pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails JsonError {
+pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails Error {
+    try err_mod::validate_options(options);
     let alloc = bytes.allocator().clone();
     return build_document(move bytes, options, move alloc);
 }
 
 /// Builds a `Document` copying `bytes` into an input buffer and node tape backed by `allocator`.
-pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef): Document fails JsonError {
-    if (bytes.len() > options.max_input_bytes) {
-        return err(err_mod::fail_at(bytes, .input_too_large, options.max_input_bytes));
+pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef): Document fails Error {
+    try err_mod::validate_options(options);
+    if (bytes.len() > options.limits.max_input_bytes) {
+        return err(err_mod::fail_at(bytes, .input_too_large, options.limits.max_input_bytes));
     }
     var buf = ArrayList<u8>.using(move allocator);
     match collection_array_list::try_extend_from_slice(&mut buf, bytes) {
@@ -640,8 +663,161 @@ pub fn Document.root(self: &Self): Value {
     return Value { doc: self, index: 1 };
 }
 
-/// Returns the `Kind` of this `Value`.
-pub fn Value.kind(self: Self): Kind {
+fn doc_push_bytes(out: &mut ArrayList<u8>, s: Slice<u8>) fails Error {
+    match collection_array_list::try_extend_from_slice(out, s) {
+        ok() => { return ok(); },
+        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+    }
+}
+
+fn doc_push_byte(out: &mut ArrayList<u8>, b: u8) fails Error {
+    match out.try_push(b) {
+        ok() => { return ok(); },
+        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+    }
+}
+
+fn doc_push_u16_esc(out: &mut ArrayList<u8>, code: u32) fails Error {
+    let hex = b"0123456789abcdef";
+    var seq: u8[6] = [
+        b'\\',
+        b'u',
+        hex[((code >> 12) & 0xF) as usize],
+        hex[((code >> 8) & 0xF) as usize],
+        hex[((code >> 4) & 0xF) as usize],
+        hex[(code & 0xF) as usize],
+    ];
+    return doc_push_bytes(out, (&seq)[0..6]);
+}
+
+fn doc_push_quoted(out: &mut ArrayList<u8>, sv: StringView) fails Error {
+    try doc_push_byte(out, b'"');
+    let bytes = sv.bytes();
+    var i: usize = 0;
+    while (i < bytes.len()) {
+        let b = bytes[i];
+        if (b == b'"') {
+            try doc_push_bytes(out, b"\\\"");
+        } else if (b == b'\\') {
+            try doc_push_bytes(out, b"\\\\");
+        } else if (b == 0x08) {
+            try doc_push_bytes(out, b"\\b");
+        } else if (b == 0x09) {
+            try doc_push_bytes(out, b"\\t");
+        } else if (b == 0x0A) {
+            try doc_push_bytes(out, b"\\n");
+        } else if (b == 0x0C) {
+            try doc_push_bytes(out, b"\\f");
+        } else if (b == 0x0D) {
+            try doc_push_bytes(out, b"\\r");
+        } else if (b < 0x20) {
+            try doc_push_u16_esc(out, b as u32);
+        } else {
+            try doc_push_byte(out, b);
+        }
+        i += 1;
+    }
+    return doc_push_byte(out, b'"');
+}
+
+fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
+    let k = val.kind();
+    if (k == .null_value) {
+        return doc_push_bytes(out, b"null");
+    }
+    if (k == .boolean) {
+        if (val.as_bool() ?? false) {
+            return doc_push_bytes(out, b"true");
+        }
+        return doc_push_bytes(out, b"false");
+    }
+    if (k == .number) {
+        if let iv = val.as_i64() {
+            var buf: u8[24] = [0; 24];
+            var at: usize = 24;
+            let neg = iv < 0;
+            var mag: u64 = if (neg) { ((0 - (iv + 1)) as u64) + 1 } else { iv as u64 };
+            while (true) {
+                at -= 1;
+                buf[at] = b'0' + ((mag % 10) as u8);
+                mag = mag / 10;
+                if (mag == 0) { break; }
+            }
+            if (neg) {
+                at -= 1;
+                buf[at] = b'-';
+            }
+            return doc_push_bytes(out, (&buf)[at..24]);
+        }
+        if let uv = val.as_u64() {
+            var buf: u8[24] = [0; 24];
+            var at: usize = 24;
+            var mag = uv;
+            while (true) {
+                at -= 1;
+                buf[at] = b'0' + ((mag % 10) as u8);
+                mag = mag / 10;
+                if (mag == 0) { break; }
+            }
+            return doc_push_bytes(out, (&buf)[at..24]);
+        }
+        if let fv = val.as_f64() {
+            let bits = memory::bitcast<u64>(fv);
+            if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000) {
+                return err(Error.from_kind(.non_finite_float));
+            }
+            var fbuf: u8[32] = [0; 32];
+            let fn_len = float::format_f64(fv, (&mut fbuf)[0..32]);
+            return doc_push_bytes(out, (&fbuf)[0..fn_len]);
+        }
+        let bnode = val.doc.tape[val.index];
+        if ((bnode.tag & 0xF) == NK_BIGNUM) {
+            let start = (bnode.payload & 0xFFFFFFFF) as usize;
+            let len = (bnode.payload >> 32) as usize;
+            return doc_push_bytes(out, val.doc.input.as_slice()[start..start + len]);
+        }
+        return err(Error.from_kind(.writer_state));
+    }
+    if (k == .string) {
+        return doc_push_quoted(out, val.as_str() ?? "");
+    }
+    if (k == .array) {
+        try doc_push_byte(out, b'[');
+        var first = true;
+        for (item in val.items()) {
+            if (!first) { try doc_push_byte(out, b','); }
+            first = false;
+            try doc_append_value(out, item);
+        }
+        return doc_push_byte(out, b']');
+    }
+    if (k == .object) {
+        try doc_push_byte(out, b'{');
+        var first = true;
+        for (m in val.members()) {
+            if (!first) { try doc_push_byte(out, b','); }
+            first = false;
+            try doc_push_quoted(out, m.key);
+            try doc_push_byte(out, b':');
+            try doc_append_value(out, m.value);
+        }
+        return doc_push_byte(out, b'}');
+    }
+    return err(Error.from_kind(.writer_state));
+}
+
+/// Serializes this `Document` into a compact JSON `String`.
+pub fn Document.to_string(self: &Self): String fails Error {
+    var out = ArrayList<u8>.new();
+    try doc_append_value(&mut out, self.root());
+    match String.from_utf8(move out) {
+        ok(s) => { return ok(move s); },
+        err(_) => { return err(Error.from_kind(.writer_state)); },
+    }
+}
+
+/// Returns the `ValueKind` of this `Value`.
+pub fn Value.kind(self: Self): ValueKind {
     let nk = self.doc.tape[self.index].tag & 0xF;
     if (nk == NK_NULL) {
         return .null_value;

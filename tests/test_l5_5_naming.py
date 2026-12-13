@@ -168,20 +168,28 @@ class SourceConventionTests(unittest.TestCase):
         bare_errs = []
         err_names = {}
         missing_desc = []
+        data_format_errors = {
+            "stdlib/std/csv.cx",
+            "stdlib/std/json/error.cx",
+            "stdlib/std/toml/error.cx",
+            "stdlib/std/xml/error.cx",
+        }
         err_def_re = re.compile(r"^pub\s+(?:struct|enum|linear\s+struct)\s+([A-Za-z0-9_]*Error|FormatOverflow)\b(.*)")
 
         for path in sorted(STD_DIR.rglob("*.cx")):
+            rel = path.relative_to(REPO).as_posix()
             txt = strip_comments_and_strings(path.read_text(encoding="utf-8"))
             lines = txt.splitlines()
             for lineno, raw in enumerate(lines, 1):
                 s = raw.strip()
                 if re.match(r"^pub\s+(?:struct|enum)\s+Error\b", s):
-                    bare_errs.append(f"{path.relative_to(REPO)}:{lineno}")
+                    if rel not in data_format_errors:
+                        bare_errs.append(f"{path.relative_to(REPO)}:{lineno}")
                 m = err_def_re.match(s)
                 if not m:
                     continue
                 name = m.group(1)
-                if name.endswith("Error"):
+                if name.endswith("Error") and not (name == "Error" and rel in data_format_errors):
                     err_names.setdefault(name, []).append(f"{path.relative_to(REPO)}:{lineno}")
                 hdr = m.group(2)
                 j = lineno
@@ -201,8 +209,8 @@ class SourceConventionTests(unittest.TestCase):
         checks = [
             (STD_DIR / "encoding" / "base64.cx", ("encode_nopad_to", "encode_url_to", "encode_url_nopad_to")),
             (STD_DIR / "encoding" / "pem.cx", ("encode_to",)),
-            (STD_DIR / "encoding" / "csv.cx", ("write_records_to",)),
-            (STD_DIR / "encoding" / "xml" / "writer.cx", ("write_to",)),
+            (STD_DIR / "csv.cx", ("write_records_to",)),
+            (STD_DIR / "xml" / "writer.cx", ("write_to",)),
         ]
         for path, names in checks:
             src = strip_comments_and_strings(path.read_text(encoding="utf-8"))
@@ -243,11 +251,11 @@ import std::collection::hash_map::MapValues;
 import std::collection::hash_map::MapValuesMut;
 import std::collection::small_list::SmallList;
 import std::encoding::base64;
-import std::encoding::csv;
+import std::csv;
 import std::encoding::pem;
-import std::encoding::xml::event::Attribute;
-import std::encoding::xml::event::Event;
-import std::encoding::xml::writer as xmlw;
+import std::xml::event::Attr;
+import std::xml::event::Event;
+import std::xml::writer as xmlw;
 import std::fmt::Buffer;
 import std::fs;
 import std::http::cookie::SetCookie;
@@ -429,7 +437,7 @@ fn main(): i32 {{
     var xml_evs: ArrayList<Event> = ArrayList<Event>.new();
     xml_evs.push(Event.start_element {{
         name: String.from("root"),
-        attributes: ArrayList<Attribute>.new(),
+        attributes: ArrayList<Attr>.new(),
     }});
     xml_evs.push(Event.end_element {{ name: String.from("root") }});
     match xmlw::write_to(xml_evs.as_slice(), &mut xml_bw) {{

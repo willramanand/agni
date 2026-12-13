@@ -1,0 +1,60 @@
+// std::xml Reader + DOM Document walk fuzz target (data-formats.md §9.1).
+module main;
+
+import std::env;
+import std::fs;
+import std::io::stream::SliceReader;
+import std::xml as xml;
+
+fn walk_el(el: xml::Element, depth: u32): u64 {
+    var seen: u64 = 1 + (el.name().byte_len() as u64);
+    if (depth > 256) {
+        return seen;
+    }
+    for (a in el.attrs()) {
+        seen += (a.name.byte_len() + a.value.byte_len()) as u64;
+    }
+    for (c in el.children()) {
+        if let cel = c.as_element() {
+            seen += walk_el(cel, depth + 1);
+        } else if let txt = c.as_text() {
+            seen += txt.byte_len() as u64;
+        }
+    }
+    return seen;
+}
+
+pub fn parse(data: Slice<u8>) {
+    var r = xml::Reader<SliceReader>.from_bytes(data);
+    while (true) {
+        match r.next_event() {
+            ok(k) => {
+                if (k == .eof) { break; }
+            },
+            err(_) => { break; },
+        }
+    }
+    let opts = xml::Options.default();
+    match xml::parse_bytes(data, &opts) {
+        ok(doc) => {
+            discard walk_el(doc.root(), 0);
+        },
+        err(_) => {},
+    }
+}
+
+fn main(): i32 {
+    let args = env::args();
+    for (var i: usize = 1; i < args.len(); i += 1) {
+        let path = match args[i].to_str() {
+            ok(p) => p,
+            err(_) => { return 2; },
+        };
+        let data = match fs::read_file(path) {
+            ok(d) => move d,
+            err(_) => { return 3; },
+        };
+        parse(data.as_slice());
+    }
+    return 0;
+}

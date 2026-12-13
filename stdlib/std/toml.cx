@@ -1,0 +1,46 @@
+/// TOML v1.0.0 parser, DOM (`Document`, `Table`, `Value`), serializer, and `meta`-driven typed codecs (`docs/architecture/data-formats.md`).
+///
+/// Layer: coll.
+module std::toml;
+
+pub import std::toml::error::Error;
+pub import std::toml::error::ErrorKind;
+pub import std::toml::error::Options;
+
+pub import std::toml::document::Document;
+pub import std::toml::document::document_to_string;
+pub import std::toml::document::write_document;
+pub import std::toml::document::write_to;
+
+pub import std::toml::value::Date;
+pub import std::toml::value::DateTime;
+pub import std::toml::value::Table;
+pub import std::toml::value::TableEntry;
+pub import std::toml::value::TableIter;
+pub import std::toml::value::Time;
+pub import std::toml::value::Value;
+pub import std::toml::value::ValueKind;
+pub import std::toml::value::days_in_month;
+pub import std::toml::value::is_leap_year;
+
+pub import std::toml::parser::parse;
+pub import std::toml::parser::parse_bytes;
+pub import std::toml::parser::parse_with;
+
+pub import std::toml::writer::table_to_string;
+pub import std::toml::writer::value_to_string;
+pub import std::toml::writer::write_table;
+pub import std::toml::writer::write_value;
+
+pub import std::toml::typed::Decode;
+pub import std::toml::typed::Encode;
+pub import std::toml::typed::Rename;
+pub import std::toml::typed::TomlKey;
+pub import std::toml::typed::decode;
+pub import std::toml::typed::decode_bytes;
+pub import std::toml::typed::decode_table;
+pub import std::toml::typed::decode_value;
+pub import std::toml::typed::decode_with;
+pub import std::toml::typed::encode;
+pub import std::toml::typed::encode_enum;
+pub import std::toml::typed::encode_to;

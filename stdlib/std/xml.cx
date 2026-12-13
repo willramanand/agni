@@ -1,0 +1,54 @@
+/// XML 1.0 streaming pull parser (`Reader`), well-formedness-checked `Writer`, DOM `Document`, and `meta`-driven typed codecs (`docs/architecture/data-formats.md`).
+///
+/// Layer: coll.
+module std::xml;
+
+pub import std::encoding::escape::escape_text;
+pub import std::encoding::escape::escape_xml_attr as escape_attr;
+pub import std::encoding::escape::write_escaped_text;
+pub import std::encoding::escape::write_escaped_xml_attr as write_escaped_attr;
+
+pub import std::xml::error::Error;
+pub import std::xml::error::ErrorKind;
+pub import std::xml::error::Options;
+
+pub import std::xml::event::Attr;
+pub import std::xml::event::Event;
+pub import std::xml::event::EventKind;
+
+pub import std::xml::reader::Reader;
+
+pub import std::xml::writer::Writer;
+pub import std::xml::writer::to_string;
+pub import std::xml::writer::to_string_with;
+pub import std::xml::writer::write_to;
+pub import std::xml::writer::writer_to;
+pub import std::xml::writer::writer_to_with;
+
+pub import std::xml::document::AttrView;
+pub import std::xml::document::Attrs;
+pub import std::xml::document::Children;
+pub import std::xml::document::Document;
+pub import std::xml::document::Element;
+pub import std::xml::document::Elements;
+pub import std::xml::document::Node;
+pub import std::xml::document::NodeKind;
+pub import std::xml::document::parse;
+pub import std::xml::document::parse_bytes;
+pub import std::xml::document::parse_with;
+pub import std::xml::document::write_document;
+
+pub import std::xml::typed::Attribute;
+pub import std::xml::typed::Decode;
+pub import std::xml::typed::Encode;
+pub import std::xml::typed::Rename;
+pub import std::xml::typed::Root;
+pub import std::xml::typed::Text;
+pub import std::xml::typed::Wrapper;
+pub import std::xml::typed::decode;
+pub import std::xml::typed::decode_bytes;
+pub import std::xml::typed::decode_element;
+pub import std::xml::typed::decode_with;
+pub import std::xml::typed::encode;
+pub import std::xml::typed::encode_enum;
+pub import std::xml::typed::encode_to;

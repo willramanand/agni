@@ -1,19 +1,16 @@
-/// Streaming JSON writer (`Writer`, `Format`, `WriteError`) and `Document.to_string` (`docs/architecture/data-formats.md`).
+/// Streaming JSON writer (`Writer`, `Format`) and `Document.to_string` (`docs/architecture/data-formats.md`).
 ///
 /// Layer: coll.
 module std::json::writer;
 
 import std::collection::array_list::ArrayList;
-import std::fmt;
 import std::io::buffered::ByteWriter;
-import std::io::error::IoError;
-import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Write;
 import std::io::stream::WriteRef;
 import std::io::stream::write_all;
 import std::json::document::Document;
-
 import std::json::document::Value;
+import std::json::error::Error;
 import std::memory::core as memory;
 import std::string::String;
 import std::string::StringView;
@@ -41,24 +38,6 @@ pub fn Format.compact(): Self {
 /// Indented JSON formatting (2 spaces per nesting level, LF newlines).
 pub fn Format.pretty(): Self {
     return Format { indent: 2, tabs: false, escape_non_ascii: false, escape_html: false };
-}
-
-/// Error returned by streaming JSON `Writer` methods.
-pub enum WriteError<E> impl fmt::Describe {
-    sink { pub error: E, },
-    non_finite,
-    misuse,
-}
-
-WriteError<E: Copy> impl Copy;
-
-/// Readable description of a `WriteError`.
-pub fn WriteError.description(self: &Self): StringView {
-    return match self {
-        .sink { error: _ } => "JSON writer sink failed",
-        .non_finite => "non-finite f64 cannot be represented in JSON",
-        .misuse => "JSON writer state machine misuse",
-    };
 }
 
 const FRAME_ARRAY_EMPTY: u8 = 1;
@@ -112,16 +91,14 @@ fn Writer.set_top_frame(self: &mut Self, state: u8) {
     }
 }
 
-fn Writer.push_frame(self: &mut Self, state: u8) fails WriteError<IoError> {
+fn Writer.push_frame(self: &mut Self, state: u8) fails Error {
     if (self.depth < INLINE_CAP) {
         self.inline_frames[self.depth] = state;
     } else {
         match self.extra_frames.try_push(state) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
-                return err(
-                    .sink { error: IoError { kind: IoErrorKind.out_of_memory, code: 0 } }
-                );
+                return err(Error.from_kind(.out_of_memory));
             },
         }
     }
@@ -140,7 +117,7 @@ fn Writer.is_pretty(self: &Self): bool {
     return self.format.indent > 0 || self.format.tabs;
 }
 
-fn Writer.write_raw(self: &mut Self, bytes: Slice<u8>) fails WriteError<IoError> {
+fn Writer.write_raw(self: &mut Self, bytes: Slice<u8>) fails Error {
     if (bytes.len() == 0) {
         return ok();
     }
@@ -149,12 +126,12 @@ fn Writer.write_raw(self: &mut Self, bytes: Slice<u8>) fails WriteError<IoError>
             return ok();
         },
         err(e) => {
-            return err(.sink { error: move e });
+            return err(Error.from_io(move e));
         },
     }
 }
 
-fn Writer.write_indent(self: &mut Self, level: usize) fails WriteError<IoError> {
+fn Writer.write_indent(self: &mut Self, level: usize) fails Error {
     if (!self.is_pretty()) {
         return ok();
     }
@@ -189,10 +166,10 @@ fn Writer.write_indent(self: &mut Self, level: usize) fails WriteError<IoError> 
     return ok();
 }
 
-fn Writer.prepare_value(self: &mut Self) fails WriteError<IoError> {
+fn Writer.prepare_value(self: &mut Self) fails Error {
     if (self.depth == 0) {
         if (self.root_done) {
-            return err(.misuse);
+            return err(Error.from_kind(.writer_state));
         }
         self.root_done = true;
         return ok();
@@ -214,10 +191,10 @@ fn Writer.prepare_value(self: &mut Self) fails WriteError<IoError> {
         self.set_top_frame(FRAME_OBJ_NEXT_KEY);
         return ok();
     }
-    return err(.misuse);
+    return err(Error.from_kind(.writer_state));
 }
 
-fn Writer.write_u16_escape(self: &mut Self, code: u32) fails WriteError<IoError> {
+fn Writer.write_u16_escape(self: &mut Self, code: u32) fails Error {
     var esc: u8[6] = [
         b'\\',
         b'u',
@@ -229,7 +206,7 @@ fn Writer.write_u16_escape(self: &mut Self, code: u32) fails WriteError<IoError>
     return self.write_raw((&esc)[0..6]);
 }
 
-fn Writer.write_quoted_bytes(self: &mut Self, bytes: Slice<u8>) fails WriteError<IoError> {
+fn Writer.write_quoted_bytes(self: &mut Self, bytes: Slice<u8>) fails Error {
     var quote: u8[1] = [b'"'];
     try self.write_raw((&quote)[0..1]);
 
@@ -311,7 +288,7 @@ fn Writer.write_quoted_bytes(self: &mut Self, bytes: Slice<u8>) fails WriteError
 }
 
 /// Begins a JSON object (`{`).
-pub fn Writer.begin_object(self: &mut Self) fails WriteError<IoError> {
+pub fn Writer.begin_object(self: &mut Self) fails Error {
     try self.prepare_value();
     var brace: u8[1] = [b'{'];
     try self.write_raw((&brace)[0..1]);
@@ -320,13 +297,13 @@ pub fn Writer.begin_object(self: &mut Self) fails WriteError<IoError> {
 }
 
 /// Ends the current JSON object (`}`).
-pub fn Writer.end_object(self: &mut Self) fails WriteError<IoError> {
+pub fn Writer.end_object(self: &mut Self) fails Error {
     if (self.depth == 0) {
-        return err(.misuse);
+        return err(Error.from_kind(.writer_state));
     }
     let top = self.top_frame();
     if (top != FRAME_OBJ_EMPTY && top != FRAME_OBJ_NEXT_KEY) {
-        return err(.misuse);
+        return err(Error.from_kind(.writer_state));
     }
     let non_empty = top == FRAME_OBJ_NEXT_KEY;
     self.pop_frame();
@@ -339,18 +316,18 @@ pub fn Writer.end_object(self: &mut Self) fails WriteError<IoError> {
 }
 
 /// Writes an object member key `name` followed by `:` (and space in pretty mode).
-pub fn Writer.key<ref T: Text>(self: &mut Self, name: T) fails WriteError<IoError> {
+pub fn Writer.key<ref T: Text>(self: &mut Self, name: T) fails Error {
     return self.key_view(name.view());
 }
 
 /// Writes an object member key `name` from a `StringView` followed by `:` (no store-into borrow check).
-pub fn Writer.key_view(self: &mut Self, name: StringView) fails WriteError<IoError> {
+pub fn Writer.key_view(self: &mut Self, name: StringView) fails Error {
     if (self.depth == 0) {
-        return err(.misuse);
+        return err(Error.from_kind(.writer_state));
     }
     let top = self.top_frame();
     if (top != FRAME_OBJ_EMPTY && top != FRAME_OBJ_NEXT_KEY) {
-        return err(.misuse);
+        return err(Error.from_kind(.writer_state));
     }
     if (top == FRAME_OBJ_NEXT_KEY) {
         var comma: u8[1] = [b','];
@@ -369,7 +346,7 @@ pub fn Writer.key_view(self: &mut Self, name: StringView) fails WriteError<IoErr
 }
 
 /// Begins a JSON array (`[`).
-pub fn Writer.begin_array(self: &mut Self) fails WriteError<IoError> {
+pub fn Writer.begin_array(self: &mut Self) fails Error {
     try self.prepare_value();
     var br: u8[1] = [b'['];
     try self.write_raw((&br)[0..1]);
@@ -378,13 +355,13 @@ pub fn Writer.begin_array(self: &mut Self) fails WriteError<IoError> {
 }
 
 /// Ends the current JSON array (`]`).
-pub fn Writer.end_array(self: &mut Self) fails WriteError<IoError> {
+pub fn Writer.end_array(self: &mut Self) fails Error {
     if (self.depth == 0) {
-        return err(.misuse);
+        return err(Error.from_kind(.writer_state));
     }
     let top = self.top_frame();
     if (top != FRAME_ARRAY_EMPTY && top != FRAME_ARRAY_ITEM) {
-        return err(.misuse);
+        return err(Error.from_kind(.writer_state));
     }
     let non_empty = top == FRAME_ARRAY_ITEM;
     self.pop_frame();
@@ -397,13 +374,13 @@ pub fn Writer.end_array(self: &mut Self) fails WriteError<IoError> {
 }
 
 /// Writes JSON `null`.
-pub fn Writer.null_value(self: &mut Self) fails WriteError<IoError> {
+pub fn Writer.null_value(self: &mut Self) fails Error {
     try self.prepare_value();
     return self.write_raw("null".bytes());
 }
 
 /// Writes JSON `true` or `false`.
-pub fn Writer.boolean(self: &mut Self, value: bool) fails WriteError<IoError> {
+pub fn Writer.boolean(self: &mut Self, value: bool) fails Error {
     try self.prepare_value();
     if (value) {
         return self.write_raw("true".bytes());
@@ -412,7 +389,7 @@ pub fn Writer.boolean(self: &mut Self, value: bool) fails WriteError<IoError> {
 }
 
 /// Writes a signed `i64` JSON integer.
-pub fn Writer.int(self: &mut Self, value: i64) fails WriteError<IoError> {
+pub fn Writer.int(self: &mut Self, value: i64) fails Error {
     var scratch: u8[24] = [0; 24];
     var at: usize = 24;
     var mag: u64 = 0;
@@ -439,7 +416,7 @@ pub fn Writer.int(self: &mut Self, value: i64) fails WriteError<IoError> {
 }
 
 /// Writes an unsigned `u64` JSON integer.
-pub fn Writer.uint(self: &mut Self, value: u64) fails WriteError<IoError> {
+pub fn Writer.uint(self: &mut Self, value: u64) fails Error {
     var scratch: u8[24] = [0; 24];
     var at: usize = 24;
     var mag = value;
@@ -455,11 +432,11 @@ pub fn Writer.uint(self: &mut Self, value: u64) fails WriteError<IoError> {
     return self.write_raw((&scratch)[at..24]);
 }
 
-/// Writes a finite `f64` JSON number; fails with `.non_finite` for NaN/Inf.
-pub fn Writer.float(self: &mut Self, value: f64) fails WriteError<IoError> {
+/// Writes a finite `f64` JSON number; fails with `.non_finite_float` for NaN/Inf.
+pub fn Writer.float(self: &mut Self, value: f64) fails Error {
     let bits = memory::bitcast<u64>(value);
     if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000) {
-        return err(.non_finite);
+        return err(Error.from_kind(.non_finite_float));
     }
     var buf: u8[32] = [0; 32];
     let n = float::format_f64(value, (&mut buf)[0..32]);
@@ -468,21 +445,21 @@ pub fn Writer.float(self: &mut Self, value: f64) fails WriteError<IoError> {
 }
 
 /// Writes a JSON string, escaping control characters and delimiters per RFC 8259.
-pub fn Writer.string<ref T: Text>(self: &mut Self, text: T) fails WriteError<IoError> {
+pub fn Writer.string<ref T: Text>(self: &mut Self, text: T) fails Error {
     return self.string_view(text.view());
 }
 
 /// Writes a JSON string from a `StringView`, escaping control characters and delimiters per RFC 8259.
-pub fn Writer.string_view(self: &mut Self, view: StringView) fails WriteError<IoError> {
+pub fn Writer.string_view(self: &mut Self, view: StringView) fails Error {
     try self.prepare_value();
     return self.write_quoted_bytes(view.bytes());
 }
 
 /// Serializes a parsed DOM `Value` subtree into the writer.
-pub fn Writer.value(self: &mut Self, val: Value) fails WriteError<IoError> {
+pub fn Writer.value(self: &mut Self, val: Value) fails Error {
     let k = val.kind();
     if (k == .missing) {
-        return err(.misuse);
+        return err(Error.from_kind(.writer_state));
     }
     if (k == .null_value) {
         return self.null_value();
@@ -504,7 +481,7 @@ pub fn Writer.value(self: &mut Self, val: Value) fails WriteError<IoError> {
             try self.prepare_value();
             return self.write_raw(raw.bytes());
         }
-        return err(.non_finite);
+        return err(Error.from_kind(.non_finite_float));
     }
     if (k == .string) {
         return self.string_view(val.as_str() ?? "");
@@ -524,31 +501,31 @@ pub fn Writer.value(self: &mut Self, val: Value) fails WriteError<IoError> {
         }
         return self.end_object();
     }
-    return err(.misuse);
+    return err(Error.from_kind(.writer_state));
 }
 
 /// Verifies the JSON root value is complete and all containers are closed.
-pub fn Writer.finish(self: &Self) fails WriteError<IoError> {
+pub fn Writer.finish(self: &Self) fails Error {
     if (self.depth != 0 || !self.root_done) {
-        return err(.misuse);
+        return err(Error.from_kind(.writer_state));
     }
     return ok();
 }
 
 /// Serializes a DOM `Value` directly to any `std::io::Write` sink with `format`.
-pub fn write_value(val: Value, out: &mut Write, format: Format) fails WriteError<IoError> {
+pub fn write_value(val: Value, out: &mut Write, format: Format) fails Error {
     var w = Writer.new(move out, format);
     try w.value(val);
     return w.finish();
 }
 
 /// Serializes a `Document` directly to any `std::io::Write` sink with `format`.
-pub fn write_document(doc: &Document, out: &mut Write, format: Format) fails WriteError<IoError> {
+pub fn write_document(doc: &Document, out: &mut Write, format: Format) fails Error {
     return write_value(doc.root(), move out, format);
 }
 
 /// Serializes a DOM `Value` into an owned `String` with `format`.
-pub fn value_to_string(val: Value, format: Format): String fails WriteError<IoError> {
+pub fn value_to_string(val: Value, format: Format): String fails Error {
     var sink = ByteWriter.new();
     try write_value(val, &mut sink, format);
     match String.from_utf8((move sink).into_bytes()) {
@@ -556,31 +533,18 @@ pub fn value_to_string(val: Value, format: Format): String fails WriteError<IoEr
             return ok(move s);
         },
         err(_ue) => { // fallback: error translated to domain error type
-            return err(.misuse);
+            return err(Error.from_kind(.writer_state));
         },
     }
 }
 
 /// Serializes a `Document` into an owned `String` with `format`.
-pub fn try_to_string(doc: &Document, format: Format): String fails WriteError<IoError> {
+pub fn to_string(doc: &Document, format: Format): String fails Error {
     return value_to_string(doc.root(), format);
 }
 
-/// Serializes a `Document` into an owned `String` with `format`; panics if allocation fails.
-pub fn to_string(doc: &Document, format: Format): String {
-    match try_to_string(doc, format) {
-        ok(s) => {
-            return move s;
-        },
-        err(_e) => { // non-fatal: fatal invariant abort handles failure directly
-            assert(false, "to_string failed");
-            return String.new();
-        },
-    }
-}
-
 /// Runs `build(&mut writer)` with compact formatting, finishes the root value, and returns the owned `String`.
-pub fn try_to_compact_string<F: FnOnce(&mut Writer): Result<void, WriteError<IoError>>>(build: F): String fails WriteError<IoError> {
+pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, Error>>(build: F): String fails Error {
     var sink = ByteWriter.new();
     {
         var w = Writer.new(&mut sink, Format.compact());
@@ -592,20 +556,7 @@ pub fn try_to_compact_string<F: FnOnce(&mut Writer): Result<void, WriteError<IoE
             return ok(move s);
         },
         err(_ue) => { // fallback: error translated to domain error type
-            return err(.misuse);
-        },
-    }
-}
-
-/// Runs `build(&mut writer)` with compact formatting into an owned `String`; panics on error.
-pub fn to_compact_string<F: FnOnce(&mut Writer): Result<void, WriteError<IoError>>>(build: F): String {
-    match try_to_compact_string(move build) {
-        ok(s) => {
-            return move s;
-        },
-        err(_e) => { // non-fatal: fatal invariant abort handles failure directly
-            assert(false, "to_compact_string failed");
-            return String.new();
+            return err(Error.from_kind(.writer_state));
         },
     }
 }

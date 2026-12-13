@@ -1,0 +1,584 @@
+/// Owned flat-arena XML 1.0 DOM (`Document`, `Element`, `Node`, `parse`, `write_document`) (`docs/architecture/data-formats.md`).
+///
+/// Layer: coll.
+module std::xml::document;
+
+import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
+import std::io::buffered::ByteWriter;
+import std::io::stream::SliceReader;
+import std::io::stream::Write;
+import std::io::stream::WriteRef;
+import std::iter;
+import std::ops;
+import std::slice;
+import std::string::String;
+import std::string::StringView;
+import std::string::view::Text;
+import std::xml::error as err_mod;
+import std::xml::error::Error;
+import std::xml::error::Options;
+import std::xml::reader::Reader;
+import std::xml::writer::Writer;
+
+/// Discriminator for a DOM `Node`.
+pub enum NodeKind impl ops::Eq, Copy {
+    element,
+    text,
+    cdata,
+    comment,
+    processing_instruction,
+}
+
+fn node_kind_id(k: NodeKind): u32 {
+    return match k {
+        .element => 0,
+        .text => 1,
+        .cdata => 2,
+        .comment => 3,
+        .processing_instruction => 4,
+    };
+}
+
+/// Equality check for `NodeKind`.
+pub fn NodeKind.eq(self: &Self, other: &Self): bool {
+    return node_kind_id(*self) == node_kind_id(*other);
+}
+
+struct StrSpan {
+    start: usize;
+    len: usize;
+}
+
+struct DomAttr {
+    name: StrSpan;
+    val: StrSpan;
+}
+
+struct DomNode {
+    kind: NodeKind;
+    name: StrSpan;       // element name or PI target
+    text: StrSpan;       // text/cdata/comment content or PI data
+    attr_start: usize;
+    attr_count: usize;
+    first_child: usize;  // 0 if none
+    next_sibling: usize; // 0 if none
+    parent: usize;       // 0 for root
+}
+
+/// Owned flat-arena XML 1.0 document (node table + attribute table + shared UTF-8 string pool).
+pub struct Document impl ops::Eq {
+    strings: ArrayList<u8>;
+    attrs: ArrayList<DomAttr>;
+    nodes: ArrayList<DomNode>; // index 0 unused sentinel; index 1 = root element
+    root_idx: usize;
+}
+
+/// Borrowed view of a DOM XML element.
+pub ref struct Element impl Copy {
+    doc: &Document;
+    idx: usize;
+}
+
+/// Borrowed view of any DOM XML node.
+pub ref struct Node impl Copy {
+    doc: &Document;
+    idx: usize;
+}
+
+/// Borrowed `(name, value)` view of an attribute on a DOM `Element`.
+pub ref struct AttrView impl Copy {
+    pub name: StringView;
+    pub value: StringView;
+}
+
+/// Iterator over attributes of a DOM `Element`.
+pub ref struct Attrs impl iter::Iterator, Copy {
+    doc: &Document;
+    cur: usize;
+    end: usize;
+}
+
+type Attrs.Item = AttrView;
+
+fn slice_str(doc: &Document, sp: StrSpan): StringView from doc {
+    if (sp.len == 0) {
+        return "";
+    }
+    /// SAFETY(pun): All spans in `doc.strings` were pushed from validated UTF-8 `Reader` strings.
+    unsafe {
+        return StringView.from_utf8_unchecked(doc.strings.as_slice()[sp.start..sp.start + sp.len]);
+    }
+}
+
+/// Yields the next `AttrView` on the element, or `null`.
+pub fn Attrs.next(self: &mut Self): AttrView? from self.doc {
+    if (self.cur >= self.end) {
+        return null;
+    }
+    let a = self.doc.attrs[self.cur];
+    self.cur += 1;
+    return AttrView {
+        name: slice_str(self.doc, a.name),
+        value: slice_str(self.doc, a.val),
+    };
+}
+
+/// Iterator over direct child `Node`s of a DOM `Element`.
+pub ref struct Children impl iter::Iterator, Copy {
+    doc: &Document;
+    cur: usize;
+}
+
+type Children.Item = Node;
+
+/// Yields the next child `Node`, or `null`.
+pub fn Children.next(self: &mut Self): Node? from self.doc {
+    if (self.cur == 0) {
+        return null;
+    }
+    let cur_idx = self.cur;
+    self.cur = self.doc.nodes[cur_idx].next_sibling;
+    return Node { doc: self.doc, idx: cur_idx };
+}
+
+/// Iterator over direct child `Element`s matching `name` (all child elements when `name` is empty).
+pub ref struct Elements impl iter::Iterator, Copy {
+    doc: &Document;
+    cur: usize;
+    filter: StringView;
+}
+
+type Elements.Item = Element;
+
+/// Yields the next matching child `Element`, or `null`.
+pub fn Elements.next(self: &mut Self): Element? from self.doc {
+    while (self.cur != 0) {
+        let cur_idx = self.cur;
+        let nd = self.doc.nodes[cur_idx];
+        self.cur = nd.next_sibling;
+        if (nd.kind == .element) {
+            if (self.filter.is_empty() || slice_str(self.doc, nd.name) == self.filter) {
+                return Element { doc: self.doc, idx: cur_idx };
+            }
+        }
+    }
+    return null;
+}
+
+/// Returns the root `Element` of this `Document`.
+pub fn Document.root(self: &Self): Element {
+    return Element { doc: self, idx: self.root_idx };
+}
+
+/// Equality check for `Document` (compares serialized structure recursively).
+pub fn Document.eq(self: &Self, other: &Self): bool {
+    return elems_equal(self.root(), other.root());
+}
+
+fn elems_equal(a: Element, b: Element): bool {
+    if (a.name() != b.name()) {
+        return false;
+    }
+    let na = a.doc.nodes[a.idx];
+    let nb = b.doc.nodes[b.idx];
+    if (na.attr_count != nb.attr_count) {
+        return false;
+    }
+    var ai: usize = 0;
+    while (ai < na.attr_count) {
+        let aa = a.doc.attrs[na.attr_start + ai];
+        let ab = b.doc.attrs[nb.attr_start + ai];
+        if (slice_str(a.doc, aa.name) != slice_str(b.doc, ab.name) ||
+            slice_str(a.doc, aa.val) != slice_str(b.doc, ab.val)) {
+            return false;
+        }
+        ai += 1;
+    }
+    var ca = na.first_child;
+    var cb = nb.first_child;
+    while (ca != 0 && cb != 0) {
+        let cna = a.doc.nodes[ca];
+        let cnb = b.doc.nodes[cb];
+        if (cna.kind != cnb.kind) {
+            return false;
+        }
+        if (cna.kind == .element) {
+            if (!elems_equal(Element { doc: a.doc, idx: ca }, Element { doc: b.doc, idx: cb })) {
+                return false;
+            }
+        } else {
+            if (slice_str(a.doc, cna.name) != slice_str(b.doc, cnb.name) ||
+                slice_str(a.doc, cna.text) != slice_str(b.doc, cnb.text)) {
+                return false;
+            }
+        }
+        ca = cna.next_sibling;
+        cb = cnb.next_sibling;
+    }
+    return ca == 0 && cb == 0;
+}
+
+/// Element tag name.
+pub fn Element.name(self: Self): StringView from self.doc {
+    return slice_str(self.doc, self.doc.nodes[self.idx].name);
+}
+
+/// Looks up an attribute value by exact `name`, or returns `null` when absent.
+pub fn Element.attr(self: Self, name: StringView): StringView? from self.doc {
+    let nd = self.doc.nodes[self.idx];
+    var i: usize = 0;
+    while (i < nd.attr_count) {
+        let a = self.doc.attrs[nd.attr_start + i];
+        if (slice_str(self.doc, a.name) == name) {
+            return slice_str(self.doc, a.val);
+        }
+        i += 1;
+    }
+    return null;
+}
+
+/// Returns an iterator over attributes of this `Element` in document order.
+pub fn Element.attrs(self: Self): Attrs from self.doc {
+    let nd = self.doc.nodes[self.idx];
+    return Attrs { doc: self.doc, cur: nd.attr_start, end: nd.attr_start + nd.attr_count };
+}
+
+/// Returns an iterator over direct child `Node`s of this `Element`.
+pub fn Element.children(self: Self): Children from self.doc {
+    return Children { doc: self.doc, cur: self.doc.nodes[self.idx].first_child };
+}
+
+/// Returns an iterator over direct child `Element`s named `name` (or all child elements when `name` is `""`).
+pub fn Element.elements(self: Self, name: StringView): Elements from self, name {
+    return Elements { doc: self.doc, cur: self.doc.nodes[self.idx].first_child, filter: name };
+}
+
+/// Returns the first direct child `Element` named `name`, or `null` if absent.
+pub fn Element.first_element(self: Self, name: StringView): Element? from self.doc {
+    var cur = self.doc.nodes[self.idx].first_child;
+    while (cur != 0) {
+        let nd = self.doc.nodes[cur];
+        if (nd.kind == .element && slice_str(self.doc, nd.name) == name) {
+            return Element { doc: self.doc, idx: cur };
+        }
+        cur = nd.next_sibling;
+    }
+    return null;
+}
+
+/// Concatenates direct `.text` and `.cdata` child content of this `Element` into an owned `String`.
+pub fn Element.text(self: Self): String fails Error {
+    var out = ArrayList<u8>.new();
+    var cur = self.doc.nodes[self.idx].first_child;
+    while (cur != 0) {
+        let nd = self.doc.nodes[cur];
+        if (nd.kind == .text || nd.kind == .cdata) {
+            let s = slice_str(self.doc, nd.text).bytes();
+            match collection_array_list::try_extend_from_slice(&mut out, s) {
+                ok() => {},
+                err(_) => { return err(Error.from_kind(.out_of_memory)); },
+            }
+        }
+        cur = nd.next_sibling;
+    }
+    match String.from_utf8(move out) {
+        ok(st) => { return ok(move st); },
+        err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+    }
+}
+
+/// Returns the `NodeKind` of this DOM `Node`.
+pub fn Node.kind(self: Self): NodeKind {
+    return self.doc.nodes[self.idx].kind;
+}
+
+/// Returns an `Element` view when this `Node` is an element, else `null`.
+pub fn Node.as_element(self: Self): Element? from self.doc {
+    if (self.doc.nodes[self.idx].kind == .element) {
+        return Element { doc: self.doc, idx: self.idx };
+    }
+    return null;
+}
+
+/// Returns text/CDATA/comment content or PI data when this `Node` is not an element, else `null`.
+pub fn Node.as_text(self: Self): StringView? from self.doc {
+    let k = self.doc.nodes[self.idx].kind;
+    if (k == .element) {
+        return null;
+    }
+    return slice_str(self.doc, self.doc.nodes[self.idx].text);
+}
+
+/// Node name (element name or PI target; empty for text/CDATA/comment).
+pub fn Node.name(self: Self): StringView from self.doc {
+    return slice_str(self.doc, self.doc.nodes[self.idx].name);
+}
+
+/// Looks up an attribute by `name` if this `Node` is an element, else `null`.
+pub fn Node.attr(self: Self, name: StringView): StringView? from self.doc {
+    if (self.doc.nodes[self.idx].kind != .element) {
+        return null;
+    }
+    return (Element { doc: self.doc, idx: self.idx }).attr(name);
+}
+
+/// Attribute iterator if this `Node` is an element (empty otherwise).
+pub fn Node.attrs(self: Self): Attrs from self.doc {
+    if (self.doc.nodes[self.idx].kind != .element) {
+        return Attrs { doc: self.doc, cur: 0, end: 0 };
+    }
+    return (Element { doc: self.doc, idx: self.idx }).attrs();
+}
+
+/// Child node iterator if this `Node` is an element (empty otherwise).
+pub fn Node.children(self: Self): Children from self.doc {
+    if (self.doc.nodes[self.idx].kind != .element) {
+        return Children { doc: self.doc, cur: 0 };
+    }
+    return (Element { doc: self.doc, idx: self.idx }).children();
+}
+
+/// Direct child element iterator matching `name` if this `Node` is an element (empty otherwise).
+pub fn Node.elements(self: Self, name: StringView): Elements from self, name {
+    if (self.doc.nodes[self.idx].kind != .element) {
+        return Elements { doc: self.doc, cur: 0, filter: name };
+    }
+    return (Element { doc: self.doc, idx: self.idx }).elements(name);
+}
+
+/// Concatenated text content (`as_text` for text/CDATA nodes, or `Element.text` for element nodes).
+pub fn Node.text(self: Self): String fails Error {
+    let nd = self.doc.nodes[self.idx];
+    if (nd.kind == .element) {
+        return (Element { doc: self.doc, idx: self.idx }).text();
+    }
+    var out = ArrayList<u8>.new();
+    match collection_array_list::try_extend_from_slice(&mut out, slice_str(self.doc, nd.text).bytes()) {
+        ok() => {},
+        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+    }
+    match String.from_utf8(move out) {
+        ok(st) => { return ok(move st); },
+        err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+    }
+}
+
+fn push_str(pool: &mut ArrayList<u8>, s: StringView, line: u64, col: u64, off: usize): StrSpan fails Error {
+    let bytes = s.bytes();
+    let start = pool.len();
+    match collection_array_list::try_extend_from_slice(pool, bytes) {
+        ok() => {
+            return ok(StrSpan { start: start, len: bytes.len() });
+        },
+        err(_) => {
+            return err(err_mod::make_err(.out_of_memory, line, col, off));
+        },
+    }
+}
+
+fn link_child(nodes: &mut ArrayList<DomNode>, tails: &mut ArrayList<usize>, stack: &ArrayList<usize>, child_idx: usize) {
+    if (stack.len() == 0) {
+        return;
+    }
+    let parent_idx = stack[stack.len() - 1];
+    nodes[child_idx].parent = parent_idx;
+    let tail = tails[tails.len() - 1];
+    if (tail == 0) {
+        nodes[parent_idx].first_child = child_idx;
+    } else {
+        nodes[tail].next_sibling = child_idx;
+    }
+    tails[tails.len() - 1] = child_idx;
+}
+
+/// Parses UTF-8 XML 1.0 `bytes` into an owned `Document` using `options`.
+/// Node count is bounded by `options.limits.max_items`.
+pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
+    try err_mod::validate_options(options);
+    if (bytes.len() > options.limits.max_input_bytes) {
+        return err(err_mod::make_err(.input_too_large, 1, 1, options.limits.max_input_bytes));
+    }
+    var r = try Reader<SliceReader>.from_bytes_with(bytes, *options);
+    var doc = Document {
+        strings: ArrayList<u8>.new(),
+        attrs: ArrayList<DomAttr>.new(),
+        nodes: ArrayList<DomNode>.new(),
+        root_idx: 0,
+    };
+    let empty_sp = StrSpan { start: 0, len: 0 };
+    match doc.nodes.try_push(DomNode {
+        kind: .element,
+        name: empty_sp,
+        text: empty_sp,
+        attr_start: 0,
+        attr_count: 0,
+        first_child: 0,
+        next_sibling: 0,
+        parent: 0,
+    }) {
+        ok() => {},
+        err(_) => { return err(Error.from_kind(.out_of_memory)); },
+    }
+
+    var stack = ArrayList<usize>.new();
+    var tails = ArrayList<usize>.new();
+    var node_count: usize = 0;
+
+    while (true) {
+        let k = try r.next_event();
+        if (k == .eof) {
+            break;
+        }
+        if (k == .xml_decl) {
+            continue;
+        }
+        if (k == .end_element) {
+            discard stack.pop();
+            discard tails.pop();
+            continue;
+        }
+        if (k == .start_element) {
+            node_count += 1;
+            if (node_count > options.limits.max_items) {
+                return err(err_mod::make_err(.too_many_items, r.line(), r.column(), r.offset()));
+            }
+            let nm_sp = try push_str(&mut doc.strings, r.name(), r.line(), r.column(), r.offset());
+            let attr_start = doc.attrs.len();
+            let attr_cnt = r.attr_count();
+            var ai: usize = 0;
+            while (ai < attr_cnt) {
+                let an = try push_str(&mut doc.strings, r.attr_name(ai) ?? "", r.line(), r.column(), r.offset());
+                let av = try push_str(&mut doc.strings, r.attr_value(ai) ?? "", r.line(), r.column(), r.offset());
+                match doc.attrs.try_push(DomAttr { name: an, val: av }) {
+                    ok() => {},
+                    err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+                }
+                ai += 1;
+            }
+            let idx = doc.nodes.len();
+            match doc.nodes.try_push(DomNode {
+                kind: .element,
+                name: nm_sp,
+                text: empty_sp,
+                attr_start: attr_start,
+                attr_count: attr_cnt,
+                first_child: 0,
+                next_sibling: 0,
+                parent: 0,
+            }) {
+                ok() => {},
+                err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+            }
+            if (doc.root_idx == 0) {
+                doc.root_idx = idx;
+            } else {
+                link_child(&mut doc.nodes, &mut tails, &stack, idx);
+            }
+            match stack.try_push(idx) {
+                ok() => {},
+                err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+            }
+            match tails.try_push(0) {
+                ok() => {},
+                err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+            }
+            continue;
+        }
+        // Only record child nodes inside an element (ignore prolog/epilog comments and PIs in DOM tree).
+        if (stack.len() == 0) {
+            continue;
+        }
+        node_count += 1;
+        if (node_count > options.limits.max_items) {
+            return err(err_mod::make_err(.too_many_items, r.line(), r.column(), r.offset()));
+        }
+        let nk = if (k == .text) {
+            NodeKind.text
+        } else if (k == .cdata) {
+            NodeKind.cdata
+        } else if (k == .comment) {
+            NodeKind.comment
+        } else {
+            NodeKind.processing_instruction
+        };
+        let nm_sp = if (nk == .processing_instruction) {
+            try push_str(&mut doc.strings, r.name(), r.line(), r.column(), r.offset())
+        } else {
+            empty_sp
+        };
+        let txt_sp = try push_str(&mut doc.strings, r.text(), r.line(), r.column(), r.offset());
+        let idx = doc.nodes.len();
+        match doc.nodes.try_push(DomNode {
+            kind: nk,
+            name: nm_sp,
+            text: txt_sp,
+            attr_start: 0,
+            attr_count: 0,
+            first_child: 0,
+            next_sibling: 0,
+            parent: 0,
+        }) {
+            ok() => {},
+            err(_) => { return err(err_mod::make_err(.out_of_memory, r.line(), r.column(), r.offset())); },
+        }
+        link_child(&mut doc.nodes, &mut tails, &stack, idx);
+    }
+
+    if (doc.root_idx == 0) {
+        return err(Error.from_kind(.missing_root));
+    }
+    return ok(move doc);
+}
+
+/// Parses XML 1.0 `src` into an owned `Document` using `Options.default()`.
+pub fn parse<ref T: Text>(src: T): Document fails Error {
+    let opts = Options.default();
+    return parse_bytes(src.view().bytes(), &opts);
+}
+
+/// Parses XML 1.0 `src` into an owned `Document` using `options`.
+pub fn parse_with<ref T: Text>(src: T, options: &Options): Document fails Error {
+    return parse_bytes(src.view().bytes(), options);
+}
+
+fn write_dom_elem<ref W: Write>(w: &mut Writer<W>, el: Element) fails Error {
+    try w.start_element_view(el.name());
+    for (a in el.attrs()) {
+        try w.attr_view(a.name, a.value);
+    }
+    for (child in el.children()) {
+        let ck = child.kind();
+        if (ck == .element) {
+            if let cel = child.as_element() {
+                try write_dom_elem(w, cel);
+            }
+        } else if (ck == .text) {
+            try w.write_text_view(child.as_text() ?? "");
+        } else if (ck == .cdata) {
+            try w.write_cdata_view(child.as_text() ?? "");
+        } else if (ck == .comment) {
+            try w.write_comment_view(child.as_text() ?? "");
+        } else {
+            try w.write_pi_view(child.name(), child.as_text() ?? "");
+        }
+    }
+    return w.end_element();
+}
+
+/// Serializes `doc` directly into `out`.
+pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error {
+    var w = Writer<WriteRef>.new(WriteRef.new(move out));
+    try write_dom_elem(&mut w, doc.root());
+    return w.finish();
+}
+
+/// Serializes this `Document` into an owned XML `String`.
+pub fn Document.to_string(self: &Self): String fails Error {
+    var sink = ByteWriter.new();
+    try write_document(&mut sink, self);
+    match String.from_utf8((move sink).into_bytes()) {
+        ok(s) => { return ok(move s); },
+        err(_) => { return err(Error.from_kind(.invalid_utf8)); },
+    }
+}

@@ -1,77 +1,62 @@
-# std::encoding::toml Design (G2.3)
+# std::toml Design (G2.3 / G2.7)
 
 > Status — implemented. Reviewed at `89336185a`.
 
-Scope: `stdlib/std/encoding/toml.cx`, submodules under `stdlib/std/encoding/toml/`, and facade
-re-exports in `stdlib/std/encoding.cx`.
-Follows `std::encoding::{csv,base32}` and `std::json::typed` idioms (`fails`/`try`, `ref struct`
-borrows, `<ref T: Text>` string parameters, `std::io::Write` streaming, `Eq` + `fmt::Describe`
-errors, compile-time `meta` + `const for` typed struct codecs, and `Layer: coll`
-pay-for-what-you-use with zero OS, network, or crypto linkage).
+Scope: `stdlib/std/toml.cx` and submodules under `stdlib/std/toml/`.
+Follows `std::serial`, `std::{csv,xml,json}` idioms (`fails`/`try`, `ref struct`
+borrows, `<ref T: Text>` string parameters, `std::io::Write` streaming, `Eq` + `fmt::Describe` +
+`ErrorKind.class(): serial::ErrorClass` errors, `serial::Limits`, compile-time `meta` + `const for`
+typed struct codecs, and `Layer: coll` pay-for-what-you-use with zero OS, network, or crypto linkage).
 
 ---
 
 ## 1. Module Structure
 
 ```
-stdlib/std/encoding.cx                  # facade re-exports: TomlDate, TomlTime, TomlDateTime, TomlDocument, TomlTable, TomlValue, TomlOptions, TomlError, TomlErrorKind
-stdlib/std/encoding/toml.cx             # std::encoding::toml facade
-stdlib/std/encoding/toml/error.cx       # TomlErrorKind, TomlError, TomlOptions (Layer: core)
-stdlib/std/encoding/toml/value.cx       # Date, Time, DateTime, ValueKind, Value, TableEntry, Table, TableIter, Document (Layer: coll)
-stdlib/std/encoding/toml/parser.cx      # TOML v1.0.0 parser: parse, parse_bytes, parse_with, parse_bytes_with (Layer: coll)
-stdlib/std/encoding/toml/writer.cx      # TOML serializer: write_to, table/document formatting (Layer: coll)
-stdlib/std/encoding/toml/typed.cx       # meta-driven Decode/Encode, @toml::{Rename, Skip, SkipIfNull, Default, DenyUnknown}, from_str<T>, to_string<T> (Layer: coll)
+stdlib/std/toml.cx             # std::toml facade
+stdlib/std/toml/error.cx       # ErrorKind, Error, Options (holding serial::Limits) (Layer: core)
+stdlib/std/toml/value.cx       # Date, Time, DateTime, ValueKind, Value, TableEntry, Table, TableIter (Layer: coll)
+stdlib/std/toml/document.cx    # Document, Document.{to_string, write_to, root, get, get_path} (Layer: coll)
+stdlib/std/toml/parser.cx      # TOML v1.0.0 parser: parse, parse_bytes, parse_with (Layer: coll)
+stdlib/std/toml/writer.cx      # TOML serializer: write_document, table/value formatting (Layer: coll)
+stdlib/std/toml/typed.cx       # meta-driven Decode/Encode, @toml::Rename + @serial::{Skip, Default, Rename, DenyUnknown}, decode<T>, encode<T>, encode_enum<E> (Layer: coll)
 ```
 
-`std::encoding::toml` imports only `std::collection`, `std::fmt`, `std::hash::SipHash13`,
-`std::io` (`ByteWriter`, `Error`, `Write`, `WriteRef`, `write_all`), `std::iter::Iterator`,
-`std::memory::core`, `std::meta`, `std::ops`, `std::slice`, and `std::string` (`ascii`, `float`,
+`std::toml` imports only `std::collection`, `std::fmt`, `std::hash::SipHash13`,
+`std::io` (`ByteWriter`, `IoError`, `Write`, `WriteRef`, `write_all`), `std::iter::Iterator`,
+`std::memory::core`, `std::meta`, `std::ops`, `std::serial`, `std::slice`, and `std::string` (`ascii`, `float`,
 `utf8`). Notice that temporal values use TOML-native `Date`, `Time`, and `DateTime` value structs
 rather than `std::time::system` (`Layer: os`) and `Table` uses `SipHash13` with non-OS per-table
-seeds rather than `HashMap.new()` (`crux_rt_os_random`), so executables using `std::encoding::toml`
+seeds rather than `HashMap.new()` (`crux_rt_os_random`), so executables using `std::toml`
 link zero AWS-LC, TLS, bcrypt, or OS filesystem/socket symbols.
 
 ---
 
-## 2. Configuration & Security Bounds (`TomlOptions`)
+## 2. Configuration & Security Bounds (`Options` + `serial::Limits`)
 
-All parsing entry points enforce explicit trust-boundary limits via `TomlOptions`:
+All parsing entry points enforce explicit trust-boundary limits via `Options { limits: serial::Limits }`:
 
 ```crux
-pub const DEFAULT_MAX_INPUT_BYTES: usize = 16777216;  // 16 MiB
-pub const DEFAULT_MAX_DEPTH: u32 = 128;
-pub const DEFAULT_MAX_KEYS: usize = 65536;
-pub const DEFAULT_MAX_STRING_BYTES: usize = 4194304;  // 4 MiB
-pub const DEFAULT_MAX_NUMBER_BYTES: usize = 4096;
-
-pub struct TomlOptions impl ops::Eq {
-    /// Maximum nesting depth of tables, dotted keys, arrays, and inline tables (default 128).
-    pub max_depth: u32;
-    /// Maximum total key-value entries and array elements created in a document (default 65,536).
-    pub max_keys: usize;
-    /// Maximum input byte length accepted by parse entry points (default 16 MiB).
-    pub max_input_bytes: usize;
-    /// Maximum decoded byte length of a single key or string value (default 4 MiB).
-    pub max_string_bytes: usize;
-    /// Maximum raw byte length of a single numeric or temporal literal (default 4096).
-    pub max_number_bytes: usize;
+pub struct Options impl ops::Eq {
+    /// Shared structural bounds (`limits.max_depth` default 128, `max_items` default 65,536,
+    /// `max_input_bytes` default 16 MiB, `max_string_bytes` default 4 MiB, `max_number_bytes` default 4096).
+    pub limits: serial::Limits;
 }
 
-pub fn TomlOptions.defaults(): Self
+pub fn Options.default(): Self
 ```
 
 ### Invariants & DoS Defenses
 
-1. **Config validation**: `max_depth == 0`, `max_keys == 0`, `max_input_bytes == 0`,
-   `max_string_bytes == 0`, or `max_number_bytes == 0` fails immediately with
-   `TomlErrorKind.invalid_config`.
-2. **Input & allocation bounds**: `max_input_bytes` is checked before scanning; `max_string_bytes`
-   is enforced while accumulating basic/literal/multiline strings and keys; `max_number_bytes`
-   rejects pathological numeric literals before stack scratch buffering.
-3. **Nesting & element bounds**: `max_depth` bounds total structural depth across dotted keys,
+1. **Config validation**: any limit field equal to `0` (`!limits.is_valid()`) fails immediately with
+   `ErrorKind.invalid_config`.
+2. **Input & allocation bounds**: `limits.max_input_bytes` is checked before scanning; `limits.max_string_bytes`
+   is enforced while accumulating basic/literal/multiline strings and keys; `limits.max_number_bytes`
+   rejects pathological numeric/temporal literals with `ErrorKind.number_too_long`.
+3. **Nesting & element bounds**: `limits.max_depth` bounds total structural depth across dotted keys,
    table headers, arrays, and inline tables (eliminating stack overflow on `[ [ [ ... ] ] ]` or
-   `{ a = { b = ... } }`); `max_keys` bounds total entries and array items across the document
-   (defeating key/element-flood memory exhaustion).
+   `{ a = { b = ... } }`); `limits.max_items` bounds total entries and array items across the document
+   with `ErrorKind.too_many_items` (defeating key/element-flood memory exhaustion).
 4. **No OOB indexing & strict UTF-8**: Every byte read uses explicit bounds checks; input is
    validated as well-formed UTF-8 (BOM rejected per TOML v1.0.0 grammar) and `\uXXXX` /
    `\UXXXXXXXX` escapes validate non-surrogate Unicode scalar values `<= 0x10FFFF`.
@@ -82,13 +67,13 @@ pub fn TomlOptions.defaults(): Self
 
 ---
 
-## 3. Error Model (`TomlError` & `TomlErrorKind`)
+## 3. Error Model (`Error` & `ErrorKind`)
 
-Every parse, serialization, and typed decode/encode failure returns `TomlError` with location and
-classification context:
+Every parse, serialization, and typed decode/encode failure returns `Error` with location and
+`serial::ErrorClass` classification context:
 
 ```crux
-pub enum TomlErrorKind impl ops::Eq, fmt::Describe {
+pub enum ErrorKind impl ops::Eq, fmt::Describe {
     io_error,
     invalid_config,
     invalid_utf8,
@@ -100,6 +85,7 @@ pub enum TomlErrorKind impl ops::Eq, fmt::Describe {
     invalid_unicode_scalar,
     invalid_number,
     number_out_of_range,
+    number_too_long,
     invalid_datetime,
     duplicate_key,
     table_redefined,
@@ -107,7 +93,7 @@ pub enum TomlErrorKind impl ops::Eq, fmt::Describe {
     dotted_key_conflict,
     expected_newline,
     too_deep,
-    too_many_keys,
+    too_many_items,
     input_too_large,
     string_too_long,
     out_of_memory,
@@ -116,12 +102,14 @@ pub enum TomlErrorKind impl ops::Eq, fmt::Describe {
     type_mismatch,
 }
 
-pub struct TomlError impl ops::Eq, fmt::Describe {
-    pub kind: TomlErrorKind;
+pub fn ErrorKind.class(self: &Self): serial::ErrorClass
+
+pub struct Error impl ops::Eq, fmt::Describe {
+    pub kind: ErrorKind;
     pub line: u64;        // 1-based physical line number (0 if pre-parse/N/A)
     pub column: u64;      // 1-based byte column on `line` (0 if N/A)
     pub offset: usize;    // 0-based byte offset in source (0 if N/A)
-    pub io: io::Error?;   // underlying std::io::Error when kind == .io_error
+    pub io: io::IoError?; // underlying std::io::IoError when kind == .io_error
 }
 ```
 
@@ -214,16 +202,16 @@ pub enum Value impl ops::Eq {
 
 ---
 
-## 5. Serializer (`to_string`, `write_to`)
+## 5. Serializer (`write_document`, `encode`)
 
 ```crux
-pub fn write_to<ref W: Write>(doc: &Document, out: &mut W) fails TomlError
-pub fn encode_to<T: Encode, ref W: Write>(value: &T, out: &mut W) fails TomlError
-pub fn to_string<T: Encode>(value: &T): String fails TomlError
+pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error
+pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error
+pub fn encode<T: Encode>(value: &T): String fails Error
 ```
 
 `Document` and `Table` also expose `.write_to(&mut out)` and `.to_string()`, and implement
-`Encode` so `toml::to_string(&doc)`, `toml::to_string(&table)`, and `toml::to_string(&my_struct)`
+`Encode` so `doc.to_string()`, `toml::encode(&doc)`, `toml::encode(&table)`, and `toml::encode(&my_struct)`
 share one uniform API.
 
 ### Serialization Rules
@@ -243,27 +231,18 @@ share one uniform API.
 
 ## 6. Typed `meta` Decode / Encode
 
-Matches `std::json::typed` and `std::encoding::csv` idioms (`static_assert(!meta::has_hidden<Self>())`,
+Matches `std::json::typed` and `std::csv` idioms (`static_assert(!meta::has_hidden<Self>())`,
 `const for` over `meta::fields<Self>()`, `FieldMask` + `memory::Uninit<Self>` initialization with
 partial-field drop cleanup on error):
 
 ### 6.1 Annotations
 
+Honors shared `@serial::{Rename, Skip, Default, DenyUnknown}` (`std::serial`) plus the TOML-only
+override `@toml::Rename` (takes precedence over `@serial::Rename`):
+
 ```crux
 @meta::annotation("field", "variant")
-pub ref struct Rename { pub name: StringView; } // wire key override (defaults to field name)
-
-@meta::annotation("field")
-pub struct Skip {}                              // omit on encode; populate via Default on decode
-
-@meta::annotation("field")
-pub struct SkipIfNull {}                        // omit on encode when absent (implicit for Option<T>)
-
-@meta::annotation("field")
-pub struct Default {}                           // populate via Default when key is absent on decode
-
-@meta::annotation("struct")
-pub struct DenyUnknown {}                       // reject unknown keys on struct decode
+pub ref struct Rename { pub name: StringView; } // TOML-only wire key override
 ```
 
 ### 6.2 Interfaces, Built-in Conformances, and Top-Level Helpers
@@ -277,13 +256,13 @@ pub struct DenyUnknown {}                       // reject unknown keys on struct
 - Unsigned integer encode (`u64`/`usize`) rejects values `> i64::MAX` with `number_out_of_range`.
 
 ```crux
-pub fn from_str<T: Decode>(src: StringView): T fails TomlError
-pub fn from_str_with<T: Decode>(src: StringView, options: &TomlOptions): T fails TomlError
-pub fn from_bytes<T: Decode>(bytes: Slice<u8>, options: &TomlOptions): T fails TomlError
-pub fn from_value<T: Decode>(val: &Value): T fails TomlError
-pub fn from_table<T: Decode>(table: &Table): T fails TomlError
-pub fn to_string<T: Encode>(value: &T): String fails TomlError
-pub fn encode_to<T: Encode, ref W: Write>(value: &T, out: &mut W) fails TomlError
+pub fn decode<T: Decode>(src: StringView): T fails Error
+pub fn decode_with<T: Decode>(src: StringView, options: &Options): T fails Error
+pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error
+pub fn decode_value<T: Decode>(val: &Value): T fails Error
+pub fn decode_table<T: Decode>(table: &Table): T fails Error
+pub fn encode<T: Encode>(value: &T): String fails Error
+pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error
 ```
 
 ---
@@ -291,7 +270,7 @@ pub fn encode_to<T: Encode, ref W: Write>(value: &T, out: &mut W) fails TomlErro
 ## 7. Easy Default Path
 
 ```crux
-import std::encoding::toml;
+import std::toml;
 
 struct Package impl toml::Decode, toml::Encode {
     pub name: String;
@@ -304,8 +283,8 @@ struct Manifest impl toml::Decode, toml::Encode {
 }
 
 // 1-line typed decode & encode (clynx.toml-style manifest)
-let manifest = try toml::from_str<Manifest>("[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
-let text     = try toml::to_string(&manifest);
+let manifest = try toml::decode<Manifest>("[package]\nname = \"app\"\nversion = \"0.1.0\"\n");
+let text     = try toml::encode(&manifest);
 
 // Untyped DOM lookup
 let doc = try toml::parse("[server]\nhost = \"127.0.0.1\"\nport = 8080\n");
@@ -324,5 +303,5 @@ let port = doc.get_path("server.port");
 | Workload | Target (Release `-O2`) | Measured (Release `-O2`) |
 | --- | --- | --- |
 | `toml::parse` (full DOM `Table` + `String` allocation, 9.86 MiB total) | >= 25 MiB/s | **29.4 MiB/s** (9.86 MiB in 335 ms) |
-| `toml::to_string(&doc)` (DOM serialization -> `ByteWriter`, 9.86 MiB total) | >= 120 MiB/s | **214.4 MiB/s** (9.86 MiB in 46 ms) |
-| `toml::from_str<T>` (typed `meta` struct manifest decode, 9.86 MiB total) | >= 25 MiB/s | **28.7 MiB/s** (9.86 MiB in 343 ms) |
+| `doc.to_string()` (DOM serialization -> `ByteWriter`, 9.86 MiB total) | >= 120 MiB/s | **214.4 MiB/s** (9.86 MiB in 46 ms) |
+| `toml::decode<T>` (typed `meta` struct manifest decode, 9.86 MiB total) | >= 25 MiB/s | **28.7 MiB/s** (9.86 MiB in 343 ms) |

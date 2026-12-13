@@ -1,0 +1,109 @@
+/// Owned TOML v1.0.0 `Document` wrapping the root `Table` (`docs/architecture/data-formats.md`).
+///
+/// Layer: coll.
+module std::toml::document;
+
+import std::io::stream::Write;
+import std::ops;
+import std::string::String;
+import std::string::StringView;
+import std::toml::error::Error;
+import std::toml::value::Table;
+import std::toml::value::Value;
+import std::toml::writer as writer_mod;
+
+/// Owned TOML v1.0.0 document wrapping the root `Table`.
+pub struct Document impl ops::Eq {
+    root_table: Table;
+}
+
+/// Creates an empty `Document`.
+pub fn Document.new(): Self {
+    return Document {
+        root_table: Table.new()
+    };
+}
+
+/// Takes ownership of the document's root table.
+pub(pkg) fn Document.from_root(root: Table): Self {
+    return Document { root_table: move root };
+}
+
+/// Consumes this `Document` and returns its root `Table`.
+pub(pkg) fn Document.into_root(self: Self): Table {
+    return move self.root_table;
+}
+
+/// Returns a reference to the root `Table`.
+pub fn Document.root(self: &Self): &Table {
+    return &self.root_table;
+}
+
+/// Returns a mutable reference to the root `Table`.
+pub fn Document.root_mut(self: &mut Self): &mut Table {
+    return &mut self.root_table;
+}
+
+/// Looks up a top-level `key` on the root table.
+pub fn Document.get<ref T: std::string::view::Text>(self: &Self, key: T): &Value? {
+    return self.root_table.get(key.view());
+}
+
+fn get_path_rec(cur: &Table, bytes: Slice<u8>, start: usize): &Value? from cur {
+    var i = start;
+    while (i < bytes.len() && bytes[i] != b'.') {
+        i += 1;
+    }
+    /// SAFETY(pun): `bytes[start..i]` is bounded by ASCII `.` in validated UTF-8 path input.
+    unsafe {
+        let seg = StringView.from_utf8_unchecked(bytes[start..i]);
+        if let val = cur.get(seg) {
+            if (i == bytes.len()) {
+                return val;
+            }
+            if let sub = val.as_table() {
+                return get_path_rec(sub, bytes, i + 1);
+            }
+            return null;
+        }
+        return null;
+    }
+}
+
+/// Looks up a simple dot-separated path (such as `"package.name"`) from the root table.
+pub fn Document.get_path(self: &Self, path: StringView): &Value? {
+    let bytes = path.bytes();
+    if (bytes.len() == 0) {
+        return null;
+    }
+    return get_path_rec(&self.root_table, bytes, 0);
+}
+
+/// Equality check for `Document`.
+pub fn Document.eq(self: &Self, other: &Self): bool {
+    return self.root_table == other.root_table;
+}
+
+/// Serializes this `Document` into a TOML v1.0.0 `String`.
+/// @fails Error `out_of_memory` or `invalid_utf8` if formatting fails.
+pub fn Document.to_string(self: &Self): String fails Error {
+    return writer_mod::table_to_string(self.root());
+}
+
+/// Serializes `doc` in TOML v1.0.0 format directly to `out`.
+/// @fails Error `io_error` or `out_of_memory` if writing or buffering fails.
+pub fn write_to<ref W: Write>(doc: &Document, out: &mut W) fails Error {
+    return writer_mod::write_table(doc.root(), out);
+}
+
+/// Serializes `doc` in TOML v1.0.0 format directly to `out`.
+/// @fails Error `io_error` or `out_of_memory` if writing or buffering fails.
+pub fn write_document<ref W: Write>(out: &mut W, doc: &Document) fails Error {
+    return writer_mod::write_table(doc.root(), out);
+}
+
+/// Serializes `doc` into a TOML v1.0.0 `String`.
+/// @fails Error `out_of_memory` or `invalid_utf8` if formatting fails.
+pub fn document_to_string(doc: &Document): String fails Error {
+    return writer_mod::table_to_string(doc.root());
+}

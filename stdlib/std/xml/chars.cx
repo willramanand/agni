@@ -1,13 +1,20 @@
-/// XML 1.0 Fifth Edition character class, Name, whitespace, and UTF-8 validators (`docs/architecture/std-encoding-xml.md`).
+/// XML 1.0 Fifth Edition character class, Name, whitespace, and UTF-8 validators (`docs/architecture/std-xml.md`).
 ///
 /// Layer: core.
-module std::encoding::xml::chars;
+module std::xml::chars;
 
-import std::encoding::xml::error::XmlError;
-import std::encoding::xml::error::XmlErrorKind;
+import std::xml::error::Error;
+import std::xml::error::ErrorKind;
 import std::string::StringView;
 import std::string::ascii;
 import std::string::utf8;
+
+pub(pkg) fn is_valid_xml_name_view(name: StringView): bool {
+    return match validate_xml_name(name.bytes()) {
+        ok() => true,
+        err(_) => false,
+    };
+}
 
 /// Returns `true` when `b` is XML 1.0 whitespace `S` (`' '`, `'\t'`, `'\n'`, `'\r'`).
 pub(pkg) fn is_xml_ws(b: u8): bool {
@@ -34,7 +41,7 @@ pub(pkg) fn is_ascii_xml_char(b: u8): bool {
 }
 
 /// Returns `true` when `cp` is a valid XML 1.0 Fifth Edition §2.3 `NameStartChar`.
-pub(pkg) fn is_name_start_char(cp: u32): bool {
+pub(pkg) const fn is_name_start_char(cp: u32): bool {
     if ((cp >= 0x61 && cp <= 0x7A) || (cp >= 0x41 && cp <= 0x5A) || cp == 0x5F || cp == 0x3A) {
         return true;
     }
@@ -57,7 +64,7 @@ pub(pkg) fn is_name_start_char(cp: u32): bool {
 }
 
 /// Returns `true` when `cp` is a valid XML 1.0 Fifth Edition §2.3 `NameChar`.
-pub(pkg) fn is_name_char(cp: u32): bool {
+pub(pkg) const fn is_name_char(cp: u32): bool {
     if (is_name_start_char(cp)) {
         return true;
     }
@@ -68,34 +75,39 @@ pub(pkg) fn is_name_char(cp: u32): bool {
 }
 
 /// Returns `true` when ASCII byte `b` (`< 0x80`) is a valid `NameStartChar`.
-pub(pkg) fn is_ascii_name_start(b: u8): bool {
-    return b.is_ascii_alphabetic() || b == b'_' || b == b':';
+pub(pkg) const fn is_ascii_name_start(b: u8): bool {
+    return (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z') || b == b'_' || b == b':';
 }
 
 /// Returns `true` when ASCII byte `b` (`< 0x80`) is a valid `NameChar`.
-pub(pkg) fn is_ascii_name_char(b: u8): bool {
-    return is_ascii_name_start(b) || b.is_ascii_digit() || b == b'-' || b == b'.';
+pub(pkg) const fn is_ascii_name_char(b: u8): bool {
+    return is_ascii_name_start(b) || (b >= b'0' && b <= b'9') || b == b'-' || b == b'.';
+}
+
+/// Validator for XML 1.0 `Name` strings (ASCII + UTF-8 multi-byte).
+pub(pkg) fn is_valid_xml_name_const(name: StringView): bool {
+    return is_valid_xml_name_view(name);
 }
 
 /// Validates that `bytes` is well-formed UTF-8 containing only XML 1.0 `Char` scalars.
-pub(pkg) fn validate_xml_bytes(bytes: Slice<u8>) fails XmlError {
+pub(pkg) fn validate_xml_bytes(bytes: Slice<u8>) fails Error {
     var i: usize = 0;
     let len = bytes.len();
     while (i < len) {
         let b = bytes[i];
         if (b < 0x80) {
             if (!is_ascii_xml_char(b)) {
-                return err(XmlError.from_kind(.invalid_char));
+                return err(Error.from_kind(.invalid_char));
             }
             i += 1;
         } else {
             if let dec = utf8::decode_next(bytes, i) {
                 if (!is_xml_char(dec.scalar as u32)) {
-                    return err(XmlError.from_kind(.invalid_char));
+                    return err(Error.from_kind(.invalid_char));
                 }
                 i += dec.length;
             } else {
-                return err(XmlError.from_kind(.invalid_utf8));
+                return err(Error.from_kind(.invalid_utf8));
             }
         }
     }
@@ -103,42 +115,42 @@ pub(pkg) fn validate_xml_bytes(bytes: Slice<u8>) fails XmlError {
 }
 
 /// Validates that `bytes` is a non-empty valid XML 1.0 `Name`.
-pub(pkg) fn validate_xml_name(bytes: Slice<u8>) fails XmlError {
+pub(pkg) fn validate_xml_name(bytes: Slice<u8>) fails Error {
     let len = bytes.len();
     if (len == 0) {
-        return err(XmlError.from_kind(.invalid_name));
+        return err(Error.from_kind(.invalid_name));
     }
     var i: usize = 0;
     if (bytes[0] < 0x80) {
         if (!is_ascii_name_start(bytes[0])) {
-            return err(XmlError.from_kind(.invalid_name));
+            return err(Error.from_kind(.invalid_name));
         }
         i = 1;
     } else {
         if let dec = utf8::decode_next(bytes, 0) {
             if (!is_name_start_char(dec.scalar as u32)) {
-                return err(XmlError.from_kind(.invalid_name));
+                return err(Error.from_kind(.invalid_name));
             }
             i = dec.length;
         } else {
-            return err(XmlError.from_kind(.invalid_utf8));
+            return err(Error.from_kind(.invalid_utf8));
         }
     }
     while (i < len) {
         let b = bytes[i];
         if (b < 0x80) {
             if (!is_ascii_name_char(b)) {
-                return err(XmlError.from_kind(.invalid_name));
+                return err(Error.from_kind(.invalid_name));
             }
             i += 1;
         } else {
             if let dec = utf8::decode_next(bytes, i) {
                 if (!is_name_char(dec.scalar as u32)) {
-                    return err(XmlError.from_kind(.invalid_name));
+                    return err(Error.from_kind(.invalid_name));
                 }
                 i += dec.length;
             } else {
-                return err(XmlError.from_kind(.invalid_utf8));
+                return err(Error.from_kind(.invalid_utf8));
             }
         }
     }

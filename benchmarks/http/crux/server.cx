@@ -92,7 +92,10 @@ fn build_app(): App {
         "/json",
         fn(_ctx: &mut RequestContext): Response {
             let m = Message { message: String.from("Hello, World!") };
-            return Response.json<Message>(200, &m);
+            return match Response.json<Message>(200, &m) {
+                ok(r) => move r,
+                err(_) => Response.text(500, "json encode error"),
+            };
         }
     );
     app.post(

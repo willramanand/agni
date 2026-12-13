@@ -26,10 +26,10 @@ import std::http::types::is_valid_header_value;
 import std::io::stream as io_stream;
 import std::io::buffered::ByteWriter;
 import std::io::error::IoError;
+import std::json::error as json_error;
 import std::json::typed::Encode;
 import std::json::typed::encode;
 import std::json::writer::Format;
-import std::json::writer::WriteError;
 import std::json::writer::Writer;
 import std::sync::mutex::Mutex;
 import std::sync::once::Once;
@@ -472,18 +472,18 @@ pub fn Response.json_raw(code: u16, json_text: StringView): Self {
 }
 
 /// Encodes `value` using `std::json::typed::encode` into an `application/json` response.
-pub fn Response.json<T: Encode>(code: u16, value: &T): Self {
-    let encoded = encode<T>(value, Format.compact());
-    return Response.json_raw(code, encoded.view());
+pub fn Response.json<T: Encode>(code: u16, value: &T): Self fails json_error::Error {
+    let encoded = try encode<T>(value);
+    return ok(Response.json_raw(code, encoded.view()));
 }
 
 /// Creates a `201 Created` JSON response with a safe `Location` header.
-pub fn Response.created_json<T: Encode>(location: StringView, value: &T): Self {
-    var resp = Response.json<T>(201, value);
+pub fn Response.created_json<T: Encode>(location: StringView, value: &T): Self fails json_error::Error {
+    var resp = try Response.json<T>(201, value);
     if (is_valid_header_value(location)) {
         discard resp.headers.set("Location", location);
     }
-    return move resp;
+    return ok(move resp);
 }
 
 /// Creates an empty `204 No Content` response.
@@ -497,7 +497,7 @@ pub fn Response.problem(code: u16, title: StringView, detail: StringView): Self 
     var ok_json = true;
     {
         var w = Writer.new(&mut sink, Format.compact());
-        let res: Result<void, WriteError<IoError>> = write_simple_problem(
+        let res: Result<void, json_error::Error> = write_simple_problem(
             &mut w,
             code,
             title,
@@ -522,7 +522,7 @@ pub fn Response.problem(code: u16, title: StringView, detail: StringView): Self 
     return Response.problem_json(code, move json_str);
 }
 
-fn write_simple_problem(w: &mut Writer, code: u16, title: StringView, detail: StringView) fails WriteError<IoError> {
+fn write_simple_problem(w: &mut Writer, code: u16, title: StringView, detail: StringView) fails json_error::Error {
     try w.begin_object();
     try w.key_view("type");
     try w.string_view("about:blank");

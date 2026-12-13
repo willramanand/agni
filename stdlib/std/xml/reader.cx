@@ -1,18 +1,18 @@
-/// Streaming XML 1.0 pull parser (`Reader<ref R: io::Read>`) (`docs/architecture/std-encoding-xml.md`).
+/// Streaming XML 1.0 pull parser (`Reader<ref R: io::Read>`) (`docs/architecture/std-xml.md`).
 ///
 /// Layer: coll.
-module std::encoding::xml::reader;
+module std::xml::reader;
 
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
-import std::encoding::xml::chars;
-import std::encoding::xml::error as err_mod;
-import std::encoding::xml::error::XmlError;
-import std::encoding::xml::error::XmlErrorKind;
-import std::encoding::xml::error::XmlOptions;
-import std::encoding::xml::event::Attribute;
-import std::encoding::xml::event::Event;
-import std::encoding::xml::event::EventKind;
+import std::xml::chars;
+import std::xml::error as err_mod;
+import std::xml::error::Error;
+import std::xml::error::ErrorKind;
+import std::xml::error::Options;
+import std::xml::event::Attr;
+import std::xml::event::Event;
+import std::xml::event::EventKind;
 import std::hash::SipHash13;
 import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
@@ -44,10 +44,10 @@ struct AttrSpan {
 /// Streaming XML 1.0 pull reader over any `std::io::Read` byte source.
 ///
 /// Enforces XML 1.0 well-formedness, rejects external DTDs/entities and custom entity expansion,
-/// and enforces all `XmlOptions` depth, attribute, name, token, and input byte limits.
+/// and enforces all `Options` depth, attribute, name, token, and input byte limits.
 pub ref struct Reader<ref R: Read> {
     inner: R;
-    options: XmlOptions;
+    options: Options;
     io_buf: ArrayList<u8>;
     io_pos: usize;
     io_len: usize;
@@ -60,7 +60,7 @@ pub ref struct Reader<ref R: Read> {
     seen_doctype: bool;
     pending_empty_end: bool;
     last_was_empty: bool;
-    failed: XmlError?;
+    failed: Error?;
     stack_buf: ArrayList<u8>;
     stack_ends: ArrayList<usize>;
     cur_kind: EventKind;
@@ -76,11 +76,11 @@ pub ref struct Reader<ref R: Read> {
     cur_decl_standalone: bool?;
 }
 
-/// Creates a streaming XML `Reader` over `inner` with `XmlOptions.defaults()`.
+/// Creates a streaming XML `Reader` over `inner` with `Options.default()`.
 pub fn Reader.new(inner: R): Self {
     return Reader<R> {
         inner: move inner,
-        options: XmlOptions.defaults(),
+        options: Options.default(),
         io_buf: ArrayList<u8>.new(),
         io_pos: 0,
         io_len: 0,
@@ -111,38 +111,38 @@ pub fn Reader.new(inner: R): Self {
 }
 
 /// Creates a streaming XML `Reader` over `inner` with validated `options`.
-pub fn Reader.with_options(inner: R, options: XmlOptions): Self fails XmlError {
+pub fn Reader.with_options(inner: R, options: Options): Self fails Error {
     try err_mod::validate_options(&options);
     var r = Reader<R>.new(move inner);
     r.options = options;
     return ok(move r);
 }
 
-/// Creates an XML `Reader` borrowing `src` with `XmlOptions.defaults()`.
+/// Creates an XML `Reader` borrowing `src` with `Options.default()`.
 pub fn Reader.from_str(src: StringView): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(src.bytes()));
 }
 
-/// Creates an XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`.
+/// Creates an XML `Reader` borrowing `bytes` with `Options.default()`.
 pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Creates an XML `Reader` borrowing `src` with validated `options`.
-pub fn Reader.from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError {
+pub fn Reader.from_str_with(src: StringView, options: Options): Reader<SliceReader> fails Error {
     return Reader<SliceReader>.with_options(SliceReader.new(src.bytes()), options);
 }
 
 /// Creates an XML `Reader` borrowing `bytes` with validated `options`.
-pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError {
+pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: Options): Reader<SliceReader> fails Error {
     return Reader<SliceReader>.with_options(SliceReader.new(bytes), options);
 }
 
-fn Reader.err_here(self: &Self, kind: XmlErrorKind): XmlError {
+pub(pkg) fn Reader.err_here(self: &Self, kind: ErrorKind): Error {
     return err_mod::make_err(kind, self.cur_line, self.cur_col, self.cur_offset);
 }
 
-fn Reader.fill_buf(self: &mut Self): bool fails XmlError {
+fn Reader.fill_buf(self: &mut Self): bool fails Error {
     if (self.io_pos < self.io_len) {
         return ok(true);
     }
@@ -197,7 +197,7 @@ fn Reader.fill_buf(self: &mut Self): bool fails XmlError {
     }
 }
 
-fn Reader.peek_byte(self: &mut Self): u8? fails XmlError {
+fn Reader.peek_byte(self: &mut Self): u8? fails Error {
     if (self.io_pos >= self.io_len) {
         if (!(try self.fill_buf())) {
             return ok(null);
@@ -206,13 +206,13 @@ fn Reader.peek_byte(self: &mut Self): u8? fails XmlError {
     return ok(self.io_buf[self.io_pos]);
 }
 
-fn Reader.consume_byte(self: &mut Self): u8? fails XmlError {
+fn Reader.consume_byte(self: &mut Self): u8? fails Error {
     if (self.io_pos >= self.io_len) {
         if (!(try self.fill_buf())) {
             return ok(null);
         }
     }
-    if (self.cur_offset >= self.options.max_input_bytes) {
+    if (self.cur_offset >= self.options.limits.max_input_bytes) {
         return err(self.err_here(.input_too_large));
     }
     let b = self.io_buf[self.io_pos];
@@ -227,14 +227,14 @@ fn Reader.consume_byte(self: &mut Self): u8? fails XmlError {
     return ok(b);
 }
 
-fn Reader.peek_or(self: &mut Self, eof_kind: XmlErrorKind): u8 fails XmlError {
+fn Reader.peek_or(self: &mut Self, eof_kind: ErrorKind): u8 fails Error {
     if let b = try self.peek_byte() {
         return ok(b);
     }
     return err(self.err_here(eof_kind));
 }
 
-fn Reader.consume_or(self: &mut Self, eof_kind: XmlErrorKind): u8 fails XmlError {
+fn Reader.consume_or(self: &mut Self, eof_kind: ErrorKind): u8 fails Error {
     if let b = try self.consume_byte() {
         return ok(b);
     }
@@ -244,9 +244,9 @@ fn Reader.consume_or(self: &mut Self, eof_kind: XmlErrorKind): u8 fails XmlError
 fn Reader.expect_byte(
     self: &mut Self,
     expected: u8,
-    eof_kind: XmlErrorKind,
-    bad_kind: XmlErrorKind
-) fails XmlError {
+    eof_kind: ErrorKind,
+    bad_kind: ErrorKind
+) fails Error {
     let b_opt = try self.consume_byte();
     if let b = b_opt {
         if (b != expected) {
@@ -262,8 +262,8 @@ fn Reader.push_tok_byte(
     b: u8,
     start: usize,
     limit: usize,
-    limit_kind: XmlErrorKind
-) fails XmlError {
+    limit_kind: ErrorKind
+) fails Error {
     let cur = self.tok_buf.len() - start;
     if (cur >= limit) {
         return err(self.err_here(limit_kind));
@@ -283,11 +283,11 @@ fn push_buf_slice(
     bytes: Slice<u8>,
     start: usize,
     limit: usize,
-    limit_kind: XmlErrorKind,
+    limit_kind: ErrorKind,
     line: u64,
     col: u64,
     offset: usize
-) fails XmlError {
+) fails Error {
     let cur = buf.len() - start;
     if (bytes.len() > limit - cur) {
         return err(err_mod::make_err(limit_kind, line, col, offset));
@@ -307,8 +307,8 @@ fn Reader.push_tok_slice(
     bytes: Slice<u8>,
     start: usize,
     limit: usize,
-    limit_kind: XmlErrorKind
-) fails XmlError {
+    limit_kind: ErrorKind
+) fails Error {
     return push_buf_slice(
         &mut self.tok_buf,
         bytes,
@@ -335,7 +335,7 @@ fn Reader.reset_event_buf(self: &mut Self) {
     self.last_was_empty = false;
 }
 
-fn Reader.skip_ws(self: &mut Self): bool fails XmlError {
+fn Reader.skip_ws(self: &mut Self): bool fails Error {
     var saw_ws = false;
     while (true) {
         let b_opt = try self.peek_byte();
@@ -351,7 +351,7 @@ fn Reader.skip_ws(self: &mut Self): bool fails XmlError {
     return ok(saw_ws);
 }
 
-fn Reader.check_bom(self: &mut Self) fails XmlError {
+fn Reader.check_bom(self: &mut Self) fails Error {
     if (self.bom_checked) {
         return ok();
     }
@@ -371,8 +371,8 @@ fn Reader.check_bom(self: &mut Self) fails XmlError {
 }
 
 // Consumes one UTF-8 scalar (either ASCII < 0x80 or 2..4 byte sequence) and checks validity.
-fn Reader.read_utf8_scalar_to(self: &mut Self, out: SliceMut<u8>): (u32, usize) fails XmlError {
-    let b0 = try self.peek_or(.unexpected_eof);
+fn Reader.read_utf8_scalar_to(self: &mut Self, out: SliceMut<u8>): (u32, usize) fails Error {
+    let b0 = try self.peek_or(.unexpected_end);
     if (b0 < 0x80) {
         discard try self.consume_byte();
         out[0] = b0;
@@ -407,10 +407,10 @@ fn Reader.read_utf8_scalar_to(self: &mut Self, out: SliceMut<u8>): (u32, usize) 
     return err(self.err_here(.invalid_utf8));
 }
 
-fn Reader.read_name(self: &mut Self): (usize, usize) fails XmlError {
+fn Reader.read_name(self: &mut Self): (usize, usize) fails Error {
     let start = self.tok_buf.len();
     let max_name = self.options.max_name_bytes;
-    let first = try self.peek_or(.unexpected_eof);
+    let first = try self.peek_or(.unexpected_end);
     if (first < 0x80) {
         if (!chars::is_ascii_name_start(first)) {
             return err(self.err_here(.invalid_name));
@@ -429,7 +429,7 @@ fn Reader.read_name(self: &mut Self): (usize, usize) fails XmlError {
     while (true) {
         if (self.io_pos < self.io_len) {
             let scan_start = self.io_pos;
-            let rem_in = self.options.max_input_bytes - self.cur_offset;
+            let rem_in = self.options.limits.max_input_bytes - self.cur_offset;
             let rem_tok = max_name - (self.tok_buf.len() - start);
             var bound = rem_in;
             if (rem_tok < bound) {
@@ -464,7 +464,7 @@ fn Reader.read_name(self: &mut Self): (usize, usize) fails XmlError {
             if (scan == scan_limit && bound < avail) {
                 let nb = self.io_buf[scan];
                 if (nb < 0x80 && chars::is_ascii_name_char(nb)) {
-                    if (self.cur_offset >= self.options.max_input_bytes) {
+                    if (self.cur_offset >= self.options.limits.max_input_bytes) {
                         return err(self.err_here(.input_too_large));
                     }
                     return err(self.err_here(.name_too_long));
@@ -506,8 +506,8 @@ fn Reader.decode_entity_into(
     self: &mut Self,
     start: usize,
     limit: usize,
-    limit_kind: XmlErrorKind
-) fails XmlError {
+    limit_kind: ErrorKind
+) fails Error {
     var ent: u8[32] = [0; 32];
     var len: usize = 0;
     var found_semi = false;
@@ -616,7 +616,7 @@ fn rebuild_attr_buckets_raw(
     cur_line: u64,
     cur_col: u64,
     cap: usize
-) fails XmlError {
+) fails Error {
     var nb = ArrayList<u32>.new();
     match nb.try_resize_zeroed(cap) {
         ok() => {},
@@ -642,7 +642,7 @@ fn rebuild_attr_buckets_raw(
     return ok();
 }
 
-fn Reader.check_and_push_attr(self: &mut Self, span: AttrSpan) fails XmlError {
+fn Reader.check_and_push_attr(self: &mut Self, span: AttrSpan) fails Error {
     let n = self.attr_spans.len();
     if (n < ATTR_HASH_THRESHOLD) {
         let new_name = self.tok_buf.as_slice()[span.name_start..span.name_end];
@@ -715,15 +715,15 @@ fn Reader.check_and_push_attr(self: &mut Self, span: AttrSpan) fails XmlError {
     }
 }
 
-fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails XmlError {
+fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails Error {
     let start = self.tok_buf.len();
-    let max_tok = self.options.max_token_bytes;
+    let max_tok = self.options.limits.max_string_bytes;
     var has_non_ascii = false;
 
     while (true) {
         if (self.io_pos < self.io_len) {
             let scan_start = self.io_pos;
-            let rem_in = self.options.max_input_bytes - self.cur_offset;
+            let rem_in = self.options.limits.max_input_bytes - self.cur_offset;
             let rem_tok = max_tok - (self.tok_buf.len() - start);
             var bound = rem_in;
             if (rem_tok < bound) {
@@ -746,7 +746,7 @@ fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails XmlE
                     self.io_buf.as_slice()[scan_start..scan],
                     start,
                     max_tok,
-                    .token_too_large,
+                    .string_too_long,
                     self.cur_line,
                     self.cur_col,
                     self.cur_offset
@@ -758,15 +758,15 @@ fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails XmlE
             if (scan == scan_limit && bound < avail) {
                 let nb = self.io_buf[scan];
                 if (nb != quote && nb != b'&' && nb != b'<' && nb >= 0x20 && nb < 0x80) {
-                    if (self.cur_offset >= self.options.max_input_bytes) {
+                    if (self.cur_offset >= self.options.limits.max_input_bytes) {
                         return err(self.err_here(.input_too_large));
                     }
-                    return err(self.err_here(.token_too_large));
+                    return err(self.err_here(.string_too_long));
                 }
             }
         }
 
-        let b = try self.consume_or(.unexpected_eof);
+        let b = try self.consume_or(.unexpected_end);
         if (b == quote) {
             break;
         }
@@ -774,7 +774,7 @@ fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails XmlE
             return err(self.err_here(.unexpected_token));
         }
         if (b == b'&') {
-            try self.decode_entity_into(start, max_tok, .token_too_large);
+            try self.decode_entity_into(start, max_tok, .string_too_long);
             continue;
         }
         if (b == b'\r') {
@@ -785,11 +785,11 @@ fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails XmlE
                 self.cur_line += 1;
                 self.cur_col = 1;
             }
-            try self.push_tok_byte(b' ', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b' ', start, max_tok, .string_too_long);
             continue;
         }
         if (b == b'\n' || b == b'\t') {
-            try self.push_tok_byte(b' ', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b' ', start, max_tok, .string_too_long);
             continue;
         }
         if (b < 0x20) {
@@ -798,7 +798,7 @@ fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails XmlE
         if (b >= 0x80) {
             has_non_ascii = true;
         }
-        try self.push_tok_byte(b, start, max_tok, .token_too_large);
+        try self.push_tok_byte(b, start, max_tok, .string_too_long);
     }
 
     let end = self.tok_buf.len();
@@ -816,7 +816,7 @@ fn push_stack_raw(
     line: u64,
     col: u64,
     offset: usize
-) fails XmlError {
+) fails Error {
     if ((stack_ends.len() as u32) >= max_depth) {
         return err(err_mod::make_err(.too_deep, line, col, offset));
     }
@@ -843,7 +843,7 @@ fn pop_stack_raw(
     line: u64,
     col: u64,
     offset: usize
-) fails XmlError {
+) fails Error {
     let depth = stack_ends.len();
     if (depth == 0) {
         return err(err_mod::make_err(.mismatched_tag, line, col, offset));
@@ -858,7 +858,7 @@ fn pop_stack_raw(
     return ok();
 }
 
-fn Reader.read_start_element(self: &mut Self): EventKind fails XmlError {
+fn Reader.read_start_element(self: &mut Self): EventKind fails Error {
     self.reset_event_buf();
     let (ns, ne) = try self.read_name();
     self.name_start = ns;
@@ -867,14 +867,14 @@ fn Reader.read_start_element(self: &mut Self): EventKind fails XmlError {
     var self_closing = false;
     while (true) {
         let saw_ws = try self.skip_ws();
-        let nxt = try self.peek_or(.unexpected_eof);
+        let nxt = try self.peek_or(.unexpected_end);
         if (nxt == b'>') {
             discard try self.consume_byte();
             break;
         }
         if (nxt == b'/') {
             discard try self.consume_byte();
-            try self.expect_byte(b'>', .unexpected_eof, .unexpected_token);
+            try self.expect_byte(b'>', .unexpected_end, .unexpected_token);
             self_closing = true;
             break;
         }
@@ -886,9 +886,9 @@ fn Reader.read_start_element(self: &mut Self): EventKind fails XmlError {
         }
         let (ans, ane) = try self.read_name();
         discard try self.skip_ws();
-        try self.expect_byte(b'=', .unexpected_eof, .unexpected_token);
+        try self.expect_byte(b'=', .unexpected_end, .unexpected_token);
         discard try self.skip_ws();
-        let q = try self.consume_or(.unexpected_eof);
+        let q = try self.consume_or(.unexpected_end);
         if (q != b'"' && q != b'\'') {
             return err(self.err_here(.unexpected_token));
         }
@@ -902,7 +902,7 @@ fn Reader.read_start_element(self: &mut Self): EventKind fails XmlError {
         &mut self.stack_buf,
         &mut self.stack_ends,
         self.tok_buf.as_slice()[self.name_start..self.name_end],
-        self.options.max_depth,
+        self.options.limits.max_depth,
         self.cur_line,
         self.cur_col,
         self.cur_offset
@@ -914,13 +914,13 @@ fn Reader.read_start_element(self: &mut Self): EventKind fails XmlError {
     return ok(.start_element);
 }
 
-fn Reader.read_end_element(self: &mut Self): EventKind fails XmlError {
+fn Reader.read_end_element(self: &mut Self): EventKind fails Error {
     self.reset_event_buf();
     let (ns, ne) = try self.read_name();
     self.name_start = ns;
     self.name_end = ne;
     discard try self.skip_ws();
-    try self.expect_byte(b'>', .unexpected_eof, .unexpected_token);
+    try self.expect_byte(b'>', .unexpected_end, .unexpected_token);
 
     try pop_stack_raw(
         &mut self.stack_buf,
@@ -937,17 +937,17 @@ fn Reader.read_end_element(self: &mut Self): EventKind fails XmlError {
     return ok(.end_element);
 }
 
-fn Reader.read_comment(self: &mut Self): EventKind fails XmlError {
+fn Reader.read_comment(self: &mut Self): EventKind fails Error {
     self.reset_event_buf();
     let start = self.tok_buf.len();
-    let max_tok = self.options.max_token_bytes;
+    let max_tok = self.options.limits.max_string_bytes;
     var has_non_ascii = false;
     var dash_run: u8 = 0;
 
     while (true) {
         if (dash_run == 0 && self.io_pos < self.io_len) {
             let scan_start = self.io_pos;
-            let rem_in = self.options.max_input_bytes - self.cur_offset;
+            let rem_in = self.options.limits.max_input_bytes - self.cur_offset;
             let rem_tok = max_tok - (self.tok_buf.len() - start);
             var bound = rem_in;
             if (rem_tok < bound) {
@@ -976,7 +976,7 @@ fn Reader.read_comment(self: &mut Self): EventKind fails XmlError {
                     self.io_buf.as_slice()[scan_start..scan],
                     start,
                     max_tok,
-                    .token_too_large,
+                    .string_too_long,
                     self.cur_line,
                     self.cur_col,
                     self.cur_offset
@@ -987,15 +987,15 @@ fn Reader.read_comment(self: &mut Self): EventKind fails XmlError {
             if (scan == scan_limit && bound < avail) {
                 let nb = self.io_buf[scan];
                 if (nb != b'-' && nb != b'\r' && nb < 0x80 && (nb >= 0x20 || nb == b'\t' || nb == b'\n')) {
-                    if (self.cur_offset >= self.options.max_input_bytes) {
+                    if (self.cur_offset >= self.options.limits.max_input_bytes) {
                         return err(self.err_here(.input_too_large));
                     }
-                    return err(self.err_here(.token_too_large));
+                    return err(self.err_here(.string_too_long));
                 }
             }
         }
 
-        let b = try self.consume_or(.unexpected_eof);
+        let b = try self.consume_or(.unexpected_end);
         if (b == b'-') {
             if (dash_run == 1) {
                 let nxt_opt = try self.peek_byte();
@@ -1010,7 +1010,7 @@ fn Reader.read_comment(self: &mut Self): EventKind fails XmlError {
             continue;
         }
         if (dash_run == 1) {
-            try self.push_tok_byte(b'-', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b'-', start, max_tok, .string_too_long);
             dash_run = 0;
         }
         if (b == b'\r') {
@@ -1021,7 +1021,7 @@ fn Reader.read_comment(self: &mut Self): EventKind fails XmlError {
                 self.cur_line += 1;
                 self.cur_col = 1;
             }
-            try self.push_tok_byte(b'\n', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b'\n', start, max_tok, .string_too_long);
             continue;
         }
         if (b < 0x20 && b != b'\t' && b != b'\n') {
@@ -1030,7 +1030,7 @@ fn Reader.read_comment(self: &mut Self): EventKind fails XmlError {
         if (b >= 0x80) {
             has_non_ascii = true;
         }
-        try self.push_tok_byte(b, start, max_tok, .token_too_large);
+        try self.push_tok_byte(b, start, max_tok, .string_too_long);
     }
 
     let end = self.tok_buf.len();
@@ -1043,17 +1043,17 @@ fn Reader.read_comment(self: &mut Self): EventKind fails XmlError {
     return ok(.comment);
 }
 
-fn Reader.read_cdata(self: &mut Self): EventKind fails XmlError {
+fn Reader.read_cdata(self: &mut Self): EventKind fails Error {
     self.reset_event_buf();
     let start = self.tok_buf.len();
-    let max_tok = self.options.max_token_bytes;
+    let max_tok = self.options.limits.max_string_bytes;
     var has_non_ascii = false;
     var bracket_run: u8 = 0;
 
     while (true) {
         if (bracket_run == 0 && self.io_pos < self.io_len) {
             let scan_start = self.io_pos;
-            let rem_in = self.options.max_input_bytes - self.cur_offset;
+            let rem_in = self.options.limits.max_input_bytes - self.cur_offset;
             let rem_tok = max_tok - (self.tok_buf.len() - start);
             var bound = rem_in;
             if (rem_tok < bound) {
@@ -1082,7 +1082,7 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails XmlError {
                     self.io_buf.as_slice()[scan_start..scan],
                     start,
                     max_tok,
-                    .token_too_large,
+                    .string_too_long,
                     self.cur_line,
                     self.cur_col,
                     self.cur_offset
@@ -1093,20 +1093,20 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails XmlError {
             if (scan == scan_limit && bound < avail) {
                 let nb = self.io_buf[scan];
                 if (nb != b']' && nb != b'\r' && nb < 0x80 && (nb >= 0x20 || nb == b'\t' || nb == b'\n')) {
-                    if (self.cur_offset >= self.options.max_input_bytes) {
+                    if (self.cur_offset >= self.options.limits.max_input_bytes) {
                         return err(self.err_here(.input_too_large));
                     }
-                    return err(self.err_here(.token_too_large));
+                    return err(self.err_here(.string_too_long));
                 }
             }
         }
 
-        let b = try self.consume_or(.unexpected_eof);
+        let b = try self.consume_or(.unexpected_end);
         if (b == b']') {
             if (bracket_run < 2) {
                 bracket_run += 1;
             } else {
-                try self.push_tok_byte(b']', start, max_tok, .token_too_large);
+                try self.push_tok_byte(b']', start, max_tok, .string_too_long);
             }
             continue;
         }
@@ -1115,7 +1115,7 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails XmlError {
             break;
         }
         while (bracket_run > 0) {
-            try self.push_tok_byte(b']', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b']', start, max_tok, .string_too_long);
             bracket_run -= 1;
         }
         if (b == b'\r') {
@@ -1126,7 +1126,7 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails XmlError {
                 self.cur_line += 1;
                 self.cur_col = 1;
             }
-            try self.push_tok_byte(b'\n', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b'\n', start, max_tok, .string_too_long);
             continue;
         }
         if (b < 0x20 && b != b'\t' && b != b'\n') {
@@ -1135,7 +1135,7 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails XmlError {
         if (b >= 0x80) {
             has_non_ascii = true;
         }
-        try self.push_tok_byte(b, start, max_tok, .token_too_large);
+        try self.push_tok_byte(b, start, max_tok, .string_too_long);
     }
 
     let end = self.tok_buf.len();
@@ -1148,7 +1148,7 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails XmlError {
     return ok(.cdata);
 }
 
-fn Reader.read_decl_attr_quoted(self: &mut Self, max_len: usize): (usize, usize) fails XmlError {
+fn Reader.read_decl_attr_quoted(self: &mut Self, max_len: usize): (usize, usize) fails Error {
     let q = try self.consume_or(.invalid_xml_decl);
     if (q != b'"' && q != b'\'') {
         return err(self.err_here(.invalid_xml_decl));
@@ -1167,7 +1167,7 @@ fn Reader.read_decl_attr_quoted(self: &mut Self, max_len: usize): (usize, usize)
     return ok((start, self.tok_buf.len()));
 }
 
-fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails XmlError {
+fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails Error {
     // Caller already verified target == "xml" at PHASE_START.
     let saw_ws1 = try self.skip_ws();
     if (!saw_ws1) {
@@ -1283,7 +1283,7 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails XmlError {
     return ok(.xml_decl);
 }
 
-fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails XmlError {
+fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails Error {
     self.reset_event_buf();
     let (ts, te) = try self.read_name();
     self.name_start = ts;
@@ -1297,10 +1297,10 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails XmlErr
         return err(self.err_here(.invalid_pi));
     }
 
-    let first = try self.peek_or(.unexpected_eof);
+    let first = try self.peek_or(.unexpected_end);
     if (first == b'?') {
         discard try self.consume_byte();
-        try self.expect_byte(b'>', .unexpected_eof, .invalid_pi);
+        try self.expect_byte(b'>', .unexpected_end, .invalid_pi);
         self.text_start = te;
         self.text_end = te;
         if (self.phase == PHASE_START) {
@@ -1315,18 +1315,18 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails XmlErr
     discard try self.skip_ws();
 
     let data_start = self.tok_buf.len();
-    let max_tok = self.options.max_token_bytes;
+    let max_tok = self.options.limits.max_string_bytes;
     var has_non_ascii = false;
     var q_seen = false;
 
     while (true) {
-        let b = try self.consume_or(.unexpected_eof);
+        let b = try self.consume_or(.unexpected_end);
         if (q_seen) {
             if (b == b'>') {
                 q_seen = false;
                 break;
             }
-            try self.push_tok_byte(b'?', data_start, max_tok, .token_too_large);
+            try self.push_tok_byte(b'?', data_start, max_tok, .string_too_long);
             q_seen = false;
         }
         if (b == b'?') {
@@ -1341,7 +1341,7 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails XmlErr
                 self.cur_line += 1;
                 self.cur_col = 1;
             }
-            try self.push_tok_byte(b'\n', data_start, max_tok, .token_too_large);
+            try self.push_tok_byte(b'\n', data_start, max_tok, .string_too_long);
             continue;
         }
         if (b < 0x20 && b != b'\t' && b != b'\n') {
@@ -1350,7 +1350,7 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails XmlErr
         if (b >= 0x80) {
             has_non_ascii = true;
         }
-        try self.push_tok_byte(b, data_start, max_tok, .token_too_large);
+        try self.push_tok_byte(b, data_start, max_tok, .string_too_long);
     }
 
     let data_end = self.tok_buf.len();
@@ -1366,7 +1366,7 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails XmlErr
     return ok(.processing_instruction);
 }
 
-fn Reader.skip_doctype(self: &mut Self) fails XmlError {
+fn Reader.skip_doctype(self: &mut Self) fails Error {
     if (!self.options.allow_empty_doctype || self.seen_doctype || self.phase >= PHASE_CONTENT) {
         return err(self.err_here(.dtd_forbidden));
     }
@@ -1379,7 +1379,7 @@ fn Reader.skip_doctype(self: &mut Self) fails XmlError {
     self.reset_event_buf();
     discard try self.read_name();
     discard try self.skip_ws();
-    let nxt = try self.consume_or(.unexpected_eof);
+    let nxt = try self.consume_or(.unexpected_end);
     if (nxt != b'>') {
         return err(self.err_here(.dtd_forbidden));
     }
@@ -1387,11 +1387,11 @@ fn Reader.skip_doctype(self: &mut Self) fails XmlError {
     return ok();
 }
 
-fn Reader.handle_bang_markup(self: &mut Self): EventKind? fails XmlError {
+fn Reader.handle_bang_markup(self: &mut Self): EventKind? fails Error {
     // Already consumed "<!".
-    let b = try self.consume_or(.unexpected_eof);
+    let b = try self.consume_or(.unexpected_end);
     if (b == b'-') {
-        try self.expect_byte(b'-', .unexpected_eof, .unexpected_token);
+        try self.expect_byte(b'-', .unexpected_end, .unexpected_token);
         if (self.phase == PHASE_START) {
             self.phase = PHASE_PROLOG;
         }
@@ -1405,7 +1405,7 @@ fn Reader.handle_bang_markup(self: &mut Self): EventKind? fails XmlError {
         let tag = "CDATA[".bytes();
         var i: usize = 0;
         while (i < tag.len()) {
-            try self.expect_byte(tag[i], .unexpected_eof, .invalid_cdata);
+            try self.expect_byte(tag[i], .unexpected_end, .invalid_cdata);
             i += 1;
         }
         let k = try self.read_cdata();
@@ -1427,17 +1427,17 @@ fn Reader.handle_bang_markup(self: &mut Self): EventKind? fails XmlError {
     return err(self.err_here(.dtd_forbidden));
 }
 
-fn Reader.read_text(self: &mut Self): EventKind? fails XmlError {
+fn Reader.read_text(self: &mut Self): EventKind? fails Error {
     self.reset_event_buf();
     let start = self.tok_buf.len();
-    let max_tok = self.options.max_token_bytes;
+    let max_tok = self.options.limits.max_string_bytes;
     var has_non_ascii = false;
     var bracket_run: u8 = 0;
 
     while (true) {
         if (self.io_pos < self.io_len) {
             let scan_start = self.io_pos;
-            let rem_in = self.options.max_input_bytes - self.cur_offset;
+            let rem_in = self.options.limits.max_input_bytes - self.cur_offset;
             let rem_tok = max_tok - (self.tok_buf.len() - start);
             var bound = rem_in;
             if (rem_tok < bound) {
@@ -1467,7 +1467,7 @@ fn Reader.read_text(self: &mut Self): EventKind? fails XmlError {
                     self.io_buf.as_slice()[scan_start..scan],
                     start,
                     max_tok,
-                    .token_too_large,
+                    .string_too_long,
                     self.cur_line,
                     self.cur_col,
                     self.cur_offset
@@ -1478,10 +1478,10 @@ fn Reader.read_text(self: &mut Self): EventKind? fails XmlError {
             if (scan == scan_limit && bound < avail) {
                 let nb = self.io_buf[scan];
                 if (nb != b'<' && nb != b'&' && nb != b']' && nb != b'>' && nb != b'\r' && nb < 0x80 && (nb >= 0x20 || nb == b'\t' || nb == b'\n')) {
-                    if (self.cur_offset >= self.options.max_input_bytes) {
+                    if (self.cur_offset >= self.options.limits.max_input_bytes) {
                         return err(self.err_here(.input_too_large));
                     }
-                    return err(self.err_here(.token_too_large));
+                    return err(self.err_here(.string_too_long));
                 }
             }
         }
@@ -1493,14 +1493,14 @@ fn Reader.read_text(self: &mut Self): EventKind? fails XmlError {
         discard try self.consume_byte();
         if (b == b'&') {
             bracket_run = 0;
-            try self.decode_entity_into(start, max_tok, .token_too_large);
+            try self.decode_entity_into(start, max_tok, .string_too_long);
             continue;
         }
         if (b == b']') {
             if (bracket_run < 2) {
                 bracket_run += 1;
             }
-            try self.push_tok_byte(b']', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b']', start, max_tok, .string_too_long);
             continue;
         }
         if (b == b'>') {
@@ -1508,7 +1508,7 @@ fn Reader.read_text(self: &mut Self): EventKind? fails XmlError {
                 return err(self.err_here(.invalid_cdata));
             }
             bracket_run = 0;
-            try self.push_tok_byte(b'>', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b'>', start, max_tok, .string_too_long);
             continue;
         }
         bracket_run = 0;
@@ -1520,7 +1520,7 @@ fn Reader.read_text(self: &mut Self): EventKind? fails XmlError {
                 self.cur_line += 1;
                 self.cur_col = 1;
             }
-            try self.push_tok_byte(b'\n', start, max_tok, .token_too_large);
+            try self.push_tok_byte(b'\n', start, max_tok, .string_too_long);
             continue;
         }
         if (b < 0x20 && b != b'\t' && b != b'\n') {
@@ -1529,7 +1529,7 @@ fn Reader.read_text(self: &mut Self): EventKind? fails XmlError {
         if (b >= 0x80) {
             has_non_ascii = true;
         }
-        try self.push_tok_byte(b, start, max_tok, .token_too_large);
+        try self.push_tok_byte(b, start, max_tok, .string_too_long);
     }
 
     let end = self.tok_buf.len();
@@ -1547,7 +1547,7 @@ fn Reader.read_text(self: &mut Self): EventKind? fails XmlError {
     return ok(.text);
 }
 
-fn Reader.next_event_inner(self: &mut Self): EventKind fails XmlError {
+fn Reader.next_event_inner(self: &mut Self): EventKind fails Error {
     if (self.pending_empty_end) {
         self.pending_empty_end = false;
         self.reset_event_buf();
@@ -1599,7 +1599,7 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails XmlError {
                 return err(self.err_here(.unexpected_token));
             }
             discard try self.consume_byte();
-            let b1 = try self.peek_or(.unexpected_eof);
+            let b1 = try self.peek_or(.unexpected_end);
             if (b1 == b'?') {
                 discard try self.consume_byte();
                 return self.read_pi(true);
@@ -1642,7 +1642,7 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails XmlError {
                 return err(self.err_here(.unexpected_token));
             }
             discard try self.consume_byte();
-            let b1 = try self.peek_or(.unexpected_eof);
+            let b1 = try self.peek_or(.unexpected_end);
             if (b1 == b'?') {
                 discard try self.consume_byte();
                 return self.read_pi(false);
@@ -1672,7 +1672,7 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails XmlError {
             continue;
         }
         discard try self.consume_byte();
-        let b1 = try self.peek_or(.unexpected_eof);
+        let b1 = try self.peek_or(.unexpected_end);
         if (b1 == b'/') {
             discard try self.consume_byte();
             return self.read_end_element();
@@ -1696,7 +1696,7 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails XmlError {
 ///
 /// Inspect payload via `name()`, `text()`, `attr_count()`, `attr_name()`, `attr_value()`, `attr()`,
 /// `decl_version()`, `decl_encoding()`, `decl_standalone()`. Errors are sticky.
-pub fn Reader.next_event(self: &mut Self): EventKind fails XmlError {
+pub fn Reader.next_event(self: &mut Self): EventKind fails Error {
     if let f = &self.failed {
         return err(*f);
     }
@@ -1711,7 +1711,7 @@ pub fn Reader.next_event(self: &mut Self): EventKind fails XmlError {
     }
 }
 
-fn clone_tok_string(bytes: Slice<u8>, line: u64, col: u64, offset: usize): String fails XmlError {
+fn clone_tok_string(bytes: Slice<u8>, line: u64, col: u64, offset: usize): String fails Error {
     var buf = ArrayList<u8>.new();
     match collection_array_list::try_extend_from_slice(&mut buf, bytes) {
         ok() => {},
@@ -1730,7 +1730,7 @@ fn clone_tok_string(bytes: Slice<u8>, line: u64, col: u64, offset: usize): Strin
 }
 
 /// Advances to the next XML event and returns an owned `Event` (`Event.eof` at end of document).
-pub fn Reader.next(self: &mut Self): Event fails XmlError {
+pub fn Reader.next(self: &mut Self): Event fails Error {
     let kind = try self.next_event();
     let tok = self.tok_buf.as_slice();
     match kind {
@@ -1765,7 +1765,7 @@ pub fn Reader.next(self: &mut Self): Event fails XmlError {
                 self.cur_col,
                 self.cur_offset
             );
-            var attrs = ArrayList<Attribute>.new();
+            var attrs = ArrayList<Attr>.new();
             var i: usize = 0;
             while (i < self.attr_spans.len()) {
                 let sp = self.attr_spans[i];
@@ -1781,7 +1781,7 @@ pub fn Reader.next(self: &mut Self): Event fails XmlError {
                     self.cur_col,
                     self.cur_offset
                 );
-                match attrs.try_push(Attribute { name: move an, value: move av }) {
+                match attrs.try_push(Attr { name: move an, value: move av }) {
                     ok() => {},
                     err(_) => {
                         return err(self.err_here(.out_of_memory));
@@ -1965,4 +1965,63 @@ pub fn Reader.column(self: &Self): u64 {
 /// Total raw input bytes consumed so far.
 pub fn Reader.offset(self: &Self): usize {
     return self.cur_offset;
+}
+
+/// Returns the active `Options` configured on this `Reader`.
+pub fn Reader.get_options(self: &Self): &Options {
+    return &self.options;
+}
+
+/// Skips events until the matching `end_element` of the just-entered `start_element`.
+pub fn Reader.skip_element(self: &mut Self) fails Error {
+    var depth: usize = 1;
+    while (depth > 0) {
+        let k = try self.next_event();
+        if (k == .start_element) {
+            depth += 1;
+        } else if (k == .end_element) {
+            depth -= 1;
+        } else if (k == .eof) {
+            return err(self.err_here(.unexpected_end));
+        }
+    }
+    return ok();
+}
+
+/// Concatenates text and CDATA content inside the just-entered element until its matching
+/// `end_element`, ignoring comments/PIs, failing `type_mismatch` on a nested element and
+/// `string_too_long` if concatenated bytes exceed `Options.limits.max_string_bytes`.
+pub fn Reader.read_element_text(self: &mut Self): String fails Error {
+    let max_len = self.options.limits.max_string_bytes;
+    var out = ArrayList<u8>.new();
+    while (true) {
+        let k = try self.next_event();
+        if (k == .end_element) {
+            break;
+        }
+        if (k == .text || k == .cdata) {
+            let bytes = self.text().bytes();
+            if (bytes.len() > max_len - out.len()) {
+                return err(self.err_here(.string_too_long));
+            }
+            match collection_array_list::try_extend_from_slice(&mut out, bytes) {
+                ok() => {},
+                err(_) => {
+                    return err(self.err_here(.out_of_memory));
+                },
+            }
+        } else if (k == .start_element) {
+            return err(self.err_here(.type_mismatch));
+        } else if (k == .eof) {
+            return err(self.err_here(.unexpected_end));
+        }
+    }
+    match String.from_utf8(move out) {
+        ok(s) => {
+            return ok(move s);
+        },
+        err(_) => {
+            return err(self.err_here(.invalid_utf8));
+        },
+    }
 }

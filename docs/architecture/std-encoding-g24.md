@@ -21,9 +21,9 @@ stdlib/std/encoding/escape.cx   # NEW: HTML / XML escape & unescape primitives
 
 ### Why `std::encoding::escape` instead of `std::encoding::html` / `std::encoding::xml`
 
-1. **Disjointness with G2.2 (`std::encoding::xml`)**: Roadmap G2.2 introduces a full streaming
-   XML pull reader and writer under `std::encoding::xml`. Putting shared escaping primitives in
-   `std::encoding::escape` avoids namespace and file collisions now and lets `std::encoding::xml`
+1. **Disjointness with G2.2 (`std::xml`)**: Roadmap G2.2 introduces a full streaming
+   XML pull reader and writer under `std::xml`. Putting shared escaping primitives in
+   `std::encoding::escape` avoids namespace and file collisions now and lets `std::xml`
    re-export or call `escape::*` directly without duplicating code.
 2. **Shared fast-path engine**: HTML and XML escaping scan for the same 5 ASCII special bytes
    (`&`, `<`, `>`, `"`, `'`), differing only in whether `'` encodes as `&#39;` (HTML-4/5 and

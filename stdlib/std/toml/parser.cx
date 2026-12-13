@@ -1,21 +1,21 @@
-/// TOML v1.0.0 compliant parser (`parse`, `parse_bytes`, `parse_with`, `parse_bytes_with`).
+/// TOML v1.0.0 compliant parser (`parse`, `parse_with`, `parse_bytes`).
 ///
 /// Layer: coll.
-module std::encoding::toml::parser;
+module std::toml::parser;
 
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
-import std::encoding::toml::error::TomlError;
-import std::encoding::toml::error::TomlErrorKind;
-import std::encoding::toml::error::TomlOptions;
-import std::encoding::toml::error as err_mod;
-import std::encoding::toml::value as val_mod;
-import std::encoding::toml::value::Date;
-import std::encoding::toml::value::DateTime;
-import std::encoding::toml::value::Document;
-import std::encoding::toml::value::Table;
-import std::encoding::toml::value::Time;
-import std::encoding::toml::value::Value;
+import std::toml::error::Error;
+import std::toml::error::ErrorKind;
+import std::toml::error::Options;
+import std::toml::error as err_mod;
+import std::toml::document::Document;
+import std::toml::value as val_mod;
+import std::toml::value::Date;
+import std::toml::value::DateTime;
+import std::toml::value::Table;
+import std::toml::value::Time;
+import std::toml::value::Value;
 import std::memory::core as memory;
 import std::slice;
 import std::string::String;
@@ -41,13 +41,13 @@ struct PathStep {
 ref struct Parser {
     bytes: Slice<u8>;
     pos: usize;
-    opts: TomlOptions;
+    opts: Options;
     depth: u32;
     total_keys: usize;
     seed_ctr: u64;
 }
 
-fn Parser.error_at(self: &Self, kind: TomlErrorKind, offset: usize): TomlError {
+fn Parser.error_at(self: &Self, kind: ErrorKind, offset: usize): Error {
     return err_mod::err_at(self.bytes, kind, offset);
 }
 
@@ -58,16 +58,16 @@ fn Parser.next_seed(self: &mut Self): (u64, u64) {
     return (s0, s1);
 }
 
-fn Parser.count_item(self: &mut Self, err_pos: usize) fails TomlError {
-    if (self.total_keys >= self.opts.max_keys) {
-        return err(self.error_at(.too_many_keys, err_pos));
+fn Parser.count_item(self: &mut Self, err_pos: usize) fails Error {
+    if (self.total_keys >= self.opts.limits.max_items) {
+        return err(self.error_at(.too_many_items, err_pos));
     }
     self.total_keys += 1;
     return ok();
 }
 
-fn Parser.enter_depth(self: &mut Self, err_pos: usize) fails TomlError {
-    if (self.depth >= self.opts.max_depth) {
+fn Parser.enter_depth(self: &mut Self, err_pos: usize) fails Error {
+    if (self.depth >= self.opts.limits.max_depth) {
         return err(self.error_at(.too_deep, err_pos));
     }
     self.depth += 1;
@@ -94,7 +94,7 @@ fn Parser.skip_ws(self: &mut Self) {
     }
 }
 
-fn Parser.consume_newline(self: &mut Self): bool fails TomlError {
+fn Parser.consume_newline(self: &mut Self): bool fails Error {
     if (self.pos >= self.bytes.len()) {
         return ok(false);
     }
@@ -113,7 +113,7 @@ fn Parser.consume_newline(self: &mut Self): bool fails TomlError {
     return ok(false);
 }
 
-fn Parser.skip_comment(self: &mut Self) fails TomlError {
+fn Parser.skip_comment(self: &mut Self) fails Error {
     if (self.pos >= self.bytes.len() || self.bytes[self.pos] != b'#') {
         return ok();
     }
@@ -137,7 +137,7 @@ fn Parser.skip_comment(self: &mut Self) fails TomlError {
     return ok();
 }
 
-fn Parser.expect_statement_end(self: &mut Self) fails TomlError {
+fn Parser.expect_statement_end(self: &mut Self) fails Error {
     self.skip_ws();
     if (self.pos < self.bytes.len() && self.bytes[self.pos] == b'#') {
         try self.skip_comment();
@@ -151,7 +151,7 @@ fn Parser.expect_statement_end(self: &mut Self) fails TomlError {
     return err(self.error_at(.expected_newline, self.pos));
 }
 
-fn Parser.skip_array_ws_and_comments(self: &mut Self) fails TomlError {
+fn Parser.skip_array_ws_and_comments(self: &mut Self) fails Error {
     while (self.pos < self.bytes.len()) {
         self.skip_ws();
         if (try self.consume_newline()) {
@@ -172,7 +172,7 @@ fn append_slice_bounded(
     max_len: usize,
     bytes: Slice<u8>,
     err_pos: usize
-) fails TomlError {
+) fails Error {
     if (src.len() > max_len || buf.len() > max_len - src.len()) {
         return err(err_mod::err_at(bytes, .string_too_long, err_pos));
     }
@@ -192,7 +192,7 @@ fn append_byte_bounded(
     max_len: usize,
     bytes: Slice<u8>,
     err_pos: usize
-) fails TomlError {
+) fails Error {
     if (buf.len() >= max_len) {
         return err(err_mod::err_at(bytes, .string_too_long, err_pos));
     }
@@ -212,7 +212,7 @@ fn append_unicode_scalar(
     max_len: usize,
     bytes: Slice<u8>,
     err_pos: usize
-) fails TomlError {
+) fails Error {
     if ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) {
         return err(err_mod::err_at(bytes, .invalid_unicode_scalar, err_pos));
     }
@@ -240,7 +240,7 @@ fn append_unicode_scalar(
     return append_slice_bounded(buf, (&tmp)[0..len], max_len, bytes, err_pos);
 }
 
-fn Parser.parse_hex_escape(self: &mut Self, digits: usize, esc_pos: usize): u32 fails TomlError {
+fn Parser.parse_hex_escape(self: &mut Self, digits: usize, esc_pos: usize): u32 fails Error {
     if (self.pos + digits > self.bytes.len()) {
         return err(self.error_at(.invalid_escape, esc_pos));
     }
@@ -258,7 +258,7 @@ fn Parser.parse_hex_escape(self: &mut Self, digits: usize, esc_pos: usize): u32 
     return ok(cp);
 }
 
-fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails TomlError {
+fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Error {
     let esc_pos = self.pos;
     self.pos += 1; // skip '\\'
     if (self.pos >= self.bytes.len()) {
@@ -270,7 +270,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_byte_bounded(
             buf,
             0x08,
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -279,7 +279,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_byte_bounded(
             buf,
             b'\t',
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -288,7 +288,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_byte_bounded(
             buf,
             b'\n',
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -297,7 +297,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_byte_bounded(
             buf,
             0x0C,
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -306,7 +306,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_byte_bounded(
             buf,
             b'\r',
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -315,7 +315,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_byte_bounded(
             buf,
             b'"',
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -324,7 +324,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_byte_bounded(
             buf,
             b'\\',
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -334,7 +334,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_unicode_scalar(
             buf,
             cp,
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -344,7 +344,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
         return append_unicode_scalar(
             buf,
             cp,
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             esc_pos
         );
@@ -352,7 +352,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Tom
     return err(self.error_at(.invalid_escape, esc_pos));
 }
 
-fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fails TomlError {
+fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fails Error {
     let start_pos = self.pos;
     let len = self.bytes.len();
     let is_multi = self.pos + 2 < len && self.bytes[self.pos + 1] == b'"' && self.bytes[self.pos + 2] == b'"';
@@ -379,7 +379,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
                         try append_byte_bounded(
                             &mut buf,
                             b'"',
-                            self.opts.max_string_bytes,
+                            self.opts.limits.max_string_bytes,
                             self.bytes,
                             self.pos
                         );
@@ -394,7 +394,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
                         try append_byte_bounded(
                             &mut buf,
                             b'"',
-                            self.opts.max_string_bytes,
+                            self.opts.limits.max_string_bytes,
                             self.bytes,
                             self.pos
                         );
@@ -435,7 +435,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
                 try append_byte_bounded(
                     &mut buf,
                     b'\n',
-                    self.opts.max_string_bytes,
+                    self.opts.limits.max_string_bytes,
                     self.bytes,
                     self.pos
                 );
@@ -446,7 +446,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
                 try append_byte_bounded(
                     &mut buf,
                     b'\n',
-                    self.opts.max_string_bytes,
+                    self.opts.limits.max_string_bytes,
                     self.bytes,
                     self.pos
                 );
@@ -466,7 +466,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
             try append_slice_bounded(
                 &mut buf,
                 self.bytes[span_start..self.pos],
-                self.opts.max_string_bytes,
+                self.opts.limits.max_string_bytes,
                 self.bytes,
                 span_start
             );
@@ -504,7 +504,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
             return err(self.error_at(.unexpected_end, self.pos));
         }
         let raw_len = self.pos - fast_start;
-        if (raw_len > self.opts.max_string_bytes) {
+        if (raw_len > self.opts.limits.max_string_bytes) {
             return err(self.error_at(.string_too_long, fast_start));
         }
         let span = self.bytes[fast_start..self.pos];
@@ -526,7 +526,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
     try append_slice_bounded(
         &mut buf,
         self.bytes[fast_start..self.pos],
-        self.opts.max_string_bytes,
+        self.opts.limits.max_string_bytes,
         self.bytes,
         fast_start
     );
@@ -557,7 +557,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
         try append_slice_bounded(
             &mut buf,
             self.bytes[span_start..self.pos],
-            self.opts.max_string_bytes,
+            self.opts.limits.max_string_bytes,
             self.bytes,
             span_start
         );
@@ -572,7 +572,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
     }
 }
 
-fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String fails TomlError {
+fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String fails Error {
     let start_pos = self.pos;
     let len = self.bytes.len();
     let is_multi = self.pos + 2 < len && self.bytes[self.pos + 1] == b'\'' && self.bytes[self.pos + 2] == b'\'';
@@ -599,7 +599,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
                         try append_byte_bounded(
                             &mut buf,
                             b'\'',
-                            self.opts.max_string_bytes,
+                            self.opts.limits.max_string_bytes,
                             self.bytes,
                             self.pos
                         );
@@ -614,7 +614,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
                         try append_byte_bounded(
                             &mut buf,
                             b'\'',
-                            self.opts.max_string_bytes,
+                            self.opts.limits.max_string_bytes,
                             self.bytes,
                             self.pos
                         );
@@ -632,7 +632,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
                 try append_byte_bounded(
                     &mut buf,
                     b'\n',
-                    self.opts.max_string_bytes,
+                    self.opts.limits.max_string_bytes,
                     self.bytes,
                     self.pos
                 );
@@ -643,7 +643,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
                 try append_byte_bounded(
                     &mut buf,
                     b'\n',
-                    self.opts.max_string_bytes,
+                    self.opts.limits.max_string_bytes,
                     self.bytes,
                     self.pos
                 );
@@ -663,7 +663,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
             try append_slice_bounded(
                 &mut buf,
                 self.bytes[span_start..self.pos],
-                self.opts.max_string_bytes,
+                self.opts.limits.max_string_bytes,
                 self.bytes,
                 span_start
             );
@@ -685,7 +685,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
         let b = self.bytes[self.pos];
         if (b == b'\'') {
             let raw_len = self.pos - fast_start;
-            if (raw_len > self.opts.max_string_bytes) {
+            if (raw_len > self.opts.limits.max_string_bytes) {
                 return err(self.error_at(.string_too_long, fast_start));
             }
             let span = self.bytes[fast_start..self.pos];
@@ -710,7 +710,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
     return err(self.error_at(.unexpected_end, self.pos));
 }
 
-fn Parser.parse_key_segment(self: &mut Self): String fails TomlError {
+fn Parser.parse_key_segment(self: &mut Self): String fails Error {
     if (self.pos >= self.bytes.len()) {
         return err(self.error_at(.unexpected_end, self.pos));
     }
@@ -729,7 +729,7 @@ fn Parser.parse_key_segment(self: &mut Self): String fails TomlError {
         self.pos += 1;
     }
     let raw_len = self.pos - start;
-    if (raw_len > self.opts.max_string_bytes) {
+    if (raw_len > self.opts.limits.max_string_bytes) {
         return err(self.error_at(.string_too_long, start));
     }
     /// SAFETY(pun): Bare key bytes in `start..self.pos` are validated ASCII key characters `[A-Za-z0-9_-]`.
@@ -747,7 +747,7 @@ fn Parser.parse_key_segment(self: &mut Self): String fails TomlError {
     }
 }
 
-fn Parser.parse_dotted_key(self: &mut Self): ArrayList<String> fails TomlError {
+fn Parser.parse_dotted_key(self: &mut Self): ArrayList<String> fails Error {
     var segs = ArrayList<String>.new();
     while (true) {
         let seg = try self.parse_key_segment();
@@ -757,7 +757,7 @@ fn Parser.parse_dotted_key(self: &mut Self): ArrayList<String> fails TomlError {
                 return err(self.error_at(.out_of_memory, self.pos));
             },
         }
-        if (segs.len() > (self.opts.max_depth as usize)) {
+        if (segs.len() > (self.opts.limits.max_depth as usize)) {
             return err(self.error_at(.too_deep, self.pos));
         }
         self.skip_ws();
@@ -787,7 +787,7 @@ fn looks_like_time_prefix(bytes: Slice<u8>, pos: usize): bool {
     return bytes[pos].is_ascii_digit() && bytes[pos + 1].is_ascii_digit() && bytes[pos + 2] == b':' && bytes[pos + 3].is_ascii_digit() && bytes[pos + 4].is_ascii_digit() && bytes[pos + 5] == b':' && bytes[pos + 6].is_ascii_digit() && bytes[pos + 7].is_ascii_digit();
 }
 
-fn Parser.parse_temporal(self: &mut Self): Value fails TomlError {
+fn Parser.parse_temporal(self: &mut Self): Value fails Error {
     let start = self.pos;
     if (looks_like_date_prefix(self.bytes, self.pos)) {
         var cur = self.pos;
@@ -813,8 +813,8 @@ fn Parser.parse_temporal(self: &mut Self): Value fails TomlError {
             if (cur < len && !is_value_terminator(self.bytes[cur])) {
                 return err(self.error_at(.invalid_datetime, cur));
             }
-            if (cur - start > self.opts.max_number_bytes) {
-                return err(self.error_at(.invalid_datetime, start));
+            if (cur - start > self.opts.limits.max_number_bytes) {
+                return err(self.error_at(.number_too_long, start));
             }
             self.pos = cur;
             return ok(Value.local_date { value: date });
@@ -837,8 +837,8 @@ fn Parser.parse_temporal(self: &mut Self): Value fails TomlError {
                 if (cur < len && !is_value_terminator(self.bytes[cur])) {
                     return err(self.error_at(.invalid_datetime, cur));
                 }
-                if (cur - start > self.opts.max_number_bytes) {
-                    return err(self.error_at(.invalid_datetime, start));
+                if (cur - start > self.opts.limits.max_number_bytes) {
+                    return err(self.error_at(.number_too_long, start));
                 }
                 self.pos = cur;
                 return ok(
@@ -851,8 +851,8 @@ fn Parser.parse_temporal(self: &mut Self): Value fails TomlError {
         if (cur < len && !is_value_terminator(self.bytes[cur])) {
             return err(self.error_at(.invalid_datetime, cur));
         }
-        if (cur - start > self.opts.max_number_bytes) {
-            return err(self.error_at(.invalid_datetime, start));
+        if (cur - start > self.opts.limits.max_number_bytes) {
+            return err(self.error_at(.number_too_long, start));
         }
         self.pos = cur;
         return ok(
@@ -873,14 +873,14 @@ fn Parser.parse_temporal(self: &mut Self): Value fails TomlError {
     if (cur < self.bytes.len() && !is_value_terminator(self.bytes[cur])) {
         return err(self.error_at(.invalid_datetime, cur));
     }
-    if (cur - start > self.opts.max_number_bytes) {
-        return err(self.error_at(.invalid_datetime, start));
+    if (cur - start > self.opts.limits.max_number_bytes) {
+        return err(self.error_at(.number_too_long, start));
     }
     self.pos = cur;
     return ok(Value.local_time { value: time });
 }
 
-fn parse_based_int(tok: Slice<u8>, base: u64, bytes: Slice<u8>, tok_start: usize): i64 fails TomlError {
+fn parse_based_int(tok: Slice<u8>, base: u64, bytes: Slice<u8>, tok_start: usize): i64 fails Error {
     if (tok.len() <= 2) {
         return err(err_mod::err_at(bytes, .invalid_number, tok_start));
     }
@@ -924,7 +924,7 @@ fn parse_based_int(tok: Slice<u8>, base: u64, bytes: Slice<u8>, tok_start: usize
     return ok(val as i64);
 }
 
-fn parse_dec_int(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): i64 fails TomlError {
+fn parse_dec_int(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): i64 fails Error {
     var i: usize = 0;
     var neg = false;
     if (tok[0] == b'-') {
@@ -1004,7 +1004,7 @@ fn scan_digit_run(tok: Slice<u8>, pos: &mut usize, allow_leading_zero: bool): bo
     return !prev_underscore;
 }
 
-fn parse_float_tok(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): f64 fails TomlError {
+fn parse_float_tok(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): f64 fails Error {
     var i: usize = 0;
     if (tok[0] == b'-' || tok[0] == b'+') {
         i = 1;
@@ -1083,7 +1083,7 @@ fn parse_float_tok(tok: Slice<u8>, bytes: Slice<u8>, tok_start: usize): f64 fail
     }
 }
 
-fn Parser.parse_scalar_word(self: &mut Self): Value fails TomlError {
+fn Parser.parse_scalar_word(self: &mut Self): Value fails Error {
     let start = self.pos;
     if (looks_like_date_prefix(self.bytes, start) || looks_like_time_prefix(self.bytes, start)) {
         return self.parse_temporal();
@@ -1095,8 +1095,8 @@ fn Parser.parse_scalar_word(self: &mut Self): Value fails TomlError {
     if (tok.len() == 0) {
         return err(self.error_at(.unexpected_byte, start));
     }
-    if (tok.len() > self.opts.max_number_bytes) {
-        return err(self.error_at(.invalid_number, start));
+    if (tok.len() > self.opts.limits.max_number_bytes) {
+        return err(self.error_at(.number_too_long, start));
     }
     if (slice::eq<u8>(tok, b"true")) {
         return ok(Value.boolean { value: true });
@@ -1156,7 +1156,7 @@ fn Parser.parse_scalar_word(self: &mut Self): Value fails TomlError {
     return ok(Value.integer { value: try parse_dec_int(tok, self.bytes, start) });
 }
 
-fn Parser.parse_array(self: &mut Self): Value fails TomlError {
+fn Parser.parse_array(self: &mut Self): Value fails Error {
     let open_pos = self.pos;
     try self.enter_depth(open_pos);
     self.pos += 1; // '['
@@ -1233,7 +1233,7 @@ fn Parser.insert_dotted_rec(
     i: usize,
     val: Value,
     stmt_pos: usize
-) fails TomlError {
+) fails Error {
     if (i + 1 >= segs.len()) {
         let last_view = segs[segs.len() - 1].view();
         if (cur.find_index(last_view) != null) {
@@ -1301,14 +1301,14 @@ fn Parser.insert_dotted_kv(
     segs: ArrayList<String>,
     val: Value,
     stmt_pos: usize
-) fails TomlError {
+) fails Error {
     if (segs.len() == 0) {
         return err(self.error_at(.invalid_key, stmt_pos));
     }
     return self.insert_dotted_rec(move target_root, segs.as_slice(), 0, move val, stmt_pos);
 }
 
-fn Parser.parse_inline_table(self: &mut Self): Value fails TomlError {
+fn Parser.parse_inline_table(self: &mut Self): Value fails Error {
     let open_pos = self.pos;
     try self.enter_depth(open_pos);
     self.pos += 1; // '{'
@@ -1349,7 +1349,7 @@ fn Parser.parse_inline_table(self: &mut Self): Value fails TomlError {
             return err(self.error_at(.unexpected_end, self.pos));
         }
         let extra_depth = (segs.len() - 1) as u32;
-        if (extra_depth > self.opts.max_depth || self.depth > self.opts.max_depth - extra_depth) {
+        if (extra_depth > self.opts.limits.max_depth || self.depth > self.opts.limits.max_depth - extra_depth) {
             self.leave_depth();
             return err(self.error_at(.too_deep, kv_pos));
         }
@@ -1400,7 +1400,7 @@ fn Parser.parse_inline_table(self: &mut Self): Value fails TomlError {
     }
 }
 
-fn Parser.parse_value(self: &mut Self): Value fails TomlError {
+fn Parser.parse_value(self: &mut Self): Value fails Error {
     if (self.pos >= self.bytes.len()) {
         return err(self.error_at(.unexpected_end, self.pos));
     }
@@ -1449,7 +1449,7 @@ fn Parser.navigate_header_rec(
     is_aot: bool,
     hdr_pos: usize,
     path: &mut ArrayList<PathStep>
-) fails TomlError {
+) fails Error {
     if (i + 1 < segs.len()) {
         let seg_view = segs[i].view();
         if let idx = cur.find_index(seg_view) {
@@ -1635,8 +1635,8 @@ fn Parser.navigate_header(
     segs: ArrayList<String>,
     is_aot: bool,
     hdr_pos: usize
-): ArrayList<PathStep> fails TomlError {
-    if (segs.len() > (self.opts.max_depth as usize)) {
+): ArrayList<PathStep> fails Error {
+    if (segs.len() > (self.opts.limits.max_depth as usize)) {
         return err(self.error_at(.too_deep, hdr_pos));
     }
     var path = ArrayList<PathStep>.new();
@@ -1651,7 +1651,7 @@ fn Parser.navigate_header(
     return ok(move path);
 }
 
-fn Parser.parse_table_header(self: &mut Self, root: &mut Table): ArrayList<PathStep> fails TomlError {
+fn Parser.parse_table_header(self: &mut Self, root: &mut Table): ArrayList<PathStep> fails Error {
     let hdr_pos = self.pos;
     let len = self.bytes.len();
     self.pos += 1; // first '['
@@ -1686,7 +1686,7 @@ fn Parser.parse_table_header(self: &mut Self, root: &mut Table): ArrayList<PathS
     return self.navigate_header(root, move segs, is_aot, hdr_pos);
 }
 
-fn Parser.parse_document(self: &mut Self): Document fails TomlError {
+fn Parser.parse_document(self: &mut Self): Document fails Error {
     let (s0, s1) = self.next_seed();
     var root = Table.with_meta(s0, s1, val_mod::TBL_ROOT);
     var current_path = ArrayList<PathStep>.new();
@@ -1728,7 +1728,7 @@ fn Parser.parse_document(self: &mut Self): Document fails TomlError {
             return err(self.error_at(.unexpected_end, self.pos));
         }
         let extra_depth = (current_path.len() + segs.len() - 1) as u32;
-        if (extra_depth > self.opts.max_depth) {
+        if (extra_depth > self.opts.limits.max_depth) {
             return err(self.error_at(.too_deep, kv_pos));
         }
         self.depth = extra_depth;
@@ -1749,16 +1749,16 @@ fn Parser.parse_document(self: &mut Self): Document fails TomlError {
 }
 
 /// Parses UTF-8 TOML v1.0.0 bytes using `options`.
-/// @fails TomlError `invalid_config`, `input_too_large`, `invalid_utf8`, or syntax/structural/bounds error with line/column context.
-pub fn parse_bytes_with(bytes: Slice<u8>, options: &TomlOptions): Document fails TomlError {
+/// @fails Error `invalid_config`, `input_too_large`, `invalid_utf8`, or syntax/structural/bounds error with line/column context.
+pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
     try err_mod::validate_options(options);
-    if (bytes.len() > options.max_input_bytes) {
+    if (bytes.len() > options.limits.max_input_bytes) {
         return err(
-            TomlError {
+            Error {
                 kind: .input_too_large,
                 line: 0,
                 column: 0,
-                offset: options.max_input_bytes,
+                offset: options.limits.max_input_bytes,
                 io: null,
             }
         );
@@ -1777,22 +1777,15 @@ pub fn parse_bytes_with(bytes: Slice<u8>, options: &TomlOptions): Document fails
     return p.parse_document();
 }
 
-/// Parses UTF-8 TOML v1.0.0 bytes using `TomlOptions.defaults()`.
-/// @fails TomlError `input_too_large`, `invalid_utf8`, or syntax/structural/bounds error with line/column context.
-pub fn parse_bytes(bytes: Slice<u8>): Document fails TomlError {
-    let opts = TomlOptions.defaults();
-    return parse_bytes_with(bytes, &opts);
-}
-
 /// Parses TOML v1.0.0 text (`StringView` or `&String`) using `options`.
-/// @fails TomlError `invalid_config`, `input_too_large`, `invalid_utf8`, or syntax/structural/bounds error with line/column context.
-pub fn parse_with<ref T: Text>(src: T, options: &TomlOptions): Document fails TomlError {
-    return parse_bytes_with(src.view().bytes(), options);
+/// @fails Error `invalid_config`, `input_too_large`, `invalid_utf8`, or syntax/structural/bounds error with line/column context.
+pub fn parse_with<ref T: Text>(src: T, options: &Options): Document fails Error {
+    return parse_bytes(src.view().bytes(), options);
 }
 
-/// Parses TOML v1.0.0 text (`StringView` or `&String`) using `TomlOptions.defaults()`.
-/// @fails TomlError `input_too_large`, `invalid_utf8`, or syntax/structural/bounds error with line/column context.
-pub fn parse<ref T: Text>(src: T): Document fails TomlError {
-    let opts = TomlOptions.defaults();
-    return parse_bytes_with(src.view().bytes(), &opts);
+/// Parses TOML v1.0.0 text (`StringView` or `&String`) using `Options.default()`.
+/// @fails Error `input_too_large`, `invalid_utf8`, or syntax/structural/bounds error with line/column context.
+pub fn parse<ref T: Text>(src: T): Document fails Error {
+    let opts = Options.default();
+    return parse_bytes(src.view().bytes(), &opts);
 }

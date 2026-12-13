@@ -1806,7 +1806,7 @@ class LspTests(unittest.TestCase):
 
     def test_reflect_annotation_intrinsics_carry_static_loan(self):
         # `reflect_field_annotation<T, A>(index)` / `reflect_variant_annotation<E, A>(tag)` (std
-        # only) return compiler-emitted static annotation data (`json::typed::Member { name }`).
+        # only) return compiler-emitted static annotation data (`json::typed::Rename { name }`).
         # Their result had no loan, so a `from` call on it (`zap_keep(...)`) gave a loan-less
         # borrowed value: F3 pruned the `some` edge of `if let` and the body went unchecked, so a
         # missing `move` there passed check and reached lowering as E9000. Now the result holds
@@ -9112,7 +9112,8 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
             'module main;\n\n'
             'import net;\n'
             'import std::json;\n'
-            'import std::meta;\n\n'
+            'import std::meta;\n'
+            'import std::serial;\n\n'
             '@net::Wire\n'
             'pub struct Player {\n'
             '    @net::Bits { bits: 5 }\n'
@@ -9237,10 +9238,14 @@ pub fn take<I: Get>(x: &I) { discard x.get(); }
         )
         self.assertEqual(
             complete_at(main_text.replace('    @net::Bits { bits: 5 }', '    @json::\n    @net::Bits { bits: 5 }'), '@json::\n', 7),
-            ['Default', 'Member', 'Skip', 'SkipIfNull'],
+            ['Rename', 'SkipIfNull'],
         )
         self.assertEqual(
-            complete_at(main_text.replace('@net::Wire', '@json::\n@net::Wire'), '@json::\n', 7),
+            complete_at(main_text.replace('    @net::Bits { bits: 5 }', '    @serial::\n    @net::Bits { bits: 5 }'), '@serial::\n', 9),
+            ['Default', 'Rename', 'Skip'],
+        )
+        self.assertEqual(
+            complete_at(main_text.replace('@net::Wire', '@serial::\n@net::Wire'), '@serial::\n', 9),
             ['DenyUnknown'],
         )
 

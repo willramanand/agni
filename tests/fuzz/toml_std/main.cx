@@ -1,0 +1,68 @@
+// std::toml parser + document walk fuzz target (data-formats.md §9.1).
+module main;
+
+import std::env;
+import std::fs;
+import std::toml as toml;
+
+fn walk_val(v: &toml::Value, depth: u32): u64 {
+    var seen: u64 = 1;
+    if (depth > 256) {
+        return seen;
+    }
+    match v {
+        .string { value } => { seen += value.len() as u64; },
+        .integer { value } => { discard value; },
+        .float { value } => { discard value; },
+        .boolean { value } => { discard value; },
+        .offset_datetime { value } => { discard value; },
+        .local_datetime { value } => { discard value; },
+        .local_date { value } => { discard value; },
+        .local_time { value } => { discard value; },
+        .array { items } => {
+            var i: usize = 0;
+            while (i < items.len()) {
+                seen += walk_val(&items[i], depth + 1);
+                i += 1;
+            }
+        },
+        .table { entries } => {
+            var it = entries.iter();
+            while let ent = it.next() {
+                seen += ent.key.len() as u64;
+                seen += walk_val(&ent.value, depth + 1);
+            }
+        },
+    }
+    return seen;
+}
+
+pub fn parse(data: Slice<u8>) {
+    let opts = toml::Options.default();
+    match toml::parse_bytes(data, &opts) {
+        ok(doc) => {
+            var it = doc.root().iter();
+            while let ent = it.next() {
+                discard ent.key.len();
+                discard walk_val(&ent.value, 0);
+            }
+        },
+        err(_) => {},
+    }
+}
+
+fn main(): i32 {
+    let args = env::args();
+    for (var i: usize = 1; i < args.len(); i += 1) {
+        let path = match args[i].to_str() {
+            ok(p) => p,
+            err(_) => { return 2; },
+        };
+        let data = match fs::read_file(path) {
+            ok(d) => move d,
+            err(_) => { return 3; },
+        };
+        parse(data.as_slice());
+    }
+    return 0;
+}

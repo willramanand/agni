@@ -1,22 +1,22 @@
-/// XML pull-parser event types (`EventKind`, `Attribute`, `Event`) (`docs/architecture/std-encoding-xml.md`).
+/// XML pull-parser event types (`EventKind`, `Attr`, `Event`) (`docs/architecture/std-xml.md`).
 ///
 /// Layer: coll.
-module std::encoding::xml::event;
+module std::xml::event;
 
 import std::collection::array_list::ArrayList;
 import std::ops;
 import std::string::String;
 
 /// Owned XML element attribute (`name="value"`).
-pub struct Attribute impl ops::Eq {
+pub struct Attr impl ops::Eq {
     /// Qualified or local attribute name.
     pub name: String;
     /// Decoded UTF-8 attribute value.
     pub value: String;
 }
 
-/// Equality check for `Attribute`.
-pub fn Attribute.eq(self: &Self, other: &Self): bool {
+/// Equality check for `Attr`.
+pub fn Attr.eq(self: &Self, other: &Self): bool {
     return self.name == other.name && self.value == other.value;
 }
 
@@ -74,7 +74,7 @@ pub enum Event impl ops::Eq {
         /// Qualified or local element name.
         pub name: String,
         /// List of element attributes in document order.
-        pub attributes: ArrayList<Attribute>,
+        pub attributes: ArrayList<Attr>,
     },
     /// Element closing tag (`</name>` or paired closing of `<name/>`).
     end_element {

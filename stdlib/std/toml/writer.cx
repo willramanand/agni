@@ -1,17 +1,16 @@
 /// TOML v1.0.0 serializer (`write_to`, `Table.write_to`, `Document.write_to`, `Table.to_string`, `Document.to_string`).
 ///
 /// Layer: coll.
-module std::encoding::toml::writer;
+module std::toml::writer;
 
 import std::collection::array_list::ArrayList;
-import std::encoding::toml::error::TomlError;
-import std::encoding::toml::value::Date;
-import std::encoding::toml::value::DateTime;
-import std::encoding::toml::value::Document;
-import std::encoding::toml::value::Table;
-import std::encoding::toml::value::Time;
-import std::encoding::toml::value::Value;
-import std::encoding::toml::value as val_mod;
+import std::toml::error::Error;
+import std::toml::value::Date;
+import std::toml::value::DateTime;
+import std::toml::value::Table;
+import std::toml::value::Time;
+import std::toml::value::Value;
+import std::toml::value as val_mod;
 import std::io::buffered::ByteWriter;
 import std::io::stream::Write;
 import std::io::stream::WriteRef;
@@ -25,7 +24,7 @@ import std::string::float;
 const F64_EXP_MASK: u64 = 0x7FF0000000000000;
 const F64_MANT_MASK: u64 = 0x000FFFFFFFFFFFFF;
 
-fn write_raw(w: &mut WriteRef, bytes: Slice<u8>) fails TomlError {
+fn write_raw(w: &mut WriteRef, bytes: Slice<u8>) fails Error {
     if (bytes.len() == 0) {
         return ok();
     }
@@ -34,12 +33,12 @@ fn write_raw(w: &mut WriteRef, bytes: Slice<u8>) fails TomlError {
             return ok();
         },
         err(e) => {
-            return err(TomlError.from_io(e));
+            return err(Error.from_io(e));
         },
     }
 }
 
-fn write_byte(w: &mut WriteRef, b: u8) fails TomlError {
+fn write_byte(w: &mut WriteRef, b: u8) fails Error {
     var one: u8[1] = [b];
     return write_raw(w, (&one)[0..1]);
 }
@@ -61,7 +60,7 @@ fn is_bare_key(s: StringView): bool {
     return true;
 }
 
-fn write_quoted_str(w: &mut WriteRef, s: StringView) fails TomlError {
+fn write_quoted_str(w: &mut WriteRef, s: StringView) fails Error {
     let bytes = s.bytes();
     try write_byte(w, b'"');
     var i: usize = 0;
@@ -109,14 +108,14 @@ fn write_quoted_str(w: &mut WriteRef, s: StringView) fails TomlError {
     return write_byte(w, b'"');
 }
 
-fn write_key(w: &mut WriteRef, key: StringView) fails TomlError {
+fn write_key(w: &mut WriteRef, key: StringView) fails Error {
     if (is_bare_key(key)) {
         return write_raw(w, key.bytes());
     }
     return write_quoted_str(w, key);
 }
 
-fn write_dotted_path(w: &mut WriteRef, path: Slice<String>) fails TomlError {
+fn write_dotted_path(w: &mut WriteRef, path: Slice<String>) fails Error {
     var i: usize = 0;
     while (i < path.len()) {
         if (i > 0) {
@@ -128,7 +127,7 @@ fn write_dotted_path(w: &mut WriteRef, path: Slice<String>) fails TomlError {
     return ok();
 }
 
-fn write_i64(w: &mut WriteRef, v: i64) fails TomlError {
+fn write_i64(w: &mut WriteRef, v: i64) fails Error {
     var scratch: u8[24] = [0; 24];
     var at: usize = 24;
     var mag: u64 = 0;
@@ -153,7 +152,7 @@ fn write_i64(w: &mut WriteRef, v: i64) fails TomlError {
     return write_raw(w, (&scratch)[at..24]);
 }
 
-fn write_f64(w: &mut WriteRef, v: f64) fails TomlError {
+fn write_f64(w: &mut WriteRef, v: f64) fails Error {
     let bits = memory::bitcast<u64>(v);
     let exp = bits & F64_EXP_MASK;
     let mant = bits & F64_MANT_MASK;
@@ -186,19 +185,19 @@ fn write_f64(w: &mut WriteRef, v: f64) fails TomlError {
     return write_raw(w, (&buf)[0..n]);
 }
 
-fn write_date(w: &mut WriteRef, d: &Date) fails TomlError {
+fn write_date(w: &mut WriteRef, d: &Date) fails Error {
     var out = ArrayList<u8>.with_capacity(10);
     val_mod::append_date_bytes(&mut out, d);
     return write_raw(w, out.as_slice());
 }
 
-fn write_time(w: &mut WriteRef, t: &Time) fails TomlError {
+fn write_time(w: &mut WriteRef, t: &Time) fails Error {
     var out = ArrayList<u8>.with_capacity(18);
     val_mod::append_time_bytes(&mut out, t);
     return write_raw(w, out.as_slice());
 }
 
-fn write_datetime(w: &mut WriteRef, dt: &DateTime) fails TomlError {
+fn write_datetime(w: &mut WriteRef, dt: &DateTime) fails Error {
     var out = ArrayList<u8>.with_capacity(32);
     val_mod::append_datetime_bytes(&mut out, dt);
     return write_raw(w, out.as_slice());
@@ -218,7 +217,7 @@ fn is_aot_array(arr: &ArrayList<Value>): bool {
     return true;
 }
 
-fn write_inline_table(w: &mut WriteRef, tbl: &Table) fails TomlError {
+fn write_inline_table(w: &mut WriteRef, tbl: &Table) fails Error {
     try write_raw(w, "{ ".bytes());
     var i: usize = 0;
     let n = tbl.len();
@@ -238,7 +237,7 @@ fn write_inline_table(w: &mut WriteRef, tbl: &Table) fails TomlError {
     return write_byte(w, b'}');
 }
 
-fn write_inline_value(w: &mut WriteRef, val: &Value) fails TomlError {
+fn write_inline_value(w: &mut WriteRef, val: &Value) fails Error {
     match val {
         .string { value } => {
             return write_quoted_str(w, value.view());
@@ -293,7 +292,7 @@ fn write_table_body(
     tbl: &Table,
     prefix: &mut ArrayList<String>,
     wrote_anything: &mut bool
-) fails TomlError {
+) fails Error {
     let n = tbl.len();
     // Pass 1: emit all inline/scalar/non-AoT-array key-value pairs before sub-table headers.
     var i: usize = 0;
@@ -326,13 +325,13 @@ fn write_table_body(
                     kcopy = move s;
                 },
                 err(_) => {
-                    return err(TomlError.from_kind(.out_of_memory));
+                    return err(Error.from_kind(.out_of_memory));
                 },
             }
             match prefix.try_push(move kcopy) {
                 ok() => {},
                 err(_) => {
-                    return err(TomlError.from_kind(.out_of_memory));
+                    return err(Error.from_kind(.out_of_memory));
                 },
             }
             if (*wrote_anything) {
@@ -352,13 +351,13 @@ fn write_table_body(
                         kcopy = move s;
                     },
                     err(_) => {
-                        return err(TomlError.from_kind(.out_of_memory));
+                        return err(Error.from_kind(.out_of_memory));
                     },
                 }
                 match prefix.try_push(move kcopy) {
                     ok() => {},
                     err(_) => {
-                        return err(TomlError.from_kind(.out_of_memory));
+                        return err(Error.from_kind(.out_of_memory));
                     },
                 }
                 var j: usize = 0;
@@ -384,8 +383,8 @@ fn write_table_body(
 }
 
 /// Serializes `table` as a TOML v1.0.0 table into any `std::io::Write` sink.
-/// @fails TomlError `io_error` or `out_of_memory` if writing or buffering fails.
-pub fn write_table<ref W: Write>(table: &Table, out: &mut W) fails TomlError {
+/// @fails Error `io_error` or `out_of_memory` if writing or buffering fails.
+pub fn write_table<ref W: Write>(table: &Table, out: &mut W) fails Error {
     var w = WriteRef.new(move out);
     var prefix = ArrayList<String>.new();
     var wrote_anything = false;
@@ -393,8 +392,8 @@ pub fn write_table<ref W: Write>(table: &Table, out: &mut W) fails TomlError {
 }
 
 /// Serializes `table` into a TOML v1.0.0 `String`.
-/// @fails TomlError `out_of_memory` or `invalid_utf8` if formatting fails.
-pub fn table_to_string(table: &Table): String fails TomlError {
+/// @fails Error `out_of_memory` or `invalid_utf8` if formatting fails.
+pub fn table_to_string(table: &Table): String fails Error {
     var sink = ByteWriter.new();
     try write_table(table, &mut sink);
     match String.from_utf8((move sink).into_bytes()) {
@@ -402,26 +401,14 @@ pub fn table_to_string(table: &Table): String fails TomlError {
             return ok(move s);
         },
         err(_) => {
-            return err(TomlError.from_kind(.invalid_utf8));
+            return err(Error.from_kind(.invalid_utf8));
         },
     }
 }
 
-/// Serializes `doc` in TOML v1.0.0 format directly to `out`.
-/// @fails TomlError `io_error` or `out_of_memory` if writing or buffering fails.
-pub fn write_to<ref W: Write>(doc: &Document, out: &mut W) fails TomlError {
-    return write_table(doc.root(), out);
-}
-
-/// Serializes `doc` into a TOML v1.0.0 `String`.
-/// @fails TomlError `out_of_memory` or `invalid_utf8` if formatting fails.
-pub fn document_to_string(doc: &Document): String fails TomlError {
-    return table_to_string(doc.root());
-}
-
 /// Serializes a standalone `Value` in TOML inline literal syntax into `String`.
-/// @fails TomlError `out_of_memory` or `invalid_utf8` if formatting fails.
-pub fn value_to_string(val: &Value): String fails TomlError {
+/// @fails Error `out_of_memory` or `invalid_utf8` if formatting fails.
+pub fn value_to_string(val: &Value): String fails Error {
     var sink = ByteWriter.new();
     {
         var w = WriteRef.new(&mut sink);
@@ -432,14 +419,14 @@ pub fn value_to_string(val: &Value): String fails TomlError {
             return ok(move s);
         },
         err(_) => {
-            return err(TomlError.from_kind(.invalid_utf8));
+            return err(Error.from_kind(.invalid_utf8));
         },
     }
 }
 
 /// Serializes a standalone `Value` in TOML inline literal syntax directly to `out`.
-/// @fails TomlError `io_error` or `out_of_memory` if writing or buffering fails.
-pub fn write_value<ref W: Write>(val: &Value, out: &mut W) fails TomlError {
+/// @fails Error `io_error` or `out_of_memory` if writing or buffering fails.
+pub fn write_value<ref W: Write>(val: &Value, out: &mut W) fails Error {
     var w = WriteRef.new(move out);
     return write_inline_value(&mut w, val);
 }

@@ -17,7 +17,7 @@ struct Release impl json::Decode {
 
 enum FetchError {
     http wraps HttpError,
-    decode wraps json::JsonError,
+    decode wraps json::Error,
     status { code: u16 },
 }
 

@@ -1,0 +1,529 @@
+"""G2.7 Data-Formats End-to-End Integration Tests (docs/architecture/data-formats.md §9)."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+EXE = ".exe" if os.name == "nt" else ""
+
+
+def find_clynxc() -> Path:
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        cand = Path(sys.argv[1])
+        if cand.is_file():
+            sys.argv.pop(1)
+            return cand.resolve()
+    env_val = os.environ.get("CRUX_BIN", "").strip()
+    if env_val and Path(env_val).is_file():
+        return Path(env_val).resolve()
+    for d in ("build-release", "build", "build-debug"):
+        cand = REPO / d / f"clynxc{EXE}"
+        if cand.is_file():
+            return cand.resolve()
+    raise RuntimeError("clynxc binary not found")
+
+
+CLYNXC = find_clynxc()
+
+
+def base_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env.setdefault("CLYNX_STDLIB_DIR", str(REPO / "stdlib"))
+    if "CLYNX_INTERNAL_VENDOR_ROOT" not in env:
+        for cand in (
+            REPO / "build-release" / "vendor-stage",
+            REPO.parent / "cairn" / "build-release" / "vendor-stage",
+        ):
+            if cand.is_dir():
+                env["CLYNX_INTERNAL_VENDOR_ROOT"] = str(cand)
+                break
+    env["CLYNX_STD_CACHE"] = "off"
+    env["CLYNX_DAEMON"] = "off"
+    env["CLYNX_COLOR"] = "never"
+    return env
+
+
+def run_clynxc(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [str(CLYNXC), *args],
+        cwd=cwd,
+        env=base_env(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=180,
+    )
+
+
+def build_and_run_cx(code: str, tmp: Path, name: str = "prog") -> int:
+    src = tmp / f"{name}.cx"
+    exe = tmp / f"{name}{EXE}"
+    src.write_text(code, encoding="utf-8")
+    res = run_clynxc(["build", str(src), "-o", str(exe)], tmp)
+    if res.returncode != 0:
+        raise AssertionError(f"clynxc build failed for {name}:\n{res.stdout}\n{res.stderr}")
+    run = subprocess.run(
+        [str(exe)],
+        cwd=tmp,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+    if run.returncode != 0:
+        raise AssertionError(
+            f"{name} exited {run.returncode}:\nstdout={run.stdout}\nstderr={run.stderr}"
+        )
+    return run.returncode
+
+
+class G27DataFormatsTests(unittest.TestCase):
+    def test_01_shared_struct_cross_format_roundtrip(self) -> None:
+        """One struct using @serial::* + format overrides works across json, toml, xml, and csv."""
+        code = r'''module main;
+
+import std::csv;
+import std::json;
+import std::serial;
+import std::string::String;
+import std::toml;
+import std::xml;
+
+@xml::Root { name: "service" }
+@serial::DenyUnknown
+struct Service impl json::Decode, json::Encode, toml::Decode, toml::Encode, xml::Decode, xml::Encode, csv::Decode, csv::Encode {
+    @xml::Attribute
+    @csv::Column { name: "svc_id" }
+    pub id: i32;
+
+    @serial::Rename { name: "service_name" }
+    @json::Rename { name: "jsonName" }
+    @toml::Rename { name: "toml-name" }
+    pub name: String;
+
+    @serial::Default
+    pub retries: i32;
+
+    @serial::Skip
+    pub runtime_pid: i32;
+
+    @json::SkipIfNull
+    pub note: String?;
+}
+
+fn main(): i32 {
+    var svc = Service {
+        id: 42,
+        name: String.from("alpha"),
+        retries: 3,
+        runtime_pid: 999,
+        note: null,
+    };
+
+    // JSON: @json::Rename beats @serial::Rename, @json::SkipIfNull omits `note`, @serial::Skip omits `runtime_pid`.
+    let jtxt = match json::encode(&svc) { ok(s) => move s, err(_) => { return 10; } };
+    if (jtxt.view().contains("runtime_pid") || jtxt.view().contains("note")) { return 11; }
+    if (!jtxt.view().contains("\"jsonName\":\"alpha\"")) { return 12; }
+    let jrt = match json::decode<Service>("{\"id\":42,\"jsonName\":\"alpha\"}") { ok(v) => move v, err(_) => { return 13; } };
+    if (jrt.id != 42 || jrt.name != "alpha" || jrt.retries != 0 || jrt.runtime_pid != 0 || jrt.note != null) { return 14; }
+
+    // TOML: @toml::Rename beats @serial::Rename, Option null omitted.
+    let ttxt = match toml::encode(&svc) { ok(s) => move s, err(_) => { return 20; } };
+    if (!ttxt.view().contains("toml-name = \"alpha\"") || ttxt.view().contains("runtime_pid")) { return 21; }
+    let trt = match toml::decode<Service>("id = 42\ntoml-name = \"alpha\"\n") { ok(v) => move v, err(_) => { return 22; } };
+    if (trt.id != 42 || trt.name != "alpha" || trt.retries != 0 || trt.runtime_pid != 0) { return 23; }
+
+    // XML: @xml::Root("service"), @xml::Attribute("id"), @serial::Rename("service_name"), Option null omitted.
+    let xtxt = match xml::encode(&svc) { ok(s) => move s, err(_) => { return 30; } };
+    if (!xtxt.view().contains("<service id=\"42\">") || !xtxt.view().contains("<service_name>alpha</service_name>")) { return 31; }
+    let xrt = match xml::decode<Service>("<service id=\"42\"><service_name>alpha</service_name></service>") { ok(v) => move v, err(_) => { return 32; } };
+    if (xrt.id != 42 || xrt.name != "alpha" || xrt.retries != 0 || xrt.runtime_pid != 0 || xrt.note != null) { return 33; }
+
+    // CSV: @csv::Column("svc_id") + @serial::Rename("service_name") + @serial::Default + @serial::Skip.
+    var rows: Service[1] = [move svc];
+    let ctxt = match csv::encode(&rows) { ok(s) => move s, err(_) => { return 40; } };
+    if (!ctxt.view().contains("svc_id,service_name,retries,note")) { return 41; }
+    let crt = match csv::decode<Service>("svc_id,service_name,note\r\n42,alpha,\r\n") { ok(v) => move v, err(_) => { return 42; } };
+    if (crt.len() != 1 || crt[0].id != 42 || crt[0].name != "alpha" || crt[0].retries != 0 || crt[0].runtime_pid != 0 || crt[0].note != null) { return 43; }
+
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(build_and_run_cx(code, Path(tmp), "cross_format"), 0)
+
+    def test_02_limits_error_class_and_document_identity(self) -> None:
+        """Verify serial::Limits defaults, invalid_config on zero limits, ErrorClass totality, Document identity, and table-driven limits."""
+        code = r'''module main;
+
+import std::csv;
+import std::io::buffered::ByteWriter;
+import std::io::stream::SliceReader;
+import std::json;
+import std::serial;
+import std::string::String;
+import std::toml;
+import std::xml;
+
+fn check_class(c: serial::ErrorClass): i32 {
+    return match c {
+        .syntax => 1,
+        .limit => 2,
+        .mapping => 3,
+        .io => 4,
+        .memory => 5,
+        .config => 6,
+        .write => 7,
+    };
+}
+
+fn main(): i32 {
+    // 1. Default Options + zero-limit invalid_config across all 4 formats.
+    var j_opts = json::Options.default();
+    if (!j_opts.limits.is_valid()) { return 1; }
+    j_opts.limits.max_items = 0;
+    match json::parse_with("[1]", &j_opts) {
+        ok(_) => { return 2; },
+        err(e) => { if (e.kind != .invalid_config || e.kind.class() != .config) { return 3; } },
+    }
+
+    var t_opts = toml::Options.default();
+    if (!t_opts.limits.is_valid()) { return 4; }
+    t_opts.limits.max_number_bytes = 0;
+    match toml::parse_with("a = 1", &t_opts) {
+        ok(_) => { return 5; },
+        err(e) => { if (e.kind != .invalid_config || e.kind.class() != .config) { return 6; } },
+    }
+
+    var x_opts = xml::Options.default();
+    if (!x_opts.limits.is_valid()) { return 7; }
+    x_opts.limits.max_items = 0;
+    match xml::parse_with("<a/>", &x_opts) {
+        ok(_) => { return 8; },
+        err(e) => { if (e.kind != .invalid_config || e.kind.class() != .config) { return 9; } },
+    }
+
+    var c_opts = csv::Options.default();
+    if (!c_opts.limits.is_valid()) { return 10; }
+    c_opts.limits.max_number_bytes = 0;
+    match csv::parse_with("a\n1\n", &c_opts) {
+        ok(_) => { return 11; },
+        err(e) => { if (e.kind != .invalid_config || e.kind.class() != .config) { return 12; } },
+    }
+
+    // 2. ErrorClass totality spot-checks across formats.
+    if (check_class(json::ErrorKind.unexpected_end.class()) != 1) { return 20; }
+    if (check_class(json::ErrorKind.too_many_items.class()) != 2) { return 21; }
+    if (check_class(json::ErrorKind.type_mismatch.class()) != 3) { return 22; }
+    if (check_class(json::ErrorKind.missing_field.class()) != 3) { return 23; }
+    if (check_class(json::ErrorKind.io_error.class()) != 4) { return 24; }
+    if (check_class(json::ErrorKind.invalid_config.class()) != 6) { return 25; }
+    if (check_class(json::ErrorKind.out_of_memory.class()) != 5) { return 26; }
+    if (check_class(json::ErrorKind.non_finite_float.class()) != 7) { return 26; }
+
+    if (check_class(toml::ErrorKind.number_too_long.class()) != 2) { return 27; }
+    if (check_class(toml::ErrorKind.missing_field.class()) != 3) { return 28; }
+    if (check_class(xml::ErrorKind.root_mismatch.class()) != 3) { return 29; }
+    if (check_class(xml::ErrorKind.dtd_forbidden.class()) != 1) { return 30; }
+    if (check_class(csv::ErrorKind.non_finite_float.class()) != 7) { return 31; }
+    if (check_class(csv::ErrorKind.too_many_items.class()) != 2) { return 32; }
+
+    // 3. Document parse -> to_string / write_document -> parse identity for all 4 formats.
+    let jd1 = match json::parse("{\"k\":[1,true,null]}") { ok(d) => move d, err(_) => { return 40; } };
+    let js1 = match jd1.to_string() { ok(s) => move s, err(_) => { return 41; } };
+    if (js1 != "{\"k\":[1,true,null]}") { return 42; }
+
+    let td1 = match toml::parse("a = 1\n[sec]\nb = \"x\"\n") { ok(d) => move d, err(_) => { return 43; } };
+    let ts1 = match td1.to_string() { ok(s) => move s, err(_) => { return 44; } };
+    let td2 = match toml::parse(ts1.view()) { ok(d) => move d, err(_) => { return 45; } };
+    if let bv = td2.get_path("sec.b") {
+        if ((bv.as_str() ?? "") != "x") { return 46; }
+    } else { return 46; }
+
+    let xd1 = match xml::parse("<root k=\"1\"><a>hi</a><![CDATA[raw]]></root>") { ok(d) => move d, err(_) => { return 47; } };
+    let xs1 = match xd1.to_string() { ok(s) => move s, err(_) => { return 48; } };
+    let xd2 = match xml::parse(xs1.view()) { ok(d) => move d, err(_) => { return 49; } };
+    if (xd2.root().name() != "root" || (xd2.root().attr("k") ?? "") != "1") { return 50; }
+    if let a_el = xd2.root().first_element("a") {
+        let txt = match a_el.text() { ok(s) => move s, err(_) => { return 51; } };
+        if (txt != "hi") { return 52; }
+    } else { return 53; }
+
+    let cd1 = match csv::parse("name,age\r\nAlice,30\r\nBob,25\r\n") { ok(d) => move d, err(_) => { return 54; } };
+    if (cd1.headers == null || cd1.records.len() != 2) { return 55; }
+    let cs1 = match cd1.to_string() { ok(s) => move s, err(_) => { return 56; } };
+    var cbw = ByteWriter.new();
+    match csv::write_document(&mut cbw, &cd1) { ok() => {}, err(_) => { return 57; } }
+    if (cs1 != "name,age\r\nAlice,30\r\nBob,25\r\n") { return 58; }
+
+    // 4. Table-driven shared Limits checks across JSON / TOML / XML / CSV.
+    // 4a. max_items
+    var j_mi = json::Options.default();
+    j_mi.limits.max_items = 2;
+    match json::parse_with("[1,2,3]", &j_mi) {
+        ok(_) => { return 60; },
+        err(e) => { if (e.kind != .too_many_items) { return 61; } },
+    }
+    var x_mi = xml::Options.default();
+    x_mi.limits.max_items = 2;
+    match xml::parse_with("<r><a/><b/></r>", &x_mi) {
+        ok(_) => { return 62; },
+        err(e) => { if (e.kind != .too_many_items) { return 63; } },
+    }
+    var c_mi = csv::Options.default();
+    c_mi.limits.max_items = 1;
+    match csv::parse_with("h\n1\n2\n", &c_mi) {
+        ok(_) => { return 64; },
+        err(e) => { if (e.kind != .too_many_items) { return 65; } },
+    }
+
+    // 4b. max_number_bytes
+    var t_mn = toml::Options.default();
+    t_mn.limits.max_number_bytes = 3;
+    match toml::parse_with("x = 1234", &t_mn) {
+        ok(_) => { return 66; },
+        err(e) => { if (e.kind != .number_too_long) { return 67; } },
+    }
+
+    // 4c. xml::Reader.{skip_element, read_element_text} + Reader constructors
+    var xr = xml::Reader<SliceReader>.from_str("<root><skip><a>nested</a></skip><val>hello</val></root>");
+    match xr.next_event() {
+        ok(k) => { if (k != .start_element) { return 71; } },
+        err(_) => { return 70; },
+    }
+    match xr.next_event() {
+        ok(k) => { if (k != .start_element) { return 73; } },
+        err(_) => { return 72; },
+    }
+    match xr.skip_element() { ok() => {}, err(_) => { return 74; } }
+    match xr.next_event() {
+        ok(k) => { if (k != .start_element) { return 76; } },
+        err(_) => { return 75; },
+    }
+    let vtxt = match xr.read_element_text() { ok(s) => move s, err(_) => { return 77; } };
+    if (vtxt != "hello") { return 78; }
+
+    // 4d. json::Reader.from_str / from_bytes + decode_reader + encode non_finite_float
+    let jr_src = "{\"n\":7}";
+    var jr = json::Reader.from_str(jr_src);
+    discard json::Reader.from_bytes(jr_src.bytes());
+    match json::decode_reader<json::JsonScalar>(&mut jr) {
+        ok(_) => { return 79; },
+        err(_) => {},
+    }
+    let inf: f64 = 1.0 / 0.0;
+    match json::encode(&inf) {
+        ok(_) => { return 80; },
+        err(e) => { if (e.kind != .non_finite_float) { return 81; } },
+    }
+
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(build_and_run_cx(code, Path(tmp), "limits_dom"), 0)
+
+    def test_03_xml_typed_features_and_errors(self) -> None:
+        """Verify @xml::{Root,Attribute,Text,Wrapper,Rename}, lists, INF/NaN, xmlns, enums, and typed error kinds."""
+        code = r'''module main;
+
+import std::collection::array_list::ArrayList;
+import std::io::buffered::ByteWriter;
+import std::io::stream::WriteRef;
+import std::serial;
+import std::string::String;
+import std::string::StringView;
+import std::xml;
+
+@xml::Root { name: "entry" }
+struct Entry impl xml::Decode, xml::Encode {
+    @xml::Attribute
+    pub id: i32;
+    @xml::Attribute
+    pub score: f64;
+    pub label: String;
+}
+
+@xml::Root { name: "catalog" }
+@serial::DenyUnknown
+struct Catalog impl xml::Decode, xml::Encode {
+    @xml::Attribute
+    pub version: String;
+    @xml::Rename { name: "entry" }
+    pub entries: ArrayList<Entry>;
+    @xml::Wrapper { name: "tags" }
+    @xml::Rename { name: "tag" }
+    @serial::Default
+    pub tags: ArrayList<String>;
+    @xml::Text
+    @serial::Default
+    pub summary: String;
+}
+
+enum Msg impl xml::Encode {
+    @xml::Rename { name: "ok_unit" }
+    ok_val,
+    @serial::Rename { name: "detail" }
+    with_id {
+        @xml::Attribute pub code: i32,
+        @xml::Text pub text: String,
+    },
+}
+fn Msg.encode_xml_element(self: &Self, w: &mut xml::Writer<WriteRef>, elem_name: StringView) fails xml::Error {
+    return xml::encode_enum(self, w, elem_name);
+}
+
+fn main(): i32 {
+    let xml_in = "<catalog xmlns=\"urn:x\" xmlns:ns=\"urn:y\" version=\"1.0\">"
+        + "<entry id=\"1\" score=\"INF\"><label>one</label></entry>"
+        + "<entry id=\"2\" score=\"NaN\"><label>two</label></entry>"
+        + "<tags><tag>t1</tag><tag>t2</tag></tags>"
+        + "  Summary body  "
+        + "</catalog>";
+    let cat = match xml::decode<Catalog>(xml_in) { ok(c) => move c, err(_) => { return 10; } };
+    if (cat.version != "1.0" || cat.entries.len() != 2 || cat.tags.len() != 2) { return 11; }
+    if (cat.entries[0].id != 1 || !(cat.entries[0].score > 1e100)) { return 12; }
+    if (cat.entries[1].score == cat.entries[1].score) { return 13; }
+    if (cat.tags[0] != "t1" || cat.tags[1] != "t2" || cat.summary != "  Summary body  ") { return 14; }
+
+    let enc = match xml::encode(&cat) { ok(s) => move s, err(_) => { return 15; } };
+    if (!enc.view().contains("<tags><tag>t1</tag><tag>t2</tag></tags>")) { return 16; }
+
+    // Error kinds: root_mismatch, duplicate_element, unknown_field, missing_field.
+    match xml::decode<Catalog>("<wrong version=\"1.0\"/>") {
+        ok(_) => { return 20; },
+        err(e) => { if (e.kind != .root_mismatch) { return 21; } },
+    }
+    match xml::decode<Entry>("<entry id=\"1\" score=\"1.0\"><label>a</label><label>b</label></entry>") {
+        ok(_) => { return 22; },
+        err(e) => { if (e.kind != .duplicate_element) { return 23; } },
+    }
+    match xml::decode<Catalog>("<catalog version=\"1.0\" unknown=\"x\"/>") {
+        ok(_) => { return 24; },
+        err(e) => { if (e.kind != .unknown_field) { return 25; } },
+    }
+    match xml::decode<Entry>("<entry id=\"1\"><label>a</label></entry>") {
+        ok(_) => { return 26; },
+        err(e) => { if (e.kind != .missing_field) { return 27; } },
+    }
+
+    // Enum encode_enum unit + payload.
+    let m1 = Msg.ok_val;
+    let m2 = Msg.with_id { code: 7, text: String.from("hi") };
+    var bw = ByteWriter.new();
+    {
+        var wr = xml::writer_to(&mut bw);
+        match wr.start_element("msgs") { ok() => {}, err(_) => { return 30; } }
+        match m1.encode_xml_element(&mut wr, "m1") { ok() => {}, err(_) => { return 31; } }
+        match m2.encode_xml_element(&mut wr, "m2") { ok() => {}, err(_) => { return 32; } }
+        match wr.end_element() { ok() => {}, err(_) => { return 33; } }
+        match wr.finish() { ok() => {}, err(_) => { return 34; } }
+    }
+    match String.from_utf8((move bw).into_bytes()) {
+        ok(s) => {
+            if (!s.view().contains("<m1>ok_unit</m1>") || !s.view().contains("<m2><detail code=\"7\">hi</detail></m2>")) { return 35; }
+        },
+        err(_) => { return 36; },
+    }
+
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(build_and_run_cx(code, Path(tmp), "xml_typed"), 0)
+
+    def test_04_p1_compile_fail_contracts(self) -> None:
+        """Negative compile-time checks (P1 deferred static_assert + removed annotation names + private fields)."""
+        bad_cases = [
+            (
+                "two_xml_text.cx",
+                "module main;\nimport std::string::String;\nimport std::xml;\n"
+                "struct Bad impl xml::Decode {\n"
+                "    @xml::Text pub a: String;\n"
+                "    @xml::Text pub b: String;\n"
+                "}\n"
+                "fn main(): i32 { return 0; }\n",
+                "E0835",
+                "at most one @xml::Text",
+            ),
+            (
+                "private_xml.cx",
+                "module main;\nimport std::xml;\n"
+                "pub struct Hidden impl xml::Decode { pub a: i32; secret: i32; }\n"
+                "fn main(): i32 { return 0; }\n",
+                "E0835",
+                "every field pub",
+            ),
+            (
+                "old_json_member.cx",
+                "module main;\nimport std::json;\n"
+                "struct Old { @json::Member { name: \"x\" } pub a: i32; }\n"
+                "fn main() {}\n",
+                "E0801",
+                "",
+            ),
+            (
+                "old_toml_skip.cx",
+                "module main;\nimport std::toml;\n"
+                "struct Old { @toml::Skip pub a: i32; }\n"
+                "fn main() {}\n",
+                "E0801",
+                "",
+            ),
+            (
+                "old_csv_skip.cx",
+                "module main;\nimport std::csv;\n"
+                "struct Old { @csv::Skip pub a: i32; }\n"
+                "fn main() {}\n",
+                "E0801",
+                "",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            for fname, code, want_code, want_sub in bad_cases:
+                with self.subTest(case=fname):
+                    p = tdir / fname
+                    p.write_text(code, encoding="utf-8")
+                    res = run_clynxc(["check", str(p), "--format", "json"], tdir)
+                    self.assertNotEqual(res.returncode, 0, f"{fname} unexpectedly compiled")
+                    data = json.loads(res.stdout)
+                    diags = data.get("diagnostics", [])
+                    self.assertTrue(
+                        any(d.get("code") == want_code and want_sub in d.get("message", "") for d in diags),
+                        f"{fname} expected {want_code} ({want_sub}), got: {diags}",
+                    )
+
+    def test_05_fuzz_harnesses_and_scenarios_compile(self) -> None:
+        """All 5 data-format fuzz harnesses + s15_network_request check/build cleanly."""
+        fuzz_targets = [
+            REPO / "tests" / "fuzz" / "json" / "main.cx",
+            REPO / "tests" / "fuzz" / "toml_std" / "main.cx",
+            REPO / "tests" / "fuzz" / "xml" / "main.cx",
+            REPO / "tests" / "fuzz" / "xml_typed" / "main.cx",
+            REPO / "tests" / "fuzz" / "csv" / "main.cx",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            for target in fuzz_targets:
+                with self.subTest(fuzz=target.parent.name):
+                    exe = tdir / f"fuzz_{target.parent.name}{EXE}"
+                    res = run_clynxc(["build", str(target), "-o", str(exe)], tdir)
+                    self.assertEqual(res.returncode, 0, f"{target} failed:\n{res.stdout}\n{res.stderr}")
+            s15 = REPO / "tests" / "ergonomics" / "scenarios" / "s15_network_request" / "main.cx"
+            res_s15 = run_clynxc(["check", str(s15)], tdir)
+            self.assertEqual(res_s15.returncode, 0, f"s15 failed:\n{res_s15.stdout}\n{res_s15.stderr}")
+
+
+if __name__ == "__main__":
+    unittest.main()

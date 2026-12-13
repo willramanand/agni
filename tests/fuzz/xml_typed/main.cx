@@ -1,0 +1,52 @@
+// std::xml typed Decode fuzz target (data-formats.md §9.1).
+module main;
+
+import std::collection::array_list::ArrayList;
+import std::env;
+import std::fs;
+import std::serial;
+import std::string::String;
+import std::xml as xml;
+
+@xml::Root { name: "item" }
+@serial::DenyUnknown
+struct FuzzItem impl xml::Decode, xml::Encode {
+    @xml::Attribute
+    @serial::Default
+    pub id: i32;
+    @serial::Default
+    pub name: String?;
+    @xml::Wrapper { name: "tags" }
+    @xml::Rename { name: "tag" }
+    @serial::Default
+    pub tags: ArrayList<String>;
+    @xml::Text
+    @serial::Default
+    pub body: String;
+}
+
+pub fn parse(data: Slice<u8>) {
+    let opts = xml::Options.default();
+    match xml::decode_bytes<FuzzItem>(data, &opts) {
+        ok(item) => {
+            discard xml::encode<FuzzItem>(&item);
+        },
+        err(_) => {},
+    }
+}
+
+fn main(): i32 {
+    let args = env::args();
+    for (var i: usize = 1; i < args.len(); i += 1) {
+        let path = match args[i].to_str() {
+            ok(p) => p,
+            err(_) => { return 2; },
+        };
+        let data = match fs::read_file(path) {
+            ok(d) => move d,
+            err(_) => { return 3; },
+        };
+        parse(data.as_slice());
+    }
+    return 0;
+}

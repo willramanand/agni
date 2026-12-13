@@ -1,11 +1,11 @@
 /// TOML v1.0.0 data model (`Date`, `Time`, `DateTime`, `Value`, `Table`, `Document`).
 ///
 /// Layer: coll.
-module std::encoding::toml::value;
+module std::toml::value;
 
 import std::collection::array_list::ArrayList;
-import std::encoding::toml::error::TomlError;
-import std::encoding::toml::error::TomlErrorKind;
+import std::toml::error::Error;
+import std::toml::error::ErrorKind;
 import std::hash;
 import std::iter::Iterator;
 import std::memory::core as memory;
@@ -103,29 +103,29 @@ pub struct Date impl ops::Eq, ops::Order, Copy {
 }
 
 /// Constructs a validated TOML `Date`.
-/// @fails TomlError `invalid_datetime` when `year`, `month`, or `day` is out of range.
-pub fn Date.new(year: i32, month: u8, day: u8): Date fails TomlError {
+/// @fails Error `invalid_datetime` when `year`, `month`, or `day` is out of range.
+pub fn Date.new(year: i32, month: u8, day: u8): Date fails Error {
     if (year < 0 || year > 9999 || month < 1 || month > 12) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     let dim = days_in_month(year, month);
     if (day < 1 || day > dim) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     return ok(Date { year: year, month: month, day: day });
 }
 
 /// Parses a TOML local date (`YYYY-MM-DD`).
-/// @fails TomlError `invalid_datetime` on invalid syntax or out-of-range calendar components.
-pub fn Date.parse(text: StringView): Date fails TomlError {
+/// @fails Error `invalid_datetime` on invalid syntax or out-of-range calendar components.
+pub fn Date.parse(text: StringView): Date fails Error {
     let bytes = text.bytes();
     if (bytes.len() != 10) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     var pos: usize = 0;
     let d = try parse_date_at(bytes, &mut pos);
     if (pos != bytes.len()) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     return ok(d);
 }
@@ -185,22 +185,22 @@ pub struct Time impl ops::Eq, ops::Order, Copy {
 }
 
 /// Constructs a validated TOML `Time`.
-/// @fails TomlError `invalid_datetime` when any time component is out of range.
-pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails TomlError {
+/// @fails Error `invalid_datetime` when any time component is out of range.
+pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails Error {
     if (hour > 23 || minute > 59 || second > 59 || nanosecond >= 1000000000) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     return ok(Time { hour: hour, minute: minute, second: second, nanosecond: nanosecond });
 }
 
 /// Parses a TOML local time (`HH:MM:SS[.frac]`).
-/// @fails TomlError `invalid_datetime` on invalid syntax or out-of-range components.
-pub fn Time.parse(text: StringView): Time fails TomlError {
+/// @fails Error `invalid_datetime` on invalid syntax or out-of-range components.
+pub fn Time.parse(text: StringView): Time fails Error {
     let bytes = text.bytes();
     var pos: usize = 0;
     let t = try parse_time_at(bytes, &mut pos);
     if (pos != bytes.len()) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     return ok(t);
 }
@@ -270,10 +270,10 @@ pub fn DateTime.utc(date: Date, time: Time): DateTime {
 }
 
 /// Constructs an offset date-time with `offset_minutes` in `-1439..=1439`.
-/// @fails TomlError `invalid_datetime` when `offset_minutes` is outside `-1439..=1439`.
-pub fn DateTime.with_offset(date: Date, time: Time, offset_minutes: i16): DateTime fails TomlError {
+/// @fails Error `invalid_datetime` when `offset_minutes` is outside `-1439..=1439`.
+pub fn DateTime.with_offset(date: Date, time: Time, offset_minutes: i16): DateTime fails Error {
     if (offset_minutes < -1439 || offset_minutes > 1439) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     return ok(DateTime { date: date, time: time, offset_minutes: offset_minutes });
 }
@@ -289,17 +289,17 @@ pub fn DateTime.is_local(self: &Self): bool {
 }
 
 /// Parses a TOML offset or local date-time (`YYYY-MM-DD[T|t| ]HH:MM:SS[.frac][Z|z|[+-]HH:MM]`).
-/// @fails TomlError `invalid_datetime` on invalid syntax or out-of-range components.
-pub fn DateTime.parse(text: StringView): DateTime fails TomlError {
+/// @fails Error `invalid_datetime` on invalid syntax or out-of-range components.
+pub fn DateTime.parse(text: StringView): DateTime fails Error {
     let bytes = text.bytes();
     var pos: usize = 0;
     let d = try parse_date_at(bytes, &mut pos);
     if (pos >= bytes.len()) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     let sep = bytes[pos];
     if (sep != b'T' && sep != b't' && sep != b' ') {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     pos += 1;
     let t = try parse_time_at(bytes, &mut pos);
@@ -308,7 +308,7 @@ pub fn DateTime.parse(text: StringView): DateTime fails TomlError {
         off = try parse_offset_at(bytes, &mut pos);
     }
     if (pos != bytes.len()) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     return ok(DateTime { date: d, time: t, offset_minutes: off });
 }
@@ -391,40 +391,40 @@ pub(pkg) fn append_datetime_bytes(out: &mut ArrayList<u8>, dt: &DateTime) {
 
 /// Parses a calendar date at `pos`, advancing the byte cursor.
 /// @fails The error kind is `invalid_datetime` for malformed or out-of-range components.
-pub(pkg) fn parse_date_at(bytes: Slice<u8>, pos: &mut usize): Date fails TomlError {
+pub(pkg) fn parse_date_at(bytes: Slice<u8>, pos: &mut usize): Date fails Error {
     let y = parse_fixed_digits(bytes, pos, 4);
     if (y == null || *pos >= bytes.len() || bytes[*pos] != b'-') {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     *pos += 1;
     let m = parse_fixed_digits(bytes, pos, 2);
     if (m == null || *pos >= bytes.len() || bytes[*pos] != b'-') {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     *pos += 1;
     let d = parse_fixed_digits(bytes, pos, 2);
     if (d == null) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     return Date.new((y ?? 0) as i32, (m ?? 0) as u8, (d ?? 0) as u8);
 }
 
 /// Parses a clock time, truncating fractions to nanoseconds, at `pos`, advancing the byte cursor.
 /// @fails The error kind is `invalid_datetime` for malformed or out-of-range components.
-pub(pkg) fn parse_time_at(bytes: Slice<u8>, pos: &mut usize): Time fails TomlError {
+pub(pkg) fn parse_time_at(bytes: Slice<u8>, pos: &mut usize): Time fails Error {
     let h = parse_fixed_digits(bytes, pos, 2);
     if (h == null || *pos >= bytes.len() || bytes[*pos] != b':') {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     *pos += 1;
     let m = parse_fixed_digits(bytes, pos, 2);
     if (m == null || *pos >= bytes.len() || bytes[*pos] != b':') {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     *pos += 1;
     let s = parse_fixed_digits(bytes, pos, 2);
     if (s == null) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     var nanos: u32 = 0;
     if (*pos < bytes.len() && bytes[*pos] == b'.') {
@@ -438,7 +438,7 @@ pub(pkg) fn parse_time_at(bytes: Slice<u8>, pos: &mut usize): Time fails TomlErr
             *pos += 1;
         }
         if (frac_digits == 0) {
-            return err(TomlError.from_kind(.invalid_datetime));
+            return err(Error.from_kind(.invalid_datetime));
         }
         var scale = frac_digits;
         while (scale < 9) {
@@ -451,9 +451,9 @@ pub(pkg) fn parse_time_at(bytes: Slice<u8>, pos: &mut usize): Time fails TomlErr
 
 /// Parses a UTC offset in minutes at `pos`, advancing the byte cursor.
 /// @fails The error kind is `invalid_datetime` for malformed or out-of-range components.
-pub(pkg) fn parse_offset_at(bytes: Slice<u8>, pos: &mut usize): i16 fails TomlError {
+pub(pkg) fn parse_offset_at(bytes: Slice<u8>, pos: &mut usize): i16 fails Error {
     if (*pos >= bytes.len()) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     let ch = bytes[*pos];
     if (ch == b'Z' || ch == b'z') {
@@ -461,23 +461,23 @@ pub(pkg) fn parse_offset_at(bytes: Slice<u8>, pos: &mut usize): i16 fails TomlEr
         return ok(0 as i16);
     }
     if (ch != b'+' && ch != b'-') {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     let sign: i32 = if (ch == b'+') { 1 } else { -1 };
     *pos += 1;
     let oh = parse_fixed_digits(bytes, pos, 2);
     if (oh == null || *pos >= bytes.len() || bytes[*pos] != b':') {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     *pos += 1;
     let om = parse_fixed_digits(bytes, pos, 2);
     if (om == null) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     let h_val = oh ?? 0;
     let m_val = om ?? 0;
     if (h_val > 23 || m_val > 59) {
-        return err(TomlError.from_kind(.invalid_datetime));
+        return err(Error.from_kind(.invalid_datetime));
     }
     return ok((sign * ((h_val as i32) * 60 + (m_val as i32))) as i16);
 }
@@ -608,7 +608,7 @@ pub(pkg) fn Table.entry_flags(self: &Self, idx: usize): u8 {
     return self.entries[idx].flags;
 }
 
-fn Table.rebuild_buckets(self: &mut Self, min_cap: usize) fails TomlError {
+fn Table.rebuild_buckets(self: &mut Self, min_cap: usize) fails Error {
     var cap: usize = 16;
     while (cap < min_cap) {
         cap = cap * 2;
@@ -617,7 +617,7 @@ fn Table.rebuild_buckets(self: &mut Self, min_cap: usize) fails TomlError {
     match nb.try_resize_zeroed(cap) {
         ok() => {},
         err(_) => {
-            return err(TomlError.from_kind(.out_of_memory));
+            return err(Error.from_kind(.out_of_memory));
         },
     }
     let mask = cap - 1;
@@ -753,12 +753,12 @@ pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>? {
 
 /// Appends a new key and value and returns their insertion index. The caller checks uniqueness.
 /// @fails The entries or hash buckets could not grow.
-pub(pkg) fn Table.try_push_new_entry(self: &mut Self, key: String, value: Value, flags: u8): usize fails TomlError {
+pub(pkg) fn Table.try_push_new_entry(self: &mut Self, key: String, value: Value, flags: u8): usize fails Error {
     let idx = self.entries.len();
     match self.entries.try_push(TableEntry { key: move key, value: move value, flags: flags }) {
         ok() => {},
         err(_) => {
-            return err(TomlError.from_kind(.out_of_memory));
+            return err(Error.from_kind(.out_of_memory));
         },
     }
     let new_len = self.entries.len();
@@ -781,8 +781,8 @@ pub(pkg) fn Table.try_push_new_entry(self: &mut Self, key: String, value: Value,
 }
 
 /// Inserts `(key, value)` into the table, returning the previous value if `key` already existed.
-/// @fails TomlError `out_of_memory` if allocation fails.
-pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fails TomlError {
+/// @fails Error `out_of_memory` if allocation fails.
+pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fails Error {
     if let idx = self.find_index(key.view()) {
         var swapped = move value;
         memory::swap(&mut self.entries[idx].value, &mut swapped);
@@ -1152,76 +1152,4 @@ pub fn Value.eq(self: &Self, other: &Self): bool {
             };
         },
     }
-}
-
-/// Owned TOML v1.0.0 document wrapping the root `Table`.
-pub struct Document impl ops::Eq {
-    root_table: Table;
-}
-
-/// Creates an empty `Document`.
-pub fn Document.new(): Self {
-    return Document {
-        root_table: Table.with_meta(0x544F4D4C5F534545, 0x4430313233343536, TBL_ROOT)
-    };
-}
-
-/// Takes ownership of the document's root table.
-pub(pkg) fn Document.from_root(root: Table): Self {
-    return Document { root_table: move root };
-}
-
-/// Consumes this `Document` and returns its root `Table`.
-pub(pkg) fn Document.into_root(self: Self): Table {
-    return move self.root_table;
-}
-
-/// Returns a reference to the root `Table`.
-pub fn Document.root(self: &Self): &Table {
-    return &self.root_table;
-}
-
-/// Returns a mutable reference to the root `Table`.
-pub fn Document.root_mut(self: &mut Self): &mut Table {
-    return &mut self.root_table;
-}
-
-/// Looks up a top-level `key` on the root table.
-pub fn Document.get<ref T: Text>(self: &Self, key: T): &Value? {
-    return self.root_table.get_view(key.view());
-}
-
-fn get_path_rec(cur: &Table, bytes: Slice<u8>, start: usize): &Value? from cur {
-    var i = start;
-    while (i < bytes.len() && bytes[i] != b'.') {
-        i += 1;
-    }
-    /// SAFETY(pun): `bytes[start..i]` is bounded by ASCII `.` in validated UTF-8 path input.
-    unsafe {
-        let seg = StringView.from_utf8_unchecked(bytes[start..i]);
-        if let val = cur.get_view(seg) {
-            if (i == bytes.len()) {
-                return val;
-            }
-            if let sub = val.as_table() {
-                return get_path_rec(sub, bytes, i + 1);
-            }
-            return null;
-        }
-        return null;
-    }
-}
-
-/// Looks up a simple dot-separated path (such as `"package.name"`) from the root table.
-pub fn Document.get_path(self: &Self, path: StringView): &Value? {
-    let bytes = path.bytes();
-    if (bytes.len() == 0) {
-        return null;
-    }
-    return get_path_rec(&self.root_table, bytes, 0);
-}
-
-/// Equality check for `Document`.
-pub fn Document.eq(self: &Self, other: &Self): bool {
-    return self.root_table == other.root_table;
 }

@@ -21,7 +21,6 @@ import std::io::error as io_error;
 import std::io::stream as io_stream;
 import std::json::error as json_error;
 import std::json::typed as json_typed;
-import std::json::writer as json_writer;
 import std::memory::core as memory;
 import std::net::addr as net_addr;
 import std::net::tcp::TcpStream;
@@ -166,13 +165,13 @@ pub fn ClientRequest.body_text(self: Self, text: StringView): Self {
 }
 
 /// Encodes `val` as compact JSON and sets `Content-Type: application/json`.
-pub fn ClientRequest.body_json<T: json_typed::Encode>(self: Self, val: &T): Self {
-    let encoded = json_typed::encode<T>(val, json_writer::Format.compact());
+pub fn ClientRequest.body_json<T: json_typed::Encode>(self: Self, val: &T): Self fails json_error::Error {
+    let encoded = try json_typed::encode<T>(val);
     var next = move self;
     next.body.clear();
     next.body.extend_from_slice(encoded.view().bytes());
     discard next.headers.set("Content-Type", "application/json");
-    return move next;
+    return ok(move next);
 }
 
 /// Sets the request body to pre-encoded `form_body` and sets `Content-Type: application/x-www-form-urlencoded`.
@@ -217,9 +216,9 @@ pub fn ClientResponse.text(self: &Self): StringView fails HttpError {
 
 /// Decodes the JSON response body into `T`.
 ///
-/// @fails Returns `std::json::JsonError` if the body is invalid UTF-8 or malformed/mismatched JSON.
-pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::JsonError {
-    let opts = json_error::Options.new();
+/// @fails Returns `std::json::Error` if the body is invalid UTF-8 or malformed/mismatched JSON.
+pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::Error {
+    let opts = json_error::Options.default();
     return json_typed::decode_bytes<T>(self.body.as_slice(), &opts);
 }
 
@@ -2767,5 +2766,11 @@ pub fn Client.post_json<T: json_typed::Encode>(
     url: StringView,
     val: &T
 ): ClientResponse fails HttpError {
-    return self.send(ctx, ClientRequest.post(url).body_json<T>(val));
+    let req = match ClientRequest.post(url).body_json<T>(val) {
+        ok(r) => move r,
+        err(e) => {
+            return err(HttpError.with_detail(.invalid_request, e.description()));
+        },
+    };
+    return self.send(ctx, move req);
 }

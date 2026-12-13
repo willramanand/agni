@@ -187,17 +187,18 @@ fn main(): i32 {
     def test_migrated_same_sv_stdlib_callers(self):
         self.build_and_run(
             """module main;
-import std::encoding::toml::typed as toml;
+import std::toml::typed as toml;
 import std::json::typed as json;
+import std::serial;
 import std::sql::value as sql;
 import std::string::String;
 import std::string::StringView;
 import std::validate;
 
-@toml::DenyUnknown
+@serial::DenyUnknown
 struct Cfg impl toml::Decode, json::Decode {
     @toml::Rename { name: "port_num" }
-    @json::Member { name: "port_num" }
+    @json::Rename { name: "port_num" }
     pub port: i64;
     pub label: String;
 }
@@ -212,13 +213,13 @@ struct UserRow {
 
 fn main(): i32 {
     // 1. toml::typed caller (wire_name == k after deleting same_sv)
-    match toml::from_str<Cfg>("port_num = 8080\\nlabel = \\"ok\\"\\n") {
+    match toml::decode<Cfg>("port_num = 8080\\nlabel = \\"ok\\"\\n") {
         ok(c) => {
             if (c.port != 8080 || !(c.label == "ok")) { return 1; }
         },
         err(_) => { return 2; },
     }
-    match toml::from_str<Cfg>("port_num = 8080\\nextra = 1\\n") {
+    match toml::decode<Cfg>("port_num = 8080\\nextra = 1\\n") {
         ok(_) => { return 3; },
         err(_) => {},
     }

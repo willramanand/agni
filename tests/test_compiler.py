@@ -50115,7 +50115,7 @@ fn main(): i32 {
             "    return true;\n"
             "}\n"
             "fn test_ok(): i32 fails error::Error {\n"
-            "    let strict = Options.new();\n"
+            "    let strict = Options.default();\n"
             "    var r = Reader.new(\"{\\\"k\\\": [1, -2, 3.5, true, null, \\\"hi\\\\n\\\\uD83D\\\\uDE00\\\"]}\".bytes(), &strict);\n"
             "    if (try r.next() != .begin_object) { return ok(1); }\n"
             "    if (try r.next() != .key) { return ok(2); }\n"
@@ -50153,20 +50153,20 @@ fn main(): i32 {
             "        ok(code) => { if (code != 0) { return code; } },\n"
             "        err(_e) => { return 99; },\n"
             "    }\n"
-            "    var opts = Options.new();\n"
-            "    opts.max_depth = 2;\n"
+            "    var opts = Options.default();\n"
+            "    opts.limits.max_depth = 2;\n"
             "    if (expect_err(\"[[1]]\".bytes(), &opts, .too_deep)) { return 19; }\n"
             "    if (!expect_err(\"[[[1]]]\".bytes(), &opts, .too_deep)) { return 20; }\n"
-            "    opts = Options.new();\n"
-            "    opts.max_input_bytes = 3;\n"
+            "    opts = Options.default();\n"
+            "    opts.limits.max_input_bytes = 3;\n"
             "    if (!expect_err(\"true\".bytes(), &opts, .input_too_large)) { return 21; }\n"
-            "    opts = Options.new();\n"
-            "    opts.max_string_bytes = 3;\n"
+            "    opts = Options.default();\n"
+            "    opts.limits.max_string_bytes = 3;\n"
             "    if (!expect_err(\"\\\"abcd\\\"\".bytes(), &opts, .string_too_long)) { return 22; }\n"
-            "    opts = Options.new();\n"
-            "    opts.max_number_bytes = 3;\n"
+            "    opts = Options.default();\n"
+            "    opts.limits.max_number_bytes = 3;\n"
             "    if (!expect_err(\"1234\".bytes(), &opts, .number_too_long)) { return 23; }\n"
-            "    opts = Options.new();\n"
+            "    opts = Options.default();\n"
             "    if (!expect_err(\"\\\"\\\\uD800\\\"\".bytes(), &opts, .lone_surrogate)) { return 24; }\n"
             "    let bad_utf8: u8[4] = [b'\"', 0xFF, b'\"', b' '];\n"
             "    if (!expect_err(bad_utf8[0..3], &opts, .invalid_utf8)) { return 25; }\n"
@@ -50176,8 +50176,8 @@ fn main(): i32 {
             "    if (!expect_err(\"01\".bytes(), &opts, .invalid_number)) { return 28; }\n"
             "    let ij = Options.i_json();\n"
             "    if (!expect_err(\"9007199254740992\".bytes(), &ij, .number_out_of_range)) { return 29; }\n"
-            "    var small = Options.new();\n"
-            "    small.max_input_bytes = 3;\n"
+            "    var small = Options.default();\n"
+            "    small.limits.max_input_bytes = 3;\n"
             "    if (!sticky(\"true\".bytes(), &small, .input_too_large)) { return 40; }\n"
             "    if (!sticky(bad_utf8[0..3], &opts, .invalid_utf8)) { return 41; }\n"            "    var r_num = Reader.new(\"1e400\".bytes(), &opts);\n"
             "    match r_num.next() {\n"
@@ -50202,7 +50202,7 @@ fn main(): i32 {
             "module main;\n"
             "import std::collection::ArrayList;\n"
             "import std::json::document as doc;\n"
-            "import std::json::error::JsonError;\n"
+            "import std::json::error::Error;\n"
             "import std::json::error::Options;\n"
             "import std::memory::AllocRef;\n"
             "import std::memory::Heap;\n"
@@ -50210,7 +50210,7 @@ fn main(): i32 {
             "import std::slice;\n"
             "import std::string::StringView;\n"
             "import std::sync::AtomicShared;\n"
-            "fn run_dom(): i32 fails JsonError {\n"
+            "fn run_dom(): i32 fails Error {\n"
             "    let text = \"{\\\"a\\\": {\\\"b/c\\\": [10, 20, {\\\"~k\\\": \\\"hi\\\\nthere\\\"}]}, \\\"u\\\": 18446744073709551615, \\\"f\\\": 1.5, \\\"flag\\\": true}\";\n"
             "    let d = try doc::parse(text);\n"
             "    if (d.root().kind() != .object || d.root().len() != 4) { return ok(1); }\n"
@@ -50243,11 +50243,11 @@ fn main(): i32 {
             "        ok(_d) => { return ok(13); },\n"
             "        err(e) => { if (e.kind != .duplicate_key) { return ok(14); } },\n"
             "    }\n"
-            "    var kf = Options.new();\n"
+            "    var kf = Options.default();\n"
             "    kf.duplicates = .keep_first;\n"
             "    let d_kf = try doc::parse_bytes(dup_escaped.bytes(), &kf);\n"
             "    if ((d_kf.root().get(\"a\").as_i64() ?? 0) != 1) { return ok(15); }\n"
-            "    var kl = Options.new();\n"
+            "    var kl = Options.default();\n"
             "    kl.duplicates = .keep_last;\n"
             "    let d_kl = try doc::parse_bytes(dup_escaped.bytes(), &kl);\n"
             "    if ((d_kl.root().get(\"a\").as_i64() ?? 0) != 2) { return ok(16); }\n"
@@ -50261,7 +50261,7 @@ fn main(): i32 {
             "\n"
             "    // Counting allocator check for using\n"
             "    let h = AtomicShared.new(Counting.new(Heap {}));\n"
-            "    let opts = Options.new();\n"
+            "    let opts = Options.default();\n"
             "    {\n"
             "        let _d_alloc = try doc::Document.using(\"[1, 2, 3]\".bytes(), &opts, AllocRef.shared(h.clone()));\n"
             "        if (h.get().allocations() < 1) { return ok(19); }\n"
@@ -50304,7 +50304,7 @@ fn main(): i32 {
                 "import std::string::StringView;\n"
                 "import std::string::utf8;\n"
                 "\n"
-                "fn check_writer(): i32 fails json::WriteError<io::IoError> {\n"
+                "fn check_writer(): i32 fails json::Error {\n"
                 "    // 1. Compact formatting golden with escapes & primitives\n"
                 "    var s1 = io::ByteWriter.new();\n"
                 "    {\n"
@@ -50338,37 +50338,37 @@ fn main(): i32 {
                 "    let expected2 = \"{\\n  \\\"tag\\\": \\\"\\\\u003chi\\\\u003e\\\\ud83d\\\\ude00\\\",\\n  \\\"empty\\\": []\\n}\";\n"
                 "    if (!slice::eq<u8>(s2.as_bytes(), expected2.bytes())) { return ok(3); }\n"
                 "\n"
-                "    // 3. non_finite error on NaN / Inf\n"
+                "    // 3. non_finite_float error on NaN / Inf\n"
                 "    var s3 = io::ByteWriter.new();\n"
                 "    var w3 = json::Writer.new(&mut s3, json::Format.compact());\n"
                 "    match w3.float(0.0 / 0.0) {\n"
                 "        ok() => { return ok(4); },\n"
-                "        err(we) => { match we { .non_finite => {}, .sink { error: _ } => { return ok(5); }, .misuse => { return ok(5); } } },\n"
+                "        err(we) => { if (we.kind != .non_finite_float) { return ok(5); } },\n"
                 "    }\n"
                 "\n"
-                "    // 4. misuse errors: end_object at root, value inside object without key, finish while open\n"
+                "    // 4. writer_state errors: end_object at root, value inside object without key, finish while open\n"
                 "    match w3.end_object() {\n"
                 "        ok() => { return ok(6); },\n"
-                "        err(we) => { match we { .misuse => {}, .sink { error: _ } => { return ok(7); }, .non_finite => { return ok(7); } } },\n"
+                "        err(we) => { if (we.kind != .writer_state) { return ok(7); } },\n"
                 "    }\n"
                 "    try w3.begin_object();\n"
                 "    match w3.int(1) {\n"
                 "        ok() => { return ok(8); },\n"
-                "        err(we) => { match we { .misuse => {}, .sink { error: _ } => { return ok(9); }, .non_finite => { return ok(9); } } },\n"
+                "        err(we) => { if (we.kind != .writer_state) { return ok(9); } },\n"
                 "    }\n"
                 "    match w3.finish() {\n"
                 "        ok() => { return ok(10); },\n"
-                "        err(we) => { match we { .misuse => {}, .sink { error: _ } => { return ok(11); }, .non_finite => { return ok(11); } } },\n"
+                "        err(we) => { if (we.kind != .writer_state) { return ok(11); } },\n"
                 "    }\n"
                 "    return ok(0);\n"
                 "}\n"
                 "\n"
-                "fn check_roundtrip_and_file(): i32 fails json::JsonError {\n"
+                "fn check_roundtrip_and_file(): i32 fails json::Error {\n"
                 "    let src = \"{\\\"arr\\\":[true,false,null,-7,18446744073709551615,2.5,\\\"ok\\\"],\\\"nested\\\":{\\\"k\\\":\\\"v\\\"}}\";\n"
                 "    let d1 = try json::parse(src);\n"
-                "    let out_compact = json::to_string(&d1, json::Format.compact());\n"
+                "    let out_compact = try json::to_string(&d1, json::Format.compact());\n"
                 "    if (!slice::eq<u8>(out_compact.view().bytes(), src.bytes())) { return ok(21); }\n"
-                "    let out_pretty = json::to_string(&d1, json::Format.pretty());\n"
+                "    let out_pretty = try json::to_string(&d1, json::Format.pretty());\n"
                 "    let d2 = try json::parse(&out_pretty);\n"
                 "    if let uv = d2.root().pointer(\"/arr/4\").as_u64() {\n"
                 "        if (uv != 18446744073709551615) { return ok(22); }\n"
@@ -50377,7 +50377,7 @@ fn main(): i32 {
                 "        if (!slice::eq<u8>(kv.bytes(), \"v\".bytes())) { return ok(23); }\n"
                 "    } else { return ok(23); }\n"
                 "\n"
-                "    let opts = json::Options.new();\n"
+                "    let opts = json::Options.default();\n"
                 f"    match jfile::load_file_in(\"{ok_path}\", &opts, AllocRef.heap()) {{\n"
                 "        ok(fd) => {\n"
                 "            if let tv = fd.root().get(\"tick\").as_i64() {\n"
@@ -50388,33 +50388,18 @@ fn main(): i32 {
                 "    }\n"
                 f"    match jfile::load_file_in(\"{bad_path}\", &opts, AllocRef.heap()) {{\n"
                 "        ok(_fd) => { return ok(26); },\n"
-                "        err(le) => {\n"
-                "            match le {\n"
-                "                .parse { error: je } => { if (je.kind != .unexpected_end) { return ok(27); } },\n"
-                "                .io { error: _ } => { return ok(28); },\n"
-                "            }\n"
-                "        },\n"
+                "        err(je) => { if (je.kind != .unexpected_end) { return ok(27); } },\n"
                 "    }\n"
                 f"    match jfile::load_file_in(\"{miss_path}\", &opts, AllocRef.heap()) {{\n"
                 "        ok(_fd) => { return ok(29); },\n"
-                "        err(le) => {\n"
-                "            match le {\n"
-                "                .io { error: _ } => {},\n"
-                "                .parse { error: _ } => { return ok(30); },\n"
-                "            }\n"
-                "        },\n"
+                "        err(je) => { if (je.kind != .io_error) { return ok(30); } },\n"
                 "    }\n"
                 "    // J review J4: an over-limit file is refused while it is read.\n"
-                "    var tiny = json::Options.new();\n"
-                "    tiny.max_input_bytes = 4;\n"
+                "    var tiny = json::Options.default();\n"
+                "    tiny.limits.max_input_bytes = 4;\n"
                 f"    match jfile::load_file_in(\"{ok_path}\", &tiny, AllocRef.heap()) {{\n"
                 "        ok(_fd) => { return ok(31); },\n"
-                "        err(le) => {\n"
-                "            match le {\n"
-                "                .parse { error: je } => { if (je.kind != .input_too_large) { return ok(32); } },\n"
-                "                .io { error: _ } => { return ok(33); },\n"
-                "            }\n"
-                "        },\n"
+                "        err(je) => { if (je.kind != .input_too_large) { return ok(32); } },\n"
                 "    }\n"
                 "    return ok(0);\n"
                 "}\n"
@@ -59947,25 +59932,28 @@ fn main(): i32 {
             'module main;\n'
             'import std::io;\n'
             'import std::json as json;\n'
+            'import std::serial;\n'
             'struct Pair<T> impl json::Encode {\n'
-            '    @json::Member { name: "first" }\n'
+            '    @serial::Rename { name: "first" }\n'
             '    pub a: T;\n'
-            '    @json::Skip\n'
+            '    @serial::Skip\n'
             '    pub secret: T;\n'
             '}\n'
             'enum Shape<T> impl json::Encode {\n'
-            '    @json::Member { name: "dot" }\n'
-            '    point { @json::Member { name: "at" } pub x: T, @json::Skip pub tag: T },\n'
+            '    @json::Rename { name: "dot" }\n'
+            '    point { @json::Rename { name: "at" } pub x: T, @serial::Skip pub tag: T },\n'
             '}\n'
             'fn Shape.encode_json(self: &Self, w: &mut json::Writer) '
-            'fails json::WriteError<io::IoError> {\n'
+            'fails json::Error {\n'
             '    return json::encode_enum(self, w);\n'
             '}\n'
             'fn main(): i32 {\n'
             '    let p = Pair<i32> { a: 1, secret: 77 };\n'
-            '    if (json::encode(&p, json::Format.compact()) != "{\\"first\\":1}") { return 1; }\n'
+            '    let p_s = match json::encode(&p) { ok(v) => move v, err(_) => { return 3; } };\n'
+            '    if (p_s != "{\\"first\\":1}") { return 1; }\n'
             '    let s = Shape<i32>.point { x: 2, tag: 88 };\n'
-            '    if (json::encode(&s, json::Format.compact()) != "{\\"dot\\":{\\"at\\":2}}") {\n'
+            '    let s_s = match json::encode_with(&s, json::Format.compact()) { ok(v) => move v, err(_) => { return 4; } };\n'
+            '    if (s_s != "{\\"dot\\":{\\"at\\":2}}") {\n'
             '        return 2;\n'
             '    }\n'
             '    return 0;\n'
@@ -60033,13 +60021,13 @@ fn main(): i32 {
             '    return match json::parse_bytes(input, options) { ok(_) => b\'1\', err(_) => b\'0\', };\n'
             '}\n'
             'fn main(): i32 {\n'
-            f'    let blob = match fs::read_file("{blob_path.as_posix()}", AllocRef.heap()) {{\n'
+            f'    let blob = match fs::read_file_in("{blob_path.as_posix()}", AllocRef.heap()) {{\n'
             '        ok(b) => move b,\n'
             '        err(_) => { return 2; },\n'
             '    };\n'
             '    let bytes = blob.as_slice();\n'
-            '    let strict = json::Options.new();\n'
-            '    var lenient = json::Options.new();\n'
+            '    let strict = json::Options.default();\n'
+            '    var lenient = json::Options.default();\n'
             '    lenient.duplicates = .keep_last;\n'
             '    let count = read_u32(bytes, 0) as usize;\n'
             '    var at: usize = 4;\n'
@@ -60197,7 +60185,7 @@ fn main(): i32 {
             '    token: i32;\n'
             '}\n'
             'pub fn Secret.encode_json(self: &Self, w: &mut json::Writer) '
-            'fails json::WriteError<io::IoError> { return self.name.encode_json(w); }\n'
+            'fails json::Error { return self.name.encode_json(w); }\n'
             'fn main(): i32 { discard Secret { name: 1, token: 2 }; return 0; }\n'
         )
         # The same deferral in a plain generic fn: checked per concrete call, with visibility
@@ -60317,7 +60305,7 @@ fn main(): i32 {
     def test_json_typed_decode_encode(self):
         # J.7: typed decode / encode via UA const for + @json::{Member,Skip,Default,DenyUnknown}
         # + foreign (ArrayList<T>) & Option<T> D-C294 conditional conformances + security bounds.
-        wide_fields = "\n".join(f"    @json::Default pub f{i}: u8;" for i in range(72))
+        wide_fields = "\n".join(f"    @serial::Default pub f{i}: u8;" for i in range(72))
         secret_mod = (
             'module vault;\n'
             'import std::json as json;\n'
@@ -60334,6 +60322,7 @@ fn main(): i32 {
             'import std::collection::ArrayList;\n'
             'import std::io;\n'
             'import std::json as json;\n'
+            'import std::serial;\n'
             'import std::string::String;\n'
             'import std::string::StringView;\n'
             '\n'
@@ -60342,17 +60331,17 @@ fn main(): i32 {
             '    pub y: f32;\n'
             '    pub z: f32;\n'
             '}\n'
-            'fn Vec3.decode_json(r: &mut json::Reader): Vec3 fails json::JsonError {\n'
+            'fn Vec3.decode_json(r: &mut json::Reader): Vec3 fails json::Error {\n'
             '    let open = try r.next();\n'
-            '    if (open != .begin_array) { return err(r.error_at_token(.wrong_type)); }\n'
+            '    if (open != .begin_array) { return err(r.error_at_token(.type_mismatch)); }\n'
             '    let x = try json::decode_value<f32>(r);\n'
             '    let y = try json::decode_value<f32>(r);\n'
             '    let z = try json::decode_value<f32>(r);\n'
             '    let close = try r.next();\n'
-            '    if (close != .end_array) { return err(r.error_at_token(.wrong_type)); }\n'
+            '    if (close != .end_array) { return err(r.error_at_token(.type_mismatch)); }\n'
             '    return ok(Vec3 { x: x, y: y, z: z });\n'
             '}\n'
-            'fn Vec3.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::IoError> {\n'
+            'fn Vec3.encode_json(self: &Self, w: &mut json::Writer) fails json::Error {\n'
             '    try w.begin_array();\n'
             '    try self.x.encode_json(w);\n'
             '    try self.y.encode_json(w);\n'
@@ -60361,16 +60350,16 @@ fn main(): i32 {
             '}\n'
             '\n'
             'enum Action impl json::Encode {\n'
-            '    @json::Member { name: "stop_now" }\n'
+            '    @json::Rename { name: "stop_now" }\n'
             '    stop,\n'
-            '    @json::Member { name: "move_to" }\n'
-            '    move_pos { @json::Member { name: "dest" } pub target: Vec3, @json::Skip pub internal_id: i32 },\n'
+            '    @serial::Rename { name: "move_to" }\n'
+            '    move_pos { @json::Rename { name: "dest" } pub target: Vec3, @serial::Skip pub internal_id: i32 },\n'
             '}\n'
-            'fn Action.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::IoError> {\n'
+            'fn Action.encode_json(self: &Self, w: &mut json::Writer) fails json::Error {\n'
             '    return json::encode_enum(self, w);\n'
             '}\n'
             '\n'
-            '@json::DenyUnknown\n'
+            '@serial::DenyUnknown\n'
             'struct StrictEndpoint impl json::Decode, json::Encode {\n'
             '    pub addr: String;\n'
             '    pub port: u16;\n'
@@ -60394,11 +60383,11 @@ fn main(): i32 {
             '\n'
             'struct ServerConfig impl json::Decode, json::Encode {\n'
             '    pub host: String;\n'
-            '    @json::Member { name: "max_players" }\n'
+            '    @json::Rename { name: "max_players" }\n'
             '    pub cap: u32;\n'
-            '    @json::Default\n'
+            '    @serial::Default\n'
             '    pub retries: i32;\n'
-            '    @json::Skip\n'
+            '    @serial::Skip\n'
             '    pub cached_tag: i32;\n'
             '    pub opt_present: String?;\n'
             '    pub opt_null: i32?;\n'
@@ -60412,8 +60401,8 @@ fn main(): i32 {
             f'{wide_fields}\n'
             '}\n'
             '\n'
-            'fn check_all(): i32 fails json::JsonError {\n'
-            '    // 1. Rich ServerConfig round-trip with unknown nested objects, escaped key, Member, Default, Skip, Option, ArrayList, custom Vec3\n'
+            'fn check_all(): i32 fails json::Error {\n'
+            '    // 1. Rich ServerConfig round-trip with unknown nested objects, escaped key, Rename, Default, Skip, Option, ArrayList, custom Vec3\n'
             '    let input = "{\\"host\\":\\"eu\\\\n1\\",\\"extra\\":{\\"nested\\":[1,2,{\\"deep\\":true}]},\\"max_players\\":64,\\"opt_present\\":\\"ok\\",\\"opt_null\\":null,\\"ports\\":[80,443],\\"origin\\":[1.5,2.5,-3.0],\\"strict\\":{\\"addr\\":\\"10.0.0.1\\",\\"port\\":7777},\\"cached_tag\\":999}";\n'
             '    var cfg = try json::decode<ServerConfig>(input);\n'
             '    if (cfg.host != "eu\\n1" || cfg.cap != 64 || cfg.retries != 0 || cfg.cached_tag != 0) { return ok(1); }\n'
@@ -60423,22 +60412,22 @@ fn main(): i32 {
             '    if (cfg.origin.x != 1.5 || cfg.origin.y != 2.5 || cfg.origin.z != -3.0) { return ok(5); }\n'
             '    if (cfg.strict.addr != "10.0.0.1" || cfg.strict.port != 7777) { return ok(6); }\n'
             '    cfg.cached_tag = 42;\n'
-            '    let re_json = json::encode(&cfg, json::Format.compact());\n'
+            '    let re_json = try json::encode(&cfg);\n'
             '    let cfg2 = try json::decode<ServerConfig>(re_json.view());\n'
             '    if (cfg2.host != "eu\\n1" || cfg2.cap != 64 || cfg2.cached_tag != 0) { return ok(7); }\n'
             '    if (cfg2.ports.len() != 2 || cfg2.strict.port != 7777) { return ok(8); }\n'
             '\n'
             '    // 2. All numeric widths round-trip\n'
             '    let scalars = AllScalars { b: true, i8v: -128, i16v: -32768, i32v: -100000, i64v: -9000000000, isv: -7, u8v: 255, u16v: 65535, u32v: 4000000000, u64v: 18446744073709551615, usv: 99, f32v: 1.25, f64v: -3.5 };\n'
-            '    let s_txt = json::encode(&scalars, json::Format.compact());\n'
+            '    let s_txt = try json::encode_with(&scalars, json::Format.compact());\n'
             '    let s_rt = try json::decode<AllScalars>(s_txt.view());\n'
             '    if (!s_rt.b || s_rt.i8v != -128 || s_rt.u8v != 255 || s_rt.u64v != 18446744073709551615 || s_rt.i64v != -9000000000) { return ok(9); }\n'
             '\n'
-            '    // 3. Enum encode_enum helper (unit + payload + @Member + @Skip)\n'
+            '    // 3. Enum encode_enum helper (unit + payload + @Rename + @Skip)\n'
             '    let a1 = Action.stop;\n'
-            '    if (json::encode(&a1, json::Format.compact()) != "\\"stop_now\\"") { return ok(10); }\n'
+            '    if (try json::encode(&a1) != "\\"stop_now\\"") { return ok(10); }\n'
             '    let a2 = Action.move_pos { target: Vec3 { x: 1.0, y: 2.0, z: 3.0 }, internal_id: 7 };\n'
-            '    if (json::encode(&a2, json::Format.compact()) != "{\\"move_to\\":{\\"dest\\":[1.0,2.0,3.0]}}") { return ok(11); }\n'
+            '    if (try json::encode(&a2) != "{\\"move_to\\":{\\"dest\\":[1.0,2.0,3.0]}}") { return ok(11); }\n'
             '\n'
             '    // 4. JSONC comments & trailing commas via decode_with\n'
             '    let jopts = json::Options.jsonc();\n'
@@ -60462,18 +60451,18 @@ fn main(): i32 {
             '        ok(_) => { return ok(18); },\n'
             '        err(e) => { if (e.kind != .duplicate_key) { return ok(19); } },\n'
             '    }\n'
-            '    var keep_last_opts = json::Options.new();\n'
+            '    var keep_last_opts = json::Options.default();\n'
             '    keep_last_opts.duplicates = .keep_last;\n'
             '    let kl = try json::decode_with<StrictEndpoint>("{\\"addr\\":\\"first\\",\\"addr\\":\\"second\\",\\"port\\":80}", &keep_last_opts);\n'
             '    if (kl.addr != "second") { return ok(20); }\n'
-            '    var keep_first_opts = json::Options.new();\n'
+            '    var keep_first_opts = json::Options.default();\n'
             '    keep_first_opts.duplicates = .keep_first;\n'
             '    let kf = try json::decode_with<StrictEndpoint>("{\\"addr\\":\\"first\\",\\"addr\\":\\"second\\",\\"port\\":80}", &keep_first_opts);\n'
             '    if (kf.addr != "first") { return ok(21); }\n'
             '\n'
             '    // Depth bound on unknown-field skipping\n'
-            '    var shallow = json::Options.new();\n'
-            '    shallow.max_depth = 3;\n'
+            '    var shallow = json::Options.default();\n'
+            '    shallow.limits.max_depth = 3;\n'
             '    match json::decode_with<StrictEndpoint>("{\\"addr\\":\\"x\\",\\"port\\":1}", &shallow) {\n'
             '        ok(_) => {},\n'
             '        err(_) => { return ok(22); },\n'
@@ -60484,12 +60473,12 @@ fn main(): i32 {
             '        err(e) => { if (e.kind != .too_deep) { return ok(24); } },\n'
             '    }\n'
             '\n'
-            '    // Integer / f32 overflow, wrong_type, trailing_content, hidden private fields\n'
+            '    // Integer / f32 overflow, type_mismatch, trailing_content, hidden private fields\n'
             '    match json::decode<u8>("256") { ok(_) => { return ok(25); }, err(e) => { if (e.kind != .number_out_of_range) { return ok(26); } } }\n'
             '    match json::decode<i8>("-129") { ok(_) => { return ok(27); }, err(e) => { if (e.kind != .number_out_of_range) { return ok(28); } } }\n'
             '    match json::decode<u16>("-1") { ok(_) => { return ok(29); }, err(e) => { if (e.kind != .number_out_of_range) { return ok(30); } } }\n'
             '    match json::decode<f32>("1e100") { ok(_) => { return ok(31); }, err(e) => { if (e.kind != .number_out_of_range) { return ok(32); } } }\n'
-            '    match json::decode<StrictEndpoint>("{\\"addr\\":123,\\"port\\":1}") { ok(_) => { return ok(33); }, err(e) => { if (e.kind != .wrong_type) { return ok(34); } } }\n'
+            '    match json::decode<StrictEndpoint>("{\\"addr\\":123,\\"port\\":1}") { ok(_) => { return ok(33); }, err(e) => { if (e.kind != .type_mismatch) { return ok(34); } } }\n'
             '    match json::decode<StrictEndpoint>("{\\"addr\\":\\"a\\",\\"port\\":1} extra") { ok(_) => { return ok(35); }, err(e) => { if (e.kind != .trailing_content) { return ok(36); } } }\n'
             '    match json::decode<vault::Sealed>("{\\"visible\\":1}") { ok(_) => { return ok(37); }, err(e) => { if (e.kind != .missing_field) { return ok(38); } } }\n'
             '    match json::decode<vault::Sealed>("{\\"visible\\":1,\\"hidden\\":2}") { ok(v) => { if (v.visible != 1) { return ok(39); } }, err(_e) => { return ok(40); } }\n'
@@ -60517,10 +60506,11 @@ fn main(): i32 {
             self.assertEqual(run.returncode, 0, f'j7 {tag} rc={run.returncode}\n{run.stdout}\n{run.stderr}')
 
         # >256 fields (FieldMask.extra overflow path) verified at O0.
-        extra_fields = "\n".join(f"    @json::Default pub f{i}: u8;" for i in range(260))
+        extra_fields = "\n".join(f"    @serial::Default pub f{i}: u8;" for i in range(260))
         extra_src = (
             'module main;\n'
             'import std::json as json;\n'
+            'import std::serial;\n'
             'struct ExtraWide impl json::Decode {\n'
             f'{extra_fields}\n'
             '}\n'
@@ -60588,6 +60578,7 @@ fn main(): i32 {
             'import std::io;\n'
             'import std::json as json;\n'
             'import std::json::SkipIfNull;\n'
+            'import std::serial;\n'
             'import std::string::String;\n'
             '\n'
             'struct Inner impl json::Decode, json::Encode {\n'
@@ -60604,7 +60595,7 @@ fn main(): i32 {
             '    pub opt_inner: Inner?;\n'
             '    @json::SkipIfNull\n'
             '    pub opt_list: ArrayList<i32>?;\n'
-            '    @json::Member { name: "renamed" }\n'
+            '    @json::Rename { name: "renamed" }\n'
             '    @json::SkipIfNull\n'
             '    pub aliased: String?;\n'
             '    @json::SkipIfNull\n'
@@ -60622,15 +60613,15 @@ fn main(): i32 {
             '    empty,\n'
             '    update {\n'
             '        @json::SkipIfNull pub name: String?,\n'
-            '        @json::Member { name: "count_val" } @json::SkipIfNull pub count: i32?,\n'
-            '        @json::Skip pub secret: i32\n'
+            '        @json::Rename { name: "count_val" } @json::SkipIfNull pub count: i32?,\n'
+            '        @serial::Skip pub secret: i32\n'
             '    },\n'
             '}\n'
-            'fn Patch.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::IoError> {\n'
+            'fn Patch.encode_json(self: &Self, w: &mut json::Writer) fails json::Error {\n'
             '    return json::encode_enum(self, w);\n'
             '}\n'
             '\n'
-            'fn check_all(): i32 fails json::JsonError {\n'
+            'fn check_all(): i32 fails json::Error {\n'
             '    let _facade_check = SkipIfNull {};\n'
             '    // 1. Absent SkipIfNull fields omitted; non-SkipIfNull option emits null; non-optional SkipIfNull emits value\n'
             '    let absent = WithNulls {\n'
@@ -60642,14 +60633,14 @@ fn main(): i32 {
             '        aliased: null,\n'
             '        non_opt: 0,\n'
             '    };\n'
-            '    let absent_json = json::encode(&absent, json::Format.compact());\n'
+            '    let absent_json = try json::encode(&absent);\n'
             '    if (absent_json != "{\\"keep_null\\":null,\\"non_opt\\":0}") { return ok(1); }\n'
             '    let absent_rt = try json::decode<WithNulls>(absent_json.view());\n'
             '    if (absent_rt.keep_null != null || absent_rt.opt_i32 != null || absent_rt.opt_str != null) { return ok(2); }\n'
             '    if (absent_rt.opt_inner != null || absent_rt.opt_list != null || absent_rt.aliased != null) { return ok(3); }\n'
             '    if (absent_rt.non_opt != 0) { return ok(4); }\n'
             '\n'
-            '    // 2. Present SkipIfNull fields emit key+value (including @Member rename) and round-trip\n'
+            '    // 2. Present SkipIfNull fields emit key+value (including @Rename) and round-trip\n'
             '    var xs = ArrayList<i32>.new();\n'
             '    xs.push(1);\n'
             '    xs.push(2);\n'
@@ -60662,7 +60653,7 @@ fn main(): i32 {
             '        aliased: String.from("alias"),\n'
             '        non_opt: 0,\n'
             '    };\n'
-            '    let present_json = json::encode(&present, json::Format.compact());\n'
+            '    let present_json = try json::encode(&present);\n'
             '    let want_present = "{\\"keep_null\\":7,\\"opt_i32\\":42,\\"opt_str\\":\\"hi\\",\\"opt_inner\\":{\\"v\\":9},\\"opt_list\\":[1,2],\\"renamed\\":\\"alias\\",\\"non_opt\\":0}";\n'
             '    if (present_json != want_present) { return ok(5); }\n'
             '    let present_rt = try json::decode<WithNulls>(present_json.view());\n'
@@ -60676,20 +60667,20 @@ fn main(): i32 {
             '\n'
             '    // 3. Struct where all fields are SkipIfNull and null serializes as {}\n'
             '    let empty_obj = AllSkipped { a: null, b: null };\n'
-            '    let empty_json = json::encode(&empty_obj, json::Format.compact());\n'
+            '    let empty_json = try json::encode(&empty_obj);\n'
             '    if (empty_json != "{}") { return ok(13); }\n'
             '    let empty_rt = try json::decode<AllSkipped>(empty_json.view());\n'
             '    if (empty_rt.a != null || empty_rt.b != null) { return ok(14); }\n'
             '\n'
             '    // 4. Enum payload variant with SkipIfNull (all null -> {"update":{}}, partial present, unit variant)\n'
             '    let p_unit = Patch.empty;\n'
-            '    if (json::encode(&p_unit, json::Format.compact()) != "\\"empty\\"") { return ok(15); }\n'
+            '    if (try json::encode(&p_unit) != "\\"empty\\"") { return ok(15); }\n'
             '    let p_all_null = Patch.update { name: null, count: null, secret: 99 };\n'
-            '    if (json::encode(&p_all_null, json::Format.compact()) != "{\\"update\\":{}}") { return ok(16); }\n'
+            '    if (try json::encode(&p_all_null) != "{\\"update\\":{}}") { return ok(16); }\n'
             '    let p_name = Patch.update { name: String.from("ok"), count: null, secret: 99 };\n'
-            '    if (json::encode(&p_name, json::Format.compact()) != "{\\"update\\":{\\"name\\":\\"ok\\"}}") { return ok(17); }\n'
+            '    if (try json::encode(&p_name) != "{\\"update\\":{\\"name\\":\\"ok\\"}}") { return ok(17); }\n'
             '    let p_count = Patch.update { name: null, count: 5, secret: 99 };\n'
-            '    if (json::encode(&p_count, json::Format.compact()) != "{\\"update\\":{\\"count_val\\":5}}") { return ok(18); }\n'
+            '    if (try json::encode(&p_count) != "{\\"update\\":{\\"count_val\\":5}}") { return ok(18); }\n'
             '\n'
             '    return ok(0);\n'
             '}\n'
@@ -60742,7 +60733,7 @@ fn main(): i32 {
             import std::json::JsonScalar;
             import std::json::Patch;
             import std::json::to_compact_string;
-            import std::json::try_to_compact_string;
+            import std::serial;
             import std::string::String;
             import std::string::StringView;
 
@@ -60753,11 +60744,11 @@ fn main(): i32 {
             struct Record impl json::Decode, json::Encode {
                 pub id: i32;
                 pub name: Patch<String>;
-                @json::Member { name: "nick_name" }
+                @json::Rename { name: "nick_name" }
                 pub nick: Patch<String>;
                 @json::SkipIfNull
                 pub note: Patch<String>;
-                @json::Default
+                @serial::Default
                 pub labels: Map<String, i32>;
                 pub attrs: OrderedMap<String, JsonScalar>;
             }
@@ -60766,31 +60757,34 @@ fn main(): i32 {
                 noop,
                 patch {
                     pub title: Patch<String>,
-                    @json::Member { name: "sub_note" }
+                    @json::Rename { name: "sub_note" }
                     @json::SkipIfNull
                     pub note: Patch<String>,
-                    @json::Skip
+                    @serial::Skip
                     pub hidden: i32,
                 },
             }
-            fn UpdateAction.encode_json(self: &Self, w: &mut json::Writer) fails json::WriteError<io::IoError> {
+            fn UpdateAction.encode_json(self: &Self, w: &mut json::Writer) fails json::Error {
                 return json::encode_enum(self, w);
             }
 
             fn check_compact(): i32 {
                 let captured = String.from("ok");
-                let compact = to_compact_string(fn [move captured](w: &mut json::Writer): Result<void, json::WriteError<io::IoError>> {
+                let compact = match to_compact_string(fn [move captured](w: &mut json::Writer): Result<void, json::Error> {
                     try w.begin_object();
                     try w.key("status");
                     try w.string_view(captured.view());
                     try w.key("n");
                     try w.int(42);
                     return w.end_object();
-                });
+                }) {
+                    ok(s) => move s,
+                    err(_) => { return 1; },
+                };
                 if (compact != "{\"status\":\"ok\",\"n\":42}") {
                     return 1;
                 }
-                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::IoError>> {
+                match to_compact_string(fn(w: &mut json::Writer): Result<void, json::Error> {
                     try w.begin_array();
                     try w.boolean(true);
                     try w.null_value();
@@ -60802,34 +60796,28 @@ fn main(): i32 {
                     err(_e) => { return 2; },
                 }
                 // Unbalanced writer caught by w.finish()
-                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::IoError>> {
+                match to_compact_string(fn(w: &mut json::Writer): Result<void, json::Error> {
                     return w.begin_object();
                 }) {
                     ok(_) => { return 3; },
                     err(e) => {
-                        match e {
-                            .misuse => {},
-                            _ => { return 4; },
-                        }
+                        if (e.kind != .writer_state) { return 4; }
                     },
                 }
-                // Non-finite float propagates .non_finite
-                match try_to_compact_string(fn(w: &mut json::Writer): Result<void, json::WriteError<io::IoError>> {
+                // Non-finite float propagates .non_finite_float
+                match to_compact_string(fn(w: &mut json::Writer): Result<void, json::Error> {
                     let z = 0.0;
                     return w.float(z / z);
                 }) {
                     ok(_) => { return 5; },
                     err(e) => {
-                        match e {
-                            .non_finite => {},
-                            _ => { return 6; },
-                        }
+                        if (e.kind != .non_finite_float) { return 6; }
                     },
                 }
                 return 0;
             }
 
-            fn check_scalars(): i32 fails json::JsonError {
+            fn check_scalars(): i32 fails json::Error {
                 let s_null = try json::decode<JsonScalar>("null");
                 let s_bool = try json::decode<JsonScalar>("true");
                 let s_neg = try json::decode<JsonScalar>("-42");
@@ -60874,26 +60862,26 @@ fn main(): i32 {
                 if (s_neg == s_pos || s_null == s_bool) { return ok(17); }
 
                 // Round-trip encode -> decode
-                if (json::encode(&s_null, json::Format.compact()) != "null") { return ok(18); }
-                if (json::encode(&s_bool, json::Format.compact()) != "true") { return ok(19); }
-                if (json::encode(&s_neg, json::Format.compact()) != "-42") { return ok(20); }
-                if (json::encode(&s_u64, json::Format.compact()) != "18446744073709551615") { return ok(21); }
-                if (json::encode(&s_flt, json::Format.compact()) != "3.5") { return ok(22); }
-                if (json::encode(&s_str, json::Format.compact()) != "\"a\\\"b\\nA\"") { return ok(23); }
+                if (try json::encode(&s_null) != "null") { return ok(18); }
+                if (try json::encode(&s_bool) != "true") { return ok(19); }
+                if (try json::encode(&s_neg) != "-42") { return ok(20); }
+                if (try json::encode(&s_u64) != "18446744073709551615") { return ok(21); }
+                if (try json::encode(&s_flt) != "3.5") { return ok(22); }
+                if (try json::encode(&s_str) != "\"a\\\"b\\nA\"") { return ok(23); }
 
-                // Reject containers as .wrong_type
+                // Reject containers as .type_mismatch
                 match json::decode<JsonScalar>("[1,2]") {
                     ok(_) => { return ok(24); },
-                    err(e) => { if (e.kind != .wrong_type) { return ok(25); } },
+                    err(e) => { if (e.kind != .type_mismatch) { return ok(25); } },
                 }
                 match json::decode<JsonScalar>("{\"k\":1}") {
                     ok(_) => { return ok(26); },
-                    err(e) => { if (e.kind != .wrong_type) { return ok(27); } },
+                    err(e) => { if (e.kind != .type_mismatch) { return ok(27); } },
                 }
                 return ok(0);
             }
 
-            fn check_maps_and_patch(): i32 fails json::JsonError {
+            fn check_maps_and_patch(): i32 fails json::Error {
                 // 1. Standalone Map<String, i32> + escaped keys
                 let m = try json::decode<Map<String, i32>>("{\"a\\\"b\":10,\"\\u0041\":20}");
                 let k_esc = String.from("a\"b");
@@ -60901,14 +60889,14 @@ fn main(): i32 {
                 if (m.len() != 2) { return ok(30); }
                 if let v1 = m.get(&k_esc) { if (*v1 != 10) { return ok(31); } } else { return ok(31); }
                 if let v2 = m.get(&k_u) { if (*v2 != 20) { return ok(32); } } else { return ok(32); }
-                let m_enc = json::encode(&m, json::Format.compact());
+                let m_enc = try json::encode(&m);
                 let m_rt = try json::decode<Map<String, i32>>(m_enc.view());
                 if (m_rt.len() != 2) { return ok(33); }
                 if let v1 = m_rt.get(&k_esc) { if (*v1 != 10) { return ok(34); } } else { return ok(34); }
 
                 // 2. OrderedMap deterministic sorted keys + escaped keys
                 let om = try json::decode<OrderedMap<String, JsonScalar>>("{\"z\":1,\"a\\\"b\":true,\"\\u006d\":null,\"c\":2.5}");
-                let om_enc = json::encode(&om, json::Format.compact());
+                let om_enc = try json::encode(&om);
                 if (om_enc != "{\"a\\\"b\":true,\"c\":2.5,\"m\":null,\"z\":1}") {
                     return ok(35);
                 }
@@ -60923,7 +60911,7 @@ fn main(): i32 {
                     err(e) => { if (e.kind != .duplicate_key) { return ok(39); } },
                 }
 
-                var kf_opts = json::Options.new();
+                var kf_opts = json::Options.default();
                 kf_opts.duplicates = .keep_first;
                 let k_dup = String.from("dup");
                 let m_kf = try json::decode_with<Map<String, i32>>("{\"dup\":1,\"dup\":2}", &kf_opts);
@@ -60931,24 +60919,24 @@ fn main(): i32 {
                 let om_kf = try json::decode_with<OrderedMap<String, i32>>("{\"dup\":1,\"dup\":2}", &kf_opts);
                 if let v = om_kf.get(&k_dup) { if (*v != 1) { return ok(41); } } else { return ok(41); }
 
-                var kl_opts = json::Options.new();
+                var kl_opts = json::Options.default();
                 kl_opts.duplicates = .keep_last;
                 let m_kl = try json::decode_with<Map<String, i32>>("{\"dup\":1,\"dup\":2}", &kl_opts);
                 if let v = m_kl.get(&k_dup) { if (*v != 2) { return ok(42); } } else { return ok(42); }
                 let om_kl = try json::decode_with<OrderedMap<String, i32>>("{\"dup\":1,\"dup\":2}", &kl_opts);
                 if let v = om_kl.get(&k_dup) { if (*v != 2) { return ok(43); } } else { return ok(43); }
 
-                // 4. Unannotated missing map field still fails .missing_field; non-object fails .wrong_type
+                // 4. Unannotated missing map field still fails .missing_field; non-object fails .type_mismatch
                 match json::decode<Record>("{\"id\":1}") {
                     ok(_) => { return ok(44); },
                     err(e) => { if (e.kind != .missing_field) { return ok(45); } },
                 }
                 match json::decode<Map<String, i32>>("[1]") {
                     ok(_) => { return ok(46); },
-                    err(e) => { if (e.kind != .wrong_type) { return ok(47); } },
+                    err(e) => { if (e.kind != .type_mismatch) { return ok(47); } },
                 }
 
-                // 5. Tri-state Patch<T> inside Record (absent vs null_value vs value + @SkipIfNull + @Member + nested OrderedMap)
+                // 5. Tri-state Patch<T> inside Record (absent vs null_value vs value + @SkipIfNull + @Rename + nested OrderedMap)
                 let rec = try json::decode<Record>("{\"id\":9,\"nick_name\":null,\"note\":null,\"attrs\":{\"b\":\"two\",\"a\":1}}");
                 if (!rec.name.is_absent() || rec.name.is_null() || rec.name.is_value()) { return ok(48); }
                 if (rec.name != Patch<String>.absent) { return ok(49); }
@@ -60957,7 +60945,7 @@ fn main(): i32 {
                 if (rec.name.as_ref() != null || rec.nick.as_ref() != null) { return ok(52); }
 
                 // Encode omits `name` (absent) and `note` (null_value + @SkipIfNull), keeps `nick_name:null`, sorts `attrs`
-                let rec_json = json::encode(&rec, json::Format.compact());
+                let rec_json = try json::encode(&rec);
                 if (rec_json != "{\"id\":9,\"nick_name\":null,\"labels\":{},\"attrs\":{\"a\":1,\"b\":\"two\"}}") {
                     return ok(53);
                 }
@@ -60970,7 +60958,7 @@ fn main(): i32 {
                 } else {
                     return ok(55);
                 }
-                let rec2_json = json::encode(&rec2, json::Format.compact());
+                let rec2_json = try json::encode(&rec2);
                 if (rec2_json != "{\"id\":10,\"name\":\"Alice\",\"note\":\"hi\",\"labels\":{},\"attrs\":{}}") {
                     return ok(56);
                 }
@@ -60987,13 +60975,13 @@ fn main(): i32 {
 
                 // 6. Enum encode_enum with Patch<T>
                 let act_empty = UpdateAction.patch { title: Patch<String>.absent, note: Patch<String>.null_value, hidden: 5 };
-                if (json::encode(&act_empty, json::Format.compact()) != "{\"patch\":{}}") { return ok(60); }
+                if (try json::encode(&act_empty) != "{\"patch\":{}}") { return ok(60); }
                 let act_full = UpdateAction.patch {
                     title: Patch<String>.null_value,
                     note: Patch<String>.value { value: String.from("v") },
                     hidden: 5,
                 };
-                if (json::encode(&act_full, json::Format.compact()) != "{\"patch\":{\"title\":null,\"sub_note\":\"v\"}}") {
+                if (try json::encode(&act_full) != "{\"patch\":{\"title\":null,\"sub_note\":\"v\"}}") {
                     return ok(61);
                 }
                 let k_probe = String.from("k");
@@ -63222,7 +63210,7 @@ fn main(): i32 {
                 "\n"
                 "fn check_interop(): i32 fails io::IoError {\n"
                 "    let cfg = Config { name: String.from(\"clynx\"), port: 8443, active: true };\n"
-                "    let expected = json::encode(&cfg, json::Format.compact());\n"
+                "    let expected = match json::encode_with(&cfg, json::Format.compact()) { ok(s) => move s, err(_) => { return ok(1); } };\n"
                 "\n"
                 "    // 1. Same encode_to entry point -> ByteWriter, fmt::Buffer, BufWriter<File>.\n"
                 "    var bw = ByteWriter.new();\n"
@@ -63278,7 +63266,7 @@ fn main(): i32 {
                 "\n"
                 "    // 4. Document round-trip across write_document & load_reader + BufReader.read_line + copy + read_exact.\n"
                 "    let doc_c = AtomicShared.new(Counting.new(Heap {}));\n"
-                "    let opts = json::Options.new();\n"
+                "    let opts = json::Options.default();\n"
                 "    var doc = match Document.using(exp_b, &opts, AllocRef.shared(doc_c.clone())) {\n"
                 "        ok(d) => move d, err(_) => { return ok(12); },\n"
                 "    };\n"
@@ -63445,7 +63433,7 @@ fn main(): i32 {
                 "    try fs::write_file(zp, compressed.as_slice());\n"
                 "    var zf = try File.open(zp);\n"
                 "    var zr = zstd::FrameReader<File>.new(move zf, Limits.new());\n"
-                "    let opts = json::Options.new();\n"
+                "    let opts = json::Options.default();\n"
                 "    let loaded = match jfile::load_reader(&mut zr, &opts) {\n"
                 "        ok(d) => move d, err(_) => { return ok(4); },\n"
                 "    };\n"
@@ -70409,14 +70397,17 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "        } else if (m == .post && sv_eq(p, \"/echo-json\")) {\n"
             "            if (!ex.req.is_json_content_type()) { return http::Response.text(415, \"bad ct\"); }\n"
             "            let raw = match ex.read_body() { ok(b) => b, err(_) => { return http::Response.text(400, \"body\"); } };\n"
-            "            let inp = match json::decode_bytes<EchoIn>(raw, &json::Options.new()) {\n"
+            "            let inp = match json::decode_bytes<EchoIn>(raw, &json::Options.default()) {\n"
             "                ok(v) => move v,\n"
             "                err(_) => { return http::Response.text(400, \"json\"); },\n"
             "            };\n"
             "            var greet = String.from(\"hi:\");\n"
             "            greet.push_str(inp.name.view());\n"
             "            let out = EchoOut { greeting: move greet, doubled: inp.count * 2 };\n"
-            "            return http::Response.json<EchoOut>(200, &out);\n"
+            "            match http::Response.json<EchoOut>(200, &out) {\n"
+            "                ok(r) => { return move r; },\n"
+            "                err(_) => { return http::Response.text(500, \"json\"); },\n"
+            "            }\n"
             "        } else if (m == .post && sv_eq(p, \"/echo-form\")) {\n"
             "            if let ct = ex.req.content_type() {\n"
             "                if (!sv_eq(ct, \"application/x-www-form-urlencoded\")) { return http::Response.text(415, \"bad ct\"); }\n"
@@ -71831,11 +71822,14 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "            return http::Response.text(200, \"v=1\");\n"
             "        } else if (m == .get && sv_eq(p, \"/api/items/7\")) {\n"
             "            let tag = String.from(ex.req.query_param(\"tag\") ?? \"none\");\n"
-            "            return http::Response.json<ItemOut>(200, &ItemOut {\n"
+            "            match http::Response.json<ItemOut>(200, &ItemOut {\n"
             "                id: 7,\n"
             "                name: move tag,\n"
             "                proto_major: ex.req.version_major,\n"
-            "            });\n"
+            "            }) {\n"
+            "                ok(r) => { return move r; },\n"
+            "                err(_) => { return http::Response.problem(500, \"JSON Error\", \"json\"); },\n"
+            "            }\n"
             "        } else if (m == .get && sv_eq(p, \"/api/items/0\")) {\n"
             "            return http::Response.problem(404, \"Not Found\", \"missing item\");\n"
             "        } else if (m == .post && sv_eq(p, \"/api/items/\")) {\n"
@@ -71851,11 +71845,14 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
             "            if (body.name.len() < 2 || body.name.len() > 32 || body.level < 1 || body.level > 100) {\n"
             "                return http::Response.problem(400, \"Validation Failed\", \"invalid\");\n"
             "            }\n"
-            "            return http::Response.created_json<ItemOut>(\"/api/items/42\", &ItemOut {\n"
+            "            match http::Response.created_json<ItemOut>(\"/api/items/42\", &ItemOut {\n"
             "                id: 42,\n"
             "                name: move body.name,\n"
             "                proto_major: ex.req.version_major,\n"
-            "            });\n"
+            "            }) {\n"
+            "                ok(r) => { return move r; },\n"
+            "                err(_) => { return http::Response.problem(500, \"JSON Error\", \"json\"); },\n"
+            "            }\n"
             "        } else if (m == .get && sv_eq(p, \"/stream\")) {\n"
             "            var step: i32 = 0;\n"
             "            return http::Response.chunked_transfer(200, \"text/plain\", fn [move step](buf: &mut ArrayList<u8>): http::ChunkPoll {\n"
@@ -72443,11 +72440,14 @@ fn main(): i32 {
             "            return http::Response.text(200, \"v=other\");\n"
             "        } else if (m == .get && sv_eq(p, \"/api/items/7\")) {\n"
             "            let tag = String.from(ex.req.query_param(\"tag\") ?? \"none\");\n"
-            "            return http::Response.json<ItemOut>(200, &ItemOut {\n"
+            "            match http::Response.json<ItemOut>(200, &ItemOut {\n"
             "                id: 7,\n"
             "                name: move tag,\n"
             "                proto_major: ex.req.version_major,\n"
-            "            });\n"
+            "            }) {\n"
+            "                ok(r) => { return move r; },\n"
+            "                err(_) => { return http::Response.problem(500, \"JSON Error\", \"json\"); },\n"
+            "            }\n"
             "        } else if (m == .get && sv_eq(p, \"/api/items/0\")) {\n"
             "            return http::Response.problem(404, \"Not Found\", \"missing item\");\n"
             "        } else if (m == .post && sv_eq(p, \"/api/items/\")) {\n"
@@ -72465,11 +72465,14 @@ fn main(): i32 {
             "            if (body.name.len() < 2 || body.name.len() > 32 || body.level < 1 || body.level > 100) {\n"
             "                return http::Response.problem(400, \"Validation Failed\", \"invalid\");\n"
             "            }\n"
-            "            return http::Response.created_json<ItemOut>(\"/api/items/42\", &ItemOut {\n"
+            "            match http::Response.created_json<ItemOut>(\"/api/items/42\", &ItemOut {\n"
             "                id: 42,\n"
             "                name: move body.name,\n"
             "                proto_major: ex.req.version_major,\n"
-            "            });\n"
+            "            }) {\n"
+            "                ok(r) => { return move r; },\n"
+            "                err(_) => { return http::Response.problem(500, \"JSON Error\", \"json\"); },\n"
+            "            }\n"
             "        } else if (m == .get && sv_eq(p, \"/stream\")) {\n"
             "            var step: i32 = 0;\n"
             "            return http::Response.chunked_transfer(200, \"text/plain\", fn [move step](buf: &mut ArrayList<u8>): http::ChunkPoll {\n"
@@ -74582,16 +74585,16 @@ fn main(): i32 {
                 self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
                 self.assertTrue(out_json.exists())
 
-    def test_std_encoding_csv_reader_writer(self):
-        code = r"""module test_std_encoding_csv_reader_writer;
+    def test_std_csv_reader_writer(self):
+        code = r"""module test_std_csv_reader_writer;
 import std::collection::ArrayList;
-import std::encoding;
-import std::encoding::csv;
+import std::csv;
 import std::fmt;
 import std::io::buffered::ByteWriter;
 import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Read;
+import std::io::stream::SliceReader;
 import std::io::stream::Write;
 import std::string::String;
 import std::string::StringView;
@@ -74602,7 +74605,7 @@ fn view_utf8(b: Slice<u8>): StringView {
     }
 }
 
-fn csv_err_id(k: csv::CsvErrorKind): i32 {
+fn csv_err_id(k: csv::ErrorKind): i32 {
     return match k {
         .io_error => 1,
         .invalid_config => 2,
@@ -74610,7 +74613,7 @@ fn csv_err_id(k: csv::CsvErrorKind): i32 {
         .unexpected_quote => 4,
         .bare_carriage_return => 5,
         .field_count_mismatch => 6,
-        .field_too_large => 7,
+        .string_too_long => 7,
         .record_too_large => 8,
         .too_many_fields => 9,
         .invalid_utf8 => 10,
@@ -74621,6 +74624,10 @@ fn csv_err_id(k: csv::CsvErrorKind): i32 {
         .duplicate_header => 15,
         .type_mismatch => 16,
         .number_out_of_range => 17,
+        .non_finite_float => 18,
+        .input_too_large => 19,
+        .number_too_long => 20,
+        .too_many_items => 21,
     };
 }
 
@@ -74663,9 +74670,10 @@ fn FailingWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoE
 
 fn main(): i32 {
     // 1. Empty input.
-    let empty_rows = match csv::parse_all("") { ok(r) => move r, err(_) => { return 10; } };
-    if (empty_rows.len() != 0) { return 11; }
-    var empty_r = csv::from_str("");
+    let no_hdr_opts = csv::Options.no_headers();
+    let empty_doc = match csv::parse_with("", &no_hdr_opts) { ok(r) => move r, err(_) => { return 10; } };
+    if (empty_doc.records.len() != 0) { return 11; }
+    var empty_r = csv::Reader<SliceReader>.from_str("");
     let empty_hdr = match empty_r.headers() { ok(h) => h, err(_) => { return 12; } };
     if (empty_hdr != null) { return 13; }
     let empty_next = match empty_r.next() { ok(n) => move n, err(_) => { return 14; } };
@@ -74673,13 +74681,13 @@ fn main(): i32 {
 
     // 2. RFC 4180 vectors: CRLF + LF, quoted fields, embedded commas/newlines, escaped "", spaces preserved, empty fields.
     let sample = "name,note,score\r\n\"Doe, John\",\"line1\r\nline2\",100\r\n\"say \"\"hi\"\"\", a ,\"\"\n,trailing,\n";
-    var r = csv::from_str(sample);
+    var r = csv::Reader<SliceReader>.from_str(sample);
     if let h_opt = match r.headers() { ok(h) => h, err(_) => { return 20; } } {
         if (h_opt.len() != 3 || (h_opt.get(0) ?? "") != "name" || (h_opt.get(2) ?? "") != "score") { return 21; }
     } else {
         return 22;
     }
-    var rec = encoding::CsvRecord.new();
+    var rec = csv::Record.new();
     let ok1 = match r.read_record(&mut rec) { ok(b) => b, err(_) => { return 23; } };
     if (!ok1 || rec.len() != 3) { return 24; }
     if ((rec.get(0) ?? "") != "Doe, John") { return 25; }
@@ -74709,12 +74717,12 @@ fn main(): i32 {
     if (ok4) { return 39; }
 
     // 3. Trailing comma at EOF without trailing newline + single-column blank line.
-    let trail_eof = match csv::parse_all("a,") { ok(v) => move v, err(_) => { return 40; } };
-    if (trail_eof.len() != 1 || trail_eof[0].len() != 2 || (trail_eof[0].get(0) ?? "") != "a" || (trail_eof[0].get(1) ?? "x") != "") {
+    let trail_eof = match csv::parse_with("a,", &no_hdr_opts) { ok(v) => move v, err(_) => { return 40; } };
+    if (trail_eof.records.len() != 1 || trail_eof.records[0].len() != 2 || (trail_eof.records[0].get(0) ?? "") != "a" || (trail_eof.records[0].get(1) ?? "x") != "") {
         return 41;
     }
-    let single_blank = match csv::parse_all("x\n\ny\n") { ok(v) => move v, err(_) => { return 42; } };
-    if (single_blank.len() != 3 || (single_blank[1].get(0) ?? "z") != "") { return 43; }
+    let single_blank = match csv::parse_with("x\n\ny\n", &no_hdr_opts) { ok(v) => move v, err(_) => { return 42; } };
+    if (single_blank.records.len() != 3 || (single_blank.records[1].get(0) ?? "z") != "") { return 43; }
 
     // 4. Streaming across 1-byte io::Read chunks + .interrupted retries (CRLF & "" split across reads).
     var obr = OneByteReader.new(sample.bytes());
@@ -74729,50 +74737,50 @@ fn main(): i32 {
     if (r_chunked.record_count() != 4 || r_chunked.line() < 5) { return 54; }
 
     // 5. TSV and custom delimiter/quote + flexible_fields.
-    let tsv_cfg = csv::CsvConfig.tsv();
-    var r_tsv = match csv::from_str_with("col1\tcol2\nv1\tv2", tsv_cfg) { ok(v) => move v, err(_) => { return 60; } };
+    let tsv_cfg = csv::Options.tsv();
+    var r_tsv = match csv::Reader<SliceReader>.from_str_with("col1\tcol2\nv1\tv2", tsv_cfg) { ok(v) => move v, err(_) => { return 60; } };
     let tsv_row = match r_tsv.next() { ok(o) => move o, err(_) => { return 61; } };
     if let tr = move tsv_row {
         if ((tr.get(0) ?? "") != "v1" || (tr.get(1) ?? "") != "v2") { return 62; }
     } else {
         return 63;
     }
-    var flex_cfg = csv::CsvConfig.no_headers();
+    var flex_cfg = csv::Options.no_headers();
     flex_cfg.flexible_fields = true;
-    let flex_rows = match csv::parse_all_with("a,b\n1\n2,3,4\n", &flex_cfg) { ok(v) => move v, err(_) => { return 64; } };
-    if (flex_rows.len() != 3 || flex_rows[0].len() != 2 || flex_rows[1].len() != 1 || flex_rows[2].len() != 3) { return 65; }
+    let flex_doc = match csv::parse_with("a,b\n1\n2,3,4\n", &flex_cfg) { ok(v) => move v, err(_) => { return 64; } };
+    if (flex_doc.records.len() != 3 || flex_doc.records[0].len() != 2 || flex_doc.records[1].len() != 1 || flex_doc.records[2].len() != 3) { return 65; }
 
     // 6. Malformed inputs & exact error kinds + line/record context.
     // 6a. Mismatched column count under strict RFC 4180.
-    match csv::parse_all("a,b\n1\n") {
+    match csv::parse_with("a,b\n1\n", &no_hdr_opts) {
         ok(_) => { return 70; },
         err(e) => {
             if (csv_err_id(e.kind) != 6 || e.line != 2 || e.record != 2) { return 71; }
         },
     }
     // 6b. Unterminated quoted field.
-    match csv::parse_all("a,b\n\"open\nnext") {
+    match csv::parse_with("a,b\n\"open\nnext", &no_hdr_opts) {
         ok(_) => { return 72; },
         err(e) => {
             if (csv_err_id(e.kind) != 3 || e.record != 2) { return 73; }
         },
     }
     // 6c. Unquoted quote rejection.
-    match csv::parse_all("a,b\nfoo\"bar,2") {
+    match csv::parse_with("a,b\nfoo\"bar,2", &no_hdr_opts) {
         ok(_) => { return 74; },
         err(e) => {
             if (csv_err_id(e.kind) != 4 || e.line != 2) { return 75; }
         },
     }
     // 6d. Trailing data after closing quote.
-    match csv::parse_all("\"abc\"def,2") {
+    match csv::parse_with("\"abc\"def,2", &no_hdr_opts) {
         ok(_) => { return 76; },
         err(e) => {
             if (csv_err_id(e.kind) != 4 || e.line != 1) { return 77; }
         },
     }
     // 6e. Bare carriage return outside quotes.
-    match csv::parse_all("a,b\r1,2") {
+    match csv::parse_with("a,b\r1,2", &no_hdr_opts) {
         ok(_) => { return 78; },
         err(e) => {
             if (csv_err_id(e.kind) != 5) { return 79; }
@@ -74780,7 +74788,7 @@ fn main(): i32 {
     }
     // 6f. Invalid UTF-8 bytes in field.
     let bad_utf8: u8[5] = [b'a', b',', 0xFF, 0xFE, b'\n'];
-    var r_utf8 = csv::from_bytes(&bad_utf8);
+    var r_utf8 = csv::Reader<SliceReader>.from_bytes(&bad_utf8);
     match r_utf8.headers() {
         ok(_) => { return 80; },
         err(e) => {
@@ -74788,44 +74796,44 @@ fn main(): i32 {
         },
     }
     // 6g. Invalid config rejection.
-    var bad_cfg = csv::CsvConfig.defaults();
+    var bad_cfg = csv::Options.default();
     bad_cfg.delimiter = bad_cfg.quote;
-    match csv::from_str_with("a,b", bad_cfg) {
+    match csv::Reader<SliceReader>.from_str_with("a,b", bad_cfg) {
         ok(_) => { return 82; },
         err(e) => {
             if (csv_err_id(e.kind) != 2) { return 83; }
         },
     }
 
-    // 7. DoS security bounds: max_field_bytes, max_record_bytes, max_fields.
-    var lim_f = csv::CsvConfig.no_headers();
-    lim_f.max_field_bytes = 3;
-    if (match csv::parse_all_with("abc,def", &lim_f) { ok(_) => 0, err(_) => 1, } != 0) { return 90; }
-    if (match csv::parse_all_with("\"abc\",def", &lim_f) { ok(_) => 0, err(_) => 1, } != 0) { return 91; }
-    match csv::parse_all_with("abcd,e", &lim_f) {
+    // 7. DoS security bounds: limits.max_string_bytes, max_record_bytes, max_fields.
+    var lim_f = csv::Options.no_headers();
+    lim_f.limits.max_string_bytes = 3;
+    if (match csv::parse_with("abc,def", &lim_f) { ok(_) => 0, err(_) => 1, } != 0) { return 90; }
+    if (match csv::parse_with("\"abc\",def", &lim_f) { ok(_) => 0, err(_) => 1, } != 0) { return 91; }
+    match csv::parse_with("abcd,e", &lim_f) {
         ok(_) => { return 92; },
         err(e) => { if (csv_err_id(e.kind) != 7) { return 93; } },
     }
-    match csv::parse_all_with("\"ab\"\"c\",e", &lim_f) {
+    match csv::parse_with("\"ab\"\"c\",e", &lim_f) {
         ok(_) => { return 94; },
         err(e) => { if (csv_err_id(e.kind) != 7) { return 95; } },
     }
 
-    var lim_r = csv::CsvConfig.no_headers();
+    var lim_r = csv::Options.no_headers();
     lim_r.max_record_bytes = 5;
-    match csv::parse_all_with("12,345", &lim_r) {
+    match csv::parse_with("12,345", &lim_r) {
         ok(_) => { return 96; },
         err(e) => { if (csv_err_id(e.kind) != 8) { return 97; } },
     }
 
-    var lim_c = csv::CsvConfig.no_headers();
+    var lim_c = csv::Options.no_headers();
     lim_c.max_fields = 2;
-    match csv::parse_all_with("a,b,c", &lim_c) {
+    match csv::parse_with("a,b,c", &lim_c) {
         ok(_) => { return 98; },
         err(e) => { if (csv_err_id(e.kind) != 9) { return 99; } },
     }
 
-    // 8. Writer round-trip (CRLFs, minimal quoting, field-by-field + to_string + error handling).
+    // 8. Writer round-trip (CRLFs, minimal quoting, field-by-field + Document.to_string + error handling).
     var bw = ByteWriter.new();
     {
         var w = csv::writer_to(&mut bw);
@@ -74841,15 +74849,22 @@ fn main(): i32 {
     let expected_csv = "plain,\"a,b\",\"q\"\"u\no\"\r\nx,\"y\r\nz\",\r\n";
     if (written != expected_csv) { return 116; }
 
-    let parsed_back = match csv::parse_all(written) { ok(v) => move v, err(_) => { return 117; } };
-    let re_str = match csv::to_string(parsed_back.as_slice()) { ok(s) => move s, err(_) => { return 118; } };
+    let parsed_back = match csv::parse_with(written, &no_hdr_opts) { ok(v) => move v, err(_) => { return 117; } };
+    let re_str = match parsed_back.to_string() { ok(s) => move s, err(_) => { return 118; } };
     if (re_str != expected_csv) { return 119; }
 
     // Writer LF mode + partial finish error + underlying I/O error propagation.
-    var lf_cfg = csv::CsvConfig.defaults();
+    var lf_cfg = csv::Options.default();
     lf_cfg.crlf = false;
-    let lf_str = match csv::to_string_with(parsed_back.as_slice(), &lf_cfg) { ok(s) => move s, err(_) => { return 120; } };
-    if (lf_str != "plain,\"a,b\",\"q\"\"u\no\"\nx,\"y\r\nz\",\n") { return 121; }
+    var bw_lf = ByteWriter.new();
+    {
+        var w_lf = match csv::writer_to_with(&mut bw_lf, lf_cfg) { ok(w) => move w, err(_) => { return 120; } };
+        for (row_rec in parsed_back.records.as_slice()) {
+            match w_lf.write_record_of(row_rec) { ok() => {}, err(_) => { return 120; } };
+        }
+        match w_lf.finish() { ok() => {}, err(_) => { return 120; } };
+    }
+    if (view_utf8(bw_lf.as_bytes()) != "plain,\"a,b\",\"q\"\"u\no\"\nx,\"y\r\nz\",\n") { return 121; }
 
     var bw_part = ByteWriter.new();
     {
@@ -74863,7 +74878,7 @@ fn main(): i32 {
 
     var fw = FailingWriter { limit: 2, written: 0 };
     {
-        var w_fail = encoding::CsvWriter.new(move fw);
+        var w_fail = csv::Writer.new(move fw);
         let row_f: StringView[1] = ["toolong"];
         match w_fail.write_record(&row_f) {
             ok() => { return 125; },
@@ -74874,9 +74889,9 @@ fn main(): i32 {
     }
 
     // 9. Error equality & Describe.
-    let e1 = csv::CsvError.from_kind(.unterminated_quote);
-    let e2 = csv::CsvError.from_kind(.unterminated_quote);
-    let e3 = csv::CsvError.from_kind(.unexpected_quote);
+    let e1 = csv::Error.from_kind(.unterminated_quote);
+    let e2 = csv::Error.from_kind(.unterminated_quote);
+    let e3 = csv::Error.from_kind(.unexpected_quote);
     if (e1 != e2 || e1 == e3) { return 130; }
     if (e1.description().is_empty()) { return 131; }
 
@@ -74889,10 +74904,10 @@ fn main(): i32 {
 
         pfwyu_src = self.fixture(
             "module csv_pfwyu;\n"
-            "import std::encoding::csv;\n"
+            "import std::csv;\n"
             "fn main(): i32 {\n"
-            "    let rows = match csv::parse_all(\"a,b\\n1,2\\n\") { ok(r) => move r, err(_) => { return 1; } };\n"
-            "    if (rows.len() != 2) { return 2; }\n"
+            "    let doc = match csv::parse(\"a,b\\n1,2\\n\") { ok(d) => move d, err(_) => { return 1; } };\n"
+            "    if (doc.records.len() != 1) { return 2; }\n"
             "    return 0;\n"
             "}\n",
             name="csv_pfwyu.cx",
@@ -74908,11 +74923,13 @@ fn main(): i32 {
         self.assertNotIn("OPENSSL_", ir_text)
         self.assertNotIn("aws_lc", ir_text)
 
-    def test_std_encoding_csv_typed_meta(self):
-        code = r"""module test_std_encoding_csv_typed_meta;
+    def test_std_csv_typed_meta(self):
+        code = r"""module test_std_csv_typed_meta;
 import std::collection::ArrayList;
-import std::encoding::csv;
+import std::csv;
 import std::io::buffered::ByteWriter;
+import std::io::stream::SliceReader;
+import std::serial;
 import std::string::String;
 import std::string::StringView;
 
@@ -74922,7 +74939,7 @@ fn view_utf8(b: Slice<u8>): StringView {
     }
 }
 
-fn csv_err_id(k: csv::CsvErrorKind): i32 {
+fn csv_err_id(k: csv::ErrorKind): i32 {
     return match k {
         .io_error => 1,
         .invalid_config => 2,
@@ -74930,7 +74947,7 @@ fn csv_err_id(k: csv::CsvErrorKind): i32 {
         .unexpected_quote => 4,
         .bare_carriage_return => 5,
         .field_count_mismatch => 6,
-        .field_too_large => 7,
+        .string_too_long => 7,
         .record_too_large => 8,
         .too_many_fields => 9,
         .invalid_utf8 => 10,
@@ -74941,6 +74958,10 @@ fn csv_err_id(k: csv::CsvErrorKind): i32 {
         .duplicate_header => 15,
         .type_mismatch => 16,
         .number_out_of_range => 17,
+        .non_finite_float => 18,
+        .input_too_large => 19,
+        .number_too_long => 20,
+        .too_many_items => 21,
     };
 }
 
@@ -74951,13 +74972,13 @@ struct UserRow impl csv::Decode, csv::Encode {
     pub active: bool;
     pub score: f64;
     pub note: String?;
-    @csv::Default
+    @serial::Default
     pub retries: u8;
-    @csv::Skip
+    @serial::Skip
     pub cached_id: i32;
 }
 
-@csv::DenyUnknown
+@serial::DenyUnknown
 struct StrictRow impl csv::Decode, csv::Encode {
     pub id: u32;
     pub label: String;
@@ -75029,7 +75050,7 @@ fn main(): i32 {
     if (nums_rt[1].b || nums_rt[1].i8v != 127 || nums_rt[1].opt_n != null) { return 44; }
 
     // 4. Positional mode (has_headers = false).
-    let pos_cfg = csv::CsvConfig.no_headers();
+    let pos_cfg = csv::Options.no_headers();
     let pos_src = "10,alpha\n20,beta\n";
     let pos_rows = match csv::decode_with<StrictRow>(pos_src, &pos_cfg) { ok(v) => move v, err(_) => { return 50; } };
     if (pos_rows.len() != 2 || pos_rows[0].id != 10 || pos_rows[0].label != "alpha" || pos_rows[1].id != 20 || pos_rows[1].label != "beta") {
@@ -75080,11 +75101,11 @@ fn main(): i32 {
     ];
     match csv::encode(&bad_flt) {
         ok(_) => { return 74; },
-        err(e) => { if (csv_err_id(e.kind) != 16) { return 75; } },
+        err(e) => { if (csv_err_id(e.kind) != 18) { return 75; } },
     }
 
     // 6. Streaming Reader.decode_row + Writer.encode_headers/encode_row + encode_to.
-    var sr = csv::from_str("label,id\nfirst,1\nsecond,2\n");
+    var sr = csv::Reader<SliceReader>.from_str("label,id\nfirst,1\nsecond,2\n");
     let r1 = match sr.decode_row<StrictRow>() { ok(o) => move o, err(_) => { return 80; } };
     if let s1 = move r1 {
         if (s1.id != 1 || s1.label != "first") { return 81; }
@@ -75116,14 +75137,14 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
-    def test_std_encoding_csv_doc_check(self):
-        """Downstream doc-check and `cruxc doc` on std::encoding::csv emit zero errors."""
+    def test_std_csv_doc_check(self):
+        """Downstream doc-check and `cruxc doc` on std::csv emit zero errors."""
         src = self.fixture(
             "module csv_doc_user;\n"
-            "import std::encoding::csv;\n"
+            "import std::csv;\n"
             "/// Entry point.\n"
             "pub fn run(): i32 {\n"
-            "    let cfg = csv::CsvConfig.defaults();\n"
+            "    let cfg = csv::Options.default();\n"
             "    if (cfg.delimiter != b',') { return 1; }\n"
             "    return 0;\n"
             "}\n"
@@ -75136,17 +75157,15 @@ fn main(): i32 {
         errors = [d for d in data.get("diagnostics", []) if d.get("severity") == "error"]
         self.assertEqual(errors, [], errors)
 
-        csv_mod = ROOT / "stdlib" / "std" / "encoding" / "csv.cx"
+        csv_mod = ROOT / "stdlib" / "std" / "csv.cx"
         out_json = src.with_name("csv.cx.doc.json")
         doc_res = self.invoke("doc", csv_mod, "--format", "json", "--out", out_json)
         self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
         self.assertTrue(out_json.exists())
 
-    def test_std_encoding_toml_parser_and_writer(self):
-        code = r"""module test_std_encoding_toml_parser_and_writer;
+    def test_std_toml_parser_and_writer(self):
+        code = r"""module test_std_toml_parser_and_writer;
 import std::collection::ArrayList;
-import std::encoding;
-import std::encoding::toml;
 import std::io::buffered::ByteWriter;
 import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
@@ -75154,6 +75173,7 @@ import std::io::stream::Write;
 import std::memory::core as memory;
 import std::string::String;
 import std::string::StringView;
+import std::toml;
 
 fn view_utf8(b: Slice<u8>): StringView {
     unsafe {
@@ -75328,8 +75348,8 @@ fn main(): i32 {
 
     // 3. Round-trip serialization (writer emits scalars before [table], handles NaN/Inf, re-parses identically except NaN != NaN).
     var bw = ByteWriter.new();
-    match toml::write_to(&doc, &mut bw) { ok() => {}, err(_) => { return 70; } };
-    let ser_text = match toml::to_string(&doc) { ok(s) => move s, err(_) => { return 71; } };
+    match toml::write_document(&mut bw, &doc) { ok() => {}, err(_) => { return 70; } };
+    let ser_text = match doc.to_string() { ok(s) => move s, err(_) => { return 71; } };
     if (ser_text.view() != view_utf8(bw.as_bytes())) { return 72; }
 
     let reparsed = match toml::parse(ser_text.view()) { ok(d) => move d, err(_) => { return 73; } };
@@ -75342,8 +75362,8 @@ fn main(): i32 {
     if (r_nan == r_nan) { return 77; }
 
     // Order-independent Table equality & hash-bucket path (> 8 entries) + remove.
-    var t1 = encoding::TomlTable.new();
-    var t2 = encoding::TomlTable.new();
+    var t1 = toml::Table.new();
+    var t2 = toml::Table.new();
     var idx_k: i64 = 0;
     while (idx_k < 20) {
         var k1 = String.from("key_");
@@ -75376,7 +75396,7 @@ fn main(): i32 {
 
     // FailingWriter I/O error propagation.
     var fw = FailingWriter { limit: 4, written: 0 };
-    match toml::write_to(&doc, &mut fw) {
+    match toml::write_document(&mut fw, &doc) {
         ok() => { return 85; },
         err(e) => {
             if (e.kind != .io_error || e.io == null) { return 86; }
@@ -75392,7 +75412,7 @@ fn main(): i32 {
 
         pfwyu_src = self.fixture(
             "module toml_pfwyu;\n"
-            "import std::encoding::toml;\n"
+            "import std::toml;\n"
             "fn main(): i32 {\n"
             "    let doc = match toml::parse(\"[pkg]\\nname = \\\"x\\\"\\n\") { ok(d) => move d, err(_) => { return 1; } };\n"
             "    if let v = doc.get_path(\"pkg.name\") {\n"
@@ -75415,13 +75435,13 @@ fn main(): i32 {
         self.assertNotIn("aws_lc", ir_text)
         self.assertNotIn("crux_rt_os_random", ir_text)
 
-    def test_std_encoding_toml_invalid_and_bounds(self):
-        code = r"""module test_std_encoding_toml_invalid_and_bounds;
-import std::encoding::toml;
+    def test_std_toml_invalid_and_bounds(self):
+        code = r"""module test_std_toml_invalid_and_bounds;
+import std::toml;
 import std::string::String;
 import std::string::StringView;
 
-fn expect_err(src: StringView, expected: toml::TomlErrorKind, expected_line: u64): i32 {
+fn expect_err(src: StringView, expected: toml::ErrorKind, expected_line: u64): i32 {
     match toml::parse(src) {
         ok(_) => { return 1; },
         err(e) => {
@@ -75490,27 +75510,28 @@ fn main(): i32 {
     if (expect_err("d = 2020-01-01T00:00:00+24:00", .invalid_datetime, 1) != 0) { return 64; }
     if (expect_err("d = 2020-01-01T00:00", .invalid_datetime, 1) != 0) { return 65; }
 
+    let def_toml_opts = toml::Options.default();
     let bad_utf8: u8[5] = [b'a', b'=', b'"', 0xFF, b'"'];
-    match toml::parse_bytes(&bad_utf8) {
+    match toml::parse_bytes(&bad_utf8, &def_toml_opts) {
         ok(_) => { return 66; },
         err(e) => { if (e.kind != .invalid_utf8) { return 67; } },
     }
     let bom_toml: u8[7] = [0xEF, 0xBB, 0xBF, b'a', b'=', b'1', b'\n'];
-    match toml::parse_bytes(&bom_toml) {
+    match toml::parse_bytes(&bom_toml, &def_toml_opts) {
         ok(_) => { return 68; },
         err(e) => { if (e.kind != .invalid_key) { return 69; } },
     }
 
     // Security DoS bounds.
-    var bad_opt = toml::TomlOptions.defaults();
-    bad_opt.max_depth = 0;
+    var bad_opt = toml::Options.default();
+    bad_opt.limits.max_depth = 0;
     match toml::parse_with("a = 1", &bad_opt) {
         ok(_) => { return 70; },
         err(e) => { if (e.kind != .invalid_config) { return 71; } },
     }
 
-    var lim_depth = toml::TomlOptions.defaults();
-    lim_depth.max_depth = 2;
+    var lim_depth = toml::Options.default();
+    lim_depth.limits.max_depth = 2;
     match toml::parse_with("a = [[[1]]]", &lim_depth) {
         ok(_) => { return 72; },
         err(e) => { if (e.kind != .too_deep) { return 73; } },
@@ -75524,32 +75545,32 @@ fn main(): i32 {
         err(e) => { if (e.kind != .too_deep) { return 77; } },
     }
 
-    var lim_keys = toml::TomlOptions.defaults();
-    lim_keys.max_keys = 3;
+    var lim_keys = toml::Options.default();
+    lim_keys.limits.max_items = 3;
     match toml::parse_with("a = 1\nb = 2\nc = 3\nd = 4\n", &lim_keys) {
         ok(_) => { return 78; },
-        err(e) => { if (e.kind != .too_many_keys) { return 79; } },
+        err(e) => { if (e.kind != .too_many_items) { return 79; } },
     }
 
-    var lim_bytes = toml::TomlOptions.defaults();
-    lim_bytes.max_input_bytes = 5;
+    var lim_bytes = toml::Options.default();
+    lim_bytes.limits.max_input_bytes = 5;
     match toml::parse_with("a = 1234", &lim_bytes) {
         ok(_) => { return 80; },
         err(e) => { if (e.kind != .input_too_large) { return 81; } },
     }
 
-    var lim_str = toml::TomlOptions.defaults();
-    lim_str.max_string_bytes = 3;
+    var lim_str = toml::Options.default();
+    lim_str.limits.max_string_bytes = 3;
     match toml::parse_with("a = \"abcd\"", &lim_str) {
         ok(_) => { return 82; },
         err(e) => { if (e.kind != .string_too_long) { return 83; } },
     }
 
-    var lim_num = toml::TomlOptions.defaults();
-    lim_num.max_number_bytes = 3;
+    var lim_num = toml::Options.default();
+    lim_num.limits.max_number_bytes = 3;
     match toml::parse_with("a = 1234", &lim_num) {
         ok(_) => { return 84; },
-        err(e) => { if (e.kind != .invalid_number) { return 85; } },
+        err(e) => { if (e.kind != .number_too_long) { return 85; } },
     }
 
     return 0;
@@ -75559,14 +75580,16 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
-    def test_std_encoding_toml_typed_meta(self):
-        code = r"""module test_std_encoding_toml_typed_meta;
+    def test_std_toml_typed_meta(self):
+        code = r"""module test_std_toml_typed_meta;
 import std::collection::ArrayList;
 import std::collection::OrderedMap;
-import std::encoding::toml;
 import std::io::buffered::ByteWriter;
+import std::io::stream::SliceReader;
+import std::serial;
 import std::string::String;
 import std::string::StringView;
+import std::toml;
 
 fn view_utf8(b: Slice<u8>): StringView {
     unsafe {
@@ -75585,16 +75608,16 @@ struct BinTarget impl toml::Decode, toml::Encode {
     pub path: String;
 }
 
-@toml::DenyUnknown
+@serial::DenyUnknown
 struct PackageInfo impl toml::Decode, toml::Encode {
     pub name: String;
     pub version: String;
     @toml::Rename { name: "crux-edition" }
     pub edition: String;
     pub description: String?;
-    @toml::Default
+    @serial::Default
     pub publish: bool;
-    @toml::Skip
+    @serial::Skip
     pub cached_hash: i32;
 }
 
@@ -75637,7 +75660,7 @@ fn main(): i32 {
         + "name = \"weft-cli\"\n"
         + "path = \"src/main.cx\"\n";
 
-    var m = match toml::from_str<ClynxManifest>(raw) { ok(v) => move v, err(_) => { return 10; } };
+    var m = match toml::decode<ClynxManifest>(raw) { ok(v) => move v, err(_) => { return 10; } };
     if (m.package.name != "weft" || m.package.version != "0.2.0" || m.package.edition != "2026") { return 11; }
     if (m.package.description != null || m.package.publish != false || m.package.cached_hash != 0) { return 12; }
     if (m.dependencies.len() != 2 || m.bin.len() != 1) { return 13; }
@@ -75648,14 +75671,14 @@ fn main(): i32 {
 
     // Mutate @Skip field and encode; verify round-trip omits @Skip & null Option<T>.
     m.package.cached_hash = 12345;
-    let encoded = match toml::to_string(&m) { ok(s) => move s, err(_) => { return 20; } };
-    let rt = match toml::from_str<ClynxManifest>(encoded.view()) { ok(v) => move v, err(_) => { return 21; } };
+    let encoded = match toml::encode(&m) { ok(s) => move s, err(_) => { return 20; } };
+    let rt = match toml::decode<ClynxManifest>(encoded.view()) { ok(v) => move v, err(_) => { return 21; } };
     if (rt.package.name != "weft" || rt.package.cached_hash != 0 || rt.package.description != null) { return 22; }
     if (rt.dependencies.len() != 2 || rt.bin.len() != 1) { return 23; }
 
     // encode_to streaming writer check.
     var bw = ByteWriter.new();
-    match toml::encode_to(&rt, &mut bw) { ok() => {}, err(_) => { return 24; } };
+    match toml::encode_to(&mut bw, &rt) { ok() => {}, err(_) => { return 24; } };
     if (view_utf8(bw.as_bytes()) != encoded.view()) { return 25; }
 
     // All primitive numeric + temporal widths round-trip.
@@ -75674,27 +75697,27 @@ fn main(): i32 {
         d: toml::Date { year: 2026, month: 12, day: 9 },
         t: toml::Time { hour: 21, minute: 30, second: 5, nanosecond: 0 },
     };
-    let w_toml = match toml::to_string(&w) { ok(s) => move s, err(_) => { return 30; } };
-    let w_rt = match toml::from_str<AllWidths>(w_toml.view()) { ok(v) => move v, err(_) => { return 31; } };
+    let w_toml = match toml::encode(&w) { ok(s) => move s, err(_) => { return 30; } };
+    let w_rt = match toml::decode<AllWidths>(w_toml.view()) { ok(v) => move v, err(_) => { return 31; } };
     if (!w_rt.b || w_rt.i8v != -128 || w_rt.u64v != 9223372036854775807 || w_rt.d.day != 9 || w_rt.t.hour != 21) {
         return 32;
     }
 
     // Error cases: missing_field, unknown_field (@DenyUnknown), type_mismatch, number_out_of_range, partial cleanup.
-    match toml::from_str<PackageInfo>("name = \"a\"\n") {
+    match toml::decode<PackageInfo>("name = \"a\"\n") {
         ok(_) => { return 40; },
         err(e) => { if (e.kind != .missing_field) { return 41; } },
     }
-    match toml::from_str<PackageInfo>("name = \"a\"\nversion = \"1\"\ncrux-edition = \"2026\"\nextra = 1\n") {
+    match toml::decode<PackageInfo>("name = \"a\"\nversion = \"1\"\ncrux-edition = \"2026\"\nextra = 1\n") {
         ok(_) => { return 42; },
         err(e) => { if (e.kind != .unknown_field) { return 43; } },
     }
-    match toml::from_str<PackageInfo>("name = 123\nversion = \"1\"\ncrux-edition = \"2026\"\n") {
+    match toml::decode<PackageInfo>("name = 123\nversion = \"1\"\ncrux-edition = \"2026\"\n") {
         ok(_) => { return 44; },
         err(e) => { if (e.kind != .type_mismatch) { return 45; } },
     }
     // Partial cleanup check: `name` and `version` allocate Strings before `publish` fails type_mismatch.
-    match toml::from_str<PackageInfo>("name = \"AllocatedStringOne\"\nversion = \"AllocatedStringTwo\"\ncrux-edition = \"2026\"\npublish = \"not_bool\"\n") {
+    match toml::decode<PackageInfo>("name = \"AllocatedStringOne\"\nversion = \"AllocatedStringTwo\"\ncrux-edition = \"2026\"\npublish = \"not_bool\"\n") {
         ok(_) => { return 46; },
         err(e) => { if (e.kind != .type_mismatch) { return 47; } },
     }
@@ -75707,7 +75730,7 @@ fn main(): i32 {
         d: toml::Date { year: 2026, month: 1, day: 1 },
         t: toml::Time { hour: 0, minute: 0, second: 0, nanosecond: 0 },
     };
-    match toml::to_string(&bad_u64) {
+    match toml::encode(&bad_u64) {
         ok(_) => { return 48; },
         err(e) => { if (e.kind != .number_out_of_range) { return 49; } },
     }
@@ -75719,15 +75742,15 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
-    def test_std_encoding_toml_doc_check(self):
-        """Downstream doc-check and `cruxc doc` on std::encoding::toml emit zero errors."""
+    def test_std_toml_doc_check(self):
+        """Downstream doc-check and `cruxc doc` on std::toml emit zero errors."""
         src = self.fixture(
             "module toml_doc_user;\n"
-            "import std::encoding::toml;\n"
+            "import std::toml;\n"
             "/// Entry point.\n"
             "pub fn run(): i32 {\n"
-            "    let opts = toml::TomlOptions.defaults();\n"
-            "    if (opts.max_depth == 0) { return 1; }\n"
+            "    let opts = toml::Options.default();\n"
+            "    if (opts.limits.max_depth == 0) { return 1; }\n"
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
@@ -75740,12 +75763,13 @@ fn main(): i32 {
         self.assertEqual(errors, [], errors)
 
         toml_files = [
-            ROOT / "stdlib" / "std" / "encoding" / "toml.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "toml" / "error.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "toml" / "value.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "toml" / "parser.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "toml" / "writer.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "toml" / "typed.cx",
+            ROOT / "stdlib" / "std" / "toml.cx",
+            ROOT / "stdlib" / "std" / "toml" / "error.cx",
+            ROOT / "stdlib" / "std" / "toml" / "value.cx",
+            ROOT / "stdlib" / "std" / "toml" / "document.cx",
+            ROOT / "stdlib" / "std" / "toml" / "parser.cx",
+            ROOT / "stdlib" / "std" / "toml" / "writer.cx",
+            ROOT / "stdlib" / "std" / "toml" / "typed.cx",
         ]
         for mod_path in toml_files:
             with self.subTest(mod=mod_path.name):
@@ -75754,19 +75778,18 @@ fn main(): i32 {
                 self.assertEqual(doc_res.returncode, 0, doc_res.stderr)
                 self.assertTrue(out_json.exists())
 
-    def test_std_encoding_xml_reader_and_writer(self):
-        code = r"""module test_std_encoding_xml_reader_and_writer;
+    def test_std_xml_reader_and_writer(self):
+        code = r"""module test_std_xml_reader_and_writer;
 import std::collection::ArrayList;
-import std::encoding;
-import std::encoding::xml;
-import std::fmt;
 import std::io::buffered::ByteWriter;
 import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
 import std::io::stream::Read;
+import std::io::stream::SliceReader;
 import std::io::stream::Write;
 import std::string::String;
 import std::string::StringView;
+import std::xml;
 
 fn view_utf8(b: Slice<u8>): StringView {
     unsafe {
@@ -75822,7 +75845,7 @@ fn main(): i32 {
         + "</ns:root>\r\n"
         + "<!-- epilog -->";
 
-    var r = xml::from_str(doc);
+    var r = xml::Reader<SliceReader>.from_str(doc);
     var events = ArrayList<xml::Event>.new();
     while (true) {
         let ev = match r.next() { ok(e) => move e, err(_) => { return 10; } };
@@ -75868,9 +75891,9 @@ fn main(): i32 {
     }
 
     // 2. Zero-alloc Reader.next_event() + borrowed accessors + ignore_whitespace_text.
-    var ws_opt = xml::XmlOptions.defaults();
+    var ws_opt = xml::Options.default();
     ws_opt.ignore_whitespace_text = true;
-    var r2 = match xml::from_str_with(doc, ws_opt) { ok(v) => move v, err(_) => { return 30; } };
+    var r2 = match xml::Reader<SliceReader>.from_str_with(doc, ws_opt) { ok(v) => move v, err(_) => { return 30; } };
     var kinds = ArrayList<xml::EventKind>.new();
     var saw_empty = false;
     var saw_cdata_text = false;
@@ -75944,7 +75967,7 @@ fn main(): i32 {
         match wm.end_element() { ok() => {}, err(_) => { return 52; } };
         match wm.finish() { ok() => {}, err(_) => { return 53; } };
     }
-    var r_many = xml::from_bytes(bw_many.as_bytes());
+    var r_many = xml::Reader<SliceReader>.from_bytes(bw_many.as_bytes());
     let k_many = match r_many.next_event() { ok(k) => k, err(_) => { return 54; } };
     if (k_many != .start_element || r_many.attr_count() != 24 || (r_many.attr("a23") ?? "") != "v") {
         return 55;
@@ -75970,9 +75993,18 @@ fn main(): i32 {
     let want_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><!--header--><?target?><book q=\"a&quot;b&apos;c&amp;&lt;d&gt;\">x &lt; y &amp; z &gt; w ]]&gt;<empty/><![CDATA[<raw>&ok</raw>]]></book>";
     if (out_xml != want_xml) { return 71; }
 
-    // Round-trip via to_string(events).
-    let rt_str = match xml::to_string(events.as_slice()) { ok(s) => move s, err(_) => { return 72; } };
-    var r_rt = xml::from_str(rt_str.view());
+    // Round-trip via Event writer + DOM Document.to_string.
+    var bw_rt = ByteWriter.new();
+    {
+        var w_rt = xml::writer_to(&mut bw_rt);
+        var wi: usize = 0;
+        while (wi < events.len()) {
+            match w_rt.write_event(&events[wi]) { ok() => {}, err(_) => { return 72; } };
+            wi += 1;
+        }
+        match w_rt.finish() { ok() => {}, err(_) => { return 72; } };
+    }
+    var r_rt = xml::Reader<SliceReader>.from_str(view_utf8(bw_rt.as_bytes()));
     var rt_events = ArrayList<xml::Event>.new();
     while (true) {
         let ev = match r_rt.next() { ok(e) => move e, err(_) => { return 73; } };
@@ -75986,17 +76018,17 @@ fn main(): i32 {
         ri += 1;
     }
 
-    // 6. Underlying IoError propagation on Writer + facade re-exports + Error Eq/Describe.
+    // 6. Underlying IoError propagation on Writer + Error Eq/Describe.
     var fw = FailingWriter { limit: 3, written: 0 };
-    var w_fail = encoding::XmlWriter.new(move fw);
+    var w_fail = xml::Writer.new(move fw);
     match w_fail.start_element("longname") {
         ok() => { return 80; },
         err(e) => { if (e.kind != .io_error || e.io == null) { return 81; } },
     }
     if (xml::escape_text("a&b") != "a&amp;b" || xml::escape_attr("'x'") != "&apos;x&apos;") { return 82; }
-    let ex1 = encoding::XmlError.from_kind(.dtd_forbidden);
-    let ex2 = encoding::XmlError.from_kind(.dtd_forbidden);
-    let ex3 = encoding::XmlError.from_kind(.too_deep);
+    let ex1 = xml::Error.from_kind(.dtd_forbidden);
+    let ex2 = xml::Error.from_kind(.dtd_forbidden);
+    let ex3 = xml::Error.from_kind(.too_deep);
     if (ex1 != ex2 || ex1 == ex3 || ex1.description().is_empty()) { return 83; }
 
     return 0;
@@ -76008,9 +76040,10 @@ fn main(): i32 {
 
         pfwyu_src = self.fixture(
             "module xml_pfwyu;\n"
-            "import std::encoding::xml;\n"
+            "import std::io::stream::SliceReader;\n"
+            "import std::xml;\n"
             "fn main(): i32 {\n"
-            "    var r = xml::from_str(\"<a k=\\\"v\\\">hi</a>\");\n"
+            "    var r = xml::Reader<SliceReader>.from_str(\"<a k=\\\"v\\\">hi</a>\");\n"
             "    while (true) {\n"
             "        let k = match r.next_event() { ok(v) => v, err(_) => { return 1; } };\n"
             "        if (k == .eof) { break; }\n"
@@ -76030,15 +76063,16 @@ fn main(): i32 {
         self.assertNotIn("OPENSSL_", ir_text)
         self.assertNotIn("aws_lc", ir_text)
 
-    def test_std_encoding_xml_security_and_invalid(self):
-        code = r"""module test_std_encoding_xml_security_and_invalid;
-import std::encoding::xml;
+    def test_std_xml_security_and_invalid(self):
+        code = r"""module test_std_xml_security_and_invalid;
+import std::xml;
 import std::io::buffered::ByteWriter;
+import std::io::stream::SliceReader;
 import std::string::String;
 import std::string::StringView;
 
-fn expect_err_str(src: StringView, want: xml::XmlErrorKind, code_base: i32): i32 {
-    var r = xml::from_str(src);
+fn expect_err_str(src: StringView, want: xml::ErrorKind, code_base: i32): i32 {
+    var r = xml::Reader<SliceReader>.from_str(src);
     while (true) {
         match r.next_event() {
             ok(k) => {
@@ -76052,8 +76086,8 @@ fn expect_err_str(src: StringView, want: xml::XmlErrorKind, code_base: i32): i32
     }
 }
 
-fn expect_err_bytes(src: Slice<u8>, want: xml::XmlErrorKind, code_base: i32): i32 {
-    var r = xml::from_bytes(src);
+fn expect_err_bytes(src: Slice<u8>, want: xml::ErrorKind, code_base: i32): i32 {
+    var r = xml::Reader<SliceReader>.from_bytes(src);
     while (true) {
         match r.next_event() {
             ok(k) => {
@@ -76067,8 +76101,8 @@ fn expect_err_bytes(src: Slice<u8>, want: xml::XmlErrorKind, code_base: i32): i3
     }
 }
 
-fn expect_err_with(src: StringView, opts: xml::XmlOptions, want: xml::XmlErrorKind, code_base: i32): i32 {
-    match xml::from_str_with(src, opts) {
+fn expect_err_with(src: StringView, opts: xml::Options, want: xml::ErrorKind, code_base: i32): i32 {
+    match xml::Reader<SliceReader>.from_str_with(src, opts) {
         ok(r) => {
             var rr = move r;
             while (true) {
@@ -76090,8 +76124,8 @@ fn expect_err_with(src: StringView, opts: xml::XmlOptions, want: xml::XmlErrorKi
     }
 }
 
-fn expect_err_line(src: StringView, want: xml::XmlErrorKind, want_line: u64, code_base: i32): i32 {
-    var r = xml::from_str(src);
+fn expect_err_line(src: StringView, want: xml::ErrorKind, want_line: u64, code_base: i32): i32 {
+    var r = xml::Reader<SliceReader>.from_str(src);
     while (true) {
         match r.next_event() {
             ok(k) => {
@@ -76107,12 +76141,12 @@ fn expect_err_line(src: StringView, want: xml::XmlErrorKind, want_line: u64, cod
 
 fn expect_event_text_with(
     src: StringView,
-    opts: xml::XmlOptions,
+    opts: xml::Options,
     want_kind: xml::EventKind,
     want_text: StringView,
     code_base: i32
 ): i32 {
-    var r = match xml::from_str_with(src, opts) {
+    var r = match xml::Reader<SliceReader>.from_str_with(src, opts) {
         ok(v) => move v,
         err(_) => { return code_base; },
     };
@@ -76155,9 +76189,9 @@ fn main(): i32 {
     rc = expect_err_str("<a 1b=\"1\"/>", .invalid_name, 44); if (rc != 0) { return rc; }
     rc = expect_err_str("<!-- a -- b --><a/>", .invalid_comment, 46); if (rc != 0) { return rc; }
     rc = expect_err_str("<!-- a ---><a/>", .invalid_comment, 48); if (rc != 0) { return rc; }
-    rc = expect_err_str("<!-- unclosed", .unexpected_eof, 50); if (rc != 0) { return rc; }
+    rc = expect_err_str("<!-- unclosed", .unexpected_end, 50); if (rc != 0) { return rc; }
     rc = expect_err_str("<a>]]></a>", .invalid_cdata, 52); if (rc != 0) { return rc; }
-    rc = expect_err_str("<a><![CDATA[unclosed</a>", .unexpected_eof, 54); if (rc != 0) { return rc; }
+    rc = expect_err_str("<a><![CDATA[unclosed</a>", .unexpected_end, 54); if (rc != 0) { return rc; }
     rc = expect_err_str(" <?xml version=\"1.0\"?><a/>", .invalid_pi, 56); if (rc != 0) { return rc; }
     rc = expect_err_str("<?XML version=\"1.0\"?><a/>", .invalid_pi, 58); if (rc != 0) { return rc; }
     rc = expect_err_str("<a><?xml foo?></a>", .invalid_pi, 60); if (rc != 0) { return rc; }
@@ -76209,10 +76243,10 @@ fn main(): i32 {
     let xxe_sys = "<!DOCTYPE foo [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><foo>&xxe;</foo>";
     rc = expect_err_str(xxe_sys, .dtd_forbidden, 124); if (rc != 0) { return rc; }
 
-    var dtd_opt = xml::XmlOptions.defaults();
+    var dtd_opt = xml::Options.default();
     dtd_opt.allow_empty_doctype = true;
     // Empty doctype succeeds when explicitly enabled:
-    var r_ok_dtd = match xml::from_str_with("<!DOCTYPE root><root/>", dtd_opt) { ok(v) => move v, err(_) => { return 126; } };
+    var r_ok_dtd = match xml::Reader<SliceReader>.from_str_with("<!DOCTYPE root><root/>", dtd_opt) { ok(v) => move v, err(_) => { return 126; } };
     let k_dtd = match r_ok_dtd.next_event() { ok(k) => k, err(_) => { return 127; } };
     if (k_dtd != .start_element) { return 128; }
     // External SYSTEM/PUBLIC & internal subset [...] remain forbidden even when allow_empty_doctype=true:
@@ -76220,37 +76254,37 @@ fn main(): i32 {
     rc = expect_err_with("<!DOCTYPE root PUBLIC \"-//X//Y\" \"x.dtd\"><root/>", dtd_opt, .dtd_forbidden, 132); if (rc != 0) { return rc; }
     rc = expect_err_with(billion_laughs, dtd_opt, .dtd_forbidden, 134); if (rc != 0) { return rc; }
 
-    // 6. DoS limits: max_depth, max_attributes, max_token_bytes, max_name_bytes, max_input_bytes, invalid_config.
-    var bad_opt = xml::XmlOptions.defaults();
-    bad_opt.max_depth = 0;
+    // 6. DoS limits: max_depth, max_attributes, max_string_bytes, max_name_bytes, max_input_bytes, invalid_config.
+    var bad_opt = xml::Options.default();
+    bad_opt.limits.max_depth = 0;
     rc = expect_err_with("<a/>", bad_opt, .invalid_config, 140); if (rc != 0) { return rc; }
 
-    var dep_opt = xml::XmlOptions.defaults();
-    dep_opt.max_depth = 2;
+    var dep_opt = xml::Options.default();
+    dep_opt.limits.max_depth = 2;
     rc = expect_err_with("<a><b><c/></b></a>", dep_opt, .too_deep, 142); if (rc != 0) { return rc; }
 
-    var attr_opt = xml::XmlOptions.defaults();
+    var attr_opt = xml::Options.default();
     attr_opt.max_attributes = 2;
     rc = expect_err_with("<a x=\"1\" y=\"2\" z=\"3\"/>", attr_opt, .too_many_attributes, 144); if (rc != 0) { return rc; }
 
-    var tok_opt = xml::XmlOptions.defaults();
-    tok_opt.max_token_bytes = 4;
-    rc = expect_err_with("<a>hello</a>", tok_opt, .token_too_large, 146); if (rc != 0) { return rc; }
-    rc = expect_err_with("<a k=\"hello\"/>", tok_opt, .token_too_large, 148); if (rc != 0) { return rc; }
-    rc = expect_err_with("<!--hello--><a/>", tok_opt, .token_too_large, 150); if (rc != 0) { return rc; }
-    rc = expect_err_with("<a><![CDATA[hello]]></a>", tok_opt, .token_too_large, 152); if (rc != 0) { return rc; }
-    rc = expect_err_with("<?pi hello?><a/>", tok_opt, .token_too_large, 210); if (rc != 0) { return rc; }
+    var tok_opt = xml::Options.default();
+    tok_opt.limits.max_string_bytes = 4;
+    rc = expect_err_with("<a>hello</a>", tok_opt, .string_too_long, 146); if (rc != 0) { return rc; }
+    rc = expect_err_with("<a k=\"hello\"/>", tok_opt, .string_too_long, 148); if (rc != 0) { return rc; }
+    rc = expect_err_with("<!--hello--><a/>", tok_opt, .string_too_long, 150); if (rc != 0) { return rc; }
+    rc = expect_err_with("<a><![CDATA[hello]]></a>", tok_opt, .string_too_long, 152); if (rc != 0) { return rc; }
+    rc = expect_err_with("<?pi hello?><a/>", tok_opt, .string_too_long, 210); if (rc != 0) { return rc; }
 
-    // Exact max_token_bytes bounds on comment, CDATA, and PI (including empty CDATA at max_token_bytes = 1).
-    var tok1_opt = xml::XmlOptions.defaults();
-    tok1_opt.max_token_bytes = 1;
+    // Exact max_string_bytes bounds on comment, CDATA, and PI (including empty CDATA at max_string_bytes = 1).
+    var tok1_opt = xml::Options.default();
+    tok1_opt.limits.max_string_bytes = 1;
     rc = expect_event_text_with("<a><![CDATA[]]></a>", tok1_opt, .cdata, "", 220); if (rc != 0) { return rc; }
     rc = expect_event_text_with("<a><![CDATA[a]]></a>", tok1_opt, .cdata, "a", 224); if (rc != 0) { return rc; }
     rc = expect_event_text_with("<!--a--><a/>", tok1_opt, .comment, "a", 228); if (rc != 0) { return rc; }
     rc = expect_event_text_with("<?pi ?><a/>", tok1_opt, .processing_instruction, "", 232); if (rc != 0) { return rc; }
     rc = expect_event_text_with("<?pi ??><a/>", tok1_opt, .processing_instruction, "?", 236); if (rc != 0) { return rc; }
-    rc = expect_err_with("<?pi ???><a/>", tok1_opt, .token_too_large, 238); if (rc != 0) { return rc; }
-    rc = expect_err_with("<a><![CDATA[a]]]></a>", tok1_opt, .token_too_large, 240); if (rc != 0) { return rc; }
+    rc = expect_err_with("<?pi ???><a/>", tok1_opt, .string_too_long, 238); if (rc != 0) { return rc; }
+    rc = expect_err_with("<a><![CDATA[a]]]></a>", tok1_opt, .string_too_long, 240); if (rc != 0) { return rc; }
 
     rc = expect_event_text_with("<!--abcd--><a/>", tok_opt, .comment, "abcd", 244); if (rc != 0) { return rc; }
     rc = expect_event_text_with("<!--a-bc--><a/>", tok_opt, .comment, "a-bc", 248); if (rc != 0) { return rc; }
@@ -76260,12 +76294,12 @@ fn main(): i32 {
     rc = expect_event_text_with("<?pi abcd?><a/>", tok_opt, .processing_instruction, "abcd", 264); if (rc != 0) { return rc; }
     rc = expect_event_text_with("<?pi a?bc?><a/>", tok_opt, .processing_instruction, "a?bc", 268); if (rc != 0) { return rc; }
 
-    var nm_opt = xml::XmlOptions.defaults();
+    var nm_opt = xml::Options.default();
     nm_opt.max_name_bytes = 3;
     rc = expect_err_with("<abcd/>", nm_opt, .name_too_long, 154); if (rc != 0) { return rc; }
 
-    var in_opt = xml::XmlOptions.defaults();
-    in_opt.max_input_bytes = 6;
+    var in_opt = xml::Options.default();
+    in_opt.limits.max_input_bytes = 6;
     rc = expect_err_with("<a>x</a>", in_opt, .input_too_large, 156); if (rc != 0) { return rc; }
 
     // 7. Duplicate attribute check past hash threshold (> 16 attributes).
@@ -76284,8 +76318,8 @@ fn main(): i32 {
     // 8. Writer well-formedness & bounds validation.
     var bw = ByteWriter.new();
     var w = xml::writer_to(&mut bw);
-    match w.attr("k", "v") { ok() => { return 170; }, err(e) => { if (e.kind != .writer_state_error) { return 171; } } };
-    match w.write_text("x") { ok() => { return 172; }, err(e) => { if (e.kind != .writer_state_error) { return 173; } } };
+    match w.attr("k", "v") { ok() => { return 170; }, err(e) => { if (e.kind != .writer_state) { return 171; } } };
+    match w.write_text("x") { ok() => { return 172; }, err(e) => { if (e.kind != .writer_state) { return 173; } } };
     match w.finish() { ok() => { return 174; }, err(e) => { if (e.kind != .missing_root) { return 175; } } };
     match w.start_element("1bad") { ok() => { return 176; }, err(e) => { if (e.kind != .invalid_name) { return 177; } } };
     match w.start_element("root") { ok() => {}, err(_) => { return 178; } };
@@ -76307,15 +76341,15 @@ fn main(): i32 {
             with self.subTest(mode=mode):
                 self.native(code, exit_code=0, mode=mode, build_timeout=180, run_timeout=60, pkg=True)
 
-    def test_std_encoding_xml_doc_check(self):
-        """Downstream doc-check and `cruxc doc` on std::encoding::xml emit zero errors."""
+    def test_std_xml_doc_check(self):
+        """Downstream doc-check and `cruxc doc` on std::xml emit zero errors."""
         src = self.fixture(
             "module xml_doc_user;\n"
-            "import std::encoding::xml;\n"
+            "import std::xml;\n"
             "/// Entry point.\n"
             "pub fn run(): i32 {\n"
-            "    let opts = xml::XmlOptions.defaults();\n"
-            "    if (opts.max_depth == 0) { return 1; }\n"
+            "    let opts = xml::Options.default();\n"
+            "    if (opts.limits.max_depth == 0) { return 1; }\n"
             "    return 0;\n"
             "}\n"
             "fn main(): i32 { return run(); }\n",
@@ -76328,12 +76362,14 @@ fn main(): i32 {
         self.assertEqual(errors, [], errors)
 
         xml_files = [
-            ROOT / "stdlib" / "std" / "encoding" / "xml.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "xml" / "error.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "xml" / "chars.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "xml" / "event.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "xml" / "reader.cx",
-            ROOT / "stdlib" / "std" / "encoding" / "xml" / "writer.cx",
+            ROOT / "stdlib" / "std" / "xml.cx",
+            ROOT / "stdlib" / "std" / "xml" / "error.cx",
+            ROOT / "stdlib" / "std" / "xml" / "chars.cx",
+            ROOT / "stdlib" / "std" / "xml" / "event.cx",
+            ROOT / "stdlib" / "std" / "xml" / "reader.cx",
+            ROOT / "stdlib" / "std" / "xml" / "writer.cx",
+            ROOT / "stdlib" / "std" / "xml" / "document.cx",
+            ROOT / "stdlib" / "std" / "xml" / "typed.cx",
         ]
         for mod_path in xml_files:
             with self.subTest(mod=mod_path.name):
@@ -78880,7 +78916,7 @@ fn main(): i32 {
                     f"fn helper(x: i64): i64 {{ return x + {val}; }}\n"
                     "fn main(): i32 {\n"
                     '    let it = Item { id: helper(1), name: String.from("hello") };\n'
-                    "    let out = json::encode(&it, json::Format.compact());\n"
+                    "    let out = match json::encode_with(&it, json::Format.compact()) { ok(s) => move s, err(_) => { return 1; } };\n"
                     "    if (out.len() == 0) { return 1; }\n"
                     "    return 0;\n"
                     "}\n"
@@ -79292,7 +79328,7 @@ fn main(): i32 {
                     f"fn helper(x: i64): i64 {{ return x + {val}; }}\n"
                     "fn main(): i32 {\n"
                     '    let it = Item { id: helper(1), name: String.from("hi") };\n'
-                    "    let out = json::encode(&it, json::Format.compact());\n"
+                    "    let out = match json::encode_with(&it, json::Format.compact()) { ok(s) => move s, err(_) => { return 1; } };\n"
                     "    if (out.len() == 0) { return 1; }\n"
                     "    return 0;\n"
                     "}\n"
@@ -79380,7 +79416,7 @@ fn main(): i32 {
                     f"fn helper(x: i64): i64 {{ return x + {val}; }}\n"
                     "fn main(): i32 {\n"
                     '    let it = Item { id: helper(1), name: String.from("hi") };\n'
-                    "    let out = json::encode(&it, json::Format.compact());\n"
+                    "    let out = match json::encode_with(&it, json::Format.compact()) { ok(s) => move s, err(_) => { return 1; } };\n"
                     "    if (out.len() == 0) { return 1; }\n"
                     "    return 0;\n"
                     "}\n"
@@ -80963,7 +80999,7 @@ fn main(): i32 {
                 f"fn value(): i32 {{ return {val}; }}\n"
                 "fn main(): i32 {\n"
                 '    let it = Item { id: value() as i64, name: String.from("p4b") };\n'
-                "    let out = json::encode(&it, json::Format.compact());\n"
+                "    let out = match json::encode_with(&it, json::Format.compact()) { ok(s) => move s, err(_) => { return 1; } };\n"
                 "    var so = io::stdout();\n"
                 '    discard io::write_all(&mut so, "".bytes());\n'
                 '    if (out.len() == 999999) { discard fs::exists("nope"); }\n'
@@ -81113,7 +81149,7 @@ fn main(): i32 {
                     "}\n"
                     "fn main(): i32 {\n"
                     '    let it = Item { id: 1, name: String.from("hi") };\n'
-                    "    let out = json::encode(&it, json::Format.compact());\n"
+                    "    let out = match json::encode_with(&it, json::Format.compact()) { ok(s) => move s, err(_) => { return 1; } };\n"
                     "    return if (out.len() > 0) { 0 } else { 1 };\n"
                     "}\n"
                 ),
@@ -83004,7 +83040,7 @@ fn main(): i32 {
                 f"fn value(): i32 {{ return {val}; }}\n"
                 "fn main(): i32 {\n"
                 '    let it = Item { id: value() as i64, name: String.from("p8b") };\n'
-                "    let out = json::encode(&it, json::Format.compact());\n"
+                "    let out = match json::encode_with(&it, json::Format.compact()) { ok(s) => move s, err(_) => { return 1; } };\n"
                 "    var so = io::stdout();\n"
                 "    discard io::write_all(&mut so, out.as_bytes());\n"
                 '    if (out.len() == 999999) { discard fs::exists("nope"); }\n'
@@ -83367,7 +83403,7 @@ fn main(): i32 {
                 "    let c_val = read_dyn(r);\n"
                 "    var so = io::stdout();\n"
                 "    let w_n = write_via_dyn(&mut so, \"ok\".bytes());\n"
-                "    let s = json::encode(&String.from(\"hi\"), json::Format.compact());\n"
+                "    let s = match json::encode_with(&String.from(\"hi\"), json::Format.compact()) { ok(v) => move v, err(_) => { return 1; } };\n"
                 "    let f1: fn(i64): i64 = user_cb;\n"
                 "    let f2: fn(i64): i64 = user_cb;\n"
                 "    if (c_val == 12 && w_n == 2 && s.len() == 4 && apply_fp(f1, 3) == 10 && apply_fp(f2, 5) == 12) {\n"

@@ -48,11 +48,11 @@ fn parse_with(data: Slice<u8>, options: &json::Options): u64 {
 }
 
 pub fn parse(data: Slice<u8>) {
-    let strict = json::Options.new();
+    let strict = json::Options.default();
     var lenient = json::Options.jsonc();
     lenient.duplicates = .keep_last;
     lenient.surrogates = .replace;
-    lenient.max_depth = 512;
+    lenient.limits.max_depth = 512;
     let a = parse_with(data, &strict);
     let b = parse_with(data, &lenient);
     // The lenient options accept a superset of the strict ones.

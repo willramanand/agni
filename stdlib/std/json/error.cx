@@ -4,10 +4,12 @@
 module std::json::error;
 
 import std::fmt;
+import std::io::error::IoError;
 import std::ops as ops;
+import std::serial;
 import std::string::StringView;
 
-/// Reason a JSON read or typed decode failed.
+/// Reason a JSON read, write, or typed decode/encode failed.
 pub enum ErrorKind impl ops::Eq, Copy {
     unexpected_end,
     unexpected_byte,
@@ -21,12 +23,17 @@ pub enum ErrorKind impl ops::Eq, Copy {
     input_too_large,
     string_too_long,
     number_too_long,
+    too_many_items,
     duplicate_key,
     number_out_of_range,
     out_of_memory,
     missing_field,
     unknown_field,
-    wrong_type,
+    type_mismatch,
+    invalid_config,
+    io_error,
+    non_finite_float,
+    writer_state,
 }
 
 fn ErrorKind.code(self: &Self): u32 {
@@ -43,12 +50,17 @@ fn ErrorKind.code(self: &Self): u32 {
         .input_too_large => 9,
         .string_too_long => 10,
         .number_too_long => 11,
-        .duplicate_key => 12,
-        .number_out_of_range => 13,
-        .out_of_memory => 14,
-        .missing_field => 15,
-        .unknown_field => 16,
-        .wrong_type => 17,
+        .too_many_items => 12,
+        .duplicate_key => 13,
+        .number_out_of_range => 14,
+        .out_of_memory => 15,
+        .missing_field => 16,
+        .unknown_field => 17,
+        .type_mismatch => 18,
+        .invalid_config => 19,
+        .io_error => 20,
+        .non_finite_float => 21,
+        .writer_state => 22,
     };
 }
 
@@ -57,25 +69,81 @@ pub fn ErrorKind.eq(self: &Self, other: &Self): bool {
     return self.code() == other.code();
 }
 
-/// JSON error with kind, byte offset, and 1-based line/column.
-pub struct JsonError impl fmt::Describe, ops::Eq, Copy {
+/// Broad shared classification of a JSON `ErrorKind`.
+pub fn ErrorKind.class(self: &Self): serial::ErrorClass {
+    return match *self {
+        .unexpected_end => .syntax,
+        .unexpected_byte => .syntax,
+        .invalid_number => .syntax,
+        .invalid_escape => .syntax,
+        .lone_surrogate => .syntax,
+        .invalid_utf8 => .syntax,
+        .control_in_string => .syntax,
+        .trailing_content => .syntax,
+        .duplicate_key => .syntax,
+        .too_deep => .limit,
+        .input_too_large => .limit,
+        .string_too_long => .limit,
+        .number_too_long => .limit,
+        .too_many_items => .limit,
+        .number_out_of_range => .mapping,
+        .missing_field => .mapping,
+        .unknown_field => .mapping,
+        .type_mismatch => .mapping,
+        .out_of_memory => .memory,
+        .invalid_config => .config,
+        .io_error => .io,
+        .non_finite_float => .write,
+        .writer_state => .write,
+    };
+}
+
+/// JSON error with kind, 1-based line/column, byte offset, and optional underlying I/O error.
+pub struct Error impl fmt::Describe, ops::Eq, Copy {
     /// What went wrong.
     pub kind: ErrorKind;
+    /// 1-based line of the error (`0` when not applicable).
+    pub line: u64;
+    /// 1-based column of the error (`0` when not applicable).
+    pub column: u64;
     /// Byte offset into the input where the error was detected.
     pub offset: usize;
-    /// 1-based line of the error.
-    pub line: u32;
-    /// 1-based column of the error.
-    pub column: u32;
+    /// Underlying `std::io::IoError` when `kind == .io_error`, else `null`.
+    pub io: IoError?;
 }
 
-/// Equality on `JsonError`.
-pub fn JsonError.eq(self: &Self, other: &Self): bool {
-    return self.kind == other.kind && self.offset == other.offset && self.line == other.line && self.column == other.column;
+/// Creates an `Error` with `kind` and zeroed location fields.
+pub fn Error.from_kind(kind: ErrorKind): Self {
+    return Error { kind: kind, line: 0, column: 0, offset: 0, io: null };
 }
 
-/// Readable kind description for `$"{err}"` and `main(): .. fails json::JsonError` (D-GX.33).
-pub fn JsonError.description(self: &Self): StringView {
+/// Creates an `Error` wrapping an underlying `std::io::IoError`.
+pub fn Error.from_io(io: IoError): Self {
+    return Error { kind: .io_error, line: 0, column: 0, offset: 0, io: io };
+}
+
+/// Equality on `Error`.
+pub fn Error.eq(self: &Self, other: &Self): bool {
+    if (self.kind != other.kind || self.offset != other.offset || self.line != other.line || self.column != other.column) {
+        return false;
+    }
+    if let ea = &self.io {
+        if let eb = &other.io {
+            return ea.code == eb.code && ea.description() == eb.description();
+        }
+        return false;
+    }
+    if let _eb = &other.io {
+        return false;
+    }
+    return true;
+}
+
+/// Readable kind description for `$"{err}"` and `main(): .. fails json::Error` (D-GX.33).
+pub fn Error.description(self: &Self): StringView {
+    if let e = &self.io {
+        return e.description();
+    }
     return match self.kind {
         .unexpected_end => "unexpected end of JSON input",
         .unexpected_byte => "unexpected byte in JSON input",
@@ -89,12 +157,17 @@ pub fn JsonError.description(self: &Self): StringView {
         .input_too_large => "JSON input exceeds maximum byte limit",
         .string_too_long => "JSON string exceeds maximum decoded length",
         .number_too_long => "JSON number exceeds maximum byte length",
+        .too_many_items => "JSON input exceeds maximum item count",
         .duplicate_key => "duplicate key in JSON object",
         .number_out_of_range => "JSON number out of target range",
         .out_of_memory => "out of memory while building JSON document",
         .missing_field => "missing required JSON object field",
         .unknown_field => "unknown JSON object field",
-        .wrong_type => "JSON value has unexpected type",
+        .type_mismatch => "JSON value has unexpected type",
+        .invalid_config => "invalid JSON parser options",
+        .io_error => "JSON underlying I/O error",
+        .non_finite_float => "non-finite f64 cannot be represented in JSON",
+        .writer_state => "JSON writer state machine misuse",
     };
 }
 
@@ -142,15 +215,9 @@ pub fn Surrogates.eq(self: &Self, other: &Self): bool {
 }
 
 /// Trust-boundary bounds and parser options (`D-GX.23`, `D-GX.30`).
-pub struct Options impl Copy {
-    /// Maximum nesting depth of arrays and objects (default 128).
-    pub max_depth: u32;
-    /// Maximum input size in bytes (default 1 GiB).
-    pub max_input_bytes: usize;
-    /// Maximum decoded string length in bytes (default 64 MiB).
-    pub max_string_bytes: usize;
-    /// Maximum number literal length in bytes (default 4096).
-    pub max_number_bytes: usize;
+pub struct Options impl ops::Eq, Copy {
+    /// Shared trust-boundary resource limits (default 1 GiB input, depth 128, 64 MiB string, 4096 number, 16M items).
+    pub limits: serial::Limits;
     /// How repeated object keys are handled.
     pub duplicates: Duplicates;
     /// How lone UTF-16 surrogate escapes are handled.
@@ -163,14 +230,24 @@ pub struct Options impl Copy {
     pub enforce_i_json: bool;
 }
 
+/// Structural equality on `Options`.
+pub fn Options.eq(self: &Self, other: &Self): bool {
+    return self.limits == other.limits &&
+        self.duplicates == other.duplicates &&
+        self.surrogates == other.surrogates &&
+        self.comments == other.comments &&
+        self.trailing_commas == other.trailing_commas &&
+        self.enforce_i_json == other.enforce_i_json;
+}
+
 /// Strict RFC 8259 options with trust-boundary defaults (depth 128, 1 GiB input, 64 MiB string,
-/// 4096-byte number, duplicate keys rejected, lone surrogates rejected).
-pub fn Options.new(): Self {
+/// 4096-byte number, 16M items, duplicate keys rejected, lone surrogates rejected).
+pub fn Options.default(): Self {
+    var lim = serial::Limits.default();
+    lim.max_input_bytes = 1073741824;
+    lim.max_string_bytes = 67108864;
     return Options {
-        max_depth: 128,
-        max_input_bytes: 1073741824,
-        max_string_bytes: 67108864,
-        max_number_bytes: 4096,
+        limits: lim,
         duplicates: .reject,
         surrogates: .reject,
         comments: false,
@@ -181,7 +258,7 @@ pub fn Options.new(): Self {
 
 /// Lenient JSONC options (adds `//` + `/* */` comments and trailing commas, `D-GX.30`).
 pub fn Options.jsonc(): Self {
-    var opt = Options.new();
+    var opt = Options.default();
     opt.comments = true;
     opt.trailing_commas = true;
     return opt;
@@ -189,19 +266,19 @@ pub fn Options.jsonc(): Self {
 
 /// Strict RFC 7493 I-JSON options (also rejects noncharacters and integers beyond +-(2^53 - 1)).
 pub fn Options.i_json(): Self {
-    var opt = Options.new();
+    var opt = Options.default();
     opt.enforce_i_json = true;
     return opt;
 }
 
 /// Computes 1-based `(line, column)` at `offset` within `bytes` (called on error path only).
-pub(pkg) fn compute_line_col(bytes: Slice<u8>, offset: usize): (u32, u32) {
+pub(pkg) fn compute_line_col(bytes: Slice<u8>, offset: usize): (u64, u64) {
     var end = offset;
     if (end > bytes.len()) {
         end = bytes.len();
     }
-    var line: u32 = 1;
-    var col: u32 = 1;
+    var line: u64 = 1;
+    var col: u64 = 1;
     var i: usize = 0;
     while (i < end) {
         if (bytes[i] == b'\n') {
@@ -215,8 +292,16 @@ pub(pkg) fn compute_line_col(bytes: Slice<u8>, offset: usize): (u32, u32) {
     return (line, col);
 }
 
-/// Builds an `JsonError` with computed line/column at `offset`.
-pub(pkg) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): JsonError {
+/// Builds an `Error` with computed line/column at `offset`.
+pub(pkg) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): Error {
     let (line, col) = compute_line_col(bytes, offset);
-    return JsonError { kind: kind, offset: offset, line: line, column: col };
+    return Error { kind: kind, line: line, column: col, offset: offset, io: null };
+}
+
+/// Validates parser resource limits before reading input (`invalid_config` on zero limit).
+pub(pkg) fn validate_options(opt: &Options) fails Error {
+    if (!opt.limits.is_valid()) {
+        return err(Error.from_kind(.invalid_config));
+    }
+    return ok();
 }
