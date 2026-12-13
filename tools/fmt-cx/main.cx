@@ -637,8 +637,36 @@ fn load_config(path: &Path, o: &mut writer::Options): void fails Stop {
     return ok();
 }
 
-/// The options for `file` (absolute, normalized): `--config`, else the nearest `crux-fmt.toml`
-/// in its directory or above, else the defaults.
+fn probe_config_candidate(dir: PathView, name: StringView, o: &mut writer::Options): bool fails Stop {
+    let candidate = dir.join(name);
+    var kind = 0;
+    match fs::metadata(&candidate) {
+        ok(m) => {
+            kind = 2;
+            if (m.is_file()) {
+                kind = 1;
+            }
+        },
+        err(e) => {},
+    }
+    if (kind == 2) {
+        try fail(
+            "FMT0001",
+            "formatter configuration is not a file: ",
+            candidate.as_bytes()
+        );
+    }
+    if (kind == 1) {
+        var loaded = writer::defaults();
+        try load_config(&candidate, &mut loaded);
+        *o = loaded;
+        return ok(true);
+    }
+    return ok(false);
+}
+
+/// The options for `file` (absolute, normalized): `--config`, else the nearest
+/// `clynx-fmt.toml` or legacy `crux-fmt.toml` in its directory or above, else defaults.
 fn options_for(tool: &mut Tool, file: PathView): writer::Options fails Stop {
     if (tool.fixed) {
         return ok(tool.fixed_options);
@@ -653,27 +681,12 @@ fn options_for(tool: &mut Tool, file: PathView): writer::Options fails Stop {
         tool.cache_options = writer::defaults();
         var at = dir.to_path();
         while (true) {
-            let candidate = at.view().join("crux-fmt.toml");
-            var kind = 0;
-            match fs::metadata(&candidate) {
-                ok(m) => {
-                    kind = 2;
-                    if (m.is_file()) {
-                        kind = 1;
-                    }
-                },
-                err(e) => {},
+            var o = writer::defaults();
+            if (try probe_config_candidate(at.view(), "clynx-fmt.toml", &mut o)) {
+                tool.cache_options = o;
+                break;
             }
-            if (kind == 2) {
-                try fail(
-                    "FMT0001",
-                    "formatter configuration is not a file: ",
-                    candidate.as_bytes()
-                );
-            }
-            if (kind == 1) {
-                var o = writer::defaults();
-                try load_config(&candidate, &mut o);
+            if (try probe_config_candidate(at.view(), "crux-fmt.toml", &mut o)) {
                 tool.cache_options = o;
                 break;
             }
