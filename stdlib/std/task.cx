@@ -10,6 +10,7 @@ module std::task;
 import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
+import std::atomic;
 import std::atomic::Atomic;
 import std::io;
 import std::memory;
@@ -469,6 +470,7 @@ fn futex_park_wait(word: const u32*, expected: u32, nanos: u64) {
 fn futex_park_wait(_word: const u32*, _expected: u32, _nanos: u64) {}
 
 fn park_slot_wake(data: usize) {
+    atomic::fence(.seq_cst);
     if ((data & 1) != 0) {
         let sp = handle_slot_ptr(data);
         unsafe {
@@ -568,7 +570,7 @@ fn alloc_overflow_slot(): (usize, u32) {
         unsafe {
             let typed = memory::transmute<ParkSlotPtr>(raw);
             typed.write(move initial);
-            addr = memory::transmute<usize>(raw);
+            addr = raw.expose_provenance();
         }
         return (addr | 1, slot_gen);
     }
@@ -633,6 +635,7 @@ pub fn block_on<ref O: Operation>(var op: O): O.Output {
             unsafe {
                 (*sp).word.store_explicit(base, .seq_cst);
             }
+            atomic::fence(.seq_cst);
             var cx = Context.with_timer(&waker, &mut timer);
             match held_op.poll(&mut cx) {
                 .ready { value } => {
