@@ -24872,6 +24872,9 @@ class Checker {
             if (auto* closure = capturing_closure(e->text, e->span)) {
                 inherit_target_features(*closure);
                 closure_value(e, *closure, expected, callback_result);
+                if (expected) {
+                    coerce(e, *expected);
+                }
                 return;
             }
             if (variant_named(e->text, e->span, expected, e.get())) {
@@ -24894,6 +24897,9 @@ class Checker {
                     if (named->async_function && !(expected && expected->fn_pointer()) &&
                         async_operation(*named).contains_borrow()) {
                         closure_value(e, *named, expected, callback_result);
+                        if (expected) {
+                            coerce(e, *expected);
+                        }
                         return;
                     }
                     if (named->result.contains_borrow() && !named->borrow_source) {

@@ -1414,6 +1414,57 @@ fn main(): i32 {
         self.assertNotEqual(mod_chk.returncode, 0, (mod_chk.stdout, mod_chk.stderr))
         self.assertIn("E0211", mod_chk.stdout + mod_chk.stderr)
 
+    def test_case32_warm_snapshot_preserves_operation_poll_pinning(self):
+        op_dir = self.root / "c32_warm_pin"
+        op_dir.mkdir(exist_ok=True)
+        op_src = op_dir / "main.cx"
+        op_src.write_text(
+            """module c32_warm_pin;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+
+struct CustomOp impl Operation {
+    done: bool;
+}
+
+type CustomOp.Output = i32;
+
+fn CustomOp.poll(pin self: &mut Self, cx: &mut Cx): Poll<i32> {
+    if (cx.is_cancelled()) {
+        return Poll.ready { value: -1 };
+    }
+    self.done = true;
+    return Poll.ready { value: 42 };
+}
+
+fn main(): i32 {
+    return 0;
+}
+""",
+            encoding="utf-8",
+        )
+        cache_dir = self.root / "c32_cache"
+        for phase in ("cold", "warm"):
+            res = subprocess.run(
+                [
+                    str(COMPILER),
+                    "check",
+                    "-j",
+                    "1",
+                    "--no-daemon",
+                    str(op_src),
+                    "--cache-root",
+                    str(cache_dir),
+                ],
+                cwd=op_dir,
+                env=self.env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(res.returncode, 0, (phase, res.stdout, res.stderr))
+
 
 if __name__ == "__main__":
     unittest.main()

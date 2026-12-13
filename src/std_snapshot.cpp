@@ -1740,6 +1740,7 @@ struct AstWriter {
             w.local_sym(p.symbol);
             w.b(p.raw_address);
             w.b(p.params);
+            w.b(p.pinning);
         }
         w.varu(f.replaces_parameters.size());
         for (const bool bit : f.replaces_parameters) {
@@ -3991,6 +3992,7 @@ struct AstReader {
                 p.symbol = static_cast<int>(r.vari());
                 p.raw_address = r.b();
                 p.params = r.b();
+                p.pinning = r.b();
             }
         }
         {
@@ -8693,6 +8695,7 @@ void write_fn_decl_signature(BinWriter& w, AstWriter& aw, const Function& f) {
         w.b(p.mutable_binding);
         w.b(p.raw_address);
         w.b(p.params);
+        w.b(p.pinning);
     }
     aw.write_target_preds(f.target_conditions);
 }

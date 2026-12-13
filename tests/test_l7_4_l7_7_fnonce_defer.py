@@ -239,6 +239,30 @@ fn main(): i32 {
             "fn main() { var x = 7; let p: i32* = &raw mut x; var f = fn(): i32 { unsafe { return *p; } }; discard take(&mut f); }\n",
             ["E0423"],
         )
+        self.check_reject(
+            "bare_noncapturing_closure_to_ref_fnonce",
+            "module t;\n"
+            "import std::context::Context;\n"
+            "fn take(cb: &mut FnOnce(&Context): i32 + Transfer): i32 { let c = Context.none(); return cb(&c); }\n"
+            "fn main(): i32 { return take(fn(ctx: &Context): i32 { discard ctx; return 0; }); }\n",
+            ["E0102"],
+        )
+        self.check_reject(
+            "bare_borrowing_closure_to_ref_fnonce",
+            "module t;\n"
+            "import std::context::Context;\n"
+            "fn take(cb: &mut FnOnce(&Context): i32 + Transfer): i32 { let c = Context.none(); return cb(&c); }\n"
+            "fn main(): i32 { var x = 7; return take(fn(ctx: &Context): i32 { discard ctx; return x; }); }\n",
+            ["E0102"],
+        )
+        self.check_reject(
+            "bare_moving_closure_to_ref_fnonce",
+            "module t;\n"
+            "import std::context::Context;\n"
+            "fn take(cb: &mut FnOnce(&Context): i32 + Transfer): i32 { let c = Context.none(); return cb(&c); }\n"
+            "fn main(): i32 { var x = 7; return take(fn [move x](ctx: &Context): i32 { discard ctx; return x; }); }\n",
+            ["E0102"],
+        )
 
     # --- L7.7: Lazy defer ---
 
