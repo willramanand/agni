@@ -239,7 +239,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sys::vendor::zstd` (9 items, `stdlib/std/sys/vendor/zstd.cx`)
 - `std::sys::windows` (4 items, `stdlib/std/sys/windows.cx`)
 - `std::sys::windows::cmdline` (2 items, `stdlib/std/sys/windows/cmdline.cx`)
-- `std::task` (103 items, `stdlib/std/task.cx`)
+- `std::task` (104 items, `stdlib/std/task.cx`)
 - `std::task::blocking` (8 items, `stdlib/std/task/blocking.cx`)
 - `std::task::channel` (21 items, `stdlib/std/task/channel.cx`)
 - `std::task::erased` (11 items, `stdlib/std/task/erased.cx`)
@@ -2853,7 +2853,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Flags` | struct | `pub struct Flags<E> impl ops::BitOr, ops::BitAnd, ops::BitXor, ops::Eq, Copy, Plain` | A set of `E` variants. |
+| `Flags` | struct | `pub struct Flags<E> impl ops::BitOr, ops::BitAnd, ops::BitXor, ops::Eq, ops::Order, Hash, Copy, Plain` | A set of `E` variants. |
 | `Flags.empty` | fn | `pub fn Flags.empty(): Self` | The empty set. |
 | `Flags.from_bits` | fn | `pub fn Flags.from_bits(bits: u32): Self` | The set with exactly the bits of `bits` (C interop; unknown bits are kept). |
 | `Flags.raw` | fn | `pub fn Flags.raw(self: &Self): u32` | The raw bits (C interop). |
@@ -8393,6 +8393,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `block_on_ctx` | fn | `pub fn block_on_ctx<ref O: Operation>(scope: &Scope, var op: O): O.Output` | Runs `op` to completion on this thread under cancellation/deadline `scope`, waking immediately on cancel or deadline expiry. |
 | `block_on_spin` | fn | `pub fn block_on_spin<ref O: Operation>(var op: O): O.Output` | Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking. |
 | `block_on_with` | fn | `pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output` | Runs `op` to completion using the caller-provided `Park` strategy to sleep when pending. |
+| `async_main_entry` | fn | `pub fn async_main_entry(op_addr: u8*, poll_step: fn(u8*, &mut Cx): Poll<i32>): i32` | Runtime entry hook invoked by compiled `async fn main` trampolines (`@runtime::hook("async_main")`). |
 | `Either` | enum | `pub enum Either<A, B>` | Result of `select(a, b)`: holds the winning branch's output. |
 | `Either.is_left` | fn | `pub fn Either.is_left(self: &Self): bool` | True when `self` holds the `left` variant. |
 | `Either.is_right` | fn | `pub fn Either.is_right(self: &Self): bool` | True when `self` holds the `right` variant. |

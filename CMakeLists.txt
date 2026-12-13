@@ -1410,6 +1410,25 @@ if(BUILD_TESTING)
   add_test(NAME lc7-const-constructors COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc7_const_constructors.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(lc7-const-constructors PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l-dx-3-derived-ops COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_dx_3_derived_ops.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l-dx-3-derived-ops PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-6b-async-let COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_6b_async_let.py")
+  set_tests_properties(l10-6b-async-let PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l7-9-ffi-callback COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_9_ffi_callback.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l7-9-ffi-callback PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l4-10-body-result COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_10_body_result.py")
+  set_tests_properties(l4-10-body-result PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:clynxc>")
+  add_test(NAME l4-9-pkg-snapshot COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_9_pkg_snapshot.py")
+  set_tests_properties(l4-9-pkg-snapshot PROPERTIES LABELS fast TIMEOUT 300
+    ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:clynxc>")
+  add_test(NAME l10-8-tls-close-notify COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_8_tls_close_notify.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l10-8-tls-close-notify PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l10-10-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_10_parser.py")
+  set_tests_properties(l10-10-parser PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
