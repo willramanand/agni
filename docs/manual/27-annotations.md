@@ -220,6 +220,58 @@ fn main(): i32 {
 ```
 
 - `meta::of<T>().annotation<A>()` and `meta::annotation<A>(path::f)` inspect struct/enum and function annotations directly at compile time.
+- Inside `const for`, `f.has_default(): bool` checks whether a struct field declares a default value (`true` only on structs with a default; `false` on variant fields), and `f.default(): F` materializes that constant default value at compile time (failing compilation if `has_default()` is `false`).
+
+```crux run expect-exit=0
+module manual::ua_field_defaults;
+
+import std::meta;
+
+pub interface ToU32 {
+    fn to_u32(self: &Self): u32;
+}
+u8 impl ToU32;
+pub fn u8.to_u32(self: &Self): u32 { return *self as u32; }
+u16 impl ToU32;
+pub fn u16.to_u32(self: &Self): u32 { return *self as u32; }
+bool impl ToU32;
+pub fn bool.to_u32(self: &Self): u32 { return if *self { 1 } else { 0 }; }
+
+pub struct ServerCfg impl Copy {
+    pub retries: u8 = 3;
+    pub port: u16 = 8080;
+    pub tls: bool;
+}
+
+const fn count_defaults<T: meta::Record>(): usize {
+    var total: usize = 0;
+    const for (f in meta::fields<T>()) {
+        if (f.has_default()) {
+            total += 1;
+        }
+    }
+    return total;
+}
+
+fn default_u32_sum<T: meta::Record>(): u32 {
+    var sum: u32 = 0;
+    const for <F: ToU32>(f in meta::fields<T>()) {
+        if (f.has_default()) {
+            let v: F = f.default();
+            sum += v.to_u32();
+        }
+    }
+    return sum;
+}
+
+fn main(): i32 {
+    static_assert(count_defaults<ServerCfg>() == 2, "expected 2 defaults");
+    if (default_u32_sum<ServerCfg>() != 8083) {
+        return 1;
+    }
+    return 0;
+}
+```
 
 ## Common diagnostics
 

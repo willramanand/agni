@@ -22,16 +22,14 @@ fn find_score(found: bool): Score? {
 fn main(): i32 {
     let missing: i32? = null;
     let default_points = missing ?? 0;
-    if let score = find_score(true) {
-        return score.points + default_points;
-    }
-    return 1;
+    let score = if let s = find_score(true) { s } else { return 1; };
+    return score.points + default_points;
 }
 ```
 
 - `T?` holds a `T` or `null`. A plain `T` converts to `T?` where one is expected (`return { points: 42 };`).
 - `a ?? b` is `a`'s payload, or `b` when `a` is `null`.
-- `if let name = expr { ... }` runs the block with the payload bound to `name` when `expr` is not `null`.
+- `if let name = expr { ... }` runs the block with the payload bound to `name` when `expr` is not `null`; as an expression (`let x = if let v = opt { v } else { return ...; };`), each branch yields a value or diverges.
   `if let v = &o` / `&mut o` binds a reference to the payload in place instead of a copy.
 - A `T?` is never used as a `T` by accident: that is a type error (`E0102`).
 
@@ -374,16 +372,23 @@ fn main(): i32 {
 }
 ```
 
-**Not yet (E0003)** The `|` separator cannot combine enum variants. Write one arm per variant.
+The `|` separator combines multiple patterns in a `match` arm or `if let` pattern (`.red | .blue => ...`). Combined branches that bind variables must bind the same names with compatible types.
 
-```crux expect-error=E0003
+```crux run expect-exit=42
 module enums::combined_variants;
 
-enum Color { red, blue, }
+enum Color { red, green, blue, }
+
+fn score(c: Color): i32 {
+    return match c {
+        .red | .blue => 42,
+        .green => 0,
+    };
+}
 
 fn main(): i32 {
     let x: Color = .red;
-    return match x { .red | .blue => 42, };
+    return score(x);
 }
 ```
 

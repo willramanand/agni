@@ -535,7 +535,9 @@ fn main(): i32 {
 when the key is missing, `and_modify` changes a stored value, `insert` / `remove` replace or take it
 (Rust's entry API). An entry's `&mut V` result borrows the entry: to keep it past one statement,
 name the entry (`var e = m.entry(k); let v = e.or_insert(0);`). `retain` keeps the entries a function accepts, and `values_mut()` /
-`iter_mut()` write values in place.
+`iter_mut()` write values in place. For string-keyed maps (`K: Text + FromStrKey`),
+`get_or_insert_str(key, value)` / `get_or_insert_str_with(key, make)` (and fallible
+`try_get_or_insert_str*`) probe with a `StringView` first and allocate an owned key only on a miss.
 
 ```crux run expect-exit=0
 module collections::map_entries;
@@ -680,5 +682,48 @@ fn main(): i32 {
 ```
 
 `try_insert(v): bool fails AllocError` / `try_reserve` are the fallible forms (the set is unchanged on
-failure). Owned `union` / `intersection` sets wait for a `Clone` interface (the borrowing iterators work
-today).
+failure).
+
+`ArrayList<T>`, `Map<K, V>`, `OrderedMap<K, V>`, and `Set<T>` implement `std::ops::Clone` when
+their elements/keys/values implement `Clone`. Alongside the lazy borrowing iterators
+`union` / `intersection` / `difference`, `Set<T: ops::Clone>` provides `union_set(&other)`,
+`intersection_set(&other)`, and `difference_set(&other)` returning newly allocated owned sets.
+
+```crux run expect-exit=0
+module collections::clone_sets_and_str_insert;
+
+import std::collection::Map;
+import std::collection::Set;
+import std::ops::Clone;
+import std::string::String;
+
+fn main(): i32 {
+    var counts = Map<String, i32>.new();
+    *counts.get_or_insert_str("hits", 0) += 2;
+    *counts.get_or_insert_str("hits", 99) += 1;
+    let total = counts.get_str("hits");
+    if let got = total {
+        if (*got != 3) {
+            return 1;
+        }
+    } else {
+        return 1;
+    }
+
+    var a = Set<String>.new();
+    discard a.insert(String.from("alpha"));
+    discard a.insert(String.from("beta"));
+    var b = Set<String>.new();
+    discard b.insert(String.from("beta"));
+    discard b.insert(String.from("gamma"));
+
+    let u = a.union_set(&b);
+    let i = a.intersection_set(&b);
+    let d = a.difference_set(&b);
+    let cloned = d.clone();
+    if (u.len() != 3 || i.len() != 1 || cloned.len() != 1) {
+        return 2;
+    }
+    return 0;
+}
+```

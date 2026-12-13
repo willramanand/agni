@@ -277,6 +277,35 @@ pub fn Set.symmetric_difference(self: &Self, other: &Set<T>): SymmetricDifferenc
     };
 }
 
+/// Allocates a new set holding cloned elements present in either `self` or `other`.
+pub fn Set<T: ops::Clone>.union_set(self: &Self, other: &Self): Set<T> {
+    var out = self.clone();
+    for (value in other.iter()) {
+        if (!out.contains(value)) {
+            discard out.insert(value.clone());
+        }
+    }
+    return move out;
+}
+
+/// Allocates a new set holding cloned elements present in both `self` and `other`.
+pub fn Set<T: ops::Clone>.intersection_set(self: &Self, other: &Self): Set<T> {
+    var out = Set<T>.using(self.allocator().clone());
+    for (value in self.intersection(other)) {
+        discard out.insert(value.clone());
+    }
+    return move out;
+}
+
+/// Allocates a new set holding cloned elements of `self` not present in `other`.
+pub fn Set<T: ops::Clone>.difference_set(self: &Self, other: &Self): Set<T> {
+    var out = Set<T>.using(self.allocator().clone());
+    for (value in self.difference(other)) {
+        discard out.insert(value.clone());
+    }
+    return move out;
+}
+
 /// Consumes `self` and builds an immutable `FrozenSet<T>`, returning `AllocError` if allocation
 /// fails (leaving all elements owned and dropped safely on error).
 pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {

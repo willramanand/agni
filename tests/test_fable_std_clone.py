@@ -184,6 +184,22 @@ fn main(): i32 {
     let k_one = String.from("one");
     if (s1.len() != 1 || s2.len() != 2 || !s2.contains(&k_one)) { return 11; }
 
+    var sa: Set<String> = Set.new();
+    discard sa.insert(String.from("a"));
+    discard sa.insert(String.from("b"));
+    var sb: Set<String> = Set.new();
+    discard sb.insert(String.from("b"));
+    discard sb.insert(String.from("c"));
+    let su = sa.union_set(&sb);
+    let si = sa.intersection_set(&sb);
+    let sd = sa.difference_set(&sb);
+    let ka = String.from("a");
+    let kb = String.from("b");
+    let kc = String.from("c");
+    if (su.len() != 3 || !su.contains(&ka) || !su.contains(&kb) || !su.contains(&kc)) { return 13; }
+    if (si.len() != 1 || !si.contains(&kb) || si.contains(&ka)) { return 14; }
+    if (sd.len() != 1 || !sd.contains(&ka) || sd.contains(&kb)) { return 15; }
+
     // 5. Primitives work in generic callers.
     let num: i64 = 99;
     let ch = 'z';
