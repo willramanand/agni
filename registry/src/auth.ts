@@ -353,6 +353,7 @@ export async function handleGitHubStart(request: Request, env: Env): Promise<Res
   const challenge = url.searchParams.get("code_challenge") ?? "";
   const portStr = url.searchParams.get("loopback_port") ?? url.searchParams.get("port");
   let loopbackPort: number | null = null;
+  let clientState: string | null = null;
   if (portStr !== null) {
     const p = Number(portStr);
     if (!Number.isInteger(p) || p < 1024 || p > 65535) {
@@ -362,25 +363,24 @@ export async function handleGitHubStart(request: Request, env: Env): Promise<Res
       throw new HttpError(400, "invalid_request", "Valid S256 code_challenge required for CLI loopback login");
     }
     loopbackPort = p;
+    const requestedState = url.searchParams.get("state");
+    if (requestedState !== null) {
+      if (!/^[A-Za-z0-9_-]{16,128}$/.test(requestedState)) {
+        throw new HttpError(400, "invalid_request", "state must be 16..128 URL-safe characters");
+      }
+      clientState = requestedState;
+    }
   }
 
-  const requestedState = url.searchParams.get("state");
-  let state: string;
-  if (requestedState !== null) {
-    if (!/^[A-Za-z0-9_-]{16,128}$/.test(requestedState)) {
-      throw new HttpError(400, "invalid_request", "state must be 16..128 URL-safe characters");
-    }
-    state = requestedState;
-  } else {
-    state = base64UrlNoPad(randomBytes(32));
-  }
+  // Always generate server-side CSRF OAuth state; never use caller-supplied state as PK.
+  const state = base64UrlNoPad(randomBytes(32));
   const stateHash = sha256TextHex(state);
   const exp = Math.floor(Date.now() / 1000) + 600;
   await env.DB.prepare(
-    `INSERT INTO oauth_states (state_hash, pkce_challenge, loopback_port, expires_at)
-     VALUES (?1, ?2, ?3, ?4)`,
+    `INSERT INTO oauth_states (state_hash, pkce_challenge, loopback_port, client_state, expires_at)
+     VALUES (?1, ?2, ?3, ?4, ?5)`,
   )
-    .bind(stateHash, challenge, loopbackPort, exp)
+    .bind(stateHash, challenge, loopbackPort, clientState, exp)
     .run();
 
   const apiBase = env.API_BASE_URL.replace(/\/+$/, "");
@@ -410,12 +410,12 @@ export async function handleGitHubCallback(request: Request, env: Env): Promise<
   const nowSec = Math.floor(Date.now() / 1000);
   const stateHash = sha256TextHex(state);
   const row = await env.DB.prepare(
-    `SELECT pkce_challenge, loopback_port
+    `SELECT pkce_challenge, loopback_port, client_state
      FROM oauth_states
      WHERE state_hash = ?1 AND consumed_at IS NULL AND expires_at > ?2`,
   )
     .bind(stateHash, nowSec)
-    .first<{ pkce_challenge: string; loopback_port: number | null }>();
+    .first<{ pkce_challenge: string; loopback_port: number | null; client_state: string | null }>();
 
   if (!row) {
     throw new HttpError(400, "invalid_state", "OAuth state missing, expired, or already consumed");
@@ -465,7 +465,7 @@ export async function handleGitHubCallback(request: Request, env: Env): Promise<
 
     const dest = new URL(`http://127.0.0.1:${row.loopback_port}/callback`);
     dest.searchParams.set("code", exchangeCode);
-    dest.searchParams.set("state", state);
+    dest.searchParams.set("state", row.client_state ?? state);
     return Response.redirect(dest.toString(), 302);
   }
 

@@ -12,6 +12,7 @@ describe("registry web UI and static assets", () => {
       const fallback = await SELF.fetch(`https://pkg.willram.dev${path}`);
       expect(fallback.status).toBe(200);
       expect(fallback.headers.get("content-type")).toBe("image/svg+xml; charset=utf-8");
+      expect(fallback.headers.get("content-security-policy")).toBe("sandbox");
       expect(fallback.headers.get("cache-control")).toBe("public, max-age=86400");
       const svg = await fallback.text();
       expect(svg).toContain("<svg");
@@ -20,7 +21,7 @@ describe("registry web UI and static assets", () => {
 
     const pngSample = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
     await env.STATIC_BUCKET.put("assets/clynx-logo.png", pngSample, {
-      httpMetadata: { contentType: "image/png" },
+      httpMetadata: { contentType: "text/html" },
     });
 
     for (const path of ["/logo.png", "/favicon.ico"]) {

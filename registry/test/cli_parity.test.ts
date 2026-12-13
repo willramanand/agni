@@ -41,7 +41,7 @@ describe("C++ CLI client/server API parity", () => {
     expect(await cachedResp.json()).toEqual(cfg);
   });
 
-  it("accepts C++ CLI PKCE query params (?port=&code_challenge=&state=) and echoes client state", async () => {
+  it("accepts C++ CLI PKCE query params (?port=&code_challenge=&state=) using server OAuth state and echoing client_state", async () => {
     const verifier = "cli_verifier_0123456789abcdefghijklmnopqrstuvwxyz_ABC";
     const challenge = base64UrlNoPad(sha256Bytes(utf8ToBytes(verifier)));
     const cliState = "cli_state_0123456789abcdefgh";
@@ -52,11 +52,30 @@ describe("C++ CLI client/server API parity", () => {
     );
     expect(startResp.status).toBe(302);
     const ghLoc = new URL(startResp.headers.get("location")!);
-    expect(ghLoc.searchParams.get("state")).toBe(cliState);
+    const serverState = ghLoc.searchParams.get("state")!;
+    expect(serverState.length).toBeGreaterThan(20);
+    expect(serverState).not.toBe(cliState);
+
+    // Repeating same client state must generate another distinct server state (no duplicate-key 500).
+    const dupResp = await SELF.fetch(
+      `https://pkg.willram.dev/auth/github/start?port=45124&code_challenge=${challenge}&state=${cliState}`,
+      { redirect: "manual" },
+    );
+    expect(dupResp.status).toBe(302);
+    const dupState = new URL(dupResp.headers.get("location")!).searchParams.get("state")!;
+    expect(dupState).not.toBe(cliState);
+    expect(dupState).not.toBe(serverState);
+
+    // Callback rejects client_state directly because GitHub OAuth uses serverState.
+    const forgedCb = await SELF.fetch(
+      `https://pkg.willram.dev/auth/github/callback?code=gh_cli_code&state=${encodeURIComponent(cliState)}`,
+      { redirect: "manual" },
+    );
+    expect(forgedCb.status).toBe(400);
 
     mockGitHubOAuth(7101, "cli_pkce_user");
     const cbResp = await SELF.fetch(
-      `https://pkg.willram.dev/auth/github/callback?code=gh_cli_code&state=${encodeURIComponent(cliState)}`,
+      `https://pkg.willram.dev/auth/github/callback?code=gh_cli_code&state=${encodeURIComponent(serverState)}`,
       { redirect: "manual" },
     );
     expect(cbResp.status).toBe(302);

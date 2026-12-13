@@ -21,7 +21,7 @@ export async function handleLogoPng(env: Env): Promise<Response> {
     return new Response(obj.body, {
       status: 200,
       headers: {
-        "content-type": obj.httpMetadata?.contentType ?? "image/png",
+        "content-type": "image/png",
         "cache-control": "public, max-age=86400",
         "x-content-type-options": "nosniff",
       },
@@ -31,6 +31,7 @@ export async function handleLogoPng(env: Env): Promise<Response> {
     status: 200,
     headers: {
       "content-type": "image/svg+xml; charset=utf-8",
+      "content-security-policy": "sandbox",
       "cache-control": "public, max-age=86400",
       "x-content-type-options": "nosniff",
     },
