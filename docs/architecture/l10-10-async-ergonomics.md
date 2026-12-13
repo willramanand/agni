@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `8b2be8fcf`.
 
-Part 1 delivers parser, AST, codec, formatter (`fmt-cx`), and lowering prep; Part 2 (`src/checker.cpp`, `stdlib/std/task`) is deferred until checker/task locks clear.
+Part 1 (parser, AST, codec, formatter `fmt-cx`, lowering prep) and Part 2 (`src/checker.cpp`, `stdlib/std/task`) are both implemented and verified (`l10-10-parser` and `l10-10-async-ergonomics` CTests).
 
 This note sets the concrete design for L10.10 per [D6.9](language-simplification-design.md#d6-async-and-concurrency), [async.md](async.md#25-not-yets-item-5), [LD-030](language-decision-ledger.md), and [LD-037](language-decision-ledger.md).
 

@@ -6,7 +6,7 @@
 ## Current checkpoint
 
 **13 December 2026. Final Phase 2/7 integration and Fable Wave 1–2 audit fixes at `198e69b62`.**
-The roadmap tracks 105 of 109 rows complete across Phases 0–7 (Phase 0 `22/22`, Phase 1 `12/14`, Phase 2 `10/10`, Phase 3 `12/13`, Phase 4 `12/12`, Phase 5 `15/15`, Phase 6 `13/13`, Phase 7 `9/10`). External consumer checkout `clynx-packages` is pinned at `33ce86a9` and awaits master [ecosystem roadmap](https://github.com/willramanand/clynx-packages/blob/master/ROADMAP.md) checkbox syncing for the newly closed Phase 1–7 items.
+The roadmap tracks 105 of 109 rows complete across Phases 0–7 (Phase 0 `22/22`, Phase 1 `12/14`, Phase 2 `10/10`, Phase 3 `12/13`, Phase 4 `12/12`, Phase 5 `15/15`, Phase 6 `13/13`, Phase 7 `9/10`). External consumer checkout `clynx-packages` is pinned at `33ce86a9`, where master [ecosystem roadmap](https://github.com/willramanand/clynx-packages/blob/master/ROADMAP.md) synced all 105 completed Phase 0–7 rows cleanly.
 
 - **Remaining 4 open/partial/deferred rows at `198e69b62`:**
   - **L11.1 ongoing & L11.3 partial:** `1b3d87820`/`bb41145ae` synced [Crux_Language_Spec.md](../Crux_Language_Spec.md), manuals, and [language.md](../migration/language.md) through `LC3`, `LC6`, `L7.12`, `L7.10`, `L5.6`, `L7.1`, `L7.5`, `L10.3`, `L10.9`, `L4.10`, `L10.10`, `L-OWN.5`–`L-OWN.7`, `L-DX.7`, and `L7.2`; `L11.1` stays ongoing and `L11.3` ([AGENT-BRIEF.md](../migration/AGENT-BRIEF.md), `packages/syn` pilot at `6b87717eb`) awaits `L11.4` consumer sweep repairs for final closure.
