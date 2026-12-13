@@ -1050,18 +1050,18 @@ fn main(): i32 {
     let (n4, _) = core_c2s_len_and_last(&c4);
     if (n4 != 0) { return 31; }
 
-    // 5. Moving suspended close_notify future across frames after poll #1 stays memory-safe
+    // 5. Moving close_notify future across frames BEFORE first poll stays valid and completes
     let c5 = PipeCore.new();
     var s5 = MockTlsStream<PipeStream>.new(PipeStream { core: c5.clone(), is_client: true }, true);
     let w5 = task::Waker.noop();
     var cx5 = task::Cx.from_waker(&w5);
     {
         var op5a = s5.close_notify_with_grace(Duration.from_millis(200));
-        match op5a.poll(&mut cx5) {
+        var op5b = move op5a;
+        match op5b.poll(&mut cx5) {
             .pending => {},
             .ready { value } => { discard value; return 32; },
         }
-        var op5b = move op5a;
         match op5b.poll(&mut cx5) {
             .pending => { return 33; },
             .ready { value } => {
@@ -1078,6 +1078,25 @@ fn main(): i32 {
 }
 """
         self.build_and_run("loopback_shielded_close_state_machine", src, expected_exit=0)
+
+        # Moving a suspended `Operation` AFTER first poll must be rejected by pinning (`E0211`).
+        bad_src = src.replace(
+            "        var op5b = move op5a;\n        match op5b.poll(&mut cx5) {\n            .pending => {},\n            .ready { value } => { discard value; return 32; },\n        }",
+            "        match op5a.poll(&mut cx5) {\n            .pending => {},\n            .ready { value } => { discard value; return 32; },\n        }\n        var op5b = move op5a;",
+        )
+        self.assertNotEqual(bad_src, src)
+        bad_path = self.root / "loopback_shielded_close_move_after_poll.cx"
+        bad_path.write_text(bad_src, encoding="utf-8")
+        res = self.invoke(
+            "check",
+            str(bad_path),
+            "--std-root",
+            str(STD_ROOT),
+            "--cache-root",
+            str(self.root / "cache-pin-reject"),
+        )
+        self.assertNotEqual(res.returncode, 0, (res.stdout, res.stderr))
+        self.assertIn("E0211", res.stdout + res.stderr)
 
 
 if __name__ == "__main__":
