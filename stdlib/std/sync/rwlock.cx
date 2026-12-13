@@ -201,7 +201,10 @@ fn RwLock.acquire_read_contended(self: &Self) {
                 },
             }
         }
-        sys::futex_wait(key(&self.state), s, sys::FUTEX_FOREVER);
+        /// SAFETY(sync): `self.state` is a live `&Atomic<u32>` inside `&RwLock` while reader waits.
+        unsafe {
+            sys::futex_wait(key(&self.state), s, sys::FUTEX_FOREVER);
+        }
     }
 }
 
@@ -290,7 +293,10 @@ fn RwLock.acquire_write_contended(self: &Self) {
         if ((s & (WRITER_BIT | READER_MASK)) == 0) {
             continue;
         }
-        sys::futex_wait(key(&self.writer_notify), seq, sys::FUTEX_FOREVER);
+        /// SAFETY(sync): `self.writer_notify` is a live `&Atomic<u32>` inside `&RwLock` while writer waits.
+        unsafe {
+            sys::futex_wait(key(&self.writer_notify), seq, sys::FUTEX_FOREVER);
+        }
     }
 }
 

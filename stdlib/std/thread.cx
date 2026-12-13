@@ -503,7 +503,10 @@ fn Scope.wait_all(self: &Self) {
         if (left == 0) {
             return;
         }
-        sys::futex_wait(word, left, sys::FUTEX_FOREVER);
+        /// SAFETY(sync): `word` is `&self.running` kept live by `&Scope` while `wait_all` blocks.
+        unsafe {
+            sys::futex_wait(word, left, sys::FUTEX_FOREVER);
+        }
     }
 }
 

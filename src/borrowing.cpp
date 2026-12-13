@@ -5766,7 +5766,7 @@ class BorrowChecker {
     // scope body's inputs (what the body closure captured, which outlives the scope's join, or a
     // global); a body local or temporary dies before the join, and any other function's inputs
     // may end before it (only the closure literal `thread::scope` runs is a scope body).
-    void scoped_spawn_scan(const LoanSet& checked, Span span) {
+    void scoped_spawn_scan(const LoanSet& checked, Span span, bool spawn_own_scope) {
         for (const auto& reference : checked) {
             const auto& path = loans.at(static_cast<size_t>(reference.loan)).path;
             if (temporary_resources.contains(path.root) || temporary_roots.contains(path.root)) {
@@ -5790,7 +5790,7 @@ class BorrowChecker {
                     {{"loan", loans.at(static_cast<size_t>(reference.loan)).span,
                       "the borrowed value originates here"}});
             }
-            if (path.root.is_parameter() && !function.scope_body) {
+            if (path.root.is_parameter() && !spawn_own_scope) {
                 diagnostic_rules::fail(
                     source, diagnostic_rules::borrow_scoped_input, span,
                     "a scoped thread may borrow only in the closure given to "
@@ -7399,6 +7399,7 @@ class BorrowChecker {
                 arg0_view && e.borrow_source == 0 && e.type.contains_mutable_borrow();
             std::vector<Value> arguments;
             std::optional<Value> spawned; // R8.3: a `Scope.start` closure argument
+            LoanSet scoped_receiver_refs;
             Value returned_input;
             LoanSet more_input_refs;
             LoanSet fresh_carried;
@@ -7842,8 +7843,25 @@ class BorrowChecker {
                         }
                     }
                 }
+                if (e.scoped_spawn && argument_index == 0) {
+                    scoped_receiver_refs = argument.references.check();
+                }
                 if (e.scoped_spawn && argument_index == 1) {
-                    scoped_spawn_scan(argument.references.check(), arg->span);
+                    bool spawn_own_scope = false;
+                    if (function.scope_body && !function.parameters.empty() &&
+                        !scoped_receiver_refs.empty()) {
+                        const size_t scope_param = function.parameters.size() - 1;
+                        spawn_own_scope = true;
+                        for (const auto& reference : scoped_receiver_refs) {
+                            const auto direct =
+                                direct_parameter(loans.at(static_cast<size_t>(reference.loan)).path);
+                            if (!direct || *direct != scope_param) {
+                                spawn_own_scope = false;
+                                break;
+                            }
+                        }
+                    }
+                    scoped_spawn_scan(argument.references.check(), arg->span, spawn_own_scope);
                     spawned = argument;
                     spawned->moves.clear();
                 }

@@ -21,9 +21,9 @@ import std::sql::value::RowHeader;
 import std::sql::value::TxOptions;
 import std::sql::wire::boxed::box_value;
 import std::sql::wire::boxed::BoxPtr;
+import std::sql::wire::boxed::OwnedBox;
 import std::sql::wire::boxed::RawParts;
 import std::sql::wire::boxed::release_boxed;
-import std::sql::wire::boxed::ReleaseFn;
 import std::sql::wire::buf::RecvBuf;
 import std::sql::wire::driver::WireArgs;
 import std::string::StringView;
@@ -51,50 +51,43 @@ type DynAsyncStreamMut = &mut AsyncStream;
 
 /// Owned type-erased `AsyncStream` (`box_value<S>` + vtable + `release_boxed<S>`).
 pub struct AsyncStreamBox {
-    data: u8*;
+    boxed: OwnedBox;
     table: usize*;
-    release: ReleaseFn;
 }
 
-/// SAFETY(owner): `new` requires `S: Transfer`, and `AsyncStreamBox` owns the `box_value<S>` allocation exclusively.
+/// SAFETY(owner): `new` requires `S: Transfer`, and `AsyncStreamBox` owns the `OwnedBox` allocation exclusively.
 AsyncStreamBox impl unsafe Transfer;
 
 /// Takes ownership of the stream and erases its concrete type.
 pub fn AsyncStreamBox.new<S: AsyncStream + Transfer>(stream: S): AsyncStreamBox {
-    let raw = box_value<S>(move stream);
-    /// SAFETY(pun): `raw` is a fresh `box_value<S>` allocation transmuted to `&mut AsyncStream` to capture `(data, table)` fat-pointer parts.
+    let bx = OwnedBox.make<S>(move stream);
+    /// SAFETY(pun): `bx.as_ptr()` is a fresh `OwnedBox.make<S>` allocation transmuted to `&mut AsyncStream` to capture `(data, table)` fat-pointer parts.
     unsafe {
-        let typed = memory::transmute<BoxPtr<S>>(raw);
+        let typed = memory::transmute<BoxPtr<S>>(bx.as_ptr());
         let erased: &mut AsyncStream = &mut *typed;
         let parts = memory::transmute<RawParts>(move erased);
-        let rel: ReleaseFn = release_boxed<S>;
-        return AsyncStreamBox { data: parts.data, table: parts.table, release: rel };
+        return AsyncStreamBox { boxed: move bx, table: parts.table };
     }
 }
 
 /// Borrows the boxed stream exclusively for I/O.
 pub fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream from self {
-    /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `S` at `self.data` with matching vtable `self.table`.
+    /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `S` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynAsyncStreamMut>(
-            RawParts { data: self.data, table: self.table }
+            RawParts { data: self.boxed.as_ptr(), table: self.table }
         );
     }
 }
 
 /// Borrows the stream through its shared interface.
 pub fn AsyncStreamBox.get_ref(self: &Self): &AsyncStream from self {
-    /// SAFETY(pun): `&self` shares an immutable borrow of the live `S` at `self.data` with matching vtable `self.table`.
+    /// SAFETY(pun): `&self` shares an immutable borrow of the live `S` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynAsyncStream>(
-            RawParts { data: self.data, table: self.table }
+            RawParts { data: self.boxed.as_ptr(), table: self.table }
         );
     }
-}
-
-drop fn AsyncStreamBox(self: &mut AsyncStreamBox) {
-    let f = self.release;
-    f(self.data);
 }
 
 /// Non-blocking byte transport for async SQL drivers: plain `AsyncTcpStream` or an erased
@@ -384,7 +377,7 @@ pub fn AsyncWakeSlot.trigger(self: &Self) {
 type WakeSlotPtr = AsyncWakeSlot*;
 
 /// `WireWakeFn` passed to `QueryControl.begin_wire_call` by async drivers.
-pub fn async_wire_wake(addr: usize) {
+pub extern C unsafe fn async_wire_wake(addr: usize) {
     if (addr == 0) {
         return;
     }
@@ -441,43 +434,41 @@ type DynAsyncDriverMut = &mut AsyncDriver;
 
 /// Owned type-erased `AsyncDriver`.
 pub struct AsyncWireConn {
-    data: u8*;
+    boxed: OwnedBox;
     table: usize*;
-    release: ReleaseFn;
 }
 
-/// SAFETY(owner): `new` requires `D: Transfer`, and `AsyncWireConn` owns the `box_value<D>` allocation exclusively.
+/// SAFETY(owner): `new` requires `D: Transfer`, and `AsyncWireConn` owns the `OwnedBox` allocation exclusively.
 AsyncWireConn impl unsafe Transfer;
 
 /// Takes ownership of a concrete driver behind the asynchronous driver interface.
 pub fn AsyncWireConn.new<D: AsyncDriver + Transfer>(driver: D): AsyncWireConn {
-    let raw = box_value<D>(move driver);
-    /// SAFETY(pun): `raw` is a fresh `box_value<D>` allocation transmuted to `&mut AsyncDriver` to extract `(data, table)` fat-pointer parts.
+    let bx = OwnedBox.make<D>(move driver);
+    /// SAFETY(pun): `bx.as_ptr()` is a fresh `OwnedBox.make<D>` allocation transmuted to `&mut AsyncDriver` to extract `(data, table)` fat-pointer parts.
     unsafe {
-        let typed = memory::transmute<BoxPtr<D>>(raw);
+        let typed = memory::transmute<BoxPtr<D>>(bx.as_ptr());
         let erased: &mut AsyncDriver = &mut *typed;
         let parts = memory::transmute<RawParts>(move erased);
-        let rel: ReleaseFn = release_boxed<D>;
-        return AsyncWireConn { data: raw, table: parts.table, release: rel };
+        return AsyncWireConn { boxed: move bx, table: parts.table };
     }
 }
 
 /// Borrows the driver exclusively to start or poll an operation.
 pub fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver from self {
-    /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `D` at `self.data` with matching vtable `self.table`.
+    /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `D` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynAsyncDriverMut>(
-            RawParts { data: self.data, table: self.table }
+            RawParts { data: self.boxed.as_ptr(), table: self.table }
         );
     }
 }
 
 /// Borrows the driver to inspect connection state.
 pub fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver from self {
-    /// SAFETY(pun): `&self` shares an immutable borrow of the live `D` at `self.data` with matching vtable `self.table`.
+    /// SAFETY(pun): `&self` shares an immutable borrow of the live `D` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynAsyncDriver>(
-            RawParts { data: self.data, table: self.table }
+            RawParts { data: self.boxed.as_ptr(), table: self.table }
         );
     }
 }
@@ -485,18 +476,13 @@ pub fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver from self {
 /// Returns the boxed driver address only when its driver tag matches `tag`.
 pub fn AsyncWireConn.as_driver_ptr(self: &mut Self, tag: u32): u8*? {
     if (self.driver_ref().driver_tag() == tag) {
-        return self.data;
+        return self.boxed.as_ptr();
     }
     return null;
 }
 
-drop fn AsyncWireConn(self: &mut AsyncWireConn) {
-    let f = self.release;
-    f(self.data);
-}
-
 fn poll_boxed_unit_op<O: task::Operation>(raw: u8*, cx: &mut task::Cx): bool {
-    /// SAFETY(pun): `raw` was boxed by `box_value<O>` in `AsyncUnitBox.new` and is polled exclusively by `AsyncUnitBox`.
+    /// SAFETY(pun): `raw` was boxed by `OwnedBox.make<O>` in `AsyncUnitBox.new` and is polled exclusively by `AsyncUnitBox`.
     unsafe {
         let typed = memory::transmute<BoxPtr<O>>(raw);
         return match (*typed).poll(cx) {
@@ -508,31 +494,24 @@ fn poll_boxed_unit_op<O: task::Operation>(raw: u8*, cx: &mut task::Cx): bool {
 
 /// Owned type-erased unit `task::Operation` (used for out-of-band async `KILL QUERY` etc.).
 pub struct AsyncUnitBox {
-    data: u8*;
+    boxed: OwnedBox;
     poll_fn: fn(u8*, &mut task::Cx): bool;
-    release: ReleaseFn;
 }
 
-/// SAFETY(owner): `AsyncUnitBox.new` requires `O: Transfer` and exclusively owns the `box_value<O>` allocation at `ptr`.
+/// SAFETY(owner): `AsyncUnitBox.new` requires `O: Transfer` and exclusively owns the `OwnedBox` allocation.
 AsyncUnitBox impl unsafe Transfer;
 
 /// Boxes an operation whose caller only needs to observe completion.
 pub fn AsyncUnitBox.new<O: task::Operation + Transfer>(op: O): AsyncUnitBox {
-    let raw = box_value<O>(move op);
+    let bx = OwnedBox.make<O>(move op);
     let pf: fn(u8*, &mut task::Cx): bool = poll_boxed_unit_op<O>;
-    let rel: ReleaseFn = release_boxed<O>;
-    return AsyncUnitBox { data: raw, poll_fn: pf, release: rel };
+    return AsyncUnitBox { boxed: move bx, poll_fn: pf };
 }
 
 /// Polls the operation once and returns whether it completed.
 pub fn AsyncUnitBox.poll_done(self: &mut Self, cx: &mut task::Cx): bool {
     let f = self.poll_fn;
-    return f(self.data, cx);
-}
-
-drop fn AsyncUnitBox(self: &mut AsyncUnitBox) {
-    let f = self.release;
-    f(self.data);
+    return f(self.boxed.as_ptr(), cx);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -966,7 +945,10 @@ fn async_op_poll_impl<O: task::Operation>(raw: u8*, cx: &mut task::Cx): task::Po
 }
 
 fn async_op_drop_impl<O: task::Operation>(raw: u8*) {
-    release_boxed<O>(raw);
+    /// SAFETY(alloc): `raw` was exclusively allocated by `box_value<O>` in `erase_op` and is released once on `AsyncOp` drop.
+    unsafe {
+        release_boxed<O>(raw);
+    }
 }
 
 /// Boxes a transferable operation while preserving its output type.
@@ -1023,35 +1005,28 @@ type DynAsyncConnect = &AsyncWireConnect;
 /// SAFETY(owner): `new` requires `C: Share + Transfer` and `AsyncConnector` exclusively owns the `box_value<C>` block until drop.
 /// SAFETY(sync): `new` requires `C: Share + Transfer` and `connect_wire()` only borrows `C` shared read-only.
 pub struct AsyncConnector impl unsafe Share, unsafe Transfer {
-    data: u8*;
+    boxed: OwnedBox;
     table: usize*;
-    release: ReleaseFn;
 }
 
 /// Takes ownership of an `AsyncWireConnect` factory behind `AsyncConnector`.
 pub fn AsyncConnector.new<C: AsyncWireConnect + Share + Transfer>(connector: C): AsyncConnector {
-    let raw = box_value<C>(move connector);
-    /// SAFETY(pun): `raw` is a fresh `box_value<C>` allocation transmuted to `&AsyncWireConnect` to capture fat-pointer parts.
+    let bx = OwnedBox.make<C>(move connector);
+    /// SAFETY(pun): `bx.as_ptr()` is a fresh `OwnedBox.make<C>` allocation transmuted to `&AsyncWireConnect` to capture fat-pointer parts.
     unsafe {
-        let typed = memory::transmute<BoxPtr<C>>(raw);
+        let typed = memory::transmute<BoxPtr<C>>(bx.as_ptr());
         let erased: &AsyncWireConnect = &*typed;
         let parts = memory::transmute<RawParts>(erased);
-        let rel: ReleaseFn = release_boxed<C>;
-        return AsyncConnector { data: raw, table: parts.table, release: rel };
+        return AsyncConnector { boxed: move bx, table: parts.table };
     }
 }
 
 /// Starts a new asynchronous connection from the held connector.
 pub fn AsyncConnector.connect_wire(self: &Self): AsyncResultOp<AsyncWireConn> {
-    /// SAFETY(pun): `&self` borrows the live `C: Share` at `self.data` with matching vtable `self.table` for `connect_wire()`.
+    /// SAFETY(pun): `&self` borrows the live `C: Share` at `self.boxed.as_ptr()` with matching vtable `self.table` for `connect_wire()`.
     unsafe {
         return memory::transmute<DynAsyncConnect>(
-            RawParts { data: self.data, table: self.table }
+            RawParts { data: self.boxed.as_ptr(), table: self.table }
         ).connect_wire();
     }
-}
-
-drop fn AsyncConnector(self: &mut AsyncConnector) {
-    let f = self.release;
-    f(self.data);
 }

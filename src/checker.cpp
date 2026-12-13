@@ -23914,7 +23914,15 @@ class Checker {
                     e->args.back()->type.form == Type::Named) {
                     if (const auto env = program.structures->find(e->args.back()->type.name.str());
                         env != program.structures->end() && env->second->closure) {
-                        env->second->closure->scope_body = true;
+                        auto& closure = *env->second->closure;
+                        const size_t expected_params =
+                            (!closure.parameters.empty() && closure.parameters[0].name == "$env") ? 2 : 1;
+                        if (closure.parameters.size() == expected_params &&
+                            closure.parameters.back().type.form == Type::SharedReference &&
+                            closure.parameters.back().type.element &&
+                            closure.parameters.back().type.element->form == Type::Named) {
+                            closure.scope_body = true;
+                        }
                     }
                 }
             } else {
@@ -29286,8 +29294,7 @@ class Phases {
             f.destructor_target.empty() && f.name.find_first_of(".$") == std::string::npos;
         const Unit* import_unit = f.c_abi == Function::CAbi::Extern ? &unit : nullptr;
         c_symbol_name(unit, f.link_name, f.span, plain, "function", import_unit,
-                      static_cast<size_t>(&f - unit.module.functions.data()),
-                      has_link_vendor(f.annotations));
+                      static_cast<size_t>(&f - unit.module.functions.data()), &f.annotations);
         if (!f.generics.empty()) {
             unit.source->fail("E0609", "a C function cannot be generic", f.span);
         }
@@ -29296,6 +29303,18 @@ class Phases {
         return std::ranges::any_of(annotations, [](const BuiltinAnnotation& a) {
             return a.space == "link" && a.name == "vendor";
         });
+    }
+    static std::string normalize_vendor_prefix(const std::string& library) {
+        std::string prefix = "crux_";
+        for (const char c : library) {
+            if (c == '-' || c == '.') {
+                prefix += '_';
+            } else {
+                prefix += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+        }
+        prefix += '_';
+        return prefix;
     }
     // R6a.8: the `@link::name("sym")` text among `annotations`, else `name`.
     static std::string link_symbol(const std::vector<BuiltinAnnotation>& annotations,
@@ -29310,7 +29329,8 @@ class Phases {
     // R6a.7 slice 4: a function's or an `extern C let / var`'s C symbol (`what` names it).
     void c_symbol_name(Unit& unit, const std::string& name, Span span, bool plain,
                        const std::string& what, const Unit* import_unit = nullptr,
-                       size_t function = 0, bool marked_vendor = false) {
+                       size_t function = 0,
+                       const std::vector<BuiltinAnnotation>* annotations = nullptr) {
         const bool identifier = !name.empty() &&
                                 !std::isdigit(static_cast<unsigned char>(name[0])) &&
                                 std::ranges::all_of(name, [](char c) {
@@ -29325,24 +29345,42 @@ class Phases {
         }
         // R6a.3: std's own backends read runtime state through `crux_rt_*` (runtime/args.c).
         // LC7 / L5.7: extern vendor bindings marked with `@link::vendor` import prefixed vendored C
-        // symbols (`crux_<lib>_...`) via `@link::name` without hardcoding `std.sys.vendor.*`.
+        // symbols (`crux_<lib>_...`) via `@link::library("<lib>")` + `@link::name` without
+        // hardcoding `std.sys.vendor.*`, and never reserve-bypass `crux_rt_*`, `crux_fn_*`,
+        // `crux_panic`, or `crux_allocate`.
+        const bool marked_vendor = annotations && has_link_vendor(*annotations);
+        bool has_library = false;
+        bool vendor_prefix_match = false;
+        if (marked_vendor) {
+            for (const auto& a : *annotations) {
+                if (a.space == "link" && a.name == "library" && a.text && !a.text->empty()) {
+                    has_library = true;
+                    const std::string prefix = normalize_vendor_prefix(*a.text);
+                    if (name.starts_with(prefix) && name.size() > prefix.size()) {
+                        vendor_prefix_match = true;
+                        break;
+                    }
+                }
+            }
+        }
         const bool runtime_hook = unit.shipped_std && name.starts_with("crux_rt_");
-        const bool vendor_hook = marked_vendor && import_unit != nullptr &&
-                                 name.starts_with("crux_") && !name.starts_with("crux_fn_") &&
-                                 !name.starts_with("crux_rt_");
+        const bool vendor_hook = marked_vendor && import_unit != nullptr && has_library &&
+                                 vendor_prefix_match && name.starts_with("crux_") &&
+                                 !name.starts_with("crux_fn_") && !name.starts_with("crux_rt_");
         if (name == "main" || (name.starts_with("crux_") && !runtime_hook && !vendor_hook)) {
             unit.source->fail("E0611",
                               "C symbol '" + name +
                                   "' conflicts with the Clynx runtime (`main`, `crux_*` reserved)",
                               span);
         }
-        const auto [found, fresh] = c_symbols.emplace(
-            name, CSymbol{unit.module.name, import_unit ? &unit : nullptr, function});
+        Unit* const twin_unit = (import_unit && what == "function") ? &unit : nullptr;
+        const auto [found, fresh] =
+            c_symbols.emplace(name, CSymbol{unit.module.name, twin_unit, function});
         if (!fresh) {
             // RF1.g (F-006): two `extern C fn` imports of one symbol in different modules are
             // one C function when their resolved signatures match (check_c_twins); a
             // definition or a second import in the same module stays a duplicate.
-            if (import_unit && found->second.unit && found->second.unit != &unit) {
+            if (twin_unit && found->second.unit && found->second.unit != &unit) {
                 c_twins.push_back({&unit, function, found->second});
                 return;
             }
@@ -29410,8 +29448,8 @@ class Phases {
     }
     void c_storage(Unit& unit, GlobalDeclaration& g) {
         g.link_name = link_symbol(g.annotations, g.name);
-        c_symbol_name(unit, g.link_name, g.span, true, "global", nullptr, 0,
-                      has_link_vendor(g.annotations));
+        c_symbol_name(unit, g.link_name, g.span, true, "global", g.c_extern ? &unit : nullptr, 0,
+                      &g.annotations);
         const Type& spelled = *g.annotation;
         g.type = resolve_type(program, unit, spelled, g.span);
         if (!c_storage_fits(unit, g.type, spelled)) {
@@ -30321,15 +30359,15 @@ class Phases {
                         recover(source, [&] {
                             c_symbol_name(*unit, f.link_name, f.span, true, "function",
                                           f.c_abi == Function::CAbi::Extern ? unit.get() : nullptr,
-                                          fi, has_link_vendor(f.annotations));
+                                          fi, &f.annotations);
                         });
                     }
                 }
                 for (const auto& g : unit->module.globals) {
                     if (g.c_extern && !g.link_name.empty()) {
                         recover(source, [&] {
-                            c_symbol_name(*unit, g.link_name, g.span, true, "global", nullptr, 0,
-                                          has_link_vendor(g.annotations));
+                            c_symbol_name(*unit, g.link_name, g.span, true, "global",
+                                          g.c_extern ? unit.get() : nullptr, 0, &g.annotations);
                         });
                     }
                 }
@@ -31330,6 +31368,64 @@ class Phases {
                             scoped_spawn_attr = scoped_spawn_attr || *a.text == "spawn";
                         }
                     }
+                    if (scope_entry_attr && scoped_spawn_attr) {
+                        unit->source->fail(
+                            "E0801",
+                            "@runtime::scope cannot mark one declaration as both 'entry' and "
+                            "'spawn'",
+                            f.span);
+                    }
+                    auto stmt_has_unsafe = [](const auto& self_ref, const Stmt* st) -> bool {
+                        if (!st) {
+                            return false;
+                        }
+                        if (st->unsafe_block) {
+                            return true;
+                        }
+                        if (self_ref(self_ref, st->body.get()) ||
+                            self_ref(self_ref, st->otherwise.get()) ||
+                            self_ref(self_ref, st->init.get()) ||
+                            self_ref(self_ref, st->increment.get())) {
+                            return true;
+                        }
+                        for (const auto& sub : st->statements) {
+                            if (self_ref(self_ref, sub.get())) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    if (scoped_spawn_attr && !unit->shipped_std) {
+                        const bool recv_ok = f.receiver && f.parameters.size() >= 2 &&
+                                             f.parameters[0].type.form == Type::SharedReference &&
+                                             f.parameters[0].type.element &&
+                                             f.parameters[0].type.element->form == Type::Named;
+                        std::string recv_struct;
+                        if (recv_ok) {
+                            const auto it =
+                                program.structures->find(f.parameters[0].type.element->name.str());
+                            if (it != program.structures->end() &&
+                                it->second->module_name == unit->module.name) {
+                                recv_struct = it->second->name;
+                            }
+                        }
+                        if (recv_struct.empty()) {
+                            unit->source->fail(
+                                "E0801",
+                                "@runtime::scope(\"spawn\") requires a method receiving `&Scope` "
+                                "for a struct declared in this module",
+                                f.span);
+                        }
+                        const bool has_unsafe_contract =
+                            f.unsafe_function || stmt_has_unsafe(stmt_has_unsafe, f.body.get());
+                        if (!has_unsafe_contract) {
+                            unit->source->fail(
+                                "E0801",
+                                "@runtime::scope(\"spawn\") requires an unsafe contract (`unsafe` "
+                                "fn or `unsafe { }` body) backing the scope lifetime",
+                                f.span);
+                        }
+                    }
                     f.scoped_spawn = (threads && f.receiver && f.name == "Scope.start") ||
                                      scoped_spawn_attr;
                     f.scope_entry = (threads && !f.receiver && f.name == "scope") ||
@@ -31630,6 +31726,60 @@ class Phases {
             };
             for (auto& f : unit->module.functions) {
                 resolve_fn_signature(f);
+            }
+            if (!unit->shipped_std) {
+                for (const auto& f : unit->module.functions) {
+                    if (!f.scope_entry) {
+                        continue;
+                    }
+                    recover(*unit->source, [&] {
+                        std::optional<Type> callback_param;
+                        if (!f.parameters.empty()) {
+                            const Type& last = f.parameters.back().type;
+                            if (last.form == Type::FnPointer && last.params &&
+                                last.params->size() == 1) {
+                                callback_param = (*last.params)[0];
+                            } else if (last.form == Type::Parameter) {
+                                for (const auto& gp : f.generics) {
+                                    if (gp.name == last.name.str() && gp.fn_signature &&
+                                        gp.fn_signature->params &&
+                                        gp.fn_signature->params->size() == 1) {
+                                        callback_param = (*gp.fn_signature->params)[0];
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        std::string scope_key;
+                        if (callback_param && callback_param->form == Type::SharedReference &&
+                            callback_param->element &&
+                            callback_param->element->form == Type::Named) {
+                            const auto it =
+                                program.structures->find(callback_param->element->name.str());
+                            if (it != program.structures->end() &&
+                                it->second->module_name == unit->module.name) {
+                                scope_key = callback_param->element->name.str();
+                            }
+                        }
+                        const bool has_spawn =
+                            !scope_key.empty() &&
+                            std::ranges::any_of(unit->module.functions, [&](const Function& m) {
+                                return m.scoped_spawn && !m.parameters.empty() &&
+                                       m.parameters[0].type.form == Type::SharedReference &&
+                                       m.parameters[0].type.element &&
+                                       m.parameters[0].type.element->form == Type::Named &&
+                                       m.parameters[0].type.element->name.str() == scope_key;
+                            });
+                        if (!has_spawn) {
+                            unit->source->fail(
+                                "E0801",
+                                "@runtime::scope(\"entry\") requires its callback parameter to "
+                                "take `&Scope` for a struct with a `@runtime::scope(\"spawn\")` "
+                                "method in this module",
+                                f.span);
+                        }
+                    });
+                }
             }
             for (auto& fp : unit->module.synthesized_methods) {
                 if (fp->default_body_template) {

@@ -657,8 +657,8 @@ fn take_lease_cookie(raw_cookie: u8*): AsyncLeaseCookie {
     unsafe {
         let typed = memory::transmute<BoxPtr<AsyncLeaseCookie?>>(raw_cookie);
         slot = memory::replace(&mut *typed, null);
+        release_boxed<AsyncLeaseCookie?>(raw_cookie);
     }
-    release_boxed<AsyncLeaseCookie?>(raw_cookie);
     if let c = move slot {
         return move c;
     }

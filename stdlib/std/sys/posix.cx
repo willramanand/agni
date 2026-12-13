@@ -1750,7 +1750,7 @@ fn futex_number(): c_long {
 /// Wakes may be spurious: the caller re-checks its condition. False only when the time ran out.
 /// The OS reads the word atomically; `word` must stay valid for the call.
 @target::os("linux")
-pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     var span = Timespec { seconds: 0, nanos: 0 };
     var timeout: (const Timespec*)? = null;
     if (nanos != FUTEX_FOREVER) {
@@ -1769,7 +1769,7 @@ pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 
 /// Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit).
 @target::os("macos")
-pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     // 0 = no limit; a limit rounds up to at least 1 us and is capped at ~71 minutes (the caller
     // re-checks, so a capped wait is a spurious wake).
     var micros: u32 = 0;
@@ -1793,7 +1793,7 @@ pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 // checkable as a root on every host (`cruxc doc`).
 /// Windows stub of `futex_wait` (never called).
 @target::os("windows")
-pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     return true;
 }
 

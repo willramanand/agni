@@ -200,7 +200,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::source` (10 items, `stdlib/std/source.cx`)
 - `std::sql` (55 items, `stdlib/std/sql.cx`)
 - `std::sql::async_sql` (130 items, `stdlib/std/sql/async_sql.cx`)
-- `std::sql::async_sql::driver` (58 items, `stdlib/std/sql/async_sql/driver.cx`)
+- `std::sql::async_sql::driver` (57 items, `stdlib/std/sql/async_sql/driver.cx`)
 - `std::sql::conn` (153 items, `stdlib/std/sql/conn.cx`)
 - `std::sql::control` (29 items, `stdlib/std/sql/control.cx`)
 - `std::sql::dialect` (2 items, `stdlib/std/sql/dialect.cx`)
@@ -209,7 +209,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::sql::testing` (18 items, `stdlib/std/sql/testing.cx`)
 - `std::sql::types` (21 items, `stdlib/std/sql/types.cx`)
 - `std::sql::value` (151 items, `stdlib/std/sql/value.cx`)
-- `std::sql::wire::boxed` (5 items, `stdlib/std/sql/wire/boxed.cx`)
+- `std::sql::wire::boxed` (7 items, `stdlib/std/sql/wire/boxed.cx`)
 - `std::sql::wire::buf` (81 items, `stdlib/std/sql/wire/buf.cx`)
 - `std::sql::wire::driver` (38 items, `stdlib/std/sql/wire/driver.cx`)
 - `std::sql::wire::transport` (17 items, `stdlib/std/sql/wire/transport.cx`)
@@ -6988,7 +6988,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncWakeSlot.disarm` | fn | `pub fn AsyncWakeSlot.disarm(self: &Self)` | Clears the stored waker and resets the cancelled flag when a call ends. |
 | `AsyncWakeSlot.was_cancelled` | fn | `pub fn AsyncWakeSlot.was_cancelled(self: &Self): bool` | Returns true if `async_wire_wake` fired for the active call. |
 | `AsyncWakeSlot.trigger` | fn | `pub fn AsyncWakeSlot.trigger(self: &Self)` | Marks the slot cancelled and wakes the registered `Waker`, if any. |
-| `async_wire_wake` | fn | `pub fn async_wire_wake(addr: usize)` | `WireWakeFn` passed to `QueryControl.begin_wire_call` by async drivers. |
 | `AsyncDriver` | interface | `pub interface AsyncDriver` | Asynchronous native protocol driver interface (erased behind `AsyncWireConn`). |
 | `AsyncWireConn` | struct | `pub struct AsyncWireConn` | Owned type-erased `AsyncDriver`. |
 | `AsyncWireConn.new` | fn | `pub fn AsyncWireConn.new<D: AsyncDriver + Transfer>(driver: D): AsyncWireConn` | Takes ownership of a concrete driver behind the asynchronous driver interface. |
@@ -7192,7 +7191,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OdbcCancelFn` | type | `pub type OdbcCancelFn = extern C fn(void*?): c_short` | `SQLCancel`. |
 | `SqliteInterruptFn` | type | `pub type SqliteInterruptFn = extern C fn(void*?)` | `sqlite3_interrupt`, handed in by the SQLite backend: this module never names SQLite, so an ODBC-only program does not link it. |
 | `ControlTarget` | struct | `pub struct ControlTarget impl Copy` | What a cancel reaches, as addresses (0 = none). |
-| `WireWakeFn` | type | `pub type WireWakeFn = fn(usize)` | Wakes a native wire driver's blocked wait (`ControlTarget.wire_wait`). |
+| `WireWakeFn` | type | `pub type WireWakeFn = extern C fn(usize)` | Wakes a native wire driver's blocked wait (`ControlTarget.wire_wait`). |
 | `QueryControl` | struct | `pub struct QueryControl` | Per-connection timeout / cancel state; lives in an `AtomicShared`, so its address is stable for the C callbacks. |
 | `QueryControl.new` | fn | `pub fn QueryControl.new(): AtomicShared<QueryControl>` | A new control with nothing registered. |
 | `duration_ns` | fn | `pub fn duration_ns(d: Duration): u64` | Nanoseconds in `d`, saturating; at least 1 for a non-zero `d`. |
@@ -7209,11 +7208,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `sqlite_timeouts_active` | fn | `pub fn sqlite_timeouts_active(): bool` | True while any SQLite connection has a query timeout or bound context. |
 | `QueryControl.arm_deadline` | fn | `pub fn QueryControl.arm_deadline(self: &Self)` | SQLite: starts the deadline for one `sqlite3_step` / `sqlite3_exec` call (none without a timeout). |
 | `QueryControl.disarm_deadline` | fn | `pub fn QueryControl.disarm_deadline(self: &Self)` | Clears the active deadline while retaining the configured timeout. |
-| `QueryControl.set_sqlite_db` | fn | `pub fn QueryControl.set_sqlite_db(self: &Self, db: usize, interrupt_fn: SqliteInterruptFn )` | SQLite: the connection this control cancels (0 when it closes). |
-| `QueryControl.begin_odbc_call` | fn | `pub fn QueryControl.begin_odbc_call(self: &Self, stmt: void*?, cancel_fn: OdbcCancelFn )` | ODBC: `stmt` is inside a driver call until `end_odbc_call` (`cancel_fn` = `SQLCancel`). |
+| `QueryControl.set_sqlite_db` | fn | `pub unsafe fn QueryControl.set_sqlite_db(self: &Self, db: usize, interrupt_fn: SqliteInterruptFn )` | SQLite: the connection this control cancels (0 when it closes). |
+| `QueryControl.begin_odbc_call` | fn | `pub unsafe fn QueryControl.begin_odbc_call(self: &Self, stmt: void*?, cancel_fn: OdbcCancelFn )` | ODBC: `stmt` is inside a driver call until `end_odbc_call` (`cancel_fn` = `SQLCancel`). |
 | `QueryControl.cancel_was_sent` | fn | `pub fn QueryControl.cancel_was_sent(self: &Self): bool` | ODBC / wire: true when a cancel reached the most recent call or the bound context is cancelled. |
 | `QueryControl.end_odbc_call` | fn | `pub fn QueryControl.end_odbc_call(self: &Self)` | Clears the active ODBC statement from the cancellation target. |
-| `QueryControl.begin_wire_call` | fn | `pub fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireWakeFn)` | Native wire driver: its owner thread is about to block in the wait at `wait` until `end_wire_call`; `cancel` wakes it through `wake`. |
+| `QueryControl.begin_wire_call` | fn | `pub unsafe fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireWakeFn)` | Native wire driver: its owner thread is about to block in the wait at `wait` until `end_wire_call`; `cancel` wakes it through `wake`. |
 | `QueryControl.end_wire_call` | fn | `pub fn QueryControl.end_wire_call(self: &Self)` | Native wire driver: the call ended; `cancel` no longer reaches its wait. |
 | `QueryControl.take_timed_out` | fn | `pub fn QueryControl.take_timed_out(self: &Self): bool` | SQLite: true (once) when the last `SQLITE_INTERRUPT` came from the deadline. |
 | `QueryControl.cancel_for` | fn | `pub fn QueryControl.cancel_for(self: &Self, r: Reason)` | Interrupts for `Context` reason `r`, recording `timed_out` when `deadline_exceeded`. |
@@ -7496,9 +7495,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `RawParts` | struct | `pub struct RawParts impl Copy` | The two words of an interface reference (data first, then the vtable). |
 | `BoxPtr` | type | `pub type BoxPtr<T> = T*` | Spellings for `transmute` type arguments (fmt-cx cannot parse pointer / function type arguments yet). |
-| `ReleaseFn` | type | `pub type ReleaseFn = fn(u8*)` | Drops and frees a block made by `box_value<T>` (`release_boxed<T>`). |
 | `box_value` | fn | `pub fn box_value<T>(v: T): u8*` | Moves `v` into a fresh heap block (at least one byte, so the address is unique). |
-| `release_boxed` | fn | `pub fn release_boxed<T>(raw: u8*)` | Drops the `T` boxed at `raw` by `box_value<T>` and frees its block. |
+| `release_boxed` | fn | `pub unsafe fn release_boxed<T>(raw: u8*)` | Drops the `T` boxed at `raw` by `box_value<T>` and frees its block. |
+| `OwnedBox` | struct | `pub struct OwnedBox` | Owned type-erased heap box created via `box_value<T>` and released automatically on drop. |
+| `OwnedBox.make` | fn | `pub fn OwnedBox.make<T>(value: T): OwnedBox` | Moves `value` into a fresh heap allocation managed by `OwnedBox`. |
+| `OwnedBox.as_ptr` | fn | `pub fn OwnedBox.as_ptr(self: &Self): u8*` | Raw pointer to the boxed `T` managed by `self`. |
 
 ## `std::sql::wire::buf`
 
@@ -8012,9 +8013,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `FUTEX_FOREVER:` | const | `pub const FUTEX_FOREVER: u64 = 18446744073709551615` | `futex_wait`'s "no time limit". |
-| `futex_wait` | fn | `pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool` | Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit). |
-| `futex_wait` | fn | `pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool` | Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit). |
-| `futex_wait` | fn | `pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool` | Windows stub of `futex_wait` (never called). |
+| `futex_wait` | fn | `pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool` | Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit). |
+| `futex_wait` | fn | `pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool` | Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit). |
+| `futex_wait` | fn | `pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool` | Windows stub of `futex_wait` (never called). |
 | `futex_wake` | fn | `pub fn futex_wake(word: const u32*)` | Wakes one thread blocked in `futex_wait` on `word` (none waiting: no effect). |
 | `futex_wake` | fn | `pub fn futex_wake(word: const u32*)` | Wakes one thread blocked in `futex_wait` on `word`. |
 | `futex_wake` | fn | `pub fn futex_wake(word: const u32*)` | Windows stub of `futex_wake` (never called). |
@@ -8240,7 +8241,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `FUTEX_FOREVER:` | const | `pub const FUTEX_FOREVER: u64 = 18446744073709551615` | `futex_wait`'s "no time limit". |
-| `futex_wait` | fn | `pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool` | Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit). |
+| `futex_wait` | fn | `pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool` | Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit). |
 | `futex_wake` | fn | `pub fn futex_wake(word: const u32*)` | Wakes one thread blocked in `futex_wait` on `word` (none waiting: no effect). |
 | `futex_wake_all` | fn | `pub fn futex_wake_all(word: const u32*)` | Wakes every thread blocked in `futex_wait` on `word`. |
 

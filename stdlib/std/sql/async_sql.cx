@@ -1091,8 +1091,8 @@ pub(pkg) fn async_conn_from_boxed(raw: u8*): AsyncConnection {
     unsafe {
         let typed = memory::transmute<BoxPtr<AsyncConnection?>>(raw);
         out = memory::replace(&mut *typed, null);
+        release_boxed<AsyncConnection?>(raw);
     }
-    release_boxed<AsyncConnection?>(raw);
     if let c = move out {
         return move c;
     }
@@ -1102,7 +1102,10 @@ pub(pkg) fn async_conn_from_boxed(raw: u8*): AsyncConnection {
 
 /// Pool helper: drops a boxed idle `AsyncConnection` without touching typed symbols.
 pub(pkg) fn async_conn_drop_boxed(raw: u8*) {
-    release_boxed<AsyncConnection?>(raw);
+    /// SAFETY(alloc): `raw` was boxed by `AsyncConnection.into_boxed` and is owned solely by the pool reaper being dropped.
+    unsafe {
+        release_boxed<AsyncConnection?>(raw);
+    }
 }
 
 /// Returns the dialect of this connection.

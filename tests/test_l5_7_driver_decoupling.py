@@ -14,6 +14,7 @@ Verifies:
 Usage:
   python -I tests/test_l5_7_driver_decoupling.py [<clynxc>] [<work_dir>]
 """
+import json
 import os
 import shutil
 import subprocess
@@ -127,10 +128,13 @@ def check_sql_deps(clynxc: Path, work: Path, label: str, code: str) -> int:
 
 
 def find_packages_root() -> Path | None:
-    for cand in (
-        Path("C:/repos/clynx-packages-wt/l5-7/packages"),
-        REPO.parent / "clynx-packages" / "packages",
-    ):
+    cands: list[Path] = []
+    for key in ("CLYNX_PACKAGES_DIR", "CRUX_PACKAGES_DIR"):
+        raw = os.environ.get(key, "").strip()
+        if raw:
+            cands.append(Path(raw).expanduser().resolve())
+    cands.append(REPO.parent / "clynx-packages" / "packages")
+    for cand in cands:
         if (cand / "sql-sqlite" / "clynx.toml").is_file() and (cand / "http3" / "clynx.toml").is_file():
             return cand
     return None
@@ -408,6 +412,163 @@ def main():
         out_exe = found[0]
         ran_pkg = subprocess.run([str(out_exe)], capture_output=True, text=True, timeout=60)
         assert ran_pkg.returncode == 0, f"pkg consumer run failed: exit={ran_pkg.returncode}\n{ran_pkg.stdout}\n{ran_pkg.stderr}"
+
+    # 5. Security regression checks: vendor crux_* reserve, @runtime::scope UAF/receiver gates, unsafe SPIs.
+    sec_env = dict(os.environ, CLYNX_DAEMON="off", CLYNX_STD_CACHE="off")
+    def expect_fail(name: str, code: str, expected_code: str) -> None:
+        case_dir = work / f"sec_{name}"
+        case_dir.mkdir(parents=True, exist_ok=True)
+        src = case_dir / "main.cx"
+        src.write_text(code, encoding="utf-8", newline="\n")
+        res = run_clynxc(
+            clynxc,
+            [
+                "check",
+                str(src),
+                "--std-root",
+                str(REPO / "stdlib"),
+                "--format",
+                "json",
+                "--no-daemon",
+            ],
+        )
+        assert res.returncode != 0, f"sec_{name} unexpectedly passed check"
+        diag = json.loads(res.stdout)["diagnostics"]
+        assert any(d["code"] == expected_code for d in diag), (
+            f"sec_{name}: expected {expected_code}, got {diag}"
+        )
+
+    expect_fail(
+        "vendor_crux_panic",
+        'module main;\n@link::library("myvendor")\n@link::vendor\n'
+        'extern C fn crux_panic(msg: const u8*, len: usize): never;\n'
+        "fn main() {}\n",
+        "E0611",
+    )
+    expect_fail(
+        "vendor_crux_allocate",
+        'module main;\n@link::library("myvendor")\n@link::vendor\n'
+        'extern C fn crux_allocate(size: usize, align: usize): u8*;\n'
+        "fn main() {}\n",
+        "E0611",
+    )
+    expect_fail(
+        "vendor_crux_global_mismatch",
+        'module main;\n@link::library("myvendor")\n@link::vendor\n'
+        'extern C let crux_other_flag: c_int;\n'
+        "fn main() {}\n",
+        "E0611",
+    )
+    expect_fail(
+        "safe_runtime_scope_uaf",
+        "module main;\nimport std::thread;\n"
+        '@runtime::scope("entry")\n'
+        "fn trick<F: FnOnce(Slice<i32>)>(f: F) {\n"
+        "    let local: i32[2] = [1, 2];\n"
+        "    f(local[0..2]);\n"
+        "}\n"
+        "fn main() {\n"
+        "    thread::scope(fn(outer_s: &thread::Scope) {\n"
+        "        trick(fn(sl: Slice<i32>) {\n"
+        "            let _h = outer_s.start(fn(): i32 { return sl[0]; });\n"
+        "        });\n"
+        "    });\n"
+        "}\n",
+        "E0801",
+    )
+    expect_fail(
+        "cross_scope_outer_capture_bypass",
+        "module main;\nimport std::thread;\n"
+        "fn run_with(s: &thread::Scope, x: &i32) {\n"
+        "    let _h = s.start(fn(): i32 { return *x; });\n"
+        "}\n"
+        "fn main() {\n"
+        "    thread::scope(fn(outer_s: &thread::Scope) {\n"
+        "        let local = 42;\n"
+        "        thread::scope(fn(inner_s: &thread::Scope) {\n"
+        "            discard inner_s;\n"
+        "            run_with(outer_s, &local);\n"
+        "        });\n"
+        "    });\n"
+        "}\n",
+        "E0204",
+    )
+    expect_fail(
+        "cross_scope_direct_outer_start",
+        "module main;\nimport std::thread;\n"
+        "struct Holder { s: &thread::Scope; }\n"
+        "@runtime::scope(\"spawn\")\n"
+        "fn Holder.start<F: FnOnce(): i32 + Transfer>(self: &Self, f: F): i32 {\n"
+        "    var x = 0;\n"
+        "    unsafe { let _p = &raw x; }\n"
+        "    discard f;\n"
+        "    return 0;\n"
+        "}\n"
+        "@runtime::scope(\"entry\")\n"
+        "fn with_holder<F: FnOnce(&Holder): i32>(s: &thread::Scope, f: F): i32 {\n"
+        "    let h = Holder { s: s };\n"
+        "    return f(&h);\n"
+        "}\n"
+        "fn main() {\n"
+        "    let outer_val = 99;\n"
+        "    thread::scope(fn(outer_s: &thread::Scope) {\n"
+        "        with_holder(outer_s, fn(h: &Holder): i32 {\n"
+        "            discard h;\n"
+        "            let j = outer_s.start(fn(): i32 { return outer_val; });\n"
+        "            return (move j).join();\n"
+        "        });\n"
+        "    });\n"
+        "}\n",
+        "E0204",
+    )
+    expect_fail(
+        "safe_release_boxed",
+        "module main;\nimport std::sql::wire::boxed::box_value;\nimport std::sql::wire::boxed::release_boxed;\n"
+        "fn main() { let p = box_value<i32>(1); release_boxed<i32>(p); }\n",
+        "E0830",
+    )
+    expect_fail(
+        "safe_async_wire_wake",
+        "module main;\nimport std::sql::async_sql::driver::async_wire_wake;\n"
+        "fn main() { async_wire_wake(0); }\n",
+        "E0830",
+    )
+    expect_fail(
+        "safe_futex_wait",
+        "module main;\n"
+        "@target::os(\"windows\")\nimport std::sys::windows as sys;\n"
+        "@target::family(\"posix\")\nimport std::sys::posix as sys;\n"
+        "import std::atomic::Atomic;\n"
+        "fn main() { let a = Atomic<u32>.new(0); discard sys::futex_wait(a.as_ptr().cast_const(), 0, 1); }\n",
+        "E0830",
+    )
+    expect_fail(
+        "safe_sql_control_set_sqlite_db",
+        "module main;\nimport std::sql::control::QueryControl;\n"
+        "extern C fn noop_int(p: void*?) {}\n"
+        "fn main() { let c = QueryControl.new(); c.get().set_sqlite_db(0, noop_int); }\n",
+        "E0830",
+    )
+    expect_fail(
+        "safe_sql_control_begin_odbc_call",
+        "module main;\nimport std::sql::control::QueryControl;\n"
+        "extern C fn noop_cancel(p: void*?): c_short { return 0; }\n"
+        "fn main() { let c = QueryControl.new(); c.get().begin_odbc_call(null, noop_cancel); }\n",
+        "E0830",
+    )
+    expect_fail(
+        "safe_sql_control_begin_wire_call",
+        "module main;\nimport std::sql::control::QueryControl;\n"
+        "extern C fn noop_wake(addr: usize) { discard addr; }\n"
+        "fn main() { let c = QueryControl.new(); c.get().begin_wire_call(1, noop_wake); }\n",
+        "E0830",
+    )
+    expect_fail(
+        "safe_sql_control_sqlite_progress_cb",
+        "module main;\nimport std::sql::control::sqlite_progress_cb;\n"
+        "fn main() { discard sqlite_progress_cb(null); }\n",
+        "E0830",
+    )
 
     print(f"L5.7 OK (deps: sql={sql_n}, pool={pool_n}, async_sql={async_n}, conn={conn_n}, http={len(http_root_deps)}, http_msg={len(http_deps)})")
 

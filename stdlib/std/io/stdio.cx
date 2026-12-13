@@ -671,7 +671,10 @@ fn lock_contended(word: &Atomic<u32>) {
         if (state != CONTENDED && word.swap_explicit(CONTENDED, .acquire) == UNLOCKED) {
             return;
         }
-        sys::futex_wait(word.as_ptr().cast_const(), CONTENDED, sys::FUTEX_FOREVER);
+        /// SAFETY(sync): `word` is a live shared `&Atomic<u32>` output lock word while waiting.
+        unsafe {
+            sys::futex_wait(word.as_ptr().cast_const(), CONTENDED, sys::FUTEX_FOREVER);
+        }
         state = lock_spin(word);
     }
 }

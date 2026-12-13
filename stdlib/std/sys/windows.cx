@@ -2073,7 +2073,7 @@ pub const FUTEX_FOREVER: u64 = 18446744073709551615;
 /// Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit).
 /// Wakes may be spurious: the caller re-checks its condition. False only when the time ran out.
 /// The OS reads the word atomically; `word` must stay valid for the call.
-pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     var millis: u32 = INFINITE;
     if (nanos != FUTEX_FOREVER) {
         // Rounded up, so a short wait never becomes a busy loop; capped below INFINITE.

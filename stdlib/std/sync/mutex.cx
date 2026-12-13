@@ -130,7 +130,10 @@ fn Mutex.acquire_contended(self: &Self) {
         if (state != CONTENDED && self.state.swap_explicit(CONTENDED, .acquire) == UNLOCKED) {
             return;
         }
-        sys::futex_wait(key(&self.state), CONTENDED, sys::FUTEX_FOREVER);
+        /// SAFETY(sync): `self.state` is a live `&Atomic<u32>` inside `&Mutex` while `acquire_contended` waits.
+        unsafe {
+            sys::futex_wait(key(&self.state), CONTENDED, sys::FUTEX_FOREVER);
+        }
         state = self.spin();
     }
 }
@@ -235,7 +238,11 @@ fn Condvar.sleep<linear T>(self: &Self, guard: &mut MutexGuard<T>, nanos: u64): 
     let mutex = guard.mutex;
     let seen = self.seq.load_explicit(.relaxed);
     mutex.release();
-    let woke = sys::futex_wait(key(&self.seq), seen, nanos);
+    var woke = false;
+    /// SAFETY(sync): `self.seq` is a live `&Atomic<u32>` inside `&Condvar` across `futex_wait`.
+    unsafe {
+        woke = sys::futex_wait(key(&self.seq), seen, nanos);
+    }
     mutex.acquire();
     return woke;
 }

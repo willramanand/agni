@@ -51,7 +51,7 @@ pub struct ControlTarget impl Copy {
 
 /// Wakes a native wire driver's blocked wait (`ControlTarget.wire_wait`). Must be callable from
 /// any thread while the wait is registered.
-pub type WireWakeFn = fn(usize);
+pub type WireWakeFn = extern C fn(usize);
 
 /// Per-connection timeout / cancel state; lives in an `AtomicShared`, so its address is stable
 /// for the C callbacks.
@@ -254,7 +254,7 @@ pub fn QueryControl.disarm_deadline(self: &Self) {
 }
 
 /// SQLite: the connection this control cancels (0 when it closes).
-pub fn QueryControl.set_sqlite_db(
+pub unsafe fn QueryControl.set_sqlite_db(
     self: &Self,
     db: usize,
     interrupt_fn: SqliteInterruptFn
@@ -268,7 +268,7 @@ pub fn QueryControl.set_sqlite_db(
 }
 
 /// ODBC: `stmt` is inside a driver call until `end_odbc_call` (`cancel_fn` = `SQLCancel`).
-pub fn QueryControl.begin_odbc_call(
+pub unsafe fn QueryControl.begin_odbc_call(
     self: &Self,
     stmt: void*?,
     cancel_fn: OdbcCancelFn
@@ -312,7 +312,7 @@ pub fn QueryControl.end_odbc_call(self: &Self) {
 
 /// Native wire driver: its owner thread is about to block in the wait at `wait` until
 /// `end_wire_call`; `cancel` wakes it through `wake`. Clears `cancel_was_sent`.
-pub fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireWakeFn) {
+pub unsafe fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireWakeFn) {
     var fire_now = false;
     {
         var g = self.target.lock();
@@ -329,7 +329,10 @@ pub fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireWakeFn) 
         }
     }
     if (fire_now && wait != 0) {
-        wake(wait);
+        /// SAFETY(ffi): caller guarantees `wait` is live until `end_wire_call` and `wake` is safe to call from this thread.
+        unsafe {
+            wake(wait);
+        }
     }
 }
 
@@ -376,7 +379,7 @@ pub fn QueryControl.cancel(self: &Self) {
 }
 
 /// SQLite progress handler: non-zero (interrupt) when the bound context cancelled or the deadline passed.
-pub extern C fn sqlite_progress_cb(ctx: void*?): c_int {
+pub extern C unsafe fn sqlite_progress_cb(ctx: void*?): c_int {
     if (ctx == null) {
         return 0;
     }

@@ -19,8 +19,8 @@ pub struct RawParts impl Copy {
 /// Spellings for `transmute` type arguments (fmt-cx cannot parse pointer / function type
 /// arguments yet).
 pub type BoxPtr<T> = T*;
-/// Drops and frees a block made by `box_value<T>` (`release_boxed<T>`).
-pub type ReleaseFn = fn(u8*);
+/// Drops and frees a block made by `box_value<T>`.
+type ReleaseFn = fn(u8*);
 
 /// Moves `v` into a fresh heap block (at least one byte, so the address is unique).
 pub fn box_value<T>(v: T): u8* {
@@ -36,8 +36,7 @@ pub fn box_value<T>(v: T): u8* {
     while (true) {}
 }
 
-/// Drops the `T` boxed at `raw` by `box_value<T>` and frees its block.
-pub fn release_boxed<T>(raw: u8*) {
+fn release_boxed_fn<T>(raw: u8*) {
     let size = if (memory::size_of<T>() == 0) { 1 as usize } else { memory::size_of<T>() };
     /// SAFETY(alloc): `raw` is a live `box_value<T>` allocation with matching `(size, align_of::<T>())`, read out once before `memory::free`.
     unsafe {
@@ -47,4 +46,32 @@ pub fn release_boxed<T>(raw: u8*) {
         // Drop the moved value after releasing its empty block.
         discard move value;
     }
+}
+
+/// Drops the `T` boxed at `raw` by `box_value<T>` and frees its block.
+pub unsafe fn release_boxed<T>(raw: u8*) {
+    release_boxed_fn<T>(raw);
+}
+
+/// Owned type-erased heap box created via `box_value<T>` and released automatically on drop.
+pub struct OwnedBox {
+    raw: u8*;
+    release: ReleaseFn;
+}
+
+/// Moves `value` into a fresh heap allocation managed by `OwnedBox`.
+pub fn OwnedBox.make<T>(value: T): OwnedBox {
+    let raw = box_value<T>(move value);
+    let rel: ReleaseFn = release_boxed_fn<T>;
+    return OwnedBox { raw: raw, release: rel };
+}
+
+/// Raw pointer to the boxed `T` managed by `self`.
+pub fn OwnedBox.as_ptr(self: &Self): u8* {
+    return self.raw;
+}
+
+drop fn OwnedBox(self: &mut OwnedBox) {
+    let f = self.release;
+    f(self.raw);
 }

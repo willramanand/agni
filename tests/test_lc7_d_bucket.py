@@ -150,6 +150,55 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertNotEqual(r_nolib.returncode, 0)
             self.assertEqual(json.loads(r_nolib.stdout)["diagnostics"][0]["code"], "E0801")
 
+            # Reserved crux_* runtime symbols cannot be aliased via @link::vendor unless matching
+            # `@link::library("<lib>")` -> `crux_<norm_lib>_*` (excluding crux_rt_* / crux_fn_*).
+            for bad_sym, lib in (
+                ("crux_panic", "myvendor"),
+                ("crux_allocate", "myvendor"),
+                ("crux_rt_args", "rt"),
+                ("crux_other_fn", "myvendor"),
+            ):
+                bad_vendor = tmp / f"bad_{bad_sym}.cx"
+                bad_vendor.write_text(
+                    "module main;\n"
+                    f'@link::library("{lib}")\n'
+                    "@link::vendor\n"
+                    f"extern C fn {bad_sym}(): c_int;\n"
+                    "fn main() {}\n",
+                    encoding="utf-8",
+                )
+                r_bad = subprocess.run(
+                    [str(CLYNXC_EXE), "check", str(bad_vendor), "--format", "json"],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=60,
+                )
+                self.assertNotEqual(r_bad.returncode, 0, msg=bad_sym)
+                self.assertEqual(json.loads(r_bad.stdout)["diagnostics"][0]["code"], "E0611", msg=bad_sym)
+
+            # Matching normalized prefix passes check on both functions and extern globals.
+            ok_vendor_norm = tmp / "ok_vendor_norm.cx"
+            ok_vendor_norm.write_text(
+                "module main;\n"
+                '@link::library("my-lib.v1")\n'
+                "@link::vendor\n"
+                "extern C let crux_my_lib_v1_flag: c_int;\n"
+                '@link::library("my-lib.v1")\n'
+                "@link::vendor\n"
+                "extern C fn crux_my_lib_v1_init(): c_int;\n"
+                "fn main() {}\n",
+                encoding="utf-8",
+            )
+            r_ok_norm = subprocess.run(
+                [str(CLYNXC_EXE), "check", str(ok_vendor_norm), "--format", "json"],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=60,
+            )
+            self.assertEqual(r_ok_norm.returncode, 0, msg=r_ok_norm.stdout + r_ok_norm.stderr)
+
             # Dead @link::vendor extern produces no link demand; reached @link::vendor extern fails E9002.
             dead_cx = tmp / "dead_vendor.cx"
             dead_cx.write_text(

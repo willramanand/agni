@@ -1122,11 +1122,14 @@ fn futex_park_wake(_word: const u32*) {}
 
 @target::any(os("windows"), family("posix"))
 fn futex_park_wait(word: const u32*, expected: u32, nanos: u64) {
-    if (nanos == PARK_FOREVER) {
-        discard sys::futex_wait(word, expected, sys::FUTEX_FOREVER);
-    } else {
-        let clamped = if (nanos >= sys::FUTEX_FOREVER) { sys::FUTEX_FOREVER - 1 } else { nanos };
-        discard sys::futex_wait(word, expected, clamped);
+    /// SAFETY(sync): `word` points to a live 4-byte aligned `ParkSlot.word` while `futex_park_wait` blocks.
+    unsafe {
+        if (nanos == PARK_FOREVER) {
+            discard sys::futex_wait(word, expected, sys::FUTEX_FOREVER);
+        } else {
+            let clamped = if (nanos >= sys::FUTEX_FOREVER) { sys::FUTEX_FOREVER - 1 } else { nanos };
+            discard sys::futex_wait(word, expected, clamped);
+        }
     }
 }
 

@@ -31,11 +31,9 @@ import std::sql::value::SqlDecode;
 import std::sql::value::SqlEncode;
 import std::sql::value::SqlParam;
 import std::sql::value::TxOptions;
-import std::sql::wire::boxed::box_value;
 import std::sql::wire::boxed::BoxPtr;
+import std::sql::wire::boxed::OwnedBox;
 import std::sql::wire::boxed::RawParts;
-import std::sql::wire::boxed::release_boxed;
-import std::sql::wire::boxed::ReleaseFn;
 import std::string::String;
 import std::string::StringView;
 import std::time::duration::Duration;
@@ -453,58 +451,53 @@ type DynConnect = &WireConnect;
 ///
 /// Invariant (what every unsafe block below relies on): `data` is the heap block `box_value<D>`
 /// made for the driver `D` given to `new`, owned by this `WireConn` alone; `table` is the
-/// `&WireDriver` vtable of `D`; `release` is `release_boxed<D>`.
+/// `&WireDriver` vtable of `D`.
 pub struct WireConn {
-    data: u8*;
+    boxed: OwnedBox;
     table: usize*;
-    release: ReleaseFn;
 }
 
-/// SAFETY(owner): `new` requires `D: Transfer`, and `WireConn` exclusively owns the `box_value<D>` allocation until drop.
+/// SAFETY(owner): `new` requires `D: Transfer`, and `WireConn` exclusively owns its `OwnedBox` allocation until drop.
 WireConn impl unsafe Transfer;
 
 /// Takes ownership of `driver`.
 pub fn WireConn.new<D: WireDriver + Transfer>(driver: D): WireConn {
-    let raw = box_value<D>(move driver);
-    /// SAFETY(pun): `raw` is a fresh `box_value<D>` allocation transmuted to `&mut WireDriver` to extract `(data, table)` fat-pointer parts.
+    let bx = OwnedBox.make<D>(move driver);
+    /// SAFETY(pun): `bx.as_ptr()` is a fresh `OwnedBox.make<D>` allocation transmuted to `&mut WireDriver` to extract `(data, table)` fat-pointer parts.
     unsafe {
-        let typed = memory::transmute<BoxPtr<D>>(raw);
+        let typed = memory::transmute<BoxPtr<D>>(bx.as_ptr());
         let erased: &mut WireDriver = &mut *typed;
         let parts = memory::transmute<RawParts>(move erased);
-        let rel: ReleaseFn = release_boxed<D>;
-        return WireConn { data: raw, table: parts.table, release: rel };
+        return WireConn { boxed: move bx, table: parts.table };
     }
 }
 
 /// The driver, exclusively.
 pub fn WireConn.driver(self: &mut Self): &mut WireDriver from self {
-    /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `D` at `self.data` with matching vtable `self.table`.
+    /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `D` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynDriverMut>(
-            RawParts { data: self.data, table: self.table }
+            RawParts { data: self.boxed.as_ptr(), table: self.table }
         );
     }
 }
 
 /// The driver, shared.
 pub fn WireConn.driver_ref(self: &Self): &WireDriver from self {
-    /// SAFETY(pun): `&self` shares an immutable borrow of the live `D` at `self.data` with matching vtable `self.table`.
+    /// SAFETY(pun): `&self` shares an immutable borrow of the live `D` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
-        return memory::transmute<DynDriver>(RawParts { data: self.data, table: self.table });
+        return memory::transmute<DynDriver>(
+            RawParts { data: self.boxed.as_ptr(), table: self.table }
+        );
     }
 }
 
 /// Raw pointer to the underlying driver when its `driver_tag()` equals `tag`.
 pub fn WireConn.as_driver_ptr(self: &mut Self, tag: u32): u8*? {
     if (self.driver_ref().driver_tag() == tag) {
-        return self.data;
+        return self.boxed.as_ptr();
     }
     return null;
-}
-
-drop fn WireConn(self: &mut WireConn) {
-    let f = self.release;
-    f(self.data);
 }
 
 /// Opens new connections to one server or embedded engine (`Pool`'s sync driver seam).
@@ -522,43 +515,36 @@ pub interface WireConfig {
 
 /// An owned `WireConnect`, erased like `WireConn` (same invariant, over `WireConnect`).
 pub struct WireConnector {
-    data: u8*;
+    boxed: OwnedBox;
     table: usize*;
-    release: ReleaseFn;
 }
 
 /// SAFETY(sync): `new` requires `C: Share + Transfer` and `connect()` only borrows `C` shared read-only.
 WireConnector impl unsafe Share;
-/// SAFETY(owner): `new` requires `C: Share + Transfer` and `WireConnector` exclusively owns the `box_value<C>` block until drop.
+/// SAFETY(owner): `new` requires `C: Share + Transfer` and `WireConnector` exclusively owns the `OwnedBox` block until drop.
 WireConnector impl unsafe Transfer;
 
 /// Takes ownership of `connector`.
 pub fn WireConnector.new<C: WireConnect + Share + Transfer>(connector: C): WireConnector {
-    let raw = box_value<C>(move connector);
-    /// SAFETY(pun): `raw` is a fresh `box_value<C>` allocation transmuted to `&WireConnect` to capture fat-pointer parts.
+    let bx = OwnedBox.make<C>(move connector);
+    /// SAFETY(pun): `bx.as_ptr()` is a fresh `OwnedBox.make<C>` allocation transmuted to `&WireConnect` to capture fat-pointer parts.
     unsafe {
-        let typed = memory::transmute<BoxPtr<C>>(raw);
+        let typed = memory::transmute<BoxPtr<C>>(bx.as_ptr());
         let erased: &WireConnect = &*typed;
         let parts = memory::transmute<RawParts>(erased);
-        let rel: ReleaseFn = release_boxed<C>;
-        return WireConnector { data: raw, table: parts.table, release: rel };
+        return WireConnector { boxed: move bx, table: parts.table };
     }
 }
 
 /// A new connection from the held connector.
 /// @fails SqlError when connecting fails.
 pub fn WireConnector.connect(self: &Self): WireConn fails SqlError {
-    /// SAFETY(pun): `&self` borrows the live `C: Share` at `self.data` with matching vtable `self.table` for `connect()`.
+    /// SAFETY(pun): `&self` borrows the live `C: Share` at `self.boxed.as_ptr()` with matching vtable `self.table` for `connect()`.
     unsafe {
         return memory::transmute<DynConnect>(
-            RawParts { data: self.data, table: self.table }
+            RawParts { data: self.boxed.as_ptr(), table: self.table }
         ).connect();
     }
-}
-
-drop fn WireConnector(self: &mut WireConnector) {
-    let f = self.release;
-    f(self.data);
 }
 
 /// A prepared statement on a `WireConn`, closed on drop.

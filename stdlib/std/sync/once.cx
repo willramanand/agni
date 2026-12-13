@@ -179,7 +179,10 @@ fn Once.wait_queued(self: &Self, state: u32) {
             },
         }
     }
-    sys::futex_wait(key(&self.state), QUEUED, sys::FUTEX_FOREVER);
+    /// SAFETY(sync): `self.state` is a live `&Atomic<u32>` inside `&Once` while `wait` blocks.
+    unsafe {
+        sys::futex_wait(key(&self.state), QUEUED, sys::FUTEX_FOREVER);
+    }
 }
 
 /// The slow path: claim the cell and run `f`, or wait for the claimer.

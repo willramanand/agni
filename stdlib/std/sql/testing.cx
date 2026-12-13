@@ -682,7 +682,7 @@ drop fn FakeDriver(self: &mut FakeDriver) {
 
 
 /// The cancel wake of a fake call: the fake polls `cancel_was_sent` itself, so nothing to wake.
-fn fake_wake(wait: usize) {
+extern C fn fake_wake(wait: usize) {
     discard wait;
 }
 
@@ -806,7 +806,10 @@ fn FakeDriver.request(self: &mut Self, verb: StringView, id: u32, args: &WireArg
 /// Blocks like a server call stuck in `Wait`, until cancel / timeout / 10 s.
 fn FakeDriver.block(self: &mut Self): SqlError {
     let ctl = self.ctl.get();
-    ctl.begin_wire_call(1, fake_wake);
+    /// SAFETY(ffi): fake driver registers dummy wait id `1` with noop `fake_wake` before `end_wire_call`.
+    unsafe {
+        ctl.begin_wire_call(1, fake_wake);
+    }
     let start = Instant.now();
     var out = SqlError.with_detail(.server_error, 0, "fake: blocked call never released");
     while (true) {
