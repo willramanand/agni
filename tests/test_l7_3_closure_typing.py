@@ -343,6 +343,63 @@ fn main() {
             {"E0102"},
         )
 
+    def test_review_round1_regressions(self):
+        # 1. `fn(x): R {}` with omitted param and explicit `: R` checks body cleanly,
+        # and nested closure inside bare `Fn` parameter inherits synthetic `$Fn*` generic.
+        self.build_and_run(
+            "block_explicit_ret_and_nested_bare_fn",
+            """module main;
+
+fn wrap_apply(x: i32, f: Fn(i32): i32): i32 {
+    let forward = fn(y: i32): i32 => f(y);
+    return forward(x) + f(x + 1);
+}
+
+fn call_block(x: i32, f: fn(i32): i32): i32 => f(x);
+
+fn take_ref<F: Fn(&i32): &i32>(f: F, v: &i32): &i32 from v => f(v);
+
+fn main(): i32 {
+    let a = call_block(10, fn(x): i32 { return x * 2; });
+    assert(a == 20, "fn(x): R block with filled param");
+    let k: i32 = 5;
+    assert(wrap_apply(3, fn(n) => n + k) == 17, "nested closure capturing bare Fn param");
+    let v: i32 = 42;
+    let r = take_ref(fn(p) { discard k; return p; }, &v);
+    assert(*r == 42, "block closure omitting : R with borrow_source");
+    return 0;
+}
+""",
+            expected_exit=0,
+        )
+
+        # 2. Block closure `fn(x): i32 {}` omitting body return must be caught by body() check.
+        self.check_reject(
+            "block_omitted_param_body_checked",
+            """module main;
+fn call_block(x: i32, f: fn(i32): i32): i32 => f(x);
+fn main() {
+    discard call_block(1, fn(x): i32 {});
+}
+""",
+            {"E0108"},
+        )
+
+        # 3. Block closure omitting `: R` into `&mut i32` result from `&i32` input validates borrow_source.
+        self.check_reject(
+            "block_omitted_ret_borrow_exclusive_reject",
+            """module main;
+fn take_mut<F: Fn(&i32): &mut i32>(f: F, x: &mut i32): &mut i32 from x => f(x);
+fn main() {
+    let k: i32 = 1;
+    var v: i32 = 1;
+    discard take_mut(fn(p) { discard k; return p; }, &mut v);
+}
+""",
+            {"E0201", "E0203", "E0204"},
+        )
+
+
 
 if __name__ == "__main__":
     if len(sys.argv) > 1:

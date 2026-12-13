@@ -24,7 +24,7 @@ SCENARIOS = {
     "s07_interfaces": {"fail_own_iface.cx": "E0901"},  # L-DX.6, shared receiver now works.
     "s08_iteration": {"fail_iter_mut_slice.cx": "E0104"},  # L-DX.7
     "s09_higher_order": {
-        "fail_untyped_params.cx": "E0003 E0003",  # L7.3
+        "fail_untyped_params.cx": "",  # L7.3: untyped closure params inferred from context.
         "ice_own_fn_as_ref.cx": "",  # L3.7 checks lowering separately.
     },
     "s10_closures": {},

@@ -13393,6 +13393,8 @@ class Checker {
             // args on the method (`p.m<T>()`) bind the method's own.
             // L7.3: synthetic `$Fn*` bounds from bare `f: FnMut(..)` params are always inferred.
             const size_t first = e->type_args_on_type ? 0 : f.owner_generics;
+            const size_t all_want =
+                e->type_args_on_type ? f.owner_generics : (f.generics.size() - f.owner_generics);
             size_t want = 0;
             if (e->type_args_on_type) {
                 want = f.owner_generics;
@@ -13403,7 +13405,8 @@ class Checker {
                     }
                 }
             }
-            if (written.size() != want) {
+            const bool bind_all = written.size() == all_want;
+            if (!bind_all && written.size() != want) {
                 // D459: D115 names an E04xx code, not indexed yet; E0102 until it lands.
                 s.fail("E0102",
                        "'" + e->text + "' takes " + std::to_string(want) + " type argument" +
@@ -13411,32 +13414,38 @@ class Checker {
                            ", got " + std::to_string(written.size()),
                        generic_name_span(s, *e));
             }
-            for (size_t i = 0; i < written.size(); ++i) {
-                const auto& param = f.generics[first + i];
-                if (param.const_type) {
-                    if (written[i].resolved) {
-                        bound[first + i] = written[i].type;
-                    } else {
-                        const LocalNames locals = local_names();
-                        bound[first + i] =
-                            const_type_argument(program, unit, param, e->text, written[i], &locals);
-                    }
+            size_t wi = 0;
+            for (size_t slot = first; wi < written.size() && slot < f.generics.size(); ++slot) {
+                const auto& param = f.generics[slot];
+                if (!bind_all && param.name.starts_with("$Fn")) {
                     continue;
                 }
-                if (written[i].value) {
+                if (param.const_type) {
+                    if (written[wi].resolved) {
+                        bound[slot] = written[wi].type;
+                    } else {
+                        const LocalNames locals = local_names();
+                        bound[slot] =
+                            const_type_argument(program, unit, param, e->text, written[wi], &locals);
+                    }
+                    ++wi;
+                    continue;
+                }
+                if (written[wi].value) {
                     s.fail("E0102",
                            "type parameter '" + param.name + "' of '" + e->text +
                                "' takes a type, not a constant",
-                           written[i].span);
+                           written[wi].span);
                 }
                 const bool uninit_arg =
                     e->type_args_on_type && ((f.method_type && f.method_type->traits &&
                                               f.method_type->traits->never_drops) ||
                                              (f.result.traits && f.result.traits->never_drops));
                 const UninitLinearArrayScope uninit_scope(uninit_arg);
-                bound[first + i] = written[i].resolved
-                                       ? written[i].type
-                                       : resolve_local(written[i].type, written[i].span);
+                bound[slot] = written[wi].resolved
+                                  ? written[wi].type
+                                  : resolve_local(written[wi].type, written[wi].span);
+                ++wi;
             }
         }
         if (instance && f.owner_generics && !e->args.empty()) {
@@ -15826,8 +15835,9 @@ class Checker {
         }
         return ctx;
     }
-    void fill_closure_context(Function& f, const ClosureContext& ctx, Span literal_span) {
+    bool fill_closure_context(Function& f, const ClosureContext& ctx, Span literal_span) {
         const size_t user_count = f.parameters.size();
+        bool filled = false;
         const bool any_omitted = std::ranges::any_of(f.parameters, [](const Parameter& p) {
             return p.type.form == Type::Named && p.type.name.empty();
         });
@@ -15850,6 +15860,7 @@ class Checker {
                         s.fail("E0102", "parameters cannot have type void", p.span);
                     }
                     p.type = fill;
+                    filled = true;
                     if (current_function && f.generics.empty() && mentions_parameter(p.type)) {
                         f.generics = current_function->generics;
                     }
@@ -15864,9 +15875,81 @@ class Checker {
                        p.span);
             }
         }
+        return filled;
     }
-    void infer_closure(Function& f, ExpectedType output) {
-        if (!closure_needs_inference(f) || !checked_closures.insert(f.name).second) {
+    void validate_closure_borrow_result(Function& f, const Type& out) {
+        if (references_borrowing(out)) {
+            diagnostic_rules::fail(
+                s, diagnostic_rules::closure_reference, f.span,
+                "returning a reference to a ref struct is not supported yet", "return-from-closure",
+                "The checker cannot track a closure result's nested loans. Return "
+                "an owned value or a reference to an individual borrowed field instead.",
+                {},
+                {{"contract", diagnostic_rules::signature(f),
+                  "this closure would return a reference carrying other loans"}});
+        }
+        // Only a user parameter can carry the returned loan, never the inserted `$env`.
+        if (!f.borrow_source) {
+            if (!f.borrow_from.empty()) {
+                for (size_t i = 0; i < f.parameters.size(); ++i) {
+                    if (f.parameters[i].name != "$env" &&
+                        f.parameters[i].name == f.borrow_from) {
+                        f.borrow_source = i;
+                        break;
+                    }
+                }
+                if (!f.borrow_source || !f.parameters[*f.borrow_source].type.contains_borrow()) {
+                    diagnostic_rules::fail(
+                        s, diagnostic_rules::borrow_invalid_input, f.span,
+                        "'from' must name a borrowed input", "declare-source",
+                        "Name a borrowed parameter that can supply the returned reference.",
+                        f.borrow_from,
+                        {{"declaration", f.borrow_source ? f.parameters[*f.borrow_source].span : Span{},
+                          "this parameter does not carry a borrow"}});
+                }
+            } else {
+                for (size_t i = 0; i < f.parameters.size(); ++i) {
+                    const auto& p = f.parameters[i];
+                    if (p.name != "$env" && p.type.contains_borrow()) {
+                        if (f.borrow_source) {
+                            ambiguous_result(s, f, out,
+                                             "ambiguous returned borrow; write the closure result "
+                                             "type and 'from NAME'");
+                        }
+                        f.borrow_source = i;
+                    }
+                }
+            }
+        }
+        if (!f.borrow_source && !static_text_result(out)) {
+            diagnostic_rules::fail(
+                s, diagnostic_rules::borrow_missing_input, f.span,
+                "a returned borrow requires a borrowed input", "declare-result",
+                "Return an owned value or borrow from an input that lives long enough.");
+        }
+        if (out.contains_mutable_borrow() &&
+            (!f.borrow_source || !f.parameters[*f.borrow_source].type.contains_mutable_borrow())) {
+            std::string place;
+            Span contract_span = f.span;
+            const char* contract_msg = "the closure returns a mutable borrow here";
+            if (f.borrow_source && *f.borrow_source < f.parameters.size()) {
+                const auto& bp = f.parameters[*f.borrow_source];
+                place = bp.name;
+                contract_span = bp.span;
+                contract_msg = "the result borrows from this input";
+            }
+            diagnostic_rules::fail(s, diagnostic_rules::borrow_exclusive_input, f.span,
+                                   "a mutable returned borrow requires an exclusive input",
+                                   "declare-result",
+                                   "Return a shared view for read-only access or borrow "
+                                   "from an exclusive input.",
+                                   std::move(place),
+                                   {{"contract", contract_span, contract_msg}});
+        }
+    }
+    void infer_closure(Function& f, ExpectedType output, bool force_body = false) {
+        if ((!closure_needs_inference(f) && !force_body) ||
+            !checked_closures.insert(f.name).second) {
             return;
         }
         // An outer T can occur solely in the expected result, as in
@@ -15883,6 +15966,9 @@ class Checker {
                                ? *output
                                : canonical_type("void");
             }
+            if (f.result.contains_borrow()) {
+                validate_closure_borrow_result(f, f.result);
+            }
             body(f);
             return;
         }
@@ -15890,56 +15976,7 @@ class Checker {
         // must still check the actual expression type before matching the target.
         if (output && output->name != "void") {
             if (output->contains_borrow()) {
-                if (references_borrowing(*output)) {
-                    diagnostic_rules::fail(
-                        s, diagnostic_rules::closure_reference, f.span,
-                        "returning a reference to a ref struct is not supported yet",
-                        "return-from-closure",
-                        "The checker cannot track a closure result's nested loans. Return "
-                        "an owned value or a reference to an individual borrowed field instead.",
-                        {},
-                        {{"contract", diagnostic_rules::signature(f),
-                          "this closure would return a reference carrying other loans"}});
-                }
-                // A bound may supply a borrowed result. Only a user parameter
-                // can carry its loan, never the newly inserted environment.
-                for (size_t i = 0; i < f.parameters.size(); ++i) {
-                    const auto& p = f.parameters[i];
-                    if (p.name != "$env" && p.type.contains_borrow()) {
-                        if (f.borrow_source) {
-                            ambiguous_result(s, f, *output,
-                                             "ambiguous returned borrow; write the closure result "
-                                             "type and 'from NAME'");
-                        }
-                        f.borrow_source = i;
-                    }
-                }
-                if (!f.borrow_source && !static_text_result(*output)) {
-                    diagnostic_rules::fail(
-                        s, diagnostic_rules::borrow_missing_input, f.span,
-                        "a returned borrow requires a borrowed input", "declare-result",
-                        "Return an owned value or borrow from an input that lives long enough.");
-                }
-                if (output->contains_mutable_borrow() &&
-                    (!f.borrow_source ||
-                     !f.parameters[*f.borrow_source].type.contains_mutable_borrow())) {
-                    std::string place;
-                    Span contract_span = f.span;
-                    const char* contract_msg = "the closure returns a mutable borrow here";
-                    if (f.borrow_source && *f.borrow_source < f.parameters.size()) {
-                        const auto& bp = f.parameters[*f.borrow_source];
-                        place = bp.name;
-                        contract_span = bp.span;
-                        contract_msg = "the result borrows from this input";
-                    }
-                    diagnostic_rules::fail(s, diagnostic_rules::borrow_exclusive_input, f.span,
-                                           "a mutable returned borrow requires an exclusive input",
-                                           "declare-result",
-                                           "Return a shared view for read-only access or borrow "
-                                           "from an exclusive input.",
-                                           std::move(place),
-                                           {{"contract", contract_span, contract_msg}});
-                }
+                validate_closure_borrow_result(f, *output);
             }
             f.result = *output;
             f.body->statements.front()->kind = Stmt::Return;
@@ -15955,7 +15992,7 @@ class Checker {
     void closure_value(E& e, Function& closure, const std::optional<Type>& expected,
                        ExpectedType output) {
         const ClosureContext ctx = closure_context_of(expected, output);
-        fill_closure_context(closure, ctx, e->span);
+        const bool filled_params = fill_closure_context(closure, ctx, e->span);
         const ExpectedType inferred_out =
             ctx.result ? ExpectedType(&*ctx.result)
                        : (output && !output->signature_leaf() ? output : ExpectedType{});
@@ -16266,7 +16303,7 @@ class Checker {
         } else {
             closure.parameters[0].type = param_type;
         }
-        infer_closure(closure, inferred_out);
+        infer_closure(closure, inferred_out, filled_params);
         e->kind = Expr::Initializer;
         e->text.clear();
         e->field_names.clear();
@@ -20167,7 +20204,9 @@ class Checker {
                 }
             }
             const bool explicit_method_args =
-                type_args && type_args->size() == method_params && !type_args->empty();
+                type_args && !type_args->empty() &&
+                (type_args->size() == method_params ||
+                 type_args->size() == f->generics.size() - f->owner_generics);
             if (f->generics.size() != f->owner_generics && !explicit_method_args) {
                 return {};
             }
@@ -21569,13 +21608,17 @@ class Checker {
                         ++explicit_generics;
                     }
                 }
-                if (e->type_args && e->type_args->size() == explicit_generics &&
+                if (e->type_args &&
+                    (e->type_args->size() == explicit_generics ||
+                     e->type_args->size() == f->generics.size()) &&
                     !e->type_args_on_type && f->owner_generics == 0) {
+                    const bool bind_all = e->type_args->size() == f->generics.size();
                     Bindings explicit_bound(f->generics.size());
                     bool all = true;
                     size_t arg_i = 0;
-                    for (size_t i = 0; i < explicit_bound.size(); ++i) {
-                        if (f->generics[i].name.starts_with("$Fn")) {
+                    for (size_t i = 0; i < explicit_bound.size() && arg_i < e->type_args->size();
+                         ++i) {
+                        if (!bind_all && f->generics[i].name.starts_with("$Fn")) {
                             continue;
                         }
                         const auto& w = (*e->type_args)[arg_i++];
@@ -22919,9 +22962,10 @@ class Checker {
                 inherit_target_features(*named);
                 if (named->closure) {
                     const ClosureContext ctx = closure_context_of(expected, callback_result);
-                    fill_closure_context(*named, ctx, e->span);
+                    const bool filled_params = fill_closure_context(*named, ctx, e->span);
                     infer_closure(*named,
-                                  ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{});
+                                  ctx.result ? ExpectedType(&*ctx.result) : ExpectedType{},
+                                  filled_params);
                 } else {
                     infer_closure(*named, expected && expected->fn_pointer()
                                               ? ExpectedType(expected->element.get())
@@ -31081,6 +31125,11 @@ class Phases {
                                 f.borrow_from);
                         }
                         return;
+                    }
+                    if (f.closure && std::ranges::any_of(f.parameters, [](const Parameter& p) {
+                            return p.type.form == Type::Named && p.type.name.empty();
+                        })) {
+                        return; // Omitted params are filled first; borrow source checks follow in infer_closure.
                     }
                     if (f.borrow_from.empty() &&
                         ((program.builtin_family(f) == BuiltinFamily::Meta &&

@@ -5915,6 +5915,8 @@ class Parser {
                     gp.bound_args.push_back(nullptr);
                     gp.fn_bound = Type::function_pointer(*ty.params, *ty.element, false);
                     f.generics.push_back(std::move(gp));
+                    enclosing_generics.push_back(f.generics.back());
+                    type_parameter_names.push_back(f.generics.back().name);
                     ty = Type{f.generics.back().name};
                 }
                 if (!ty.name.empty() && at(".") && pos + 1 < ts.size() && ts[pos + 1].text == "{") {
