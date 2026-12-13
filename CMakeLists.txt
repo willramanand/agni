@@ -1434,6 +1434,12 @@ if(BUILD_TESTING)
   set_tests_properties(l10-8-tls-close-notify PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l10-10-parser COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l10_10_parser.py")
   set_tests_properties(l10-10-parser PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l4-4-split-surface COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_4_split_surface.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l4-4-split-surface PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l-own-8-receiver-view COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l_own_8_receiver_view.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l-own-8-receiver-view PROPERTIES LABELS fast TIMEOUT 300)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
