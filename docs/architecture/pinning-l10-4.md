@@ -34,7 +34,7 @@ pub fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, pin slot: &mu
 ```
 
 - **Call-site effect:** Passing `&mut place` to a `pin` parameter records a **pinning use** of `place`.
-- **Callee-site effect:** Inside the callee body, a `pin` parameter's `&mut` binding starts with the **pin-ref** flow fact when the pointee type is `Fixed` or `maybe-Fixed` (note: for non-`Fixed` types, `pin` is a checked no-op so generic `Task<Sleep>` stays ergonomic while preserving the contract).
+- **Callee-site effect:** Inside the callee body, a `pin` parameter's `&mut` binding starts with the **pin-ref** flow fact when the pointee type is `Fixed` or `maybe-Fixed`. Any `@task::fixed` container such as `Task<O>` is unconditionally `Fixed` regardless of `O`, so `Task<Sleep>` gets full pin enforcement inside `spawn_in` and `poll`.
 - **Receiver capability inheritance (`Operation.poll`):** Per `Crux_Language_Spec.md` receiver capability matching, conformance implementations inherit `pin self` from the interface method whether or not the `impl` spells `pin` explicitly (avoiding churn across ~45 hand-written stdlib leaves while enforcing pin-ref rules inside every implementation body). Mismatched `pin` on non-`pin` interface methods is rejected, and non-`&mut` parameters with `pin` are a parse/check error (`E000x` / `E0211`).
 - **Format & snapshot serialization:** Formatter emits `pin` before parameter name; AST/module snapshots (`src/ast_codec.cpp:55,120`) pack `TypeTraits::fixed` and `Parameter::pinning`.
 
@@ -42,14 +42,14 @@ pub fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, pin slot: &mu
 
 A type is `Fixed` (carries `TypeTraits::fixed`) if:
 1. It is a compiler-synthesized `async fn` operation frame (`<f>$op`), or
-2. It is an executor/leaf struct explicitly annotated `@task::fixed` (for OS-address-pinned raw handles whose `drop` cancels and waits), or
+2. It is an executor/slot/leaf struct explicitly annotated `@task::fixed` (e.g., `Task<O: Operation>` whose address is linked into `LocalExecutor`, or OS-address-pinned leaf handles whose `drop` cancels and waits), or
 3. **Structurally**, it is a `struct`, `enum`, tuple, or fixed array `T[N]` holding at least one `Fixed` type by value.
 
 **Cut points (stop structural propagation):**
 - `own T`: NOT `Fixed` even if `T` is `Fixed`. Moving an `own T` box moves the box pointer on the stack without relocating `*b` in heap storage (`Rule P2` protects `*b` independently).
 - `Shared<T>`, raw pointers `T*` / `const T*`, `&T` / `&mut T`, and function pointers: NOT `Fixed`.
 - `gen fn` iterators: NOT `Fixed` (`D1128` keeps `E0209` for generators so iterators move freely).
-- Hand-written operations without `@task::fixed` (e.g. `Sleep`): NOT `Fixed` unless containing a `Fixed` field, so trivial leaf ops keep moving freely when unpinned (`O` pinned only while driven by `pin` param/slot).
+- Hand-written operations without `@task::fixed` (e.g. `Sleep`): NOT `Fixed` unless containing a `Fixed` field, so trivial leaf ops keep moving freely when unpinned. Meanwhile, wrapping a non-`Fixed` leaf in `Task<Sleep>` (`@task::fixed`) makes the slot `Fixed` once constructed so `spawn_in(pin slot)` pins it cleanly.
 
 **Generic conservatism (`maybe-Fixed`):** Inside generic bodies, any type parameter `O` bounded by `task::Operation` (or carrying an unconstrained generic type that can accept `Fixed`) counts as **`maybe-Fixed`** for conservative checking of `P1–P5` inside the generic body (separate-compilation friendly). Caller sites still check concrete `Fixed` status on `&mut` passing and moves.
 
@@ -158,7 +158,7 @@ Currently `stdlib/std/task/local.cx:132` is `pub unsafe fn LocalExecutor.spawn_i
 2. `self` (`LocalExecutor`) must not move while spawned tasks exist because `slot.link.owner` and `Waker` store `&raw *self` / `&raw *entry`.
 
 **Eliminating `unsafe` cleanly in L10.4:**
-1. **`slot` safety via `pin slot`:** Changing parameter `slot: &mut Task<O>` to **`pin slot: &mut Task<O>`** triggers caller pinning (`pinned(slot)` until `slot` is overwritten or dropped). Either overwrite or scope exit runs `drop fn Task` **in place** (`local.cx:81`), which clears the executor entry via `release_entry` before `slot`'s address is ever reused or freed.
+1. **`Task<O>` `@task::fixed` + `slot` safety via `pin slot`:** Marking `Task<O>` `@task::fixed` ensures *every* `Task<O>` (including non-`Fixed` leaves like `Task<Sleep>`) is `Fixed` and tracked under pinning rules, closing UAF if a `Task<Sleep>` moves after `spawn_in`. Changing parameter `slot: &mut Task<O>` to **`pin slot: &mut Task<O>`** triggers caller pinning (`pinned(slot)` until `slot` is overwritten or dropped). Either overwrite or scope exit runs `drop fn Task` **in place** (`local.cx:81`), which clears the executor entry via `release_entry` before `slot`'s address is ever reused or freed.
 2. **`LocalExecutor` movability (`async.md:81`):** Allocate the executor's `Entry` array & metadata behind a single heap-owned header (`TableBox` / `own` backing struct allocated once in `LocalExecutor.using`) and store that **table header address** in `Link.owner` instead of `&raw *self` (`LocalExecutor`). Moving the `LocalExecutor` wrapper handle on the caller's stack then leaves `entries` and `Link.owner` invariant, so `LocalExecutor.spawn_in` has **no caller address contract on `self`** and becomes completely **safe** (`pub fn LocalExecutor.spawn_in<O: task::Operation>(self: &mut Self, pin slot: &mut Task<O>): bool`). Remove `unsafe` at the ~8 manual/test/fixture call sites listed in `async.md:94-96`.
 
 ---
@@ -206,10 +206,10 @@ All rejection cases expect **`E0211`** (except P5 `E04xx`/trait rejection and `g
 | 9 | `pin_match_if_let_inherit` | Row 5 | `enum State { Running(Op), Done }` -> `if let op = &mut s { op.poll(&mut cx); }` then `move s` | **Reject `E0211`** (match/if-let propagates pin) |
 | 10 | `pin_nested_child_op_frame` | Row 6 | Parent `struct Outer { inner: InnerOp; }` -> `outer.poll` pins inner; `move outer.inner` | **Reject `E0211`** (structural `Fixed`) |
 | 11 | `pin_generic_maybe_fixed_unpin_call` | Row 7 | `fn bad<O: task::Operation>(pin x: &mut O)` calls `memory::replace(x, ...)` | **Reject `E0211`** (`O` is maybe-Fixed) |
-| 12 | `pin_non_fixed_leaf_free_move` | §2.2 | `Sleep` (not `Fixed`) polled once? Still pinned once passed to `pin self`, EXCEPT unpolled/unpinned `Sleep` moves freely; also `fn f(pin x: &mut Sleep)` | `move s` before poll **Accept**; `move s` after `s.poll(&mut cx)`? Wait: if `Sleep` is not `Fixed`, `pin` on `&mut Sleep` does not forbid move, OR `pinned` only tracks `Fixed`/`maybe-Fixed` (test verifies non-Fixed leaf moves freely before pinning and `Task<Sleep>` drop-replaces cleanly) — test exact leaf move before first poll **Accept** |
+| 12 | `pin_non_fixed_leaf_vs_task_slot` | §2.2 | `var s = Sleep.new(d); let s2 = move s;` (before poll) vs `var slot = Task.new(move s2); exec.spawn_in(&mut slot); let t2 = move slot;` | Pre-poll `move s` **Accept**; post-`spawn_in` `move slot` **Reject `E0211`** (`Task<O>` is `@task::fixed`) |
 | 13 | `p1_vec_index_poll_then_push` | Row 8 / P1 | `var list = ArrayList<Op>.new(); ... list[0].poll(&mut cx); list.push(f());` | **Reject `E0211`** (`list[0]` is untracked `&mut` from index) |
 | 14 | `p1_cell_deref_poll` | Row 8 / P1 | `let p: &mut Op = cell.get_mut(); p.poll(&mut cx);` | **Reject `E0211`** (`p` is plain `&mut`, not tracked place / pin-ref) |
-| 15 | `p1_raw_ptr_poll` | Row 8 / P1 | `unsafe { (*raw_op).poll(&mut cx); }` outside pin-ref | **Accept in `unsafe`** / outside `unsafe` **Reject `E0211`** (audit P1 applies to safe code; verify safe raw-free untracked wrapper rejects `E0211`) |
+| 15 | `p1_raw_ptr_and_untracked_safe_poll` | Row 8 / P1 | `unsafe { (*raw_op).poll(&mut cx); }` vs safe `holder.borrow_untracked_mut().poll(&mut cx)` (note: bare `*raw_op` outside `unsafe` fails unsafe-check `E0101` first) | **`unsafe` deref Accept** / safe untracked `&mut` **Reject `E0211`** |
 | 16 | `p2_own_box_move_while_pinned` | Row 9 / P2 | `var b: own Op = new f(); (*b).poll(&mut cx); let b2 = move b; (*b2).poll(&mut cx);` | **Accept** (`own` box handle moves freely, heap `*b` unmoved) |
 | 17 | `p2_own_box_unbox_move_rejected` | Row 9 / P2 | `fn steal(var b: own Op): Op { return move *b; }` | **Reject `E0211`** (Rule P2: never move `Fixed` out of `own`) |
 | 18 | `p3_from_pin_param_return_launder` | Row 10 / P3 | `fn get_op(pin h: &mut Holder): &mut Op from h` -> `let r = get_op(&mut h); memory::replace(r, f())` | **Reject `E0211`** (`r` inherits pin-ref through `from`) |
@@ -239,6 +239,6 @@ All rejection cases expect **`E0211`** (except P5 `E04xx`/trait rejection and `g
 | `src/diagnostic_index.inc` | `E0211` (`:46`), `E0209` (`:44`) | Activate `E0211` diagnostic message/chapter text; narrow `E0209` description ahead of L10.5 (`async_transform.cpp` keeps `E0209` gated for `async fn` until L10.5 lands reverse-drop verification). |
 | `src/formatter.cpp`, `tools/fmt-cx/writer.cx` | Parameter prefix spacing | Emit `pin` before parameter name / `self` cleanly (`clynx fmt` round-trip). |
 | `stdlib/std/task.cx` | `Operation.poll` (`:263`), `Join`/`Join3`/`Select.poll` (`:728,795,872`) | Mark `pin self: &mut Self`. |
-| `stdlib/std/task/local.cx` | `Task.take` (`:77`), `LocalExecutor.spawn_in` (`:132`), heap entry header | `Task.take(pin self)`; move `entries` behind heap-owned table header so `Link.owner` is executor-move-safe; drop `unsafe` from `spawn_in(self: &mut Self, pin slot: &mut Task<O>)`; optional debug address stamp assert in `poll_task`. |
+| `stdlib/std/task/local.cx` | `Task<O>` (`:25`), `Task.take` (`:77`), `LocalExecutor.spawn_in` (`:132`), heap entry header | Annotate `Task<O>` `@task::fixed`; `Task.take(pin self)`; move `entries` behind heap-owned table header so `Link.owner` is executor-move-safe; drop `unsafe` from `spawn_in(self: &mut Self, pin slot: &mut Task<O>)`; optional debug address stamp assert in `poll_task`. |
 | `tests/fixtures/**`, `tests/std_os/**`, `examples/async/frame_loop.cx`, `docs/manual/26-async.md` | `spawn_in` call sites | Remove `unsafe { ... }` wrappers around `LocalExecutor.spawn_in`. |
 | `tests/test_compiler.py` *(new `test_async_pin`)* | `test_async_pin` matrix | Implement the 28-case debug+release adversarial matrix (§8); run ASan suite. |

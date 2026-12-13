@@ -3674,7 +3674,7 @@ int run_project(int argc, char** argv) {
             const std::string lto_mode = !lto.empty()            ? lto
                                          : !manifest_lto.empty() ? manifest_lto
                                                                  : "off";
-            if (lto_mode == "thin" && !report.json && !quiet) {
+            if (!checking && lto_mode == "thin" && !report.json && !quiet) {
                 const std::lock_guard<std::mutex> lock(verbose_mu);
                 const crux::progress::Hold quiet_progress;
                 std::cerr << "warning: lto \"thin\" runs full LTO (alias for \"full\" until true "

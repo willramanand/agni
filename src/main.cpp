@@ -767,10 +767,6 @@ static int run_compiler(int argc, char** argv) {
                 if (lto != "off" && lto != "full" && lto != "thin") {
                     source.fail("E0005", "--lto must be off or full", {0, 0});
                 }
-                if (lto == "thin" && !json) {
-                    std::cerr << "warning: --lto=thin runs full LTO (alias for --lto=full until "
-                                 "true ThinLTO ships)\n";
-                }
             } else if (arg.starts_with("--backend=")) {
                 backend = arg.substr(10);
                 backend_flag_set = true;
@@ -1099,6 +1095,10 @@ static int run_compiler(int argc, char** argv) {
         // P2 a6: every code-generation choice (CGU strategy + copies, runtime variant, keys,
         // recipe) follows the level, not the profile.
         const bool optimize = opt_level > 0;
+        if (lto == "thin" && !json) {
+            std::cerr << "warning: --lto=thin runs full LTO (alias for --lto=full until true "
+                         "ThinLTO ships)\n";
+        }
         const bool thin_lto = (lto == "full" || lto == "thin") && optimize;
         const std::string lto_key = thin_lto ? std::string("full") : std::string();
         const bool dev_shared_deps_active =

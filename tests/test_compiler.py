@@ -3177,6 +3177,16 @@ fn main(): i32 {
                 self.assertEqual([d["code"] for d in result["diagnostics"]], [code], result)
                 self.assertIn(message, result["diagnostics"][0]["message"])
 
+        # Human-mode `--lto=thin` warns only when `--lto=thin` remains active on build/run.
+        human_chk = self.invoke("check", source, "--lto=thin")
+        self.assertNotEqual(human_chk.returncode, 0)
+        self.assertNotIn("alias for --lto=full", human_chk.stderr)
+        exe_override = WORK / ("lto_override" + (".exe" if os.name == "nt" else ""))
+        human_off = self.invoke("build", source, "-o", exe_override, "--opt-level=2",
+                                "--lto=thin", "--lto=off")
+        self.assertEqual(human_off.returncode, 0, human_off.stderr)
+        self.assertNotIn("alias for --lto=full", human_off.stderr)
+
         exe_o1 = WORK / ("lto_o1" + (".exe" if os.name == "nt" else ""))
         line_o1 = WORK / "lto_o1.link"
         r1 = self.envelope(self.invoke("build", source, "-o", exe_o1, "--opt-level=1",

@@ -216,12 +216,21 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(counters['cgus_built'],2,counters)
         lto_caches=list((app/'.crux/compiler/cache').glob('*/thinlto-cache'))
         self.assertEqual(len(lto_caches),1,lto_caches)
-        # Alias `--lto=thin` shares the `full` LTO cache slot (no rebuild) and warns in human mode.
+        # Alias `--lto=thin` shares the `full` LTO cache slot (no rebuild) and warns in human mode,
+        # while `crux check --release` with `lto = "thin"` stays silent.
         alias_run=subprocess.run([str(TOOL),'build','--manifest-path',str(manifest),'--offline',
                                   '--release','--lto=thin'],
                                  capture_output=True,text=True,timeout=60*SLOW)
         self.assertEqual(alias_run.returncode,0,(alias_run.stdout,alias_run.stderr))
         self.assertIn('alias for "full"',alias_run.stderr)
+        thin_manifest=manifest.read_text().replace('lto = "full"','lto = "thin"')
+        manifest.write_text(thin_manifest)
+        alias_check=subprocess.run([str(TOOL),'check','--manifest-path',str(manifest),'--offline',
+                                    '--release'],
+                                   capture_output=True,text=True,timeout=60*SLOW)
+        self.assertEqual(alias_check.returncode,0,(alias_check.stdout,alias_check.stderr))
+        self.assertNotIn('alias for "full"',alias_check.stderr)
+        manifest.write_text(thin_manifest.replace('lto = "thin"','lto = "full"'))
         # Non-LTO build must not collide with LTO bitcode objects in the cache.
         code,counters=build(42,'--lto=off')
         self.assertEqual(code,0)
