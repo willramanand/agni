@@ -99,6 +99,10 @@ pub struct Layout {
     pub tail_found: bool;
     // UA.1: user-defined annotation stack pending attachment to the next declaration / field.
     pub user_anns: bool;
+    // L7.3: true while parsing a closure literal's signature (allows untyped parameters).
+    pub in_closure: bool;
+    // True when the current `@` directive stack holds a `task::*` or `codegen::*` entry.
+    pub task_or_codegen: bool;
 }
 
 /// Empty tables, ready for `parse`.
@@ -134,6 +138,8 @@ pub fn empty(): Layout {
         tail_allowed: false,
         tail_found: false,
         user_anns: false,
+        in_closure: false,
+        task_or_codegen: false,
     };
 }
 
@@ -288,7 +294,7 @@ fn reserved_token(src: StringView, t: lex::Token): bool {
     if (lex::code(t.kind) != 0) {
         return false;
     }
-    let words = " fn pub public module import let var const static type if else while for return break continue true false null as mut own move new struct enum match fails try defer drop unsafe extern export async await spawn tasks interface impl distinct discard inline noinline ".bytes();
+    let words = " fn pub module import let var const static type if else while for return break continue true false null as mut own move new struct enum match fails try defer drop unsafe extern export async await interface impl distinct discard ".bytes();
     let n = t.end - t.start;
     var i: usize = 0;
     while (i + n + 1 < words.len()) {
@@ -939,31 +945,35 @@ const to_lang_item_only: u32 = 512;
 const to_function: u32 = 1024;
 // H9.2b (D-C69): a `c struct` field (`@link::name` = its `load_table` symbol).
 const to_c_field: u32 = 2048;
-// Static modifiers sit outside the 12 bits used by each packed target mask.
+// Static modifiers sit outside the 16 bits used by each packed target mask.
+// Enum declarations (`task::not_across_await`, `task::fixed`, `runtime::lang_item`).
+const to_enum: u64 = 4096;
 // H4.3: a module `static` (`@layout::align` valid, `@link::*` E0901).
-const to_module_static: u32 = 4096;
+const to_module_static: u64 = 8192;
 // A module `let` / `var` that is no `extern C` item: `Static` without `@link::name` (spec 15).
-const to_plain_static: u32 = 8192;
+const to_plain_static: u64 = 16384;
 // Argument kinds (C++ `annotations::Argument`; `TargetValue` keeps its own path).
-const arg_none: u32 = 0;
-const arg_power_of_two: u32 = 1;
-const arg_optional_power_of_two: u32 = 2;
-const arg_bit_width: u32 = 3;
-const arg_choice: u32 = 4;
-const arg_embed_path: u32 = 5;
-const arg_symbol: u32 = 6;
-const arg_lang_item: u32 = 7;
+const arg_none: u64 = 0;
+const arg_power_of_two: u64 = 1;
+const arg_optional_power_of_two: u64 = 2;
+const arg_bit_width: u64 = 3;
+const arg_choice: u64 = 4;
+const arg_embed_path: u64 = 5;
+const arg_symbol: u64 = 6;
+const arg_lang_item: u64 = 7;
 // SA.6 slice 2 (D-C295): `@runtime::print` stream kind (C++ `Choice` over `print_streams`).
-const arg_stream: u32 = 8;
-const arg_feature_list: u32 = 9;
-const arg_target_list: u32 = 10;
-const arg_meta_fields: u32 = 11;
-const arg_tag_list: u32 = 12;
+const arg_stream: u64 = 8;
+const arg_feature_list: u64 = 9;
+const arg_target_list: u64 = 10;
+const arg_meta_fields: u64 = 11;
+const arg_tag_list: u64 = 12;
+const arg_hook: u64 = 13;
+const arg_scope: u64 = 14;
 
 // Registry row number (1-based) of `@space::name`, 0 when unknown (C++ E0801). Row n is the
 // n-th name here; `directive_row` holds its columns.
 fn directive(src: StringView, space: lex::Token, name: lex::Token): u32 {
-    let rows = " layout::align layout::packed layout::bits layout::gpu layout::vec layout::cb_element link::dllimport link::name build::embed build::embed_text runtime::lang_item runtime::builtin runtime::print codegen::target_feature runtime::panic meta::annotation meta::fields test::tag test::serial build::embed_dir link::library ".bytes();
+    let rows = " layout::align layout::packed layout::bits layout::gpu layout::vec layout::cb_element link::dllimport link::name build::embed build::embed_text runtime::lang_item runtime::builtin runtime::print codegen::target_feature runtime::panic meta::annotation meta::fields test::tag test::serial build::embed_dir link::library task::local task::no_share task::not_across_await task::fixed link::vendor runtime::hook runtime::scope codegen::inline codegen::noinline ".bytes();
     let s = space.end - space.start;
     let n = name.end - name.start;
     var row: u32 = 0;
@@ -994,31 +1004,53 @@ fn directive(src: StringView, space: lex::Token, name: lex::Token): u32 {
     return 0;
 }
 
-// Row columns, packed: attach targets | effective targets << 12 | argument << 24. A target the
-// row attaches to but has no effect on yet is refused (C++ `pending`, D695: E0901).
-fn directive_row(row: u32): u32 {
-    let record = to_struct | to_c_struct | to_c_union;
-    let lang_targets = to_struct | to_c_struct | to_lang_item_only | to_function;
+// Row columns, packed in u64: attach targets | effective targets << 16 | argument << 32.
+fn directive_row(row: u32): u64 {
+    let s_to_test = to_test as u64;
+    let s_to_struct = to_struct as u64;
+    let s_to_c_struct = to_c_struct as u64;
+    let s_to_c_union = to_c_union as u64;
+    let s_to_field = to_field as u64;
+    let s_to_gpu_field = to_gpu_field as u64;
+    let s_to_static = to_static as u64;
+    let s_to_expression = to_expression as u64;
+    let s_to_c_function = to_c_function as u64;
+    let s_to_lang_only = to_lang_item_only as u64;
+    let s_to_function = to_function as u64;
+    let s_to_c_field = to_c_field as u64;
+    let record = s_to_struct | s_to_c_struct | s_to_c_union;
+    let lang_targets = s_to_struct | s_to_c_struct | to_enum | s_to_lang_only | s_to_function;
+    let fn_only = s_to_function | (s_to_function << 16);
+    let task_record = s_to_struct | to_enum;
     return match row {
-        1 => (record | to_field | to_static) | (record | to_field) << 12 | arg_power_of_two << 24,
-        2 => (to_struct | to_c_struct) | (to_struct | to_c_struct) << 12 | arg_optional_power_of_two << 24,
-        3 => to_field | to_field << 12 | arg_bit_width << 24,
-        4 => to_c_struct | to_c_struct << 12 | arg_choice << 24,
-        5 => to_gpu_field | to_gpu_field << 12 | arg_none << 24,
-        6 => to_c_struct | arg_none << 24,
-        7 => to_static | to_static << 12 | arg_none << 24,
-        8 => (to_c_function | to_static | to_c_field) | (to_c_function | to_static | to_c_field) << 12 | arg_symbol << 24,
-        11 => lang_targets | lang_targets << 12 | arg_lang_item << 24,
-        12 => to_function | to_function << 12 | arg_none << 24,
-        13 => to_function | to_function << 12 | arg_stream << 24,
-        14 => to_function | to_function << 12 | arg_feature_list << 24,
-        15 => to_function | to_function << 12 | arg_none << 24,
-        16 => to_struct | to_struct << 12 | arg_target_list << 24,
-        17 => (to_struct | to_c_struct) | (to_struct | to_c_struct) << 12 | arg_meta_fields << 24,
-        18 => to_test | to_test << 12 | arg_tag_list << 24,
-        19 => to_test | to_test << 12 | arg_none << 24,
-        21 => (to_c_function | to_static) | (to_c_function | to_static) << 12 | arg_feature_list << 24,
-        _ => to_expression | to_expression << 12 | arg_embed_path << 24,
+        1 => (record | s_to_field | s_to_static) | ((record | s_to_field) << 16) | (arg_power_of_two << 32),
+        2 => (s_to_struct | s_to_c_struct) | ((s_to_struct | s_to_c_struct) << 16) | (arg_optional_power_of_two << 32),
+        3 => s_to_field | (s_to_field << 16) | (arg_bit_width << 32),
+        4 => s_to_c_struct | (s_to_c_struct << 16) | (arg_choice << 32),
+        5 => s_to_gpu_field | (s_to_gpu_field << 16) | (arg_none << 32),
+        6 => s_to_c_struct | (arg_none << 32),
+        7 => s_to_static | (s_to_static << 16) | (arg_none << 32),
+        8 => (s_to_c_function | s_to_static | s_to_c_field) | ((s_to_c_function | s_to_static | s_to_c_field) << 16) | (arg_symbol << 32),
+        11 => lang_targets | (lang_targets << 16) | (arg_lang_item << 32),
+        12 => fn_only | (arg_none << 32),
+        13 => fn_only | (arg_stream << 32),
+        14 => fn_only | (arg_feature_list << 32),
+        15 => fn_only | (arg_none << 32),
+        16 => s_to_struct | (s_to_struct << 16) | (arg_target_list << 32),
+        17 => (s_to_struct | s_to_c_struct) | ((s_to_struct | s_to_c_struct) << 16) | (arg_meta_fields << 32),
+        18 => s_to_test | (s_to_test << 16) | (arg_tag_list << 32),
+        19 => s_to_test | (s_to_test << 16) | (arg_none << 32),
+        21 => (s_to_c_function | s_to_static) | ((s_to_c_function | s_to_static) << 16) | (arg_feature_list << 32),
+        22 => fn_only | (arg_none << 32),
+        23 => fn_only | (arg_none << 32),
+        24 => task_record | (task_record << 16) | (arg_none << 32),
+        25 => task_record | (task_record << 16) | (arg_none << 32),
+        26 => (s_to_c_function | s_to_static) | ((s_to_c_function | s_to_static) << 16) | (arg_none << 32),
+        27 => fn_only | (arg_hook << 32),
+        28 => fn_only | (arg_scope << 32),
+        29 => fn_only | (arg_none << 32),
+        30 => fn_only | (arg_none << 32),
+        _ => s_to_expression | (s_to_expression << 16) | (arg_embed_path << 32),
     };
 }
 
@@ -1125,7 +1157,10 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
         return;
     }
     p.directives |= row_bit(row);
-    let argument = directive_row(row) >> 24;
+    if (lex::text_equals(src, space, "task") || lex::text_equals(src, space, "codegen")) {
+        p.task_or_codegen = true;
+    }
+    let argument = directive_row(row) >> 32;
     let numeric = argument == arg_power_of_two || argument == arg_optional_power_of_two || argument == arg_bit_width;
     var parenthesized = false;
     var number = false;
@@ -1270,12 +1305,28 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
         fail(p);
     } else if (argument == arg_meta_fields && (text == false || lex::text_equals(src, arg, "all") == false)) {
         fail(p);
+    } else if (argument == arg_hook && (text == false || (lex::text_equals(src, arg, "args") == false && lex::text_equals(
+        src,
+        arg,
+        "ignore_sigpipe"
+    ) == false && lex::text_equals(src, arg, "main_thread") == false && lex::text_equals(
+        src,
+        arg,
+        "executable"
+    ) == false && lex::text_equals(src, arg, "async_main") == false))) {
+        fail(p);
+    } else if (argument == arg_scope && (text == false || (lex::text_equals(
+        src,
+        arg,
+        "entry"
+    ) == false && lex::text_equals(src, arg, "spawn") == false))) {
+        fail(p);
     }
 }
 
 // The inventory test compares this table with src/lang_items.hpp.
 fn lang_item(src: StringView, arg: lex::Token): bool {
-    let names = "StringView CStr WStr Uninit InteriorMut Atomic Caller PanicInfo Context MemoryOrder AllocError Poll Add Sub Mul Div Rem Neg BitAnd BitOr BitXor Shl Shr BitNot Eq Order Index IndexMut Iterator Operation Hash Task LocalExecutor Record Enum Field Variant Type Method LayoutId TypeId Range RangeInclusive Flags Bencher Vec3A Mat3 Unique Region StableList Handler Describe ReflectInfo ReflectFields ReflectTypeAnnotation ReflectVariantAnnotation ReflectStructAnnotation ReflectStructHas ReflectFieldAnnotation ReflectFieldHas region_create region_try_create arena_create arena_try_create stable_list_push stable_list_get scope_entry scoped_spawn foreign_symbol foreign_table resolve_table".bytes();
+    let names = "StringView CStr WStr Uninit InteriorMut Atomic Caller PanicInfo Cx MemoryOrder AllocError Poll Add Sub Mul Div Rem Neg BitAnd BitOr BitXor Shl Shr BitNot Eq Order Index IndexMut Iterator Operation Hash Task LocalExecutor Record Enum Field Variant Type Method LayoutId TypeId Range RangeInclusive Flags Bencher Vec3A Mat3 Unique Region StableList Handler Describe ReflectInfo ReflectFields ReflectTypeAnnotation ReflectVariantAnnotation ReflectStructAnnotation ReflectStructHas ReflectFieldAnnotation ReflectFieldHas region_create region_try_create arena_create arena_try_create stable_list_push stable_list_get scope_entry scoped_spawn foreign_symbol foreign_table resolve_table".bytes();
     var start: usize = 0;
     var end: usize = 0;
     while (end <= names.len()) {
@@ -1297,12 +1348,12 @@ fn row_bit(row: u32): u32 {
 
 // C++ `attach_builtins`: the stack's directives on a declaration of kind `target` (E0801 when
 // a row does not attach there, E0901 when it has no effect there yet); clears the stack.
-fn attach(p: &mut Layout, target: u32) {
+fn attach(p: &mut Layout, target: u64) {
     var row: u32 = 1;
-    while (row <= 20) {
+    while (row <= 30) {
         if ((p.directives & row_bit(row)) != 0) {
             let columns = directive_row(row);
-            if ((columns & target & 4095) == 0 || ((columns >> 12) & target & 4095) == 0) {
+            if ((columns & target & 65535) == 0 || ((columns >> 16) & target & 65535) == 0) {
                 fail(p);
             }
             if (row == 1 && (target & to_plain_static) != 0) {
@@ -1315,6 +1366,7 @@ fn attach(p: &mut Layout, target: u32) {
         row += 1;
     }
     p.directives = 0;
+    p.task_or_codegen = false;
 }
 
 // Skips `[pub[(std|pkg)]]` in a lookahead token cursor `t`.
@@ -1331,11 +1383,11 @@ fn skip_vis_cursor(src: StringView, t_in: lex::Token): lex::Token {
 
 // C++ `directive_attachable` + the attach kind of the declaration at the current token;
 // 0 = no directive attaches (E0801 before it parses).
-fn directive_target(src: StringView, p: &mut Layout): u32 {
+fn directive_target(src: StringView, p: &mut Layout): u64 {
     if (spells(src, p.tok, "test") && lex::code(lex::next(src, p.tok.end).kind) == 5 && src.byte(
         lex::next(src, p.tok.end).start
     ) == b'"') {
-        return to_test;
+        return to_test as u64;
     }
     var t = skip_vis_cursor(src, p.tok);
     var second = lex::next(src, t.end);
@@ -1346,38 +1398,59 @@ fn directive_target(src: StringView, p: &mut Layout): u32 {
     let third = lex::next(src, second.end);
     if ((spells(src, t, "extern") || spells(src, t, "export")) && abi_word(src, second)) {
         if (spells(src, third, "fn") || spells(src, third, "unsafe")) {
-            return to_c_function;
+            return to_c_function as u64;
         }
         if (spells(src, third, "let") || spells(src, third, "var")) {
-            return to_static; // `export C let` refuses as it parses (C++ E0610)
+            return to_static as u64; // `export C let` refuses as it parses (C++ E0610)
         }
         return 0;
     }
+    if (p.task_or_codegen) {
+        var st = t;
+        if (spells(src, st, "linear")) {
+            st = lex::next(src, st.end);
+        }
+        if (spells(src, st, "ref")) {
+            st = lex::next(src, st.end);
+        }
+        if (spells(src, st, "struct")) {
+            return to_struct as u64;
+        }
+        if (spells(src, st, "enum")) {
+            return to_enum;
+        }
+    }
     if (spells(src, t, "struct") || (spells(src, t, "ref") && spells(src, second, "struct"))) {
-        return to_struct; // D780: `[pub] ref struct` takes `@runtime::lang_item`
+        return to_struct as u64; // D780: `[pub] ref struct` takes `@runtime::lang_item`
     }
     if (spells(src, t, "c") && spells(src, second, "struct")) {
-        return to_c_struct;
+        return to_c_struct as u64;
     }
-    if (spells(src, t, "enum") || spells(src, t, "interface") ||
+    if (spells(src, t, "enum")) {
+        return to_enum;
+    }
+    if (spells(src, t, "interface") ||
         (spells(src, t, "unsafe") && spells(src, second, "interface"))) {
-        return to_lang_item_only;
+        return to_lang_item_only as u64;
     }
     if (spells(src, t, "c") && spells(src, second, "union")) {
-        return to_c_union;
+        return to_c_union as u64;
     }
     if (spells(src, t, "let") || spells(src, t, "var")) {
-        return to_static | to_plain_static;
+        return (to_static as u64) | to_plain_static;
     }
     if (spells(src, t, "static") || (spells(src, t, "thread_local") && spells(
         src,
         second,
         "static"
     ))) {
-        return to_static | to_module_static;
+        return (to_static as u64) | to_module_static;
     }
     if (spells(src, t, "fn") || (spells(src, t, "unsafe") && spells(src, second, "fn"))) {
-        return to_function;
+        return to_function as u64;
+    }
+    if (p.task_or_codegen && user_annotation_attachable(src, p)) {
+        return to_function as u64;
     }
     return 0;
 }
@@ -1413,9 +1486,6 @@ fn user_annotation_attachable(src: StringView, p: &mut Layout): bool {
         return true;
     }
     var ft = t;
-    if (spells(src, ft, "inline") || spells(src, ft, "noinline")) {
-        ft = lex::next(src, ft.end);
-    }
     if (spells(src, ft, "const")) {
         ft = lex::next(src, ft.end);
     }
@@ -1835,30 +1905,33 @@ fn signature(src: StringView, p: &mut Layout) {
             }
             p.sig_params.push(p.tok);
             identifier(src, p);
-            need(src, p, ":");
-            let type_start = p.tok;
-            parse_type(src, p);
-            if (p.failed == 0 && at(src, p, ".") && spells(src, following(src, p), "{")) {
-                take(src, p);
-                mark_need(src, p, "{", list);
-                if (at(src, p, "}") == false) {
-                    while (p.failed == 0) {
-                        if (at(src, p, "&")) {
-                            mark_here(p, prefix);
-                            take(src, p);
-                        } else {
-                            eat(src, p, "mut");
-                        }
-                        identifier(src, p);
-                        while (p.failed == 0 && eat(src, p, ".")) {
+            var type_start = p.tok;
+            if (p.in_closure == false || at(src, p, ":")) {
+                need(src, p, ":");
+                type_start = p.tok;
+                parse_type(src, p);
+                if (p.failed == 0 && at(src, p, ".") && spells(src, following(src, p), "{")) {
+                    take(src, p);
+                    mark_need(src, p, "{", list);
+                    if (at(src, p, "}") == false) {
+                        while (p.failed == 0) {
+                            if (at(src, p, "&")) {
+                                mark_here(p, prefix);
+                                take(src, p);
+                            } else {
+                                eat(src, p, "mut");
+                            }
                             identifier(src, p);
-                        }
-                        if (eat(src, p, ",") == false || at(src, p, "}")) {
-                            break;
+                            while (p.failed == 0 && eat(src, p, ".")) {
+                                identifier(src, p);
+                            }
+                            if (eat(src, p, ",") == false || at(src, p, "}")) {
+                                break;
+                            }
                         }
                     }
+                    need(src, p, "}");
                 }
-                need(src, p, "}");
             }
             // C++ E0124: a `params` type is exactly `Slice<T>` (not `SliceMut<T>`, no suffix).
             if (p.variadic && (spells(src, type_start, "Slice") == false || spells(
@@ -1915,10 +1988,15 @@ fn variant_fields(src: StringView, p: &mut Layout) {
     }
 }
 
-// IS1 C2 (C++ `conformance_list`): `[unsafe] I<..> {, [unsafe] I<..>}` after `impl`.
+// IS1 C2 (C++ `conformance_list`): `[unsafe] [not] I<..> {, [unsafe] [not] I<..>}` after `impl`.
 fn conformance_list(src: StringView, p: &mut Layout) {
     while (p.failed == 0) {
-        eat(src, p, "unsafe");
+        let saw_unsafe = eat(src, p, "unsafe");
+        let saw_not = eat(src, p, "not");
+        if ((saw_unsafe && saw_not) || (saw_not && at(src, p, "unsafe"))) {
+            fail(p);
+            return;
+        }
         parse_type(src, p);
         if (eat(src, p, ",") == false) {
             break;
@@ -2244,15 +2322,6 @@ fn interface_declaration(src: StringView, p: &mut Layout) {
 // IS1 C4 / SA.11: `impl I for T { .. }` is no declaration (no special C++ code since SA.11):
 // `impl` is reserved, so it falls to the `fn` path and fails like C++ refuses it.
 fn declaration(src: StringView, p: &mut Layout) {
-    var inlined = false;
-    if (at(src, p, "inline") || at(src, p, "noinline")) {
-        take(src, p);
-        inlined = true;
-        if (at(src, p, "fn") == false) {
-            fail(p); // C++ E0003: inline / noinline is a single function modifier
-            return;
-        }
-    }
     // L-7 slice 3: `[pub] const fn f(..)` is a function evaluable at compile time.
     if (at(src, p, "const") && spells(src, following(src, p), "fn")) {
         take(src, p);
@@ -2411,7 +2480,7 @@ fn declaration(src: StringView, p: &mut Layout) {
         need(src, p, ";");
         return;
     }
-    if (inlined == false && statement_start(src, p)) {
+    if (statement_start(src, p)) {
         // IS1 C2 (C++ `conformance_stmt`): `u32 impl Hash;`, `q::Sq impl Shape, Debug;`.
         if (bounded_head(src, p)) {
             path(src, p);
@@ -2732,7 +2801,10 @@ fn closure_literal(src: StringView, p: &mut Layout) {
     let params_start = p.params_start;
     let params_end = p.params_end;
     let outer_locals = p.locals.len();
+    let saved_in_closure = p.in_closure;
+    p.in_closure = true;
     signature(src, p);
+    p.in_closure = saved_in_closure;
     if (p.variadic) {
         fail(p); // C++ E0124: a closure cannot take a `params` parameter
     }

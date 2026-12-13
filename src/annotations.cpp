@@ -33,9 +33,9 @@ constexpr auto lang_items = [] {
 // SA.6 slice 2 (D-C295): `@runtime::print` stream kinds; the index is the `Handler.to` argument.
 constexpr std::array<std::string_view, 4> print_streams = {"stdout", "stdout_line", "stderr",
                                                            "stderr_line"};
-// LC7: `@runtime::hook` executable startup hook kinds.
-constexpr std::array<std::string_view, 4> hook_kinds = {"args", "ignore_sigpipe", "main_thread",
-                                                        "executable"};
+// LC7 / L10.10: `@runtime::hook` executable startup hook kinds.
+constexpr std::array<std::string_view, 5> hook_kinds = {"args", "ignore_sigpipe", "main_thread",
+                                                        "executable", "async_main"};
 // L5.7 / LC5: `@runtime::scope` marks scoped-spawn entry points (`entry`) and spawn methods
 // (`spawn`) checked under S1-S2 borrow scoping outside `shipped_std`.
 constexpr std::array<std::string_view, 2> scope_roles = {"entry", "spawn"};
