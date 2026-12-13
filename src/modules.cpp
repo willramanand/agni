@@ -194,6 +194,7 @@ class Loader final {
         std::string package_id;
         std::string module_name;
         fs::path canonical_path;
+        std::string hop_source_bytes;
         StdSnapshotExportHop hop_meta;
         bool has_hop_meta = false;
         std::unordered_set<std::string> own_decls;
@@ -1458,7 +1459,8 @@ class Loader final {
             }
             if (hit->target_selected && hit->selected_package == package_id) {
                 target.inactive_spans = std::move(hit->inactive_spans);
-                if (!target.source->diagnostics.empty()) {
+                adopt_failures(*target.source);
+                if (hit->stopped || !target.source->diagnostics.empty()) {
                     throw Stop{};
                 }
                 refuse_std_only(target);
@@ -1800,8 +1802,12 @@ class Loader final {
             }
             std::optional<BuildConfig> package_build;
             std::vector<Span> inactive;
-            select_target(*overlay_src, overlay_mod,
-                          program.build.for_package(req.package_id, package_build), inactive);
+            try {
+                select_target(*overlay_src, overlay_mod,
+                              program.build.for_package(req.package_id, package_build), inactive);
+            } catch (const Stop&) {
+                return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
+            }
             src_ptr = overlay_src.get();
             mod_ptr = &overlay_mod;
         } else {
@@ -1872,9 +1878,15 @@ class Loader final {
             if (!parsed.target_selected || parsed.selected_package != req.package_id) {
                 std::optional<BuildConfig> package_build;
                 parsed.inactive_spans.clear();
-                select_target(*parsed.source, parsed.module,
-                              program.build.for_package(req.package_id, package_build),
-                              parsed.inactive_spans);
+                try {
+                    select_target(*parsed.source, parsed.module,
+                                  program.build.for_package(req.package_id, package_build),
+                                  parsed.inactive_spans);
+                } catch (const Stop&) {
+                    parsed.stopped = true;
+                    return &export_summary_cache.emplace(cache_key, std::move(summary))
+                                .first->second;
+                }
                 parsed.target_selected = true;
                 parsed.selected_package = req.package_id;
             }
@@ -1892,6 +1904,7 @@ class Loader final {
             return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
         }
         summary.module_name = mod.name;
+        summary.hop_source_bytes = src_ptr->text;
         auto add_decls = [&](const auto& decls) {
             for (const auto& d : decls) {
                 summary.own_decls.insert(d.name);
@@ -1954,6 +1967,17 @@ class Loader final {
         return &export_summary_cache.emplace(cache_key, std::move(summary)).first->second;
     }
 
+    void record_bypassed_hop(Unit& importer, const fs::path& canon_path,
+                             std::string source_bytes) const {
+        const std::string pstr = canon_path.string();
+        for (const auto& existing : importer.embedded) {
+            if (existing.path == pstr) {
+                return;
+            }
+        }
+        importer.embedded.push_back({pstr, std::move(source_bytes)});
+    }
+
     bool resolve_export_route(Unit& importer, const Request& start_req,
                               const std::string& start_sym, Request& out_req,
                               std::string& out_sym) {
@@ -1965,6 +1989,7 @@ class Loader final {
                     std_snapshot->find_export_route(start_req.logical_name, start_sym)) {
                 const int64_t now_ns = std_snapshot_now_ns();
                 bool hops_fresh = !route->hops.empty();
+                std::vector<std::pair<fs::path, std::string>> hop_files;
                 for (const auto& hop : route->hops) {
                     const fs::path hop_path = std_root() / fs::path(hop.rel_path);
                     if (overlay(hop_path)) {
@@ -1978,12 +2003,29 @@ class Loader final {
                         hops_fresh = false;
                         break;
                     }
+                    std::error_code ec;
+                    const fs::path canon = canonical_of(hop_path, ec);
+                    if (ec || !within_root(canon, std_root())) {
+                        hops_fresh = false;
+                        break;
+                    }
+                    const auto read = read_bounded(canon, source_size_limit());
+                    if (read.status != BoundedRead::Ok) {
+                        hops_fresh = false;
+                        break;
+                    }
+                    note(InputProbe::Regular, hop_path, true);
+                    note(InputProbe::Canonical, hop_path, probe_path_bytes(canon));
+                    hop_files.emplace_back(canon, read.text);
                 }
                 if (hops_fresh) {
                     Request target_req;
                     if (build_request_if_valid(importer.package_id, route->target_module,
                                                target_req) &&
                         target_req.shipped_std) {
+                        for (auto& [canon, bytes] : hop_files) {
+                            record_bypassed_hop(importer, canon, std::move(bytes));
+                        }
                         out_req = std::move(target_req);
                         out_sym = route->target_symbol;
                         discovered_export_routes.insert_or_assign(
@@ -1999,6 +2041,8 @@ class Loader final {
         struct HopStep {
             std::string from_module;
             std::string sym_name;
+            fs::path canon_path;
+            std::string hop_source_bytes;
             StdSnapshotExportHop hop_meta;
             bool has_hop_meta = false;
         };
@@ -2012,7 +2056,11 @@ class Loader final {
                 return false;
             }
             if (depth > 0 && names.contains(cur_req.key)) {
-                const Unit& loaded_unit = *program.units[names.at(cur_req.key)];
+                const size_t loaded_dep = names.at(cur_req.key);
+                if (active.contains(loaded_dep)) {
+                    return false;
+                }
+                const Unit& loaded_unit = *program.units[loaded_dep];
                 if (loaded_unit.module.is_pkg_only(cur_sym)) {
                     return false;
                 }
@@ -2029,6 +2077,9 @@ class Loader final {
                         m.globals, [&](const auto& g) { return g.is_static && g.name == cur_sym; });
                 if (!declared) {
                     return false;
+                }
+                for (const auto& step : trace) {
+                    record_bypassed_hop(importer, step.canon_path, step.hop_source_bytes);
                 }
                 out_req = std::move(cur_req);
                 out_sym = std::move(cur_sym);
@@ -2056,6 +2107,9 @@ class Loader final {
                         discovered_export_routes.insert_or_assign(
                             {route.from_module, route.symbol_name}, std::move(route));
                     }
+                }
+                for (const auto& step : trace) {
+                    record_bypassed_hop(importer, step.canon_path, step.hop_source_bytes);
                 }
                 out_req = std::move(cur_req);
                 out_sym = std::move(cur_sym);
@@ -2093,8 +2147,8 @@ class Loader final {
                                         next_req)) {
                 return false;
             }
-            trace.push_back(
-                {sum->module_name, cur_sym, sum->hop_meta, sum->has_hop_meta});
+            trace.push_back({sum->module_name, cur_sym, sum->canonical_path, sum->hop_source_bytes,
+                             sum->hop_meta, sum->has_hop_meta});
             cur_req = std::move(next_req);
             cur_sym = next_import_path.substr(dot + 1);
         }
@@ -2150,6 +2204,12 @@ class Loader final {
             std::string routed_sym;
             if (resolve_export_route(unit, selected, member, routed_req, routed_sym)) {
                 const size_t dependency = load(unit, import, routed_req);
+                if (active.contains(dependency)) {
+                    unit.source->fail("E0901",
+                                      "cyclic module imports are not implemented: '" +
+                                          import_spelling(import.path) + "'",
+                                      import.span);
+                }
                 auto imported = symbol(unit, import, dependency, routed_sym);
                 unit.imported_symbols.emplace(import.alias, imported);
                 unit.symbol_paths.emplace(import.path, std::move(imported));

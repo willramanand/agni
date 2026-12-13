@@ -416,6 +416,113 @@ class ExportIndexTests(unittest.TestCase):
             self.assertNotEqual(r_cyc.returncode, 0)
             self.assertIn("E0901", {d["code"] for d in json.loads(r_cyc.stdout)["diagnostics"]})
 
+            # Active self-cycle via non-loaded re-export hop: active_a -> active_mid -> active_a::Val
+            (td_path / "active_mid.cx").write_text(
+                "module active_mid;\npub import active_a::val;\n", encoding="utf-8"
+            )
+            active_a = td_path / "active_a.cx"
+            active_a.write_text(
+                "module active_a;\nimport active_mid::val as m_val;\n"
+                "pub fn val(): i32 { return 1; }\n"
+                "fn main(): i32 { return m_val(); }\n",
+                encoding="utf-8",
+            )
+            r_act = run_clynxc(
+                ["check", str(active_a), "--module-root", str(td_path), "--format", "json"],
+                cwd=td_path,
+            )
+            self.assertNotEqual(r_act.returncode, 0)
+            self.assertIn("E0901", {d["code"] for d in json.loads(r_act.stdout)["diagnostics"]})
+
+            # Uncaught Stop in select_target on intermediate hop must surface E0121 cleanly
+            (td_path / "bad_tgt_hop.cx").write_text(
+                "module bad_tgt_hop;\n"
+                "@target::os(\"no_such_os_target\")\n"
+                "pub import def::Token;\n",
+                encoding="utf-8",
+            )
+            user_bt = td_path / "user_bt.cx"
+            user_bt.write_text(
+                "module user_bt;\nimport bad_tgt_hop::Token;\nfn main(): i32 { return 0; }\n",
+                encoding="utf-8",
+            )
+            r_bt = run_clynxc(
+                ["check", str(user_bt), "--module-root", str(td_path), "--format", "json"],
+                cwd=td_path,
+            )
+            self.assertNotEqual(r_bt.returncode, 0)
+            self.assertIn("E0121", {d["code"] for d in json.loads(r_bt.stdout)["diagnostics"]})
+
+    def test_bypassed_hops_in_depfile_and_incremental_invalidation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="l5_2_incr_") as td:
+            td_path = pathlib.Path(td)
+            cache = td_path / "cache"
+            dep_path = td_path / "app.d"
+            exe = td_path / f"app{EXE}"
+
+            (td_path / "def1.cx").write_text(
+                "module def1;\npub fn answer(): i32 { return 10; }\n", encoding="utf-8"
+            )
+            (td_path / "def2.cx").write_text(
+                "module def2;\npub fn answer(): i32 { return 20; }\n", encoding="utf-8"
+            )
+            hop_mid2 = td_path / "hop_mid2.cx"
+            hop_mid2.write_text("module hop_mid2;\npub import def1::answer;\n", encoding="utf-8")
+            hop_mid1 = td_path / "hop_mid1.cx"
+            hop_mid1.write_text(
+                "module hop_mid1;\npub import hop_mid2::answer;\n", encoding="utf-8"
+            )
+            app = td_path / "app.cx"
+            app.write_text(
+                "module app;\nimport hop_mid1::answer;\nfn main(): i32 { return answer(); }\n",
+                encoding="utf-8",
+            )
+
+            b1 = run_clynxc(
+                [
+                    "build",
+                    str(app),
+                    "--module-root",
+                    str(td_path),
+                    "-o",
+                    str(exe),
+                    "--cache-root",
+                    str(cache),
+                    "--emit-deps",
+                    str(dep_path),
+                ],
+                cwd=td_path,
+            )
+            self.assertEqual(b1.returncode, 0, (b1.stdout, b1.stderr))
+            self.assertEqual(subprocess.run([str(exe)], check=False).returncode, 10)
+            deps_text = dep_path.read_text(encoding="utf-8")
+            self.assertIn("hop_mid1.cx", deps_text)
+            self.assertIn("hop_mid2.cx", deps_text)
+            self.assertIn("def1.cx", deps_text)
+
+            # Mutate bypassed intermediate hop_mid2.cx -> incremental build MUST recompile and exit 20.
+            hop_mid2.write_text("module hop_mid2;\npub import def2::answer;\n", encoding="utf-8")
+            b2 = run_clynxc(
+                [
+                    "build",
+                    str(app),
+                    "--module-root",
+                    str(td_path),
+                    "-o",
+                    str(exe),
+                    "--cache-root",
+                    str(cache),
+                    "--emit-deps",
+                    str(dep_path),
+                ],
+                cwd=td_path,
+            )
+            self.assertEqual(b2.returncode, 0, (b2.stdout, b2.stderr))
+            self.assertEqual(subprocess.run([str(exe)], check=False).returncode, 20)
+            deps_text2 = dep_path.read_text(encoding="utf-8")
+            self.assertIn("hop_mid2.cx", deps_text2)
+            self.assertIn("def2.cx", deps_text2)
+
 
 if __name__ == "__main__":
     unittest.main()
