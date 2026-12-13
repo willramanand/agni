@@ -14638,6 +14638,23 @@ class Checker {
         }
         return {};
     }
+    // Returns `T` when `t` is an instantiated `std::collection::array_list::ArrayList<T>`.
+    const Type* array_list_element(const Type& t) const {
+        if (t.form != Type::Named || !program.structures) {
+            return nullptr;
+        }
+        const auto s = program.structures->find(t.name);
+        if (s == program.structures->end()) {
+            return nullptr;
+        }
+        const Structure* st = s->second;
+        const Structure* root = st->instance_of ? st->instance_of : st;
+        if (root->module_name == "std.collection.array_list" && root->name == "ArrayList" &&
+            st->instance_args.size() == 1) {
+            return &st->instance_args[0];
+        }
+        return nullptr;
+    }
     // Binds the unbound parameters `pattern` mentions from `actual`; false on a shape clash or
     // a conflicting earlier binding. `&T` also matches `&mut X` (the call reborrows).
     bool unify(const Function& f, const Type& pattern, const Type& actual, Bindings& bound) {
@@ -14679,13 +14696,17 @@ class Checker {
         if (pattern.form != actual.form && !reborrow) {
             return false;
         }
-        // L1444: `&T[N]` / `&mut T[N]` coerce to a `Slice<T>` / `SliceMut<T>` view, so a fixed
-        // array behind a reference binds the view's element.
+        // L1444: `&T[N]` / `&mut T[N]` and `&ArrayList<T>` / `&mut ArrayList<T>` coerce to a
+        // `Slice<T>` / `SliceMut<T>` view, binding the view's element parameter.
         if (pattern.reference() && pattern.element && pattern.element->form == Type::Array &&
             pattern.element->length == Type::unsized && actual.element &&
-            actual.element->form == Type::Array && pattern.element->element &&
-            actual.element->element) {
-            return unify(f, *pattern.element->element, *actual.element->element, bound);
+            pattern.element->element) {
+            if (actual.element->form == Type::Array && actual.element->element) {
+                return unify(f, *pattern.element->element, *actual.element->element, bound);
+            }
+            if (const Type* elem = array_list_element(*actual.element)) {
+                return unify(f, *pattern.element->element, *elem, bound);
+            }
         }
         if (pattern.form == Type::Array) {
             if (pattern.length == Type::unsized || actual.length == Type::unsized) {
@@ -18543,6 +18564,43 @@ class Checker {
             borrow->args.push_back(std::move(dereference));
             e = std::move(borrow);
             return;
+        }
+        // P1-5: `&String` / `&mut String` -> `StringView`, `&ArrayList<T>` / `&mut ArrayList<T>`
+        // -> `Slice<T>`, and `&mut ArrayList<T>` -> `SliceMut<T>` view coercions.
+        if (e->type.reference() && e->type.element) {
+            const auto coerce_via_method = [&](const char* method) {
+                Expr* raw = e.get();
+                const bool was_prechecked = raw->prechecked;
+                raw->prechecked = true;
+                auto call = make_expr();
+                call->kind = Expr::MethodCall;
+                call->text = method;
+                call->span = e->span;
+                call->args.push_back(std::move(e));
+                expression(call, target);
+                raw->prechecked = was_prechecked;
+                e = std::move(call);
+            };
+            if (e->type.element->form == Type::Named &&
+                e->type.element->name == "std.string.String" && target.string_view()) {
+                coerce_via_method("view");
+                return;
+            }
+            if (target.element && target.element->form == Type::Array &&
+                target.element->length == Type::unsized && target.element->element) {
+                if (const Type* elem = array_list_element(*e->type.element);
+                    elem && *elem == *target.element->element) {
+                    if (target.form == Type::SharedReference) {
+                        coerce_via_method("as_slice");
+                        return;
+                    }
+                    if (target.form == Type::MutableReference &&
+                        e->type.form == Type::MutableReference) {
+                        coerce_via_method("as_mut_slice");
+                        return;
+                    }
+                }
+            }
         }
         std::string advice;
         if (target.numeric() && e->type.numeric()) {

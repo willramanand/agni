@@ -52,6 +52,12 @@ struct Packet<linear R: Owned> {
     result: R?;
 }
 
+/// Refcounted completion packet for void-returning threads (avoids forbidden `void?` / `TypeArgument = void`
+/// in `Packet<R>` while giving the same spawn/join/detach lifetime semantics).
+struct VoidPacket {
+    refs: Atomic<u32>;
+}
+
 /// The boxed start of a thread (one block, taken and freed by the child): the closure, and
 /// the thread's name (`name_len` bytes in a block of its own, or none).
 struct Job {
@@ -61,6 +67,7 @@ struct Job {
 }
 
 type PacketPtr<linear R: Owned> = Packet<R>*;
+type VoidPacketPtr = VoidPacket*;
 type JobPtr = Job*;
 type BytePtr = u8*;
 
@@ -144,6 +151,63 @@ pub struct JoinHandle<linear R: Owned> {
 
 /// SAFETY(handle): `JoinHandle<R>` holds a linear handle to an atomically refcounted `Packet<R>`, read only after child completion (`R: Transfer`).
 JoinHandle<R: Transfer> impl unsafe Transfer;
+
+/// A running (or finished, not yet joined) void-returning thread. `join` waits for completion;
+/// dropping it detaches the thread.
+pub struct VoidJoinHandle {
+    os: usize;
+    packet: VoidPacket*;
+}
+
+/// SAFETY(handle): `VoidJoinHandle` holds a handle to an atomically refcounted `VoidPacket` freed by the last releaser.
+VoidJoinHandle impl unsafe Transfer;
+
+fn release_void(packet: VoidPacket*) {
+    /// SAFETY(alloc): Atomic `refs` decrement ensures only the final holder frees `VoidPacket`.
+    unsafe {
+        let refs = &(*packet).refs;
+        if (refs.fetch_sub_wrapping(1) != 1) {
+            return;
+        }
+        memory_core::free(
+            memory_core::transmute<BytePtr>(packet),
+            memory_core::size_of<VoidPacket>(),
+            memory_core::align_of<VoidPacket>()
+        );
+    }
+}
+
+fn new_void_packet(bytes: u8*): VoidPacket* {
+    /// SAFETY(alloc): `bytes` is a fresh `VoidPacket` allocation initialized with `refs = 2`.
+    unsafe {
+        let packet = memory_core::transmute<VoidPacketPtr>(bytes);
+        packet.write(VoidPacket { refs: Atomic<u32>.new(2) });
+        return packet;
+    }
+}
+
+fn launch_void<F: FnOnce(): void + Transfer>(
+    f: F,
+    name: Slice<u8>,
+    stack: usize
+): VoidJoinHandle fails i32 {
+    let bytes = block_of(memory_core::size_of<VoidPacket>(), memory_core::align_of<VoidPacket>());
+    let packet = new_void_packet(bytes);
+    let run: own FnOnce(): void = new fn [move f, move packet]() {
+        f();
+        release_void(packet);
+    };
+    match launch_job(move run, name, stack) {
+        ok(os) => {
+            return ok(VoidJoinHandle { os: os, packet: packet });
+        },
+        err(code) => {
+            release_void(packet);
+            release_void(packet);
+            return err(code);
+        },
+    }
+}
 
 /// Lets go of one reference; the last one drops an unclaimed result and frees the block.
 fn release<linear R: Owned>(packet: Packet<R>*) {
@@ -335,6 +399,41 @@ pub fn start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(f: F): JoinH
     while (true) {}
 }
 
+/// Runs a void-returning `f` on a new thread (unnamed, 2 MiB stack). Panics when the OS cannot start one.
+pub fn start_void<F: FnOnce(): void + Transfer>(f: F): VoidJoinHandle {
+    match launch_void<F>(move f, "".bytes(), STACK_SIZE) {
+        ok(handle) => {
+            return move handle;
+        },
+        err(_code) => {}, // fallback: error translated to domain error type
+    }
+    assert(false, "thread::start_void: the OS could not start a thread");
+    while (true) {}
+}
+
+/// Alias for `start_void` supporting `thread::spawn_void(fn [move]() { ... })`.
+pub fn spawn_void<F: FnOnce(): void + Transfer>(f: F): VoidJoinHandle {
+    return start_void<F>(move f);
+}
+
+/// Waits for a void-returning thread to end without detaching.
+pub fn VoidJoinHandle.join(self: Self) {
+    sys::thread_join(self.os);
+    let packet = self.packet;
+    var spent = memory_core::Uninit<VoidJoinHandle>.new();
+    /// SAFETY(alloc): Thread has joined; moves `self` into `Uninit` to skip `drop` detach and releases handle packet ref once.
+    unsafe {
+        spent.write(move self);
+    }
+    release_void(packet);
+}
+
+/// Detaches the void thread: it keeps running until completion and frees the packet when done.
+drop fn VoidJoinHandle(self: &mut VoidJoinHandle) {
+    sys::thread_detach(self.os);
+    release_void(self.packet);
+}
+
 /// Waits for the thread to end and returns what its closure returned.
 pub fn JoinHandle.join(self: Self): R {
     sys::thread_join(self.os);
@@ -441,8 +540,7 @@ pub fn Builder.stack_size(self: Self, bytes: usize): Builder {
     return move settings;
 }
 
-/// Runs `f` on a new thread with these settings; the OS error when it cannot start one.
-pub fn Builder.start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError {
+fn Builder.validate_label(self: &Builder): Slice<u8> fails io_error::IoError {
     let label = self.label.as_slice();
     var i: usize = 0;
     while (i < label.len()) {
@@ -451,7 +549,26 @@ pub fn Builder.start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(self
         }
         i += 1;
     }
+    return ok(label);
+}
+
+/// Runs `f` on a new thread with these settings; the OS error when it cannot start one.
+pub fn Builder.start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(self: Self, f: F): JoinHandle<R> fails io_error::IoError {
+    let label = try self.validate_label();
     match launch<R, F>(move f, label, self.stack) {
+        ok(handle) => {
+            return ok(move handle);
+        },
+        err(code) => {
+            return err(io_error::IoError.from_os(code));
+        },
+    }
+}
+
+/// Runs a void-returning `f` on a new thread with these settings; the OS error when it cannot start one.
+pub fn Builder.start_void<F: FnOnce(): void + Transfer>(self: Self, f: F): VoidJoinHandle fails io_error::IoError {
+    let label = try self.validate_label();
+    match launch_void<F>(move f, label, self.stack) {
         ok(handle) => {
             return ok(move handle);
         },
