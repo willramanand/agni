@@ -755,6 +755,11 @@ fn type_atom(src: StringView, p: &mut Layout, outer_result: bool) {
         "."
     )) {
         identifier(src, p);
+        // L10.10 (D1138): `<H: Handler>` async method operation associated type `H.m.Op`.
+        if (at(src, p, ".") && is(src, following(src, p), "Op")) {
+            take(src, p);
+            identifier(src, p);
+        }
     }
     if (rv_brace == false && at(src, p, ".")) {
         fail(p);
@@ -2190,7 +2195,24 @@ fn interface_declaration(src: StringView, p: &mut Layout) {
             parse_type(src, p);
             need(src, p, ";");
         } else {
+            var req_async = false;
+            let async_next = lex::next(src, p.tok.end);
+            if (spells(src, p.tok, "async") && (spells(src, async_next, "fn") || spells(
+                src,
+                async_next,
+                "unsafe"
+            ))) {
+                take(src, p);
+                req_async = true;
+            }
             eat(src, p, "unsafe"); // R5.2: `unsafe fn free(...)` requirement
+            if (req_async == false && spells(src, p.tok, "async") && spells(
+                src,
+                lex::next(src, p.tok.end),
+                "fn"
+            )) {
+                take(src, p);
+            }
             need(src, p, "fn");
             identifier(src, p);
             signature(src, p);
@@ -3170,6 +3192,12 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
         embedding(src, p); // L4: `@build::embed("file")`, an integer-kind literal
         return shape_other;
     }
+    if (spells(src, p.tok, "async") && spells(src, following(src, p), "fn")) {
+        take(src, p);
+        take(src, p);
+        closure_literal(src, p);
+        return shape_closure;
+    }
     if (eat(src, p, "fn")) {
         closure_literal(src, p);
         return shape_closure;
@@ -3201,6 +3229,12 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
         return shape_variant;
     }
     if (eat(src, p, "new")) {
+        if (spells(src, p.tok, "async") && spells(src, following(src, p), "fn")) {
+            take(src, p);
+            take(src, p);
+            closure_literal(src, p);
+            return shape_closure;
+        }
         if (eat(src, p, "fn")) {
             // R4d d4 (D753): `new fn [move x](..) { .. }` boxes the closure; it ends the
             // expression like a plain closure literal (C++ `expr` returns it).
@@ -3787,6 +3821,8 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
     var before = lex::Token { kind: .end, start: 0, end: 0, error: 0 };
     var earlier = before;
     var first = true;
+    // 0 = none, 1 = saw first `.` of `T.m`, 2 = saw `m` after first `.` (allows `.Op`).
+    var dot_assoc: u8 = 0;
     while (p.failed == 0) {
         let kind = lex::code(t.kind);
         if (kind == 4 || kind == 7) {
@@ -3924,6 +3960,8 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
             "("
         ))) {
             // H9.2: a C variadic pointer type's `...` (`extern C fn(A, ...)`).
+        } else if (dot_assoc == 2 && is(src, t, ".") && is(src, lex::next(src, t.end), "Op")) {
+            // L10.10 (D1138): `H.m.Op` / `Self.m.Op` async operation associated type.
         } else if (is(src, t, ".") && lex::code(lex::next(src, t.end).kind) == 0 && (is(
             src,
             before,
@@ -3944,6 +3982,17 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
         }
         if (head == count) {
             return;
+        }
+        if (is(src, t, ".") && lex::code(lex::next(src, t.end).kind) == 0 && (is(
+            src,
+            before,
+            "Self"
+        ) || type_parameter(src, p, before))) {
+            dot_assoc = 1;
+        } else if (dot_assoc == 1 && kind == 0) {
+            dot_assoc = 2;
+        } else {
+            dot_assoc = 0;
         }
         earlier = before;
         before = t;

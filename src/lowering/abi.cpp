@@ -682,6 +682,7 @@ void Backend::emit_entry_point() {
     // declarations.
     StartupHooks hooks;
     const bool posix = std::string_view{program.target->os} != "windows";
+    const Function* async_main_runner = nullptr;
     for (const auto& unit : program.units) {
         if (!unit->shipped_std) {
             continue;
@@ -699,6 +700,8 @@ void Backend::emit_entry_point() {
                     hooks.main_thread = true;
                 } else if (*a.text == "executable") {
                     hooks.executable = true;
+                } else if (*a.text == "async_main" && f.generics.empty() && !f.async_function) {
+                    async_main_runner = &f;
                 }
             }
         }
@@ -716,9 +719,57 @@ void Backend::emit_entry_point() {
             break;
         }
     }
+    const Function* async_main_entry = nullptr;
+    for (const auto& f : program.units[0]->module.functions) {
+        if (f.name == "$async_main" && f.parameters.empty() && !f.async_function) {
+            async_main_entry = &f;
+            break;
+        }
+    }
     for (const auto& f : program.units[0]->module.functions) {
         if (f.name == "main") {
             hooks.signed_status = !f.result.integer() || f.result.signed_int();
+            if (f.async_function) {
+                if (async_main_entry) {
+                    module.entry_point(module.callee(async_main_entry->link_name), hooks);
+                    continue;
+                }
+                if (f.async_op && f.async_poll && async_main_runner) {
+                    const auto ctor = module.callee(f.link_name);
+                    const auto runner = module.callee(async_main_runner->link_name);
+                    const auto status_ty =
+                        (f.result.form == Type::Named && f.result.integer()) ? ir(f.result)
+                                                                             : types.void_type();
+                    Callee wrapper{"$async.main", status_ty, {}, {}, {}};
+                    module.declare(wrapper);
+                    fn.define("internal", wrapper, {}, {});
+                    if (debug()) {
+                        sink.debug_artificial(wrapper.name);
+                    }
+                    auto op_slot = fn.stack_slot("%main.op", ir(f.async_op->type));
+                    auto ctor_val = fn.call(ctor, {}, ctor.sret ? &op_slot : nullptr);
+                    if (!ctor.sret && ctor_val) {
+                        fn.store(*ctor_val, op_slot);
+                    }
+                    std::vector<Arg> run_args;
+                    run_args.push_back(Arg{op_slot.value(types)});
+                    if (runner.params.size() >= 2) {
+                        run_args.push_back(
+                            Arg{module.function_address(module.callee(f.async_poll->link_name))});
+                    }
+                    auto exit_val = fn.call(runner, run_args);
+                    if (status_ty == types.void_type()) {
+                        fn.ret();
+                    } else if (exit_val && runner.result == status_ty) {
+                        fn.ret(*exit_val);
+                    } else {
+                        fn.ret(fn.integer(status_ty, "0"));
+                    }
+                    fn.close();
+                    module.entry_point(wrapper, hooks);
+                    continue;
+                }
+            }
             module.entry_point(module.callee(f.link_name), hooks);
         }
     }

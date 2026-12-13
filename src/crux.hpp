@@ -2433,6 +2433,9 @@ struct Function {
     // R4d d2: a lifted closure literal (`$closure<N>`); `closure_outer` = the enclosing params /
     // locals it may capture.
     bool closure = false;
+    bool is_async_closure() const {
+        return closure && async_function;
+    }
     std::vector<std::string> closure_outer;
     // R4d d4 (D751): the `[move x]` capture list, in source order.
     std::vector<std::string> closure_moves;
@@ -2792,6 +2795,11 @@ struct Interface {
     bool unsafe_interface = false;
     Span doc = {};
     std::vector<BuiltinAnnotation> annotations = {};
+    bool has_async_requirement() const {
+        return std::ranges::any_of(requirements, [](const Function& r) {
+            return r.async_function && !r.generator;
+        });
+    }
 };
 // A module-level `static_assert(cond, "msg");` item: expr = the Call; span = annotations through
 // `;`. `@target::..` conditions gate it like any item (c-static-assert-ed4: were dropped).

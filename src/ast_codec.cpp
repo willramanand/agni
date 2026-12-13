@@ -4602,6 +4602,73 @@ test "corpus_smoke" {
             std::cerr << "FAIL: decoded module != parsed: " << mismatch << "\n";
             return false;
         }
+        // L10.10 Part 1: verify AST + codec roundtrip for async interface requirements,
+        // H.m.Op / Self.m.Op associated op paths, async closures, and async fn main.
+        const std::string l10_10_src = R"CX(module l10_10_codec;
+
+pub struct Holder<T> {
+    pub item: T;
+}
+
+pub interface Handler {
+    async fn handle(self: &Self, req: i32): i32;
+    fn peek_op(op: Self.handle.Op): i32;
+}
+
+pub fn hold_op<H: Handler>(op: Holder<H.handle.Op>): H.handle.Op {
+    return op.item;
+}
+
+pub async fn main(): i32 {
+    let base: i32 = 4;
+    let c1 = async fn(x: i32): i32 => x + 1;
+    let c2 = new async fn [move base](x: i32): i32 { return base + x; };
+    return 0;
+}
+)CX";
+        crux::Source l10_source{"l10_10_codec.cx", l10_10_src, {}};
+        l10_source.validate();
+        auto l10_tokens = crux::lex(l10_source);
+        crux::SyntaxLayout l10_layout;
+        crux::Module l10_parsed = crux::parse(l10_source, l10_tokens, &l10_layout);
+        if (!l10_source.diagnostics.empty()) {
+            std::cerr << "FAIL: l10_10 parse had " << l10_source.diagnostics.size()
+                      << " diagnostics: " << l10_source.diagnostics.front().message << "\n";
+            return false;
+        }
+        if (l10_parsed.interfaces.size() != 1 ||
+            !l10_parsed.interfaces[0].has_async_requirement()) {
+            std::cerr << "FAIL: interface async requirement flag missing in AST\n";
+            return false;
+        }
+        bool saw_async_closure = false;
+        bool saw_async_main = false;
+        for (const auto& fn : l10_parsed.functions) {
+            if (fn.is_async_closure()) {
+                saw_async_closure = true;
+            }
+            if (fn.name == "main" && fn.async_function) {
+                saw_async_main = true;
+            }
+        }
+        if (!saw_async_closure || !saw_async_main) {
+            std::cerr << "FAIL: async closure or async fn main missing in AST\n";
+            return false;
+        }
+        const auto l10_enc = crux::encode_module_ast(l10_parsed);
+        if (!l10_enc) {
+            std::cerr << "FAIL: encode_module_ast failed on l10_10 fixture\n";
+            return false;
+        }
+        crux::Module l10_dec;
+        if (!crux::decode_module_ast(l10_enc->bytes, l10_source.text.size(), l10_dec)) {
+            std::cerr << "FAIL: decode_module_ast failed on l10_10 fixture\n";
+            return false;
+        }
+        if (!crux::parsed_modules_equivalent(l10_parsed, l10_dec, &mismatch)) {
+            std::cerr << "FAIL: decoded l10_10 module != parsed: " << mismatch << "\n";
+            return false;
+        }
         return true;
     } catch (const std::exception& ex) {
         std::cerr << "FAIL: exception in corpus test: " << ex.what() << "\n";

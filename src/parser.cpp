@@ -2246,11 +2246,17 @@ class Parser {
             } else if ((x == ":" && before == ")" && parens >= 0) ||
                        (x == "..." && parens > 0 && (before == "," || before == "(")) ||
                        (x == "." && ts[i + 1].kind == Token::Word &&
-                        (before == "Self" || std::ranges::find(type_parameter_names, before) !=
-                                                 type_parameter_names.end()))) {
+                        ((before == "Self" || std::ranges::find(type_parameter_names, before) !=
+                                                  type_parameter_names.end()) ||
+                         (ts[i + 1].text == "Op" && i >= from + 3 && ts[i - 1].kind == Token::Word &&
+                          ts[i - 2].text == "." &&
+                          (ts[i - 3].text == "Self" ||
+                           std::ranges::find(type_parameter_names, ts[i - 3].text) !=
+                               type_parameter_names.end()))))) {
                 // R4d d2: a function pointer type's `): R` result. H9.2: a C variadic
                 // pointer type's `...` (`extern C fn(A, ...)`). RF2.d.6 (F-045): `B.Cl` an
                 // associated type of a type parameter (`ArrayList<B.Cl?>.new()`).
+                // L10.10 (D1138): `H.m.Op` / `Self.m.Op` async operation associated type.
             } else if (t.kind != Token::Number && t.kind != Token::Char && x != "::" && x != "," &&
                        x != "&" && x != "?" && x != "[" && x != "]") {
                 fail_all();
@@ -2409,18 +2415,25 @@ class Parser {
             }
             return Type::fn_interface_type(kind, std::move(params), std::move(res), transfer);
         }
-        auto name = path();
+        size_t qualifiers = 0;
+        auto name = path(&qualifiers);
         if (layout) {
             layout->type_paths.push_back({path_start, ts[pos - 1].span.end});
         }
         // R4c c2 (spec 11): `Self.Name` (or `T.Name` for a type parameter) names an associated
         // type. Stop before `.{` so `self: &mut T.{...}` leaves `.{` for the receiver-view parser.
+        // L10.10 (D1138): `<H: Handler>` async method operation associated type `H.m.Op` /
+        // `Self.m.Op`.
         const bool rv_brace = at(".") && pos + 1 < ts.size() && ts[pos + 1].text == "{";
-        if (!rv_brace && at(".") &&
+        if (!rv_brace && at(".") && qualifiers == 0 &&
             (name == "Self" ||
              std::ranges::find(type_parameter_names, name) != type_parameter_names.end())) {
             take();
             name += '.' + identifier().text;
+            if (at(".") && pos + 1 < ts.size() && ts[pos + 1].text == "Op") {
+                take();
+                name += '.' + identifier().text;
+            }
         }
         if (at(".") && !(at(".") && pos + 1 < ts.size() && ts[pos + 1].text == "{")) {
             s.fail("E0003", "module-qualified types use '::', not '.'", peek().span);
@@ -3413,9 +3426,17 @@ class Parser {
             }
             return left;
         }
+        if (t.text == "async" && (at("|") || at("||"))) {
+            fail_note("E0003", "expected expression", peek().span,
+                      "an async closure is `async fn(x: i32): i32 => ...` (no `|x|` syntax)");
+        }
         if (t.text == "async" &&
             (at("fn") || (at("gen") && pos + 1 < ts.size() && ts[pos + 1].text == "fn"))) {
-            parse_unsupported_async_closure(t);
+            left = parse_async_closure(t);
+            if (lowest <= 13 && at("(")) {
+                s.fail("E0003", "parenthesize a closure literal before calling it", peek().span);
+            }
+            return left;
         }
         if (t.text == "@" && !at("build")) {
             s.fail("E0122", "target annotations attach to top-level imports and declarations",
@@ -3490,7 +3511,9 @@ class Parser {
                 return left;
             }
             if (async_closure_follows()) {
-                parse_unsupported_async_closure(take());
+                left->args.push_back(parse_async_closure(take()));
+                left->span = {t.span.start, left->args[0]->span.end};
+                return left;
             }
             auto value = make_expr();
             value->text = path(&value->module_segments);
@@ -5152,7 +5175,16 @@ class Parser {
                             } else {
                                 requirement.span.end = need(";").span.end;
                             }
-                            if (req_async || req_gen) {
+                            requirement.async_function = req_async || req_gen;
+                            requirement.generator = req_gen;
+                            // A requirement's `<T>` scopes its own signature/body, keeping
+                            // interface generics.
+                            type_parameter_names.clear();
+                            for (const auto& g : interface.generics) {
+                                type_parameter_names.push_back(g.name);
+                            }
+                            interface.requirements.push_back(std::move(requirement));
+                            if ((req_async && !layout) || req_gen) {
                                 s.fail("E0901",
                                        req_async && req_gen
                                            ? "`async gen fn` in an interface is not yet supported"
@@ -5161,13 +5193,6 @@ class Parser {
                                                   : "`gen fn` in an interface is not yet supported"),
                                        *async_req_span);
                             }
-                            // A requirement's `<T>` scopes its own signature/body, keeping
-                            // interface generics.
-                            type_parameter_names.clear();
-                            for (const auto& g : interface.generics) {
-                                type_parameter_names.push_back(g.name);
-                            }
-                            interface.requirements.push_back(std::move(requirement));
                         } catch (const Stop&) {
                             // c2 slice 4: a failed member resyncs to the next one; the
                             // interface stays poisoned so impls and uses of it stay quiet.
@@ -5716,28 +5741,36 @@ class Parser {
         }
         return pos + 2 < ts.size() && ts[pos + 1].text == "gen" && ts[pos + 2].text == "fn";
     }
-    [[noreturn]] void parse_unsupported_async_closure(const Token& async_tok) {
+    E parse_async_closure(const Token& async_tok) {
         Span err_span = async_tok.span;
         const bool is_gen = eat("gen");
         if (is_gen) {
             err_span.end = ts[pos - 1].span.end;
         }
         const bool saved_gen = generator_body;
+        const size_t saved_closures = closures.size();
         generator_body = is_gen;
         const auto fn_kw = take();
+        E result;
         try {
-            (void)closure_literal(fn_kw);
+            result = closure_literal(fn_kw, /*async_closure=*/true, /*is_gen=*/is_gen,
+                                     /*span_start=*/async_tok.span.start);
         } catch (...) {
             generator_body = saved_gen;
             throw;
         }
         generator_body = saved_gen;
-        s.fail("E0901",
-               is_gen ? "async generator closures are not yet supported"
-                      : "async closures are not yet supported",
-               err_span);
+        if (is_gen || !layout) {
+            closures.resize(saved_closures);
+            s.fail("E0901",
+                   is_gen ? "async generator closures are not yet supported"
+                          : "async closures are not yet supported",
+                   err_span);
+        }
+        return result;
     }
-    E closure_literal(const Token& t) {
+    E closure_literal(const Token& t, bool async_closure = false, bool is_gen = false,
+                      size_t span_start = SIZE_MAX) {
         // R4d d4 (D751): `fn [move a, move b](..)` moves (copies, when copyable) each named
         // enclosing binding into the closure's env; only `move` entries exist (spec 11).
         std::vector<std::string> moves;
@@ -5773,7 +5806,12 @@ class Parser {
         f.closure_moves = std::move(moves);
         f.name = "$closure" + std::to_string(closure_count++);
         f.span = t.span;
+        if (span_start != SIZE_MAX) {
+            f.span.start = span_start;
+        }
         f.closure = true;
+        f.async_function = async_closure || is_gen;
+        f.generator = is_gen;
         f.closure_outer = local_names;
         auto saved_types = type_parameter_names;
         const auto saved_locals = local_names;

@@ -120,25 +120,29 @@ bool Backend::is_async_defer(const Stmt& st) {
            !inner->expr->yield_value;
 }
 void Backend::lower_async_constructor(const Function& f) {
+    // L10.10: `async fn main` and async closures reuse this constructor path uniformly
+    // (0-param `main` produces a zeroed state-0 `main$op`; capturing closures store `$env`).
     const auto& op = *f.async_op;
     auto out = result_slot ? result_slot : fn.stack_slot("%opslot", ir(op.type));
     fn.memset0(out); // state 0, every drop flag clear
-    for (const auto& slot : op.async_slots) {
-        if (slot.symbol < 0) {
-            continue;
-        }
-        const auto parameter =
-            std::find_if(f.parameters.begin(), f.parameters.end(),
-                         [&](const crux::Parameter& p) { return p.symbol == slot.symbol; });
-        if (parameter == f.parameters.end()) {
-            continue;
-        }
-        auto& local = locals.at(slot.symbol);
-        copy(fn.field(out, slot.value), local.slot);
-        if (slot.flag != SIZE_MAX) {
-            // The frame owns the argument now: the constructor's own exit must not drop it.
-            fn.store(fn.boolean(false), local.live);
-            fn.store(fn.boolean(true), fn.field(out, slot.flag));
+    if (!f.parameters.empty()) {
+        for (const auto& slot : op.async_slots) {
+            if (slot.symbol < 0) {
+                continue;
+            }
+            const auto parameter =
+                std::find_if(f.parameters.begin(), f.parameters.end(),
+                             [&](const crux::Parameter& p) { return p.symbol == slot.symbol; });
+            if (parameter == f.parameters.end()) {
+                continue;
+            }
+            auto& local = locals.at(slot.symbol);
+            copy(fn.field(out, slot.value), local.slot);
+            if (slot.flag != SIZE_MAX) {
+                // The frame owns the argument now: the constructor's own exit must not drop it.
+                fn.store(fn.boolean(false), local.live);
+                fn.store(fn.boolean(true), fn.field(out, slot.flag));
+            }
         }
     }
     cleanup_from(0);
