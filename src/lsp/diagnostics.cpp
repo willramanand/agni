@@ -291,6 +291,7 @@ std::optional<std::pair<Span, std::string>> Server::diagnostic_hover(Analysis& a
 }
 void Server::publish(Document& document) {
     if (!document.analysis || document.analysis->version != document.version ||
+        document.analysis->generation != document.generation ||
         (document.published && *document.published > document.version)) {
         return;
     }

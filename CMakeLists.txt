@@ -1293,6 +1293,9 @@ if(BUILD_TESTING)
   add_test(NAME lc3-lc6 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc3_lc6.py")
   set_tests_properties(lc3-lc6 PROPERTIES LABELS fast TIMEOUT 300
     ENVIRONMENT "CLYNX_COMPILER=$<TARGET_FILE:clynxc>;CLYNX_CLI=$<TARGET_FILE:clynx>")
+  add_test(NAME l1-4-emit-deps COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l1_4_emit_deps.py"
+    "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-l1-4-emit-deps-work")
+  set_tests_properties(l1-4-emit-deps PROPERTIES LABELS fast TIMEOUT 180)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and

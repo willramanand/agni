@@ -38,6 +38,7 @@ struct HintMemo {
 };
 struct Analysis {
     int64_t version = 0;
+    uint64_t generation = 0;
     std::unique_ptr<Source> source;
     std::optional<Program> program;
     ResolutionIndex index;

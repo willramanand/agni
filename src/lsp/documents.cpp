@@ -741,7 +741,8 @@ Analysis* Server::current(Document& document) {
     }
     const auto needed = [&] {
         return document.stale || !document.analysis ||
-               document.analysis->version != document.version;
+               document.analysis->version != document.version ||
+               document.analysis->generation != document.generation;
     };
     if (needed()) {
         if (!running_for(document)) {
@@ -754,7 +755,8 @@ Analysis* Server::current(Document& document) {
             await(in_flight->ticket);
         }
     }
-    if (!document.analysis || document.analysis->version != document.version) {
+    if (!document.analysis || document.analysis->version != document.version ||
+        document.analysis->generation != document.generation) {
         return nullptr;
     }
     set_package_spellings(document.analysis->spellings); // D237: spelled by its own plan
@@ -864,19 +866,6 @@ std::optional<AnalysisDone> Server::collect() {
     if (!flight || flight->probing) {
         return done;
     }
-    ++stats.finished_analyses;
-    if (const auto& analysis = done->analysis) {
-        stats.interned_type_name_bytes = static_cast<int64_t>(analysis->interned_type_name_bytes);
-        if (analysis->incremental) {
-            ++stats.incremental_analyses;
-            stats.units_rechecked += static_cast<int64_t>(analysis->units_checked);
-        } else {
-            ++stats.full_analyses;
-        }
-        if (!analysis->fallback.empty()) {
-            ++stats.fallbacks[analysis->fallback];
-        }
-    }
     auto found = documents.find(flight->key);
     // The next edit's base (D241), even from a superseded job; an analysis that cannot serve
     // (no program: the text did not parse) keeps the earlier base. No job runs now, so reading
@@ -890,7 +879,22 @@ std::optional<AnalysisDone> Server::collect() {
         }
     }
     if (found == documents.end() || found->second.generation != flight->generation) {
+        ++stats.superseded_analyses;
         return done;
+    }
+    ++stats.finished_analyses;
+    if (const auto& analysis = done->analysis) {
+        analysis->generation = flight->generation;
+        stats.interned_type_name_bytes = static_cast<int64_t>(analysis->interned_type_name_bytes);
+        if (analysis->incremental) {
+            ++stats.incremental_analyses;
+            stats.units_rechecked += static_cast<int64_t>(analysis->units_checked);
+        } else {
+            ++stats.full_analyses;
+        }
+        if (!analysis->fallback.empty()) {
+            ++stats.fallbacks[analysis->fallback];
+        }
     }
     auto& document = found->second;
     document.stale = false; // a preempted job that finished anyway still counts
@@ -1289,13 +1293,17 @@ Json Server::dump_analysis(Document& document, const Json& params) {
         if (!document.refused.empty()) {
             return Json{};
         }
+        const auto expected_generation = document.generation;
         make_room(document);
         auto job = job_for(document, document.shared_text(), false);
         job.base.reset(); // detached: never a recheck, never installed (InFlight::probing)
         const auto ticket = job.ticket;
-        in_flight = InFlight{ticket, document.key, document.generation, true, false, job.cancel};
+        in_flight = InFlight{ticket, document.key, expected_generation, true, false, job.cancel};
         worker.submit(std::move(job));
         analysis = await(ticket);
+        if (analysis) {
+            analysis->generation = expected_generation;
+        }
     } else if (current(document)) {
         analysis = document.analysis;
     }
@@ -1390,6 +1398,8 @@ Json Server::dump_analysis(Document& document, const Json& params) {
     }
     return Json::object()
         .set("state", std::move(state))
+        .set("document_version", Json::number(analysis->version))
+        .set("generation", Json::number(static_cast<int64_t>(analysis->generation)))
         .set("incremental", Json::boolean(analysis->incremental))
         .set("units_checked", Json::number(static_cast<int64_t>(analysis->units_checked)))
         .set("fallback", Json::string(analysis->fallback));

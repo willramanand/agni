@@ -171,6 +171,7 @@ class Session:
         self.server = start_server(crux, root, env)  # `env` only for the server under test
         self.oracle = start_server(crux, root) if oracle else None
         self.versions = {}
+        self.last_generation = {}
         self.rechecks_before = {}
 
     def _both(self, method, params):
@@ -180,6 +181,7 @@ class Session:
 
     def open(self, path, text):
         self.versions[path] = 1
+        self.last_generation[path] = 0
         self._both("textDocument/didOpen", {"textDocument": {
             "uri": uri(path), "languageId": "crux", "version": 1, "text": text}})
 
@@ -195,6 +197,7 @@ class Session:
 
     def close(self, path):
         del self.versions[path]
+        self.last_generation.pop(path, None)
         self.rechecks_before.pop(path, None)
         self._both("textDocument/didClose", {"textDocument": {"uri": uri(path)}})
 
@@ -226,6 +229,21 @@ class Checker:
         if current is None or full is None:
             problems.append("no analysis")
         else:
+            expected_version = session.versions[path]
+            prev_gen = session.last_generation.get(path, 0)
+            gen = current.get("generation")
+            if current.get("document_version") != expected_version or current["state"].get("version") != expected_version:
+                problems.append(f"stale version in current dump: expected={expected_version}, "
+                                f"document_version={current.get('document_version')}, "
+                                f"state.version={current['state'].get('version')}")
+            if full.get("document_version") != expected_version or full["state"].get("version") != expected_version:
+                problems.append(f"stale version in full dump: expected={expected_version}, "
+                                f"document_version={full.get('document_version')}, "
+                                f"state.version={full['state'].get('version')}")
+            if not isinstance(gen, int) or isinstance(gen, bool) or gen <= prev_gen:
+                problems.append(f"analysis generation did not advance: prev={prev_gen}, got={gen!r}")
+            else:
+                session.last_generation[path] = gen
             if current["state"] != full["state"]:
                 keys = sorted(k for k in set(current["state"]) | set(full["state"])
                               if current["state"].get(k) != full["state"].get(k))
@@ -768,6 +786,7 @@ def run_bounded(crux, work):
     try:
         session.open(main, bounded_text(0))
         session.dump(main)
+        prev_gen = 0
         first = None
         started = session.stats()
         for edit in range(1, BOUNDED_EDITS + 1):
@@ -776,6 +795,15 @@ def run_bounded(crux, work):
             if current is None or not current["incremental"]:
                 failures.append(f"edit {edit} was not a root recheck: {current and current['fallback']!r}")
                 break
+            if current.get("document_version") != session.versions[main]:
+                failures.append(f"edit {edit} version mismatch: expected {session.versions[main]}, "
+                                f"got {current.get('document_version')}")
+                break
+            gen = current.get("generation")
+            if not isinstance(gen, int) or isinstance(gen, bool) or gen <= prev_gen:
+                failures.append(f"edit {edit} generation did not advance: prev={prev_gen}, got={gen!r}")
+                break
+            prev_gen = gen
             if first is None:
                 first = session.stats()["interned_type_name_bytes"]
         stats = session.stats()
@@ -791,6 +819,48 @@ def run_bounded(crux, work):
     for line in failures:
         print("FAIL " + line)
     return not failures
+
+
+def run_version_generation_isolation(crux, work, checker):
+    """L6.4: rapid superseded edits and same-version target invalidations must advance
+    document generation cleanly and never report stale-version snapshots or corrupted counters."""
+    root = work / "generation-isolation"
+    if root.exists():
+        shutil.rmtree(root)
+    root.mkdir(parents=True)
+    (root / "lib.cx").write_text(LIB, encoding="utf-8")
+    main = root / "main.cx"
+    main.write_text(MAIN, encoding="utf-8")
+    session = Session(crux, root)
+    failures_before = checker.failures
+    try:
+        session.open(main, MAIN)
+        checker.check(session, main, "gen-isolation: open", root_only=False)
+        gen_open = session.last_generation[main]
+        # Burst multiple changes before polling dumpAnalysis; superseded jobs must not corrupt final version/gen.
+        for n in range(1, 5):
+            session.change(main, MAIN + f"\nfn burst(): u64 {{ return {n}; }}\n")
+        checker.check(session, main, "gen-isolation: after rapid burst", root_only=True)
+        if session.last_generation[main] <= gen_open:
+            checker.failures += 1
+            print(f"FAIL gen-isolation burst generation: {gen_open} -> {session.last_generation[main]}")
+        # Same-version invalidation via configuration change must bump generation without bumping version.
+        gen_before_cfg = session.last_generation[main]
+        ver_before_cfg = session.versions[main]
+        session._both("workspace/didChangeConfiguration", {"settings": {"clynx": {"target": "linux-x64"}}})
+        after_cfg = session.dump(main)
+        if not after_cfg or after_cfg.get("document_version") != ver_before_cfg or after_cfg.get("generation", 0) <= gen_before_cfg:
+            checker.failures += 1
+            print(f"FAIL gen-isolation config invalidation: ver={ver_before_cfg}, prev_gen={gen_before_cfg}, got={after_cfg}")
+        else:
+            session.last_generation[main] = after_cfg["generation"]
+        # Subsequent edit must also advance generation and preserve exact units_rechecked=1.
+        session.change(main, MAIN + "\nfn after_cfg(): u64 { return 99; }\n")
+        expect_recheck(session, checker, main, "gen-isolation: edit after config invalidation")
+    finally:
+        session.stop()
+    if checker.failures == failures_before:
+        print("version_generation_isolation: ok")
 
 
 def main(argv=None):
@@ -823,6 +893,7 @@ def main(argv=None):
         bounded = run_bounded(crux, work)
     for poll in CANCEL_POLLS:
         run_cancelled(crux, work, poll, checker)
+    run_version_generation_isolation(crux, work, checker)
     print(f"{checker.edits} edits, {checker.rechecks} root rechecks, fallbacks {checker.fallbacks}, "
           f"{checker.failures} failures")
     if checker.failures or not bounded:

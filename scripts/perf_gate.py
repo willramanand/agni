@@ -33,9 +33,9 @@ Timed gate (`--timed`; phase ends and by hand, not pre-push):
   `--crux-env NAME=VALUE` (test hook) sets a variable for the candidate's builds only, e.g.
   CRUX_INTERNAL_SLOW_LLVM_IR_MS (busy-waits in llvm_ir; tests/test_perf_gate.py).
 
-expected.json (schema "crux-perf-gate/1"):
-  {schema, project: {generator, size, seed}, scenarios: [...],
-   platforms: {<os>-<machine>: {project: {format_version, crux_digest}, counters: {<scenario>:
+expected.json (schema "clynx-perf-gate/2", counter_schema "0.2"):
+  {schema, counter_schema, project: {generator, size, seed}, scenarios: [...],
+   platforms: {<os>-<machine>: {counter_schema, project: {format_version, crux_digest}, counters: {<scenario>:
      {<counter>: int}}, recorded_utc, reason, crux_version}},
    history: [{platform, recorded_utc, reason}]}
 
@@ -57,10 +57,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import benchmark_builds  # noqa: E402
 import gen_project  # noqa: E402
 
-SCHEMA = "crux-perf-gate/1"
+SCHEMA = "clynx-perf-gate/2"
 TIMINGS_SCHEMA = "0.2"
+COUNTER_SCHEMA_VERSION = TIMINGS_SCHEMA
 SIZE, SEED = "10k", 1
 SCENARIOS = ("cold", "noop", "one-body", "public")
+EXPECTED_PROJECT = {"generator": "scripts/gen_project.py", "size": SIZE, "seed": SEED}
 TIMED_SCENARIOS = "noop,one-body,cold"
 # D194: exact CPU time (Windows cycle time, Linux rusage) + 15 interleaved pairs keep the A/A median ratio within
 # benchmark_builds.CPU_NOISE (0.05) even under full-core or bursty load, so the limit sits at 1 + that noise and a
@@ -96,6 +98,32 @@ def project_identity(files):
     return {"format_version": gen_project.FORMAT_VERSION, "crux_digest": crux_digest(files)}
 
 
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def compiler_binary(crux):
+    """Resolve sibling compiler binary (clynxc or cruxc) next to CLI binary `crux`."""
+    crux = Path(crux).resolve()
+    preferred = "clynxc" if crux.stem == "clynx" else "cruxc"
+    fallback = "cruxc" if preferred == "clynxc" else "clynxc"
+    for stem in (preferred, fallback):
+        candidate = crux.with_name(stem + EXE)
+        if candidate.is_file():
+            return candidate
+    return crux.with_name(preferred + EXE)
+
+
+def validate_counter_map(counters, label):
+    if not isinstance(counters, dict) or sorted(counters) != sorted(COUNTERS):
+        got = sorted(counters) if isinstance(counters, dict) else counters
+        raise GateError(f"{label} counters {got!r} do not match {COUNTERS}")
+    bad = {k: v for k, v in counters.items() if not _is_int(v) or v < 0}
+    if bad:
+        raise GateError(f"{label} counters must be non-negative integers: {bad!r}")
+    return counters
+
+
 def build(crux, app, timings):
     # Counters were recorded debug off; dev defaults to full since H1.4 (D298, D506).
     command = [str(crux), "build", "--manifest-path", str(app / "crux.toml"), "--offline", "--timings",
@@ -113,12 +141,10 @@ def build(crux, app, timings):
     if run.returncode:
         raise GateError(f"build failed (exit {run.returncode}): {' '.join(command)}\n{run.stdout}{run.stderr}")
     data = json.loads(timings.read_text())
-    if data.get("schema_version") != TIMINGS_SCHEMA:
-        raise GateError(f"timings schema {data.get('schema_version')!r}, gate needs {TIMINGS_SCHEMA}")
-    counters = data.get("counters")
-    if not isinstance(counters, dict) or sorted(counters) != sorted(COUNTERS):
-        raise GateError(f"timings counters {counters!r} do not match {COUNTERS}")
-    return counters
+    if not isinstance(data, dict) or data.get("schema_version") != TIMINGS_SCHEMA:
+        got = data.get("schema_version") if isinstance(data, dict) else type(data).__name__
+        raise GateError(f"timings schema {got!r}, gate needs {TIMINGS_SCHEMA}")
+    return validate_counter_map(data.get("counters"), "timings")
 
 
 def check_exit(app, expected, label):
@@ -131,8 +157,9 @@ def check_exit(app, expected, label):
 def measure(crux, work):
     """Builds the four gate states and returns ({scenario: counters}, project identity)."""
     crux = Path(crux).resolve()
-    if not crux.is_file() or not crux.with_name("cruxc" + EXE).is_file():
-        raise GateError(f"missing {crux} or its sibling cruxc")
+    compiler = compiler_binary(crux)
+    if not crux.is_file() or not compiler.is_file():
+        raise GateError(f"missing {crux} or its sibling {compiler.name}")
     work = Path(work).resolve()
     project = work / "project"
     base, info = gen_project.generate(SEED, SIZE)
@@ -175,19 +202,57 @@ def compare(expected, actual):
     return problems
 
 
+def validate_expected(data, path):
+    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
+        schema = data.get("schema") if isinstance(data, dict) else type(data).__name__
+        raise GateError(f"{path}: schema {schema!r}, expected {SCHEMA}")
+    if data.get("counter_schema") != COUNTER_SCHEMA_VERSION:
+        raise GateError(f"{path}: counter_schema {data.get('counter_schema')!r}, expected {COUNTER_SCHEMA_VERSION}")
+    project = data.get("project")
+    if (not isinstance(project, dict) or project.get("generator") != EXPECTED_PROJECT["generator"]
+            or project.get("size") != SIZE or not _is_int(project.get("seed"))
+            or project.get("seed") != SEED):
+        raise GateError(f"{path}: malformed project metadata {project!r}")
+    if data.get("scenarios") != list(SCENARIOS):
+        raise GateError(f"{path}: scenarios {data.get('scenarios')!r}, expected {list(SCENARIOS)!r}")
+    platforms = data.get("platforms")
+    history = data.get("history")
+    if not isinstance(platforms, dict) or not isinstance(history, list):
+        raise GateError(f"{path}: malformed platforms / history")
+    for plat, entry in platforms.items():
+        if not isinstance(plat, str) or not plat or not isinstance(entry, dict):
+            raise GateError(f"{path}: malformed platform entry {plat!r}")
+        if entry.get("counter_schema") != COUNTER_SCHEMA_VERSION:
+            raise GateError(f"{path}: platform {plat} counter_schema {entry.get('counter_schema')!r}, "
+                            f"expected {COUNTER_SCHEMA_VERSION}")
+        ident = entry.get("project")
+        if (not isinstance(ident, dict) or not _is_int(ident.get("format_version"))
+                or not isinstance(ident.get("crux_digest"), str) or not ident["crux_digest"]):
+            raise GateError(f"{path}: malformed project identity for {plat}")
+        counters = entry.get("counters")
+        if not isinstance(counters, dict) or sorted(counters) != sorted(SCENARIOS):
+            raise GateError(f"{path}: platform {plat} scenarios must match {SCENARIOS}")
+        for scenario, cmap in counters.items():
+            validate_counter_map(cmap, f"{path}: platforms.{plat}.counters.{scenario}")
+        for field in ("recorded_utc", "reason"):
+            if not isinstance(entry.get(field), str) or not entry[field].strip():
+                raise GateError(f"{path}: platform {plat} missing {field}")
+        if not isinstance(entry.get("crux_version"), str):
+            raise GateError(f"{path}: platform {plat} missing crux_version")
+    for idx, item in enumerate(history):
+        if not isinstance(item, dict) or any(
+                not isinstance(item.get(f), str) or not item[f].strip()
+                for f in ("platform", "recorded_utc", "reason")):
+            raise GateError(f"{path}: malformed history item #{idx}")
+    return data
+
+
 def load_expected(path):
     try:
         data = json.loads(Path(path).read_text())
     except FileNotFoundError:
         return None
-    if not isinstance(data, dict) or data.get("schema") != SCHEMA:
-        schema = data.get("schema") if isinstance(data, dict) else type(data).__name__
-        raise GateError(f"{path}: schema {schema!r}, expected {SCHEMA}")
-    platforms = data.get("platforms")
-    if not isinstance(platforms, dict) or not isinstance(data.get("history"), list) or not all(
-            isinstance(entry, dict) and isinstance(entry.get("counters"), dict) for entry in platforms.values()):
-        raise GateError(f"{path}: malformed platforms / history")
-    return data
+    return validate_expected(data, path)
 
 
 def counter_gate(args):
@@ -222,11 +287,11 @@ def record(args, expected, key, actual, identity):
     version = subprocess.run([str(Path(args.crux).resolve()), "--version"], capture_output=True,
                              text=True).stdout.strip()
     stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-    data = expected or {"schema": SCHEMA, "project": {"generator": "scripts/gen_project.py", "size": SIZE,
-                                                      "seed": SEED},
-                        "scenarios": list(SCENARIOS), "platforms": {}, "history": []}
-    data["platforms"][key] = {"project": identity, "counters": actual, "recorded_utc": stamp,
-                              "reason": args.reason, "crux_version": version}
+    data = expected or {"schema": SCHEMA, "counter_schema": COUNTER_SCHEMA_VERSION,
+                        "project": dict(EXPECTED_PROJECT), "scenarios": list(SCENARIOS),
+                        "platforms": {}, "history": []}
+    data["platforms"][key] = {"counter_schema": COUNTER_SCHEMA_VERSION, "project": identity, "counters": actual,
+                              "recorded_utc": stamp, "reason": args.reason, "crux_version": version}
     data["platforms"] = dict(sorted(data["platforms"].items()))
     data["history"].append({"platform": key, "recorded_utc": stamp, "reason": args.reason})
     path = Path(args.expected)
@@ -271,7 +336,7 @@ def timed_verdict(document, max_ratio, scenarios, floor_ms=benchmark_builds.CPU_
 def serial_args(crux):
     """`-j 1` for a crux whose cruxc has parallel_codegen, else nothing (D38: the CPU-time gate is serial;
     worker threads add contention CPU that would drown the ratio, and a pre-13 cruxc has no -j)."""
-    cruxc = Path(crux).resolve().with_name("cruxc" + EXE)
+    cruxc = compiler_binary(crux)
     try:
         run = subprocess.run([str(cruxc), "capabilities"], capture_output=True, text=True, timeout=60)
         features = json.loads(run.stdout).get("features", []) if run.returncode == 0 else []

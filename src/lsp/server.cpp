@@ -539,6 +539,7 @@ Json Server::stats_result(const Json&) {
         .set("interned_type_name_bytes", Json::number(stats.interned_type_name_bytes))
         .set("analyses_started", Json::number(stats.analyses_started))
         .set("cancelled_analyses", Json::number(stats.cancelled_analyses))
+        .set("superseded_analyses", Json::number(stats.superseded_analyses))
         .set("project_resolutions", Json::number(project_resolutions()))
         .set("manual_lookups", Json::number(manual_walks))
         .set("analysis_holds", Json::number(analysis_holds()))

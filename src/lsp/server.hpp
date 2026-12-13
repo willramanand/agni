@@ -44,6 +44,7 @@ class Server {
         int64_t interned_type_name_bytes = 0;
         int64_t analyses_started = 0;   // document analyses handed to the worker
         int64_t cancelled_analyses = 0; // superseded or preempted jobs that stopped early
+        int64_t superseded_analyses = 0; // finished jobs whose document generation advanced meanwhile
         int64_t position_indexes = 0;   // interval indexes built for resolve_at
         int64_t hint_references = 0;    // references an inlay hint request looked at (D367)
         int64_t truncated_responses = 0;

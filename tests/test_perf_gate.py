@@ -98,6 +98,42 @@ class Verdict(unittest.TestCase):
         self.assertEqual((perf_gate.MAX_RATIO, perf_gate.SAMPLES), (1.05, 15))
         self.assertEqual(perf_gate.benchmark_builds.CPU_FLOOR_MS, 5.0)
 
+    def test_counter_schema_validation(self):
+        self.assertEqual(perf_gate.validate_counter_map(dict(COUNTERS), "unit"), COUNTERS)
+        missing = dict(COUNTERS)
+        missing.pop("ir_instructions")
+        with self.assertRaises(perf_gate.GateError):
+            perf_gate.validate_counter_map(missing, "missing")
+        extra = dict(COUNTERS) | {"extra_field": 0}
+        with self.assertRaises(perf_gate.GateError):
+            perf_gate.validate_counter_map(extra, "extra")
+        for bad_val in (True, 1.5, "0", -1, None):
+            bad = dict(COUNTERS) | {"ir_instructions": bad_val}
+            with self.assertRaises(perf_gate.GateError):
+                perf_gate.validate_counter_map(bad, f"bad-{bad_val!r}")
+        # Timings JSON rejects version mismatch or malformed counter values.
+        work = Path(WORK).resolve() / "schema-timings"
+        work.mkdir(parents=True, exist_ok=True)
+        timings = work / "timings.json"
+        for payload in (
+            {"schema_version": "0.1", "counters": dict(COUNTERS)},
+            {"schema_version": perf_gate.TIMINGS_SCHEMA, "counters": dict(COUNTERS) | {"ir_instructions": True}},
+        ):
+            def write_bad(*_a, _p=payload, **_k):
+                timings.write_text(json.dumps(_p))
+                return subprocess.CompletedProcess([], 0, "", "")
+            original, perf_gate.subprocess.run = perf_gate.subprocess.run, write_bad
+            try:
+                with self.assertRaises(perf_gate.GateError):
+                    perf_gate.build("crux", work, timings)
+            finally:
+                perf_gate.subprocess.run = original
+        # Committed expected.json passes strict schema validation cleanly.
+        loaded = perf_gate.load_expected(perf_gate.DEFAULT_EXPECTED)
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded["schema"], perf_gate.SCHEMA)
+        self.assertEqual(loaded["counter_schema"], perf_gate.COUNTER_SCHEMA_VERSION)
+
     def test_record_needs_reason(self):
         for extra in ([], ["--reason", "  "], ["--reason", "x", "--timed"]):
             code, output = gate("--crux", "missing", "--record", *extra)
@@ -147,7 +183,11 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertIn("counters match", output)
         data = json.loads(self.expected.read_text())
+        self.assertEqual(data["schema"], perf_gate.SCHEMA)
+        self.assertEqual(data["counter_schema"], perf_gate.COUNTER_SCHEMA_VERSION)
+        self.assertEqual(data["scenarios"], list(perf_gate.SCENARIOS))
         entry = data["platforms"][perf_gate.platform_key()]
+        self.assertEqual(entry["counter_schema"], perf_gate.COUNTER_SCHEMA_VERSION)
         self.assertEqual(sorted(entry["counters"]), sorted(perf_gate.SCENARIOS))
         self.assertEqual(entry["reason"], "test fixture")
         self.assertEqual(data["history"][-1]["reason"], "test fixture")
@@ -202,8 +242,22 @@ class EndToEnd(unittest.TestCase):
         data = json.loads(self.expected.read_text())
         no_counters = copy.deepcopy(data)
         del no_counters["platforms"][perf_gate.platform_key()]["counters"]
+        legacy_schema = copy.deepcopy(data) | {"schema": "crux-perf-gate/1"}
+        bad_counter_schema = copy.deepcopy(data) | {"counter_schema": "0.1"}
+        bad_plat_counter_schema = copy.deepcopy(data)
+        bad_plat_counter_schema["platforms"][perf_gate.platform_key()]["counter_schema"] = "0.1"
+        bad_scenarios = copy.deepcopy(data) | {"scenarios": ["cold", "noop"]}
+        bad_counter_type = copy.deepcopy(data)
+        bad_counter_type["platforms"][perf_gate.platform_key()]["counters"]["cold"]["ir_instructions"] = True
+        bad_history = copy.deepcopy(data) | {"history": [{"platform": "win"}]}
         fixtures = {"not-json": "{not json", "list": "[1, 2]", "no-counters": json.dumps(no_counters),
-                    "platforms-list": json.dumps(data | {"platforms": []})}
+                    "platforms-list": json.dumps(data | {"platforms": []}),
+                    "legacy-schema": json.dumps(legacy_schema),
+                    "bad-counter-schema": json.dumps(bad_counter_schema),
+                    "bad-plat-counter-schema": json.dumps(bad_plat_counter_schema),
+                    "bad-scenarios": json.dumps(bad_scenarios),
+                    "bad-counter-type": json.dumps(bad_counter_type),
+                    "bad-history": json.dumps(bad_history)}
         paths = []
         for name, text in fixtures.items():
             path = self.work / f"corrupt-{name}.json"

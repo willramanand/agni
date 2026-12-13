@@ -1,5 +1,6 @@
 {
- "schema": "crux-perf-gate/1",
+ "schema": "clynx-perf-gate/2",
+ "counter_schema": "0.2",
  "project": {
   "generator": "scripts/gen_project.py",
   "size": "10k",
@@ -8,10 +9,12 @@
  "scenarios": [
   "cold",
   "noop",
-  "one-body"
+  "one-body",
+  "public"
  ],
  "platforms": {
   "linux-x86_64": {
+   "counter_schema": "0.2",
    "project": {
     "format_version": 3,
     "crux_digest": "7993ea532b840e0b873d52e4f0a68226de20f3e61a64fcce0a6b8ea02dae0af7"
@@ -179,6 +182,7 @@
    "crux_version": "crux 0.4.1-prototype"
   },
   "windows-amd64": {
+   "counter_schema": "0.2",
    "project": {
     "format_version": 3,
     "crux_digest": "7993ea532b840e0b873d52e4f0a68226de20f3e61a64fcce0a6b8ea02dae0af7"
@@ -190,14 +194,14 @@
      "cgus_built": 21,
      "cgus_reused": 0,
      "processes_spawned": 1,
-     "bytes_hashed": 1090146,
+     "bytes_hashed": 1095786,
      "borrow_work": 384429,
      "instances": 0,
      "modules_checked": 21,
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 2940829,
+     "link_input_bytes": 3039073,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -268,14 +272,14 @@
      "cgus_built": 1,
      "cgus_reused": 20,
      "processes_spawned": 1,
-     "bytes_hashed": 1090158,
+     "bytes_hashed": 1095798,
      "borrow_work": 19223,
      "instances": 0,
      "modules_checked": 21,
-     "object_bytes_reused": 2023761,
+     "object_bytes_reused": 2117083,
      "object_digest_hits": 0,
-     "object_bytes_streamed": 2023761,
-     "link_input_bytes": 2940953,
+     "object_bytes_streamed": 2117083,
+     "link_input_bytes": 3039209,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -307,14 +311,14 @@
      "cgus_built": 2,
      "cgus_reused": 19,
      "processes_spawned": 1,
-     "bytes_hashed": 1090367,
+     "bytes_hashed": 1096007,
      "borrow_work": 57976,
      "instances": 0,
      "modules_checked": 21,
-     "object_bytes_reused": 1918133,
+     "object_bytes_reused": 2006713,
      "object_digest_hits": 0,
-     "object_bytes_streamed": 1918133,
-     "link_input_bytes": 2941329,
+     "object_bytes_streamed": 2006713,
+     "link_input_bytes": 3039569,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -341,9 +345,9 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-12T14:29:21+00:00",
-   "reason": "L4.1 count checked bodies, borrow runs, generic instances and partition keys by origin, plus daemon program reuse",
-   "crux_version": "crux 0.4.1-prototype"
+   "recorded_utc": "2026-12-13T01:47:38+00:00",
+   "reason": "L6.4: version perf counter schema (clynx-perf-gate/2, counter_schema 0.2) and refresh windows-amd64 baseline",
+   "crux_version": "clynx 0.4.1-prototype"
   }
  },
  "history": [
@@ -711,6 +715,11 @@
    "platform": "linux-x86_64",
    "recorded_utc": "2026-12-12T14:35:26+00:00",
    "reason": "L4.1 count checked bodies, borrow runs, generic instances and partition keys by origin, plus daemon program reuse"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-13T01:47:38+00:00",
+   "reason": "L6.4: version perf counter schema (clynx-perf-gate/2, counter_schema 0.2) and refresh windows-amd64 baseline"
   }
  ]
 }
