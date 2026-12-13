@@ -2346,28 +2346,6 @@ void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out)
         }
     };
 
-    for (const auto& s : unit.module.structures) {
-        if (!s.poisoned && !s.placeholder && !s.instance_of && !s.closure) {
-            check_redundant_fn_ref(s.generics, 0);
-        }
-    }
-    for (const auto& e : unit.module.enumerations) {
-        if (!e.poisoned && !e.placeholder && !e.instance_of) {
-            check_redundant_fn_ref(e.generics, 0);
-        }
-    }
-    for (const auto& iface : unit.module.interfaces) {
-        if (iface.poisoned || iface.placeholder) {
-            continue;
-        }
-        check_redundant_fn_ref(iface.generics, 0);
-        for (const auto& req : iface.requirements) {
-            if (!req.poisoned && !req.placeholder) {
-                check_redundant_fn_ref(req.generics, req.owner_generics);
-            }
-        }
-    }
-
     auto sat_add = [](uint8_t a, uint8_t b) -> uint8_t {
         const unsigned sum = static_cast<unsigned>(a) + static_cast<unsigned>(b);
         return sum >= 2U ? uint8_t{2} : static_cast<uint8_t>(sum);
@@ -2483,18 +2461,21 @@ void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out)
                     for (const auto& arg : e->args) {
                         total = sat_add(total, self(self, arg.get()));
                     }
+                    uint8_t prior_guards = 0;
                     uint8_t arm_max = 0;
                     for (const auto& arm : e->arms) {
                         if (!arm) {
                             continue;
                         }
-                        uint8_t arm_total = self(self, arm->guard.get());
-                        arm_total = sat_add(arm_total, self(self, arm->expr.get()));
-                        if (arm->body) {
-                            arm_total = sat_add(arm_total, stmt_calls(arm->body.get()).max_calls());
-                        }
+                        const uint8_t guard_c = self(self, arm->guard.get());
+                        const uint8_t body_c =
+                            sat_add(self(self, arm->expr.get()),
+                                    arm->body ? stmt_calls(arm->body.get()).max_calls() : uint8_t{0});
+                        const uint8_t arm_total = sat_add(prior_guards, sat_add(guard_c, body_c));
                         arm_max = std::max(arm_max, arm_total);
+                        prior_guards = sat_add(prior_guards, guard_c);
                     }
+                    arm_max = std::max(arm_max, prior_guards);
                     return sat_add(total, arm_max);
                 }
                 uint8_t total = self(self, e->count.get());
