@@ -126,10 +126,12 @@ class StdImportHygieneTests(unittest.TestCase):
                     self.assertEqual(res.returncode, 0, (target, res.stdout, res.stderr))
                     data = json.loads(timings.read_text(encoding="utf-8"))
                     modules_checked = data["counters"]["modules_checked"]
+                    # Budget raised from 25 -> 26 for the +1 `std::meta` leaf imported by
+                    # `std::ops` / `std::hash` (`const for` derived op defaults, L-DX.3).
                     self.assertLessEqual(
                         modules_checked,
-                        25,
-                        f"{target} uuid modules_checked={modules_checked} > 25",
+                        26,
+                        f"{target} uuid modules_checked={modules_checked} > 26",
                     )
 
     def test_kdf_split_leaf_isolation_and_facade_compat(self) -> None:
