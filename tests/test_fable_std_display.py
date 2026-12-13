@@ -88,6 +88,7 @@ class FableStdDisplayTests(unittest.TestCase):
         """fmt::Display writes directly into fmt::Buffer (with rollback) and String with zero heap intermediary."""
         code = r'''module main;
 
+import std::cell::Cell;
 import std::fmt;
 import std::fmt::Buffer;
 import std::fmt::Display;
@@ -123,6 +124,19 @@ pub fn BigRepeat.fmt(self: &Self, out: &mut Formatter): bool {
     return true;
 }
 
+pub ref struct CountedShortCircuit impl Display {
+    pub attempts: &Cell<i32>;
+}
+
+pub fn CountedShortCircuit.fmt(self: &Self, out: &mut Formatter): bool {
+    self.attempts.set(self.attempts.get() + 1);
+    if (!out.write_str("1234567890")) {
+        return false;
+    }
+    self.attempts.set(self.attempts.get() + 1);
+    return out.write_str("after");
+}
+
 fn format_into_string<T: Display>(item: &T, dst: &mut String): bool {
     var sink = fn(text: StringView): bool {
         return dst.fmt_literal(text);
@@ -148,7 +162,7 @@ fn main(): i32 {
         idx += 1;
     }
 
-    // 2. Overflow atomically preserves previous Buffer contents.
+    // 2. Overflow atomically preserves previous Buffer contents and short-circuits Formatter.
     var tiny: u8[8] = [0; 8];
     var small_buf = Buffer.over(&mut tiny);
     match small_buf.try_write($"ok") { ok() => {}, err(_) => { return 4; } }
@@ -157,6 +171,15 @@ fn main(): i32 {
         err(_) => {},
     }
     if (small_buf.len() != 2) { return 6; }
+
+    // Verify Formatter.write_str short-circuits immediately on Buffer overflow (`attempts == 1`):
+    let attempts = Cell.new(0);
+    let sc = CountedShortCircuit { attempts: &attempts };
+    match small_buf.try_display(&sc) {
+        ok() => { return 12; },
+        err(_) => {},
+    }
+    if (small_buf.len() != 2 || attempts.get() != 1) { return 13; }
 
     // 3. Direct Display into String (unbounded > 4 KiB, zero stack buffer intermediary).
     var s = String.new();

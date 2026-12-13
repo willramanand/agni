@@ -744,7 +744,8 @@ pub fn Buffer.try_display<ref T: Display>(self: &mut Self, value: &T) fails Form
     var ok_fmt = false;
     {
         var sink = fn(text: StringView): bool {
-            return self.fmt_literal(text);
+            discard self.fmt_literal(text);
+            return !self.full;
         };
         var out = Formatter.over(&mut sink);
         ok_fmt = value.fmt(&mut out);
