@@ -8,6 +8,7 @@ import std::memory::core as memory_core;
 import std::memory::core::Layout;
 import std::memory::core::AllocError;
 import std::memory::core::Allocator;
+import std::memory::core::Unique;
 import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
@@ -612,18 +613,12 @@ pub fn ArrayList<T>.iter_mut(self: &mut Self): slice::SliceIterMut<T> from self 
 /// Owning iterator consuming an `ArrayList<T>` and yielding its elements first to last
 /// (`ArrayList.into_iter`).
 pub struct ArrayListIntoIter<T> impl iter::Iterator {
-    ptr: T*;
+    ptr: Unique<T>;
     cur: usize;
     count: usize;
     room: usize;
     alloc: AllocRef;
 }
-
-/// SAFETY(owner): `ArrayListIntoIter<T>` uniquely owns its backing block and `alloc` is `Transfer`.
-ArrayListIntoIter<T: Transfer> impl unsafe Transfer;
-
-/// SAFETY(owner): `ArrayListIntoIter<T>` holds no code pointers when `T: ReloadSafe`.
-ArrayListIntoIter<T: ReloadSafe> impl unsafe ReloadSafe;
 
 type ArrayListIntoIter.Item = T;
 
@@ -640,7 +635,7 @@ pub fn ArrayList<T>.into_iter(self: Self): ArrayListIntoIter<T> {
         let alloc = (&raw self.alloc).read();
         spent.write(move self);
         return ArrayListIntoIter<T> {
-            ptr: ptr,
+            ptr: Unique<T>.new_unchecked(ptr),
             cur: 0,
             count: count,
             room: room,
@@ -658,13 +653,13 @@ pub fn ArrayListIntoIter.next(self: &mut Self): T? {
     self.cur += 1;
     /// SAFETY(raw-rw): `idx < self.count` checked above so `self.ptr[idx]` holds an unyielded initialized `T`.
     unsafe {
-        return self.ptr.add(idx).read();
+        return self.ptr.as_mut_ptr().add(idx).read();
     }
 }
 
 /// Drops any unconsumed elements first to last, then frees the backing block if owned.
 drop fn ArrayListIntoIter(self: &mut Self) {
-    drop_range_and_free<T>(self.ptr, self.cur, self.count, self.room, &self.alloc);
+    drop_range_and_free<T>(self.ptr.as_mut_ptr(), self.cur, self.count, self.room, &self.alloc);
 }
 
 /// Removes the elements in `range` (`start..end`) and yields them in order (Rust
@@ -1134,19 +1129,12 @@ fn free_list_typed<T>(alloc: &AllocRef, ptr: T*, count: usize) {
 
 /// An immutable heap-allocated contiguous list built from `ArrayList.freeze`.
 pub struct FrozenList<T> impl ops::Index {
-    ptr: T*;
+    ptr: Unique<T>;
     count: usize;
     alloc: AllocRef;
 }
 
 type FrozenList.Output = T;
-
-/// SAFETY(immutable): `FrozenList<T>` elements are immutable once frozen and `T: Share`.
-FrozenList<T: Share> impl unsafe Share;
-/// SAFETY(immutable): `FrozenList<T>` uniquely owns its backing buffer when `T: Transfer`.
-FrozenList<T: Transfer> impl unsafe Transfer;
-/// SAFETY(immutable): `FrozenList<T>` holds no code pointers when `T: ReloadSafe`.
-FrozenList<T: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty frozen list on the global heap; allocates nothing.
 pub fn FrozenList.empty(): Self {
@@ -1155,7 +1143,7 @@ pub fn FrozenList.empty(): Self {
 
 /// An empty frozen list associated with `allocator`; allocates nothing.
 pub fn FrozenList.using(allocator: AllocRef): Self {
-    return FrozenList<T> { ptr: dangling<T>(), count: 0, alloc: move allocator, };
+    return FrozenList<T> { ptr: Unique<T>.dangling(), count: 0, alloc: move allocator, };
 }
 
 /// Builds a `FrozenList<T>` by copying `count` bitwise-moved elements from `src`.
@@ -1164,21 +1152,24 @@ pub fn FrozenList.using(allocator: AllocRef): Self {
 pub unsafe fn FrozenList.try_from_ptr_copy_in(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError {
     if (count == 0 || memory_core::size_of<T>() == 0) {
         return ok(
-            FrozenList<T> { ptr: dangling<T>(), count: count, alloc: move allocator, }
+            FrozenList<T> { ptr: Unique<T>.dangling(), count: count, alloc: move allocator, }
         );
     }
     let dst = try alloc_list_typed_mut<T>(&allocator, count);
     /// SAFETY(init): `src[0..count)` holds initialized elements copied bitwise into freshly allocated `dst[0..count)`.
     unsafe {
         memory_core::copy_nonoverlapping(src, dst, count);
+        return ok(FrozenList<T> { ptr: Unique<T>.new_unchecked(dst), count: count, alloc: move allocator, });
     }
-    return ok(FrozenList<T> { ptr: dst, count: count, alloc: move allocator, });
 }
 
 /// Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)`
 /// previously allocated from `allocator` with `Layout.array<T>(count)`.
 pub unsafe fn FrozenList.from_owned_buffer_in(ptr: T*, count: usize, allocator: AllocRef): Self {
-    return FrozenList<T> { ptr: ptr, count: count, alloc: move allocator, };
+    /// SAFETY(owner): caller guarantees `ptr` is a uniquely owned buffer of `count` elements from `allocator`.
+    unsafe {
+        return FrozenList<T> { ptr: Unique<T>.new_unchecked(ptr), count: count, alloc: move allocator, };
+    }
 }
 
 /// The number of stored elements.
@@ -1200,7 +1191,7 @@ pub fn FrozenList.allocator(self: &Self): &AllocRef from self {
 pub fn FrozenList.as_slice(self: &Self): Slice<T> from self {
     /// SAFETY(raw-rw): `self.ptr[0..self.count)` holds initialized immutable `T` elements borrowed from `self`.
     unsafe {
-        return Slice.from_raw_parts(self, self.ptr.cast_const(), self.count);
+        return Slice.from_raw_parts(self, self.ptr.as_ptr(), self.count);
     }
 }
 
@@ -1211,7 +1202,7 @@ pub fn FrozenList.get(self: &Self, i: usize): &T? from self {
     }
     /// SAFETY(raw-rw): `i < self.count` checked above so `self.ptr[i]` is initialized and borrowed from `self`.
     unsafe {
-        return &*self.ptr.add(i).cast_const();
+        return &*self.ptr.as_ptr().add(i);
     }
 }
 
@@ -1233,7 +1224,7 @@ pub fn FrozenList.index(self: &Self, i: usize): &T from self {
     assert(i < self.count, "FrozenList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `self.ptr[i]` is initialized and borrowed from `self`.
     unsafe {
-        return &*self.ptr.add(i).cast_const();
+        return &*self.ptr.as_ptr().add(i);
     }
 }
 
@@ -1291,14 +1282,15 @@ pub fn FrozenList<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
 
 /// Drops all elements in order and frees the backing block.
 drop fn FrozenList(self: &mut Self) {
+    let base = self.ptr.as_mut_ptr();
     var i: usize = 0;
     while (i < self.count) {
         /// SAFETY(raw-rw): `0 <= i < self.count` moves each owned element out once to drop before freeing `self.ptr`.
         unsafe {
-            let elem = self.ptr.add(i).read();
+            let elem = base.add(i).read();
             discard move elem;
         }
         i += 1;
     }
-    free_list_typed<T>(&self.alloc, self.ptr, self.count);
+    free_list_typed<T>(&self.alloc, base, self.count);
 }

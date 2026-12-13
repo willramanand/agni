@@ -111,6 +111,36 @@ inline constexpr auto builtin_roles = std::to_array<BuiltinRole>({
     {BuiltinFamily::Reflect, "type_name"},
 });
 
+// LC5 structural capability bounds wired in checker Part 2 (including `NoDrop` replacing the
+// name-keyed Arena.create cleanup special case).
+enum class CapabilityContract : uint8_t {
+    Copy,
+    Plain,
+    Zeroable,
+    Transfer,
+    Share,
+    ReloadSafe,
+    Owned,
+    NoDrop
+};
+
+struct CapabilityContractSpec {
+    CapabilityContract kind;
+    std::string_view bound;
+    bool structural;
+};
+
+inline constexpr auto capability_contracts = std::to_array<CapabilityContractSpec>({
+    {CapabilityContract::Copy, "Copy", true},
+    {CapabilityContract::Plain, "Plain", true},
+    {CapabilityContract::Zeroable, "Zeroable", true},
+    {CapabilityContract::Transfer, "Transfer", true},
+    {CapabilityContract::Share, "Share", true},
+    {CapabilityContract::ReloadSafe, "ReloadSafe", true},
+    {CapabilityContract::Owned, "Owned", true},
+    {CapabilityContract::NoDrop, "NoDrop", true},
+});
+
 // This module declares no functions. Like the generated architecture rows,
 // each operation is identified by the bound module and its row in this table.
 inline constexpr std::string_view fast_math_module = "std.math.fast";

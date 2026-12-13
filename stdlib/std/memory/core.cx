@@ -324,3 +324,73 @@ pub unsafe fn Heap.realloc(self: &Self, block: u8*, old: Layout, new_size: usize
     }
     return err(AllocError.out_of_memory);
 }
+
+/// An owning non-null pointer wrapper (LC5, spec section 15). Represents exclusive ownership of
+/// a backing allocation for `T` without dropping or freeing automatically (`Unique` has no
+/// allocator/layout). Always `!Copy` and `!Plain`; conditionally propagates `Share`, `Transfer`,
+/// and `ReloadSafe` from `T`.
+@runtime::lang_item("Unique")
+pub struct Unique<linear T> {
+    ptr: T*;
+}
+
+Unique<T> impl not Copy;
+
+/// SAFETY(owner): Shared `&Unique<T>` exposes `&T` read access only when `T: Share`.
+Unique<T: Share> impl unsafe Share;
+
+/// SAFETY(owner): `Unique<T>` uniquely owns its backing allocation and moves across threads when `T: Transfer`.
+Unique<T: Transfer> impl unsafe Transfer;
+
+/// SAFETY(owner): `Unique<T>` holds no code pointers when `T: ReloadSafe`.
+Unique<T: ReloadSafe> impl unsafe ReloadSafe;
+
+/// Wraps a raw non-null `ptr` with unique ownership semantics.
+pub unsafe fn Unique.new_unchecked(ptr: T*): Self {
+    return Unique<T> { ptr: ptr };
+}
+
+/// An aligned non-null sentinel `Unique<T>` with no provenance, for empty or zero-sized containers.
+pub fn Unique.dangling(): Self {
+    /// SAFETY(pun): Synthesizes an aligned non-null sentinel pointer with no provenance for `align_of<T>()`.
+    unsafe {
+        return Unique<T> { ptr: without_provenance<T>(align_of<T>()) };
+    }
+}
+
+/// Returns the wrapped pointer as `const T*` for shared reads.
+pub fn Unique.as_ptr(self: &Self): const T* {
+    return self.ptr.cast_const();
+}
+
+/// Returns the wrapped pointer as `T*` for exclusive mutations or cleanup.
+pub fn Unique.as_mut_ptr(self: &mut Self): T* {
+    return self.ptr;
+}
+
+/// Replaces the wrapped raw pointer with `ptr`, returning the previous pointer without dropping.
+pub unsafe fn Unique.set_raw(self: &mut Self, ptr: T*): T* {
+    let old = self.ptr;
+    self.ptr = ptr;
+    return old;
+}
+
+/// Unwraps the inner raw pointer, consuming this `Unique<T>`.
+pub fn Unique.into_raw(self: Self): T* {
+    return self.ptr;
+}
+
+/// Sealed contract shape for region allocators (`Arena`, user pools/slabs, LC5). Implementing
+/// `Region` is `unsafe`: implementers must ensure `alloc_raw` returns a fresh, non-aliasing,
+/// uninitialized block satisfying `layout` whose address stays valid and immovable for all
+/// shared `&self` loans, and no `&self` method invalidates previously allocated slots.
+/// Part 2 promotes this declaration to `@runtime::lang_item("Region")` once `parser.cpp`
+/// accepts `@` directives on `pub unsafe interface`.
+pub unsafe interface Region {
+    unsafe fn alloc_raw(self: &Self, layout: Layout): u8* fails AllocError;
+}
+
+/// Sealed contract shape for append-only containers whose element slots never relocate or
+/// invalidate existing borrows across `&self` queries or `&mut self` appends until cleared or
+/// dropped (`ArenaList`, LC5). Part 2 promotes this declaration to `@runtime::lang_item("StableList")`.
+pub unsafe interface StableList {}

@@ -16,6 +16,8 @@ import std::memory::core as memory;
 import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
 import std::memory::core::Layout;
+import std::memory::core::Region;
+import std::memory::core::StableList;
 import std::cell::Cell;
 
 type SlotPtr<ref T> = T*;
@@ -38,7 +40,8 @@ struct ChunkHeader {
 
 /// A region allocator over an owned `AllocRef`. Transfer, never Share (its `Cell` bump state
 /// mutates through `&Arena`): a frame arena may move to the thread that records the frame.
-pub struct Arena {
+/// SAFETY(alloc): Arena bump allocations satisfy `layout` and remain valid and immovable for all shared `&Arena` loans until reset or drop.
+pub struct Arena impl unsafe Region {
     alloc: AllocRef;
     /// Newest chunk of the list of every chunk (linked through `ChunkHeader.prev`).
     head: Cell<u8*?>;
@@ -206,6 +209,11 @@ fn Arena.free_until(self: &Arena, from: u8*?, keep: u8*?) {
     }
 }
 
+/// Allocates an uninitialized block for `layout` inside the arena; never moves or invalidates earlier slots across `&Arena`.
+pub unsafe fn Arena.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError {
+    return self.bump(layout.size(), layout.align());
+}
+
 /// Moves `value` into the arena; the result lives as long as the arena. Stops the program
 /// (P0009) when the allocator fails (`try_create` returns the error instead). `T` must have no
 /// destructor (D959): the arena never runs one. `value` may borrow (a closure env that
@@ -304,7 +312,8 @@ type ListSlot<ref T> = (T?)*;
 /// takes a new block from the arena (twice the size) and leaves the old one to the arena.
 /// Elements left in the list are never dropped (D1019, as `Arena.create`): store values
 /// without a destructor, or take them out with `pop_front`.
-pub ref struct ArenaList<ref T> impl Copy {
+/// SAFETY(owner): ArenaList stores grow-only arena blocks and never moves or invalidates live slots across `&self` reads or `&mut self` pushes.
+pub ref struct ArenaList<ref T> impl Copy, unsafe StableList {
     arena: &Arena;
     /// `room` slots from the arena; `start..count` hold elements.
     ptr: ListSlot<T>;

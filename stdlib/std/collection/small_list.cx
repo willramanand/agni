@@ -7,6 +7,7 @@ module std::collection::small_list;
 import std::memory::core as memory_core;
 import std::memory::core::Layout;
 import std::memory::core::AllocError;
+import std::memory::core::Unique;
 
 import std::memory::alloc_ref::AllocRef;
 import std::ops;
@@ -24,20 +25,11 @@ const MIN_CAPACITY: usize = 4;
 /// is always safe.
 pub struct SmallList<linear T, const N: usize> impl ops::Index, ops::IndexMut {
     inline_data: memory_core::Uninit<T[N]>;
-    heap_ptr: T*;
+    heap_ptr: Unique<T>;
     count: usize;
     room: usize;
     alloc: AllocRef;
 }
-
-/// SAFETY(owner): `&SmallList<T, N>` only reads initialized slots `0..len()` without interior mutation.
-SmallList<T: Share, const N: usize> impl unsafe Share;
-
-/// SAFETY(owner): `SmallList<T, N>` owns its inline or heap elements exclusively when `T: Transfer`.
-SmallList<T: Transfer, const N: usize> impl unsafe Transfer;
-
-/// SAFETY(owner): `SmallList<T, N>` holds no code pointers when `T: ReloadSafe`.
-SmallList<T: ReloadSafe, const N: usize> impl unsafe ReloadSafe;
 
 type SmallList.Output = T;
 
@@ -58,7 +50,7 @@ fn block_layout<linear T>(count: usize): Layout fails AllocError {
 
 fn SmallList.active_ptr(self: &Self): const T* {
     if (self.is_spilled()) {
-        return self.heap_ptr.cast_const();
+        return self.heap_ptr.as_ptr();
     }
     /// SAFETY(pun): not spilled so `self.inline_data.as_ptr()` points to aligned `T[N]` inline storage.
     unsafe {
@@ -68,7 +60,7 @@ fn SmallList.active_ptr(self: &Self): const T* {
 
 fn SmallList.active_mut_ptr(self: &mut Self): T* {
     if (self.is_spilled()) {
-        return self.heap_ptr;
+        return self.heap_ptr.as_mut_ptr();
     }
     /// SAFETY(pun): not spilled so `self.inline_data.as_mut_ptr()` points to aligned `T[N]` inline storage.
     unsafe {
@@ -89,7 +81,7 @@ pub fn SmallList.using(allocator: AllocRef): Self {
     }
     return SmallList<T, N> {
         inline_data: memory_core::Uninit<T[N]>.new(),
-        heap_ptr: dangling<T>(),
+        heap_ptr: Unique<T>.dangling(),
         count: 0,
         room: room,
         alloc: move allocator,
@@ -175,7 +167,7 @@ pub fn SmallList.try_reserve(self: &mut Self, additional: usize) fails AllocErro
                 let src = memory_core::transmute<ConstElementPtr<T>>(self.inline_data.as_ptr());
                 memory_core::copy_nonoverlapping(src, new_ptr, self.count);
             }
-            self.heap_ptr = new_ptr;
+            discard self.heap_ptr.set_raw(new_ptr);
         }
         self.room = wanted;
         return ok();
@@ -184,11 +176,11 @@ pub fn SmallList.try_reserve(self: &mut Self, additional: usize) fails AllocErro
     /// SAFETY(alloc): `self.heap_ptr` was allocated from `self.alloc` with `old = block_layout<T>(self.room)` and grows to `layout`.
     unsafe {
         let block = try self.alloc.realloc(
-            memory_core::transmute<BytePtr>(self.heap_ptr),
+            memory_core::transmute<BytePtr>(self.heap_ptr.as_mut_ptr()),
             old,
             layout.size()
         );
-        self.heap_ptr = memory_core::transmute<ElementPtr<T>>(block);
+        discard self.heap_ptr.set_raw(memory_core::transmute<ElementPtr<T>>(block));
     }
     self.room = wanted;
     return ok();
@@ -381,11 +373,11 @@ pub fn SmallList.shrink_to_fit(self: &mut Self) {
         unsafe {
             if (self.count > 0) {
                 let dst = memory_core::transmute<ElementPtr<T>>(self.inline_data.as_mut_ptr());
-                memory_core::copy_nonoverlapping(self.heap_ptr.cast_const(), dst, self.count);
+                memory_core::copy_nonoverlapping(self.heap_ptr.as_ptr(), dst, self.count);
             }
-            self.alloc.free(memory_core::transmute<BytePtr>(self.heap_ptr), old);
+            self.alloc.free(memory_core::transmute<BytePtr>(self.heap_ptr.as_mut_ptr()), old);
+            discard self.heap_ptr.set_raw(Unique<T>.dangling().into_raw());
         }
-        self.heap_ptr = dangling<T>();
         self.room = N;
         return;
     }
@@ -398,12 +390,12 @@ pub fn SmallList.shrink_to_fit(self: &mut Self) {
     /// SAFETY(alloc): `self.heap_ptr` was allocated from `self.alloc` with `old` and shrinks to `wanted = block_layout<T>(self.count)`.
     unsafe {
         match self.alloc.realloc(
-            memory_core::transmute<BytePtr>(self.heap_ptr),
+            memory_core::transmute<BytePtr>(self.heap_ptr.as_mut_ptr()),
             old,
             wanted.size()
         ) {
             ok(block) => {
-                self.heap_ptr = memory_core::transmute<ElementPtr<T>>(block);
+                discard self.heap_ptr.set_raw(memory_core::transmute<ElementPtr<T>>(block));
                 self.room = self.count;
             }
             err(_) => {} // fallback: error translated to domain error type
@@ -477,6 +469,16 @@ pub fn SmallList.index_mut(self: &mut Self, i: usize): &mut T from self {
 /// Consumes an empty `SmallList` (required for linear `T`), freeing any heap block. Panics unless empty.
 pub fn SmallList.destroy_empty(self: Self) {
     assert(self.count == 0, "SmallList: destroy_empty on a non-empty list");
+    var list = move self;
+    list.shrink_to_fit();
+    var spent = memory_core::Uninit<SmallList<T, N>>.new();
+    /// SAFETY(owner): `list.count == 0` and any spilled buffer was freed by `shrink_to_fit`; drops `list.alloc`, unwraps `list.heap_ptr`, and retires empty husk in `Uninit`.
+    unsafe {
+        let alloc = (&raw list.alloc).read();
+        discard move alloc;
+        discard (&raw list.heap_ptr).read().into_raw();
+        spent.write(move list);
+    }
 }
 
 /// Drops initialized elements `0..len()` in order, then frees any spilled heap buffer.
@@ -498,7 +500,7 @@ drop fn SmallList(self: &mut Self) {
         ok(layout) => {
             /// SAFETY(alloc): `self.is_spilled()` is true (`self.room > N`) and `self.heap_ptr` was allocated from `self.alloc` with `layout`.
             unsafe {
-                self.alloc.free(memory_core::transmute<BytePtr>(self.heap_ptr), layout);
+                self.alloc.free(memory_core::transmute<BytePtr>(self.heap_ptr.as_mut_ptr()), layout);
             }
         },
         err(_e) => {}, // fallback: error translated to domain error type
