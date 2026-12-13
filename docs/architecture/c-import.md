@@ -39,7 +39,12 @@ G0.3 recommends **`import c "<header>" [as <alias>];`** as the primary source sy
 - Makes all C symbols visible through an explicit namespace (`zlib::zng_deflate`, `sqlite::sqlite3_open_v2`) so multiple C headers never pollute the calling module scope.
 - Fits cleanly into `clynx-lsp` hover, completion, and go-to-definition (`banner_from` source origin metadata in `src/bind_c/bind_c.hpp`).
 
-Every imported `extern C fn` stays `unsafe` to invoke (`E0830`), enforcing the core safety invariant: raw C header bindings are ergonomic to consume, while safe Clynx facades encapsulate lifetimes, null checks, and error translation.
+Every imported `extern C fn` call, imported C function-pointer invocation, `c union` field read, and raw pointer dereference stays `unsafe` (`E0830`), enforcing the core safety invariant: raw C header bindings are ergonomic to consume, while safe Clynx facades encapsulate lifetimes, null checks, and error translation.
+
+Header paths are untrusted input:
+- Local header specifiers (`import c "include/foo.h"`) MUST satisfy `safe_relative_path` (`src/bind_c/manifest.hpp`: normalized `/`-separated path; no `..`, leading `/`, backslash, drive colon, or UNC path).
+- System-rooted specifiers (`import c "<vulkan/vulkan_core.h>"`) resolve strictly inside declared `system_includes`, `pkg_config` roots, or `clang_builtins`.
+- Every transitively `#include`d file opened during parsing is canonicalized (`fs::canonical`) and confined to the allowed roots for that import; any file outside confinement aborts translation without writing output.
 
 ### 2.2 Before / After Examples
 
@@ -96,9 +101,9 @@ pub fn probe_memory(): i32 {
     // SAFETY: c":memory:" is static NUL-terminated; sqlite3_close handles opened handle.
     unsafe {
         let rc = sql::sqlite3_open_v2(
-            c":memory:".ptr(), &db, sql::SQLITE_OPEN_READWRITE | sql::SQLITE_OPEN_CREATE, null,
+            c":memory:".ptr(), &raw mut db, sql::SQLITE_OPEN_READWRITE | sql::SQLITE_OPEN_CREATE, null,
         );
-        if db != null { discard sql::sqlite3_close(db); }
+        if (db != null) { discard sql::sqlite3_close(db); }
         return rc as i32;
     }
 }
@@ -139,12 +144,12 @@ All manifest values remain untrusted input governed by strict bounds (extending 
 
 | Field | Semantics | Validation & Confinement |
 |---|---|---|
-| `include_dirs` | Project / SDK header search paths whose declarations ARE bound | Package-relative or `${ENV}/sub` canonicalized inside `$ENV`; no `..` escapes |
-| `system_includes` | Read-only `-isystem` roots (SDK / CRT headers referenced by types only) | Same confinement rules; items in `-isystem` are only emitted if referenced by bound signatures |
+| `include_dirs` | Project / SDK header search paths whose declarations ARE bound | Package-relative; `${ENV}/sub` allowed in root package ONLY (dependencies stay package-confined); no `..` escapes |
+| `system_includes` | Read-only `-isystem` roots (SDK / CRT headers referenced by types only) | Same confinement rules (`${ENV}/sub` root-package only); items in `-isystem` emit only if referenced |
 | `defines` | Macro definitions (`NAME` or `NAME=VALUE`) | Printable ASCII only; `NAME` verified as valid C identifier |
-| `libs` | Libraries passed to linker (`-l<name>` / `<name>.lib`) | Non-empty library stem; no flag injection (`-` prefix rejected) |
-| `library_dirs` | Linker library search paths (`-L<dir>` / `/LIBPATH:<dir>`) | Package-relative or `${ENV}/sub` confined |
-| `pkg_config` | `pkg-config` package specs (`name` or `name >= ver`) | Invokes `pkg-config --cflags --libs`; **only** `-I`, `-isystem`, `-D`, `-l`, `-L` tokens are extracted; arbitrary compiler flags (`-fplugin=`, `-Xclang`, `@resp`) fail `PKG0001` |
+| `libs` | Libraries passed to linker (`-l<name>` / `<name>.lib`) | Non-empty library stem; no flag injection (`-` and `:` prefixes rejected) |
+| `library_dirs` | Linker library search paths (`-L<dir>` / `/LIBPATH:<dir>`) | Package-relative; `${ENV}/sub` allowed in root package ONLY; no `..` escapes |
+| `pkg_config` | `pkg-config` package specs (`name` or `name >= ver`) | Root package only; direct argv spawn (no shell) with `--` (`pkg-config --cflags --libs -- <specs>`); specs starting with `-` rejected; **only** `-I`, `-isystem`, `-D`, `-l`, `-L` extracted while rejecting `-l:...`, `-l-*`, `-fplugin=`, `-Xclang`, `@resp`, `-Wl,...` with `PKG0001` |
 | `clang_builtins` | Mount clang resource `include/` (`<stddef.h>`, `<stdint.h>`) | Default `true`; located beside configured `CRUX_CLANG` / `libclang` without loading `libclang` on cache hit |
 | `strip_prefix` | Strip vendored symbol prefix while emitting `@link::name("<raw>")` | Maps C symbols cleanly without losing symbol isolation |
 
@@ -153,7 +158,7 @@ All manifest values remain untrusted input governed by strict bounds (extending 
 When a package (or `stdlib`) declares `[c-source.<name>]` entries or stages built C artifacts in `<build_root>/vendor-stage/<lib>/include` (already established by `CMakeLists.txt` `CRUX_VENDOR_STAGE` for `argon2`, `aws-lc`, `blake3`, `c-ares`, `llhttp`, `lz4`, `nghttp2`, `ngtcp2`, `sqlite`, `zlib-ng`, `zstd`):
 - Any package-local `[c-source.<name>]` `headers` / `includes` directories and `<dep>/include` directories from `vendor-stage` are automatically appended to the effective `include_dirs` list in deterministic dependency order.
 - Libraries produced by `[c-source.<name>]` are automatically linked without duplicating `libs` entries.
-- Header resolution runs in a deterministic fixed search order: calling file's directory -> `[c-interop].include_dirs` -> auto-discovered `[c-source]` / `vendor-stage` dirs -> `[c-interop].system_includes` -> `pkg_config` dirs -> `clang_builtins`.
+- Header resolution runs in a deterministic fixed search order: calling file's directory -> `[c-interop].include_dirs` -> auto-discovered `[c-source]` / `vendor-stage` dirs -> `[c-interop].system_includes` -> root `pkg_config` dirs -> `clang_builtins`, with transitive inclusion confined to these canonical roots (`safe_relative_path` enforced on every entry header).
 
 ---
 
@@ -163,7 +168,7 @@ When a package (or `stdlib`) declares `[c-source.<name>]` entries or stages buil
 
 Per `CMakeLists.txt` (`CRUX_CLANG`, `CRUX_LIBCLANG_LIBRARY`, tested at LLVM `23.1.1`) and `src/bind_c/libclang.{hpp,cpp}`:
 - **Primary backend (`libclang`):** Loaded dynamically at runtime (`LoadLibraryExW` with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32` on Windows; `dlopen(..., RTLD_LOCAL)` on POSIX) via `CLYNX_LIBCLANG` -> `CRUX_LIBCLANG` -> build-discovered `CRUX_LIBCLANG_LIBRARY`. Normal `clynx` invocations never pay `libclang` startup cost.
-- **Secondary fallback (`clang -Xclang -ast-dump=json`):** If `libclang` is unavailable on a host that has `clang` (`CLYNX_CLANG` / `CRUX_CLANG`), `clynx` can optionally parse `clang -fsyntax-only -Xclang -ast-dump=json -nostdinc ...` into the exact same internal translation AST, failing cleanly with an actionable diagnostic if neither `libclang` nor `clang` exists.
+- **Secondary fallback (`clang -Xclang -ast-dump=json` + `-E -dM`):** If `libclang` is unavailable on a host that has `clang` (`CLYNX_CLANG` / `CRUX_CLANG`), `clynx` runs a paired two-pass invocation: `clang -fsyntax-only -Xclang -ast-dump=json` (for types/functions/structs/enums, omitting `-nostdinc` when host CRT/SDK headers are needed unless explicit `system_includes` supply them) plus `clang -E -dM` (because `-ast-dump=json` omits `#define` macros) normalized into the same internal AST/macro model, failing cleanly if neither `libclang` nor `clang` exists.
 - Both paths share an explicit 600s parse timeout (`--timeout SECONDS`) and read headers strictly inside confined roots (`manifest.cpp`).
 
 ### 4.2 Tier 1 Type, Layout, and Constant Mapping
@@ -182,7 +187,8 @@ Tier 1 covers the portable C ABI subset verified against clang codegen (`docs/ma
 | `T*` / `const T*` in function parameters/returns | `T*?` / `(const T*)?` (or `T*` if `_Nonnull`) | Nullability-safe by default at C edge |
 | `T*` / `const T*` in struct/union fields | `T*` / `const T*` | Preserves flat pointer layout |
 | Fixed parameter array `const float m[4]` | `(const f32*)?` | Decays identically to C pointer ABI |
-| `typedef R (*fn_t)(A, B);` | `pub type fn_t = extern C fn(A, B): R;` | Crosses ABI as `fn_t?` when nullable |
+| `typedef R (*fn_t)(A, B);` | `pub type fn_t = extern C fn(A, B): R;` | Crosses ABI as `fn_t?` when nullable; calling `fn_t` requires `unsafe` |
+| `c union U` / `T*` dereferences | `pub c union U` / `T*` | Reading union fields and dereferencing raw pointers require `unsafe` |
 | Calling conventions (`ms_abi`, `sysv_abi`, `__vectorcall`) | `extern <abi> fn(...)` | Exact ABI attribute propagation |
 | `struct S { ... };` / `union U { ... };` | `pub c struct S` / `pub c union U` | Propagates `@layout::align(N)`, `@layout::packed(N)`, `@layout::bits(K)` |
 | Anonymous C11 fields / unnamed inner structs | `S_0`, `S_inner` synthetic records | Preserves exact byte offset & alignment |
@@ -224,18 +230,20 @@ Generated modules are stored under `.clynx/cimport/` (project root state directo
     <target>-<hash>.manifest.toml   # Inputs (paths + BLAKE3), options digest, [[skipped]] report
 ```
 
-The 64-hex BLAKE3 `<hash>` covers:
+The 64-hex BLAKE3 request `<hash>` determines the cache filename **without** needing transitive `#include` discovery upfront, hashing:
 1. `generator_version` (`src/bind_c/manifest.hpp`).
 2. Canonical target triple (e.g., `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`).
-3. Canonical `[c-interop]` options digest (`header` spec, `defines`, confined `include_dirs`/`system_includes` roots, `clang_builtins`, `strip_prefix`, `dylib_table`, resolved `pkg_config` flags).
-4. Canonicalized contents of every opened header file (`\r\n` normalized to `\n` per `text_digest()` so Windows and Linux checkouts hash identically).
-5. `libclang` / `clang` binary identity digest.
+3. Validated `<header>` specifier + canonical calling directory (for relative header resolution).
+4. Canonical `[c-interop]` options digest (`defines`, confined `include_dirs`/`system_includes` roots, `clang_builtins`, `strip_prefix`, `dylib_table`, resolved `pkg_config` flags) + optional overlay file `text_digest()`.
+5. Configured `libclang` / `clang` binary identity digest.
+
+The companion `<target>-<hash>.manifest.toml` records the full list of transitively opened headers (`root`, `path`, normalized `text_digest()` BLAKE3) plus the `output` BLAKE3 digest of `<target>-<hash>.cx`.
 
 ### 5.2 Zero-Overhead Warm Path & Tool Integration
 
 - **`clynx build` / `clynx run` / `clynx test`:**
   1. Scan `import c` / `@import_c` sites during source planning (`src/source_plan.cpp`) alongside `[c-interop]` manifest rules.
-  2. Compute `<target>-<hash>`; if `.clynx/cimport/<target>-<hash>.cx` and `.manifest.toml` exist and match input header digests (`text_digest`), **skip `libclang` completely** (sub-millisecond stat + BLAKE3 check, zero DLL load).
+  2. Compute request `<target>-<hash>`; if `.clynx/cimport/<target>-<hash>.cx` and `.manifest.toml` exist, verify EVERY recorded transitive header's current `text_digest()` matches AND verify `.cx` matches the manifest's `output` digest — on match, **skip `libclang` completely** (sub-millisecond stat + BLAKE3 check, zero DLL load).
   3. On miss, translate once into `.clynx/cimport/<target>-<hash>.cx`, register its module root in the module graph, and propagate `[c-interop]` `libs` / `library_dirs` / `pkg_config` link args to linking (`scripts/link_command.cmake` / `project.cpp`).
 - **`clynx check`:** Unlike legacy `[c-import]` (`PKG0002` failure until `build`), `clynx check` generates `.clynx/cimport/<target>-<hash>.cx` on cache miss unless `--locked` forbids mutation or `vendor/cimport/` is active.
 - **LSP (`clynx-lsp`, `src/lsp/`):** Resolves cached `.clynx/cimport/<target>-<hash>.cx` directly for semantic diagnostics, hover types, autocomplete, and go-to-definition back to the underlying C header line.
