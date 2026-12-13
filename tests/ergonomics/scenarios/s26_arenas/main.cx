@@ -27,10 +27,9 @@ fn build(a: &Arena): Expr from a {
     let two = a.create(Expr.num { v: 2 });
     let three = a.create(Expr.num { v: 3 });
     let four = a.create(Expr.num { v: 4 });
-    // create returns &mut; no &mut -> & coercion (not even at a call arg or annotated let):
-    // `l: two` -> E0102 "expected &Expr, found &mut Expr" (fail_mut_to_shared_field.cx) -> `&*two`.
-    let sum = a.create(Expr.add { l: &*two, r: &*three });
-    return Expr.mul { l: &*sum, r: &*four };   // (2 + 3) * 4
+    // L-DX.1: `a.create` returns `&mut Expr`, which coerces to `&Expr` at field init.
+    let sum = a.create(Expr.add { l: two, r: three });
+    return Expr.mul { l: sum, r: four };     // (2 + 3) * 4
 }
 
 fn main(): i32 {

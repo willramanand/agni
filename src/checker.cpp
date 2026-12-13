@@ -9320,7 +9320,10 @@ class Checker {
         for (; at->kind == Expr::Member; at = at->args[0].get()) {
             path.push_back(at->field_indices[0]);
         }
-        if (at->kind != Expr::Name || !at->link_name.empty() || at->symbol < 0) {
+        if (at->kind != Expr::Name && at->kind != Expr::Temporary) {
+            return;
+        }
+        if (at->symbol < 0 || !at->link_name.empty()) {
             return;
         }
         std::reverse(path.begin(), path.end());
@@ -13842,6 +13845,14 @@ class Checker {
         auto structure = program.structures->find(type.name);
         if (structure == program.structures->end()) {
             if (auto* f = enum_method(type, name, span)) {
+                if (impl_target(program, type)) {
+                    if (auto* imp = impl_method(type, name, span, true); imp && imp != f) {
+                        s.fail("E0416",
+                               "method '" + name + "' of " + display_type(type) +
+                                   " is ambiguous between inherent method and conformance impl",
+                               span);
+                    }
+                }
                 return f;
             }
             if (type.form == Type::Optional) {
@@ -13960,8 +13971,12 @@ class Checker {
                 }
             }
         }
-        // An impl of an interface for this type in the interface's module (R4c c2 slice 2).
+        // An impl of an interface for this type in the interface's or defining module (R4c c2,
+        // L-DX.8).
         const auto* methods = structure->second->interface_methods.get();
+        if (!methods && named != structure->second) {
+            methods = named->interface_methods.get();
+        }
         if (type.string_view() && (!methods || !methods->contains(name))) {
             sealed_missing_method("StringView", "std.string", {"StringView"}, name, span);
         }
@@ -14009,8 +14024,10 @@ class Checker {
                        span);
             }
             // The caller imports the impl's module, so its deep interface hash (cache key)
-            // covers the impl (D569).
-            bool imported = home == &module;
+            // covers the impl (D569). L-DX.8: an impl in the receiver type's defining module is
+            // reached via receiver-driven lookup without importing that module.
+            bool imported = home == &module || home->name == named->module_name ||
+                            home->name == structure->second->module_name;
             for (const auto& [alias, index] : unit.imports) {
                 imported = imported || &program.units[index]->module == home;
             }
@@ -16070,10 +16087,12 @@ class Checker {
             interface_coercion(e, target);
             return;
         }
-        // SliceMut<T> -> Slice<T> is a shared reborrow `&*e`: the borrow checker then freezes
-        // writes through the mutable view while the shared one lives.
-        if (e->type.slice() && target.slice() && e->type.form == Type::MutableReference &&
-            target.form == Type::SharedReference && *e->type.element == *target.element) {
+        // D2.4 (L-DX.1): `&mut T` -> `&T` is a shared reborrow `&*e` at known non-generic
+        // targets (including `SliceMut<T>` -> `Slice<T>`). The borrow checker then freezes
+        // writes through the mutable reference while the shared one lives (`E0202`).
+        // `&mut I` -> `&I` stays a mismatch (R4d d1; receiver calls work through `&mut I`).
+        if (e->type.form == Type::MutableReference && target.form == Type::SharedReference &&
+            *e->type.element == *target.element && !target.interface_reference()) {
             auto dereference = make_expr();
             dereference->kind = Expr::Dereference;
             dereference->span = e->span;
@@ -25250,6 +25269,19 @@ class Checker {
     void member_of_checked_base(E& e) {
         dereference(e->args[0]);
         auto [f, index] = field(e->args[0]->type, e->text, e->span);
+        // D2.6 (L-OWN.4b): materialize an rvalue base as a statement temporary so field access
+        // produces a real subplace (e.g. `mk().s.view()` borrows `mk()` without copying `s` into
+        // a second unconsumed temporary).
+        if (!e->args[0]->is_place) {
+            auto temporary = make_expr();
+            temporary->kind = Expr::Temporary;
+            temporary->span = e->args[0]->span;
+            temporary->type = e->args[0]->type;
+            temporary->symbol = fresh_id(temporary->span);
+            temporary->is_place = true;
+            temporary->args.push_back(std::move(e->args[0]));
+            e->args[0] = std::move(temporary);
+        }
         if (!c_union_type(program, e->args[0]->type)) {
             e->bit_width = layout::bit_width(*f); // H3.3a: a bitfield place
         }

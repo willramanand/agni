@@ -53,9 +53,9 @@ SCENARIOS = {
     "s24_gpu_resources": {"fail_leak_buf.cx": "E0208", "fail_leak_mesh.cx": "E0208"},
     "s25_custom_allocator": {"fail_unsafe_fn_body.cx": "E0830"},
     "s26_arenas": {
-        "fail_mut_to_shared_field.cx": "E0102",  # L-DX.1
-        "fail_no_mut_to_shared_coercion.cx": "E0102",  # L-DX.1
-        "fail_return_ref_to_ref_enum.cx": "E0102",  # L3.7 fixed, L-DX.1 still needs &*.
+        "fail_mut_to_shared_field.cx": "",  # L-DX.1: &mut T -> &T coercion
+        "fail_no_mut_to_shared_coercion.cx": "",  # L-DX.1: &mut T -> &T coercion
+        "fail_return_ref_to_ref_enum.cx": "",  # L3.7 + L-DX.1: &mut T -> &T coercion
         "probe_reb2.cx": "",
     },
     "s27_c_interop": {},

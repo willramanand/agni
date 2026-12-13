@@ -1430,7 +1430,7 @@ class LspTests(unittest.TestCase):
         for name in ('vortex-common','vortex-packer'):
             shutil.copytree(examples/name,self.root/name,ignore=shutil.ignore_patterns('.crux'))
         lib_text=('module lib;\n\npub fn value(): i32 {\n    return 42;\n}\n\n'
-                  'pub struct Point {\n    pub x: i32;\n}\n\n'
+                  'pub struct Point impl Copy {\n    pub x: i32;\n}\n\n'
                   'pub fn origin(): Point {\n    return Point { x: 0 };\n}\n\n'
                   'pub fn take(at: Point, n: i32): i32 {\n    return at.x + n;\n}\n')
         (self.root/'vortex-common/src/lib.cx').write_text(lib_text)

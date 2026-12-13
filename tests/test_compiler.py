@@ -14431,7 +14431,6 @@ fn Ticket.finish(self: Ticket) {}
             dropck_head + "fn main() { var b = Plain { n: 1 }; discard touch(mk_guard(&b)); b.n = 2; }\n",
         )
 
-    @unittest.skip("pending L-OWN.4b: requires src/checker.cpp base Temporary materialization for mk().s.view()")
     def test_l_own4b_p06_rvalue_field_place_pending(self):
         source = (
             "module tests::l_own4b_p06;\n"
@@ -14442,6 +14441,200 @@ fn Ticket.finish(self: Ticket) {}
             "fn main(): i32 { return if (mk().s.view() == \"x\") { 0 } else { 1 }; }\n"
         )
         self.native(source, exit_code=0)
+        self.native(source, exit_code=0, mode="release")
+        # Verify exactly-once destruction of rvalue temporary fields (no leak or double-free)
+        # and rejection when retaining a loan into a temporary field (`E0902`).
+        drop_count_safe = (
+            "module tests::l_own4b_p06_drops;\n"
+            "import std::string::String;\n"
+            "struct Track { count: i32*; tag: i32; }\n"
+            "drop fn Track(self: &mut Track) { unsafe { *self.count += self.tag; } }\n"
+            "struct Holder { a: Track; b: Track; s: String; }\n"
+            "fn mk(a: i32*, b: i32*): Holder {\n"
+            "    return Holder {\n"
+            "        a: Track { count: a, tag: 10 },\n"
+            "        b: Track { count: b, tag: 20 },\n"
+            "        s: String.from(\"hi\"),\n"
+            "    };\n"
+            "}\n"
+            "fn peek(self_s: &String): bool { return self_s.view() == \"hi\"; }\n"
+            "fn main(): i32 {\n"
+            "    var ca: i32 = 0;\n"
+            "    var cb: i32 = 0;\n"
+            "    var pa: i32* = &raw mut ca;\n"
+            "    var pb: i32* = &raw mut cb;\n"
+            "    let ok1 = peek(&mk(pa, pb).s);\n"
+            "    let ok2 = mk(pa, pb).s.view() == \"hi\";\n"
+            "    return if (ok1 && ok2 && ca == 20 && cb == 40) { 0 } else { 1 };\n"
+            "}\n"
+        )
+        self.native(drop_count_safe, exit_code=0)
+        self.reject(
+            "module tests::l_own4b_escape;\n"
+            "import std::string::String;\n"
+            "struct S { s: String; }\n"
+            "fn mk(): S { return S { s: String.from(\"x\") }; }\n"
+            "fn main(): i32 { let v = mk().s.view(); return v.byte_len() as i32; }\n",
+            "E0902",
+            status="unsupported",
+        )
+
+    def test_l_dx1_mut_to_shared_coercion(self):
+        # D2.4 (L-DX.1): `&mut T` -> `&T` coerces at known non-generic expected types (call arg,
+        # annotated let, field init, return), freezing writes through `&mut` while shared loan
+        # lives (`E0202`); bare generic inference binds `T = &mut X` without coercion.
+        program = (
+            "module tests::l_dx1;\n"
+            "struct Boxed { val: i32; }\n"
+            "ref struct ViewPair { a: &Boxed; b: &Boxed; }\n"
+            "fn read(b: &Boxed): i32 { return b.val; }\n"
+            "fn downgrade(b: &mut Boxed): &Boxed from b { return b; }\n"
+            "fn id<ref T>(x: T): T from x { return move x; }\n"
+            "fn poke<ref T>(x: T): i32 { return 1; }\n"
+            "fn main(): i32 {\n"
+            "    var x = Boxed { val: 10 };\n"
+            "    var y = Boxed { val: 20 };\n"
+            "    let m = &mut x;\n"
+            "    let s: &Boxed = m;\n"
+            "    let r = read(m) + s.val;\n"
+            "    let p = ViewPair { a: &mut x, b: &mut y };\n"
+            "    let pv = p.a.val + p.b.val;\n"
+            "    let d = downgrade(&mut y);\n"
+            "    let dv = d.val;\n"
+            "    let kept: &mut Boxed = id(&mut x);\n"
+            "    kept.val = 12;\n"
+            "    let kv = kept.val;\n"
+            "    discard poke(&mut x);\n"
+            "    return if (r == 20 && pv == 30 && dv == 20 && kv == 12) { 0 } else { 1 };\n"
+            "}\n"
+        )
+        self.native(program, exit_code=0)
+        self.native(program, exit_code=0, mode="release")
+        # Write through original `&mut` while shared coercion loan lives -> E0202.
+        self.reject(
+            "module tests::l_dx1_conflict;\n"
+            "struct Boxed { val: i32; }\n"
+            "fn read(b: &Boxed): i32 { return b.val; }\n"
+            "fn main(): i32 {\n"
+            "    var x = Boxed { val: 1 };\n"
+            "    let m = &mut x;\n"
+            "    let s: &Boxed = m;\n"
+            "    m.val = 2;\n"
+            "    return read(s);\n"
+            "}\n",
+            "E0202",
+        )
+        # Bare generic `T` must NOT coerce `&mut` to `&`; assigning `id(&mut x)` to `&mut` stays `&mut`.
+        # Passing `&mut x` to `fn g<T>(a: &T, b: &T)` binds `T = Boxed` and coerces, while `fn h<ref T>(a: T, b: T)`
+        # rejects mixing `&mut Boxed` and `&Boxed` (`E0102`) because generic inference does not coerce `T`.
+        self.reject(
+            "module tests::l_dx1_no_generic_coerce;\n"
+            "struct Boxed { val: i32; }\n"
+            "fn same<ref T>(a: T, b: T): i32 { return 0; }\n"
+            "fn main(): i32 {\n"
+            "    var x = Boxed { val: 1 };\n"
+            "    var y = Boxed { val: 2 };\n"
+            "    return same(&mut x, &y);\n"
+            "}\n",
+            "E0102",
+        )
+
+    def test_l_dx8_receiver_defining_module_lookup(self):
+        # D2.9 (L-DX.8): method resolution finds inherent and defining-module conformance
+        # methods on the receiver type even when the caller does not import the defining module,
+        # while cross-module ambiguities still reject cleanly (`E0416`).
+        source = self.module_fixture({
+            "defs.cx": (
+                "module defs;\n"
+                "pub interface Tag { fn tag(self: &Self): i32; }\n"
+                "pub interface Def { fn def_val(self: &Self): i32 { return 3; } }\n"
+                "pub struct Widget impl Tag, Def { pub base: i32; }\n"
+                "pub fn Widget.tag(self: &Widget): i32 { return self.base + 7; }\n"
+                "pub fn Widget.doubled(self: &Widget): i32 { return self.base * 2; }\n"
+                "pub enum Kind impl Tag, Copy { a, b, }\n"
+                "pub fn Kind.tag(self: &Kind): i32 {\n"
+                "    return match *self { .a => 3, .b => 5, };\n"
+                "}\n"
+            ),
+            "provider.cx": (
+                "module provider;\n"
+                "import defs;\n"
+                "pub fn make_widget(n: i32): defs::Widget { return defs::Widget { base: n }; }\n"
+                "pub fn make_kind(): defs::Kind { return defs::Kind.b; }\n"
+            ),
+            "main.cx": (
+                "module main;\n"
+                "import provider;\n"
+                "fn main(): i32 {\n"
+                "    let w = provider::make_widget(10);\n"
+                "    let k = provider::make_kind();\n"
+                "    return if (w.tag() == 17 && w.def_val() == 3 && w.doubled() == 20 && k.tag() == 5) { 0 } else { 1 };\n"
+                "}\n"
+            ),
+        })
+        for mode in ("debug", "release"):
+            exe = source.parent / f"program_{mode}.exe"
+            build_args = ["build", source, "-o", exe, "--format", "json"]
+            if mode == "release":
+                build_args.append("--release")
+            res = self.invoke(*build_args)
+            data = self.envelope(res)
+            self.assertEqual(res.returncode, 0, data)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10 * SCALE)
+            self.assertEqual(run.returncode, 0, run.stderr)
+        # Ambiguity: enum defining module inherent method + conformance method with same name -> E0416.
+        ambiguous_enum = self.module_fixture({
+            "defs.cx": (
+                "module defs;\n"
+                "pub enum Choice { one, }\n"
+                "pub fn Choice.score(self: &Choice): i32 { return 1; }\n"
+            ),
+            "iface.cx": (
+                "module iface;\n"
+                "import defs;\n"
+                "pub interface Scorable { fn score(self: &Self): i32; }\n"
+                "defs::Choice impl Scorable;\n"
+                "pub fn defs::Choice.score(self: &defs::Choice): i32 { return 2; }\n"
+            ),
+            "main.cx": (
+                "module main;\n"
+                "import defs;\n"
+                "import iface;\n"
+                "fn main(): i32 { let c = defs::Choice.one; return c.score(); }\n"
+            ),
+        })
+        enum_diag = self.envelope(self.invoke("check", ambiguous_enum, "--format", "json"))
+        self.assertTrue(any(d["code"] == "E0416" for d in enum_diag["diagnostics"]), enum_diag)
+        # Ambiguity: two conformances providing same method name for a struct -> E0416.
+        ambiguous_struct = self.module_fixture({
+            "defs.cx": (
+                "module defs;\n"
+                "pub struct Item { pub v: i32; }\n"
+            ),
+            "a.cx": (
+                "module a;\n"
+                "import defs;\n"
+                "pub interface A { fn ping(self: &Self): i32; }\n"
+                "defs::Item impl A;\n"
+                "pub fn defs::Item.ping(self: &defs::Item): i32 { return 1; }\n"
+            ),
+            "b.cx": (
+                "module b;\n"
+                "import defs;\n"
+                "pub interface B { fn ping(self: &Self): i32; }\n"
+                "defs::Item impl B;\n"
+                "pub fn defs::Item.ping(self: &defs::Item): i32 { return 2; }\n"
+            ),
+            "main.cx": (
+                "module main;\n"
+                "import defs;\n"
+                "import a;\n"
+                "import b;\n"
+                "fn main(): i32 { let i = defs::Item { v: 0 }; return i.ping(); }\n"
+            ),
+        })
+        struct_diag = self.envelope(self.invoke("check", ambiguous_struct, "--format", "json"))
+        self.assertTrue(any(d["code"] == "E0416" for d in struct_diag["diagnostics"]), struct_diag)
 
     def test_ref_struct_carried_loan_uses(self):
         # HX1.2 (D1000, hardening-debt DF.3b slice 8 row): a use of a ref struct that may reach
