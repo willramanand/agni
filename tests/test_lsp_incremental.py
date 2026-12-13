@@ -33,7 +33,7 @@ TIMEOUT_S = 600
 
 LIB = """module lib;
 
-pub enum E { bad, }
+pub enum E impl Copy { bad, }
 
 pub type R = Result<u64, E>;
 
