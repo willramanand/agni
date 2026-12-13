@@ -366,6 +366,22 @@ bool cast_may_panic(const Expr& e) {
     return false;
 }
 
+std::string normalize_symbol_name(std::string_view raw) {
+    if (raw.starts_with("crux_fn_")) {
+        raw.remove_prefix(8);
+    }
+    if (const size_t angle = raw.find('<'); angle != std::string_view::npos) {
+        raw = raw.substr(0, angle);
+    }
+    std::string out(raw);
+    for (char& ch : out) {
+        if (ch == '$') {
+            ch = '.';
+        }
+    }
+    return out;
+}
+
 bool is_allocating_symbol(std::string_view name) {
     return name == "crux_allocate" || name == "malloc" || name == "calloc" || name == "realloc" ||
            name == "HeapAlloc" || name == "std.memory.core.alloc" ||
@@ -462,13 +478,74 @@ class ContractAnalyzer {
         if (auto it = index_.memo.find(&fn); it != index_.memo.end()) {
             return it->second;
         }
+        if (!active_.empty()) {
+            return analyze_in_pass(fn);
+        }
+
+        // Run a monotonic fixpoint over any recursive/mutually recursive call cycle so a callee
+        // returning early from `active_` cannot poison `index_.memo` with cycle-tainted `no`.
+        pass_cards_.clear();
+        for (size_t iter = 0; iter < 64; ++iter) {
+            hit_cycle_ = false;
+            changed_ = false;
+            done_in_pass_.clear();
+            (void)analyze_in_pass(fn);
+            if (!hit_cycle_ || !changed_) {
+                break;
+            }
+        }
+        for (const auto& [visited, card] : pass_cards_) {
+            index_.memo.try_emplace(visited, card);
+        }
+        const auto found = index_.memo.find(&fn);
+        return found != index_.memo.end()
+                   ? found->second
+                   : ContractCard{ContractLevel::No, ContractLevel::No, ContractLevel::No,
+                                  thread_from_signature(fn)};
+    }
+
+  private:
+    const Program& program_;
+    ContractIndex& index_;
+    std::unordered_set<const Function*> active_;
+    std::unordered_set<const Function*> done_in_pass_;
+    std::unordered_map<const Function*, ContractCard> pass_cards_;
+    bool hit_cycle_ = false;
+    bool changed_ = false;
+
+    ContractCard analyze_in_pass(const Function& fn) {
+        if (auto it = index_.memo.find(&fn); it != index_.memo.end()) {
+            return it->second;
+        }
         if (!active_.insert(&fn).second) {
+            hit_cycle_ = true;
+            if (auto it = pass_cards_.find(&fn); it != pass_cards_.end()) {
+                return it->second;
+            }
             return ContractCard{ContractLevel::No, ContractLevel::No, ContractLevel::No,
                                 thread_from_signature(fn)};
+        }
+        if (done_in_pass_.contains(&fn)) {
+            active_.erase(&fn);
+            return pass_cards_.at(&fn);
         }
 
         ContractCard card;
         card.thread = thread_from_signature(fn);
+
+        const std::string sym = normalize_symbol_name(
+            fn.link_name.empty() ? std::string_view(fn.name) : std::string_view(fn.link_name));
+        if (is_allocating_symbol(sym)) {
+            merge_level(card.alloc, ContractLevel::Yes, false);
+        }
+        if (is_explicit_panic_symbol(sym)) {
+            const bool is_assert =
+                sym == "assert" || sym == "debug_assert" || sym.ends_with(".assert");
+            merge_level(card.panics, is_assert ? ContractLevel::May : ContractLevel::Yes, false);
+        }
+        if (is_blocking_extern_symbol(sym)) {
+            merge_level(card.blocks, ContractLevel::May, false);
+        }
 
         if (fn.builtin) {
             const auto family = program_.builtin_family(fn);
@@ -476,19 +553,7 @@ class ContractAnalyzer {
                 (fn.name == "alloc" || fn.name == "realloc")) {
                 card.alloc = ContractLevel::Yes;
             }
-        } else if (fn.c_abi == Function::CAbi::Extern) {
-            const std::string_view sym =
-                fn.link_name.empty() ? std::string_view(fn.name) : std::string_view(fn.link_name);
-            if (is_allocating_symbol(sym)) {
-                card.alloc = ContractLevel::Yes;
-            }
-            if (is_explicit_panic_symbol(sym)) {
-                card.panics = ContractLevel::Yes;
-            }
-            if (is_blocking_extern_symbol(sym)) {
-                card.blocks = ContractLevel::May;
-            }
-        } else {
+        } else if (fn.c_abi != Function::CAbi::Extern) {
             if (fn.body) {
                 walk_stmt(*fn.body, card, false);
             }
@@ -498,14 +563,17 @@ class ContractAnalyzer {
         }
 
         active_.erase(&fn);
-        index_.memo.emplace(&fn, card);
+        done_in_pass_.insert(&fn);
+
+        const auto prev = pass_cards_.find(&fn);
+        if (prev == pass_cards_.end() || prev->second.alloc != card.alloc ||
+            prev->second.panics != card.panics || prev->second.blocks != card.blocks ||
+            prev->second.thread != card.thread) {
+            pass_cards_[&fn] = card;
+            changed_ = true;
+        }
         return card;
     }
-
-  private:
-    const Program& program_;
-    ContractIndex& index_;
-    std::unordered_set<const Function*> active_;
 
     void walk_expr(const Expr& e, ContractCard& card, bool conditional) {
         switch (e.kind) {
@@ -543,17 +611,20 @@ class ContractAnalyzer {
         case Expr::Call:
         case Expr::MethodCall: {
             const std::string_view link = e.link_name.empty() ? std::string_view{} : e.link_name.str();
-            if (is_allocating_symbol(link)) {
-                merge_level(card.alloc, ContractLevel::Yes, conditional);
-            }
-            if (is_explicit_panic_symbol(link)) {
-                const bool is_assert =
-                    link == "assert" || link == "debug_assert" || link.ends_with(".assert");
-                merge_level(card.panics, is_assert ? ContractLevel::May : ContractLevel::Yes,
-                            conditional);
-            }
-            if (is_blocking_extern_symbol(link)) {
-                merge_level(card.blocks, ContractLevel::Yes, conditional);
+            if (!link.empty()) {
+                const std::string sym = normalize_symbol_name(link);
+                if (is_allocating_symbol(sym)) {
+                    merge_level(card.alloc, ContractLevel::Yes, conditional);
+                }
+                if (is_explicit_panic_symbol(sym)) {
+                    const bool is_assert =
+                        sym == "assert" || sym == "debug_assert" || sym.ends_with(".assert");
+                    merge_level(card.panics, is_assert ? ContractLevel::May : ContractLevel::Yes,
+                                conditional);
+                }
+                if (is_blocking_extern_symbol(sym)) {
+                    merge_level(card.blocks, ContractLevel::May, conditional);
+                }
             }
 
             if (e.dyn_slot == Expr::fn_pointer_slot) {

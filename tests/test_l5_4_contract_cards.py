@@ -85,7 +85,7 @@ GOLDEN_SOURCE = """/// Golden fixture for L5.4 derived contract cards.
 module golden_cards;
 
 import std::collection::ArrayList;
-import std::memory::AllocRef;
+import std::memory::{AllocRef, Allocator, Layout};
 import std::memory::core as mem;
 import std::shared::Shared;
 import std::string::String;
@@ -174,6 +174,25 @@ pub async fn plain_async(x: u32): u32 {
     return x +% 1;
 }
 
+/// Regression test: blocking via non-extern std::task::block_on_spin.
+pub fn spin_run(x: u32): u32 {
+    return task::block_on_spin(plain_async(x));
+}
+
+/// Regression test: mutually recursive allocator partner declared before mut_b.
+pub fn mut_a(n: i32): own Point {
+    if (n > 0) {
+        let prev = mut_b(n - 1);
+        discard move prev;
+    }
+    return new Point { x: n, y: 0 };
+}
+
+/// Regression test: calls mut_a while mut_a is still active on first visit.
+pub fn mut_b(n: i32): own Point {
+    return mut_a(n - 1);
+}
+
 /// Local non-Transfer async fn.
 @task::local
 pub async fn local_async(s: Shared<u32>): u32 {
@@ -254,9 +273,25 @@ class L54ContractCardsTests(unittest.TestCase):
                 if item["id"] == "std::shared::Shared.new":
                     golden_seen[item["id"]] = item.get("contract")
 
+        std_task = Path(__file__).resolve().parents[1] / "stdlib" / "std" / "task.cx"
+        task_res = subprocess.run(
+            [str(CLYNXC), "doc", str(std_task), "--format", "json"],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        self.assertEqual(task_res.returncode, 0, task_res.stderr)
+        task_data = json.loads(task_res.stdout)
+        for mod in task_data["modules"]:
+            for item in mod["items"]:
+                if item["id"] == "std::task::block_on_spin":
+                    golden_seen[item["id"]] = item.get("contract")
+
         self.assertGreater(pub_fn_count, 50)
 
-        # Golden assertions covering >= 10 representative pub fns (incl. alloc/non-alloc ctors).
+        # Golden assertions covering >= 10 representative pub fns (incl. alloc/non-alloc ctors + review regressions).
         expected_golden = {
             "golden_cards::Point.new": {"alloc": "no", "panics": "no", "blocks": "no", "thread": "any"},
             "golden_cards::empty_list": {"alloc": "no", "panics": "no", "blocks": "no", "thread": "any"},
@@ -271,8 +306,12 @@ class L54ContractCardsTests(unittest.TestCase):
             "golden_cards::lock_read": {"alloc": "no", "panics": "may", "blocks": "may", "thread": "any"},
             "golden_cards::pause_ms": {"alloc": "no", "panics": "may", "blocks": "may", "thread": "any"},
             "golden_cards::plain_async": {"alloc": "no", "panics": "no", "blocks": "no", "thread": "any"},
+            "golden_cards::spin_run": {"alloc": "no", "panics": "no", "blocks": "may", "thread": "any"},
+            "golden_cards::mut_a": {"alloc": "yes", "panics": "may", "blocks": "no", "thread": "any"},
+            "golden_cards::mut_b": {"alloc": "yes", "panics": "may", "blocks": "no", "thread": "any"},
             "golden_cards::local_async": {"alloc": "no", "panics": "may", "blocks": "no", "thread": "local"},
             "std::shared::Shared.new": {"alloc": "yes", "panics": "may", "blocks": "no", "thread": "local"},
+            "std::task::block_on_spin": {"alloc": "no", "panics": "no", "blocks": "may", "thread": "local"},
         }
         for sym_id, want in expected_golden.items():
             with self.subTest(golden=sym_id):
@@ -409,7 +448,7 @@ class L54ContractCardsTests(unittest.TestCase):
 module pkg_clean;
 
 import std::collection::ArrayList;
-import std::memory::AllocRef;
+import std::memory::{AllocRef, Allocator, Layout};
 
 /// Clean value type.
 pub struct Pair {
@@ -439,6 +478,13 @@ pub fn Buffer.using(alloc: AllocRef): Buffer {
     return Buffer { bytes: ArrayList<u8>.with_capacity_in(16, move alloc) };
 }
 
+/// Generic `<A: Allocator>` constructor passes LD-040 without false positive.
+pub fn Pair.init<A: Allocator>(alloc: &A, a: i32, b: i32): own Pair {
+    let layout = Layout.of<Pair>();
+    discard alloc.alloc(layout);
+    return new Pair { a: a, b: b };
+}
+
 /// Explicit `new Pair` allocation site.
 pub fn alloc_pair(a: i32, b: i32): own Pair {
     return new Pair { a: a, b: b };
@@ -449,8 +495,11 @@ fn main(): void {
     let p = Pair.new(1, 2);
     let hp = alloc_pair(p.a, p.b);
     let b = Buffer.new();
+    let heap = AllocRef.heap();
+    let pi = Pair.init(&heap, 3, 4);
     let b2 = Buffer.using(AllocRef.heap());
     discard move hp;
+    discard move pi;
     discard move b;
     discard move b2;
 }

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstddef>
 #include <set>
 #include <string>
@@ -359,23 +360,97 @@ std::vector<Diagnostic> check_docs(Program& program, const std::filesystem::path
 
 namespace {
 
-bool is_allocator_type(const Type& raw) {
+bool is_allocator_bound_name(std::string_view text) {
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t next = text.find('+', pos);
+        if (next == std::string_view::npos) {
+            next = text.size();
+        }
+        auto part = text.substr(pos, next - pos);
+        while (!part.empty() && std::isspace(static_cast<unsigned char>(part.front()))) {
+            part.remove_prefix(1);
+        }
+        while (!part.empty() && std::isspace(static_cast<unsigned char>(part.back()))) {
+            part.remove_suffix(1);
+        }
+        if (part == "Allocator" || part == "std::memory::Allocator" ||
+            part == "std.memory.Allocator" || part.ends_with("::Allocator") ||
+            part.ends_with(".Allocator")) {
+            return true;
+        }
+        pos = next + 1;
+    }
+    return false;
+}
+
+bool generic_param_is_allocator(const GenericParam& gp) {
+    for (const auto& iface : gp.interfaces) {
+        if (iface.second &&
+            (iface.second->name == "Allocator" || iface.second->name.ends_with(".Allocator") ||
+             iface.second->name.ends_with("::Allocator"))) {
+            return true;
+        }
+    }
+    for (const auto& bound : gp.bounds) {
+        if (is_allocator_bound_name(bound)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool is_allocator_type(const Function& fn, const Type& raw) {
     const Type* cur = &raw;
     while (cur && (cur->reference() || cur->form == Type::Optional ||
                    cur->form == Type::Owner)) {
         cur = cur->element.get();
     }
-    if (!cur || cur->form != Type::Named) {
+    if (!cur) {
         return false;
     }
-    const auto name = cur->name.str();
-    return name == "AllocRef" || name == "std.memory.alloc_ref.AllocRef" ||
-           name == "Allocator" || name == "std.memory.Allocator" || name.ends_with("Allocator");
+    if (cur->form == Type::Named) {
+        const auto name = cur->name.str();
+        if (name == "AllocRef" || name == "std.memory.alloc_ref.AllocRef" ||
+            name == "Allocator" || name == "std.memory.Allocator" ||
+            name.ends_with("Allocator")) {
+            return true;
+        }
+    }
+    if (cur->form == Type::Parameter || cur->form == Type::Named) {
+        const auto param_name = cur->name.str();
+        for (const auto& gp : fn.generics) {
+            if (gp.name == param_name && generic_param_is_allocator(gp)) {
+                return true;
+            }
+        }
+        for (const auto& gp : fn.owner_bounds) {
+            if (gp.name == param_name && generic_param_is_allocator(gp)) {
+                return true;
+            }
+        }
+    }
+    if (cur->args) {
+        for (const auto& arg : *cur->args) {
+            if (!arg.value && is_allocator_type(fn, arg.type)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool has_allocator_param(const Function& fn) {
-    return std::any_of(fn.parameters.begin(), fn.parameters.end(),
-                       [](const Parameter& p) { return is_allocator_type(p.type); });
+    if (std::any_of(fn.parameters.begin(), fn.parameters.end(),
+                    [&](const Parameter& p) { return is_allocator_type(fn, p.type); })) {
+        return true;
+    }
+    for (size_t i = fn.owner_generics; i < fn.generics.size(); ++i) {
+        if (generic_param_is_allocator(fn.generics[i])) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool is_constructor_name(std::string_view full_name) {
