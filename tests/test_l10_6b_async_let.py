@@ -147,6 +147,45 @@ async fn read_ref(target: &i32): i32 {
     return *target;
 }
 
+struct PairOut {
+    a: i64;
+    b: i64;
+}
+
+linear struct LinearOut {
+    v: i32;
+}
+
+async fn make_linear(): LinearOut {
+    discard await yield_once();
+    return LinearOut { v: 7 };
+}
+
+struct PendingDrainOp impl Operation {
+    step: u32;
+    polls_needed: u32;
+    cancelled_polls: u32;
+    log: AtomicShared<Atomic<u64>>;
+    digit: u64;
+}
+type PendingDrainOp.Output = i32;
+
+fn PendingDrainOp.poll(self: &mut Self, cx: &mut Cx): Poll<i32> {
+    self.step += 1;
+    if (cx.is_cancelled()) {
+        self.cancelled_polls += 1;
+        // Require multiple drain polls after cancellation so parent suspends across drain.
+        if (self.cancelled_polls < 3) {
+            cx.waker().wake();
+            return Poll<i32>.pending;
+        }
+        push_digit(&self.log, self.digit);
+        return Poll<i32>.ready { value: -1 };
+    }
+    cx.waker().wake();
+    return Poll<i32>.pending;
+}
+
 fn may_fail(bad: bool): i32 fails IoError {
     if (bad) {
         return err(IoError { kind: .other, code: 1 });
@@ -389,6 +428,17 @@ async fn loop_continue_drain(log: AtomicShared<Atomic<u64>>): i32 {
     return 0;
 }
 
+async fn return_preserved_across_drain_suspend(log: AtomicShared<Atomic<u64>>): PairOut {
+    async let slow_bg = PendingDrainOp {
+        step: 0,
+        polls_needed: 5,
+        cancelled_polls: 0,
+        log: log.clone(),
+        digit: 7,
+    };
+    return PairOut { a: 123456789, b: 987654321 };
+}
+
 fn main(): i32 {
     let log1 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
     let seen1 = AtomicShared<Atomic<bool>>.new(Atomic<bool>.new(false));
@@ -423,6 +473,12 @@ fn main(): i32 {
     discard task::block_on(loop_continue_drain(log4.clone()));
     if (log4.get().load_explicit(.acquire) != 12) {
         return 25;
+    }
+
+    let log5 = AtomicShared<Atomic<u64>>.new(Atomic<u64>.new(0));
+    let p = task::block_on(return_preserved_across_drain_suspend(log5.clone()));
+    if (p.a != 123456789 || p.b != 987654321 || log5.get().load_explicit(.acquire) != 7) {
+        return 26;
     }
     return 0;
 }
@@ -507,6 +563,7 @@ async fn good(): i32 {
     x = 5;
     return first + x;
 }
+
 fn main(): i32 {
     if (task::block_on(good()) == 6) {
         return 0;
@@ -643,6 +700,17 @@ async fn bad(): i32 {
 }
 """,
             "E0923",
+        )
+        self.check_reject(
+            "e0208_linear_output",
+            PRELUDE
+            + """
+async fn bad(): i32 {
+    async let a = make_linear();
+    return 0;
+}
+""",
+            "E0208",
         )
 
     def test_formatter_preserves_async_let(self):

@@ -1312,7 +1312,8 @@ class Transform {
             cont.flag = SIZE_MAX;
             op.async_slots.push_back(cont);
         }
-        if (has_defer_await && !(f.result.form == Type::Named && f.result.name == "void")) {
+        if ((has_defer_await || has_async_let) &&
+            !(f.result.form == Type::Named && f.result.name == "void")) {
             Structure::AsyncSlot res;
             res.symbol = -1;
             res.value = field("$result", f.result);

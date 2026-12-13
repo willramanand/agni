@@ -25091,6 +25091,13 @@ class Checker {
                 std::shared_ptr<const InstanceCall> out_call;
                 resolve_operation(st.type, st.span, st.expr->span, "async let", out_type, out_link,
                                   out_call);
+                if (out_type.contains_linear() || holds_linear_parameter(program, out_type)) {
+                    fail_unconsumed(
+                        out_type,
+                        "`async let` cannot bind an operation whose output is linear; `await` it "
+                        "directly",
+                        st.expr->span, st.expr.get(), "async let");
+                }
                 if (st.annotation && out_type != *st.annotation) {
                     s.fail("E0102",
                            "expected " + display_type(*st.annotation) + ", found " +
