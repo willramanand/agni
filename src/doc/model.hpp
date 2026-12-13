@@ -4,12 +4,38 @@
 
 #include "crux.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace crux::doc {
+
+// Derived behavioral contract dimensions for `pub fn` items (L5.4 / LD-040).
+enum class ContractLevel : uint8_t { No = 0, May = 1, Yes = 2 };
+enum class ThreadContract : uint8_t { Any = 0, Transfer = 1, Local = 2 };
+
+struct ContractCard {
+    ContractLevel alloc = ContractLevel::No;
+    ContractLevel panics = ContractLevel::No;
+    ContractLevel blocks = ContractLevel::No;
+    ThreadContract thread = ThreadContract::Any;
+};
+
+struct ContractIndex {
+    std::unordered_map<std::string_view, const Function*> by_link_name;
+    std::unordered_map<const Function*, ContractCard> memo;
+};
+
+ContractIndex build_contract_index(const Program& program);
+ContractCard derive_contract(const Program& program, const Unit& unit, const Function& fn,
+                             ContractIndex* cache = nullptr);
+ContractCard derive_signature_contract(const Program& program, const Function& fn);
+const char* contract_level_name(ContractLevel level);
+const char* thread_contract_name(ThreadContract thread);
+std::string contract_summary_text(const ContractCard& card);
 
 // One `{@link path}` / `{@link path label}` in a block's body or tag text, or one `@see path`.
 // `span` covers `path` in the source. `@see` URLs (`scheme://...`) are not links.

@@ -357,4 +357,87 @@ std::vector<Diagnostic> check_docs(Program& program, const std::filesystem::path
     return out;
 }
 
+namespace {
+
+bool is_allocator_type(const Type& raw) {
+    const Type* cur = &raw;
+    while (cur && (cur->reference() || cur->form == Type::Optional ||
+                   cur->form == Type::Owner)) {
+        cur = cur->element.get();
+    }
+    if (!cur || cur->form != Type::Named) {
+        return false;
+    }
+    const auto name = cur->name.str();
+    return name == "AllocRef" || name == "std.memory.alloc_ref.AllocRef" ||
+           name == "Allocator" || name == "std.memory.Allocator" || name.ends_with("Allocator");
+}
+
+bool has_allocator_param(const Function& fn) {
+    return std::any_of(fn.parameters.begin(), fn.parameters.end(),
+                       [](const Parameter& p) { return is_allocator_type(p.type); });
+}
+
+bool is_constructor_name(std::string_view full_name) {
+    const size_t dot = full_name.rfind('.');
+    if (dot == std::string_view::npos) {
+        return false;
+    }
+    const auto member = full_name.substr(dot + 1);
+    if (member == "new" || member == "default" || member == "empty" || member == "create" ||
+        member == "make" || member == "build" || member == "init") {
+        return true;
+    }
+    return (member == "from" || member.starts_with("from_")) &&
+           member.find("_in") == std::string_view::npos;
+}
+
+} // namespace
+
+std::vector<Diagnostic> check_conventions(const Program& program,
+                                          const std::filesystem::path& /*std_root*/) {
+    std::vector<Diagnostic> out;
+    if (program.units.empty()) {
+        return out;
+    }
+    ContractIndex contracts = build_contract_index(program);
+    const auto& package = program.units[0]->package_id;
+    const bool entry_is_std = program.units[0]->shipped_std;
+    for (const auto& unit : program.units) {
+        if (!unit || unit->package_id != package || (unit->shipped_std && !entry_is_std)) {
+            continue;
+        }
+        for (const auto& fn : unit->module.functions) {
+            if (fn.test || !fn.destructor_target.empty() || fn.closure || fn.instance ||
+                fn.placeholder || fn.receiver) {
+                continue;
+            }
+            if (!is_constructor_name(fn.name) || has_allocator_param(fn)) {
+                continue;
+            }
+            const auto card = derive_contract(program, *unit, fn, &contracts);
+            if (card.alloc != ContractLevel::No) {
+                const auto loc = unit->source->locate(fn.span);
+                out.push_back(Diagnostic{
+                    "LD040",
+                    unit->source->path + ":" + std::to_string(loc.start.first) + ":" +
+                        std::to_string(loc.start.second) + ": hidden heap allocation in constructor '" +
+                        fn.name + "' (alloc=" + std::string(contract_level_name(card.alloc)) +
+                        "): `T.new()` should not hide allocation; use explicit `new T`, pass an "
+                        "`AllocRef`/`Allocator` parameter (`_in`), or initialize without allocating",
+                    fn.span, loc});
+            }
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Diagnostic& a, const Diagnostic& b) {
+        const size_t la = a.location ? a.location->start.first : 0;
+        const size_t lb = b.location ? b.location->start.first : 0;
+        if (la != lb) {
+            return la < lb;
+        }
+        return a.span.start < b.span.start;
+    });
+    return out;
+}
+
 } // namespace crux::doc

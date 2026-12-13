@@ -68,6 +68,7 @@ struct Writer {
     size_t index;
     const Unit& unit;
     std::string module_id;
+    ContractIndex& contracts;
     std::vector<Entry> entries;
 
     std::string file() const {
@@ -117,8 +118,16 @@ struct Writer {
         return out.str();
     }
 
+    static std::string contract_json(const ContractCard& card) {
+        return std::string("{\"alloc\":") + json_string(contract_level_name(card.alloc)) +
+               ",\"panics\":" + json_string(contract_level_name(card.panics)) +
+               ",\"blocks\":" + json_string(contract_level_name(card.blocks)) +
+               ",\"thread\":" + json_string(thread_contract_name(card.thread)) + '}';
+    }
+
     void item(const std::string& kind, const std::string& name, bool is_public, Span span, Span doc,
-              std::string_view stops, const std::string& target_json = "[]") {
+              std::string_view stops, const std::string& target_json = "[]",
+              std::optional<ContractCard> contract = std::nullopt) {
         Entry entry{span.start, module_id + "::" + name, kind, "", ""};
         const auto location = unit.source->locate(span);
         std::ostringstream out;
@@ -127,7 +136,11 @@ struct Writer {
             << ",\"visibility\":" << (is_public ? "\"pub\"" : "\"private\"")
             << ",\"signature\":" << json_string(signature(unit.source->text, span.start, stops))
             << ",\"targets\":" << target_json << ",\"file\":" << json_string(file())
-            << ",\"line\":" << location.start.first << ',' << block(doc, entry.summary) << '}';
+            << ",\"line\":" << location.start.first;
+        if (contract) {
+            out << ",\"contract\":" << contract_json(*contract);
+        }
+        out << ',' << block(doc, entry.summary) << '}';
         entry.json = out.str();
         entries.push_back(std::move(entry));
     }
@@ -136,8 +149,9 @@ struct Writer {
         const Module& module = unit.module;
         for (const auto& f : module.functions) {
             if (f.destructor_target.empty() && !f.test) {
+                const auto card = derive_contract(program, unit, f, &contracts);
                 item(f.name.find('.') == std::string::npos ? "fn" : "method", f.name,
-                     f.public_symbol, f.span, f.doc, "{;", targets(f.target_conditions));
+                     f.public_symbol, f.span, f.doc, "{;", targets(f.target_conditions), card);
             }
         }
         for (const auto& c : module.constants) {
@@ -171,8 +185,19 @@ struct Writer {
             item("interface", i.name, i.public_symbol, i.span, i.doc, "{;",
                  targets(i.target_conditions));
             for (const auto& requirement : i.requirements) {
+                auto card = derive_signature_contract(program, requirement);
+                if (i.name == "Allocator") {
+                    card.alloc = ContractLevel::May;
+                } else if (i.name == "Read" || i.name == "Write" || i.name == "Flush" ||
+                           i.name == "Seek") {
+                    card.blocks = ContractLevel::May;
+                    card.panics = ContractLevel::May;
+                } else if (i.name != "Eq" && i.name != "Order" && i.name != "Hash" &&
+                           i.name != "Describe" && i.name != "Copy" && i.name != "Operation") {
+                    card.panics = ContractLevel::May;
+                }
                 item("method", i.name + "." + requirement.name, i.public_symbol, requirement.span,
-                     requirement.doc, ";");
+                     requirement.doc, ";", "[]", card);
             }
             for (const auto& type : i.types) {
                 // The signature starts at `[ref] type`, not the name.
@@ -209,14 +234,16 @@ std::string doc_json(const Program& program, const SourcePlan* plan) {
     out << "{\"schema_version\":\"1.1\",\"package\":{\"name\":" << json_string(name)
         << ",\"version\":" << (version ? json_string(*version) : std::string("null"))
         << "},\"modules\":[";
+    ContractIndex contracts = build_contract_index(program);
     std::vector<std::tuple<std::string, std::string, std::string>> index;
     bool first = true;
+    const bool entry_is_std = program.units[0]->shipped_std;
     for (size_t i = 0; i < program.units.size(); ++i) {
         const Unit& unit = *program.units[i];
-        if (unit.package_id != package) {
+        if (unit.package_id != package || (unit.shipped_std && !entry_is_std)) {
             continue;
         }
-        Writer writer{program, i, unit, spell_module(unit.module.name), {}};
+        Writer writer{program, i, unit, spell_module(unit.module.name), contracts, {}};
         writer.run();
         std::string summary;
         out << (first ? "" : ",") << "{\"path\":" << json_string(writer.module_id) << ','

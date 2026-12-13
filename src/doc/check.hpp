@@ -19,4 +19,9 @@ namespace crux::doc {
 std::vector<Diagnostic> check_docs(Program& program, const std::filesystem::path& std_root = {},
                                    const Source* only = nullptr);
 
+// Convention check (`--check-conventions`, LD-040): distinguishes explicit `new T` heap
+// allocation from `T.new()` constructors and flags constructors with hidden heap allocation.
+std::vector<Diagnostic> check_conventions(const Program& program,
+                                          const std::filesystem::path& std_root = {});
+
 } // namespace crux::doc

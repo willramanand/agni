@@ -1,5 +1,6 @@
 // textDocument/hover and textDocument/definition.
 #include "bind_c/bind_c.hpp"
+#include "doc/model.hpp"
 #include "docs.hpp"
 #include "server.hpp"
 #include "systems.hpp"
@@ -1546,9 +1547,11 @@ Json Server::hover(Document& document, const Json& params) {
         documentation = note + (documentation.empty() ? "" : "\n\n" + documentation);
     }
     // IS1 C3: `fn T.m` meeting a requirement says which (`satisfies Drawable.draw`).
+    // L5.4: derived contract card (`alloc`, `panics`, `blocks`, `thread`) for hovered functions.
     if (analysis->program &&
         (found->kind == SymbolReference::Method || found->kind == SymbolReference::Function)) {
         std::string met;
+        std::optional<doc::ContractCard> hovered_contract;
         for (const auto& unit : analysis->program->units) {
             if (unit->source->path != found->target) {
                 continue;
@@ -1558,11 +1561,47 @@ Json Server::hover(Document& document, const Json& params) {
                 if (at.start != found->declaration.start || at.end != found->declaration.end) {
                     continue;
                 }
+                if (!hovered_contract && function.public_symbol) {
+                    hovered_contract = doc::derive_contract(*analysis->program, *unit, function);
+                }
                 for (const auto& text :
                      satisfied_requirements(*analysis->program, *unit, function)) {
                     met += (met.empty() ? "" : ", ") + ("`" + text + "`");
                 }
             }
+            if (!hovered_contract) {
+                for (const auto& iface : unit->module.interfaces) {
+                    if (!iface.public_symbol) {
+                        continue;
+                    }
+                    for (const auto& req : iface.requirements) {
+                        const auto at = describe(*unit, req).declaration;
+                        if (at.start == found->declaration.start && at.end == found->declaration.end) {
+                            auto card = doc::derive_signature_contract(*analysis->program, req);
+                            if (iface.name == "Allocator") {
+                                card.alloc = doc::ContractLevel::May;
+                            } else if (iface.name == "Read" || iface.name == "Write" ||
+                                       iface.name == "Flush" || iface.name == "Seek") {
+                                card.blocks = doc::ContractLevel::May;
+                                card.panics = doc::ContractLevel::May;
+                            } else if (iface.name != "Eq" && iface.name != "Order" &&
+                                       iface.name != "Hash" && iface.name != "Describe" &&
+                                       iface.name != "Copy" && iface.name != "Operation") {
+                                card.panics = doc::ContractLevel::May;
+                            }
+                            hovered_contract = card;
+                            break;
+                        }
+                    }
+                    if (hovered_contract) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (hovered_contract) {
+            const std::string line = "Contract: " + doc::contract_summary_text(*hovered_contract);
+            documentation = line + (documentation.empty() ? "" : "\n\n" + documentation);
         }
         if (!met.empty()) {
             documentation =

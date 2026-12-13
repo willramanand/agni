@@ -9,6 +9,7 @@
 #include "diagnostic_index.hpp"
 #include "diagnostic_render.hpp"
 #include "diagnostic_rules.hpp"
+#include "doc/check.hpp"
 #include "feature_inventory.inc"
 #include "formatter.hpp"
 #include "hash.hpp"
@@ -2721,9 +2722,9 @@ int run_project(int argc, char** argv) {
         fs::path manifest = fs::current_path(), output, path, timings, doc_out;
         std::vector<std::string> positional, fuzz_arguments;
         bool release = false, library = false, open_site = false, passthrough = false;
-        bool lint_check = false, doc_check = false, check_tests = false, deny_warnings = false,
-             dry_run = false, apply_flag = false, has_migrate = false, quiet = false,
-             verbose = false;
+        bool lint_check = false, doc_check = false, check_conventions = false, check_tests = false,
+             deny_warnings = false, dry_run = false, apply_flag = false, has_migrate = false,
+             quiet = false, verbose = false;
         std::string migrate_target;
         fs::path diagnostics_json_path;
         std::string color_flag, diagnostic_style_flag;
@@ -3035,6 +3036,8 @@ int run_project(int argc, char** argv) {
                 deny_warnings = true;
             } else if (arg == "--doc-check") {
                 doc_check = true;
+            } else if (arg == "--check-conventions") {
+                check_conventions = true;
             } else if (arg == "--test") {
                 check_tests = true;
             } else if (arg == "--dry-run") {
@@ -3185,6 +3188,7 @@ int run_project(int argc, char** argv) {
             (!panic_allowlist.empty() && deny_panic_from.empty()) ||
             ((lint_check || doc_check || check_tests || deny_warnings) &&
              report.command != "check") ||
+            (check_conventions && report.command != "doc" && report.command != "check") ||
             (dry_run && report.command != "fix" && report.command != "migrate") ||
             (dry_run && apply_flag) ||
             ((has_migrate || apply_flag || !diagnostics_json_path.empty()) &&
@@ -4328,6 +4332,42 @@ int run_project(int argc, char** argv) {
             }
             return code;
         };
+        auto run_conventions = [&](const cp::Graph& graph, int& exit_code) -> bool {
+            if (exit_code != 0 || !check_conventions) {
+                return false;
+            }
+            const auto& entry_pkg = graph.packages.at(graph.entry);
+            const std::string plan_text = cp::source_plan(graph, feature_sets, profile_chain);
+            crux::Source src{entry_pkg.entry.string(), crux::read_file(entry_pkg.entry), {}};
+            src.validate();
+            const auto sp = crux::read_source_plan(src, fs::path(), &plan_text);
+            auto tokens = crux::lex(src);
+            auto mod = crux::parse(src, tokens);
+            auto prog = crux::load_program(src, std::move(mod), entry_pkg.entry.parent_path(),
+                                           sp.get(), *selected);
+            crux::check(prog, false);
+            uint64_t borrow_work = 0;
+            crux::check_borrows(prog, borrow_work);
+            const auto findings = crux::doc::check_conventions(prog);
+            if (findings.empty()) {
+                return false;
+            }
+            exit_code = 1;
+            std::string first_msg;
+            for (const auto& f : findings) {
+                const std::string line_msg = "error[" + f.code + "]: " + f.message;
+                if (first_msg.empty()) {
+                    first_msg = line_msg;
+                }
+                if (!report.json && !quiet) {
+                    std::cerr << line_msg << "\n";
+                }
+            }
+            report.emit(1, "PKG0010",
+                        std::to_string(findings.size()) +
+                            " convention violation(s): " + first_msg);
+            return true;
+        };
         if (report.command == "doc") {
             const auto& graph = *report.graph;
             const auto& entry = graph.packages.at(graph.entry);
@@ -4364,7 +4404,7 @@ int run_project(int argc, char** argv) {
             report.compiler = crux::capture_process(command, SIZE_MAX, false, 0, nullptr, nullptr,
                                                     &diag_environment);
             report.phases.push_back({"compiler_doc", elapsed(start), std::nullopt});
-            const int code = report.compiler->exit_code;
+            int code = report.compiler->exit_code;
             if (code == 0 && open_site) {
                 // Hand index.html to the desktop's default browser, detached (never waited on).
 #ifdef _WIN32
@@ -4376,6 +4416,9 @@ int run_project(int argc, char** argv) {
 #endif
                 // No desktop opener: the site is written; the path is in the report.
                 (void)open_detached(opener, (site / "index.html").string());
+            }
+            if (run_conventions(graph, code)) {
+                return code;
             }
             report.emit(code);
             return code;
@@ -4697,7 +4740,10 @@ int run_project(int argc, char** argv) {
                                    fix_target_features, error_limit, borrow_scale, priority_flag,
                                    dry_run, diag_environment, report);
         }
-        const int code = compile(*report.graph, output);
+        int code = compile(*report.graph, output);
+        if (run_conventions(*report.graph, code)) {
+            return code;
+        }
         report.emit(code);
         return code;
     } catch (const cp::Error& error) {

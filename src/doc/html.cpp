@@ -42,6 +42,11 @@ td, th { border-bottom:1px solid var(--line); padding:.3rem .5rem; text-align:le
 .badge { display:inline-block; font-size:.75rem; padding:0 .45em; margin-left:.4em; border-radius:3px;
   background:var(--badge-bg); color:var(--badge-fg); vertical-align:middle; }
 .badge.deprecated { background:var(--warn-bg); color:var(--warn-fg); }
+.contract-card { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; margin:.35rem 0 .6rem;
+  font-size:.82rem; }
+.contract-label { color:var(--muted); font-weight:600; margin-right:.15rem; }
+.contract-pill { display:inline-block; background:var(--code-bg); border:1px solid var(--line);
+  border-radius:3px; padding:.05rem .45rem; font-family:ui-monospace, Consolas, monospace; }
 .item { border-top:1px solid var(--line); margin-top:1.5rem; padding-top:.5rem; }
 .sig { font-weight:600; }
 .src-link { float:right; font-size:.85rem; }
@@ -136,12 +141,16 @@ struct Block {
     std::vector<Tag> tags;
     std::vector<Link> links;
 };
+struct ContractInfo {
+    std::string alloc, panics, blocks, thread;
+};
 struct Item {
     std::string id, kind, name, signature, file;
     bool is_public = false;
     std::vector<std::string> targets;
     int64_t line = 0;
     Block block;
+    std::optional<ContractInfo> contract;
 };
 struct ModuleDoc {
     std::string path;
@@ -661,13 +670,26 @@ class Renderer {
                std::to_string(item.line) + "\">source</a>";
     }
 
+    static std::string contract_html(const Item& item) {
+        if (!item.contract) {
+            return "";
+        }
+        const auto& c = *item.contract;
+        return "<div class=\"contract-card\"><span class=\"contract-label\">Contract</span>"
+               "<span class=\"contract-pill\">alloc: " +
+               escape(c.alloc) + "</span><span class=\"contract-pill\">panics: " +
+               escape(c.panics) + "</span><span class=\"contract-pill\">blocks: " +
+               escape(c.blocks) + "</span><span class=\"contract-pill\">thread: " +
+               escape(c.thread) + "</span></div>";
+    }
+
     std::string detail(const Item& item, std::string_view anchor, std::string_view module,
                        std::string_view page_path) {
         return "<section class=\"item\" id=\"" + escape(anchor) + "\">" +
                source_link(item, page_path) + "<pre class=\"sig\"><code>" +
                signature(item, module, page_path) + "</code></pre>" + badges(item) +
-               body(item.block.doc, item.block, page_path) + tags(item.block, page_path) +
-               "</section>\n";
+               contract_html(item) + body(item.block.doc, item.block, page_path) +
+               tags(item.block, page_path) + "</section>\n";
     }
 
     std::string table(const std::vector<const Item*>& items, std::string_view title,
@@ -910,7 +932,15 @@ Site render_site(std::string_view doc_json, const SourceTexts& sources) {
                                   str(value, "visibility") == "pub",
                                   {},
                                   value.integer_at("line").value_or(0),
-                                  read_block(value)};
+                                  read_block(value),
+                                  std::nullopt};
+                        if (const auto* contract = value.get("contract");
+                            contract && contract->is_object()) {
+                            item.contract = ContractInfo{str(*contract, "alloc"),
+                                                         str(*contract, "panics"),
+                                                         str(*contract, "blocks"),
+                                                         str(*contract, "thread")};
+                        }
                         if (const auto* targets = value.get("targets");
                             targets && targets->is_array()) {
                             for (const auto& target : targets->items()) {
