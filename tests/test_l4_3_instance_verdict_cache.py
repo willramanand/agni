@@ -277,7 +277,6 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             exe,
             rep0,
             timings=t0,
-            extra_env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"},
             verify_inc=False,
         )
         self.assertFalse(d0["cache_loaded"])
@@ -303,7 +302,6 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             exe,
             rep1,
             timings=t1,
-            extra_env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"},
             verify_inc=True,
         )
         self.assertTrue(d1["cache_loaded"])
@@ -314,6 +312,14 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             all(k.startswith("crux_fn_std.") for k in invalidated),
             f"unexpected non-std invalidations on cold->warm build: {invalidated}",
         )
+        non_std_stale = [
+            (k, v)
+            for k, v in d1["instances"].items()
+            if not k.startswith("crux_fn_std.") and v not in ("reused", "new")
+        ]
+        self.assertEqual(non_std_stale, [], d1)
+        async_st = self._find_statuses(d1, "async_step")
+        self.assertTrue(async_st and all(v == "reused" for _, v in async_st), async_st)
         self.assertGreater(d1["reused"], d0["total_instances"] // 2, d1)
         self.assertIn("new=1 reused=", res1.stderr)
         c1 = json.loads(t1.read_text(encoding="utf-8"))["counters"]
@@ -333,7 +339,6 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             exe,
             rep2,
             timings=t2,
-            extra_env={"CRUX_INTERNAL_RECHECK_INSTANCES": "1"},
             verify_inc=False,
         )
         self.assertTrue(d2["cache_loaded"])
@@ -681,6 +686,48 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
         )
         fc = json.loads(fault_tim.read_text(encoding="utf-8"))["counters"]
         self.assertEqual(fc["instance_verdict_hits"], 0, fc)
+
+    def test_verify_incremental_byte_parity(self) -> None:
+        proj = self.root / "verify_parity"
+        cache_dir = proj / ".clynx"
+        iver_dir = self.root / "verify_parity_iver"
+        exe = self.root / f"verify_parity{EXE}"
+        rep = self.root / "verify_rep.json"
+
+        write_tree(proj, self._rich_files())
+        # Cold build writes `.iver` cache, then warm edited build checks `--verify-incremental` byte parity.
+        self._run_verdict_build(proj, cache_dir, iver_dir, exe, rep, verify_inc=False)
+        self.assertEqual(len(find_iver_files(iver_dir)), 1)
+
+        write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=3))
+        ver = run_cmd(
+            CLYNXC_EXE,
+            "build",
+            proj / "main.cx",
+            "--verify-incremental",
+            "--cache-root",
+            cache_dir,
+            "-o",
+            exe,
+            env={
+                "CLYNX_INSTANCE_VERDICT_CACHE": str(iver_dir),
+                "CRUX_INTERNAL_PARTITION_MEMO": "off",
+            },
+        )
+        self.assertEqual(ver.returncode, 0, ver.stderr)
+
+        # Subsequent edit confirms `.iver` remained valid and reuses cached verdicts.
+        write_tree(proj, self._rich_files(extra_u64_call=True, main_nonce=4))
+        d, _ = self._run_verdict_build(
+            proj,
+            cache_dir,
+            iver_dir,
+            exe,
+            self.root / "verify_rep2.json",
+            verify_inc=False,
+        )
+        self.assertTrue(d["cache_loaded"], d)
+        self.assertGreater(d["reused"], d["total_instances"] // 2, d)
 
 
 if __name__ == "__main__":

@@ -1867,7 +1867,7 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
         }
         const Span fix_span = marker_removal_span(text, decl);
         Diagnostic d;
-        d.code = "W0930";
+        d.code = diagnostic_rules::capability_redundant_unsafe.code;
         d.message = "redundant `impl unsafe " + path + "` on '" + target +
                     "' (the type satisfies `" + path + "` structurally)";
         d.span = fix_span.start < fix_span.end ? fix_span : decl.span;
@@ -1875,6 +1875,13 @@ void redundant_marker_overrides(const Unit& unit, std::vector<Diagnostic>& out) 
         if (fix_span.start < fix_span.end) {
             d.fix = std::string{};
         }
+        auto& facts = d.facts.emplace();
+        facts.kind = diagnostic_rules::capability_redundant_unsafe.kind;
+        facts.rule = diagnostic_rules::capability_redundant_unsafe.name;
+        facts.operation = "declare-marker";
+        facts.place = target;
+        facts.notes.push_back("Remove `impl unsafe " + path +
+                              "`; the marker is already satisfied structurally.");
         out.push_back(std::move(d));
     }
 }
@@ -2185,27 +2192,50 @@ void check_redundant_from_unit(const Unit& unit, std::vector<Diagnostic>& out) {
     }
 }
 
-bool type_mentions_param(const Type& t, std::string_view param_name) {
+bool type_mentions_param(const Type& t, std::string_view param_name,
+                         const Program* program = nullptr) {
     if (t.form == Type::Parameter && t.name.str() == param_name) {
         return true;
     }
-    if (t.element && type_mentions_param(*t.element, param_name)) {
+    if (t.element && type_mentions_param(*t.element, param_name, program)) {
         return true;
     }
-    if (t.error && type_mentions_param(*t.error, param_name)) {
+    if (t.error && type_mentions_param(*t.error, param_name, program)) {
         return true;
     }
     if (t.params) {
         for (const auto& p_ty : *t.params) {
-            if (type_mentions_param(p_ty, param_name)) {
+            if (type_mentions_param(p_ty, param_name, program)) {
                 return true;
             }
         }
     }
     if (t.args) {
         for (const auto& arg : *t.args) {
-            if (type_mentions_param(arg.type, param_name)) {
+            if (type_mentions_param(arg.type, param_name, program)) {
                 return true;
+            }
+        }
+    }
+    if (program && t.form == Type::Named) {
+        if (program->structures) {
+            if (const auto it = program->structures->find(t.name);
+                it != program->structures->end()) {
+                for (const auto& arg : it->second->instance_args) {
+                    if (type_mentions_param(arg, param_name, program)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        if (program->enumerations) {
+            if (const auto it = program->enumerations->find(t.name);
+                it != program->enumerations->end()) {
+                for (const auto& arg : it->second->instance_args) {
+                    if (type_mentions_param(arg, param_name, program)) {
+                        return true;
+                    }
+                }
             }
         }
     }
@@ -2366,17 +2396,20 @@ std::optional<Span> find_fn_bound_token_span(const std::string& text, const Gene
     return std::nullopt;
 }
 
-void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out) {
+void check_callable_hygiene_unit(const Program& program, const Unit& unit,
+                                 std::vector<Diagnostic>& out) {
     if (!unit.source) {
         return;
     }
     const auto& source = *unit.source;
     const std::string& text = source.text;
     std::vector<std::pair<size_t, size_t>> seen_ref_spans;
-    auto check_redundant_fn_ref = [&](const std::vector<GenericParam>& generics, size_t start_idx) {
+    auto check_redundant_fn_ref = [&](const std::vector<GenericParam>& generics, size_t start_idx,
+                                      const Type& result) {
         for (size_t gp_idx = start_idx; gp_idx < generics.size(); ++gp_idx) {
             const auto& gp = generics[gp_idx];
-            if (!gp.ref || (!gp.fn_bound && !gp.fn_signature) || gp.transfer_bound) {
+            if (!gp.ref || (!gp.fn_bound && !gp.fn_signature) || gp.transfer_bound ||
+                type_mentions_param(result, gp.name, &program)) {
                 continue;
             }
             const auto rm = find_generic_ref_span(text, gp);
@@ -2428,7 +2461,7 @@ void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out)
             f.dyn_interface != nullptr || f.builtin || f.summary_skipped || f.partial_body) {
             continue;
         }
-        check_redundant_fn_ref(f.generics, f.owner_generics);
+        check_redundant_fn_ref(f.generics, f.owner_generics, f.result);
         if (!f.body) {
             continue;
         }
@@ -2441,7 +2474,7 @@ void check_callable_hygiene_unit(const Unit& unit, std::vector<Diagnostic>& out)
             const auto& gp = f.generics[gp_idx];
             if ((!gp.fn_bound && !gp.fn_signature) || gp.fn_bound_once || gp.share_bound ||
                 gp.copy_bound || gp.plain_bound || !gp.interfaces.empty() ||
-                type_mentions_param(f.result, gp.name)) {
+                type_mentions_param(f.result, gp.name, &program)) {
                 continue;
             }
             std::optional<size_t> matching_param;
@@ -2868,7 +2901,7 @@ std::vector<Diagnostic> lint(const Program& program, const Source* only) {
         dead_items(*unit, index, conformance_fns, out);
         redundant_marker_overrides(*unit, out);
         check_redundant_from_unit(*unit, out);
-        check_callable_hygiene_unit(*unit, out);
+        check_callable_hygiene_unit(program, *unit, out);
         check_deref_shadow_unit(program, *unit, conformance_fns, out);
         if (check_safety) {
             unsafe_marker_safety(*unit, index, merged_inactive, out);

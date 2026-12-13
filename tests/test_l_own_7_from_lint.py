@@ -172,7 +172,7 @@ class LOwn7FromLintTests(unittest.TestCase):
             self.assertEqual(d["severity"], "warning")
             self.assertEqual(d["kind"], "proven")
             self.assertEqual(d["rule"], "borrow.redundant-from")
-            self.assertEqual(d["migration_id"], "L-OWN.5")
+            self.assertEqual(d["migration_id"], "L-OWN.7")
             self.assertEqual(len(d["fixes"]), 1)
             fix = d["fixes"][0]
             self.assertEqual(fix["applicability"], "machine_applicable")

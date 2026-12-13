@@ -128,6 +128,13 @@ const std::string& recheck_mode() {
     }();
     return mode;
 }
+bool recheck_disabled() {
+    static const bool disabled = [] {
+        auto value = environment_value("CRUX_INTERNAL_RECHECK_INSTANCES").value_or("");
+        return value == "off" || value == "0";
+    }();
+    return disabled;
+}
 size_t type_depth(const Type& t) {
     size_t depth = 1;
     if (t.element) {
@@ -3818,7 +3825,7 @@ void mark_generic_unit_exports(const Program& program, Partition& result) {
 
 void run_recheck_mode(const Program& program, const Partition& result,
                       const std::vector<uint8_t>* need_recheck = nullptr) {
-    if (recheck_mode().empty()) {
+    if (recheck_disabled()) {
         return;
     }
     const auto recheck_borrows = instance_borrow_checker(const_cast<Program&>(program));
@@ -3827,8 +3834,8 @@ void run_recheck_mode(const Program& program, const Partition& result,
             continue;
         }
         auto& f = *result.instances[i];
-        if (f.async_op || f.async_body) {
-            continue; // R9 s5: the transformed async body is not the checked shape (debt R9 s5)
+        if (f.async_body) {
+            continue; // R9 s5: the transformed async poll body is not the checked shape
         }
         const size_t unit = result.instance_units[i];
         auto& source = *program.units[unit]->source;

@@ -888,117 +888,6 @@ std::string borrowed_argument_message(const Program& program, const GenericParam
     message += ">`)";
     return message;
 }
-// The signature fails before body checking. Only suggest a contract when
-// every return can be traced to an input of the result type. An unrecognized
-// path invalidates the whole suggestion, even if earlier paths were simple.
-struct ReturnedInputs {
-    std::set<std::string> matching, names;
-    bool exclusive = false;
-
-    bool value(const Expr& e) {
-        if (e.kind == Expr::Match && e.text == "if" && e.args.size() == 1 &&
-            e.args[0]->kind == Expr::Name && e.arms.size() == 2) {
-            return std::ranges::all_of(e.arms, [&](const auto& arm) {
-                return arm && !arm->body && arm->expr && value(*arm->expr);
-            });
-        }
-        const Expr* input = &e;
-        if (e.kind == Expr::Borrow && e.text == (exclusive ? "&mut" : "&") && e.args.size() == 1 &&
-            e.args[0]->kind == Expr::Dereference && e.args[0]->args.size() == 1) {
-            input = e.args[0]->args[0].get();
-        }
-        if (input->kind != Expr::Name || !matching.contains(input->text)) {
-            return false;
-        }
-        names.insert(input->text);
-        return true;
-    }
-
-    enum class Flow { Unknown, Next, Returns };
-    Flow visit(const Stmt& st) {
-        switch (st.kind) {
-        case Stmt::Block: {
-            auto flow = Flow::Next;
-            for (const auto& child : st.statements) {
-                if (!child || flow != Flow::Next) {
-                    return Flow::Unknown;
-                }
-                flow = visit(*child);
-            }
-            return flow;
-        }
-        case Stmt::Binding:
-            return !st.destructure && !matching.contains(st.name.str()) && st.expr &&
-                           (st.expr->kind == Expr::Integer || st.expr->kind == Expr::Boolean)
-                       ? Flow::Next
-                       : Flow::Unknown;
-        case Stmt::If: {
-            if (!st.condition || st.condition->kind != Expr::Name || !st.body) {
-                return Flow::Unknown;
-            }
-            const auto yes = visit(*st.body);
-            const auto no = st.otherwise ? visit(*st.otherwise) : Flow::Next;
-            if (yes == Flow::Unknown || no == Flow::Unknown) {
-                return Flow::Unknown;
-            }
-            return yes == no ? yes : Flow::Next;
-        }
-        case Stmt::Return:
-            return st.expr && value(*st.expr) ? Flow::Returns : Flow::Unknown;
-        default:
-            return Flow::Unknown;
-        }
-    }
-};
-[[maybe_unused]] [[noreturn]] void ambiguous_result(Source& source, const Function& function, const Type& result,
-                                   std::string message) {
-    auto diagnostic = diagnostic_rules::error(
-        source,
-        function.closure ? diagnostic_rules::ambiguous_closure
-                         : diagnostic_rules::ambiguous_function,
-        function.span, std::move(message),
-        function.closure ? "declare-closure-result" : "declare-result",
-        function.closure ? "A named function can take captured values as explicit parameters."
-                         : "Review which inputs can supply the result on every return path.");
-    auto& facts = *diagnostic.facts;
-    ReturnedInputs returned;
-    if (!function.closure && function.body && !function.partial_body && result.reference()) {
-        returned.exclusive = result.form == Type::MutableReference;
-        for (const auto& p : function.parameters) {
-            if (p.type == result && valid_identifier(p.name) && p.span.start < p.span.end &&
-                p.span.end <= source.text.size()) {
-                returned.matching.insert(p.name);
-            }
-        }
-        if (returned.visit(*function.body) != ReturnedInputs::Flow::Returns) {
-            returned.names.clear();
-        }
-    }
-    std::string inputs;
-    bool exclusive = false;
-    for (const auto& p : function.parameters) {
-        if (!p.type.contains_borrow() || !valid_identifier(p.name) || p.span.start >= p.span.end ||
-            p.span.end > source.text.size()) {
-            continue;
-        }
-        const bool named = returned.names.contains(p.name);
-        facts.origin.push_back(
-            {named ? "direct-input" : "candidate", source.locate(p.span),
-             "'" + p.name + (named ? "' is named in a return" : "' is a borrowed input")});
-        exclusive = exclusive || p.type.contains_mutable_borrow();
-        if (named) {
-            inputs += (inputs.empty() ? "" : ", ") + p.name;
-        }
-    }
-    if (result.contains_mutable_borrow() && !exclusive) {
-        facts.notes.push_back("A mutable result needs an exclusive input. Review the result type "
-                              "and its sources together.");
-    } else if (!inputs.empty()) {
-        facts.notes.push_back("Review `from " + inputs +
-                              "`. Each listed input stays borrowed while the result is live.");
-    }
-    source.fail(std::move(diagnostic));
-}
 // The completion probe to fill when `name` (a '.'-joined path) ends in the probe identifier
 // inside the root unit and nothing was recorded yet (D207); null otherwise.
 CompletionProbe* open_probe(const Program& program, const Unit& unit, std::string_view name) {
@@ -6084,9 +5973,6 @@ static bool field_literally_borrows_rec(const Program& program, const Type& type
             if (!s->tuple && !s->instance_of) {
                 return s->ref_struct;
             }
-            if (s->instance_of && s->instance_of->ref_struct) {
-                return true;
-            }
             return std::ranges::any_of(s->fields, [&](const Field& f) {
                 return field_literally_borrows_rec(program, f.type, seen);
             });
@@ -6098,9 +5984,6 @@ static bool field_literally_borrows_rec(const Program& program, const Type& type
             const Enumeration* e = e_it->second;
             if (!e->instance_of) {
                 return e->ref_enum;
-            }
-            if (e->instance_of->ref_enum) {
-                return true;
             }
             return std::ranges::any_of(e->variants, [&](const Variant& v) {
                 return std::ranges::any_of(v.fields, [&](const Field& f) {
@@ -6128,24 +6011,22 @@ static const Type* unwrap_borrowed_instance(const Program& program, const Type& 
                     if (s->tuple) {
                         for (const auto& f : s->fields) {
                             if (f.type.contains_ref_struct() || f.type.contains_borrow()) {
-                                if (const Type* nested = unwrap_borrowed_instance(program, f.type)) {
+                                if (const Type* nested =
+                                        unwrap_borrowed_instance(program, f.type)) {
                                     return nested;
                                 }
                             }
                         }
                         return nullptr;
                     }
-                    return (s->instance_of && !s->instance_of->ref_struct && s->ref_struct)
-                               ? cur
-                               : nullptr;
+                    return (s->instance_of && s->ref_struct) ? cur : nullptr;
                 }
             }
             if (program.enumerations) {
                 if (const auto it = program.enumerations->find(cur->name);
                     it != program.enumerations->end()) {
                     const Enumeration* e = it->second;
-                    return (e->instance_of && !e->instance_of->ref_enum && e->ref_enum) ? cur
-                                                                                         : nullptr;
+                    return (e->instance_of && e->ref_enum) ? cur : nullptr;
                 }
             }
             return nullptr;
@@ -6767,8 +6648,9 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
         instance.type.traits->interior_root =
             program.is_lang_item(LangItem::InteriorMut, structure);
         instance.type.traits->destructor = structure->destructor != nullptr;
-        instance.type.traits->borrows = structure->ref_struct;
-        instance.ref_struct = structure->ref_struct;
+        const bool keep_template_ref = structure->closure || structure->async_fn;
+        instance.type.traits->borrows = keep_template_ref && structure->ref_struct;
+        instance.ref_struct = keep_template_ref && structure->ref_struct;
         instance.closure = structure->closure;
         instance.closure_mutable = structure->closure_mutable;
         instance.closure_once = structure->closure_once;
@@ -6857,8 +6739,8 @@ Type make_instance(Program& program, const Structure* structure, const Enumerati
     instance.type.traits->enumeration = true;
     instance.type.traits->parametric = parametric;
     instance.type.traits->destructor = enumeration->destructor != nullptr;
-    instance.type.traits->borrows = enumeration->ref_enum;
-    instance.ref_enum = enumeration->ref_enum;
+    instance.type.traits->borrows = false;
+    instance.ref_enum = false;
     instance.linear = enumeration->linear;
     instance.instance_of = enumeration;
     instance.instance_args = std::move(args);
@@ -31799,13 +31681,20 @@ void preview_capability_promises(Program& program) {
         }
         const auto emit_preview = [&](const std::string& name, Span span, std::string_view cap) {
             Diagnostic d;
-            d.code = "W0931";
+            d.code = diagnostic_rules::capability_pub_promise.code;
             d.message = "public type '" + name + "' is structurally `" + std::string(cap) +
                         "` but has no `impl " + std::string(cap) +
                         "` promise; external callers will lose `" + std::string(cap) +
                         "` when public promise enforcement turns on";
             d.span = span;
             d.location = unit->source->locate(span);
+            auto& facts = d.facts.emplace();
+            facts.kind = diagnostic_rules::capability_pub_promise.kind;
+            facts.rule = diagnostic_rules::capability_pub_promise.name;
+            facts.operation = "promise-capability";
+            facts.place = name;
+            facts.notes.push_back("Add `impl " + std::string(cap) + "` to `" + name +
+                                  "` if external callers rely on it.");
             unit->source->warnings.push_back(std::move(d));
         };
         for (const auto& s : unit->module.structures) {
@@ -32134,15 +32023,14 @@ struct VerdictBypassContext {
             return false;
         }
         const auto& v = vit->second;
-        if (!v.passed || v.is_async || v.verdict_key == Digest{} ||
-            v.template_digest == Digest{} || v.layout_digest == Digest{} ||
-            v.impl_digest == Digest{} || v.const_digest == Digest{}) {
+        if (!v.passed || v.verdict_key == Digest{} || v.template_digest == Digest{} ||
+            v.layout_digest == Digest{} || v.impl_digest == Digest{} ||
+            v.const_digest == Digest{}) {
             return false;
         }
         std::unordered_set<std::string> visited_nominals;
         std::set<std::pair<const Function*, std::string>> visited_calls;
-        std::vector<std::pair<const Function*, std::vector<Type>>> worklist{
-            {&root_fn, root_args}};
+        std::vector<std::pair<const Function*, std::vector<Type>>> worklist{{&root_fn, root_args}};
         for (size_t pos = 0; pos < worklist.size(); ++pos) {
             const auto [fn, cur_args] = worklist[pos];
             if (!fn) {
@@ -33965,32 +33853,59 @@ class Phases {
                         field.type = resolve_type(program, *unit, field.type, field.span);
                         // R4b b6 (spec 6): borrowed fields only in a `ref struct`; a ref
                         // struct value only in another ref struct (E0207).
-                        if (!structure.ref_struct &&
-                            field_literally_borrows(program, field.type) &&
+                        const auto fail_ref_struct_field = [&](diagnostic_rules::Rule rule,
+                                                               std::string msg, std::string note) {
+                            auto d = diagnostic_rules::error(*unit->source, rule, field.span,
+                                                             std::move(msg), "declare-field",
+                                                             std::move(note));
+                            auto& facts = *d.facts;
+                            facts.place = structure.name + "." + field.name;
+                            if (structure.span.start < structure.span.end &&
+                                structure.span.end <= unit->source->text.size()) {
+                                facts.origin.push_back(
+                                    {"declaration", unit->source->locate(structure.span),
+                                     "the containing structure is declared here"});
+                                const std::string& text = unit->source->text;
+                                const size_t limit = std::min(field.span.start, structure.span.end);
+                                auto is_ident = [](unsigned char ch) {
+                                    return std::isalnum(ch) || ch == '_';
+                                };
+                                for (size_t pos = structure.span.start; pos + 6 <= limit; ++pos) {
+                                    if (text.compare(pos, 6, "struct") == 0 &&
+                                        (pos == 0 ||
+                                         !is_ident(static_cast<unsigned char>(text[pos - 1]))) &&
+                                        (pos + 6 == text.size() ||
+                                         !is_ident(static_cast<unsigned char>(text[pos + 6])))) {
+                                        const auto hash =
+                                            program.check_index
+                                                ? program.check_index->edit_hash(*unit->source)
+                                                : sha256_hex(text);
+                                        auto& fix = facts.reviews.emplace_back(
+                                            "Add 'ref' to struct declaration", unit->source->path,
+                                            hash);
+                                        fix.edits.push_back({{pos, pos}, "ref "});
+                                        break;
+                                    }
+                                }
+                            }
+                            unit->source->fail(std::move(d));
+                        };
+                        if (!structure.ref_struct && field_literally_borrows(program, field.type) &&
                             field.type.contains_ref_struct()) {
-                            diagnostic_rules::fail(
-                                *unit->source, diagnostic_rules::storage_nested_ref_struct,
-                                field.span,
+                            fail_ref_struct_field(
+                                diagnostic_rules::storage_nested_ref_struct,
                                 "a ref struct can only be a field of another ref struct" +
                                     borrowed_instance_note(program, field.type),
-                                "declare-field",
                                 "Keep the view local or declare the containing structure as a `ref "
-                                "struct`.",
-                                structure.name + "." + field.name,
-                                {{"declaration", structure.span,
-                                  "the containing structure is declared here"}});
+                                "struct`.");
                         } else if (!structure.ref_struct &&
                                    field_literally_borrows(program, field.type) &&
                                    stores_borrow(field.type)) {
-                            diagnostic_rules::fail(
-                                *unit->source, diagnostic_rules::storage_borrowed_field, field.span,
+                            fail_ref_struct_field(
+                                diagnostic_rules::storage_borrowed_field,
                                 "borrowed references can only be stored in ref struct fields",
-                                "declare-field",
                                 "Declare a `ref struct` for borrowed fields or store an owned "
-                                "value.",
-                                structure.name + "." + field.name,
-                                {{"declaration", structure.span,
-                                  "the containing structure is declared here"}});
+                                "value.");
                         } else if (structure.ref_struct && structure.c_layout) {
                             diagnostic_rules::fail(
                                 *unit->source, diagnostic_rules::storage_borrowed_layout,

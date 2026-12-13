@@ -83,6 +83,7 @@ class Lown5BorrowednessTests(unittest.TestCase):
             joined = "\n".join(d.get("message", "") for d in matching)
             for needle in substrings:
                 self.assertIn(needle, joined, (name, joined))
+        return matching
 
     def test_owned_bufreader_and_borrowed_slice_readers_baseline(self):
         self.run_ok(
@@ -189,21 +190,79 @@ fn main(): i32 { return 0; }
             "inner",
             "SliceReader",
         )
+        # L-OWN.5 (p09 r1-r3): `ref struct Wrap<ref T>` derives borrowedness per instance.
+        # `Wrap<u32>` is owned (accepted in owned structs and `Shared.new`), while
+        # `Wrap<&u32>` and `Wrap<SliceReader>` remain rejected in owned structs (E0207).
+        self.run_ok(
+            "explicit_ref_wrapper_owned_instance_passes",
+            """module main;
+import std::shared::Shared;
+
+ref struct Wrap<ref T> {
+    v: T;
+}
+
+struct OwnedWrap {
+    w: Wrap<u32>;
+}
+
+fn main(): i32 {
+    let o = OwnedWrap { w: Wrap<u32> { v: 11 } };
+    let sh = Shared.new(Wrap<u32> { v: 31 });
+    let sum = o.w.v + (*sh.get()).v;
+    discard move sh;
+    return if (sum == 42) { 0 } else { 1 };
+}
+""",
+        )
         self.check_reject(
-            "explicit_ref_wrapper_keeps_ref_struct_contract",
+            "explicit_ref_wrapper_borrowed_ref_rejected",
             """module main;
 ref struct Wrap<ref T> {
     v: T;
 }
 
-struct BadOwned {
-    w: Wrap<u32>;
+struct BadOwnedRef {
+    w: Wrap<&u32>;
 }
 
 fn main(): i32 { return 0; }
 """,
             "E0207",
+            "Wrap",
         )
+        self.check_reject(
+            "explicit_ref_wrapper_borrowed_struct_rejected",
+            """module main;
+import std::io::stream::SliceReader;
+
+ref struct Wrap<ref T> {
+    v: T;
+}
+
+struct BadOwnedSlice {
+    w: Wrap<SliceReader>;
+}
+
+fn main(): i32 { return 0; }
+""",
+            "E0207",
+            "SliceReader",
+        )
+        ref_fix_diags = self.check_reject(
+            "literal_borrow_struct_emits_ref_fixit",
+            """module main;
+struct MissingRef {
+    r: &u32;
+}
+
+fn main(): i32 { return 0; }
+""",
+            "E0204",
+        )
+        fixes = ref_fix_diags[0].get("fixes", [])
+        self.assertTrue(fixes, ref_fix_diags[0])
+        self.assertEqual(fixes[0]["edits"][0]["replacement"], "ref ", fixes[0])
 
     def test_lown5_unified_bufreader_and_instance_borrowedness_part2(self):
         self.run_ok(

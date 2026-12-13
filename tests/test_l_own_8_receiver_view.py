@@ -268,7 +268,7 @@ class LOwn8ReceiverViewTests(unittest.TestCase):
             exe,
         )
         c = json.loads(tim.read_text(encoding="utf-8"))["counters"]
-        self.assertGreaterEqual(c["units_summarized"], 1, c)
+        self.assertEqual(c["units_summarized"], 1, c)
 
     def test_incremental_callee_view_edit_invalidates_same_pkg_caller(self) -> None:
         proj = self.root / "inc_view"

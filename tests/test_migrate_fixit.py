@@ -865,6 +865,76 @@ class MigrateFixitTests(unittest.TestCase):
         self.assertIn("PKG0011", app_proc.stdout)
         self.assertEqual(main_cx.read_bytes(), main_bytes)
 
+    def test_migration_catalog_anchors_match_docs(self):
+        rules_text = (ROOT / "src/diagnostic_rules.hpp").read_text(encoding="utf-8")
+        cat_match = re.search(
+            r"migration_catalog\{\{(.*?)\}\};", rules_text, re.DOTALL
+        )
+        self.assertIsNotNone(cat_match)
+        entries = re.findall(
+            r'\{\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\}',
+            cat_match.group(1),
+        )
+        self.assertGreaterEqual(len(entries), 18)
+        doc_anchors = migration_doc_anchors()
+        for series, number, anchor, _title in entries:
+            self.assertIn(
+                anchor,
+                doc_anchors,
+                f"migration_catalog {series}{number} anchor {anchor!r} missing in docs/migration/language.md",
+            )
+
+    def test_live_lint_rule_and_migration_id_mappings(self):
+
+        app = self.new_app("rule_mappings")
+        manifest = app / "clynx.toml"
+        main_cx = app / "src" / "main.cx"
+        main_cx.write_text(
+            "module main;\n"
+            "pub struct Point { pub x: i32; pub y: i32; }\n"
+            "struct RedundantShare { v: i32; }\n"
+            "/// SAFETY(layout): immutable plain value.\n"
+            "RedundantShare impl unsafe Share;\n"
+            "fn id(p: &i32): &i32 from p { return p; }\n"
+            "fn main(): i32 {\n"
+            "    let pt = Point { x: 1, y: 2 };\n"
+            "    let r = id(&pt.x);\n"
+            "    let rs = RedundantShare { v: *r };\n"
+            "    return rs.v - 1;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        chk = run_cmd(
+            CLYNXC_EXE,
+            "check",
+            main_cx,
+            "--lint",
+            "--format",
+            "json",
+            "--diagnostics-version",
+            "1.2",
+            env={"CLYNX_PREVIEW_CAPABILITY_PROMISES": "1"},
+        )
+        validate(json.loads(chk.stdout), SCHEMA_1_2)
+        diags = json.loads(chk.stdout)["diagnostics"]
+        by_code = {d["code"]: d for d in diags}
+        self.assertIn("W0930", by_code, diags)
+        self.assertEqual(by_code["W0930"].get("rule"), "capability.redundant-unsafe", by_code["W0930"])
+        self.assertEqual(by_code["W0930"].get("migration_id"), "LC3", by_code["W0930"])
+        self.assertIn("W0931", by_code, diags)
+        self.assertEqual(by_code["W0931"].get("rule"), "capability.pub-promise", by_code["W0931"])
+        self.assertEqual(by_code["W0931"].get("migration_id"), "LC6", by_code["W0931"])
+        self.assertIn("W0933", by_code, diags)
+        self.assertEqual(by_code["W0933"].get("rule"), "borrow.redundant-from", by_code["W0933"])
+        self.assertEqual(by_code["W0933"].get("migration_id"), "L-OWN.7", by_code["W0933"])
+
+        # Post-L-OWN.7 migration IDs are accepted without PKG0001.
+        for mid in ("L7.10", "L7.2", "L10.4", "L10.9", "LC5", "L5.5"):
+            ok_mig = run_cmd(
+                CLYNX_EXE, "fix", "--migrate", mid, "--manifest-path", manifest, "--offline", "--format", "json"
+            )
+            self.assertIn("deferred", json.loads(ok_mig.stdout))
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]])

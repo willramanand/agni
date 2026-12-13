@@ -135,6 +135,8 @@ inline constexpr Rule borrow_redundant_from{"W0933", "proven", "borrow.redundant
 inline constexpr Rule callable_stricter_bound{"W0934", "proven", "callable.stricter-bound"};
 inline constexpr Rule callable_redundant_ref{"W0935", "proven", "callable.redundant-ref"};
 inline constexpr Rule shadow_deref_member{"W0936", "proven", "shadow.deref-member"};
+inline constexpr Rule capability_redundant_unsafe{"W0930", "proven", "capability.redundant-unsafe"};
+inline constexpr Rule capability_pub_promise{"W0931", "proven", "capability.pub-promise"};
 inline constexpr Rule module_reexport{"E0901", "unsupported", "import.module-reexport"};
 inline constexpr Rule nested_binding{"E0902", "conservative", "borrow.nested-binding"};
 inline constexpr Rule nested_parameter{"E0902", "conservative", "borrow.nested-parameter"};
@@ -293,21 +295,35 @@ enum class MigrationKey : size_t {
     LC1,
     LC2,
     LC3,
+    LC5,
     LC6,
     L3_3,
     L3_4,
     L3_7,
+    L5_5,
+    L5_6,
+    L5_7,
+    L7_1,
+    L7_2,
+    L7_5,
+    L7_10,
     L7_12,
     L10_0,
     L10_0b,
+    L10_3,
+    L10_4,
+    L10_9,
+    L10_10,
     L10_11a,
     L_DX_2,
+    L_DX_3,
+    L_DX_6,
     L_OWN_5,
     L_OWN_6,
     L_OWN_7,
 };
 
-inline constexpr std::array<MigrationGuide, 18> migration_catalog{{
+inline constexpr std::array<MigrationGuide, 32> migration_catalog{{
     {"L", "2.3", "l23--read-feature-records-in-capability-reports",
      "Read feature records in capability reports"},
     {"L", "0.4", "l04--remove-frontend-selection", "Remove frontend selection"},
@@ -317,24 +333,55 @@ inline constexpr std::array<MigrationGuide, 18> migration_catalog{{
     {"LC", "2", "lc2--rename-local-modules-under-std", "Rename local modules under std"},
     {"LC", "3", "lc3--capability-opt-out-and-redundant-unsafe",
      "Explicit capability opt-outs and redundant impl unsafe removal"},
+    {"LC", "5", "lc5-lc7--lc8--sealed-contracts-const-fn-statics-and-interiormut-transfer",
+     "Sealed contracts, const fn statics, and InteriorMut Transfer"},
     {"LC", "6", "lc6--explicit-public-capability-promises",
      "Explicit Copy and Plain capability promises on public types"},
     {"L", "3.3", "l33--check-borrowed-results-of-capturing-closures",
      "Borrowed results and source contracts"},
     {"L", "3.4", "l34--check-each-methods-copy-bound", "Check each method's Copy bound"},
     {"L", "3.7", "l37--expression-closure-results", "Language tightening and explicit bounds"},
+    {"L", "5.5",
+     "l55--standard-library-naming-sweep-try-allocators-duration-iterators-domainerror-to",
+     "Standard library naming sweep"},
+    {"L", "5.6", "l56--consolidate-stream-traits-and-remove-wrapper-boilerplate",
+     "Consolidate stream traits and remove wrapper boilerplate"},
+    {"L", "5.7", "l57--extracted-sql-drivers-quich3-smtp-and-policy-helpers-to-packages",
+     "Extracted SQL drivers, QUIC, SMTP, and policy helpers to packages"},
+    {"L", "7.1", "l71--standardize-stringview-eq-order-and-hash-conformances",
+     "Standardize StringView Eq, Order, and Hash conformances"},
+    {"L", "7.2", "l-dx7--l72--exclusive-for-over-views-iterator-defaults-and-deref--derefmut",
+     "Exclusive for over views, Iterator defaults, and Deref / DerefMut"},
+    {"L", "7.5", "l75--sealed-result-methods-and-cause-preserving-adapters",
+     "Sealed Result methods and cause-preserving adapters"},
+    {"L", "7.10", "l710--callable-fails-signatures-and-closure-bound-hygiene",
+     "Callable fails signatures and closure bound hygiene"},
     {"L", "7.12", "l712--surface-keyword-consolidation",
      "Consolidate pub(std), public, inline, and noinline spellings"},
     {"L", "10.0", "l100--check-async-operation-handoffs", "Check async operation handoffs"},
     {"L", "10.0b", "l100b--roll-back-linear-values-on-cancellation",
      "Roll back linear values on cancellation"},
+    {"L", "10.3", "l103--rename-taskcontext-to-taskcx-and-split-stdtaskwaker",
+     "Rename TaskContext to task::Cx and split std::task::Waker"},
+    {"L", "10.4", "l104l108--pinning-async-borrows-async-let-group-cancellation-and-defer-await",
+     "Pinning, async borrows, async let, Group, cancellation, and defer await"},
+    {"L", "10.9", "l109--reject-lock-guards-across-await",
+     "Reject lock guards held across suspension points"},
+    {"L", "10.10", "l410--l1010--parallel-body-checking-and-async-ergonomics",
+     "Parallel body checking and async ergonomics"},
     {"L", "10.11a", "l1011a--add-timers-and-wake-support-to-custom-reactors",
      "Add timers and wake support to custom reactors"},
     {"L-DX.", "2", "l-dx2--optional-moves-at-return", "Optional moves at return"},
-    {"L-OWN.", "5", "l33--check-borrowed-results-of-capturing-closures",
-     "Remove redundant explicit from contracts"},
-    {"L-OWN.", "6", "l-own6--ref-parameter-removal", "Replace <ref T> with T and Owned"},
-    {"L-OWN.", "7", "l-dx2--optional-moves-at-return", "Exclusive/move simplification"},
+    {"L-DX.", "3", "l-dx3--l-dx6--opt-in-derived-eqhashorder-own-i-and-stdany",
+     "Opt-in derived Eq/Hash/Order, own I, and std::any"},
+    {"L-DX.", "6", "l-dx3--l-dx6--opt-in-derived-eqhashorder-own-i-and-stdany",
+     "Opt-in derived Eq/Hash/Order, own I, and std::any"},
+    {"L-OWN.", "5", "l-own5--l-own6--instance-level-borrowedness-unified-containers-and-owned",
+     "Instance-level borrowedness, unified containers, and Owned"},
+    {"L-OWN.", "6", "l-own5--l-own6--instance-level-borrowedness-unified-containers-and-owned",
+     "Instance-level borrowedness, unified containers, and Owned"},
+    {"L-OWN.", "7", "l74-l77--l-own7--dynamic-fnonce-lazy-defer-and-union-from-default",
+     "Dynamic FnOnce, lazy defer, and union from default"},
 }};
 
 inline const MigrationGuide* migration_guide_at(MigrationKey key) {
@@ -379,7 +426,23 @@ inline const MigrationGuide* migration_guide_for(std::string_view rule, std::str
         return migration_guide_at(MigrationKey::LC6);
     }
     if (rule == "borrow.redundant-from") {
-        return migration_guide_at(MigrationKey::L_OWN_5);
+        return migration_guide_at(MigrationKey::L_OWN_7);
+    }
+    if (rule == "callable.stricter-bound" || rule == "callable.redundant-ref") {
+        return migration_guide_at(MigrationKey::L7_10);
+    }
+    if (rule == "shadow.deref-member") {
+        return migration_guide_at(MigrationKey::L7_2);
+    }
+    if (rule == "async.not-across-await") {
+        return migration_guide_at(MigrationKey::L10_9);
+    }
+    if (rule.starts_with("pin.") || rule == "async.task-group" || rule == "async.async-generator") {
+        return migration_guide_at(MigrationKey::L10_4);
+    }
+    if (rule == "marker.concrete-arguments" || rule == "marker.parameter-name" ||
+        rule == "marker.invalid-condition") {
+        return migration_guide_at(MigrationKey::LC5);
     }
     if (rule == "ownership.ref-type") {
         return migration_guide_at(MigrationKey::L_OWN_6);
@@ -411,8 +474,26 @@ inline const MigrationGuide* migration_guide_for(std::string_view rule, std::str
     if (code == "E0205") {
         return migration_guide_at(MigrationKey::L_DX_2);
     }
-    if (code == "E0202" || code == "E0203") {
+    if (code == "E0202" || code == "E0203" || code == "W0933") {
         return migration_guide_at(MigrationKey::L_OWN_7);
+    }
+    if (code == "W0930") {
+        return migration_guide_at(MigrationKey::LC3);
+    }
+    if (code == "W0931") {
+        return migration_guide_at(MigrationKey::LC6);
+    }
+    if (code == "W0934" || code == "W0935") {
+        return migration_guide_at(MigrationKey::L7_10);
+    }
+    if (code == "W0936") {
+        return migration_guide_at(MigrationKey::L7_2);
+    }
+    if (code == "E0211") {
+        return migration_guide_at(MigrationKey::L10_4);
+    }
+    if (code == "E0923") {
+        return migration_guide_at(MigrationKey::L10_9);
     }
     if (code == "E0208") {
         return migration_guide_at(MigrationKey::L10_0b);

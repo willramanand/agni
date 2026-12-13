@@ -472,6 +472,78 @@ fn main(): i32 { return 0; }
         ):
             self.check_reject(name, src, "E0102", "Owned")
 
+    def test_thread_start_arraylist_stringview_and_owned_string_gates(self):
+        # F16 (L-OWN.6): thread::start rejects borrowed closures, ArrayList<StringView> rejects
+        # non-ref parameter under LD-017, and <T: Owned> rejects StringView/&i32 while accepting String/BufReader<File>.
+        self.check_reject(
+            "thread_start_rejects_borrowed_closure",
+            """module main;
+import std::thread;
+fn main(): i32 {
+    let x: i32 = 1;
+    let r: &i32 = &x;
+    let h = thread::start(fn(): i32 => *r);
+    return h.join();
+}
+""",
+            "E0204",
+        )
+        self.check_reject(
+            "arraylist_stringview_rejected_by_ld017",
+            """module main;
+import std::collection::ArrayList;
+import std::string::StringView;
+fn main(): i32 {
+    var xs = ArrayList<StringView>.new();
+    xs.push("hi");
+    return 0;
+}
+""",
+            "E0213",
+            "StringView",
+        )
+        self.check_reject(
+            "owned_bound_rejects_stringview",
+            """module main;
+import std::string::StringView;
+struct NeedOwned<T: Owned> { v: T; }
+fn main(): i32 {
+    let _s = NeedOwned<StringView> { v: "hi" };
+    return 0;
+}
+""",
+            "E0102",
+            "Owned",
+        )
+        self.run_ok(
+            "owned_bound_accepts_i32_string_and_bufreader_file",
+            """module main;
+import std::fs::File;
+import std::io::buffered::BufReader;
+import std::string::String;
+
+struct NeedOwned<T: Owned> { v: T; }
+
+fn keep_owned<T: Owned>(v: T): T {
+    return move v;
+}
+
+fn accept_bufreader(r: BufReader<File>): BufReader<File> {
+    return keep_owned<BufReader<File>>(move r);
+}
+
+fn main(): i32 {
+    let a = keep_owned<i32>(12);
+    var s = String.new();
+    discard s.push_str("ok");
+    let b = NeedOwned<String> { v: move s };
+    discard accept_bufreader;
+    let total = a + (b.v.len() as i32);
+    return if (total == 14) { 0 } else { 1 };
+}
+""",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
