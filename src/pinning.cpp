@@ -353,11 +353,66 @@ struct PinRefInfo {
 struct FlowState {
     std::vector<TrackedPlace> pinned_places;
     std::unordered_map<int, PinRefInfo> pin_refs;
-    std::unordered_map<int, TrackedPlace> ref_origins;
+    std::unordered_set<int> must_pin_refs;
+    std::unordered_map<int, std::vector<TrackedPlace>> ref_origins;
+
+    static bool origin_less(const TrackedPlace& a, const TrackedPlace& b) {
+        if (a.symbol != b.symbol) {
+            return a.symbol < b.symbol;
+        }
+        if (a.steps.size() != b.steps.size()) {
+            return a.steps.size() < b.steps.size();
+        }
+        for (size_t i = 0; i < a.steps.size(); ++i) {
+            if (a.steps[i].kind != b.steps[i].kind) {
+                return static_cast<int>(a.steps[i].kind) < static_cast<int>(b.steps[i].kind);
+            }
+            if (a.steps[i].name != b.steps[i].name) {
+                return a.steps[i].name < b.steps[i].name;
+            }
+        }
+        return false;
+    }
+
+    static bool origin_list_eq(const std::vector<TrackedPlace>& a,
+                               const std::vector<TrackedPlace>& b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < a.size(); ++i) {
+            if (a[i].symbol != b[i].symbol || a[i].steps != b[i].steps) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static void merge_origins(std::vector<TrackedPlace>& dst, const std::vector<TrackedPlace>& src) {
+        for (const auto& p : src) {
+            const bool dup = std::ranges::any_of(dst, [&](const TrackedPlace& ex) {
+                return ex.symbol == p.symbol && ex.steps == p.steps;
+            });
+            if (!dup) {
+                dst.push_back(p);
+            }
+        }
+        std::sort(dst.begin(), dst.end(), origin_less);
+    }
+
+    void set_origins(int sym, std::vector<TrackedPlace> origins) {
+        if (origins.empty()) {
+            ref_origins.erase(sym);
+            return;
+        }
+        std::vector<TrackedPlace> deduped;
+        merge_origins(deduped, origins);
+        ref_origins.insert_or_assign(sym, std::move(deduped));
+    }
 
     bool operator==(const FlowState& other) const {
         if (pinned_places.size() != other.pinned_places.size() ||
             pin_refs.size() != other.pin_refs.size() ||
+            must_pin_refs.size() != other.must_pin_refs.size() ||
             ref_origins.size() != other.ref_origins.size()) {
             return false;
         }
@@ -367,10 +422,14 @@ struct FlowState {
             }
             (void)info;
         }
-        for (const auto& [sym, orig] : ref_origins) {
+        for (const int sym : must_pin_refs) {
+            if (!other.must_pin_refs.contains(sym)) {
+                return false;
+            }
+        }
+        for (const auto& [sym, origs] : ref_origins) {
             const auto it = other.ref_origins.find(sym);
-            if (it == other.ref_origins.end() || it->second.symbol != orig.symbol ||
-                it->second.steps != orig.steps) {
+            if (it == other.ref_origins.end() || !origin_list_eq(it->second, origs)) {
                 return false;
             }
         }
@@ -399,8 +458,18 @@ struct FlowState {
         for (const auto& [sym, info] : incoming.pin_refs) {
             pin_refs.try_emplace(sym, info);
         }
-        for (const auto& [sym, orig] : incoming.ref_origins) {
-            ref_origins.try_emplace(sym, orig);
+        std::erase_if(must_pin_refs,
+                      [&](int sym) { return !incoming.must_pin_refs.contains(sym); });
+        // Intersect tracked origin keys so an untracked path invalidates the ref's origin;
+        // for keys tracked on all paths, unite origin targets so pinning pins every possible target.
+        for (auto it = ref_origins.begin(); it != ref_origins.end();) {
+            const auto inc = incoming.ref_origins.find(it->first);
+            if (inc == incoming.ref_origins.end()) {
+                it = ref_origins.erase(it);
+            } else {
+                merge_origins(it->second, inc->second);
+                ++it;
+            }
         }
     }
 
@@ -431,6 +500,7 @@ struct FlowState {
         }
         std::erase_if(pinned_places, [&](const TrackedPlace& p) { return p.symbol == sym; });
         pin_refs.erase(sym);
+        must_pin_refs.erase(sym);
         ref_origins.erase(sym);
     }
 };
@@ -569,6 +639,7 @@ class FunctionPinChecker {
                 is_pin_kind_unsafe_for_move(
                     classify_type(program, fixed, *fn.parameters[i].type.element, &fn))) {
                 entry_pin_refs.emplace(fn.parameters[i].symbol, PinRefInfo{fn.parameters[i].span});
+                entry_must_pin_refs.insert(fn.parameters[i].symbol);
             }
         }
     }
@@ -594,11 +665,13 @@ class FunctionPinChecker {
         std::vector<uint8_t> has_out(cfg.blocks.size(), 0);
         if (!cfg.blocks.empty()) {
             block_in[0].pin_refs = entry_pin_refs;
+            block_in[0].must_pin_refs = entry_must_pin_refs;
         }
 
         // Per-block outgoing match/if-let binding state propagated along outgoing edges.
         std::vector<bool> blk_match_pin(cfg.blocks.size(), false);
-        std::vector<std::optional<TrackedPlace>> blk_match_place(cfg.blocks.size());
+        std::vector<bool> blk_match_must_pin(cfg.blocks.size(), false);
+        std::vector<std::vector<TrackedPlace>> blk_match_places(cfg.blocks.size());
 
         // Fixed-point forward CFG pass (check only on final pass once state stabilizes).
         bool changed = true;
@@ -611,7 +684,9 @@ class FunctionPinChecker {
                 FlowState in_state;
                 if (b == 0) {
                     in_state.pin_refs = entry_pin_refs;
+                    in_state.must_pin_refs = entry_must_pin_refs;
                 } else {
+                    bool have_pred = false;
                     for (const auto& edge : cfg.block_predecessors(b)) {
                         if (edge.from >= block_out.size() || !has_out[edge.from]) {
                             continue;
@@ -621,38 +696,39 @@ class FunctionPinChecker {
                         if (pred.branch == borrow_cfg::ForwardBlock::If && pred.stmt &&
                             pred.stmt->kind == Stmt::IfLet && edge.index == 0) {
                             apply_if_let_binding(*pred.stmt, blk_match_pin[edge.from],
-                                                 blk_match_place[edge.from]
-                                                     ? &*blk_match_place[edge.from]
-                                                     : nullptr,
-                                                 edge_state);
+                                                 blk_match_must_pin[edge.from],
+                                                 blk_match_places[edge.from], edge_state);
                         } else if (pred.branch == borrow_cfg::ForwardBlock::Match && pred.stmt &&
                                    pred.stmt->expr &&
                                    edge.index < pred.stmt->expr->arms.size() &&
                                    pred.stmt->expr->arms[edge.index]) {
                             bind_arm_patterns(*pred.stmt->expr->arms[edge.index],
                                               blk_match_pin[edge.from],
-                                              blk_match_place[edge.from]
-                                                  ? &*blk_match_place[edge.from]
-                                                  : nullptr,
-                                              edge_state);
+                                              blk_match_must_pin[edge.from],
+                                              blk_match_places[edge.from], edge_state);
                         }
-                        in_state.join_from(edge_state);
+                        if (!have_pred) {
+                            in_state = std::move(edge_state);
+                            have_pred = true;
+                        } else {
+                            in_state.join_from(edge_state);
+                        }
                     }
                 }
                 FlowState cur = in_state;
                 last_match_scrutinee_pin = false;
-                last_match_scrutinee_place.reset();
+                last_match_scrutinee_must_pin = false;
+                last_match_scrutinee_places.clear();
                 run_block(cfg, cfg.blocks[b], cur, false);
                 if (!has_out[b] || !(cur == block_out[b]) || !(in_state == block_in[b]) ||
                     blk_match_pin[b] != last_match_scrutinee_pin ||
-                    blk_match_place[b].has_value() != last_match_scrutinee_place.has_value() ||
-                    (blk_match_place[b] &&
-                     (blk_match_place[b]->symbol != last_match_scrutinee_place->symbol ||
-                      blk_match_place[b]->steps != last_match_scrutinee_place->steps))) {
+                    blk_match_must_pin[b] != last_match_scrutinee_must_pin ||
+                    !FlowState::origin_list_eq(blk_match_places[b], last_match_scrutinee_places)) {
                     block_in[b] = std::move(in_state);
                     block_out[b] = std::move(cur);
                     blk_match_pin[b] = last_match_scrutinee_pin;
-                    blk_match_place[b] = last_match_scrutinee_place;
+                    blk_match_must_pin[b] = last_match_scrutinee_must_pin;
+                    blk_match_places[b] = last_match_scrutinee_places;
                     has_out[b] = 1;
                     changed = true;
                 }
@@ -677,7 +753,11 @@ class FunctionPinChecker {
     std::unordered_map<int, Type> symbol_types;
     std::unordered_map<int, std::string> symbol_names;
     std::unordered_map<int, PinRefInfo> entry_pin_refs;
+    std::unordered_set<int> entry_must_pin_refs;
     bool in_unsafe_block = false;
+    bool last_match_scrutinee_pin = false;
+    bool last_match_scrutinee_must_pin = false;
+    std::vector<TrackedPlace> last_match_scrutinee_places;
     std::unordered_set<uint64_t> emitted_keys;
 
     void emit(const diagnostic_rules::Rule& rule, Span span, std::string msg, std::string op,
@@ -771,8 +851,10 @@ class FunctionPinChecker {
                 }
                 if (ptr.type.form == Type::MutableReference && ptr.kind == Expr::Name &&
                     ptr.symbol >= 0 &&
-                    (state.pin_refs.contains(ptr.symbol) ||
-                     (allow_ref_origin && state.ref_origins.contains(ptr.symbol)))) {
+                    (allow_ref_origin
+                         ? (state.must_pin_refs.contains(ptr.symbol) ||
+                            state.ref_origins.contains(ptr.symbol))
+                         : state.pin_refs.contains(ptr.symbol))) {
                     out.symbol = ptr.symbol;
                     out.steps = {{PlaceStep::Kind::DerefPinRef, ""}};
                     out.pinned_at = e.span;
@@ -802,23 +884,40 @@ class FunctionPinChecker {
 
     struct ExprValue {
         bool is_pin_ref = false;
-        std::optional<TrackedPlace> ref_origin;
+        bool must_pin_ref = false;
+        std::vector<TrackedPlace> ref_origins;
     };
 
-    // Records `place` as pinned, also propagating through `ref_origins` if rooted at `DerefPinRef`.
+    static std::vector<TrackedPlace> project_origins(const std::vector<TrackedPlace>& bases,
+                                                     const std::vector<PlaceStep>& tail) {
+        std::vector<TrackedPlace> out;
+        out.reserve(bases.size());
+        for (const auto& b : bases) {
+            TrackedPlace p = b;
+            p.steps.insert(p.steps.end(), tail.begin(), tail.end());
+            out.push_back(std::move(p));
+        }
+        return out;
+    }
+
+    // Records `place` as pinned, also propagating through all `ref_origins` if rooted at
+    // `DerefPinRef`.
     void record_pinning_place(TrackedPlace place, Span pinned_at, FlowState& state) const {
         place.pinned_at = pinned_at;
         if (!place.steps.empty() && place.steps[0].kind == PlaceStep::Kind::DerefPinRef) {
             if (const auto it = state.ref_origins.find(place.symbol);
                 it != state.ref_origins.end()) {
-                TrackedPlace resolved = it->second;
-                resolved.steps.insert(resolved.steps.end(), place.steps.begin() + 1,
-                                      place.steps.end());
-                resolved.pinned_at = pinned_at;
-                state.add_pinned(std::move(resolved));
+                for (const auto& base : it->second) {
+                    TrackedPlace resolved = base;
+                    resolved.steps.insert(resolved.steps.end(), place.steps.begin() + 1,
+                                          place.steps.end());
+                    resolved.pinned_at = pinned_at;
+                    state.add_pinned(std::move(resolved));
+                }
             }
             if (place.symbol >= 0) {
                 state.pin_refs.try_emplace(place.symbol, PinRefInfo{pinned_at});
+                state.must_pin_refs.insert(place.symbol);
             }
         }
         state.add_pinned(std::move(place));
@@ -831,7 +930,8 @@ class FunctionPinChecker {
             is_pin_kind_unsafe_for_move(classify_type(program, fixed, target.type, &fn))) {
             if (emit_diags) {
                 const auto ref_it = state.pin_refs.find(p.symbol);
-                const Span orig_span = ref_it != state.pin_refs.end() ? ref_it->second.pinned_at : Span{};
+                const Span orig_span =
+                    ref_it != state.pin_refs.end() ? ref_it->second.pinned_at : Span{};
                 emit(diagnostic_rules::pin_move, diag_span,
                      "cannot move pinned value through reference", "pin.move",
                      "Values behind a pinned '&mut' cannot be moved or swapped out.",
@@ -844,9 +944,14 @@ class FunctionPinChecker {
             p.steps[0].kind == PlaceStep::Kind::DerefPinRef) {
             if (const auto it = state.ref_origins.find(p.symbol);
                 it != state.ref_origins.end()) {
-                TrackedPlace resolved = it->second;
-                resolved.steps.insert(resolved.steps.end(), p.steps.begin() + 1, p.steps.end());
-                pinned = state.find_overlap(resolved);
+                for (const auto& base : it->second) {
+                    TrackedPlace resolved = base;
+                    resolved.steps.insert(resolved.steps.end(), p.steps.begin() + 1, p.steps.end());
+                    pinned = state.find_overlap(resolved);
+                    if (pinned) {
+                        break;
+                    }
+                }
             }
         }
         if (pinned && emit_diags) {
@@ -900,20 +1005,32 @@ class FunctionPinChecker {
             }
             TrackedPlace p;
             bool is_pin = false;
-            std::optional<TrackedPlace> origin;
-            if (extract_tracked_place(target, state, p, true)) {
+            bool must_pin = false;
+            std::vector<TrackedPlace> origins;
+            if (extract_tracked_place(target, state, p, true, true)) {
                 if (!p.steps.empty() && p.steps[0].kind == PlaceStep::Kind::DerefPinRef) {
-                    is_pin = true;
+                    is_pin = state.pin_refs.contains(p.symbol);
+                    must_pin = state.must_pin_refs.contains(p.symbol);
                     if (const auto it = state.ref_origins.find(p.symbol);
                         it != state.ref_origins.end()) {
-                        TrackedPlace resolved = it->second;
-                        resolved.steps.insert(resolved.steps.end(), p.steps.begin() + 1,
-                                              p.steps.end());
-                        origin = std::move(resolved);
+                        std::vector<PlaceStep> tail(p.steps.begin() + 1, p.steps.end());
+                        origins = project_origins(it->second, tail);
+                        if (!origins.empty() &&
+                            std::ranges::all_of(origins, [&](const TrackedPlace& op) {
+                                return state.find_overlap(op) != nullptr;
+                            })) {
+                            is_pin = true;
+                            must_pin = true;
+                        } else if (std::ranges::any_of(origins, [&](const TrackedPlace& op) {
+                                       return state.find_overlap(op) != nullptr;
+                                   })) {
+                            is_pin = true;
+                        }
                     }
                 } else {
-                    origin = p;
+                    origins.push_back(p);
                     is_pin = state.find_overlap(p) != nullptr;
+                    must_pin = is_pin;
                 }
             } else {
                 const Expr* cur = &target;
@@ -930,7 +1047,8 @@ class FunctionPinChecker {
                     cur->type.form != Type::Owner) {
                     const ExprValue base = eval_expr_ext(*cur->args[0], state, emit_diags);
                     is_pin = base.is_pin_ref;
-                    origin = base.ref_origin;
+                    must_pin = base.must_pin_ref;
+                    origins = base.ref_origins;
                 } else {
                     eval_expr_ext(target, state, emit_diags);
                 }
@@ -938,8 +1056,9 @@ class FunctionPinChecker {
             if (!e.type.element ||
                 !is_pin_kind_unsafe_for_move(classify_type(program, fixed, *e.type.element, &fn))) {
                 is_pin = false;
+                must_pin = false;
             }
-            return {is_pin, origin};
+            return {is_pin, must_pin, std::move(origins)};
         }
         case Expr::Move: {
             if (e.args.empty() || !e.args[0]) {
@@ -1003,7 +1122,7 @@ class FunctionPinChecker {
                         record_pinning_place(std::move(p), e.span, state);
                     } else {
                         if (op.kind == Expr::Name && op.symbol >= 0 &&
-                            (state.pin_refs.contains(op.symbol) ||
+                            (state.must_pin_refs.contains(op.symbol) ||
                              state.ref_origins.contains(op.symbol))) {
                             // awaiting via deref of a tracked pin-ref is fine
                         } else if (emit_diags) {
@@ -1047,32 +1166,33 @@ class FunctionPinChecker {
                         const Expr& place_expr = *arg.args[0];
                         TrackedPlace p;
                         if (extract_tracked_place(place_expr, state, p, true, true)) {
-                            std::optional<TrackedPlace> origin = p;
+                            std::vector<TrackedPlace> origins;
                             if (!p.steps.empty() &&
                                 p.steps[0].kind == PlaceStep::Kind::DerefPinRef) {
                                 if (const auto it = state.ref_origins.find(p.symbol);
                                     it != state.ref_origins.end()) {
-                                    TrackedPlace resolved = it->second;
-                                    resolved.steps.insert(resolved.steps.end(), p.steps.begin() + 1,
-                                                          p.steps.end());
-                                    origin = std::move(resolved);
+                                    std::vector<PlaceStep> tail(p.steps.begin() + 1, p.steps.end());
+                                    origins = project_origins(it->second, tail);
                                 }
+                            } else {
+                                origins.push_back(p);
                             }
                             if (is_pin_kind_unsafe_for_move(
                                     classify_type(program, fixed, place_expr.type, &fn))) {
                                 record_pinning_place(std::move(p), arg.span, state);
                             }
-                            arg_vals[i] = {true, std::move(origin)};
+                            arg_vals[i] = {true, true, std::move(origins)};
                             return;
                         }
                         const ExprValue val = eval_expr_ext(arg, state, emit_diags);
-                        if (val.is_pin_ref || val.ref_origin) {
-                            if (val.ref_origin &&
-                                is_pin_kind_unsafe_for_move(
+                        if (val.must_pin_ref || !val.ref_origins.empty()) {
+                            if (is_pin_kind_unsafe_for_move(
                                     classify_type(program, fixed, place_expr.type, &fn))) {
-                                record_pinning_place(*val.ref_origin, arg.span, state);
+                                for (const auto& orig : val.ref_origins) {
+                                    record_pinning_place(orig, arg.span, state);
+                                }
                             }
-                            arg_vals[i] = {true, val.ref_origin};
+                            arg_vals[i] = {true, true, val.ref_origins};
                             return;
                         }
                         if (emit_diags) {
@@ -1086,20 +1206,22 @@ class FunctionPinChecker {
                         }
                         return;
                     }
-                    // Passing an existing `&mut T` variable to a `pin` parameter requires a pin-ref
-                    // or a tracked alias origin (`if let r = &mut s { r.pin_touch(); }`).
+                    // Passing an existing `&mut T` variable to a `pin` parameter requires a
+                    // guaranteed pin-ref (`must_pin_refs`) or all-path tracked `ref_origins`.
                     const ExprValue val = eval_expr_ext(arg, state, emit_diags);
-                    if (val.is_pin_ref || val.ref_origin) {
-                        if (val.ref_origin &&
-                            is_pin_kind_unsafe_for_move(classify_type(
+                    if (val.must_pin_ref || !val.ref_origins.empty()) {
+                        if (is_pin_kind_unsafe_for_move(classify_type(
                                 program, fixed, arg.type.element ? *arg.type.element : arg.type,
                                 &fn))) {
-                            record_pinning_place(*val.ref_origin, arg.span, state);
+                            for (const auto& orig : val.ref_origins) {
+                                record_pinning_place(orig, arg.span, state);
+                            }
+                            if (arg.kind == Expr::Name && arg.symbol >= 0) {
+                                state.pin_refs.try_emplace(arg.symbol, PinRefInfo{arg.span});
+                                state.must_pin_refs.insert(arg.symbol);
+                            }
                         }
-                        if (arg.kind == Expr::Name && arg.symbol >= 0) {
-                            state.pin_refs.try_emplace(arg.symbol, PinRefInfo{arg.span});
-                        }
-                        arg_vals[i] = {true, val.ref_origin};
+                        arg_vals[i] = {true, true, val.ref_origins};
                         return;
                     }
                     if (emit_diags &&
@@ -1191,7 +1313,8 @@ class FunctionPinChecker {
                 }
             }
 
-            // P3: propagate pin-ref through `from` returned `&mut R` (or `&mut R?` / `&mut R fails E`).
+            // P3: propagate pin-ref status through `from` returned `&mut R` (never promote
+            // opaque call returns like `list.get_mut` / `cell.get_mut` to `ref_origins` past P1).
             const Type* ret_mut = &e.type;
             if ((ret_mut->form == Type::Optional || ret_mut->form == Type::Result) &&
                 ret_mut->element) {
@@ -1202,19 +1325,18 @@ class FunctionPinChecker {
                 auto src_pinned = [&](size_t idx) {
                     return idx < arg_vals.size() && arg_vals[idx].is_pin_ref;
                 };
+                auto src_must_pinned = [&](size_t idx) {
+                    return idx < arg_vals.size() && arg_vals[idx].must_pin_ref;
+                };
                 bool any_pin = e.borrow_source && src_pinned(*e.borrow_source);
                 if (!any_pin && e.borrow_sources_more) {
                     any_pin = std::ranges::any_of(*e.borrow_sources_more, src_pinned);
                 }
-                std::optional<TrackedPlace> ret_origin;
-                if (e.borrow_source && *e.borrow_source < arg_vals.size() &&
-                    arg_vals[*e.borrow_source].ref_origin && !e.borrow_sources_more) {
-                    ret_origin = arg_vals[*e.borrow_source].ref_origin;
+                bool must_pin = e.borrow_source && src_must_pinned(*e.borrow_source);
+                if (must_pin && e.borrow_sources_more) {
+                    must_pin = std::ranges::all_of(*e.borrow_sources_more, src_must_pinned);
                 }
-                if (any_pin) {
-                    return {true, ret_origin};
-                }
-                return {false, ret_origin};
+                return {any_pin, any_pin && must_pin, {}};
             }
             return {};
         }
@@ -1223,10 +1345,11 @@ class FunctionPinChecker {
                 return {};
             }
             const bool is_pin = state.pin_refs.contains(e.symbol);
+            const bool must_pin = state.must_pin_refs.contains(e.symbol);
             const auto orig_it = state.ref_origins.find(e.symbol);
-            return {is_pin, orig_it != state.ref_origins.end()
-                                ? std::optional<TrackedPlace>(orig_it->second)
-                                : std::nullopt};
+            return {is_pin, must_pin,
+                    orig_it != state.ref_origins.end() ? orig_it->second
+                                                       : std::vector<TrackedPlace>{}};
         }
         case Expr::Initializer:
         case Expr::Variant:
@@ -1265,36 +1388,50 @@ class FunctionPinChecker {
         }
         case Expr::Match: {
             bool scrutinee_pin = false;
-            TrackedPlace scrutinee_place;
-            bool has_scrutinee_place = false;
+            bool scrutinee_must_pin = false;
+            std::vector<TrackedPlace> scrutinee_places;
             if (!e.args.empty() && e.args[0]) {
                 const ExprValue scrut_val = eval_expr_ext(*e.args[0], state, emit_diags);
                 scrutinee_pin = scrut_val.is_pin_ref;
+                scrutinee_must_pin = scrut_val.must_pin_ref;
                 const Expr* target =
                     (e.args[0]->kind == Expr::Borrow && !e.args[0]->args.empty() &&
                      e.args[0]->args[0])
                         ? e.args[0]->args[0].get()
                         : e.args[0].get();
-                has_scrutinee_place =
+                TrackedPlace scrutinee_place;
+                const bool has_scrutinee_place =
                     extract_tracked_place(*target, state, scrutinee_place, true);
-                if (has_scrutinee_place && scrutinee_place.steps.empty() && scrut_val.ref_origin &&
+                if (has_scrutinee_place && scrutinee_place.steps.empty() &&
+                    !scrut_val.ref_origins.empty() &&
                     target->type.form == Type::MutableReference) {
-                    scrutinee_place = *scrut_val.ref_origin;
-                } else if (!has_scrutinee_place && scrut_val.ref_origin) {
-                    scrutinee_place = *scrut_val.ref_origin;
-                    has_scrutinee_place = true;
+                    scrutinee_places = scrut_val.ref_origins;
+                } else if (has_scrutinee_place) {
+                    scrutinee_places.push_back(scrutinee_place);
+                } else if (!scrut_val.ref_origins.empty()) {
+                    scrutinee_places = scrut_val.ref_origins;
                 }
-                if (has_scrutinee_place && state.find_overlap(scrutinee_place)) {
-                    scrutinee_pin = true;
+                if (!scrutinee_places.empty()) {
+                    if (std::ranges::any_of(scrutinee_places, [&](const TrackedPlace& p) {
+                            return state.find_overlap(p) != nullptr;
+                        })) {
+                        scrutinee_pin = true;
+                    }
+                    if (std::ranges::all_of(scrutinee_places, [&](const TrackedPlace& p) {
+                            return state.find_overlap(p) != nullptr;
+                        })) {
+                        scrutinee_must_pin = true;
+                    }
                 }
             }
             FlowState joined = state;
+            bool have_arm = false;
             for (const auto& arm : e.arms) {
                 if (!arm) {
                     continue;
                 }
                 FlowState arm_state = state;
-                bind_arm_patterns(*arm, scrutinee_pin, has_scrutinee_place ? &scrutinee_place : nullptr,
+                bind_arm_patterns(*arm, scrutinee_pin, scrutinee_must_pin, scrutinee_places,
                                   arm_state);
                 if (arm->guard) {
                     eval_expr_ext(*arm->guard, arm_state, emit_diags);
@@ -1305,7 +1442,12 @@ class FunctionPinChecker {
                 if (arm->body) {
                     walk_stmt(*arm->body, arm_state, emit_diags);
                 }
-                joined.join_from(arm_state);
+                if (!have_arm) {
+                    joined = std::move(arm_state);
+                    have_arm = true;
+                } else {
+                    joined.join_from(arm_state);
+                }
             }
             state = std::move(joined);
             return {};
@@ -1320,8 +1462,8 @@ class FunctionPinChecker {
         }
     }
 
-    void apply_if_let_binding(const Stmt& st, bool scrutinee_pin,
-                              const TrackedPlace* scrutinee_place, FlowState& state) {
+    void apply_if_let_binding(const Stmt& st, bool scrutinee_pin, bool scrutinee_must_pin,
+                              const std::vector<TrackedPlace>& scrutinee_places, FlowState& state) {
         if (st.symbol < 0) {
             return;
         }
@@ -1333,14 +1475,18 @@ class FunctionPinChecker {
             if (scrutinee_pin) {
                 state.pin_refs.try_emplace(st.symbol, PinRefInfo{st.span});
             }
-            if (scrutinee_place) {
-                state.ref_origins.insert_or_assign(st.symbol, *scrutinee_place);
+            if (scrutinee_must_pin) {
+                state.must_pin_refs.insert(st.symbol);
+            }
+            if (!scrutinee_places.empty()) {
+                state.set_origins(st.symbol, scrutinee_places);
             }
         }
     }
 
-    void bind_arm_patterns(const MatchArm& arm, bool scrutinee_pin,
-                           const TrackedPlace* scrutinee_place, FlowState& arm_state) {
+    void bind_arm_patterns(const MatchArm& arm, bool scrutinee_pin, bool scrutinee_must_pin,
+                           const std::vector<TrackedPlace>& scrutinee_places,
+                           FlowState& arm_state) {
         const size_t n = std::min(arm.symbols.size(), arm.types.size());
         for (size_t i = 0; i < n; ++i) {
             const int sym = arm.symbols[i];
@@ -1357,8 +1503,11 @@ class FunctionPinChecker {
                 if (scrutinee_pin) {
                     arm_state.pin_refs.try_emplace(sym, PinRefInfo{arm.span});
                 }
-                if (scrutinee_place) {
-                    arm_state.ref_origins.insert_or_assign(sym, *scrutinee_place);
+                if (scrutinee_must_pin) {
+                    arm_state.must_pin_refs.insert(sym);
+                }
+                if (!scrutinee_places.empty()) {
+                    arm_state.set_origins(sym, scrutinee_places);
                 }
             }
         }
@@ -1388,8 +1537,11 @@ class FunctionPinChecker {
                     if (init_val.is_pin_ref) {
                         state.pin_refs.try_emplace(st.symbol, PinRefInfo{st.span});
                     }
-                    if (init_val.ref_origin) {
-                        state.ref_origins.insert_or_assign(st.symbol, *init_val.ref_origin);
+                    if (init_val.must_pin_ref) {
+                        state.must_pin_refs.insert(st.symbol);
+                    }
+                    if (!init_val.ref_origins.empty()) {
+                        state.set_origins(st.symbol, init_val.ref_origins);
                     }
                 }
             }
@@ -1407,11 +1559,12 @@ class FunctionPinChecker {
                     } else {
                         state.pin_refs.erase(sym);
                     }
-                    if (rhs_val.ref_origin) {
-                        state.ref_origins.insert_or_assign(sym, *rhs_val.ref_origin);
+                    if (rhs_val.must_pin_ref) {
+                        state.must_pin_refs.insert(sym);
                     } else {
-                        state.ref_origins.erase(sym);
+                        state.must_pin_refs.erase(sym);
                     }
+                    state.set_origins(sym, rhs_val.ref_origins);
                 } else if (rhs_val.is_pin_ref && emit_diags) {
                     emit(diagnostic_rules::pin_store_ref, st.expr ? st.expr->span : st.span,
                          "cannot store a pinned reference inside a struct, enum, closure, or "
@@ -1496,6 +1649,7 @@ class FunctionPinChecker {
                     if (scrutinee) {
                         const ExprValue scrut_val = eval_expr_ext(*scrutinee, state, emit_diags);
                         bool scrut_pin = scrut_val.is_pin_ref;
+                        bool scrut_must_pin = scrut_val.must_pin_ref;
                         if (step.stmt->kind == Stmt::Match || step.stmt->kind == Stmt::IfLet) {
                             const Expr* target =
                                 (scrutinee->kind == Expr::Borrow && !scrutinee->args.empty() &&
@@ -1503,20 +1657,33 @@ class FunctionPinChecker {
                                     ? scrutinee->args[0].get()
                                     : scrutinee;
                             TrackedPlace scrut_place;
-                            bool has_scrut = extract_tracked_place(*target, state, scrut_place, true);
-                            if (has_scrut && scrut_place.steps.empty() && scrut_val.ref_origin &&
+                            const bool has_scrut =
+                                extract_tracked_place(*target, state, scrut_place, true);
+                            std::vector<TrackedPlace> scrut_places;
+                            if (has_scrut && scrut_place.steps.empty() &&
+                                !scrut_val.ref_origins.empty() &&
                                 target->type.form == Type::MutableReference) {
-                                scrut_place = *scrut_val.ref_origin;
-                            } else if (!has_scrut && scrut_val.ref_origin) {
-                                scrut_place = *scrut_val.ref_origin;
-                                has_scrut = true;
+                                scrut_places = scrut_val.ref_origins;
+                            } else if (has_scrut) {
+                                scrut_places.push_back(scrut_place);
+                            } else if (!scrut_val.ref_origins.empty()) {
+                                scrut_places = scrut_val.ref_origins;
                             }
-                            if (has_scrut && state.find_overlap(scrut_place)) {
-                                scrut_pin = true;
+                            if (!scrut_places.empty()) {
+                                if (std::ranges::any_of(scrut_places, [&](const TrackedPlace& p) {
+                                        return state.find_overlap(p) != nullptr;
+                                    })) {
+                                    scrut_pin = true;
+                                }
+                                if (std::ranges::all_of(scrut_places, [&](const TrackedPlace& p) {
+                                        return state.find_overlap(p) != nullptr;
+                                    })) {
+                                    scrut_must_pin = true;
+                                }
                             }
                             last_match_scrutinee_pin = scrut_pin;
-                            last_match_scrutinee_place =
-                                has_scrut ? std::optional<TrackedPlace>(scrut_place) : std::nullopt;
+                            last_match_scrutinee_must_pin = scrut_must_pin;
+                            last_match_scrutinee_places = std::move(scrut_places);
                         }
                     }
                 }
@@ -1524,9 +1691,8 @@ class FunctionPinChecker {
             case borrow_cfg::Step::ArmGuard:
                 if (step.arm) {
                     bind_arm_patterns(*step.arm, last_match_scrutinee_pin,
-                                      last_match_scrutinee_place ? &*last_match_scrutinee_place
-                                                                 : nullptr,
-                                      state);
+                                      last_match_scrutinee_must_pin,
+                                      last_match_scrutinee_places, state);
                     if (step.arm->guard) {
                         eval_expr(*step.arm->guard, state, emit_diags);
                     }
@@ -1535,9 +1701,8 @@ class FunctionPinChecker {
             case borrow_cfg::Step::ArmExpr:
                 if (step.arm) {
                     bind_arm_patterns(*step.arm, last_match_scrutinee_pin,
-                                      last_match_scrutinee_place ? &*last_match_scrutinee_place
-                                                                 : nullptr,
-                                      state);
+                                      last_match_scrutinee_must_pin,
+                                      last_match_scrutinee_places, state);
                     if (step.arm->expr) {
                         eval_expr(*step.arm->expr, state, emit_diags);
                     }
@@ -1567,9 +1732,6 @@ class FunctionPinChecker {
         }
         in_unsafe_block = prev_unsafe;
     }
-
-    bool last_match_scrutinee_pin = false;
-    std::optional<TrackedPlace> last_match_scrutinee_place;
 };
 
 } // namespace
