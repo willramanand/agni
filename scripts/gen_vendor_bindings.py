@@ -1,15 +1,14 @@
-"""Generate or verify committed std vendored-C binding leaves from third_party/vendor/<lib>/bind.toml.
+"""Generate or verify committed std vendored-C binding leaves via `clynx bind-c --cimport`.
 
 Usage:
-  python -I scripts/gen_vendor_bindings.py <lib>|--all --built-root DIR [--crux PATH] [--check]
-  python -I scripts/gen_vendor_bindings.py <lib> --built DIR [--crux PATH] [--out PATH] [--check]
+  python -I scripts/gen_vendor_bindings.py <lib>|--all --built-root DIR [--crux PATH] [--cimport-cache DIR] [--target TRIPLE] [--check]
+  python -I scripts/gen_vendor_bindings.py <lib> --built DIR [--crux PATH] [--cimport-cache DIR] [--out PATH] [--target TRIPLE] [--check]
 """
 import difflib
 import os
 import re
 import subprocess
 import sys
-import tempfile
 import tomllib
 from pathlib import Path
 
@@ -25,17 +24,29 @@ def find_crux(explicit=None):
         return explicit
     ext = ".exe" if os.name == "nt" else ""
     for candidate in (
+        REPO / "build-release" / f"clynx{ext}",
+        REPO / "build-release" / f"crux{ext}",
+        REPO / "build" / f"clynx{ext}",
         REPO / "build" / f"crux{ext}",
+        REPO / "build" / "Release" / f"clynx{ext}",
         REPO / "build" / "Release" / f"crux{ext}",
         REPO / "build" / "Fast" / f"crux{ext}",
     ):
         if candidate.is_file():
             return str(candidate)
-    raise SystemExit("gen_vendor_bindings: crux binary not found; pass --crux PATH")
+    raise SystemExit("gen_vendor_bindings: clynx/crux binary not found; pass --crux PATH")
+
+
+def write_if_changed(path, text):
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return True
 
 
 def parse_blocks(text):
-    """Split raw `crux bind-c` output after `module ...;` into (kind, name, text) blocks."""
+    """Split raw `clynx bind-c --cimport` output after `module ...;` into (kind, name, text) blocks."""
     lines = text.splitlines()
     blocks = []
     i = 0
@@ -45,9 +56,9 @@ def parse_blocks(text):
 
     def flush(buf):
         block = "\n".join(buf).strip()
-        if not block:
+        if not block or block.startswith("import "):
             return
-        # Identify declaration kind + Crux name from the declaration line(s).
+        # Identify declaration kind + Clynx name from the declaration line(s).
         for line in buf:
             m = re.match(r"^pub extern (?:\"[^\"]+\"|[A-Za-z0-9_]+) fn ([A-Za-z_][A-Za-z0-9_]*)\b", line)
             if m:
@@ -75,6 +86,9 @@ def parse_blocks(text):
             flush(buf)
             buf = []
             continue
+        # Skip trailing `// Not bound:` skip summary footer in cached `.cx` files.
+        if depth == 0 and not buf and line.startswith("// Not bound:"):
+            break
         # Consecutive `pub const ...;` declarations are separated without blank lines; split each.
         if depth == 0 and buf and buf[-1].startswith("pub const ") and line.startswith("pub const "):
             flush(buf)
@@ -87,16 +101,128 @@ def parse_blocks(text):
 
 KIND_DOC = {"function": "C function", "type": "C type", "constant": "C constant"}
 FIELD_RE = re.compile(r"^(\s+)pub ([A-Za-z_][A-Za-z0-9_]*)\s*:")
+BASE_PLAIN_LAYOUT = {
+    "c_char": (1, 1), "c_schar": (1, 1), "c_uchar": (1, 1), "c_bool": (1, 1), "bool": (1, 1),
+    "i8": (1, 1), "u8": (1, 1),
+    "c_short": (2, 2), "c_ushort": (2, 2), "i16": (2, 2), "u16": (2, 2),
+    "c_int": (4, 4), "c_uint": (4, 4), "i32": (4, 4), "u32": (4, 4), "f32": (4, 4),
+    "c_long": (8, 8), "c_ulong": (8, 8), "c_longlong": (8, 8), "c_ulonglong": (8, 8),
+    "c_size": (8, 8), "c_ptrdiff": (8, 8), "i64": (8, 8), "u64": (8, 8),
+    "isize": (8, 8), "usize": (8, 8), "f64": (8, 8),
+    "i128": (16, 16), "u128": (16, 16),
+}
+
+
+def compute_plain_types(items):
+    """Determine which allow-listed C types satisfy Clynx `Plain` (no pointers, zero padding)."""
+    layouts = dict(BASE_PLAIN_LAYOUT)
+    typedefs = []
+    structs = []
+    for kind, item_name, block in items:
+        if kind != "type":
+            continue
+        em = re.search(r"^pub c enum [A-Za-z_][A-Za-z0-9_]*\s*:\s*([A-Za-z0-9_]+)\s*\{", block, re.M)
+        if em:
+            base = em.group(1)
+            if base in layouts:
+                layouts[item_name] = layouts[base]
+            continue
+        tm = re.search(r"^pub type [A-Za-z_][A-Za-z0-9_]*\s*=\s*([^;]+);", block, re.M)
+        if tm:
+            typedefs.append((item_name, tm.group(1).strip()))
+            continue
+        sm = re.search(r"^pub c struct ([A-Za-z_][A-Za-z0-9_]*)\b", block, re.M)
+        if sm and "@layout::" not in block:
+            fields = [
+                line.split(":", 1)[1].rstrip(";").strip()
+                for line in block.splitlines()
+                if FIELD_RE.match(line)
+            ]
+            structs.append((item_name, fields))
+
+    def type_layout(ty_expr):
+        t = ty_expr.strip()
+        if "*" in t or "?" in t or "fn(" in t or "fn (" in t:
+            return None
+        dims = []
+        while t.endswith("]"):
+            idx = t.rfind("[")
+            if idx < 0:
+                return None
+            dim_str = t[idx + 1 : -1].strip()
+            if not dim_str.isdigit():
+                return None
+            dims.append(int(dim_str))
+            t = t[:idx].strip()
+        base = layouts.get(t)
+        if not base:
+            return None
+        size, align = base
+        for count in dims:
+            size *= count
+        return (size, align)
+
+    def struct_layout(fields):
+        if not fields:
+            return None
+        offset = 0
+        max_align = 1
+        for f in fields:
+            fl = type_layout(f)
+            if not fl:
+                return None
+            f_size, f_align = fl
+            if offset % f_align != 0:
+                return None  # internal padding byte -> not Plain
+            offset += f_size
+            if f_align > max_align:
+                max_align = f_align
+        if offset % max_align != 0:
+            return None  # trailing padding byte -> not Plain
+        return (offset, max_align)
+
+    changed = True
+    while changed:
+        changed = False
+        for tname, rhs in typedefs:
+            if tname not in layouts:
+                tl = type_layout(rhs)
+                if tl:
+                    layouts[tname] = tl
+                    changed = True
+        for sname, fields in structs:
+            if sname not in layouts:
+                sl = struct_layout(fields)
+                if sl:
+                    layouts[sname] = sl
+                    changed = True
+    return set(layouts.keys())
 
 
 def add_link_library(block, lib_name):
-    """Attach `@link::library("<lib_name>")` right above the `pub extern` declaration line."""
+    """Attach `@link::library("<lib_name>")` and `@link::vendor` above `pub extern`."""
     lines = block.splitlines()
     for idx, line in enumerate(lines):
         if line.startswith("pub extern "):
             lines.insert(idx, f'@link::library("{lib_name}")')
+            lines.insert(idx + 1, "@link::vendor")
             return "\n".join(lines)
-    return f'@link::library("{lib_name}")\n' + block
+    return f'@link::library("{lib_name}")\n@link::vendor\n' + block
+
+
+def add_capabilities(item_name, block, plain_types):
+    """Attach LC3/LC6 capabilities (`impl Copy[, Plain]`) to `c struct`/`union`/`enum`."""
+    cap = "impl Copy, Plain" if item_name in plain_types else "impl Copy"
+    lines = block.splitlines()
+    for idx, line in enumerate(lines):
+        if re.match(r"^pub c (?:struct|union) [A-Za-z_][A-Za-z0-9_]*\s*\{", line):
+            lines[idx] = re.sub(r"\s*\{$", f" {cap} {{", line)
+            return "\n".join(lines)
+        m = re.match(r"^pub c enum ([A-Za-z_][A-Za-z0-9_]*)\s*:", line)
+        if m:
+            lines.append(f"{m.group(1)} impl Copy, Plain;")
+            return "\n".join(lines)
+    return block
 
 
 def add_docs(kind, item_name, block):
@@ -113,7 +239,30 @@ def add_docs(kind, item_name, block):
     return "\n".join(out)
 
 
-def render_lib(name, built_dir, crux):
+def find_cached_cimport_output(cache_dir, target_profile, module_name, stdout_text):
+    """Locate the cached `<target>-<req_hash>.cx` emitted by `clynx bind-c --cimport --cache-dir`."""
+    m = re.search(r"bind-c:\s+([^\s]+\.cx)\s+is up to date", stdout_text)
+    if m:
+        hit = cache_dir / m.group(1)
+        if hit.is_file():
+            return hit
+    candidates = []
+    prefix = f"{target_profile}-"
+    for man_path in cache_dir.glob(f"{prefix}*.manifest.toml"):
+        data = tomllib.loads(man_path.read_text(encoding="utf-8"))
+        if data.get("target") == target_profile and data.get("module") == module_name:
+            cx_path = Path(str(man_path)[: -len(".manifest.toml")] + ".cx")
+            if cx_path.is_file():
+                candidates.append((cx_path.stat().st_mtime_ns, cx_path))
+    if not candidates:
+        raise SystemExit(
+            f"gen_vendor_bindings: cached .cx missing in {cache_dir} for {module_name} ({target_profile})"
+        )
+    candidates.sort(reverse=True)
+    return candidates[0][1]
+
+
+def render_lib(name, built_dir, crux, cimport_cache_root=None, target_profile="linux-x64"):
     directory = VENDOR / name
     manifest = vendor_c.read_manifest(directory)
     recipe = vendor_c.read_recipe(directory)
@@ -136,54 +285,60 @@ def render_lib(name, built_dir, crux):
         )
 
     prefix = vendor_c.symbol_prefix(manifest)
-    with tempfile.TemporaryDirectory(prefix=f"bind-{name}-") as td:
-        td_path = Path(td)
-        umbrella = td_path / f"{name}_umbrella.h"
-        umbrella.write_text("".join(f'#include "{h}"\n' for h in headers), encoding="utf-8", newline="\n")
-        raw_out = td_path / "raw.cx"
-        cmd = [
-            crux,
-            "bind-c",
-            "--header",
-            str(umbrella),
-            "--module",
-            module_name,
-            "--target",
-            "linux-x64",
-            "--include",
-            str(include_dir),
-            *(arg for p in dep_include_dirs for arg in ("--include", str(p))),
-            "--system-include",
-            str(BIND_SYS),
-            "--strip-prefix",
-            prefix,
-            "--out",
-            str(raw_out),
-        ]
-        for d in cfg.get("defines", []):
-            cmd.extend(["--define", d])
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            raise SystemExit(
-                f"gen_vendor_bindings: crux bind-c failed for {name}:\n{res.stdout}\n{res.stderr}"
-            )
-        raw_text = raw_out.read_text(encoding="utf-8")
+    cache_root = Path(cimport_cache_root) if cimport_cache_root else (REPO / ".clynx" / "cimport" / "vendor-gen")
+    umbrella_dir = cache_root / "umbrellas" / name
+    umbrella = umbrella_dir / f"{name}_umbrella.h"
+    write_if_changed(umbrella, "".join(f'#include "{h}"\n' for h in headers))
+    lib_cache_dir = cache_root / name
+    lib_cache_dir.mkdir(parents=True, exist_ok=True)
+
+    cmd = [
+        crux,
+        "bind-c",
+        "--cimport",
+        "--header",
+        umbrella.name,
+        "--module",
+        module_name,
+        "--target",
+        target_profile,
+        "--caller-dir",
+        str(umbrella_dir),
+        "--cache-dir",
+        str(lib_cache_dir),
+        "--include",
+        str(include_dir),
+        *(arg for p in dep_include_dirs for arg in ("--include", str(p))),
+        "--system-include",
+        str(BIND_SYS),
+        "--strip-prefix",
+        prefix,
+    ]
+    for d in cfg.get("defines", []):
+        cmd.extend(["--define", d])
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if res.returncode != 0:
+        raise SystemExit(
+            f"gen_vendor_bindings: clynx bind-c --cimport failed for {name}:\n{res.stdout}\n{res.stderr}"
+        )
+    cached_cx = find_cached_cimport_output(lib_cache_dir, target_profile, module_name, res.stdout)
+    raw_text = cached_cx.read_text(encoding="utf-8")
 
     want_fn = set(cfg.get("functions", []))
     want_ty = set(cfg.get("types", []))
     want_const = set(cfg.get("constants", []))
     seen_fn, seen_ty, seen_const = set(), set(), set()
-    kept = []
+    selected = []
     for kind, item_name, block in parse_blocks(raw_text):
         if kind == "function" and item_name in want_fn:
             seen_fn.add(item_name)
-            kept.append(add_docs(kind, item_name, add_link_library(block, name)))
+            selected.append((kind, item_name, block))
         elif kind == "type" and item_name in want_ty:
             seen_ty.add(item_name)
-            kept.append(add_docs(kind, item_name, block))
+            selected.append((kind, item_name, block))
         elif kind == "constant" and item_name in want_const:
             seen_const.add(item_name)
-            kept.append(add_docs(kind, item_name, block))
+            selected.append((kind, item_name, block))
 
     missing = []
     for label, want, seen in (
@@ -197,29 +352,42 @@ def render_lib(name, built_dir, crux):
     if missing:
         raise SystemExit(f"gen_vendor_bindings: {name}: allow-listed items not emitted: {'; '.join(missing)}")
 
+    plain_types = compute_plain_types(selected)
+    need_cstr = any(kind == "constant" and ": CStr =" in block for kind, _, block in selected)
+    kept = []
+    for kind, item_name, block in selected:
+        if kind == "function":
+            kept.append(add_docs(kind, item_name, add_link_library(block, name)))
+        elif kind == "type":
+            kept.append(add_docs(kind, item_name, add_capabilities(item_name, block, plain_types)))
+        else:
+            kept.append(add_docs(kind, item_name, block))
+
     header = (
         f"/// Generated by scripts/gen_vendor_bindings.py from third_party/vendor/{name}/bind.toml. Do not edit.\n"
         f"///\n"
         f"/// Layer: platform.\n"
         f"module {module_name};\n"
     )
+    if need_cstr:
+        header += "\nimport std::ffi::CStr;\n"
     rendered = header + "\n" + "\n\n".join(kept) + "\n"
-    # The selected declarations gain documentation and can contain long
-    # callback signatures. Use the same formatter as the committed std tree.
     target = REPO / out_rel
     formatted = subprocess.run(
         [crux, "fmt", "--stdin", "--stdin-filepath", str(target)],
-        input=rendered.encode("utf-8"), capture_output=True,
+        input=rendered.encode("utf-8"),
+        capture_output=True,
     )
     if formatted.returncode != 0:
-        raise SystemExit(f"gen_vendor_bindings: crux fmt failed for {name}: {formatted.stderr.decode('utf-8', 'replace')}")
+        raise SystemExit(f"gen_vendor_bindings: fmt failed for {name}: {formatted.stderr.decode('utf-8', 'replace')}")
     return target, formatted.stdout.decode("utf-8")
 
 
 def main(argv):
     args = list(argv)
     check = "--check" in args
-    args = [a for a in args if a != "--check"]
+    include_all_recipes = "--include-uncommitted" in args
+    args = [a for a in args if a not in ("--check", "--include-uncommitted")]
 
     def pop_opt(flag):
         if flag in args:
@@ -235,8 +403,17 @@ def main(argv):
     built_root = pop_opt("--built-root")
     built = pop_opt("--built")
     out_override = pop_opt("--out")
+    cimport_cache = pop_opt("--cimport-cache")
+    target_profile = pop_opt("--target") or "linux-x64"
     if args == ["--all"]:
-        libs = sorted(p.parent.name for p in VENDOR.glob("*/bind.toml"))
+        all_specs = sorted(p.parent.name for p in VENDOR.glob("*/bind.toml"))
+        if include_all_recipes or out_override:
+            libs = all_specs
+        else:
+            libs = [
+                name for name in all_specs
+                if (REPO / tomllib.loads((VENDOR / name / "bind.toml").read_text(encoding="utf-8"))["out"]).is_file()
+            ]
         if out_override:
             raise SystemExit("gen_vendor_bindings: --out cannot be combined with --all")
     elif len(args) == 1:
@@ -252,7 +429,7 @@ def main(argv):
         lib_built = Path(built) if built else (Path(built_root) / lib if built_root else None)
         if not lib_built:
             raise SystemExit("gen_vendor_bindings: pass --built DIR or --built-root DIR")
-        out_path, rendered = render_lib(lib, lib_built, crux)
+        out_path, rendered = render_lib(lib, lib_built, crux, cimport_cache, target_profile)
         if out_override:
             out_path = Path(out_override)
         label = str(out_path.relative_to(REPO)) if out_path.is_relative_to(REPO) else str(out_path)

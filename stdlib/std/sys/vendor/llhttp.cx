@@ -181,9 +181,17 @@ pub c struct llhttp_settings_s impl Copy {
     /// C field `on_version`.
     pub on_version: (extern C fn(llhttp__internal_s*?, (const c_char*)?, c_ulong): c_int)?;
     /// C field `on_header_field`.
-    pub on_header_field: (extern C fn(llhttp__internal_s*?, (const c_char*)?, c_ulong): c_int)?;
+    pub on_header_field: (extern C fn(
+        llhttp__internal_s*?,
+        (const c_char*)?,
+        c_ulong
+    ): c_int)?;
     /// C field `on_header_value`.
-    pub on_header_value: (extern C fn(llhttp__internal_s*?, (const c_char*)?, c_ulong): c_int)?;
+    pub on_header_value: (extern C fn(
+        llhttp__internal_s*?,
+        (const c_char*)?,
+        c_ulong
+    ): c_int)?;
     /// C field `on_chunk_extension_name`.
     pub on_chunk_extension_name: (extern C fn(
         llhttp__internal_s*?,
@@ -299,7 +307,11 @@ pub extern C fn llhttp_settings_init(settings: llhttp_settings_t*?);
 @link::name("crux_llhttp_9_5_llhttp_execute")
 @link::library("llhttp")
 @link::vendor
-pub extern C fn llhttp_execute(parser: llhttp_t*?, data: (const c_char*)?, len: c_size): llhttp_errno_t;
+pub extern C fn llhttp_execute(
+    parser: llhttp_t*?,
+    data: (const c_char*)?,
+    len: c_size
+): llhttp_errno_t;
 
 /// Binding of the C function `llhttp_finish`.
 @link::name("crux_llhttp_9_5_llhttp_finish")

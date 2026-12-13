@@ -356,7 +356,10 @@ pub c opaque ZSTD_DDict;
 @link::name("crux_zstd_1_5_ZSTD_createDDict")
 @link::library("zstd")
 @link::vendor
-pub extern C fn ZSTD_createDDict(dictBuffer: (const void*)?, dictSize: c_size): ZSTD_DDict*?;
+pub extern C fn ZSTD_createDDict(
+    dictBuffer: (const void*)?,
+    dictSize: c_size
+): ZSTD_DDict*?;
 
 /// Binding of the C function `ZSTD_freeDDict`.
 @link::name("crux_zstd_1_5_ZSTD_freeDDict")
@@ -368,13 +371,19 @@ pub extern C fn ZSTD_freeDDict(ddict: ZSTD_DDict*?): c_size;
 @link::name("crux_zstd_1_5_ZSTD_CCtx_refCDict")
 @link::library("zstd")
 @link::vendor
-pub extern C fn ZSTD_CCtx_refCDict(cctx: ZSTD_CCtx*?, cdict: (const ZSTD_CDict*)?): c_size;
+pub extern C fn ZSTD_CCtx_refCDict(
+    cctx: ZSTD_CCtx*?,
+    cdict: (const ZSTD_CDict*)?
+): c_size;
 
 /// Binding of the C function `ZSTD_DCtx_refDDict`.
 @link::name("crux_zstd_1_5_ZSTD_DCtx_refDDict")
 @link::library("zstd")
 @link::vendor
-pub extern C fn ZSTD_DCtx_refDDict(dctx: ZSTD_DCtx*?, ddict: (const ZSTD_DDict*)?): c_size;
+pub extern C fn ZSTD_DCtx_refDDict(
+    dctx: ZSTD_DCtx*?,
+    ddict: (const ZSTD_DDict*)?
+): c_size;
 
 /// Binding of the C function `ZDICT_trainFromBuffer`.
 @link::name("crux_zstd_1_5_ZDICT_trainFromBuffer")

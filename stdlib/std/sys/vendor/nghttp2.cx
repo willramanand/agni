@@ -381,7 +381,12 @@ pub type nghttp2_on_data_chunk_recv_callback = extern C fn(
 ): c_int;
 
 /// Binding of the C type `nghttp2_on_stream_close_callback`.
-pub type nghttp2_on_stream_close_callback = extern C fn(nghttp2_session*?, i32, u32, void*?): c_int;
+pub type nghttp2_on_stream_close_callback = extern C fn(
+    nghttp2_session*?,
+    i32,
+    u32,
+    void*?
+): c_int;
 
 /// Binding of the C type `nghttp2_on_begin_headers_callback`.
 pub type nghttp2_on_begin_headers_callback = extern C fn(
@@ -409,7 +414,9 @@ pub c opaque nghttp2_session_callbacks;
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_new")
 @link::library("nghttp2")
 @link::vendor
-pub extern C fn nghttp2_session_callbacks_new(callbacks_ptr: nghttp2_session_callbacks**?): c_int;
+pub extern C fn nghttp2_session_callbacks_new(
+    callbacks_ptr: nghttp2_session_callbacks**?
+): c_int;
 
 /// Binding of the C function `nghttp2_session_callbacks_del`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_callbacks_del")
@@ -481,7 +488,10 @@ pub extern C fn nghttp2_option_del(option: nghttp2_option*?);
 @link::name("crux_nghttp2_1_66_nghttp2_option_set_no_auto_window_update")
 @link::library("nghttp2")
 @link::vendor
-pub extern C fn nghttp2_option_set_no_auto_window_update(option: nghttp2_option*?, val: c_int);
+pub extern C fn nghttp2_option_set_no_auto_window_update(
+    option: nghttp2_option*?,
+    val: c_int
+);
 
 /// Binding of the C function `nghttp2_option_set_no_http_messaging`.
 @link::name("crux_nghttp2_1_66_nghttp2_option_set_no_http_messaging")
@@ -560,7 +570,10 @@ pub extern C fn nghttp2_session_mem_recv2(
 @link::name("crux_nghttp2_1_66_nghttp2_session_resume_data")
 @link::library("nghttp2")
 @link::vendor
-pub extern C fn nghttp2_session_resume_data(session: nghttp2_session*?, stream_id: i32): c_int;
+pub extern C fn nghttp2_session_resume_data(
+    session: nghttp2_session*?,
+    stream_id: i32
+): c_int;
 
 /// Binding of the C function `nghttp2_session_want_read`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_want_read")
@@ -578,7 +591,10 @@ pub extern C fn nghttp2_session_want_write(session: nghttp2_session*?): c_int;
 @link::name("crux_nghttp2_1_66_nghttp2_session_terminate_session")
 @link::library("nghttp2")
 @link::vendor
-pub extern C fn nghttp2_session_terminate_session(session: nghttp2_session*?, error_code: u32): c_int;
+pub extern C fn nghttp2_session_terminate_session(
+    session: nghttp2_session*?,
+    error_code: u32
+): c_int;
 
 /// Binding of the C function `nghttp2_session_get_remote_settings`.
 @link::name("crux_nghttp2_1_66_nghttp2_session_get_remote_settings")
