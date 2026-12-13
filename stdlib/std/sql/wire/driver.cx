@@ -641,13 +641,22 @@ fn WireStmt.scalar_cell<T: SqlDecode>(self: &mut Self, args: &WireArgs, nullable
         }
         return err(SqlError.of(.not_found));
     }
-    let col = SqlCol.of_reader(rows.reader(), 0);
     var v: T? = null;
-    if (!nullable || !col.is_null()) {
-        v = try T.from_col(&col);
+    var decode_err: SqlError? = null;
+    {
+        let col = SqlCol.of_reader(rows.reader(), 0);
+        if (!nullable || !col.is_null()) {
+            match T.from_col(&col) {
+                ok(val) => { v = move val; },
+                err(e) => { decode_err = move e; },
+            }
+        }
     }
     if (try rows.advance()) {
         return err(SqlError.of(.multiple_rows));
+    }
+    if let e = move decode_err {
+        return err(move e);
     }
     return ok(move v);
 }
