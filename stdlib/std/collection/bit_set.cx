@@ -64,12 +64,12 @@ pub fn BitSet.with_capacity(bits: usize): Self {
 }
 
 /// The allocator the bitset uses.
-pub fn BitSet.allocator(self: &Self): &AllocRef from self {
+pub fn BitSet.allocator(self: &Self): &AllocRef {
     return self.words.allocator();
 }
 
 /// View of the backing `u64` words (bit `k` lives at `(words[k / 64] >> (k % 64)) & 1`).
-pub fn BitSet.as_slice(self: &Self): Slice<u64> from self {
+pub fn BitSet.as_slice(self: &Self): Slice<u64> {
     return self.words.as_slice();
 }
 
@@ -413,7 +413,7 @@ pub fn BitSet.symmetric_difference_with(self: &mut Self, other: &BitSet) {
 }
 
 /// Iterator yielding set bit indices in ascending order (`for (bit in bs.iter())`).
-pub fn BitSet.iter(self: &Self): BitSetIter from self {
+pub fn BitSet.iter(self: &Self): BitSetIter {
     return BitSetIter { words: self.words.as_slice(), word_idx: 0, cur_word: 0 };
 }
 

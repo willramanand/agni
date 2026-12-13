@@ -418,7 +418,7 @@ fn Reader.fail(self: &Self, kind: ErrorKind, offset: usize): JsonError {
 }
 
 /// Returns the active `Options` configured on this `Reader`.
-pub fn Reader.get_options(self: &Self): &Options from self {
+pub fn Reader.get_options(self: &Self): &Options {
     return &self.options;
 }
 
@@ -428,7 +428,7 @@ pub fn Reader.error_at_token(self: &Self, kind: ErrorKind): JsonError {
 }
 
 /// Returns the string payload after `.key` or `.string`.
-pub fn Reader.str(self: &Self): Str from self {
+pub fn Reader.str(self: &Self): Str {
     return Str {
         data: self.bytes[self.last_start..self.last_end],
         has_escapes: self.last_escaped,
@@ -437,7 +437,7 @@ pub fn Reader.str(self: &Self): Str from self {
 }
 
 /// Returns the number payload after `.number`.
-pub fn Reader.number(self: &Self): Number from self {
+pub fn Reader.number(self: &Self): Number {
     return Number {
         raw_bytes: self.bytes[self.last_start..self.last_end],
         is_int: self.last_is_int

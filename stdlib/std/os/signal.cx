@@ -374,7 +374,7 @@ pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SignalOut
 }
 
 /// Returns an async `task::Operation` resolving to the next signal.
-pub fn SignalListener.next(self: &mut Self): SignalNext from self {
+pub fn SignalListener.next(self: &mut Self): SignalNext {
     return SignalNext { listener: move self, reg: null };
 }
 

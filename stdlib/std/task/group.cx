@@ -78,7 +78,7 @@ drop fn GroupLockGuard(self: &mut GroupLockGuard) {
     self.core.lock.store_explicit(LOCK_FREE, .release);
 }
 
-fn GroupCore.acquire_lock(self: &Self): GroupLockGuard from self {
+fn GroupCore.acquire_lock(self: &Self): GroupLockGuard {
     while (true) {
         match self.lock.compare_exchange_weak_explicit(LOCK_FREE, LOCK_HELD, .acquire, .relaxed) {
             ok(_) => {
@@ -851,7 +851,7 @@ drop fn GroupClose(self: &mut GroupClose<O>) {
 
 /// Consumes `self`, cancels any still-running children, awaits all remaining children cleanly, and
 /// returns `Unobserved<O.Output>`.
-pub fn Group.close(var self: Self): GroupClose<O> from self {
+pub fn Group.close(var self: Self): GroupClose<O> {
     let Group { core, cap: _, loan_anchor } = move self;
     return GroupClose<O> {
         core: move core,

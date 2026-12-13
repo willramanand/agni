@@ -264,7 +264,7 @@ pub fn Store.retired_count(self: &Self): usize {
 }
 
 /// The allocator this store uses.
-pub fn Store.allocator(self: &Self): &AllocRef from self {
+pub fn Store.allocator(self: &Self): &AllocRef {
     return &self.alloc;
 }
 
@@ -413,7 +413,7 @@ pub fn Store.insert(self: &mut Self, value: T): Handle<T> {
 }
 
 /// Returns a shared reference to the item identified by `handle`, or `null` if stale or foreign.
-pub fn Store.get(self: &Self, handle: Handle<T>): &T? from self {
+pub fn Store.get(self: &Self, handle: Handle<T>): &T? {
     if let idx = self.valid_index(handle) {
         /// SAFETY(raw-rw): `valid_index` verified `idx < self.used` and `SLOT_OCCUPIED`, so `slots[idx].value` is initialized.
         unsafe {
@@ -428,7 +428,7 @@ pub fn Store.get(self: &Self, handle: Handle<T>): &T? from self {
 
 /// Returns an exclusive reference to the item identified by `handle`, or `null` if stale or
 /// foreign.
-pub fn Store.get_mut(self: &mut Self, handle: Handle<T>): &mut T? from self {
+pub fn Store.get_mut(self: &mut Self, handle: Handle<T>): &mut T? {
     if let idx = self.valid_index(handle) {
         /// SAFETY(raw-rw): `valid_index` verified `idx < self.used` and `SLOT_OCCUPIED`, so `slots[idx].value` is initialized and exclusively borrowed.
         unsafe {
@@ -442,7 +442,7 @@ pub fn Store.get_mut(self: &mut Self, handle: Handle<T>): &mut T? from self {
 
 /// Returns simultaneous exclusive references to two distinct live items (`a != b`), or `null` if
 /// either handle is stale/foreign or both name the same slot.
-pub fn Store.checked_get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T>? from self {
+pub fn Store.checked_get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T>? {
     if (a.raw_index == b.raw_index) {
         return null;
     }
@@ -471,7 +471,7 @@ pub fn Store.checked_get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): s
 
 /// Returns simultaneous exclusive references to two distinct live items (`a` and `b`); panics if
 /// either handle is stale/foreign or both name the same slot.
-pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T> from self {
+pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T> {
     assert(
         a.raw_index != b.raw_index,
         "Store: get_two_mut handles must refer to distinct slots"
@@ -594,7 +594,7 @@ pub fn StoreIter.next(self: &mut Self): StoreEntry<T>? from self.slots {
 }
 
 /// Helper converting a disjoint `&mut Slot<T>` into `StoreEntryMut<T>` with the slot's loan.
-fn slot_entry_mut<T: Owned>(store_id: u64, index: u32, slot: &mut Slot<T>): StoreEntryMut<T> from slot {
+fn slot_entry_mut<T: Owned>(store_id: u64, index: u32, slot: &mut Slot<T>): StoreEntryMut<T> {
     let h = Handle<T> {
         raw_store_id: store_id,
         raw_index: index,
@@ -670,7 +670,7 @@ pub fn StoreHandles.next(self: &mut Self): Handle<T>? {
 }
 
 /// Iterates every live `(handle, &value)` entry in slot order, borrowing the store.
-pub fn Store.iter(self: &Self): StoreIter<T> from self {
+pub fn Store.iter(self: &Self): StoreIter<T> {
     /// SAFETY(raw-rw): `self.slots[0..self.used)` holds initialized `Slot<T>` entries borrowed from `self`.
     unsafe {
         return StoreIter<T> {
@@ -682,7 +682,7 @@ pub fn Store.iter(self: &Self): StoreIter<T> from self {
 }
 
 /// Iterates every live `(handle, &mut value)` entry in slot order, borrowing the store exclusively.
-pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T> from self {
+pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T> {
     let id = self.raw_id;
     let used = self.used;
     let ptr = self.slots;
@@ -697,7 +697,7 @@ pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T> from self {
 }
 
 /// Iterates every live `Handle<T>` in slot order without holding a loan past handle copy.
-pub fn Store.handles(self: &Self): StoreHandles<T> from self {
+pub fn Store.handles(self: &Self): StoreHandles<T> {
     /// SAFETY(raw-rw): `self.slots[0..self.used)` holds initialized `Slot<T>` entries borrowed from `self`.
     unsafe {
         return StoreHandles<T> {

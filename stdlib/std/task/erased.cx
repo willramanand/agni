@@ -98,7 +98,7 @@ type ErasedOp.Output = T;
 pub type BoxedOp<T> = ErasedOp<T>;
 
 /// Places `op` directly into caller-owned slice `buf` with zero heap allocation (asserts size & alignment fit).
-pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>): ErasedOp<O.Output> from op, buf {
+pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>): ErasedOp<O.Output> {
     let vt = vtable_for<O>();
     if (vt.size == 0) {
         forget_zst<O>(move op);
@@ -137,7 +137,7 @@ pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>):
 }
 
 /// Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`.
-pub fn ErasedOp.using<ref O: task::Operation>(var op: O, allocator: AllocRef): ErasedOp<O.Output> from op {
+pub fn ErasedOp.using<ref O: task::Operation>(var op: O, allocator: AllocRef): ErasedOp<O.Output> {
     let vt = vtable_for<O>();
     if (vt.size == 0) {
         forget_zst<O>(move op);
@@ -196,22 +196,22 @@ pub fn ErasedOp.using<ref O: task::Operation>(var op: O, allocator: AllocRef): E
 }
 
 /// Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`.
-pub fn using<ref O: task::Operation>(op: O, allocator: AllocRef): ErasedOp<O.Output> from op {
+pub fn using<ref O: task::Operation>(op: O, allocator: AllocRef): ErasedOp<O.Output> {
     return ErasedOp<O.Output>.using(move op, move allocator);
 }
 
 /// Places `op` directly into caller-owned slice `buf` with zero heap allocation.
-pub fn in_buffer<ref O: task::Operation>(op: O, buf: SliceMut<u8>): ErasedOp<O.Output> from op, buf {
+pub fn in_buffer<ref O: task::Operation>(op: O, buf: SliceMut<u8>): ErasedOp<O.Output> {
     return ErasedOp<O.Output>.in_buffer(move op, move buf);
 }
 
 /// Heap-allocates and type-erases `op` via `AllocRef.heap()`.
-pub fn ErasedOp.boxed<ref O: task::Operation>(op: O): ErasedOp<O.Output> from op {
+pub fn ErasedOp.boxed<ref O: task::Operation>(op: O): ErasedOp<O.Output> {
     return ErasedOp<O.Output>.using(move op, AllocRef.heap());
 }
 
 /// Convenience wrapper for heap-erasing an operation (`await task::erased::boxed(op)`).
-pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O.Output> from op {
+pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O.Output> {
     return ErasedOp<O.Output>.using(move op, AllocRef.heap());
 }
 

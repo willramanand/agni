@@ -185,7 +185,7 @@ pub fn TimeZone.local(): TimeZone {
 }
 
 /// Canonical or assigned time zone identifier (for example `"America/New_York"` or `"UTC"`).
-pub fn TimeZone.id(self: &Self): StringView from self {
+pub fn TimeZone.id(self: &Self): StringView {
     return self.id_str.view();
 }
 
@@ -501,7 +501,7 @@ pub fn ZonedDateTime.offset(self: &Self): UtcOffset {
 }
 
 /// Borrowed reference to this date-time's `TimeZone`.
-pub fn ZonedDateTime.zone(self: &Self): &TimeZone from self {
+pub fn ZonedDateTime.zone(self: &Self): &TimeZone {
     return &self.zone_val;
 }
 

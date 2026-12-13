@@ -1373,7 +1373,7 @@ pub ref struct TcpListenerReadable impl task::Operation {
 type TcpListenerReadable.Output = io_error::IoError?;
 
 /// Returns a `TcpListenerReadable` operation borrowing `self` for use with `OsReactor`.
-pub fn TcpListener.readable(self: &Self): TcpListenerReadable from self {
+pub fn TcpListener.readable(self: &Self): TcpListenerReadable {
     return TcpListenerReadable { listener: self, registration: WakeSlot.new() };
 }
 
@@ -2452,7 +2452,7 @@ pub ref struct TcpReadable impl task::Operation {
 type TcpReadable.Output = io_error::IoError?;
 
 /// Returns a `TcpReadable` operation borrowing `self` for use with `OsReactor`.
-pub fn TcpStream.readable(self: &Self): TcpReadable from self {
+pub fn TcpStream.readable(self: &Self): TcpReadable {
     return TcpReadable { stream: self, registration: WakeSlot.new() };
 }
 

@@ -84,7 +84,7 @@ pub ref struct Writer {
 }
 
 /// Creates a JSON `Writer` writing to `out` with `format`.
-pub fn Writer.new(out: &mut Write, format: Format): Self from out {
+pub fn Writer.new(out: &mut Write, format: Format): Self {
     return Writer {
         out: WriteRef.new(move out),
         format: format,

@@ -74,7 +74,7 @@ ref struct Cursor {
     pos: usize;
 }
 
-fn Cursor.of(text: StringView): Cursor from text {
+fn Cursor.of(text: StringView): Cursor {
     return Cursor { b: text.bytes(), pos: 0 };
 }
 

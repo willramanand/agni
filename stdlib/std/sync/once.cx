@@ -46,7 +46,7 @@ pub fn Once.is_completed(self: &Self): bool {
 /// The value: runs `f` to make it when no call has yet (other callers block meanwhile), else
 /// returns the stored one (`f` is dropped unrun). `f` calling `get_or_init` on the same cell
 /// deadlocks.
-pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T from self {
+pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T {
     if (self.state.load_explicit(.acquire) != COMPLETE) {
         self.initialize(move f);
     }
@@ -74,7 +74,7 @@ pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T from self {
 ///     }
 ///     return 3;
 /// }
-pub fn Once.get(self: &Self): (&T)? from self {
+pub fn Once.get(self: &Self): (&T)? {
     if (self.state.load_explicit(.acquire) != COMPLETE) {
         return null;
     }
@@ -86,7 +86,7 @@ pub fn Once.get(self: &Self): (&T)? from self {
 
 /// The value, mutably, when one is made, else `null`: the `&mut` proves no other thread can
 /// reach the cell.
-pub fn Once.get_mut(self: &mut Self): (&mut T)? from self {
+pub fn Once.get_mut(self: &mut Self): (&mut T)? {
     if (self.state.load_explicit(.relaxed) != COMPLETE) {
         return null;
     }
@@ -99,7 +99,7 @@ pub fn Once.get_mut(self: &mut Self): (&mut T)? from self {
 /// The value: runs `f` to make it when no call has succeeded yet (other callers block
 /// meanwhile). When `f` fails, the cell stays empty so a later call can try again and any
 /// waiting callers wake up to try. Returns `&T` on success or `f`'s error.
-pub fn Once.get_or_try_init<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F): &T fails E from self {
+pub fn Once.get_or_try_init<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F): &T fails E {
     if (self.state.load_explicit(.acquire) == COMPLETE) {
         /// SAFETY(sync): `acquire` load observed `COMPLETE`, synchronizing the initialized `T`.
         unsafe {

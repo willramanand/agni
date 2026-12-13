@@ -33,7 +33,7 @@ pub interface Flush {
 /// A buffered byte source supporting zero-copy buffer inspection and consumption.
 pub interface BufRead {
     /// Returns the buffered bytes, filling from the underlying source if empty (0 bytes = EOF).
-    fn fill_buf(self: &mut Self): Slice<u8> fails IoError from self;
+    fn fill_buf(self: &mut Self): Slice<u8> fails IoError;
     /// Marks `amt` buffered bytes as read (clamped to the currently buffered byte count).
     fn consume(self: &mut Self, amt: usize);
 }
@@ -61,12 +61,12 @@ pub ref struct SliceReader impl Read, BufRead, Seek, Copy {
 }
 
 /// Creates a `SliceReader` starting at index 0 of `bytes`.
-pub fn SliceReader.new(bytes: Slice<u8>): Self from bytes {
+pub fn SliceReader.new(bytes: Slice<u8>): Self {
     return SliceReader { bytes: bytes, pos: 0 };
 }
 
 /// Returns the unread tail of the underlying byte slice.
-pub fn SliceReader.remaining(self: &Self): Slice<u8> from self {
+pub fn SliceReader.remaining(self: &Self): Slice<u8> {
     if (self.pos >= self.bytes.len()) {
         return self.bytes[self.bytes.len()..self.bytes.len()];
     }
@@ -84,7 +84,7 @@ pub fn SliceReader.is_empty(self: &Self): bool {
 }
 
 /// Implements `std::io::BufRead` without allocating by returning the unread slice tail.
-pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails IoError from self {
+pub fn SliceReader.fill_buf(self: &mut Self): Slice<u8> fails IoError {
     return ok(self.remaining());
 }
 
@@ -180,7 +180,7 @@ pub ref struct WriteRef impl Write, Copy {
 }
 
 /// Wraps `&mut Write` as a concrete `Write` value whose lifetime is tied to `inner`.
-pub fn WriteRef.new(inner: &mut Write): Self from inner {
+pub fn WriteRef.new(inner: &mut Write): Self {
     /// SAFETY(pun): Packs `&mut Write` `(data, table)` words with lifetime anchored `from inner`.
     unsafe {
         let parts = memory::transmute<RawIfaceParts>(move inner);
@@ -204,7 +204,7 @@ pub ref struct ReadRef impl Read, Copy {
 }
 
 /// Wraps `&mut Read` as a concrete `Read` value whose lifetime is tied to `inner`.
-pub fn ReadRef.new(inner: &mut Read): Self from inner {
+pub fn ReadRef.new(inner: &mut Read): Self {
     /// SAFETY(pun): Packs `&mut Read` `(data, table)` words with lifetime anchored `from inner`.
     unsafe {
         let parts = memory::transmute<RawIfaceParts>(move inner);

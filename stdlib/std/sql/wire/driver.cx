@@ -177,12 +177,12 @@ pub interface WireDriver {
     /// @fails SqlError on a bind, server, protocol or I/O error.
     fn open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError;
     /// Column names of the open cursor.
-    fn header(self: &Self): &RowHeader from self;
+    fn header(self: &Self): &RowHeader;
     /// Moves the open cursor to its next row; `false` once it is exhausted.
     /// @fails SqlError on a server, protocol or I/O error.
     fn fetch(self: &mut Self): bool fails SqlError;
     /// The cursor's current row, read in place (valid until the next `fetch` / `close_cursor`).
-    fn row(self: &Self): &ColReader from self;
+    fn row(self: &Self): &ColReader;
     /// Closes the open cursor (drains or cancels what is left of its result).
     fn close_cursor(self: &mut Self);
     /// Starts a transaction with `opts`.
@@ -473,7 +473,7 @@ pub fn WireConn.new<D: WireDriver + Transfer>(driver: D): WireConn {
 }
 
 /// The driver, exclusively.
-pub fn WireConn.driver(self: &mut Self): &mut WireDriver from self {
+pub fn WireConn.driver(self: &mut Self): &mut WireDriver {
     /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `D` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynDriverMut>(
@@ -483,7 +483,7 @@ pub fn WireConn.driver(self: &mut Self): &mut WireDriver from self {
 }
 
 /// The driver, shared.
-pub fn WireConn.driver_ref(self: &Self): &WireDriver from self {
+pub fn WireConn.driver_ref(self: &Self): &WireDriver {
     /// SAFETY(pun): `&self` shares an immutable borrow of the live `D` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynDriver>(
@@ -572,7 +572,7 @@ pub fn WireStmt.exec(self: &mut Self, args: &WireArgs): u64 fails SqlError {
 
 /// Executes the statement and opens its cursor.
 /// @fails SqlError as `WireDriver.open_cursor`.
-pub fn WireStmt.cursor(self: &mut Self, args: &WireArgs): WireRows fails SqlError from self {
+pub fn WireStmt.cursor(self: &mut Self, args: &WireArgs): WireRows fails SqlError {
     try (*self.conn).driver().open_cursor(self.id, args);
     return ok(
         WireRows {
@@ -693,11 +693,11 @@ drop fn WireRows(self: &mut WireRows) {
     }
 }
 
-fn WireRows.header(self: &Self): &RowHeader from self {
+fn WireRows.header(self: &Self): &RowHeader {
     return (*self.conn).driver_ref().header();
 }
 
-fn WireRows.reader(self: &Self): &ColReader from self {
+fn WireRows.reader(self: &Self): &ColReader {
     return (*self.conn).driver_ref().row();
 }
 
@@ -749,7 +749,7 @@ pub fn WireRows.next_as<T: meta::Record>(self: &mut Self): T? fails SqlError {
 
 /// The next row as a borrowed view (`null` when exhausted).
 /// @fails SqlError on fetch failure.
-pub fn WireRows.next_ref(self: &mut Self): WireRowRef? fails SqlError from self {
+pub fn WireRows.next_ref(self: &mut Self): WireRowRef? fails SqlError {
     if (!(try self.advance())) {
         return ok(null);
     }
@@ -794,7 +794,7 @@ pub fn WireRowRef.len(self: &Self): usize {
 }
 
 /// Name of column `idx` (panics when out of range).
-pub fn WireRowRef.name(self: &Self, idx: usize): StringView from self {
+pub fn WireRowRef.name(self: &Self, idx: usize): StringView {
     return self.header.name(idx);
 }
 
@@ -805,14 +805,14 @@ pub fn WireRowRef.is_null(self: &Self, idx: usize): bool {
 
 /// Text of TEXT column `idx`, no copy.
 /// @fails SqlError on NULL, a non-text cell, or a bad index.
-pub fn WireRowRef.text(self: &Self, idx: usize): StringView fails SqlError from self {
+pub fn WireRowRef.text(self: &Self, idx: usize): StringView fails SqlError {
     discard try self.cell_kind(idx, COL_TEXT);
     return self.rd.col_text(idx);
 }
 
 /// Bytes of BLOB column `idx`, no copy.
 /// @fails SqlError on NULL, a non-blob cell, or a bad index.
-pub fn WireRowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError from self {
+pub fn WireRowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError {
     discard try self.cell_kind(idx, COL_BLOB);
     return ok(self.rd.col_blob(idx));
 }

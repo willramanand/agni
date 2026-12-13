@@ -166,19 +166,19 @@ pub fn AsyncShutdownOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<
     }
 }
 
-fn make_async_read_op<R: AsyncRead>(stream: &mut R, buf: SliceMut<u8>): AsyncReadOp<R> from stream, buf {
+fn make_async_read_op<R: AsyncRead>(stream: &mut R, buf: SliceMut<u8>): AsyncReadOp<R> {
     return AsyncReadOp<R> { stream: move stream, buf: move buf, pending: false };
 }
 
-fn make_async_write_op<W: AsyncWrite>(stream: &mut W, bytes: Slice<u8>): AsyncWriteOp<W> from stream, bytes {
+fn make_async_write_op<W: AsyncWrite>(stream: &mut W, bytes: Slice<u8>): AsyncWriteOp<W> {
     return AsyncWriteOp<W> { stream: move stream, bytes: bytes, pending: false };
 }
 
-fn make_async_flush_op<W: AsyncWrite>(stream: &mut W): AsyncFlushOp<W> from stream {
+fn make_async_flush_op<W: AsyncWrite>(stream: &mut W): AsyncFlushOp<W> {
     return AsyncFlushOp<W> { stream: move stream, pending: false };
 }
 
-fn make_async_shutdown_op<W: AsyncWrite>(stream: &mut W): AsyncShutdownOp<W> from stream {
+fn make_async_shutdown_op<W: AsyncWrite>(stream: &mut W): AsyncShutdownOp<W> {
     return AsyncShutdownOp<W> { stream: move stream, pending: false };
 }
 
@@ -323,12 +323,12 @@ pub fn AsyncTcpStream.set_nodelay(self: &Self, nodelay: bool) fails io_error::Io
 }
 
 /// Returns a shared reference to the underlying `tcp::TcpStream`.
-pub fn AsyncTcpStream.get_ref(self: &Self): &tcp::TcpStream from self {
+pub fn AsyncTcpStream.get_ref(self: &Self): &tcp::TcpStream {
     return &self.inner;
 }
 
 /// Returns a mutable reference to the underlying `tcp::TcpStream`.
-pub fn AsyncTcpStream.get_mut(self: &mut Self): &mut tcp::TcpStream from self {
+pub fn AsyncTcpStream.get_mut(self: &mut Self): &mut tcp::TcpStream {
     return &mut self.inner;
 }
 
@@ -905,7 +905,7 @@ pub fn AsyncTcpStream.connect_host_on(
     };
 }
 
-fn make_read_op(stream: &mut AsyncTcpStream, buf: SliceMut<u8>): TcpReadOp from stream, buf {
+fn make_read_op(stream: &mut AsyncTcpStream, buf: SliceMut<u8>): TcpReadOp {
     return TcpReadOp { stream: move stream, buf: move buf, pending: false };
 }
 
@@ -916,7 +916,7 @@ pub async fn AsyncTcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fail
     return await make_read_op(move self, move buf);
 }
 
-fn make_write_op(stream: &mut AsyncTcpStream, bytes: Slice<u8>): TcpWriteOp from stream, bytes {
+fn make_write_op(stream: &mut AsyncTcpStream, bytes: Slice<u8>): TcpWriteOp {
     return TcpWriteOp { stream: move stream, bytes: bytes, pending: false };
 }
 
@@ -1025,7 +1025,7 @@ pub fn AsyncTcpListener.local_addr(self: &Self): SocketAddr fails io_error::IoEr
 }
 
 /// Returns a shared reference to the underlying `tcp::TcpListener`.
-pub fn AsyncTcpListener.get_ref(self: &Self): &tcp::TcpListener from self {
+pub fn AsyncTcpListener.get_ref(self: &Self): &tcp::TcpListener {
     return &self.inner;
 }
 
@@ -1105,7 +1105,7 @@ fn TcpAcceptOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<Result<(
     }
 }
 
-fn make_accept_op(listener: &mut AsyncTcpListener): TcpAcceptOp from listener {
+fn make_accept_op(listener: &mut AsyncTcpListener): TcpAcceptOp {
     return TcpAcceptOp { listener: move listener, pending: false };
 }
 

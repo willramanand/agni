@@ -567,7 +567,7 @@ pub fn TypeMap.contains(self: &Self, id: TypeId): bool {
 }
 
 /// Borrows the value stored for `id`, or `null` if absent.
-pub fn TypeMap.get(self: &Self, id: TypeId): (&V)? from self {
+pub fn TypeMap.get(self: &Self, id: TypeId): (&V)? {
     let cap = self.slots.len();
     if (cap == 0 || self.count == 0) {
         return null;
@@ -593,7 +593,7 @@ pub fn TypeMap.get(self: &Self, id: TypeId): (&V)? from self {
 }
 
 /// Mutably borrows the value stored for `id`, or `null` if absent.
-pub fn TypeMap.get_mut(self: &mut Self, id: TypeId): (&mut V)? from self {
+pub fn TypeMap.get_mut(self: &mut Self, id: TypeId): (&mut V)? {
     let cap = self.slots.len();
     if (cap == 0 || self.count == 0) {
         return null;

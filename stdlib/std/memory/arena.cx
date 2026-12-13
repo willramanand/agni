@@ -325,7 +325,7 @@ pub ref struct ArenaList<ref T> impl Copy, unsafe StableList {
 }
 
 /// An empty list in `arena`; nothing is allocated until the first push.
-pub fn ArenaList.new(arena: &Arena): Self from arena {
+pub fn ArenaList.new(arena: &Arena): Self {
     /// SAFETY(pun): Empty `ArenaList` uses aligned dangling non-dereferenced sentinel with `count == 0` and `room == 0`.
     unsafe {
         return ArenaList<T> {
@@ -383,7 +383,7 @@ pub fn ArenaList.push(self: &mut Self, value: T) {
 /// borrow the stored values hold is live. A frame graph runs its stored `&Fn` passes with
 /// `get(i)` in push order and keeps them for the next frame.
 @runtime::lang_item("stable_list_get")
-pub fn ArenaList.get(self: &Self, i: usize): &T? from self {
+pub fn ArenaList.get(self: &Self, i: usize): &T? {
     if (i >= self.count - self.start) {
         return null;
     }
@@ -399,7 +399,7 @@ pub fn ArenaList.get(self: &Self, i: usize): &T? from self {
 
 /// Moves the oldest element out (first pushed, first taken), or `null` when none is left. The
 /// result holds the loans the list holds (a frame graph's `execute` takes its passes in order).
-pub fn ArenaList.pop_front(self: &mut Self): T? from self {
+pub fn ArenaList.pop_front(self: &mut Self): T? {
     if (self.start == self.count) {
         return null;
     }

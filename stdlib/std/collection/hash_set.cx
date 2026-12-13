@@ -92,7 +92,7 @@ pub fn Set.capacity(self: &Self): usize {
 }
 
 /// The allocator the set uses.
-pub fn Set.allocator(self: &Self): &AllocRef from self {
+pub fn Set.allocator(self: &Self): &AllocRef {
     return self.map.allocator();
 }
 
@@ -102,7 +102,7 @@ pub fn Set.contains(self: &Self, value: &T): bool {
 }
 
 /// The stored value equal to `value`, or `null` (Rust `get`, C# `TryGetValue`).
-pub fn Set.get(self: &Self, value: &T): &T? from self {
+pub fn Set.get(self: &Self, value: &T): &T? {
     if let entry = self.map.get_entry(value) {
         return &entry.key;
     }
@@ -149,7 +149,7 @@ pub fn Set<T: Text>.contains_str<ref Q: Text>(self: &Self, value: Q): bool {
 
 /// Returns the stored element matching borrowed `Text` `value`, or `null`.
 /// `T`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Set<T: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &T? from self {
+pub fn Set<T: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &T? {
     if let entry = self.map.get_entry_str(value.view()) {
         return &entry.key;
     }
@@ -180,7 +180,7 @@ pub fn Set.clear(self: &mut Self) {
 
 /// Takes every value out in `iter` order, borrowing the set (Rust `drain`); the set is empty
 /// once the drain is dropped, even when it stopped early.
-pub fn Set.drain(self: &mut Self): SetDrain<T> from self {
+pub fn Set.drain(self: &mut Self): SetDrain<T> {
     return SetDrain<T> { inner: self.map.drain() };
 }
 
@@ -229,7 +229,7 @@ pub fn Set.is_disjoint(self: &Self, other: &Set<T>): bool {
 
 /// The values in slot order (unspecified, stable while the set is unchanged), borrowing the
 /// set: `for (v in set) { .. *v .. }`.
-pub fn Set.iter(self: &Self): SetIter<T> from self {
+pub fn Set.iter(self: &Self): SetIter<T> {
     return SetIter<T> { inner: self.map.keys() };
 }
 
@@ -395,7 +395,7 @@ ref struct SetPair<T: hash::Hash + ops::Eq> {
     b: &Set<T>;
 }
 
-fn borrow_from_set_pair<T: hash::Hash + ops::Eq>(_pair: SetPair<T>, ptr: const T*): &T from _pair {
+fn borrow_from_set_pair<T: hash::Hash + ops::Eq>(_pair: SetPair<T>, ptr: const T*): &T {
     /// SAFETY(raw-rw): `ptr` points to a live element in one of the borrowed sets in `_pair` for the returned loan.
     unsafe {
         return &*ptr.add(0);

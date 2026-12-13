@@ -126,7 +126,7 @@ pub fn ArrayList.is_empty(self: &Self): bool {
 }
 
 /// The allocator the list uses.
-pub fn ArrayList.allocator(self: &Self): &AllocRef from self {
+pub fn ArrayList.allocator(self: &Self): &AllocRef {
     return &self.alloc;
 }
 
@@ -629,12 +629,12 @@ pub fn ArrayList<T: Copy>.resize(self: &mut Self, n: usize, value: T) {
 }
 
 /// Iterator over shared element references (`for (x in list.iter())`).
-pub fn ArrayList<T>.iter(self: &Self): slice::SliceIter<T> from self {
+pub fn ArrayList<T>.iter(self: &Self): slice::SliceIter<T> {
     return self.as_slice().iter();
 }
 
 /// Iterator over writable element references (`for (x in list.iter_mut())`).
-pub fn ArrayList<T>.iter_mut(self: &mut Self): slice::SliceIterMut<T> from self {
+pub fn ArrayList<T>.iter_mut(self: &mut Self): slice::SliceIterMut<T> {
     return self.as_mut_slice().iter_mut();
 }
 
@@ -693,7 +693,7 @@ drop fn ArrayListIntoIter(self: &mut Self) {
 /// Removes the elements in `range` (`start..end`) and yields them in order (Rust
 /// `Vec::drain`). Dropping the drain removes and destroys any remaining unyielded elements and
 /// shifts the tail back down. Panics unless `range.start <= range.end <= len()`.
-pub fn ArrayList<T>.drain(self: &mut Self, range: ops::Range<usize>): ArrayListDrain<T> from self {
+pub fn ArrayList<T>.drain(self: &mut Self, range: ops::Range<usize>): ArrayListDrain<T> {
     assert(
         range.start <= range.end && range.end <= self.count,
         "ArrayList::drain: range out of bounds"
@@ -916,7 +916,7 @@ pub fn ArrayList<T: hash::Hash>.hash(self: &Self, state: &mut hash::SipHash13) {
 
 /// A view of the elements, borrowing the list (any non-linear `T`; views of linear elements
 /// are staged, spec section 9): `list.as_slice()`.
-pub fn ArrayList<T>.as_slice(self: &Self): Slice<T> from self {
+pub fn ArrayList<T>.as_slice(self: &Self): Slice<T> {
     /// SAFETY(raw-rw): `0..self.count` are initialized contiguous `T` elements borrowed from `self`.
     unsafe {
         return Slice.from_raw_parts(self, self.ptr.cast_const(), self.count);
@@ -1045,7 +1045,7 @@ pub fn ArrayList<T>.freeze(self: Self): FrozenList<T> {
 
 /// A writable view of the elements, borrowing the list exclusively (any non-linear `T`).
 /// Storing `view[i] = v` drops the old element after `v` is built.
-pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T> from self {
+pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T> {
     let p = self.ptr;
     let n = self.count;
     /// SAFETY(raw-rw): `0..n` are initialized contiguous `T` elements exclusively borrowed from `self`.
@@ -1056,13 +1056,13 @@ pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T> from self {
 
 /// Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and
 /// both are below `len()`.
-pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T> from self {
+pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T> {
     return slice::get_two_mut<T>(self.as_mut_slice(), i, j);
 }
 
 /// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
 /// either index is out of bounds.
-pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? from self {
+pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? {
     return slice::checked_get_two_mut<T>(self.as_mut_slice(), i, j);
 }
 
@@ -1086,7 +1086,7 @@ pub fn ArrayList<T>.sort_by<F: Fn(&T, &T): ops::Ordering>(self: &mut Self, compa
 /// `list[i]`: panics (index out of bounds) unless `i < len()`.
 /// Element borrows go through the pointer, not a `Slice` view, so a linear `T` is indexed too
 /// (views of linear elements are staged, D1071).
-pub fn ArrayList.index(self: &Self, i: usize): &T from self {
+pub fn ArrayList.index(self: &Self, i: usize): &T {
     assert(i < self.count, "ArrayList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `self.ptr[i]` is initialized and borrowed from `self`.
     unsafe {
@@ -1096,7 +1096,7 @@ pub fn ArrayList.index(self: &Self, i: usize): &T from self {
 
 /// `list[i] = v`, `&mut list[i]`: panics (index out of bounds) unless `i < len()`. A linear
 /// element is borrowed, never overwritten (`list[i] = v` is E0208): use `memory::replace`.
-pub fn ArrayList.index_mut(self: &mut Self, i: usize): &mut T from self {
+pub fn ArrayList.index_mut(self: &mut Self, i: usize): &mut T {
     assert(i < self.count, "ArrayList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `self.ptr[i]` is initialized and exclusively borrowed from `self`.
     unsafe {
@@ -1228,12 +1228,12 @@ pub fn FrozenList.is_empty(self: &Self): bool {
 }
 
 /// The allocator owning the list's block.
-pub fn FrozenList.allocator(self: &Self): &AllocRef from self {
+pub fn FrozenList.allocator(self: &Self): &AllocRef {
     return &self.alloc;
 }
 
 /// Returns a read-only `Slice<T>` view over all elements.
-pub fn FrozenList.as_slice(self: &Self): Slice<T> from self {
+pub fn FrozenList.as_slice(self: &Self): Slice<T> {
     /// SAFETY(raw-rw): `self.ptr[0..self.count)` holds initialized immutable `T` elements borrowed from `self`.
     unsafe {
         return Slice.from_raw_parts(self, self.ptr.as_ptr(), self.count);
@@ -1241,7 +1241,7 @@ pub fn FrozenList.as_slice(self: &Self): Slice<T> from self {
 }
 
 /// Returns `&T` at `i`, or `null` when out of bounds.
-pub fn FrozenList.get(self: &Self, i: usize): &T? from self {
+pub fn FrozenList.get(self: &Self, i: usize): &T? {
     if (i >= self.count) {
         return null;
     }
@@ -1252,12 +1252,12 @@ pub fn FrozenList.get(self: &Self, i: usize): &T? from self {
 }
 
 /// Returns the first element, or `null` when empty.
-pub fn FrozenList.first(self: &Self): &T? from self {
+pub fn FrozenList.first(self: &Self): &T? {
     return self.get(0);
 }
 
 /// Returns the last element, or `null` when empty.
-pub fn FrozenList.last(self: &Self): &T? from self {
+pub fn FrozenList.last(self: &Self): &T? {
     if (self.count == 0) {
         return null;
     }
@@ -1265,7 +1265,7 @@ pub fn FrozenList.last(self: &Self): &T? from self {
 }
 
 /// Indexing `list[i]`; panics when out of bounds.
-pub fn FrozenList.index(self: &Self, i: usize): &T from self {
+pub fn FrozenList.index(self: &Self, i: usize): &T {
     assert(i < self.count, "FrozenList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `self.ptr[i]` is initialized and borrowed from `self`.
     unsafe {
@@ -1284,7 +1284,7 @@ type FrozenListIter.Item = &T;
 type FrozenListIter.BackItem = &T;
 
 /// Returns a double-ended iterator yielding `&T` across `self`.
-pub fn FrozenList.iter(self: &Self): FrozenListIter<T> from self {
+pub fn FrozenList.iter(self: &Self): FrozenListIter<T> {
     return FrozenListIter<T> { list: self, idx: 0, end: self.count };
 }
 

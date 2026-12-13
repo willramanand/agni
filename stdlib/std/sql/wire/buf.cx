@@ -74,7 +74,7 @@ pub ref struct Reader impl Copy {
 }
 
 /// A cursor at the start of `data`.
-pub fn Reader.new(data: Slice<u8>): Reader from data {
+pub fn Reader.new(data: Slice<u8>): Reader {
     return Reader { data: data, pos: 0 };
 }
 
@@ -342,13 +342,13 @@ pub fn RecvBuf.is_empty(self: &Self): bool {
 }
 
 /// The unread bytes.
-pub fn RecvBuf.unread(self: &Self): Slice<u8> from self {
+pub fn RecvBuf.unread(self: &Self): Slice<u8> {
     let all = self.data.as_slice();
     return all[self.start..all.len()];
 }
 
 /// A checked reader over the unread bytes.
-pub fn RecvBuf.reader(self: &Self): Reader from self {
+pub fn RecvBuf.reader(self: &Self): Reader {
     return Reader.new(self.unread());
 }
 
@@ -395,7 +395,7 @@ pub fn RecvBuf.consume(self: &mut Self, n: usize) fails BufError {
 
 /// Returns a persistent mutable scratch slice of `want` bytes (lazily allocated once) for
 /// reading from a socket without per-call stack zeroing, followed by `feed_io_scratch(n)`.
-pub fn RecvBuf.io_scratch_mut(self: &mut Self, want: usize): SliceMut<u8> from self {
+pub fn RecvBuf.io_scratch_mut(self: &mut Self, want: usize): SliceMut<u8> {
     let held = self.data.len() - self.start;
     var take = want;
     if (held >= self.limit) {
@@ -497,7 +497,7 @@ pub fn WriteBuf.is_empty(self: &Self): bool {
 }
 
 /// The bytes written.
-pub fn WriteBuf.as_slice(self: &Self): Slice<u8> from self {
+pub fn WriteBuf.as_slice(self: &Self): Slice<u8> {
     return self.data.as_slice();
 }
 

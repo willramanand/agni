@@ -125,7 +125,7 @@ pub fn TraceId.is_valid(self: &Self): bool {
 }
 
 /// Borrows the 16 raw bytes of this `TraceId`.
-pub fn TraceId.as_bytes(self: &Self): Slice<u8> from self {
+pub fn TraceId.as_bytes(self: &Self): Slice<u8> {
     return self.bytes[..];
 }
 
@@ -216,7 +216,7 @@ pub fn SpanId.is_valid(self: &Self): bool {
 }
 
 /// Borrows the 8 raw bytes of this `SpanId`.
-pub fn SpanId.as_bytes(self: &Self): Slice<u8> from self {
+pub fn SpanId.as_bytes(self: &Self): Slice<u8> {
     return self.bytes[..];
 }
 
@@ -719,12 +719,12 @@ pub fn Tracer.clone(self: &Self): Tracer {
 }
 
 /// Returns this tracer's name.
-pub fn Tracer.name(self: &Self): StringView from self {
+pub fn Tracer.name(self: &Self): StringView {
     return self.info.get().name.view();
 }
 
 /// Returns this tracer's version string.
-pub fn Tracer.version(self: &Self): StringView from self {
+pub fn Tracer.version(self: &Self): StringView {
     return self.info.get().version.view();
 }
 
@@ -863,7 +863,7 @@ pub fn Span.is_recording(self: &Self): bool {
 }
 
 /// Borrows this span's propagation context (`SpanContext`).
-pub fn Span.context(self: &Self): &SpanContext from self {
+pub fn Span.context(self: &Self): &SpanContext {
     return &self.ctx;
 }
 

@@ -43,7 +43,7 @@ pub ref struct Writer<ref W: Write> {
 }
 
 /// Creates a streaming XML `Writer` targeting `inner` with `XmlOptions.defaults()`.
-pub fn Writer.new(inner: W): Self from inner {
+pub fn Writer.new(inner: W): Self {
     return Writer<W> {
         inner: move inner,
         options: XmlOptions.defaults(),
@@ -61,7 +61,7 @@ pub fn Writer.new(inner: W): Self from inner {
 }
 
 /// Creates a streaming XML `Writer` targeting `inner` with validated `options`.
-pub fn Writer.with_options(inner: W, options: XmlOptions): Self fails XmlError from inner {
+pub fn Writer.with_options(inner: W, options: XmlOptions): Self fails XmlError {
     try err_mod::validate_options(&options);
     var w = Writer<W>.new(move inner);
     w.options = options;
@@ -69,12 +69,12 @@ pub fn Writer.with_options(inner: W, options: XmlOptions): Self fails XmlError f
 }
 
 /// Creates a streaming XML `Writer` borrowing any `std::io::Write` sink via `WriteRef`.
-pub fn writer_to(out: &mut Write): Writer<WriteRef> from out {
+pub fn writer_to(out: &mut Write): Writer<WriteRef> {
     return Writer<WriteRef>.new(WriteRef.new(move out));
 }
 
 /// Creates a streaming XML `Writer` borrowing `out` with validated `options`.
-pub fn writer_to_with(out: &mut Write, options: XmlOptions): Writer<WriteRef> fails XmlError from out {
+pub fn writer_to_with(out: &mut Write, options: XmlOptions): Writer<WriteRef> fails XmlError {
     return Writer<WriteRef>.with_options(WriteRef.new(move out), options);
 }
 

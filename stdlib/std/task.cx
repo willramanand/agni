@@ -155,7 +155,7 @@ drop fn CancelLockGuard(self: &mut CancelLockGuard) {
     self.state.lock.store_explicit(0 as u32, .release);
 }
 
-fn CancelState.acquire_lock(self: &Self): CancelLockGuard from self {
+fn CancelState.acquire_lock(self: &Self): CancelLockGuard {
     while (true) {
         match self.lock.compare_exchange_weak_explicit(0 as u32, 1 as u32, .acquire, .relaxed) {
             ok(_) => {
@@ -787,17 +787,17 @@ pub ref struct Cx {
 }
 
 /// A poll context lending `waker` for one poll, with no reactor and root `Scope.none()`.
-pub fn Cx.from_waker(waker: &Waker): Cx from waker {
+pub fn Cx.from_waker(waker: &Waker): Cx {
     return Cx { current: waker, hook: null, timer: null, spawner: null, scope: Scope.none(), shielded_active: false };
 }
 
 /// A poll context lending `waker` and `scope` for one poll, with no reactor.
-pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx from waker {
+pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx {
     return Cx { current: waker, hook: null, timer: null, spawner: null, scope: move scope, shielded_active: false };
 }
 
 /// A poll context lending `waker`, `scope`, and `spawner` for one poll, with no reactor.
-pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner): Cx from waker, spawner {
+pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner): Cx {
     return Cx {
         current: waker,
         hook: null,
@@ -809,12 +809,12 @@ pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner)
 }
 
 /// A poll context lending `waker` and `reactor` for one poll, with root `Scope.none()`.
-pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx from waker, reactor {
+pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx {
     return Cx { current: waker, hook: move reactor, timer: null, spawner: null, scope: Scope.none(), shielded_active: false };
 }
 
 /// A poll context lending `waker`, `reactor`, and cancellation `scope` for one poll.
-pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx from waker, reactor {
+pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx {
     return Cx { current: waker, hook: move reactor, timer: null, spawner: null, scope: move scope, shielded_active: false };
 }
 
@@ -824,7 +824,7 @@ pub fn Cx.with_reactor_scope_spawner(
     reactor: &mut Reactor,
     scope: Scope,
     spawner: &mut Spawner
-): Cx from waker, reactor, spawner {
+): Cx {
     return Cx {
         current: waker,
         hook: move reactor,
@@ -835,16 +835,16 @@ pub fn Cx.with_reactor_scope_spawner(
     };
 }
 
-fn Cx.with_timer(waker: &Waker, timer: &mut BlockTimer): Cx from waker, timer {
+fn Cx.with_timer(waker: &Waker, timer: &mut BlockTimer): Cx {
     return Cx { current: waker, hook: null, timer: move timer, spawner: null, scope: Scope.none(), shielded_active: false };
 }
 
-fn Cx.with_timer_scope(waker: &Waker, timer: &mut BlockTimer, scope: Scope): Cx from waker, timer {
+fn Cx.with_timer_scope(waker: &Waker, timer: &mut BlockTimer, scope: Scope): Cx {
     return Cx { current: waker, hook: null, timer: move timer, spawner: null, scope: move scope, shielded_active: false };
 }
 
 /// The waker of the task being polled; a pending leaf clones it into its wake source.
-pub fn Cx.waker(self: &Cx): &Waker from self {
+pub fn Cx.waker(self: &Cx): &Waker {
     return self.current;
 }
 
@@ -1585,7 +1585,7 @@ pub fn Join.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)> {
 }
 
 /// Joins two owned operations concurrently on the current task, returning `(A.Output, B.Output)`.
-pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B> from a, b {
+pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B> {
     return Join<A, B> {
         a: move a,
         b: move b,
@@ -1664,7 +1664,7 @@ pub fn Join3.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C
 }
 
 /// Joins three owned operations concurrently on the current task, returning `(A.Output, B.Output, C.Output)`.
-pub fn join3<ref A: Operation, ref B: Operation, ref C: Operation>(a: A, b: B, c: C): Join3<A, B, C> from a, b, c {
+pub fn join3<ref A: Operation, ref B: Operation, ref C: Operation>(a: A, b: B, c: C): Join3<A, B, C> {
     return Join3<A, B, C> {
         a: move a,
         b: move b,
@@ -1729,7 +1729,7 @@ pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Ou
 }
 
 /// Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted).
-pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from a, b {
+pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> {
     return Select<A, B> {
         a: move a,
         b: move b,
@@ -1944,7 +1944,7 @@ pub fn Timeout.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, io_
 }
 
 /// Runs `op` with at most `span` remaining until it completes or fails with `io::ErrorKind.timed_out`.
-pub fn timeout<ref O: Operation>(span: Duration, op: O): Timeout<O> from op {
+pub fn timeout<ref O: Operation>(span: Duration, op: O): Timeout<O> {
     return Timeout<O> {
         inner: move op,
         span: span,
@@ -2077,7 +2077,7 @@ pub fn CancelScoped.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output
 }
 
 /// Runs `op` in a child cancellation scope, returning `(scoped_op, canceller)`.
-pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) from op {
+pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) {
     let cs = CancelScope.new();
     let cancel = cs.canceller();
     let wrapped = CancelScoped<O> {
@@ -2129,7 +2129,7 @@ pub fn Shield.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
 }
 
 /// Runs `op` shielded from outer cancellation and deadlines while preserving outer cancellation state on return.
-pub fn shield<ref O: Operation>(op: O): Shield<O> from op {
+pub fn shield<ref O: Operation>(op: O): Shield<O> {
     return Shield<O> { inner: move op, done: false };
 }
 
@@ -2230,7 +2230,7 @@ pub fn ShieldFor.poll(pin self: &mut Self, cx: &mut Cx): Poll<Result<O.Output, i
 }
 
 /// Runs `op` shielded from outer cancellation with an independent deadline `span`.
-pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O> from op {
+pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O> {
     return ShieldFor<O> {
         inner: move op,
         span: span,

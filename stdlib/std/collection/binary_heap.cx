@@ -81,17 +81,17 @@ pub fn BinaryHeap.is_empty(self: &Self): bool {
 }
 
 /// The allocator the heap uses.
-pub fn BinaryHeap.allocator(self: &Self): &AllocRef from self {
+pub fn BinaryHeap.allocator(self: &Self): &AllocRef {
     return self.data.allocator();
 }
 
 /// View of the underlying elements in arbitrary heap order.
-pub fn BinaryHeap.as_slice(self: &Self): Slice<T> from self {
+pub fn BinaryHeap.as_slice(self: &Self): Slice<T> {
     return self.data.as_slice();
 }
 
 /// Shared reference to the greatest element, or `null` when empty.
-pub fn BinaryHeap.peek(self: &Self): &T? from self {
+pub fn BinaryHeap.peek(self: &Self): &T? {
     if (self.data.is_empty()) {
         return null;
     }
@@ -254,12 +254,12 @@ pub fn BinaryHeap.into_sorted_list(self: Self): ArrayList<T> {
 }
 
 /// Iterator over shared element references in arbitrary heap order (`for (x in heap.iter())`).
-pub fn BinaryHeap.iter(self: &Self): slice::SliceIter<T> from self {
+pub fn BinaryHeap.iter(self: &Self): slice::SliceIter<T> {
     return self.data.iter();
 }
 
 /// Removes all elements in arbitrary order, emptying the heap when dropped (`BinaryHeap.drain`).
-pub fn BinaryHeap.drain(self: &mut Self): BinaryHeapDrain<T> from self {
+pub fn BinaryHeap.drain(self: &mut Self): BinaryHeapDrain<T> {
     let n = self.data.len();
     return BinaryHeapDrain<T> {
         inner: self.data.drain(ops::Range<usize> { start: 0, end: n }),

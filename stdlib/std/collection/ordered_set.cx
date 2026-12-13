@@ -48,7 +48,7 @@ pub fn OrderedSet.is_empty(self: &Self): bool {
 }
 
 /// The allocator used by this set.
-pub fn OrderedSet.allocator(self: &Self): &AllocRef from self {
+pub fn OrderedSet.allocator(self: &Self): &AllocRef {
     return self.map.allocator();
 }
 
@@ -58,7 +58,7 @@ pub fn OrderedSet.contains(self: &Self, value: &T): bool {
 }
 
 /// Returns a reference to the stored element equal to `value`, or `null` when absent.
-pub fn OrderedSet.get(self: &Self, value: &T): &T? from self {
+pub fn OrderedSet.get(self: &Self, value: &T): &T? {
     if let kv = self.map.get_key_value(value) {
         return kv.0;
     }
@@ -66,7 +66,7 @@ pub fn OrderedSet.get(self: &Self, value: &T): &T? from self {
 }
 
 /// Returns a reference to the smallest element in the set, or `null` when empty.
-pub fn OrderedSet.first(self: &Self): &T? from self {
+pub fn OrderedSet.first(self: &Self): &T? {
     if let kv = self.map.first() {
         return kv.0;
     }
@@ -74,7 +74,7 @@ pub fn OrderedSet.first(self: &Self): &T? from self {
 }
 
 /// Returns a reference to the largest element in the set, or `null` when empty.
-pub fn OrderedSet.last(self: &Self): &T? from self {
+pub fn OrderedSet.last(self: &Self): &T? {
     if let kv = self.map.last() {
         return kv.0;
     }
@@ -159,7 +159,7 @@ pub ref struct OrderedSetIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy
 type OrderedSetIter.Item = &T;
 
 /// Returns an ascending iterator yielding `&T`.
-pub fn OrderedSet.iter(self: &Self): OrderedSetIter<T> from self {
+pub fn OrderedSet.iter(self: &Self): OrderedSetIter<T> {
     return OrderedSetIter<T> { inner: self.map.iter() };
 }
 
@@ -186,7 +186,7 @@ pub ref struct OrderedSetRevIter<T: ops::Eq + ops::Order> impl iter::Iterator, C
 type OrderedSetRevIter.Item = &T;
 
 /// Returns a descending iterator yielding `&T`.
-pub fn OrderedSet.iter_rev(self: &Self): OrderedSetRevIter<T> from self {
+pub fn OrderedSet.iter_rev(self: &Self): OrderedSetRevIter<T> {
     return OrderedSetRevIter<T> { inner: self.map.iter_rev() };
 }
 
@@ -226,7 +226,7 @@ pub ref struct OrderedSetDrain<T: ops::Eq + ops::Order> impl iter::Iterator {
 type OrderedSetDrain.Item = T;
 
 /// Empties `self` and returns a draining iterator yielding all `T` in ascending order.
-pub fn OrderedSet.drain(self: &mut Self): OrderedSetDrain<T> from self {
+pub fn OrderedSet.drain(self: &mut Self): OrderedSetDrain<T> {
     return OrderedSetDrain<T> { inner: self.map.drain() };
 }
 
@@ -390,7 +390,7 @@ ref struct OrderedSetPair<T: ops::Eq + ops::Order> {
     second: &OrderedSet<T>;
 }
 
-fn borrow_from_pair<T: ops::Eq + ops::Order>(_pair: OrderedSetPair<T>, ptr: const T*): &T from _pair {
+fn borrow_from_pair<T: ops::Eq + ops::Order>(_pair: OrderedSetPair<T>, ptr: const T*): &T {
     /// SAFETY(raw-rw): `ptr` points to a live element inside one of the borrowed sets in `_pair` for the returned loan.
     unsafe {
         return &*ptr.add(0);

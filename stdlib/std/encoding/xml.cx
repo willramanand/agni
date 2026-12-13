@@ -33,21 +33,21 @@ pub import std::encoding::xml::writer::writer_to;
 pub import std::encoding::xml::writer::writer_to_with;
 
 /// Creates a streaming XML `Reader` borrowing `src` with `XmlOptions.defaults()`.
-pub fn from_str(src: StringView): Reader<SliceReader> from src {
+pub fn from_str(src: StringView): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(src.bytes()));
 }
 
 /// Creates a streaming XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`.
-pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader> from bytes {
+pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Creates a streaming XML `Reader` borrowing `src` with validated `options`.
-pub fn from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError from src {
+pub fn from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError {
     return Reader<SliceReader>.with_options(SliceReader.new(src.bytes()), options);
 }
 
 /// Creates a streaming XML `Reader` borrowing `bytes` with validated `options`.
-pub fn from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError from bytes {
+pub fn from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError {
     return Reader<SliceReader>.with_options(SliceReader.new(bytes), options);
 }

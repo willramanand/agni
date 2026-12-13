@@ -594,12 +594,12 @@ pub(pkg) fn Table.set_origin(self: &mut Self, origin: u8) {
 }
 
 /// Borrows an entry by its zero-based insertion index.
-pub(pkg) fn Table.entry_at(self: &Self, idx: usize): &TableEntry from self {
+pub(pkg) fn Table.entry_at(self: &Self, idx: usize): &TableEntry {
     return &self.entries[idx];
 }
 
 /// Borrows an entry exclusively by its zero-based insertion index.
-pub(pkg) fn Table.entry_at_mut(self: &mut Self, idx: usize): &mut TableEntry from self {
+pub(pkg) fn Table.entry_at_mut(self: &mut Self, idx: usize): &mut TableEntry {
     return &mut self.entries[idx];
 }
 
@@ -684,11 +684,11 @@ pub fn Table.contains_key<ref T: Text>(self: &Self, key: T): bool {
 }
 
 /// Returns a reference to the `Value` for `key`, or `null` when absent.
-pub fn Table.get<ref T: Text>(self: &Self, key: T): &Value? from self {
+pub fn Table.get<ref T: Text>(self: &Self, key: T): &Value? {
     return self.get_view(key.view());
 }
 
-fn Table.get_view(self: &Self, key: StringView): &Value? from self {
+fn Table.get_view(self: &Self, key: StringView): &Value? {
     if let idx = self.find_index(key) {
         return &self.entries[idx].value;
     }
@@ -696,7 +696,7 @@ fn Table.get_view(self: &Self, key: StringView): &Value? from self {
 }
 
 /// Returns a mutable reference to the `Value` for `key`, or `null` when absent.
-pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value? from self {
+pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value? {
     if let idx = self.find_index(key.view()) {
         return &mut self.entries[idx].value;
     }
@@ -704,7 +704,7 @@ pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value? from sel
 }
 
 /// Returns the string view for `key` if present and `.string`, else `null`.
-pub fn Table.get_str<ref T: Text>(self: &Self, key: T): StringView? from self {
+pub fn Table.get_str<ref T: Text>(self: &Self, key: T): StringView? {
     if let v = self.get_view(key.view()) {
         return v.as_str();
     }
@@ -736,7 +736,7 @@ pub fn Table.get_bool<ref T: Text>(self: &Self, key: T): bool? {
 }
 
 /// Returns a reference to the sub-table for `key` if present and `.table`, else `null`.
-pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table? from self {
+pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table? {
     if let v = self.get_view(key.view()) {
         return v.as_table();
     }
@@ -744,7 +744,7 @@ pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table? from self {
 }
 
 /// Returns a reference to the array for `key` if present and `.array`, else `null`.
-pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>? from self {
+pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>? {
     if let v = self.get_view(key.view()) {
         return v.as_array();
     }
@@ -867,7 +867,7 @@ pub fn TableIter.next(self: &mut Self): &TableEntry? from self.tbl {
 }
 
 /// Returns an iterator over this table's entries in insertion order.
-pub fn Table.iter(self: &Self): TableIter from self {
+pub fn Table.iter(self: &Self): TableIter {
     return TableIter { tbl: self, idx: 0 };
 }
 
@@ -956,7 +956,7 @@ pub fn Value.is_table(self: &Self): bool {
 }
 
 /// Returns a `StringView` if this value is `.string`, else `null`.
-pub fn Value.as_str(self: &Self): StringView? from self {
+pub fn Value.as_str(self: &Self): StringView? {
     return match self {
         .string { value } => value.view(),
         _ => null,
@@ -988,7 +988,7 @@ pub fn Value.as_bool(self: &Self): bool? {
 }
 
 /// Returns a reference to the `DateTime` if this value is `.offset_datetime` or `.local_datetime`, else `null`.
-pub fn Value.as_datetime(self: &Self): &DateTime? from self {
+pub fn Value.as_datetime(self: &Self): &DateTime? {
     return match self {
         .offset_datetime { value } => value,
         .local_datetime { value } => value,
@@ -997,7 +997,7 @@ pub fn Value.as_datetime(self: &Self): &DateTime? from self {
 }
 
 /// Returns a reference to the `Date` if this value is `.local_date`, else `null`.
-pub fn Value.as_date(self: &Self): &Date? from self {
+pub fn Value.as_date(self: &Self): &Date? {
     return match self {
         .local_date { value } => value,
         _ => null,
@@ -1005,7 +1005,7 @@ pub fn Value.as_date(self: &Self): &Date? from self {
 }
 
 /// Returns a reference to the `Time` if this value is `.local_time`, else `null`.
-pub fn Value.as_time(self: &Self): &Time? from self {
+pub fn Value.as_time(self: &Self): &Time? {
     return match self {
         .local_time { value } => value,
         _ => null,
@@ -1013,7 +1013,7 @@ pub fn Value.as_time(self: &Self): &Time? from self {
 }
 
 /// Returns a reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`.
-pub fn Value.as_array(self: &Self): &ArrayList<Value>? from self {
+pub fn Value.as_array(self: &Self): &ArrayList<Value>? {
     return match self {
         .array { items } => items,
         _ => null,
@@ -1021,7 +1021,7 @@ pub fn Value.as_array(self: &Self): &ArrayList<Value>? from self {
 }
 
 /// Returns a mutable reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`.
-pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>? from self {
+pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>? {
     match self {
         .array { items } => {
             return move items;
@@ -1033,7 +1033,7 @@ pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>? from self {
 }
 
 /// Returns a reference to the inner `Table` if this value is `.table`, else `null`.
-pub fn Value.as_table(self: &Self): &Table? from self {
+pub fn Value.as_table(self: &Self): &Table? {
     match self {
         .table { entries } => {
             return entries;
@@ -1045,7 +1045,7 @@ pub fn Value.as_table(self: &Self): &Table? from self {
 }
 
 /// Returns a mutable reference to the inner `Table` if this value is `.table`, else `null`.
-pub fn Value.as_table_mut(self: &mut Self): &mut Table? from self {
+pub fn Value.as_table_mut(self: &mut Self): &mut Table? {
     match self {
         .table { entries } => {
             return move entries;
@@ -1057,7 +1057,7 @@ pub fn Value.as_table_mut(self: &mut Self): &mut Table? from self {
 }
 
 /// Looks up `key` if this value is a table, else returns `null`.
-pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value? from self {
+pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value? {
     if let tbl = self.as_table() {
         return tbl.get_view(key.view());
     }
@@ -1065,7 +1065,7 @@ pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value? from self {
 }
 
 /// Indexes element `index` if this value is an array, else returns `null`.
-pub fn Value.at(self: &Self, index: usize): &Value? from self {
+pub fn Value.at(self: &Self, index: usize): &Value? {
     if let arr = self.as_array() {
         if (index < arr.len()) {
             return &arr[index];
@@ -1177,17 +1177,17 @@ pub(pkg) fn Document.into_root(self: Self): Table {
 }
 
 /// Returns a reference to the root `Table`.
-pub fn Document.root(self: &Self): &Table from self {
+pub fn Document.root(self: &Self): &Table {
     return &self.root_table;
 }
 
 /// Returns a mutable reference to the root `Table`.
-pub fn Document.root_mut(self: &mut Self): &mut Table from self {
+pub fn Document.root_mut(self: &mut Self): &mut Table {
     return &mut self.root_table;
 }
 
 /// Looks up a top-level `key` on the root table.
-pub fn Document.get<ref T: Text>(self: &Self, key: T): &Value? from self {
+pub fn Document.get<ref T: Text>(self: &Self, key: T): &Value? {
     return self.root_table.get_view(key.view());
 }
 
@@ -1213,7 +1213,7 @@ fn get_path_rec(cur: &Table, bytes: Slice<u8>, start: usize): &Value? from cur {
 }
 
 /// Looks up a simple dot-separated path (such as `"package.name"`) from the root table.
-pub fn Document.get_path(self: &Self, path: StringView): &Value? from self {
+pub fn Document.get_path(self: &Self, path: StringView): &Value? {
     let bytes = path.bytes();
     if (bytes.len() == 0) {
         return null;

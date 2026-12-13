@@ -134,7 +134,7 @@ pub fn SmallList.is_spilled(self: &Self): bool {
 }
 
 /// The allocator used for heap spills.
-pub fn SmallList.allocator(self: &Self): &AllocRef from self {
+pub fn SmallList.allocator(self: &Self): &AllocRef {
     return &self.alloc;
 }
 
@@ -235,7 +235,7 @@ pub fn SmallList.pop(self: &mut Self): T? {
 }
 
 /// Shared reference to element `i`, or `null` if out of bounds.
-pub fn SmallList.get(self: &Self, i: usize): &T? from self {
+pub fn SmallList.get(self: &Self, i: usize): &T? {
     if (i >= self.count) {
         return null;
     }
@@ -246,7 +246,7 @@ pub fn SmallList.get(self: &Self, i: usize): &T? from self {
 }
 
 /// Mutable reference to element `i`, or `null` if out of bounds.
-pub fn SmallList.get_mut(self: &mut Self, i: usize): &mut T? from self {
+pub fn SmallList.get_mut(self: &mut Self, i: usize): &mut T? {
     if (i >= self.count) {
         return null;
     }
@@ -257,12 +257,12 @@ pub fn SmallList.get_mut(self: &mut Self, i: usize): &mut T? from self {
 }
 
 /// Shared reference to the first element, or `null` when empty.
-pub fn SmallList.first(self: &Self): &T? from self {
+pub fn SmallList.first(self: &Self): &T? {
     return self.get(0);
 }
 
 /// Shared reference to the last element, or `null` when empty.
-pub fn SmallList.last(self: &Self): &T? from self {
+pub fn SmallList.last(self: &Self): &T? {
     if (self.count == 0) {
         return null;
     }
@@ -404,7 +404,7 @@ pub fn SmallList.shrink_to_fit(self: &mut Self) {
 }
 
 /// Shared slice view of elements.
-pub fn SmallList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self {
+pub fn SmallList<T, const N: usize>.as_slice(self: &Self): Slice<T> {
     /// SAFETY(raw-rw): `0..self.count` are initialized contiguous `T` elements in active storage borrowed from `self`.
     unsafe {
         return Slice.from_raw_parts(self, self.active_ptr(), self.count);
@@ -412,7 +412,7 @@ pub fn SmallList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self {
 }
 
 /// Mutable slice view of elements.
-pub fn SmallList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> from self {
+pub fn SmallList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> {
     let p = self.active_mut_ptr();
     let n = self.count;
     /// SAFETY(raw-rw): `0..n` are initialized contiguous `T` elements in active storage exclusively borrowed from `self`.
@@ -422,12 +422,12 @@ pub fn SmallList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> f
 }
 
 /// Iterator over shared element references.
-pub fn SmallList<T, const N: usize>.iter(self: &Self): slice::SliceIter<T> from self {
+pub fn SmallList<T, const N: usize>.iter(self: &Self): slice::SliceIter<T> {
     return self.as_slice().iter();
 }
 
 /// Iterator over mutable element references.
-pub fn SmallList<T, const N: usize>.iter_mut(self: &mut Self): slice::SliceIterMut<T> from self {
+pub fn SmallList<T, const N: usize>.iter_mut(self: &mut Self): slice::SliceIterMut<T> {
     return self.as_mut_slice().iter_mut();
 }
 
@@ -449,7 +449,7 @@ pub fn SmallList<T: ops::Eq, const N: usize>.eq(self: &Self, other: &Self): bool
 }
 
 /// `list[i]`: panics unless `i < len()`.
-pub fn SmallList.index(self: &Self, i: usize): &T from self {
+pub fn SmallList.index(self: &Self, i: usize): &T {
     assert(i < self.count, "SmallList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so slot `i` is initialized and borrowed from `self`.
     unsafe {
@@ -458,7 +458,7 @@ pub fn SmallList.index(self: &Self, i: usize): &T from self {
 }
 
 /// `list[i] = v`, `&mut list[i]`: panics unless `i < len()`.
-pub fn SmallList.index_mut(self: &mut Self, i: usize): &mut T from self {
+pub fn SmallList.index_mut(self: &mut Self, i: usize): &mut T {
     assert(i < self.count, "SmallList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so slot `i` is initialized and exclusively borrowed from `self`.
     unsafe {

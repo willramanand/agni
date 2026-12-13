@@ -50,7 +50,7 @@ pub fn RwLock.new(value: T): Self {
 
 /// Blocks until a shared read lock is held; concurrent reads are allowed unless a writer holds
 /// the lock or is waiting.
-pub fn RwLock.read(self: &Self): RwLockReadGuard<T> from self {
+pub fn RwLock.read(self: &Self): RwLockReadGuard<T> {
     self.acquire_read();
     return RwLockReadGuard<T> {
         lock: self,
@@ -59,7 +59,7 @@ pub fn RwLock.read(self: &Self): RwLockReadGuard<T> from self {
 }
 
 /// Acquires a shared read lock if no writer holds it or is waiting, else `null` (never blocks).
-pub fn RwLock.read_if_free(self: &Self): RwLockReadGuard<T>? from self {
+pub fn RwLock.read_if_free(self: &Self): RwLockReadGuard<T>? {
     var s = self.state.load_explicit(.relaxed);
     while (true) {
         if ((s & (WRITER_BIT | WRITERS_WAITING_BIT)) != 0) {
@@ -82,7 +82,7 @@ pub fn RwLock.read_if_free(self: &Self): RwLockReadGuard<T>? from self {
 }
 
 /// Blocks until an exclusive write lock is held; no other reader or writer may hold the lock.
-pub fn RwLock.write(self: &Self): RwLockWriteGuard<T> from self {
+pub fn RwLock.write(self: &Self): RwLockWriteGuard<T> {
     self.acquire_write();
     return RwLockWriteGuard<T> {
         lock: self,
@@ -92,7 +92,7 @@ pub fn RwLock.write(self: &Self): RwLockWriteGuard<T> from self {
 
 /// Acquires an exclusive write lock if the lock is completely free now, else `null` (never
 /// blocks).
-pub fn RwLock.write_if_free(self: &Self): RwLockWriteGuard<T>? from self {
+pub fn RwLock.write_if_free(self: &Self): RwLockWriteGuard<T>? {
     var s = self.state.load_explicit(.relaxed);
     while (true) {
         if ((s & (WRITER_BIT | READER_MASK)) != 0) {
@@ -128,7 +128,7 @@ pub fn RwLock.with_write<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
 }
 
 /// The `T`, mutably, without locking: the `&mut` proves no other thread can reach the lock.
-pub fn RwLock.get_mut(self: &mut Self): &mut T from self {
+pub fn RwLock.get_mut(self: &mut Self): &mut T {
     /// SAFETY(raw-rw): `&mut RwLock<T>` proves exclusive access with no live read/write guards.
     unsafe {
         return &mut *self.value.get_ptr();
@@ -330,7 +330,7 @@ pub ref struct RwLockReadGuard<linear T: Owned> {
 }
 
 /// The locked `T`, shared.
-pub fn RwLockReadGuard.get(self: &Self): &T from self {
+pub fn RwLockReadGuard.get(self: &Self): &T {
     /// SAFETY(sync): Live `RwLockReadGuard` holds shared read state, excluding writers while `&T` lives.
     unsafe {
         return &*self.lock.value.get_ptr();
@@ -351,7 +351,7 @@ pub ref struct RwLockWriteGuard<linear T: Owned> {
 }
 
 /// The locked `T`, shared.
-pub fn RwLockWriteGuard.get(self: &Self): &T from self {
+pub fn RwLockWriteGuard.get(self: &Self): &T {
     /// SAFETY(sync): Live `RwLockWriteGuard` holds exclusive write lock over `self.lock.value`.
     unsafe {
         return &*self.lock.value.get_ptr();
@@ -359,7 +359,7 @@ pub fn RwLockWriteGuard.get(self: &Self): &T from self {
 }
 
 /// The locked `T`, mutably.
-pub fn RwLockWriteGuard.get_mut(self: &mut Self): &mut T from self {
+pub fn RwLockWriteGuard.get_mut(self: &mut Self): &mut T {
     /// SAFETY(sync): `&mut RwLockWriteGuard` holds exclusive write lock over `self.lock.value`.
     unsafe {
         return &mut *self.lock.value.get_ptr();

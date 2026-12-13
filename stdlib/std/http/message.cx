@@ -166,7 +166,7 @@ pub fn Request.with_json_body(self: Self, json_text: StringView): Self fails Htt
 }
 
 /// Returns the matched route path parameter `name`, or `null`.
-pub fn Request.path_param(self: &Self, name: StringView): StringView? from self {
+pub fn Request.path_param(self: &Self, name: StringView): StringView? {
     var i: usize = 0;
     while (i < self.path_params.len()) {
         if (self.path_params[i].key.view() == name) {
@@ -178,7 +178,7 @@ pub fn Request.path_param(self: &Self, name: StringView): StringView? from self 
 }
 
 /// Returns the first decoded query parameter value for `key`, or `null`.
-pub fn Request.query_param(self: &Self, key: StringView): StringView? from self {
+pub fn Request.query_param(self: &Self, key: StringView): StringView? {
     return self.uri.query_get(key);
 }
 
@@ -188,12 +188,12 @@ pub fn Request.query_params_all(self: &Self, key: StringView): ArrayList<String>
 }
 
 /// Returns the first request header value matching `name` (case-insensitive), or `null`.
-pub fn Request.header(self: &Self, name: StringView): StringView? from self {
+pub fn Request.header(self: &Self, name: StringView): StringView? {
     return self.headers.get(name);
 }
 
 /// Returns the `Content-Type` header value, or `null`.
-pub fn Request.content_type(self: &Self): StringView? from self {
+pub fn Request.content_type(self: &Self): StringView? {
     return self.headers.get("content-type");
 }
 
@@ -222,7 +222,7 @@ pub fn Request.cookies(self: &Self): ArrayList<Cookie> {
 }
 
 /// Returns the first cookie value matching `name` across all `Cookie` headers, or `null`.
-pub fn Request.cookie(self: &Self, name: StringView): StringView? from self {
+pub fn Request.cookie(self: &Self, name: StringView): StringView? {
     let hdrs = self.headers.as_slice();
     var hi: usize = 0;
     while (hi < hdrs.len()) {
@@ -619,7 +619,7 @@ pub fn Response.set_cookie(self: &mut Self, cookie: &SetCookie) fails HttpError 
 }
 
 /// Returns in-memory response body bytes (empty slice for `.empty` or streamed `.file`).
-pub fn Response.body_bytes(self: &Self): Slice<u8> from self {
+pub fn Response.body_bytes(self: &Self): Slice<u8> {
     match &self.body {
         .bytes { data } => {
             return (*data).as_slice();

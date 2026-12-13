@@ -710,7 +710,7 @@ pub fn RowHeader.len(self: &Self): usize {
 }
 
 /// Name of column `index` (panics when out of range, like `Row.col_name`).
-pub fn RowHeader.name(self: &Self, index: usize): StringView from self {
+pub fn RowHeader.name(self: &Self, index: usize): StringView {
     let names = self.names.get();
     assert(index < names.len(), "RowRef.name: index out of bounds");
     return names[index].view();
@@ -806,7 +806,7 @@ pub fn Row.copy(self: &Self): Row {
     }
 }
 
-fn Row.names_list(self: &Self): &ArrayList<String> from self {
+fn Row.names_list(self: &Self): &ArrayList<String> {
     match &self.names {
         .shared { h } => {
             return h.get();
@@ -857,18 +857,18 @@ pub fn Row.is_empty(self: &Self): bool {
 }
 
 /// Returns the column name at 0-based `index`.
-pub fn Row.col_name(self: &Self, index: usize): StringView from self {
+pub fn Row.col_name(self: &Self, index: usize): StringView {
     assert(index < self.vals.len(), "Row.col_name: index out of bounds");
     return self.names_list()[index].view();
 }
 
 /// Returns a reference to the cell value at 0-based `index`.
-pub fn Row.get_at(self: &Self, index: usize): &SqlValue from self {
+pub fn Row.get_at(self: &Self, index: usize): &SqlValue {
     return &self.vals[index];
 }
 
 /// Finds the first cell matching `col` (case-sensitive UTF-8 exact match), or `null`.
-pub fn Row.find_col(self: &Self, col: StringView): &SqlValue? from self {
+pub fn Row.find_col(self: &Self, col: StringView): &SqlValue? {
     let names = self.names_list();
     var i: usize = 0;
     while (i < self.vals.len()) {
@@ -1008,7 +1008,7 @@ pub interface ColReader {
     /// @fails SqlError `sqlite_error` when the text is not valid UTF-8.
     fn col_text(self: &Self, idx: usize): StringView fails SqlError from self;
     /// Bytes of column `idx` (caller checked `COL_BLOB`), no copy.
-    fn col_blob(self: &Self, idx: usize): Slice<u8> from self;
+    fn col_blob(self: &Self, idx: usize): Slice<u8>;
     /// Column `idx` (a typed kind, `COL_BOOL` ..= `COL_UUID`) as the `SqlValue` ODBC yields for it;
     /// readers that yield typed cells implement it as `typed_cell_value(self, idx)`. Readers that
     /// never yield the typed kinds (SQLite) keep this and the getters below as defaults, which are
@@ -1104,17 +1104,17 @@ pub ref struct SqlCol impl Copy {
 }
 
 /// A cell backed by an existing `SqlValue`.
-pub fn SqlCol.of_value(v: &SqlValue): SqlCol from v {
+pub fn SqlCol.of_value(v: &SqlValue): SqlCol {
     return SqlCol { src: null, idx: 0, val: v };
 }
 
 /// Column `idx` of a backend row (`idx` below the reader's column count).
-pub fn SqlCol.of_reader(src: &ColReader, idx: usize): SqlCol from src {
+pub fn SqlCol.of_reader(src: &ColReader, idx: usize): SqlCol {
     return SqlCol { src: src, idx: idx, val: null };
 }
 
 /// The cell as a `SqlValue` when it already is one (no copy), else `null`.
-pub fn SqlCol.as_value(self: &Self): &SqlValue? from self {
+pub fn SqlCol.as_value(self: &Self): &SqlValue? {
     return self.val;
 }
 
@@ -2124,7 +2124,7 @@ pub fn decode_reader_row<T: meta::Record>(rd: &ColReader, map: Slice<usize>): T 
 }
 
 /// The text of a TEXT cell; NULL -> `unexpected_null`, other cells -> `type_mismatch`.
-fn text_of(val: &SqlValue): StringView fails SqlError from val {
+fn text_of(val: &SqlValue): StringView fails SqlError {
     match val {
         .text_val { v } => {
             return ok(v.view());

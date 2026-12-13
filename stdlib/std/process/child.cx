@@ -330,7 +330,7 @@ pub fn Child.kill(self: &mut Self) fails io_error::IoError {
 
 /// Waitable OS handle for this child (process handle on Windows).
 @target::os("windows")
-pub fn Child.wait_handle(self: &Self): &WaitHandle from self {
+pub fn Child.wait_handle(self: &Self): &WaitHandle {
     if let w = &self.wait_obj {
         return w;
     }
@@ -422,6 +422,6 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
 }
 
 /// Returns an async `task::Operation` waiting for this child to exit.
-pub fn Child.exited(self: &mut Self): ChildExit from self {
+pub fn Child.exited(self: &mut Self): ChildExit {
     return ChildExit { child: move self, reg: null };
 }

@@ -115,42 +115,42 @@ pub struct Path impl PathLike, Eq, Hash {
 // `OsString.as_bytes()`, `Path.view()`); both are zero-cost and keep the input's loan (D933).
 
 /// Text as a path of the target's style.
-pub fn PathView.new(text: StringView): Self from text {
+pub fn PathView.new(text: StringView): Self {
     return PathView { bytes: text.bytes(), win: is_windows(native_style()) };
 }
 
 /// Text as a path of `style`.
-pub fn PathView.with_style(text: StringView, style: Style): Self from text {
+pub fn PathView.with_style(text: StringView, style: Style): Self {
     return PathView { bytes: text.bytes(), win: is_windows(style) };
 }
 
 /// Text as a POSIX path (`/` only, no prefixes).
-pub fn PathView.posix(text: StringView): Self from text {
+pub fn PathView.posix(text: StringView): Self {
     return PathView { bytes: text.bytes(), win: false };
 }
 
 /// Text as a Windows path (`\` and `/`, prefixes).
-pub fn PathView.windows(text: StringView): Self from text {
+pub fn PathView.windows(text: StringView): Self {
     return PathView { bytes: text.bytes(), win: true };
 }
 
 /// OS bytes (POSIX bytes / Windows WTF-8) as a path of the target's style.
-pub fn PathView.from_bytes(bytes: Slice<u8>): Self from bytes {
+pub fn PathView.from_bytes(bytes: Slice<u8>): Self {
     return PathView { bytes: bytes, win: is_windows(native_style()) };
 }
 
 /// Bytes as a path of `style`.
-pub fn PathView.with_style_bytes(bytes: Slice<u8>, style: Style): Self from bytes {
+pub fn PathView.with_style_bytes(bytes: Slice<u8>, style: Style): Self {
     return PathView { bytes: bytes, win: is_windows(style) };
 }
 
 /// Bytes as a POSIX path.
-pub fn PathView.posix_bytes(bytes: Slice<u8>): Self from bytes {
+pub fn PathView.posix_bytes(bytes: Slice<u8>): Self {
     return PathView { bytes: bytes, win: false };
 }
 
 /// Bytes as a Windows path (WTF-8).
-pub fn PathView.windows_bytes(bytes: Slice<u8>): Self from bytes {
+pub fn PathView.windows_bytes(bytes: Slice<u8>): Self {
     return PathView { bytes: bytes, win: true };
 }
 
@@ -162,17 +162,17 @@ pub interface PathLike {
 }
 
 /// Itself.
-pub fn PathView.as_path_view(self: &Self): PathView from self {
+pub fn PathView.as_path_view(self: &Self): PathView {
     return PathView { bytes: self.bytes, win: self.win };
 }
 
 /// The text as a path of the target's style.
-pub fn sv::StringView.as_path_view(self: &Self): PathView from self {
+pub fn sv::StringView.as_path_view(self: &Self): PathView {
     return PathView.new(*self);
 }
 
 /// `Path.view`.
-pub fn Path.as_path_view(self: &Self): PathView from self {
+pub fn Path.as_path_view(self: &Self): PathView {
     return self.view();
 }
 
@@ -192,17 +192,17 @@ pub fn Path.Hash.hash(self: &Self, state: &mut SipHash13) {
 }
 
 /// The owned UTF-8 text as a path view of the target's style.
-pub fn string::String.as_path_view(self: &Self): PathView from self {
+pub fn string::String.as_path_view(self: &Self): PathView {
     return PathView.new(self.view());
 }
 
 /// The owned OS string bytes as a path view of the target's style.
-pub fn ffi::OsString.as_path_view(self: &Self): PathView from self {
+pub fn ffi::OsString.as_path_view(self: &Self): PathView {
     return PathView.from_bytes(self.as_bytes());
 }
 
 /// The borrowed OS string bytes as a path view of the target's style.
-pub fn ffi::OsStr.as_path_view(self: &Self): PathView from self {
+pub fn ffi::OsStr.as_path_view(self: &Self): PathView {
     return PathView.from_bytes(self.as_bytes());
 }
 
@@ -223,7 +223,7 @@ fn is_windows(style: Style): bool {
 }
 
 /// The raw bytes.
-pub fn PathView.as_bytes(self: &Self): Slice<u8> from self {
+pub fn PathView.as_bytes(self: &Self): Slice<u8> {
     return self.bytes;
 }
 
@@ -246,12 +246,12 @@ pub fn PathView.is_empty(self: &Self): bool {
 }
 
 /// The bytes of `c` (a component of this path) as a path.
-pub fn PathView.part(self: &Self, c: &Component): PathView from self {
+pub fn PathView.part(self: &Self, c: &Component): PathView {
     return PathView { bytes: self.bytes[c.start..c.end], win: self.win };
 }
 
 /// The bytes `start..end` as a path of the same style (`end <= len()`).
-pub fn PathView.slice(self: &Self, start: usize, end: usize): PathView from self {
+pub fn PathView.slice(self: &Self, start: usize, end: usize): PathView {
     return PathView { bytes: self.bytes[start..end], win: self.win };
 }
 
@@ -565,7 +565,7 @@ fn PathView.tail(self: &Self): Tail {
 
 /// The final name (`null` when the path ends in a root, prefix or `..`, or is empty). A
 /// trailing separator or `.` is ignored: `a/b/` and `a/b/.` give `b`.
-pub fn PathView.file_name(self: &Self): PathView? from self {
+pub fn PathView.file_name(self: &Self): PathView? {
     let t = self.tail();
     if (!t.found) {
         return null;
@@ -585,7 +585,7 @@ pub fn PathView.file_name(self: &Self): PathView? from self {
 
 /// The path without its final component (`null` for a root, a prefix or the empty path; the
 /// empty path for a single relative name).
-pub fn PathView.parent(self: &Self): PathView? from self {
+pub fn PathView.parent(self: &Self): PathView? {
     let t = self.tail();
     if (!t.found) {
         return null;
@@ -625,7 +625,7 @@ fn dot_split(name: Slice<u8>): usize {
 
 /// The part of `file_name` after its last `.` (`null` without a dot, or for a name whose only
 /// dot is the first byte, like `.bashrc`). `a.` gives the empty extension.
-pub fn PathView.extension(self: &Self): PathView? from self {
+pub fn PathView.extension(self: &Self): PathView? {
     let range = self.name_range();
     if (range.end == range.start) {
         return null;
@@ -638,7 +638,7 @@ pub fn PathView.extension(self: &Self): PathView? from self {
 }
 
 /// `file_name` without its extension (and its dot).
-pub fn PathView.file_stem(self: &Self): PathView? from self {
+pub fn PathView.file_stem(self: &Self): PathView? {
     let range = self.name_range();
     if (range.end == range.start) {
         return null;
@@ -1006,7 +1006,7 @@ pub fn PathView.starts_with<ref P: PathLike>(self: &Self, base: P): bool {
 /// Returns the suffix after removing `base` component-wise, or `null` when `base` is not a
 /// prefix of this path. Same matching as `starts_with`, so the check is lexical: for
 /// containment compare `fs::canonical` of both paths.
-pub fn PathView.strip_prefix<ref P: PathLike>(self: &Self, base: P): PathView? from self {
+pub fn PathView.strip_prefix<ref P: PathLike>(self: &Self, base: P): PathView? {
     return strip_prefix_view(*self, base.as_path_view());
 }
 
@@ -1036,12 +1036,12 @@ pub fn PathView.to_path(self: &Self): Path {
 }
 
 /// A borrowed view.
-pub fn Path.view(self: &Self): PathView from self {
+pub fn Path.view(self: &Self): PathView {
     return PathView { bytes: self.os.as_bytes(), win: self.win };
 }
 
 /// The raw bytes.
-pub fn Path.as_bytes(self: &Self): Slice<u8> from self {
+pub fn Path.as_bytes(self: &Self): Slice<u8> {
     return self.os.as_bytes();
 }
 
@@ -1051,7 +1051,7 @@ pub fn Path.len(self: &Self): usize {
 }
 
 /// A borrowed OS string.
-pub fn Path.as_os_str(self: &Self): OsStr from self {
+pub fn Path.as_os_str(self: &Self): OsStr {
     return self.os.as_os_str();
 }
 

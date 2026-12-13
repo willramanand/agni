@@ -48,12 +48,12 @@ pub fn OsString.from_bytes(bytes: ArrayList<u8>): Self {
 }
 
 /// The raw bytes (POSIX bytes / Windows WTF-8).
-pub fn OsString.as_bytes(self: &Self): Slice<u8> from self {
+pub fn OsString.as_bytes(self: &Self): Slice<u8> {
     return self.bytes.as_slice();
 }
 
 /// A borrowed view.
-pub fn OsString.as_os_str(self: &Self): OsStr from self {
+pub fn OsString.as_os_str(self: &Self): OsStr {
     return OsStr { bytes: self.bytes.as_slice() };
 }
 
@@ -86,7 +86,7 @@ pub fn OsString.to_string_lossy(self: &Self): String {
 }
 
 /// The raw bytes.
-pub fn OsStr.as_bytes(self: &Self): Slice<u8> from self {
+pub fn OsStr.as_bytes(self: &Self): Slice<u8> {
     return self.bytes;
 }
 
@@ -209,12 +209,12 @@ pub fn CString.len(self: &Self): usize {
 }
 
 /// The bytes without the NUL.
-pub fn CString.bytes(self: &Self): Slice<u8> from self {
+pub fn CString.bytes(self: &Self): Slice<u8> {
     return self.data.as_slice()[0..self.data.len() - 1];
 }
 
 /// A borrowed `CStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`.
-pub fn CString.as_cstr(self: &Self): CStr from self {
+pub fn CString.as_cstr(self: &Self): CStr {
     /// SAFETY(pun): `CString` maintains the single trailing NUL invariant checked on construction.
     unsafe {
         return CStr.from_bytes_with_nul_unchecked(self.data.as_slice());
@@ -275,12 +275,12 @@ pub fn WString.len(self: &Self): usize {
 }
 
 /// The units without the NUL.
-pub fn WString.units(self: &Self): Slice<u16> from self {
+pub fn WString.units(self: &Self): Slice<u16> {
     return self.data.as_slice()[0..self.data.len() - 1];
 }
 
 /// A borrowed `WStr` view of the string (R6a.9f slice 3, no copy); it cannot outlive `self`.
-pub fn WString.as_wstr(self: &Self): WStr from self {
+pub fn WString.as_wstr(self: &Self): WStr {
     /// SAFETY(pun): `WString` maintains the single trailing UTF-16 NUL invariant checked on construction.
     unsafe {
         return WStr.from_units_with_nul_unchecked(self.data.as_slice());

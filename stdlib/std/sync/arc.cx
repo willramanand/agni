@@ -108,7 +108,7 @@ pub fn AtomicShared.new(value: T): Self {
 
 /// The block as a one-element view anchored on `self` (as `Shared.inner`); a strong reference
 /// keeps the block and the value.
-fn AtomicShared.inner(self: &Self): &AtomicBlock<T> from self {
+fn AtomicShared.inner(self: &Self): &AtomicBlock<T> {
     /// SAFETY(raw-rw): Strong count >= 1 keeps `self.block` and its `T` live for the returned `&AtomicBlock<T>` loan.
     unsafe {
         let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);
@@ -117,7 +117,7 @@ fn AtomicShared.inner(self: &Self): &AtomicBlock<T> from self {
 }
 
 /// A shared borrow of the value (no count change).
-pub fn AtomicShared.get(self: &Self): &T from self {
+pub fn AtomicShared.get(self: &Self): &T {
     return &self.inner().value;
 }
 
@@ -184,7 +184,7 @@ drop fn AtomicShared(self: &mut Self) {
 }
 
 /// The block (anchored view); only the counts are read through it, the value may be gone.
-fn AtomicWeak.inner(self: &Self): &AtomicBlock<T> from self {
+fn AtomicWeak.inner(self: &Self): &AtomicBlock<T> {
     /// SAFETY(raw-rw): Weak count >= 1 keeps the `AtomicBlock<T>` count header allocated.
     unsafe {
         let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);

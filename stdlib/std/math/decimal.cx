@@ -460,7 +460,7 @@ pub fn Decimal.clone(self: &Self): Decimal {
 }
 
 /// Canonical text view (`-12.340`, `0.5`, `7`), borrowing `self`.
-pub fn Decimal.view(self: &Self): StringView from self {
+pub fn Decimal.view(self: &Self): StringView {
     return self.text.view();
 }
 
@@ -484,7 +484,7 @@ pub fn Decimal.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoEr
     return write_all(out, self.text.view().bytes());
 }
 
-fn split_canonical(d: &Decimal): (bool, Slice<u8>, Slice<u8>) from d {
+fn split_canonical(d: &Decimal): (bool, Slice<u8>, Slice<u8>) {
     let b = d.text.view().bytes();
     var i: usize = 0;
     var neg = false;

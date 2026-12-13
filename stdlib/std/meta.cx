@@ -99,35 +99,35 @@ pub fn Field.is<ref X>(self: Self): bool;
 
 /// Projects a shared reference to this field from `&T`.
 @runtime::builtin
-pub fn Field.get(self: Self, v: &T): &F from v;
+pub fn Field.get(self: Self, v: &T): &F;
 
 /// Projects a mutable reference to this field from `&mut T`.
 @runtime::builtin
-pub fn Field.get_mut(self: Self, v: &mut T): &mut F from v;
+pub fn Field.get_mut(self: Self, v: &mut T): &mut F;
 
 /// Projects a shared reference when `F` is `X`, or `nil` otherwise.
 @runtime::builtin
-pub fn Field.get_if<ref X>(self: Self, v: &T): &X? from v;
+pub fn Field.get_if<ref X>(self: Self, v: &T): &X?;
 
 /// Projects a mutable reference when `F` is `X`, or `nil` otherwise.
 @runtime::builtin
-pub fn Field.get_mut_if<ref X>(self: Self, v: &mut T): &mut X? from v;
+pub fn Field.get_mut_if<ref X>(self: Self, v: &mut T): &mut X?;
 
 /// Projects a shared reference to this variant payload field from `&E`, or `nil` if `v` holds another variant.
 @runtime::builtin
-pub fn Field.get_in(self: Self, v: &T): &F? from v;
+pub fn Field.get_in(self: Self, v: &T): &F?;
 
 /// Projects a mutable reference to this variant payload field from `&mut E`, or `nil` if `v` holds another variant.
 @runtime::builtin
-pub fn Field.get_mut_in(self: Self, v: &mut T): &mut F? from v;
+pub fn Field.get_mut_in(self: Self, v: &mut T): &mut F?;
 
 /// Projects a shared reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise.
 @runtime::builtin
-pub fn Field.get_if_in<ref X>(self: Self, v: &T): &X? from v;
+pub fn Field.get_if_in<ref X>(self: Self, v: &T): &X?;
 
 /// Projects a mutable reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise.
 @runtime::builtin
-pub fn Field.get_mut_if_in<ref X>(self: Self, v: &mut T): &mut X? from v;
+pub fn Field.get_mut_if_in<ref X>(self: Self, v: &mut T): &mut X?;
 
 /// Returns the variant's declared identifier.
 @runtime::builtin

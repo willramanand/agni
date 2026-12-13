@@ -298,7 +298,7 @@ unsafe fn open_beside_exe_view(name: StringView): Library fails DylibError {
 /// The symbol `name` of this library, typed `F`: an `extern C fn(..)` pointer type or a raw
 /// pointer (E0872 otherwise). Unsafe: nothing checks that the symbol has type `F`.
 @runtime::lang_item("foreign_symbol")
-pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fails DylibError from self {
+pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fails DylibError {
     let bytes = name.bytes();
     if (!name_ok(bytes)) {
         return err(fail(DylibErrorKind.invalid_name, bytes, "".bytes()));
@@ -399,7 +399,7 @@ pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError {
 }
 
 /// The resolved table; it borrows this `Loaded`, so the library stays loaded while it is used.
-pub fn Loaded.fns(self: &Self): &T from self {
+pub fn Loaded.fns(self: &Self): &T {
     return &self.table;
 }
 

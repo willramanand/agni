@@ -138,7 +138,7 @@ pub fn UnixAddr.new(path: StringView): Self fails io_error::IoError {
 }
 
 /// Returns the socket filesystem path (empty for unnamed client peers).
-pub fn UnixAddr.path(self: &Self): StringView from self {
+pub fn UnixAddr.path(self: &Self): StringView {
     return self.path_str.view();
 }
 
@@ -148,7 +148,7 @@ pub fn UnixAddr.clone(self: &Self): Self {
 }
 
 /// Human-readable description of this address.
-pub fn UnixAddr.description(self: &Self): StringView from self {
+pub fn UnixAddr.description(self: &Self): StringView {
     return self.path_str.view();
 }
 

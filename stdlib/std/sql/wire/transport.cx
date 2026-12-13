@@ -64,7 +64,7 @@ pub fn StreamBox.new<S: WireStream + Transfer>(stream: S): StreamBox {
 }
 
 /// Borrows the boxed stream exclusively for I/O.
-pub fn StreamBox.get(self: &mut Self): &mut WireStream from self {
+pub fn StreamBox.get(self: &mut Self): &mut WireStream {
     /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `S` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynStreamMut>(
@@ -74,7 +74,7 @@ pub fn StreamBox.get(self: &mut Self): &mut WireStream from self {
 }
 
 /// Borrows the stream through its shared interface.
-pub fn StreamBox.get_ref(self: &Self): &WireStream from self {
+pub fn StreamBox.get_ref(self: &Self): &WireStream {
     /// SAFETY(pun): `&self` shares an immutable borrow of the live `S` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynStream>(

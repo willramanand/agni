@@ -60,7 +60,7 @@ pub ref struct Field impl Copy {
 }
 
 /// Constructs a `Field` from `(key, value)`.
-pub fn Field.of(key: StringView, value: StringView): Self from key, value {
+pub fn Field.of(key: StringView, value: StringView): Self {
     return Field { key: key, value: value };
 }
 

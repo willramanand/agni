@@ -48,7 +48,7 @@ pub fn Signature.from_bytes(bytes: &u8[64]): Self {
 }
 
 /// Views the 64 signature bytes.
-pub fn Signature.as_bytes(self: &Self): &u8[64] from self {
+pub fn Signature.as_bytes(self: &Self): &u8[64] {
     return &self.bytes;
 }
 
@@ -75,7 +75,7 @@ pub fn VerifyingKey.from_bytes(bytes: &u8[32]): Self {
 }
 
 /// Views the 32 public key bytes.
-pub fn VerifyingKey.as_bytes(self: &Self): &u8[32] from self {
+pub fn VerifyingKey.as_bytes(self: &Self): &u8[32] {
     return &self.bytes;
 }
 

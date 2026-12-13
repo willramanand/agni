@@ -71,7 +71,7 @@ pub fn AsyncStreamBox.new<S: AsyncStream + Transfer>(stream: S): AsyncStreamBox 
 }
 
 /// Borrows the boxed stream exclusively for I/O.
-pub fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream from self {
+pub fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream {
     /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `S` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynAsyncStreamMut>(
@@ -81,7 +81,7 @@ pub fn AsyncStreamBox.get(self: &mut Self): &mut AsyncStream from self {
 }
 
 /// Borrows the stream through its shared interface.
-pub fn AsyncStreamBox.get_ref(self: &Self): &AsyncStream from self {
+pub fn AsyncStreamBox.get_ref(self: &Self): &AsyncStream {
     /// SAFETY(pun): `&self` shares an immutable borrow of the live `S` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynAsyncStream>(
@@ -277,15 +277,15 @@ fn TransportFlushOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<io_
     }
 }
 
-fn make_tr_read_op(tr: &mut AsyncTransport, buf: SliceMut<u8>): TransportReadOp from tr, buf {
+fn make_tr_read_op(tr: &mut AsyncTransport, buf: SliceMut<u8>): TransportReadOp {
     return TransportReadOp { tr: move tr, buf: move buf, pending: false };
 }
 
-fn make_tr_write_op(tr: &mut AsyncTransport, bytes: Slice<u8>): TransportWriteOp from tr, bytes {
+fn make_tr_write_op(tr: &mut AsyncTransport, bytes: Slice<u8>): TransportWriteOp {
     return TransportWriteOp { tr: move tr, bytes: bytes, pending: false };
 }
 
-fn make_tr_flush_op(tr: &mut AsyncTransport): TransportFlushOp from tr {
+fn make_tr_flush_op(tr: &mut AsyncTransport): TransportFlushOp {
     return TransportFlushOp { tr: move tr, pending: false };
 }
 
@@ -402,10 +402,10 @@ pub interface AsyncDriver {
     fn poll_execute(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>>;
     fn start_open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError;
     fn poll_open_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?>;
-    fn header(self: &Self): &RowHeader from self;
+    fn header(self: &Self): &RowHeader;
     fn start_fetch(self: &mut Self) fails SqlError;
     fn poll_fetch(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<bool, SqlError>>;
-    fn row(self: &Self): &ColReader from self;
+    fn row(self: &Self): &ColReader;
     fn close_cursor_nowait(self: &mut Self): bool;
     fn start_close_cursor(self: &mut Self);
     fn poll_close_cursor(self: &mut Self, cx: &mut task::Cx): task::Poll<bool>;
@@ -454,7 +454,7 @@ pub fn AsyncWireConn.new<D: AsyncDriver + Transfer>(driver: D): AsyncWireConn {
 }
 
 /// Borrows the driver exclusively to start or poll an operation.
-pub fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver from self {
+pub fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver {
     /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `D` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynAsyncDriverMut>(
@@ -464,7 +464,7 @@ pub fn AsyncWireConn.driver(self: &mut Self): &mut AsyncDriver from self {
 }
 
 /// Borrows the driver to inspect connection state.
-pub fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver from self {
+pub fn AsyncWireConn.driver_ref(self: &Self): &AsyncDriver {
     /// SAFETY(pun): `&self` shares an immutable borrow of the live `D` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynAsyncDriver>(
@@ -881,7 +881,7 @@ pub fn AsyncReadChunkOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll
 }
 
 /// Borrows the transport exclusively for one asynchronous read.
-pub fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp from tr {
+pub fn make_read_chunk_op(tr: &mut AsyncTransport): AsyncReadChunkOp {
     return AsyncReadChunkOp { tr: move tr, pending: false };
 }
 

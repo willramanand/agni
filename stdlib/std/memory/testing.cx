@@ -48,7 +48,7 @@ pub fn Failing.requests(self: &Self): usize {
 }
 
 /// The wrapped allocator.
-pub fn Failing.inner(self: &Self): &A from self {
+pub fn Failing.inner(self: &Self): &A {
     return &self.wrapped;
 }
 
@@ -134,7 +134,7 @@ pub fn Counting.allocations(self: &Self): usize {
 }
 
 /// The wrapped allocator.
-pub fn Counting.inner(self: &Self): &A from self {
+pub fn Counting.inner(self: &Self): &A {
     return &self.wrapped;
 }
 

@@ -371,7 +371,7 @@ struct FakeCursor impl ColReader {
     pos: usize;
 }
 
-fn FakeCursor.cell(self: &Self, idx: usize): &FakeCell from self {
+fn FakeCursor.cell(self: &Self, idx: usize): &FakeCell {
     assert(self.pos > 0 && self.pos <= self.rows.len(), "FakeCursor: not on a row");
     return &self.rows[self.pos - 1][idx];
 }
@@ -446,7 +446,7 @@ fn FakeCursor.col_double(self: &Self, idx: usize): f64 {
     }
 }
 
-fn FakeCursor.col_text(self: &Self, idx: usize): StringView fails SqlError from self {
+fn FakeCursor.col_text(self: &Self, idx: usize): StringView fails SqlError {
     match self.cell(idx) {
         .text { v } => {
             return ok(v.view());
@@ -457,7 +457,7 @@ fn FakeCursor.col_text(self: &Self, idx: usize): StringView fails SqlError from 
     }
 }
 
-fn FakeCursor.col_blob(self: &Self, idx: usize): Slice<u8> from self {
+fn FakeCursor.col_blob(self: &Self, idx: usize): Slice<u8> {
     match self.cell(idx) {
         .blob { v } => {
             return v.as_slice();
@@ -520,7 +520,7 @@ fn FakeCursor.col_timestamp(self: &Self, idx: usize): Timestamp {
     }
 }
 
-fn FakeCursor.col_decimal(self: &Self, idx: usize): StringView from self {
+fn FakeCursor.col_decimal(self: &Self, idx: usize): StringView {
     match self.cell(idx) {
         .decimal { v } => {
             return v.view();
@@ -941,7 +941,7 @@ fn FakeDriver.open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlEr
     return ok();
 }
 
-fn FakeDriver.header(self: &Self): &RowHeader from self {
+fn FakeDriver.header(self: &Self): &RowHeader {
     return &self.cur.header;
 }
 
@@ -953,7 +953,7 @@ fn FakeDriver.fetch(self: &mut Self): bool fails SqlError {
     return ok(true);
 }
 
-fn FakeDriver.row(self: &Self): &ColReader from self {
+fn FakeDriver.row(self: &Self): &ColReader {
     return &self.cur;
 }
 

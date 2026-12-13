@@ -530,7 +530,7 @@ pub fn Identity.cert_hash(self: &Self): u8[32] {
 }
 
 /// Returns the DER-encoded leaf X.509 certificate bytes.
-pub fn Identity.cert_der(self: &Self): Slice<u8> from self {
+pub fn Identity.cert_der(self: &Self): Slice<u8> {
     return self.cert_der_bytes.as_slice();
 }
 
@@ -2215,7 +2215,7 @@ pub fn TlsSession.protocol_version(self: &Self): StringView {
 
 /// Returns the DER of the peer's leaf X.509 certificate, or `null` when the peer sent none
 /// (a server session without client auth, or before the handshake).
-pub fn TlsSession.peer_cert_der(self: &Self): Slice<u8>? from self {
+pub fn TlsSession.peer_cert_der(self: &Self): Slice<u8>? {
     /// SAFETY(ffi): `self.ssl` is live; `CRYPTO_BUFFER_data` (`dptr`, `dlen`) lives inside `SSL` session and returned `Slice<u8>` borrows `from self`.
     unsafe {
         if let ssl = self.ssl {
@@ -2379,7 +2379,7 @@ pub fn TlsStream.from_session(stream: S, session: TlsSession): Self fails TlsErr
 }
 
 /// Returns the sans-IO session under this stream.
-pub fn TlsStream.session(self: &Self): &TlsSession from self {
+pub fn TlsStream.session(self: &Self): &TlsSession {
     return &self.sess;
 }
 
@@ -2701,7 +2701,7 @@ pub fn TlsStream.peer_cert_sha256(self: &Self): u8[32]? {
 }
 
 /// Returns the DER of the peer's leaf X.509 certificate, if available.
-pub fn TlsStream.peer_cert_der(self: &Self): Slice<u8>? from self {
+pub fn TlsStream.peer_cert_der(self: &Self): Slice<u8>? {
     return self.sess.peer_cert_der();
 }
 
@@ -2714,11 +2714,11 @@ pub fn TlsStream.tls_server_end_point(self: &Self): ArrayList<u8> fails TlsError
 }
 
 /// Returns a shared reference to the underlying stream `S`.
-pub fn TlsStream.get_ref(self: &Self): &S from self {
+pub fn TlsStream.get_ref(self: &Self): &S {
     return &self.inner;
 }
 
 /// Returns a mutable reference to the underlying stream `S`.
-pub fn TlsStream.get_mut(self: &mut Self): &mut S from self {
+pub fn TlsStream.get_mut(self: &mut Self): &mut S {
     return &mut self.inner;
 }

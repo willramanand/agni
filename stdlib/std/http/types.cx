@@ -334,7 +334,7 @@ pub fn Headers.is_empty(self: &Self): bool {
 }
 
 /// Returns a slice of all headers in insertion order.
-pub fn Headers.as_slice(self: &Self): Slice<Header> from self {
+pub fn Headers.as_slice(self: &Self): Slice<Header> {
     return self.items.as_slice();
 }
 
@@ -368,7 +368,7 @@ pub fn Headers.set(self: &mut Self, name: StringView, value: StringView) fails H
 }
 
 /// Returns the first value matching `name` (ASCII case-insensitive), or `null`.
-pub fn Headers.get(self: &Self, name: StringView): StringView? from self {
+pub fn Headers.get(self: &Self, name: StringView): StringView? {
     var i: usize = 0;
     while (i < self.items.len()) {
         if (self.items[i].name.view().eq_ignore_ascii_case(name)) {
@@ -806,7 +806,7 @@ pub fn Uri.parse(target: StringView): Self fails HttpError {
 }
 
 /// Returns the first query parameter value for `key`, or `null` if absent.
-pub fn Uri.query_get(self: &Self, key: StringView): StringView? from self {
+pub fn Uri.query_get(self: &Self, key: StringView): StringView? {
     var i: usize = 0;
     while (i < self.query.len()) {
         if (self.query[i].key.view() == key) {

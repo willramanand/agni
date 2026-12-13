@@ -195,7 +195,7 @@ fn check_dup_slice(a: Slice<u8>, b: Slice<u8>): i32 {
     return 0;
 }
 
-fn key_slice_at(doc: &Document, node_idx: usize): Slice<u8> from doc {
+fn key_slice_at(doc: &Document, node_idx: usize): Slice<u8> {
     let n = doc.tape[node_idx];
     let start = (n.payload & 0xFFFFFFFF) as usize;
     let len = (n.payload >> 32) as usize;
@@ -633,7 +633,7 @@ pub fn Document.using(bytes: Slice<u8>, options: &Options, allocator: AllocRef):
 }
 
 /// Returns the root `Value` of this `Document`.
-pub fn Document.root(self: &Self): Value from self {
+pub fn Document.root(self: &Self): Value {
     if (self.tape.len() <= 1) {
         return Value { doc: self, index: MISSING_INDEX };
     }
@@ -766,11 +766,11 @@ fn parse_pointer_index(token: Slice<u8>): usize? {
 }
 
 /// Evaluates an RFC 6901 JSON Pointer (`""` -> `self`, `"/a/0/b~1c"` -> member/index traversal).
-pub fn Value.pointer<ref T: Text>(self: Self, path: T): Value from self {
+pub fn Value.pointer<ref T: Text>(self: Self, path: T): Value {
     return self.pointer_view(path.view());
 }
 
-fn Value.pointer_view(self: Self, path: StringView): Value from self {
+fn Value.pointer_view(self: Self, path: StringView): Value {
     let bytes = path.bytes();
     if (bytes.len() == 0) {
         return self;

@@ -1626,7 +1626,7 @@ pub ref struct Readable impl task::Operation {
 type Readable.Output = io_error::IoError?;
 
 /// Returns a `Readable` operation borrowing `self` for use with `OsReactor.block_on` / `async`.
-pub fn UdpSocket.readable(self: &Self): Readable from self {
+pub fn UdpSocket.readable(self: &Self): Readable {
     return Readable { socket: self, registration: WakeSlot.new() };
 }
 

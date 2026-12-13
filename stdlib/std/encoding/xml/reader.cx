@@ -77,7 +77,7 @@ pub ref struct Reader<ref R: Read> {
 }
 
 /// Creates a streaming XML `Reader` over `inner` with `XmlOptions.defaults()`.
-pub fn Reader.new(inner: R): Self from inner {
+pub fn Reader.new(inner: R): Self {
     return Reader<R> {
         inner: move inner,
         options: XmlOptions.defaults(),
@@ -111,7 +111,7 @@ pub fn Reader.new(inner: R): Self from inner {
 }
 
 /// Creates a streaming XML `Reader` over `inner` with validated `options`.
-pub fn Reader.with_options(inner: R, options: XmlOptions): Self fails XmlError from inner {
+pub fn Reader.with_options(inner: R, options: XmlOptions): Self fails XmlError {
     try err_mod::validate_options(&options);
     var r = Reader<R>.new(move inner);
     r.options = options;
@@ -119,22 +119,22 @@ pub fn Reader.with_options(inner: R, options: XmlOptions): Self fails XmlError f
 }
 
 /// Creates an XML `Reader` borrowing `src` with `XmlOptions.defaults()`.
-pub fn Reader.from_str(src: StringView): Reader<SliceReader> from src {
+pub fn Reader.from_str(src: StringView): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(src.bytes()));
 }
 
 /// Creates an XML `Reader` borrowing `bytes` with `XmlOptions.defaults()`.
-pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> from bytes {
+pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Creates an XML `Reader` borrowing `src` with validated `options`.
-pub fn Reader.from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError from src {
+pub fn Reader.from_str_with(src: StringView, options: XmlOptions): Reader<SliceReader> fails XmlError {
     return Reader<SliceReader>.with_options(SliceReader.new(src.bytes()), options);
 }
 
 /// Creates an XML `Reader` borrowing `bytes` with validated `options`.
-pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError from bytes {
+pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: XmlOptions): Reader<SliceReader> fails XmlError {
     return Reader<SliceReader>.with_options(SliceReader.new(bytes), options);
 }
 
@@ -1849,7 +1849,7 @@ pub fn Reader.next(self: &mut Self): Event fails XmlError {
 }
 
 /// Zero-copy `StringView` of the current element name or PI target (empty if not applicable).
-pub fn Reader.name(self: &Self): StringView from self {
+pub fn Reader.name(self: &Self): StringView {
     /// SAFETY(pun): `self.tok_buf` maintains valid UTF-8 across element-name token boundaries.
     unsafe {
         return StringView.from_utf8_unchecked(
@@ -1859,7 +1859,7 @@ pub fn Reader.name(self: &Self): StringView from self {
 }
 
 /// Zero-copy `StringView` of the current `text`, `cdata`, `comment`, or `processing_instruction` data.
-pub fn Reader.text(self: &Self): StringView from self {
+pub fn Reader.text(self: &Self): StringView {
     /// SAFETY(pun): `self.tok_buf` maintains valid UTF-8 across text/CDATA/comment/PI boundaries.
     unsafe {
         return StringView.from_utf8_unchecked(
@@ -1874,7 +1874,7 @@ pub fn Reader.attr_count(self: &Self): usize {
 }
 
 /// Zero-copy `StringView` of attribute `idx`'s name, or `null` if out of bounds.
-pub fn Reader.attr_name(self: &Self, idx: usize): StringView? from self {
+pub fn Reader.attr_name(self: &Self, idx: usize): StringView? {
     if (idx >= self.attr_spans.len()) {
         return null;
     }
@@ -1888,7 +1888,7 @@ pub fn Reader.attr_name(self: &Self, idx: usize): StringView? from self {
 }
 
 /// Zero-copy `StringView` of attribute `idx`'s decoded value, or `null` if out of bounds.
-pub fn Reader.attr_value(self: &Self, idx: usize): StringView? from self {
+pub fn Reader.attr_value(self: &Self, idx: usize): StringView? {
     if (idx >= self.attr_spans.len()) {
         return null;
     }
@@ -1902,7 +1902,7 @@ pub fn Reader.attr_value(self: &Self, idx: usize): StringView? from self {
 }
 
 /// Zero-copy lookup of attribute value by exact attribute `name` on the current `start_element`.
-pub fn Reader.attr(self: &Self, name: StringView): StringView? from self {
+pub fn Reader.attr(self: &Self, name: StringView): StringView? {
     let nb = name.bytes();
     let tok = self.tok_buf.as_slice();
     var i: usize = 0;
@@ -1920,12 +1920,12 @@ pub fn Reader.attr(self: &Self, name: StringView): StringView? from self {
 }
 
 /// Zero-copy `StringView` of the `version` attribute on the current `xml_decl` event.
-pub fn Reader.decl_version(self: &Self): StringView from self {
+pub fn Reader.decl_version(self: &Self): StringView {
     return self.name();
 }
 
 /// Zero-copy `StringView` of the optional `encoding` attribute on the current `xml_decl` event.
-pub fn Reader.decl_encoding(self: &Self): StringView? from self {
+pub fn Reader.decl_encoding(self: &Self): StringView? {
     if (!self.decl_has_encoding) {
         return null;
     }

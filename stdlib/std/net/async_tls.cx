@@ -807,7 +807,7 @@ pub fn AsyncTlsStream.AsyncWrite.clear_write_watch(self: &mut Self) {
     self.clear_watches();
 }
 
-fn make_tls_handshake_op<S: AsyncRead + AsyncWrite>(stream: &mut AsyncTlsStream<S>): TlsHandshakeOp<S> from stream {
+fn make_tls_handshake_op<S: AsyncRead + AsyncWrite>(stream: &mut AsyncTlsStream<S>): TlsHandshakeOp<S> {
     return TlsHandshakeOp<S> {
         stream: move stream,
         saved_err: null,
@@ -816,7 +816,7 @@ fn make_tls_handshake_op<S: AsyncRead + AsyncWrite>(stream: &mut AsyncTlsStream<
     };
 }
 
-fn make_tls_shutdown_op<S: AsyncRead + AsyncWrite>(stream: &mut AsyncTlsStream<S>): TlsShutdownOp<S> from stream {
+fn make_tls_shutdown_op<S: AsyncRead + AsyncWrite>(stream: &mut AsyncTlsStream<S>): TlsShutdownOp<S> {
     return TlsShutdownOp<S> { stream: move stream, pending: false };
 }
 
@@ -905,7 +905,7 @@ fn TlsCloseNotifyOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<boo
 
 fn make_tls_close_notify_op<S: AsyncRead + AsyncWrite>(
     stream: &mut AsyncTlsStream<S>,
-): TlsCloseNotifyOp<S> from stream {
+): TlsCloseNotifyOp<S> {
     return TlsCloseNotifyOp<S> { stream: move stream, pending: false };
 }
 
@@ -940,12 +940,12 @@ pub async fn AsyncTlsStream.close_notify(self: &mut Self) fails tls::TlsError {
 }
 
 /// Returns the sans-IO `tls::TlsSession` under this stream.
-pub fn AsyncTlsStream.session(self: &Self): &tls::TlsSession from self {
+pub fn AsyncTlsStream.session(self: &Self): &tls::TlsSession {
     return &self.sess;
 }
 
 /// Returns the DER of the peer's leaf X.509 certificate, if available.
-pub fn AsyncTlsStream.peer_cert_der(self: &Self): Slice<u8>? from self {
+pub fn AsyncTlsStream.peer_cert_der(self: &Self): Slice<u8>? {
     return self.sess.peer_cert_der();
 }
 
@@ -977,11 +977,11 @@ pub fn AsyncTlsStream.has_buffered_input(self: &Self): bool {
 }
 
 /// Returns a shared reference to the underlying stream `S`.
-pub fn AsyncTlsStream.get_ref(self: &Self): &S from self {
+pub fn AsyncTlsStream.get_ref(self: &Self): &S {
     return &self.inner;
 }
 
 /// Returns a mutable reference to the underlying stream `S`.
-pub fn AsyncTlsStream.get_mut(self: &mut Self): &mut S from self {
+pub fn AsyncTlsStream.get_mut(self: &mut Self): &mut S {
     return &mut self.inner;
 }

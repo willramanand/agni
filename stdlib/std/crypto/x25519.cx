@@ -33,7 +33,7 @@ pub fn PublicKey.from_bytes(bytes: &u8[32]): Self {
 }
 
 /// Views the 32 public key bytes.
-pub fn PublicKey.as_bytes(self: &Self): &u8[32] from self {
+pub fn PublicKey.as_bytes(self: &Self): &u8[32] {
     return &self.bytes;
 }
 
@@ -58,7 +58,7 @@ pub fn SharedSecret.description(self: &Self): StringView {
 }
 
 /// Views the raw 32-byte shared secret bytes for KDF input.
-pub fn SharedSecret.as_bytes(self: &Self): &u8[32] from self {
+pub fn SharedSecret.as_bytes(self: &Self): &u8[32] {
     return &self.bytes;
 }
 

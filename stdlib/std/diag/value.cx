@@ -95,7 +95,7 @@ pub fn Value.from_bool(v: bool): Value {
 }
 
 /// Constructs a borrowed string `Value`.
-pub fn Value.from_str(v: StringView): Value from v {
+pub fn Value.from_str(v: StringView): Value {
     return Value.str { value: v };
 }
 
@@ -159,32 +159,32 @@ pub ref struct Tag impl Eq, Copy {
 }
 
 /// Constructs a `Tag` from `(key, value)`.
-pub fn Tag.of(key: StringView, value: Value): Tag from key, value {
+pub fn Tag.of(key: StringView, value: Value): Tag {
     return Tag { key: key, value: value };
 }
 
 /// Constructs an `i64` `Tag`.
-pub fn Tag.i64(key: StringView, value: i64): Tag from key {
+pub fn Tag.i64(key: StringView, value: i64): Tag {
     return Tag { key: key, value: Value.i64 { value: value } };
 }
 
 /// Constructs a `u64` `Tag`.
-pub fn Tag.u64(key: StringView, value: u64): Tag from key {
+pub fn Tag.u64(key: StringView, value: u64): Tag {
     return Tag { key: key, value: Value.u64 { value: value } };
 }
 
 /// Constructs an `f64` `Tag`.
-pub fn Tag.f64(key: StringView, value: f64): Tag from key {
+pub fn Tag.f64(key: StringView, value: f64): Tag {
     return Tag { key: key, value: Value.f64 { value: value } };
 }
 
 /// Constructs a `bool` `Tag`.
-pub fn Tag.bool(key: StringView, value: bool): Tag from key {
+pub fn Tag.bool(key: StringView, value: bool): Tag {
     return Tag { key: key, value: Value.bool { value: value } };
 }
 
 /// Constructs a string `Tag` borrowing `key` and `value`.
-pub fn Tag.str(key: StringView, value: StringView): Tag from key, value {
+pub fn Tag.str(key: StringView, value: StringView): Tag {
     return Tag { key: key, value: Value.str { value: value } };
 }
 
@@ -250,7 +250,7 @@ pub fn OwnedValue.clone(self: &Self): OwnedValue {
 }
 
 /// Borrows this `OwnedValue` as a `Value`.
-pub fn OwnedValue.as_value(self: &Self): Value from self {
+pub fn OwnedValue.as_value(self: &Self): Value {
     return match self {
         .i64 { value } => Value.i64 { value: *value },
         .u64 { value } => Value.u64 { value: *value },
@@ -327,7 +327,7 @@ pub fn OwnedTag.clone(self: &Self): OwnedTag {
 }
 
 /// Borrows this `OwnedTag` as a `Tag`.
-pub fn OwnedTag.as_tag(self: &Self): Tag from self {
+pub fn OwnedTag.as_tag(self: &Self): Tag {
     return Tag { key: self.key.view(), value: self.value.as_value() };
 }
 

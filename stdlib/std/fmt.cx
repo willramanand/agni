@@ -87,7 +87,7 @@ pub ref struct Buffer impl Handler {
 }
 
 /// An empty buffer over `bytes`.
-pub fn Buffer.over(bytes: SliceMut<u8>): Self from bytes {
+pub fn Buffer.over(bytes: SliceMut<u8>): Self {
     return Buffer { bytes: move bytes, used: 0, start: 0, full: false };
 }
 
@@ -107,7 +107,7 @@ pub fn Buffer.clear(self: &mut Self) {
 }
 
 /// The bytes written so far.
-pub fn Buffer.as_bytes(self: &Self): Slice<u8> from self {
+pub fn Buffer.as_bytes(self: &Self): Slice<u8> {
     return self.bytes[0..self.used];
 }
 

@@ -117,7 +117,7 @@ pub fn InlineList.pop(self: &mut Self): T? {
 }
 
 /// Shared reference to element `i`, or `null` if out of bounds.
-pub fn InlineList.get(self: &Self, i: usize): &T? from self {
+pub fn InlineList.get(self: &Self, i: usize): &T? {
     if (i >= self.length) {
         return null;
     }
@@ -128,7 +128,7 @@ pub fn InlineList.get(self: &Self, i: usize): &T? from self {
 }
 
 /// Mutable reference to element `i`, or `null` if out of bounds.
-pub fn InlineList.get_mut(self: &mut Self, i: usize): &mut T? from self {
+pub fn InlineList.get_mut(self: &mut Self, i: usize): &mut T? {
     if (i >= self.length) {
         return null;
     }
@@ -139,12 +139,12 @@ pub fn InlineList.get_mut(self: &mut Self, i: usize): &mut T? from self {
 }
 
 /// Shared reference to the first element, or `null` when empty.
-pub fn InlineList.first(self: &Self): &T? from self {
+pub fn InlineList.first(self: &Self): &T? {
     return self.get(0);
 }
 
 /// Shared reference to the last element, or `null` when empty.
-pub fn InlineList.last(self: &Self): &T? from self {
+pub fn InlineList.last(self: &Self): &T? {
     if (self.length == 0) {
         return null;
     }
@@ -238,7 +238,7 @@ pub fn InlineList<T, const N: usize>.clear(self: &mut Self) {
 }
 
 /// Shared slice view of initialized elements.
-pub fn InlineList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self {
+pub fn InlineList<T, const N: usize>.as_slice(self: &Self): Slice<T> {
     /// SAFETY(raw-rw): `0..self.length` are initialized contiguous `T` elements borrowed from `self`.
     unsafe {
         return Slice.from_raw_parts(self, elem_ptr(self), self.length);
@@ -246,7 +246,7 @@ pub fn InlineList<T, const N: usize>.as_slice(self: &Self): Slice<T> from self {
 }
 
 /// Mutable slice view of initialized elements.
-pub fn InlineList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> from self {
+pub fn InlineList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> {
     let p = elem_mut_ptr(self);
     let n = self.length;
     /// SAFETY(raw-rw): `0..n` are initialized contiguous `T` elements exclusively borrowed from `self`.
@@ -256,12 +256,12 @@ pub fn InlineList<T, const N: usize>.as_mut_slice(self: &mut Self): SliceMut<T> 
 }
 
 /// Iterator over shared element references.
-pub fn InlineList<T, const N: usize>.iter(self: &Self): slice::SliceIter<T> from self {
+pub fn InlineList<T, const N: usize>.iter(self: &Self): slice::SliceIter<T> {
     return self.as_slice().iter();
 }
 
 /// Iterator over mutable element references.
-pub fn InlineList<T, const N: usize>.iter_mut(self: &mut Self): slice::SliceIterMut<T> from self {
+pub fn InlineList<T, const N: usize>.iter_mut(self: &mut Self): slice::SliceIterMut<T> {
     return self.as_mut_slice().iter_mut();
 }
 
@@ -283,7 +283,7 @@ pub fn InlineList<T: ops::Eq, const N: usize>.eq(self: &Self, other: &Self): boo
 }
 
 /// `list[i]`: panics unless `i < len()`.
-pub fn InlineList.index(self: &Self, i: usize): &T from self {
+pub fn InlineList.index(self: &Self, i: usize): &T {
     assert(i < self.length, "InlineList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.length` asserted above so slot `i` is initialized and borrowed from `self`.
     unsafe {
@@ -292,7 +292,7 @@ pub fn InlineList.index(self: &Self, i: usize): &T from self {
 }
 
 /// `list[i] = v`, `&mut list[i]`: panics unless `i < len()`.
-pub fn InlineList.index_mut(self: &mut Self, i: usize): &mut T from self {
+pub fn InlineList.index_mut(self: &mut Self, i: usize): &mut T {
     assert(i < self.length, "InlineList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.length` asserted above so slot `i` is initialized and exclusively borrowed from `self`.
     unsafe {

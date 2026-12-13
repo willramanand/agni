@@ -296,7 +296,7 @@ pub fn Sealer.from_counter(key: Key, prefix: u32, start_counter: u64): Self {
 }
 
 /// Borrows the underlying AEAD `Key`.
-pub fn Sealer.key(self: &Self): &Key from self {
+pub fn Sealer.key(self: &Self): &Key {
     return &self.aead_key;
 }
 

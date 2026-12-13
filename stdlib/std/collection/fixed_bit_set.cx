@@ -32,7 +32,7 @@ pub fn FixedBitSet.word_count(self: &Self): usize {
 }
 
 /// Slice view over the backing `u64` words.
-pub fn FixedBitSet.as_slice(self: &Self): Slice<u64> from self {
+pub fn FixedBitSet.as_slice(self: &Self): Slice<u64> {
     return &self.words;
 }
 
@@ -259,7 +259,7 @@ pub fn FixedBitSet.symmetric_difference_with(self: &mut Self, other: &FixedBitSe
 }
 
 /// Iterator yielding set bit indices in ascending order (`for (bit in bs.iter())`).
-pub fn FixedBitSet.iter(self: &Self): FixedBitSetIter from self {
+pub fn FixedBitSet.iter(self: &Self): FixedBitSetIter {
     return FixedBitSetIter { words: self.as_slice(), word_idx: 0, cur_word: 0 };
 }
 

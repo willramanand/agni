@@ -43,7 +43,7 @@ pub fn Cleansing.new(inner: A): Self {
 }
 
 /// The wrapped allocator.
-pub fn Cleansing.inner(self: &Self): &A from self {
+pub fn Cleansing.inner(self: &Self): &A {
     return &self.wrapped;
 }
 

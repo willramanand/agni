@@ -92,7 +92,7 @@ pub fn Resolver.with_config(config: DnsConfig): Self fails DnsError {
 }
 
 /// Returns a borrowed reference to the resolver's active `DnsConfig`.
-pub fn Resolver.config(self: &Self): &DnsConfig from self {
+pub fn Resolver.config(self: &Self): &DnsConfig {
     return &self.cfg;
 }
 

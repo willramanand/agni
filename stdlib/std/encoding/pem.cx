@@ -228,7 +228,7 @@ pub fn PemIter.bytes_consumed(self: &Self): usize {
 }
 
 /// Unparsed suffix of the underlying input, borrowing from `self`.
-pub fn PemIter.remaining(self: &Self): StringView from self {
+pub fn PemIter.remaining(self: &Self): StringView {
     let bytes = self.src.bytes();
     if (self.pos >= bytes.len()) {
         return "";
@@ -395,7 +395,7 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
     return ok(PemBlock { label: move label_str, data: move decoded });
 }
 
-fn iter_view_with_limits(src: StringView, limits: Limits): PemIter fails PemError from src {
+fn iter_view_with_limits(src: StringView, limits: Limits): PemIter fails PemError {
     if (src.byte_len() > limits.max_input_bytes) {
         return err(PemError.input_too_large);
     }
@@ -403,12 +403,12 @@ fn iter_view_with_limits(src: StringView, limits: Limits): PemIter fails PemErro
 }
 
 /// Creates a `PemIter` over `src` using `Limits.defaults()`.
-pub fn iter(src: StringView): PemIter fails PemError from src {
+pub fn iter(src: StringView): PemIter fails PemError {
     return iter_view_with_limits(src, Limits.defaults());
 }
 
 /// Creates a `PemIter` over `src` enforcing explicit `limits`.
-pub fn iter_with_limits(src: StringView, limits: Limits): PemIter fails PemError from src {
+pub fn iter_with_limits(src: StringView, limits: Limits): PemIter fails PemError {
     return iter_view_with_limits(src, limits);
 }
 

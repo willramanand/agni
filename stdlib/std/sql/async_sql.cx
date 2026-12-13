@@ -2837,7 +2837,7 @@ drop fn AsyncRows(self: &mut AsyncRows) {
 }
 
 /// Column metadata header for this result set.
-pub fn AsyncRows.header(self: &Self): &RowHeader from self {
+pub fn AsyncRows.header(self: &Self): &RowHeader {
     return self.header_cache.get();
 }
 
@@ -4203,7 +4203,7 @@ async fn reset_conn_box_bool(conn: AtomicShared<AsyncConnBox>): bool {
 async fn async_noop() {}
 
 /// Mutable borrow of the underlying `AsyncConnection`.
-pub fn AsyncPooledConn.conn(self: &mut Self): &mut AsyncConnection from self {
+pub fn AsyncPooledConn.conn(self: &mut Self): &mut AsyncConnection {
     if let c = &mut self.inner {
         return move c;
     }

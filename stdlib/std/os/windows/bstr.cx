@@ -112,7 +112,7 @@ pub fn Bstr.is_empty(self: &Self): bool {
 }
 
 /// The units (no terminator; embedded NULs included), borrowing the string.
-pub fn Bstr.units(self: &Self): Slice<u16> from self {
+pub fn Bstr.units(self: &Self): Slice<u16> {
     let n = self.len();
     if let p = self.raw {
         /// SAFETY(raw-rw): Live `Bstr` owns `n` initialized `u16` units at `p` for the borrow of `self`.
@@ -131,7 +131,7 @@ pub fn Bstr.units(self: &Self): Slice<u16> from self {
 }
 
 /// The units as well-formed UTF-16, or the first unpaired surrogate.
-pub fn Bstr.view(self: &Self): Utf16View fails Utf16Error from self {
+pub fn Bstr.view(self: &Self): Utf16View fails Utf16Error {
     return utf16::view(self.units());
 }
 

@@ -130,7 +130,7 @@ pub fn VerifyOptions.defaults(): VerifyOptions {
 }
 
 /// Returns `VerifyOptions` configured to verify `hostname` against SAN DNS entries.
-pub fn VerifyOptions.for_host(hostname: StringView): VerifyOptions from hostname {
+pub fn VerifyOptions.for_host(hostname: StringView): VerifyOptions {
     return VerifyOptions {
         hostname: hostname,
         ip: null,
@@ -159,28 +159,28 @@ pub fn VerifyOptions.with_hostname(self: Self, hostname: StringView): VerifyOpti
 }
 
 /// Sets `ip` on `self`.
-pub fn VerifyOptions.with_ip(self: Self, ip: IpAddr): VerifyOptions from self {
+pub fn VerifyOptions.with_ip(self: Self, ip: IpAddr): VerifyOptions {
     var next = self;
     next.ip = ip;
     return next;
 }
 
 /// Sets `at_time` on `self`.
-pub fn VerifyOptions.with_time(self: Self, at_time: SystemTime): VerifyOptions from self {
+pub fn VerifyOptions.with_time(self: Self, at_time: SystemTime): VerifyOptions {
     var next = self;
     next.at_time = at_time;
     return next;
 }
 
 /// Sets `allow_self_signed` on `self`.
-pub fn VerifyOptions.with_allow_self_signed(self: Self, allow: bool): VerifyOptions from self {
+pub fn VerifyOptions.with_allow_self_signed(self: Self, allow: bool): VerifyOptions {
     var next = self;
     next.allow_self_signed = allow;
     return next;
 }
 
 /// Sets `max_depth` on `self`.
-pub fn VerifyOptions.with_max_depth(self: Self, max_depth: u32): VerifyOptions from self {
+pub fn VerifyOptions.with_max_depth(self: Self, max_depth: u32): VerifyOptions {
     var next = self;
     next.max_depth = max_depth;
     return next;

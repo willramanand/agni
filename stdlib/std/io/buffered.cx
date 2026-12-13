@@ -85,7 +85,7 @@ pub fn ByteWriter.with_capacity_in(cap: usize, allocator: AllocRef): Self {
 }
 
 /// The bytes written so far.
-pub fn ByteWriter.as_bytes(self: &Self): Slice<u8> from self {
+pub fn ByteWriter.as_bytes(self: &Self): Slice<u8> {
     return self.bytes.as_slice();
 }
 
@@ -105,7 +105,7 @@ pub fn ByteWriter.clear(self: &mut Self) {
 }
 
 /// Returns a reference to the backing allocator.
-pub fn ByteWriter.allocator(self: &Self): &AllocRef from self {
+pub fn ByteWriter.allocator(self: &Self): &AllocRef {
     return self.bytes.allocator();
 }
 
@@ -169,7 +169,7 @@ pub fn BufReader.with_capacity_in(size: usize, inner: R, allocator: AllocRef): S
 }
 
 /// Returns a reference to the backing allocator.
-pub fn BufReader.allocator(self: &Self): &AllocRef from self {
+pub fn BufReader.allocator(self: &Self): &AllocRef {
     return self.buf.allocator();
 }
 
@@ -184,13 +184,13 @@ pub fn BufReader.buffered(self: &Self): usize {
 }
 
 /// Shared reference to the underlying reader.
-pub fn BufReader.get_ref(self: &Self): &R from self {
+pub fn BufReader.get_ref(self: &Self): &R {
     return &self.inner;
 }
 
 /// Mutable reference to the underlying reader. Any bytes already buffered remain ahead of direct
 /// reads from `inner`.
-pub fn BufReader.get_mut(self: &mut Self): &mut R from self {
+pub fn BufReader.get_mut(self: &mut Self): &mut R {
     return &mut self.inner;
 }
 
@@ -200,7 +200,7 @@ pub fn BufReader.into_inner(self: Self): R {
 }
 
 /// Implements `std::io::BufRead.fill_buf`, returning the unread buffered slice (empty on EOF).
-pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails IoError from self {
+pub fn BufReader.fill_buf(self: &mut Self): Slice<u8> fails IoError {
     if (self.pos >= self.filled) {
         if (self.buf.len() < self.cap) {
             match self.buf.try_resize_zeroed(self.cap) {
@@ -470,13 +470,13 @@ pub fn BufWriter.buffered(self: &Self): usize {
 }
 
 /// The wrapped writer.
-pub fn BufWriter.get_ref(self: &Self): &W from self {
+pub fn BufWriter.get_ref(self: &Self): &W {
     return &self.inner;
 }
 
 /// Mutable reference to the wrapped writer. Flush first if strict ordering with buffered bytes is
 /// required.
-pub fn BufWriter.get_mut(self: &mut Self): &mut W from self {
+pub fn BufWriter.get_mut(self: &mut Self): &mut W {
     return &mut self.inner;
 }
 

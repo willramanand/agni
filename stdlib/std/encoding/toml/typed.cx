@@ -893,7 +893,7 @@ pub fn std::string::String.from_toml_key(key: String): String {
     return move key;
 }
 /// Borrows `self` as a `StringView`.
-pub fn std::string::String.as_toml_key(self: &Self): StringView from self {
+pub fn std::string::String.as_toml_key(self: &Self): StringView {
     return self.view();
 }
 

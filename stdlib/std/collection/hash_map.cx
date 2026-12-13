@@ -405,7 +405,7 @@ pub fn Map.capacity(self: &Self): usize {
 }
 
 /// The allocator the map uses.
-pub fn Map.allocator(self: &Self): &AllocRef from self {
+pub fn Map.allocator(self: &Self): &AllocRef {
     return &self.alloc;
 }
 
@@ -423,7 +423,7 @@ fn Map.set_tag(self: &mut Self, i: usize, tag: u8) {
     }
 }
 
-fn Map.slot(self: &Self, i: usize): &KeyValue<K, V> from self {
+fn Map.slot(self: &Self, i: usize): &KeyValue<K, V> {
     /// SAFETY(raw-rw): caller ensures `i < self.room` and slot `i` is occupied (`tag < 0x80`), borrowed from `self`.
     unsafe {
         let view = Slice.from_raw_parts(self, self.slots.cast_const(), self.room);
@@ -431,7 +431,7 @@ fn Map.slot(self: &Self, i: usize): &KeyValue<K, V> from self {
     }
 }
 
-fn Map.slot_mut(self: &mut Self, i: usize): &mut KeyValue<K, V> from self {
+fn Map.slot_mut(self: &mut Self, i: usize): &mut KeyValue<K, V> {
     let p = self.slots;
     let n = self.room;
     /// SAFETY(raw-rw): caller ensures `i < self.room` and slot `i` is occupied (`tag < 0x80`), exclusively borrowed from `self`.
@@ -641,7 +641,7 @@ pub fn Map.reserve(self: &mut Self, additional: usize) {
 }
 
 /// The value for `key`, or `null` (C# `TryGetValue`).
-pub fn Map.get(self: &Self, key: &K): &V? from self {
+pub fn Map.get(self: &Self, key: &K): &V? {
     if let i = self.find(self.hash_of(key), key) {
         return &self.slot(i).value;
     }
@@ -663,7 +663,7 @@ pub fn Map<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V {
 }
 
 /// The value for `key`, writable, or `null`.
-pub fn Map.get_mut(self: &mut Self, key: &K): &mut V? from self {
+pub fn Map.get_mut(self: &mut Self, key: &K): &mut V? {
     if let i = self.find(self.hash_of(key), key) {
         return &mut self.slot_mut(i).value;
     }
@@ -711,7 +711,7 @@ pub fn Map.insert(self: &mut Self, key: K, value: V): V? {
 /// The value for `key`, inserting `value` first when `key` is absent (entry API core: Rust
 /// `entry(k).or_insert(v)`; `value` is dropped when `key` is present). Stops the program when
 /// the allocator fails (D830); fallible form: `try m.try_reserve(1);` first.
-pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V from self {
+pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V {
     let h = self.hash_of(&key);
     if let i = self.find(h, &key) {
         return &mut self.slot_mut(i).value;
@@ -726,7 +726,7 @@ pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V from self {
 
 /// The entry for `key` after one probe (Rust `entry`, C# `CollectionsMarshal`
 /// `GetValueRefOrAddDefault`): `*m.entry(k).or_insert(0) += 1;`. The entry borrows the map.
-pub fn Map.entry(self: &mut Self, key: K): Entry<K, V> from self {
+pub fn Map.entry(self: &mut Self, key: K): Entry<K, V> {
     let h = self.hash_of(&key);
     let found = self.find(h, &key);
     return Entry<K, V> {
@@ -779,7 +779,7 @@ pub fn Map.remove(self: &mut Self, key: &K): V? {
 }
 
 /// The stored entry for `key` (key and value), or `null` (Rust `get_key_value`).
-pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>? from self {
+pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>? {
     if let i = self.find(self.hash_of(key), key) {
         return self.slot(i);
     }
@@ -797,7 +797,7 @@ pub fn Map.remove_entry(self: &mut Self, key: &K): KeyValue<K, V>? {
 
 /// Zero-allocation lookup by borrowed `Text` key (literal, `StringView`, or `&String`).
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from self {
+pub fn Map<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? {
     let sv = key.view();
     let h = hash::hash_one<StringView>(self.k0, self.k1, &sv);
     if let i = self.find_str(h, sv) {
@@ -808,7 +808,7 @@ pub fn Map<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from self 
 
 /// Zero-allocation mutable lookup by borrowed `Text` key (literal, `StringView`, or `&String`).
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.get_mut_str<ref Q: Text>(self: &mut Self, key: Q): &mut V? from self {
+pub fn Map<K: Text, V>.get_mut_str<ref Q: Text>(self: &mut Self, key: Q): &mut V? {
     let sv = key.view();
     let h = hash::hash_one<StringView>(self.k0, self.k1, &sv);
     if let i = self.find_str(h, sv) {
@@ -827,7 +827,7 @@ pub fn Map<K: Text, V>.contains_str<ref Q: Text>(self: &Self, key: Q): bool {
 
 /// Returns the stored entry matching borrowed `Text` `key`, or `null`.
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(self: &Self, key: Q): &KeyValue<K, V>? from self {
+pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(self: &Self, key: Q): &KeyValue<K, V>? {
     let sv = key.view();
     let h = hash::hash_one<StringView>(self.k0, self.k1, &sv);
     if let i = self.find_str(h, sv) {
@@ -876,7 +876,7 @@ pub fn Map.clear(self: &mut Self) {
 
 /// The entries in slot order (unspecified, stable while the map is unchanged), borrowing the
 /// map: `for (kv in map) { .. kv.key .. kv.value .. }`.
-pub fn Map.iter(self: &Self): MapIter<K, V> from self {
+pub fn Map.iter(self: &Self): MapIter<K, V> {
     /// SAFETY(raw-rw): `self.ctrl[0..self.room)` and `self.slots[0..self.room)` span the live table borrowed from `self`.
     unsafe {
         return MapIter<K, V> {
@@ -888,12 +888,12 @@ pub fn Map.iter(self: &Self): MapIter<K, V> from self {
 }
 
 /// The keys in `iter` order, borrowing the map.
-pub fn Map.keys(self: &Self): MapKeys<K, V> from self {
+pub fn Map.keys(self: &Self): MapKeys<K, V> {
     return MapKeys<K, V> { inner: self.iter() };
 }
 
 /// The values in `iter` order, borrowing the map.
-pub fn Map.values(self: &Self): MapValues<K, V> from self {
+pub fn Map.values(self: &Self): MapValues<K, V> {
     return MapValues<K, V> { inner: self.iter() };
 }
 
@@ -992,7 +992,7 @@ pub fn Entry.is_vacant(self: &Self): bool {
 }
 
 /// The stored value of an occupied entry (stops the program on a vacant one: a bug in this file).
-fn Entry.stored(self: &mut Self): &mut V from self {
+fn Entry.stored(self: &mut Self): &mut V {
     assert(self.occupied, "Map: entry is vacant");
     let at = self.at;
     return &mut self.map.slot_mut(at).value;
@@ -1017,7 +1017,7 @@ fn Entry.try_fill(self: &mut Self, value: V) fails AllocError {
 
 /// The stored value, inserting `value` first when vacant (`value` is dropped when occupied).
 /// Stops the program when the allocator fails (D830).
-pub fn Entry.or_insert(self: &mut Self, value: V): &mut V from self {
+pub fn Entry.or_insert(self: &mut Self, value: V): &mut V {
     let filled = match self.try_fill(move value) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -1028,13 +1028,13 @@ pub fn Entry.or_insert(self: &mut Self, value: V): &mut V from self {
 
 /// `or_insert`, returning the `AllocError` instead; on failure the map is unchanged, the entry
 /// stays vacant and `value` is dropped.
-pub fn Entry.try_or_insert(self: &mut Self, value: V): &mut V fails AllocError from self {
+pub fn Entry.try_or_insert(self: &mut Self, value: V): &mut V fails AllocError {
     try self.try_fill(move value);
     return ok(self.stored());
 }
 
 /// The stored value, inserting `make()` first when vacant (`make` runs only then).
-pub fn Entry.or_insert_with<F: Fn(): V>(self: &mut Self, make: F): &mut V from self {
+pub fn Entry.or_insert_with<F: Fn(): V>(self: &mut Self, make: F): &mut V {
     if (!self.occupied) {
         return self.or_insert(make());
     }
@@ -1042,7 +1042,7 @@ pub fn Entry.or_insert_with<F: Fn(): V>(self: &mut Self, make: F): &mut V from s
 }
 
 /// The stored value when occupied, else `null` (Rust `OccupiedEntry::get_mut`).
-pub fn Entry.get_mut(self: &mut Self): &mut V? from self {
+pub fn Entry.get_mut(self: &mut Self): &mut V? {
     if (self.occupied) {
         return self.stored();
     }
@@ -1084,7 +1084,7 @@ pub fn Entry.remove(self: &mut Self): V? {
 
 /// The entries in `iter` order with writable values, borrowing the map:
 /// `for (kv in m.iter_mut()) { *kv.value += 1; }`. Keys stay read-only.
-pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V> from self {
+pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V> {
     let ctrl = self.ctrl;
     let room = self.room;
     let p = self.slots;
@@ -1099,7 +1099,7 @@ pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V> from self {
 }
 
 /// The values in `iter` order, writable, borrowing the map.
-pub fn Map.values_mut(self: &mut Self): MapValuesMut<K, V> from self {
+pub fn Map.values_mut(self: &mut Self): MapValuesMut<K, V> {
     return MapValuesMut<K, V> { inner: self.iter_mut() };
 }
 
@@ -1112,7 +1112,7 @@ pub ref struct KeyValueMut<K, V> {
 }
 
 /// One entry's key (read-only) and value (writable), both borrowing `kv`.
-fn kv_parts<K, V>(kv: &mut KeyValue<K, V>): KeyValueMut<K, V> from kv {
+fn kv_parts<K, V>(kv: &mut KeyValue<K, V>): KeyValueMut<K, V> {
     return KeyValueMut<K, V> { key: &kv.key, value: &mut kv.value };
 }
 
@@ -1176,7 +1176,7 @@ pub fn MapValuesMut.next(self: &mut Self): &mut V? from self.inner.slots {
 /// dropped, even when it stopped early (the rest are dropped then); the blocks stay for reuse.
 /// A drain ended by `memory::forget` leaks nothing: the map stays valid and keeps the entries
 /// not taken (taken slots stay tombstones until the next rebuild or `clear`).
-pub fn Map.drain(self: &mut Self): MapDrain<K, V> from self {
+pub fn Map.drain(self: &mut Self): MapDrain<K, V> {
     return MapDrain<K, V> { map: &mut *self, at: 0 };
 }
 

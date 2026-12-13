@@ -122,12 +122,12 @@ pub fn Callback.fn_ptr(self: &Self): F {
 }
 
 /// Shared reference to the owned context.
-pub fn Callback.ctx_ref(self: &Self): &Ctx from self {
+pub fn Callback.ctx_ref(self: &Self): &Ctx {
     return &self.ctx;
 }
 
 /// Mutable reference to the owned context.
-pub fn Callback.ctx_mut(self: &mut Self): &mut Ctx from self {
+pub fn Callback.ctx_mut(self: &mut Self): &mut Ctx {
     return &mut self.ctx;
 }
 

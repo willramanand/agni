@@ -540,7 +540,7 @@ pub fn FrozenMap.is_empty(self: &Self): bool {
 }
 
 /// The allocator owning this frozen map's storage.
-pub fn FrozenMap.allocator(self: &Self): &AllocRef from self {
+pub fn FrozenMap.allocator(self: &Self): &AllocRef {
     return &self.alloc;
 }
 
@@ -599,7 +599,7 @@ pub fn FrozenMap.contains_key(self: &Self, key: &K): bool {
 }
 
 /// Returns a reference to the value for `key`, or `null` when absent.
-pub fn FrozenMap.get(self: &Self, key: &K): &V? from self {
+pub fn FrozenMap.get(self: &Self, key: &K): &V? {
     if let i = self.find_index(key) {
         /// SAFETY(raw-rw): `find_index` returned `i < self.count` so `self.val_buf[i]` is initialized and borrowed from `self`.
         unsafe {
@@ -610,7 +610,7 @@ pub fn FrozenMap.get(self: &Self, key: &K): &V? from self {
 }
 
 /// Returns references to `(stored_key, value)` for `key`, or `null` when absent.
-pub fn FrozenMap.get_key_value(self: &Self, key: &K): (&K, &V)? from self {
+pub fn FrozenMap.get_key_value(self: &Self, key: &K): (&K, &V)? {
     if let i = self.find_index(key) {
         /// SAFETY(raw-rw): `find_index` returned `i < self.count` so `key_buf[i]` and `val_buf[i]` are initialized and borrowed from `self`.
         unsafe {
@@ -681,7 +681,7 @@ pub fn FrozenMap<K: Text, V>.contains_str<ref Q: Text>(self: &Self, key: Q): boo
 }
 
 /// Returns a reference to the value matching borrowed `Text` `key`, or `null` when absent.
-pub fn FrozenMap<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from self {
+pub fn FrozenMap<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? {
     if let i = self.find_index_str(key.view()) {
         /// SAFETY(raw-rw): `find_index_str` returned `i < self.count` so `self.val_buf[i]` is initialized and borrowed from `self`.
         unsafe {
@@ -692,7 +692,7 @@ pub fn FrozenMap<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from
 }
 
 /// Returns references to `(stored_key, value)` matching borrowed `Text` `key`, or `null`.
-pub fn FrozenMap<K: Text, V>.get_key_value_str<ref Q: Text>(self: &Self, key: Q): (&K, &V)? from self {
+pub fn FrozenMap<K: Text, V>.get_key_value_str<ref Q: Text>(self: &Self, key: Q): (&K, &V)? {
     if let i = self.find_index_str(key.view()) {
         /// SAFETY(raw-rw): `find_index_str` returned `i < self.count` so `key_buf[i]` and `val_buf[i]` are initialized and borrowed from `self`.
         unsafe {
@@ -705,7 +705,7 @@ pub fn FrozenMap<K: Text, V>.get_key_value_str<ref Q: Text>(self: &Self, key: Q)
     return null;
 }
 
-fn borrow_kv_idx<K: hash::Hash + ops::Eq, V>(map: &FrozenMap<K, V>, i: usize): (&K, &V) from map {
+fn borrow_kv_idx<K: hash::Hash + ops::Eq, V>(map: &FrozenMap<K, V>, i: usize): (&K, &V) {
     /// SAFETY(raw-rw): caller passes `i < map.count` so `key_buf[i]` and `val_buf[i]` are initialized and borrowed from `map`.
     unsafe {
         return (
@@ -724,7 +724,7 @@ pub ref struct FrozenMapIter<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Co
 type FrozenMapIter.Item = (&K, &V);
 
 /// Returns a forward iterator yielding `(&K, &V)`.
-pub fn FrozenMap.iter(self: &Self): FrozenMapIter<K, V> from self {
+pub fn FrozenMap.iter(self: &Self): FrozenMapIter<K, V> {
     return FrozenMapIter<K, V> { map: self, idx: 0 };
 }
 
@@ -747,7 +747,7 @@ pub ref struct FrozenMapKeys<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Co
 type FrozenMapKeys.Item = &K;
 
 /// Returns a forward iterator over the map's keys.
-pub fn FrozenMap.keys(self: &Self): FrozenMapKeys<K, V> from self {
+pub fn FrozenMap.keys(self: &Self): FrozenMapKeys<K, V> {
     return FrozenMapKeys<K, V> { map: self, idx: 0 };
 }
 
@@ -773,7 +773,7 @@ pub ref struct FrozenMapValues<K: hash::Hash + ops::Eq, V> impl iter::Iterator, 
 type FrozenMapValues.Item = &V;
 
 /// Returns a forward iterator over the map's values.
-pub fn FrozenMap.values(self: &Self): FrozenMapValues<K, V> from self {
+pub fn FrozenMap.values(self: &Self): FrozenMapValues<K, V> {
     return FrozenMapValues<K, V> { map: self, idx: 0 };
 }
 
@@ -873,7 +873,7 @@ pub fn FrozenSet.is_empty(self: &Self): bool {
 }
 
 /// The allocator owning this frozen set's storage.
-pub fn FrozenSet.allocator(self: &Self): &AllocRef from self {
+pub fn FrozenSet.allocator(self: &Self): &AllocRef {
     return self.map.allocator();
 }
 
@@ -883,7 +883,7 @@ pub fn FrozenSet.contains(self: &Self, value: &K): bool {
 }
 
 /// Returns a reference to the stored element equal to `value`, or `null` when absent.
-pub fn FrozenSet.get(self: &Self, value: &K): &K? from self {
+pub fn FrozenSet.get(self: &Self, value: &K): &K? {
     if let kv = self.map.get_key_value(value) {
         return kv.0;
     }
@@ -896,7 +896,7 @@ pub fn FrozenSet<K: Text>.contains_str<ref Q: Text>(self: &Self, value: Q): bool
 }
 
 /// Returns a reference to the stored element matching borrowed `Text` `value`, or `null`.
-pub fn FrozenSet<K: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &K? from self {
+pub fn FrozenSet<K: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &K? {
     if let kv = self.map.get_key_value_str(value.view()) {
         return kv.0;
     }
@@ -911,7 +911,7 @@ pub ref struct FrozenSetIter<K: hash::Hash + ops::Eq> impl iter::Iterator, Copy 
 type FrozenSetIter.Item = &K;
 
 /// Returns a forward iterator yielding `&K`.
-pub fn FrozenSet.iter(self: &Self): FrozenSetIter<K> from self {
+pub fn FrozenSet.iter(self: &Self): FrozenSetIter<K> {
     return FrozenSetIter<K> { inner: self.map.keys() };
 }
 

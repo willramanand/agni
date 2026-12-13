@@ -830,7 +830,7 @@ pub fn BigUint.limb_len(self: &Self): usize {
 }
 
 /// Read-only view of the canonical little-endian base-$2^{64}$ limbs.
-pub fn BigUint.limbs(self: &Self): Slice<u64> from self {
+pub fn BigUint.limbs(self: &Self): Slice<u64> {
     return self.words.as_slice();
 }
 

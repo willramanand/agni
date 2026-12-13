@@ -179,12 +179,12 @@ pub fn Meter.clone(self: &Self): Meter {
 }
 
 /// Returns this meter's name.
-pub fn Meter.name(self: &Self): StringView from self {
+pub fn Meter.name(self: &Self): StringView {
     return self.info.get().name.view();
 }
 
 /// Returns this meter's version string.
-pub fn Meter.version(self: &Self): StringView from self {
+pub fn Meter.version(self: &Self): StringView {
     return self.info.get().version.view();
 }
 
@@ -308,7 +308,7 @@ pub fn Counter.clone(self: &Self): Counter {
 }
 
 /// Returns this counter's metadata.
-pub fn Counter.info(self: &Self): &InstrumentInfo from self {
+pub fn Counter.info(self: &Self): &InstrumentInfo {
     return self.inner.get();
 }
 
@@ -336,7 +336,7 @@ pub fn CounterF64.clone(self: &Self): CounterF64 {
 }
 
 /// Returns this counter's metadata.
-pub fn CounterF64.info(self: &Self): &InstrumentInfo from self {
+pub fn CounterF64.info(self: &Self): &InstrumentInfo {
     return self.inner.get();
 }
 
@@ -363,7 +363,7 @@ pub fn Gauge.clone(self: &Self): Gauge {
 }
 
 /// Returns this gauge's metadata.
-pub fn Gauge.info(self: &Self): &InstrumentInfo from self {
+pub fn Gauge.info(self: &Self): &InstrumentInfo {
     return self.inner.get();
 }
 
@@ -386,7 +386,7 @@ pub fn GaugeF64.clone(self: &Self): GaugeF64 {
 }
 
 /// Returns this gauge's metadata.
-pub fn GaugeF64.info(self: &Self): &InstrumentInfo from self {
+pub fn GaugeF64.info(self: &Self): &InstrumentInfo {
     return self.inner.get();
 }
 
@@ -409,7 +409,7 @@ pub fn Histogram.clone(self: &Self): Histogram {
 }
 
 /// Returns this histogram's metadata.
-pub fn Histogram.info(self: &Self): &InstrumentInfo from self {
+pub fn Histogram.info(self: &Self): &InstrumentInfo {
     return self.inner.get();
 }
 

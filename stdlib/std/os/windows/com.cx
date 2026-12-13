@@ -272,7 +272,7 @@ pub fn Com.as_raw(self: &Self): T* {
 }
 
 /// The interface struct, to call its wrapper methods (`factory.get().CreateStream()`).
-pub fn Com.get(self: &Self): &T from self {
+pub fn Com.get(self: &Self): &T {
     /// SAFETY(handle): `Com<T>` owns a live COM reference count for the duration of the `&Self` borrow.
     unsafe {
         return &*self.as_raw();

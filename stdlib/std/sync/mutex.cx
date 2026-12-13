@@ -56,13 +56,13 @@ pub const fn Mutex.new(value: T): Self {
 
 /// Blocks until this thread holds the lock; the guard gives the `T` and unlocks when it drops.
 /// Locking again on the same thread while the guard lives deadlocks.
-pub fn Mutex.lock(self: &Self): MutexGuard<T> from self {
+pub fn Mutex.lock(self: &Self): MutexGuard<T> {
     self.acquire();
     return MutexGuard<T> { mutex: self };
 }
 
 /// The lock when it is free right now, else `null` (never blocks).
-pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? from self {
+pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? {
     match self.state.compare_exchange_explicit(UNLOCKED, LOCKED, .acquire, .relaxed) {
         ok(_old) => {
             return MutexGuard<T> { mutex: self };
@@ -81,7 +81,7 @@ pub fn Mutex.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
 }
 
 /// The `T`, mutably, without locking: the `&mut` proves no other thread can reach the mutex.
-pub fn Mutex.get_mut(self: &mut Self): &mut T from self {
+pub fn Mutex.get_mut(self: &mut Self): &mut T {
     /// SAFETY(raw-rw): `&mut Mutex<T>` proves exclusive access with no concurrent lock holders.
     unsafe {
         return &mut *self.value.get_ptr();
@@ -171,7 +171,7 @@ pub ref struct MutexGuard<linear T: Owned> {
 MutexGuard<T: Share> impl unsafe Share;
 
 /// The locked `T`.
-pub fn MutexGuard.get(self: &Self): &T from self {
+pub fn MutexGuard.get(self: &Self): &T {
     /// SAFETY(sync): Guard holds the mutex lock, granting shared read access to `self.mutex.value`.
     unsafe {
         return &*self.mutex.value.get_ptr();
@@ -179,7 +179,7 @@ pub fn MutexGuard.get(self: &Self): &T from self {
 }
 
 /// The locked `T`, mutably.
-pub fn MutexGuard.get_mut(self: &mut Self): &mut T from self {
+pub fn MutexGuard.get_mut(self: &mut Self): &mut T {
     /// SAFETY(sync): `&mut MutexGuard` holds the mutex lock exclusively, granting `&mut T` access.
     unsafe {
         return &mut *self.mutex.value.get_ptr();

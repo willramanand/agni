@@ -208,7 +208,7 @@ pub fn Uuid.from_slice(bytes: Slice<u8>): Uuid fails UuidError {
 }
 
 /// Borrows the 16 raw bytes of this `Uuid`.
-pub fn Uuid.as_bytes(self: &Self): Slice<u8> from self {
+pub fn Uuid.as_bytes(self: &Self): Slice<u8> {
     return (&self.bytes)[0..16];
 }
 

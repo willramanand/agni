@@ -765,7 +765,7 @@ pub fn std::string::String.from_json_key(key: String): String {
     return move key;
 }
 /// Borrows this `String` as a `StringView` JSON object key.
-pub fn std::string::String.as_json_key(self: &Self): StringView from self {
+pub fn std::string::String.as_json_key(self: &Self): StringView {
     return self.view();
 }
 
@@ -952,7 +952,7 @@ pub fn JsonScalar.as_f64(self: &Self): f64? {
 }
 
 /// Returns a borrowed `StringView` if this scalar is `string`, else `null`.
-pub fn JsonScalar.as_str(self: &Self): StringView? from self {
+pub fn JsonScalar.as_str(self: &Self): StringView? {
     return match self {
         .string { value } => value.view(),
         _ => null,
@@ -1078,7 +1078,7 @@ pub fn Patch.is_value(self: &Self): bool {
 }
 
 /// Returns a borrowed reference to the inner value if present, else `null`.
-pub fn Patch.as_ref(self: &Self): &T? from self {
+pub fn Patch.as_ref(self: &Self): &T? {
     return match self {
         .value { value } => value,
         _ => null,

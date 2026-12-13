@@ -144,7 +144,7 @@ pub fn Dictionary.train(samples: Slice<Slice<u8>>, max_size: usize): Self fails 
 }
 
 /// Returns the raw dictionary bytes.
-pub fn Dictionary.bytes(self: &Self): Slice<u8> from self {
+pub fn Dictionary.bytes(self: &Self): Slice<u8> {
     return self.data.as_slice();
 }
 
@@ -822,12 +822,12 @@ pub fn FrameWriter.finish(self: &mut Self) fails CompressError {
 }
 
 /// Returns a shared reference to the underlying writer.
-pub fn FrameWriter.get_ref(self: &Self): &W from self {
+pub fn FrameWriter.get_ref(self: &Self): &W {
     return &self.inner;
 }
 
 /// Returns a mutable reference to the underlying writer.
-pub fn FrameWriter.get_mut(self: &mut Self): &mut W from self {
+pub fn FrameWriter.get_mut(self: &mut Self): &mut W {
     return &mut self.inner;
 }
 
@@ -1096,12 +1096,12 @@ pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Io
 }
 
 /// Returns a shared reference to the underlying reader.
-pub fn FrameReader.get_ref(self: &Self): &R from self {
+pub fn FrameReader.get_ref(self: &Self): &R {
     return &self.inner;
 }
 
 /// Returns a mutable reference to the underlying reader.
-pub fn FrameReader.get_mut(self: &mut Self): &mut R from self {
+pub fn FrameReader.get_mut(self: &mut Self): &mut R {
     return &mut self.inner;
 }
 

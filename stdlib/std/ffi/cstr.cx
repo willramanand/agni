@@ -19,7 +19,7 @@ pub ref struct CStr impl Copy {
 
 /// A `CStr` over `bytes`, whose last byte is the NUL (R6a.9f slice 3); it borrows what `bytes`
 /// borrows. The caller ensures `bytes` is non-empty, ends in 0 and holds no other 0.
-pub unsafe fn CStr.from_bytes_with_nul_unchecked(bytes: Slice<u8>): CStr from bytes {
+pub unsafe fn CStr.from_bytes_with_nul_unchecked(bytes: Slice<u8>): CStr {
     return CStr { data: bytes[0..bytes.len() - 1] };
 }
 
@@ -64,7 +64,7 @@ pub fn CStr.bytes(self: Self): Slice<u8> {
 ///     }
 ///     return 1;
 /// }
-pub unsafe fn CStr.from_ptr_bounded<ref A>(anchor: &A, ptr: const c_char*, max_len: usize): CStr? from anchor {
+pub unsafe fn CStr.from_ptr_bounded<ref A>(anchor: &A, ptr: const c_char*, max_len: usize): CStr? {
     let bytes: const u8* = ptr.cast<u8>();
     var n: usize = 0;
     /// SAFETY(raw-rw): Caller guarantees `ptr` is readable up to NUL or `max_len` bytes under `anchor` lifetime.
@@ -128,7 +128,7 @@ pub ref struct WStr impl Copy {
 
 /// A `WStr` over `units`, whose last unit is the NUL (R6a.9f slice 3); it borrows what `units`
 /// borrows. The caller ensures `units` is non-empty, ends in 0 and holds no other 0.
-pub unsafe fn WStr.from_units_with_nul_unchecked(units: Slice<u16>): WStr from units {
+pub unsafe fn WStr.from_units_with_nul_unchecked(units: Slice<u16>): WStr {
     return WStr { data: units[0..units.len() - 1] };
 }
 

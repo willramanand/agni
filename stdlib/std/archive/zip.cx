@@ -261,12 +261,12 @@ pub ref struct ZipReader<ref R: Read + Seek> {
 }
 
 /// Opens a `ZipReader` over seekable stream `inner` using `ArchiveLimits.defaults()`.
-pub fn ZipReader.new(inner: R): Self fails ArchiveError from inner {
+pub fn ZipReader.new(inner: R): Self fails ArchiveError {
     return ZipReader<R>.with_limits(move inner, ArchiveLimits.defaults());
 }
 
 /// Opens a `ZipReader` over seekable stream `inner` using validated `limits`.
-pub fn ZipReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError from inner {
+pub fn ZipReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError {
     try err_mod::validate_limits(&limits);
     var stream = move inner;
     let archive_len = match stream.seek(SeekFrom.end { offset: 0 }) {
@@ -489,22 +489,22 @@ pub fn ZipReader.with_limits(inner: R, limits: ArchiveLimits): Self fails Archiv
 }
 
 /// Opens a `ZipReader` borrowing `bytes` using `ArchiveLimits.defaults()`.
-pub fn from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError from bytes {
+pub fn from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError {
     return ZipReader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Opens a `ZipReader` borrowing `bytes` using validated `limits`.
-pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): ZipReader<SliceReader> fails ArchiveError from bytes {
+pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): ZipReader<SliceReader> fails ArchiveError {
     return ZipReader<SliceReader>.with_limits(SliceReader.new(bytes), limits);
 }
 
 /// Opens a `ZipReader` borrowing `bytes` using `ArchiveLimits.defaults()`.
-pub fn ZipReader.from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError from bytes {
+pub fn ZipReader.from_bytes(bytes: Slice<u8>): ZipReader<SliceReader> fails ArchiveError {
     return ZipReader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Opens a `ZipReader` borrowing `bytes` using validated `limits`.
-pub fn ZipReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): ZipReader<SliceReader> fails ArchiveError from bytes {
+pub fn ZipReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): ZipReader<SliceReader> fails ArchiveError {
     return ZipReader<SliceReader>.with_limits(SliceReader.new(bytes), limits);
 }
 
@@ -903,7 +903,7 @@ pub ref struct ZipWriter<ref W: Write> {
 }
 
 /// Creates a `ZipWriter` with default deflate level `6`.
-pub fn ZipWriter.new(inner: W): Self from inner {
+pub fn ZipWriter.new(inner: W): Self {
     return ZipWriter<W> {
         inner: move inner,
         level: 6,
@@ -914,7 +914,7 @@ pub fn ZipWriter.new(inner: W): Self from inner {
 }
 
 /// Creates a `ZipWriter` with explicit zlib compression `level` (`-1` or `0..=9`).
-pub fn ZipWriter.with_compression_level(inner: W, level: i32): Self fails ArchiveError from inner {
+pub fn ZipWriter.with_compression_level(inner: W, level: i32): Self fails ArchiveError {
     if (level < -1 || level > 9) {
         return err(err_mod::make_error(.invalid_config));
     }
@@ -924,12 +924,12 @@ pub fn ZipWriter.with_compression_level(inner: W, level: i32): Self fails Archiv
 }
 
 /// Creates a `ZipWriter` borrowing any `std::io::Write` sink via `WriteRef`.
-pub fn writer_to(out: &mut Write): ZipWriter<WriteRef> from out {
+pub fn writer_to(out: &mut Write): ZipWriter<WriteRef> {
     return ZipWriter<WriteRef>.new(WriteRef.new(move out));
 }
 
 /// Creates a `ZipWriter` borrowing `out` with explicit zlib compression `level` (`-1` or `0..=9`).
-pub fn writer_to_with(out: &mut Write, level: i32): ZipWriter<WriteRef> fails ArchiveError from out {
+pub fn writer_to_with(out: &mut Write, level: i32): ZipWriter<WriteRef> fails ArchiveError {
     return ZipWriter<WriteRef>.with_compression_level(WriteRef.new(move out), level);
 }
 

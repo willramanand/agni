@@ -438,7 +438,7 @@ pub ref struct StyledText impl Copy {
 }
 
 /// Creates a `StyledText` borrowing `text`.
-pub fn StyledText.new(style: Style, text: StringView): Self from text {
+pub fn StyledText.new(style: Style, text: StringView): Self {
     return StyledText { style: style, text: text };
 }
 

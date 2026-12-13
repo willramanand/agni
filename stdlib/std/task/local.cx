@@ -93,7 +93,7 @@ drop fn ExecLockGuard(self: &mut ExecLockGuard) {
     self.core.q_lock.store_explicit(UNLOCKED, .release);
 }
 
-fn ExecCore.acquire_lock(self: &Self): ExecLockGuard from self {
+fn ExecCore.acquire_lock(self: &Self): ExecLockGuard {
     while (true) {
         match self.q_lock.compare_exchange_weak_explicit(UNLOCKED, LOCKED, .acquire, .relaxed) {
             ok(_) => {
@@ -202,7 +202,7 @@ pub fn Task.with_scope(op: O, scope: task::Scope): Self {
 }
 
 /// Returns a borrowed view of this task's cancellation scope.
-pub fn Task.scope(self: &Self): &task::Scope from self {
+pub fn Task.scope(self: &Self): &task::Scope {
     return &self.task_scope;
 }
 
@@ -212,7 +212,7 @@ pub fn Task.is_spawned(self: &Self): bool {
 }
 
 /// The operation (finished or not).
-pub fn Task.operation(self: &Self): &O from self {
+pub fn Task.operation(self: &Self): &O {
     return &self.op;
 }
 

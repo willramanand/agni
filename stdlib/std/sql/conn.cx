@@ -67,7 +67,7 @@ pub fn Connection.from_wire(conn: WireConn): Connection {
 }
 
 /// Exposes `&mut WireConn` within `std` for driver-module downcasts (`as_pg`, `as_mysql`, `as_tds`, etc.).
-pub fn Connection.wire_mut(self: &mut Self): &mut WireConn from self {
+pub fn Connection.wire_mut(self: &mut Self): &mut WireConn {
     return &mut self.conn;
 }
 
@@ -710,7 +710,7 @@ drop fn Tx(self: &mut Tx) {
 /// Begins a new immediate/backend transaction borrowing `self`.
 /// Automatically rolls back on drop unless committed.
 /// @fails SqlError when the backend cannot start a transaction.
-pub fn Connection.begin(self: &mut Self): Tx fails SqlError from self {
+pub fn Connection.begin(self: &mut Self): Tx fails SqlError {
     try backend_begin(self);
     return ok(Tx { conn: move self, active: true });
 }
@@ -718,7 +718,7 @@ pub fn Connection.begin(self: &mut Self): Tx fails SqlError from self {
 /// Begins a deferred read/write transaction borrowing `self` (`BEGIN DEFERRED` on SQLite).
 /// Prefer this for read-mostly transactions under concurrent SQLite access; automatically rolls back on drop unless committed.
 /// @fails SqlError when the backend cannot start a transaction.
-pub fn Connection.begin_deferred(self: &mut Self): Tx fails SqlError from self {
+pub fn Connection.begin_deferred(self: &mut Self): Tx fails SqlError {
     try backend_begin_deferred(self);
     return ok(Tx { conn: move self, active: true });
 }
@@ -727,7 +727,7 @@ pub fn Connection.begin_deferred(self: &mut Self): Tx fails SqlError from self {
 /// `let tx = try db.begin_with(&TxOptions { isolation: .serializable, read_only: false });`.
 /// Options last only for this transaction. See `TxOptions` for per-backend behaviour.
 /// @fails SqlError when the backend rejects an option or cannot start the transaction.
-pub fn Connection.begin_with(self: &mut Self, opts: &TxOptions): Tx fails SqlError from self {
+pub fn Connection.begin_with(self: &mut Self, opts: &TxOptions): Tx fails SqlError {
     try backend_begin_with(self, opts);
     return ok(Tx { conn: move self, active: true });
 }
@@ -807,7 +807,7 @@ pub fn Tx.exec_sv(self: &mut Self, sql: StringView, params: Slice<SqlParam>): u6
 
 /// The connection behind an open transaction.
 /// @fails SqlError `transaction_closed` after commit / rollback.
-pub(pkg) fn Tx.live_conn(self: &mut Self): &mut Connection fails SqlError from self {
+pub(pkg) fn Tx.live_conn(self: &mut Self): &mut Connection fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
@@ -1592,14 +1592,14 @@ pub ref struct RowRef impl Copy {
 
 /// Compiles `sql` into a reusable `Statement` borrowing `self`.
 /// @fails SqlError if preparing the SQL fails on the active backend.
-pub fn Connection.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self {
+pub fn Connection.prepare(self: &mut Self, sql: StringView): Statement fails SqlError {
     let st = try WireStmt.prepare(&mut self.conn, sql);
     return ok(Statement { stmt: move st });
 }
 
 /// Compiles `sql` into a reusable `Statement` inside this active transaction.
 /// @fails SqlError if the transaction is closed or SQL preparation fails.
-pub fn Tx.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self {
+pub fn Tx.prepare(self: &mut Self, sql: StringView): Statement fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
@@ -1676,7 +1676,7 @@ pub fn Statement.query_column_args<T: SqlDecode>(
 
 /// Binds `params` and opens a streaming `Rows` cursor borrowing `self`.
 /// @fails SqlError on parameter binding or query execution failure.
-pub fn Statement.cursor(self: &mut Self, params: Slice<SqlParam>): Rows fails SqlError from self {
+pub fn Statement.cursor(self: &mut Self, params: Slice<SqlParam>): Rows fails SqlError {
     let a = WireArgs.params { p: params };
     let r = try self.stmt.cursor(&a);
     return ok(Rows { rows: move r });
@@ -1696,7 +1696,7 @@ pub fn Rows.next_as<T: meta::Record>(self: &mut Self): T? fails SqlError {
 
 /// Fetches the next row as a borrowed view (`null` when exhausted); see `RowRef`.
 /// @fails SqlError on backend fetch failure.
-pub fn Rows.next_ref(self: &mut Self): RowRef? fails SqlError from self {
+pub fn Rows.next_ref(self: &mut Self): RowRef? fails SqlError {
     if let v = try self.rows.next_ref() {
         return ok(RowRef { r: move v });
     }
@@ -1709,7 +1709,7 @@ pub fn RowRef.len(self: &Self): usize {
 }
 
 /// Name of column `idx` (panics when out of range, like `Row.col_name`).
-pub fn RowRef.name(self: &Self, idx: usize): StringView from self {
+pub fn RowRef.name(self: &Self, idx: usize): StringView {
     return self.r.name(idx);
 }
 
@@ -1721,14 +1721,14 @@ pub fn RowRef.is_null(self: &Self, idx: usize): bool {
 /// Text of TEXT column `idx` without copying. NULL -> `unexpected_null`, non-text ->
 /// `type_mismatch`, out of range -> `invalid_argument`.
 /// @fails SqlError on NULL, a non-text cell, or a bad index.
-pub fn RowRef.text(self: &Self, idx: usize): StringView fails SqlError from self {
+pub fn RowRef.text(self: &Self, idx: usize): StringView fails SqlError {
     return self.r.text(idx);
 }
 
 /// Bytes of BLOB column `idx` without copying. NULL -> `unexpected_null`, non-blob ->
 /// `type_mismatch`, out of range -> `invalid_argument`.
 /// @fails SqlError on NULL, a non-blob cell, or a bad index.
-pub fn RowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError from self {
+pub fn RowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError {
     return self.r.bytes(idx);
 }
 
@@ -1831,7 +1831,7 @@ drop fn Savepoint(self: &mut Savepoint) {
 /// Opens a named nested savepoint inside this active transaction.
 /// `name` must be a non-empty SQL identifier matching `[A-Za-z_][A-Za-z0-9_]*`.
 /// @fails SqlError if the parent `Tx` is closed, `name` is invalid, or `SAVEPOINT` fails.
-pub fn Tx.savepoint(self: &mut Self, name: StringView): Savepoint fails SqlError from self {
+pub fn Tx.savepoint(self: &mut Self, name: StringView): Savepoint fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
@@ -1900,7 +1900,7 @@ pub fn Savepoint.query_rows_sv(self: &mut Self, sql: StringView, params: Slice<S
 
 /// Compiles `sql` into a reusable `Statement` inside this active savepoint.
 /// @fails SqlError if closed or preparation fails.
-pub fn Savepoint.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self {
+pub fn Savepoint.prepare(self: &mut Self, sql: StringView): Statement fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }
@@ -2189,20 +2189,20 @@ pub ref struct SqlBatch {
 }
 
 /// Opens a new empty batch borrowing `self`.
-pub fn Connection.batch(self: &mut Self): SqlBatch from self {
+pub fn Connection.batch(self: &mut Self): SqlBatch {
     return SqlBatch { conn: &mut *self, items: ArrayList<BatchOp>.new(), };
 }
 
 /// Opens a new empty batch inside this transaction.
 /// @fails SqlError if the transaction is already closed.
-pub fn Tx.batch(self: &mut Self): SqlBatch fails SqlError from self {
+pub fn Tx.batch(self: &mut Self): SqlBatch fails SqlError {
     let c = try self.live_conn();
     return ok(SqlBatch { conn: &mut *c, items: ArrayList<BatchOp>.new(), });
 }
 
 /// Opens a new empty batch inside this savepoint.
 /// @fails SqlError if the savepoint is already closed.
-pub fn Savepoint.batch(self: &mut Self): SqlBatch fails SqlError from self {
+pub fn Savepoint.batch(self: &mut Self): SqlBatch fails SqlError {
     if (!self.active) {
         return err(SqlError.of(.transaction_closed));
     }

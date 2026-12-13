@@ -816,6 +816,6 @@ pub fn WatchNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<WatchOutco
 }
 
 /// Returns an async `task::Operation` resolving to the next watch event.
-pub fn Watcher.changed(self: &mut Self): WatchNext from self {
+pub fn Watcher.changed(self: &mut Self): WatchNext {
     return WatchNext { watcher: move self, reg: null };
 }

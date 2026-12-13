@@ -281,7 +281,7 @@ pub fn Record.is_empty(self: &Self): bool {
 }
 
 /// Returns a zero-copy `StringView` of field `idx`, or `null` if out of bounds.
-pub fn Record.get(self: &Self, idx: usize): StringView? from self {
+pub fn Record.get(self: &Self, idx: usize): StringView? {
     if (idx >= self.ends.len()) {
         return null;
     }
@@ -372,7 +372,7 @@ pub fn RecordFields.next(self: &mut Self): StringView? from self.rec {
 }
 
 /// Returns an iterator over the fields of this record.
-pub fn Record.fields(self: &Self): RecordFields from self {
+pub fn Record.fields(self: &Self): RecordFields {
     return RecordFields { rec: self, idx: 0 };
 }
 
@@ -397,7 +397,7 @@ pub ref struct Reader<ref R: Read> {
 }
 
 /// Creates a streaming CSV `Reader` with `CsvConfig.defaults()`.
-pub fn Reader.new(inner: R): Self from inner {
+pub fn Reader.new(inner: R): Self {
     return Reader<R> {
         inner: move inner,
         config: CsvConfig.defaults(),
@@ -417,7 +417,7 @@ pub fn Reader.new(inner: R): Self from inner {
 }
 
 /// Creates a streaming CSV `Reader` with validated `config`.
-pub fn Reader.with_config(inner: R, config: CsvConfig): Self fails CsvError from inner {
+pub fn Reader.with_config(inner: R, config: CsvConfig): Self fails CsvError {
     try validate_config(&config);
     var r = Reader<R>.new(move inner);
     r.config = config;
@@ -425,42 +425,42 @@ pub fn Reader.with_config(inner: R, config: CsvConfig): Self fails CsvError from
 }
 
 /// Creates a CSV `Reader` borrowing `src` with `CsvConfig.defaults()`.
-pub fn Reader.from_str(src: StringView): Reader<SliceReader> from src {
+pub fn Reader.from_str(src: StringView): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(src.bytes()));
 }
 
 /// Creates a CSV `Reader` borrowing `bytes` with `CsvConfig.defaults()`.
-pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> from bytes {
+pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Creates a CSV `Reader` borrowing `src` with validated `config`.
-pub fn Reader.from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError from src {
+pub fn Reader.from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError {
     return Reader<SliceReader>.with_config(SliceReader.new(src.bytes()), config);
 }
 
 /// Creates a CSV `Reader` borrowing `bytes` with validated `config`.
-pub fn Reader.from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError from bytes {
+pub fn Reader.from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError {
     return Reader<SliceReader>.with_config(SliceReader.new(bytes), config);
 }
 
 /// Creates a CSV `Reader` borrowing `src` with `CsvConfig.defaults()`.
-pub fn from_str(src: StringView): Reader<SliceReader> from src {
+pub fn from_str(src: StringView): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(src.bytes()));
 }
 
 /// Creates a CSV `Reader` borrowing `bytes` with `CsvConfig.defaults()`.
-pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader> from bytes {
+pub fn from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
     return Reader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Creates a CSV `Reader` borrowing `src` with validated `config`.
-pub fn from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError from src {
+pub fn from_str_with(src: StringView, config: CsvConfig): Reader<SliceReader> fails CsvError {
     return Reader<SliceReader>.with_config(SliceReader.new(src.bytes()), config);
 }
 
 /// Creates a CSV `Reader` borrowing `bytes` with validated `config`.
-pub fn from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError from bytes {
+pub fn from_bytes_with(bytes: Slice<u8>, config: CsvConfig): Reader<SliceReader> fails CsvError {
     return Reader<SliceReader>.with_config(SliceReader.new(bytes), config);
 }
 
@@ -1002,7 +1002,7 @@ fn Reader.ensure_headers(self: &mut Self) fails CsvError {
 }
 
 /// Returns the header `Record` (reading row 1 if not yet read), or `null` when `has_headers` is `false` or the stream is empty.
-pub fn Reader.headers(self: &mut Self): (&Record)? fails CsvError from self {
+pub fn Reader.headers(self: &mut Self): (&Record)? fails CsvError {
     if (!self.config.has_headers) {
         return ok(null);
     }
@@ -1075,7 +1075,7 @@ pub ref struct Writer<ref W: Write> {
 }
 
 /// Creates a streaming CSV `Writer` with `CsvConfig.defaults()`.
-pub fn Writer.new(inner: W): Self from inner {
+pub fn Writer.new(inner: W): Self {
     return Writer<W> {
         inner: move inner,
         config: CsvConfig.defaults(),
@@ -1088,7 +1088,7 @@ pub fn Writer.new(inner: W): Self from inner {
 }
 
 /// Creates a streaming CSV `Writer` with validated `config`.
-pub fn Writer.with_config(inner: W, config: CsvConfig): Self fails CsvError from inner {
+pub fn Writer.with_config(inner: W, config: CsvConfig): Self fails CsvError {
     try validate_config(&config);
     var w = Writer<W>.new(move inner);
     w.config = config;
@@ -1096,12 +1096,12 @@ pub fn Writer.with_config(inner: W, config: CsvConfig): Self fails CsvError from
 }
 
 /// Creates a streaming CSV `Writer` borrowing any `std::io::Write` sink via `WriteRef`.
-pub fn writer_to(out: &mut Write): Writer<WriteRef> from out {
+pub fn writer_to(out: &mut Write): Writer<WriteRef> {
     return Writer<WriteRef>.new(WriteRef.new(move out));
 }
 
 /// Creates a streaming CSV `Writer` borrowing `out` with validated `config`.
-pub fn writer_to_with(out: &mut Write, config: CsvConfig): Writer<WriteRef> fails CsvError from out {
+pub fn writer_to_with(out: &mut Write, config: CsvConfig): Writer<WriteRef> fails CsvError {
     return Writer<WriteRef>.with_config(WriteRef.new(move out), config);
 }
 

@@ -125,7 +125,7 @@ pub ref struct TarReader<ref R: Read> impl Read {
 }
 
 /// Creates a `TarReader` over `inner` with `ArchiveLimits.defaults()`.
-pub fn TarReader.new(inner: R): Self from inner {
+pub fn TarReader.new(inner: R): Self {
     return TarReader<R> {
         inner: move inner,
         lim: ArchiveLimits.defaults(),
@@ -141,7 +141,7 @@ pub fn TarReader.new(inner: R): Self from inner {
 }
 
 /// Creates a `TarReader` over `inner` with validated `limits`.
-pub fn TarReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError from inner {
+pub fn TarReader.with_limits(inner: R, limits: ArchiveLimits): Self fails ArchiveError {
     try err_mod::validate_limits(&limits);
     var r = TarReader<R>.new(move inner);
     r.lim = limits;
@@ -149,22 +149,22 @@ pub fn TarReader.with_limits(inner: R, limits: ArchiveLimits): Self fails Archiv
 }
 
 /// Creates a `TarReader` borrowing `bytes` with `ArchiveLimits.defaults()`.
-pub fn from_bytes(bytes: Slice<u8>): TarReader<SliceReader> from bytes {
+pub fn from_bytes(bytes: Slice<u8>): TarReader<SliceReader> {
     return TarReader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Creates a `TarReader` borrowing `bytes` with validated `limits`.
-pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError from bytes {
+pub fn from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError {
     return TarReader<SliceReader>.with_limits(SliceReader.new(bytes), limits);
 }
 
 /// Creates a `TarReader` borrowing `bytes` with `ArchiveLimits.defaults()`.
-pub fn TarReader.from_bytes(bytes: Slice<u8>): TarReader<SliceReader> from bytes {
+pub fn TarReader.from_bytes(bytes: Slice<u8>): TarReader<SliceReader> {
     return TarReader<SliceReader>.new(SliceReader.new(bytes));
 }
 
 /// Creates a `TarReader` borrowing `bytes` with validated `limits`.
-pub fn TarReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError from bytes {
+pub fn TarReader.from_bytes_with(bytes: Slice<u8>, limits: ArchiveLimits): TarReader<SliceReader> fails ArchiveError {
     return TarReader<SliceReader>.with_limits(SliceReader.new(bytes), limits);
 }
 
@@ -1347,12 +1347,12 @@ pub ref struct TarWriter<ref W: Write> {
 }
 
 /// Creates a `TarWriter` streaming to `inner`.
-pub fn TarWriter.new(inner: W): Self from inner {
+pub fn TarWriter.new(inner: W): Self {
     return TarWriter<W> { inner: move inner, entry_count: 0, finished: false };
 }
 
 /// Creates a `TarWriter` borrowing any `std::io::Write` sink via `WriteRef`.
-pub fn writer_to(out: &mut Write): TarWriter<WriteRef> from out {
+pub fn writer_to(out: &mut Write): TarWriter<WriteRef> {
     return TarWriter<WriteRef>.new(WriteRef.new(move out));
 }
 

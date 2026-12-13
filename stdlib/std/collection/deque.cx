@@ -117,7 +117,7 @@ pub fn Deque.is_empty(self: &Self): bool {
 }
 
 /// The allocator the queue uses.
-pub fn Deque.allocator(self: &Self): &AllocRef from self {
+pub fn Deque.allocator(self: &Self): &AllocRef {
     return &self.alloc;
 }
 
@@ -311,17 +311,17 @@ pub fn Deque.pop_back(self: &mut Self): T? {
 }
 
 /// A shared borrow of the front element, or `null` when empty.
-pub fn Deque.front(self: &Self): &T? from self {
+pub fn Deque.front(self: &Self): &T? {
     return self.get(0);
 }
 
 /// A writable borrow of the front element, or `null` when empty.
-pub fn Deque.front_mut(self: &mut Self): &mut T? from self {
+pub fn Deque.front_mut(self: &mut Self): &mut T? {
     return self.get_mut(0);
 }
 
 /// A shared borrow of the back element, or `null` when empty.
-pub fn Deque.back(self: &Self): &T? from self {
+pub fn Deque.back(self: &Self): &T? {
     if (self.count == 0) {
         return null;
     }
@@ -329,7 +329,7 @@ pub fn Deque.back(self: &Self): &T? from self {
 }
 
 /// A writable borrow of the back element, or `null` when empty.
-pub fn Deque.back_mut(self: &mut Self): &mut T? from self {
+pub fn Deque.back_mut(self: &mut Self): &mut T? {
     if (self.count == 0) {
         return null;
     }
@@ -337,7 +337,7 @@ pub fn Deque.back_mut(self: &mut Self): &mut T? from self {
 }
 
 /// A shared borrow of logical index `i`, or `null` when `i >= len()`.
-pub fn Deque.get(self: &Self, i: usize): &T? from self {
+pub fn Deque.get(self: &Self, i: usize): &T? {
     if (i >= self.count) {
         return null;
     }
@@ -348,7 +348,7 @@ pub fn Deque.get(self: &Self, i: usize): &T? from self {
 }
 
 /// A writable borrow of logical index `i`, or `null` when `i >= len()`.
-pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T? from self {
+pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T? {
     if (i >= self.count) {
         return null;
     }
@@ -359,7 +359,7 @@ pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T? from self {
 }
 
 /// `dq[i]`: panics unless `i < len()`.
-pub fn Deque.index(self: &Self, i: usize): &T from self {
+pub fn Deque.index(self: &Self, i: usize): &T {
     assert(i < self.count, "Deque: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `phys(i)` holds an initialized `T` borrowed from `self`.
     unsafe {
@@ -368,7 +368,7 @@ pub fn Deque.index(self: &Self, i: usize): &T from self {
 }
 
 /// `dq[i] = v`, `&mut dq[i]`: panics unless `i < len()`.
-pub fn Deque.index_mut(self: &mut Self, i: usize): &mut T from self {
+pub fn Deque.index_mut(self: &mut Self, i: usize): &mut T {
     assert(i < self.count, "Deque: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `phys(i)` holds an initialized `T` exclusively borrowed from `self`.
     unsafe {
@@ -492,7 +492,7 @@ pub ref struct DequeSlices<T> impl Copy {
 }
 
 /// Returns two read-only slices covering all elements in order (`DequeSlices`).
-pub fn Deque.as_slices(self: &Self): DequeSlices<T> from self {
+pub fn Deque.as_slices(self: &Self): DequeSlices<T> {
     if (self.count == 0 || memory_core::size_of<T>() == 0 || !self.is_wrapped()) {
         /// SAFETY(raw-rw): `!self.is_wrapped()` so `self.ptr[self.head .. self.head + self.count)` is contiguous initialized `T`.
         unsafe {
@@ -530,7 +530,7 @@ pub ref struct DequeSlicesMut<T> {
 }
 
 /// Returns two disjoint writable slices covering all elements in order (`DequeSlicesMut`).
-pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self {
+pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> {
     let n = self.count;
     let p = self.ptr;
     let h = self.head;
@@ -555,7 +555,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self {
 
 /// Rearranges the internal buffer in place (zero allocations) if wrapped so all elements are
 /// contiguous, returning a single writable slice over them (Rust `VecDeque::make_contiguous`).
-pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> from self {
+pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> {
     if (self.count == 0 || memory_core::size_of<T>() == 0) {
         self.head = 0;
         /// SAFETY(raw-rw): `self.count == 0` or ZST so `SliceMut` spans `self.count` elements from `self.ptr`.
@@ -721,7 +721,7 @@ pub fn DequeIter.next_back(self: &mut Self): &T? from self.slices {
 }
 
 /// Iterator over shared element references from front to back (`for (x in dq.iter())`).
-pub fn Deque.iter(self: &Self): DequeIter<T> from self {
+pub fn Deque.iter(self: &Self): DequeIter<T> {
     return DequeIter<T> { slices: self.as_slices() };
 }
 
@@ -755,12 +755,12 @@ pub fn DequeIterMut.next_back(self: &mut Self): &mut T? from self.rest {
 
 /// Iterator over writable element references from front to back (`for (x in dq.iter_mut())`).
 /// Linearizes wrapped elements in place (zero allocations) before iterating sequentially.
-pub fn Deque.iter_mut(self: &mut Self): DequeIterMut<T> from self {
+pub fn Deque.iter_mut(self: &mut Self): DequeIterMut<T> {
     return DequeIterMut<T> { rest: self.make_contiguous() };
 }
 
 /// Removes all elements from the queue and yields them from front to back (`Deque.drain`).
-pub fn Deque.drain(self: &mut Self): DequeDrain<T> from self {
+pub fn Deque.drain(self: &mut Self): DequeDrain<T> {
     return DequeDrain<T> { dq: &mut *self };
 }
 

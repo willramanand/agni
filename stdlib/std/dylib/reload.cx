@@ -499,7 +499,7 @@ pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {
 }
 
 /// Returns the active guest function table.
-pub fn Reloadable.fns(self: &Self): &Api from self {
+pub fn Reloadable.fns(self: &Self): &Api {
     return self.current.fns();
 }
 

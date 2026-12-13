@@ -832,7 +832,7 @@ pub fn Url.join<ref T: Text>(self: &Self, relative: T): Self fails UrlError {
 }
 
 /// Returns the normalized full URL string view, borrowing `self`.
-pub fn Url.as_str(self: &Self): StringView from self {
+pub fn Url.as_str(self: &Self): StringView {
     return self.raw.view();
 }
 
@@ -842,12 +842,12 @@ pub fn Url.description(self: &Self): StringView {
 }
 
 /// Returns the lowercased URL scheme (without `:`), borrowing `self`.
-pub fn Url.scheme(self: &Self): StringView from self {
+pub fn Url.scheme(self: &Self): StringView {
     return self.raw.view().slice(0, self.scheme_end);
 }
 
 /// Returns the authority username if present, borrowing `self`.
-pub fn Url.username(self: &Self): StringView? from self {
+pub fn Url.username(self: &Self): StringView? {
     if (!self.has_username) {
         return null;
     }
@@ -855,7 +855,7 @@ pub fn Url.username(self: &Self): StringView? from self {
 }
 
 /// Returns the authority password if present, borrowing `self`.
-pub fn Url.password(self: &Self): StringView? from self {
+pub fn Url.password(self: &Self): StringView? {
     if (!self.has_password) {
         return null;
     }
@@ -863,7 +863,7 @@ pub fn Url.password(self: &Self): StringView? from self {
 }
 
 /// Returns the normalized host (including `[...]` for IPv6 literals), or `null` when absent, borrowing `self`.
-pub fn Url.host(self: &Self): StringView? from self {
+pub fn Url.host(self: &Self): StringView? {
     if (!self.has_host) {
         return null;
     }
@@ -903,12 +903,12 @@ pub fn Url.port_or_known_default(self: &Self): u16? {
 }
 
 /// Returns the URL path component (may be empty if omitted), borrowing `self`.
-pub fn Url.path(self: &Self): StringView from self {
+pub fn Url.path(self: &Self): StringView {
     return self.raw.view().slice(self.path_start, self.path_end);
 }
 
 /// Returns the URL query string without the leading `?`, or `null` if absent, borrowing `self`.
-pub fn Url.query(self: &Self): StringView? from self {
+pub fn Url.query(self: &Self): StringView? {
     if (!self.has_query) {
         return null;
     }
@@ -916,7 +916,7 @@ pub fn Url.query(self: &Self): StringView? from self {
 }
 
 /// Returns the URL fragment without the leading `#`, or `null` if absent, borrowing `self`.
-pub fn Url.fragment(self: &Self): StringView? from self {
+pub fn Url.fragment(self: &Self): StringView? {
     if (!self.has_fragment) {
         return null;
     }

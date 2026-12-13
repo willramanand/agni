@@ -87,7 +87,7 @@ pub fn Shared.new(value: T): Self {
 
 /// The block, as a one-element view anchored on `self` (D662: a plain `&*p` cannot leave the
 /// function). Sound while `self` lives: a strong reference keeps the block and the value.
-fn Shared.inner(self: &Self): &Block<T> from self {
+fn Shared.inner(self: &Self): &Block<T> {
     /// SAFETY(raw-rw): `strong >= 1` keeps `Block<T>` and `value` live for the returned `&Block<T>` loan.
     unsafe {
         let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);
@@ -96,7 +96,7 @@ fn Shared.inner(self: &Self): &Block<T> from self {
 }
 
 /// A shared borrow of the value (no count change).
-pub fn Shared.get(self: &Self): &T from self {
+pub fn Shared.get(self: &Self): &T {
     return &self.inner().value;
 }
 
@@ -150,7 +150,7 @@ drop fn Shared(self: &mut Self) {
 
 /// The block (anchored view, as `Shared.inner`). Sound while `self` lives: a weak reference
 /// keeps the block; its `value` may be gone, so only the counts are read through it.
-fn Weak.inner(self: &Self): &Block<T> from self {
+fn Weak.inner(self: &Self): &Block<T> {
     /// SAFETY(raw-rw): `weak >= 1` keeps `Block<T>` header live while only counts are inspected.
     unsafe {
         let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);

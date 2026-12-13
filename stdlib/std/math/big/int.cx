@@ -162,7 +162,7 @@ pub fn BigInt.is_odd(self: &Self): bool {
 }
 
 /// Borrows the unsigned magnitude `|self|`.
-pub fn BigInt.magnitude(self: &Self): &BigUint from self {
+pub fn BigInt.magnitude(self: &Self): &BigUint {
     return &self.mag;
 }
 

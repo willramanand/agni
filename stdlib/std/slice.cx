@@ -359,7 +359,7 @@ pub fn Slice.is_empty(self: Self): bool {
 }
 
 /// The first element, or `null` when the view is empty (Rust `[T]::first`).
-pub fn Slice.first(self: Self): &T? from self {
+pub fn Slice.first(self: Self): &T? {
     if (self.len() == 0) {
         return null;
     }
@@ -367,7 +367,7 @@ pub fn Slice.first(self: Self): &T? from self {
 }
 
 /// The last element, or `null` when the view is empty (Rust `[T]::last`).
-pub fn Slice.last(self: Self): &T? from self {
+pub fn Slice.last(self: Self): &T? {
     let n = self.len();
     if (n == 0) {
         return null;
@@ -438,30 +438,30 @@ pub fn SliceMut.swap(self: Self, i: usize, j: usize) {
 }
 
 /// Splits `self` into its first element and the rest, both writable at once (panics when empty).
-pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T> from self {
+pub fn SliceMut.split_first_mut(self: Self): SplitFirstMut<T> {
     return split_first_mut<T>(move self);
 }
 
 /// Splits `self` into its last element and the prefix before it, both writable at once (panics
 /// when empty).
-pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T> from self {
+pub fn SliceMut.split_last_mut(self: Self): SplitLastMut<T> {
     return split_last_mut<T>(move self);
 }
 
 /// Cuts `self` at `mid` into two disjoint writable halves (`0..mid` and `mid..len`).
-pub fn SliceMut.split_at_mut(self: Self, mid: usize): SplitAtMut<T> from self {
+pub fn SliceMut.split_at_mut(self: Self, mid: usize): SplitAtMut<T> {
     return split_at_mut<T>(move self, mid);
 }
 
 /// Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and
 /// both are in bounds.
-pub fn SliceMut.get_two_mut(self: Self, i: usize, j: usize): TwoMut<T> from self {
+pub fn SliceMut.get_two_mut(self: Self, i: usize, j: usize): TwoMut<T> {
     return get_two_mut<T>(move self, i, j);
 }
 
 /// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
 /// either index is out of bounds.
-pub fn SliceMut.checked_get_two_mut(self: Self, i: usize, j: usize): TwoMut<T>? from self {
+pub fn SliceMut.checked_get_two_mut(self: Self, i: usize, j: usize): TwoMut<T>? {
     return checked_get_two_mut<T>(move self, i, j);
 }
 
@@ -809,7 +809,7 @@ pub fn SliceIter.next_back(self: &mut Self): &T? from self.rest {
 }
 
 /// Iterator over a view's elements by shared reference (`for (x in view.iter())`).
-pub fn Slice.iter(self: Self): SliceIter<T> from self {
+pub fn Slice.iter(self: Self): SliceIter<T> {
     return SliceIter<T> { rest: self };
 }
 
@@ -842,7 +842,7 @@ pub fn SliceIterMut.next_back(self: &mut Self): &mut T? from self.rest {
 }
 
 /// Iterator over a writable view's elements by exclusive reference (`for (x in view.iter_mut())`).
-pub fn SliceMut.iter_mut(self: Self): SliceIterMut<T> from self {
+pub fn SliceMut.iter_mut(self: Self): SliceIterMut<T> {
     return SliceIterMut<T> { rest: move self };
 }
 
@@ -871,7 +871,7 @@ pub fn Chunks.next(self: &mut Self): Slice<T>? from self.rest {
 
 /// Returns an iterator over non-overlapping chunks of `size` elements (the last may be shorter,
 /// Rust `[T]::chunks`). Panics when `size == 0`.
-pub fn Slice.chunks(self: Self, size: usize): Chunks<T> from self {
+pub fn Slice.chunks(self: Self, size: usize): Chunks<T> {
     assert(size > 0, "Slice.chunks: chunk size must be > 0");
     return Chunks<T> { rest: self, size: size };
 }
@@ -903,7 +903,7 @@ pub fn ChunksExact.remainder(self: &Self): Slice<T> from self.rem {
 
 /// Returns an iterator over non-overlapping chunks of exactly `size` elements; trailing elements
 /// sit in `remainder()` (Rust `[T]::chunks_exact`). Panics when `size == 0`.
-pub fn Slice.chunks_exact(self: Self, size: usize): ChunksExact<T> from self {
+pub fn Slice.chunks_exact(self: Self, size: usize): ChunksExact<T> {
     assert(size > 0, "Slice.chunks_exact: chunk size must be > 0");
     let n = self.len();
     let rem_len = n % size;
@@ -936,7 +936,7 @@ pub fn Windows.next(self: &mut Self): Slice<T>? from self.rest {
 
 /// Returns an iterator over all overlapping contiguous sub-views of length `size` (Rust
 /// `[T]::windows`). Panics when `size == 0`.
-pub fn Slice.windows(self: Self, size: usize): Windows<T> from self {
+pub fn Slice.windows(self: Self, size: usize): Windows<T> {
     assert(size > 0, "Slice.windows: window size must be > 0");
     return Windows<T> { rest: self, size: size };
 }
@@ -966,7 +966,7 @@ pub fn ChunksMut.next(self: &mut Self): SliceMut<T>? from self.rest {
 
 /// Returns an iterator over non-overlapping writable chunks of up to `size` elements (Rust
 /// `[T]::chunks_mut`). Panics when `size == 0`.
-pub fn SliceMut.chunks_mut(self: Self, size: usize): ChunksMut<T> from self {
+pub fn SliceMut.chunks_mut(self: Self, size: usize): ChunksMut<T> {
     assert(size > 0, "SliceMut.chunks_mut: chunk size must be > 0");
     return ChunksMut<T> { rest: move self, size: size };
 }

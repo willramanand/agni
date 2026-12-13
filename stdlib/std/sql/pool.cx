@@ -1265,7 +1265,7 @@ pub fn Pool.close(self: &Self) {
 }
 
 /// Borrows the checked-out `Connection` mutably (`begin`, `prepare`, `savepoint`, raw SQL).
-pub fn PooledConn.conn(self: &mut Self): &mut Connection from self {
+pub fn PooledConn.conn(self: &mut Self): &mut Connection {
     if let c = &mut self.raw_conn {
         return move c;
     }

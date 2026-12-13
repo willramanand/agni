@@ -205,7 +205,7 @@ pub struct ClientResponse {
 /// Borrows the response body as a validated UTF-8 `StringView`.
 ///
 /// @fails Returns `HttpError` if the response body is not valid UTF-8.
-pub fn ClientResponse.text(self: &Self): StringView fails HttpError from self {
+pub fn ClientResponse.text(self: &Self): StringView fails HttpError {
     if (!utf8::validate(self.body.as_slice())) {
         return err(HttpError.with_detail(.protocol, "response body is not valid UTF-8"));
     }

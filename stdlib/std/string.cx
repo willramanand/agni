@@ -182,7 +182,7 @@ pub fn String.shrink_to_fit(self: &mut Self) {
 }
 
 /// Returns a read-only byte slice of the UTF-8 contents, borrowing `self`.
-pub fn String.as_bytes(self: &Self): Slice<u8> from self {
+pub fn String.as_bytes(self: &Self): Slice<u8> {
     return self.bytes.as_slice();
 }
 
@@ -301,7 +301,7 @@ pub fn String.push_utf8_lossy(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Returns a reference to the backing allocator.
-pub fn String.allocator(self: &Self): &AllocRef from self {
+pub fn String.allocator(self: &Self): &AllocRef {
     return self.bytes.allocator();
 }
 
@@ -415,7 +415,7 @@ pub ref struct Lines impl iter::Iterator, Copy {
 type Lines.Item = StringView;
 
 /// Iterator over the lines of `self` (splitting on `\n` or `\r\n`, Rust `str::lines` semantics).
-pub fn StringView.lines(self: Self): Lines from self {
+pub fn StringView.lines(self: Self): Lines {
     return Lines { rest: self };
 }
 
@@ -456,7 +456,7 @@ pub ref struct SplitWhitespace impl iter::Iterator, Copy {
 type SplitWhitespace.Item = StringView;
 
 /// Iterator over the whitespace-delimited tokens of `self` (Unicode `White_Space`).
-pub fn StringView.split_whitespace(self: Self): SplitWhitespace from self {
+pub fn StringView.split_whitespace(self: Self): SplitWhitespace {
     return SplitWhitespace { rest: self };
 }
 
@@ -513,7 +513,7 @@ pub ref struct SplitAsciiWhitespace impl iter::Iterator, Copy {
 type SplitAsciiWhitespace.Item = StringView;
 
 /// Iterator over the ASCII-whitespace-delimited tokens of `self`.
-pub fn StringView.split_ascii_whitespace(self: Self): SplitAsciiWhitespace from self {
+pub fn StringView.split_ascii_whitespace(self: Self): SplitAsciiWhitespace {
     return SplitAsciiWhitespace { rest: self };
 }
 
@@ -552,7 +552,7 @@ pub ref struct Chars impl iter::Iterator, Copy {
 type Chars.Item = char;
 
 /// Iterator over the Unicode scalar values of `self`.
-pub fn StringView.chars(self: Self): Chars from self {
+pub fn StringView.chars(self: Self): Chars {
     return Chars { rest: self };
 }
 

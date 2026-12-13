@@ -73,7 +73,7 @@ pub fn CaaRecord.is_critical(self: &Self): bool {
 }
 
 /// Returns `self.value` as a UTF-8 `StringView` if valid UTF-8, or `null` otherwise.
-pub fn CaaRecord.value_str(self: &Self): StringView? from self {
+pub fn CaaRecord.value_str(self: &Self): StringView? {
     let raw = self.value.as_slice();
     if (utf8::first_error(raw) != null) {
         return null;

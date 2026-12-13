@@ -1107,7 +1107,7 @@ pub fn MultipartReader.new(reader: &mut R, boundary: StringView, limits: Multipa
 /// and returns `null` at the closing `--boundary--`.
 ///
 /// @fails Returns `HttpError` on invalid boundary, malformed/oversized headers, truncation, or limit violations.
-pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpError from self {
+pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpError {
     if (!self.state.valid_boundary) {
         self.state.phase = .failed;
         return err(HttpError.with_detail(.invalid_request, "invalid multipart boundary"));
@@ -1195,12 +1195,12 @@ pub ref struct MultipartPart impl io_stream::Read {
 }
 
 /// Returns the part's form field `name` from `Content-Disposition`.
-pub fn MultipartPart.name(self: &Self): StringView from self {
+pub fn MultipartPart.name(self: &Self): StringView {
     return self.name_val.view();
 }
 
 /// Returns the raw `filename` from `Content-Disposition`, or `null` if absent.
-pub fn MultipartPart.filename(self: &Self): StringView? from self {
+pub fn MultipartPart.filename(self: &Self): StringView? {
     if let f = &self.filename_val {
         return (*f).view();
     }
@@ -1208,7 +1208,7 @@ pub fn MultipartPart.filename(self: &Self): StringView? from self {
 }
 
 /// Returns the sanitized filename (`sanitize_filename`) if `filename` was present, or `null`.
-pub fn MultipartPart.sanitized_filename(self: &Self): StringView? from self {
+pub fn MultipartPart.sanitized_filename(self: &Self): StringView? {
     if let f = &self.sanitized_val {
         return (*f).view();
     }
@@ -1216,7 +1216,7 @@ pub fn MultipartPart.sanitized_filename(self: &Self): StringView? from self {
 }
 
 /// Returns the part's `Content-Type` header value if present, or `null`.
-pub fn MultipartPart.content_type(self: &Self): StringView? from self {
+pub fn MultipartPart.content_type(self: &Self): StringView? {
     if let ct = &self.content_type_val {
         return (*ct).view();
     }
@@ -1224,7 +1224,7 @@ pub fn MultipartPart.content_type(self: &Self): StringView? from self {
 }
 
 /// Returns the parsed headers for this part.
-pub fn MultipartPart.headers(self: &Self): &Headers from self {
+pub fn MultipartPart.headers(self: &Self): &Headers {
     return &self.headers_val;
 }
 
