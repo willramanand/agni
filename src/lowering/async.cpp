@@ -180,6 +180,21 @@ void Backend::lower_async_poll(const Function& p) {
                 if (slot.flag != SIZE_MAX) {
                     frame.result_live = fn.field(base, slot.flag);
                 }
+            } else if (fname.rfind("$al_state$", 0) == 0) {
+                const int sym = std::stoi(fname.substr(10));
+                auto& al = frame.async_lets[sym];
+                al.symbol = sym;
+                al.state_slot = fn.field(base, slot.value);
+                frame.async_let_order.push_back(sym);
+            } else if (fname.rfind("$al_res$", 0) == 0) {
+                const int sym = std::stoi(fname.substr(8));
+                auto& al = frame.async_lets[sym];
+                al.symbol = sym;
+                al.out_type = op.fields[slot.value].type;
+                al.res_slot = fn.field(base, slot.value);
+                if (slot.flag != SIZE_MAX) {
+                    al.res_live = fn.field(base, slot.flag);
+                }
             }
             continue;
         }
@@ -249,6 +264,7 @@ void Backend::lower_async_poll(const Function& p) {
         finish_return(); // falling off a void body completes the operation
     }
     emit_async_defers();
+    emit_async_lets();
     // A resume state the body never reached (an await after a `return`) is dead.
     for (size_t k = 0; k < frame.resumes.size(); ++k) {
         if (!frame.begun[k]) {
@@ -321,20 +337,152 @@ void Backend::async_return_statement(const Stmt& st) {
     }
     async_complete();
 }
+void Backend::call_into_slot(const std::string& link_name, const std::vector<Arg>& args,
+                             const Addr& dest) {
+    const auto& target_fn = *partition.functions.at(link_name);
+    const auto& callee = module.callee(link_name);
+    const auto value = fn.call(callee, args, callee.sret ? &dest : nullptr);
+    if (!callee.sret && value &&
+        !(target_fn.result.form == Type::Named && target_fn.result.name == "void")) {
+        if (returning(target_fn.result) == Passing::Direct) {
+            fn.store_leaves(*value, dest);
+        } else {
+            fn.store(*value, dest);
+        }
+    }
+}
+void Backend::init_async_let(const Stmt& st) {
+    auto& frame = *async_frame;
+    const bool first_emit = locals.count(st.symbol) == 0;
+    local_slot(st.symbol, st.type);
+    const auto& local = locals.at(st.symbol);
+    if (debug() && first_emit) {
+        debug_variable(st.name, st.span.start, st.type, local.slot.ptr, 0);
+    }
+    auto& al = frame.async_lets.at(st.symbol);
+    al.child_type = st.type;
+    if (st.condition) {
+        al.out_type = st.condition->type;
+        al.poll_link = st.condition->link_name;
+        if (st.condition->args.size() >= 2) {
+            al.cancel_new_link = st.condition->args[0]->link_name;
+            al.cancel_scope_type = st.condition->args[0]->type;
+            al.cancel_scope_link = st.condition->args[1]->link_name;
+        }
+    }
+    if (al.drain_entry.empty()) {
+        al.drain_entry = label();
+    }
+    if (memory(st.type)) {
+        into(*st.expr, local.slot);
+    } else {
+        fn.store(expression(*st.expr), local.slot);
+    }
+    consume(*st.expr);
+    if (st.type.needs_cleanup()) {
+        fn.store(fn.boolean(true), local.live);
+        reset_moved(st.symbol);
+    }
+    flush_temporaries();
+    fn.store(fn.integer(types.i8(), "1"), al.state_slot);
+    scopes.back().push_back(CleanupAction::for_async_let(st.symbol));
+    poll_async_let_step(st.symbol);
+}
+void Backend::poll_async_let_step(int symbol) {
+    auto& frame = *async_frame;
+    const auto& al = frame.async_lets.at(symbol);
+    const auto active = label(), ready = label(), after = label();
+    const auto is_running =
+        fn.icmp(Pred::Eq, fn.load(al.state_slot), fn.integer(types.i8(), "1"));
+    fn.br(is_running, active, after);
+    begin(active);
+    const auto& poll_fn = *partition.functions.at(al.poll_link);
+    const auto polled = scratch(poll_fn.result);
+    const auto& child_local = locals.at(symbol);
+    call_into_slot(al.poll_link, {Arg(child_local.slot.value(types)), Arg(frame.cx)}, polled);
+    const auto is_ready =
+        fn.icmp(Pred::Eq, fn.load(fn.field(polled, 0)), fn.integer(types.i32(), "0"));
+    fn.br(is_ready, ready, after);
+    begin(ready);
+    if (!(al.out_type.form == Type::Named && al.out_type.name == "void")) {
+        const auto payload = fn.field(polled, 1, 0);
+        if (memory(al.out_type)) {
+            copy(al.res_slot, payload);
+        } else {
+            fn.store(fn.load(payload), al.res_slot);
+        }
+        if (al.out_type.needs_cleanup() && al.res_live.ptr) {
+            fn.store(fn.boolean(true), al.res_live);
+        }
+    }
+    if (al.child_type.needs_cleanup() && child_local.live.ptr) {
+        fn.store(fn.boolean(false), child_local.live);
+        drop_at(al.child_type, child_local.slot);
+    }
+    fn.store(fn.integer(types.i8(), "2"), al.state_slot);
+    fn.jump(after);
+    begin(after);
+}
+void Backend::poll_active_async_lets(int skip_symbol) {
+    for (const auto& scope : scopes) {
+        for (const auto& action : scope) {
+            if (action.async_let_symbol >= 0 && action.async_let_symbol != skip_symbol) {
+                poll_async_let_step(action.async_let_symbol);
+            }
+        }
+    }
+}
 void Backend::await_binding(const Stmt& st, bool shielded) {
     auto& frame = *async_frame;
     const auto& awaited = *st.expr;
     const auto& operand = *awaited.args[0];
+    local_slot(st.symbol, st.type);
+    if (awaited.yield_value) {
+        const size_t k = ++frame.next_state;
+        if (k > frame.resumes.size()) {
+            throw std::logic_error("internal error: more await states than the transform counted");
+        }
+        yield_binding(k, operand);
+        return;
+    }
+    int async_let_sym = -1;
+    if (operand.kind == Expr::Move && !operand.args.empty() &&
+        operand.args[0]->kind == Expr::Name && frame.async_lets.contains(operand.args[0]->symbol)) {
+        async_let_sym = operand.args[0]->symbol;
+    } else if (operand.kind == Expr::Name && frame.async_lets.contains(operand.symbol)) {
+        async_let_sym = operand.symbol;
+    }
+    const bool is_async_let = async_let_sym >= 0;
+    const auto& local = locals.at(st.symbol);
+    std::string fast_take, need_poll, done_await;
+    if (is_async_let) {
+        const auto& al = frame.async_lets.at(async_let_sym);
+        fast_take = label();
+        need_poll = label();
+        done_await = label();
+        const auto is_ready =
+            fn.icmp(Pred::Eq, fn.load(al.state_slot), fn.integer(types.i8(), "2"));
+        fn.br(is_ready, fast_take, need_poll);
+        begin(fast_take);
+        fn.store(fn.integer(types.i8(), "3"), al.state_slot);
+        if (!(st.type.form == Type::Named && st.type.name == "void")) {
+            if (memory(st.type)) {
+                copy(local.slot, al.res_slot);
+            } else {
+                fn.store(fn.load(al.res_slot), local.slot);
+            }
+            if (al.res_live.ptr) {
+                fn.store(fn.boolean(false), al.res_live);
+            }
+        }
+        fn.jump(done_await);
+        begin(need_poll);
+    }
     const size_t k = ++frame.next_state;
     if (k > frame.resumes.size()) {
         throw std::logic_error("internal error: more await states than the transform counted");
     }
-    local_slot(st.symbol, st.type);
-    if (awaited.yield_value) {
-        yield_binding(k, operand);
-        return;
-    }
-    const bool owned = !operand.is_place;
+    const bool owned = !operand.is_place && !is_async_let;
     if (owned) {
         // The child operation lives in its frame slot until it is ready (or the frame drops).
         local_slot(awaited.symbol, operand.type);
@@ -360,9 +508,13 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
                                 variable.storage, 0);
         }
     }
-    const auto child = owned ? locals.at(awaited.symbol).slot : address(operand);
+    if (!shielded) {
+        poll_active_async_lets(async_let_sym);
+    }
+    const auto child = is_async_let ? locals.at(async_let_sym).slot
+                       : owned      ? locals.at(awaited.symbol).slot
+                                    : address(operand);
     const auto& poll_fn = *partition.functions.at(awaited.link_name);
-    const auto& callee = module.callee(awaited.link_name);
     const auto polled = scratch(poll_fn.result);
     const Structure* cx_struct = shielded ? program.lang_struct(LangItem::Context) : nullptr;
     size_t scope_idx = SIZE_MAX;
@@ -392,15 +544,7 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
         prev_shield = fn.load(cx_shield);
         fn.store(fn.boolean(true), cx_shield);
     }
-    const auto value =
-        fn.call(callee, {Arg(child.value(types)), Arg(frame.cx)}, callee.sret ? &polled : nullptr);
-    if (!callee.sret && value) {
-        if (returning(poll_fn.result) == Passing::Direct) {
-            fn.store_leaves(*value, polled);
-        } else {
-            fn.store(*value, polled);
-        }
-    }
+    call_into_slot(awaited.link_name, {Arg(child.value(types)), Arg(frame.cx)}, polled);
     if (use_shield) {
         if (scope_type.needs_cleanup()) {
             drop_at(scope_type, cx_scope);
@@ -422,7 +566,9 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
     if (use_shield) {
         fn.store(prev_shield, cx_shield);
     }
-    const auto& local = locals.at(st.symbol);
+    if (is_async_let) {
+        fn.store(fn.integer(types.i8(), "3"), frame.async_lets.at(async_let_sym).state_slot);
+    }
     if (!(st.type.form == Type::Named && st.type.name == "void")) {
         const auto payload = fn.field(polled, 1, 0);
         if (memory(st.type)) {
@@ -431,7 +577,18 @@ void Backend::await_binding(const Stmt& st, bool shielded) {
             fn.store(fn.load(payload), local.slot);
         }
     }
-    if (owned && operand.type.needs_cleanup()) {
+    if (is_async_let) {
+        const auto& al = frame.async_lets.at(async_let_sym);
+        if (al.child_type.needs_cleanup()) {
+            const auto& child_local = locals.at(async_let_sym);
+            if (child_local.live.ptr) {
+                fn.store(fn.boolean(false), child_local.live);
+            }
+            drop_at(al.child_type, child_local.slot);
+        }
+        fn.jump(done_await);
+        begin(done_await);
+    } else if (owned && operand.type.needs_cleanup()) {
         const auto& done = locals.at(awaited.symbol);
         fn.store(fn.boolean(false), done.live);
         drop_at(operand.type, done.slot);
@@ -478,6 +635,124 @@ void Backend::emit_async_defers() {
         std::vector<std::pair<Value, std::string>> cases;
         cases.reserve(target.continuations.size());
         for (const auto& cont : target.continuations) {
+            cases.emplace_back(fn.integer(types.i32(), std::to_string(cont.id)), cont.cont_label);
+        }
+        const auto bad = label();
+        fn.switch_(fn.load(frame.defer_cont), bad, cases);
+        begin(bad);
+        fn.unreachable();
+    }
+    fn.set_ended(true);
+}
+void Backend::emit_async_lets() {
+    auto& frame = *async_frame;
+    for (const int sym : frame.async_let_order) {
+        const auto& al = frame.async_lets.at(sym);
+        if (al.continuations.empty() || al.drain_entry.empty()) {
+            continue;
+        }
+        begin(al.drain_entry);
+        fn.set_ended(false);
+        const auto drain_bb = label(), drop_ready_bb = label(), switch_cont = label();
+        const auto is_ready =
+            fn.icmp(Pred::Eq, fn.load(al.state_slot), fn.integer(types.i8(), "2"));
+        fn.br(is_ready, drop_ready_bb, drain_bb);
+
+        begin(drop_ready_bb);
+        if (!(al.out_type.form == Type::Named && al.out_type.name == "void") &&
+            al.out_type.needs_cleanup()) {
+            if (al.res_live.ptr) {
+                fn.store(fn.boolean(false), al.res_live);
+            }
+            drop_at(al.out_type, al.res_slot);
+        }
+        fn.store(fn.integer(types.i8(), "3"), al.state_slot);
+        fn.jump(switch_cont);
+
+        begin(drain_bb);
+        const size_t k = ++frame.next_state;
+        if (k > frame.resumes.size()) {
+            throw std::logic_error("internal error: more async let drain states than counted");
+        }
+        const auto& resume = frame.resumes[k - 1];
+        frame.begun[k - 1] = true;
+        fn.jump(resume);
+        begin(resume);
+        if (options.debug == LoweringOptions::Debug::Full) {
+            const auto replay = frame.declared;
+            for (const auto& variable : replay) {
+                const auto [line, column] = source->position(variable.at);
+                sink.debug_variable(variable.name, line, column, *debug_type(variable.type),
+                                    variable.storage, 0);
+            }
+        }
+        const Structure* cx_struct =
+            (!al.cancel_new_link.empty() && !al.cancel_scope_link.empty() &&
+             partition.functions.contains(al.cancel_new_link) &&
+             partition.functions.contains(al.cancel_scope_link))
+                ? program.lang_struct(LangItem::Context)
+                : nullptr;
+        size_t scope_idx = SIZE_MAX;
+        Type scope_type;
+        if (cx_struct) {
+            for (size_t i = 0; i < cx_struct->fields.size(); ++i) {
+                if (cx_struct->fields[i].name == "scope") {
+                    scope_idx = i;
+                    scope_type = cx_struct->fields[i].type;
+                    break;
+                }
+            }
+        }
+        const bool use_cancel_scope = cx_struct && scope_idx != SIZE_MAX;
+        Addr cx_scope, saved_scope;
+        if (use_cancel_scope) {
+            const Addr cx_addr = Addr::assume(frame.cx, ir(cx_struct->type));
+            cx_scope = fn.field(cx_addr, scope_idx);
+            saved_scope = scratch(scope_type);
+            copy(saved_scope, cx_scope);
+            const auto cs_slot = scratch(al.cancel_scope_type);
+            call_into_slot(al.cancel_new_link, {}, cs_slot);
+            const auto cancelled_scope = scratch(scope_type);
+            call_into_slot(al.cancel_scope_link, {Arg(cs_slot.value(types))}, cancelled_scope);
+            if (al.cancel_scope_type.needs_cleanup()) {
+                drop_at(al.cancel_scope_type, cs_slot);
+            }
+            copy(cx_scope, cancelled_scope);
+        }
+        const auto& poll_fn = *partition.functions.at(al.poll_link);
+        const auto polled = scratch(poll_fn.result);
+        const auto& child_local = locals.at(sym);
+        call_into_slot(al.poll_link, {Arg(child_local.slot.value(types)), Arg(frame.cx)}, polled);
+        if (use_cancel_scope) {
+            if (scope_type.needs_cleanup()) {
+                drop_at(scope_type, cx_scope);
+            }
+            copy(cx_scope, saved_scope);
+        }
+        const auto pending =
+            fn.icmp(Pred::Eq, fn.load(fn.field(polled, 0)), fn.integer(types.i32(), "1"));
+        const auto suspend = label(), ready = label();
+        fn.br(pending, suspend, ready);
+        begin(suspend);
+        fn.store(fn.integer(types.i32(), std::to_string(k)), frame.state);
+        fn.store(fn.integer(types.i32(), "1"), fn.field(frame.poll_slot, 0));
+        async_return();
+        begin(ready);
+        if (!(al.out_type.form == Type::Named && al.out_type.name == "void") &&
+            al.out_type.needs_cleanup()) {
+            drop_at(al.out_type, fn.field(polled, 1, 0));
+        }
+        if (al.child_type.needs_cleanup() && child_local.live.ptr) {
+            fn.store(fn.boolean(false), child_local.live);
+            drop_at(al.child_type, child_local.slot);
+        }
+        fn.store(fn.integer(types.i8(), "3"), al.state_slot);
+        fn.jump(switch_cont);
+
+        begin(switch_cont);
+        std::vector<std::pair<Value, std::string>> cases;
+        cases.reserve(al.continuations.size());
+        for (const auto& cont : al.continuations) {
             cases.emplace_back(fn.integer(types.i32(), std::to_string(cont.id)), cont.cont_label);
         }
         const auto bad = label();

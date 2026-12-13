@@ -290,6 +290,8 @@ S clone_stmt_heap(const Stmt& src, size_t depth, size_t max_depth) {
     out->for_enumerate = src.for_enumerate;
     out->destructure_part = src.destructure_part;
     out->destructure_end = src.destructure_end;
+    out->consume_self = src.consume_self;
+    out->async_let = src.async_let;
     out->symbol = src.symbol;
     out->loop_depth = src.loop_depth;
     out->span = src.span;

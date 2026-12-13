@@ -62,8 +62,14 @@ class Backend {
     struct CleanupAction {
         ResourceSlot resource;
         const Stmt* deferred = nullptr;
+        int async_let_symbol = -1;
         CleanupAction(ResourceSlot resource) : resource(std::move(resource)) {}
         explicit CleanupAction(const Stmt* deferred) : deferred(deferred) {}
+        static CleanupAction for_async_let(int symbol) {
+            CleanupAction action(nullptr);
+            action.async_let_symbol = symbol;
+            return action;
+        }
     };
     struct DeferredSlot {
         Addr flag;
@@ -456,6 +462,21 @@ class Backend {
         };
         std::vector<AsyncDeferTarget> async_defer_order;
         std::unordered_map<const Stmt*, size_t> async_defer_index;
+        struct AsyncLetTarget {
+            int symbol = -1;
+            Type child_type;
+            Type out_type;
+            std::string poll_link;
+            std::string cancel_new_link;
+            Type cancel_scope_type;
+            std::string cancel_scope_link;
+            Addr state_slot;
+            Addr res_slot, res_live;
+            std::string drain_entry;
+            std::vector<AsyncDeferContinuation> continuations;
+        };
+        std::unordered_map<int, AsyncLetTarget> async_lets;
+        std::vector<int> async_let_order;
         uint32_t next_defer_cont = 1;
         size_t next_state = 0;
         bool done = false;
@@ -473,6 +494,13 @@ class Backend {
     void async_return_statement(const Stmt& st);
     void await_binding(const Stmt& st, bool shielded = false);
     void emit_async_defers();
+    void call_into_slot(const std::string& link_name, const std::vector<Arg>& args,
+                        const Addr& dest);
+    void init_async_let(const Stmt& st);
+    void poll_async_let_step(int symbol);
+    void poll_active_async_lets(int skip_symbol);
+    void cleanup_async_let(int symbol);
+    void emit_async_lets();
     void yield_binding(size_t k, const Expr& operand);
     void drop_async_frame(const Structure& op, const Addr& object);
 

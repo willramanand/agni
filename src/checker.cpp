@@ -9281,6 +9281,10 @@ class Checker {
     // L7.7: nesting of `defer` bodies and the loop stack depth on entry to the innermost `defer`.
     size_t defer_depth = 0;
     size_t defer_loop_floor = 0;
+    // L10.6b: symbols bound by `async let` (mapped to their poll link_name) and whether the
+    // current Expr::Name is the direct operand of `await <name>`.
+    std::unordered_map<int, InternedString> async_let_polls;
+    bool allow_async_let_await = false;
     // H7.4 (spec 15 SIMD rule 7): the literal names of each enclosing
     // `if (arch::has_feature("x") && ..)` then-block.
     std::vector<std::vector<std::string>> feature_guards;
@@ -15881,6 +15885,7 @@ class Checker {
             swap(checker.exit_guard, saved->exit_guard);
             swap(checker.const_for_params, saved->const_for_params);
             swap(checker.allow_meta_receiver, saved->allow_meta_receiver);
+            swap(checker.allow_async_let_await, saved->allow_async_let_await);
             swap(checker.callable_field_probe, saved->callable_field_probe);
             swap(checker.if_statement_form_needed, saved->if_statement_form_needed);
             swap(checker.statement_forms, saved->statement_forms);
@@ -20818,6 +20823,175 @@ class Checker {
         program.conformances.insert({iterator, op.type.name.str()});
         program.associated_types[{iterator, op.type.name.str()}]["Item"] = f.result;
     }
+    // L10.6b: resolve an Operation type (`async fn` frame, generic instance, or
+    // `std::task::Operation` impl) into its Output type, poll link_name, and optional InstanceCall.
+    void resolve_operation(const Type& op, Span expr_span, Span err_span, const char* construct,
+                           Type& out_type, InternedString& out_link,
+                           std::shared_ptr<const InstanceCall>& out_call) {
+        if (op.form == Type::Named) {
+            if (auto found = program.structures->find(op.name);
+                found != program.structures->end() && found->second->async_fn &&
+                !found->second->async_fn->generator) {
+                out_type = found->second->async_fn->result;
+                // R9 step 4: the poll the state machine calls (lowering await_binding).
+                if (const auto* poll = found->second->async_fn->async_poll) {
+                    out_link = poll->link_name;
+                }
+                return;
+            }
+            if (auto found = program.structures->find(op.name);
+                found != program.structures->end() && found->second->instance_of &&
+                found->second->instance_of->async_fn &&
+                !found->second->instance_of->async_fn->generator) {
+                // R9 s5: an instance of a generic async fn's operation (`await run<B>(t)`):
+                // its result with the instance's args bound, polled by the template's poll
+                // instantiated with them (the instantiator lays that frame out per instance).
+                const auto& instance = *found->second;
+                const Function& async_fn = *instance.instance_of->async_fn;
+                Bindings bound;
+                for (const auto& argument : instance.instance_args) {
+                    bound.emplace_back(argument);
+                }
+                Type made = substitute(async_fn, async_fn.result, bound);
+                if (made.form == Type::Result && !program.enumerations->contains(made.name)) {
+                    made = result_shape(program, unit, made, expr_span);
+                }
+                out_type = std::move(made);
+                if (const auto* poll = async_fn.async_poll) {
+                    auto call = std::make_shared<InstanceCall>();
+                    call->generic = poll;
+                    call->args = instance.instance_args;
+                    if (!type_mentions_parameter(op)) {
+                        out_link = instance_link_name(poll->link_name, call->args);
+                    }
+                    out_call = std::move(call);
+                    {
+                        const EffectCaptureScope fx_scope(program);
+                        capture_fn_args_effect(program, SummaryEffect::AsyncPoll, *poll,
+                                               out_call->args, !type_mentions_parameter(op));
+                    }
+                }
+                return;
+            }
+            if (const auto* operation = program.lang_interface(LangItem::Operation);
+                operation && satisfies_interface(program, op, operation)) {
+                if (auto leaf = program.structures->find(op.name);
+                    leaf != program.structures->end()) {
+                    const auto& structure = *leaf->second;
+                    const auto* methods = structure.interface_methods.get();
+                    out_link =
+                        methods && methods->contains("poll")
+                            ? methods->at("poll").first->link_name
+                            : "crux_fn_" + structure.module_name + '$' + structure.name + ".poll";
+                    // RF2.d.6 (Rhift F-046): a concrete instance (`await GenOp<Tag> { .. }`)
+                    // polls its template's `poll` instantiated with the instance's args, like
+                    // a bound call on the instance (D479).
+                    // R9 s5 (Rhift F-046 rest): in a generic body (`await GenOp<B> { .. }`) the
+                    // args are parametric; each instance's clone substitutes them.
+                    const Function* poll = nullptr;
+                    const bool concrete = !type_mentions_parameter(op);
+                    if (structure.instance_of) {
+                        const std::string key = conformance_key(program, op);
+                        if (auto met =
+                                program.conformance_methods.find({operation, key, "", "poll"});
+                            met != program.conformance_methods.end()) {
+                            poll = met->second.first;
+                        }
+                        if (!poll) {
+                            poll = find_method(op, "poll", expr_span);
+                        }
+                    }
+                    if (poll && !poll->link_name.empty() &&
+                        poll->generics.size() == structure.instance_args.size()) {
+                        auto call = std::make_shared<InstanceCall>();
+                        call->generic = poll;
+                        call->args = structure.instance_args;
+                        if (concrete) {
+                            out_link = instance_link_name(poll->link_name, call->args);
+                        }
+                        out_call = std::move(call);
+                        {
+                            const EffectCaptureScope fx_scope(program);
+                            capture_fn_args_effect(program, SummaryEffect::OperationPoll, *poll,
+                                                   out_call->args, concrete);
+                        }
+                    } else if (structure.instance_of || !structure.generics.empty()) {
+                        s.fail("E0901",
+                               "awaiting an instance of a generic operation type is not "
+                               "implemented yet; bind it in a non-generic leaf",
+                               expr_span);
+                    }
+                }
+                GenericParam bound;
+                bound.name = "O";
+                bound.interfaces.push_back({&unit, operation});
+                Type parameter{"O"};
+                parameter.form = Type::Parameter;
+                out_type = project_associated(program, bound, op,
+                                              projection_type(parameter, "Output", false));
+                return;
+            }
+        }
+        s.fail("E0921",
+               std::string("`") + construct +
+                   "` needs an operation (an `async fn` call or a std::task::Operation value), "
+                   "found " +
+                   display(op),
+               err_span);
+    }
+    E make_async_let_condition(Type out_type, InternedString out_link,
+                               std::shared_ptr<const InstanceCall> out_call, Span span) {
+        auto cond = make_expr();
+        cond->kind = Expr::Call;
+        cond->text = "$async_let";
+        cond->span = span;
+        cond->type = std::move(out_type);
+        cond->link_name = std::move(out_link);
+        cond->instance_call = std::move(out_call);
+        if (const auto* cx = program.lang_struct(LangItem::Context); cx && program.structures) {
+            std::string key = cx->type.name.str();
+            const auto tail = key.rfind(cx->name);
+            if (tail != std::string::npos) {
+                key.replace(tail, cx->name.size(), "CancelScope");
+            } else {
+                key = "CancelScope";
+            }
+            if (auto cs_it = program.structures->find(key); cs_it != program.structures->end()) {
+                const Structure& cs_struct = *cs_it->second;
+                const Function* fn_new = nullptr;
+                const Function* fn_scope = nullptr;
+                for (const auto& u : program.units) {
+                    if (u->module.name != cs_struct.module_name) {
+                        continue;
+                    }
+                    for (const auto& f : u->module.functions) {
+                        if (f.name == "CancelScope.new") {
+                            fn_new = &f;
+                        } else if (f.name == "CancelScope.scope") {
+                            fn_scope = &f;
+                        }
+                    }
+                    break;
+                }
+                if (fn_new && fn_scope) {
+                    auto call_new = make_expr();
+                    call_new->kind = Expr::Call;
+                    call_new->span = span;
+                    call_new->type = fn_new->result;
+                    call_new->link_name = fn_new->link_name;
+                    cond->args.push_back(std::move(call_new));
+
+                    auto call_scope = make_expr();
+                    call_scope->kind = Expr::Call;
+                    call_scope->span = span;
+                    call_scope->type = fn_scope->result;
+                    call_scope->link_name = fn_scope->link_name;
+                    cond->args.push_back(std::move(call_scope));
+                }
+            }
+        }
+        return cond;
+    }
     // `await op`: only in an `async fn` (E0920); `op` is an `async fn` call's operation or a
     // value whose type implements std::task::Operation (E0921); the result is the operation's
     // (`R fails E` stays a result: `try await`).
@@ -20840,118 +21014,27 @@ class Checker {
                    "with an executor (`task::block_on(op)`)",
                    e->span);
         }
-        expression(e->args[0]);
-        const Type& op = e->args[0]->type;
-        if (op.form == Type::Named) {
-            if (auto found = program.structures->find(op.name);
-                found != program.structures->end() && found->second->async_fn &&
-                !found->second->async_fn->generator) {
-                e->type = found->second->async_fn->result;
-                // R9 step 4: the poll the state machine calls (lowering await_binding).
-                if (const auto* poll = found->second->async_fn->async_poll) {
-                    e->link_name = poll->link_name;
-                }
-                return;
-            }
-            if (auto found = program.structures->find(op.name);
-                found != program.structures->end() && found->second->instance_of &&
-                found->second->instance_of->async_fn &&
-                !found->second->instance_of->async_fn->generator) {
-                // R9 s5: an instance of a generic async fn's operation (`await run<B>(t)`):
-                // its result with the instance's args bound, polled by the template's poll
-                // instantiated with them (the instantiator lays that frame out per instance).
-                const auto& instance = *found->second;
-                const Function& async_fn = *instance.instance_of->async_fn;
-                Bindings bound;
-                for (const auto& argument : instance.instance_args) {
-                    bound.emplace_back(argument);
-                }
-                Type made = substitute(async_fn, async_fn.result, bound);
-                if (made.form == Type::Result && !program.enumerations->contains(made.name)) {
-                    made = result_shape(program, unit, made, e->span);
-                }
-                e->type = std::move(made);
-                if (const auto* poll = async_fn.async_poll) {
-                    auto call = std::make_shared<InstanceCall>();
-                    call->generic = poll;
-                    call->args = instance.instance_args;
-                    if (!type_mentions_parameter(op)) {
-                        e->link_name = instance_link_name(poll->link_name, call->args);
-                    }
-                    e->instance_call = std::move(call);
-                    {
-                        const EffectCaptureScope fx_scope(program);
-                        capture_fn_args_effect(program, SummaryEffect::AsyncPoll, *poll,
-                                               e->instance_call->args,
-                                               !type_mentions_parameter(op));
-                    }
-                }
-                return;
-            }
-            if (const auto* operation = program.lang_interface(LangItem::Operation);
-                operation && satisfies_interface(program, op, operation)) {
-                if (auto leaf = program.structures->find(op.name);
-                    leaf != program.structures->end()) {
-                    const auto& structure = *leaf->second;
-                    const auto* methods = structure.interface_methods.get();
-                    e->link_name =
-                        methods && methods->contains("poll")
-                            ? methods->at("poll").first->link_name
-                            : "crux_fn_" + structure.module_name + '$' + structure.name + ".poll";
-                    // RF2.d.6 (Rhift F-046): a concrete instance (`await GenOp<Tag> { .. }`)
-                    // polls its template's `poll` instantiated with the instance's args, like
-                    // a bound call on the instance (D479).
-                    // R9 s5 (Rhift F-046 rest): in a generic body (`await GenOp<B> { .. }`) the
-                    // args are parametric; each instance's clone substitutes them.
-                    const Function* poll = nullptr;
-                    const bool concrete = !type_mentions_parameter(op);
-                    if (structure.instance_of) {
-                        const std::string key = conformance_key(program, op);
-                        if (auto met =
-                                program.conformance_methods.find({operation, key, "", "poll"});
-                            met != program.conformance_methods.end()) {
-                            poll = met->second.first;
-                        }
-                        if (!poll) {
-                            poll = find_method(op, "poll", e->span);
-                        }
-                    }
-                    if (poll && !poll->link_name.empty() &&
-                        poll->generics.size() == structure.instance_args.size()) {
-                        auto call = std::make_shared<InstanceCall>();
-                        call->generic = poll;
-                        call->args = structure.instance_args;
-                        if (concrete) {
-                            e->link_name = instance_link_name(poll->link_name, call->args);
-                        }
-                        e->instance_call = std::move(call);
-                        {
-                            const EffectCaptureScope fx_scope(program);
-                            capture_fn_args_effect(program, SummaryEffect::OperationPoll, *poll,
-                                                   e->instance_call->args, concrete);
-                        }
-                    } else if (structure.instance_of || !structure.generics.empty()) {
-                        s.fail("E0901",
-                               "awaiting an instance of a generic operation type is not "
-                               "implemented yet; bind it in a non-generic leaf",
-                               e->span);
-                    }
-                }
-                GenericParam bound;
-                bound.name = "O";
-                bound.interfaces.push_back({&unit, operation});
-                Type parameter{"O"};
-                parameter.form = Type::Parameter;
-                e->type = project_associated(program, bound, op,
-                                             projection_type(parameter, "Output", false));
-                return;
-            }
+        const bool saved_allow_al = allow_async_let_await;
+        allow_async_let_await = e->args[0] && e->args[0]->kind == Expr::Name;
+        try {
+            expression(e->args[0]);
+        } catch (...) {
+            allow_async_let_await = saved_allow_al;
+            throw;
         }
-        s.fail("E0921",
-               "`await` needs an operation (an `async fn` call or a std::task::Operation value), "
-               "found " +
-                   display(op),
-               e->args[0]->span);
+        allow_async_let_await = saved_allow_al;
+        const Type op = e->args[0]->type;
+        resolve_operation(op, e->span, e->args[0]->span, "await", e->type, e->link_name,
+                          e->instance_call);
+        if (e->args[0]->kind == Expr::Name && async_let_polls.contains(e->args[0]->symbol)) {
+            auto move = make_expr();
+            move->kind = Expr::Move;
+            move->text = "move";
+            move->span = e->args[0]->span;
+            move->args.push_back(std::move(e->args[0]));
+            check_move(*move);
+            e->args[0] = std::move(move);
+        }
     }
     bool user_operand(const Type& t) const {
         // D780: the StringView lang item keeps its built-in text operators (`+` fold, slicing).
@@ -23297,6 +23380,12 @@ class Checker {
                            "` methods directly on it)",
                        e->span);
             }
+            if (async_let_polls.contains(b.id) && !allow_async_let_await) {
+                s.fail("E0102",
+                       "`async let` binding '" + e->text +
+                           "' can only be consumed with `await " + e->text + "`",
+                       e->span);
+            }
             e->type = b.type;
             e->symbol = b.id;
             e->constant = b.constant;
@@ -24952,6 +25041,20 @@ class Checker {
             return returned;
         }
         case Stmt::Binding:
+            if (st.async_let) {
+                if (current_function && current_function->generator) {
+                    s.fail("E0920",
+                           "`async let` is allowed only in an `async fn`; a `gen fn` yields "
+                           "synchronously",
+                           st.span);
+                }
+                if (!current_function || !current_function->async_function) {
+                    s.fail("E0920", "`async let` is allowed only in an `async fn`", st.span);
+                }
+                if (defer_depth > 0) {
+                    s.fail("E0901", "`async let` is not allowed inside `defer`", st.span);
+                }
+            }
             if (st.annotation) {
                 st.annotation = resolve_local(*st.annotation, st.span);
             }
@@ -24962,7 +25065,7 @@ class Checker {
                 st.symbol = bind(st.name, st.type, true, st.span);
                 break;
             }
-            expression(st.expr, st.annotation);
+            expression(st.expr, st.async_let ? std::nullopt : st.annotation);
             st.type = st.expr->type;
             if (st.destructure) {
                 check_destructure(st);
@@ -24981,6 +25084,24 @@ class Checker {
                     st.name,
                     {{"expression", st.expr->span,
                       "this initializer nests a reference to a value carrying borrows"}});
+            }
+            if (st.async_let) {
+                Type out_type;
+                InternedString out_link;
+                std::shared_ptr<const InstanceCall> out_call;
+                resolve_operation(st.type, st.span, st.expr->span, "async let", out_type, out_link,
+                                  out_call);
+                if (st.annotation && out_type != *st.annotation) {
+                    s.fail("E0102",
+                           "expected " + display_type(*st.annotation) + ", found " +
+                               display_type(out_type),
+                           st.expr->span);
+                }
+                st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
+                async_let_polls[st.symbol] = out_link;
+                st.condition = make_async_let_condition(
+                    std::move(out_type), std::move(out_link), std::move(out_call), st.span);
+                break;
             }
             st.symbol = bind(st.name, st.type, st.mutable_binding, st.span);
             break;

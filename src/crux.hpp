@@ -2064,6 +2064,8 @@ struct Stmt {
     bool destructure_part = false;
     bool destructure_end = false;
     bool consume_self = false;
+    // L10.6b: `async let name = expr;` structured child operation pinned in the parent frame.
+    bool async_let = false;
     int symbol = -1;
     // L5: a labeled `break` / `continue`: the index of its target loop in the enclosing-loop
     // stack (0 = outermost loop of the function); -1 = the innermost loop.

@@ -516,7 +516,8 @@ class Builder {
         case Stmt::Binding:
             value(st.expr);
             emit({Instruction::Kill, st.symbol});
-            if (!drops.empty() && st.symbol >= 0 && drop_reads_loans(st.type)) {
+            if (!drops.empty() && st.symbol >= 0 &&
+                (st.async_let || drop_reads_loans(st.type))) {
                 drops.back().push_back(st.symbol);
             }
             break;

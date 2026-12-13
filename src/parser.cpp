@@ -4159,8 +4159,23 @@ class Parser {
         }
         auto st = make_stmt();
         st->span.start = peek().span.start;
+        bool is_async_let = false;
+        if (at("async") && pos + 1 < ts.size() &&
+            (ts[pos + 1].text == "let" || ts[pos + 1].text == "var")) {
+            const Span async_span = peek().span;
+            take(); // `async`
+            if (!semicolon) {
+                s.fail("E0003", "`async let` is only allowed as a block statement", async_span);
+            }
+            if (at("var")) {
+                s.fail("E0003", "`async let` bindings are immutable; use `async let`",
+                       peek().span);
+            }
+            is_async_let = true;
+        }
         if (at("let") || at("var")) {
             st->kind = Stmt::Binding;
+            st->async_let = is_async_let;
             st->mutable_binding = take().text == "var";
             if (at("_")) {
                 fail_note("E0003", "'let _ = ...' is not valid; use 'discard ...;'", peek().span,

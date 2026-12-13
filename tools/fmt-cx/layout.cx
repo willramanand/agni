@@ -4100,6 +4100,10 @@ fn value_expression(src: StringView, p: &mut Layout) {
 
 /// `Parser::simple`: a binding, an expression or an assignment, `;` when `semicolon`.
 fn simple(src: StringView, p: &mut Layout, semicolon: bool) {
+    if (at(src, p, "async") &&
+        (is(src, following(src, p), "let") || is(src, following(src, p), "var"))) {
+        take(src, p);
+    }
     let is_var = at(src, p, "var");
     if (eat(src, p, "let") || eat(src, p, "var")) {
         if (at(src, p, "(") || at(src, p, "{") || typed_struct_pattern_follows(src, p)) {

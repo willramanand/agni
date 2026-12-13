@@ -230,6 +230,9 @@ class Transform {
     size_t awaits = 0;
     size_t transform_defer_depth = 0;
     bool has_defer_await = false;
+    bool has_async_let = false;
+    std::unordered_map<int, const Stmt*> async_let_stmts;
+    std::vector<const Stmt*> async_let_order;
 
     [[noreturn]] void refuse(const std::string& what, Span span) {
         source.fail("E0901",
@@ -474,7 +477,11 @@ class Transform {
         case Stmt::Binding:
         case Stmt::Expression:
         case Stmt::Discard:
-            if (st->expr && st->expr->kind == Expr::Await && !st->destructure_end) {
+            if (st->kind == Stmt::Binding && st->async_let) {
+                has_async_let = true;
+                ++awaits;
+                lift(st->expr, before, false);
+            } else if (st->expr && st->expr->kind == Expr::Await && !st->destructure_end) {
                 suspension(*st, before);
             } else if (st->expr && if_awaits(*st->expr)) {
                 if_arms(*st->expr, before); // the whole value: it stays in place (D1118)
@@ -632,27 +639,31 @@ class Transform {
             conflict = Conflict{name, &type, ThreadMarker::Share};
         }
     }
-    void check_child(const Expr& e) {
+    void check_suspension_site(Span span, const Type& op_type, const std::string& label,
+                               const char* construct) {
         if (!guard_bindings.empty()) {
             const auto& g = guard_bindings.front();
             std::string shown = g.name.starts_with('$') ? "temporary" : g.name;
             const std::string help_name = g.name.starts_with('$') ? "this value" : g.name;
             shown += ": " + display_diagnostic_type(program, g.type);
             source.fail(diagnostic_rules::error(
-                source, diagnostic_rules::not_across_await, e.span,
-                "`" + shown + "` cannot be held across `await` (`" + g.guard_type +
+                source, diagnostic_rules::not_across_await, span,
+                "`" + shown + "` cannot be held across `" + construct + "` (`" + g.guard_type +
                     "` is marked `@task::not_across_await`)",
-                "await", "Drop or end the scope of `" + help_name + "` before the `await`."));
+                construct,
+                "Drop or end the scope of `" + help_name + "` before the `" + construct + "`."));
         }
-        if (auto guard = not_across_await_type(program, e.args[0]->type); !guard.empty()) {
-            const std::string shown = "temporary: " + display_diagnostic_type(program, e.args[0]->type);
+        if (auto guard = not_across_await_type(program, op_type); !guard.empty()) {
+            const std::string shown = "temporary: " + display_diagnostic_type(program, op_type);
             source.fail(diagnostic_rules::error(
-                source, diagnostic_rules::not_across_await, e.span,
-                "`" + shown + "` cannot be held across `await` (`" + guard +
+                source, diagnostic_rules::not_across_await, span,
+                "`" + shown + "` cannot be held across `" + construct + "` (`" + guard +
                     "` is marked `@task::not_across_await`)",
-                "await", "Do not pass `@task::not_across_await` values into a suspended `await`."));
+                construct,
+                std::string("Do not pass `@task::not_across_await` values into a suspended `") +
+                    construct + "`."));
         }
-        retain("awaited operation", e.args[0]->type);
+        retain(label, op_type);
         if (conflict) {
             const auto& [name, type, marker] = *conflict;
             std::string shown = name.starts_with('$') ? "temporary" : name;
@@ -664,8 +675,11 @@ class Transform {
                         "`" + shown + "` is kept across `await` in an operation that promises " +
                             promise + ". End its scope before suspension or mark the async fn `" +
                             policy + "`",
-                        e.span);
+                        span);
         }
+    }
+    void check_child(const Expr& e) {
+        check_suspension_site(e.span, e.args[0]->type, "awaited operation", "await");
     }
     void collect(const Stmt& st, bool arm_scope = false) {
         const auto outer = conflict;
@@ -701,6 +715,20 @@ class Transform {
             return;
         }
         if (st.kind == Stmt::Binding) {
+            if (st.async_let) {
+                if (st.expr) {
+                    collect(*st.expr);
+                }
+                if (!f.generator) {
+                    check_suspension_site(st.span, st.type, st.name, "async let");
+                }
+                if (st.symbol >= 0) {
+                    async_let_stmts.emplace(st.symbol, &st);
+                    async_let_order.push_back(&st);
+                    retain(st.name, st.type, st.symbol);
+                }
+                return;
+            }
             for (const E* e : {&st.expr, &st.condition, &st.place}) {
                 if (*e) {
                     collect(**e);
@@ -836,7 +864,13 @@ class Transform {
         if (e.kind == Expr::Await && !f.generator) {
             check_child(e);
         }
-        if (e.kind == Expr::Await && !e.args[0]->is_place) {
+        const bool is_async_let_await =
+            e.kind == Expr::Await && !e.args.empty() && e.args[0] &&
+            ((e.args[0]->kind == Expr::Move && !e.args[0]->args.empty() && e.args[0]->args[0] &&
+              e.args[0]->args[0]->kind == Expr::Name &&
+              async_let_stmts.contains(e.args[0]->args[0]->symbol)) ||
+             (e.args[0]->kind == Expr::Name && async_let_stmts.contains(e.args[0]->symbol)));
+        if (e.kind == Expr::Await && !e.args[0]->is_place && !is_async_let_await) {
             slot(e.symbol, "$awaiting", e.args[0]->type);
         }
         for (const auto& arm : e.arms) {
@@ -1271,20 +1305,39 @@ class Transform {
             }
             op.async_slots.push_back(entry);
         }
-        if (has_defer_await) {
+        if (has_defer_await || has_async_let) {
             Structure::AsyncSlot cont;
             cont.symbol = -1;
             cont.value = field("$defer_cont", Type{"u32"});
             cont.flag = SIZE_MAX;
             op.async_slots.push_back(cont);
-            if (!(f.result.form == Type::Named && f.result.name == "void")) {
-                Structure::AsyncSlot res;
-                res.symbol = -1;
-                res.value = field("$result", f.result);
-                if (f.result.needs_cleanup()) {
-                    res.flag = field("$result_live", Type{"bool"});
+        }
+        if (has_defer_await && !(f.result.form == Type::Named && f.result.name == "void")) {
+            Structure::AsyncSlot res;
+            res.symbol = -1;
+            res.value = field("$result", f.result);
+            if (f.result.needs_cleanup()) {
+                res.flag = field("$result_live", Type{"bool"});
+            }
+            op.async_slots.push_back(res);
+        }
+        for (const Stmt* al : async_let_order) {
+            Structure::AsyncSlot state_slot;
+            state_slot.symbol = -1;
+            state_slot.value = field("$al_state$" + std::to_string(al->symbol), Type{"u8"});
+            state_slot.flag = SIZE_MAX;
+            op.async_slots.push_back(state_slot);
+            if (al->condition && !(al->condition->type.form == Type::Named &&
+                                   al->condition->type.name == "void")) {
+                Structure::AsyncSlot res_slot;
+                res_slot.symbol = -1;
+                res_slot.value =
+                    field("$al_res$" + std::to_string(al->symbol), al->condition->type);
+                if (al->condition->type.needs_cleanup()) {
+                    res_slot.flag =
+                        field("$al_res_live$" + std::to_string(al->symbol), Type{"bool"});
                 }
-                op.async_slots.push_back(res);
+                op.async_slots.push_back(res_slot);
             }
         }
         auto& poll = *f.async_poll;

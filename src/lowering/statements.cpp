@@ -153,11 +153,31 @@ void Backend::destructured_drop(int symbol, const Type& type) {
     jump(end);
     begin(end);
 }
+void Backend::cleanup_async_let(int symbol) {
+    auto& frame = *async_frame;
+    auto& al = frame.async_lets.at(symbol);
+    const uint32_t cont_id = frame.next_defer_cont++;
+    const auto cont_bb = label();
+    al.continuations.push_back({cont_id, cont_bb});
+    const auto run_bb = label(), check_ready_bb = label();
+    const auto st_val = fn.load(al.state_slot);
+    const auto is_running = fn.icmp(Pred::Eq, st_val, fn.integer(types.i8(), "1"));
+    fn.br(is_running, run_bb, check_ready_bb);
+    begin(check_ready_bb);
+    const auto is_ready = fn.icmp(Pred::Eq, st_val, fn.integer(types.i8(), "2"));
+    fn.br(is_ready, run_bb, cont_bb);
+    begin(run_bb);
+    fn.store(fn.integer(types.i32(), std::to_string(cont_id)), frame.defer_cont);
+    jump(al.drain_entry);
+    begin(cont_bb);
+}
 void Backend::cleanup_from(size_t depth) {
     for (size_t i = scopes.size(); i > depth; --i) {
         for (size_t j = scopes[i - 1].size(); j-- > 0;) {
             const auto action = scopes[i - 1][j];
-            if (action.deferred) {
+            if (action.async_let_symbol >= 0) {
+                cleanup_async_let(action.async_let_symbol);
+            } else if (action.deferred) {
                 cleanup_deferred(*action.deferred);
             } else {
                 guarded_drop(action.resource);
@@ -368,6 +388,10 @@ void Backend::lower_statement(const Stmt& st) {
         break;
     }
     case Stmt::Binding: {
+        if (async_frame && st.async_let) {
+            init_async_let(st);
+            break;
+        }
         if (async_frame && st.expr && st.expr->kind == Expr::Await) {
             await_binding(st); // R9 step 4: one suspension point
             break;

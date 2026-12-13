@@ -3061,6 +3061,8 @@ class Instantiator {
         c->for_enumerate = s.for_enumerate;
         c->destructure_part = s.destructure_part;
         c->destructure_end = s.destructure_end;
+        c->consume_self = s.consume_self;
+        c->async_let = s.async_let;
         if (s.destructure) {
             auto pat = std::make_shared<Stmt::Destructure>(*s.destructure);
             pat->type = substitute(pat->type);

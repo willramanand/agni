@@ -1202,6 +1202,12 @@ struct AstEncoder {
         if (!s.op.empty() || !s.label.empty()) {
             flags |= (1u << 13);
         }
+        if (s.async_let) {
+            flags |= (1u << 14);
+        }
+        if (s.consume_self) {
+            flags |= (1u << 15);
+        }
         w.u16(flags);
         w.span(s.span);
         w.vari(s.symbol);
@@ -2584,6 +2590,8 @@ struct AstDecoder {
         s.for_enumerate = (flags & (1u << 7)) != 0;
         s.destructure_part = (flags & (1u << 8)) != 0;
         s.destructure_end = (flags & (1u << 9)) != 0;
+        s.async_let = (flags & (1u << 14)) != 0;
+        s.consume_self = (flags & (1u << 15)) != 0;
         s.span = r.span();
         s.symbol = static_cast<int>(r.vari());
         s.loop_depth = static_cast<int>(r.vari());
@@ -3988,7 +3996,8 @@ struct EquivChecker {
             x->if_let_pattern != y->if_let_pattern || x->range_for != y->range_for ||
             x->for_in != y->for_in || x->for_exclusive != y->for_exclusive ||
             x->for_enumerate != y->for_enumerate || x->destructure_part != y->destructure_part ||
-            x->destructure_end != y->destructure_end || x->symbol != y->symbol ||
+            x->destructure_end != y->destructure_end || x->consume_self != y->consume_self ||
+            x->async_let != y->async_let || x->symbol != y->symbol ||
             x->loop_depth != y->loop_depth || !eq_span(x->span, y->span, "Stmt.span") ||
             x->name != y->name || x->op != y->op || x->label != y->label ||
             (x->destructure == nullptr) != (y->destructure == nullptr) ||
