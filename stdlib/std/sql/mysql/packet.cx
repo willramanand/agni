@@ -44,7 +44,7 @@ pub const COMPRESS_HEADER_LEN: usize = 7;
 pub const MIN_COMPRESS_LENGTH: usize = 50;
 
 /// Why incoming packet framing or reassembly failed.
-pub enum PacketError impl fmt::Describe, Eq {
+pub enum PacketError impl fmt::Describe, Eq, Copy {
     /// Incoming sequence id did not match the expected value.
     bad_seq { pub expected: u8, pub got: u8 },
     /// Claimed chunk or reassembled message exceeded `max_packet`.
@@ -330,7 +330,7 @@ pub fn PacketReader.payload(self: &Self, recv: &RecvBuf): Slice<u8> from self, r
 }
 
 /// Decoded 7-byte MySQL compressed packet header.
-pub struct CompressHeader {
+pub struct CompressHeader impl Copy {
     /// Number of payload bytes following the compression header.
     pub compressed_len: usize;
     /// Sequence number in the compressed packet stream.

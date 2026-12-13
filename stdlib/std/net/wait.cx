@@ -26,7 +26,7 @@ import std::sync::Mutex;
 import std::time::Instant;
 
 /// What `wait` waits for on the socket.
-pub enum Interest {
+pub enum Interest impl Copy {
     /// Readable: data, an incoming connection, end of stream or an error.
     readable,
     /// Writable: send space, a finished (or failed) non-blocking connect, or an error.

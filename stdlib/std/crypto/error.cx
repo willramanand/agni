@@ -9,7 +9,7 @@ import std::string::StringView;
 
 /// Error returned by cryptographic operations. Secret-dependent failures collapse to a single
 /// variant per failure class so callers never leak timing or padding oracles.
-pub enum Error impl fmt::Describe {
+pub enum Error impl fmt::Describe, Copy {
     invalid_length,
     bad_signature,
     authentication_failed,

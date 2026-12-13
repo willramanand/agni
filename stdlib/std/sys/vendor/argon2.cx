@@ -42,6 +42,7 @@ pub c enum Argon2_ErrorCodes: c_int {
     ARGON2_DECODING_LENGTH_FAIL = -34,
     ARGON2_VERIFY_MISMATCH = -35
 }
+Argon2_ErrorCodes impl Copy, Plain;
 
 /// Binding of the C type `argon2_error_codes`.
 pub type argon2_error_codes = Argon2_ErrorCodes;
@@ -53,7 +54,7 @@ pub type allocate_fptr = extern C fn(u8**?, c_size): c_int;
 pub type deallocate_fptr = extern C fn(u8*?, c_size);
 
 /// Binding of the C type `Argon2_Context`.
-pub c struct Argon2_Context {
+pub c struct Argon2_Context impl Copy {
     /// C field `out`.
     pub out: u8*?;
     /// C field `outlen`.
@@ -101,6 +102,7 @@ pub c enum Argon2_type: c_uint {
     Argon2_i = 1,
     Argon2_id = 2
 }
+Argon2_type impl Copy, Plain;
 
 /// Binding of the C type `argon2_type`.
 pub type argon2_type = Argon2_type;
@@ -111,6 +113,7 @@ pub c enum Argon2_version: c_uint {
     ARGON2_VERSION_13 = 19,
     ARGON2_VERSION_NUMBER = 19
 }
+Argon2_version impl Copy, Plain;
 
 /// Binding of the C type `argon2_version`.
 pub type argon2_version = Argon2_version;

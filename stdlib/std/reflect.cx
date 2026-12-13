@@ -46,7 +46,7 @@ fn reflect_type_annotation<T, ref A>(): A?;
 fn reflect_variant_annotation<E, ref A>(tag: usize): A?;
 /// 128-bit structural layout identity returned by `reflect::layout_id<T>()`.
 @runtime::lang_item("LayoutId")
-pub struct LayoutId impl ops::Eq, hash::Hash {
+pub struct LayoutId impl ops::Eq, hash::Hash, Copy, Plain {
     /// High 64 bits of the layout identity.
     pub hi: u64;
     /// Low 64 bits of the layout identity.
@@ -70,7 +70,7 @@ pub fn layout_id<T>(): LayoutId;
 
 /// The closed kind of a reflected field (`isize` / `usize` are the fixed-width kind of the
 /// target's pointer width).
-pub enum FieldKind impl ops::Eq {
+pub enum FieldKind impl ops::Eq, Copy {
     bool,
     i8,
     i16,
@@ -229,7 +229,7 @@ fn entry_text<T>(at: usize, end: usize): StringView {
 }
 
 /// The shape of reflect struct `T` (`reflect::info<T>()`).
-pub struct StructInfo<T> {
+pub struct StructInfo<T> impl Copy {
     /// `T`'s size in bytes (`memory::size_of<T>()`).
     pub size: usize;
     /// `T`'s alignment in bytes.
@@ -238,7 +238,7 @@ pub struct StructInfo<T> {
 }
 
 /// One public field of reflect struct `T` (from `Fields.next`).
-pub struct FieldInfo<T> {
+pub struct FieldInfo<T> impl Copy {
     /// The zero-based declaration order index among `T`'s public fields.
     pub index: usize;
     /// The field's byte offset inside `T` (`memory::offset_of`).
@@ -254,7 +254,7 @@ pub struct FieldInfo<T> {
 }
 
 /// The public fields of reflect struct `T` in declaration order (`reflect::fields<T>()`).
-pub struct Fields<T> {
+pub struct Fields<T> impl Copy {
     at: usize;
     next_index: usize;
 }
@@ -431,7 +431,7 @@ pub fn FieldInfo.set<V>(self: &Self, value: &mut T, v: V): bool {
 /// Runtime type identifier: first 128 bits of BLAKE3 over canonical type spelling (VG, G11).
 /// Deterministic across builds and targets for a given compiler version; not a durable wire format.
 @runtime::lang_item("TypeId")
-pub struct TypeId impl ops::Eq, ops::Order, hash::Hash {
+pub struct TypeId impl ops::Eq, ops::Order, hash::Hash, Copy, Plain {
     /// High 64 bits of the type identity.
     pub hi: u64;
     /// Low 64 bits of the type identity.

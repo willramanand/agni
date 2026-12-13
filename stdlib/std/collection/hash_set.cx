@@ -29,7 +29,7 @@ import std::ops;
 import std::string::view::Text;
 
 /// The zero-sized map value of a set entry.
-pub struct Present {}
+pub struct Present impl Copy {}
 
 /// A hash set (see the module doc).
 pub struct Set<T: hash::Hash + ops::Eq> {
@@ -317,7 +317,7 @@ pub fn Set.freeze(self: Self): FrozenSet<T> {
 }
 
 /// Iterator over a set's values (`Set.iter`); items borrow the set.
-pub ref struct SetIter<T> impl iter::Iterator {
+pub ref struct SetIter<T> impl iter::Iterator, Copy {
     inner: Keys<T, Present>;
 }
 
@@ -345,7 +345,7 @@ pub fn SetDrain.next(self: &mut Self): T? {
 }
 
 /// Iterator over the values of one set that are in another (`Set.intersection`).
-pub ref struct Intersection<T: hash::Hash + ops::Eq> impl iter::Iterator {
+pub ref struct Intersection<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
     inner: SetIter<T>;
     other: &Set<T>;
 }
@@ -367,7 +367,7 @@ pub fn Intersection.next(self: &mut Self): &T? from self.inner {
 }
 
 /// Iterator over the values of one set that are not in another (`Set.difference`).
-pub ref struct Difference<T: hash::Hash + ops::Eq> impl iter::Iterator {
+pub ref struct Difference<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
     inner: SetIter<T>;
     other: &Set<T>;
 }
@@ -400,7 +400,7 @@ fn borrow_from_set_pair<T: hash::Hash + ops::Eq>(_pair: SetPair<T>, ptr: const T
 }
 
 /// Iterator over the values in either set without duplicates (`Set.union`).
-pub ref struct Union<T: hash::Hash + ops::Eq> impl iter::Iterator {
+pub ref struct Union<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
     pair: SetPair<T>;
     iter_a: SetIter<T>;
     iter_b: SetIter<T>;
@@ -431,7 +431,7 @@ pub fn Union.next(self: &mut Self): &T? from self.pair {
 }
 
 /// Iterator over the values in one set or the other, but not both (`Set.symmetric_difference`).
-pub ref struct SymmetricDifference<T: hash::Hash + ops::Eq> impl iter::Iterator {
+pub ref struct SymmetricDifference<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
     pair: SetPair<T>;
     iter_a: SetIter<T>;
     iter_b: SetIter<T>;

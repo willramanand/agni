@@ -27,6 +27,8 @@ pub enum Poll<T> {
     pending,
 }
 
+Poll<T: Copy> impl Copy;
+
 /// True when the operation finished.
 pub fn Poll.is_ready(self: &Poll<T>): bool {
     match self {
@@ -41,7 +43,7 @@ pub fn Poll.is_ready(self: &Poll<T>): bool {
 
 /// The three entry points behind a `Waker`, all taking the waker's data word. `wake` must be
 /// callable from any thread (D1062) and must tolerate a stale data word (a no-op then).
-pub struct WakerVtable {
+pub struct WakerVtable impl Copy {
     /// Schedules the task the data word names for another poll.
     pub wake: fn(usize);
     /// Returns the data word of a second waker for the same task (taking a reference if the
@@ -57,7 +59,7 @@ pub struct WakerVtable {
 ///
 /// D1062: `Share + Transfer`, a waker is woken from any thread (an OS completion, a dialog
 /// thread); the `from_raw` contract makes its vtable entry points thread-safe.
-pub struct Waker impl unsafe Share, unsafe Transfer {
+pub struct Waker {
     data: usize;
     vtable: WakerVtable;
 }
@@ -557,19 +559,18 @@ fn park_slot_release(data: usize) {
 fn alloc_overflow_slot(): (usize, u32) {
     if let raw = memory::alloc(memory::size_of<ParkSlot>(), memory::align_of<ParkSlot>()) {
         let slot_gen: u32 = 1;
-        let initial = ParkSlot {
-            word: Atomic.new((slot_gen << 2) | 2),
-            next_timer_gen: Atomic.new(0 as u64),
-            timers: [
-                ParkTimerSlot { state: Atomic.new(0 as u64), deadline_nanos: Atomic.new(0 as u64) };
-                BLOCK_TIMER_CAP
-            ],
-            refs: Atomic.new(2 as usize),
-        };
         var addr: usize = 0;
         unsafe {
             let typed = memory::transmute<ParkSlotPtr>(raw);
-            typed.write(move initial);
+            (&raw mut (*typed).word).write(Atomic.new((slot_gen << 2) | 2));
+            (&raw mut (*typed).next_timer_gen).write(Atomic.new(0 as u64));
+            var i: usize = 0;
+            while (i < BLOCK_TIMER_CAP) {
+                (&raw mut (*typed).timers[i].state).write(Atomic.new(0 as u64));
+                (&raw mut (*typed).timers[i].deadline_nanos).write(Atomic.new(0 as u64));
+                i += 1;
+            }
+            (&raw mut (*typed).refs).write(Atomic.new(2 as usize));
             addr = raw.expose_provenance();
         }
         return (addr | 1, slot_gen);
@@ -696,6 +697,8 @@ pub enum Either<A, B> {
     /// The second operation completed first.
     right { pub value: B },
 }
+
+Either<A: Copy, B: Copy> impl Copy;
 
 /// True when `self` holds the `left` variant.
 pub fn Either.is_left(self: &Self): bool {

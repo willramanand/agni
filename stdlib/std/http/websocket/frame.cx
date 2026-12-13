@@ -12,7 +12,7 @@ import std::memory::core as memory;
 import std::ops::Eq;
 
 /// Local WebSocket endpoint role governing frame masking requirements (`RFC 6455` §5.1 / §5.3).
-pub enum Role: u8 impl Eq {
+pub enum Role: u8 impl Eq, Copy {
     /// Client endpoint: sends masked frames; requires unmasked incoming frames from server.
     client = 0,
     /// Server endpoint: sends unmasked frames; requires masked incoming frames from client.
@@ -25,7 +25,7 @@ pub fn Role.eq(self: &Self, other: &Self): bool {
 }
 
 /// RFC 6455 §5.2 frame opcodes.
-pub enum Opcode: u8 impl Eq {
+pub enum Opcode: u8 impl Eq, Copy {
     continuation = 0x0,
     text = 0x1,
     binary = 0x2,
@@ -63,7 +63,7 @@ pub fn Opcode.is_control(self: &Self): bool {
 }
 
 /// Decoded RFC 6455 frame header.
-pub struct FrameHeader {
+pub struct FrameHeader impl Copy {
     /// Whether this frame ends the message.
     pub fin: bool;
     /// Reserved extension bits from the first header byte.
@@ -287,7 +287,7 @@ pub fn xor_mask_in_place(buf: SliceMut<u8>, mask_key: u8[4]) {
 
 /// Incremental RFC 3629 UTF-8 validator supporting multi-byte sequences split across WebSocket
 /// frame fragment boundaries (`RFC 6455` §5.6 / §8.1).
-pub struct Utf8IncrementalChecker {
+pub struct Utf8IncrementalChecker impl Copy {
     codepoint: u32;
     expected: u8;
     min_cp: u32;

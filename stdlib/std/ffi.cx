@@ -24,7 +24,7 @@ pub struct OsString {
 }
 
 /// A borrowed OS string.
-pub ref struct OsStr {
+pub ref struct OsStr impl Copy {
     bytes: Slice<u8>;
 }
 
@@ -100,13 +100,13 @@ pub fn OsStr.to_str(self: &Self): StringView fails Utf8Error {
 // ---- Owned C strings (R6a.9f slice 2, D-C262 / D-C275) ----
 
 /// Text with a NUL inside: a C string would end there.
-pub struct NulError {
+pub struct NulError impl Copy {
     /// The byte offset of the first NUL.
     pub position: usize;
 }
 
 /// Why a `try_` C string constructor failed.
-pub enum CStringError {
+pub enum CStringError impl Copy {
     /// The text holds a NUL (`nul_position` says where).
     interior_nul,
     /// The allocator failed.

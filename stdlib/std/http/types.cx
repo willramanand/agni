@@ -13,7 +13,7 @@ import std::string::StringView;
 import std::time::Duration;
 
 /// HTTP request methods defined by RFC 9110.
-pub enum Method: u8 impl fmt::Describe {
+pub enum Method: u8 impl fmt::Describe, Copy {
     get = 0,
     head,
     post,
@@ -75,7 +75,7 @@ pub fn Method.description(self: &Self): StringView {
 }
 
 /// HTTP response status code with canonical reason phrases.
-pub struct Status impl Eq, fmt::Describe {
+pub struct Status impl Eq, fmt::Describe, Copy, Plain {
     /// Numeric HTTP status code (`100..=599`).
     pub code: u16;
 }
@@ -190,7 +190,7 @@ pub fn Status.description(self: &Self): StringView {
 }
 
 /// Portable HTTP error categories.
-pub enum HttpErrorKind: u8 impl fmt::Describe {
+pub enum HttpErrorKind: u8 impl fmt::Describe, Copy {
     invalid_request = 0,
     invalid_uri,
     invalid_header,
@@ -850,7 +850,7 @@ pub fn Uri.query_all(self: &Self, key: StringView): ArrayList<String> {
 }
 
 /// Resource limits protecting the HTTP/1.1 server against slow/oversized inputs.
-pub struct ServerLimits {
+pub struct ServerLimits impl Copy {
     /// Maximum total bytes accepted for request line + headers (default 16 KiB).
     pub max_header_bytes: usize;
     /// Maximum number of request headers accepted per request (default 100).

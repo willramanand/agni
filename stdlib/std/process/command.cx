@@ -38,7 +38,7 @@ pub struct Output {
 }
 
 /// Configuration for one standard stream (`stdin`, `stdout`, `stderr`) of a spawned child.
-pub enum Stdio {
+pub enum Stdio impl Copy {
     inherit,
     null_io,
     piped,

@@ -28,7 +28,7 @@ pub const MAX_URL_LEN: usize = 65536;
 pub const MAX_URL_PARAMS: usize = 128;
 
 /// Which database the connection string names.
-pub enum Scheme {
+pub enum Scheme impl Copy {
     /// PostgreSQL (`postgres://`, `postgresql://`).
     postgres,
     /// MySQL (`mysql://`).
@@ -47,7 +47,7 @@ pub fn Scheme.default_port(self: &Self): u16 {
 }
 
 /// Why a connection string was refused.
-pub enum UrlError impl fmt::Describe {
+pub enum UrlError impl fmt::Describe, Copy {
     /// Longer than `MAX_URL_LEN`.
     too_long,
     /// Not `postgres://`, `postgresql://`, `mysql://` or `sqlserver://` (or no `://`).

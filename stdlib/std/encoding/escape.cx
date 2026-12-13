@@ -33,7 +33,7 @@ const ENT_HTML_APOS: StringView = "&#39;";
 const ENT_XML_APOS: StringView = "&apos;";
 
 /// Error returned by buffer-based escaping or strict entity unescaping.
-pub enum EscapeError impl Eq, fmt::Describe {
+pub enum EscapeError impl Eq, fmt::Describe, Copy {
     /// Destination `SliceMut<u8>` is too small for the escaped output.
     buffer_too_small,
     /// Unterminated, empty, or unsupported entity reference (only XML 1.0 predefined and numeric entities are supported).

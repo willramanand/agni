@@ -205,7 +205,7 @@ pub fn InteriorMut.into_inner(self: Self): T {
 
 /// Why an allocation request failed (R5.2a, D819). Nothing is allocated when it is returned.
 @runtime::lang_item("AllocError")
-pub enum AllocError {
+pub enum AllocError impl Copy {
     /// The allocator has no block for the request (the system heap returned null, or a
     /// `testing::Failing` allocator chose to fail).
     out_of_memory,
@@ -217,7 +217,7 @@ pub enum AllocError {
 /// The size and alignment of one allocation request (R5.2a). Every `Layout` is valid: `align`
 /// is a power of two and `size` rounded up to `align` fits in `isize::MAX` bytes, so the
 /// allocator never needs to re-check it (an invalid request fails at construction instead).
-pub struct Layout {
+pub struct Layout impl Copy, Plain {
     bytes: usize;
     alignment: usize;
 }
@@ -290,7 +290,7 @@ pub unsafe interface Allocator {
 
 /// The global system heap (the runtime `crux_rt_*` trio; zero-sized, D952 default).
 /// Unsafe impl: the C heap trio returns live blocks of the requested size and alignment.
-pub struct Heap impl unsafe Allocator {}
+pub struct Heap impl unsafe Allocator, Copy {}
 
 /// `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`.
 pub fn Heap.alloc(self: &Self, layout: Layout): u8* fails AllocError {

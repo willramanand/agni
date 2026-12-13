@@ -26,7 +26,7 @@ const MAX_DAYS: i64 = 365241780471;
 /// Day of the week (`monday` through `sunday`).
 ///
 /// Users import it through `std::time::Weekday`.
-pub enum Weekday impl ops::Eq, fmt::Describe {
+pub enum Weekday impl ops::Eq, fmt::Describe, Copy {
     /// Monday.
     monday,
     /// Tuesday.
@@ -90,7 +90,7 @@ pub fn Weekday.description(self: &Self): StringView {
 /// Error returned when parsing an ISO 8601 / RFC 3339 civil time or UTC offset fails.
 ///
 /// Users import it through `std::time::TimeParseError`.
-pub enum TimeParseError impl ops::Eq, fmt::Describe {
+pub enum TimeParseError impl ops::Eq, fmt::Describe, Copy {
     /// Input text did not conform to expected syntax.
     invalid_format,
     /// Calendar, time-of-day, or UTC offset component was out of valid bounds.
@@ -270,7 +270,7 @@ pub(std) fn parse_u8_field(bytes: Slice<u8>, pos: &mut usize, sep: u8): u8 fails
 }
 
 /// Parsed `YYYY-MM-DD` fields before calendar validation.
-pub(std) struct ParsedYmd {
+pub(std) struct ParsedYmd impl Copy {
     /// Calendar year (`0..=9999`).
     pub year: i32;
     /// Month (`1..=99`).
@@ -297,7 +297,7 @@ pub(std) fn parse_ymd_fields(bytes: Slice<u8>, pos: &mut usize): ParsedYmd fails
 }
 
 /// Parsed `HH:MM:SS[.frac]` fields before range validation.
-pub(std) struct ParsedHms {
+pub(std) struct ParsedHms impl Copy {
     /// Hour (`0..=99`).
     pub hour: u8;
     /// Minute (`0..=99`).
@@ -350,7 +350,7 @@ fn bytes_to_string(out: ArrayList<u8>): String {
 ///
 /// Positive values are east of UTC (for example `+05:30` -> `19800`), negative values are west
 /// of UTC (for example `-05:00` -> `-18000`). Users import it through `std::time::UtcOffset`.
-pub struct UtcOffset impl ops::Eq, ops::Order, hash::Hash, Parse {
+pub struct UtcOffset impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
     seconds: i32;
 }
 
@@ -597,7 +597,7 @@ pub fn UtcOffset.hash(self: &Self, state: &mut hash::SipHash13) {
 /// A proleptic Gregorian calendar date without time of day or time zone.
 ///
 /// Users import it through `std::time::Date`.
-pub struct Date impl ops::Eq, ops::Order, hash::Hash, Parse {
+pub struct Date impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
     year_val: i32;
     month_val: u8;
     day_val: u8;
@@ -821,7 +821,7 @@ pub fn Date.hash(self: &Self, state: &mut hash::SipHash13) {
 /// A wall-clock time of day (`00:00:00` ..= `23:59:59.999999999`) with nanosecond precision.
 ///
 /// Users import it through `std::time::TimeOfDay`.
-pub struct TimeOfDay impl ops::Eq, ops::Order, hash::Hash, Parse {
+pub struct TimeOfDay impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
     hour_val: u8;
     minute_val: u8;
     second_val: u8;
@@ -994,7 +994,7 @@ pub fn TimeOfDay.hash(self: &Self, state: &mut hash::SipHash13) {
 /// A civil date and time of day without a UTC offset or time zone.
 ///
 /// Users import it through `std::time::LocalDateTime`.
-pub struct LocalDateTime impl ops::Eq, ops::Order, hash::Hash, Parse {
+pub struct LocalDateTime impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
     date_val: Date;
     time_val: TimeOfDay;
 }

@@ -14,7 +14,7 @@ import std::string::String;
 import std::string::StringView;
 
 /// Configuration for `compress_response`.
-pub struct CompressConfig {
+pub struct CompressConfig impl Copy {
     /// Minimum response body size in bytes before compression is attempted (default `256`).
     pub min_bytes: usize;
     /// Enables `zstd` (`Content-Encoding: zstd`, default `true`).

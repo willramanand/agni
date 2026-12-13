@@ -24,7 +24,7 @@ import std::time::duration::Duration;
 import std::time::instant::Instant;
 
 /// OS process/console signal delivered by `SignalListener`.
-pub enum Signal {
+pub enum Signal impl Copy {
     interrupt,
     terminate,
     hangup,
@@ -322,7 +322,7 @@ drop fn SignalListener(self: &mut SignalListener) {
 }
 
 /// Outcome of async `SignalListener.next()`.
-pub enum SignalOutcome {
+pub enum SignalOutcome impl Copy {
     signal { pub signal: Signal, },
     error { pub error: io::Error, },
 }

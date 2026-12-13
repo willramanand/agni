@@ -24,7 +24,7 @@ fn io_err(code: i32): io::Error {
 }
 
 /// Exit status of a completed child process.
-pub struct ExitStatus {
+pub struct ExitStatus impl Copy, Plain {
     raw: u32;
 }
 
@@ -339,7 +339,7 @@ pub fn Child.wait_handle(self: &Self): &WaitHandle from self {
 }
 
 /// Completion outcome of `Child.exited()`.
-pub enum ChildOutcome {
+pub enum ChildOutcome impl Copy {
     exited { pub status: ExitStatus, },
     error { pub error: io::Error, },
 }

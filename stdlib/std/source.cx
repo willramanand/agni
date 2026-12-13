@@ -8,7 +8,7 @@ import std::ops as ops;
 import std::string::StringView;
 
 /// Static rodata record emitted in the caller's CGU for a `Caller` call site.
-pub c struct LocationRecord {
+pub c struct LocationRecord impl Copy {
     /// Pointer to the UTF-8 bytes of the source file path.
     pub file_ptr: const u8*;
     /// Length of the source file path in bytes.
@@ -26,7 +26,7 @@ pub c struct LocationRecord {
 /// Source code location of a call site, automatically synthesized by the compiler when declared as
 /// a trailing function/method parameter of type `std::source::Caller`.
 @runtime::lang_item("Caller")
-pub struct Caller impl ops::Eq {
+pub struct Caller impl ops::Eq, Copy {
     record: const LocationRecord*;
 }
 

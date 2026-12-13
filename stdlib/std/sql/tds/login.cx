@@ -87,7 +87,7 @@ const LOGIN7_FIXED_LEN: usize = 94;
 const DEFAULT_LCID_EN_US: u32 = 0x00000409;
 
 /// TLS encryption policy for native SQL Server connections (`encrypt` URL/ADO parameter).
-pub enum TdsEncrypt impl Eq {
+pub enum TdsEncrypt impl Eq, Copy {
     /// TDS 8.0 strict mode: direct TLS with ALPN `tds/8.0` before `PRELOGIN`.
     strict,
     /// TDS 7.x mandatory TLS (default): TLS handshake wrapped in `PRELOGIN`; refuses `ENCRYPT_OFF` and `ENCRYPT_NOT_SUP`.

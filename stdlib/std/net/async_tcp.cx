@@ -31,6 +31,8 @@ pub enum AsyncIoResult<T> {
     err { pub error: io::Error },
 }
 
+AsyncIoResult<T: Copy> impl Copy;
+
 /// An asynchronous byte source driven by `task::Context` / `task::Poll`.
 pub interface AsyncRead {
     /// Attempts to read bytes into `buf`; returns `Poll.pending` after registering with `cx`
@@ -292,7 +294,7 @@ fn is_would_block(e: &io::Error): bool {
 
 /// An asynchronous TCP stream backed by a non-blocking `tcp::TcpStream` and `OsReactor`
 /// socket readiness (`SOCKET_READABLE` / `SOCKET_WRITABLE`).
-pub struct AsyncTcpStream impl AsyncRead, AsyncWrite, unsafe Transfer {
+pub struct AsyncTcpStream impl AsyncRead, AsyncWrite {
     inner: tcp::TcpStream;
     read_reg: task::Registration?;
     write_reg: task::Registration?;
@@ -964,7 +966,7 @@ pub async fn AsyncTcpStream.shutdown(self: &mut Self, how: tcp::Shutdown) fails 
 // ---------- AsyncTcpListener ----------
 
 /// An asynchronous TCP listening socket accepting `AsyncTcpStream` connections via `OsReactor`.
-pub struct AsyncTcpListener impl unsafe Transfer {
+pub struct AsyncTcpListener {
     inner: tcp::TcpListener;
     accept_reg: task::Registration?;
 }

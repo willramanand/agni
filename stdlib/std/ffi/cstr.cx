@@ -13,7 +13,7 @@ import std::string::StringView;
 /// It borrows the bytes it views (a ref struct): a literal's `CStr` borrows static data.
 /// Invariant: `data` excludes the NUL, and the byte right after it is the NUL.
 @runtime::lang_item("CStr")
-pub ref struct CStr {
+pub ref struct CStr impl Copy {
     data: Slice<u8>;
 }
 
@@ -122,7 +122,7 @@ pub fn CStr.to_ascii_lossy(self: Self, out: SliceMut<u8>): StringView from out {
 /// length, 16 bytes, Copy. Invariant: `data` excludes the NUL, and the unit right after it is
 /// the NUL.
 @runtime::lang_item("WStr")
-pub ref struct WStr {
+pub ref struct WStr impl Copy {
     data: Slice<u16>;
 }
 

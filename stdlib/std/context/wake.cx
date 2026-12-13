@@ -26,7 +26,7 @@ pub(std) struct Wake {
 
 /// Invariant: both handles are set once by `Wake.new` and only read until drop; the OS calls on
 /// them (send / write / recv / close) are thread-safe.
-Wake impl unsafe Share, unsafe Transfer;
+
 
 /// A new, unsignalled wake object.
 ///

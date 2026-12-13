@@ -33,7 +33,7 @@ const BOUNDARY_SUFFIX: StringView = "-----";
 const B64_STD_ALPHABET: StringView = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Security and memory bounds enforced during PEM parsing.
-pub struct Limits {
+pub struct Limits impl Copy {
     /// Maximum total input bytes accepted by `parse` / `iter` / `parse_all`.
     pub max_input_bytes: usize;
     /// Maximum Base64 payload bytes (excluding whitespace) in a single block.
@@ -55,7 +55,7 @@ pub fn Limits.defaults(): Self {
 }
 
 /// Error returned when parsing or encoding RFC 7468 PEM fails.
-pub enum PemError impl Eq, fmt::Describe {
+pub enum PemError impl Eq, fmt::Describe, Copy {
     /// Input exceeds `Limits.max_input_bytes`.
     input_too_large,
     /// Block Base64 payload exceeds `Limits.max_block_bytes`.
@@ -119,7 +119,7 @@ pub fn PemError.description(self: &Self): StringView {
 }
 
 /// Error returned when streaming PEM output to an `io::Write` sink.
-pub enum PemWriteError impl fmt::Describe {
+pub enum PemWriteError impl fmt::Describe, Copy {
     pem wraps PemError,
     io wraps IoError,
 }
@@ -214,7 +214,7 @@ fn parse_boundary_label(line: Slice<u8>, prefix_len: usize): Slice<u8> fails Pem
 }
 
 /// Streaming RFC 7468 PEM block iterator borrowing the input text.
-pub ref struct PemIter {
+pub ref struct PemIter impl Copy {
     src: StringView;
     pos: usize;
     blocks_seen: usize;

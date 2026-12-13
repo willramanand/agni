@@ -25,7 +25,7 @@ pub import std::fs::debounce::WatchEvent;
 pub import std::fs::debounce::WatchKind;
 
 /// Options controlling `Watcher.new`.
-pub struct WatchOptions {
+pub struct WatchOptions impl Copy {
     /// Also watch every subdirectory of the root.
     pub recursive: bool;
     /// Bound on undelivered events (0 = none); past it one overflow event is queued.

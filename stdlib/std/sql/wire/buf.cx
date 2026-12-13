@@ -21,7 +21,7 @@ import std::string::StringView;
 pub const MAX_RESERVE_HINT: usize = 16777216;
 
 /// Why a buffer operation was refused.
-pub enum BufError impl fmt::Describe {
+pub enum BufError impl fmt::Describe, Copy {
     /// A read, skip, patch or length prefix reached past the bytes that are present.
     out_of_bounds,
     /// The buffer's configured cap (or the allocator) refused more bytes.
@@ -68,7 +68,7 @@ pub fn clamp_reserve(hint: usize, cap: usize): usize {
 
 /// Checked cursor over a borrowed byte slice. Every read fails with `BufError.out_of_bounds`
 /// instead of reading past the end; a failed read leaves the cursor where it was.
-pub ref struct Reader {
+pub ref struct Reader impl Copy {
     data: Slice<u8>;
     pos: usize;
 }

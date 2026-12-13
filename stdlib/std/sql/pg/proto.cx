@@ -118,7 +118,7 @@ fn check_done(rd: &Reader, msg_name: StringView) fails SqlError {
 }
 
 /// Transaction indicator from `ReadyForQuery`.
-pub enum TxStatus: u8 {
+pub enum TxStatus: u8 impl Copy {
     idle = 0,
     in_tx = 1,
     failed_tx = 2,
@@ -237,7 +237,7 @@ pub struct ColumnDesc {
 }
 
 /// Borrowed/offset slice of one `DataRow` (`'D'`) cell relative to the frame body.
-pub struct DataCell {
+pub struct DataCell impl Copy {
     /// Whether the column is SQL NULL.
     pub is_null: bool;
     /// Start of the cell within the DataRow body.
@@ -368,7 +368,7 @@ pub enum BackendMsg {
 }
 
 /// Result of inspecting the front of a `RecvBuf` for a complete PostgreSQL backend frame.
-pub enum FrameStatus {
+pub enum FrameStatus impl Copy {
     /// Need more bytes; `hint` is a bounded reserve suggestion (already applied if using `next_frame`).
     incomplete { pub hint: usize },
     /// One complete frame spans `unread[0..total_len]` with tag `tag` and body `unread[5..total_len]`.
@@ -1190,7 +1190,7 @@ pub fn write_parse(
 }
 
 /// One parameter value for `write_bind`.
-pub ref enum BindParam {
+pub ref enum BindParam impl Copy {
     null_val,
     bytes { pub data: Slice<u8> },
 }
@@ -1471,7 +1471,7 @@ pub fn write_sasl_response(buf: &mut WriteBuf, data: Slice<u8>) fails SqlError {
 // ---------------------------------------------------------------------------------------------
 
 /// Current protocol phase of a PostgreSQL connection.
-pub enum ProtoPhase {
+pub enum ProtoPhase impl Copy {
     startup_pre_auth,
     startup_in_auth,
     startup_post_auth,
@@ -1484,7 +1484,7 @@ pub enum ProtoPhase {
 }
 
 /// Sans-IO state tracker enforcing valid PostgreSQL backend message ordering.
-pub struct ProtoState {
+pub struct ProtoState impl Copy {
     /// Current stage of the backend message exchange.
     pub phase: ProtoPhase;
     /// Whether a protocol version negotiation message has been processed.

@@ -821,7 +821,7 @@ pub(std) const KIND_UNKNOWN: u8 = 4;
 
 /// What `stat` found. `mtime` = seconds + nanoseconds since the Unix epoch; `mode` = the file
 /// attributes (POSIX: `st_mode`).
-pub(std) struct FileStat {
+pub(std) struct FileStat impl Copy {
     /// One of the KIND_* values.
     pub kind: u8;
     /// Size in bytes.
@@ -2592,7 +2592,7 @@ pub(std) fn wall_local_calendar(
 }
 
 /// Snapshot of Windows `DYNAMIC_TIME_ZONE_INFORMATION` for `TimeZone.local()`.
-pub(std) struct DynamicTzInfo {
+pub(std) struct DynamicTzInfo impl Copy {
     /// Standard UTC offset in seconds (east positive).
     pub std_offset_secs: i32;
     /// Daylight UTC offset in seconds (east positive).
@@ -2764,7 +2764,7 @@ const STD_OUTPUT_HANDLE: u32 = 4294967285;
 const STD_ERROR_HANDLE: u32 = 4294967284;
 
 /// Result of spawning a child process.
-pub(std) struct SpawnedProcess {
+pub(std) struct SpawnedProcess impl Copy {
     /// Process handle (unused on POSIX, where it is 0).
     pub handle: usize;
     /// Process id.
@@ -3327,7 +3327,7 @@ const ERROR_IO_INCOMPLETE: u32 = 996;
 const ERROR_IO_PENDING: u32 = 997;
 
 /// Both ends of a freshly created pipe.
-pub(std) struct PipePair {
+pub(std) struct PipePair impl Copy {
     /// Pipe end kept by the parent process.
     pub parent: usize;
     /// Pipe end handed to the child process.

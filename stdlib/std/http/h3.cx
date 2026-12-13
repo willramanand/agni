@@ -1765,7 +1765,7 @@ const H3_SPARE_IDLE_MS: u64 = 30000;
 /// Invariant (unsafe Transfer): moved whole between runner threads (slot / spare queue); the
 /// endpoint, engine, poller and connections (with their body producers) are only touched by the
 /// current owner, never by two threads at once.
-struct H3Core impl unsafe Transfer {
+struct H3Core {
     ep: quic::Endpoint;
     poller: poll::Poller;
     events: ArrayList<poll::PollEvent>;

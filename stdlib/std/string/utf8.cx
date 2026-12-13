@@ -8,7 +8,7 @@ module std::string::utf8;
 import std::string::StringView;
 
 /// Why a byte sequence is not well-formed UTF-8.
-pub enum Utf8ErrorKind {
+pub enum Utf8ErrorKind impl Copy {
     /// A continuation byte (0x80..=0xBF) where a sequence must start.
     stray_continuation,
     /// A byte that never starts a sequence (0xF5..=0xFF).
@@ -27,7 +27,7 @@ pub enum Utf8ErrorKind {
 }
 
 /// The first invalid sequence: its byte offset and why it is invalid.
-pub struct Utf8Error {
+pub struct Utf8Error impl Copy {
     /// Byte offset where the invalid sequence starts.
     pub offset: usize;
     /// What is wrong with it.
@@ -35,7 +35,7 @@ pub struct Utf8Error {
 }
 
 /// One decoded scalar and the number of bytes (1..=4) it occupied.
-pub struct Decoded {
+pub struct Decoded impl Copy {
     /// The Unicode scalar value.
     pub scalar: char;
     /// Encoded length in bytes.

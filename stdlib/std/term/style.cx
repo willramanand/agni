@@ -19,7 +19,7 @@ import std::term::ansi;
 const INLINE_WRITE_CAP: usize = 256;
 
 /// Terminal color supporting standard 16 ANSI colors, 256-color palette, and 24-bit RGB.
-pub enum Color impl Eq {
+pub enum Color impl Eq, Copy {
     black,
     red,
     green,
@@ -115,7 +115,7 @@ fn color_eq_opt(a: Color?, b: Color?): bool {
 }
 
 /// Terminal text attributes and optional foreground/background colors.
-pub struct Style impl Eq {
+pub struct Style impl Eq, Copy {
     /// Foreground color, or `null` for terminal default.
     pub fg_color: Color?;
     /// Background color, or `null` for terminal default.
@@ -430,7 +430,7 @@ pub fn Style.paint(self: &Self, text: StringView): StyledText from text {
 }
 
 /// A borrowed `StringView` paired with a `Style` for deferred rendering or `to_string()`.
-pub ref struct StyledText {
+pub ref struct StyledText impl Copy {
     /// Applied style.
     pub style: Style;
     /// Borrowed UTF-8 text.

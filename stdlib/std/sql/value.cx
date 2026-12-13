@@ -34,7 +34,7 @@ import std::time::system as time_sys;
 import std::time::DateTime;
 
 /// Transaction isolation level (`TxOptions.isolation`).
-pub enum IsolationLevel: u8 {
+pub enum IsolationLevel: u8 impl Copy {
     /// Dirty reads allowed.
     read_uncommitted = 0,
     /// Only committed data is read (the server default on SQL Server and PostgreSQL).
@@ -56,7 +56,7 @@ pub enum IsolationLevel: u8 {
 /// sets `SQL_ATTR_TXN_ISOLATION` (restored after the transaction) and treats `read_only` as a
 /// driver hint (`SQL_ATTR_ACCESS_MODE`, not enforced by SQL Server); PostgreSQL and MySQL run
 /// `SET TRANSACTION ... [READ ONLY]` as the transaction's first statement (enforced).
-pub struct TxOptions {
+pub struct TxOptions impl Copy {
     /// Isolation level (`null`: the connection's current level).
     pub isolation: IsolationLevel?;
     /// Reject writes inside the transaction where the backend enforces it.
@@ -81,30 +81,30 @@ pub(std) fn IsolationLevel.sql_name(self: &Self): StringView {
 
 /// Marks a struct with its SQL table name (`@sql::Table { name: "players" }`).
 @meta::annotation("struct")
-pub ref struct Table {
+pub ref struct Table impl Copy {
     /// SQL table name.
     pub name: StringView;
 }
 
 /// Marks the primary-key field on a `@sql::Table` struct (`@sql::PrimaryKey`).
 @meta::annotation("field")
-pub struct PrimaryKey {}
+pub struct PrimaryKey impl Copy {}
 
 /// Overrides the SQL column name for a struct field (`@sql::Column { name: "motd" }`).
 @meta::annotation("field")
-pub ref struct Column {
+pub ref struct Column impl Copy {
     /// SQL column name or alias.
     pub name: StringView;
 }
 
 /// Causes `decode_row<T>` to fail with `SqlErrorKind.extra_column` when unmapped columns appear.
 @meta::annotation("struct")
-pub struct DenyExtraColumns {}
+pub struct DenyExtraColumns impl Copy {}
 
 /// Marks a database-generated field (for example an `INTEGER PRIMARY KEY` identity column)
 /// skipped by `table::insert_auto`.
 @meta::annotation("field")
-pub struct AutoIncrement {}
+pub struct AutoIncrement impl Copy {}
 
 /// Decodes an integer-backed fieldless enum from a SQL cell via its backing integer `I` and `from_raw`.
 /// @fails SqlError if the cell cannot decode to `I` or `from_raw(raw)` returns `null`.
@@ -1094,7 +1094,7 @@ pub(std) fn typed_cell_value(r: &ColReader, idx: usize): SqlValue {
 /// Borrowed handle to one cell of the current result row, handed to `SqlDecode.from_col` (valid
 /// only during that call). Either an owned `SqlValue` (ODBC rows, `Row` decoding) or a column of
 /// a backend row read in place (nothing copied until decoded).
-pub ref struct SqlCol {
+pub ref struct SqlCol impl Copy {
     /// Row reader (null for value cells).
     src: &ColReader?;
     /// Column index in `src`.

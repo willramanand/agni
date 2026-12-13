@@ -32,6 +32,8 @@ pub ref enum Bound<ref T> {
     excluded { pub value: T, },
 }
 
+Bound<ref T: Copy> impl Copy;
+
 struct LeafNode<K, V> {
     parent: u8*;
     parent_idx: u16;
@@ -1397,7 +1399,7 @@ fn borrow_pair_mut<K: ops::Eq + ops::Order, V>(
 }
 
 /// Forward iterator yielding `(&K, &V)` pairs in ascending key order.
-pub ref struct OrderedMapIter<K: ops::Eq + ops::Order, V> impl iter::Iterator {
+pub ref struct OrderedMapIter<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
     map: &OrderedMap<K, V>;
     node: u8*;
     idx: usize;
@@ -1444,7 +1446,7 @@ pub fn OrderedMapIter.next(self: &mut Self): (&K, &V)? from self.map {
 }
 
 /// Forward iterator yielding `&K` keys in ascending order (`OrderedMap.keys`).
-pub ref struct OrderedMapKeys<K: ops::Eq + ops::Order, V> impl iter::Iterator {
+pub ref struct OrderedMapKeys<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
     inner: OrderedMapIter<K, V>;
 }
 
@@ -1464,7 +1466,7 @@ pub fn OrderedMapKeys.next(self: &mut Self): &K? from self.inner.map {
 }
 
 /// Forward iterator yielding `&V` values in ascending key order (`OrderedMap.values`).
-pub ref struct OrderedMapValues<K: ops::Eq + ops::Order, V> impl iter::Iterator {
+pub ref struct OrderedMapValues<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
     inner: OrderedMapIter<K, V>;
 }
 
@@ -1557,7 +1559,7 @@ pub fn OrderedMapValuesMut.next(self: &mut Self): &mut V? from self.inner.rest {
 }
 
 /// Reverse iterator yielding `(&K, &V)` pairs in descending key order.
-pub ref struct OrderedMapRevIter<K: ops::Eq + ops::Order, V> impl iter::Iterator {
+pub ref struct OrderedMapRevIter<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
     map: &OrderedMap<K, V>;
     node: u8*;
     idx: usize;
@@ -1607,7 +1609,7 @@ pub fn OrderedMapRevIter.next(self: &mut Self): (&K, &V)? from self.map {
 }
 
 /// Forward iterator over entries whose keys fall within `(start, end)` bounds.
-pub ref struct OrderedMapRange<K: ops::Eq + ops::Order, V> impl iter::Iterator {
+pub ref struct OrderedMapRange<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
     map: &OrderedMap<K, V>;
     node: u8*;
     idx: usize;

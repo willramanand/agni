@@ -115,7 +115,7 @@ fn Cursor.digits(self: &mut Self, n: usize): u64? {
 }
 
 /// A calendar date (SQL `DATE`), proleptic Gregorian, years `1..=9999`.
-pub struct Date impl Eq {
+pub struct Date impl Eq, Copy {
     /// Year (`1..=9999`).
     pub year: i32;
     /// Month (`1..=12`).
@@ -203,7 +203,7 @@ pub fn Date.to_text(self: &Self): String {
 }
 
 /// A wall-clock time of day (SQL `TIME`), nanosecond precision, no zone.
-pub struct Time impl Eq {
+pub struct Time impl Eq, Copy {
     /// Hour (`0..=23`).
     pub hour: u8;
     /// Minute (`0..=59`).
@@ -319,7 +319,7 @@ pub fn Time.to_text(self: &Self): String {
 }
 
 /// A date and time of day without zone (SQL `TIMESTAMP`, `DATETIME2`, MySQL `DATETIME`).
-pub struct Timestamp impl Eq {
+pub struct Timestamp impl Eq, Copy {
     /// Calendar date.
     pub date: Date;
     /// Time of day.
@@ -373,7 +373,7 @@ fn parse_offset_at(c: &mut Cursor): i32? fails SqlError {
 }
 
 /// A parsed timestamp plus its UTC offset in seconds (`has_offset` false: zoneless text).
-pub(std) struct ZonedStamp {
+pub(std) struct ZonedStamp impl Copy {
     /// Date and time as written before applying any offset.
     pub stamp: Timestamp;
     /// Whether the input specified a time zone offset.

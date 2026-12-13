@@ -32,7 +32,7 @@ import std::time::instant::Instant;
 /// `Poller` (`poll_waker`). Invariant: `os_wake` is immutable until drop and signalled only by
 /// thread-safe OS calls; `poll_waker` is `Share + Transfer`, and `drop` closes `os_wake` once
 /// the last `AtomicShared` reference drops.
-struct ReactorWake impl unsafe Share, unsafe Transfer {
+struct ReactorWake {
     os_wake: usize;
     poll_waker: poll::PollWaker;
 }
@@ -118,11 +118,9 @@ struct ReactorPin impl unsafe Share, unsafe Transfer {
 }
 
 /// Registered wake sources, timers, sockets, and the wakers they fire (single-thread only:
-/// `!Share + !Transfer` via `local_only`).
-pub struct OsReactor impl task::Reactor {
+/// `!Share + !Transfer`).
+pub struct OsReactor impl task::Reactor, not Share, not Transfer {
     pin: AtomicShared<ReactorPin>;
-    // Non-thread-safe marker so `OsReactor` is statically neither `Share` nor `Transfer`.
-    local_only: (const u8*)?;
 }
 
 type SharedWakePtr = const AtomicShared<ReactorWake>*;
@@ -257,7 +255,7 @@ pub fn OsReactor.new(): OsReactor fails io::Error {
             core: InteriorMut.new(move core),
         }
     );
-    return ok(OsReactor { pin: move pin, local_only: null });
+    return ok(OsReactor { pin: move pin });
 }
 
 fn pin_into_raw(p: AtomicShared<ReactorPin>): usize {

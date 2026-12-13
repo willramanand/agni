@@ -2153,7 +2153,7 @@ pub fn encode_tds_decimal(d: &Decimal): (u8, u8, u8, u8[16]) fails SqlError {
 // ---------------------------------------------------------------------------------------------
 
 /// One decoded cell of the current result row.
-pub struct DecodedCell {
+pub struct DecodedCell impl Copy {
     /// Storage tag selecting the active representation of this cell.
     pub col_type: i32;
     /// Signed integer payload for `COL_INTEGER`.

@@ -32,15 +32,11 @@ const MODE_FALLBACK: u8 = 3;
 const MPH_MAX_SEEDS: usize = 8;
 
 /// Zero-sized value used internally by `FrozenSet`.
-pub struct FrozenUnit {}
+pub struct FrozenUnit impl Copy {}
 
 /// `Copy` / `Share` / `Transfer` / `ReloadSafe` follow automatically for empty structs.
 /// Thread safety: empty marker type.
-FrozenUnit impl unsafe Share;
-/// Transfer invariant: empty marker type.
-FrozenUnit impl unsafe Transfer;
-/// ReloadSafe invariant: empty marker type.
-FrozenUnit impl unsafe ReloadSafe;
+
 
 fn dangling<T>(): T* {
     unsafe {
@@ -203,7 +199,7 @@ pub fn FrozenList.index(self: &Self, i: usize): &T from self {
 }
 
 /// Forward / reverse iterator yielding `&T` across a `FrozenList<T>`.
-pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded {
+pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded, Copy {
     list: &FrozenList<T>;
     idx: usize;
     end: usize;
@@ -874,7 +870,7 @@ fn borrow_kv_idx<K: hash::Hash + ops::Eq, V>(map: &FrozenMap<K, V>, i: usize): (
 }
 
 /// Forward iterator yielding `(&K, &V)` across all entries of a `FrozenMap`.
-pub ref struct FrozenMapIter<K: hash::Hash + ops::Eq, V> impl iter::Iterator {
+pub ref struct FrozenMapIter<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy {
     map: &FrozenMap<K, V>;
     idx: usize;
 }
@@ -897,7 +893,7 @@ pub fn FrozenMapIter.next(self: &mut Self): (&K, &V)? from self.map {
 }
 
 /// Forward iterator yielding `&K` across all keys of a `FrozenMap`.
-pub ref struct FrozenKeys<K: hash::Hash + ops::Eq, V> impl iter::Iterator {
+pub ref struct FrozenKeys<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy {
     map: &FrozenMap<K, V>;
     idx: usize;
 }
@@ -922,7 +918,7 @@ pub fn FrozenKeys.next(self: &mut Self): &K? from self.map {
 }
 
 /// Forward iterator yielding `&V` across all values of a `FrozenMap`.
-pub ref struct FrozenValues<K: hash::Hash + ops::Eq, V> impl iter::Iterator {
+pub ref struct FrozenValues<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy {
     map: &FrozenMap<K, V>;
     idx: usize;
 }
@@ -1058,7 +1054,7 @@ pub fn FrozenSet<K: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &K? from 
 }
 
 /// Forward iterator yielding `&K` across all elements of a `FrozenSet`.
-pub ref struct FrozenSetIter<K: hash::Hash + ops::Eq> impl iter::Iterator {
+pub ref struct FrozenSetIter<K: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
     inner: FrozenKeys<K, FrozenUnit>;
 }
 

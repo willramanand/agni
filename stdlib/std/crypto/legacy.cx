@@ -121,7 +121,7 @@ pub fn md5(bytes: Slice<u8>): u8[16] {
 }
 
 /// Streaming SHA-1 hasher. Legacy: protocol compatibility only, not for security.
-pub struct Sha1 impl Write {
+pub struct Sha1 impl Write, Copy, Plain {
     ctx: sys::SHA_CTX;
 }
 

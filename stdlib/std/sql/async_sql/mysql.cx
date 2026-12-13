@@ -153,8 +153,6 @@ struct AsyncMySqlTlsStream impl AsyncStream {
     inner: AsyncTlsStream<AsyncTcpStream>;
 }
 
-/// SAFETY: `AsyncTlsStream<AsyncTcpStream>` is `Transfer`.
-AsyncMySqlTlsStream impl unsafe Transfer;
 
 fn AsyncMySqlTlsStream.poll_read(
     self: &mut Self,
@@ -1168,7 +1166,7 @@ async fn mysql_kill_query_async(cfg: MySqlConfig, target_conn_id: u32) {
 /// Live asynchronous MySQL connection.
 /// SAFETY: owns its transport, packet reader, buffers, statement cache, and handles
 /// exclusively; `ctl` and `wake_slot` are `AtomicShared` for cross-task cancellation.
-pub struct AsyncMySqlConn impl AsyncDriver, ColReader, unsafe Transfer {
+pub struct AsyncMySqlConn impl AsyncDriver, ColReader {
     cfg: MySqlConfig;
     transport: AsyncTransport;
     recv: RecvBuf;

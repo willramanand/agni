@@ -397,7 +397,7 @@ pub fn if_none_match_matches(req: &Request, server_etag: StringView): bool {
 }
 
 /// Result of parsing a `Range` request header against a representation of known length.
-pub enum ByteRange {
+pub enum ByteRange impl Copy {
     none,
     malformed,
     unsatisfiable,

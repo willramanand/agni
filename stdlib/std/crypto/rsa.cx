@@ -20,7 +20,7 @@ const RSA_PKCS1_OAEP_PADDING: c_int = 4;
 const EVP_PKEY_RSA: c_int = 6;
 
 /// Hash used for both the OAEP label hash and the MGF1 mask function.
-pub enum OaepHash {
+pub enum OaepHash impl Copy {
     /// SHA-1 (legacy, protocol compatibility only).
     sha1,
     /// SHA-256.
@@ -28,7 +28,7 @@ pub enum OaepHash {
 }
 
 /// Digest algorithm used for RSASSA-PKCS1-v1_5 (`RS256` / `RS384` / `RS512`) signature verification.
-pub enum RsaSigHash {
+pub enum RsaSigHash impl Copy {
     /// SHA-256 (`RS256`).
     sha256,
     /// SHA-384 (`RS384`).

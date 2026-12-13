@@ -80,7 +80,7 @@ const TX_ALL_HEADERS_TOTAL_LEN: u32 = 22;
 const TX_HEADER_BODY_LEN: u32 = 18;
 
 /// Concrete SQL / TDS parameter type descriptor used for `@P1 ...` declarations and RPC encoding.
-pub enum TdsParamType {
+pub enum TdsParamType impl Copy {
     bit_t,
     int_t,
     bigint_t,

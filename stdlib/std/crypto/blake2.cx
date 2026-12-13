@@ -42,7 +42,7 @@ fn zero_blake2b_ctx(): sys::BLAKE2B_CTX {
 }
 
 /// Streaming BLAKE2b-256 hasher.
-pub struct Blake2b256 impl Write {
+pub struct Blake2b256 impl Write, Copy, Plain {
     ctx: sys::BLAKE2B_CTX;
 }
 

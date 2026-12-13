@@ -109,10 +109,11 @@ class LateCapabilities(unittest.TestCase):
         field = "tag: Guard<A<T>>;"
         dep = self.root / "dep.cx"
         content = ("module dep;\nstruct Guard<X: Copy> { n: u8; }\n"
-                   f"pub struct A<T> {{ {field} next: own A<T>?; v: T; }}")
+                   f"struct A<T> {{ {field} next: own A<T>?; v: T; }}\n"
+                   "pub struct Holder<T> { a: A<T>?; }")
         dep.write_bytes(content.encode())
-        for early in ("", "fn early(x: &dep::A<u8>) {}"):
-            text = f"module main; import dep; {early} fn main() {{ let a: dep::A<u8>? = null; }}"
+        for early in ("", "fn early(x: &dep::Holder<u8>) {}"):
+            text = f"module main; import dep; {early} fn main() {{ let a: dep::Holder<u8>? = null; }}"
             errors = self.check(text, "E0102", "owner")
             self.assertEqual(len(errors), 1, errors)
             span = errors[0]["primary_span"]

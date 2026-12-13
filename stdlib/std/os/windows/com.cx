@@ -41,7 +41,7 @@ import std::string::String;
 import std::sys::windows as sys;
 
 /// A COM interface / class identifier (`GUID`, C layout).
-pub c struct Guid {
+pub c struct Guid impl Copy, Plain {
     /// First 8 hex digits.
     pub data1: u32;
     /// Next 4.
@@ -67,6 +67,7 @@ pub fn Guid.equals(self: &Guid, other: &Guid): bool {
 
 /// A COM `HRESULT` (D-C72): negative = failure, 0 = `S_OK`, positive = a success code.
 pub distinct HResult: i32;
+HResult impl Copy, Plain;
 
 /// `S_OK`.
 pub const S_OK: i32 = 0;
@@ -208,7 +209,7 @@ pub unsafe interface Interface {
 }
 
 /// IUnknown's vtable (every interface's first three slots).
-pub c struct IUnknownVtbl {
+pub c struct IUnknownVtbl impl Copy {
     /// `QueryInterface(this, riid, ppv)`; null pointers as bind-c spells them (a Crux object
     /// answers a null `ppv` / `riid` with `E_POINTER`).
     pub QueryInterface: extern C fn(IUnknown*, (const Guid*)?, void**?): i32;

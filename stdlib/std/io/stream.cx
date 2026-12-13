@@ -31,7 +31,7 @@ pub interface Flush {
 }
 
 /// Where to seek from in a `Seek` stream.
-pub enum SeekFrom {
+pub enum SeekFrom impl Copy {
     /// Byte offset from the start of the stream.
     start { pub offset: u64 },
     /// Signed byte offset from the end of the stream.
@@ -47,7 +47,7 @@ pub interface Seek {
 }
 
 /// An in-memory `Read` and `Seek` adapter over an immutable byte slice `Slice<u8>`.
-pub ref struct SliceReader impl Read, Seek {
+pub ref struct SliceReader impl Read, Seek, Copy {
     bytes: Slice<u8>;
     pos: usize;
 }
@@ -148,7 +148,7 @@ type DynRead = &mut Read;
 
 /// Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or
 /// single-instantiation codecs such as `json::Encode` stream to any `Write`).
-pub ref struct WriteRef impl Write {
+pub ref struct WriteRef impl Write, Copy {
     data: u8*;
     table: usize*;
 }
@@ -170,7 +170,7 @@ pub fn WriteRef.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Erro
 }
 
 /// Type-erased `Read` wrapper borrowing `&mut Read` with loan tracking.
-pub ref struct ReadRef impl Read {
+pub ref struct ReadRef impl Read, Copy {
     data: u8*;
     table: usize*;
 }

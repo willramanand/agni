@@ -29,7 +29,7 @@ import std::string::unicode;
 import std::string::view::Text;
 
 /// Which stringprep profile to apply (RFC 3454 section 7).
-pub enum Profile {
+pub enum Profile impl Copy {
     /// Strings looked up or compared on arrival (a password sent by a client): unassigned code points pass.
     query,
     /// Strings kept for later (a password set on the server): unassigned code points are rejected.
@@ -60,7 +60,7 @@ fn rules(profile: Profile): Rules {
 }
 
 /// Why a string cannot be prepared. The offending code point is not reported: the text is often a secret.
-pub enum Error impl fmt::Describe {
+pub enum Error impl fmt::Describe, Copy {
     /// The prepared text holds a prohibited code point (RFC 4013 section 2.3).
     prohibited,
     /// The text holds a code point unassigned in Unicode 3.2 (`stored` and `postgres` profiles, RFC 3454

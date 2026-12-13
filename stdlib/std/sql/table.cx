@@ -29,7 +29,7 @@ import std::string::StringView;
 import std::string::view::Text;
 
 /// Sort ordering direction for `SelectQuery.order_by`.
-pub enum SortDir: u8 {
+pub enum SortDir: u8 impl Copy {
     /// Ascending (`ASC`).
     asc = 0,
     /// Descending (`DESC`).

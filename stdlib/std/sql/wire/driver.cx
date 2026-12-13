@@ -42,7 +42,7 @@ import std::time::Duration;
 
 /// The arguments of one call, bound by the driver into its request through `bind_all`: an owned
 /// parameter array (`exec`, `query`) or borrowed typed arguments (`exec_args`, bound in place).
-pub(std) ref enum WireArgs {
+pub(std) ref enum WireArgs impl Copy {
     params { pub p: Slice<SqlParam> },
     args { pub a: Slice<&SqlEncode> },
 }
@@ -746,7 +746,7 @@ pub(std) fn read_row(header: &RowHeader, rd: &ColReader): Row fails SqlError {
 }
 
 /// The current row of a `WireRows`, read in place.
-pub(std) ref struct WireRowRef {
+pub(std) ref struct WireRowRef impl Copy {
     header: &RowHeader;
     rd: &ColReader;
 }

@@ -115,7 +115,7 @@ pub struct GeneratedCert {
 }
 
 /// Parameters for issuing a certificate from a CSR via `sign_csr`.
-pub struct IssueParams {
+pub struct IssueParams impl Copy {
     /// Certificate validity duration starting from `not_before`.
     pub valid_for: Duration;
     /// Optional explicit `notBefore` timestamp (`null` defaults to `SystemTime.now() - 60s`).

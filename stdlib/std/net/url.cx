@@ -18,7 +18,7 @@ import std::string::view::Text;
 const HEX_UPPER: StringView = "0123456789ABCDEF";
 
 /// Error returned when parsing, resolving, or percent-decoding a URL fails.
-pub enum UrlError impl Eq, fmt::Describe {
+pub enum UrlError impl Eq, fmt::Describe, Copy {
     /// Input string is empty.
     empty,
     /// Scheme is missing a valid leading letter or contains invalid characters before `:`.

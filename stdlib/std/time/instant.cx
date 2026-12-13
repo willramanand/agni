@@ -14,7 +14,7 @@ const U64_MAX: u64 = 18446744073709551615;
 
 /// A measurement of a monotonically non-decreasing clock, useful for elapsed intervals and
 /// benchmarks. Users import it through `std::time::Instant`.
-pub struct Instant impl ops::Eq, ops::Order, hash::Hash {
+pub struct Instant impl ops::Eq, ops::Order, hash::Hash, Copy, Plain {
     nanos: u64;
 }
 

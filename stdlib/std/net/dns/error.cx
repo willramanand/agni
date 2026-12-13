@@ -63,7 +63,7 @@ pub(std) const RCODE_REFUSED: u16 = 5;
 pub(std) const RCODE_BADVERS: u16 = 16;
 
 /// Portable DNS resolution and wire-protocol error categories.
-pub enum DnsErrorKind: u8 impl Eq, fmt::Describe {
+pub enum DnsErrorKind: u8 impl Eq, fmt::Describe, Copy {
     /// Server responded with RCODE 3 (`NXDOMAIN`).
     nxdomain = 0,
     /// Server responded with RCODE 2 (`SERVFAIL`).
@@ -230,7 +230,7 @@ pub fn DnsError.description(self: &Self): StringView {
 }
 
 /// DNS resource record / query type (`TYPE` / `QTYPE`).
-pub enum RecordType impl Eq, fmt::Describe {
+pub enum RecordType impl Eq, fmt::Describe, Copy {
     /// Host IPv4 address (`1`).
     a,
     /// Authoritative name server (`2`).

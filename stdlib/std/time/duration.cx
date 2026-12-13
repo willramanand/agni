@@ -14,7 +14,7 @@ const NANOS_PER_MICRO: u32 = 1000;
 const U64_MAX: u64 = 18446744073709551615;
 
 /// A span of time: whole seconds plus `nanos` (always below one second).
-pub struct Duration impl ops::Eq, ops::Order, ops::Add, ops::Sub {
+pub struct Duration impl ops::Eq, ops::Order, ops::Add, ops::Sub, Copy {
     secs: u64;
     nanos: u32;
 }
@@ -216,7 +216,7 @@ const MAX_FRACTION_DIGITS: usize = 19;
 /// Why `Duration.parse` rejected its input.
 ///
 /// Users import it through `std::time::DurationParseError`.
-pub enum DurationParseError impl ops::Eq, fmt::Describe {
+pub enum DurationParseError impl ops::Eq, fmt::Describe, Copy {
     /// The text was empty (or only a sign).
     empty,
     /// The text was longer than `MAX_DURATION_TEXT` bytes.

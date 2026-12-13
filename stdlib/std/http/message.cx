@@ -317,7 +317,7 @@ pub fn Request.is_json_content_type(self: &Self): bool {
 }
 
 /// Outcome of one `ChunkProducer` call.
-pub enum ChunkPoll: u8 {
+pub enum ChunkPoll: u8 impl Copy {
     /// Bytes were appended to the buffer (an empty append counts as `pending`); call again.
     ready = 0,
     /// No bytes are available yet. The transport retries later without blocking its other

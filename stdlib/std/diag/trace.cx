@@ -117,7 +117,7 @@ fn hex_string(bytes: Slice<u8>): String {
 }
 
 /// 16-byte W3C Trace Context trace identifier.
-pub struct TraceId impl Eq, hash::Hash {
+pub struct TraceId impl Eq, hash::Hash, Copy, Plain {
     bytes: u8[16];
 }
 
@@ -208,7 +208,7 @@ pub fn TraceId.hash(self: &Self, state: &mut hash::SipHash13) {
 }
 
 /// 8-byte W3C Trace Context span identifier.
-pub struct SpanId impl Eq, hash::Hash {
+pub struct SpanId impl Eq, hash::Hash, Copy, Plain {
     bytes: u8[8];
 }
 
@@ -299,7 +299,7 @@ pub fn SpanId.hash(self: &Self, state: &mut hash::SipHash13) {
 }
 
 /// Error returned when parsing a W3C `traceparent` header fails.
-pub enum TraceContextError impl Eq, fmt::Describe {
+pub enum TraceContextError impl Eq, fmt::Describe, Copy {
     /// Header length is not the 55-byte version-00 `traceparent` length.
     invalid_length,
     /// Required `'-'` separator at offset 2, 35, or 52 is missing.
@@ -343,7 +343,7 @@ pub fn TraceContextError.description(self: &Self): StringView {
 }
 
 /// Immutable trace propagation context carried explicitly across calls (`&SpanContext?`).
-pub struct SpanContext impl Eq {
+pub struct SpanContext impl Eq, Copy {
     /// 16-byte trace identifier.
     pub trace_id: TraceId;
     /// 8-byte span identifier.
@@ -493,7 +493,7 @@ pub fn SpanContext.write_traceparent<ref W: io::Write>(self: &Self, w: &mut W) f
 }
 
 /// Relationship of a span to its caller and callee.
-pub enum SpanKind: u8 impl Eq, fmt::Describe {
+pub enum SpanKind: u8 impl Eq, fmt::Describe, Copy {
     /// Internal in-process operation.
     internal = 0,
     /// Server-side handling of an incoming synchronous RPC or HTTP request.
@@ -523,7 +523,7 @@ pub fn SpanKind.description(self: &Self): StringView {
 }
 
 /// Completion status code for a `Span`.
-pub enum SpanStatusCode: u8 impl Eq, fmt::Describe {
+pub enum SpanStatusCode: u8 impl Eq, fmt::Describe, Copy {
     /// Default unset status.
     unset = 0,
     /// Explicit successful completion.

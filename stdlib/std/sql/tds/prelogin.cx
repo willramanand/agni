@@ -50,7 +50,7 @@ pub const ENCRYPT_REQ: u8 = 0x03;
 const MAX_PRELOGIN_OPTIONS: usize = 32;
 
 /// Why parsing a `PRELOGIN` payload failed.
-pub enum PreloginError impl fmt::Describe, Eq {
+pub enum PreloginError impl fmt::Describe, Eq, Copy {
     /// Truncated payload, missing `0xFF` terminator, or too many option headers.
     malformed,
     /// An option offset or length pointed inside the header table or past the payload end.

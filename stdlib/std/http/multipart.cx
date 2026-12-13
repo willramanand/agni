@@ -385,7 +385,7 @@ pub fn sanitize_filename(raw: StringView): String {
 }
 
 /// Resource limits protecting the streaming `multipart/form-data` parser.
-pub struct MultipartLimits {
+pub struct MultipartLimits impl Copy {
     /// Maximum number of parts accepted per multipart message (default 64).
     pub max_parts: usize;
     /// Maximum header block size per part in bytes (default 16 KiB).

@@ -100,7 +100,7 @@ pub(std) fn Transport.of_stream<S: WireStream + Transfer>(stream: S): Transport 
 
 /// `WireStream` adapter over `UnixStream` so PG & MySQL `Transport` wrap Unix sockets
 /// transparently without adding a `unix` arm to `Transport` (preserves A6 pay-for-what-you-use).
-pub(std) struct UnixWireStream impl WireStream, unsafe Transfer {
+pub(std) struct UnixWireStream impl WireStream {
     /// Unix domain socket carrying SQL protocol bytes.
     pub inner: UnixStream;
 }

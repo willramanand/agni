@@ -110,7 +110,7 @@ extern C fn ChangeServiceConfig2W(service: c_size, level: u32, info: void*?): c_
 extern C fn CloseServiceHandle(handle: c_size): c_int;
 
 /// How the SCM host reports stopping (see the module doc).
-pub struct ServiceOptions {
+pub struct ServiceOptions impl Copy {
     /// Time the main needs to stop after an SCM stop / shutdown / preshutdown (drain plus
     /// cleanup): the `SERVICE_STOP_PENDING` wait hint, and how long the host keeps advancing
     /// the checkpoint. Default 5 s.
@@ -140,7 +140,7 @@ fn duration_ms_u32(d: Duration): u32 {
 }
 
 /// Category of Windows Service Control Manager / host failure.
-pub enum ServiceErrorKind: u8 impl Eq, fmt::Describe {
+pub enum ServiceErrorKind: u8 impl Eq, fmt::Describe, Copy {
     /// Process was not started by the Windows Service Control Manager (`ERROR_FAILED_SERVICE_CONTROLLER_CONNECT`).
     not_in_service_context = 0,
     /// A `run_service` host is already active in this process.

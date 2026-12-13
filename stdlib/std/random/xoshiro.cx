@@ -10,7 +10,7 @@ fn rotl(x: u64, k: u64): u64 {
 }
 
 /// `xoshiro256**` generator: fast 256-bit non-cryptographic PRNG with `jump` support.
-pub struct Xoshiro256StarStar impl Rng {
+pub struct Xoshiro256StarStar impl Rng, Copy, Plain {
     state: u64[4];
 }
 

@@ -31,7 +31,7 @@ const EMPTY_BYTE: u8 = 0;
 const MAX_IO_CHUNK: usize = 1073741824;
 
 /// Which half (or both halves) of a TCP stream to shut down.
-pub enum Shutdown impl Eq {
+pub enum Shutdown impl Eq, Copy {
     /// Disables further receives on this socket.
     read,
     /// Disables further sends (transmits FIN to the peer).
@@ -54,7 +54,7 @@ pub fn Shutdown.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Configuration options for binding a `TcpListener`.
-pub struct TcpOptions {
+pub struct TcpOptions impl Copy {
     /// Disable Nagle's algorithm (`TCP_NODELAY`) on accepted connections.
     pub nodelay: bool;
     /// Enable `SO_REUSEADDR` before binding the listener socket.
@@ -1015,7 +1015,7 @@ pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io
 
 /// A listening TCP socket accepting incoming connections.
 @target::os("windows")
-pub struct TcpListener impl unsafe Transfer {
+pub struct TcpListener {
     sock: usize;
     wait_event: wait::WaitHandle;
     event_armed: Atomic<u32>;
@@ -1027,7 +1027,7 @@ pub struct TcpListener impl unsafe Transfer {
 
 /// A listening TCP socket accepting incoming connections.
 @target::family("posix")
-pub struct TcpListener impl unsafe Transfer {
+pub struct TcpListener {
     fd_handle: wait::WaitHandle;
     is_v6: bool;
     dual_stack: bool;
@@ -1497,7 +1497,7 @@ fn stream_abort_hook(data: usize) {
 /// A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`,
 /// timeouts, and `OsReactor` readiness polling.
 @target::os("windows")
-pub struct TcpStream impl io::Read, io::Write, io::Flush, unsafe Transfer {
+pub struct TcpStream impl io::Read, io::Write, io::Flush {
     sock: usize;
     wait_event: wait::WaitHandle;
     event_armed: Atomic<u32>;
@@ -1516,7 +1516,7 @@ pub struct TcpStream impl io::Read, io::Write, io::Flush, unsafe Transfer {
 /// A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`,
 /// timeouts, and `OsReactor` readiness polling.
 @target::family("posix")
-pub struct TcpStream impl io::Read, io::Write, io::Flush, unsafe Transfer {
+pub struct TcpStream impl io::Read, io::Write, io::Flush {
     fd_handle: wait::WaitHandle;
     is_v6: bool;
     dual_stack: bool;
@@ -2579,7 +2579,7 @@ pub(std) fn TcpListener.accept_nonblocking(self: &Self): (TcpStream, SocketAddr)
 
 /// In-progress non-blocking TCP connection, owned until converted to `TcpStream` or dropped.
 @target::os("windows")
-pub(std) struct PendingConnect impl unsafe Transfer {
+pub(std) struct PendingConnect {
     sock: usize;
     wait_event: wait::WaitHandle?;
     is_v6: bool;
@@ -2588,7 +2588,7 @@ pub(std) struct PendingConnect impl unsafe Transfer {
 
 /// In-progress non-blocking TCP connection, owned until converted to `TcpStream` or dropped.
 @target::family("posix")
-pub(std) struct PendingConnect impl unsafe Transfer {
+pub(std) struct PendingConnect {
     fd_handle: wait::WaitHandle?;
     is_v6: bool;
     connected: bool;

@@ -32,7 +32,7 @@ const MIN_POSIX_DAYS: i64 = -365243218798;
 const MAX_POSIX_DAYS: i64 = 365241780106;
 
 /// Error returned by time-zone lookup, TZif parsing, civil disambiguation, and RFC 9557 parsing.
-pub enum ZonedError impl ops::Eq, fmt::Describe {
+pub enum ZonedError impl ops::Eq, fmt::Describe, Copy {
     /// Local wall-clock time occurs twice during a fall-back DST transition.
     ambiguous_local_time,
     /// Local wall-clock time does not exist during a spring-forward DST transition.
@@ -84,7 +84,7 @@ pub fn ZonedError.description(self: &Self): StringView {
 }
 
 /// Strategy for resolving ambiguous (fall-back) or nonexistent (spring-forward) local times.
-pub enum Disambiguation impl ops::Eq, fmt::Describe {
+pub enum Disambiguation impl ops::Eq, fmt::Describe, Copy {
     /// Gaps advance forward into the later offset; folds choose the earlier occurrence.
     compatible,
     /// Gaps step backward into the earlier offset; folds choose the earlier occurrence.
@@ -139,7 +139,7 @@ pub(std) fn TtInfo.clone(self: &Self): TtInfo {
 }
 
 /// POSIX TZ rule date specification kind.
-pub(std) enum PosixRuleKind {
+pub(std) enum PosixRuleKind impl Copy {
     /// `Mm.n.d` month, week, and day-of-week rule.
     month_week_day,
     /// `Jn` 1-based Julian day (`1..=365`, skipping Feb 29).
@@ -149,7 +149,7 @@ pub(std) enum PosixRuleKind {
 }
 
 /// One DST transition date+time rule from a POSIX TZ string.
-pub(std) struct PosixRule {
+pub(std) struct PosixRule impl Copy {
     /// Rule encoding kind.
     pub kind: PosixRuleKind;
     /// Month (`1..=12`) for `month_week_day`.

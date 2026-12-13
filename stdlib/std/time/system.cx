@@ -31,7 +31,7 @@ const I64_MIN: i64 = -9223372036854775808;
 /// A measurement of the system wall clock, relative to the Unix epoch (`1970-01-01T00:00:00Z`).
 ///
 /// Users import it through `std::time::SystemTime`.
-pub struct SystemTime impl ops::Eq, ops::Order, hash::Hash {
+pub struct SystemTime impl ops::Eq, ops::Order, hash::Hash, Copy {
     secs: i64;
     nanos: u32;
 }
@@ -254,7 +254,7 @@ pub fn SystemTime.hash(self: &Self, state: &mut hash::SipHash13) {
 /// A calendar date and wall-clock time together with a UTC offset in seconds.
 ///
 /// Users import it through `std::time::DateTime`.
-pub struct DateTime impl ops::Eq, ops::Order, hash::Hash {
+pub struct DateTime impl ops::Eq, ops::Order, hash::Hash, Copy {
     /// Calendar year (for example `2026`).
     pub year: i32;
     /// Month of the year (`1..=12`).

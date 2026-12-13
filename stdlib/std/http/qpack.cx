@@ -93,7 +93,7 @@ pub fn decode_varint(src: Slice<u8>, pos: &mut usize): u64? {
 }
 
 /// Classification of QPACK and Huffman decoding failures.
-pub enum QpackErrorKind: u8 impl fmt::Describe {
+pub enum QpackErrorKind: u8 impl fmt::Describe, Copy {
     /// Input ended before a complete prefix integer, varint, or string literal.
     truncated,
     /// Invalid representation, out-of-range static index, or integer overflow.

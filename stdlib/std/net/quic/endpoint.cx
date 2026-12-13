@@ -723,7 +723,7 @@ pub(std) fn Endpoint.pump_with_limit(
 }
 
 /// Outcome returned when `NextEvent` finishes (`event` or fatal I/O/engine `error`).
-pub enum NextOutcome {
+pub enum NextOutcome impl Copy {
     event { pub event: Event },
     error { pub error: Error },
 }

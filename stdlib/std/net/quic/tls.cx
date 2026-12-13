@@ -668,7 +668,7 @@ pub(std) struct PinList {
 }
 
 /// Per-connection bridge connecting `ngtcp2_conn*`, BoringSSL `SSL` ex_data, and pin failure state.
-pub(std) struct TlsBinding impl unsafe Transfer {
+pub(std) struct TlsBinding impl unsafe Transfer, Copy {
     /// Pointer to the owning ngtcp2 connection once it exists.
     pub conn_ptr: void*?;
     /// Pin list to verify the peer certificate against, if pinning is enabled.

@@ -335,7 +335,7 @@ pub(std) async fn AsyncTransport.write_all(self: &mut Self, bytes: Slice<u8>) fa
 }
 
 /// Cross-thread async cancel wake target registered with `QueryControl.begin_wire_call`.
-pub(std) struct AsyncWakeSlot impl unsafe Share, unsafe Transfer {
+pub(std) struct AsyncWakeSlot {
     waker: Mutex<task::Waker?>;
     cancelled: Atomic<bool>;
 }

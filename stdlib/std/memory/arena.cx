@@ -297,7 +297,7 @@ type ListSlot<ref T> = (T?)*;
 /// takes a new block from the arena (twice the size) and leaves the old one to the arena.
 /// Elements left in the list are never dropped (D1019, as `Arena.create`): store values
 /// without a destructor, or take them out with `pop_front`.
-pub ref struct ArenaList<ref T> {
+pub ref struct ArenaList<ref T> impl Copy {
     arena: &Arena;
     /// `room` slots from the arena; `start..count` hold elements.
     ptr: ListSlot<T>;

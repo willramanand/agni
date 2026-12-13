@@ -22,7 +22,7 @@ const UNPATCHED: usize = ~(0 as usize);
 const MAX_UNICODE: u32 = 0x10FFFF;
 
 /// Why compiling a regular expression pattern failed.
-pub enum RegexError impl ops::Eq, fmt::Describe {
+pub enum RegexError impl ops::Eq, fmt::Describe, Copy {
     /// The pattern was empty where a non-empty pattern was required.
     empty_pattern,
     /// Invalid regular expression syntax (such as a stray `)` or unsupported group form).
@@ -71,7 +71,7 @@ pub fn RegexError.description(self: &Self): StringView {
 }
 
 /// A byte range `[start..end)` matched by a regular expression.
-pub struct Match impl ops::Eq {
+pub struct Match impl ops::Eq, Copy, Plain {
     /// Inclusive start byte offset in the searched text.
     pub start: usize;
     /// Exclusive end byte offset in the searched text.
@@ -163,7 +163,7 @@ struct Inst {
 /// A compiled linear-time regular expression program.
 ///
 /// Immutable after `compile`, owning only plain instruction/range buffers (`Share` + `Transfer`).
-pub struct Regex impl unsafe Transfer, unsafe Share {
+pub struct Regex {
     insts: ArrayList<Inst>;
     ranges: ArrayList<CharRange>;
     num_groups: usize;

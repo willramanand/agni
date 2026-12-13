@@ -20,7 +20,7 @@ pub const DEFAULT_MAX_INPUT_BYTES: usize = 67108864;
 pub const DEFAULT_MAX_NAME_BYTES: usize = 4096;
 
 /// Trust-boundary bounds and parsing/writing options for `std::encoding::xml`.
-pub struct XmlOptions impl ops::Eq {
+pub struct XmlOptions impl ops::Eq, Copy {
     /// Maximum element nesting depth (default 128).
     pub max_depth: u32;
     /// Maximum attributes allowed on a single start element (default 256).
@@ -61,7 +61,7 @@ pub fn XmlOptions.eq(self: &Self, other: &Self): bool {
 }
 
 /// Classification of an XML read or write failure.
-pub enum XmlErrorKind impl ops::Eq, fmt::Describe {
+pub enum XmlErrorKind impl ops::Eq, fmt::Describe, Copy {
     /// Underlying `std::io::Read` or `std::io::Write` failure.
     io_error,
     /// Invalid `XmlOptions` (zero limit).
@@ -185,7 +185,7 @@ pub fn XmlErrorKind.description(self: &Self): StringView {
 }
 
 /// XML error carrying kind, 1-based line/column, 0-based byte offset, and optional underlying I/O error.
-pub struct XmlError impl ops::Eq, fmt::Describe {
+pub struct XmlError impl ops::Eq, fmt::Describe, Copy {
     /// Classification of the failure.
     pub kind: XmlErrorKind;
     /// 1-based physical line number (`0` when not applicable).

@@ -29,7 +29,7 @@ static ALLOC_LOCK: Once<Mutex<u8>> = Once.new();
 static ACTIVE_ALLOC: Atomic<usize> = Atomic<usize>.new(0);
 
 /// Argon2 variant (`Argon2d`, `Argon2i`, `Argon2id`).
-pub enum Argon2 impl Eq {
+pub enum Argon2 impl Eq, Copy {
     d,
     i,
     id,
@@ -57,7 +57,7 @@ fn to_sys_argon2_type(v: Argon2): a2::argon2_type {
 }
 
 /// Work parameters (or verification upper caps) for Argon2 and PHC password hashing.
-pub struct Params impl Eq {
+pub struct Params impl Eq, Copy {
     /// Memory cost in KiB.
     pub m_cost_kib: u32;
     /// Time cost (number of passes over memory).
@@ -350,7 +350,7 @@ pub fn pbkdf2(
 }
 
 /// Parameters and memory cap for scrypt (`RFC 7914`). `N` is `1 << log_n`.
-pub struct ScryptParams impl Eq {
+pub struct ScryptParams impl Eq, Copy {
     /// Base-2 log of the CPU and memory cost N.
     pub log_n: u8;
     /// Block size parameter r.

@@ -16,7 +16,7 @@ import std::string::StringView;
 import std::string::view::Text;
 
 /// Error returned when parsing an IP or socket address string fails.
-pub enum AddrParseError impl Eq, fmt::Describe {
+pub enum AddrParseError impl Eq, fmt::Describe, Copy {
     invalid_ip,
     invalid_port,
     invalid_socket_addr,
@@ -45,7 +45,7 @@ pub fn AddrParseError.description(self: &Self): StringView {
 }
 
 /// An IPv4 address stored in network byte order (`octets()[0]` is most significant).
-pub struct Ipv4Addr impl Eq, Hash {
+pub struct Ipv4Addr impl Eq, Hash, Copy, Plain {
     bytes: u8[4];
 }
 
@@ -218,7 +218,7 @@ pub fn Ipv4Addr.to_string(self: &Self): String {
 }
 
 /// An IPv6 address stored as 16 octets in network byte order.
-pub struct Ipv6Addr impl Eq, Hash {
+pub struct Ipv6Addr impl Eq, Hash, Copy, Plain {
     bytes: u8[16];
 }
 
@@ -618,7 +618,7 @@ pub fn Ipv6Addr.to_string(self: &Self): String {
 }
 
 /// Version-agnostic IP address (`v4` or `v6`).
-pub enum IpAddr impl Eq, Hash {
+pub enum IpAddr impl Eq, Hash, Copy {
     v4 { pub addr: Ipv4Addr },
     v6 { pub addr: Ipv6Addr },
 }
@@ -731,7 +731,7 @@ pub fn IpAddr.to_string(self: &Self): String {
 }
 
 /// IP socket address pairing `ip` and UDP/TCP `port`.
-pub struct SocketAddr impl Eq, Hash {
+pub struct SocketAddr impl Eq, Hash, Copy {
     /// IP address.
     pub ip: IpAddr;
     /// Port number.

@@ -23,7 +23,7 @@ pub const DEFAULT_MAX_CHAIN_DEPTH: u32 = 16;
 pub const MAX_CHAIN_DEPTH_LIMIT: u32 = 64;
 
 /// Portable error categories for X.509 parsing, verification, CSR, and certificate generation.
-pub enum X509Error impl ops::Eq, fmt::Describe {
+pub enum X509Error impl ops::Eq, fmt::Describe, Copy {
     /// DER bytes are empty, truncated, malformed, or contain trailing data.
     invalid_der,
     /// PEM text is malformed, encrypted, or contains no matching certificate/CSR block.
@@ -99,7 +99,7 @@ pub fn X509Error.description(self: &Self): StringView {
 }
 
 /// Asymmetric signature algorithm supported for CSR and certificate generation.
-pub enum KeyAlgorithm impl ops::Eq, fmt::Describe {
+pub enum KeyAlgorithm impl ops::Eq, fmt::Describe, Copy {
     /// ECDSA over NIST P-256 with SHA-256 (`ES256`).
     ecdsa_p256,
     /// Pure Ed25519 (RFC 8032 / RFC 8410).

@@ -40,7 +40,7 @@ pub const MAX_PARAMS_16BIT: usize = 65535;
 pub const MAX_PARAMS_TDS: usize = 2100;
 
 /// Which marker syntax and lexical rules to apply.
-pub enum ParamStyle {
+pub enum ParamStyle impl Copy {
     /// PostgreSQL: `?` becomes `$1`, `$2`, ...
     postgres,
     /// SQL Server (TDS): `?` becomes `@P1`, `@P2`, ...
@@ -50,7 +50,7 @@ pub enum ParamStyle {
 }
 
 /// Why SQL text was refused.
-pub enum SqlTextError impl fmt::Describe {
+pub enum SqlTextError impl fmt::Describe, Copy {
     /// A `'`, `"`, `` ` ``, `[` or `$tag$` quote has no closing partner.
     unterminated_quote,
     /// A `/*` comment has no closing `*/`.

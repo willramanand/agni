@@ -24,7 +24,7 @@ const B64_STD: StringView = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy
 const HEX_LOWER: StringView = "0123456789abcdef";
 
 /// SASL authentication mechanism selection for `Credentials`.
-pub enum AuthMechanism: u8 impl Eq {
+pub enum AuthMechanism: u8 impl Eq, Copy {
     /// Automatically negotiate strongest server-supported mechanism (`CRAM-MD5` -> `PLAIN` -> `LOGIN`; or `XOAUTH2` for bearer tokens).
     auto = 0,
     /// RFC 4616 `AUTH PLAIN` (`\0authcid\0passwd`).

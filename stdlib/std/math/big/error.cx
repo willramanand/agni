@@ -16,7 +16,7 @@ pub const DEFAULT_MAX_BITS: usize = 1048576;
 pub const DEFAULT_MAX_INPUT_BYTES: usize = 1048576;
 
 /// Trust-boundary size limits for `BigUint` and `BigInt` operations.
-pub struct BigLimits impl ops::Eq {
+pub struct BigLimits impl ops::Eq, Copy {
     /// Maximum number of significant bits allowed in inputs, intermediates, and outputs.
     pub max_bits: usize;
     /// Maximum byte length accepted by string and byte-slice parsers.
@@ -47,7 +47,7 @@ pub(std) fn BigLimits.validate(self: &Self) fails BigIntError {
 }
 
 /// Sign of a `BigInt` (`negative`, `zero`, or `positive`).
-pub enum Sign impl ops::Eq, ops::Order, hash::Hash, fmt::Describe {
+pub enum Sign impl ops::Eq, ops::Order, hash::Hash, fmt::Describe, Copy {
     /// Strictly less than zero.
     negative,
     /// Equal to zero.
@@ -111,7 +111,7 @@ pub fn Sign.description(self: &Self): StringView {
 }
 
 /// Error returned by fallible `std::math::big` operations.
-pub enum BigIntError impl ops::Eq, fmt::Describe {
+pub enum BigIntError impl ops::Eq, fmt::Describe, Copy {
     /// Input text was empty.
     empty,
     /// Input contained an invalid digit or malformed sign/prefix.

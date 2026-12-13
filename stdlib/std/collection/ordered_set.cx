@@ -152,7 +152,7 @@ pub fn OrderedSet.try_extend(self: &mut Self, other: OrderedSet<T>) fails AllocE
 }
 
 /// Forward iterator yielding `&T` in ascending order.
-pub ref struct OrderedSetIter<T: ops::Eq + ops::Order> impl iter::Iterator {
+pub ref struct OrderedSetIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
     inner: OrderedMapIter<T, u8>;
 }
 
@@ -179,7 +179,7 @@ pub fn OrderedSetIter.next(self: &mut Self): &T? from self.inner {
 }
 
 /// Reverse iterator yielding `&T` in descending order.
-pub ref struct OrderedSetRevIter<T: ops::Eq + ops::Order> impl iter::Iterator {
+pub ref struct OrderedSetRevIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
     inner: OrderedMapRevIter<T, u8>;
 }
 
@@ -199,7 +199,7 @@ pub fn OrderedSetRevIter.next(self: &mut Self): &T? from self.inner {
 }
 
 /// Ascending iterator over elements of an `OrderedSet` within `(start, end)` bounds.
-pub ref struct OrderedSetRange<T: ops::Eq + ops::Order> impl iter::Iterator {
+pub ref struct OrderedSetRange<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
     inner: OrderedMapRange<T, u8>;
 }
 
@@ -306,7 +306,7 @@ pub fn OrderedSet.is_disjoint(self: &Self, other: &OrderedSet<T>): bool {
 }
 
 /// Lazy ascending iterator over elements present in both `self` and `other`.
-pub ref struct OrderedSetIntersection<T: ops::Eq + ops::Order> impl iter::Iterator {
+pub ref struct OrderedSetIntersection<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
     a: OrderedSetIter<T>;
     b: OrderedSetIter<T>;
 }
@@ -344,7 +344,7 @@ pub fn OrderedSetIntersection.next(self: &mut Self): &T? from self.a {
 }
 
 /// Lazy ascending iterator over elements in `self` and not in `other`.
-pub ref struct OrderedSetDifference<T: ops::Eq + ops::Order> impl iter::Iterator {
+pub ref struct OrderedSetDifference<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
     a: OrderedSetIter<T>;
     b: OrderedSetIter<T>;
 }
@@ -397,7 +397,7 @@ fn borrow_from_pair<T: ops::Eq + ops::Order>(_pair: OrderedSetPair<T>, ptr: cons
 }
 
 /// Lazy ascending iterator over elements in either `self` or `other` without duplicates.
-pub ref struct OrderedSetUnion<T: ops::Eq + ops::Order> impl iter::Iterator {
+pub ref struct OrderedSetUnion<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
     pair: OrderedSetPair<T>;
     a: OrderedSetIter<T>;
     b: OrderedSetIter<T>;
@@ -451,7 +451,7 @@ pub fn OrderedSetUnion.next(self: &mut Self): &T? from self.pair {
 }
 
 /// Lazy ascending iterator over elements in `self` or `other` but not both.
-pub ref struct OrderedSetSymmetricDifference<T: ops::Eq + ops::Order> impl iter::Iterator {
+pub ref struct OrderedSetSymmetricDifference<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
     pair: OrderedSetPair<T>;
     a: OrderedSetIter<T>;
     b: OrderedSetIter<T>;

@@ -437,7 +437,7 @@ pub fn StringView.find(self: Self, needle: StringView): usize? {
 }
 
 /// Iterator over the pieces of a text between separators (`split`); pieces borrow the text.
-pub ref struct Split impl iter::Iterator {
+pub ref struct Split impl iter::Iterator, Copy {
     rest: StringView;
     sep: StringView;
     done: bool;
@@ -718,7 +718,7 @@ pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringV
 }
 
 /// Iterator over the lines of a text (`StringView.lines`); lines borrow the text.
-pub ref struct Lines impl iter::Iterator {
+pub ref struct Lines impl iter::Iterator, Copy {
     rest: StringView;
 }
 
@@ -760,7 +760,7 @@ pub fn Lines.next(self: &mut Self): StringView? from self.rest {
 }
 
 /// Iterator over non-empty substrings separated by Unicode whitespace (`White_Space`).
-pub ref struct SplitWhitespace impl iter::Iterator {
+pub ref struct SplitWhitespace impl iter::Iterator, Copy {
     rest: StringView;
 }
 
@@ -817,7 +817,7 @@ pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest {
 }
 
 /// Iterator over non-empty substrings separated by ASCII whitespace (`ascii::is_whitespace`).
-pub ref struct SplitAsciiWhitespace impl iter::Iterator {
+pub ref struct SplitAsciiWhitespace impl iter::Iterator, Copy {
     rest: StringView;
 }
 
@@ -856,7 +856,7 @@ pub fn SplitAsciiWhitespace.next(self: &mut Self): StringView? from self.rest {
 }
 
 /// Iterator over the Unicode scalar values (`char`) of a `StringView` (`StringView.chars`).
-pub ref struct Chars impl iter::Iterator {
+pub ref struct Chars impl iter::Iterator, Copy {
     rest: StringView;
 }
 
@@ -1087,7 +1087,7 @@ pub fn join(parts: Slice<StringView>, sep: StringView): String {
 }
 
 /// Why `StringView.parse` refused its text (Rust `IntErrorKind`).
-pub enum ParseIntError {
+pub enum ParseIntError impl Copy {
     /// The text is empty.
     empty,
     /// A byte that is not an ASCII digit, a sign with no digits after it, or `-` on an

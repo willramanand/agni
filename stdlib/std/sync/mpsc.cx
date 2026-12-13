@@ -150,6 +150,8 @@ pub struct SendError<T> {
     pub value: T;
 }
 
+SendError<T: Copy> impl Copy;
+
 /// `try_send` could not queue the value now; it comes back.
 pub struct TrySendError<T> {
     /// The value that was not sent.
@@ -158,8 +160,10 @@ pub struct TrySendError<T> {
     pub disconnected: bool;
 }
 
+TrySendError<T: Copy> impl Copy;
+
 /// Why `try_recv` returned nothing.
-pub enum TryRecvError {
+pub enum TryRecvError impl Copy {
     /// Nothing queued right now; a sender still lives.
     empty,
     /// Nothing queued and every sender is gone.

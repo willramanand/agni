@@ -52,7 +52,7 @@ const WIN_STILL_ACTIVE: u32 = 259;
 const SESSION_TRIES: u32 = 8;
 
 /// ABI and state-layout header exported by reloadable guest DLLs (`reload_info`).
-pub c struct ReloadInfo {
+pub c struct ReloadInfo impl Copy {
     /// Version of this header layout.
     pub version: u32;
     /// Reserved; zero.

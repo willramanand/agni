@@ -418,7 +418,7 @@ pub fn BitSet.iter(self: &Self): BitSetIter from self {
 }
 
 /// Iterator yielding set bit indices in ascending order (`BitSet.iter`).
-pub ref struct BitSetIter impl iter::Iterator {
+pub ref struct BitSetIter impl iter::Iterator, Copy {
     words: Slice<u64>;
     word_idx: usize;
     cur_word: u64;

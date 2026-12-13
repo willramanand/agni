@@ -21,7 +21,7 @@ pub fn Attribute.eq(self: &Self, other: &Self): bool {
 }
 
 /// Discriminant for events yielded by `Reader.next_event()` and `Event.kind()`.
-pub enum EventKind impl ops::Eq {
+pub enum EventKind impl ops::Eq, Copy {
     /// XML declaration (`<?xml version="1.0" ...?>`).
     xml_decl,
     /// Element opening tag (`<name ...>`).

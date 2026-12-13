@@ -167,6 +167,8 @@ pub struct KeyValue<K, V> {
     pub value: V;
 }
 
+KeyValue<K: Copy, V: Copy> impl Copy;
+
 /// A hash map (see the module doc). Invariant: `ctrl` holds `room` control bytes and `slots`
 /// `room` slots from `alloc` (none when `room == 0`); exactly `count` control bytes are full
 /// tags and their slots are initialized; `tombs` bytes are `DELETED`; `count + tombs` stays
@@ -878,7 +880,7 @@ pub fn Map.values(self: &Self): Values<K, V> from self {
 }
 
 /// Iterator over a map's entries (`Map.iter`); items borrow the map.
-pub ref struct MapIter<K, V> impl iter::Iterator {
+pub ref struct MapIter<K, V> impl iter::Iterator, Copy {
     ctrl: Slice<u8>;
     slots: Slice<KeyValue<K, V>>;
     at: usize;
@@ -899,7 +901,7 @@ pub fn MapIter.next(self: &mut Self): &KeyValue<K, V>? from self.slots {
 }
 
 /// Iterator over a map's keys (`Map.keys`).
-pub ref struct Keys<K, V> impl iter::Iterator {
+pub ref struct Keys<K, V> impl iter::Iterator, Copy {
     inner: MapIter<K, V>;
 }
 
@@ -918,7 +920,7 @@ pub fn Keys.next(self: &mut Self): &K? from self.inner.slots {
 }
 
 /// Iterator over a map's values (`Map.values`).
-pub ref struct Values<K, V> impl iter::Iterator {
+pub ref struct Values<K, V> impl iter::Iterator, Copy {
     inner: MapIter<K, V>;
 }
 

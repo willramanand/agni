@@ -12,7 +12,7 @@ const STD_ALPHABET: StringView = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst
 const URL_ALPHABET: StringView = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// Error returned when decoding Base64 or Base64URL input fails strict RFC 4648 validation.
-pub enum Base64Error impl fmt::Describe {
+pub enum Base64Error impl fmt::Describe, Copy {
     /// Input length is invalid for the selected padding mode.
     invalid_length,
     /// Input contains a byte outside the selected Base64 alphabet.

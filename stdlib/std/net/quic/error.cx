@@ -16,7 +16,7 @@ import std::string::StringView;
 import std::time::Duration;
 
 /// Opaque generation-tagged handle identifying a QUIC connection inside an `Engine`.
-pub struct ConnId impl Eq, Hash {
+pub struct ConnId impl Eq, Hash, Copy, Plain {
     slot: u32;
     generation: u32;
 }
@@ -48,7 +48,7 @@ pub fn ConnId.Hash.hash(self: &Self, state: &mut SipHash13) {
 }
 
 /// Identifier of a QUIC stream (RFC 9000 sec 2.1).
-pub struct StreamId impl Eq, Hash {
+pub struct StreamId impl Eq, Hash, Copy, Plain {
     /// Raw QUIC stream identifier value.
     pub raw: i64;
 }
@@ -89,7 +89,7 @@ pub fn StreamId.Hash.hash(self: &Self, state: &mut SipHash13) {
 }
 
 /// Error category for `std::net::quic` operations.
-pub enum ErrorKind impl Eq {
+pub enum ErrorKind impl Eq, Copy {
     invalid_input,
     tls,
     pin_mismatch,
@@ -129,7 +129,7 @@ pub fn ErrorKind.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Error returned by `std::net::quic` operations.
-pub struct Error impl fmt::Describe {
+pub struct Error impl fmt::Describe, Copy {
     /// Error category.
     pub kind: ErrorKind;
     /// Library or wire error code (0 when none).
@@ -171,7 +171,7 @@ pub fn Error.description(self: &Self): StringView {
 }
 
 /// Reason a QUIC connection transitioned to closed.
-pub enum CloseReason impl Eq {
+pub enum CloseReason impl Eq, Copy {
     application { pub code: u64 },
     transport { pub code: u64 },
     idle_timeout,
@@ -219,7 +219,7 @@ pub fn CloseReason.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Event emitted by an `Engine` or `Endpoint`.
-pub enum Event {
+pub enum Event impl Copy {
     connected { pub conn: ConnId },
     incoming { pub conn: ConnId, pub remote: net::SocketAddr },
     stream_opened { pub conn: ConnId, pub stream: StreamId },
@@ -255,7 +255,7 @@ pub fn Transmit.new(): Self {
 }
 
 /// Resource, concurrency, and flow-control bounds enforced by a QUIC `Engine`.
-pub struct TransportLimits {
+pub struct TransportLimits impl Copy {
     /// Maximum number of concurrent connections (default 1024).
     pub max_connections: u32;
     /// Maximum concurrent bidirectional streams per connection (default 100).

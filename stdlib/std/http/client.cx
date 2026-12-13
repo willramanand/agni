@@ -39,7 +39,7 @@ const MAX_POOL_CONNS: usize = 64;
 const MAX_INFO_RESPONSES: usize = 8;
 
 /// Redirect-following behavior for `Client`.
-pub enum RedirectPolicy {
+pub enum RedirectPolicy impl Copy {
     /// Return 3xx responses directly without following `Location`.
     none,
     /// Follow 301/302/303/307/308 up to `max_hops`, stripping `Authorization`, `Proxy-Authorization`,
@@ -57,7 +57,7 @@ pub enum RedirectPolicy {
 }
 
 /// Configuration knobs and safety limits for `Client`.
-pub struct ClientConfig {
+pub struct ClientConfig impl Copy {
     /// Timeout for DNS-resolved TCP connection establishment (default 10s).
     pub connect_timeout: Duration;
     /// Per-operation socket read/write timeout (default 30s).
@@ -2280,7 +2280,7 @@ fn h2_tcp_alive(tcp: &TcpStream): bool {
 ///
 /// Share/Transfer invariant: `config` is immutable after construction, `tls_ctx` is `Share + Transfer`,
 /// and `pool` synchronizes all idle connections behind a `Mutex<ConnPool>`.
-pub struct Client impl unsafe Share, unsafe Transfer {
+pub struct Client {
     config: ClientConfig;
     tls_ctx: tls::ClientContext;
     pool: Mutex<ConnPool>;

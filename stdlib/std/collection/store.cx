@@ -106,7 +106,7 @@ fn block_layout<T>(count: usize): Layout fails AllocError {
 ///
 /// Validates store identity, slot index, and slot generation on every `Store` lookup. Safe code
 /// cannot forge a `Handle<T>` or dereference it directly without borrowing from its owning store.
-pub struct Handle<T> impl ops::Eq, hash::Hash {
+pub struct Handle<T> impl ops::Eq, hash::Hash, Copy, Plain {
     raw_store_id: u64;
     raw_index: u32;
     raw_generation: u32;
@@ -533,7 +533,7 @@ pub fn Store.clear(self: &mut Self) {
 }
 
 /// One live `(handle, &value)` pair yielded by `Store.iter`.
-pub ref struct StoreEntry<T> {
+pub ref struct StoreEntry<T> impl Copy {
     /// Handle identifying the slot.
     pub handle: Handle<T>;
     /// Shared reference to the stored item.
@@ -549,7 +549,7 @@ pub ref struct StoreEntryMut<T> {
 }
 
 /// Iterator over live entries `(Handle<T>, &T)` of a `Store<T>` (`Store.iter`).
-pub ref struct StoreIter<T> impl iter::Iterator {
+pub ref struct StoreIter<T> impl iter::Iterator, Copy {
     store_id: u64;
     slots: Slice<Slot<T>>;
     at: usize;
@@ -632,7 +632,7 @@ pub fn StoreIterMut.next(self: &mut Self): StoreEntryMut<T>? from self.slots {
 }
 
 /// Iterator over handles of all live items in a `Store<T>` (`Store.handles`).
-pub ref struct StoreHandles<T> impl iter::Iterator {
+pub ref struct StoreHandles<T> impl iter::Iterator, Copy {
     store_id: u64;
     slots: Slice<Slot<T>>;
     at: usize;

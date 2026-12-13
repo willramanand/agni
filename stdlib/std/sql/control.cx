@@ -28,7 +28,7 @@ pub(std) type SqliteInterruptFn = extern C fn(void*?);
 /// What a cancel reaches, as addresses (0 = none). Guarded by `QueryControl.target`: the owner
 /// clears an entry before the handle behind it is freed, and `cancel` uses entries only under
 /// the lock, so it never touches a freed handle.
-pub(std) struct ControlTarget {
+pub(std) struct ControlTarget impl Copy {
     /// The `sqlite3*` of a SQLite connection (until it closes).
     pub sqlite_db: usize;
     /// `SqliteInterruptFn` for `sqlite_db`.
@@ -68,10 +68,6 @@ pub(std) struct QueryControl {
 /// SQLite connections with a query timeout set: while 0, statement steps skip arming a deadline.
 static SQLITE_TIMEOUTS: Atomic<u32> = Atomic.new(0);
 
-/// SAFETY: every field is an atomic, a mutex over plain integers, or the immutable `base`.
-QueryControl impl unsafe Share;
-/// SAFETY: as above; nothing in it is tied to a thread.
-QueryControl impl unsafe Transfer;
 
 /// A new control with nothing registered.
 pub(std) fn QueryControl.new(): AtomicShared<QueryControl> {
@@ -260,10 +256,6 @@ pub struct SqlCancel {
     ctl: AtomicShared<QueryControl>;
 }
 
-/// SAFETY: only reaches the shared `QueryControl`, itself `Share` (atomics + mutex).
-SqlCancel impl unsafe Share;
-/// SAFETY: as above.
-SqlCancel impl unsafe Transfer;
 
 /// Creates a cancellation handle sharing the supplied query control.
 pub(std) fn SqlCancel.of(ctl: &AtomicShared<QueryControl>): SqlCancel {

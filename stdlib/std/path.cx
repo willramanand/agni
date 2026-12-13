@@ -32,7 +32,7 @@ const COLON: u8 = 58;
 const QUESTION: u8 = 63;
 
 /// The separator and prefix rules a path follows.
-pub enum Style {
+pub enum Style impl Copy {
     posix,
     windows,
 }
@@ -50,7 +50,7 @@ pub fn native_style(): Style {
 }
 
 /// A Windows path prefix (`none` on POSIX).
-pub enum PrefixKind {
+pub enum PrefixKind impl Copy {
     none,
     /// `C:`
     disk,
@@ -67,7 +67,7 @@ pub enum PrefixKind {
 }
 
 /// What a component is.
-pub enum ComponentKind {
+pub enum ComponentKind impl Copy {
     /// A Windows prefix (`C:`, `\\server\share`, ..).
     prefix,
     /// The root separator (zero bytes long for the implicit root of a UNC / device prefix).
@@ -81,7 +81,7 @@ pub enum ComponentKind {
 }
 
 /// One component: its kind and its byte range in the path (`PathView.part` gives the bytes).
-pub struct Component {
+pub struct Component impl Copy {
     /// The kind.
     pub kind: ComponentKind;
     /// First byte.
@@ -91,13 +91,13 @@ pub struct Component {
 }
 
 /// Where `PathView.next_component` continues; start with `PathView.cursor()`.
-pub struct Cursor {
+pub struct Cursor impl Copy {
     at: usize;
     stage: u8;
 }
 
 /// A borrowed path.
-pub ref struct PathView impl PathLike {
+pub ref struct PathView impl PathLike, Copy {
     bytes: Slice<u8>;
     win: bool;
 }

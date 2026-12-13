@@ -42,7 +42,7 @@ fn zstd_window_log_for_size(uncompressed_len: usize): u8 {
 }
 
 /// Negotiated MySQL wire compression algorithm.
-pub enum CompressAlgo impl Eq {
+pub enum CompressAlgo impl Eq, Copy {
     off,
     zlib,
     zstd,
@@ -334,7 +334,7 @@ pub fn CompressReader.pump_one(
 // ---- Boxed A6 codecs (each isolates zlib-ng or zstd behind `MySqlCompressCodec`) ----
 
 /// SAFETY: Contains only plain scalar state (`usize`, `u8`) with no shared aliasing.
-struct ZlibCompressCodec impl MySqlCompressCodec, unsafe Transfer {
+struct ZlibCompressCodec impl MySqlCompressCodec {
     limit: usize;
     next_seq: u8;
 }
@@ -423,7 +423,7 @@ fn ZlibCompressCodec.clone_box(self: &Self): CompressCodecBox {
 }
 
 /// SAFETY: Owns its `ArrayList<u8>` scratch buffer exclusively with no shared aliasing.
-struct ZstdCompressCodec impl MySqlCompressCodec, unsafe Transfer {
+struct ZstdCompressCodec impl MySqlCompressCodec {
     level: i32;
     limit: usize;
     next_seq: u8;

@@ -8,7 +8,7 @@ import std::ops as ops;
 import std::string::StringView;
 
 /// Reason a JSON read or typed decode failed.
-pub enum ErrorKind impl ops::Eq {
+pub enum ErrorKind impl ops::Eq, Copy {
     unexpected_end,
     unexpected_byte,
     invalid_number,
@@ -58,7 +58,7 @@ pub fn ErrorKind.eq(self: &Self, other: &Self): bool {
 }
 
 /// JSON error with kind, byte offset, and 1-based line/column.
-pub struct Error impl fmt::Describe, ops::Eq {
+pub struct Error impl fmt::Describe, ops::Eq, Copy {
     /// What went wrong.
     pub kind: ErrorKind;
     /// Byte offset into the input where the error was detected.
@@ -99,7 +99,7 @@ pub fn Error.description(self: &Self): StringView {
 }
 
 /// How `Document` handles repeated object keys (`D-GX.20`).
-pub enum Duplicates impl ops::Eq {
+pub enum Duplicates impl ops::Eq, Copy {
     /// Reject objects containing duplicate keys (default, RFC 7493 I-JSON).
     reject,
     /// Keep the first entry and ignore later duplicates.
@@ -122,7 +122,7 @@ pub fn Duplicates.eq(self: &Self, other: &Self): bool {
 }
 
 /// How JSON string decoding handles lone UTF-16 surrogates (`\uD800`..`\uDFFF`, `D-GX.22`).
-pub enum Surrogates impl ops::Eq {
+pub enum Surrogates impl ops::Eq, Copy {
     /// Reject lone surrogates (default, preserves strict UTF-8).
     reject,
     /// Replace lone surrogates with U+FFFD (`\xEF\xBF\xBD`).
@@ -142,7 +142,7 @@ pub fn Surrogates.eq(self: &Self, other: &Self): bool {
 }
 
 /// Trust-boundary bounds and parser options (`D-GX.23`, `D-GX.30`).
-pub struct Options {
+pub struct Options impl Copy {
     /// Maximum nesting depth of arrays and objects (default 128).
     pub max_depth: u32;
     /// Maximum input size in bytes (default 1 GiB).

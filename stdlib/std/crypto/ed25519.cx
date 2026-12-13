@@ -24,7 +24,7 @@ fn data_ptr(bytes: Slice<u8>): (const u8*)? {
 }
 
 /// A 64-byte Ed25519 signature.
-pub struct Signature impl Eq {
+pub struct Signature impl Eq, Copy, Plain {
     bytes: u8[64];
 }
 
@@ -51,7 +51,7 @@ pub fn Signature.as_bytes(self: &Self): &u8[64] from self {
 }
 
 /// A 32-byte Ed25519 public verifying key.
-pub struct VerifyingKey impl Eq {
+pub struct VerifyingKey impl Eq, Copy, Plain {
     bytes: u8[32];
 }
 

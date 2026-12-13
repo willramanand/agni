@@ -22,7 +22,7 @@ pub const READABLE: u32 = 1;
 pub const WRITABLE: u32 = 2;
 
 /// One readiness report from `Poller.wait`.
-pub struct PollEvent {
+pub struct PollEvent impl Copy {
     /// The token given to `register`.
     pub token: u64;
     /// Readable (or EOF / error: a read will not block).
@@ -185,7 +185,7 @@ struct SockReg {
 /// Invariant: `handle` is set once at creation and only read until drop; the OS calls made on
 /// it from wakers (PostQueuedCompletionStatus / eventfd write) are thread-safe, so sharing and
 /// moving it across threads is sound.
-struct WakeSource impl unsafe Share, unsafe Transfer {
+struct WakeSource {
     // Windows: the IOCP; Linux: an eventfd.
     handle: usize;
 }
@@ -198,7 +198,7 @@ drop fn WakeSource(self: &mut WakeSource) {
 }
 
 /// Interrupts a `Poller.wait` from any thread (cheap to clone; keeps the wake source alive).
-pub struct PollWaker impl unsafe Share, unsafe Transfer {
+pub struct PollWaker {
     source: AtomicShared<WakeSource>;
 }
 
@@ -280,7 +280,7 @@ pub fn PollWaker.clone(self: &Self): PollWaker {
 }
 
 /// A readiness poller (see module doc). Used by one thread; wakers may be on any thread.
-pub struct Poller impl unsafe Transfer {
+pub struct Poller {
     wake: AtomicShared<WakeSource>;
     // Windows: the `\Device\Afd` handle polls are issued on (Linux: the epoll fd).
     afd: usize;

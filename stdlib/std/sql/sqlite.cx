@@ -168,7 +168,7 @@ pub struct SqliteConn impl unsafe Transfer {
 }
 
 /// `PRAGMA synchronous` level (`SqliteOptions.synchronous`).
-pub enum SqliteSync: u8 {
+pub enum SqliteSync: u8 impl Copy {
     /// No syncs (fastest; a power loss can corrupt the database).
     off = 0,
     /// Sync at critical moments; under WAL a power loss can roll back the last commits but never
@@ -182,7 +182,7 @@ pub enum SqliteSync: u8 {
 
 /// Settings applied when a SQLite connection opens (`Connection.open_sqlite_with`,
 /// `Connection.open_sqlite_memory_with`). `SqliteOptions.default()` is what `open_sqlite` uses.
-pub struct SqliteOptions {
+pub struct SqliteOptions impl Copy {
     /// Open read-only (the file must exist; `wal` is not applied).
     pub read_only: bool;
     /// Lock-wait busy timeout in milliseconds (`<= 0`: fail at once with `SQLITE_BUSY`).
@@ -1488,7 +1488,7 @@ pub fn SqliteRows.next_ref(self: &mut Self): SqliteRowRef? fails SqlError from s
 /// stay valid (sqlite3_column_text docs). The accessors never convert a cell's storage: `text`
 /// reads TEXT cells only and `bytes` BLOB cells only (a BLOB -> TEXT read may reallocate to add a
 /// terminator and invalidate an earlier `bytes` slice), numeric reads leave TEXT / BLOB intact.
-pub ref struct SqliteRowRef {
+pub ref struct SqliteRowRef impl Copy {
     stmt: sys::sqlite3_stmt*?;
     header: &RowHeader;
 }

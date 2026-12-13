@@ -11,7 +11,7 @@ import std::string::StringView;
 import std::sys::vendor::awslc as sys;
 
 /// A 32-byte X25519 public key.
-pub struct PublicKey impl Eq {
+pub struct PublicKey impl Eq, Copy, Plain {
     bytes: u8[32];
 }
 

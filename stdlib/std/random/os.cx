@@ -48,7 +48,7 @@ fn try_fill_from_runtime(ptr: u8*, total: usize): bool {
 }
 
 /// Operating-system CSPRNG adapter implementing `std::random::rng::Rng`.
-pub struct OsRng impl Rng {}
+pub struct OsRng impl Rng, Copy {}
 
 /// Returns an `OsRng` handle.
 pub fn OsRng.new(): Self {

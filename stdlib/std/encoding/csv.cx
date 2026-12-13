@@ -38,7 +38,7 @@ pub const DEFAULT_MAX_FIELDS: usize = 4096;
 const IO_BUF_SIZE: usize = 8192;
 
 /// Configuration and trust-boundary limits for `Reader` and `Writer`.
-pub struct CsvConfig impl Eq {
+pub struct CsvConfig impl Eq, Copy {
     /// Field separator byte (default `b','`).
     pub delimiter: u8;
     /// Quote character byte (default `b'"'`).
@@ -91,7 +91,7 @@ pub fn CsvConfig.tsv(): Self {
 }
 
 /// Reason a CSV read, write, or typed row decode/encode failed.
-pub enum CsvErrorKind impl Eq, fmt::Describe {
+pub enum CsvErrorKind impl Eq, fmt::Describe, Copy {
     /// Underlying `std::io::Read` or `std::io::Write` failure.
     io_error,
     /// Invalid `CsvConfig` (delimiter/quote conflict, newline delimiter/quote, or zero limit).
@@ -179,7 +179,7 @@ pub fn CsvErrorKind.description(self: &Self): StringView {
 }
 
 /// CSV error with line, column, record, field, and optional underlying I/O error context.
-pub struct CsvError impl Eq, fmt::Describe {
+pub struct CsvError impl Eq, fmt::Describe, Copy {
     /// Classification of the failure.
     pub kind: CsvErrorKind;
     /// 1-based physical line number where the error was detected (`0` if pre-read).
@@ -355,7 +355,7 @@ pub fn Record.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Iterator over the `StringView` fields of a `Record`.
-pub ref struct RecordFields impl Iterator {
+pub ref struct RecordFields impl Iterator, Copy {
     rec: &Record;
     idx: usize;
 }
@@ -1363,22 +1363,22 @@ pub fn to_string_with(records: Slice<Record>, config: &CsvConfig): String fails 
 
 /// Overrides the CSV column header name for an annotated struct field.
 @meta::annotation("field")
-pub ref struct Column {
+pub ref struct Column impl Copy {
     /// Column name expected in the CSV header row.
     pub name: StringView;
 }
 
 /// Omits an annotated struct field from CSV encoding and populates it with its default during decoding.
 @meta::annotation("field")
-pub struct Skip {}
+pub struct Skip impl Copy {}
 
 /// Marks a struct field to be populated with its default value when its header column is missing.
 @meta::annotation("field")
-pub struct Default {}
+pub struct Default impl Copy {}
 
 /// Rejects unknown CSV columns on the annotated struct with `CsvErrorKind.unknown_field`.
 @meta::annotation("struct")
-pub struct DenyUnknown {}
+pub struct DenyUnknown impl Copy {}
 
 type BytePtr = u8*;
 type FieldPtr<T> = T*;

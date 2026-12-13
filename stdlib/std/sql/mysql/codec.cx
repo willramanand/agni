@@ -89,7 +89,7 @@ fn push_padded_ascii(out: &mut ArrayList<u8>, v: u64, width: usize) {
 }
 
 /// One decoded cell of the current result row.
-pub struct DecodedCell {
+pub struct DecodedCell impl Copy {
     /// Storage tag selecting the active representation of this cell.
     pub col_type: i32;
     /// Signed integer payload for `COL_INTEGER`.

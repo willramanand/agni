@@ -93,7 +93,7 @@ struct H2DuplexInner {
 ///
 /// SAFETY: All mutations to `H2DuplexInner` happen under `mu: Mutex`, waits use `rx_cv` / `tx_cv`,
 /// and `nghttp2_session` calls happen ONLY on the HTTP/2 I/O loop thread (woken via `waker`).
-struct H2DuplexChannel impl unsafe Share, unsafe Transfer {
+struct H2DuplexChannel {
     stream_id: i32;
     mu: Mutex<H2DuplexInner>;
     rx_cv: Condvar;
@@ -1957,7 +1957,7 @@ struct H2CompletedResp {
 /// Per-connection completion queue shared between the h2 I/O loop and worker threads.
 ///
 /// SAFETY: `items` is guarded by `Mutex`, `ready` is a `Condvar`, and `inflight` is an `Atomic`.
-struct H2AsyncDone impl unsafe Share, unsafe Transfer {
+struct H2AsyncDone {
     items: Mutex<ArrayList<H2CompletedResp>>;
     ready: Condvar;
     inflight: Atomic<usize>;

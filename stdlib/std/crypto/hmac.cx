@@ -14,7 +14,7 @@ import std::sys::vendor::awslc as sys;
 const EMPTY_BYTE: u8 = 0;
 
 /// Hash algorithm parameterized into HMAC and HKDF.
-pub enum Algorithm {
+pub enum Algorithm impl Copy {
     sha256,
     sha384,
     sha512,

@@ -19,7 +19,7 @@ pub type ngtcp2_calloc = extern C fn(c_size, c_size, void*?): void*?;
 pub type ngtcp2_realloc = extern C fn(void*?, c_size, void*?): void*?;
 
 /// Binding of the C type `ngtcp2_mem`.
-pub c struct ngtcp2_mem {
+pub c struct ngtcp2_mem impl Copy {
     /// C field `user_data`.
     pub user_data: void*?;
     /// C field `malloc`.
@@ -34,7 +34,7 @@ pub c struct ngtcp2_mem {
 
 /// Binding of the C type `ngtcp2_pkt_info`.
 @layout::align(8)
-pub c struct ngtcp2_pkt_info {
+pub c struct ngtcp2_pkt_info impl Copy {
     /// C field `ecn`.
     pub ecn: u8;
 }
@@ -45,6 +45,7 @@ pub c enum ngtcp2_path_validation_result: c_uint {
     NGTCP2_PATH_VALIDATION_RESULT_FAILURE = 1,
     NGTCP2_PATH_VALIDATION_RESULT_ABORTED = 2
 }
+ngtcp2_path_validation_result impl Copy, Plain;
 
 /// Binding of the C type `ngtcp2_tstamp`.
 pub type ngtcp2_tstamp = u64;
@@ -53,7 +54,7 @@ pub type ngtcp2_tstamp = u64;
 pub type ngtcp2_duration = u64;
 
 /// Binding of the C type `ngtcp2_cid`.
-pub c struct ngtcp2_cid {
+pub c struct ngtcp2_cid impl Copy {
     /// C field `datalen`.
     pub datalen: c_size;
     /// C field `data`.
@@ -61,7 +62,7 @@ pub c struct ngtcp2_cid {
 }
 
 /// Binding of the C type `ngtcp2_vec`.
-pub c struct ngtcp2_vec {
+pub c struct ngtcp2_vec impl Copy {
     /// C field `base`.
     pub base: u8*?;
     /// C field `len`.
@@ -74,7 +75,7 @@ pub c struct ngtcp2_vec {
 pub extern C fn ngtcp2_cid_init(cid: ngtcp2_cid*?, data: (const u8*)?, datalen: c_size);
 
 /// Binding of the C type `ngtcp2_pkt_hd`.
-pub c struct ngtcp2_pkt_hd {
+pub c struct ngtcp2_pkt_hd impl Copy {
     /// C field `dcid`.
     pub dcid: ngtcp2_cid;
     /// C field `scid`.
@@ -98,7 +99,7 @@ pub c struct ngtcp2_pkt_hd {
 }
 
 /// Binding of the C type `ngtcp2_pkt_stateless_reset`.
-pub c struct ngtcp2_pkt_stateless_reset {
+pub c struct ngtcp2_pkt_stateless_reset impl Copy {
     /// C field `stateless_reset_token`.
     pub stateless_reset_token: u8[16];
     /// C field `rand`.
@@ -108,13 +109,13 @@ pub c struct ngtcp2_pkt_stateless_reset {
 }
 
 /// Binding of the C type `ngtcp2_stateless_reset_token`.
-pub c struct ngtcp2_stateless_reset_token {
+pub c struct ngtcp2_stateless_reset_token impl Copy, Plain {
     /// C field `data`.
     pub data: u8[16];
 }
 
 /// Binding of the C type `ngtcp2_pkt_stateless_reset2`.
-pub c struct ngtcp2_pkt_stateless_reset2 {
+pub c struct ngtcp2_pkt_stateless_reset2 impl Copy {
     /// C field `token`.
     pub token: ngtcp2_stateless_reset_token;
     /// C field `rand`.
@@ -130,7 +131,7 @@ pub type ngtcp2_sa_family = c_ushort;
 pub type ngtcp2_in_port = u16;
 
 /// Binding of the C type `ngtcp2_sockaddr`.
-pub c struct ngtcp2_sockaddr {
+pub c struct ngtcp2_sockaddr impl Copy, Plain {
     /// C field `sa_family`.
     pub sa_family: ngtcp2_sa_family;
     /// C field `sa_data`.
@@ -138,13 +139,13 @@ pub c struct ngtcp2_sockaddr {
 }
 
 /// Binding of the C type `ngtcp2_in_addr`.
-pub c struct ngtcp2_in_addr {
+pub c struct ngtcp2_in_addr impl Copy, Plain {
     /// C field `s_addr`.
     pub s_addr: u32;
 }
 
 /// Binding of the C type `ngtcp2_sockaddr_in`.
-pub c struct ngtcp2_sockaddr_in {
+pub c struct ngtcp2_sockaddr_in impl Copy, Plain {
     /// C field `sin_family`.
     pub sin_family: ngtcp2_sa_family;
     /// C field `sin_port`.
@@ -156,13 +157,13 @@ pub c struct ngtcp2_sockaddr_in {
 }
 
 /// Binding of the C type `ngtcp2_in6_addr`.
-pub c struct ngtcp2_in6_addr {
+pub c struct ngtcp2_in6_addr impl Copy, Plain {
     /// C field `s6_addr`.
     pub s6_addr: u8[16];
 }
 
 /// Binding of the C type `ngtcp2_sockaddr_in6`.
-pub c struct ngtcp2_sockaddr_in6 {
+pub c struct ngtcp2_sockaddr_in6 impl Copy, Plain {
     /// C field `sin6_family`.
     pub sin6_family: ngtcp2_sa_family;
     /// C field `sin6_port`.
@@ -179,7 +180,7 @@ pub c struct ngtcp2_sockaddr_in6 {
 pub type ngtcp2_socklen = u32;
 
 /// Binding of the C type `ngtcp2_sockaddr_union`.
-pub c union ngtcp2_sockaddr_union {
+pub c union ngtcp2_sockaddr_union impl Copy {
     /// C field `sa`.
     pub sa: ngtcp2_sockaddr;
     /// C field `in`.
@@ -189,7 +190,7 @@ pub c union ngtcp2_sockaddr_union {
 }
 
 /// Binding of the C type `ngtcp2_preferred_addr`.
-pub c struct ngtcp2_preferred_addr {
+pub c struct ngtcp2_preferred_addr impl Copy {
     /// C field `cid`.
     pub cid: ngtcp2_cid;
     /// C field `ipv4`.
@@ -205,7 +206,7 @@ pub c struct ngtcp2_preferred_addr {
 }
 
 /// Binding of the C type `ngtcp2_version_info`.
-pub c struct ngtcp2_version_info {
+pub c struct ngtcp2_version_info impl Copy {
     /// C field `chosen_version`.
     pub chosen_version: u32;
     /// C field `available_versions`.
@@ -215,7 +216,7 @@ pub c struct ngtcp2_version_info {
 }
 
 /// Binding of the C type `ngtcp2_transport_params`.
-pub c struct ngtcp2_transport_params {
+pub c struct ngtcp2_transport_params impl Copy {
     /// C field `preferred_addr`.
     pub preferred_addr: ngtcp2_preferred_addr;
     /// C field `original_dcid`.
@@ -271,7 +272,7 @@ pub c struct ngtcp2_transport_params {
 }
 
 /// Binding of the C type `ngtcp2_conn_info`.
-pub c struct ngtcp2_conn_info {
+pub c struct ngtcp2_conn_info impl Copy, Plain {
     /// C field `latest_rtt`.
     pub latest_rtt: ngtcp2_duration;
     /// C field `min_rtt`.
@@ -310,12 +311,13 @@ pub c enum ngtcp2_cc_algo: c_uint {
     NGTCP2_CC_ALGO_CUBIC = 1,
     NGTCP2_CC_ALGO_BBR = 2
 }
+ngtcp2_cc_algo impl Copy, Plain;
 
 /// Binding of the C type `ngtcp2_log_write`.
 pub type ngtcp2_log_write = extern C fn(void*?, c_char*?, c_size);
 
 /// Binding of the C type `ngtcp2_rand_ctx`.
-pub c struct ngtcp2_rand_ctx {
+pub c struct ngtcp2_rand_ctx impl Copy {
     /// C field `native_handle`.
     pub native_handle: void*?;
 }
@@ -329,9 +331,10 @@ pub c enum ngtcp2_token_type: c_uint {
     NGTCP2_TOKEN_TYPE_RETRY = 1,
     NGTCP2_TOKEN_TYPE_NEW_TOKEN = 2
 }
+ngtcp2_token_type impl Copy, Plain;
 
 /// Binding of the C type `ngtcp2_settings`.
-pub c struct ngtcp2_settings {
+pub c struct ngtcp2_settings impl Copy {
     /// C field `qlog_write`.
     pub qlog_write: ngtcp2_qlog_write?;
     /// C field `cc_algo`.
@@ -391,7 +394,7 @@ pub c struct ngtcp2_settings {
 }
 
 /// Binding of the C type `ngtcp2_addr`.
-pub c struct ngtcp2_addr {
+pub c struct ngtcp2_addr impl Copy {
     /// C field `addr`.
     pub addr: ngtcp2_sockaddr*?;
     /// C field `addrlen`.
@@ -399,7 +402,7 @@ pub c struct ngtcp2_addr {
 }
 
 /// Binding of the C type `ngtcp2_path`.
-pub c struct ngtcp2_path {
+pub c struct ngtcp2_path impl Copy {
     /// C field `local`.
     pub local: ngtcp2_addr;
     /// C field `remote`.
@@ -409,7 +412,7 @@ pub c struct ngtcp2_path {
 }
 
 /// Binding of the C type `ngtcp2_path_storage`.
-pub c struct ngtcp2_path_storage {
+pub c struct ngtcp2_path_storage impl Copy {
     /// C field `path`.
     pub path: ngtcp2_path;
     /// C field `local_addrbuf`.
@@ -419,7 +422,7 @@ pub c struct ngtcp2_path_storage {
 }
 
 /// Binding of the C type `ngtcp2_crypto_aead`.
-pub c struct ngtcp2_crypto_aead {
+pub c struct ngtcp2_crypto_aead impl Copy {
     /// C field `native_handle`.
     pub native_handle: void*?;
     /// C field `max_overhead`.
@@ -427,25 +430,25 @@ pub c struct ngtcp2_crypto_aead {
 }
 
 /// Binding of the C type `ngtcp2_crypto_cipher`.
-pub c struct ngtcp2_crypto_cipher {
+pub c struct ngtcp2_crypto_cipher impl Copy {
     /// C field `native_handle`.
     pub native_handle: void*?;
 }
 
 /// Binding of the C type `ngtcp2_crypto_aead_ctx`.
-pub c struct ngtcp2_crypto_aead_ctx {
+pub c struct ngtcp2_crypto_aead_ctx impl Copy {
     /// C field `native_handle`.
     pub native_handle: void*?;
 }
 
 /// Binding of the C type `ngtcp2_crypto_cipher_ctx`.
-pub c struct ngtcp2_crypto_cipher_ctx {
+pub c struct ngtcp2_crypto_cipher_ctx impl Copy {
     /// C field `native_handle`.
     pub native_handle: void*?;
 }
 
 /// Binding of the C type `ngtcp2_version_cid`.
-pub c struct ngtcp2_version_cid {
+pub c struct ngtcp2_version_cid impl Copy {
     /// C field `version`.
     pub version: u32;
     /// C field `dcid`.
@@ -518,6 +521,7 @@ pub c enum ngtcp2_encryption_level: c_uint {
     NGTCP2_ENCRYPTION_LEVEL_1RTT = 2,
     NGTCP2_ENCRYPTION_LEVEL_0RTT = 3
 }
+ngtcp2_encryption_level impl Copy, Plain;
 
 /// Binding of the C type `ngtcp2_recv_crypto_data`.
 pub type ngtcp2_recv_crypto_data = extern C fn(
@@ -697,6 +701,7 @@ pub c enum ngtcp2_connection_id_status_type: c_uint {
     NGTCP2_CONNECTION_ID_STATUS_TYPE_ACTIVATE = 0,
     NGTCP2_CONNECTION_ID_STATUS_TYPE_DEACTIVATE = 1
 }
+ngtcp2_connection_id_status_type impl Copy, Plain;
 
 /// Binding of the C type `ngtcp2_connection_id_status`.
 pub type ngtcp2_connection_id_status = extern C fn(
@@ -801,7 +806,7 @@ pub type ngtcp2_connection_id_status2 = extern C fn(
 ): c_int;
 
 /// Binding of the C type `ngtcp2_path_challenge_data`.
-pub c struct ngtcp2_path_challenge_data {
+pub c struct ngtcp2_path_challenge_data impl Copy, Plain {
     /// C field `data`.
     pub data: u8[8];
 }
@@ -828,7 +833,7 @@ pub type ngtcp2_stream_close2 = extern C fn(
 pub type ngtcp2_extend_max_data = extern C fn(ngtcp2_conn*?, u64, void*?): c_int;
 
 /// Binding of the C type `ngtcp2_callbacks`.
-pub c struct ngtcp2_callbacks {
+pub c struct ngtcp2_callbacks impl Copy {
     /// C field `client_initial`.
     pub client_initial: ngtcp2_client_initial?;
     /// C field `recv_client_initial`.
@@ -1229,9 +1234,10 @@ pub c enum ngtcp2_ccerr_type: c_uint {
     NGTCP2_CCERR_TYPE_DROP_CONN = 4,
     NGTCP2_CCERR_TYPE_RETRY = 5
 }
+ngtcp2_ccerr_type impl Copy, Plain;
 
 /// Binding of the C type `ngtcp2_ccerr`.
-pub c struct ngtcp2_ccerr {
+pub c struct ngtcp2_ccerr impl Copy {
     /// C field `type_`.
     pub type_: ngtcp2_ccerr_type;
     /// C field `error_code`.
@@ -1299,7 +1305,7 @@ pub extern C fn ngtcp2_transport_params_default_versioned(
 );
 
 /// Binding of the C type `ngtcp2_info`.
-pub c struct ngtcp2_info {
+pub c struct ngtcp2_info impl Copy {
     /// C field `age`.
     pub age: c_int;
     /// C field `version_num`.
@@ -1529,7 +1535,7 @@ pub extern C fn ngtcp2_crypto_version_negotiation_cb(
 ): c_int;
 
 /// Binding of the C type `ngtcp2_crypto_conn_ref`.
-pub c struct ngtcp2_crypto_conn_ref {
+pub c struct ngtcp2_crypto_conn_ref impl Copy {
     /// C field `get_conn`.
     pub get_conn: (extern C fn(ngtcp2_crypto_conn_ref*?): ngtcp2_conn*?)?;
     /// C field `user_data`.

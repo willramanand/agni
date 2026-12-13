@@ -10,7 +10,7 @@ import std::string::String;
 import std::string::StringView;
 
 /// Target SQL dialect controlling identifier quoting and pagination SQL generation.
-pub enum Dialect: u8 {
+pub enum Dialect: u8 impl Copy {
     /// Embedded SQLite3 (`"ident"`, `LIMIT ? OFFSET ?`).
     sqlite = 0,
     /// Microsoft SQL Server (`[ident]`, `ORDER BY ... OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`).

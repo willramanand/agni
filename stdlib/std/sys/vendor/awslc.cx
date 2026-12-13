@@ -13,7 +13,7 @@ pub type ASN1_BOOLEAN = c_int;
 pub c opaque ASN1_OBJECT;
 
 /// Binding of the C type `asn1_string_st`.
-pub c struct asn1_string_st {
+pub c struct asn1_string_st impl Copy {
     /// C field `length`.
     pub length: c_int;
     /// C field `type_`.
@@ -76,7 +76,7 @@ pub type ASN1_VISIBLESTRING = asn1_string_st;
 pub c opaque ASN1_VALUE_st;
 
 /// Binding of the C type `asn1_type_st_value`.
-pub c union asn1_type_st_value {
+pub c union asn1_type_st_value impl Copy {
     /// C field `ptr`.
     pub ptr: c_char*?;
     /// C field `boolean`.
@@ -122,7 +122,7 @@ pub c union asn1_type_st_value {
 }
 
 /// Binding of the C type `asn1_type_st`.
-pub c struct asn1_type_st {
+pub c struct asn1_type_st impl Copy {
     /// C field `type_`.
     pub type_: c_int;
     /// C field `value`.
@@ -136,7 +136,7 @@ pub type ASN1_TYPE = asn1_type_st;
 pub c opaque stack_st_GENERAL_NAME;
 
 /// Binding of the C type `BASIC_CONSTRAINTS_st`.
-pub c struct BASIC_CONSTRAINTS_st {
+pub c struct BASIC_CONSTRAINTS_st impl Copy {
     /// C field `ca`.
     pub ca: ASN1_BOOLEAN;
     /// C field `pathlen`.
@@ -150,7 +150,7 @@ pub type BASIC_CONSTRAINTS = BASIC_CONSTRAINTS_st;
 pub c opaque X509_name_st;
 
 /// Binding of the C type `bignum_st`.
-pub c struct bignum_st {
+pub c struct bignum_st impl Copy {
     /// C field `d`.
     pub d: c_ulong*?;
     /// C field `width`.
@@ -164,7 +164,7 @@ pub c struct bignum_st {
 }
 
 /// Binding of the C type `otherName_st`.
-pub c struct otherName_st {
+pub c struct otherName_st impl Copy {
     /// C field `type_id`.
     pub type_id: ASN1_OBJECT*?;
     /// C field `value`.
@@ -172,7 +172,7 @@ pub c struct otherName_st {
 }
 
 /// Binding of the C type `EDIPartyName_st`.
-pub c struct EDIPartyName_st {
+pub c struct EDIPartyName_st impl Copy {
     /// C field `nameAssigner`.
     pub nameAssigner: ASN1_STRING*?;
     /// C field `partyName`.
@@ -180,7 +180,7 @@ pub c struct EDIPartyName_st {
 }
 
 /// Binding of the C type `GENERAL_NAME_st_d`.
-pub c union GENERAL_NAME_st_d {
+pub c union GENERAL_NAME_st_d impl Copy {
     /// C field `ptr`.
     pub ptr: c_char*?;
     /// C field `otherName`.
@@ -212,7 +212,7 @@ pub c union GENERAL_NAME_st_d {
 }
 
 /// Binding of the C type `GENERAL_NAME_st`.
-pub c struct GENERAL_NAME_st {
+pub c struct GENERAL_NAME_st impl Copy {
     /// C field `type_`.
     pub type_: c_int;
     /// C field `d`.
@@ -256,13 +256,13 @@ pub type BIGNUM = bignum_st;
 pub c opaque stack_st_void;
 
 /// Binding of the C type `crypto_ex_data_st`.
-pub c struct crypto_ex_data_st {
+pub c struct crypto_ex_data_st impl Copy {
     /// C field `sk`.
     pub sk: stack_st_void*?;
 }
 
 /// Binding of the C type `bio_st`.
-pub c struct bio_st {
+pub c struct bio_st impl Copy {
     /// C field `method`.
     pub method: (const bio_method_st*)?;
     /// C field `ex_data`.
@@ -305,7 +305,7 @@ pub c struct bio_st {
 }
 
 /// Binding of the C type `bio_method_st`.
-pub c struct bio_method_st {
+pub c struct bio_method_st impl Copy {
     /// C field `type_`.
     pub type_: c_int;
     /// C field `name`.
@@ -339,7 +339,7 @@ pub type BIO_METHOD = bio_method_st;
 pub type BIO = bio_st;
 
 /// Binding of the C type `blake2b_state_st`.
-pub c struct blake2b_state_st {
+pub c struct blake2b_state_st impl Copy, Plain {
     /// C field `h`.
     pub h: u64[8];
     /// C field `t_low`.
@@ -359,7 +359,7 @@ pub type BLAKE2B_CTX = blake2b_state_st;
 pub c opaque lhash_st_CONF_VALUE;
 
 /// Binding of the C type `conf_st`.
-pub c struct conf_st {
+pub c struct conf_st impl Copy {
     /// C field `data`.
     pub data: lhash_st_CONF_VALUE*?;
 }
@@ -389,7 +389,7 @@ pub c opaque evp_pkey_ctx_st;
 pub c opaque evp_md_pctx_ops;
 
 /// Binding of the C type `env_md_ctx_st`.
-pub c struct env_md_ctx_st {
+pub c struct env_md_ctx_st impl Copy {
     /// C field `digest`.
     pub digest: (const env_md_st*)?;
     /// C field `md_data`.
@@ -414,7 +414,7 @@ pub type EVP_MD = env_md_st;
 pub c opaque EVP_AEAD;
 
 /// Binding of the C type `evp_aead_ctx_st_state`.
-pub c union evp_aead_ctx_st_state {
+pub c union evp_aead_ctx_st_state impl Copy {
     /// C field `opaque`.
     pub opaque: u8[564];
     /// C field `alignment`.
@@ -424,7 +424,7 @@ pub c union evp_aead_ctx_st_state {
 }
 
 /// Binding of the C type `evp_aead_ctx_st`.
-pub c struct evp_aead_ctx_st {
+pub c struct evp_aead_ctx_st impl Copy {
     /// C field `aead`.
     pub aead: (const EVP_AEAD*)?;
     /// C field `state`.
@@ -451,7 +451,7 @@ pub type EVP_PKEY = evp_pkey_st;
 pub c opaque hmac_methods_st;
 
 /// Binding of the C type `md5_state_st`.
-pub c struct md5_state_st {
+pub c struct md5_state_st impl Copy, Plain {
     /// C field `h`.
     pub h: u32[4];
     /// C field `Nl`.
@@ -465,7 +465,7 @@ pub c struct md5_state_st {
 }
 
 /// Binding of the C type `sha_state_st`.
-pub c struct sha_state_st {
+pub c struct sha_state_st impl Copy, Plain {
     /// C field `h`.
     pub h: u32[5];
     /// C field `Nl`.
@@ -479,7 +479,7 @@ pub c struct sha_state_st {
 }
 
 /// Binding of the C type `sha256_state_st`.
-pub c struct sha256_state_st {
+pub c struct sha256_state_st impl Copy, Plain {
     /// C field `h`.
     pub h: u32[8];
     /// C field `Nl`.
@@ -495,7 +495,7 @@ pub c struct sha256_state_st {
 }
 
 /// Binding of the C type `sha512_state_st`.
-pub c struct sha512_state_st {
+pub c struct sha512_state_st impl Copy, Plain {
     /// C field `h`.
     pub h: u64[8];
     /// C field `Nl`.
@@ -511,7 +511,7 @@ pub c struct sha512_state_st {
 }
 
 /// Binding of the C type `md_ctx_union`.
-pub c union md_ctx_union {
+pub c union md_ctx_union impl Copy {
     /// C field `md5`.
     pub md5: md5_state_st;
     /// C field `sha1`.
@@ -525,7 +525,7 @@ pub c union md_ctx_union {
 }
 
 /// Binding of the C type `hmac_ctx_st`.
-pub c struct hmac_ctx_st {
+pub c struct hmac_ctx_st impl Copy {
     /// C field `md`.
     pub md: (const EVP_MD*)?;
     /// C field `methods`.
@@ -577,7 +577,7 @@ pub c opaque SSL_METHOD;
 pub type SSL = crux_aws_lc_5_12_ssl_st;
 
 /// Binding of the C type `v3_ext_ctx`.
-pub c struct v3_ext_ctx {
+pub c struct v3_ext_ctx impl Copy {
     /// C field `flags`.
     pub flags: c_int;
     /// C field `issuer_cert`.
@@ -2217,6 +2217,7 @@ pub c enum ssl_verify_result_t: c_uint {
     ssl_verify_invalid = 1,
     ssl_verify_retry = 2
 }
+ssl_verify_result_t impl Copy, Plain;
 
 /// Binding of the C function `SSL_CTX_set_custom_verify`.
 @link::name("crux_aws_lc_5_12_SSL_CTX_set_custom_verify")

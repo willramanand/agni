@@ -94,7 +94,7 @@ fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize): u32? {
 }
 
 /// TOML local calendar date (`YYYY-MM-DD`, years `0..=9999`).
-pub struct Date impl ops::Eq, ops::Order {
+pub struct Date impl ops::Eq, ops::Order, Copy {
     /// Calendar year (`0..=9999`).
     pub year: i32;
     /// Month of year (`1..=12`).
@@ -174,7 +174,7 @@ pub fn Date.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// TOML local wall-clock time (`HH:MM:SS[.frac]`).
-pub struct Time impl ops::Eq, ops::Order {
+pub struct Time impl ops::Eq, ops::Order, Copy {
     /// Hour (`0..=23`).
     pub hour: u8;
     /// Minute (`0..=59`).
@@ -251,7 +251,7 @@ pub fn Time.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// TOML RFC 3339 date-time (offset date-time when `offset_minutes != null`, or local date-time when `null`).
-pub struct DateTime impl ops::Eq {
+pub struct DateTime impl ops::Eq, Copy {
     /// Calendar date.
     pub date: Date;
     /// Time of day.
@@ -486,7 +486,7 @@ pub(std) fn parse_offset_at(bytes: Slice<u8>, pos: &mut usize): i16 fails TomlEr
 // ---- Value, Table, and Document ----
 
 /// Discriminator for a TOML `Value`.
-pub enum ValueKind impl ops::Eq {
+pub enum ValueKind impl ops::Eq, Copy {
     string,
     integer,
     float,
@@ -850,7 +850,7 @@ pub fn Table.remove<ref T: Text>(self: &mut Self, key: T): Value? {
 }
 
 /// Iterator yielding `&TableEntry` references in insertion order.
-pub ref struct TableIter impl Iterator {
+pub ref struct TableIter impl Iterator, Copy {
     tbl: &Table;
     idx: usize;
 }

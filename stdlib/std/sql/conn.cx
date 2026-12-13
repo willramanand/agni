@@ -86,7 +86,7 @@ pub interface SqlExecutor {
 /// SAFETY: `Connection` owns its underlying `SqliteConn` (`SQLITE_OPEN_NOMUTEX`, see its invariant:
 /// not `Share`, so only one thread at a time), `OdbcConn` or `WireConn` (`Transfer`)
 /// exclusively (`&mut self`), so transferring ownership across threads or pooling is race-free.
-pub struct Connection impl SqlExecutor, unsafe Transfer {
+pub struct Connection impl SqlExecutor {
     backend: Backend;
     broken: bool;
 }
@@ -2067,7 +2067,7 @@ ref enum RowRefBackend {
 /// lives (compile error, not a runtime check). On SQLite and native drivers nothing is copied per row: `text` and
 /// `bytes` point into SQLite's row buffer, numbers are read in place. Use `to_row` / `decode` for
 /// an owned copy.
-pub ref struct RowRef {
+pub ref struct RowRef impl Copy {
     backend: RowRefBackend;
 }
 

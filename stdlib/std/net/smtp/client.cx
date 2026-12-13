@@ -52,7 +52,7 @@ const RX_BUF_CAP: usize = 4096;
 const DATA_CHUNK_BYTES: usize = 16384;
 
 /// TLS negotiation policy for SMTP connections.
-pub enum TlsMode: u8 impl Eq {
+pub enum TlsMode: u8 impl Eq, Copy {
     /// Immediate TLS from byte 0 (SMTPS, default for port `465`).
     implicit = 0,
     /// Plaintext greeting + `EHLO`, MUST upgrade via `STARTTLS` before `AUTH`/`MAIL` (default for port `587`/`25`).

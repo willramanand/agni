@@ -16,7 +16,7 @@ import std::string::float;
 import std::string::utf8;
 
 /// Token returned by `Reader.next()`.
-pub enum Token impl ops::Eq {
+pub enum Token impl ops::Eq, Copy {
     begin_object,
     end_object,
     begin_array,
@@ -50,7 +50,7 @@ pub fn Token.eq(self: &Self, other: &Self): bool {
 }
 
 /// Borrowed JSON string token payload (unescaped on demand).
-pub ref struct Str {
+pub ref struct Str impl Copy {
     data: Slice<u8>;
     has_escapes: bool;
     replace_surrogates: bool;
@@ -272,7 +272,7 @@ pub(std) fn unescape_in_place(buf: SliceMut<u8>, replace_surrogates: bool): usiz
 }
 
 /// Borrowed JSON number token payload.
-pub ref struct Number {
+pub ref struct Number impl Copy {
     raw_bytes: Slice<u8>;
     is_int: bool;
 }
@@ -373,7 +373,7 @@ enum Phase {
 }
 
 /// Zero-allocation pull parser over `Slice<u8>` (core layer, 1024-level inline stack).
-pub ref struct Reader {
+pub ref struct Reader impl Copy {
     bytes: Slice<u8>;
     pos: usize;
     options: Options;

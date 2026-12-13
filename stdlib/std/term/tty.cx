@@ -15,7 +15,7 @@ import std::term::sys_win32 as sys;
 import std::term::sys_posix as sys;
 
 /// Standard I/O stream selector for terminal queries and mode control.
-pub enum Stream impl Eq, fmt::Describe {
+pub enum Stream impl Eq, fmt::Describe, Copy {
     /// Standard input stream.
     stdin,
     /// Standard output stream.
@@ -47,7 +47,7 @@ pub fn Stream.description(self: &Self): StringView {
 }
 
 /// Terminal viewport dimensions in character cells.
-pub struct TermSize impl Eq {
+pub struct TermSize impl Eq, Copy, Plain {
     /// Width in columns.
     pub cols: u16;
     /// Height in rows.

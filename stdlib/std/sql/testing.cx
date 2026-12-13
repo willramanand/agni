@@ -208,10 +208,6 @@ struct FakeShared {
     data: Mutex<FakeData>;
 }
 
-/// SAFETY: `dialect` is immutable; everything else sits behind the mutex.
-FakeShared impl unsafe Share;
-/// SAFETY: as above; nothing in it is tied to a thread.
-FakeShared impl unsafe Transfer;
 
 /// An in-memory server of one dialect, shared by every connection made from it (clone the
 /// handle to share it further).
@@ -353,10 +349,6 @@ struct FakeConnector impl WireConnect {
     shared: AtomicShared<FakeShared>;
 }
 
-/// SAFETY: only an `AtomicShared` of the `Share` + `Transfer` `FakeShared`.
-FakeConnector impl unsafe Share;
-/// SAFETY: as above.
-FakeConnector impl unsafe Transfer;
 
 fn FakeConnector.connect(self: &Self): WireConn fails SqlError {
     var fail_msg: String? = null;
@@ -684,8 +676,6 @@ struct FakeDriver impl WireDriver {
     wire: Transport;
 }
 
-/// SAFETY: owns its fields; `shared` / `ctl` are `Share` + `Transfer` shared state.
-FakeDriver impl unsafe Transfer;
 
 /// The cancel wake of a fake call: the fake polls `cancel_was_sent` itself, so nothing to wake.
 fn fake_wake(wait: usize) {

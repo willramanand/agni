@@ -35,7 +35,7 @@ pub fn swap<T>(view: SliceMut<T>, i: usize, j: usize) {
 
 /// The first element of a view and the elements after it: the result of `split_first`. Both
 /// borrow the split view's elements (a ref struct, spec section 6).
-pub ref struct SplitFirst<T> {
+pub ref struct SplitFirst<T> impl Copy {
     /// The first element.
     pub first: &T;
     /// Every element after `first` (empty for a one-element view).
@@ -43,7 +43,7 @@ pub ref struct SplitFirst<T> {
 }
 
 /// The two halves of a view cut at one index: the result of `split_at`.
-pub ref struct SplitAt<T> {
+pub ref struct SplitAt<T> impl Copy {
     /// Elements `0..mid`.
     pub left: Slice<T>;
     /// Elements `mid..len`.
@@ -493,7 +493,7 @@ pub fn SliceMut.reverse(self: Self) {
 
 /// The outcome of a binary search (D-R5c.14): either an element matched at `index`, or no
 /// element matched and inserting at `insert_at` keeps the view sorted.
-pub enum Search impl ops::Eq {
+pub enum Search impl ops::Eq, Copy {
     /// A matching element sits at `index`.
     found {
         /// Zero-based index of a matching element.
@@ -771,7 +771,7 @@ pub fn SliceMut.rotate_right(self: Self, k: usize) {
 }
 
 /// Iterator over shared element references (`Slice.iter`).
-pub ref struct SliceIter<T> impl iter::Iterator, iter::DoubleEnded {
+pub ref struct SliceIter<T> impl iter::Iterator, iter::DoubleEnded, Copy {
     rest: Slice<T>;
 }
 
@@ -839,7 +839,7 @@ pub fn SliceMut.iter_mut(self: Self): SliceIterMut<T> from self {
 }
 
 /// Iterator over non-overlapping chunks of up to `size` elements (`Slice.chunks`).
-pub ref struct Chunks<T> impl iter::Iterator {
+pub ref struct Chunks<T> impl iter::Iterator, Copy {
     rest: Slice<T>;
     size: usize;
 }
@@ -869,7 +869,7 @@ pub fn Slice.chunks(self: Self, size: usize): Chunks<T> from self {
 }
 
 /// Iterator over non-overlapping chunks of exactly `size` elements (`Slice.chunks_exact`).
-pub ref struct ChunksExact<T> impl iter::Iterator {
+pub ref struct ChunksExact<T> impl iter::Iterator, Copy {
     rest: Slice<T>;
     rem: Slice<T>;
     size: usize;
@@ -908,7 +908,7 @@ pub fn Slice.chunks_exact(self: Self, size: usize): ChunksExact<T> from self {
 }
 
 /// Iterator over contiguous overlapping windows of `size` elements (`Slice.windows`).
-pub ref struct Windows<T> impl iter::Iterator {
+pub ref struct Windows<T> impl iter::Iterator, Copy {
     rest: Slice<T>;
     size: usize;
 }

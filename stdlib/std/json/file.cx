@@ -17,7 +17,7 @@ import std::path::PathLike;
 import std::string::StringView;
 
 /// Error returned when loading and parsing a JSON file from disk.
-pub enum LoadError impl fmt::Describe {
+pub enum LoadError impl fmt::Describe, Copy {
     io { pub error: io::Error, },
     parse { pub error: JsonError, },
 }

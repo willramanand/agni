@@ -69,7 +69,7 @@ pub const STATUS_RESETCONNECTION: u8 = 0x08;
 pub const STATUS_RESETCONNECTIONSKIPTRAN: u8 = 0x10;
 
 /// Parsed 8-byte TDS packet header.
-pub struct PacketHeader impl Eq {
+pub struct PacketHeader impl Eq, Copy, Plain {
     /// Message type carried by this packet.
     pub pkt_type: u8;
     /// Status flags including the end-of-message bit.
@@ -90,7 +90,7 @@ pub fn PacketHeader.eq(self: &Self, other: &Self): bool {
 }
 
 /// Why incoming TDS packet framing or reassembly failed.
-pub enum PacketError impl fmt::Describe, Eq {
+pub enum PacketError impl fmt::Describe, Eq, Copy {
     /// Header length `< 8`, truncated header, empty non-EOM packet, or mixed packet types.
     malformed,
     /// Reassembled message exceeded `max_reassembly`.
@@ -463,7 +463,7 @@ pub fn PacketReader.payload(self: &Self, recv: &RecvBuf): Slice<u8> from self, r
 }
 
 /// One validated TDS packet frame extracted for incremental token streaming.
-pub struct PacketFrameInfo {
+pub struct PacketFrameInfo impl Copy {
     /// Message type of the consumed packet.
     pub pkt_type: u8;
     /// Status flags of the consumed packet.

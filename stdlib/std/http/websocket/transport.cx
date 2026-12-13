@@ -46,7 +46,7 @@ type DynUpgradeStream = &mut UpgradeStream;
 ///
 /// Not `Transfer` or `Share`: the underlying `&mut UpgradeStream` is valid only synchronously
 /// within `http::server`'s `UpgradeCallback` stack scope.
-pub struct RawUpgradeAdapter {
+pub struct RawUpgradeAdapter impl Copy {
     data: u8*;
     table: usize*;
 }

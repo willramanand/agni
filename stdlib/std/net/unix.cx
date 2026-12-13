@@ -157,7 +157,7 @@ fn addr_from_raw_bytes(bytes: Slice<u8>): UnixAddr {
 }
 
 /// Configuration options for binding a `UnixListener`.
-pub struct UnixOptions {
+pub struct UnixOptions impl Copy {
     /// Kernel listen backlog passed to `listen(2)`.
     pub backlog: i32;
     /// Put the listener in non-blocking mode immediately after binding.
@@ -414,13 +414,13 @@ fn posix_adopt(fd: i32): wait::WaitHandle {
 
 /// A listening Unix domain socket accepting incoming stream connections.
 @target::os("windows")
-pub struct UnixListener impl unsafe Transfer {
+pub struct UnixListener {
     sock: usize;
 }
 
 /// A listening Unix domain socket accepting incoming stream connections.
 @target::family("posix")
-pub struct UnixListener impl unsafe Transfer {
+pub struct UnixListener {
     fd_handle: wait::WaitHandle;
 }
 
@@ -653,7 +653,7 @@ fn stream_abort_hook(data: usize) {
 /// A connected Unix domain stream socket supporting blocking/non-blocking I/O,
 /// timeouts, and `std::io::{Read, Write, Flush}`.
 @target::os("windows")
-pub struct UnixStream impl io::Read, io::Write, io::Flush, unsafe Transfer {
+pub struct UnixStream impl io::Read, io::Write, io::Flush {
     sock: usize;
     nonblocking: Atomic<bool>;
     read_timeout_us: Atomic<u64>;
@@ -668,7 +668,7 @@ pub struct UnixStream impl io::Read, io::Write, io::Flush, unsafe Transfer {
 /// A connected Unix domain stream socket supporting blocking/non-blocking I/O,
 /// timeouts, and `std::io::{Read, Write, Flush}`.
 @target::family("posix")
-pub struct UnixStream impl io::Read, io::Write, io::Flush, unsafe Transfer {
+pub struct UnixStream impl io::Read, io::Write, io::Flush {
     fd_handle: wait::WaitHandle;
     nonblocking: Atomic<bool>;
     read_timeout_us: Atomic<u64>;

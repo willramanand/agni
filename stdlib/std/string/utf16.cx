@@ -20,13 +20,13 @@ import std::string::utf8;
 pub const REPLACEMENT: u16 = 0xFFFD;
 
 /// An unpaired surrogate in UTF-16 units: its unit offset.
-pub struct Utf16Error {
+pub struct Utf16Error impl Copy {
     /// Unit offset of the unpaired surrogate.
     pub offset: usize;
 }
 
 /// A borrowed `Slice<u16>` known to be well-formed UTF-16 (no unpaired surrogate).
-pub ref struct Utf16View {
+pub ref struct Utf16View impl Copy {
     data: Slice<u16>;
 }
 
@@ -42,7 +42,7 @@ pub fn Utf16View.len(self: &Self): usize {
 
 /// One decoded code point and how many units (1 or 2) it took. `value` is a Unicode scalar,
 /// or an unpaired surrogate (0xD800..=0xDFFF) when the input was ill-formed.
-pub struct CodePoint {
+pub struct CodePoint impl Copy {
     /// The code point.
     pub value: u32;
     /// Units (UTF-16) or bytes (WTF-8) it occupied.
@@ -50,7 +50,7 @@ pub struct CodePoint {
 }
 
 /// Result of one `Utf8ToUtf16.convert` call.
-pub struct Converted {
+pub struct Converted impl Copy {
     /// Input bytes consumed (written out or carried to the next call).
     pub read: usize;
     /// Units written to the front of `out`.
@@ -343,7 +343,7 @@ pub fn to_wide_nul(bytes: Slice<u8>, allocator: AllocRef): ArrayList<u16> fails 
 /// Converts UTF-8 written in pieces to UTF-16. A sequence cut at the end of one piece is held
 /// (at most 3 bytes) and finished by the next, so no U+FFFD lands mid-character. Each invalid
 /// sequence (maximal subpart, Unicode 3.9) becomes one U+FFFD.
-pub struct Utf8ToUtf16 {
+pub struct Utf8ToUtf16 impl Copy {
     pending: u8[4];
     held_len: usize;
 }

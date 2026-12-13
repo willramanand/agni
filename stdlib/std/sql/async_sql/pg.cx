@@ -139,8 +139,6 @@ struct AsyncPgTlsStream impl AsyncStream {
     inner: AsyncTlsStream<AsyncTcpStream>;
 }
 
-/// SAFETY: `AsyncTlsStream<AsyncTcpStream>` is `Transfer`.
-AsyncPgTlsStream impl unsafe Transfer;
 
 fn AsyncPgTlsStream.poll_read(
     self: &mut Self,
@@ -1674,8 +1672,6 @@ pub struct AsyncPgConn impl AsyncDriver {
     controls_armed: bool;
 }
 
-/// SAFETY: `AsyncPgConn` owns its transport/buffers exclusively; `ctl` & `wake_slot` are `Share + Transfer`.
-AsyncPgConn impl unsafe Transfer;
 
 drop fn AsyncPgConn(self: &mut AsyncPgConn) {
     self.ctl.get().end_wire_call();

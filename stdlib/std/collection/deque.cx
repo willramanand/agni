@@ -465,7 +465,7 @@ pub fn Deque<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
 }
 
 /// The two contiguous slices representing a queue's ring buffer (`Deque.as_slices`).
-pub ref struct DequeSlices<T> {
+pub ref struct DequeSlices<T> impl Copy {
     /// Front slice (`0..first.len()`).
     pub first: Slice<T>;
     /// Wrapped tail slice (empty when not wrapped).
@@ -648,7 +648,7 @@ fn Deque.shrink_block(self: &mut Self) fails AllocError {
 }
 
 /// Iterator over shared element references from front to back (`Deque.iter`).
-pub ref struct DequeIter<T> impl iter::Iterator, iter::DoubleEnded {
+pub ref struct DequeIter<T> impl iter::Iterator, iter::DoubleEnded, Copy {
     slices: DequeSlices<T>;
 }
 

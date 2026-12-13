@@ -10,7 +10,7 @@ module std::math::linalg;
 import std::ops;
 
 /// A 2D vector (`f32x2`; GPU `vec2`).
-pub c struct Vec2 impl ops::Add, ops::Sub, ops::Mul<Vec2>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq {
+pub c struct Vec2 impl ops::Add, ops::Sub, ops::Mul<Vec2>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy, Plain {
     v: f32x2;
 }
 
@@ -137,7 +137,7 @@ pub fn Vec2.abs_diff_eq(self: Vec2, other: Vec2, eps: f32): bool {
 }
 
 /// A 3D vector of three plain `f32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`).
-pub c struct Vec3 impl ops::Add, ops::Sub, ops::Mul<Vec3>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq {
+pub c struct Vec3 impl ops::Add, ops::Sub, ops::Mul<Vec3>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy, Plain {
     /// The x component.
     pub x: f32;
     /// The y component.
@@ -269,7 +269,7 @@ pub fn Vec3.abs_diff_eq(self: Vec3, other: Vec3, eps: f32): bool {
 }
 
 /// A 4D vector (`f32x4`; GPU `vec4`, C `__m128`).
-pub c struct Vec4 impl ops::Add, ops::Sub, ops::Mul<Vec4>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq {
+pub c struct Vec4 impl ops::Add, ops::Sub, ops::Mul<Vec4>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy, Plain {
     v: f32x4;
 }
 
@@ -416,7 +416,7 @@ pub fn Vec4.abs_diff_eq(self: Vec4, other: Vec4, eps: f32): bool {
 }
 
 /// A rotation quaternion `x i + y j + z k + w` (`f32x4`, w last like glam / GLSL).
-pub c struct Quat impl ops::Mul<Quat>, ops::Mul<Vec3>, ops::Eq {
+pub c struct Quat impl ops::Mul<Quat>, ops::Mul<Vec3>, ops::Eq, Copy, Plain {
     v: f32x4;
 }
 
@@ -558,7 +558,7 @@ pub fn Quat.abs_diff_eq(self: Quat, other: Quat, eps: f32): bool {
 }
 
 /// A 4x4 matrix of four `Vec4` columns (column-major; `m * v` transforms column vector `v`).
-pub c struct Mat4 impl ops::Mul<Mat4>, ops::Mul<Vec4>, ops::Eq {
+pub c struct Mat4 impl ops::Mul<Mat4>, ops::Mul<Vec4>, ops::Eq, Copy, Plain {
     /// Column 0 (the image of +x).
     pub x_axis: Vec4;
     /// Column 1 (the image of +y).
@@ -845,7 +845,7 @@ pub fn Mat4.abs_diff_eq(self: Mat4, other: Mat4, eps: f32): bool {
 /// A 3D vector in a SIMD register (`Simd<f32, 3>`: 16 bytes, the fourth lane unused; glam `Vec3A`).
 /// Faster than `Vec3` for math, not a GPU type: write `@layout::vec Vec3` in GPU records.
 @runtime::lang_item("Vec3A")
-pub c struct Vec3A impl ops::Add, ops::Sub, ops::Mul<Vec3A>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq {
+pub c struct Vec3A impl ops::Add, ops::Sub, ops::Mul<Vec3A>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy {
     v: Simd<f32, 3>;
 }
 
@@ -991,7 +991,7 @@ pub fn Vec3A.abs_diff_eq(self: Vec3A, other: Vec3A, eps: f32): bool {
 /// A 3x3 matrix of three `Vec3A` columns (48 bytes; glam `Mat3`). Not a GPU type (a GLSL `mat3`
 /// column is 16 bytes but std430 packs the last); upload a `Mat4` or three padded columns.
 @runtime::lang_item("Mat3")
-pub c struct Mat3 impl ops::Mul<Mat3>, ops::Mul<Vec3A>, ops::Mul<Vec3>, ops::Eq {
+pub c struct Mat3 impl ops::Mul<Mat3>, ops::Mul<Vec3A>, ops::Mul<Vec3>, ops::Eq, Copy {
     /// The first column.
     pub x_axis: Vec3A;
     /// The second column.
@@ -1154,7 +1154,7 @@ fn cofactors(m: f32[16]): f32[16] {
 
 // f64 twins (glam DVec2 / DVec3 / DVec4 / DQuat / DMat4).
 /// A 2D vector (`f64x2`; GPU `vec2`).
-pub c struct DVec2 impl ops::Add, ops::Sub, ops::Mul<DVec2>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq {
+pub c struct DVec2 impl ops::Add, ops::Sub, ops::Mul<DVec2>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq, Copy, Plain {
     v: f64x2;
 }
 
@@ -1286,7 +1286,7 @@ pub fn DVec2.abs_diff_eq(self: DVec2, other: DVec2, eps: f64): bool {
 }
 
 /// A 3D vector of three plain `f64` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`).
-pub c struct DVec3 impl ops::Add, ops::Sub, ops::Mul<DVec3>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq {
+pub c struct DVec3 impl ops::Add, ops::Sub, ops::Mul<DVec3>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq, Copy, Plain {
     /// The x component.
     pub x: f64;
     /// The y component.
@@ -1423,7 +1423,7 @@ pub fn DVec3.abs_diff_eq(self: DVec3, other: DVec3, eps: f64): bool {
 }
 
 /// A 4D vector (`f64x4`; GPU `vec4`, C `__m128`).
-pub c struct DVec4 impl ops::Add, ops::Sub, ops::Mul<DVec4>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq {
+pub c struct DVec4 impl ops::Add, ops::Sub, ops::Mul<DVec4>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq, Copy, Plain {
     v: f64x4;
 }
 
@@ -1575,7 +1575,7 @@ pub fn DVec4.abs_diff_eq(self: DVec4, other: DVec4, eps: f64): bool {
 }
 
 /// A rotation quaternion `x i + y j + z k + w` (`f64x4`, w last like glam / GLSL).
-pub c struct DQuat impl ops::Mul<DQuat>, ops::Mul<DVec3>, ops::Eq {
+pub c struct DQuat impl ops::Mul<DQuat>, ops::Mul<DVec3>, ops::Eq, Copy, Plain {
     v: f64x4;
 }
 
@@ -1718,7 +1718,7 @@ pub fn DQuat.abs_diff_eq(self: DQuat, other: DQuat, eps: f64): bool {
 }
 
 /// A 4x4 matrix of four `DVec4` columns (column-major; `m * v` transforms column vector `v`).
-pub c struct DMat4 impl ops::Mul<DMat4>, ops::Mul<DVec4>, ops::Eq {
+pub c struct DMat4 impl ops::Mul<DMat4>, ops::Mul<DVec4>, ops::Eq, Copy, Plain {
     /// Column 0 (the image of +x).
     pub x_axis: DVec4;
     /// Column 1 (the image of +y).
@@ -2037,7 +2037,7 @@ fn Dcofactors(m: f64[16]): f64[16] {
 
 // i32 twins (glam IVec2 / IVec3 / IVec4): the integer subset, checked arithmetic.
 /// A 2D vector (`i32x2`; GPU `vec2`).
-pub c struct IVec2 impl ops::Add, ops::Sub, ops::Mul<IVec2>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq {
+pub c struct IVec2 impl ops::Add, ops::Sub, ops::Mul<IVec2>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq, Copy, Plain {
     v: i32x2;
 }
 
@@ -2149,7 +2149,7 @@ pub fn IVec2.max(self: IVec2, rhs: IVec2): IVec2 {
 }
 
 /// A 3D vector of three plain `i32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`).
-pub c struct IVec3 impl ops::Add, ops::Sub, ops::Mul<IVec3>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq {
+pub c struct IVec3 impl ops::Add, ops::Sub, ops::Mul<IVec3>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq, Copy, Plain {
     /// The x component.
     pub x: i32;
     /// The y component.
@@ -2265,7 +2265,7 @@ pub fn IVec3.length_squared(self: IVec3): i32 {
 }
 
 /// A 4D vector (`i32x4`; GPU `vec4`, C `__m128`).
-pub c struct IVec4 impl ops::Add, ops::Sub, ops::Mul<IVec4>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq {
+pub c struct IVec4 impl ops::Add, ops::Sub, ops::Mul<IVec4>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq, Copy, Plain {
     v: i32x4;
 }
 
@@ -2398,7 +2398,7 @@ pub fn IVec4.max(self: IVec4, rhs: IVec4): IVec4 {
 
 // u32 twins (glam UVec2 / UVec3 / UVec4): the integer subset, checked arithmetic.
 /// A 2D vector (`u32x2`; GPU `vec2`).
-pub c struct UVec2 impl ops::Add, ops::Sub, ops::Mul<UVec2>, ops::Mul<u32>, ops::Div<u32>, ops::Eq {
+pub c struct UVec2 impl ops::Add, ops::Sub, ops::Mul<UVec2>, ops::Mul<u32>, ops::Div<u32>, ops::Eq, Copy, Plain {
     v: u32x2;
 }
 
@@ -2503,7 +2503,7 @@ pub fn UVec2.max(self: UVec2, rhs: UVec2): UVec2 {
 }
 
 /// A 3D vector of three plain `u32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`).
-pub c struct UVec3 impl ops::Add, ops::Sub, ops::Mul<UVec3>, ops::Mul<u32>, ops::Div<u32>, ops::Eq {
+pub c struct UVec3 impl ops::Add, ops::Sub, ops::Mul<UVec3>, ops::Mul<u32>, ops::Div<u32>, ops::Eq, Copy, Plain {
     /// The x component.
     pub x: u32;
     /// The y component.
@@ -2612,7 +2612,7 @@ pub fn UVec3.length_squared(self: UVec3): u32 {
 }
 
 /// A 4D vector (`u32x4`; GPU `vec4`, C `__m128`).
-pub c struct UVec4 impl ops::Add, ops::Sub, ops::Mul<UVec4>, ops::Mul<u32>, ops::Div<u32>, ops::Eq {
+pub c struct UVec4 impl ops::Add, ops::Sub, ops::Mul<UVec4>, ops::Mul<u32>, ops::Div<u32>, ops::Eq, Copy, Plain {
     v: u32x4;
 }
 

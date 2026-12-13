@@ -351,21 +351,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_MAX_HEADER_BYTES:` | const | `pub const DEFAULT_MAX_HEADER_BYTES: usize = 65536` | Default maximum byte length of per-entry metadata, PAX headers, or ZIP extra/comment fields (`64 KiB`). |
 | `DEFAULT_MAX_PATH_BYTES:` | const | `pub const DEFAULT_MAX_PATH_BYTES: usize = 4096` | Default maximum byte length of an entry path or link target (`4 KiB`). |
 | `DEFAULT_MAX_COMPRESSION_RATIO:` | const | `pub const DEFAULT_MAX_COMPRESSION_RATIO: u32 = 0` | Default compression ratio cap (`0` = disabled; byte bounds `max_entry_bytes` / `max_total_bytes` remain enforced). |
-| `ArchiveLimits` | struct | `pub struct ArchiveLimits impl Eq` | Resource bounds enforced while reading or extracting archives to prevent archive/zip bombs. |
+| `ArchiveLimits` | struct | `pub struct ArchiveLimits impl Eq, Copy` | Resource bounds enforced while reading or extracting archives to prevent archive/zip bombs. |
 | `ArchiveLimits.Eq.eq` | fn | `pub fn ArchiveLimits.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ArchiveLimits`. |
 | `ArchiveLimits.defaults` | fn | `pub fn ArchiveLimits.defaults(): Self` | Returns conservative default `ArchiveLimits`. |
 | `ArchiveLimits.new` | fn | `pub fn ArchiveLimits.new(): Self` | Alias for `ArchiveLimits.defaults()`. |
-| `ExtractOptions` | struct | `pub struct ExtractOptions impl Eq` | Safe filesystem extraction options (`ExtractOptions.defaults()` refuses symlinks, hardlinks, and overwrites). |
+| `ExtractOptions` | struct | `pub struct ExtractOptions impl Eq, Copy` | Safe filesystem extraction options (`ExtractOptions.defaults()` refuses symlinks, hardlinks, and overwrites). |
 | `ExtractOptions.Eq.eq` | fn | `pub fn ExtractOptions.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ExtractOptions`. |
 | `ExtractOptions.defaults` | fn | `pub fn ExtractOptions.defaults(): Self` | Returns secure default `ExtractOptions` (symlinks/hardlinks/overwrites disabled). |
 | `ExtractOptions.new` | fn | `pub fn ExtractOptions.new(): Self` | Alias for `ExtractOptions.defaults()`. |
-| `EntryKind` | enum | `pub enum EntryKind impl Eq, fmt::Describe` | Kind of an archive entry. |
+| `EntryKind` | enum | `pub enum EntryKind impl Eq, fmt::Describe, Copy` | Kind of an archive entry. |
 | `EntryKind.Eq.eq` | fn | `pub fn EntryKind.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `EntryKind`. |
 | `EntryKind.description` | fn | `pub fn EntryKind.description(self: &Self): StringView` | Human-readable description of an `EntryKind`. |
-| `ArchiveErrorKind` | enum | `pub enum ArchiveErrorKind impl Eq, fmt::Describe` | Reason an archive read, write, validation, or extraction operation failed. |
+| `ArchiveErrorKind` | enum | `pub enum ArchiveErrorKind impl Eq, fmt::Describe, Copy` | Reason an archive read, write, validation, or extraction operation failed. |
 | `ArchiveErrorKind.Eq.eq` | fn | `pub fn ArchiveErrorKind.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ArchiveErrorKind`. |
 | `ArchiveErrorKind.description` | fn | `pub fn ArchiveErrorKind.description(self: &Self): StringView` | Human-readable description of an `ArchiveErrorKind`. |
-| `ArchiveError` | struct | `pub struct ArchiveError impl Eq, fmt::Describe` | Detailed error returned by `std::archive` operations. |
+| `ArchiveError` | struct | `pub struct ArchiveError impl Eq, fmt::Describe, Copy` | Detailed error returned by `std::archive` operations. |
 | `ArchiveError.Eq.eq` | fn | `pub fn ArchiveError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ArchiveError`. |
 | `ArchiveError.description` | fn | `pub fn ArchiveError.description(self: &Self): StringView` | Human-readable description of an `ArchiveError`. |
 | `make_error` | fn | `pub fn make_error(kind: ArchiveErrorKind): ArchiveError` | Creates an `ArchiveError` with `entry_index = 0` and `offset = 0`. |
@@ -418,7 +418,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `CompressionMethod` | enum | `pub enum CompressionMethod impl Eq, fmt::Describe` | Compression method for a ZIP entry. |
+| `CompressionMethod` | enum | `pub enum CompressionMethod impl Eq, fmt::Describe, Copy` | Compression method for a ZIP entry. |
 | `CompressionMethod.Eq.eq` | fn | `pub fn CompressionMethod.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CompressionMethod`. |
 | `CompressionMethod.description` | fn | `pub fn CompressionMethod.description(self: &Self): StringView` | Human-readable description of a `CompressionMethod`. |
 | `ZipEntry` | struct | `pub struct ZipEntry impl Eq` | Metadata for a single ZIP entry parsed from the Central Directory. |
@@ -454,7 +454,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `MemoryOrder` | enum | `pub enum MemoryOrder` | The C11 / C++20 orderings (no `consume`). |
+| `MemoryOrder` | enum | `pub enum MemoryOrder impl Copy` | The C11 / C++20 orderings (no `consume`). |
 | `fence` | fn | `pub fn fence(order: MemoryOrder)` | Orders atomic operations across threads with the requested memory ordering. |
 | `compiler_fence` | fn | `pub fn compiler_fence(order: MemoryOrder)` | Restricts compiler reordering without issuing a hardware fence. |
 | `Atomic` | struct | `pub struct Atomic<T> impl unsafe Share, unsafe Transfer` | Every access goes through one LLVM atomic instruction, so concurrent use from several threads is race-free (spec section 12 Atomics rule 7). |
@@ -698,7 +698,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BitSet.try_symmetric_difference_with` | fn | `pub fn BitSet.try_symmetric_difference_with(self: &mut Self, other: &BitSet) fails AllocError` | Computes `self ^= other`, growing `self` if `other` has non-zero words beyond `self`'s length. |
 | `BitSet.symmetric_difference_with` | fn | `pub fn BitSet.symmetric_difference_with(self: &mut Self, other: &BitSet)` | `try_symmetric_difference_with`; stops the program on allocation failure (D830). |
 | `BitSet.iter` | fn | `pub fn BitSet.iter(self: &Self): BitSetIter from self` | Iterator yielding set bit indices in ascending order (`for (bit in bs.iter())`). |
-| `BitSetIter` | ref struct | `pub ref struct BitSetIter impl iter::Iterator` | Iterator yielding set bit indices in ascending order (`BitSet.iter`). |
+| `BitSetIter` | ref struct | `pub ref struct BitSetIter impl iter::Iterator, Copy` | Iterator yielding set bit indices in ascending order (`BitSet.iter`). |
 | `BitSetIter.next` | fn | `pub fn BitSetIter.next(self: &mut Self): usize?` | Yields the next smallest set bit index, or `null` at the end. |
 
 ## `std::collection::deque`
@@ -738,7 +738,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Deque.retain` | fn | `pub fn Deque.retain<F: Fn(&T): bool>(self: &mut Self, keep: F)` | Keeps only the elements where `keep(&elem)` is true, preserving order. |
 | `Deque.contains` | fn | `pub fn Deque<T: ops::Eq>.contains(self: &Self, value: &T): bool` | True when any element equals `value`. |
 | `Deque.eq` | fn | `pub fn Deque<T: ops::Eq>.eq(self: &Self, other: &Self): bool` | `a == b` element-by-element in logical order. |
-| `DequeSlices` | ref struct | `pub ref struct DequeSlices<T>` | The two contiguous slices representing a queue's ring buffer (`Deque.as_slices`). |
+| `DequeSlices` | ref struct | `pub ref struct DequeSlices<T> impl Copy` | The two contiguous slices representing a queue's ring buffer (`Deque.as_slices`). |
 | `Deque.as_slices` | fn | `pub fn Deque.as_slices(self: &Self): DequeSlices<T> from self` | Returns two read-only slices covering all elements in order (`DequeSlices`). |
 | `DequeSlicesMut` | ref struct | `pub ref struct DequeSlicesMut<T>` | Two disjoint writable slices covering a queue's ring buffer (`Deque.as_mut_slices`). |
 | `Deque.as_mut_slices` | fn | `pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> from self` | Returns two disjoint writable slices covering all elements in order (`DequeSlicesMut`). |
@@ -746,7 +746,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Deque.rotate_left` | fn | `pub fn Deque.rotate_left(self: &mut Self, mid: usize)` | Rotates elements left by `mid` in logical order (O(1) when full, else O(len); Rust `VecDeque::rotate_left`). |
 | `Deque.rotate_right` | fn | `pub fn Deque.rotate_right(self: &mut Self, k: usize)` | Rotates elements right by `k` in logical order (`rotate_right`). |
 | `Deque.shrink_to_fit` | fn | `pub fn Deque.shrink_to_fit(self: &mut Self)` | Shrinks or frees unused capacity down to `len()` elements when the allocator supports it. |
-| `DequeIter` | ref struct | `pub ref struct DequeIter<T> impl iter::Iterator, iter::DoubleEnded` | Iterator over shared element references from front to back (`Deque.iter`). |
+| `DequeIter` | ref struct | `pub ref struct DequeIter<T> impl iter::Iterator, iter::DoubleEnded, Copy` | Iterator over shared element references from front to back (`Deque.iter`). |
 | `DequeIter.next` | fn | `pub fn DequeIter.next(self: &mut Self): &T? from self.slices` | The next element reference, or `null` at the end. |
 | `DequeIter.next_back` | fn | `pub fn DequeIter.next_back(self: &mut Self): &T? from self.slices` | The previous element reference from back to front, or `null` at the end. |
 | `Deque.iter` | fn | `pub fn Deque.iter(self: &Self): DequeIter<T> from self` | Iterator over shared element references from front to back (`for (x in dq.iter())`). |
@@ -762,7 +762,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `FixedBitSet` | struct | `pub struct FixedBitSet<const BITS: usize> impl ops::Eq` | Inline dense bitset storing `BITS` bits directly in `(BITS + 63) / 64` `u64` words with zero heap allocation. |
+| `FixedBitSet` | struct | `pub struct FixedBitSet<const BITS: usize> impl ops::Eq, Copy, Plain` | Inline dense bitset storing `BITS` bits directly in `(BITS + 63) / 64` `u64` words with zero heap allocation. |
 | `FixedBitSet.new` | fn | `pub fn FixedBitSet.new(): Self` | An empty fixed-capacity bitset with all `BITS` bits cleared. |
 | `FixedBitSet.capacity` | fn | `pub fn FixedBitSet.capacity(self: &Self): usize` | Maximum number of bits addressable (`BITS`). |
 | `FixedBitSet.bit_capacity` | fn | `pub fn FixedBitSet.bit_capacity(self: &Self): usize` | Alias matching `BitSet.bit_capacity()`. |
@@ -789,14 +789,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FixedBitSet.difference_with` | fn | `pub fn FixedBitSet.difference_with(self: &mut Self, other: &FixedBitSet<BITS>)` | Computes `self &= ~other` in place. |
 | `FixedBitSet.symmetric_difference_with` | fn | `pub fn FixedBitSet.symmetric_difference_with(self: &mut Self, other: &FixedBitSet<BITS>)` | Computes `self ^= other` in place. |
 | `FixedBitSet.iter` | fn | `pub fn FixedBitSet.iter(self: &Self): FixedBitSetIter from self` | Iterator yielding set bit indices in ascending order (`for (bit in bs.iter())`). |
-| `FixedBitSetIter` | ref struct | `pub ref struct FixedBitSetIter impl iter::Iterator` | Iterator yielding set bit indices in ascending order (`FixedBitSet.iter`). |
+| `FixedBitSetIter` | ref struct | `pub ref struct FixedBitSetIter impl iter::Iterator, Copy` | Iterator yielding set bit indices in ascending order (`FixedBitSet.iter`). |
 | `FixedBitSetIter.next` | fn | `pub fn FixedBitSetIter.next(self: &mut Self): usize?` | Yields the next smallest set bit index, or `null` at the end. |
 
 ## `std::collection::frozen`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `FrozenUnit` | struct | `pub struct FrozenUnit` | Zero-sized value used internally by `FrozenSet`. |
+| `FrozenUnit` | struct | `pub struct FrozenUnit impl Copy` | Zero-sized value used internally by `FrozenSet`. |
 | `alloc_buffer` | fn | `pub fn alloc_buffer<T>(alloc: &AllocRef, count: usize): T* fails AllocError` | Allocates a buffer of `count` elements of `T` (helper for container `.freeze()` methods). |
 | `free_buffer` | fn | `pub unsafe fn free_buffer<T>(alloc: &AllocRef, ptr: T*, count: usize)` | Frees a buffer allocated by `alloc_buffer` without dropping any elements. |
 | `FrozenList` | struct | `pub struct FrozenList<T> impl ops::Index` | An immutable heap-allocated contiguous list built from `ArrayList.freeze`. |
@@ -812,7 +812,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrozenList.first` | fn | `pub fn FrozenList.first(self: &Self): &T? from self` | Returns the first element, or `null` when empty. |
 | `FrozenList.last` | fn | `pub fn FrozenList.last(self: &Self): &T? from self` | Returns the last element, or `null` when empty. |
 | `FrozenList.index` | fn | `pub fn FrozenList.index(self: &Self, i: usize): &T from self` | Indexing `list[i]`; panics when out of bounds. |
-| `FrozenListIter` | ref struct | `pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded` | Forward / reverse iterator yielding `&T` across a `FrozenList<T>`. |
+| `FrozenListIter` | ref struct | `pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded, Copy` | Forward / reverse iterator yielding `&T` across a `FrozenList<T>`. |
 | `FrozenList.iter` | fn | `pub fn FrozenList.iter(self: &Self): FrozenListIter<T> from self` | Returns a double-ended iterator yielding `&T` across `self`. |
 | `FrozenListIter.next` | fn | `pub fn FrozenListIter.next(self: &mut Self): &T? from self.list` | Returns the next `&T` from the front, or `null` at the end. |
 | `FrozenListIter.next_back` | fn | `pub fn FrozenListIter.next_back(self: &mut Self): &T? from self.list` | Returns the next `&T` from the back, or `null` at the end. |
@@ -830,13 +830,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrozenMap.contains_str` | fn | `pub fn FrozenMap<K: Text, V>.contains_str<ref Q: Text>(self: &Self, key: Q): bool` | True when a stored key matches borrowed `Text` `key` (`K`'s `Hash` must match `StringView.hash`). |
 | `FrozenMap.get_str` | fn | `pub fn FrozenMap<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? from self` | Returns a reference to the value matching borrowed `Text` `key`, or `null` when absent. |
 | `FrozenMap.get_key_value_str` | fn | `pub fn FrozenMap<K: Text, V>.get_key_value_str<ref Q: Text>(self: &Self, key: Q): (&K, &V)? from self` | Returns references to `(stored_key, value)` matching borrowed `Text` `key`, or `null`. |
-| `FrozenMapIter` | ref struct | `pub ref struct FrozenMapIter<K: hash::Hash + ops::Eq, V> impl iter::Iterator` | Forward iterator yielding `(&K, &V)` across all entries of a `FrozenMap`. |
+| `FrozenMapIter` | ref struct | `pub ref struct FrozenMapIter<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy` | Forward iterator yielding `(&K, &V)` across all entries of a `FrozenMap`. |
 | `FrozenMap.iter` | fn | `pub fn FrozenMap.iter(self: &Self): FrozenMapIter<K, V> from self` | Returns a forward iterator yielding `(&K, &V)`. |
 | `FrozenMapIter.next` | fn | `pub fn FrozenMapIter.next(self: &mut Self): (&K, &V)? from self.map` | Returns the next `(&K, &V)` entry, or `null` at the end. |
-| `FrozenKeys` | ref struct | `pub ref struct FrozenKeys<K: hash::Hash + ops::Eq, V> impl iter::Iterator` | Forward iterator yielding `&K` across all keys of a `FrozenMap`. |
+| `FrozenKeys` | ref struct | `pub ref struct FrozenKeys<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy` | Forward iterator yielding `&K` across all keys of a `FrozenMap`. |
 | `FrozenMap.keys` | fn | `pub fn FrozenMap.keys(self: &Self): FrozenKeys<K, V> from self` | Returns a forward iterator over the map's keys. |
 | `FrozenKeys.next` | fn | `pub fn FrozenKeys.next(self: &mut Self): &K? from self.map` | Returns the next `&K`, or `null` at the end. |
-| `FrozenValues` | ref struct | `pub ref struct FrozenValues<K: hash::Hash + ops::Eq, V> impl iter::Iterator` | Forward iterator yielding `&V` across all values of a `FrozenMap`. |
+| `FrozenValues` | ref struct | `pub ref struct FrozenValues<K: hash::Hash + ops::Eq, V> impl iter::Iterator, Copy` | Forward iterator yielding `&V` across all values of a `FrozenMap`. |
 | `FrozenMap.values` | fn | `pub fn FrozenMap.values(self: &Self): FrozenValues<K, V> from self` | Returns a forward iterator over the map's values. |
 | `FrozenValues.next` | fn | `pub fn FrozenValues.next(self: &mut Self): &V? from self.map` | Returns the next `&V`, or `null` at the end. |
 | `FrozenSet` | struct | `pub struct FrozenSet<K: hash::Hash + ops::Eq>` | An immutable hash set built via `Set.freeze` backed by `FrozenMap<K, FrozenUnit>`. |
@@ -850,7 +850,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrozenSet.get` | fn | `pub fn FrozenSet.get(self: &Self, value: &K): &K? from self` | Returns a reference to the stored element equal to `value`, or `null` when absent. |
 | `FrozenSet.contains_str` | fn | `pub fn FrozenSet<K: Text>.contains_str<ref Q: Text>(self: &Self, value: Q): bool` | True when borrowed `Text` `value` matches an element in the set (`K`'s `Hash` must match `StringView.hash`). |
 | `FrozenSet.get_str` | fn | `pub fn FrozenSet<K: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &K? from self` | Returns a reference to the stored element matching borrowed `Text` `value`, or `null`. |
-| `FrozenSetIter` | ref struct | `pub ref struct FrozenSetIter<K: hash::Hash + ops::Eq> impl iter::Iterator` | Forward iterator yielding `&K` across all elements of a `FrozenSet`. |
+| `FrozenSetIter` | ref struct | `pub ref struct FrozenSetIter<K: hash::Hash + ops::Eq> impl iter::Iterator, Copy` | Forward iterator yielding `&K` across all elements of a `FrozenSet`. |
 | `FrozenSet.iter` | fn | `pub fn FrozenSet.iter(self: &Self): FrozenSetIter<K> from self` | Returns a forward iterator yielding `&K`. |
 | `FrozenSetIter.next` | fn | `pub fn FrozenSetIter.next(self: &mut Self): &K? from self.inner` | Returns the next `&K`, or `null` at the end. |
 
@@ -899,11 +899,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Map.iter` | fn | `pub fn Map.iter(self: &Self): MapIter<K, V> from self` | The entries in slot order (unspecified, stable while the map is unchanged), borrowing the map: `for (kv in map) { .. |
 | `Map.keys` | fn | `pub fn Map.keys(self: &Self): Keys<K, V> from self` | The keys in `iter` order, borrowing the map. |
 | `Map.values` | fn | `pub fn Map.values(self: &Self): Values<K, V> from self` | The values in `iter` order, borrowing the map. |
-| `MapIter` | ref struct | `pub ref struct MapIter<K, V> impl iter::Iterator` | Iterator over a map's entries (`Map.iter`); items borrow the map. |
+| `MapIter` | ref struct | `pub ref struct MapIter<K, V> impl iter::Iterator, Copy` | Iterator over a map's entries (`Map.iter`); items borrow the map. |
 | `MapIter.next` | fn | `pub fn MapIter.next(self: &mut Self): &KeyValue<K, V>? from self.slots` | The next full slot's entry, or `null` at the end. |
-| `Keys` | ref struct | `pub ref struct Keys<K, V> impl iter::Iterator` | Iterator over a map's keys (`Map.keys`). |
+| `Keys` | ref struct | `pub ref struct Keys<K, V> impl iter::Iterator, Copy` | Iterator over a map's keys (`Map.keys`). |
 | `Keys.next` | fn | `pub fn Keys.next(self: &mut Self): &K? from self.inner.slots` | The next key, or `null` at the end. |
-| `Values` | ref struct | `pub ref struct Values<K, V> impl iter::Iterator` | Iterator over a map's values (`Map.values`). |
+| `Values` | ref struct | `pub ref struct Values<K, V> impl iter::Iterator, Copy` | Iterator over a map's values (`Map.values`). |
 | `Values.next` | fn | `pub fn Values.next(self: &mut Self): &V? from self.inner.slots` | The next value, or `null` at the end. |
 | `Entry` | ref struct | `pub ref struct Entry<K: hash::Hash + ops::Eq, V>` | One key's place in a map after one probe (`Map.entry`): occupied (the key is stored) or vacant. |
 | `Entry.is_occupied` | fn | `pub fn Entry.is_occupied(self: &Self): bool` | True when the key is stored. |
@@ -932,7 +932,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Present` | struct | `pub struct Present` | The zero-sized map value of a set entry. |
+| `Present` | struct | `pub struct Present impl Copy` | The zero-sized map value of a set entry. |
 | `Set` | struct | `pub struct Set<T: hash::Hash + ops::Eq>` | A hash set (see the module doc). |
 | `Set.new` | fn | `pub fn Set.new(): Self` | An empty set on the global heap with the default key; nothing is allocated yet. |
 | `Set.using` | fn | `pub fn Set.using(allocator: AllocRef): Self` | An empty set whose table comes from `allocator` (moved in), default key. |
@@ -970,24 +970,24 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Set.symmetric_difference` | fn | `pub fn Set.symmetric_difference(self: &Self, other: &Set<T>): SymmetricDifference<T> from self, other` | The values in `self` or `other` but not both (lazy; Rust `symmetric_difference`). |
 | `Set.try_freeze` | fn | `pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError` | Consumes `self` and builds an immutable `FrozenSet<T>`, returning `AllocError` if allocation fails (leaving all elements owned and dropped safely on error). |
 | `Set.freeze` | fn | `pub fn Set.freeze(self: Self): FrozenSet<T>` | Consumes `self` and builds an immutable `FrozenSet<T>`. |
-| `SetIter` | ref struct | `pub ref struct SetIter<T> impl iter::Iterator` | Iterator over a set's values (`Set.iter`); items borrow the set. |
+| `SetIter` | ref struct | `pub ref struct SetIter<T> impl iter::Iterator, Copy` | Iterator over a set's values (`Set.iter`); items borrow the set. |
 | `SetIter.next` | fn | `pub fn SetIter.next(self: &mut Self): &T? from self.inner` | The next value, or `null` at the end. |
 | `SetDrain` | ref struct | `pub ref struct SetDrain<T: hash::Hash + ops::Eq> impl iter::Iterator` | Iterator taking a set's values out (`Set.drain`); dropping it empties the set. |
 | `SetDrain.next` | fn | `pub fn SetDrain.next(self: &mut Self): T?` | The next value, moved out of the set, or `null` at the end. |
-| `Intersection` | ref struct | `pub ref struct Intersection<T: hash::Hash + ops::Eq> impl iter::Iterator` | Iterator over the values of one set that are in another (`Set.intersection`). |
+| `Intersection` | ref struct | `pub ref struct Intersection<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy` | Iterator over the values of one set that are in another (`Set.intersection`). |
 | `Intersection.next` | fn | `pub fn Intersection.next(self: &mut Self): &T? from self.inner` | The next value also in the other set, or `null` at the end. |
-| `Difference` | ref struct | `pub ref struct Difference<T: hash::Hash + ops::Eq> impl iter::Iterator` | Iterator over the values of one set that are not in another (`Set.difference`). |
+| `Difference` | ref struct | `pub ref struct Difference<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy` | Iterator over the values of one set that are not in another (`Set.difference`). |
 | `Difference.next` | fn | `pub fn Difference.next(self: &mut Self): &T? from self.inner` | The next value not in the other set, or `null` at the end. |
-| `Union` | ref struct | `pub ref struct Union<T: hash::Hash + ops::Eq> impl iter::Iterator` | Iterator over the values in either set without duplicates (`Set.union`). |
+| `Union` | ref struct | `pub ref struct Union<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy` | Iterator over the values in either set without duplicates (`Set.union`). |
 | `Union.next` | fn | `pub fn Union.next(self: &mut Self): &T? from self.pair` | The next value in `self` or in `other` and absent from `self`, or `null` at the end. |
-| `SymmetricDifference` | ref struct | `pub ref struct SymmetricDifference<T: hash::Hash + ops::Eq> impl iter::Iterator` | Iterator over the values in one set or the other, but not both (`Set.symmetric_difference`). |
+| `SymmetricDifference` | ref struct | `pub ref struct SymmetricDifference<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy` | Iterator over the values in one set or the other, but not both (`Set.symmetric_difference`). |
 | `SymmetricDifference.next` | fn | `pub fn SymmetricDifference.next(self: &mut Self): &T? from self.pair` | The next value present in exactly one of the two sets, or `null` at the end. |
 
 ## `std::collection::inline_list`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Full` | struct | `pub struct Full impl ops::Eq` | Error returned by fallible `InlineList` insertion when the buffer has reached capacity `N`. |
+| `Full` | struct | `pub struct Full impl ops::Eq, Copy` | Error returned by fallible `InlineList` insertion when the buffer has reached capacity `N`. |
 | `Full.eq` | fn | `pub fn Full.eq(self: &Self, other: &Self): bool` | All `Full` values are identical. |
 | `InlineList` | struct | `pub struct InlineList<linear T, const N: usize> impl ops::Index, ops::IndexMut` | A fixed-capacity list storing up to `N` elements inline (`Uninit<T[N]>`). |
 | `InlineList.new` | fn | `pub fn InlineList.new(): Self` | An empty fixed-capacity list with space for `N` elements inline. |
@@ -1057,14 +1057,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedMapEntry.and_modify` | fn | `pub fn OrderedMapEntry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, f: F)` | Calls `f` with a mutable reference to the stored value if occupied. |
 | `OrderedMapEntry.insert` | fn | `pub fn OrderedMapEntry.insert(self: &mut Self, value: V): V?` | Sets the entry's value to `value` and returns any previously stored value. |
 | `OrderedMapEntry.remove` | fn | `pub fn OrderedMapEntry.remove(self: &mut Self): V?` | Removes the stored entry if occupied and returns its value, keeping the key in the entry handle. |
-| `OrderedMapIter` | ref struct | `pub ref struct OrderedMapIter<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Forward iterator yielding `(&K, &V)` pairs in ascending key order. |
+| `OrderedMapIter` | ref struct | `pub ref struct OrderedMapIter<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Forward iterator yielding `(&K, &V)` pairs in ascending key order. |
 | `OrderedMap.iter` | fn | `pub fn OrderedMap.iter(self: &Self): OrderedMapIter<K, V> from self` | Returns an iterator yielding `(&K, &V)` pairs in ascending key order. |
 | `OrderedMapIter.peek` | fn | `pub fn OrderedMapIter.peek(self: &Self): (&K, &V)? from self.map` | Returns the next `(&K, &V)` without advancing the iterator, or `null` at the end. |
 | `OrderedMapIter.next` | fn | `pub fn OrderedMapIter.next(self: &mut Self): (&K, &V)? from self.map` | Advances the iterator and returns the next `(&K, &V)`, or `null` at the end. |
-| `OrderedMapKeys` | ref struct | `pub ref struct OrderedMapKeys<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Forward iterator yielding `&K` keys in ascending order (`OrderedMap.keys`). |
+| `OrderedMapKeys` | ref struct | `pub ref struct OrderedMapKeys<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Forward iterator yielding `&K` keys in ascending order (`OrderedMap.keys`). |
 | `OrderedMap.keys` | fn | `pub fn OrderedMap.keys(self: &Self): OrderedMapKeys<K, V> from self` | Returns an iterator yielding `&K` keys in ascending key order. |
 | `OrderedMapKeys.next` | fn | `pub fn OrderedMapKeys.next(self: &mut Self): &K? from self.inner.map` | Advances the iterator and returns the next `&K`, or `null` at the end. |
-| `OrderedMapValues` | ref struct | `pub ref struct OrderedMapValues<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Forward iterator yielding `&V` values in ascending key order (`OrderedMap.values`). |
+| `OrderedMapValues` | ref struct | `pub ref struct OrderedMapValues<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Forward iterator yielding `&V` values in ascending key order (`OrderedMap.values`). |
 | `OrderedMap.values` | fn | `pub fn OrderedMap.values(self: &Self): OrderedMapValues<K, V> from self` | Returns an iterator yielding `&V` values in ascending key order. |
 | `OrderedMapValues.next` | fn | `pub fn OrderedMapValues.next(self: &mut Self): &V? from self.inner.map` | Advances the iterator and returns the next `&V`, or `null` at the end. |
 | `OrderedMapIterMut` | ref struct | `pub ref struct OrderedMapIterMut<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Forward iterator yielding `(&K, &mut V)` pairs in ascending key order (`OrderedMap.iter_mut`). |
@@ -1073,10 +1073,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedMapValuesMut` | ref struct | `pub ref struct OrderedMapValuesMut<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Forward iterator yielding writable `&mut V` values in ascending key order (`OrderedMap.values_mut`). |
 | `OrderedMap.values_mut` | fn | `pub fn OrderedMap.values_mut(self: &mut Self): OrderedMapValuesMut<K, V> from self` | Returns an iterator yielding writable `&mut V` values in ascending key order. |
 | `OrderedMapValuesMut.next` | fn | `pub fn OrderedMapValuesMut.next(self: &mut Self): &mut V? from self.inner.rest` | Advances the iterator and returns the next writable `&mut V`, or `null` at the end. |
-| `OrderedMapRevIter` | ref struct | `pub ref struct OrderedMapRevIter<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Reverse iterator yielding `(&K, &V)` pairs in descending key order. |
+| `OrderedMapRevIter` | ref struct | `pub ref struct OrderedMapRevIter<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Reverse iterator yielding `(&K, &V)` pairs in descending key order. |
 | `OrderedMap.iter_rev` | fn | `pub fn OrderedMap.iter_rev(self: &Self): OrderedMapRevIter<K, V> from self` | Returns a reverse iterator yielding `(&K, &V)` pairs in descending key order. |
 | `OrderedMapRevIter.next` | fn | `pub fn OrderedMapRevIter.next(self: &mut Self): (&K, &V)? from self.map` | Steps backward and returns the next `(&K, &V)` in descending key order, or `null`. |
-| `OrderedMapRange` | ref struct | `pub ref struct OrderedMapRange<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Forward iterator over entries whose keys fall within `(start, end)` bounds. |
+| `OrderedMapRange` | ref struct | `pub ref struct OrderedMapRange<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy` | Forward iterator over entries whose keys fall within `(start, end)` bounds. |
 | `OrderedMap.range` | fn | `pub fn OrderedMap.range(self: &Self, start: Bound<&K>, end: Bound<&K>): OrderedMapRange<K, V> from self, end` | Returns an ascending iterator yielding `(&K, &V)` for every key within `start`..`end`. |
 | `OrderedMapRange.next` | fn | `pub fn OrderedMapRange.next(self: &mut Self): (&K, &V)? from self.map` | Advances the range iterator and returns the next in-bounds `(&K, &V)`, or `null`. |
 | `OrderedMapDrain` | ref struct | `pub ref struct OrderedMapDrain<K: ops::Eq + ops::Order, V> impl iter::Iterator` | Draining iterator that empties an `OrderedMap` and yields every `(K, V)` pair in ascending key order without rebalancing; any unyielded entries and nodes are dropped/freed on drop. |
@@ -1107,13 +1107,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedSet.retain` | fn | `pub fn OrderedSet.retain<F: FnMut(&T): bool>(self: &mut Self, keep: F)` | Keeps only elements where `keep(&elem)` returns `true` (visited in ascending order). |
 | `OrderedSet.extend` | fn | `pub fn OrderedSet.extend(self: &mut Self, other: OrderedSet<T>)` | Moves every element of `other` into `self`. |
 | `OrderedSet.try_extend` | fn | `pub fn OrderedSet.try_extend(self: &mut Self, other: OrderedSet<T>) fails AllocError` | Moves every element of `other` into `self`, returning `AllocError` if allocation fails. |
-| `OrderedSetIter` | ref struct | `pub ref struct OrderedSetIter<T: ops::Eq + ops::Order> impl iter::Iterator` | Forward iterator yielding `&T` in ascending order. |
+| `OrderedSetIter` | ref struct | `pub ref struct OrderedSetIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Forward iterator yielding `&T` in ascending order. |
 | `OrderedSet.iter` | fn | `pub fn OrderedSet.iter(self: &Self): OrderedSetIter<T> from self` | Returns an ascending iterator yielding `&T`. |
 | `OrderedSetIter.next` | fn | `pub fn OrderedSetIter.next(self: &mut Self): &T? from self.inner` | Advances the iterator and returns the next `&T`, or `null` at the end. |
-| `OrderedSetRevIter` | ref struct | `pub ref struct OrderedSetRevIter<T: ops::Eq + ops::Order> impl iter::Iterator` | Reverse iterator yielding `&T` in descending order. |
+| `OrderedSetRevIter` | ref struct | `pub ref struct OrderedSetRevIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Reverse iterator yielding `&T` in descending order. |
 | `OrderedSet.iter_rev` | fn | `pub fn OrderedSet.iter_rev(self: &Self): OrderedSetRevIter<T> from self` | Returns a descending iterator yielding `&T`. |
 | `OrderedSetRevIter.next` | fn | `pub fn OrderedSetRevIter.next(self: &mut Self): &T? from self.inner` | Steps backward and returns the next `&T` in descending order, or `null`. |
-| `OrderedSetRange` | ref struct | `pub ref struct OrderedSetRange<T: ops::Eq + ops::Order> impl iter::Iterator` | Ascending iterator over elements of an `OrderedSet` within `(start, end)` bounds. |
+| `OrderedSetRange` | ref struct | `pub ref struct OrderedSetRange<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Ascending iterator over elements of an `OrderedSet` within `(start, end)` bounds. |
 | `OrderedSet.range` | fn | `pub fn OrderedSet.range(self: &Self, start: Bound<&T>, end: Bound<&T>): OrderedSetRange<T> from self, end` | Returns an ascending iterator over stored elements matching `start`..`end`. |
 | `OrderedSetRange.next` | fn | `pub fn OrderedSetRange.next(self: &mut Self): &T? from self.inner` | Advances the range iterator and returns the next `&T`, or `null`. |
 | `OrderedSetDrain` | ref struct | `pub ref struct OrderedSetDrain<T: ops::Eq + ops::Order> impl iter::Iterator` | Draining iterator emptying an `OrderedSet` and yielding elements in ascending order. |
@@ -1122,16 +1122,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OrderedSet.is_subset` | fn | `pub fn OrderedSet.is_subset(self: &Self, other: &OrderedSet<T>): bool` | True when every element of `self` is also in `other` (`self ⊆ other`). |
 | `OrderedSet.is_superset` | fn | `pub fn OrderedSet.is_superset(self: &Self, other: &OrderedSet<T>): bool` | True when `self` holds every element of `other` (`self ⊇ other`). |
 | `OrderedSet.is_disjoint` | fn | `pub fn OrderedSet.is_disjoint(self: &Self, other: &OrderedSet<T>): bool` | True when `self` and `other` share no elements. |
-| `OrderedSetIntersection` | ref struct | `pub ref struct OrderedSetIntersection<T: ops::Eq + ops::Order> impl iter::Iterator` | Lazy ascending iterator over elements present in both `self` and `other`. |
+| `OrderedSetIntersection` | ref struct | `pub ref struct OrderedSetIntersection<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Lazy ascending iterator over elements present in both `self` and `other`. |
 | `OrderedSet.intersection` | fn | `pub fn OrderedSet.intersection(self: &Self, other: &OrderedSet<T>): OrderedSetIntersection<T> from self, other` | Returns a lazy zero-alloc intersection iterator (`self ∩ other`) in ascending order. |
 | `OrderedSetIntersection.next` | fn | `pub fn OrderedSetIntersection.next(self: &mut Self): &T? from self.a` | Returns the next element in both sets in ascending order, or `null`. |
-| `OrderedSetDifference` | ref struct | `pub ref struct OrderedSetDifference<T: ops::Eq + ops::Order> impl iter::Iterator` | Lazy ascending iterator over elements in `self` and not in `other`. |
+| `OrderedSetDifference` | ref struct | `pub ref struct OrderedSetDifference<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Lazy ascending iterator over elements in `self` and not in `other`. |
 | `OrderedSet.difference` | fn | `pub fn OrderedSet.difference(self: &Self, other: &OrderedSet<T>): OrderedSetDifference<T> from self, other` | Returns a lazy zero-alloc difference iterator (`self \ other`) in ascending order. |
 | `OrderedSetDifference.next` | fn | `pub fn OrderedSetDifference.next(self: &mut Self): &T? from self.a` | Returns the next element in `self` absent from `other` in ascending order, or `null`. |
-| `OrderedSetUnion` | ref struct | `pub ref struct OrderedSetUnion<T: ops::Eq + ops::Order> impl iter::Iterator` | Lazy ascending iterator over elements in either `self` or `other` without duplicates. |
+| `OrderedSetUnion` | ref struct | `pub ref struct OrderedSetUnion<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Lazy ascending iterator over elements in either `self` or `other` without duplicates. |
 | `OrderedSet.union` | fn | `pub fn OrderedSet.union(self: &Self, other: &OrderedSet<T>): OrderedSetUnion<T> from self, other` | Returns a lazy zero-alloc union iterator (`self ∪ other`) in ascending order. |
 | `OrderedSetUnion.next` | fn | `pub fn OrderedSetUnion.next(self: &mut Self): &T? from self.pair` | Returns the next element in `self ∪ other` in ascending order, or `null`. |
-| `OrderedSetSymmetricDifference` | ref struct | `pub ref struct OrderedSetSymmetricDifference<T: ops::Eq + ops::Order> impl iter::Iterator` | Lazy ascending iterator over elements in `self` or `other` but not both. |
+| `OrderedSetSymmetricDifference` | ref struct | `pub ref struct OrderedSetSymmetricDifference<T: ops::Eq + ops::Order> impl iter::Iterator, Copy` | Lazy ascending iterator over elements in `self` or `other` but not both. |
 | `OrderedSet.symmetric_difference` | fn | `pub fn OrderedSet.symmetric_difference(self: &Self, other: &OrderedSet<T>): OrderedSetSymmetricDifference<T> from self, other` | Returns a lazy zero-alloc symmetric-difference iterator (`self △ other`) in ascending order. |
 | `OrderedSetSymmetricDifference.next` | fn | `pub fn OrderedSetSymmetricDifference.next(self: &mut Self): &T? from self.pair` | Returns the next element in `self △ other` in ascending order, or `null`. |
 
@@ -1182,7 +1182,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Handle` | struct | `pub struct Handle<T> impl ops::Eq, hash::Hash` | A checked, copyable identifier for one item in a `Store<T>`. |
+| `Handle` | struct | `pub struct Handle<T> impl ops::Eq, hash::Hash, Copy, Plain` | A checked, copyable identifier for one item in a `Store<T>`. |
 | `Handle.index` | fn | `pub fn Handle.index(self: Self): u32` | The slot index encoded in this handle (unique only alongside `store_id` and `generation`). |
 | `Handle.generation` | fn | `pub fn Handle.generation(self: Self): u32` | The generation counter encoded in this handle. |
 | `Handle.store_id` | fn | `pub fn Handle.store_id(self: Self): u64` | The owning `Store<T>` identity encoded in this handle. |
@@ -1214,13 +1214,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Store.get_two_mut` | fn | `pub fn Store.get_two_mut(self: &mut Self, a: Handle<T>, b: Handle<T>): slice::TwoMut<T> from self` | Returns simultaneous exclusive references to two distinct live items (`a` and `b`); panics if either handle is stale/foreign or both name the same slot. |
 | `Store.remove` | fn | `pub fn Store.remove(self: &mut Self, handle: Handle<T>): T?` | Removes and returns the item for `handle`, or `null` if stale or foreign. |
 | `Store.clear` | fn | `pub fn Store.clear(self: &mut Self)` | Removes and drops every live item, advancing (or retiring) each slot's generation so existing handles become stale. |
-| `StoreEntry` | ref struct | `pub ref struct StoreEntry<T>` | One live `(handle, &value)` pair yielded by `Store.iter`. |
+| `StoreEntry` | ref struct | `pub ref struct StoreEntry<T> impl Copy` | One live `(handle, &value)` pair yielded by `Store.iter`. |
 | `StoreEntryMut` | ref struct | `pub ref struct StoreEntryMut<T>` | One live `(handle, &mut value)` pair yielded by `Store.iter_mut`. |
-| `StoreIter` | ref struct | `pub ref struct StoreIter<T> impl iter::Iterator` | Iterator over live entries `(Handle<T>, &T)` of a `Store<T>` (`Store.iter`). |
+| `StoreIter` | ref struct | `pub ref struct StoreIter<T> impl iter::Iterator, Copy` | Iterator over live entries `(Handle<T>, &T)` of a `Store<T>` (`Store.iter`). |
 | `StoreIter.next` | fn | `pub fn StoreIter.next(self: &mut Self): StoreEntry<T>? from self.slots` | Yields the next live `(handle, &value)` entry, or `null` at the end. |
 | `StoreIterMut` | ref struct | `pub ref struct StoreIterMut<T> impl iter::Iterator` | Iterator over live writable entries `(Handle<T>, &mut T)` of a `Store<T>` (`Store.iter_mut`). |
 | `StoreIterMut.next` | fn | `pub fn StoreIterMut.next(self: &mut Self): StoreEntryMut<T>? from self.slots` | Yields the next live `(handle, &mut value)` entry, or `null` at the end. |
-| `StoreHandles` | ref struct | `pub ref struct StoreHandles<T> impl iter::Iterator` | Iterator over handles of all live items in a `Store<T>` (`Store.handles`). |
+| `StoreHandles` | ref struct | `pub ref struct StoreHandles<T> impl iter::Iterator, Copy` | Iterator over handles of all live items in a `Store<T>` (`Store.handles`). |
 | `StoreHandles.next` | fn | `pub fn StoreHandles.next(self: &mut Self): Handle<T>?` | Yields the next live `Handle<T>`, or `null` at the end. |
 | `Store.iter` | fn | `pub fn Store.iter(self: &Self): StoreIter<T> from self` | Iterates every live `(handle, &value)` entry in slot order, borrowing the store. |
 | `Store.iter_mut` | fn | `pub fn Store.iter_mut(self: &mut Self): StoreIterMut<T> from self` | Iterates every live `(handle, &mut value)` entry in slot order, borrowing the store exclusively. |
@@ -1237,9 +1237,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Error` | enum | `pub enum Error impl fmt::Describe` | Error returned by `std::compress` codecs when decoding or encoding fails. |
+| `Error` | enum | `pub enum Error impl fmt::Describe, Copy` | Error returned by `std::compress` codecs when decoding or encoding fails. |
 | `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Human-readable description of a compression error. |
-| `Limits` | struct | `pub struct Limits` | Resource bounds checked before allocation and during streaming decompression. |
+| `Limits` | struct | `pub struct Limits impl Copy` | Resource bounds checked before allocation and during streaming decompression. |
 | `Limits.new` | fn | `pub fn Limits.new(): Self` | Default safety limits (`max_output` = 1 GiB, `window_log_max` = 27). |
 
 ## `std::compress::gzip`
@@ -1257,10 +1257,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Level` | enum | `pub enum Level` | Compression effort level for LZ4 block and linked-block streams. |
+| `Level` | enum | `pub enum Level impl Copy` | Compression effort level for LZ4 block and linked-block streams. |
 | `Level.fast_default` | fn | `pub fn Level.fast_default(): Self` | Default fast compression level (`acceleration = 1`). |
 | `Level.high_default` | fn | `pub fn Level.high_default(): Self` | Default high-compression (LZ4 HC) level (`level = 9`). |
-| `FrameOptions` | struct | `pub struct FrameOptions` | Frame writer configuration. |
+| `FrameOptions` | struct | `pub struct FrameOptions impl Copy` | Frame writer configuration. |
 | `FrameOptions.new` | fn | `pub fn FrameOptions.new(): Self` | Default frame options (`level = 0`, content checksum enabled, linked blocks, no block checksum). |
 | `compress_bound` | fn | `pub fn compress_bound(len: usize): usize` | Returns the worst-case compressed size for a raw LZ4 block of `len` bytes, or `0` if `len` exceeds LZ4's maximum single-block input size. |
 | `compress` | fn | `pub fn compress(src: Slice<u8>, dst: SliceMut<u8>, level: Level): usize fails Error` | Compresses `src` as a single LZ4 block into `dst`, returning the number of bytes written. |
@@ -1335,7 +1335,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Reason` | enum | `pub enum Reason impl Eq` | Why a context is done. |
+| `Reason` | enum | `pub enum Reason impl Eq, Copy` | Why a context is done. |
 | `Reason.Eq.eq` | fn | `pub fn Reason.Eq.eq(self: &Self, other: &Self): bool` | `a == b`: the same reason. |
 | `Reason.to_io_error` | fn | `pub fn Reason.to_io_error(self: Reason): io::Error` | The matching io error: `.cancelled` -> `io::ErrorKind.cancelled`, `.deadline_exceeded` -> `io::ErrorKind.timed_out` (code 0: std found it, not the OS). |
 | `Context` | struct | `pub struct Context` | Read side of a cancel scope: pass `&Context` to anything that blocks. |
@@ -1370,7 +1370,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `DumpKind` | enum | `pub enum DumpKind` | Level of process memory written by `std::crash` minidumps on Windows. |
+| `DumpKind` | enum | `pub enum DumpKind impl Copy` | Level of process memory written by `std::crash` minidumps on Windows. |
 | `CrashConfig` | struct | `pub struct CrashConfig` | Configuration passed to `std::crash::install`. |
 | `CrashConfig.new` | fn | `pub fn CrashConfig.new<ref P: PathLike>(dir: P): Self` | Default configuration: `.mini` dumps in `dir`, keeping the 5 newest dumps. |
 | `CrashGuard` | struct | `pub struct CrashGuard` | Process-wide crash handler registration guard; dropping uninstalls the handler. |
@@ -1389,7 +1389,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Algorithm` | enum | `pub enum Algorithm impl Eq` | Supported AEAD algorithms backed by AWS-LC. |
+| `Algorithm` | enum | `pub enum Algorithm impl Eq, Copy` | Supported AEAD algorithms backed by AWS-LC. |
 | `Algorithm.Eq.eq` | fn | `pub fn Algorithm.Eq.eq(self: &Self, other: &Self): bool` | Equality check for AEAD algorithm tags. |
 | `Algorithm.key_len` | fn | `pub fn Algorithm.key_len(self: &Self): usize` | Required key length in bytes for `self`. |
 | `Algorithm.nonce_len` | fn | `pub fn Algorithm.nonce_len(self: &Self): usize` | Required nonce length in bytes for `self` (12 bytes for GCM/ChaCha20-Poly1305/GCM-SIV, 24 bytes for XChaCha20-Poly1305). |
@@ -1412,7 +1412,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Blake2b256` | struct | `pub struct Blake2b256 impl Write` | Streaming BLAKE2b-256 hasher. |
+| `Blake2b256` | struct | `pub struct Blake2b256 impl Write, Copy, Plain` | Streaming BLAKE2b-256 hasher. |
 | `Blake2b256.Write.write` | fn | `pub fn Blake2b256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Feeds `bytes` into the BLAKE2b-256 state (`std::io::Write`). |
 | `Blake2b256.new` | fn | `pub fn Blake2b256.new(): Self` | Creates a fresh BLAKE2b-256 hasher. |
 | `Blake2b256.update` | fn | `pub fn Blake2b256.update(self: &mut Self, bytes: Slice<u8>)` | Feeds `bytes` into the hash state. |
@@ -1459,11 +1459,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Signature` | struct | `pub struct Signature impl Eq` | A 64-byte Ed25519 signature. |
+| `Signature` | struct | `pub struct Signature impl Eq, Copy, Plain` | A 64-byte Ed25519 signature. |
 | `Signature.Eq.eq` | fn | `pub fn Signature.Eq.eq(self: &Self, other: &Self): bool` | Equality check for public signature bytes. |
 | `Signature.from_bytes` | fn | `pub fn Signature.from_bytes(bytes: &u8[64]): Self` | Wraps a raw 64-byte Ed25519 signature. |
 | `Signature.as_bytes` | fn | `pub fn Signature.as_bytes(self: &Self): &u8[64] from self` | Views the 64 signature bytes. |
-| `VerifyingKey` | struct | `pub struct VerifyingKey impl Eq` | A 32-byte Ed25519 public verifying key. |
+| `VerifyingKey` | struct | `pub struct VerifyingKey impl Eq, Copy, Plain` | A 32-byte Ed25519 public verifying key. |
 | `VerifyingKey.Eq.eq` | fn | `pub fn VerifyingKey.Eq.eq(self: &Self, other: &Self): bool` | Equality check for public verifying key bytes. |
 | `VerifyingKey.from_bytes` | fn | `pub fn VerifyingKey.from_bytes(bytes: &u8[32]): Self` | Wraps a raw 32-byte Ed25519 public key. |
 | `VerifyingKey.as_bytes` | fn | `pub fn VerifyingKey.as_bytes(self: &Self): &u8[32] from self` | Views the 32 public key bytes. |
@@ -1479,7 +1479,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Error` | enum | `pub enum Error impl fmt::Describe` | Error returned by cryptographic operations. |
+| `Error` | enum | `pub enum Error impl fmt::Describe, Copy` | Error returned by cryptographic operations. |
 | `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Human-readable description of a cryptographic error. |
 
 ## `std::crypto::hkdf`
@@ -1494,7 +1494,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Algorithm` | enum | `pub enum Algorithm` | Hash algorithm parameterized into HMAC and HKDF. |
+| `Algorithm` | enum | `pub enum Algorithm impl Copy` | Hash algorithm parameterized into HMAC and HKDF. |
 | `Algorithm.digest_len` | fn | `pub fn Algorithm.digest_len(self: &Self): usize` | Digest/tag size in bytes produced by `self`. |
 | `Hmac` | struct | `pub struct Hmac impl fmt::Describe, Write` | Streaming HMAC computation and constant-time tag verification. |
 | `Hmac.Write.write` | fn | `pub fn Hmac.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Feeds `bytes` into the running MAC calculation (`std::io::Write`). |
@@ -1510,9 +1510,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Argon2` | enum | `pub enum Argon2 impl Eq` | Argon2 variant (`Argon2d`, `Argon2i`, `Argon2id`). |
+| `Argon2` | enum | `pub enum Argon2 impl Eq, Copy` | Argon2 variant (`Argon2d`, `Argon2i`, `Argon2id`). |
 | `Argon2.Eq.eq` | fn | `pub fn Argon2.Eq.eq(self: &Self, other: &Self): bool` | Equality check for Argon2 variants. |
-| `Params` | struct | `pub struct Params impl Eq` | Work parameters (or verification upper caps) for Argon2 and PHC password hashing. |
+| `Params` | struct | `pub struct Params impl Eq, Copy` | Work parameters (or verification upper caps) for Argon2 and PHC password hashing. |
 | `Params.Eq.eq` | fn | `pub fn Params.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Params`. |
 | `Params.new` | fn | `pub fn Params.new(m_cost_kib: u32, t_cost: u32, p: u32): Self` | Creates Argon2 `Params` with multi-threaded lane execution enabled (`threads = true`). |
 | `Params.single_threaded` | fn | `pub fn Params.single_threaded(m_cost_kib: u32, t_cost: u32, p: u32): Self` | Creates Argon2 `Params` with single-threaded lane execution (`threads = false`). |
@@ -1523,7 +1523,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `argon2` | fn | `pub fn argon2(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, secret: Slice<u8>, data: Slice<u8>, params: Params, out: SliceMut<u8> ) fails Error` | Derives `out.len()` bytes using RFC 9106 Argon2 (`d`, `i`, or `id`) with optional `secret` key `K` and associated `data` `X`. |
 | `argon2_using` | fn | `pub fn argon2_using(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, secret: Slice<u8>, data: Slice<u8>, params: Params, out: SliceMut<u8>, allocator: AllocRef ) fails Error` | Like `argon2`, routing libargon2's working-memory allocations through `allocator` (serialized across custom-allocator callers because libargon2 callbacks carry no context pointer). |
 | `pbkdf2` | fn | `pub fn pbkdf2(algorithm: hmac::Algorithm, password: Slice<u8>, salt: Slice<u8>, iterations: u32, out: SliceMut<u8> ) fails Error` | Derives `out` via PBKDF2-HMAC (RFC 8018) using `algorithm` and `iterations`. |
-| `ScryptParams` | struct | `pub struct ScryptParams impl Eq` | Parameters and memory cap for scrypt (`RFC 7914`). |
+| `ScryptParams` | struct | `pub struct ScryptParams impl Eq, Copy` | Parameters and memory cap for scrypt (`RFC 7914`). |
 | `ScryptParams.Eq.eq` | fn | `pub fn ScryptParams.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ScryptParams`. |
 | `ScryptParams.new` | fn | `pub fn ScryptParams.new(log_n: u8, r: u32, p: u32): Self` | Creates scrypt parameters with AWS-LC's default 32 MiB (`33554432` byte) memory cap. |
 | `ScryptParams.with_max_mem` | fn | `pub fn ScryptParams.with_max_mem(log_n: u8, r: u32, p: u32, max_mem: usize): Self` | Creates scrypt parameters with an explicit `max_mem` cap in bytes (0 fails `.params_out_of_range`). |
@@ -1540,7 +1540,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Md5.reset` | fn | `pub fn Md5.reset(self: &mut Self)` | Resets the hasher back to its initial state. |
 | `Md5.finish` | fn | `pub fn Md5.finish(self: &mut Self): u8[16]` | Finalizes the digest, returns the 16-byte hash, and resets the hasher for reuse. |
 | `md5` | fn | `pub fn md5(bytes: Slice<u8>): u8[16]` | Computes the one-shot MD5 digest of `bytes`. |
-| `Sha1` | struct | `pub struct Sha1 impl Write` | Streaming SHA-1 hasher. |
+| `Sha1` | struct | `pub struct Sha1 impl Write, Copy, Plain` | Streaming SHA-1 hasher. |
 | `Sha1.Write.write` | fn | `pub fn Sha1.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Feeds `bytes` into the SHA-1 state (`std::io::Write`). |
 | `Sha1.new` | fn | `pub fn Sha1.new(): Self` | Creates a fresh SHA-1 hasher. |
 | `Sha1.update` | fn | `pub fn Sha1.update(self: &mut Self, bytes: Slice<u8>)` | Feeds `bytes` into the hash state. |
@@ -1572,8 +1572,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `MAX_MODULUS_BITS:` | const | `pub const MAX_MODULUS_BITS: usize = 16384` | Largest accepted modulus size in bits. |
 | `MAX_PEM_BYTES:` | const | `pub const MAX_PEM_BYTES: usize = 16384` | Largest accepted PEM input in bytes. |
-| `OaepHash` | enum | `pub enum OaepHash` | Hash used for both the OAEP label hash and the MGF1 mask function. |
-| `RsaSigHash` | enum | `pub enum RsaSigHash` | Digest algorithm used for RSASSA-PKCS1-v1_5 (`RS256` / `RS384` / `RS512`) signature verification. |
+| `OaepHash` | enum | `pub enum OaepHash impl Copy` | Hash used for both the OAEP label hash and the MGF1 mask function. |
+| `RsaSigHash` | enum | `pub enum RsaSigHash impl Copy` | Digest algorithm used for RSASSA-PKCS1-v1_5 (`RS256` / `RS384` / `RS512`) signature verification. |
 | `OaepHash.digest_len` | fn | `pub fn OaepHash.digest_len(self: &Self): usize` | Digest size in bytes of the OAEP hash (`hLen`). |
 | `RsaPublicKey` | struct | `pub struct RsaPublicKey impl unsafe Transfer, unsafe Share` | RSA public key parsed from a PEM `SubjectPublicKeyInfo` (`-----BEGIN PUBLIC KEY-----`). |
 | `RsaPublicKey.from_pem` | fn | `pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails Error` | Parses an RSA public key from PEM `SubjectPublicKeyInfo` bytes. |
@@ -1589,8 +1589,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Profile` | enum | `pub enum Profile` | Which stringprep profile to apply (RFC 3454 section 7). |
-| `Error` | enum | `pub enum Error impl fmt::Describe` | Why a string cannot be prepared. |
+| `Profile` | enum | `pub enum Profile impl Copy` | Which stringprep profile to apply (RFC 3454 section 7). |
+| `Error` | enum | `pub enum Error impl fmt::Describe, Copy` | Why a string cannot be prepared. |
 | `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Human-readable description of a SASLprep error. |
 | `prepare` | fn | `pub fn prepare<ref T: Text>(text: T, profile: Profile): String fails Error` | `text` prepared by SASLprep under `profile`, as a new string on the global heap. |
 | `prepare_using` | fn | `pub fn prepare_using<ref T: Text>(text: T, profile: Profile, allocator: AllocRef): String fails Error` | `prepare` with the result and the working buffers (freed before returning) from `allocator`. |
@@ -1599,28 +1599,28 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Sha256` | struct | `pub struct Sha256 impl Write` | Streaming SHA-256 hasher. |
+| `Sha256` | struct | `pub struct Sha256 impl Write, Copy, Plain` | Streaming SHA-256 hasher. |
 | `Sha256.Write.write` | fn | `pub fn Sha256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Feeds `bytes` into the SHA-256 state (`std::io::Write`). |
 | `Sha256.new` | fn | `pub fn Sha256.new(): Self` | Creates a fresh SHA-256 hasher. |
 | `Sha256.update` | fn | `pub fn Sha256.update(self: &mut Self, bytes: Slice<u8>)` | Feeds `bytes` into the hash state. |
 | `Sha256.reset` | fn | `pub fn Sha256.reset(self: &mut Self)` | Resets the hasher back to its initial state. |
 | `Sha256.finish` | fn | `pub fn Sha256.finish(self: &mut Self): u8[32]` | Finalizes the digest, returns the 32-byte hash, and resets the hasher for reuse. |
 | `sha256` | fn | `pub fn sha256(bytes: Slice<u8>): u8[32]` | Computes the one-shot SHA-256 digest of `bytes`. |
-| `Sha384` | struct | `pub struct Sha384 impl Write` | Streaming SHA-384 hasher. |
+| `Sha384` | struct | `pub struct Sha384 impl Write, Copy, Plain` | Streaming SHA-384 hasher. |
 | `Sha384.Write.write` | fn | `pub fn Sha384.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Feeds `bytes` into the SHA-384 state (`std::io::Write`). |
 | `Sha384.new` | fn | `pub fn Sha384.new(): Self` | Creates a fresh SHA-384 hasher. |
 | `Sha384.update` | fn | `pub fn Sha384.update(self: &mut Self, bytes: Slice<u8>)` | Feeds `bytes` into the hash state. |
 | `Sha384.reset` | fn | `pub fn Sha384.reset(self: &mut Self)` | Resets the hasher back to its initial state. |
 | `Sha384.finish` | fn | `pub fn Sha384.finish(self: &mut Self): u8[48]` | Finalizes the digest, returns the 48-byte hash, and resets the hasher for reuse. |
 | `sha384` | fn | `pub fn sha384(bytes: Slice<u8>): u8[48]` | Computes the one-shot SHA-384 digest of `bytes`. |
-| `Sha512` | struct | `pub struct Sha512 impl Write` | Streaming SHA-512 hasher. |
+| `Sha512` | struct | `pub struct Sha512 impl Write, Copy, Plain` | Streaming SHA-512 hasher. |
 | `Sha512.Write.write` | fn | `pub fn Sha512.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Feeds `bytes` into the SHA-512 state (`std::io::Write`). |
 | `Sha512.new` | fn | `pub fn Sha512.new(): Self` | Creates a fresh SHA-512 hasher. |
 | `Sha512.update` | fn | `pub fn Sha512.update(self: &mut Self, bytes: Slice<u8>)` | Feeds `bytes` into the hash state. |
 | `Sha512.reset` | fn | `pub fn Sha512.reset(self: &mut Self)` | Resets the hasher back to its initial state. |
 | `Sha512.finish` | fn | `pub fn Sha512.finish(self: &mut Self): u8[64]` | Finalizes the digest, returns the 64-byte hash, and resets the hasher for reuse. |
 | `sha512` | fn | `pub fn sha512(bytes: Slice<u8>): u8[64]` | Computes the one-shot SHA-512 digest of `bytes`. |
-| `Sha512_256` | struct | `pub struct Sha512_256 impl Write` | Streaming SHA-512/256 hasher. |
+| `Sha512_256` | struct | `pub struct Sha512_256 impl Write, Copy, Plain` | Streaming SHA-512/256 hasher. |
 | `Sha512_256.Write.write` | fn | `pub fn Sha512_256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Feeds `bytes` into the SHA-512/256 state (`std::io::Write`). |
 | `Sha512_256.new` | fn | `pub fn Sha512_256.new(): Self` | Creates a fresh SHA-512/256 hasher. |
 | `Sha512_256.update` | fn | `pub fn Sha512_256.update(self: &mut Self, bytes: Slice<u8>)` | Feeds `bytes` into the hash state. |
@@ -1665,7 +1665,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `PublicKey` | struct | `pub struct PublicKey impl Eq` | A 32-byte X25519 public key. |
+| `PublicKey` | struct | `pub struct PublicKey impl Eq, Copy, Plain` | A 32-byte X25519 public key. |
 | `PublicKey.Eq.eq` | fn | `pub fn PublicKey.Eq.eq(self: &Self, other: &Self): bool` | Equality check for public key bytes. |
 | `PublicKey.from_bytes` | fn | `pub fn PublicKey.from_bytes(bytes: &u8[32]): Self` | Wraps a raw 32-byte X25519 public key. |
 | `PublicKey.as_bytes` | fn | `pub fn PublicKey.as_bytes(self: &Self): &u8[32] from self` | Views the 32 public key bytes. |
@@ -1758,10 +1758,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_MAX_BUNDLE_CERTS:` | const | `pub const DEFAULT_MAX_BUNDLE_CERTS: usize = 1024` | Default maximum number of certificates parsed from a single PEM bundle. |
 | `DEFAULT_MAX_CHAIN_DEPTH:` | const | `pub const DEFAULT_MAX_CHAIN_DEPTH: u32 = 16` | Default maximum certificate chain verification depth (`VerifyOptions.max_depth`). |
 | `MAX_CHAIN_DEPTH_LIMIT:` | const | `pub const MAX_CHAIN_DEPTH_LIMIT: u32 = 64` | Hard upper bound on `VerifyOptions.max_depth` and intermediate slice length. |
-| `X509Error` | enum | `pub enum X509Error impl ops::Eq, fmt::Describe` | Portable error categories for X.509 parsing, verification, CSR, and certificate generation. |
+| `X509Error` | enum | `pub enum X509Error impl ops::Eq, fmt::Describe, Copy` | Portable error categories for X.509 parsing, verification, CSR, and certificate generation. |
 | `X509Error.eq` | fn | `pub fn X509Error.eq(self: &Self, other: &Self): bool` | Equality check for `X509Error`. |
 | `X509Error.description` | fn | `pub fn X509Error.description(self: &Self): StringView` | Human-readable description of an `X509Error`. |
-| `KeyAlgorithm` | enum | `pub enum KeyAlgorithm impl ops::Eq, fmt::Describe` | Asymmetric signature algorithm supported for CSR and certificate generation. |
+| `KeyAlgorithm` | enum | `pub enum KeyAlgorithm impl ops::Eq, fmt::Describe, Copy` | Asymmetric signature algorithm supported for CSR and certificate generation. |
 | `KeyAlgorithm.eq` | fn | `pub fn KeyAlgorithm.eq(self: &Self, other: &Self): bool` | Equality check for `KeyAlgorithm`. |
 | `KeyAlgorithm.description` | fn | `pub fn KeyAlgorithm.description(self: &Self): StringView` | Human-readable name of a `KeyAlgorithm`. |
 
@@ -1779,7 +1779,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SelfSignedParams.with_is_ca` | fn | `pub fn SelfSignedParams.with_is_ca(self: Self, is_ca: bool): SelfSignedParams` | Sets whether `BasicConstraints` marks `CA:TRUE`. |
 | `SelfSignedParams.with_key_algorithm` | fn | `pub fn SelfSignedParams.with_key_algorithm(self: Self, alg: KeyAlgorithm): SelfSignedParams` | Sets the signing key algorithm (`.ecdsa_p256` or `.ed25519`). |
 | `GeneratedCert` | struct | `pub struct GeneratedCert` | Output of `generate_self_signed` and `generate_dev_cert`. |
-| `IssueParams` | struct | `pub struct IssueParams` | Parameters for issuing a certificate from a CSR via `sign_csr`. |
+| `IssueParams` | struct | `pub struct IssueParams impl Copy` | Parameters for issuing a certificate from a CSR via `sign_csr`. |
 | `IssueParams.leaf` | fn | `pub fn IssueParams.leaf(valid_for: Duration): IssueParams` | Returns `IssueParams` for an end-entity leaf certificate (`CA:FALSE`). |
 | `IssueParams.ca` | fn | `pub fn IssueParams.ca(valid_for: Duration, path_len: u32?): IssueParams` | Returns `IssueParams` for an intermediate or root CA certificate (`CA:TRUE`). |
 | `generate_self_signed` | fn | `pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509Error` | Generates a fresh key pair and self-signed X.509v3 certificate according to `params`. |
@@ -1795,7 +1795,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TrustStore.add_cert` | fn | `pub fn TrustStore.add_cert(self: &mut Self, cert: &Certificate) fails X509Error` | Adds a trusted root (or pinned) certificate to `self`. |
 | `TrustStore.add_pem_bundle` | fn | `pub fn TrustStore.add_pem_bundle<ref T: Text>(self: &mut Self, pem_text: T): usize fails X509Error` | Parses all `CERTIFICATE` PEM blocks from `pem_text` and adds them to `self`. |
 | `TrustStore.system` | fn | `pub fn TrustStore.system(): TrustStore fails X509Error` | Loads the operating system's trusted root certificates into a new `TrustStore`. |
-| `VerifyOptions` | ref struct | `pub ref struct VerifyOptions` | Parameters controlling X.509 certificate chain verification. |
+| `VerifyOptions` | ref struct | `pub ref struct VerifyOptions impl Copy` | Parameters controlling X.509 certificate chain verification. |
 | `VerifyOptions.defaults` | fn | `pub fn VerifyOptions.defaults(): VerifyOptions` | Returns default `VerifyOptions` (`allow_self_signed: false`, `max_depth: 16`, current time). |
 | `VerifyOptions.for_host` | fn | `pub fn VerifyOptions.for_host(hostname: StringView): VerifyOptions from hostname` | Returns `VerifyOptions` configured to verify `hostname` against SAN DNS entries. |
 | `VerifyOptions.for_ip` | fn | `pub fn VerifyOptions.for_ip(ip: IpAddr): VerifyOptions` | Returns `VerifyOptions` configured to verify `ip` against SAN IP entries. |
@@ -1863,11 +1863,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `InstrumentKind:` | enum | `pub enum InstrumentKind: u8 impl Eq, fmt::Describe` | Metric instrument kind reported in `InstrumentInfo`. |
+| `InstrumentKind:` | enum | `pub enum InstrumentKind: u8 impl Eq, fmt::Describe, Copy` | Metric instrument kind reported in `InstrumentInfo`. |
 | `InstrumentKind.eq` | fn | `pub fn InstrumentKind.eq(self: &Self, other: &Self): bool` | Equality check for `InstrumentKind`. |
 | `InstrumentKind.description` | fn | `pub fn InstrumentKind.description(self: &Self): StringView` | Human-readable description of an `InstrumentKind`. |
 | `InstrumentInfo` | struct | `pub struct InstrumentInfo` | Metadata describing a registered metric instrument and its owning `Meter`. |
-| `MetricValue` | enum | `pub enum MetricValue impl Eq` | Measurement payload delivered to a `MetricListener`. |
+| `MetricValue` | enum | `pub enum MetricValue impl Eq, Copy` | Measurement payload delivered to a `MetricListener`. |
 | `MetricValue.eq` | fn | `pub fn MetricValue.eq(self: &Self, other: &Self): bool` | Structural equality for `MetricValue`. |
 | `metrics_enabled` | fn | `pub fn metrics_enabled(): bool` | Returns `true` when at least one `MetricListener` is currently registered. |
 | `Meter` | struct | `pub struct Meter` | Factory for metric instruments scoped to a library or component name and version. |
@@ -1907,7 +1907,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `TRACE_FLAG_SAMPLED:` | const | `pub const TRACE_FLAG_SAMPLED: u8 = 1` | W3C Trace Context `sampled` flag bit (`0x01`). |
-| `TraceId` | struct | `pub struct TraceId impl Eq, hash::Hash` | 16-byte W3C Trace Context trace identifier. |
+| `TraceId` | struct | `pub struct TraceId impl Eq, hash::Hash, Copy, Plain` | 16-byte W3C Trace Context trace identifier. |
 | `TraceId.zero` | fn | `pub fn TraceId.zero(): TraceId` | Returns the all-zero (invalid) `TraceId`. |
 | `TraceId.from_bytes` | fn | `pub fn TraceId.from_bytes(bytes: u8[16]): TraceId` | Wraps raw 16 bytes into a `TraceId`. |
 | `TraceId.random` | fn | `pub fn TraceId.random(): TraceId` | Generates a non-zero random `TraceId` using the OS CSPRNG. |
@@ -1918,7 +1918,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TraceId.write_hex` | fn | `pub fn TraceId.write_hex<ref W: io::Write>(self: &Self, w: &mut W) fails io::Error` | Writes this `TraceId` as 32 lowercase hexadecimal ASCII bytes into `w`. |
 | `TraceId.eq` | fn | `pub fn TraceId.eq(self: &Self, other: &Self): bool` | Structural equality for `TraceId`. |
 | `TraceId.hash` | fn | `pub fn TraceId.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds the 16 bytes of this `TraceId` into `state`. |
-| `SpanId` | struct | `pub struct SpanId impl Eq, hash::Hash` | 8-byte W3C Trace Context span identifier. |
+| `SpanId` | struct | `pub struct SpanId impl Eq, hash::Hash, Copy, Plain` | 8-byte W3C Trace Context span identifier. |
 | `SpanId.zero` | fn | `pub fn SpanId.zero(): SpanId` | Returns the all-zero (invalid) `SpanId`. |
 | `SpanId.from_bytes` | fn | `pub fn SpanId.from_bytes(bytes: u8[8]): SpanId` | Wraps raw 8 bytes into a `SpanId`. |
 | `SpanId.random` | fn | `pub fn SpanId.random(): SpanId` | Generates a non-zero random `SpanId` using the OS CSPRNG. |
@@ -1929,10 +1929,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SpanId.write_hex` | fn | `pub fn SpanId.write_hex<ref W: io::Write>(self: &Self, w: &mut W) fails io::Error` | Writes this `SpanId` as 16 lowercase hexadecimal ASCII bytes into `w`. |
 | `SpanId.eq` | fn | `pub fn SpanId.eq(self: &Self, other: &Self): bool` | Structural equality for `SpanId`. |
 | `SpanId.hash` | fn | `pub fn SpanId.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds the 8 bytes of this `SpanId` into `state`. |
-| `TraceContextError` | enum | `pub enum TraceContextError impl Eq, fmt::Describe` | Error returned when parsing a W3C `traceparent` header fails. |
+| `TraceContextError` | enum | `pub enum TraceContextError impl Eq, fmt::Describe, Copy` | Error returned when parsing a W3C `traceparent` header fails. |
 | `TraceContextError.eq` | fn | `pub fn TraceContextError.eq(self: &Self, other: &Self): bool` | Equality check for `TraceContextError`. |
 | `TraceContextError.description` | fn | `pub fn TraceContextError.description(self: &Self): StringView` | Human-readable description of a `TraceContextError`. |
-| `SpanContext` | struct | `pub struct SpanContext impl Eq` | Immutable trace propagation context carried explicitly across calls (`&SpanContext?`). |
+| `SpanContext` | struct | `pub struct SpanContext impl Eq, Copy` | Immutable trace propagation context carried explicitly across calls (`&SpanContext?`). |
 | `SpanContext.new` | fn | `pub fn SpanContext.new(trace_id: TraceId, span_id: SpanId, trace_flags: u8, is_remote: bool): SpanContext` | Constructs a `SpanContext`. |
 | `SpanContext.invalid` | fn | `pub fn SpanContext.invalid(): SpanContext` | Returns an invalid empty `SpanContext` with all-zero IDs. |
 | `SpanContext.is_valid` | fn | `pub fn SpanContext.is_valid(self: &Self): bool` | Returns `true` when both `trace_id` and `span_id` are non-zero. |
@@ -1941,10 +1941,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SpanContext.parse_traceparent` | fn | `pub fn SpanContext.parse_traceparent<ref S: Text>(header: S): SpanContext fails TraceContextError` | Parses a W3C Trace Context `traceparent` header (`00-<32hex>-<16hex>-<2hex>`). |
 | `SpanContext.format_traceparent` | fn | `pub fn SpanContext.format_traceparent(self: &Self): String` | Formats this `SpanContext` as a W3C `traceparent` header value (`00-<trace>-<span>-<flags>`). |
 | `SpanContext.write_traceparent` | fn | `pub fn SpanContext.write_traceparent<ref W: io::Write>(self: &Self, w: &mut W) fails io::Error` | Writes this `SpanContext` in W3C `traceparent` format into `w`. |
-| `SpanKind:` | enum | `pub enum SpanKind: u8 impl Eq, fmt::Describe` | Relationship of a span to its caller and callee. |
+| `SpanKind:` | enum | `pub enum SpanKind: u8 impl Eq, fmt::Describe, Copy` | Relationship of a span to its caller and callee. |
 | `SpanKind.eq` | fn | `pub fn SpanKind.eq(self: &Self, other: &Self): bool` | Equality check for `SpanKind`. |
 | `SpanKind.description` | fn | `pub fn SpanKind.description(self: &Self): StringView` | Human-readable description of a `SpanKind`. |
-| `SpanStatusCode:` | enum | `pub enum SpanStatusCode: u8 impl Eq, fmt::Describe` | Completion status code for a `Span`. |
+| `SpanStatusCode:` | enum | `pub enum SpanStatusCode: u8 impl Eq, fmt::Describe, Copy` | Completion status code for a `Span`. |
 | `SpanStatusCode.eq` | fn | `pub fn SpanStatusCode.eq(self: &Self, other: &Self): bool` | Equality check for `SpanStatusCode`. |
 | `SpanStatusCode.description` | fn | `pub fn SpanStatusCode.description(self: &Self): StringView` | Human-readable description of a `SpanStatusCode`. |
 | `SpanStatus` | struct | `pub struct SpanStatus impl Eq` | Completion status of a `Span`. |
@@ -1982,7 +1982,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ValueKind:` | enum | `pub enum ValueKind: u8 impl Eq, fmt::Describe` | Discriminant tag for `Value` and `OwnedValue`. |
+| `ValueKind:` | enum | `pub enum ValueKind: u8 impl Eq, fmt::Describe, Copy` | Discriminant tag for `Value` and `OwnedValue`. |
 | `ValueKind.eq` | fn | `pub fn ValueKind.eq(self: &Self, other: &Self): bool` | Equality check for `ValueKind`. |
 | `ValueKind.description` | fn | `pub fn ValueKind.description(self: &Self): StringView` | Human-readable description of a `ValueKind`. |
 | `Value.from_i64` | fn | `pub fn Value.from_i64(v: i64): Value` | Constructs a signed 64-bit integer `Value`. |
@@ -1993,7 +1993,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Value.kind` | fn | `pub fn Value.kind(self: &Self): ValueKind` | Returns the discriminant kind of this `Value`. |
 | `Value.to_owned` | fn | `pub fn Value.to_owned(self: &Self): OwnedValue` | Converts this borrowed `Value` into an owned `OwnedValue` (allocating only for `.str`). |
 | `Value.eq` | fn | `pub fn Value.eq(self: &Self, other: &Self): bool` | Structural equality for `Value`. |
-| `Tag` | ref struct | `pub ref struct Tag impl Eq` | Borrowed key/value diagnostic attribute attached to metrics, spans, or events. |
+| `Tag` | ref struct | `pub ref struct Tag impl Eq, Copy` | Borrowed key/value diagnostic attribute attached to metrics, spans, or events. |
 | `Tag.of` | fn | `pub fn Tag.of(key: StringView, value: Value): Tag from key, value` | Constructs a `Tag` from `(key, value)`. |
 | `Tag.i64` | fn | `pub fn Tag.i64(key: StringView, value: i64): Tag from key` | Constructs an `i64` `Tag`. |
 | `Tag.u64` | fn | `pub fn Tag.u64(key: StringView, value: u64): Tag from key` | Constructs a `u64` `Tag`. |
@@ -2022,11 +2022,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `DylibErrorKind` | enum | `pub enum DylibErrorKind` | Why a load or a lookup failed. |
+| `DylibErrorKind` | enum | `pub enum DylibErrorKind impl Copy` | Why a load or a lookup failed. |
 | `DylibError` | struct | `pub struct DylibError` | A failed `Library.open` / `open_beside_exe` / `symbol` / `require_abi`: the kind, the name asked for, the OS text (`dlerror` / `FormatMessageW`, at most 1 KiB) for `missing` and the two versions fo... |
 | `Library` | struct | `pub struct Library` | A loaded shared library; unloaded when dropped. |
 | `Library.bind_host_runtime` | fn | `pub unsafe fn Library.bind_host_runtime(self: &Self)` | Binds this process's runtime allocator, stdout, and panic hooks into a reloadable library built with `--lib reloadable` (`crux_rt_bind_host`). |
-| `Symbol` | ref struct | `pub ref struct Symbol<F>` | A symbol of a `Library`, typed `F` (an `extern C fn` pointer type or a raw pointer, E0872). |
+| `Symbol` | ref struct | `pub ref struct Symbol<F> impl Copy` | A symbol of a `Library`, typed `F` (an `extern C fn` pointer type or a raw pointer, E0872). |
 | `Library.open` | fn | `pub unsafe fn Library.open<ref P: PathLike>(path: P): Library fails DylibError` | Loads the shared library at `path`: an absolute path, or a bare name searched in the system directories only (module doc, D-C68). |
 | `Library.open_beside_exe` | fn | `pub unsafe fn Library.open_beside_exe<ref T: Text>(name: T): Library fails DylibError` | Loads `name` (a file name, not a path) from the directory of the running executable: for libraries shipped with the program and plugins. |
 | `Library.symbol` | fn | `pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fails DylibError from self` | The symbol `name` of this library, typed `F`: an `extern C fn(..)` pointer type or a raw pointer (E0872 otherwise). |
@@ -2041,7 +2041,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ReloadInfo` | c struct | `pub c struct ReloadInfo` | ABI and state-layout header exported by reloadable guest DLLs (`reload_info`). |
+| `ReloadInfo` | c struct | `pub c struct ReloadInfo impl Copy` | ABI and state-layout header exported by reloadable guest DLLs (`reload_info`). |
 | `info` | fn | `pub fn info<Api, S: ReloadSafe>(): ReloadInfo` | Computes a guest module's `ReloadInfo` encoding both its `Api` table and `ReloadSafe` state `S`. |
 | `ReloadOutcome` | enum | `pub enum ReloadOutcome` | Outcome returned by `Reloadable.poll()` / `Reloadable.poll_migrating()`. |
 | `Reloadable` | struct | `pub struct Reloadable<Api>` | Live hot-reloadable library wrapper keeping retired DLL images mapped for safety in dev builds. |
@@ -2102,7 +2102,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Base32Error` | enum | `pub enum Base32Error impl Eq, fmt::Describe` | Error returned when encoding into a buffer or decoding Base32 / Base32hex fails strict RFC 4648 validation. |
+| `Base32Error` | enum | `pub enum Base32Error impl Eq, fmt::Describe, Copy` | Error returned when encoding into a buffer or decoding Base32 / Base32hex fails strict RFC 4648 validation. |
 | `Base32Error.Eq.eq` | fn | `pub fn Base32Error.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Base32Error`. |
 | `Base32Error.description` | fn | `pub fn Base32Error.description(self: &Self): StringView` | Human-readable description of a `Base32Error`. |
 | `encoded_len` | fn | `pub fn encoded_len(src_len: usize, padded: bool): usize?` | Exact Base32 encoded byte length for `src_len` raw bytes, or `null` on `usize` overflow. |
@@ -2132,7 +2132,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Base64Error` | enum | `pub enum Base64Error impl fmt::Describe` | Error returned when decoding Base64 or Base64URL input fails strict RFC 4648 validation. |
+| `Base64Error` | enum | `pub enum Base64Error impl fmt::Describe, Copy` | Error returned when decoding Base64 or Base64URL input fails strict RFC 4648 validation. |
 | `Base64Error.description` | fn | `pub fn Base64Error.description(self: &Self): StringView` | Human-readable description of a `Base64Error`. |
 | `encode` | fn | `pub fn encode(src: Slice<u8>): String` | Encodes `src` using standard Base64 (RFC 4648 section 4) with `=` padding. |
 | `encode_nopad` | fn | `pub fn encode_nopad(src: Slice<u8>): String` | Encodes `src` using standard Base64 (RFC 4648 section 4) without `=` padding. |
@@ -2150,15 +2150,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_MAX_FIELD_BYTES:` | const | `pub const DEFAULT_MAX_FIELD_BYTES: usize = 1048576` | Default maximum decoded byte length of a single CSV field (1 MiB). |
 | `DEFAULT_MAX_RECORD_BYTES:` | const | `pub const DEFAULT_MAX_RECORD_BYTES: usize = 4194304` | Default maximum raw input byte length consumed by a single CSV record (4 MiB). |
 | `DEFAULT_MAX_FIELDS:` | const | `pub const DEFAULT_MAX_FIELDS: usize = 4096` | Default maximum number of fields allowed in a single CSV record. |
-| `CsvConfig` | struct | `pub struct CsvConfig impl Eq` | Configuration and trust-boundary limits for `Reader` and `Writer`. |
+| `CsvConfig` | struct | `pub struct CsvConfig impl Eq, Copy` | Configuration and trust-boundary limits for `Reader` and `Writer`. |
 | `CsvConfig.Eq.eq` | fn | `pub fn CsvConfig.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CsvConfig`. |
 | `CsvConfig.defaults` | fn | `pub fn CsvConfig.defaults(): Self` | Strict RFC 4180 configuration (`','`, `'"'`, headers enabled, uniform columns, CRLF output, conservative DoS bounds). |
 | `CsvConfig.no_headers` | fn | `pub fn CsvConfig.no_headers(): Self` | Default configuration with `has_headers` set to `false` (for headerless / positional CSV). |
 | `CsvConfig.tsv` | fn | `pub fn CsvConfig.tsv(): Self` | Tab-separated configuration (`delimiter: b'\t'`, headers enabled). |
-| `CsvErrorKind` | enum | `pub enum CsvErrorKind impl Eq, fmt::Describe` | Reason a CSV read, write, or typed row decode/encode failed. |
+| `CsvErrorKind` | enum | `pub enum CsvErrorKind impl Eq, fmt::Describe, Copy` | Reason a CSV read, write, or typed row decode/encode failed. |
 | `CsvErrorKind.Eq.eq` | fn | `pub fn CsvErrorKind.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CsvErrorKind`. |
 | `CsvErrorKind.description` | fn | `pub fn CsvErrorKind.description(self: &Self): StringView` | Human-readable description of a `CsvErrorKind`. |
-| `CsvError` | struct | `pub struct CsvError impl Eq, fmt::Describe` | CSV error with line, column, record, field, and optional underlying I/O error context. |
+| `CsvError` | struct | `pub struct CsvError impl Eq, fmt::Describe, Copy` | CSV error with line, column, record, field, and optional underlying I/O error context. |
 | `CsvError.from_kind` | fn | `pub fn CsvError.from_kind(kind: CsvErrorKind): Self` | Creates a `CsvError` with `kind` and zeroed location metadata. |
 | `CsvError.Eq.eq` | fn | `pub fn CsvError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CsvError`. |
 | `CsvError.description` | fn | `pub fn CsvError.description(self: &Self): StringView` | Human-readable description of a `CsvError`. |
@@ -2172,7 +2172,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Record.push_field` | fn | `pub fn Record.push_field<ref T: Text>(self: &mut Self, text: T)` | Appends a field `text` to the record; panics on allocation failure. |
 | `Record.try_clone` | fn | `pub fn Record.try_clone(self: &Self): Self fails CsvError` | Returns a deep copy of this record. |
 | `Record.Eq.eq` | fn | `pub fn Record.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Record` (compares field count and each field's exact string contents). |
-| `RecordFields` | ref struct | `pub ref struct RecordFields impl Iterator` | Iterator over the `StringView` fields of a `Record`. |
+| `RecordFields` | ref struct | `pub ref struct RecordFields impl Iterator, Copy` | Iterator over the `StringView` fields of a `Record`. |
 | `RecordFields.next` | fn | `pub fn RecordFields.next(self: &mut Self): StringView? from self.rec` | Yields the next field `StringView`, or `null` when all fields have been visited. |
 | `Record.fields` | fn | `pub fn Record.fields(self: &Self): RecordFields from self` | Returns an iterator over the fields of this record. |
 | `Reader` | ref struct | `pub ref struct Reader<ref R: Read>` | Streaming RFC 4180 CSV reader over any `std::io::Read` byte source. |
@@ -2206,10 +2206,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Writer.finish` | fn | `pub fn Writer.finish(self: &Self) fails CsvError` | Verifies no partial unterminated record remains buffered. |
 | `to_string` | fn | `pub fn to_string(records: Slice<Record>): String fails CsvError` | Serializes `records` into an owned CSV `String` using `CsvConfig.defaults()`. |
 | `to_string_with` | fn | `pub fn to_string_with(records: Slice<Record>, config: &CsvConfig): String fails CsvError` | Serializes `records` into an owned CSV `String` using `config`. |
-| `Column` | ref struct | `pub ref struct Column` | Overrides the CSV column header name for an annotated struct field. |
-| `Skip` | struct | `pub struct Skip` | Omits an annotated struct field from CSV encoding and populates it with its default during decoding. |
-| `Default` | struct | `pub struct Default` | Marks a struct field to be populated with its default value when its header column is missing. |
-| `DenyUnknown` | struct | `pub struct DenyUnknown` | Rejects unknown CSV columns on the annotated struct with `CsvErrorKind.unknown_field`. |
+| `Column` | ref struct | `pub ref struct Column impl Copy` | Overrides the CSV column header name for an annotated struct field. |
+| `Skip` | struct | `pub struct Skip impl Copy` | Omits an annotated struct field from CSV encoding and populates it with its default during decoding. |
+| `Default` | struct | `pub struct Default impl Copy` | Marks a struct field to be populated with its default value when its header column is missing. |
+| `DenyUnknown` | struct | `pub struct DenyUnknown impl Copy` | Rejects unknown CSV columns on the annotated struct with `CsvErrorKind.unknown_field`. |
 | `ColumnMap` | struct | `pub struct ColumnMap` | Precomputed mapping from struct field indices to CSV column indices. |
 | `DecodeField` | interface | `pub interface DecodeField` | Decodes a single CSV cell into a field type (`bool`, integers, floats, `String`, `Option<T>`). |
 | `EncodeField` | interface | `pub interface EncodeField` | Encodes a field type (`bool`, integers, floats, `String`, `Option<T>`) into a byte buffer for a CSV cell. |
@@ -2276,7 +2276,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `MAX_ENTITY_LEN:` | const | `pub const MAX_ENTITY_LEN: usize = 12` | Maximum byte span scanned between `&` and `;` when unescaping an entity (bounds lookahead to O(1)). |
-| `EscapeError` | enum | `pub enum EscapeError impl Eq, fmt::Describe` | Error returned by buffer-based escaping or strict entity unescaping. |
+| `EscapeError` | enum | `pub enum EscapeError impl Eq, fmt::Describe, Copy` | Error returned by buffer-based escaping or strict entity unescaping. |
 | `EscapeError.Eq.eq` | fn | `pub fn EscapeError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `EscapeError` (compares `io` errors by `kind` and `code`). |
 | `EscapeError.description` | fn | `pub fn EscapeError.description(self: &Self): StringView` | Human-readable description of an `EscapeError`. |
 | `escape_text` | fn | `pub fn escape_text<ref T: Text>(src: T): String` | Escapes `&`, `<`, and `>` as `&amp;`, `&lt;`, and `&gt;` for HTML/XML element text nodes. |
@@ -2295,7 +2295,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `HexError` | enum | `pub enum HexError impl Eq, fmt::Describe` | Error returned when encoding to a caller buffer or decoding hexadecimal text fails. |
+| `HexError` | enum | `pub enum HexError impl Eq, fmt::Describe, Copy` | Error returned when encoding to a caller buffer or decoding hexadecimal text fails. |
 | `HexError.Eq.eq` | fn | `pub fn HexError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `HexError`. |
 | `HexError.description` | fn | `pub fn HexError.description(self: &Self): StringView` | Human-readable description of a `HexError`. |
 | `encode` | fn | `pub fn encode(src: Slice<u8>): String` | Encodes `src` as lowercase hexadecimal text (`0-9`, `a-f`). |
@@ -2314,16 +2314,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_MAX_BLOCK_BYTES:` | const | `pub const DEFAULT_MAX_BLOCK_BYTES: usize = 1048576` | Default maximum single PEM block Base64 payload size in bytes (1 MiB). |
 | `DEFAULT_MAX_LABEL_LEN:` | const | `pub const DEFAULT_MAX_LABEL_LEN: usize = 128` | Default maximum PEM encapsulation label length in bytes. |
 | `DEFAULT_MAX_BLOCKS:` | const | `pub const DEFAULT_MAX_BLOCKS: usize = 1024` | Default maximum number of PEM blocks parsed from a single input. |
-| `Limits` | struct | `pub struct Limits` | Security and memory bounds enforced during PEM parsing. |
+| `Limits` | struct | `pub struct Limits impl Copy` | Security and memory bounds enforced during PEM parsing. |
 | `Limits.defaults` | fn | `pub fn Limits.defaults(): Self` | Default conservative PEM parsing limits. |
-| `PemError` | enum | `pub enum PemError impl Eq, fmt::Describe` | Error returned when parsing or encoding RFC 7468 PEM fails. |
+| `PemError` | enum | `pub enum PemError impl Eq, fmt::Describe, Copy` | Error returned when parsing or encoding RFC 7468 PEM fails. |
 | `PemError.Eq.eq` | fn | `pub fn PemError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `PemError`. |
 | `PemError.description` | fn | `pub fn PemError.description(self: &Self): StringView` | Human-readable description of a `PemError`. |
-| `PemWriteError` | enum | `pub enum PemWriteError impl fmt::Describe` | Error returned when streaming PEM output to an `io::Write` sink. |
+| `PemWriteError` | enum | `pub enum PemWriteError impl fmt::Describe, Copy` | Error returned when streaming PEM output to an `io::Write` sink. |
 | `PemWriteError.description` | fn | `pub fn PemWriteError.description(self: &Self): StringView` | Human-readable description of a `PemWriteError`. |
 | `PemBlock` | struct | `pub struct PemBlock impl Eq` | A decoded RFC 7468 PEM encapsulation block (`-----BEGIN <label>-----` ... |
 | `PemBlock.Eq.eq` | fn | `pub fn PemBlock.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `PemBlock`. |
-| `PemIter` | ref struct | `pub ref struct PemIter` | Streaming RFC 7468 PEM block iterator borrowing the input text. |
+| `PemIter` | ref struct | `pub ref struct PemIter impl Copy` | Streaming RFC 7468 PEM block iterator borrowing the input text. |
 | `PemIter.bytes_consumed` | fn | `pub fn PemIter.bytes_consumed(self: &Self): usize` | Byte offset consumed so far in the underlying input. |
 | `PemIter.remaining` | fn | `pub fn PemIter.remaining(self: &Self): StringView from self` | Unparsed suffix of the underlying input, borrowing from `self`. |
 | `PemIter.next` | fn | `pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError` | Yields the next decoded `PemBlock`, or `null` when no more blocks exist. |
@@ -2394,14 +2394,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_MAX_KEYS:` | const | `pub const DEFAULT_MAX_KEYS: usize = 65536` | Default maximum total key-value entries and array elements across a document. |
 | `DEFAULT_MAX_STRING_BYTES:` | const | `pub const DEFAULT_MAX_STRING_BYTES: usize = 4194304` | Default maximum decoded byte length of a single key or string value (4 MiB). |
 | `DEFAULT_MAX_NUMBER_BYTES:` | const | `pub const DEFAULT_MAX_NUMBER_BYTES: usize = 4096` | Default maximum raw byte length of a single numeric or temporal literal. |
-| `TomlOptions` | struct | `pub struct TomlOptions impl ops::Eq` | Trust-boundary bounds and options for TOML parsing. |
+| `TomlOptions` | struct | `pub struct TomlOptions impl ops::Eq, Copy` | Trust-boundary bounds and options for TOML parsing. |
 | `TomlOptions.defaults` | fn | `pub fn TomlOptions.defaults(): Self` | Default TOML v1.0.0 parser options with conservative trust-boundary limits. |
 | `TomlOptions.new` | fn | `pub fn TomlOptions.new(): Self` | Alias for `TomlOptions.defaults()`. |
 | `TomlOptions.eq` | fn | `pub fn TomlOptions.eq(self: &Self, other: &Self): bool` | Equality check for `TomlOptions`. |
-| `TomlErrorKind` | enum | `pub enum TomlErrorKind impl ops::Eq, fmt::Describe` | Reason a TOML parse, serialization, or typed decode/encode failed. |
+| `TomlErrorKind` | enum | `pub enum TomlErrorKind impl ops::Eq, fmt::Describe, Copy` | Reason a TOML parse, serialization, or typed decode/encode failed. |
 | `TomlErrorKind.eq` | fn | `pub fn TomlErrorKind.eq(self: &Self, other: &Self): bool` | Equality check for `TomlErrorKind`. |
 | `TomlErrorKind.description` | fn | `pub fn TomlErrorKind.description(self: &Self): StringView` | Human-readable description of a `TomlErrorKind`. |
-| `TomlError` | struct | `pub struct TomlError impl ops::Eq, fmt::Describe` | TOML error carrying kind, 1-based line/column, byte offset, and optional underlying I/O error. |
+| `TomlError` | struct | `pub struct TomlError impl ops::Eq, fmt::Describe, Copy` | TOML error carrying kind, 1-based line/column, byte offset, and optional underlying I/O error. |
 | `TomlError.from_kind` | fn | `pub fn TomlError.from_kind(kind: TomlErrorKind): Self` | Creates a `TomlError` with `kind` and zeroed location fields. |
 | `TomlError.from_io` | fn | `pub fn TomlError.from_io(io: IoError): Self` | Creates a `TomlError` wrapping an underlying `std::io::Error`. |
 | `TomlError.eq` | fn | `pub fn TomlError.eq(self: &Self, other: &Self): bool` | Equality check for `TomlError`. |
@@ -2420,11 +2420,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Rename` | ref struct | `pub ref struct Rename` | Overrides the TOML key name for a struct field or enum variant. |
-| `Skip` | struct | `pub struct Skip` | Omits a struct field from TOML encoding and populates it with `Default` during decoding. |
-| `SkipIfNull` | struct | `pub struct SkipIfNull` | Omits a struct field from TOML encoding when absent (e.g., `Option<T>` when `null`). |
-| `Default` | struct | `pub struct Default` | Marks a missing non-optional field to be populated with its `Decode.default_toml` value. |
-| `DenyUnknown` | struct | `pub struct DenyUnknown` | Rejects unknown TOML table keys on the annotated struct with `TomlErrorKind.unknown_field`. |
+| `Rename` | ref struct | `pub ref struct Rename impl Copy` | Overrides the TOML key name for a struct field or enum variant. |
+| `Skip` | struct | `pub struct Skip impl Copy` | Omits a struct field from TOML encoding and populates it with `Default` during decoding. |
+| `SkipIfNull` | struct | `pub struct SkipIfNull impl Copy` | Omits a struct field from TOML encoding when absent (e.g., `Option<T>` when `null`). |
+| `Default` | struct | `pub struct Default impl Copy` | Marks a missing non-optional field to be populated with its `Decode.default_toml` value. |
+| `DenyUnknown` | struct | `pub struct DenyUnknown impl Copy` | Rejects unknown TOML table keys on the annotated struct with `TomlErrorKind.unknown_field`. |
 | `Decode` | interface | `pub interface Decode` | Typed TOML decoder. |
 | `Encode` | interface | `pub interface Encode` | Typed TOML encoder. |
 | `bool.default_toml` | fn | `pub fn bool.default_toml(): bool fails TomlError` | Returns `false`. |
@@ -2518,19 +2518,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `is_leap_year` | fn | `pub fn is_leap_year(year: i32): bool` | Returns `true` if `year` is a leap year in the proleptic Gregorian calendar. |
 | `days_in_month` | fn | `pub fn days_in_month(year: i32, month: u8): u8` | Returns the number of days in `month` (`1..=12`) of `year`, or `0` if `month` is invalid. |
-| `Date` | struct | `pub struct Date impl ops::Eq, ops::Order` | TOML local calendar date (`YYYY-MM-DD`, years `0..=9999`). |
+| `Date` | struct | `pub struct Date impl ops::Eq, ops::Order, Copy` | TOML local calendar date (`YYYY-MM-DD`, years `0..=9999`). |
 | `Date.new` | fn | `pub fn Date.new(year: i32, month: u8, day: u8): Date fails TomlError` | Constructs a validated TOML `Date`. |
 | `Date.parse` | fn | `pub fn Date.parse(text: StringView): Date fails TomlError` | Parses a TOML local date (`YYYY-MM-DD`). |
 | `Date.to_string` | fn | `pub fn Date.to_string(self: &Self): String` | Formats this `Date` as `YYYY-MM-DD`. |
 | `Date.eq` | fn | `pub fn Date.eq(self: &Self, other: &Self): bool` | Equality check for `Date`. |
 | `Date.compare` | fn | `pub fn Date.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison for `Date`. |
-| `Time` | struct | `pub struct Time impl ops::Eq, ops::Order` | TOML local wall-clock time (`HH:MM:SS[.frac]`). |
+| `Time` | struct | `pub struct Time impl ops::Eq, ops::Order, Copy` | TOML local wall-clock time (`HH:MM:SS[.frac]`). |
 | `Time.new` | fn | `pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails TomlError` | Constructs a validated TOML `Time`. |
 | `Time.parse` | fn | `pub fn Time.parse(text: StringView): Time fails TomlError` | Parses a TOML local time (`HH:MM:SS[.frac]`). |
 | `Time.to_string` | fn | `pub fn Time.to_string(self: &Self): String` | Formats this `Time` as `HH:MM:SS` (with minimal fractional seconds if non-zero). |
 | `Time.eq` | fn | `pub fn Time.eq(self: &Self, other: &Self): bool` | Equality check for `Time`. |
 | `Time.compare` | fn | `pub fn Time.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison for `Time`. |
-| `DateTime` | struct | `pub struct DateTime impl ops::Eq` | TOML RFC 3339 date-time (offset date-time when `offset_minutes != null`, or local date-time when `null`). |
+| `DateTime` | struct | `pub struct DateTime impl ops::Eq, Copy` | TOML RFC 3339 date-time (offset date-time when `offset_minutes != null`, or local date-time when `null`). |
 | `DateTime.local` | fn | `pub fn DateTime.local(date: Date, time: Time): DateTime` | Constructs a TOML local date-time (`offset_minutes = null`). |
 | `DateTime.utc` | fn | `pub fn DateTime.utc(date: Date, time: Time): DateTime` | Constructs a UTC offset date-time (`offset_minutes = 0`). |
 | `DateTime.with_offset` | fn | `pub fn DateTime.with_offset(date: Date, time: Time, offset_minutes: i16): DateTime fails TomlError` | Constructs an offset date-time with `offset_minutes` in `-1439..=1439`. |
@@ -2539,7 +2539,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DateTime.parse` | fn | `pub fn DateTime.parse(text: StringView): DateTime fails TomlError` | Parses a TOML offset or local date-time (`YYYY-MM-DD[T\|t\| ]HH:MM:SS[.frac][Z\|z\|[+-]HH:MM]`). |
 | `DateTime.to_string` | fn | `pub fn DateTime.to_string(self: &Self): String` | Formats this `DateTime` in RFC 3339 notation. |
 | `DateTime.eq` | fn | `pub fn DateTime.eq(self: &Self, other: &Self): bool` | Equality check for `DateTime`. |
-| `ValueKind` | enum | `pub enum ValueKind impl ops::Eq` | Discriminator for a TOML `Value`. |
+| `ValueKind` | enum | `pub enum ValueKind impl ops::Eq, Copy` | Discriminator for a TOML `Value`. |
 | `ValueKind.eq` | fn | `pub fn ValueKind.eq(self: &Self, other: &Self): bool` | Equality check for `ValueKind`. |
 | `TableEntry` | struct | `pub struct TableEntry impl ops::Eq` | Key-value pair stored inside a TOML `Table`. |
 | `TableEntry.eq` | fn | `pub fn TableEntry.eq(self: &Self, other: &Self): bool` | Equality check for `TableEntry` (compares `key` and `value`). |
@@ -2560,7 +2560,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Table.try_insert` | fn | `pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fails TomlError` | Inserts `(key, value)` into the table, returning the previous value if `key` already existed. |
 | `Table.insert` | fn | `pub fn Table.insert(self: &mut Self, key: String, value: Value): Value?` | Inserts `(key, value)` into the table, returning the previous value if `key` already existed; panics on OOM. |
 | `Table.remove` | fn | `pub fn Table.remove<ref T: Text>(self: &mut Self, key: T): Value?` | Removes `key` from the table and returns its value, or `null` when absent. |
-| `TableIter` | ref struct | `pub ref struct TableIter impl Iterator` | Iterator yielding `&TableEntry` references in insertion order. |
+| `TableIter` | ref struct | `pub ref struct TableIter impl Iterator, Copy` | Iterator yielding `&TableEntry` references in insertion order. |
 | `TableIter.next` | fn | `pub fn TableIter.next(self: &mut Self): &TableEntry? from self.tbl` | Yields the next `&TableEntry`, or `null` when finished. |
 | `Table.iter` | fn | `pub fn Table.iter(self: &Self): TableIter from self` | Returns an iterator over this table's entries in insertion order. |
 | `Table.eq` | fn | `pub fn Table.eq(self: &Self, other: &Self): bool` | Equality check for `Table` (order-independent key-value comparison). |
@@ -2646,14 +2646,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_MAX_TOKEN_BYTES:` | const | `pub const DEFAULT_MAX_TOKEN_BYTES: usize = 4194304` | Default maximum decoded byte length of a single text, CDATA, comment, PI data, or attribute value token (4 MiB). |
 | `DEFAULT_MAX_INPUT_BYTES:` | const | `pub const DEFAULT_MAX_INPUT_BYTES: usize = 67108864` | Default maximum raw input byte length consumed by `Reader` (64 MiB). |
 | `DEFAULT_MAX_NAME_BYTES:` | const | `pub const DEFAULT_MAX_NAME_BYTES: usize = 4096` | Default maximum byte length of an element, attribute, or PI target name (4 KiB). |
-| `XmlOptions` | struct | `pub struct XmlOptions impl ops::Eq` | Trust-boundary bounds and parsing/writing options for `std::encoding::xml`. |
+| `XmlOptions` | struct | `pub struct XmlOptions impl ops::Eq, Copy` | Trust-boundary bounds and parsing/writing options for `std::encoding::xml`. |
 | `XmlOptions.defaults` | fn | `pub fn XmlOptions.defaults(): Self` | Default `XmlOptions` with strict security and DoS limits (`allow_empty_doctype: false`). |
 | `XmlOptions.new` | fn | `pub fn XmlOptions.new(): Self` | Alias for `XmlOptions.defaults()`. |
 | `XmlOptions.eq` | fn | `pub fn XmlOptions.eq(self: &Self, other: &Self): bool` | Equality check for `XmlOptions`. |
-| `XmlErrorKind` | enum | `pub enum XmlErrorKind impl ops::Eq, fmt::Describe` | Classification of an XML read or write failure. |
+| `XmlErrorKind` | enum | `pub enum XmlErrorKind impl ops::Eq, fmt::Describe, Copy` | Classification of an XML read or write failure. |
 | `XmlErrorKind.eq` | fn | `pub fn XmlErrorKind.eq(self: &Self, other: &Self): bool` | Equality check for `XmlErrorKind`. |
 | `XmlErrorKind.description` | fn | `pub fn XmlErrorKind.description(self: &Self): StringView` | Human-readable description of an `XmlErrorKind`. |
-| `XmlError` | struct | `pub struct XmlError impl ops::Eq, fmt::Describe` | XML error carrying kind, 1-based line/column, 0-based byte offset, and optional underlying I/O error. |
+| `XmlError` | struct | `pub struct XmlError impl ops::Eq, fmt::Describe, Copy` | XML error carrying kind, 1-based line/column, 0-based byte offset, and optional underlying I/O error. |
 | `XmlError.from_kind` | fn | `pub fn XmlError.from_kind(kind: XmlErrorKind): Self` | Creates an `XmlError` with `kind` and zeroed location fields. |
 | `XmlError.from_io` | fn | `pub fn XmlError.from_io(io: IoError): Self` | Creates an `XmlError` wrapping an underlying `std::io::Error`. |
 | `XmlError.eq` | fn | `pub fn XmlError.eq(self: &Self, other: &Self): bool` | Equality check for `XmlError`. |
@@ -2665,7 +2665,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Attribute` | struct | `pub struct Attribute impl ops::Eq` | Owned XML element attribute (`name="value"`). |
 | `Attribute.eq` | fn | `pub fn Attribute.eq(self: &Self, other: &Self): bool` | Equality check for `Attribute`. |
-| `EventKind` | enum | `pub enum EventKind impl ops::Eq` | Discriminant for events yielded by `Reader.next_event()` and `Event.kind()`. |
+| `EventKind` | enum | `pub enum EventKind impl ops::Eq, Copy` | Discriminant for events yielded by `Reader.next_event()` and `Event.kind()`. |
 | `EventKind.eq` | fn | `pub fn EventKind.eq(self: &Self, other: &Self): bool` | Equality check for `EventKind`. |
 | `Event` | enum | `pub enum Event impl ops::Eq` | Owned event yielded by `Reader.next()`. |
 | `Event.kind` | fn | `pub fn Event.kind(self: &Self): EventKind` | Returns the `EventKind` tag of this `Event`. |
@@ -2742,7 +2742,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `OsString` | struct | `pub struct OsString` | An owned OS string (POSIX bytes / Windows WTF-8). |
-| `OsStr` | ref struct | `pub ref struct OsStr` | A borrowed OS string. |
+| `OsStr` | ref struct | `pub ref struct OsStr impl Copy` | A borrowed OS string. |
 | `OsString.new` | fn | `pub fn OsString.new(): Self` | An empty OS string. |
 | `OsString.from_bytes` | fn | `pub fn OsString.from_bytes(bytes: ArrayList<u8>): Self` | Takes `bytes` as an OS string without copying or checking. |
 | `OsString.as_bytes` | fn | `pub fn OsString.as_bytes(self: &Self): Slice<u8> from self` | The raw bytes (POSIX bytes / Windows WTF-8). |
@@ -2754,8 +2754,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `OsStr.as_bytes` | fn | `pub fn OsStr.as_bytes(self: &Self): Slice<u8> from self` | The raw bytes. |
 | `OsStr.len` | fn | `pub fn OsStr.len(self: &Self): usize` | Length in bytes. |
 | `OsStr.to_str` | fn | `pub fn OsStr.to_str(self: &Self): StringView fails Utf8Error` | The text, or the first invalid sequence (see `OsString.to_str`). |
-| `NulError` | struct | `pub struct NulError` | Text with a NUL inside: a C string would end there. |
-| `CStringError` | enum | `pub enum CStringError` | Why a `try_` C string constructor failed. |
+| `NulError` | struct | `pub struct NulError impl Copy` | Text with a NUL inside: a C string would end there. |
+| `CStringError` | enum | `pub enum CStringError impl Copy` | Why a `try_` C string constructor failed. |
 | `nul_position` | fn | `pub fn nul_position(bytes: Slice<u8>): usize?` | The byte offset of the first NUL in `bytes`, or null when there is none. |
 | `CString` | struct | `pub struct CString` | An owned NUL-terminated byte string for C (`const char*`), freed on drop. |
 | `CString.try_from_in` | fn | `pub fn CString.try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError` | A copy of `text` plus a NUL in memory from `allocator`; `interior_nul` when `text` holds a NUL, `alloc_failed` when the allocator fails. |
@@ -2782,7 +2782,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `CStr` | ref struct | `pub ref struct CStr` | Borrowed NUL-terminated bytes for a C `const char*`: pointer + length, 16 bytes, Copy. |
+| `CStr` | ref struct | `pub ref struct CStr impl Copy` | Borrowed NUL-terminated bytes for a C `const char*`: pointer + length, 16 bytes, Copy. |
 | `CStr.from_bytes_with_nul_unchecked` | fn | `pub unsafe fn CStr.from_bytes_with_nul_unchecked(bytes: Slice<u8>): CStr from bytes` | A `CStr` over `bytes`, whose last byte is the NUL (R6a.9f slice 3); it borrows what `bytes` borrows. |
 | `CStr.ptr` | fn | `pub fn CStr.ptr(self: Self): const c_char*` | The NUL-terminated bytes for a C `const char*` parameter; valid while the bytes live. |
 | `CStr.len` | fn | `pub fn CStr.len(self: Self): usize` | Length in bytes without the NUL. |
@@ -2790,7 +2790,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `CStr.from_ptr_bounded` | fn | `pub unsafe fn CStr.from_ptr_bounded<ref A>(anchor: &A, ptr: const c_char*, max_len: usize): CStr? from anchor` | The C string at `ptr` if a NUL lies within its first `max_len` bytes, else null (a C `char name[256]` field, a callback's `const char*`). |
 | `CStr.eq` | fn | `pub fn CStr.eq(self: Self, other: CStr): bool` | True when both strings hold the same bytes (the NULs aside). |
 | `CStr.to_ascii_lossy` | fn | `pub fn CStr.to_ascii_lossy(self: Self, out: SliceMut<u8>): StringView from out` | The string as printable ASCII text in `out`, for logs: each byte outside 0x20..=0x7E becomes `?`, and the text stops at `out.len()` bytes (no allocation). |
-| `WStr` | ref struct | `pub ref struct WStr` | Borrowed NUL-terminated UTF-16 units for a Windows `const u16*` (`*W` calls): pointer + length, 16 bytes, Copy. |
+| `WStr` | ref struct | `pub ref struct WStr impl Copy` | Borrowed NUL-terminated UTF-16 units for a Windows `const u16*` (`*W` calls): pointer + length, 16 bytes, Copy. |
 | `WStr.from_units_with_nul_unchecked` | fn | `pub unsafe fn WStr.from_units_with_nul_unchecked(units: Slice<u16>): WStr from units` | A `WStr` over `units`, whose last unit is the NUL (R6a.9f slice 3); it borrows what `units` borrows. |
 | `WStr.ptr` | fn | `pub fn WStr.ptr(self: Self): const u16*` | The NUL-terminated units for a `const u16*` parameter; valid while the units live. |
 | `WStr.len` | fn | `pub fn WStr.len(self: Self): usize` | Length in UTF-16 units without the NUL. |
@@ -2800,7 +2800,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Flags` | struct | `pub struct Flags<E> impl ops::BitOr, ops::BitAnd, ops::BitXor, ops::Eq` | A set of `E` variants. |
+| `Flags` | struct | `pub struct Flags<E> impl ops::BitOr, ops::BitAnd, ops::BitXor, ops::Eq, Copy, Plain` | A set of `E` variants. |
 | `Flags.empty` | fn | `pub fn Flags.empty(): Self` | The empty set. |
 | `Flags.from_bits` | fn | `pub fn Flags.from_bits(bits: u32): Self` | The set with exactly the bits of `bits` (C interop; unknown bits are kept). |
 | `Flags.raw` | fn | `pub fn Flags.raw(self: &Self): u32` | The raw bits (C interop). |
@@ -2821,7 +2821,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Handler` | interface | `pub interface Handler` | Marker (SA.6, D-C295): a type taking `$".."` through the handler protocol (`try_write` -> `fmt_begin`, `fmt_literal` / `fmt_*` per hole, `fmt_finish`; history.md#string-format Handlers). |
 | `Describe` | interface | `pub interface Describe` | Readable text for a `$".."` hole (SA.7, D-C304): a hole whose type conforms formats as `description()`, the way `main(): .. |
-| `FormatOverflow` | enum | `pub enum FormatOverflow` | A write did not fit in a `Buffer`. |
+| `FormatOverflow` | enum | `pub enum FormatOverflow impl Copy` | A write did not fit in a `Buffer`. |
 | `Buffer` | ref struct | `pub ref struct Buffer impl Handler` | Formats into caller storage: `var storage: u8[64] = [0; 64]; var buf = Buffer.over(&mut storage);`. |
 | `Buffer.over` | fn | `pub fn Buffer.over(bytes: SliceMut<u8>): Self from bytes` | An empty buffer over `bytes`. |
 | `Buffer.len` | fn | `pub fn Buffer.len(self: &Self): usize` | Bytes written so far. |
@@ -2857,7 +2857,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WatchOptions` | re-export | `pub import std::fs::watch::WatchOptions` |  |
 | `WatchOutcome` | re-export | `pub import std::fs::watch::WatchOutcome` |  |
 | `Watcher` | re-export | `pub import std::fs::watch::Watcher` |  |
-| `OpenOptions` | struct | `pub struct OpenOptions` | How `File.open_with` opens a file (all false from `OpenOptions.new()`). |
+| `OpenOptions` | struct | `pub struct OpenOptions impl Copy` | How `File.open_with` opens a file (all false from `OpenOptions.new()`). |
 | `OpenOptions.new` | fn | `pub fn OpenOptions.new(): Self` | No access, no creation. |
 | `File` | struct | `pub struct File impl io::Read, io::Write, io::Seek` | An open file. |
 | `File.open` | fn | `pub fn File.open<ref P: PathLike>(path: P): File fails io::Error` | Opens an existing file for reading. |
@@ -2882,8 +2882,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `sync_dir` | fn | `pub fn sync_dir<ref P: PathLike>(path: P) fails io::Error` | Flushes modified directory entries for `path` to the underlying storage device. |
 | `write_atomic` | fn | `pub fn write_atomic<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io::Error` | Replaces the file at `path` with `bytes` so readers see the old or the new content, never a mix: writes a new file beside it (`.<name>.<random>.tmp`, created exclusively: CREATE_NEW / O_EXCL, so an... |
 | `write_atomic_durable` | fn | `pub fn write_atomic_durable<ref P: PathLike>(path: P, bytes: Slice<u8>) fails io::Error` | Replaces the file at `path` atomically and flushes the data and parent directory for crash durability: flushes the temporary file via `File.sync_all`, renames it over `path` (`MOVEFILE_WRITE_THROUG... |
-| `FileKind` | enum | `pub enum FileKind` | What a path or directory entry names. |
-| `Metadata` | struct | `pub struct Metadata` | What `metadata` / `symlink_metadata` found. |
+| `FileKind` | enum | `pub enum FileKind impl Copy` | What a path or directory entry names. |
+| `Metadata` | struct | `pub struct Metadata impl Copy` | What `metadata` / `symlink_metadata` found. |
 | `Metadata.modified` | fn | `pub fn Metadata.modified(self: &Self): SystemTime` | Last modification timestamp as a canonical `std::time::SystemTime`. |
 | `Metadata.is_file` | fn | `pub fn Metadata.is_file(self: &Self): bool` | True for a regular file. |
 | `Metadata.is_dir` | fn | `pub fn Metadata.is_dir(self: &Self): bool` | True for a directory. |
@@ -2921,7 +2921,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Debouncer` | re-export | `pub import std::fs::debounce::Debouncer` |  |
 | `WatchEvent` | re-export | `pub import std::fs::debounce::WatchEvent` |  |
 | `WatchKind` | re-export | `pub import std::fs::debounce::WatchKind` |  |
-| `WatchOptions` | struct | `pub struct WatchOptions` | Options controlling `Watcher.new`. |
+| `WatchOptions` | struct | `pub struct WatchOptions impl Copy` | Options controlling `Watcher.new`. |
 | `WatchOptions.new` | fn | `pub fn WatchOptions.new(): Self` | Default watch options (`recursive = true`, `max_queued_events = 4096`). |
 | `Watcher` | struct | `pub struct Watcher` | Native or polling recursive filesystem watcher. |
 | `Watcher.new` | fn | `pub fn Watcher.new<ref P: PathLike>(root: P, options: WatchOptions): Self fails io::Error` | Opens a native filesystem watcher rooted at `root`. |
@@ -2940,7 +2940,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `crc32` | re-export | `pub import std::hash::crc32::crc32` |  |
 | `Hash` | interface | `pub interface Hash` | A value that feeds its identity into a hasher: equal values (`ops::Eq`) must feed equal bytes. |
 | `Hasher` | interface | `pub interface Hasher` | A streaming 64-bit hash: `write` any number of times, then `finish` (which does not reset the state, so writing may continue). |
-| `SipHash13` | struct | `pub struct SipHash13 impl Hasher` | Keyed SipHash-1-3, 64-bit output (Rust `SipHasher13`). |
+| `SipHash13` | struct | `pub struct SipHash13 impl Hasher, Copy, Plain` | Keyed SipHash-1-3, 64-bit output (Rust `SipHasher13`). |
 | `SipHash13.new` | fn | `pub fn SipHash13.new(): SipHash13` | A hasher with the all-zero key (Rust `SipHasher13::new`). |
 | `SipHash13.with_keys` | fn | `pub fn SipHash13.with_keys(k0: u64, k1: u64): SipHash13` | A hasher keyed by `k0` (key bytes 0..8, little-endian) and `k1` (bytes 8..16). |
 | `SipHash13.write` | fn | `pub fn SipHash13.write(self: &mut Self, bytes: Slice<u8>)` | Feeds `bytes` in order. |
@@ -2970,7 +2970,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Crc32` | struct | `pub struct Crc32 impl Eq` | Incremental IEEE 802.3 CRC-32 hasher (`update` bytes, then `finish` without resetting). |
+| `Crc32` | struct | `pub struct Crc32 impl Eq, Copy, Plain` | Incremental IEEE 802.3 CRC-32 hasher (`update` bytes, then `finish` without resetting). |
 | `Crc32.Eq.eq` | fn | `pub fn Crc32.Eq.eq(self: &Self, other: &Self): bool` | Equality check comparing the internal CRC-32 accumulator state. |
 | `Crc32.new` | fn | `pub fn Crc32.new(): Self` | Creates a new `Crc32` hasher initialized to the standard initial state. |
 | `Crc32.from_initial` | fn | `pub fn Crc32.from_initial(crc: u32): Self` | Creates a `Crc32` hasher seeded from a previously finalized CRC-32 checksum `crc`. |
@@ -3058,8 +3058,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `RedirectPolicy` | enum | `pub enum RedirectPolicy` | Redirect-following behavior for `Client`. |
-| `ClientConfig` | struct | `pub struct ClientConfig` | Configuration knobs and safety limits for `Client`. |
+| `RedirectPolicy` | enum | `pub enum RedirectPolicy impl Copy` | Redirect-following behavior for `Client`. |
+| `ClientConfig` | struct | `pub struct ClientConfig impl Copy` | Configuration knobs and safety limits for `Client`. |
 | `ClientConfig.default` | fn | `pub fn ClientConfig.default(): Self` | Returns default `ClientConfig` (`10s` connect, `30s` read, `60s` total, `16 MiB` max body, `64 KiB` / `128` headers, `follow_strip_auth { max_hops: 10 }`, `allow_http2: true`, `max_idle_per_host: 8`). |
 | `ClientRequest` | struct | `pub struct ClientRequest` | Outbound HTTP request built and dispatched via `Client.send`. |
 | `ClientRequest.new` | fn | `pub fn ClientRequest.new(method: Method, url: StringView): Self` | Constructs an outbound `ClientRequest` for `method` and `url`. |
@@ -3075,7 +3075,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ClientResponse` | struct | `pub struct ClientResponse` | HTTP response returned by `Client.send` and its convenience helpers. |
 | `ClientResponse.text` | fn | `pub fn ClientResponse.text(self: &Self): StringView fails HttpError from self` | Borrows the response body as a validated UTF-8 `StringView`. |
 | `ClientResponse.json` | fn | `pub fn ClientResponse.json<T: json::Decode>(self: &Self): T fails json::Error` | Decodes the JSON response body into `T`. |
-| `Client` | struct | `pub struct Client impl unsafe Share, unsafe Transfer` | Reusable, thread-safe outbound HTTP/1.1 + HTTP/2 client with connection pooling and redirect support. |
+| `Client` | struct | `pub struct Client` | Reusable, thread-safe outbound HTTP/1.1 + HTTP/2 client with connection pooling and redirect support. |
 | `Client.new` | fn | `pub fn Client.new(): Self fails tls::TlsError` | Creates a `Client` using `ClientConfig.default()` and OS root certificates (`ALPN ["h2", "http/1.1"]`). |
 | `Client.with_config` | fn | `pub fn Client.with_config(cfg: ClientConfig): Self fails tls::TlsError` | Creates a `Client` with `cfg` and OS root certificates. |
 | `Client.with_tls` | fn | `pub fn Client.with_tls(cfg: ClientConfig, tls_cfg: tls::ClientConfig): Self fails tls::TlsError` | Creates a `Client` with `cfg` and custom `tls_cfg` (for custom CAs, certificate pinning, or TLS bounds). |
@@ -3088,7 +3088,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `CompressConfig` | struct | `pub struct CompressConfig` | Configuration for `compress_response`. |
+| `CompressConfig` | struct | `pub struct CompressConfig impl Copy` | Configuration for `compress_response`. |
 | `CompressConfig.default` | fn | `pub fn CompressConfig.default(): Self` | Returns the default `CompressConfig` (`min_bytes = 256`, `zstd = 3`, `gzip = 6`, all codecs enabled). |
 | `compress_response` | fn | `pub fn compress_response(req: &Request, resp: &mut Response, cfg: &CompressConfig)` | Negotiates `Accept-Encoding` and compresses eligible in-memory `Response` bodies using `zstd`, `gzip`, or `deflate`, adding `Vary: Accept-Encoding` and weakening strong `ETag`s. |
 
@@ -3102,7 +3102,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `parse_safe_path` | fn | `pub fn parse_safe_path(req: &Request): SafePath?` | Parses and validates the path of `req` for filesystem lookup. |
 | `safe_join` | fn | `pub fn safe_join(root: StringView, path: &SafePath): Path` | Joins the validated segments of `path` under `root`. |
 | `if_none_match_matches` | fn | `pub fn if_none_match_matches(req: &Request, server_etag: StringView): bool` | Returns true when any `If-None-Match` header of `req` lists `*` or a tag that weakly matches `server_etag` (RFC 9110 weak comparison). |
-| `ByteRange` | enum | `pub enum ByteRange` | Result of parsing a `Range` request header against a representation of known length. |
+| `ByteRange` | enum | `pub enum ByteRange impl Copy` | Result of parsing a `Range` request header against a representation of known length. |
 | `parse_range_header` | fn | `pub fn parse_range_header(req: &Request, total: u64): ByteRange` | Parses a single `bytes=` range of `req` against `total` bytes. |
 | `content_range_span` | fn | `pub fn content_range_span(start: u64, end: u64, total: u64): String` | Formats a `Content-Range` value `bytes <start>-<end>/<total>` for a `206` response. |
 | `content_range_unsatisfied` | fn | `pub fn content_range_unsatisfied(total: u64): String` | Formats a `Content-Range` value `bytes */<total>` for a `416` response. |
@@ -3116,7 +3116,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Cookie` | struct | `pub struct Cookie` | A parsed `Cookie` request name/value pair. |
-| `SameSite:` | enum | `pub enum SameSite: u8` | RFC 6265 `SameSite` cookie attribute values. |
+| `SameSite:` | enum | `pub enum SameSite: u8 impl Copy` | RFC 6265 `SameSite` cookie attribute values. |
 | `SameSite.as_str` | fn | `pub fn SameSite.as_str(self: &Self): StringView` | Returns the wire attribute value (`"Strict"`, `"Lax"`, or `"None"`). |
 | `SetCookie` | struct | `pub struct SetCookie` | Builder for RFC 6265 `Set-Cookie` response headers with strict attribute validation. |
 | `parse_cookie_header` | fn | `pub fn parse_cookie_header(header_val: StringView): ArrayList<Cookie>` | Parses an RFC 6265 `Cookie` header value into `Cookie` entries, trimming OWS, stripping matching surrounding `"..."`, and skipping malformed segments. |
@@ -3134,7 +3134,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ServerEventKind:` | enum | `pub enum ServerEventKind: u8 impl Eq, fmt::Describe` | Categories of HTTP server connection, timeout, protocol, and saturation events. |
+| `ServerEventKind:` | enum | `pub enum ServerEventKind: u8 impl Eq, fmt::Describe, Copy` | Categories of HTTP server connection, timeout, protocol, and saturation events. |
 | `ServerEventKind.eq` | fn | `pub fn ServerEventKind.eq(self: &Self, other: &Self): bool` | Returns `true` when both server event kinds are equal. |
 | `ServerEventKind.description` | fn | `pub fn ServerEventKind.description(self: &Self): StringView` | Canonical event kind identifier for `fmt::Describe`. |
 | `ServerEvent` | struct | `pub struct ServerEvent` | Diagnostic event emitted by `Server` and HTTP/2 transport loops on connection/transport transitions. |
@@ -3212,7 +3212,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Request.cookies` | fn | `pub fn Request.cookies(self: &Self): ArrayList<Cookie>` | Parses and returns all cookies across all `Cookie` request headers in order. |
 | `Request.cookie` | fn | `pub fn Request.cookie(self: &Self, name: StringView): StringView? from self` | Returns the first cookie value matching `name` across all `Cookie` headers, or `null`. |
 | `Request.is_json_content_type` | fn | `pub fn Request.is_json_content_type(self: &Self): bool` | Returns `true` when `Content-Type` is `application/json` or `application/*+json` (ignoring `; ...` parameters). |
-| `ChunkPoll:` | enum | `pub enum ChunkPoll: u8` | Outcome of one `ChunkProducer` call. |
+| `ChunkPoll:` | enum | `pub enum ChunkPoll: u8 impl Copy` | Outcome of one `ChunkProducer` call. |
 | `ChunkProducer` | type | `pub type ChunkProducer = own FnMut(&mut ArrayList<u8>): ChunkPoll` | Stateful chunk producer callback for `Response.chunked`. |
 | `UpgradeStream` | interface | `pub interface UpgradeStream` | Transport-neutral bidirectional byte stream passed to upgraded connection handlers (`101 Switching Protocols` on HTTP/1.1 or `200 OK` on HTTP/2 Extended `CONNECT`). |
 | `UpgradeCallback` | type | `pub type UpgradeCallback = own FnMut(&mut UpgradeStream, &Context): void` | Callback executed after a transport commits a protocol upgrade (`101` / HTTP/2 `200`). |
@@ -3252,7 +3252,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `parse_multipart_boundary` | fn | `pub fn parse_multipart_boundary(content_type: StringView): String fails HttpError` | Validates that `content_type` has media type `multipart/form-data` (ASCII case-insensitive) and extracts its `boundary` parameter (quoted or unquoted, RFC 2046 length `1..=70`, rejecting CR/LF/NUL/... |
 | `sanitize_filename` | fn | `pub fn sanitize_filename(raw: StringView): String` | Sanitizes an untrusted multipart `filename` for safe local storage across POSIX and Windows. |
-| `MultipartLimits` | struct | `pub struct MultipartLimits` | Resource limits protecting the streaming `multipart/form-data` parser. |
+| `MultipartLimits` | struct | `pub struct MultipartLimits impl Copy` | Resource limits protecting the streaming `multipart/form-data` parser. |
 | `MultipartLimits.default` | fn | `pub fn MultipartLimits.default(): Self` | Default `MultipartLimits` (`64` parts, `16 KiB` part headers, `1 MiB` buffered field, `64 MiB` total). |
 | `MultipartReader` | ref struct | `pub ref struct MultipartReader<ref R: io::Read>` | Streaming `multipart/form-data` reader operating in O(1) memory over a fixed ~32 KiB sliding window. |
 | `MultipartReader.new` | fn | `pub fn MultipartReader.new(reader: &mut R, boundary: StringView, limits: MultipartLimits): Self from reader` | Creates a streaming `MultipartReader` over `reader` using `boundary` and `limits`. |
@@ -3287,7 +3287,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `varint_encoded_len` | fn | `pub fn varint_encoded_len(value: u64): usize` | Returns the encoded byte length (`1`, `2`, `4`, or `8`, or `0` if out of range) for QUIC varint `value`. |
 | `encode_varint` | fn | `pub fn encode_varint(dst: &mut ArrayList<u8>, value: u64): bool` | Appends `value` encoded as an RFC 9000 §16 QUIC variable-length integer to `dst`. |
 | `decode_varint` | fn | `pub fn decode_varint(src: Slice<u8>, pos: &mut usize): u64?` | Decodes a QUIC variable-length integer from `src[*pos..]` advancing `*pos`, or returns `null` when truncated. |
-| `QpackErrorKind:` | enum | `pub enum QpackErrorKind: u8 impl fmt::Describe` | Classification of QPACK and Huffman decoding failures. |
+| `QpackErrorKind:` | enum | `pub enum QpackErrorKind: u8 impl fmt::Describe, Copy` | Classification of QPACK and Huffman decoding failures. |
 | `QpackErrorKind.description` | fn | `pub fn QpackErrorKind.description(self: &Self): StringView` | Returns a short human-readable description of the QPACK error. |
 | `QpackHeader` | struct | `pub struct QpackHeader` | Decoded or encoded HTTP/3 header field pair `(name, value)`. |
 | `STATIC_TABLE_LEN:` | const | `pub const STATIC_TABLE_LEN: usize = 99` | RFC 9204 Appendix A static table size. |
@@ -3342,7 +3342,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `serve_h2_conn` | fn | `pub fn serve_h2_conn<H: ExchangeHandler + Share + Transfer, S: io::Read + io::Write>(h: &H, stream: &mut S, remote_addr: StringView, ctx: &Context )` | Serves multiplexed HTTP/2 (`h2`) requests over `stream` with cooperative `GOAWAY` shutdown when `ctx` is done. |
 | `serve_one` | fn | `pub fn serve_one<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, ctx: &Context ) fails IoError` | Accepts and serves one plaintext TCP connection (ideal for deterministic integration tests), bounded by `ctx`. |
 | `serve_one_tls` | fn | `pub fn serve_one_tls<H: ExchangeHandler + Share + Transfer>(h: &H, listener: &TcpListener, tls_ctx: &ServerContext, ctx: &Context ) fails TlsError` | Accepts and serves one TLS/HTTPS connection using `tls_ctx` and shuts down TLS cleanly, bounded by `ctx`. |
-| `ReloadableTls` | struct | `pub struct ReloadableTls impl unsafe Share, unsafe Transfer` | Live-reloadable TLS server context holder shared across acceptors and worker threads. |
+| `ReloadableTls` | struct | `pub struct ReloadableTls` | Live-reloadable TLS server context holder shared across acceptors and worker threads. |
 | `ReloadableTls.new` | fn | `pub fn ReloadableTls.new(ctx: ServerContext): Self` | Creates a `ReloadableTls` holder initialized with `ctx`. |
 | `ReloadableTls.clone` | fn | `pub fn ReloadableTls.clone(self: &Self): Self` | Clones a handle referring to the same underlying `ReloadableTls` state. |
 | `ReloadableTls.reload` | fn | `pub fn ReloadableTls.reload(self: &Self, new_ctx: ServerContext)` | Atomically swaps the active TLS `ServerContext` for new connections; in-flight connections keep running with the context from their handshake. |
@@ -3370,11 +3370,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Method:` | enum | `pub enum Method: u8 impl fmt::Describe` | HTTP request methods defined by RFC 9110. |
+| `Method:` | enum | `pub enum Method: u8 impl fmt::Describe, Copy` | HTTP request methods defined by RFC 9110. |
 | `Method.parse` | fn | `pub fn Method.parse(name: StringView): Self` | Parses an HTTP method token (case-sensitive per RFC 9110, fallback `.other`). |
 | `Method.as_str` | fn | `pub fn Method.as_str(self: &Self): StringView` | Canonical uppercase method name. |
 | `Method.description` | fn | `pub fn Method.description(self: &Self): StringView` | Human-readable description for `Method`. |
-| `Status` | struct | `pub struct Status impl Eq, fmt::Describe` | HTTP response status code with canonical reason phrases. |
+| `Status` | struct | `pub struct Status impl Eq, fmt::Describe, Copy, Plain` | HTTP response status code with canonical reason phrases. |
 | `Status.eq` | fn | `pub fn Status.eq(self: &Self, other: &Self): bool` | Equality check for `Status`. |
 | `Status.from_code` | fn | `pub fn Status.from_code(code: u16): Self` | Constructs a `Status` from a raw numeric status code. |
 | `Status.ok` | fn | `pub fn Status.ok(): Self` | `200 OK` |
@@ -3392,7 +3392,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Status.internal_server_error` | fn | `pub fn Status.internal_server_error(): Self` | `500 Internal Server Error` |
 | `Status.reason` | fn | `pub fn Status.reason(self: &Self): StringView` | Standard HTTP reason phrase for `self.code`. |
 | `Status.description` | fn | `pub fn Status.description(self: &Self): StringView` | Human-readable reason phrase for `fmt::Describe`. |
-| `HttpErrorKind:` | enum | `pub enum HttpErrorKind: u8 impl fmt::Describe` | Portable HTTP error categories. |
+| `HttpErrorKind:` | enum | `pub enum HttpErrorKind: u8 impl fmt::Describe, Copy` | Portable HTTP error categories. |
 | `HttpErrorKind.description` | fn | `pub fn HttpErrorKind.description(self: &Self): StringView` | Human-readable description for `fmt::Describe`. |
 | `HttpError` | struct | `pub struct HttpError impl fmt::Describe` | HTTP parsing, framing, or transport error. |
 | `HttpError.of` | fn | `pub fn HttpError.of(kind: HttpErrorKind): Self` | Constructs an `HttpError` with default text for `kind`. |
@@ -3423,7 +3423,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Uri.parse` | fn | `pub fn Uri.parse(target: StringView): Self fails HttpError` | Parses an HTTP request-target (`origin-form` `/a/b?x=1`, `*`, or `http(s)://host/path?x=1`). |
 | `Uri.query_get` | fn | `pub fn Uri.query_get(self: &Self, key: StringView): StringView? from self` | Returns the first query parameter value for `key`, or `null` if absent. |
 | `Uri.query_all` | fn | `pub fn Uri.query_all(self: &Self, key: StringView): ArrayList<String>` | Returns all query parameter values matching `key` in request order. |
-| `ServerLimits` | struct | `pub struct ServerLimits` | Resource limits protecting the HTTP/1.1 server against slow/oversized inputs. |
+| `ServerLimits` | struct | `pub struct ServerLimits impl Copy` | Resource limits protecting the HTTP/1.1 server against slow/oversized inputs. |
 | `ServerLimits.default` | fn | `pub fn ServerLimits.default(): Self` | Default hardened `ServerLimits` (`16 KiB` headers, `100` header fields, `1 MiB` body, `15s` read / `10s` header / `10s` handshake / `60s` idle / `15s` write timeout, `240 B/s` min body rate, `100`... |
 | `mime_for_path` | fn | `pub fn mime_for_path(path: StringView): StringView` | Returns the MIME `Content-Type` string for `path` based on its file extension. |
 
@@ -3514,10 +3514,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MAX_CONTROL_PAYLOAD:` | const | `pub const MAX_CONTROL_PAYLOAD: usize = 125` | Maximum payload length permitted for RFC 6455 control frames (`Close`, `Ping`, `Pong`). |
 | `MAX_CLOSE_DRAIN_BYTES:` | const | `pub const MAX_CLOSE_DRAIN_BYTES: usize = 262144` | Bounded payload bytes drained while waiting for peer Close handshake response (256 KiB). |
 | `MAX_CLOSE_DRAIN_FRAMES:` | const | `pub const MAX_CLOSE_DRAIN_FRAMES: usize = 64` | Bounded frame count drained while waiting for peer Close handshake response. |
-| `WsErrorKind:` | enum | `pub enum WsErrorKind: u8 impl fmt::Describe, Eq` | Portable WebSocket error categories. |
+| `WsErrorKind:` | enum | `pub enum WsErrorKind: u8 impl fmt::Describe, Eq, Copy` | Portable WebSocket error categories. |
 | `WsErrorKind.eq` | fn | `pub fn WsErrorKind.eq(self: &Self, other: &Self): bool` | Equality check for `WsErrorKind`. |
 | `WsErrorKind.description` | fn | `pub fn WsErrorKind.description(self: &Self): StringView` | Human-readable description for `WsErrorKind`. |
-| `WsAlpnMode:` | enum | `pub enum WsAlpnMode: u8 impl Eq` | TLS ALPN negotiation strategy for `wss://` WebSocket client connections. |
+| `WsAlpnMode:` | enum | `pub enum WsAlpnMode: u8 impl Eq, Copy` | TLS ALPN negotiation strategy for `wss://` WebSocket client connections. |
 | `WsAlpnMode.eq` | fn | `pub fn WsAlpnMode.eq(self: &Self, other: &Self): bool` | Equality check for `WsAlpnMode`. |
 | `WsError` | struct | `pub struct WsError impl fmt::Describe` | Error returned by WebSocket URL parsing, handshakes, and frame/message I/O. |
 | `WsError.of` | fn | `pub fn WsError.of(kind: WsErrorKind): Self` | Constructs a `WsError` with default text for `kind`. |
@@ -3533,17 +3533,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Role:` | enum | `pub enum Role: u8 impl Eq` | Local WebSocket endpoint role governing frame masking requirements (`RFC 6455` §5.1 / §5.3). |
+| `Role:` | enum | `pub enum Role: u8 impl Eq, Copy` | Local WebSocket endpoint role governing frame masking requirements (`RFC 6455` §5.1 / §5.3). |
 | `Role.eq` | fn | `pub fn Role.eq(self: &Self, other: &Self): bool` | Equality check for `Role`. |
-| `Opcode:` | enum | `pub enum Opcode: u8 impl Eq` | RFC 6455 §5.2 frame opcodes. |
+| `Opcode:` | enum | `pub enum Opcode: u8 impl Eq, Copy` | RFC 6455 §5.2 frame opcodes. |
 | `Opcode.eq` | fn | `pub fn Opcode.eq(self: &Self, other: &Self): bool` | Equality check for `Opcode`. |
 | `Opcode.from_u8` | fn | `pub fn Opcode.from_u8(v: u8): Self?` | Decodes a 4-bit wire opcode, returning `null` for reserved/unknown opcodes. |
 | `Opcode.is_control` | fn | `pub fn Opcode.is_control(self: &Self): bool` | Returns `true` if `self` is a control opcode (`Close`, `Ping`, or `Pong`). |
-| `FrameHeader` | struct | `pub struct FrameHeader` | Decoded RFC 6455 frame header. |
+| `FrameHeader` | struct | `pub struct FrameHeader impl Copy` | Decoded RFC 6455 frame header. |
 | `decode_frame_header` | fn | `pub fn decode_frame_header(buf: Slice<u8>, role: Role, max_frame_bytes: usize ): FrameHeader? fails WsError` | Attempts to decode an RFC 6455 frame header from `buf`. |
 | `encode_frame_header` | fn | `pub fn encode_frame_header(dst: &mut ArrayList<u8>, fin: bool, opcode: Opcode, payload_len: usize, mask_key: u8[4]? )` | Encodes an RFC 6455 frame header into `dst`. |
 | `xor_mask_in_place` | fn | `pub fn xor_mask_in_place(buf: SliceMut<u8>, mask_key: u8[4])` | Applies RFC 6455 §5.3 4-byte XOR masking/unmasking in place using an aligned 64-bit word XOR loop (with scalar head/tail handling arbitrary alignment and buffer lengths). |
-| `Utf8IncrementalChecker` | struct | `pub struct Utf8IncrementalChecker` | Incremental RFC 3629 UTF-8 validator supporting multi-byte sequences split across WebSocket frame fragment boundaries (`RFC 6455` §5.6 / §8.1). |
+| `Utf8IncrementalChecker` | struct | `pub struct Utf8IncrementalChecker impl Copy` | Incremental RFC 3629 UTF-8 validator supporting multi-byte sequences split across WebSocket frame fragment boundaries (`RFC 6455` §5.6 / §8.1). |
 | `Utf8IncrementalChecker.new` | fn | `pub fn Utf8IncrementalChecker.new(): Self` | Creates a fresh incremental UTF-8 validator. |
 | `Utf8IncrementalChecker.feed` | fn | `pub fn Utf8IncrementalChecker.feed(self: &mut Self, chunk: Slice<u8>): bool` | Feeds `chunk`, returning `false` as soon as an invalid UTF-8 byte or sequence is observed. |
 | `Utf8IncrementalChecker.is_complete` | fn | `pub fn Utf8IncrementalChecker.is_complete(self: &Self): bool` | Returns `true` if no trailing partial UTF-8 sequence remains open. |
@@ -3591,7 +3591,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `RawUpgradeAdapter` | struct | `pub struct RawUpgradeAdapter` | Borrowed fat-pointer wrapper for server `&mut UpgradeStream` inside `WebSocket`. |
+| `RawUpgradeAdapter` | struct | `pub struct RawUpgradeAdapter impl Copy` | Borrowed fat-pointer wrapper for server `&mut UpgradeStream` inside `WebSocket`. |
 | `RawUpgradeAdapter.read_upgraded` | fn | `pub fn RawUpgradeAdapter.read_upgraded(self: &mut Self, buf: SliceMut<u8>): usize fails IoError` | Reads upgraded bytes into `buf` and returns the count. |
 | `RawUpgradeAdapter.write_upgraded` | fn | `pub fn RawUpgradeAdapter.write_upgraded(self: &mut Self, bytes: Slice<u8>): usize fails IoError` | Writes upgraded bytes and returns the number accepted. |
 | `RawUpgradeAdapter.flush_upgraded` | fn | `pub fn RawUpgradeAdapter.flush_upgraded(self: &mut Self) fails IoError` | Flushes pending output on the underlying stream. |
@@ -3717,8 +3717,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ErrorKind` | enum | `pub enum ErrorKind` | What went wrong, portable across targets. |
-| `Error` | struct | `pub struct Error impl fmt::Describe` | An I/O failure: a portable `kind` plus the OS error `code` (errno / Win32 error; 0 when std itself found the problem). |
+| `ErrorKind` | enum | `pub enum ErrorKind impl Copy` | What went wrong, portable across targets. |
+| `Error` | struct | `pub struct Error impl fmt::Describe, Copy` | An I/O failure: a portable `kind` plus the OS error `code` (errno / Win32 error; 0 when std itself found the problem). |
 | `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | The kind as readable text ("not found", "permission denied", ..): what `$"{e}"` prints and what `main(): .. |
 | `Error.from_os` | fn | `pub fn Error.from_os(code: i32): Error` | The error for OS error number `code` (errno on POSIX, a Win32 error on Windows); its kind comes from the same per-OS map the streams use. |
 
@@ -3767,19 +3767,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Read` | interface | `pub interface Read` | A byte source. |
 | `Write` | interface | `pub interface Write` | A byte sink. |
 | `Flush` | interface | `pub interface Flush` | A buffered sink that can flush pending bytes to its backing destination. |
-| `SeekFrom` | enum | `pub enum SeekFrom` | Where to seek from in a `Seek` stream. |
+| `SeekFrom` | enum | `pub enum SeekFrom impl Copy` | Where to seek from in a `Seek` stream. |
 | `Seek` | interface | `pub interface Seek` | A stream with a byte cursor that can move and report its position. |
-| `SliceReader` | ref struct | `pub ref struct SliceReader impl Read, Seek` | An in-memory `Read` and `Seek` adapter over an immutable byte slice `Slice<u8>`. |
+| `SliceReader` | ref struct | `pub ref struct SliceReader impl Read, Seek, Copy` | An in-memory `Read` and `Seek` adapter over an immutable byte slice `Slice<u8>`. |
 | `SliceReader.new` | fn | `pub fn SliceReader.new(bytes: Slice<u8>): Self from bytes` | Creates a `SliceReader` starting at index 0 of `bytes`. |
 | `SliceReader.remaining` | fn | `pub fn SliceReader.remaining(self: &Self): Slice<u8> from self` | Returns the unread tail of the underlying byte slice. |
 | `SliceReader.position` | fn | `pub fn SliceReader.position(self: &Self): usize` | Returns the number of bytes read so far. |
 | `SliceReader.is_empty` | fn | `pub fn SliceReader.is_empty(self: &Self): bool` | Returns `true` when no unread bytes remain. |
 | `SliceReader.Read.read` | fn | `pub fn SliceReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error` | Implements `std::io::Read` by copying from the slice without allocating. |
 | `SliceReader.Seek.seek` | fn | `pub fn SliceReader.Seek.seek(self: &mut Self, pos: SeekFrom): u64 fails Error` | Implements `std::io::Seek`, allowing seeking to or past the end and failing `invalid_input` on negative positions or `usize` overflow. |
-| `WriteRef` | ref struct | `pub ref struct WriteRef impl Write` | Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or single-instantiation codecs such as `json::Encode` stream to any `Write`). |
+| `WriteRef` | ref struct | `pub ref struct WriteRef impl Write, Copy` | Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or single-instantiation codecs such as `json::Encode` stream to any `Write`). |
 | `WriteRef.new` | fn | `pub fn WriteRef.new(inner: &mut Write): Self from inner` | Wraps `&mut Write` as a concrete `Write` value whose lifetime is tied to `inner`. |
 | `WriteRef.Write.write` | fn | `pub fn WriteRef.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error` | Forwards `bytes` to the wrapped writer. |
-| `ReadRef` | ref struct | `pub ref struct ReadRef impl Read` | Type-erased `Read` wrapper borrowing `&mut Read` with loan tracking. |
+| `ReadRef` | ref struct | `pub ref struct ReadRef impl Read, Copy` | Type-erased `Read` wrapper borrowing `&mut Read` with loan tracking. |
 | `ReadRef.new` | fn | `pub fn ReadRef.new(inner: &mut Read): Self from inner` | Wraps `&mut Read` as a concrete `Read` value whose lifetime is tied to `inner`. |
 | `ReadRef.Read.read` | fn | `pub fn ReadRef.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Error` | Forwards `buf` to the wrapped reader. |
 | `fmt::Buffer.Write.write` | fn | `pub fn fmt::Buffer.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails Error` | Appends `bytes` whole into the fixed buffer, or fails `storage_full` without writing partial bytes. |
@@ -3794,7 +3794,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Iterator` | interface | `pub interface Iterator` | A source of items, one per `next` call until it returns `null`. |
 | `DoubleEnded` | interface | `pub interface DoubleEnded` | An iterator able to yield elements from both ends (`next` and `next_back`). |
-| `Empty` | struct | `pub struct Empty<T> impl Iterator, DoubleEnded` | An iterator that immediately yields `null`. |
+| `Empty` | struct | `pub struct Empty<T> impl Iterator, DoubleEnded, Copy` | An iterator that immediately yields `null`. |
 | `Empty.next` | fn | `pub fn Empty.next(self: &mut Self): T?` | Always returns `null`. |
 | `Empty.next_back` | fn | `pub fn Empty.next_back(self: &mut Self): T?` | Always returns `null`. |
 | `empty` | fn | `pub fn empty<T>(): Empty<T>` | Creates an empty iterator yielding nothing (`iter::empty<T>()`). |
@@ -3805,7 +3805,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Repeat` | struct | `pub struct Repeat<T: Copy> impl Iterator` | An endless iterator that repeatedly yields copies of `value`. |
 | `Repeat.next` | fn | `pub fn Repeat.next(self: &mut Self): T?` | Returns a copy of the repeated value. |
 | `repeat` | fn | `pub fn repeat<T: Copy>(value: T): Repeat<T>` | Creates an iterator that endlessly yields copies of `value`. |
-| `RangeIter` | struct | `pub struct RangeIter impl Iterator, DoubleEnded` | Half-open ascending `usize` iterator (`start..end`) supporting both `Iterator` and `DoubleEnded`. |
+| `RangeIter` | struct | `pub struct RangeIter impl Iterator, DoubleEnded, Copy` | Half-open ascending `usize` iterator (`start..end`) supporting both `Iterator` and `DoubleEnded`. |
 | `RangeIter.next` | fn | `pub fn RangeIter.next(self: &mut Self): usize?` | Yields the next ascending integer in `[cur, end)`, or `null` when empty. |
 | `RangeIter.next_back` | fn | `pub fn RangeIter.next_back(self: &mut Self): usize?` | Yields the next descending integer from the back in `[cur, end)`, or `null` when empty. |
 | `range` | fn | `pub fn range(start: usize, end: usize): RangeIter` | Creates a double-ended iterator yielding `start, start + 1, ..., end - 1` (empty when `start >= end`). |
@@ -3959,14 +3959,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Kind` | enum | `pub enum Kind impl ops::Eq` | JSON value discriminator (`Value.kind()`). |
+| `Kind` | enum | `pub enum Kind impl ops::Eq, Copy` | JSON value discriminator (`Value.kind()`). |
 | `Kind.eq` | fn | `pub fn Kind.eq(self: &Self, other: &Self): bool` | Equality on `Kind`. |
 | `Document` | struct | `pub struct Document` | Owned flat-tape JSON document (two backing allocations: input bytes + flat node tape). |
-| `Value` | ref struct | `pub ref struct Value` | Borrowed cursor into a parsed `Document` (`Kind.missing` when lookup missed). |
-| `Member` | ref struct | `pub ref struct Member` | One object member `{ key, value }` yielded by `Value.members()`. |
-| `Members` | ref struct | `pub ref struct Members impl iter::Iterator` | Iterator over an object value's members in source order (`Value.members()`). |
+| `Value` | ref struct | `pub ref struct Value impl Copy` | Borrowed cursor into a parsed `Document` (`Kind.missing` when lookup missed). |
+| `Member` | ref struct | `pub ref struct Member impl Copy` | One object member `{ key, value }` yielded by `Value.members()`. |
+| `Members` | ref struct | `pub ref struct Members impl iter::Iterator, Copy` | Iterator over an object value's members in source order (`Value.members()`). |
 | `Members.next` | fn | `pub fn Members.next(self: &mut Self): Member? from self.doc` | Next object member, or `null` at the end. |
-| `Items` | ref struct | `pub ref struct Items impl iter::Iterator` | Iterator over an array value's elements in source order (`Value.items()`). |
+| `Items` | ref struct | `pub ref struct Items impl iter::Iterator, Copy` | Iterator over an array value's elements in source order (`Value.items()`). |
 | `Items.next` | fn | `pub fn Items.next(self: &mut Self): Value? from self.doc` | Next array element, or `null` at the end. |
 | `MAX_DOCUMENT_BYTES:` | const | `pub const MAX_DOCUMENT_BYTES: usize = 0xFFFFFFFF` | Largest input a `Document` holds: each tape node packs a byte offset and a length (or a member count) into 32 + 32 bits, so a longer input could not be addressed. |
 | `parse_bytes` | fn | `pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error` | Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`. |
@@ -3991,16 +3991,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ErrorKind` | enum | `pub enum ErrorKind impl ops::Eq` | Reason a JSON read or typed decode failed. |
+| `ErrorKind` | enum | `pub enum ErrorKind impl ops::Eq, Copy` | Reason a JSON read or typed decode failed. |
 | `ErrorKind.eq` | fn | `pub fn ErrorKind.eq(self: &Self, other: &Self): bool` | Equality on `ErrorKind`. |
-| `Error` | struct | `pub struct Error impl fmt::Describe, ops::Eq` | JSON error with kind, byte offset, and 1-based line/column. |
+| `Error` | struct | `pub struct Error impl fmt::Describe, ops::Eq, Copy` | JSON error with kind, byte offset, and 1-based line/column. |
 | `Error.eq` | fn | `pub fn Error.eq(self: &Self, other: &Self): bool` | Equality on `Error`. |
 | `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Readable kind description for `$"{err}"` and `main(): .. |
-| `Duplicates` | enum | `pub enum Duplicates impl ops::Eq` | How `Document` handles repeated object keys (`D-GX.20`). |
+| `Duplicates` | enum | `pub enum Duplicates impl ops::Eq, Copy` | How `Document` handles repeated object keys (`D-GX.20`). |
 | `Duplicates.eq` | fn | `pub fn Duplicates.eq(self: &Self, other: &Self): bool` | Equality on `Duplicates`. |
-| `Surrogates` | enum | `pub enum Surrogates impl ops::Eq` | How JSON string decoding handles lone UTF-16 surrogates (`\uD800`..`\uDFFF`, `D-GX.22`). |
+| `Surrogates` | enum | `pub enum Surrogates impl ops::Eq, Copy` | How JSON string decoding handles lone UTF-16 surrogates (`\uD800`..`\uDFFF`, `D-GX.22`). |
 | `Surrogates.eq` | fn | `pub fn Surrogates.eq(self: &Self, other: &Self): bool` | Equality on `Surrogates`. |
-| `Options` | struct | `pub struct Options` | Trust-boundary bounds and parser options (`D-GX.23`, `D-GX.30`). |
+| `Options` | struct | `pub struct Options impl Copy` | Trust-boundary bounds and parser options (`D-GX.23`, `D-GX.30`). |
 | `Options.new` | fn | `pub fn Options.new(): Self` | Strict RFC 8259 options with trust-boundary defaults (depth 128, 1 GiB input, 64 MiB string, 4096-byte number, duplicate keys rejected, lone surrogates rejected). |
 | `Options.jsonc` | fn | `pub fn Options.jsonc(): Self` | Lenient JSONC options (adds `//` + `/* */` comments and trailing commas, `D-GX.30`). |
 | `Options.i_json` | fn | `pub fn Options.i_json(): Self` | Strict RFC 7493 I-JSON options (also rejects noncharacters and integers beyond +-(2^53 - 1)). |
@@ -4009,7 +4009,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `LoadError` | enum | `pub enum LoadError impl fmt::Describe` | Error returned when loading and parsing a JSON file from disk. |
+| `LoadError` | enum | `pub enum LoadError impl fmt::Describe, Copy` | Error returned when loading and parsing a JSON file from disk. |
 | `LoadError.description` | fn | `pub fn LoadError.description(self: &Self): StringView` | Readable description of a file load/parse error (`fmt::Describe`). |
 | `load_reader` | fn | `pub fn load_reader<ref R: io::Read>(r: &mut R, options: &Options, allocator: AllocRef): Document fails LoadError` | Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`. |
 | `load_file` | fn | `pub fn load_file<ref P: PathLike>(path: P, options: &Options, allocator: AllocRef): Document fails LoadError` | Opens and reads `path` using `allocator` and parses it as JSON under `options`. |
@@ -4018,20 +4018,20 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Token` | enum | `pub enum Token impl ops::Eq` | Token returned by `Reader.next()`. |
+| `Token` | enum | `pub enum Token impl ops::Eq, Copy` | Token returned by `Reader.next()`. |
 | `Token.eq` | fn | `pub fn Token.eq(self: &Self, other: &Self): bool` | Equality on `Token`. |
-| `Str` | ref struct | `pub ref struct Str` | Borrowed JSON string token payload (unescaped on demand). |
+| `Str` | ref struct | `pub ref struct Str impl Copy` | Borrowed JSON string token payload (unescaped on demand). |
 | `Str.raw` | fn | `pub fn Str.raw(self: Self): StringView` | Raw encoded bytes inside quotes (without surrounding quotes). |
 | `Str.raw_len` | fn | `pub fn Str.raw_len(self: Self): usize` | Length in bytes of the raw encoded token payload (`decode_to` buffer >= `raw_len()` always fits). |
 | `Str.view` | fn | `pub fn Str.view(self: Self): StringView?` | Zero-copy `StringView` if the string held no backslash escapes; otherwise `null`. |
 | `Str.decode_to` | fn | `pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from buf` | Unescapes `self` into `buf` (`buf.len() >= self.raw_len()` always fits). |
-| `Number` | ref struct | `pub ref struct Number` | Borrowed JSON number token payload. |
+| `Number` | ref struct | `pub ref struct Number impl Copy` | Borrowed JSON number token payload. |
 | `Number.raw` | fn | `pub fn Number.raw(self: Self): StringView` | Exact raw JSON number slice. |
 | `Number.is_integer` | fn | `pub fn Number.is_integer(self: Self): bool` | True when the token had neither a fraction (`.`) nor an exponent (`e`/`E`). |
 | `Number.as_i64` | fn | `pub fn Number.as_i64(self: Self): i64 fails Error` | Parses an integer token strictly as signed `i64`; rejects fractional/exponent or out-of-range values. |
 | `Number.as_u64` | fn | `pub fn Number.as_u64(self: Self): u64 fails Error` | Parses a non-negative integer token strictly as `u64`. |
 | `Number.as_f64` | fn | `pub fn Number.as_f64(self: Self): f64 fails Error` | Parses the JSON number as IEEE 754 `f64` (`number_out_of_range` on overflow to Inf). |
-| `Reader` | ref struct | `pub ref struct Reader` | Zero-allocation pull parser over `Slice<u8>` (core layer, 1024-level inline stack). |
+| `Reader` | ref struct | `pub ref struct Reader impl Copy` | Zero-allocation pull parser over `Slice<u8>` (core layer, 1024-level inline stack). |
 | `Reader.new` | fn | `pub fn Reader.new(input: Slice<u8>, options: &Options): Self from input` | Creates a `Reader` borrowing `input` with `options`. |
 | `Reader.get_options` | fn | `pub fn Reader.get_options(self: &Self): &Options from self` | Returns the active `Options` configured on this `Reader`. |
 | `Reader.error_at_token` | fn | `pub fn Reader.error_at_token(self: &Self, kind: ErrorKind): Error` | Constructs a structured `Error` anchored at the start of the most recent token. |
@@ -4046,11 +4046,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Member` | ref struct | `pub ref struct Member` | Overrides the JSON member or variant wire name for a field or enum variant. |
-| `Skip` | struct | `pub struct Skip` | Omits a struct field from JSON encoding and populates it with `Default` during decoding. |
-| `SkipIfNull` | struct | `pub struct SkipIfNull` | Omits a struct or enum-variant field from JSON encoding when its value encodes as `null` (such as an absent `T?`). |
-| `Default` | struct | `pub struct Default` | Marks a missing non-optional field to be populated with its `Decode.default_json` value. |
-| `DenyUnknown` | struct | `pub struct DenyUnknown` | Rejects unknown JSON object keys on the annotated struct with `ErrorKind.unknown_field`. |
+| `Member` | ref struct | `pub ref struct Member impl Copy` | Overrides the JSON member or variant wire name for a field or enum variant. |
+| `Skip` | struct | `pub struct Skip impl Copy` | Omits a struct field from JSON encoding and populates it with `Default` during decoding. |
+| `SkipIfNull` | struct | `pub struct SkipIfNull impl Copy` | Omits a struct or enum-variant field from JSON encoding when its value encodes as `null` (such as an absent `T?`). |
+| `Default` | struct | `pub struct Default impl Copy` | Marks a missing non-optional field to be populated with its `Decode.default_json` value. |
+| `DenyUnknown` | struct | `pub struct DenyUnknown impl Copy` | Rejects unknown JSON object keys on the annotated struct with `ErrorKind.unknown_field`. |
 | `Decode` | interface | `pub interface Decode` | Typed JSON decoder. |
 | `Encode` | interface | `pub interface Encode` | Typed JSON encoder. |
 | `bool.default_json` | fn | `pub fn bool.default_json(r: &Reader): bool fails Error` | Returns the value used when a JSON member is absent. |
@@ -4152,7 +4152,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Format` | struct | `pub struct Format` | JSON serialization formatting options. |
+| `Format` | struct | `pub struct Format impl Copy` | JSON serialization formatting options. |
 | `Format.compact` | fn | `pub fn Format.compact(): Self` | Compact JSON formatting (no extra whitespace, minimal escapes). |
 | `Format.pretty` | fn | `pub fn Format.pretty(): Self` | Indented JSON formatting (2 spaces per nesting level, LF newlines). |
 | `WriteError` | enum | `pub enum WriteError<E> impl fmt::Describe` | Error returned by streaming JSON `Writer` methods. |
@@ -4194,13 +4194,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Level:` | enum | `pub enum Level: u8 impl Eq, fmt::Describe` | Log severity threshold (`debug` < `info` < `warn` < `error`). |
+| `Level:` | enum | `pub enum Level: u8 impl Eq, fmt::Describe, Copy` | Log severity threshold (`debug` < `info` < `warn` < `error`). |
 | `Level.eq` | fn | `pub fn Level.eq(self: &Self, other: &Self): bool` | Structural equality for `Level`. |
 | `Level.as_str` | fn | `pub fn Level.as_str(self: &Self): StringView` | Lowercase JSON level string (`"debug"`, `"info"`, `"warn"`, `"error"`). |
 | `Level.description` | fn | `pub fn Level.description(self: &Self): StringView` | Human-readable description for `fmt::Describe`. |
-| `Field` | ref struct | `pub ref struct Field` | Key/value structured logging field attached to a `JsonLogger` record. |
+| `Field` | ref struct | `pub ref struct Field impl Copy` | Key/value structured logging field attached to a `JsonLogger` record. |
 | `Field.of` | fn | `pub fn Field.of(key: StringView, value: StringView): Self from key, value` | Constructs a `Field` from `(key, value)`. |
-| `JsonLogger` | struct | `pub struct JsonLogger impl unsafe Share, unsafe Transfer` | Thread-safe structured JSON-lines logger (`stderr`, `stdout`, or size-rotating file). |
+| `JsonLogger` | struct | `pub struct JsonLogger` | Thread-safe structured JSON-lines logger (`stderr`, `stdout`, or size-rotating file). |
 | `JsonLogger.to_stderr` | fn | `pub fn JsonLogger.to_stderr(min_level: Level): Self` | Creates a `JsonLogger` writing JSON lines to standard error for records >= `min_level`. |
 | `JsonLogger.to_stdout` | fn | `pub fn JsonLogger.to_stdout(min_level: Level): Self` | Creates a `JsonLogger` writing JSON lines to standard output for records >= `min_level`. |
 | `JsonLogger.to_rotating_file` | fn | `pub fn JsonLogger.to_rotating_file(path: StringView, max_bytes: u64, max_backups: usize, min_level: Level ): Self fails io::Error` | Creates a `JsonLogger` appending JSON lines to `path`, rotating `path -> path.1 .. |
@@ -4656,17 +4656,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `DEFAULT_MAX_BITS:` | const | `pub const DEFAULT_MAX_BITS: usize = 1048576` | Default maximum bit length accepted or produced by `std::math::big` operations (1 MiBit = 16,384 `u64` limbs, ~315,652 decimal digits). |
 | `DEFAULT_MAX_INPUT_BYTES:` | const | `pub const DEFAULT_MAX_INPUT_BYTES: usize = 1048576` | Default maximum input byte length accepted by text and byte-slice parsers (1 MiB). |
-| `BigLimits` | struct | `pub struct BigLimits impl ops::Eq` | Trust-boundary size limits for `BigUint` and `BigInt` operations. |
+| `BigLimits` | struct | `pub struct BigLimits impl ops::Eq, Copy` | Trust-boundary size limits for `BigUint` and `BigInt` operations. |
 | `BigLimits.defaults` | fn | `pub fn BigLimits.defaults(): BigLimits` | Returns the default `BigLimits` (`DEFAULT_MAX_BITS` and `DEFAULT_MAX_INPUT_BYTES`). |
 | `BigLimits.new` | fn | `pub fn BigLimits.new(): BigLimits` | Alias for `BigLimits.defaults()`. |
 | `BigLimits.eq` | fn | `pub fn BigLimits.eq(self: &Self, other: &Self): bool` | Field-wise equality for `BigLimits`. |
-| `Sign` | enum | `pub enum Sign impl ops::Eq, ops::Order, hash::Hash, fmt::Describe` | Sign of a `BigInt` (`negative`, `zero`, or `positive`). |
+| `Sign` | enum | `pub enum Sign impl ops::Eq, ops::Order, hash::Hash, fmt::Describe, Copy` | Sign of a `BigInt` (`negative`, `zero`, or `positive`). |
 | `Sign.neg` | fn | `pub fn Sign.neg(self: Self): Sign` | Returns the negated sign (`positive` <-> `negative`, `zero` -> `zero`). |
 | `Sign.eq` | fn | `pub fn Sign.eq(self: &Self, other: &Self): bool` | Equality check for `Sign`. |
 | `Sign.compare` | fn | `pub fn Sign.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison (`negative < zero < positive`). |
 | `Sign.hash` | fn | `pub fn Sign.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds the canonical rank byte into `state`. |
 | `Sign.description` | fn | `pub fn Sign.description(self: &Self): StringView` | Human-readable description of `self`. |
-| `BigIntError` | enum | `pub enum BigIntError impl ops::Eq, fmt::Describe` | Error returned by fallible `std::math::big` operations. |
+| `BigIntError` | enum | `pub enum BigIntError impl ops::Eq, fmt::Describe, Copy` | Error returned by fallible `std::math::big` operations. |
 | `BigIntError.eq` | fn | `pub fn BigIntError.eq(self: &Self, other: &Self): bool` | Equality check for `BigIntError`. |
 | `BigIntError.description` | fn | `pub fn BigIntError.description(self: &Self): StringView` | Human-readable description of `self`. |
 
@@ -4853,10 +4853,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `MAX_SCALE:` | const | `pub const MAX_SCALE: usize = 131072` | Maximum decimal exponent / scale supported by `Decimal` (`131072`, matching PostgreSQL NUMERIC). |
-| `DecimalError` | enum | `pub enum DecimalError impl ops::Eq, fmt::Describe` | Error returned when parsing, converting, rounding, or performing arithmetic on `Decimal`. |
+| `DecimalError` | enum | `pub enum DecimalError impl ops::Eq, fmt::Describe, Copy` | Error returned when parsing, converting, rounding, or performing arithmetic on `Decimal`. |
 | `DecimalError.eq` | fn | `pub fn DecimalError.eq(self: &Self, other: &Self): bool` | Equality check for `DecimalError`. |
 | `DecimalError.description` | fn | `pub fn DecimalError.description(self: &Self): StringView` | Human-readable description of a `DecimalError`. |
-| `RoundingMode` | enum | `pub enum RoundingMode impl ops::Eq, fmt::Describe` | Rounding strategy used by `Decimal.round`, `Decimal.rescale`, and `Decimal.div_with`. |
+| `RoundingMode` | enum | `pub enum RoundingMode impl ops::Eq, fmt::Describe, Copy` | Rounding strategy used by `Decimal.round`, `Decimal.rescale`, and `Decimal.div_with`. |
 | `RoundingMode.eq` | fn | `pub fn RoundingMode.eq(self: &Self, other: &Self): bool` | Equality check for `RoundingMode`. |
 | `RoundingMode.description` | fn | `pub fn RoundingMode.description(self: &Self): StringView` | Human-readable name of a `RoundingMode`. |
 | `Decimal` | struct | `pub struct Decimal impl ops::Eq, ops::Order, Hash, fmt::Describe, Parse` | Exact decimal number stored in canonical ASCII text form (optional `-`, integer digits without leading zeros except `0`, optional `.` and fractional digits; never `-0`). |
@@ -4906,7 +4906,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Vec2` | c struct | `pub c struct Vec2 impl ops::Add, ops::Sub, ops::Mul<Vec2>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq` | A 2D vector (`f32x2`; GPU `vec2`). |
+| `Vec2` | c struct | `pub c struct Vec2 impl ops::Add, ops::Sub, ops::Mul<Vec2>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy, Plain` | A 2D vector (`f32x2`; GPU `vec2`). |
 | `Vec2.new` | fn | `pub fn Vec2.new(x: f32, y: f32): Vec2` | `(x, y)`. |
 | `Vec2.splat` | fn | `pub fn Vec2.splat(s: f32): Vec2` | Every lane `s`. |
 | `Vec2.zero` | fn | `pub fn Vec2.zero(): Vec2` | `(0, 0)`. |
@@ -4930,7 +4930,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Vec2.min` | fn | `pub fn Vec2.min(self: Vec2, rhs: Vec2): Vec2` | Component-wise minimum (NaN ignored). |
 | `Vec2.max` | fn | `pub fn Vec2.max(self: Vec2, rhs: Vec2): Vec2` | Component-wise maximum (NaN ignored). |
 | `Vec2.abs_diff_eq` | fn | `pub fn Vec2.abs_diff_eq(self: Vec2, other: Vec2, eps: f32): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `Vec3` | c struct | `pub c struct Vec3 impl ops::Add, ops::Sub, ops::Mul<Vec3>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq` | A 3D vector of three plain `f32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`). |
+| `Vec3` | c struct | `pub c struct Vec3 impl ops::Add, ops::Sub, ops::Mul<Vec3>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy, Plain` | A 3D vector of three plain `f32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`). |
 | `Vec3.new` | fn | `pub fn Vec3.new(x: f32, y: f32, z: f32): Vec3` | `(x, y, z)`. |
 | `Vec3.splat` | fn | `pub fn Vec3.splat(s: f32): Vec3` | Every component `s`. |
 | `Vec3.zero` | fn | `pub fn Vec3.zero(): Vec3` | `(0, 0, 0)`. |
@@ -4953,7 +4953,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Vec3.normalize` | fn | `pub fn Vec3.normalize(self: Vec3): Vec3` | This vector scaled to length 1 (NaN components for a zero vector, like glam). |
 | `Vec3.lerp` | fn | `pub fn Vec3.lerp(self: Vec3, rhs: Vec3, t: f32): Vec3` | `self + (rhs - self) * t`. |
 | `Vec3.abs_diff_eq` | fn | `pub fn Vec3.abs_diff_eq(self: Vec3, other: Vec3, eps: f32): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `Vec4` | c struct | `pub c struct Vec4 impl ops::Add, ops::Sub, ops::Mul<Vec4>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq` | A 4D vector (`f32x4`; GPU `vec4`, C `__m128`). |
+| `Vec4` | c struct | `pub c struct Vec4 impl ops::Add, ops::Sub, ops::Mul<Vec4>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy, Plain` | A 4D vector (`f32x4`; GPU `vec4`, C `__m128`). |
 | `Vec4.new` | fn | `pub fn Vec4.new(x: f32, y: f32, z: f32, w: f32): Vec4` | `(x, y, z, w)`. |
 | `Vec4.splat` | fn | `pub fn Vec4.splat(s: f32): Vec4` | Every lane `s`. |
 | `Vec4.zero` | fn | `pub fn Vec4.zero(): Vec4` | `(0, 0, 0, 0)`. |
@@ -4981,7 +4981,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Vec4.min` | fn | `pub fn Vec4.min(self: Vec4, rhs: Vec4): Vec4` | Component-wise minimum (NaN ignored). |
 | `Vec4.max` | fn | `pub fn Vec4.max(self: Vec4, rhs: Vec4): Vec4` | Component-wise maximum (NaN ignored). |
 | `Vec4.abs_diff_eq` | fn | `pub fn Vec4.abs_diff_eq(self: Vec4, other: Vec4, eps: f32): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `Quat` | c struct | `pub c struct Quat impl ops::Mul<Quat>, ops::Mul<Vec3>, ops::Eq` | A rotation quaternion `x i + y j + z k + w` (`f32x4`, w last like glam / GLSL). |
+| `Quat` | c struct | `pub c struct Quat impl ops::Mul<Quat>, ops::Mul<Vec3>, ops::Eq, Copy, Plain` | A rotation quaternion `x i + y j + z k + w` (`f32x4`, w last like glam / GLSL). |
 | `Quat.identity` | fn | `pub fn Quat.identity(): Quat` | The no-rotation quaternion `(0, 0, 0, 1)`. |
 | `Quat.from_xyzw` | fn | `pub fn Quat.from_xyzw(x: f32, y: f32, z: f32, w: f32): Quat` | `(x, y, z, w)` as given (not normalized). |
 | `Quat.from_axis_angle` | fn | `pub fn Quat.from_axis_angle(axis: Vec3, angle: f32): Quat` | A rotation of `angle` radians around the unit vector `axis` (right-handed). |
@@ -5002,7 +5002,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Quat.ops::Mul` | fn | `pub fn Quat.ops::Mul<Vec3>.mul(self: Quat, rhs: Vec3): Vec3` | `rhs` rotated by this (unit) quaternion: `v + 2w (q x v) + 2 q x (q x v)`. |
 | `Quat.slerp` | fn | `pub fn Quat.slerp(self: Quat, end: Quat, t: f32): Quat` | Spherical linear interpolation from `self` (t = 0) to `end` (t = 1) along the shorter arc; nearly parallel inputs fall back to normalized linear interpolation. |
 | `Quat.abs_diff_eq` | fn | `pub fn Quat.abs_diff_eq(self: Quat, other: Quat, eps: f32): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `Mat4` | c struct | `pub c struct Mat4 impl ops::Mul<Mat4>, ops::Mul<Vec4>, ops::Eq` | A 4x4 matrix of four `Vec4` columns (column-major; `m * v` transforms column vector `v`). |
+| `Mat4` | c struct | `pub c struct Mat4 impl ops::Mul<Mat4>, ops::Mul<Vec4>, ops::Eq, Copy, Plain` | A 4x4 matrix of four `Vec4` columns (column-major; `m * v` transforms column vector `v`). |
 | `Mat4.from_cols` | fn | `pub fn Mat4.from_cols(x_axis: Vec4, y_axis: Vec4, z_axis: Vec4, w_axis: Vec4): Mat4` | From four columns. |
 | `Mat4.identity` | fn | `pub fn Mat4.identity(): Mat4` | The identity matrix. |
 | `Mat4.from_cols_array` | fn | `pub fn Mat4.from_cols_array(a: f32[16]): Mat4` | From 16 values in column-major order (`a[4 * col + row]`). |
@@ -5026,7 +5026,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Mat4.determinant` | fn | `pub fn Mat4.determinant(self: Mat4): f32` | The determinant (cofactor expansion, fixed order). |
 | `Mat4.inverse` | fn | `pub fn Mat4.inverse(self: Mat4): Mat4?` | The inverse, or null when the determinant is zero (or not finite). |
 | `Mat4.abs_diff_eq` | fn | `pub fn Mat4.abs_diff_eq(self: Mat4, other: Mat4, eps: f32): bool` | Whether every element differs from `other`'s by at most `eps`. |
-| `Vec3A` | c struct | `pub c struct Vec3A impl ops::Add, ops::Sub, ops::Mul<Vec3A>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq` | A 3D vector in a SIMD register (`Simd<f32, 3>`: 16 bytes, the fourth lane unused; glam `Vec3A`). |
+| `Vec3A` | c struct | `pub c struct Vec3A impl ops::Add, ops::Sub, ops::Mul<Vec3A>, ops::Mul<f32>, ops::Div<f32>, ops::Neg, ops::Eq, Copy` | A 3D vector in a SIMD register (`Simd<f32, 3>`: 16 bytes, the fourth lane unused; glam `Vec3A`). |
 | `Vec3A.new` | fn | `pub fn Vec3A.new(x: f32, y: f32, z: f32): Vec3A` | `(x, y, z)`. |
 | `Vec3A.splat` | fn | `pub fn Vec3A.splat(s: f32): Vec3A` | Every component `s`. |
 | `Vec3A.zero` | fn | `pub fn Vec3A.zero(): Vec3A` | `(0, 0, 0)`. |
@@ -5052,7 +5052,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Vec3A.min` | fn | `pub fn Vec3A.min(self: Vec3A, rhs: Vec3A): Vec3A` | Component-wise minimum (NaN ignored). |
 | `Vec3A.max` | fn | `pub fn Vec3A.max(self: Vec3A, rhs: Vec3A): Vec3A` | Component-wise maximum (NaN ignored). |
 | `Vec3A.abs_diff_eq` | fn | `pub fn Vec3A.abs_diff_eq(self: Vec3A, other: Vec3A, eps: f32): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `Mat3` | c struct | `pub c struct Mat3 impl ops::Mul<Mat3>, ops::Mul<Vec3A>, ops::Mul<Vec3>, ops::Eq` | A 3x3 matrix of three `Vec3A` columns (48 bytes; glam `Mat3`). |
+| `Mat3` | c struct | `pub c struct Mat3 impl ops::Mul<Mat3>, ops::Mul<Vec3A>, ops::Mul<Vec3>, ops::Eq, Copy` | A 3x3 matrix of three `Vec3A` columns (48 bytes; glam `Mat3`). |
 | `Mat3.from_cols` | fn | `pub fn Mat3.from_cols(x_axis: Vec3A, y_axis: Vec3A, z_axis: Vec3A): Mat3` | The matrix with these columns. |
 | `Mat3.identity` | fn | `pub fn Mat3.identity(): Mat3` | The identity. |
 | `Mat3.from_cols_array` | fn | `pub fn Mat3.from_cols_array(a: f32[9]): Mat3` | The columns of `a` (column-major: `a[3 * col + row]`). |
@@ -5068,7 +5068,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Mat3.determinant` | fn | `pub fn Mat3.determinant(self: Mat3): f32` | The determinant `z_axis . |
 | `Mat3.inverse` | fn | `pub fn Mat3.inverse(self: Mat3): Mat3?` | The inverse, or null when the determinant is zero (or not finite). |
 | `Mat3.abs_diff_eq` | fn | `pub fn Mat3.abs_diff_eq(self: Mat3, other: Mat3, eps: f32): bool` | Whether every element differs from `other`'s by at most `eps`. |
-| `DVec2` | c struct | `pub c struct DVec2 impl ops::Add, ops::Sub, ops::Mul<DVec2>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq` | A 2D vector (`f64x2`; GPU `vec2`). |
+| `DVec2` | c struct | `pub c struct DVec2 impl ops::Add, ops::Sub, ops::Mul<DVec2>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq, Copy, Plain` | A 2D vector (`f64x2`; GPU `vec2`). |
 | `DVec2.new` | fn | `pub fn DVec2.new(x: f64, y: f64): DVec2` | `(x, y)`. |
 | `DVec2.splat` | fn | `pub fn DVec2.splat(s: f64): DVec2` | Every lane `s`. |
 | `DVec2.zero` | fn | `pub fn DVec2.zero(): DVec2` | `(0, 0)`. |
@@ -5092,7 +5092,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DVec2.min` | fn | `pub fn DVec2.min(self: DVec2, rhs: DVec2): DVec2` | Component-wise minimum (NaN ignored). |
 | `DVec2.max` | fn | `pub fn DVec2.max(self: DVec2, rhs: DVec2): DVec2` | Component-wise maximum (NaN ignored). |
 | `DVec2.abs_diff_eq` | fn | `pub fn DVec2.abs_diff_eq(self: DVec2, other: DVec2, eps: f64): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `DVec3` | c struct | `pub c struct DVec3 impl ops::Add, ops::Sub, ops::Mul<DVec3>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq` | A 3D vector of three plain `f64` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`). |
+| `DVec3` | c struct | `pub c struct DVec3 impl ops::Add, ops::Sub, ops::Mul<DVec3>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq, Copy, Plain` | A 3D vector of three plain `f64` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`). |
 | `DVec3.new` | fn | `pub fn DVec3.new(x: f64, y: f64, z: f64): DVec3` | `(x, y, z)`. |
 | `DVec3.splat` | fn | `pub fn DVec3.splat(s: f64): DVec3` | Every component `s`. |
 | `DVec3.zero` | fn | `pub fn DVec3.zero(): DVec3` | `(0, 0, 0)`. |
@@ -5115,7 +5115,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DVec3.normalize` | fn | `pub fn DVec3.normalize(self: DVec3): DVec3` | This vector scaled to length 1 (NaN components for a zero vector, like glam). |
 | `DVec3.lerp` | fn | `pub fn DVec3.lerp(self: DVec3, rhs: DVec3, t: f64): DVec3` | `self + (rhs - self) * t`. |
 | `DVec3.abs_diff_eq` | fn | `pub fn DVec3.abs_diff_eq(self: DVec3, other: DVec3, eps: f64): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `DVec4` | c struct | `pub c struct DVec4 impl ops::Add, ops::Sub, ops::Mul<DVec4>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq` | A 4D vector (`f64x4`; GPU `vec4`, C `__m128`). |
+| `DVec4` | c struct | `pub c struct DVec4 impl ops::Add, ops::Sub, ops::Mul<DVec4>, ops::Mul<f64>, ops::Div<f64>, ops::Neg, ops::Eq, Copy, Plain` | A 4D vector (`f64x4`; GPU `vec4`, C `__m128`). |
 | `DVec4.new` | fn | `pub fn DVec4.new(x: f64, y: f64, z: f64, w: f64): DVec4` | `(x, y, z, w)`. |
 | `DVec4.splat` | fn | `pub fn DVec4.splat(s: f64): DVec4` | Every lane `s`. |
 | `DVec4.zero` | fn | `pub fn DVec4.zero(): DVec4` | `(0, 0, 0, 0)`. |
@@ -5143,7 +5143,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DVec4.min` | fn | `pub fn DVec4.min(self: DVec4, rhs: DVec4): DVec4` | Component-wise minimum (NaN ignored). |
 | `DVec4.max` | fn | `pub fn DVec4.max(self: DVec4, rhs: DVec4): DVec4` | Component-wise maximum (NaN ignored). |
 | `DVec4.abs_diff_eq` | fn | `pub fn DVec4.abs_diff_eq(self: DVec4, other: DVec4, eps: f64): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `DQuat` | c struct | `pub c struct DQuat impl ops::Mul<DQuat>, ops::Mul<DVec3>, ops::Eq` | A rotation quaternion `x i + y j + z k + w` (`f64x4`, w last like glam / GLSL). |
+| `DQuat` | c struct | `pub c struct DQuat impl ops::Mul<DQuat>, ops::Mul<DVec3>, ops::Eq, Copy, Plain` | A rotation quaternion `x i + y j + z k + w` (`f64x4`, w last like glam / GLSL). |
 | `DQuat.identity` | fn | `pub fn DQuat.identity(): DQuat` | The no-rotation quaternion `(0, 0, 0, 1)`. |
 | `DQuat.from_xyzw` | fn | `pub fn DQuat.from_xyzw(x: f64, y: f64, z: f64, w: f64): DQuat` | `(x, y, z, w)` as given (not normalized). |
 | `DQuat.from_axis_angle` | fn | `pub fn DQuat.from_axis_angle(axis: DVec3, angle: f64): DQuat` | A rotation of `angle` radians around the unit vector `axis` (right-handed). |
@@ -5164,7 +5164,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DQuat.ops::Mul` | fn | `pub fn DQuat.ops::Mul<DVec3>.mul(self: DQuat, rhs: DVec3): DVec3` | `rhs` rotated by this (unit) quaternion: `v + 2w (q x v) + 2 q x (q x v)`. |
 | `DQuat.slerp` | fn | `pub fn DQuat.slerp(self: DQuat, end: DQuat, t: f64): DQuat` | Spherical linear interpolation from `self` (t = 0) to `end` (t = 1) along the shorter arc; nearly parallel inputs fall back to normalized linear interpolation. |
 | `DQuat.abs_diff_eq` | fn | `pub fn DQuat.abs_diff_eq(self: DQuat, other: DQuat, eps: f64): bool` | Whether every component differs from `other`'s by at most `eps`. |
-| `DMat4` | c struct | `pub c struct DMat4 impl ops::Mul<DMat4>, ops::Mul<DVec4>, ops::Eq` | A 4x4 matrix of four `DVec4` columns (column-major; `m * v` transforms column vector `v`). |
+| `DMat4` | c struct | `pub c struct DMat4 impl ops::Mul<DMat4>, ops::Mul<DVec4>, ops::Eq, Copy, Plain` | A 4x4 matrix of four `DVec4` columns (column-major; `m * v` transforms column vector `v`). |
 | `DMat4.from_cols` | fn | `pub fn DMat4.from_cols(x_axis: DVec4, y_axis: DVec4, z_axis: DVec4, w_axis: DVec4): DMat4` | From four columns. |
 | `DMat4.identity` | fn | `pub fn DMat4.identity(): DMat4` | The identity matrix. |
 | `DMat4.from_cols_array` | fn | `pub fn DMat4.from_cols_array(a: f64[16]): DMat4` | From 16 values in column-major order (`a[4 * col + row]`). |
@@ -5188,7 +5188,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DMat4.determinant` | fn | `pub fn DMat4.determinant(self: DMat4): f64` | The determinant (cofactor expansion, fixed order). |
 | `DMat4.inverse` | fn | `pub fn DMat4.inverse(self: DMat4): DMat4?` | The inverse, or null when the determinant is zero (or not finite). |
 | `DMat4.abs_diff_eq` | fn | `pub fn DMat4.abs_diff_eq(self: DMat4, other: DMat4, eps: f64): bool` | Whether every element differs from `other`'s by at most `eps`. |
-| `IVec2` | c struct | `pub c struct IVec2 impl ops::Add, ops::Sub, ops::Mul<IVec2>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq` | A 2D vector (`i32x2`; GPU `vec2`). |
+| `IVec2` | c struct | `pub c struct IVec2 impl ops::Add, ops::Sub, ops::Mul<IVec2>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq, Copy, Plain` | A 2D vector (`i32x2`; GPU `vec2`). |
 | `IVec2.new` | fn | `pub fn IVec2.new(x: i32, y: i32): IVec2` | `(x, y)`. |
 | `IVec2.splat` | fn | `pub fn IVec2.splat(s: i32): IVec2` | Every lane `s`. |
 | `IVec2.zero` | fn | `pub fn IVec2.zero(): IVec2` | `(0, 0)`. |
@@ -5208,7 +5208,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `IVec2.length_squared` | fn | `pub fn IVec2.length_squared(self: IVec2): i32` | The squared length. |
 | `IVec2.min` | fn | `pub fn IVec2.min(self: IVec2, rhs: IVec2): IVec2` | Component-wise minimum (NaN ignored). |
 | `IVec2.max` | fn | `pub fn IVec2.max(self: IVec2, rhs: IVec2): IVec2` | Component-wise maximum (NaN ignored). |
-| `IVec3` | c struct | `pub c struct IVec3 impl ops::Add, ops::Sub, ops::Mul<IVec3>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq` | A 3D vector of three plain `i32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`). |
+| `IVec3` | c struct | `pub c struct IVec3 impl ops::Add, ops::Sub, ops::Mul<IVec3>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq, Copy, Plain` | A 3D vector of three plain `i32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`). |
 | `IVec3.new` | fn | `pub fn IVec3.new(x: i32, y: i32, z: i32): IVec3` | `(x, y, z)`. |
 | `IVec3.splat` | fn | `pub fn IVec3.splat(s: i32): IVec3` | Every component `s`. |
 | `IVec3.zero` | fn | `pub fn IVec3.zero(): IVec3` | `(0, 0, 0)`. |
@@ -5227,7 +5227,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `IVec3.dot` | fn | `pub fn IVec3.dot(self: IVec3, rhs: IVec3): i32` | `x * x' + y * y' + z * z'` (left to right). |
 | `IVec3.cross` | fn | `pub fn IVec3.cross(self: IVec3, rhs: IVec3): IVec3` | The right-handed cross product. |
 | `IVec3.length_squared` | fn | `pub fn IVec3.length_squared(self: IVec3): i32` | The squared length. |
-| `IVec4` | c struct | `pub c struct IVec4 impl ops::Add, ops::Sub, ops::Mul<IVec4>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq` | A 4D vector (`i32x4`; GPU `vec4`, C `__m128`). |
+| `IVec4` | c struct | `pub c struct IVec4 impl ops::Add, ops::Sub, ops::Mul<IVec4>, ops::Mul<i32>, ops::Div<i32>, ops::Neg, ops::Eq, Copy, Plain` | A 4D vector (`i32x4`; GPU `vec4`, C `__m128`). |
 | `IVec4.new` | fn | `pub fn IVec4.new(x: i32, y: i32, z: i32, w: i32): IVec4` | `(x, y, z, w)`. |
 | `IVec4.splat` | fn | `pub fn IVec4.splat(s: i32): IVec4` | Every lane `s`. |
 | `IVec4.zero` | fn | `pub fn IVec4.zero(): IVec4` | `(0, 0, 0, 0)`. |
@@ -5251,7 +5251,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `IVec4.length_squared` | fn | `pub fn IVec4.length_squared(self: IVec4): i32` | The squared length. |
 | `IVec4.min` | fn | `pub fn IVec4.min(self: IVec4, rhs: IVec4): IVec4` | Component-wise minimum (NaN ignored). |
 | `IVec4.max` | fn | `pub fn IVec4.max(self: IVec4, rhs: IVec4): IVec4` | Component-wise maximum (NaN ignored). |
-| `UVec2` | c struct | `pub c struct UVec2 impl ops::Add, ops::Sub, ops::Mul<UVec2>, ops::Mul<u32>, ops::Div<u32>, ops::Eq` | A 2D vector (`u32x2`; GPU `vec2`). |
+| `UVec2` | c struct | `pub c struct UVec2 impl ops::Add, ops::Sub, ops::Mul<UVec2>, ops::Mul<u32>, ops::Div<u32>, ops::Eq, Copy, Plain` | A 2D vector (`u32x2`; GPU `vec2`). |
 | `UVec2.new` | fn | `pub fn UVec2.new(x: u32, y: u32): UVec2` | `(x, y)`. |
 | `UVec2.splat` | fn | `pub fn UVec2.splat(s: u32): UVec2` | Every lane `s`. |
 | `UVec2.zero` | fn | `pub fn UVec2.zero(): UVec2` | `(0, 0)`. |
@@ -5270,7 +5270,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UVec2.length_squared` | fn | `pub fn UVec2.length_squared(self: UVec2): u32` | The squared length. |
 | `UVec2.min` | fn | `pub fn UVec2.min(self: UVec2, rhs: UVec2): UVec2` | Component-wise minimum (NaN ignored). |
 | `UVec2.max` | fn | `pub fn UVec2.max(self: UVec2, rhs: UVec2): UVec2` | Component-wise maximum (NaN ignored). |
-| `UVec3` | c struct | `pub c struct UVec3 impl ops::Add, ops::Sub, ops::Mul<UVec3>, ops::Mul<u32>, ops::Div<u32>, ops::Eq` | A 3D vector of three plain `u32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`). |
+| `UVec3` | c struct | `pub c struct UVec3 impl ops::Add, ops::Sub, ops::Mul<UVec3>, ops::Mul<u32>, ops::Div<u32>, ops::Eq, Copy, Plain` | A 3D vector of three plain `u32` (12 bytes, Plain; a C `float[3]` / packed GPU `vec3`). |
 | `UVec3.new` | fn | `pub fn UVec3.new(x: u32, y: u32, z: u32): UVec3` | `(x, y, z)`. |
 | `UVec3.splat` | fn | `pub fn UVec3.splat(s: u32): UVec3` | Every component `s`. |
 | `UVec3.zero` | fn | `pub fn UVec3.zero(): UVec3` | `(0, 0, 0)`. |
@@ -5288,7 +5288,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UVec3.dot` | fn | `pub fn UVec3.dot(self: UVec3, rhs: UVec3): u32` | `x * x' + y * y' + z * z'` (left to right). |
 | `UVec3.cross` | fn | `pub fn UVec3.cross(self: UVec3, rhs: UVec3): UVec3` | The right-handed cross product. |
 | `UVec3.length_squared` | fn | `pub fn UVec3.length_squared(self: UVec3): u32` | The squared length. |
-| `UVec4` | c struct | `pub c struct UVec4 impl ops::Add, ops::Sub, ops::Mul<UVec4>, ops::Mul<u32>, ops::Div<u32>, ops::Eq` | A 4D vector (`u32x4`; GPU `vec4`, C `__m128`). |
+| `UVec4` | c struct | `pub c struct UVec4 impl ops::Add, ops::Sub, ops::Mul<UVec4>, ops::Mul<u32>, ops::Div<u32>, ops::Eq, Copy, Plain` | A 4D vector (`u32x4`; GPU `vec4`, C `__m128`). |
 | `UVec4.new` | fn | `pub fn UVec4.new(x: u32, y: u32, z: u32, w: u32): UVec4` | `(x, y, z, w)`. |
 | `UVec4.splat` | fn | `pub fn UVec4.splat(s: u32): UVec4` | Every lane `s`. |
 | `UVec4.zero` | fn | `pub fn UVec4.zero(): UVec4` | `(0, 0, 0, 0)`. |
@@ -5371,7 +5371,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Arena.try_create` | fn | `pub fn Arena.try_create<ref T>(self: &Arena, value: T): &mut T fails AllocError` | Moves `value` into the arena, or returns the allocator's error (the value is dropped). |
 | `Arena.reset` | fn | `pub fn Arena.reset(self: &mut Arena)` | Clears the arena: every value created so far is gone. |
 | `Arena.chunk_bytes` | fn | `pub fn Arena.chunk_bytes(self: &Arena): usize` | Bytes held in chunks (bump chunks and own chunks), for tests and tuning. |
-| `ArenaList` | ref struct | `pub ref struct ArenaList<ref T>` | A growable list whose element block lives in an arena (Rhift R4-5, D1018-D1021). |
+| `ArenaList` | ref struct | `pub ref struct ArenaList<ref T> impl Copy` | A growable list whose element block lives in an arena (Rhift R4-5, D1018-D1021). |
 | `ArenaList.new` | fn | `pub fn ArenaList.new(arena: &Arena): Self from arena` | An empty list in `arena`; nothing is allocated until the first push. |
 | `ArenaList.len` | fn | `pub fn ArenaList.len(self: &Self): usize` | The number of elements not yet taken by `pop_front`. |
 | `ArenaList.push` | fn | `pub fn ArenaList.push(self: &mut Self, value: T)` | Appends `value`; the list then carries the loans `value` carries. |
@@ -5426,15 +5426,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `InteriorMut.new` | fn | `pub fn InteriorMut.new(value: T): Self` | Wraps `value`. |
 | `InteriorMut.get_ptr` | fn | `pub fn InteriorMut.get_ptr(self: &Self): T*` | A writable pointer to the contents, from a shared `&`. |
 | `InteriorMut.into_inner` | fn | `pub fn InteriorMut.into_inner(self: Self): T` | Unwraps the value (the owner has it exclusively). |
-| `AllocError` | enum | `pub enum AllocError` | Why an allocation request failed (R5.2a, D819). |
-| `Layout` | struct | `pub struct Layout` | The size and alignment of one allocation request (R5.2a). |
+| `AllocError` | enum | `pub enum AllocError impl Copy` | Why an allocation request failed (R5.2a, D819). |
+| `Layout` | struct | `pub struct Layout impl Copy, Plain` | The size and alignment of one allocation request (R5.2a). |
 | `Layout.of` | fn | `pub fn Layout.of<T>(): Layout` | The layout of one `T`. |
 | `Layout.from_size_align` | fn | `pub fn Layout.from_size_align(size: usize, align: usize): Layout fails AllocError` | A checked layout: `align` must be a power of two and `size` rounded up to `align` must fit in `isize::MAX` bytes; otherwise `AllocError.invalid_layout`. |
 | `Layout.array` | fn | `pub fn Layout.array<T>(count: usize): Layout fails AllocError` | The layout of `count` consecutive `T` (size `count * size_of<T>()`, align of `T`). |
 | `Layout.size` | fn | `pub fn Layout.size(self: &Self): usize` | The size in bytes. |
 | `Layout.align` | fn | `pub fn Layout.align(self: &Self): usize` | The alignment in bytes (a power of two). |
 | `Allocator` | interface | `pub unsafe interface Allocator` | A source of memory blocks (R5.2a, spec section 6). |
-| `Heap` | struct | `pub struct Heap impl unsafe Allocator` | The global system heap (the runtime `crux_rt_*` trio; zero-sized, D952 default). |
+| `Heap` | struct | `pub struct Heap impl unsafe Allocator, Copy` | The global system heap (the runtime `crux_rt_*` trio; zero-sized, D952 default). |
 | `Heap.alloc` | fn | `pub fn Heap.alloc(self: &Self, layout: Layout): u8* fails AllocError` | `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`. |
 | `Heap.free` | fn | `pub unsafe fn Heap.free(self: &Self, block: u8*, layout: Layout)` | `memory::free` on the system heap. |
 | `Heap.realloc` | fn | `pub unsafe fn Heap.realloc(self: &Self, block: u8*, old: Layout, new_size: usize): u8* fails AllocError` | `memory::realloc` on the system heap; `new_size` is checked as a `Layout` first. |
@@ -5496,9 +5496,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Record` | interface | `pub interface Record` | Marker interface implemented by every `struct` and `c struct`. |
 | `Enum` | interface | `pub interface Enum` | Marker interface implemented by every Crux `enum`. |
-| `Field` | struct | `pub struct Field<linear ref T, linear ref F>` | Compile-time descriptor for a single field of `T`, with field type `F`. |
-| `Variant` | struct | `pub struct Variant<linear ref E>` | Compile-time descriptor for a single variant of enum `E`. |
-| `Type` | struct | `pub struct Type<linear ref T>` | Compile-time descriptor for a type `T`, returned by `meta::of<T>()`. |
+| `Field` | struct | `pub struct Field<linear ref T, linear ref F> impl Copy` | Compile-time descriptor for a single field of `T`, with field type `F`. |
+| `Variant` | struct | `pub struct Variant<linear ref E> impl Copy` | Compile-time descriptor for a single variant of enum `E`. |
+| `Type` | struct | `pub struct Type<linear ref T> impl Copy` | Compile-time descriptor for a type `T`, returned by `meta::of<T>()`. |
 | `of` | fn | `pub fn of<linear ref T>(): Type<T>` | Returns the compile-time type descriptor for `T`. |
 | `fields` | fn | `pub fn fields<ref T: Record>()` | Returns the compile-time field sequence of record `T`. |
 | `variants` | fn | `pub fn variants<linear ref E: Enum>()` | Returns the compile-time variant sequence of enum `E`. |
@@ -5528,7 +5528,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Variant.has` | fn | `pub fn Variant.has<ref A>(self: Self): bool` | Returns `true` if the variant carries a user annotation of type `A`. |
 | `Variant.is` | fn | `pub fn Variant.is(self: Self, e: &E): bool` | Returns `true` if enum value `e` currently holds this variant. |
 | `Variant.fields` | fn | `pub fn Variant.fields(self: Self)` | Returns the compile-time payload field sequence of this variant. |
-| `Method` | struct | `pub struct Method<linear ref T>` | Compile-time descriptor for an inherent method or associated function on `T`. |
+| `Method` | struct | `pub struct Method<linear ref T> impl Copy` | Compile-time descriptor for an inherent method or associated function on `T`. |
 | `methods` | fn | `pub fn methods<ref T: Record>()` | Returns the compile-time sequence of inherent methods/functions of record `T`. |
 | `Method.name` | fn | `pub fn Method.name(self: Self): StringView` | Returns the method's short declared identifier (without owner type prefix). |
 | `Method.index` | fn | `pub fn Method.index(self: Self): usize` | Returns the zero-based visible index of the method within `meta::methods<T>()`. |
@@ -5593,10 +5593,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `AddrParseError` | enum | `pub enum AddrParseError impl Eq, fmt::Describe` | Error returned when parsing an IP or socket address string fails. |
+| `AddrParseError` | enum | `pub enum AddrParseError impl Eq, fmt::Describe, Copy` | Error returned when parsing an IP or socket address string fails. |
 | `AddrParseError.Eq.eq` | fn | `pub fn AddrParseError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `AddrParseError`. |
 | `AddrParseError.description` | fn | `pub fn AddrParseError.description(self: &Self): StringView` | Human-readable description of an address parse error. |
-| `Ipv4Addr` | struct | `pub struct Ipv4Addr impl Eq, Hash` | An IPv4 address stored in network byte order (`octets()[0]` is most significant). |
+| `Ipv4Addr` | struct | `pub struct Ipv4Addr impl Eq, Hash, Copy, Plain` | An IPv4 address stored in network byte order (`octets()[0]` is most significant). |
 | `Ipv4Addr.new` | fn | `pub fn Ipv4Addr.new(a: u8, b: u8, c: u8, d: u8): Self` | Constructs an IPv4 address from four octets (`a.b.c.d`). |
 | `Ipv4Addr.from_bits` | fn | `pub fn Ipv4Addr.from_bits(bits: u32): Self` | Constructs an IPv4 address from a big-endian 32-bit integer. |
 | `Ipv4Addr.to_bits` | fn | `pub fn Ipv4Addr.to_bits(self: &Self): u32` | Returns the address as a 32-bit big-endian host integer. |
@@ -5613,7 +5613,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Ipv4Addr.format_to` | fn | `pub fn Ipv4Addr.format_to(self: &Self, out: &mut String)` | Appends the formatted IPv4 address to `out`. |
 | `Ipv4Addr.write_to` | fn | `pub fn Ipv4Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError` | Writes the formatted IPv4 address to `out`. |
 | `Ipv4Addr.to_string` | fn | `pub fn Ipv4Addr.to_string(self: &Self): String` | Returns an owned `String` formatted as `a.b.c.d`. |
-| `Ipv6Addr` | struct | `pub struct Ipv6Addr impl Eq, Hash` | An IPv6 address stored as 16 octets in network byte order. |
+| `Ipv6Addr` | struct | `pub struct Ipv6Addr impl Eq, Hash, Copy, Plain` | An IPv6 address stored as 16 octets in network byte order. |
 | `Ipv6Addr.new` | fn | `pub fn Ipv6Addr.new(a: u16, b: u16, c: u16, d: u16, e: u16, f: u16, g: u16, h: u16): Self` | Constructs an IPv6 address from eight 16-bit segments. |
 | `Ipv6Addr.from_octets` | fn | `pub fn Ipv6Addr.from_octets(octets: u8[16]): Self` | Constructs an IPv6 address from 16 raw octets in network byte order. |
 | `Ipv6Addr.octets` | fn | `pub fn Ipv6Addr.octets(self: &Self): u8[16]` | Returns the 16 raw octets in network byte order. |
@@ -5631,7 +5631,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Ipv6Addr.format_to` | fn | `pub fn Ipv6Addr.format_to(self: &Self, out: &mut String)` | Appends the canonical RFC 5952 IPv6 text to `out`. |
 | `Ipv6Addr.write_to` | fn | `pub fn Ipv6Addr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError` | Writes the canonical RFC 5952 IPv6 address to `out`. |
 | `Ipv6Addr.to_string` | fn | `pub fn Ipv6Addr.to_string(self: &Self): String` | Returns an owned canonical RFC 5952 `String`. |
-| `IpAddr` | enum | `pub enum IpAddr impl Eq, Hash` | Version-agnostic IP address (`v4` or `v6`). |
+| `IpAddr` | enum | `pub enum IpAddr impl Eq, Hash, Copy` | Version-agnostic IP address (`v4` or `v6`). |
 | `IpAddr.parse` | fn | `pub fn IpAddr.parse<ref T: Text>(text: T): Self fails AddrParseError` | Parses an IPv4 or IPv6 address literal. |
 | `IpAddr.is_v4` | fn | `pub fn IpAddr.is_v4(self: &Self): bool` | True if `self` is IPv4. |
 | `IpAddr.is_v6` | fn | `pub fn IpAddr.is_v6(self: &Self): bool` | True if `self` is IPv6. |
@@ -5641,7 +5641,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `IpAddr.format_to` | fn | `pub fn IpAddr.format_to(self: &Self, out: &mut String)` | Appends the formatted IP address to `out`. |
 | `IpAddr.write_to` | fn | `pub fn IpAddr.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError` | Writes the formatted IP address to `out`. |
 | `IpAddr.to_string` | fn | `pub fn IpAddr.to_string(self: &Self): String` | Returns an owned formatted `String`. |
-| `SocketAddr` | struct | `pub struct SocketAddr impl Eq, Hash` | IP socket address pairing `ip` and UDP/TCP `port`. |
+| `SocketAddr` | struct | `pub struct SocketAddr impl Eq, Hash, Copy` | IP socket address pairing `ip` and UDP/TCP `port`. |
 | `SocketAddr.new` | fn | `pub fn SocketAddr.new(ip: IpAddr, port: u16): Self` | Constructs a `SocketAddr`. |
 | `SocketAddr.v4` | fn | `pub fn SocketAddr.v4(a: u8, b: u8, c: u8, d: u8, port: u16): Self` | Convenience constructor for an IPv4 `SocketAddr`. |
 | `SocketAddr.v6` | fn | `pub fn SocketAddr.v6(addr: Ipv6Addr, port: u16): Self` | Convenience constructor for an IPv6 `SocketAddr`. |
@@ -5668,7 +5668,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncFlushOp.poll` | fn | `pub fn AsyncFlushOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Polls `AsyncWrite.poll_flush` once. |
 | `AsyncShutdownOp` | ref struct | `pub ref struct AsyncShutdownOp<W: AsyncWrite> impl task::Operation` | Generic `Operation` leaf driving `AsyncWrite.poll_shutdown`. |
 | `AsyncShutdownOp.poll` | fn | `pub fn AsyncShutdownOp.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Polls `AsyncWrite.poll_shutdown` once. |
-| `AsyncTcpStream` | struct | `pub struct AsyncTcpStream impl AsyncRead, AsyncWrite, unsafe Transfer` | An asynchronous TCP stream backed by a non-blocking `tcp::TcpStream` and `OsReactor` socket readiness (`SOCKET_READABLE` / `SOCKET_WRITABLE`). |
+| `AsyncTcpStream` | struct | `pub struct AsyncTcpStream impl AsyncRead, AsyncWrite` | An asynchronous TCP stream backed by a non-blocking `tcp::TcpStream` and `OsReactor` socket readiness (`SOCKET_READABLE` / `SOCKET_WRITABLE`). |
 | `AsyncTcpStream.from_std` | fn | `pub fn AsyncTcpStream.from_std(stream: tcp::TcpStream): Self fails io::Error` | Wraps an existing `tcp::TcpStream` and switches it to non-blocking mode. |
 | `AsyncTcpStream.raw_socket` | fn | `pub fn AsyncTcpStream.raw_socket(self: &Self): usize` | The underlying OS socket (`SOCKET` on Windows, fd on POSIX). |
 | `AsyncTcpStream.local_addr` | fn | `pub fn AsyncTcpStream.local_addr(self: &Self): SocketAddr fails io::Error` | Returns the local socket address bound to this connection. |
@@ -5694,7 +5694,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTcpStream.connect` | fn | `pub fn AsyncTcpStream.connect(ctx: &Context, addr: SocketAddr): AsyncConnectOp` | Opens an async TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
 | `AsyncTcpStream.connect_addrs` | fn | `pub fn AsyncTcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): AsyncConnectAddrsOp` | Connects asynchronously to the first address in `addrs` that accepts, all under `ctx`. |
 | `AsyncTcpStream.connect_host` | fn | `pub fn AsyncTcpStream.connect_host(ctx: &Context, host: StringView, port: u16): AsyncConnectHostOp` | Resolves `host` and connects asynchronously like `connect_addrs` on `port` under `ctx`. |
-| `AsyncTcpListener` | struct | `pub struct AsyncTcpListener impl unsafe Transfer` | An asynchronous TCP listening socket accepting `AsyncTcpStream` connections via `OsReactor`. |
+| `AsyncTcpListener` | struct | `pub struct AsyncTcpListener` | An asynchronous TCP listening socket accepting `AsyncTcpStream` connections via `OsReactor`. |
 | `AsyncTcpListener.bind` | fn | `pub fn AsyncTcpListener.bind(addr: SocketAddr): Self fails io::Error` | Binds a non-blocking async TCP listener to `addr` with `tcp::TcpOptions.default()`. |
 | `AsyncTcpListener.bind_with` | fn | `pub fn AsyncTcpListener.bind_with(addr: SocketAddr, options: tcp::TcpOptions): Self fails io::Error` | Binds a non-blocking async TCP listener to `addr` configured with `options`. |
 | `AsyncTcpListener.from_std` | fn | `pub fn AsyncTcpListener.from_std(listener: tcp::TcpListener): Self fails io::Error` | Wraps an existing `tcp::TcpListener` and switches it to non-blocking mode. |
@@ -5813,7 +5813,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MAX_NDOTS:` | const | `pub const MAX_NDOTS: u8 = 15` | Maximum `ndots` value accepted per glibc `RES_MAXNDOTS` (`15`). |
 | `MAX_CONFIG_FILE_BYTES:` | const | `pub const MAX_CONFIG_FILE_BYTES: usize = 65536` | Maximum bytes read from `/etc/resolv.conf` (`65536`). |
 | `MAX_HOSTS_FILE_BYTES:` | const | `pub const MAX_HOSTS_FILE_BYTES: usize = 1048576` | Maximum bytes read from OS `hosts` file (`1048576`). |
-| `DnsErrorKind:` | enum | `pub enum DnsErrorKind: u8 impl Eq, fmt::Describe` | Portable DNS resolution and wire-protocol error categories. |
+| `DnsErrorKind:` | enum | `pub enum DnsErrorKind: u8 impl Eq, fmt::Describe, Copy` | Portable DNS resolution and wire-protocol error categories. |
 | `DnsErrorKind.Eq.eq` | fn | `pub fn DnsErrorKind.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `DnsErrorKind`. |
 | `DnsErrorKind.description` | fn | `pub fn DnsErrorKind.description(self: &Self): StringView` | Human-readable description for `DnsErrorKind`. |
 | `DnsError` | struct | `pub struct DnsError impl fmt::Describe` | Error returned by DNS wire parsing, OS config discovery, and `Resolver` lookups. |
@@ -5823,7 +5823,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DnsError.from_io` | fn | `pub fn DnsError.from_io(e: io::Error): Self` | Converts a `std::io::Error` into a `DnsError`, preserving cancel/timeout kinds and `io_error`. |
 | `DnsError.from_reason` | fn | `pub fn DnsError.from_reason(r: Reason): Self` | Maps a `std::context::Reason` into a `DnsError`. |
 | `DnsError.description` | fn | `pub fn DnsError.description(self: &Self): StringView` | Human-readable description for `DnsError`. |
-| `RecordType` | enum | `pub enum RecordType impl Eq, fmt::Describe` | DNS resource record / query type (`TYPE` / `QTYPE`). |
+| `RecordType` | enum | `pub enum RecordType impl Eq, fmt::Describe, Copy` | DNS resource record / query type (`TYPE` / `QTYPE`). |
 | `RecordType.code` | fn | `pub fn RecordType.code(self: &Self): u16` | Returns the 16-bit wire DNS `TYPE` code. |
 | `RecordType.from_code` | fn | `pub fn RecordType.from_code(code: u16): Self` | Converts a 16-bit wire DNS `TYPE` code into a `RecordType`. |
 | `RecordType.Eq.eq` | fn | `pub fn RecordType.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `RecordType`. |
@@ -5921,7 +5921,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Endpoint.pump_once` | fn | `pub fn Endpoint.pump_once(self: &mut Self, max_wait: Duration): bool fails Error` | Pumps queued QUIC TX/RX once, sleeping in OS readiness wait up to `min(max_wait, next_timeout)` only when no immediate I/O occurred. |
 | `Endpoint.raw_socket` | fn | `pub fn Endpoint.raw_socket(self: &Self): usize` | The UDP socket (raw OS handle) for registering with a `std::task::poll::Poller`, as `pump_with` expects. |
 | `Endpoint.pump_with` | fn | `pub fn Endpoint.pump_with(self: &mut Self, poller: &mut poll::Poller, events: &mut ArrayList<poll::PollEvent>, max_wait: Duration ): bool fails Error` | Like `pump_once`, but sleeps in `poller.wait` (where `raw_socket` is registered READABLE), so a `PollWaker` (e.g. |
-| `NextOutcome` | enum | `pub enum NextOutcome` | Outcome returned when `NextEvent` finishes (`event` or fatal I/O/engine `error`). |
+| `NextOutcome` | enum | `pub enum NextOutcome impl Copy` | Outcome returned when `NextEvent` finishes (`event` or fatal I/O/engine `error`). |
 | `NextEvent` | ref struct | `pub ref struct NextEvent impl task::Operation` | Async operation leaf awaiting the next QUIC connection or stream `Event` on `Endpoint`. |
 | `NextEvent.poll` | fn | `pub fn NextEvent.poll(self: &mut Self, cx: &mut task::Context): task::Poll<NextOutcome>` | Polls socket readability and engine timers until a QUIC `Event` or `Error` is ready. |
 | `Endpoint.next` | fn | `pub fn Endpoint.next(self: &mut Self): NextEvent from self` | Returns a `NextEvent` operation awaiting the next QUIC connection or stream `Event`. |
@@ -5932,8 +5932,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `CidKey.Eq.eq` | fn | `pub fn CidKey.Eq.eq(self: &Self, other: &Self): bool` | Two keys are equal when their lengths and bytes match. |
 | `CidKey.Hash.hash` | fn | `pub fn CidKey.Hash.hash(self: &Self, state: &mut SipHash13)` | Hashes the length and used bytes into the hasher state. |
-| `Engine` | struct | `pub struct Engine impl unsafe Transfer` | Sans-IO QUIC v1 state machine engine driving connections, streams, datagrams, and events. |
-| `ShardRouter` | struct | `pub struct ShardRouter` | Maps a datagram's destination connection ID to one shard of an `Engine.split`. |
+| `Engine` | struct | `pub struct Engine` | Sans-IO QUIC v1 state machine engine driving connections, streams, datagrams, and events. |
+| `ShardRouter` | struct | `pub struct ShardRouter impl Copy` | Maps a datagram's destination connection ID to one shard of an `Engine.split`. |
 | `ShardRouter.single` | fn | `pub fn ShardRouter.single(): Self` | One shard: every datagram routes to shard 0. |
 | `ShardRouter.count` | fn | `pub fn ShardRouter.count(self: &Self): usize` | Number of shards (1 when not split). |
 | `ShardRouter.first_flight_key` | fn | `pub fn ShardRouter.first_flight_key(self: &Self, datagram: Slice<u8>): u64?` | Keyed hash of the client-chosen destination connection ID when `datagram` starts with a client's first-flight packet (QUIC v1 / v2 Initial or 0-RTT) whose DCID no shard issued, else null. |
@@ -5968,10 +5968,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ConnId` | struct | `pub struct ConnId impl Eq, Hash` | Opaque generation-tagged handle identifying a QUIC connection inside an `Engine`. |
+| `ConnId` | struct | `pub struct ConnId impl Eq, Hash, Copy, Plain` | Opaque generation-tagged handle identifying a QUIC connection inside an `Engine`. |
 | `ConnId.Eq.eq` | fn | `pub fn ConnId.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ConnId`. |
 | `ConnId.Hash.hash` | fn | `pub fn ConnId.Hash.hash(self: &Self, state: &mut SipHash13)` | Hash implementation for `ConnId`. |
-| `StreamId` | struct | `pub struct StreamId impl Eq, Hash` | Identifier of a QUIC stream (RFC 9000 sec 2.1). |
+| `StreamId` | struct | `pub struct StreamId impl Eq, Hash, Copy, Plain` | Identifier of a QUIC stream (RFC 9000 sec 2.1). |
 | `StreamId.from_raw` | fn | `pub fn StreamId.from_raw(raw: i64): Self` | Wraps a raw QUIC 62-bit stream ID. |
 | `StreamId.is_bidi` | fn | `pub fn StreamId.is_bidi(self: &Self): bool` | Returns `true` if the stream is bidirectional (bit 1 clear). |
 | `StreamId.is_uni` | fn | `pub fn StreamId.is_uni(self: &Self): bool` | Returns `true` if the stream is unidirectional (bit 1 set). |
@@ -5979,19 +5979,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StreamId.is_server_initiated` | fn | `pub fn StreamId.is_server_initiated(self: &Self): bool` | Returns `true` if initiated by the server (bit 0 set). |
 | `StreamId.Eq.eq` | fn | `pub fn StreamId.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `StreamId`. |
 | `StreamId.Hash.hash` | fn | `pub fn StreamId.Hash.hash(self: &Self, state: &mut SipHash13)` | Hash implementation for `StreamId`. |
-| `ErrorKind` | enum | `pub enum ErrorKind impl Eq` | Error category for `std::net::quic` operations. |
+| `ErrorKind` | enum | `pub enum ErrorKind impl Eq, Copy` | Error category for `std::net::quic` operations. |
 | `ErrorKind.Eq.eq` | fn | `pub fn ErrorKind.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `ErrorKind`. |
-| `Error` | struct | `pub struct Error impl fmt::Describe` | Error returned by `std::net::quic` operations. |
+| `Error` | struct | `pub struct Error impl fmt::Describe, Copy` | Error returned by `std::net::quic` operations. |
 | `Error.new` | fn | `pub fn Error.new(kind: ErrorKind): Self` | Constructs an `Error` with zero numeric code. |
 | `Error.with_code` | fn | `pub fn Error.with_code(kind: ErrorKind, code: i64): Self` | Constructs an `Error` carrying a specific library or wire code. |
 | `Error.from_io` | fn | `pub fn Error.from_io(err: io::Error): Self` | Wraps a `std::io::Error` into a QUIC `.io` error. |
 | `Error.description` | fn | `pub fn Error.description(self: &Self): StringView` | Human-readable description of a QUIC error. |
-| `CloseReason` | enum | `pub enum CloseReason impl Eq` | Reason a QUIC connection transitioned to closed. |
+| `CloseReason` | enum | `pub enum CloseReason impl Eq, Copy` | Reason a QUIC connection transitioned to closed. |
 | `CloseReason.Eq.eq` | fn | `pub fn CloseReason.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CloseReason`. |
-| `Event` | enum | `pub enum Event` | Event emitted by an `Engine` or `Endpoint`. |
+| `Event` | enum | `pub enum Event impl Copy` | Event emitted by an `Engine` or `Endpoint`. |
 | `Transmit` | struct | `pub struct Transmit` | Outbound UDP packet or coalesced GSO/USO batch emitted by `Engine.poll_transmit`. |
 | `Transmit.new` | fn | `pub fn Transmit.new(): Self` | Returns an empty `Transmit` buffer ready to pass to `Engine.poll_transmit`. |
-| `TransportLimits` | struct | `pub struct TransportLimits` | Resource, concurrency, and flow-control bounds enforced by a QUIC `Engine`. |
+| `TransportLimits` | struct | `pub struct TransportLimits impl Copy` | Resource, concurrency, and flow-control bounds enforced by a QUIC `Engine`. |
 | `TransportLimits.default` | fn | `pub fn TransportLimits.default(): Self` | Safe default bounds suitable for game and RPC servers (`D-GX.60`, security audit caps). |
 
 ## `std::net::quic::tls`
@@ -6063,7 +6063,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `AuthMechanism:` | enum | `pub enum AuthMechanism: u8 impl Eq` | SASL authentication mechanism selection for `Credentials`. |
+| `AuthMechanism:` | enum | `pub enum AuthMechanism: u8 impl Eq, Copy` | SASL authentication mechanism selection for `Credentials`. |
 | `AuthMechanism.Eq.eq` | fn | `pub fn AuthMechanism.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `AuthMechanism`. |
 | `Credentials` | struct | `pub struct Credentials impl fmt::Describe` | Zero-on-drop SMTP authentication credentials (`username` + `password` or OAuth2 `access_token`). |
 | `Credentials.description` | fn | `pub fn Credentials.description(self: &Self): StringView` | Redacted human-readable representation (never exposes secret or username bytes). |
@@ -6077,7 +6077,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `TlsMode:` | enum | `pub enum TlsMode: u8 impl Eq` | TLS negotiation policy for SMTP connections. |
+| `TlsMode:` | enum | `pub enum TlsMode: u8 impl Eq, Copy` | TLS negotiation policy for SMTP connections. |
 | `TlsMode.Eq.eq` | fn | `pub fn TlsMode.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `TlsMode`. |
 | `SmtpConfig` | struct | `pub struct SmtpConfig` | Configuration for `SmtpClient.connect` and `smtp::send`. |
 | `SmtpConfig.default` | fn | `pub fn SmtpConfig.default(): Self` | Returns default `SmtpConfig` (port `587`, `starttls_required`, OS TLS roots, `allow_insecure_auth = false`). |
@@ -6119,7 +6119,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_CONNECT_TIMEOUT_SECS:` | const | `pub const DEFAULT_CONNECT_TIMEOUT_SECS: u64 = 10` | Default connect / TLS handshake timeout in seconds (`10`). |
 | `DEFAULT_COMMAND_TIMEOUT_SECS:` | const | `pub const DEFAULT_COMMAND_TIMEOUT_SECS: u64 = 30` | Default SMTP command / reply timeout in seconds (`30`). |
 | `DEFAULT_DATA_TIMEOUT_SECS:` | const | `pub const DEFAULT_DATA_TIMEOUT_SECS: u64 = 120` | Default `DATA` transmission and completion reply timeout in seconds (`120`). |
-| `SmtpErrorKind:` | enum | `pub enum SmtpErrorKind: u8 impl Eq, fmt::Describe` | Portable error categories returned by `std::net::smtp`. |
+| `SmtpErrorKind:` | enum | `pub enum SmtpErrorKind: u8 impl Eq, fmt::Describe, Copy` | Portable error categories returned by `std::net::smtp`. |
 | `SmtpErrorKind.Eq.eq` | fn | `pub fn SmtpErrorKind.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `SmtpErrorKind`. |
 | `SmtpErrorKind.description` | fn | `pub fn SmtpErrorKind.description(self: &Self): StringView` | Human-readable description of an `SmtpErrorKind`. |
 | `SmtpError` | struct | `pub struct SmtpError impl fmt::Describe` | Structured SMTP failure with optional wire reply code, enhanced status code, and I/O cause. |
@@ -6171,7 +6171,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `DotStuffer` | struct | `pub struct DotStuffer` | Streaming RFC 5321 §4.5.2 DATA encoder: normalizes CR/LF to `\r\n`, doubles line-leading `.` across arbitrary chunk boundaries, and appends the `<CRLF>.<CRLF>` terminator cleanly. |
+| `DotStuffer` | struct | `pub struct DotStuffer impl Copy` | Streaming RFC 5321 §4.5.2 DATA encoder: normalizes CR/LF to `\r\n`, doubles line-leading `.` across arbitrary chunk boundaries, and appends the `<CRLF>.<CRLF>` terminator cleanly. |
 | `DotStuffer.new` | fn | `pub fn DotStuffer.new(): Self` | Creates a fresh `DotStuffer` ready at byte 0 (`line_start = true`). |
 | `DotStuffer.push_chunk` | fn | `pub fn DotStuffer.push_chunk(self: &mut Self, out: &mut ArrayList<u8>, chunk: Slice<u8>)` | Appends `chunk` to `out` with CRLF normalization and RFC 5321 §4.5.2 leading-dot stuffing. |
 | `DotStuffer.finish` | fn | `pub fn DotStuffer.finish(self: &mut Self, out: &mut ArrayList<u8>)` | Emits the SMTP DATA end-of-mail marker (`.<CRLF>` when empty or at line start, otherwise `<CRLF>.<CRLF>`). |
@@ -6182,7 +6182,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SmtpReply` | struct | `pub struct SmtpReply` | Parsed multi-line SMTP server reply. |
 | `SmtpReply.summary` | fn | `pub fn SmtpReply.summary(self: &Self): StringView from self` | Returns the concatenated or final line text summary for error reporting. |
 | `parse_reply_lines` | fn | `pub fn parse_reply_lines(lines: Slice<StringView>): SmtpReply fails SmtpError` | Parses a slice of CRLF-stripped reply lines into a complete `SmtpReply`. |
-| `ServerCapabilities` | struct | `pub struct ServerCapabilities` | ESMTP capabilities advertised in an `EHLO` response (discarded on STARTTLS upgrade). |
+| `ServerCapabilities` | struct | `pub struct ServerCapabilities impl Copy` | ESMTP capabilities advertised in an `EHLO` response (discarded on STARTTLS upgrade). |
 | `ServerCapabilities.empty` | fn | `pub fn ServerCapabilities.empty(): Self` | Returns empty default `ServerCapabilities`. |
 | `parse_ehlo_capabilities` | fn | `pub fn parse_ehlo_capabilities(reply: &SmtpReply): ServerCapabilities` | Parses ESMTP capabilities from an `EHLO` `250` reply (skipping greeting line index `0`). |
 
@@ -6190,13 +6190,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Shutdown` | enum | `pub enum Shutdown impl Eq` | Which half (or both halves) of a TCP stream to shut down. |
+| `Shutdown` | enum | `pub enum Shutdown impl Eq, Copy` | Which half (or both halves) of a TCP stream to shut down. |
 | `Shutdown.Eq.eq` | fn | `pub fn Shutdown.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `Shutdown`. |
-| `TcpOptions` | struct | `pub struct TcpOptions` | Configuration options for binding a `TcpListener`. |
+| `TcpOptions` | struct | `pub struct TcpOptions impl Copy` | Configuration options for binding a `TcpListener`. |
 | `TcpOptions.default` | fn | `pub fn TcpOptions.default(): Self` | Default TCP listener options (`nodelay: true`, `reuse_addr: true`, `dual_stack: true`, `backlog: 128`, `nonblocking: false`). |
 | `resolve_host` | fn | `pub fn resolve_host(host: StringView, port: u16): ArrayList<SocketAddr> fails io::Error` | Resolves a hostname or literal IP address and `port` into candidate TCP `SocketAddr` values. |
-| `TcpListener` | struct | `pub struct TcpListener impl unsafe Transfer` | A listening TCP socket accepting incoming connections. |
-| `TcpListener` | struct | `pub struct TcpListener impl unsafe Transfer` | A listening TCP socket accepting incoming connections. |
+| `TcpListener` | struct | `pub struct TcpListener` | A listening TCP socket accepting incoming connections. |
+| `TcpListener` | struct | `pub struct TcpListener` | A listening TCP socket accepting incoming connections. |
 | `TcpListener.bind` | fn | `pub fn TcpListener.bind(addr: SocketAddr): Self fails io::Error` | Binds a TCP listener to `addr` with `TcpOptions.default()`. |
 | `TcpListener.bind_with` | fn | `pub fn TcpListener.bind_with(addr: SocketAddr, options: TcpOptions): Self fails io::Error` | Binds a TCP listener to `addr` configured with `options`. |
 | `TcpListener.raw_socket` | fn | `pub fn TcpListener.raw_socket(self: &Self): usize` | The OS socket (Windows `SOCKET` / POSIX fd), e.g. |
@@ -6207,8 +6207,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TcpListener.readable` | fn | `pub fn TcpListener.readable(self: &Self): TcpListenerReadable from self` | Returns a `TcpListenerReadable` operation borrowing `self` for use with `OsReactor`. |
 | `TcpListener.wait_readable` | fn | `pub fn TcpListener.wait_readable(self: &Self, ctx: &Context): wait::WaitOutcome fails io::Error` | Blocks until an incoming connection or socket error is ready to accept, `ctx`'s deadline passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`). |
 | `TcpListenerReadable.poll` | fn | `pub fn TcpListenerReadable.poll(self: &mut Self, cx: &mut task::Context): task::Poll<io::Error?>` | Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending. |
-| `TcpStream` | struct | `pub struct TcpStream impl io::Read, io::Write, io::Flush, unsafe Transfer` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
-| `TcpStream` | struct | `pub struct TcpStream impl io::Read, io::Write, io::Flush, unsafe Transfer` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
+| `TcpStream` | struct | `pub struct TcpStream impl io::Read, io::Write, io::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
+| `TcpStream` | struct | `pub struct TcpStream impl io::Read, io::Write, io::Flush` | A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`, timeouts, and `OsReactor` readiness polling. |
 | `TcpStream.connect` | fn | `pub fn TcpStream.connect(ctx: &Context, addr: SocketAddr): Self fails io::Error` | Opens a TCP connection to `addr`, bounded by `ctx`: a cancel from any thread ends the handshake with `ErrorKind.cancelled`, the deadline with `.timed_out`. |
 | `TcpStream.connect_addrs` | fn | `pub fn TcpStream.connect_addrs(ctx: &Context, addrs: Slice<SocketAddr>): Self fails io::Error` | Connects to the first address of `addrs` that accepts, in order, all under `ctx`. |
 | `TcpStream.connect_host` | fn | `pub fn TcpStream.connect_host(ctx: &Context, host: StringView, port: u16): Self fails io::Error` | Resolves `host` and connects like `connect_addrs` to the resolved addresses on `port`. |
@@ -6237,9 +6237,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `TLS1_3_VERSION:` | const | `pub const TLS1_3_VERSION: u16 = 0x0304` | TLS 1.3 protocol version constant (`0x0304`). |
 | `TLS1_2_VERSION:` | const | `pub const TLS1_2_VERSION: u16 = 0x0303` | TLS 1.2 protocol version constant (`0x0303`). |
-| `ProtocolVersion` | enum | `pub enum ProtocolVersion impl Eq` | TLS protocol version selection bounds. |
+| `ProtocolVersion` | enum | `pub enum ProtocolVersion impl Eq, Copy` | TLS protocol version selection bounds. |
 | `ProtocolVersion.eq` | fn | `pub fn ProtocolVersion.eq(self: &Self, other: &Self): bool` | Equality check for `ProtocolVersion`. |
-| `TlsErrorKind` | enum | `pub enum TlsErrorKind impl Eq` | Portable TLS error categories. |
+| `TlsErrorKind` | enum | `pub enum TlsErrorKind impl Eq, Copy` | Portable TLS error categories. |
 | `TlsErrorKind.eq` | fn | `pub fn TlsErrorKind.eq(self: &Self, other: &Self): bool` | Equality check for `TlsErrorKind`. |
 | `TlsError` | struct | `pub struct TlsError impl fmt::Describe` | Error returned by TLS configuration, handshake, and stream control calls. |
 | `TlsError.of` | fn | `pub fn TlsError.of(kind: TlsErrorKind): Self` | Constructs a `TlsError` with default text for `kind`. |
@@ -6320,14 +6320,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Ecn` | enum | `pub enum Ecn impl Eq` | IP Explicit Congestion Notification (RFC 3168) two-bit codepoint carried on UDP datagrams. |
+| `Ecn` | enum | `pub enum Ecn impl Eq, Copy` | IP Explicit Congestion Notification (RFC 3168) two-bit codepoint carried on UDP datagrams. |
 | `Ecn.from_u8` | fn | `pub fn Ecn.from_u8(v: u8): Self` | Converts a raw 2-bit TOS/TCLASS value (only bits `0..2` inspected) into `Ecn`. |
 | `Ecn.as_u8` | fn | `pub fn Ecn.as_u8(self: &Self): u8` | Returns the integer codepoint `0..=3`. |
 | `Ecn.Eq.eq` | fn | `pub fn Ecn.Eq.eq(self: &Self, other: &Self): bool` | Equality check for ECN codepoints. |
-| `UdpOptions` | struct | `pub struct UdpOptions` | Configuration options applied when binding a `UdpSocket`. |
+| `UdpOptions` | struct | `pub struct UdpOptions impl Copy` | Configuration options applied when binding a `UdpSocket`. |
 | `UdpOptions.default` | fn | `pub fn UdpOptions.default(): Self` | Default QUIC-friendly UDP options (dual-stack, DF enabled, ECN enabled, GRO enabled, 0 = OS buffer default). |
-| `RecvPacket` | struct | `pub struct RecvPacket` | Metadata and payload length returned by `UdpSocket.recv_from`. |
-| `Batch` | ref struct | `pub ref struct Batch` | A contiguous batch buffer for UDP segmentation offload (GSO / USO). |
+| `RecvPacket` | struct | `pub struct RecvPacket impl Copy` | Metadata and payload length returned by `UdpSocket.recv_from`. |
+| `Batch` | ref struct | `pub ref struct Batch impl Copy` | A contiguous batch buffer for UDP segmentation offload (GSO / USO). |
 | `UdpSocket` | struct | `pub struct UdpSocket` | Non-blocking UDP socket with reactor integration, ECN/DF socket options, and GSO/USO batching. |
 | `UdpSocket` | struct | `pub struct UdpSocket` | Non-blocking UDP socket with reactor integration, ECN/DF socket options, and GSO/GRO support. |
 | `UdpSocket.gro_enabled` | fn | `pub fn UdpSocket.gro_enabled(self: &Self): bool` | True if kernel receive coalescing (GRO / URO) was successfully enabled on `self`. |
@@ -6358,10 +6358,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UnixAddr.clone` | fn | `pub fn UnixAddr.clone(self: &Self): Self` | Clones this `UnixAddr`. |
 | `UnixAddr.description` | fn | `pub fn UnixAddr.description(self: &Self): StringView from self` | Human-readable description of this address. |
 | `UnixAddr.Eq.eq` | fn | `pub fn UnixAddr.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `UnixAddr`. |
-| `UnixOptions` | struct | `pub struct UnixOptions` | Configuration options for binding a `UnixListener`. |
+| `UnixOptions` | struct | `pub struct UnixOptions impl Copy` | Configuration options for binding a `UnixListener`. |
 | `UnixOptions.default` | fn | `pub fn UnixOptions.default(): Self` | Default Unix listener options (`backlog: 128`, `nonblocking: false`). |
-| `UnixListener` | struct | `pub struct UnixListener impl unsafe Transfer` | A listening Unix domain socket accepting incoming stream connections. |
-| `UnixListener` | struct | `pub struct UnixListener impl unsafe Transfer` | A listening Unix domain socket accepting incoming stream connections. |
+| `UnixListener` | struct | `pub struct UnixListener` | A listening Unix domain socket accepting incoming stream connections. |
+| `UnixListener` | struct | `pub struct UnixListener` | A listening Unix domain socket accepting incoming stream connections. |
 | `UnixListener.bind` | fn | `pub fn UnixListener.bind(path: StringView): Self fails io::Error` | Binds a Unix domain stream listener to filesystem `path` with `UnixOptions.default()`. |
 | `UnixListener.bind_addr` | fn | `pub fn UnixListener.bind_addr(addr: &UnixAddr): Self fails io::Error` | Binds a Unix domain stream listener to `addr` with `UnixOptions.default()`. |
 | `UnixListener.bind_with` | fn | `pub fn UnixListener.bind_with(addr: &UnixAddr, options: UnixOptions): Self fails io::Error` | Binds a Unix domain stream listener to `addr` configured with `options`. |
@@ -6369,8 +6369,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UnixListener.local_addr` | fn | `pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io::Error` | Returns the local bound `UnixAddr` of this listener. |
 | `UnixListener.set_nonblocking` | fn | `pub fn UnixListener.set_nonblocking(self: &Self, nonblocking: bool) fails io::Error` | Toggles non-blocking mode on this listener. |
 | `UnixListener.raw_socket` | fn | `pub fn UnixListener.raw_socket(self: &Self): usize` | Returns the underlying OS socket handle / fd. |
-| `UnixStream` | struct | `pub struct UnixStream impl io::Read, io::Write, io::Flush, unsafe Transfer` | A connected Unix domain stream socket supporting blocking/non-blocking I/O, timeouts, and `std::io::{Read, Write, Flush}`. |
-| `UnixStream` | struct | `pub struct UnixStream impl io::Read, io::Write, io::Flush, unsafe Transfer` | A connected Unix domain stream socket supporting blocking/non-blocking I/O, timeouts, and `std::io::{Read, Write, Flush}`. |
+| `UnixStream` | struct | `pub struct UnixStream impl io::Read, io::Write, io::Flush` | A connected Unix domain stream socket supporting blocking/non-blocking I/O, timeouts, and `std::io::{Read, Write, Flush}`. |
+| `UnixStream` | struct | `pub struct UnixStream impl io::Read, io::Write, io::Flush` | A connected Unix domain stream socket supporting blocking/non-blocking I/O, timeouts, and `std::io::{Read, Write, Flush}`. |
 | `UnixStream.connect` | fn | `pub fn UnixStream.connect(ctx: &Context, path: StringView): Self fails io::Error` | Connects to a Unix domain stream socket at `path`, bounded by `ctx` like `connect_addr`. |
 | `UnixStream.connect_addr` | fn | `pub fn UnixStream.connect_addr(ctx: &Context, addr: &UnixAddr): Self fails io::Error` | Connects to a Unix domain stream socket at `addr`, bounded by `ctx`: a cancel from any thread ends the wait with `ErrorKind.cancelled`, the deadline with `.timed_out`; a full listener backlog is re... |
 | `UnixStream.raw_socket` | fn | `pub fn UnixStream.raw_socket(self: &Self): usize` | Returns the underlying OS socket handle / fd (valid while `self` lives). |
@@ -6391,7 +6391,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `UrlError` | enum | `pub enum UrlError impl Eq, fmt::Describe` | Error returned when parsing, resolving, or percent-decoding a URL fails. |
+| `UrlError` | enum | `pub enum UrlError impl Eq, fmt::Describe, Copy` | Error returned when parsing, resolving, or percent-decoding a URL fails. |
 | `UrlError.Eq.eq` | fn | `pub fn UrlError.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `UrlError`. |
 | `UrlError.description` | fn | `pub fn UrlError.description(self: &Self): StringView` | Human-readable description of a `UrlError`. |
 | `QueryPair` | struct | `pub struct QueryPair impl Eq` | A decoded `key=value` pair from a URL query string. |
@@ -6422,7 +6422,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `WaitOutcome` | re-export | `pub import std::os::wait::WaitOutcome` |  |
-| `Interest` | enum | `pub enum Interest` | What `wait` waits for on the socket. |
+| `Interest` | enum | `pub enum Interest impl Copy` | What `wait` waits for on the socket. |
 | `wait` | fn | `pub fn wait(sock: usize, interest: Interest, ctx: &Context): WaitOutcome fails io::Error` | Blocks until `sock` (a raw socket, e.g. |
 | `diagnostic_wake_port` | fn | `pub fn diagnostic_wake_port(ctx: &Context): u16` | Diagnostics only, not a stable API (the wake mechanism may change): the loopback UDP port of `ctx`'s Windows wake socket, 0 when it was not created yet (no wait on that scope so far), `ctx` cannot... |
 | `diagnostic_has_wake` | fn | `pub fn diagnostic_has_wake(ctx: &Context): bool` | Diagnostics only, not a stable API: whether `ctx`'s scope holds its wake object yet (every OS; never creates it). |
@@ -6454,7 +6454,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BitNot` | interface | `pub interface BitNot` | Unary `~a`. |
 | `Eq` | interface | `pub interface Eq<Rhs = Self>` | `a == b` and `a != b` (`!=` is `!a.eq(&b)`). |
 | `sv::StringView.eq` | fn | `pub fn sv::StringView.eq(self: &sv::StringView, other: &sv::StringView): bool` | `a == b` on borrowed text views: byte equality (no normalization, spec section 10). |
-| `Ordering` | enum | `pub enum Ordering impl Eq` | The result of `Order.compare`: how the receiver sorts against the other value. |
+| `Ordering` | enum | `pub enum Ordering impl Eq, Copy` | The result of `Order.compare`: how the receiver sorts against the other value. |
 | `Ordering.eq` | fn | `pub fn Ordering.eq(self: &Ordering, other: &Ordering): bool` | `x == y` on two orderings. |
 | `Ordering.is_eq` | fn | `pub fn Ordering.is_eq(self: Ordering): bool` | `self` is `equal`. |
 | `Ordering.is_lt` | fn | `pub fn Ordering.is_lt(self: Ordering): bool` | `a < b` is `a.compare(&b).is_lt()`. |
@@ -6475,8 +6475,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `clamp` | fn | `pub fn clamp<T: Eq + Order>(value: T, lo: T, hi: T): T` | Restricts `value` to the inclusive range `[lo, hi]` (Rust `Ord::clamp`). |
 | `Index` | interface | `pub interface Index<Idx = usize>` | `a[i]` read: `a[i]` is the place `*a.index(i)`, a shared borrow of `a` (copy out, `&a[i]`, `a[i].field`). |
 | `IndexMut` | interface | `pub interface IndexMut<Idx = usize>` | `a[i] = v`, `a[i] += v`, `&mut a[i]`: the place `*a.index_mut(i)`, an exclusive borrow of `a`. |
-| `Range` | struct | `pub struct Range<T: Copy>` | `a..b` as a value (L1, D628): the integers from `start` up to, not including, `end`. |
-| `RangeInclusive` | struct | `pub struct RangeInclusive<T: Copy>` | `a..=b` as a value: the integers from `start` through `end` (see `Range`). |
+| `Range` | struct | `pub struct Range<T: Copy> impl Copy` | `a..b` as a value (L1, D628): the integers from `start` up to, not including, `end`. |
+| `RangeInclusive` | struct | `pub struct RangeInclusive<T: Copy> impl Copy` | `a..=b` as a value: the integers from `start` through `end` (see `Range`). |
 
 ## `std::option`
 
@@ -6510,13 +6510,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Signal` | enum | `pub enum Signal` | OS process/console signal delivered by `SignalListener`. |
+| `Signal` | enum | `pub enum Signal impl Copy` | OS process/console signal delivered by `SignalListener`. |
 | `SignalListener` | struct | `pub struct SignalListener` | Process-wide signal listener (executable-only, single active instance). |
 | `SignalListener.listen` | fn | `pub fn SignalListener.listen(): Self fails io::Error` | Installs the process-wide signal listener. |
 | `SignalListener.try_next` | fn | `pub fn SignalListener.try_next(self: &mut Self): Signal?` | Pops one queued signal without blocking, returning `null` if none is pending. |
 | `SignalListener.next_timeout` | fn | `pub fn SignalListener.next_timeout(self: &mut Self, timeout: Duration): Signal? fails io::Error` | Waits up to `timeout` for the next signal (`null` on timeout). |
 | `SignalListener.wait` | fn | `pub fn SignalListener.wait(self: &mut Self): Signal fails io::Error` | Blocks until the next signal arrives. |
-| `SignalOutcome` | enum | `pub enum SignalOutcome` | Outcome of async `SignalListener.next()`. |
+| `SignalOutcome` | enum | `pub enum SignalOutcome impl Copy` | Outcome of async `SignalListener.next()`. |
 | `SignalNext` | ref struct | `pub ref struct SignalNext impl task::Operation` | Async wait operation returned by `SignalListener.next()`. |
 | `SignalNext.poll` | fn | `pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Context): task::Poll<SignalOutcome>` | Polls until a signal arrives or registers with the reactor. |
 | `SignalListener.next` | fn | `pub fn SignalListener.next(self: &mut Self): SignalNext from self` | Returns an async `task::Operation` resolving to the next signal. |
@@ -6538,10 +6538,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `WaitResult` | enum | `pub enum WaitResult impl Eq` | How a `wait` ended. |
+| `WaitResult` | enum | `pub enum WaitResult impl Eq, Copy` | How a `wait` ended. |
 | `WaitResult.eq` | fn | `pub fn WaitResult.eq(self: &WaitResult, other: &WaitResult): bool` | Both are the same outcome. |
 | `WaitResult.is_signalled` | fn | `pub fn WaitResult.is_signalled(self: &WaitResult): bool` | The wait ended because the object is signalled. |
-| `WaitOutcome` | enum | `pub enum WaitOutcome impl Eq` | How a wait bounded by a `context::Context` ended (`net::wait::wait`; later every ctx-aware wait). |
+| `WaitOutcome` | enum | `pub enum WaitOutcome impl Eq, Copy` | How a wait bounded by a `context::Context` ended (`net::wait::wait`; later every ctx-aware wait). |
 | `WaitOutcome.eq` | fn | `pub fn WaitOutcome.eq(self: &WaitOutcome, other: &WaitOutcome): bool` | Both are the same outcome. |
 | `WaitHandle` | struct | `pub struct WaitHandle` | An owned waitable OS object; dropping it closes the handle / descriptor. |
 | `WaitHandle.from_raw` | fn | `pub unsafe fn WaitHandle.from_raw(raw: usize): WaitHandle` | Takes ownership of Win32 handle `raw` (as `usize`, the pointer-width `HANDLE`). |
@@ -6574,7 +6574,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Guid` | c struct | `pub c struct Guid` | A COM interface / class identifier (`GUID`, C layout). |
+| `Guid` | c struct | `pub c struct Guid impl Copy, Plain` | A COM interface / class identifier (`GUID`, C layout). |
 | `Guid.equals` | fn | `pub fn Guid.equals(self: &Guid, other: &Guid): bool` | Field-wise equality. |
 | `S_OK:` | const | `pub const S_OK: i32 = 0` | `S_OK`. |
 | `S_FALSE:` | const | `pub const S_FALSE: i32 = 1` | `S_FALSE`: success, "nothing done" / "false". |
@@ -6595,7 +6595,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `opt_this` | fn | `pub unsafe fn opt_this<T>(r: (&T)?): T*?` | The interface pointer for an optional interface argument (SAL `_In_opt_ X*`): null for none. |
 | `Sealed` | struct | `pub struct Sealed` | The seal of an interface struct (H9.3e): a zero-sized field with a destructor, so the struct is not Copy and a `&IFoo` cannot be copied out to an address that is not the object. |
 | `Interface` | interface | `pub unsafe interface Interface` | A COM interface struct: a sealed struct (private fields + `Sealed`) whose first field is the vtable pointer, whose first three slots are IUnknown's. |
-| `IUnknownVtbl` | c struct | `pub c struct IUnknownVtbl` | IUnknown's vtable (every interface's first three slots). |
+| `IUnknownVtbl` | c struct | `pub c struct IUnknownVtbl impl Copy` | IUnknown's vtable (every interface's first three slots). |
 | `IUnknown` | struct | `pub struct IUnknown impl unsafe Interface` | `IUnknown`: the root interface. |
 | `IUnknown.iid` | fn | `pub fn IUnknown.iid(): Guid` | `IID_IUnknown` = 00000000-0000-0000-C000-000000000046. |
 | `Com` | struct | `pub struct Com<T: Interface>` | One owned reference to a COM object through interface `T`. |
@@ -6621,10 +6621,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `EventType:` | enum | `pub enum EventType: u16 impl Eq, fmt::Describe` | Windows Event Log entry severity (`EVENTLOG_ERROR_TYPE`, `EVENTLOG_WARNING_TYPE`, `EVENTLOG_INFORMATION_TYPE`). |
+| `EventType:` | enum | `pub enum EventType: u16 impl Eq, fmt::Describe, Copy` | Windows Event Log entry severity (`EVENTLOG_ERROR_TYPE`, `EVENTLOG_WARNING_TYPE`, `EVENTLOG_INFORMATION_TYPE`). |
 | `EventType.eq` | fn | `pub fn EventType.eq(self: &Self, other: &Self): bool` | Returns `true` when both event types are equal. |
 | `EventType.description` | fn | `pub fn EventType.description(self: &Self): StringView` | Human-readable name for `EventType`. |
-| `EventLog` | struct | `pub struct EventLog impl unsafe Transfer` | Owned handle to a registered Windows Event Log source (`DeregisterEventSource` on drop). |
+| `EventLog` | struct | `pub struct EventLog` | Owned handle to a registered Windows Event Log source (`DeregisterEventSource` on drop). |
 | `EventLog.open` | fn | `pub fn EventLog.open(source_name: StringView): Self fails io::Error` | Registers an event source handle for `source_name` on the local machine via `RegisterEventSourceW`. |
 | `EventLog.report` | fn | `pub fn EventLog.report(self: &Self, kind: EventType, event_id: u32, message: StringView) fails io::Error` | Writes an event entry with `kind`, `event_id`, and `message` to the Windows Event Log via `ReportEventW`. |
 
@@ -6640,9 +6640,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ServiceOptions` | struct | `pub struct ServiceOptions` | How the SCM host reports stopping (see the module doc). |
+| `ServiceOptions` | struct | `pub struct ServiceOptions impl Copy` | How the SCM host reports stopping (see the module doc). |
 | `ServiceOptions.new` | fn | `pub fn ServiceOptions.new(): Self` | Default options: 5 s stop wait hint, no preshutdown. |
-| `ServiceErrorKind:` | enum | `pub enum ServiceErrorKind: u8 impl Eq, fmt::Describe` | Category of Windows Service Control Manager / host failure. |
+| `ServiceErrorKind:` | enum | `pub enum ServiceErrorKind: u8 impl Eq, fmt::Describe, Copy` | Category of Windows Service Control Manager / host failure. |
 | `ServiceErrorKind.eq` | fn | `pub fn ServiceErrorKind.eq(self: &Self, other: &Self): bool` | Returns `true` when both service error kinds are equal. |
 | `ServiceErrorKind.description` | fn | `pub fn ServiceErrorKind.description(self: &Self): StringView` | Human-readable summary of a `ServiceErrorKind`. |
 | `ServiceError` | struct | `pub struct ServiceError impl Eq, fmt::Describe` | Error returned by `run_service` and `run_service_or_console`. |
@@ -6660,7 +6660,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `PanicInfo` | ref struct | `pub ref struct PanicInfo` | Panic payload passed by `&PanicInfo` to a `@runtime::panic` function. |
+| `PanicInfo` | ref struct | `pub ref struct PanicInfo impl Copy` | Panic payload passed by `&PanicInfo` to a `@runtime::panic` function. |
 | `report` | fn | `pub fn report(info: &PanicInfo)` | Prints the standard runtime panic line, thread label (if any), and stack trace to `stderr`. |
 | `exit_panicked` | fn | `pub fn exit_panicked(): never` | Terminates the process in the panicked state (status 3 / abort under libFuzzer). |
 
@@ -6668,14 +6668,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Style` | enum | `pub enum Style` | The separator and prefix rules a path follows. |
+| `Style` | enum | `pub enum Style impl Copy` | The separator and prefix rules a path follows. |
 | `native_style` | fn | `pub fn native_style(): Style` | The style of the compile target. |
 | `native_style` | fn | `pub fn native_style(): Style` | The style of the compile target. |
-| `PrefixKind` | enum | `pub enum PrefixKind` | A Windows path prefix (`none` on POSIX). |
-| `ComponentKind` | enum | `pub enum ComponentKind` | What a component is. |
-| `Component` | struct | `pub struct Component` | One component: its kind and its byte range in the path (`PathView.part` gives the bytes). |
-| `Cursor` | struct | `pub struct Cursor` | Where `PathView.next_component` continues; start with `PathView.cursor()`. |
-| `PathView` | ref struct | `pub ref struct PathView impl PathLike` | A borrowed path. |
+| `PrefixKind` | enum | `pub enum PrefixKind impl Copy` | A Windows path prefix (`none` on POSIX). |
+| `ComponentKind` | enum | `pub enum ComponentKind impl Copy` | What a component is. |
+| `Component` | struct | `pub struct Component impl Copy` | One component: its kind and its byte range in the path (`PathView.part` gives the bytes). |
+| `Cursor` | struct | `pub struct Cursor impl Copy` | Where `PathView.next_component` continues; start with `PathView.cursor()`. |
+| `PathView` | ref struct | `pub ref struct PathView impl PathLike, Copy` | A borrowed path. |
 | `Path` | struct | `pub struct Path impl PathLike, Eq, Hash` | An owned path (an `OsString` plus its style). |
 | `PathView.new` | fn | `pub fn PathView.new(text: StringView): Self from text` | Text as a path of the target's style. |
 | `PathView.with_style` | fn | `pub fn PathView.with_style(text: StringView, style: Style): Self from text` | Text as a path of `style`. |
@@ -6750,7 +6750,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ExitStatus` | struct | `pub struct ExitStatus` | Exit status of a completed child process. |
+| `ExitStatus` | struct | `pub struct ExitStatus impl Copy, Plain` | Exit status of a completed child process. |
 | `ExitStatus.success` | fn | `pub fn ExitStatus.success(self: &Self): bool` | True when the child exited normally with status code `0`. |
 | `ExitStatus.success` | fn | `pub fn ExitStatus.success(self: &Self): bool` | True when the child exited normally with status code `0`. |
 | `ExitStatus.code` | fn | `pub fn ExitStatus.code(self: &Self): i32?` | Process exit code, or `null` if terminated by a signal (POSIX). |
@@ -6766,7 +6766,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Child.try_wait` | fn | `pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io::Error` | Non-blocking check for whether the child has exited; returns `null` if still running. |
 | `Child.kill` | fn | `pub fn Child.kill(self: &mut Self) fails io::Error` | Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`). |
 | `Child.wait_handle` | fn | `pub fn Child.wait_handle(self: &Self): &WaitHandle from self` | Waitable OS handle for this child (process handle on Windows). |
-| `ChildOutcome` | enum | `pub enum ChildOutcome` | Completion outcome of `Child.exited()`. |
+| `ChildOutcome` | enum | `pub enum ChildOutcome impl Copy` | Completion outcome of `Child.exited()`. |
 | `ChildExit` | ref struct | `pub ref struct ChildExit impl task::Operation` | Async wait operation returned by `Child.exited()`. |
 | `ChildExit.poll` | fn | `pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Context): task::Poll<ChildOutcome>` | Polls until the child exits, registering its `WaitHandle` with the reactor when pending. |
 | `Child.exited` | fn | `pub fn Child.exited(self: &mut Self): ChildExit from self` | Returns an async `task::Operation` waiting for this child to exit. |
@@ -6776,7 +6776,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Output` | struct | `pub struct Output` | Exit status and captured stdout/stderr bytes from `Command.output`. |
-| `Stdio` | enum | `pub enum Stdio` | Configuration for one standard stream (`stdin`, `stdout`, `stderr`) of a spawned child. |
+| `Stdio` | enum | `pub enum Stdio impl Copy` | Configuration for one standard stream (`stdin`, `stdout`, `stderr`) of a spawned child. |
 | `Command` | struct | `pub struct Command` | Builder for spawning a child process with explicit arguments, environment, and working dir. |
 | `Command.new` | fn | `pub fn Command.new<ref P: PathLike>(program: P): Self` | Starts a `Command` targeting `program` literally (no shell, no implicit PATH search). |
 | `Command.arg` | fn | `pub fn Command.arg<ref T: Text>(self: Self, arg: T): Self` | Appends one argument `arg` (`Text`) verbatim. |
@@ -6846,7 +6846,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `try_fill` | fn | `pub fn try_fill(out: SliceMut<u8>): bool` | Fills `out` with cryptographically strong random bytes from the host OS, returning `false` if the OS random source failed or is unsupported on this target. |
 | `fill` | fn | `pub fn fill(out: SliceMut<u8>)` | Fills `out` with cryptographically strong random bytes from the host OS. |
-| `OsRng` | struct | `pub struct OsRng impl Rng` | Operating-system CSPRNG adapter implementing `std::random::rng::Rng`. |
+| `OsRng` | struct | `pub struct OsRng impl Rng, Copy` | Operating-system CSPRNG adapter implementing `std::random::rng::Rng`. |
 | `OsRng.new` | fn | `pub fn OsRng.new(): Self` | Returns an `OsRng` handle. |
 | `OsRng.try_fill_bytes` | fn | `pub fn OsRng.try_fill_bytes(self: &mut Self, out: SliceMut<u8>): bool` | Fills `out` from the OS CSPRNG, returning `false` on OS RNG failure. |
 | `OsRng.next_u64` | fn | `pub fn OsRng.next_u64(self: &mut Self): u64` | Returns a random 64-bit word from the OS CSPRNG (panics if the OS source fails). |
@@ -6863,7 +6863,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `SplitMix64` | struct | `pub struct SplitMix64 impl Rng` | SplitMix64 generator (`next_u64`) and static bit-mixer (`SplitMix64.mix`). |
+| `SplitMix64` | struct | `pub struct SplitMix64 impl Rng, Copy, Plain` | SplitMix64 generator (`next_u64`) and static bit-mixer (`SplitMix64.mix`). |
 | `SplitMix64.new` | fn | `pub fn SplitMix64.new(seed: u64): SplitMix64` | Creates a `SplitMix64` generator initialized with `seed`. |
 | `SplitMix64.mix` | fn | `pub fn SplitMix64.mix(x: u64): u64` | Applies the SplitMix64 / Stafford Mix13 finalizer to `x`. |
 | `SplitMix64.next_u64` | fn | `pub fn SplitMix64.next_u64(self: &mut Self): u64` | Advances the internal state and returns the next 64-bit pseudo-random word. |
@@ -6872,7 +6872,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Xoshiro256StarStar` | struct | `pub struct Xoshiro256StarStar impl Rng` | `xoshiro256**` generator: fast 256-bit non-cryptographic PRNG with `jump` support. |
+| `Xoshiro256StarStar` | struct | `pub struct Xoshiro256StarStar impl Rng, Copy, Plain` | `xoshiro256**` generator: fast 256-bit non-cryptographic PRNG with `jump` support. |
 | `Xoshiro256StarStar.from_seed` | fn | `pub fn Xoshiro256StarStar.from_seed(seed: u64): Xoshiro256StarStar` | Seeds a `Xoshiro256StarStar` generator from a single 64-bit `seed` via `SplitMix64`. |
 | `Xoshiro256StarStar.from_state` | fn | `pub fn Xoshiro256StarStar.from_state(state: u64[4]): Xoshiro256StarStar` | Constructs a `Xoshiro256StarStar` directly from a 4-word `u64[4]` state. |
 | `Xoshiro256StarStar.next_u64` | fn | `pub fn Xoshiro256StarStar.next_u64(self: &mut Self): u64` | Advances the generator and returns the next 64-bit pseudo-random word. |
@@ -6883,15 +6883,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `LayoutId` | struct | `pub struct LayoutId impl ops::Eq, hash::Hash` | 128-bit structural layout identity returned by `reflect::layout_id<T>()`. |
+| `LayoutId` | struct | `pub struct LayoutId impl ops::Eq, hash::Hash, Copy, Plain` | 128-bit structural layout identity returned by `reflect::layout_id<T>()`. |
 | `LayoutId.eq` | fn | `pub fn LayoutId.eq(self: &Self, other: &LayoutId): bool` | Equality check between two structural layout identifiers. |
 | `LayoutId.hash` | fn | `pub fn LayoutId.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds both halves of `LayoutId` into `state`. |
 | `layout_id` | fn | `pub fn layout_id<T>(): LayoutId` | Returns the deterministic 128-bit structural layout ID of `T` (independent of module/CGU). |
-| `FieldKind` | enum | `pub enum FieldKind impl ops::Eq` | The closed kind of a reflected field (`isize` / `usize` are the fixed-width kind of the target's pointer width). |
+| `FieldKind` | enum | `pub enum FieldKind impl ops::Eq, Copy` | The closed kind of a reflected field (`isize` / `usize` are the fixed-width kind of the target's pointer width). |
 | `FieldKind.eq` | fn | `pub fn FieldKind.eq(self: &FieldKind, other: &FieldKind): bool` | `a == b` on two kinds. |
-| `StructInfo` | struct | `pub struct StructInfo<T>` | The shape of reflect struct `T` (`reflect::info<T>()`). |
-| `FieldInfo` | struct | `pub struct FieldInfo<T>` | One public field of reflect struct `T` (from `Fields.next`). |
-| `Fields` | struct | `pub struct Fields<T>` | The public fields of reflect struct `T` in declaration order (`reflect::fields<T>()`). |
+| `StructInfo` | struct | `pub struct StructInfo<T> impl Copy` | The shape of reflect struct `T` (`reflect::info<T>()`). |
+| `FieldInfo` | struct | `pub struct FieldInfo<T> impl Copy` | One public field of reflect struct `T` (from `Fields.next`). |
+| `Fields` | struct | `pub struct Fields<T> impl Copy` | The public fields of reflect struct `T` in declaration order (`reflect::fields<T>()`). |
 | `info` | fn | `pub fn info<T>(): StructInfo<T>` | The shape of `T`; `T` must be a `reflect struct` (E0102 otherwise). |
 | `fields` | fn | `pub fn fields<T>(): Fields<T>` | The public fields of `T`; `T` must be a `reflect struct` (E0102 otherwise). |
 | `type_annotation` | fn | `pub fn type_annotation<T, ref A>(): A?` | Returns the attached user annotation value of type `A` on `T`, or `null` if absent. |
@@ -6911,7 +6911,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FieldInfo.link_name_c` | fn | `pub fn FieldInfo.link_name_c(self: &Self): Slice<u8>` | The bytes of `link_name` followed by their terminating NUL (a C string; std::dylib's symbol tables, L-7 slice 2). |
 | `FieldInfo.get` | fn | `pub fn FieldInfo.get<V>(self: &Self, value: &T): V?` | The field's value in `value` when `V` is its kind, else null (D1054). |
 | `FieldInfo.set` | fn | `pub fn FieldInfo.set<V>(self: &Self, value: &mut T, v: V): bool` | Stores `v` into the field of `value` when `V` is its kind and answers true, else false and `value` is unchanged (D1054). |
-| `TypeId` | struct | `pub struct TypeId impl ops::Eq, ops::Order, hash::Hash` | Runtime type identifier: first 128 bits of BLAKE3 over canonical type spelling (VG, G11). |
+| `TypeId` | struct | `pub struct TypeId impl ops::Eq, ops::Order, hash::Hash, Copy, Plain` | Runtime type identifier: first 128 bits of BLAKE3 over canonical type spelling (VG, G11). |
 | `TypeId.eq` | fn | `pub fn TypeId.eq(self: &Self, other: &TypeId): bool` | Equality check between two type identifiers. |
 | `TypeId.compare` | fn | `pub fn TypeId.compare(self: &Self, other: &Self): ops::Ordering` | Total order on `TypeId` by `(hi, lo)`. |
 | `TypeId.hash` | fn | `pub fn TypeId.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds both halves of `TypeId` into `state`. |
@@ -6932,10 +6932,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `RegexError` | enum | `pub enum RegexError impl ops::Eq, fmt::Describe` | Why compiling a regular expression pattern failed. |
+| `RegexError` | enum | `pub enum RegexError impl ops::Eq, fmt::Describe, Copy` | Why compiling a regular expression pattern failed. |
 | `RegexError.eq` | fn | `pub fn RegexError.eq(self: &Self, other: &Self): bool` | Equality check for `RegexError`. |
 | `RegexError.description` | fn | `pub fn RegexError.description(self: &Self): StringView` | Human-readable description of a `RegexError`. |
-| `Match` | struct | `pub struct Match impl ops::Eq` | A byte range `[start..end)` matched by a regular expression. |
+| `Match` | struct | `pub struct Match impl ops::Eq, Copy, Plain` | A byte range `[start..end)` matched by a regular expression. |
 | `Match.eq` | fn | `pub fn Match.eq(self: &Self, other: &Self): bool` | Equality check for `Match`. |
 | `Match.len` | fn | `pub fn Match.len(self: &Self): usize` | Byte length of the matched span (`end - start`). |
 | `Match.is_empty` | fn | `pub fn Match.is_empty(self: &Self): bool` | True when the match is zero-width (`start == end`). |
@@ -6944,7 +6944,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Captures.len` | fn | `pub fn Captures.len(self: &Self): usize` | Number of capture groups in the pattern, including group 0 (the whole match). |
 | `Captures.get` | fn | `pub fn Captures.get(self: &Self, index: usize): Match?` | Returns the byte span for capture group `index` (0 for whole match), or `null` if `index` is out of range or that optional group did not participate in the match. |
 | `Captures.str_at` | fn | `pub fn Captures.str_at(self: &Self, index: usize, text: StringView): StringView? from text` | Returns the matched substring for capture group `index` in `text`, or `null`. |
-| `Regex` | struct | `pub struct Regex impl unsafe Transfer, unsafe Share` | A compiled linear-time regular expression program. |
+| `Regex` | struct | `pub struct Regex` | A compiled linear-time regular expression program. |
 | `Regex.compile` | fn | `pub fn Regex.compile<ref T: Text>(pattern: T): Self fails RegexError` | Compiles `pattern` into a linear-time `Regex` automaton. |
 | `Regex.is_match` | fn | `pub fn Regex.is_match<ref T: Text>(self: &Self, text: T): bool` | Returns `true` if `text` contains any match for this regular expression. |
 | `Regex.find` | fn | `pub fn Regex.find<ref T: Text>(self: &Self, text: T): Match?` | Returns the leftmost-first match in `text`, or `null` if there is no match. |
@@ -6977,8 +6977,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `swap` | fn | `pub fn swap<T>(view: SliceMut<T>, i: usize, j: usize)` | Exchanges elements `i` and `j` of `view` (an array passes as `&mut array`); panics (index out of bounds) unless both are below `view.len()`. |
-| `SplitFirst` | ref struct | `pub ref struct SplitFirst<T>` | The first element of a view and the elements after it: the result of `split_first`. |
-| `SplitAt` | ref struct | `pub ref struct SplitAt<T>` | The two halves of a view cut at one index: the result of `split_at`. |
+| `SplitFirst` | ref struct | `pub ref struct SplitFirst<T> impl Copy` | The first element of a view and the elements after it: the result of `split_first`. |
+| `SplitAt` | ref struct | `pub ref struct SplitAt<T> impl Copy` | The two halves of a view cut at one index: the result of `split_at`. |
 | `split_first` | fn | `pub fn split_first<T>(view: Slice<T>): SplitFirst<T>` | Splits `view` into its first element and the rest (Rust `[T]::split_first`, which returns `None` on an empty slice). |
 | `split_at` | fn | `pub fn split_at<T>(view: Slice<T>, mid: usize): SplitAt<T>` | Cuts `view` at `mid`: `left` holds elements `0..mid`, `right` the rest (Rust `[T]::split_at`). |
 | `SplitFirstMut` | ref struct | `pub ref struct SplitFirstMut<T>` | The first element of an exclusive view and the elements after it: the result of `split_first_mut`. |
@@ -7014,7 +7014,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SliceMut.copy_from` | fn | `pub fn SliceMut<T: Copy>.copy_from(self: Self, source: Slice<T>)` | Copies every element of `source` into `self` (one `memcpy`, Rust `[T]::copy_from_slice`); panics unless both have the same length. |
 | `SliceMut.fill` | fn | `pub fn SliceMut<T: Copy>.fill(self: Self, value: T)` | Stores `value` in every element (Rust `[T]::fill`). |
 | `SliceMut.reverse` | fn | `pub fn SliceMut.reverse(self: Self)` | Reverses the elements in place (Rust `[T]::reverse`); any `T`, moved bitwise. |
-| `Search` | enum | `pub enum Search impl ops::Eq` | The outcome of a binary search (D-R5c.14): either an element matched at `index`, or no element matched and inserting at `insert_at` keeps the view sorted. |
+| `Search` | enum | `pub enum Search impl ops::Eq, Copy` | The outcome of a binary search (D-R5c.14): either an element matched at `index`, or no element matched and inserting at `insert_at` keeps the view sorted. |
 | `Search.eq` | fn | `pub fn Search.eq(self: &Search, other: &Search): bool` | `a == b` on two binary-search results. |
 | `Search.is_found` | fn | `pub fn Search.is_found(self: Search): bool` | True when the search found a matching element. |
 | `Search.index` | fn | `pub fn Search.index(self: Search): usize?` | The matching index when found, else `null`. |
@@ -7031,7 +7031,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Slice.compare` | fn | `pub fn Slice<T: ops::Eq + ops::Order>.compare(self: Self, other: Slice<T>): ops::Ordering` | Lexicographically compares two views element-by-element (Rust `[T]::cmp`). |
 | `SliceMut.rotate_left` | fn | `pub fn SliceMut.rotate_left(self: Self, mid: usize)` | Rotates the elements left by `mid` in place so `view[mid]` moves to index `0` (Rust `[T]::rotate_left`). |
 | `SliceMut.rotate_right` | fn | `pub fn SliceMut.rotate_right(self: Self, k: usize)` | Rotates the elements right by `k` in place (Rust `[T]::rotate_right`). |
-| `SliceIter` | ref struct | `pub ref struct SliceIter<T> impl iter::Iterator, iter::DoubleEnded` | Iterator over shared element references (`Slice.iter`). |
+| `SliceIter` | ref struct | `pub ref struct SliceIter<T> impl iter::Iterator, iter::DoubleEnded, Copy` | Iterator over shared element references (`Slice.iter`). |
 | `SliceIter.next` | fn | `pub fn SliceIter.next(self: &mut Self): &T? from self.rest` | The next element reference, or `null` at the end. |
 | `SliceIter.next_back` | fn | `pub fn SliceIter.next_back(self: &mut Self): &T? from self.rest` | The previous element reference from the back, or `null` at the end. |
 | `Slice.iter` | fn | `pub fn Slice.iter(self: Self): SliceIter<T> from self` | Iterator over a view's elements by shared reference (`for (x in view.iter())`). |
@@ -7039,14 +7039,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SliceIterMut.next` | fn | `pub fn SliceIterMut.next(self: &mut Self): &mut T? from self.rest` | The next writable element reference, or `null` at the end. |
 | `SliceIterMut.next_back` | fn | `pub fn SliceIterMut.next_back(self: &mut Self): &mut T? from self.rest` | The previous writable element reference from the back, or `null` at the end. |
 | `SliceMut.iter_mut` | fn | `pub fn SliceMut.iter_mut(self: Self): SliceIterMut<T> from self` | Iterator over a writable view's elements by exclusive reference (`for (x in view.iter_mut())`). |
-| `Chunks` | ref struct | `pub ref struct Chunks<T> impl iter::Iterator` | Iterator over non-overlapping chunks of up to `size` elements (`Slice.chunks`). |
+| `Chunks` | ref struct | `pub ref struct Chunks<T> impl iter::Iterator, Copy` | Iterator over non-overlapping chunks of up to `size` elements (`Slice.chunks`). |
 | `Chunks.next` | fn | `pub fn Chunks.next(self: &mut Self): Slice<T>? from self.rest` | The next chunk view, or `null` at the end. |
 | `Slice.chunks` | fn | `pub fn Slice.chunks(self: Self, size: usize): Chunks<T> from self` | Returns an iterator over non-overlapping chunks of `size` elements (the last may be shorter, Rust `[T]::chunks`). |
-| `ChunksExact` | ref struct | `pub ref struct ChunksExact<T> impl iter::Iterator` | Iterator over non-overlapping chunks of exactly `size` elements (`Slice.chunks_exact`). |
+| `ChunksExact` | ref struct | `pub ref struct ChunksExact<T> impl iter::Iterator, Copy` | Iterator over non-overlapping chunks of exactly `size` elements (`Slice.chunks_exact`). |
 | `ChunksExact.next` | fn | `pub fn ChunksExact.next(self: &mut Self): Slice<T>? from self.rest` | The next exact-size chunk, or `null` at the end. |
 | `ChunksExact.remainder` | fn | `pub fn ChunksExact.remainder(self: &Self): Slice<T> from self.rem` | The trailing elements not yielded by `next` (fewer than `size`). |
 | `Slice.chunks_exact` | fn | `pub fn Slice.chunks_exact(self: Self, size: usize): ChunksExact<T> from self` | Returns an iterator over non-overlapping chunks of exactly `size` elements; trailing elements sit in `remainder()` (Rust `[T]::chunks_exact`). |
-| `Windows` | ref struct | `pub ref struct Windows<T> impl iter::Iterator` | Iterator over contiguous overlapping windows of `size` elements (`Slice.windows`). |
+| `Windows` | ref struct | `pub ref struct Windows<T> impl iter::Iterator, Copy` | Iterator over contiguous overlapping windows of `size` elements (`Slice.windows`). |
 | `Windows.next` | fn | `pub fn Windows.next(self: &mut Self): Slice<T>? from self.rest` | The next window view, or `null` once fewer than `size` elements remain. |
 | `Slice.windows` | fn | `pub fn Slice.windows(self: Self, size: usize): Windows<T> from self` | Returns an iterator over all overlapping contiguous sub-views of length `size` (Rust `[T]::windows`). |
 | `ChunksMut` | ref struct | `pub ref struct ChunksMut<T> impl iter::Iterator` | Iterator over disjoint writable chunks of up to `size` elements (`SliceMut.chunks_mut`). |
@@ -7086,8 +7086,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `LocationRecord` | c struct | `pub c struct LocationRecord` | Static rodata record emitted in the caller's CGU for a `Caller` call site. |
-| `Caller` | struct | `pub struct Caller impl ops::Eq` | Source code location of a call site, automatically synthesized by the compiler when declared as a trailing function/method parameter of type `std::source::Caller`. |
+| `LocationRecord` | c struct | `pub c struct LocationRecord impl Copy` | Static rodata record emitted in the caller's CGU for a `Caller` call site. |
+| `Caller` | struct | `pub struct Caller impl ops::Eq, Copy` | Source code location of a call site, automatically synthesized by the compiler when declared as a trailing function/method parameter of type `std::source::Caller`. |
 | `Caller.file` | fn | `pub fn Caller.file(self: &Self): StringView from self` | Returns the caller's remapped source file path. |
 | `Caller.function` | fn | `pub fn Caller.function(self: &Self): StringView from self` | Returns the caller's enclosing function name. |
 | `Caller.line` | fn | `pub fn Caller.line(self: &Self): u32` | Returns the 1-based source line number of the call site. |
@@ -7336,7 +7336,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `AsyncMySqlConn` | struct | `pub struct AsyncMySqlConn impl AsyncDriver, ColReader, unsafe Transfer` | Live asynchronous MySQL connection. |
+| `AsyncMySqlConn` | struct | `pub struct AsyncMySqlConn impl AsyncDriver, ColReader` | Live asynchronous MySQL connection. |
 | `AsyncMySqlConn.connection_id` | fn | `pub fn AsyncMySqlConn.connection_id(self: &Self): u32` | Returns the server-assigned MySQL connection ID. |
 | `AsyncMySqlConn.is_tls` | fn | `pub fn AsyncMySqlConn.is_tls(self: &Self): bool` | Reports whether the connection uses TLS. |
 | `AsyncMySqlConn.stmt_cache_len` | fn | `pub fn AsyncMySqlConn.stmt_cache_len(self: &Self): usize` | Returns the number of cached prepared statements currently retained by LRU. |
@@ -7430,7 +7430,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `AsyncTdsConn` | struct | `pub struct AsyncTdsConn impl AsyncDriver, ColReader, unsafe Transfer` | Asynchronous native SQL Server (`TDS 7.4 / 8.0`) connection (`AsyncDriver`, `ColReader`). |
+| `AsyncTdsConn` | struct | `pub struct AsyncTdsConn impl AsyncDriver, ColReader` | Asynchronous native SQL Server (`TDS 7.4 / 8.0`) connection (`AsyncDriver`, `ColReader`). |
 | `AsyncTdsConn.is_tls` | fn | `pub fn AsyncTdsConn.is_tls(self: &Self): bool` | Reports whether the connection uses TLS. |
 | `AsyncTdsConn.is_broken` | fn | `pub fn AsyncTdsConn.is_broken(self: &Self): bool` | Reports whether the driver can no longer safely reuse this connection. |
 | `AsyncTdsConn.stmt_cache_len` | fn | `pub fn AsyncTdsConn.stmt_cache_len(self: &Self): usize` | Returns the number of cached prepared statements. |
@@ -7485,7 +7485,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `SqlExecutor` | interface | `pub interface SqlExecutor` | Shared execution contract implemented by `Connection`, `Tx`, and `Savepoint`. |
-| `Connection` | struct | `pub struct Connection impl SqlExecutor, unsafe Transfer` | Unified database connection over embedded SQLite3, dynamic ODBC (SQL Server, PostgreSQL, MySQL), or a native wire driver. |
+| `Connection` | struct | `pub struct Connection impl SqlExecutor` | Unified database connection over embedded SQLite3, dynamic ODBC (SQL Server, PostgreSQL, MySQL), or a native wire driver. |
 | `Connection.open_sqlite_memory` | fn | `pub fn Connection.open_sqlite_memory(): Connection fails SqlError` | Opens a fresh isolated in-memory SQLite3 database. |
 | `Connection.open_sqlite` | fn | `pub fn Connection.open_sqlite<ref P: PathLike>(path: P): Connection fails SqlError` | Opens or creates a SQLite3 database file at `path`. |
 | `Connection.open_sqlite_with` | fn | `pub fn Connection.open_sqlite_with<ref P: PathLike>(path: P, opts: &SqliteOptions): Connection fails SqlError` | Opens (or, unless `opts.read_only`, creates) the SQLite3 database file at `path` with `opts`: `var o = SqliteOptions.default(); o.wal = true; o.synchronous = .normal;` then `Connection.open_sqlite_... |
@@ -7579,7 +7579,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Tx.bulk_insert_auto` | fn | `pub fn Tx.bulk_insert_auto<T: meta::Record>(self: &mut Self, table: StringView, rows: Slice<T> ): u64 fails SqlError` | `Connection.bulk_insert_auto` inside this transaction. |
 | `Statement` | ref struct | `pub ref struct Statement` | Reusable compiled SQL statement borrowing its `Connection`, `Tx`, or `Savepoint`. |
 | `Rows` | ref struct | `pub ref struct Rows` | Streaming forward-only row cursor borrowing a prepared `Statement`. |
-| `RowRef` | ref struct | `pub ref struct RowRef` | Borrowed view of the current row of a `Rows` cursor, from `Rows.next_ref`. |
+| `RowRef` | ref struct | `pub ref struct RowRef impl Copy` | Borrowed view of the current row of a `Rows` cursor, from `Rows.next_ref`. |
 | `Connection.prepare` | fn | `pub fn Connection.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self` | Compiles `sql` into a reusable `Statement` borrowing `self`. |
 | `Tx.prepare` | fn | `pub fn Tx.prepare(self: &mut Self, sql: StringView): Statement fails SqlError from self` | Compiles `sql` into a reusable `Statement` inside this active transaction. |
 | `Statement.exec` | fn | `pub fn Statement.exec(self: &mut Self, params: Slice<SqlParam>): u64 fails SqlError` | Executes this prepared statement with `params` and returns affected row count. |
@@ -7661,16 +7661,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Dialect:` | enum | `pub enum Dialect: u8` | Target SQL dialect controlling identifier quoting and pagination SQL generation. |
+| `Dialect:` | enum | `pub enum Dialect: u8 impl Copy` | Target SQL dialect controlling identifier quoting and pagination SQL generation. |
 | `Dialect.quote_ident` | fn | `pub fn Dialect.quote_ident(self: &Self, name: StringView): String` | Quotes a SQL identifier (`table` or `column`) according to `self`, escaping embedded quotes. |
 
 ## `std::sql::error`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `SqlErrorKind:` | enum | `pub enum SqlErrorKind: u8` | Portable SQL failure category; driver-specific details remain on `SqlError`. |
+| `SqlErrorKind:` | enum | `pub enum SqlErrorKind: u8 impl Copy` | Portable SQL failure category; driver-specific details remain on `SqlError`. |
 | `SqlErrorKind.summary` | fn | `pub fn SqlErrorKind.summary(self: &Self): StringView` | Returns a stable human-readable summary for `kind`. |
-| `SqlCause:` | enum | `pub enum SqlCause: u8` | Portable cause behind an engine error, classified from SQLite extended result codes or ODBC SQLSTATE + native error numbers. |
+| `SqlCause:` | enum | `pub enum SqlCause: u8 impl Copy` | Portable cause behind an engine error, classified from SQLite extended result codes or ODBC SQLSTATE + native error numbers. |
 | `SqlError` | struct | `pub struct SqlError impl Eq, fmt::Describe` | Rich SQL failure carrying portable `kind`, engine error `code`, and optional `detail`. |
 | `SqlError.of` | fn | `pub fn SqlError.of(kind: SqlErrorKind): Self` | Constructs a `SqlError` with no driver code and the default kind message. |
 | `SqlError.with_detail` | fn | `pub fn SqlError.with_detail<ref T: Text>(kind: SqlErrorKind, code: i32, detail: T): Self` | Constructs a `SqlError` with a native engine code and diagnostic detail. |
@@ -7706,7 +7706,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `DecodedCell` | struct | `pub struct DecodedCell` | One decoded cell of the current result row. |
+| `DecodedCell` | struct | `pub struct DecodedCell impl Copy` | One decoded cell of the current result row. |
 | `DecodedCell.to_sql_value` | fn | `pub fn DecodedCell.to_sql_value(self: &Self, raw: Slice<u8>, scratch: Slice<u8>): SqlValue fails SqlError` | Converts a `DecodedCell` into an owned `SqlValue` (canonical text for DATE/TIME/TIMESTAMP/DECIMAL). |
 | `decode_binary_cell` | fn | `pub fn decode_binary_cell(bytes: Slice<u8>, span_start: usize, span_end: usize, col: &ColumnDef, scratch: &mut ArrayList<u8> ): DecodedCell fails SqlError` | Decodes one binary-protocol cell at `bytes` for column metadata `col`. |
 | `decode_binary_cells` | fn | `pub fn decode_binary_cells(payload: Slice<u8>, cols: Slice<ColumnDef>, spans: Slice<TextCellSpan>, out: &mut ArrayList<DecodedCell>, scratch: &mut ArrayList<u8> ) fails SqlError` | Decodes all binary-protocol cells of one row into `out` (using `scratch` for formatted edge cells). |
@@ -7730,7 +7730,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `CompressAlgo` | enum | `pub enum CompressAlgo impl Eq` | Negotiated MySQL wire compression algorithm. |
+| `CompressAlgo` | enum | `pub enum CompressAlgo impl Eq, Copy` | Negotiated MySQL wire compression algorithm. |
 | `CompressAlgo.Eq.eq` | fn | `pub fn CompressAlgo.Eq.eq(self: &Self, other: &Self): bool` | Equality check for `CompressAlgo`. |
 | `write_compressed_packets` | fn | `pub fn write_compressed_packets(out: &mut ArrayList<u8>, seq: &mut u8, payload: Slice<u8>, algo: CompressAlgo, zstd_level: i32, max_cap: usize ) fails PacketError` | Frames `payload` (one or more normal 4-byte-header MySQL packets) into MySQL 7-byte compressed packet(s) appended to `out`, advancing `seq` per frame. |
 | `CompressReader` | struct | `pub struct CompressReader` | Incremental sans-IO decoder for incoming MySQL compressed packets (`wire_recv` -> `plain_recv`). |
@@ -7746,9 +7746,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `MySqlSslMode` | enum | `pub enum MySqlSslMode impl Eq` | TLS mode for native MySQL connections (`ssl-mode` URL parameter). |
+| `MySqlSslMode` | enum | `pub enum MySqlSslMode impl Eq, Copy` | TLS mode for native MySQL connections (`ssl-mode` URL parameter). |
 | `MySqlSslMode.eq` | fn | `pub fn MySqlSslMode.eq(self: &Self, other: &Self): bool` | Equality check for `MySqlSslMode`. |
-| `MySqlCompressMode` | enum | `pub enum MySqlCompressMode impl Eq` | Wire compression mode for native MySQL connections (`compress` URL parameter). |
+| `MySqlCompressMode` | enum | `pub enum MySqlCompressMode impl Eq, Copy` | Wire compression mode for native MySQL connections (`compress` URL parameter). |
 | `MySqlCompressMode.eq` | fn | `pub fn MySqlCompressMode.eq(self: &Self, other: &Self): bool` | Equality check for `MySqlCompressMode`. |
 | `MySqlConfig` | struct | `pub struct MySqlConfig` | Configuration for a native MySQL connection (`Connection.connect_mysql`). |
 | `MySqlConfig.default` | fn | `pub fn MySqlConfig.default(): MySqlConfig` | Returns default `MySqlConfig` targeting `127.0.0.1:3306`. |
@@ -7756,7 +7756,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MySqlConfig.from_url` | fn | `pub fn MySqlConfig.from_url(url_str: StringView): MySqlConfig fails SqlError` | Parses a `mysql://` URL into `MySqlConfig`. |
 | `MySqlConfig.unix_socket_path` | fn | `pub fn MySqlConfig.unix_socket_path(self: &Self): StringView? from self` | Returns the configured Unix domain socket path, or `null` for TCP connections. |
 | `MySqlConnector.connect` | fn | `pub fn MySqlConnector.connect(self: &Self): WireConn fails SqlError` | Opens a wire connection with the stored configuration. |
-| `MySqlConn` | struct | `pub struct MySqlConn impl WireDriver, ColReader, unsafe Transfer` | Native synchronous MySQL connection (`WireDriver` + `ColReader`). |
+| `MySqlConn` | struct | `pub struct MySqlConn impl WireDriver, ColReader` | Native synchronous MySQL connection (`WireDriver` + `ColReader`). |
 | `MySqlConn.compression_mode` | fn | `pub fn MySqlConn.compression_mode(self: &Self): MySqlCompressMode` | Returns the active wire compression mode negotiated with the server. |
 | `MySqlConn.connect` | fn | `pub fn MySqlConn.connect(cfg: &MySqlConfig): MySqlConn fails SqlError` | Opens and authenticates a native MySQL connection from `cfg`. |
 | `MySqlConn.exec_text` | fn | `pub fn MySqlConn.exec_text(self: &mut Self, sql: StringView): u64 fails SqlError` | Executes a parameterless `COM_QUERY` and returns affected row count (text protocol). |
@@ -7810,7 +7810,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `HEADER_LEN:` | const | `pub const HEADER_LEN: usize = 4` | Length of the MySQL packet header (3-byte length + 1-byte sequence id). |
 | `COMPRESS_HEADER_LEN:` | const | `pub const COMPRESS_HEADER_LEN: usize = 7` | Length of the MySQL compressed packet header (3B compressed len + 1B seq + 3B uncompressed len). |
 | `MIN_COMPRESS_LENGTH:` | const | `pub const MIN_COMPRESS_LENGTH: usize = 50` | Minimum payload length before MySQL compresses a frame (`MIN_COMPRESS_LENGTH = 50`). |
-| `PacketError` | enum | `pub enum PacketError impl fmt::Describe, Eq` | Why incoming packet framing or reassembly failed. |
+| `PacketError` | enum | `pub enum PacketError impl fmt::Describe, Eq, Copy` | Why incoming packet framing or reassembly failed. |
 | `PacketError.code` | fn | `pub fn PacketError.code(self: &Self): u32` | Stable numeric id of `self`. |
 | `PacketError.eq` | fn | `pub fn PacketError.eq(self: &Self, other: &Self): bool` | Equality check for `PacketError`. |
 | `PacketError.description` | fn | `pub fn PacketError.description(self: &Self): StringView` | Human-readable description of a packet framing error. |
@@ -7826,7 +7826,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PacketReader.reset_command` | fn | `pub fn PacketReader.reset_command(self: &mut Self, recv: &mut RecvBuf)` | Resets sequence id and any in-progress reassembly at the start of a new MySQL command. |
 | `PacketReader.next_packet` | fn | `pub fn PacketReader.next_packet(self: &mut Self, recv: &mut RecvBuf): bool fails PacketError` | Advances the reader over `recv`. |
 | `PacketReader.payload` | fn | `pub fn PacketReader.payload(self: &Self, recv: &RecvBuf): Slice<u8> from self, recv` | The payload bytes of the last message returned by `next_packet`. |
-| `CompressHeader` | struct | `pub struct CompressHeader` | Decoded 7-byte MySQL compressed packet header. |
+| `CompressHeader` | struct | `pub struct CompressHeader impl Copy` | Decoded 7-byte MySQL compressed packet header. |
 | `parse_compress_header` | fn | `pub fn parse_compress_header(hdr: Slice<u8>): CompressHeader fails PacketError` | Parses a 7-byte MySQL compressed packet header from `hdr[0..7]`. |
 | `write_compress_header` | fn | `pub fn write_compress_header(out: &mut ArrayList<u8>, compressed_len: usize, seq_id: u8, uncompressed_len: usize ) fails PacketError` | Appends a 7-byte MySQL compressed packet header to `out`. |
 
@@ -7911,7 +7911,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MAX_SKIPPED_RESULTS:` | const | `pub const MAX_SKIPPED_RESULTS: usize = 4096` | Maximum number of additional results the driver may skip. |
 | `MAX_AUTH_SWITCHES:` | const | `pub const MAX_AUTH_SWITCHES: usize = 3` | Upper bound on plugin switches during one authentication exchange. |
 | `COLL_UTF8MB4_0900_AI_CI:` | const | `pub const COLL_UTF8MB4_0900_AI_CI: u8 = 255` | Collation ID for accent-insensitive, case-insensitive `utf8mb4_0900_ai_ci`. |
-| `ProtoError` | enum | `pub enum ProtoError impl fmt::Describe, Eq` | Why parsing or building a MySQL protocol message failed. |
+| `ProtoError` | enum | `pub enum ProtoError impl fmt::Describe, Eq, Copy` | Why parsing or building a MySQL protocol message failed. |
 | `ProtoError.code` | fn | `pub fn ProtoError.code(self: &Self): u32` | Stable numeric id of `self`. |
 | `ProtoError.eq` | fn | `pub fn ProtoError.eq(self: &Self, other: &Self): bool` | Equality check for `ProtoError`. |
 | `ProtoError.description` | fn | `pub fn ProtoError.description(self: &Self): StringView` | Human-readable description of a MySQL protocol error. |
@@ -7923,18 +7923,18 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `write_lenenc_bytes` | fn | `pub fn write_lenenc_bytes(w: &mut WriteBuf, bytes: Slice<u8>) fails BufError` | Appends a length-encoded byte slice to `w`. |
 | `write_lenenc_str` | fn | `pub fn write_lenenc_str(w: &mut WriteBuf, s: StringView) fails BufError` | Appends a length-encoded UTF-8 string to `w`. |
 | `HandshakeV10` | struct | `pub struct HandshakeV10` | Initial server greeting (`Protocol::HandshakeV10`). |
-| `OkPacket` | struct | `pub struct OkPacket` | Server `OK_Packet` (`0x00`, or `0xFE` with length >= 7 when `CLIENT_DEPRECATE_EOF`). |
+| `OkPacket` | struct | `pub struct OkPacket impl Copy` | Server `OK_Packet` (`0x00`, or `0xFE` with length >= 7 when `CLIENT_DEPRECATE_EOF`). |
 | `ErrPacket` | struct | `pub struct ErrPacket` | Server `ERR_Packet` (`0xFF`). |
-| `EofPacket` | struct | `pub struct EofPacket` | Server `EOF_Packet` (`0xFE`, length < 9). |
+| `EofPacket` | struct | `pub struct EofPacket impl Copy, Plain` | Server `EOF_Packet` (`0xFE`, length < 9). |
 | `AuthSwitchRequest` | struct | `pub struct AuthSwitchRequest` | Server `AuthSwitchRequest` (`0xFE` during auth). |
 | `ColumnDef` | struct | `pub struct ColumnDef` | Column metadata from `Protocol::ColumnDefinition41`. |
 | `ColumnDef.is_binary_blob` | fn | `pub fn ColumnDef.is_binary_blob(self: &Self): bool` | True when `COM_QUERY` text protocol delivers this column as binary bytes (`COL_BLOB`) rather than UTF-8 text (`COL_TEXT`). |
-| `TextCellSpan` | struct | `pub struct TextCellSpan` | Byte span of one text-protocol cell inside a row packet payload. |
+| `TextCellSpan` | struct | `pub struct TextCellSpan impl Copy` | Byte span of one text-protocol cell inside a row packet payload. |
 | `InitialPacket` | enum | `pub enum InitialPacket` | Initial packet from server on connect: either `HandshakeV10` or an early `ERR_Packet`. |
 | `AuthStepPacket` | enum | `pub enum AuthStepPacket` | Server packet during authentication exchange. |
 | `QueryResponseStart` | enum | `pub enum QueryResponseStart` | First response packet to `COM_QUERY`. |
 | `RowOrDone` | enum | `pub enum RowOrDone` | Result row or terminator packet inside a `COM_QUERY` or `COM_STMT_EXECUTE` result set. |
-| `StmtPrepareOk` | struct | `pub struct StmtPrepareOk` | Prepared statement metadata from `COM_STMT_PREPARE_OK`. |
+| `StmtPrepareOk` | struct | `pub struct StmtPrepareOk impl Copy` | Prepared statement metadata from `COM_STMT_PREPARE_OK`. |
 | `StmtPrepareResponse` | enum | `pub enum StmtPrepareResponse` | First response packet to `COM_STMT_PREPARE`. |
 | `parse_handshake_v10` | fn | `pub fn parse_handshake_v10(payload: Slice<u8>): HandshakeV10 fails ProtoError` | Parses `HandshakeV10` from `payload`. |
 | `parse_initial_packet` | fn | `pub fn parse_initial_packet(payload: Slice<u8>): InitialPacket fails ProtoError` | Parses an initial server packet: either `HandshakeV10` or an early `ERR_Packet` (`0xFF`). |
@@ -7966,7 +7966,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `write_com_stmt_close` | fn | `pub fn write_com_stmt_close(out: &mut WriteBuf, seq: &mut u8, stmt_id: u32) fails ProtoError` | Appends a `COM_STMT_CLOSE` packet (`seq = 0`; server sends no response). |
 | `write_com_stmt_reset` | fn | `pub fn write_com_stmt_reset(out: &mut WriteBuf, seq: &mut u8, stmt_id: u32) fails ProtoError` | Appends a `COM_STMT_RESET` packet (`seq = 0`). |
 | `write_com_stmt_execute` | fn | `pub fn write_com_stmt_execute(out: &mut WriteBuf, seq: &mut u8, stmt_id: u32, flags: u8, iteration_count: u32, param_payload: Slice<u8> ) fails ProtoError` | Appends a `COM_STMT_EXECUTE` packet (`seq = 0`). |
-| `ProtoState` | struct | `pub struct ProtoState` | Pure sans-IO MySQL session state tracker (server status bits, negotiated caps, security caps). |
+| `ProtoState` | struct | `pub struct ProtoState impl Copy` | Pure sans-IO MySQL session state tracker (server status bits, negotiated caps, security caps). |
 | `ProtoState.new` | fn | `pub fn ProtoState.new(): Self` | Creates a fresh `ProtoState`. |
 | `ProtoState.update_from_handshake` | fn | `pub fn ProtoState.update_from_handshake(self: &mut Self, hs: &HandshakeV10, client_caps: u32 )` | Initializes state from `HandshakeV10` and negotiated `client_caps`. |
 | `ProtoState.update_from_ok` | fn | `pub fn ProtoState.update_from_ok(self: &mut Self, ok_p: &OkPacket)` | Updates status flags and row metadata from an `OK_Packet`. |
@@ -8023,9 +8023,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MIN_SCRAM_ITERATIONS:` | const | `pub const MIN_SCRAM_ITERATIONS: u32 = 4096` | Minimum PBKDF2 iteration count accepted for SCRAM-SHA-256 (RFC 7677 floor). |
 | `MAX_SCRAM_ITERATIONS:` | const | `pub const MAX_SCRAM_ITERATIONS: u32 = 10000000` | Maximum PBKDF2 iteration count accepted for SCRAM-SHA-256 (CPU-DoS guard). |
 | `CLIENT_NONCE_BYTES:` | const | `pub const CLIENT_NONCE_BYTES: usize = 24` | Raw random byte count for generated SCRAM client nonces (24 bytes -> 32 base64 chars). |
-| `ChannelBinding:` | enum | `pub enum ChannelBinding: u8` | Channel-binding mode for PostgreSQL SCRAM authentication (libpq `channel_binding`). |
+| `ChannelBinding:` | enum | `pub enum ChannelBinding: u8 impl Copy` | Channel-binding mode for PostgreSQL SCRAM authentication (libpq `channel_binding`). |
 | `ChannelBinding.parse` | fn | `pub fn ChannelBinding.parse(s: StringView): ChannelBinding fails SqlError` | Parses `disable` / `prefer` / `require` (case-insensitive). |
-| `AuthPolicy` | struct | `pub struct AuthPolicy` | Parsed `require_auth` policy bitmask (matches libpq `require_auth` comma-separated methods). |
+| `AuthPolicy` | struct | `pub struct AuthPolicy impl Copy` | Parsed `require_auth` policy bitmask (matches libpq `require_auth` comma-separated methods). |
 | `AuthPolicy.any` | fn | `pub fn AuthPolicy.any(): AuthPolicy` | Default permissive policy (still enforces TLS for cleartext and channel_binding rules). |
 | `AuthPolicy.parse` | fn | `pub fn AuthPolicy.parse(spec: StringView): AuthPolicy fails SqlError` | Parses libpq-style `require_auth` spec (empty -> `any`; comma-separated `trust`, `password`, `md5`, `scram-sha-256`, `scram-sha-256-plus`, or `!method` negations; no mixing `+` and `!`). |
 | `compute_md5_password` | fn | `pub fn compute_md5_password(user: StringView, password: &Secret, salt: u8[4]): Secret` | Computes PostgreSQL legacy MD5 response: `"md5" + hex(md5(hex(md5(password \|\| user)) \|\| salt))`. |
@@ -8133,7 +8133,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `decode_jsonb_bin` | fn | `pub fn decode_jsonb_bin(raw: Slice<u8>): StringView fails SqlError from raw` | Borrows the UTF-8 payload after the JSONB version byte. |
 | `decode_text_utf8` | fn | `pub fn decode_text_utf8(raw: Slice<u8>): StringView fails SqlError from raw` | Borrows the text of a PostgreSQL cell without copying it. |
 | `NumericValue` | enum | `pub enum NumericValue` | Decoded PostgreSQL binary `NUMERIC`. |
-| `NumericKind` | enum | `pub enum NumericKind` | Classification of a binary NUMERIC as finite, NaN or signed infinity. |
+| `NumericKind` | enum | `pub enum NumericKind impl Copy` | Classification of a binary NUMERIC as finite, NaN or signed infinity. |
 | `decode_numeric_bin_into` | fn | `pub fn decode_numeric_bin_into(raw: Slice<u8>, out: &mut ArrayList<u8>): NumericKind fails SqlError` | Classifies a binary NUMERIC and writes finite decimal digits to `out`. |
 | `decode_numeric_bin` | fn | `pub fn decode_numeric_bin(raw: Slice<u8>): NumericValue fails SqlError` | Returns finite NUMERIC values as decimal text and identifies special values separately. |
 | `encode_bool_bin` | fn | `pub fn encode_bool_bin(buf: &mut WriteBuf, v: bool) fails SqlError` | Appends a binary Boolean to the parameter buffer. |
@@ -8205,8 +8205,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `SslMode:` | enum | `pub enum SslMode: u8` | PostgreSQL TLS verification mode (`sslmode`). |
-| `SslNegotiation:` | enum | `pub enum SslNegotiation: u8` | PostgreSQL TLS negotiation style (`sslnegotiation`). |
+| `SslMode:` | enum | `pub enum SslMode: u8 impl Copy` | PostgreSQL TLS verification mode (`sslmode`). |
+| `SslNegotiation:` | enum | `pub enum SslNegotiation: u8 impl Copy` | PostgreSQL TLS negotiation style (`sslnegotiation`). |
 | `PgNoticeFn` | type | `pub type PgNoticeFn = fn(&ErrorFields)` | Optional callback invoked when the server sends a `NoticeResponse`. |
 | `PgConfig` | struct | `pub struct PgConfig` | Configuration for connecting to a PostgreSQL server via `Connection.connect_pg` or URL. |
 | `PgConfig.new` | fn | `pub fn PgConfig.new(host: StringView, user: StringView): PgConfig` | Creates a `PgConfig` with secure defaults for `host` and `user`. |
@@ -8287,7 +8287,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PROTOCOL_VERSION_3_2:` | const | `pub const PROTOCOL_VERSION_3_2: i32 = 196610` | PostgreSQL protocol version 3.2 (`(3 << 16) \| 2`, PG 18+). |
 | `SSL_REQUEST_CODE:` | const | `pub const SSL_REQUEST_CODE: i32 = 80877103` | `SSLRequest` startup code (`80877103`). |
 | `CANCEL_REQUEST_CODE:` | const | `pub const CANCEL_REQUEST_CODE: i32 = 80877102` | `CancelRequest` startup code (`80877102`). |
-| `TxStatus:` | enum | `pub enum TxStatus: u8` | Transaction indicator from `ReadyForQuery`. |
+| `TxStatus:` | enum | `pub enum TxStatus: u8 impl Copy` | Transaction indicator from `ReadyForQuery`. |
 | `ParamStatusEntry` | struct | `pub struct ParamStatusEntry` | One `ParameterStatus` entry stored on `ServerParams`. |
 | `ServerParams` | struct | `pub struct ServerParams` | Server runtime parameters reported via `ParameterStatus` (`'S'`). |
 | `ServerParams.new` | fn | `pub fn ServerParams.new(): ServerParams` | Empty `ServerParams` with safe initial defaults. |
@@ -8295,7 +8295,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ServerParams.apply` | fn | `pub fn ServerParams.apply(self: &mut Self, name: StringView, value: StringView) fails SqlError` | Applies one `ParameterStatus` pair, enforcing caps and required session invariants. |
 | `AuthMsg` | enum | `pub enum AuthMsg` | Decoded `Authentication*` (`'R'`) payload. |
 | `ColumnDesc` | struct | `pub struct ColumnDesc` | Column metadata inside a `RowDescription` (`'T'`). |
-| `DataCell` | struct | `pub struct DataCell` | Borrowed/offset slice of one `DataRow` (`'D'`) cell relative to the frame body. |
+| `DataCell` | struct | `pub struct DataCell impl Copy` | Borrowed/offset slice of one `DataRow` (`'D'`) cell relative to the frame body. |
 | `ErrorFields` | struct | `pub struct ErrorFields` | Parsed fields of a PostgreSQL `ErrorResponse` (`'E'`) or `NoticeResponse` (`'N'`). |
 | `ErrorFields.new` | fn | `pub fn ErrorFields.new(): ErrorFields` | Empty `ErrorFields`. |
 | `ErrorFields.is_fatal` | fn | `pub fn ErrorFields.is_fatal(self: &Self): bool` | True when the error severity is `FATAL` or `PANIC`. |
@@ -8303,7 +8303,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ErrorFields.breaks_connection` | fn | `pub fn ErrorFields.breaks_connection(self: &Self): bool` | True when receiving this error leaves the connection unusable. |
 | `ErrorFields.to_sql_error` | fn | `pub fn ErrorFields.to_sql_error(self: &Self): SqlError` | Converts `ErrorFields` to a portable `SqlError` via `error::sqlstate_cause`. |
 | `BackendMsg` | enum | `pub enum BackendMsg` | Decoded PostgreSQL backend message. |
-| `FrameStatus` | enum | `pub enum FrameStatus` | Result of inspecting the front of a `RecvBuf` for a complete PostgreSQL backend frame. |
+| `FrameStatus` | enum | `pub enum FrameStatus impl Copy` | Result of inspecting the front of a `RecvBuf` for a complete PostgreSQL backend frame. |
 | `peek_frame` | fn | `pub fn peek_frame(unread: Slice<u8>): FrameStatus fails SqlError` | Checks `unread` for a complete backend message header + payload (`tag \|\| i32 len \|\| body`). |
 | `next_frame` | fn | `pub fn next_frame(recv: &mut RecvBuf): FrameStatus fails SqlError` | Peeks the next frame in `recv`, applying a clamped reserve hint when incomplete. |
 | `parse_command_complete_rows` | fn | `pub fn parse_command_complete_rows(tag: StringView): u64` | Extracts affected-row count from a `CommandComplete` tag (`INSERT 0 N`, `UPDATE N`, `DELETE N`, `MERGE N`, `SELECT N`, `MOVE N`, `FETCH N`, `COPY N`). |
@@ -8326,8 +8326,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `write_password_message` | fn | `pub fn write_password_message(buf: &mut WriteBuf, pw: Slice<u8>) fails SqlError` | Appends a `PasswordMessage` (`'p'`, NUL-terminated string for cleartext or MD5). |
 | `write_sasl_initial_response` | fn | `pub fn write_sasl_initial_response(buf: &mut WriteBuf, mechanism: StringView, initial_response: Slice<u8>? ) fails SqlError` | Appends a `SASLInitialResponse` (`'p'`). |
 | `write_sasl_response` | fn | `pub fn write_sasl_response(buf: &mut WriteBuf, data: Slice<u8>) fails SqlError` | Appends a `SASLResponse` (`'p'`, raw bytes). |
-| `ProtoPhase` | enum | `pub enum ProtoPhase` | Current protocol phase of a PostgreSQL connection. |
-| `ProtoState` | struct | `pub struct ProtoState` | Sans-IO state tracker enforcing valid PostgreSQL backend message ordering. |
+| `ProtoPhase` | enum | `pub enum ProtoPhase impl Copy` | Current protocol phase of a PostgreSQL connection. |
+| `ProtoState` | struct | `pub struct ProtoState impl Copy` | Sans-IO state tracker enforcing valid PostgreSQL backend message ordering. |
 | `ProtoState.new` | fn | `pub fn ProtoState.new(): ProtoState` | Creates a fresh `ProtoState` for protocol 3.0 right after sending `StartupMessage`. |
 | `ProtoState.new_with_version` | fn | `pub fn ProtoState.new_with_version(protocol_version: i32): ProtoState` | Creates a fresh `ProtoState` for `protocol_version` right after sending `StartupMessage`. |
 | `ProtoState.begin_simple_query` | fn | `pub fn ProtoState.begin_simple_query(self: &mut Self) fails SqlError` | Transitions into simple-query mode after sending `Query`. |
@@ -8340,10 +8340,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `PoolConfig` | struct | `pub struct PoolConfig` | Configuration options for `sql::Pool`. |
+| `PoolConfig` | struct | `pub struct PoolConfig impl Copy` | Configuration options for `sql::Pool`. |
 | `PoolConfig.default` | fn | `pub fn PoolConfig.default(): PoolConfig` | Returns recommended default pool configuration (`max_size: 8`, `acquire_timeout: 5s`, `sqlite_busy_timeout_ms: 5000`, `sqlite_wal: true`, `min_idle: 0`, `max_lifetime: null`, `idle_timeout: null`,... |
-| `PoolMetrics` | struct | `pub struct PoolMetrics` | Point-in-time snapshot of `Pool` utilization and lifecycle counters. |
-| `Pool` | struct | `pub struct Pool impl unsafe Share, unsafe Transfer` | Thread-safe, clonable handle to a bounded pool of SQL `Connection`s. |
+| `PoolMetrics` | struct | `pub struct PoolMetrics impl Copy, Plain` | Point-in-time snapshot of `Pool` utilization and lifecycle counters. |
+| `Pool` | struct | `pub struct Pool` | Thread-safe, clonable handle to a bounded pool of SQL `Connection`s. |
 | `PooledConn` | struct | `pub struct PooledConn impl SqlExecutor` | Checked-out connection lease returned by `Pool.acquire()`. |
 | `Pool.sqlite` | fn | `pub fn Pool.sqlite(path: StringView, cfg: PoolConfig): Pool fails SqlError` | Opens a thread-safe SQLite connection pool backed by database file `path`. |
 | `Pool.sqlite_memory` | fn | `pub fn Pool.sqlite_memory(cfg: PoolConfig): Pool fails SqlError` | Opens an in-memory SQLite connection pool backed by a single shared `:memory:` database. |
@@ -8381,8 +8381,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `SqliteConn` | struct | `pub struct SqliteConn impl unsafe Transfer` | Safe RAII SQLite3 database connection (single handle; closed on drop via `sqlite3_close_v2`). |
-| `SqliteSync:` | enum | `pub enum SqliteSync: u8` | `PRAGMA synchronous` level (`SqliteOptions.synchronous`). |
-| `SqliteOptions` | struct | `pub struct SqliteOptions` | Settings applied when a SQLite connection opens (`Connection.open_sqlite_with`, `Connection.open_sqlite_memory_with`). |
+| `SqliteSync:` | enum | `pub enum SqliteSync: u8 impl Copy` | `PRAGMA synchronous` level (`SqliteOptions.synchronous`). |
+| `SqliteOptions` | struct | `pub struct SqliteOptions impl Copy` | Settings applied when a SQLite connection opens (`Connection.open_sqlite_with`, `Connection.open_sqlite_memory_with`). |
 | `SqliteOptions.default` | fn | `pub fn SqliteOptions.default(): SqliteOptions` | The defaults of `open_sqlite`: read/write, 5s busy timeout, foreign keys on, rollback journal, SQLite's default sync / cache / mmap, 32 cached statements. |
 | `SqliteConn.set_query_timeout` | fn | `pub fn SqliteConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError` | Limits each statement's run time (`null` / zero: no limit). |
 | `SqliteConn.cancel_handle` | fn | `pub fn SqliteConn.cancel_handle(self: &mut Self): SqlCancel` | A handle that interrupts this connection's running statement from another thread. |
@@ -8406,7 +8406,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SqliteStmt.cursor` | fn | `pub fn SqliteStmt.cursor(self: &mut Self, params: Slice<SqlParam>): SqliteRows fails SqlError from self` | Binds `params` and opens a streaming row cursor borrowing `self`. |
 | `SqliteRows.next` | fn | `pub fn SqliteRows.next(self: &mut Self): Row? fails SqlError` | Advances the SQLite cursor to the next row, returning `null` after the last row. |
 | `SqliteRows.next_ref` | fn | `pub fn SqliteRows.next_ref(self: &mut Self): SqliteRowRef? fails SqlError from self` | Steps to the next row and returns a borrowed view of it (`null` once exhausted). |
-| `SqliteRowRef` | ref struct | `pub ref struct SqliteRowRef` | Borrowed view of the current row of a `SqliteRows` cursor. |
+| `SqliteRowRef` | ref struct | `pub ref struct SqliteRowRef impl Copy` | Borrowed view of the current row of a `SqliteRows` cursor. |
 | `SqliteRowRef.len` | fn | `pub fn SqliteRowRef.len(self: &Self): usize` | Number of columns. |
 | `SqliteRowRef.name` | fn | `pub fn SqliteRowRef.name(self: &Self, idx: usize): StringView from self` | Name of column `idx` (panics when out of range). |
 | `SqliteRowRef.is_null` | fn | `pub fn SqliteRowRef.is_null(self: &Self, idx: usize): bool` | True when column `idx` is SQL NULL (or out of range). |
@@ -8445,7 +8445,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `SortDir:` | enum | `pub enum SortDir: u8` | Sort ordering direction for `SelectQuery.order_by`. |
+| `SortDir:` | enum | `pub enum SortDir: u8 impl Copy` | Sort ordering direction for `SelectQuery.order_by`. |
 | `SelectQuery` | struct | `pub struct SelectQuery<T: meta::Record>` | Composable single-table `SELECT` builder with verified column names and inspectable SQL. |
 | `select` | fn | `pub fn select<T: meta::Record>(): SelectQuery<T> fails SqlError` | Creates a new `SelectQuery<T>` for a `@sql::Table` model struct. |
 | `SelectQuery.where_eq` | fn | `pub fn SelectQuery.where_eq<ref S: Text>(self: &mut Self, field: S, val: SqlParam) fails SqlError` | Adds `col = ?` after checking that `field` exists on `T`. |
@@ -8555,7 +8555,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `decode_tds_money_to_scratch` | fn | `pub fn decode_tds_money_to_scratch(raw: Slice<u8>, scratch: &mut ArrayList<u8>): (usize, usize) fails SqlError` | Decodes TDS `MONEY` (`8` bytes: `hi: i32 LE` + `lo: u32 LE`) or `SMALLMONEY` (`4` bytes: `i32 LE`). |
 | `decode_tds_decimal_to_scratch` | fn | `pub fn decode_tds_decimal_to_scratch(raw: Slice<u8>, scale: u8, scratch: &mut ArrayList<u8> ): (usize, usize) fails SqlError` | Decodes TDS `DECIMALN`/`NUMERICN` (1-byte sign `1=pos/0=neg` + LE magnitude up to 16 bytes) into canonical decimal ASCII text appended to `scratch`. |
 | `encode_tds_decimal` | fn | `pub fn encode_tds_decimal(d: &Decimal): (u8, u8, u8, u8[16]) fails SqlError` | Encodes `Decimal` into TDS `DECIMALN` components: `(precision, scale, sign_byte, le_words_16)`. |
-| `DecodedCell` | struct | `pub struct DecodedCell` | One decoded cell of the current result row. |
+| `DecodedCell` | struct | `pub struct DecodedCell impl Copy` | One decoded cell of the current result row. |
 | `DecodedCell.to_sql_value` | fn | `pub fn DecodedCell.to_sql_value(self: &Self, raw: Slice<u8>, scratch: Slice<u8>): SqlValue fails SqlError` | Converts a `DecodedCell` into an owned `SqlValue` matching ODBC Driver 18 output. |
 | `decode_row_cells` | fn | `pub fn decode_row_cells(raw: Slice<u8>, cols: Slice<ColumnMeta>, spans: Slice<CellSpan>, scratch: &mut ArrayList<u8>, out_cells: &mut ArrayList<DecodedCell> ): void fails SqlError` | Decodes one row's `CellSpan`s into `out_cells` using `raw` and `scratch`. |
 | `TdsParam` | enum | `pub enum TdsParam` | Tagged bound parameter collected in-place via `ParamSink` before RPC encoding. |
@@ -8644,7 +8644,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DEFAULT_MAX_FIELD_BYTES:` | const | `pub const DEFAULT_MAX_FIELD_BYTES: usize = 268435456` | Default maximum single field/PLP value size (256 MiB). |
 | `MAX_FIELD_BYTES_LIMIT:` | const | `pub const MAX_FIELD_BYTES_LIMIT: usize = 1073741824` | Maximum allowed field size cap (1 GiB). |
 | `DEFAULT_STMT_CACHE_CAP:` | const | `pub const DEFAULT_STMT_CACHE_CAP: usize = 64` | Default LRU prepared statement cache capacity (`sp_prepexec`). |
-| `TdsEncrypt` | enum | `pub enum TdsEncrypt impl Eq` | TLS encryption policy for native SQL Server connections (`encrypt` URL/ADO parameter). |
+| `TdsEncrypt` | enum | `pub enum TdsEncrypt impl Eq, Copy` | TLS encryption policy for native SQL Server connections (`encrypt` URL/ADO parameter). |
 | `TdsEncrypt.eq` | fn | `pub fn TdsEncrypt.eq(self: &Self, other: &Self): bool` | Equality check for `TdsEncrypt`. |
 | `TdsConfig` | struct | `pub struct TdsConfig` | Configuration for a native SQL Server connection (`Connection.connect_tds` / `sqlserver://`). |
 | `TdsConfig.default` | fn | `pub fn TdsConfig.default(): TdsConfig` | Returns a default `TdsConfig` targeting `127.0.0.1:1433` with `encrypt = .mandatory`. |
@@ -8697,7 +8697,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AV_TARGET_NAME:` | const | `pub const AV_TARGET_NAME: u16 = 0x0009` | Attribute ID for the target service name. |
 | `AV_CHANNEL_BINDINGS:` | const | `pub const AV_CHANNEL_BINDINGS: u16 = 0x000A` | Attribute ID for the channel binding hash. |
 | `AV_FLAG_MIC_PRESENT:` | const | `pub const AV_FLAG_MIC_PRESENT: u32 = 0x00000002` | `MsvAvFlags` bit indicating MIC presence (`[MS-NLMP]` 2.2.2.1). |
-| `NtlmError` | enum | `pub enum NtlmError impl fmt::Describe, Eq` | Error returned by the `[MS-NLMP]` state machine. |
+| `NtlmError` | enum | `pub enum NtlmError impl fmt::Describe, Eq, Copy` | Error returned by the `[MS-NLMP]` state machine. |
 | `NtlmError.code` | fn | `pub fn NtlmError.code(self: &Self): u32` | Numeric code for `NtlmError`. |
 | `NtlmError.eq` | fn | `pub fn NtlmError.eq(self: &Self, other: &Self): bool` | Equality check for `NtlmError`. |
 | `NtlmError.description` | fn | `pub fn NtlmError.description(self: &Self): StringView` | Description of `NtlmError`. |
@@ -8739,9 +8739,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `STATUS_IGNORE:` | const | `pub const STATUS_IGNORE: u8 = 0x02` | Asks the receiver to ignore the current message. |
 | `STATUS_RESETCONNECTION:` | const | `pub const STATUS_RESETCONNECTION: u8 = 0x08` | Requests a session reset before processing the message. |
 | `STATUS_RESETCONNECTIONSKIPTRAN:` | const | `pub const STATUS_RESETCONNECTIONSKIPTRAN: u8 = 0x10` | Requests a session reset that preserves the transaction. |
-| `PacketHeader` | struct | `pub struct PacketHeader impl Eq` | Parsed 8-byte TDS packet header. |
+| `PacketHeader` | struct | `pub struct PacketHeader impl Eq, Copy, Plain` | Parsed 8-byte TDS packet header. |
 | `PacketHeader.eq` | fn | `pub fn PacketHeader.eq(self: &Self, other: &Self): bool` | Equality check for `PacketHeader`. |
-| `PacketError` | enum | `pub enum PacketError impl fmt::Describe, Eq` | Why incoming TDS packet framing or reassembly failed. |
+| `PacketError` | enum | `pub enum PacketError impl fmt::Describe, Eq, Copy` | Why incoming TDS packet framing or reassembly failed. |
 | `PacketError.code` | fn | `pub fn PacketError.code(self: &Self): u32` | Stable numeric id of `self`. |
 | `PacketError.eq` | fn | `pub fn PacketError.eq(self: &Self, other: &Self): bool` | Equality check for `PacketError`. |
 | `PacketError.description` | fn | `pub fn PacketError.description(self: &Self): StringView` | Human-readable description of a TDS packet error. |
@@ -8762,7 +8762,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `PacketReader.reset` | fn | `pub fn PacketReader.reset(self: &mut Self, recv: &mut RecvBuf)` | Resets any partial reassembly state (e.g. |
 | `PacketReader.next_message` | fn | `pub fn PacketReader.next_message(self: &mut Self, recv: &mut RecvBuf): bool fails PacketError` | Advances the reader over `recv`. |
 | `PacketReader.payload` | fn | `pub fn PacketReader.payload(self: &Self, recv: &RecvBuf): Slice<u8> from self, recv` | The payload bytes of the last completed message returned by `next_message`. |
-| `PacketFrameInfo` | struct | `pub struct PacketFrameInfo` | One validated TDS packet frame extracted for incremental token streaming. |
+| `PacketFrameInfo` | struct | `pub struct PacketFrameInfo impl Copy` | One validated TDS packet frame extracted for incremental token streaming. |
 | `stream_next_packet` | fn | `pub fn stream_next_packet(recv: &mut RecvBuf, token_buf: &mut RecvBuf, expected_type: u8): PacketFrameInfo? fails PacketError` | Reads the next complete TDS packet from `recv` without reassembling the full multi-packet message, appending its payload into `token_buf`. |
 
 ## `std::sql::tds::prelogin`
@@ -8782,7 +8782,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ENCRYPT_ON:` | const | `pub const ENCRYPT_ON: u8 = 0x01` | Negotiation value for enabled encryption. |
 | `ENCRYPT_NOT_SUP:` | const | `pub const ENCRYPT_NOT_SUP: u8 = 0x02` | Negotiation value indicating no encryption support. |
 | `ENCRYPT_REQ:` | const | `pub const ENCRYPT_REQ: u8 = 0x03` | Negotiation value requiring encryption. |
-| `PreloginError` | enum | `pub enum PreloginError impl fmt::Describe, Eq` | Why parsing a `PRELOGIN` payload failed. |
+| `PreloginError` | enum | `pub enum PreloginError impl fmt::Describe, Eq, Copy` | Why parsing a `PRELOGIN` payload failed. |
 | `PreloginError.code` | fn | `pub fn PreloginError.code(self: &Self): u32` | Stable numeric id of `self`. |
 | `PreloginError.eq` | fn | `pub fn PreloginError.eq(self: &Self, other: &Self): bool` | Equality check for `PreloginError`. |
 | `PreloginError.description` | fn | `pub fn PreloginError.description(self: &Self): StringView` | Human-readable description of a `PRELOGIN` error. |
@@ -8818,7 +8818,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TM_ISO_REPEATABLE_READ:` | const | `pub const TM_ISO_REPEATABLE_READ: u8 = 0x03` | Transaction manager isolation code for `REPEATABLE READ`. |
 | `TM_ISO_SERIALIZABLE:` | const | `pub const TM_ISO_SERIALIZABLE: u8 = 0x04` | Transaction manager isolation code for `SERIALIZABLE`. |
 | `TM_ISO_SNAPSHOT:` | const | `pub const TM_ISO_SNAPSHOT: u8 = 0x05` | Transaction manager isolation code for `SNAPSHOT`. |
-| `TdsParamType` | enum | `pub enum TdsParamType` | Concrete SQL / TDS parameter type descriptor used for `@P1 ...` declarations and RPC encoding. |
+| `TdsParamType` | enum | `pub enum TdsParamType impl Copy` | Concrete SQL / TDS parameter type descriptor used for `@P1 ...` declarations and RPC encoding. |
 | `TdsParamType.clone` | fn | `pub fn TdsParamType.clone(self: &Self): TdsParamType` | Clones a `TdsParamType`. |
 | `append_utf16le_units` | fn | `pub fn append_utf16le_units(out: &mut ArrayList<u8>, s: StringView): usize fails SqlError` | Appends UTF-8 string `s` encoded as UTF-16LE (no length prefix) and returns the UTF-16 unit count. |
 | `utf16_unit_len` | fn | `pub fn utf16_unit_len(s: StringView): usize fails SqlError` | Counts UTF-16 code units in valid UTF-8 `s`. |
@@ -8925,14 +8925,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TokenError` | enum | `pub enum TokenError impl fmt::Describe, Eq` | Fatal token-stream parsing error. |
 | `TokenError.eq` | fn | `pub fn TokenError.eq(self: &Self, other: &Self): bool` | Equality check for `TokenError`. |
 | `TokenError.description` | fn | `pub fn TokenError.description(self: &Self): StringView` | Human-readable description of a `TokenError`. |
-| `TdsCollation` | struct | `pub struct TdsCollation impl Eq` | Decoded 5-byte TDS SQL collation (`[MS-TDS]` 2.2.5.1.2). |
+| `TdsCollation` | struct | `pub struct TdsCollation impl Eq, Copy` | Decoded 5-byte TDS SQL collation (`[MS-TDS]` 2.2.5.1.2). |
 | `TdsCollation.default` | fn | `pub fn TdsCollation.default(): TdsCollation` | Default empty collation. |
 | `TdsCollation.eq` | fn | `pub fn TdsCollation.eq(self: &Self, other: &Self): bool` | Equality check for `TdsCollation`. |
 | `parse_collation_bytes` | fn | `pub fn parse_collation_bytes(b: Slice<u8>): TdsCollation fails TokenError` | Parses a 5-byte TDS collation descriptor. |
-| `TdsTypeInfo` | struct | `pub struct TdsTypeInfo` | Column or parameter `TYPE_INFO` metadata (`[MS-TDS]` 2.2.5.4). |
+| `TdsTypeInfo` | struct | `pub struct TdsTypeInfo impl Copy` | Column or parameter `TYPE_INFO` metadata (`[MS-TDS]` 2.2.5.4). |
 | `ColumnMeta` | struct | `pub struct ColumnMeta` | One column described by `COLMETADATA` (`0x81`). |
 | `clone_columns` | fn | `pub fn clone_columns(src: Slice<ColumnMeta>): ArrayList<ColumnMeta>` | Clones a `ColumnMeta` slice. |
-| `CellSpan` | struct | `pub struct CellSpan` | Raw slice coordinates of one cell in a `ROW` / `NBCROW`. |
+| `CellSpan` | struct | `pub struct CellSpan impl Copy` | Raw slice coordinates of one cell in a `ROW` / `NBCROW`. |
 | `TdsDiag` | struct | `pub struct TdsDiag` | Parsed `ERROR` (`0xAA`) or `INFO` (`0xAB`) diagnostic record. |
 | `EnvChange` | enum | `pub enum EnvChange` | Parsed `ENVCHANGE` (`0xE3`) payload. |
 | `ReturnValueToken` | struct | `pub struct ReturnValueToken` | Parsed `RETURNVALUE` (`0xAC`) token. |
@@ -8976,17 +8976,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Decimal` | re-export | `pub import std::math::decimal::Decimal` |  |
 | `RoundingMode` | re-export | `pub import std::math::decimal::RoundingMode` |  |
 | `Uuid` | re-export | `pub import std::uuid::Uuid` |  |
-| `Date` | struct | `pub struct Date impl Eq` | A calendar date (SQL `DATE`), proleptic Gregorian, years `1..=9999`. |
+| `Date` | struct | `pub struct Date impl Eq, Copy` | A calendar date (SQL `DATE`), proleptic Gregorian, years `1..=9999`. |
 | `Date.new` | fn | `pub fn Date.new(year: i32, month: u8, day: u8): Date fails SqlError` | A validated date. |
 | `Date.eq` | fn | `pub fn Date.eq(self: &Self, other: &Self): bool` | Field-wise equality. |
 | `Date.parse` | fn | `pub fn Date.parse(text: StringView): Date fails SqlError` | Parses `YYYY-MM-DD`. |
 | `Date.to_text` | fn | `pub fn Date.to_text(self: &Self): String` | Canonical `YYYY-MM-DD`. |
-| `Time` | struct | `pub struct Time impl Eq` | A wall-clock time of day (SQL `TIME`), nanosecond precision, no zone. |
+| `Time` | struct | `pub struct Time impl Eq, Copy` | A wall-clock time of day (SQL `TIME`), nanosecond precision, no zone. |
 | `Time.new` | fn | `pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails SqlError` | A validated time of day. |
 | `Time.eq` | fn | `pub fn Time.eq(self: &Self, other: &Self): bool` | Field-wise equality. |
 | `Time.parse` | fn | `pub fn Time.parse(text: StringView): Time fails SqlError` | Parses `HH:MM:SS` with up to 9 fractional digits. |
 | `Time.to_text` | fn | `pub fn Time.to_text(self: &Self): String` | Canonical `HH:MM:SS[.f]` (fraction without trailing zeros). |
-| `Timestamp` | struct | `pub struct Timestamp impl Eq` | A date and time of day without zone (SQL `TIMESTAMP`, `DATETIME2`, MySQL `DATETIME`). |
+| `Timestamp` | struct | `pub struct Timestamp impl Eq, Copy` | A date and time of day without zone (SQL `TIMESTAMP`, `DATETIME2`, MySQL `DATETIME`). |
 | `Timestamp.eq` | fn | `pub fn Timestamp.eq(self: &Self, other: &Self): bool` | Field-wise equality. |
 | `Timestamp.parse` | fn | `pub fn Timestamp.parse(text: StringView): Timestamp fails SqlError` | Parses `YYYY-MM-DD HH:MM:SS[.f]` (`T` also accepted as separator). |
 | `Timestamp.to_text` | fn | `pub fn Timestamp.to_text(self: &Self): String` | Canonical `YYYY-MM-DD HH:MM:SS[.f]`. |
@@ -8998,14 +8998,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Dialect` | re-export | `pub import std::sql::dialect::Dialect` |  |
-| `IsolationLevel:` | enum | `pub enum IsolationLevel: u8` | Transaction isolation level (`TxOptions.isolation`). |
-| `TxOptions` | struct | `pub struct TxOptions` | Options for `Connection.begin_with`: `var o = TxOptions.default(); o.read_only = true;`. |
+| `IsolationLevel:` | enum | `pub enum IsolationLevel: u8 impl Copy` | Transaction isolation level (`TxOptions.isolation`). |
+| `TxOptions` | struct | `pub struct TxOptions impl Copy` | Options for `Connection.begin_with`: `var o = TxOptions.default(); o.read_only = true;`. |
 | `TxOptions.default` | fn | `pub fn TxOptions.default(): TxOptions` | Server-default isolation, read-write. |
-| `Table` | ref struct | `pub ref struct Table` | Marks a struct with its SQL table name (`@sql::Table { name: "players" }`). |
-| `PrimaryKey` | struct | `pub struct PrimaryKey` | Marks the primary-key field on a `@sql::Table` struct (`@sql::PrimaryKey`). |
-| `Column` | ref struct | `pub ref struct Column` | Overrides the SQL column name for a struct field (`@sql::Column { name: "motd" }`). |
-| `DenyExtraColumns` | struct | `pub struct DenyExtraColumns` | Causes `decode_row<T>` to fail with `SqlErrorKind.extra_column` when unmapped columns appear. |
-| `AutoIncrement` | struct | `pub struct AutoIncrement` | Marks a database-generated field (for example an `INTEGER PRIMARY KEY` identity column) skipped by `table::insert_auto`. |
+| `Table` | ref struct | `pub ref struct Table impl Copy` | Marks a struct with its SQL table name (`@sql::Table { name: "players" }`). |
+| `PrimaryKey` | struct | `pub struct PrimaryKey impl Copy` | Marks the primary-key field on a `@sql::Table` struct (`@sql::PrimaryKey`). |
+| `Column` | ref struct | `pub ref struct Column impl Copy` | Overrides the SQL column name for a struct field (`@sql::Column { name: "motd" }`). |
+| `DenyExtraColumns` | struct | `pub struct DenyExtraColumns impl Copy` | Causes `decode_row<T>` to fail with `SqlErrorKind.extra_column` when unmapped columns appear. |
+| `AutoIncrement` | struct | `pub struct AutoIncrement impl Copy` | Marks a database-generated field (for example an `INTEGER PRIMARY KEY` identity column) skipped by `table::insert_auto`. |
 | `decode_enum` | fn | `pub fn decode_enum<E, I: SqlDecode, F: Fn(I): E?>(val: &SqlValue, from_raw: F): E fails SqlError` | Decodes an integer-backed fieldless enum from a SQL cell via its backing integer `I` and `from_raw`. |
 | `SqlValue` | enum | `pub enum SqlValue` | Normalized cell value read from a database result set. |
 | `SqlParam` | enum | `pub enum SqlParam impl SqlEncode` | Owned parameter value bound cleanly to `?` placeholders across SQLite and ODBC. |
@@ -9044,7 +9044,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Row.get_at` | fn | `pub fn Row.get_at(self: &Self, index: usize): &SqlValue from self` | Returns a reference to the cell value at 0-based `index`. |
 | `Row.find_col` | fn | `pub fn Row.find_col(self: &Self, col: StringView): &SqlValue? from self` | Finds the first cell matching `col` (case-sensitive UTF-8 exact match), or `null`. |
 | `SqlDecode` | interface | `pub interface SqlDecode` | Decodes a single `SqlValue` into a strongly typed Clynx value. |
-| `SqlCol` | ref struct | `pub ref struct SqlCol` | Borrowed handle to one cell of the current result row, handed to `SqlDecode.from_col` (valid only during that call). |
+| `SqlCol` | ref struct | `pub ref struct SqlCol impl Copy` | Borrowed handle to one cell of the current result row, handed to `SqlDecode.from_col` (valid only during that call). |
 | `SqlCol.of_value` | fn | `pub fn SqlCol.of_value(v: &SqlValue): SqlCol from v` | A cell backed by an existing `SqlValue`. |
 | `SqlCol.as_value` | fn | `pub fn SqlCol.as_value(self: &Self): &SqlValue? from self` | The cell as a `SqlValue` when it already is one (no copy), else `null`. |
 | `SqlCol.is_null` | fn | `pub fn SqlCol.is_null(self: &Self): bool` | True when the cell is SQL NULL. |
@@ -9124,11 +9124,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `MAX_RESERVE_HINT:` | const | `pub const MAX_RESERVE_HINT: usize = 16777216` | Largest up-front reservation a buffer takes from an untrusted size hint (16 MiB). |
-| `BufError` | enum | `pub enum BufError impl fmt::Describe` | Why a buffer operation was refused. |
+| `BufError` | enum | `pub enum BufError impl fmt::Describe, Copy` | Why a buffer operation was refused. |
 | `BufError.code` | fn | `pub fn BufError.code(self: &Self): u32` | Stable numeric id of `error` (tests and drivers compare it instead of matching). |
 | `BufError.description` | fn | `pub fn BufError.description(self: &Self): StringView` | Human-readable description of a buffer error. |
 | `clamp_reserve` | fn | `pub fn clamp_reserve(hint: usize, cap: usize): usize` | The reservation a buffer takes for an untrusted `hint` under `cap`: never above `MAX_RESERVE_HINT` or `cap`. |
-| `Reader` | ref struct | `pub ref struct Reader` | Checked cursor over a borrowed byte slice. |
+| `Reader` | ref struct | `pub ref struct Reader impl Copy` | Checked cursor over a borrowed byte slice. |
 | `Reader.new` | fn | `pub fn Reader.new(data: Slice<u8>): Reader from data` | A cursor at the start of `data`. |
 | `Reader.remaining` | fn | `pub fn Reader.remaining(self: &Self): usize` | Bytes not yet consumed. |
 | `Reader.position` | fn | `pub fn Reader.position(self: &Self): usize` | Bytes consumed so far. |
@@ -9258,8 +9258,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `MAX_PARAMS_16BIT:` | const | `pub const MAX_PARAMS_16BIT: usize = 65535` | Largest parameter count PostgreSQL and MySQL accept (a 16-bit count on the wire). |
 | `MAX_PARAMS_TDS:` | const | `pub const MAX_PARAMS_TDS: usize = 2100` | Largest parameter count SQL Server accepts per request. |
-| `ParamStyle` | enum | `pub enum ParamStyle` | Which marker syntax and lexical rules to apply. |
-| `SqlTextError` | enum | `pub enum SqlTextError impl fmt::Describe` | Why SQL text was refused. |
+| `ParamStyle` | enum | `pub enum ParamStyle impl Copy` | Which marker syntax and lexical rules to apply. |
+| `SqlTextError` | enum | `pub enum SqlTextError impl fmt::Describe, Copy` | Why SQL text was refused. |
 | `SqlTextError.code` | fn | `pub fn SqlTextError.code(self: &Self): u32` | Stable numeric id of `error` (tests and drivers compare it instead of matching). |
 | `SqlTextError.description` | fn | `pub fn SqlTextError.description(self: &Self): StringView` | Human-readable description of a lexer error. |
 | `Rewritten` | struct | `pub struct Rewritten` | A rewritten statement and its parameter count. |
@@ -9271,9 +9271,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `MAX_URL_LEN:` | const | `pub const MAX_URL_LEN: usize = 65536` | Longest connection string accepted, in bytes. |
 | `MAX_URL_PARAMS:` | const | `pub const MAX_URL_PARAMS: usize = 128` | Most query / keyword parameters accepted. |
-| `Scheme` | enum | `pub enum Scheme` | Which database the connection string names. |
+| `Scheme` | enum | `pub enum Scheme impl Copy` | Which database the connection string names. |
 | `Scheme.default_port` | fn | `pub fn Scheme.default_port(self: &Self): u16` | The server's standard TCP port for `scheme`. |
-| `UrlError` | enum | `pub enum UrlError impl fmt::Describe` | Why a connection string was refused. |
+| `UrlError` | enum | `pub enum UrlError impl fmt::Describe, Copy` | Why a connection string was refused. |
 | `UrlError.code` | fn | `pub fn UrlError.code(self: &Self): u32` | Stable numeric id of `error` (tests and drivers compare it instead of matching). |
 | `UrlError.description` | fn | `pub fn UrlError.description(self: &Self): StringView` | Human-readable description of a connection-string error. |
 | `Param` | struct | `pub struct Param` | One `key=value` parameter. |
@@ -9330,7 +9330,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StringView.starts_with_ignore_ascii_case` | fn | `pub fn StringView.starts_with_ignore_ascii_case(self: Self, prefix: StringView): bool` | True when `self` begins with `prefix`, ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 | `StringView.ends_with_ignore_ascii_case` | fn | `pub fn StringView.ends_with_ignore_ascii_case(self: Self, suffix: StringView): bool` | True when `self` ends with `suffix`, ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
 | `StringView.find` | fn | `pub fn StringView.find(self: Self, needle: StringView): usize?` | The byte offset of the first occurrence of `needle` in `self`, or `null` (Rust `str::find` with a `&str` pattern); an empty needle is found at 0. |
-| `Split` | ref struct | `pub ref struct Split impl iter::Iterator` | Iterator over the pieces of a text between separators (`split`); pieces borrow the text. |
+| `Split` | ref struct | `pub ref struct Split impl iter::Iterator, Copy` | Iterator over the pieces of a text between separators (`split`); pieces borrow the text. |
 | `StringView.split` | fn | `pub fn StringView.split(self: Self, sep: StringView): Split from self, sep` | The pieces of `self` between non-overlapping occurrences of `sep`, left to right (Rust `str::split` with a `&str` pattern): `"a,b,,c"` splits on `","` into `a`, `b`, empty, `c`; text without `sep`... |
 | `Split.next` | fn | `pub fn Split.next(self: &mut Self): StringView? from self.rest` | The next piece, or `null` after the last one. |
 | `StringView.is_char_boundary` | fn | `pub fn StringView.is_char_boundary(self: Self, index: usize): bool` | True when `index` lies on a UTF-8 scalar boundary (including `0` and `byte_len()`). |
@@ -9349,16 +9349,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StringView.rfind` | fn | `pub fn StringView.rfind(self: Self, needle: StringView): usize?` | The byte offset of the last occurrence of `needle` in `self`, or `null` (Rust `str::rfind`); an empty needle is found at `byte_len()`. |
 | `StringView.split_once` | fn | `pub fn StringView.split_once(self: Self, sep: StringView): (StringView, StringView)? from self` | Splits `self` on the first occurrence of `sep`, returning `(before, after)`, or `null` if `sep` is not found (Rust `str::split_once`). |
 | `StringView.rsplit_once` | fn | `pub fn StringView.rsplit_once(self: Self, sep: StringView): (StringView, StringView)? from self` | Splits `self` on the last occurrence of `sep`, returning `(before, after)`, or `null` if `sep` is not found (Rust `str::rsplit_once`). |
-| `Lines` | ref struct | `pub ref struct Lines impl iter::Iterator` | Iterator over the lines of a text (`StringView.lines`); lines borrow the text. |
+| `Lines` | ref struct | `pub ref struct Lines impl iter::Iterator, Copy` | Iterator over the lines of a text (`StringView.lines`); lines borrow the text. |
 | `StringView.lines` | fn | `pub fn StringView.lines(self: Self): Lines from self` | Iterator over the lines of `self` (splitting on `\n` or `\r\n`, Rust `str::lines` semantics). |
 | `Lines.next` | fn | `pub fn Lines.next(self: &mut Self): StringView? from self.rest` | The next line, or `null` after the last one. |
-| `SplitWhitespace` | ref struct | `pub ref struct SplitWhitespace impl iter::Iterator` | Iterator over non-empty substrings separated by Unicode whitespace (`White_Space`). |
+| `SplitWhitespace` | ref struct | `pub ref struct SplitWhitespace impl iter::Iterator, Copy` | Iterator over non-empty substrings separated by Unicode whitespace (`White_Space`). |
 | `StringView.split_whitespace` | fn | `pub fn StringView.split_whitespace(self: Self): SplitWhitespace from self` | Iterator over the whitespace-delimited tokens of `self` (Unicode `White_Space`). |
 | `SplitWhitespace.next` | fn | `pub fn SplitWhitespace.next(self: &mut Self): StringView? from self.rest` | The next non-whitespace token, or `null` when none remain. |
-| `SplitAsciiWhitespace` | ref struct | `pub ref struct SplitAsciiWhitespace impl iter::Iterator` | Iterator over non-empty substrings separated by ASCII whitespace (`ascii::is_whitespace`). |
+| `SplitAsciiWhitespace` | ref struct | `pub ref struct SplitAsciiWhitespace impl iter::Iterator, Copy` | Iterator over non-empty substrings separated by ASCII whitespace (`ascii::is_whitespace`). |
 | `StringView.split_ascii_whitespace` | fn | `pub fn StringView.split_ascii_whitespace(self: Self): SplitAsciiWhitespace from self` | Iterator over the ASCII-whitespace-delimited tokens of `self`. |
 | `SplitAsciiWhitespace.next` | fn | `pub fn SplitAsciiWhitespace.next(self: &mut Self): StringView? from self.rest` | The next non-ASCII-whitespace token, or `null` when none remain. |
-| `Chars` | ref struct | `pub ref struct Chars impl iter::Iterator` | Iterator over the Unicode scalar values (`char`) of a `StringView` (`StringView.chars`). |
+| `Chars` | ref struct | `pub ref struct Chars impl iter::Iterator, Copy` | Iterator over the Unicode scalar values (`char`) of a `StringView` (`StringView.chars`). |
 | `StringView.chars` | fn | `pub fn StringView.chars(self: Self): Chars from self` | Iterator over the Unicode scalar values of `self`. |
 | `Chars.next` | fn | `pub fn Chars.next(self: &mut Self): char?` | The next Unicode scalar value, or `null` at the end. |
 | `StringView.eq_ignore_ascii_case` | fn | `pub fn StringView.eq_ignore_ascii_case(self: Self, other: StringView): bool` | True when `self` and `other` match byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`). |
@@ -9372,7 +9372,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `StringView.repeat` | fn | `pub fn StringView.repeat(self: Self, n: usize): String` | `try_repeat`; stops the program when the allocator fails or byte count overflows. |
 | `try_join` | fn | `pub fn try_join(parts: Slice<StringView>, sep: StringView): String fails AllocError` | Joins `parts` with `sep` between adjacent items into a new `String`, or `AllocError`. |
 | `join` | fn | `pub fn join(parts: Slice<StringView>, sep: StringView): String` | `try_join`; stops the program when the allocator fails or byte count overflows. |
-| `ParseIntError` | enum | `pub enum ParseIntError` | Why `StringView.parse` refused its text (Rust `IntErrorKind`). |
+| `ParseIntError` | enum | `pub enum ParseIntError impl Copy` | Why `StringView.parse` refused its text (Rust `IntErrorKind`). |
 | `Parse` | interface | `pub interface Parse` | A type `StringView.parse<T>()` reads from text (integers, `f32`, `f64`). |
 | `StringView.parse` | fn | `pub fn StringView.parse<T: Parse>(self: Self): T fails T.Error` | `self` as a `T` (`"42".parse<u32>()`, `"1.5".parse<f64>()`): strict decimal syntax; no whitespace or underscores. |
 | `u8.parse_str` | fn | `pub fn u8.parse_str(text: StringView): u8 fails ParseIntError` | Decimal text as a `u8` (`StringView.parse<u8>()`). |
@@ -9411,7 +9411,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ParseFloatError` | enum | `pub enum ParseFloatError impl ops::Eq` | Why decimal float parsing failed (`std::string::ParseFloatError`). |
+| `ParseFloatError` | enum | `pub enum ParseFloatError impl ops::Eq, Copy` | Why decimal float parsing failed (`std::string::ParseFloatError`). |
 | `ParseFloatError.eq` | fn | `pub fn ParseFloatError.eq(self: &Self, other: &Self): bool` | Equality on `ParseFloatError`. |
 | `parse_f64` | fn | `pub fn parse_f64(text: StringView): f64 fails ParseFloatError` | Parses `text` as a decimal `f64` (exact IEEE 754 round-to-nearest-even). |
 | `parse_f32` | fn | `pub fn parse_f32(text: StringView): f32 fails ParseFloatError` | Parses `text` as a decimal `f32` (exact IEEE 754 round-to-nearest-even, no double rounding). |
@@ -9426,8 +9426,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Form` | enum | `pub enum Form` | A Unicode normalization form (UAX #15 section 1.2). |
-| `QuickCheck` | enum | `pub enum QuickCheck` | The answer of the quick-check algorithm (UAX #15 section 9). |
+| `Form` | enum | `pub enum Form impl Copy` | A Unicode normalization form (UAX #15 section 1.2). |
+| `QuickCheck` | enum | `pub enum QuickCheck impl Copy` | The answer of the quick-check algorithm (UAX #15 section 9). |
 | `quick_check` | fn | `pub fn quick_check<ref T: Text>(text: T, form: Form): QuickCheck` | The quick-check answer for `text` in `form` (UAX #15 section 9). |
 | `is_normalized` | fn | `pub fn is_normalized<ref T: Text>(text: T, form: Form): bool` | True when `text` is in `form`. |
 | `is_nfc` | fn | `pub fn is_nfc<ref T: Text>(text: T): bool` | True when `text` is in NFC. |
@@ -9447,12 +9447,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `REPLACEMENT:` | const | `pub const REPLACEMENT: u16 = 0xFFFD` | The replacement character U+FFFD, written for each invalid sequence by the lossy helpers. |
-| `Utf16Error` | struct | `pub struct Utf16Error` | An unpaired surrogate in UTF-16 units: its unit offset. |
-| `Utf16View` | ref struct | `pub ref struct Utf16View` | A borrowed `Slice<u16>` known to be well-formed UTF-16 (no unpaired surrogate). |
+| `Utf16Error` | struct | `pub struct Utf16Error impl Copy` | An unpaired surrogate in UTF-16 units: its unit offset. |
+| `Utf16View` | ref struct | `pub ref struct Utf16View impl Copy` | A borrowed `Slice<u16>` known to be well-formed UTF-16 (no unpaired surrogate). |
 | `Utf16View.units` | fn | `pub fn Utf16View.units(self: &Self): Slice<u16>` | The units of the view. |
 | `Utf16View.len` | fn | `pub fn Utf16View.len(self: &Self): usize` | Number of `u16` units. |
-| `CodePoint` | struct | `pub struct CodePoint` | One decoded code point and how many units (1 or 2) it took. |
-| `Converted` | struct | `pub struct Converted` | Result of one `Utf8ToUtf16.convert` call. |
+| `CodePoint` | struct | `pub struct CodePoint impl Copy` | One decoded code point and how many units (1 or 2) it took. |
+| `Converted` | struct | `pub struct Converted impl Copy` | Result of one `Utf8ToUtf16.convert` call. |
 | `decode_next` | fn | `pub fn decode_next(units: Slice<u16>, at: usize): CodePoint?` | The code point starting at unit offset `at` (a pair, a lone surrogate or a BMP unit), or null when `at` is at or past the end. |
 | `first_error` | fn | `pub fn first_error(units: Slice<u16>): Utf16Error?` | The first unpaired surrogate in `units`, or null when `units` is well-formed UTF-16. |
 | `validate` | fn | `pub fn validate(units: Slice<u16>): bool` | True when `units` is well-formed UTF-16. |
@@ -9466,7 +9466,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `wtf16_len` | fn | `pub fn wtf16_len(bytes: Slice<u8>): usize` | UTF-16 units `from_wtf8` writes for `bytes` (invalid stretches count one U+FFFD each). |
 | `from_wtf8` | fn | `pub fn from_wtf8(bytes: Slice<u8>, out: &mut ArrayList<u16>) fails AllocError` | Appends the UTF-16 form of WTF-8 `bytes` to `out`; unpaired surrogates come back as themselves. |
 | `to_wide_nul` | fn | `pub fn to_wide_nul(bytes: Slice<u8>, allocator: AllocRef): ArrayList<u16> fails AllocError` | A NUL-terminated UTF-16 copy of WTF-8 `bytes` in memory from `allocator`, for Windows `*W` calls (`lpFileName` etc.). |
-| `Utf8ToUtf16` | struct | `pub struct Utf8ToUtf16` | Converts UTF-8 written in pieces to UTF-16. |
+| `Utf8ToUtf16` | struct | `pub struct Utf8ToUtf16 impl Copy` | Converts UTF-8 written in pieces to UTF-16. |
 | `Utf8ToUtf16.new` | fn | `pub fn Utf8ToUtf16.new(): Self` | A converter with nothing held. |
 | `Utf8ToUtf16.pending_len` | fn | `pub fn Utf8ToUtf16.pending_len(self: &Self): usize` | Bytes held from an incomplete sequence (0..=3). |
 | `Utf8ToUtf16.convert` | fn | `pub fn Utf8ToUtf16.convert(self: &mut Self, bytes: Slice<u8>, out: SliceMut<u16>): Converted` | Converts a prefix of `bytes` into the front of `out`. |
@@ -9475,9 +9475,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Utf8ErrorKind` | enum | `pub enum Utf8ErrorKind` | Why a byte sequence is not well-formed UTF-8. |
-| `Utf8Error` | struct | `pub struct Utf8Error` | The first invalid sequence: its byte offset and why it is invalid. |
-| `Decoded` | struct | `pub struct Decoded` | One decoded scalar and the number of bytes (1..=4) it occupied. |
+| `Utf8ErrorKind` | enum | `pub enum Utf8ErrorKind impl Copy` | Why a byte sequence is not well-formed UTF-8. |
+| `Utf8Error` | struct | `pub struct Utf8Error impl Copy` | The first invalid sequence: its byte offset and why it is invalid. |
+| `Decoded` | struct | `pub struct Decoded impl Copy` | One decoded scalar and the number of bytes (1..=4) it occupied. |
 | `first_error` | fn | `pub fn first_error(bytes: Slice<u8>): Utf8Error?` | The first invalid sequence in `bytes`, or null when all of `bytes` is well-formed UTF-8. |
 | `validate` | fn | `pub fn validate(bytes: Slice<u8>): bool` | True when all of `bytes` is well-formed UTF-8. |
 | `decode_next` | fn | `pub fn decode_next(bytes: Slice<u8>, at: usize): Decoded?` | The scalar starting at byte offset `at` and its length, or null when `at` is at or past the end or the sequence there is invalid (use `first_error` for the reason). |
@@ -9491,7 +9491,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `StringView` | ref struct | `pub ref struct StringView impl Text` | Read-only view of well-formed UTF-8 bytes: pointer + length, 16 bytes, Copy, no allocation. |
+| `StringView` | ref struct | `pub ref struct StringView impl Text, Copy` | Read-only view of well-formed UTF-8 bytes: pointer + length, 16 bytes, Copy, no allocation. |
 | `StringView.bytes` | fn | `pub fn StringView.bytes(self: Self): Slice<u8>` | The text's UTF-8 bytes, borrowing what the view borrows. |
 | `StringView.byte` | fn | `pub fn StringView.byte(self: Self, i: usize): u8` | The UTF-8 byte at byte offset `i` (bounds-checked: past the end panics). |
 | `StringView.byte_len` | fn | `pub fn StringView.byte_len(self: Self): usize` | The text's length in bytes (not scalars). |
@@ -9558,7 +9558,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Channel` | struct | `pub struct Channel<T>` | Both ends of a new channel; move them out (`move ch.sender`). |
 | `SendError` | struct | `pub struct SendError<T>` | `send` found the receiver gone; the value comes back. |
 | `TrySendError` | struct | `pub struct TrySendError<T>` | `try_send` could not queue the value now; it comes back. |
-| `TryRecvError` | enum | `pub enum TryRecvError` | Why `try_recv` returned nothing. |
+| `TryRecvError` | enum | `pub enum TryRecvError impl Copy` | Why `try_recv` returned nothing. |
 | `channel` | fn | `pub fn channel<T>(capacity: usize): Channel<T>` | A bounded channel holding at most `capacity` values (at least 1; 0 stops the program): `send` blocks while it is full, `recv` while it is empty. |
 | `Sender.send` | fn | `pub fn Sender.send(self: &Self, value: T) fails SendError<T>` | Queues `value`, blocking while the channel is full; fails with the value when the receiver is gone (then or while waiting). |
 | `Sender.try_send` | fn | `pub fn Sender.try_send(self: &Self, value: T) fails TrySendError<T>` | Queues `value` if there is room now (never blocks); fails with the value when the channel is full or the receiver is gone. |
@@ -9630,7 +9630,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `argon2_error_codes` | type | `pub type argon2_error_codes = Argon2_ErrorCodes` | Binding of the C type `argon2_error_codes`. |
 | `allocate_fptr` | type | `pub type allocate_fptr = extern C fn(u8**?, c_size): c_int` | Binding of the C type `allocate_fptr`. |
 | `deallocate_fptr` | type | `pub type deallocate_fptr = extern C fn(u8*?, c_size)` | Binding of the C type `deallocate_fptr`. |
-| `Argon2_Context` | c struct | `pub c struct Argon2_Context` | Binding of the C type `Argon2_Context`. |
+| `Argon2_Context` | c struct | `pub c struct Argon2_Context impl Copy` | Binding of the C type `Argon2_Context`. |
 | `argon2_context` | type | `pub type argon2_context = Argon2_Context` | Binding of the C type `argon2_context`. |
 | `argon2_type` | type | `pub type argon2_type = Argon2_type` | Binding of the C type `argon2_type`. |
 | `argon2_version` | type | `pub type argon2_version = Argon2_version` | Binding of the C type `argon2_version`. |
@@ -9641,7 +9641,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `ossl_ssize_t` | type | `pub type ossl_ssize_t = c_ptrdiff` | Binding of the C type `ossl_ssize_t`. |
 | `ASN1_BOOLEAN` | type | `pub type ASN1_BOOLEAN = c_int` | Binding of the C type `ASN1_BOOLEAN`. |
-| `asn1_string_st` | c struct | `pub c struct asn1_string_st` | Binding of the C type `asn1_string_st`. |
+| `asn1_string_st` | c struct | `pub c struct asn1_string_st impl Copy` | Binding of the C type `asn1_string_st`. |
 | `ASN1_BIT_STRING` | type | `pub type ASN1_BIT_STRING = asn1_string_st` | Binding of the C type `ASN1_BIT_STRING`. |
 | `ASN1_BMPSTRING` | type | `pub type ASN1_BMPSTRING = asn1_string_st` | Binding of the C type `ASN1_BMPSTRING`. |
 | `ASN1_ENUMERATED` | type | `pub type ASN1_ENUMERATED = asn1_string_st` | Binding of the C type `ASN1_ENUMERATED`. |
@@ -9658,46 +9658,46 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ASN1_UTCTIME` | type | `pub type ASN1_UTCTIME = asn1_string_st` | Binding of the C type `ASN1_UTCTIME`. |
 | `ASN1_UTF8STRING` | type | `pub type ASN1_UTF8STRING = asn1_string_st` | Binding of the C type `ASN1_UTF8STRING`. |
 | `ASN1_VISIBLESTRING` | type | `pub type ASN1_VISIBLESTRING = asn1_string_st` | Binding of the C type `ASN1_VISIBLESTRING`. |
-| `asn1_type_st` | c struct | `pub c struct asn1_type_st` | Binding of the C type `asn1_type_st`. |
+| `asn1_type_st` | c struct | `pub c struct asn1_type_st impl Copy` | Binding of the C type `asn1_type_st`. |
 | `ASN1_TYPE` | type | `pub type ASN1_TYPE = asn1_type_st` | Binding of the C type `ASN1_TYPE`. |
-| `BASIC_CONSTRAINTS_st` | c struct | `pub c struct BASIC_CONSTRAINTS_st` | Binding of the C type `BASIC_CONSTRAINTS_st`. |
+| `BASIC_CONSTRAINTS_st` | c struct | `pub c struct BASIC_CONSTRAINTS_st impl Copy` | Binding of the C type `BASIC_CONSTRAINTS_st`. |
 | `BASIC_CONSTRAINTS` | type | `pub type BASIC_CONSTRAINTS = BASIC_CONSTRAINTS_st` | Binding of the C type `BASIC_CONSTRAINTS`. |
-| `bignum_st` | c struct | `pub c struct bignum_st` | Binding of the C type `bignum_st`. |
-| `otherName_st` | c struct | `pub c struct otherName_st` | Binding of the C type `otherName_st`. |
-| `EDIPartyName_st` | c struct | `pub c struct EDIPartyName_st` | Binding of the C type `EDIPartyName_st`. |
-| `GENERAL_NAME_st` | c struct | `pub c struct GENERAL_NAME_st` | Binding of the C type `GENERAL_NAME_st`. |
+| `bignum_st` | c struct | `pub c struct bignum_st impl Copy` | Binding of the C type `bignum_st`. |
+| `otherName_st` | c struct | `pub c struct otherName_st impl Copy` | Binding of the C type `otherName_st`. |
+| `EDIPartyName_st` | c struct | `pub c struct EDIPartyName_st impl Copy` | Binding of the C type `EDIPartyName_st`. |
+| `GENERAL_NAME_st` | c struct | `pub c struct GENERAL_NAME_st impl Copy` | Binding of the C type `GENERAL_NAME_st`. |
 | `GENERAL_NAME` | type | `pub type GENERAL_NAME = GENERAL_NAME_st` | Binding of the C type `GENERAL_NAME`. |
 | `X509_NAME` | type | `pub type X509_NAME = X509_name_st` | Binding of the C type `X509_NAME`. |
 | `BIGNUM` | type | `pub type BIGNUM = bignum_st` | Binding of the C type `BIGNUM`. |
-| `crypto_ex_data_st` | c struct | `pub c struct crypto_ex_data_st` | Binding of the C type `crypto_ex_data_st`. |
-| `bio_st` | c struct | `pub c struct bio_st` | Binding of the C type `bio_st`. |
-| `bio_method_st` | c struct | `pub c struct bio_method_st` | Binding of the C type `bio_method_st`. |
+| `crypto_ex_data_st` | c struct | `pub c struct crypto_ex_data_st impl Copy` | Binding of the C type `crypto_ex_data_st`. |
+| `bio_st` | c struct | `pub c struct bio_st impl Copy` | Binding of the C type `bio_st`. |
+| `bio_method_st` | c struct | `pub c struct bio_method_st impl Copy` | Binding of the C type `bio_method_st`. |
 | `BIO_METHOD` | type | `pub type BIO_METHOD = bio_method_st` | Binding of the C type `BIO_METHOD`. |
 | `BIO` | type | `pub type BIO = bio_st` | Binding of the C type `BIO`. |
-| `blake2b_state_st` | c struct | `pub c struct blake2b_state_st` | Binding of the C type `blake2b_state_st`. |
+| `blake2b_state_st` | c struct | `pub c struct blake2b_state_st impl Copy, Plain` | Binding of the C type `blake2b_state_st`. |
 | `BLAKE2B_CTX` | type | `pub type BLAKE2B_CTX = blake2b_state_st` | Binding of the C type `BLAKE2B_CTX`. |
-| `conf_st` | c struct | `pub c struct conf_st` | Binding of the C type `conf_st`. |
+| `conf_st` | c struct | `pub c struct conf_st impl Copy` | Binding of the C type `conf_st`. |
 | `CONF` | type | `pub type CONF = conf_st` | Binding of the C type `CONF`. |
-| `env_md_ctx_st` | c struct | `pub c struct env_md_ctx_st` | Binding of the C type `env_md_ctx_st`. |
+| `env_md_ctx_st` | c struct | `pub c struct env_md_ctx_st impl Copy` | Binding of the C type `env_md_ctx_st`. |
 | `EVP_MD_CTX` | type | `pub type EVP_MD_CTX = env_md_ctx_st` | Binding of the C type `EVP_MD_CTX`. |
 | `EVP_MD` | type | `pub type EVP_MD = env_md_st` | Binding of the C type `EVP_MD`. |
-| `evp_aead_ctx_st` | c struct | `pub c struct evp_aead_ctx_st` | Binding of the C type `evp_aead_ctx_st`. |
+| `evp_aead_ctx_st` | c struct | `pub c struct evp_aead_ctx_st impl Copy` | Binding of the C type `evp_aead_ctx_st`. |
 | `EVP_AEAD_CTX` | type | `pub type EVP_AEAD_CTX = evp_aead_ctx_st` | Binding of the C type `EVP_AEAD_CTX`. |
 | `EVP_CIPHER` | type | `pub type EVP_CIPHER = evp_cipher_st` | Binding of the C type `EVP_CIPHER`. |
 | `EVP_PKEY_CTX` | type | `pub type EVP_PKEY_CTX = evp_pkey_ctx_st` | Binding of the C type `EVP_PKEY_CTX`. |
 | `EVP_PKEY` | type | `pub type EVP_PKEY = evp_pkey_st` | Binding of the C type `EVP_PKEY`. |
-| `md5_state_st` | c struct | `pub c struct md5_state_st` | Binding of the C type `md5_state_st`. |
-| `sha_state_st` | c struct | `pub c struct sha_state_st` | Binding of the C type `sha_state_st`. |
-| `sha256_state_st` | c struct | `pub c struct sha256_state_st` | Binding of the C type `sha256_state_st`. |
-| `sha512_state_st` | c struct | `pub c struct sha512_state_st` | Binding of the C type `sha512_state_st`. |
-| `hmac_ctx_st` | c struct | `pub c struct hmac_ctx_st` | Binding of the C type `hmac_ctx_st`. |
+| `md5_state_st` | c struct | `pub c struct md5_state_st impl Copy, Plain` | Binding of the C type `md5_state_st`. |
+| `sha_state_st` | c struct | `pub c struct sha_state_st impl Copy, Plain` | Binding of the C type `sha_state_st`. |
+| `sha256_state_st` | c struct | `pub c struct sha256_state_st impl Copy, Plain` | Binding of the C type `sha256_state_st`. |
+| `sha512_state_st` | c struct | `pub c struct sha512_state_st impl Copy, Plain` | Binding of the C type `sha512_state_st`. |
+| `hmac_ctx_st` | c struct | `pub c struct hmac_ctx_st impl Copy` | Binding of the C type `hmac_ctx_st`. |
 | `HMAC_CTX` | type | `pub type HMAC_CTX = hmac_ctx_st` | Binding of the C type `HMAC_CTX`. |
 | `MD5_CTX` | type | `pub type MD5_CTX = md5_state_st` | Binding of the C type `MD5_CTX`. |
 | `SHA256_CTX` | type | `pub type SHA256_CTX = sha256_state_st` | Binding of the C type `SHA256_CTX`. |
 | `SHA512_CTX` | type | `pub type SHA512_CTX = sha512_state_st` | Binding of the C type `SHA512_CTX`. |
 | `SHA_CTX` | type | `pub type SHA_CTX = sha_state_st` | Binding of the C type `SHA_CTX`. |
 | `SSL` | type | `pub type SSL = crux_aws_lc_5_12_ssl_st` | Binding of the C type `SSL`. |
-| `v3_ext_ctx` | c struct | `pub c struct v3_ext_ctx` | Binding of the C type `v3_ext_ctx`. |
+| `v3_ext_ctx` | c struct | `pub c struct v3_ext_ctx impl Copy` | Binding of the C type `v3_ext_ctx`. |
 | `X509V3_CTX` | type | `pub type X509V3_CTX = v3_ext_ctx` | Binding of the C type `X509V3_CTX`. |
 | `X509` | type | `pub type X509 = x509_st` | Binding of the C type `X509`. |
 | `ASN1_VALUE` | type | `pub type ASN1_VALUE = ASN1_VALUE_st` | Binding of the C type `ASN1_VALUE`. |
@@ -9709,8 +9709,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `blake3_chunk_state` | c struct | `pub c struct blake3_chunk_state` | Binding of the C type `blake3_chunk_state`. |
-| `blake3_hasher` | c struct | `pub c struct blake3_hasher` | Binding of the C type `blake3_hasher`. |
+| `blake3_chunk_state` | c struct | `pub c struct blake3_chunk_state impl Copy` | Binding of the C type `blake3_chunk_state`. |
+| `blake3_hasher` | c struct | `pub c struct blake3_hasher impl Copy` | Binding of the C type `blake3_hasher`. |
 | `BLAKE3_KEY_LEN:` | const | `pub const BLAKE3_KEY_LEN: c_int = 32` | Binding of the C constant `BLAKE3_KEY_LEN`. |
 | `BLAKE3_OUT_LEN:` | const | `pub const BLAKE3_OUT_LEN: c_int = 32` | Binding of the C constant `BLAKE3_OUT_LEN`. |
 | `BLAKE3_BLOCK_LEN:` | const | `pub const BLAKE3_BLOCK_LEN: c_int = 64` | Binding of the C constant `BLAKE3_BLOCK_LEN`. |
@@ -9721,13 +9721,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `llhttp__internal_s` | c struct | `pub c struct llhttp__internal_s` | Binding of the C type `llhttp__internal_s`. |
+| `llhttp__internal_s` | c struct | `pub c struct llhttp__internal_s impl Copy` | Binding of the C type `llhttp__internal_s`. |
 | `llhttp__internal_t` | type | `pub type llhttp__internal_t = llhttp__internal_s` | Binding of the C type `llhttp__internal_t`. |
 | `llhttp_errno_t` | type | `pub type llhttp_errno_t = llhttp_errno` | Binding of the C type `llhttp_errno_t`. |
 | `llhttp_type_t` | type | `pub type llhttp_type_t = llhttp_type` | Binding of the C type `llhttp_type_t`. |
 | `llhttp_method_t` | type | `pub type llhttp_method_t = llhttp_method` | Binding of the C type `llhttp_method_t`. |
 | `llhttp_t` | type | `pub type llhttp_t = llhttp__internal_t` | Binding of the C type `llhttp_t`. |
-| `llhttp_settings_s` | c struct | `pub c struct llhttp_settings_s` | Binding of the C type `llhttp_settings_s`. |
+| `llhttp_settings_s` | c struct | `pub c struct llhttp_settings_s impl Copy` | Binding of the C type `llhttp_settings_s`. |
 | `llhttp_settings_t` | type | `pub type llhttp_settings_t = llhttp_settings_s` | Binding of the C type `llhttp_settings_t`. |
 | `llhttp_data_cb` | type | `pub type llhttp_data_cb = extern C fn(llhttp_t*?, (const c_char*)?, c_size): c_int` | Binding of the C type `llhttp_data_cb`. |
 | `llhttp_cb` | type | `pub type llhttp_cb = extern C fn(llhttp_t*?): c_int` | Binding of the C type `llhttp_cb`. |
@@ -9736,21 +9736,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `LZ4_stream_t_internal` | c struct | `pub c struct LZ4_stream_t_internal` | Binding of the C type `LZ4_stream_t_internal`. |
+| `LZ4_stream_t_internal` | c struct | `pub c struct LZ4_stream_t_internal impl Copy` | Binding of the C type `LZ4_stream_t_internal`. |
 | `LZ4_stream_t` | type | `pub type LZ4_stream_t = LZ4_stream_u` | Binding of the C type `LZ4_stream_t`. |
-| `LZ4_streamDecode_t_internal` | c struct | `pub c struct LZ4_streamDecode_t_internal` | Binding of the C type `LZ4_streamDecode_t_internal`. |
+| `LZ4_streamDecode_t_internal` | c struct | `pub c struct LZ4_streamDecode_t_internal impl Copy` | Binding of the C type `LZ4_streamDecode_t_internal`. |
 | `LZ4_streamDecode_t` | type | `pub type LZ4_streamDecode_t = LZ4_streamDecode_u` | Binding of the C type `LZ4_streamDecode_t`. |
 | `LZ4_i8` | type | `pub type LZ4_i8 = i8` | Binding of the C type `LZ4_i8`. |
 | `LZ4_byte` | type | `pub type LZ4_byte = u8` | Binding of the C type `LZ4_byte`. |
 | `LZ4_u16` | type | `pub type LZ4_u16 = u16` | Binding of the C type `LZ4_u16`. |
 | `LZ4_u32` | type | `pub type LZ4_u32 = u32` | Binding of the C type `LZ4_u32`. |
-| `LZ4HC_CCtx_internal` | c struct | `pub c struct LZ4HC_CCtx_internal` | Binding of the C type `LZ4HC_CCtx_internal`. |
+| `LZ4HC_CCtx_internal` | c struct | `pub c struct LZ4HC_CCtx_internal impl Copy` | Binding of the C type `LZ4HC_CCtx_internal`. |
 | `LZ4_streamHC_t` | type | `pub type LZ4_streamHC_t = LZ4_streamHC_u` | Binding of the C type `LZ4_streamHC_t`. |
 | `LZ4F_errorCode_t` | type | `pub type LZ4F_errorCode_t = c_size` | Binding of the C type `LZ4F_errorCode_t`. |
-| `LZ4F_frameInfo_t` | c struct | `pub c struct LZ4F_frameInfo_t` | Binding of the C type `LZ4F_frameInfo_t`. |
-| `LZ4F_preferences_t` | c struct | `pub c struct LZ4F_preferences_t` | Binding of the C type `LZ4F_preferences_t`. |
-| `LZ4F_compressOptions_t` | c struct | `pub c struct LZ4F_compressOptions_t` | Binding of the C type `LZ4F_compressOptions_t`. |
-| `LZ4F_decompressOptions_t` | c struct | `pub c struct LZ4F_decompressOptions_t` | Binding of the C type `LZ4F_decompressOptions_t`. |
+| `LZ4F_frameInfo_t` | c struct | `pub c struct LZ4F_frameInfo_t impl Copy, Plain` | Binding of the C type `LZ4F_frameInfo_t`. |
+| `LZ4F_preferences_t` | c struct | `pub c struct LZ4F_preferences_t impl Copy, Plain` | Binding of the C type `LZ4F_preferences_t`. |
+| `LZ4F_compressOptions_t` | c struct | `pub c struct LZ4F_compressOptions_t impl Copy, Plain` | Binding of the C type `LZ4F_compressOptions_t`. |
+| `LZ4F_decompressOptions_t` | c struct | `pub c struct LZ4F_decompressOptions_t impl Copy, Plain` | Binding of the C type `LZ4F_decompressOptions_t`. |
 | `LZ4_VERSION_NUMBER:` | const | `pub const LZ4_VERSION_NUMBER: c_int = 11000` | Binding of the C constant `LZ4_VERSION_NUMBER`. |
 | `LZ4_MAX_INPUT_SIZE:` | const | `pub const LZ4_MAX_INPUT_SIZE: c_int = 2113929216` | Binding of the C constant `LZ4_MAX_INPUT_SIZE`. |
 | `LZ4HC_CLEVEL_MIN:` | const | `pub const LZ4HC_CLEVEL_MIN: c_int = 2` | Binding of the C constant `LZ4HC_CLEVEL_MIN`. |
@@ -9767,23 +9767,23 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `nghttp2_ssize` | type | `pub type nghttp2_ssize = c_ptrdiff` | Binding of the C type `nghttp2_ssize`. |
-| `nghttp2_info` | c struct | `pub c struct nghttp2_info` | Binding of the C type `nghttp2_info`. |
-| `nghttp2_nv` | c struct | `pub c struct nghttp2_nv` | Binding of the C type `nghttp2_nv`. |
-| `nghttp2_frame_hd` | c struct | `pub c struct nghttp2_frame_hd` | Binding of the C type `nghttp2_frame_hd`. |
+| `nghttp2_info` | c struct | `pub c struct nghttp2_info impl Copy` | Binding of the C type `nghttp2_info`. |
+| `nghttp2_nv` | c struct | `pub c struct nghttp2_nv impl Copy` | Binding of the C type `nghttp2_nv`. |
+| `nghttp2_frame_hd` | c struct | `pub c struct nghttp2_frame_hd impl Copy` | Binding of the C type `nghttp2_frame_hd`. |
 | `nghttp2_data_source_read_callback2` | type | `pub type nghttp2_data_source_read_callback2 = extern C fn(nghttp2_session*?, i32, u8*?, c_size, u32*?, nghttp2_data_source*?, void*? ): nghttp2_ssize` | Binding of the C type `nghttp2_data_source_read_callback2`. |
-| `nghttp2_data_provider2` | c struct | `pub c struct nghttp2_data_provider2` | Binding of the C type `nghttp2_data_provider2`. |
-| `nghttp2_data` | c struct | `pub c struct nghttp2_data` | Binding of the C type `nghttp2_data`. |
-| `nghttp2_priority_spec` | c struct | `pub c struct nghttp2_priority_spec` | Binding of the C type `nghttp2_priority_spec`. |
-| `nghttp2_headers` | c struct | `pub c struct nghttp2_headers` | Binding of the C type `nghttp2_headers`. |
-| `nghttp2_priority` | c struct | `pub c struct nghttp2_priority` | Binding of the C type `nghttp2_priority`. |
-| `nghttp2_rst_stream` | c struct | `pub c struct nghttp2_rst_stream` | Binding of the C type `nghttp2_rst_stream`. |
-| `nghttp2_settings_entry` | c struct | `pub c struct nghttp2_settings_entry` | Binding of the C type `nghttp2_settings_entry`. |
-| `nghttp2_settings` | c struct | `pub c struct nghttp2_settings` | Binding of the C type `nghttp2_settings`. |
-| `nghttp2_push_promise` | c struct | `pub c struct nghttp2_push_promise` | Binding of the C type `nghttp2_push_promise`. |
-| `nghttp2_ping` | c struct | `pub c struct nghttp2_ping` | Binding of the C type `nghttp2_ping`. |
-| `nghttp2_goaway` | c struct | `pub c struct nghttp2_goaway` | Binding of the C type `nghttp2_goaway`. |
-| `nghttp2_window_update` | c struct | `pub c struct nghttp2_window_update` | Binding of the C type `nghttp2_window_update`. |
-| `nghttp2_extension` | c struct | `pub c struct nghttp2_extension` | Binding of the C type `nghttp2_extension`. |
+| `nghttp2_data_provider2` | c struct | `pub c struct nghttp2_data_provider2 impl Copy` | Binding of the C type `nghttp2_data_provider2`. |
+| `nghttp2_data` | c struct | `pub c struct nghttp2_data impl Copy` | Binding of the C type `nghttp2_data`. |
+| `nghttp2_priority_spec` | c struct | `pub c struct nghttp2_priority_spec impl Copy` | Binding of the C type `nghttp2_priority_spec`. |
+| `nghttp2_headers` | c struct | `pub c struct nghttp2_headers impl Copy` | Binding of the C type `nghttp2_headers`. |
+| `nghttp2_priority` | c struct | `pub c struct nghttp2_priority impl Copy` | Binding of the C type `nghttp2_priority`. |
+| `nghttp2_rst_stream` | c struct | `pub c struct nghttp2_rst_stream impl Copy` | Binding of the C type `nghttp2_rst_stream`. |
+| `nghttp2_settings_entry` | c struct | `pub c struct nghttp2_settings_entry impl Copy, Plain` | Binding of the C type `nghttp2_settings_entry`. |
+| `nghttp2_settings` | c struct | `pub c struct nghttp2_settings impl Copy` | Binding of the C type `nghttp2_settings`. |
+| `nghttp2_push_promise` | c struct | `pub c struct nghttp2_push_promise impl Copy` | Binding of the C type `nghttp2_push_promise`. |
+| `nghttp2_ping` | c struct | `pub c struct nghttp2_ping impl Copy` | Binding of the C type `nghttp2_ping`. |
+| `nghttp2_goaway` | c struct | `pub c struct nghttp2_goaway impl Copy` | Binding of the C type `nghttp2_goaway`. |
+| `nghttp2_window_update` | c struct | `pub c struct nghttp2_window_update impl Copy` | Binding of the C type `nghttp2_window_update`. |
+| `nghttp2_extension` | c struct | `pub c struct nghttp2_extension impl Copy` | Binding of the C type `nghttp2_extension`. |
 | `nghttp2_on_frame_recv_callback` | type | `pub type nghttp2_on_frame_recv_callback = extern C fn(nghttp2_session*?, (const nghttp2_frame*)?, void*? ): c_int` | Binding of the C type `nghttp2_on_frame_recv_callback`. |
 | `nghttp2_on_data_chunk_recv_callback` | type | `pub type nghttp2_on_data_chunk_recv_callback = extern C fn(nghttp2_session*?, u8, i32, (const u8*)?, c_size, void*? ): c_int` | Binding of the C type `nghttp2_on_data_chunk_recv_callback`. |
 | `nghttp2_on_stream_close_callback` | type | `pub type nghttp2_on_stream_close_callback = extern C fn(nghttp2_session*?, i32, u32, void*?): c_int` | Binding of the C type `nghttp2_on_stream_close_callback`. |
@@ -9801,40 +9801,40 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ngtcp2_free` | type | `pub type ngtcp2_free = extern C fn(void*?, void*?)` | Binding of the C type `ngtcp2_free`. |
 | `ngtcp2_calloc` | type | `pub type ngtcp2_calloc = extern C fn(c_size, c_size, void*?): void*?` | Binding of the C type `ngtcp2_calloc`. |
 | `ngtcp2_realloc` | type | `pub type ngtcp2_realloc = extern C fn(void*?, c_size, void*?): void*?` | Binding of the C type `ngtcp2_realloc`. |
-| `ngtcp2_mem` | c struct | `pub c struct ngtcp2_mem` | Binding of the C type `ngtcp2_mem`. |
-| `ngtcp2_pkt_info` | c struct | `pub c struct ngtcp2_pkt_info` | Binding of the C type `ngtcp2_pkt_info`. |
+| `ngtcp2_mem` | c struct | `pub c struct ngtcp2_mem impl Copy` | Binding of the C type `ngtcp2_mem`. |
+| `ngtcp2_pkt_info` | c struct | `pub c struct ngtcp2_pkt_info impl Copy` | Binding of the C type `ngtcp2_pkt_info`. |
 | `ngtcp2_tstamp` | type | `pub type ngtcp2_tstamp = u64` | Binding of the C type `ngtcp2_tstamp`. |
 | `ngtcp2_duration` | type | `pub type ngtcp2_duration = u64` | Binding of the C type `ngtcp2_duration`. |
-| `ngtcp2_cid` | c struct | `pub c struct ngtcp2_cid` | Binding of the C type `ngtcp2_cid`. |
-| `ngtcp2_vec` | c struct | `pub c struct ngtcp2_vec` | Binding of the C type `ngtcp2_vec`. |
-| `ngtcp2_pkt_hd` | c struct | `pub c struct ngtcp2_pkt_hd` | Binding of the C type `ngtcp2_pkt_hd`. |
-| `ngtcp2_pkt_stateless_reset` | c struct | `pub c struct ngtcp2_pkt_stateless_reset` | Binding of the C type `ngtcp2_pkt_stateless_reset`. |
-| `ngtcp2_stateless_reset_token` | c struct | `pub c struct ngtcp2_stateless_reset_token` | Binding of the C type `ngtcp2_stateless_reset_token`. |
-| `ngtcp2_pkt_stateless_reset2` | c struct | `pub c struct ngtcp2_pkt_stateless_reset2` | Binding of the C type `ngtcp2_pkt_stateless_reset2`. |
+| `ngtcp2_cid` | c struct | `pub c struct ngtcp2_cid impl Copy` | Binding of the C type `ngtcp2_cid`. |
+| `ngtcp2_vec` | c struct | `pub c struct ngtcp2_vec impl Copy` | Binding of the C type `ngtcp2_vec`. |
+| `ngtcp2_pkt_hd` | c struct | `pub c struct ngtcp2_pkt_hd impl Copy` | Binding of the C type `ngtcp2_pkt_hd`. |
+| `ngtcp2_pkt_stateless_reset` | c struct | `pub c struct ngtcp2_pkt_stateless_reset impl Copy` | Binding of the C type `ngtcp2_pkt_stateless_reset`. |
+| `ngtcp2_stateless_reset_token` | c struct | `pub c struct ngtcp2_stateless_reset_token impl Copy, Plain` | Binding of the C type `ngtcp2_stateless_reset_token`. |
+| `ngtcp2_pkt_stateless_reset2` | c struct | `pub c struct ngtcp2_pkt_stateless_reset2 impl Copy` | Binding of the C type `ngtcp2_pkt_stateless_reset2`. |
 | `ngtcp2_sa_family` | type | `pub type ngtcp2_sa_family = c_ushort` | Binding of the C type `ngtcp2_sa_family`. |
 | `ngtcp2_in_port` | type | `pub type ngtcp2_in_port = u16` | Binding of the C type `ngtcp2_in_port`. |
-| `ngtcp2_sockaddr` | c struct | `pub c struct ngtcp2_sockaddr` | Binding of the C type `ngtcp2_sockaddr`. |
-| `ngtcp2_in_addr` | c struct | `pub c struct ngtcp2_in_addr` | Binding of the C type `ngtcp2_in_addr`. |
-| `ngtcp2_sockaddr_in` | c struct | `pub c struct ngtcp2_sockaddr_in` | Binding of the C type `ngtcp2_sockaddr_in`. |
-| `ngtcp2_in6_addr` | c struct | `pub c struct ngtcp2_in6_addr` | Binding of the C type `ngtcp2_in6_addr`. |
-| `ngtcp2_sockaddr_in6` | c struct | `pub c struct ngtcp2_sockaddr_in6` | Binding of the C type `ngtcp2_sockaddr_in6`. |
+| `ngtcp2_sockaddr` | c struct | `pub c struct ngtcp2_sockaddr impl Copy, Plain` | Binding of the C type `ngtcp2_sockaddr`. |
+| `ngtcp2_in_addr` | c struct | `pub c struct ngtcp2_in_addr impl Copy, Plain` | Binding of the C type `ngtcp2_in_addr`. |
+| `ngtcp2_sockaddr_in` | c struct | `pub c struct ngtcp2_sockaddr_in impl Copy, Plain` | Binding of the C type `ngtcp2_sockaddr_in`. |
+| `ngtcp2_in6_addr` | c struct | `pub c struct ngtcp2_in6_addr impl Copy, Plain` | Binding of the C type `ngtcp2_in6_addr`. |
+| `ngtcp2_sockaddr_in6` | c struct | `pub c struct ngtcp2_sockaddr_in6 impl Copy, Plain` | Binding of the C type `ngtcp2_sockaddr_in6`. |
 | `ngtcp2_socklen` | type | `pub type ngtcp2_socklen = u32` | Binding of the C type `ngtcp2_socklen`. |
-| `ngtcp2_preferred_addr` | c struct | `pub c struct ngtcp2_preferred_addr` | Binding of the C type `ngtcp2_preferred_addr`. |
-| `ngtcp2_version_info` | c struct | `pub c struct ngtcp2_version_info` | Binding of the C type `ngtcp2_version_info`. |
-| `ngtcp2_transport_params` | c struct | `pub c struct ngtcp2_transport_params` | Binding of the C type `ngtcp2_transport_params`. |
-| `ngtcp2_conn_info` | c struct | `pub c struct ngtcp2_conn_info` | Binding of the C type `ngtcp2_conn_info`. |
+| `ngtcp2_preferred_addr` | c struct | `pub c struct ngtcp2_preferred_addr impl Copy` | Binding of the C type `ngtcp2_preferred_addr`. |
+| `ngtcp2_version_info` | c struct | `pub c struct ngtcp2_version_info impl Copy` | Binding of the C type `ngtcp2_version_info`. |
+| `ngtcp2_transport_params` | c struct | `pub c struct ngtcp2_transport_params impl Copy` | Binding of the C type `ngtcp2_transport_params`. |
+| `ngtcp2_conn_info` | c struct | `pub c struct ngtcp2_conn_info impl Copy, Plain` | Binding of the C type `ngtcp2_conn_info`. |
 | `ngtcp2_log_write` | type | `pub type ngtcp2_log_write = extern C fn(void*?, c_char*?, c_size)` | Binding of the C type `ngtcp2_log_write`. |
-| `ngtcp2_rand_ctx` | c struct | `pub c struct ngtcp2_rand_ctx` | Binding of the C type `ngtcp2_rand_ctx`. |
+| `ngtcp2_rand_ctx` | c struct | `pub c struct ngtcp2_rand_ctx impl Copy` | Binding of the C type `ngtcp2_rand_ctx`. |
 | `ngtcp2_qlog_write` | type | `pub type ngtcp2_qlog_write = extern C fn(void*?, u32, (const void*)?, c_size)` | Binding of the C type `ngtcp2_qlog_write`. |
-| `ngtcp2_settings` | c struct | `pub c struct ngtcp2_settings` | Binding of the C type `ngtcp2_settings`. |
-| `ngtcp2_addr` | c struct | `pub c struct ngtcp2_addr` | Binding of the C type `ngtcp2_addr`. |
-| `ngtcp2_path` | c struct | `pub c struct ngtcp2_path` | Binding of the C type `ngtcp2_path`. |
-| `ngtcp2_path_storage` | c struct | `pub c struct ngtcp2_path_storage` | Binding of the C type `ngtcp2_path_storage`. |
-| `ngtcp2_crypto_aead` | c struct | `pub c struct ngtcp2_crypto_aead` | Binding of the C type `ngtcp2_crypto_aead`. |
-| `ngtcp2_crypto_cipher` | c struct | `pub c struct ngtcp2_crypto_cipher` | Binding of the C type `ngtcp2_crypto_cipher`. |
-| `ngtcp2_crypto_aead_ctx` | c struct | `pub c struct ngtcp2_crypto_aead_ctx` | Binding of the C type `ngtcp2_crypto_aead_ctx`. |
-| `ngtcp2_crypto_cipher_ctx` | c struct | `pub c struct ngtcp2_crypto_cipher_ctx` | Binding of the C type `ngtcp2_crypto_cipher_ctx`. |
-| `ngtcp2_version_cid` | c struct | `pub c struct ngtcp2_version_cid` | Binding of the C type `ngtcp2_version_cid`. |
+| `ngtcp2_settings` | c struct | `pub c struct ngtcp2_settings impl Copy` | Binding of the C type `ngtcp2_settings`. |
+| `ngtcp2_addr` | c struct | `pub c struct ngtcp2_addr impl Copy` | Binding of the C type `ngtcp2_addr`. |
+| `ngtcp2_path` | c struct | `pub c struct ngtcp2_path impl Copy` | Binding of the C type `ngtcp2_path`. |
+| `ngtcp2_path_storage` | c struct | `pub c struct ngtcp2_path_storage impl Copy` | Binding of the C type `ngtcp2_path_storage`. |
+| `ngtcp2_crypto_aead` | c struct | `pub c struct ngtcp2_crypto_aead impl Copy` | Binding of the C type `ngtcp2_crypto_aead`. |
+| `ngtcp2_crypto_cipher` | c struct | `pub c struct ngtcp2_crypto_cipher impl Copy` | Binding of the C type `ngtcp2_crypto_cipher`. |
+| `ngtcp2_crypto_aead_ctx` | c struct | `pub c struct ngtcp2_crypto_aead_ctx impl Copy` | Binding of the C type `ngtcp2_crypto_aead_ctx`. |
+| `ngtcp2_crypto_cipher_ctx` | c struct | `pub c struct ngtcp2_crypto_cipher_ctx impl Copy` | Binding of the C type `ngtcp2_crypto_cipher_ctx`. |
+| `ngtcp2_version_cid` | c struct | `pub c struct ngtcp2_version_cid impl Copy` | Binding of the C type `ngtcp2_version_cid`. |
 | `ngtcp2_client_initial` | type | `pub type ngtcp2_client_initial = extern C fn(ngtcp2_conn*?, void*?): c_int` | Binding of the C type `ngtcp2_client_initial`. |
 | `ngtcp2_recv_client_initial` | type | `pub type ngtcp2_recv_client_initial = extern C fn(ngtcp2_conn*?, (const ngtcp2_cid*)?, void*? ): c_int` | Binding of the C type `ngtcp2_recv_client_initial`. |
 | `ngtcp2_recv_crypto_data` | type | `pub type ngtcp2_recv_crypto_data = extern C fn(ngtcp2_conn*?, ngtcp2_encryption_level, u64, (const u8*)?, c_size, void*? ): c_int` | Binding of the C type `ngtcp2_recv_crypto_data`. |
@@ -9876,14 +9876,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ngtcp2_recv_stateless_reset2` | type | `pub type ngtcp2_recv_stateless_reset2 = extern C fn(ngtcp2_conn*?, (const ngtcp2_pkt_stateless_reset2*)?, void*? ): c_int` | Binding of the C type `ngtcp2_recv_stateless_reset2`. |
 | `ngtcp2_get_new_connection_id2` | type | `pub type ngtcp2_get_new_connection_id2 = extern C fn(ngtcp2_conn*?, ngtcp2_cid*?, ngtcp2_stateless_reset_token*?, c_size, void*? ): c_int` | Binding of the C type `ngtcp2_get_new_connection_id2`. |
 | `ngtcp2_connection_id_status2` | type | `pub type ngtcp2_connection_id_status2 = extern C fn(ngtcp2_conn*?, ngtcp2_connection_id_status_type, u64, (const ngtcp2_cid*)?, (const ngtcp2_stateless_reset_token*)?, void*? ): c_int` | Binding of the C type `ngtcp2_connection_id_status2`. |
-| `ngtcp2_path_challenge_data` | c struct | `pub c struct ngtcp2_path_challenge_data` | Binding of the C type `ngtcp2_path_challenge_data`. |
+| `ngtcp2_path_challenge_data` | c struct | `pub c struct ngtcp2_path_challenge_data impl Copy, Plain` | Binding of the C type `ngtcp2_path_challenge_data`. |
 | `ngtcp2_get_path_challenge_data2` | type | `pub type ngtcp2_get_path_challenge_data2 = extern C fn(ngtcp2_conn*?, ngtcp2_path_challenge_data*?, void*? ): c_int` | Binding of the C type `ngtcp2_get_path_challenge_data2`. |
 | `ngtcp2_stream_close2` | type | `pub type ngtcp2_stream_close2 = extern C fn(ngtcp2_conn*?, u32, i64, u64, u64, void*?, void*? ): c_int` | Binding of the C type `ngtcp2_stream_close2`. |
 | `ngtcp2_extend_max_data` | type | `pub type ngtcp2_extend_max_data = extern C fn(ngtcp2_conn*?, u64, void*?): c_int` | Binding of the C type `ngtcp2_extend_max_data`. |
-| `ngtcp2_callbacks` | c struct | `pub c struct ngtcp2_callbacks` | Binding of the C type `ngtcp2_callbacks`. |
-| `ngtcp2_ccerr` | c struct | `pub c struct ngtcp2_ccerr` | Binding of the C type `ngtcp2_ccerr`. |
-| `ngtcp2_info` | c struct | `pub c struct ngtcp2_info` | Binding of the C type `ngtcp2_info`. |
-| `ngtcp2_crypto_conn_ref` | c struct | `pub c struct ngtcp2_crypto_conn_ref` | Binding of the C type `ngtcp2_crypto_conn_ref`. |
+| `ngtcp2_callbacks` | c struct | `pub c struct ngtcp2_callbacks impl Copy` | Binding of the C type `ngtcp2_callbacks`. |
+| `ngtcp2_ccerr` | c struct | `pub c struct ngtcp2_ccerr impl Copy` | Binding of the C type `ngtcp2_ccerr`. |
+| `ngtcp2_info` | c struct | `pub c struct ngtcp2_info impl Copy` | Binding of the C type `ngtcp2_info`. |
+| `ngtcp2_crypto_conn_ref` | c struct | `pub c struct ngtcp2_crypto_conn_ref impl Copy` | Binding of the C type `ngtcp2_crypto_conn_ref`. |
 | `ngtcp2_crypto_get_conn` | type | `pub type ngtcp2_crypto_get_conn = extern C fn(ngtcp2_crypto_conn_ref*?): ngtcp2_conn*?` | Binding of the C type `ngtcp2_crypto_get_conn`. |
 | `NGTCP2_VERSION_NUM:` | const | `pub const NGTCP2_VERSION_NUM: c_int = 72192` | Binding of the C constant `NGTCP2_VERSION_NUM`. |
 | `NGTCP2_PROTO_VER_V1:` | const | `pub const NGTCP2_PROTO_VER_V1: c_uint = 1` | Binding of the C constant `NGTCP2_PROTO_VER_V1`. |
@@ -9970,7 +9970,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `alloc_func` | type | `pub type alloc_func = extern C fn(void*?, c_uint, c_uint): void*?` | Binding of the C type `alloc_func`. |
 | `free_func` | type | `pub type free_func = extern C fn(void*?, void*?)` | Binding of the C type `free_func`. |
-| `zng_stream_s` | c struct | `pub c struct zng_stream_s` | Binding of the C type `zng_stream_s`. |
+| `zng_stream_s` | c struct | `pub c struct zng_stream_s impl Copy` | Binding of the C type `zng_stream_s`. |
 | `zng_stream` | type | `pub type zng_stream = zng_stream_s` | Binding of the C type `zng_stream`. |
 | `MAX_MEM_LEVEL:` | const | `pub const MAX_MEM_LEVEL: c_int = 9` | Binding of the C constant `MAX_MEM_LEVEL`. |
 | `MIN_WBITS:` | const | `pub const MIN_WBITS: c_int = 8` | Binding of the C constant `MIN_WBITS`. |
@@ -9998,9 +9998,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `ZSTD_inBuffer_s` | c struct | `pub c struct ZSTD_inBuffer_s` | Binding of the C type `ZSTD_inBuffer_s`. |
+| `ZSTD_inBuffer_s` | c struct | `pub c struct ZSTD_inBuffer_s impl Copy` | Binding of the C type `ZSTD_inBuffer_s`. |
 | `ZSTD_inBuffer` | type | `pub type ZSTD_inBuffer = ZSTD_inBuffer_s` | Binding of the C type `ZSTD_inBuffer`. |
-| `ZSTD_outBuffer_s` | c struct | `pub c struct ZSTD_outBuffer_s` | Binding of the C type `ZSTD_outBuffer_s`. |
+| `ZSTD_outBuffer_s` | c struct | `pub c struct ZSTD_outBuffer_s impl Copy` | Binding of the C type `ZSTD_outBuffer_s`. |
 | `ZSTD_outBuffer` | type | `pub type ZSTD_outBuffer = ZSTD_outBuffer_s` | Binding of the C type `ZSTD_outBuffer`. |
 | `ZSTD_DStream` | type | `pub type ZSTD_DStream = ZSTD_DCtx` | Binding of the C type `ZSTD_DStream`. |
 | `ZSTD_VERSION_NUMBER:` | const | `pub const ZSTD_VERSION_NUMBER: c_int = 10507` | Binding of the C constant `ZSTD_VERSION_NUMBER`. |
@@ -10021,8 +10021,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Poll` | enum | `pub enum Poll<T>` | One poll's outcome. |
 | `Poll.is_ready` | fn | `pub fn Poll.is_ready(self: &Poll<T>): bool` | True when the operation finished. |
-| `WakerVtable` | struct | `pub struct WakerVtable` | The three entry points behind a `Waker`, all taking the waker's data word. |
-| `Waker` | struct | `pub struct Waker impl unsafe Share, unsafe Transfer` | A handle that schedules one task for another poll: a data word plus its vtable, held by value (4 words, no allocation; D1080: a `static` cannot hold fn addresses yet, so no vtable pointer). |
+| `WakerVtable` | struct | `pub struct WakerVtable impl Copy` | The three entry points behind a `Waker`, all taking the waker's data word. |
+| `Waker` | struct | `pub struct Waker` | A handle that schedules one task for another poll: a data word plus its vtable, held by value (4 words, no allocation; D1080: a `static` cannot hold fn addresses yet, so no vtable pointer). |
 | `Waker.from_raw` | fn | `pub unsafe fn Waker.from_raw(data: usize, vtable: WakerVtable): Waker` | A waker over `data` driven by `vtable`. |
 | `Waker.noop` | fn | `pub fn Waker.noop(): Waker` | A waker whose wake does nothing (busy-polling executors, tests). |
 | `Waker.wake` | fn | `pub fn Waker.wake(self: &Self)` | Schedules the task for another poll. |
@@ -10083,12 +10083,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `READABLE:` | const | `pub const READABLE: u32 = 1` | Interest bit: report when the socket can be read (data, an incoming connection, EOF / reset). |
 | `WRITABLE:` | const | `pub const WRITABLE: u32 = 2` | Interest bit: report when the socket can be written. |
-| `PollEvent` | struct | `pub struct PollEvent` | One readiness report from `Poller.wait`. |
-| `PollWaker` | struct | `pub struct PollWaker impl unsafe Share, unsafe Transfer` | Interrupts a `Poller.wait` from any thread (cheap to clone; keeps the wake source alive). |
+| `PollEvent` | struct | `pub struct PollEvent impl Copy` | One readiness report from `Poller.wait`. |
+| `PollWaker` | struct | `pub struct PollWaker` | Interrupts a `Poller.wait` from any thread (cheap to clone; keeps the wake source alive). |
 | `PollWaker.wake` | fn | `pub fn PollWaker.wake(self: &Self)` | Wakes the poller's current or next `wait` (any thread; several wakes may merge into one). |
 | `PollWaker.to_waker` | fn | `pub fn PollWaker.to_waker(self: &Self): task::Waker` | A `task::Waker` for the same poller: waking it ends the poller's current or next `wait` (several wakes merge). |
 | `PollWaker.clone` | fn | `pub fn PollWaker.clone(self: &Self): PollWaker` | Another waker for the same poller. |
-| `Poller` | struct | `pub struct Poller impl unsafe Transfer` | A readiness poller (see module doc). |
+| `Poller` | struct | `pub struct Poller` | A readiness poller (see module doc). |
 | `Poller.new` | fn | `pub fn Poller.new(): Poller fails io::Error` | A poller with no registrations. |
 | `request_fine_timer` | fn | `pub fn request_fine_timer()` | Asks the OS for 1 ms timer granularity in this process, so `Poller.wait` timeouts below the default 15.6 ms Windows tick end on time (a QUIC loop waits on ~1 ms ACK / pacing timers). |
 | `Poller.waker` | fn | `pub fn Poller.waker(self: &Self): PollWaker` | A waker for this poller (any thread). |
@@ -10102,7 +10102,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `OsReactor` | struct | `pub struct OsReactor impl task::Reactor` | Registered wake sources, timers, sockets, and the wakers they fire (single-thread only: `!Share + !Transfer` via `local_only`). |
+| `OsReactor` | struct | `pub struct OsReactor impl task::Reactor, not Share, not Transfer` | Registered wake sources, timers, sockets, and the wakers they fire (single-thread only: `!Share + !Transfer`). |
 | `OsReactor.new` | fn | `pub fn OsReactor.new(): OsReactor fails io::Error` | A reactor with no registrations. |
 | `OsReactor.len` | fn | `pub fn OsReactor.len(self: &Self): usize` | The live registrations (timers, `WaitHandle` and socket watches). |
 | `OsReactor.waker` | fn | `pub fn OsReactor.waker(self: &Self): task::Waker` | A waker that interrupts `wait` from any thread (it signals the wake source; the task it names is the one `block_on` / `run_local` drives). |
@@ -10196,11 +10196,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Color` | enum | `pub enum Color impl Eq` | Terminal color supporting standard 16 ANSI colors, 256-color palette, and 24-bit RGB. |
+| `Color` | enum | `pub enum Color impl Eq, Copy` | Terminal color supporting standard 16 ANSI colors, 256-color palette, and 24-bit RGB. |
 | `Color.from_index` | fn | `pub fn Color.from_index(index: u8): Color` | Creates a 256-color palette entry from `index`. |
 | `Color.from_rgb` | fn | `pub fn Color.from_rgb(r: u8, g: u8, b: u8): Color` | Creates a 24-bit truecolor entry from RGB components. |
 | `Color.Eq.eq` | fn | `pub fn Color.Eq.eq(self: &Self, other: &Self): bool` | Returns `true` when two `Color` values represent the same color. |
-| `Style` | struct | `pub struct Style impl Eq` | Terminal text attributes and optional foreground/background colors. |
+| `Style` | struct | `pub struct Style impl Eq, Copy` | Terminal text attributes and optional foreground/background colors. |
 | `Style.new` | fn | `pub fn Style.new(): Self` | Returns an empty `Style` with no colors or text attributes. |
 | `Style.Eq.eq` | fn | `pub fn Style.Eq.eq(self: &Self, other: &Self): bool` | Returns `true` when both styles have identical colors and attributes. |
 | `Style.fg` | fn | `pub fn Style.fg(self: Self, color: Color): Self` | Returns a copy of this style with foreground color `color`. |
@@ -10221,7 +10221,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Style.write_styled_text` | fn | `pub fn Style.write_styled_text<ref W: Write, ref T: Text>(self: &Self, w: &mut W, text: T) fails IoError` | Streams any `Text` (`StringView` or `&String`) wrapped with this style without heap allocation. |
 | `Style.to_string` | fn | `pub fn Style.to_string<ref T: Text>(self: &Self, text: T): String` | Returns an owned `String` containing `text` wrapped with this style's ANSI SGR sequences. |
 | `Style.paint` | fn | `pub fn Style.paint(self: &Self, text: StringView): StyledText from text` | Pairs this `Style` with a borrowed `StringView` as a `StyledText`. |
-| `StyledText` | ref struct | `pub ref struct StyledText` | A borrowed `StringView` paired with a `Style` for deferred rendering or `to_string()`. |
+| `StyledText` | ref struct | `pub ref struct StyledText impl Copy` | A borrowed `StringView` paired with a `Style` for deferred rendering or `to_string()`. |
 | `StyledText.new` | fn | `pub fn StyledText.new(style: Style, text: StringView): Self from text` | Creates a `StyledText` borrowing `text`. |
 | `StyledText.write_to` | fn | `pub fn StyledText.write_to<ref W: Write>(self: &Self, w: &mut W) fails IoError` | Writes the styled text directly to `w` without heap allocation. |
 | `StyledText.write_to_if_colored` | fn | `pub fn StyledText.write_to_if_colored<ref W: Write>(self: &Self, w: &mut W, colored: bool) fails IoError` | Writes styled text when `colored` is `true`, or plain `self.text` when `false`. |
@@ -10231,10 +10231,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Stream` | enum | `pub enum Stream impl Eq, fmt::Describe` | Standard I/O stream selector for terminal queries and mode control. |
+| `Stream` | enum | `pub enum Stream impl Eq, fmt::Describe, Copy` | Standard I/O stream selector for terminal queries and mode control. |
 | `Stream.Eq.eq` | fn | `pub fn Stream.Eq.eq(self: &Self, other: &Self): bool` | Returns `true` when two `Stream` values select the same standard stream. |
 | `Stream.description` | fn | `pub fn Stream.description(self: &Self): StringView` | Human-readable name of the standard stream. |
-| `TermSize` | struct | `pub struct TermSize impl Eq` | Terminal viewport dimensions in character cells. |
+| `TermSize` | struct | `pub struct TermSize impl Eq, Copy, Plain` | Terminal viewport dimensions in character cells. |
 | `TermSize.Eq.eq` | fn | `pub fn TermSize.Eq.eq(self: &Self, other: &Self): bool` | Returns `true` when both `TermSize` values have identical dimensions. |
 | `is_terminal` | fn | `pub fn is_terminal(stream: Stream): bool` | Returns `true` if `stream` is attached to an interactive terminal / console. |
 | `is_terminal_fd` | fn | `pub fn is_terminal_fd(fd: i32): bool` | Returns `true` if POSIX file descriptor `fd` refers to a terminal (`isatty`). |
@@ -10270,7 +10270,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `JoinHandle` | struct | `pub struct JoinHandle<linear R>` | A running (or finished, not yet joined) thread. |
 | `start` | fn | `pub fn start<linear R: Transfer, F: FnOnce(): R + Transfer>(f: F): JoinHandle<R>` | Runs `f` on a new thread (unnamed, 2 MiB stack). |
 | `JoinHandle.join` | fn | `pub fn JoinHandle.join(self: Self): R` | Waits for the thread to end and returns what its closure returned. |
-| `ThreadId` | struct | `pub struct ThreadId impl Eq` | A thread's identity: unique among live threads (the OS may reuse it after one ends). |
+| `ThreadId` | struct | `pub struct ThreadId impl Eq, Copy` | A thread's identity: unique among live threads (the OS may reuse it after one ends). |
 | `ThreadId.eq` | fn | `pub fn ThreadId.eq(self: &Self, other: &ThreadId): bool` | `a == b`: the same thread. |
 | `ThreadId.as_u64` | fn | `pub fn ThreadId.as_u64(self: &Self): u64` | The OS's number for the thread (Windows thread id, POSIX `pthread_self`). |
 | `current_id` | fn | `pub fn current_id(): ThreadId` | The calling thread's id. |
@@ -10321,17 +10321,17 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Weekday` | enum | `pub enum Weekday impl ops::Eq, fmt::Describe` | Day of the week (`monday` through `sunday`). |
+| `Weekday` | enum | `pub enum Weekday impl ops::Eq, fmt::Describe, Copy` | Day of the week (`monday` through `sunday`). |
 | `Weekday.number_from_monday` | fn | `pub fn Weekday.number_from_monday(self: Self): u8` | 1-based day number starting at Monday (`monday = 1` ..= `sunday = 7`). |
 | `Weekday.number_from_sunday` | fn | `pub fn Weekday.number_from_sunday(self: Self): u8` | 1-based day number starting at Sunday (`sunday = 1`, `monday = 2` ..= `saturday = 7`). |
 | `Weekday.eq` | fn | `pub fn Weekday.eq(self: &Self, other: &Self): bool` | Equality check between two weekdays. |
 | `Weekday.description` | fn | `pub fn Weekday.description(self: &Self): StringView` | English weekday name (`"Monday"` ..= `"Sunday"`) for `fmt::Describe`. |
-| `TimeParseError` | enum | `pub enum TimeParseError impl ops::Eq, fmt::Describe` | Error returned when parsing an ISO 8601 / RFC 3339 civil time or UTC offset fails. |
+| `TimeParseError` | enum | `pub enum TimeParseError impl ops::Eq, fmt::Describe, Copy` | Error returned when parsing an ISO 8601 / RFC 3339 civil time or UTC offset fails. |
 | `TimeParseError.eq` | fn | `pub fn TimeParseError.eq(self: &Self, other: &Self): bool` | Equality check between two `TimeParseError` values. |
 | `TimeParseError.description` | fn | `pub fn TimeParseError.description(self: &Self): StringView` | Human-readable error message for `fmt::Describe`. |
 | `is_leap_year` | fn | `pub fn is_leap_year(year: i32): bool` | Returns `true` if `year` is a leap year in the proleptic Gregorian calendar. |
 | `days_in_month` | fn | `pub fn days_in_month(year: i32, month: u8): u8` | Returns the number of days in `month` (`1..=12`) of `year`, or `0` when `month` is invalid. |
-| `UtcOffset` | struct | `pub struct UtcOffset impl ops::Eq, ops::Order, hash::Hash, Parse` | A fixed offset east of UTC in seconds (`-86399..=86399`, i.e., `-23:59:59..=+23:59:59`). |
+| `UtcOffset` | struct | `pub struct UtcOffset impl ops::Eq, ops::Order, hash::Hash, Parse, Copy` | A fixed offset east of UTC in seconds (`-86399..=86399`, i.e., `-23:59:59..=+23:59:59`). |
 | `UtcOffset.utc` | fn | `pub fn UtcOffset.utc(): UtcOffset` | Returns the zero UTC offset (`+00:00` / `Z`). |
 | `UtcOffset.from_seconds` | fn | `pub fn UtcOffset.from_seconds(seconds: i32): UtcOffset?` | Constructs a `UtcOffset` from `seconds` east of UTC, or `null` if outside `-86399..=86399`. |
 | `UtcOffset.from_hm` | fn | `pub fn UtcOffset.from_hm(hours: i8, minutes: i8): UtcOffset?` | Constructs a `UtcOffset` from signed `hours` (`-23..=23`) and `minutes` (`-59..=59`). |
@@ -10351,7 +10351,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `UtcOffset.eq` | fn | `pub fn UtcOffset.eq(self: &Self, other: &UtcOffset): bool` | Equality check between two `UtcOffset` values. |
 | `UtcOffset.compare` | fn | `pub fn UtcOffset.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison between two `UtcOffset` values (numeric seconds east of UTC). |
 | `UtcOffset.hash` | fn | `pub fn UtcOffset.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds `self.seconds` into `state`. |
-| `Date` | struct | `pub struct Date impl ops::Eq, ops::Order, hash::Hash, Parse` | A proleptic Gregorian calendar date without time of day or time zone. |
+| `Date` | struct | `pub struct Date impl ops::Eq, ops::Order, hash::Hash, Parse, Copy` | A proleptic Gregorian calendar date without time of day or time zone. |
 | `Date.new` | fn | `pub fn Date.new(year: i32, month: u8, day: u8): Date?` | Constructs a validated `Date`, or `null` if `year`, `month`, or `day` is invalid. |
 | `Date.epoch` | fn | `pub fn Date.epoch(): Date` | Returns the Unix epoch calendar date (`1970-01-01`). |
 | `Date.from_days_since_epoch` | fn | `pub fn Date.from_days_since_epoch(days: i64): Date?` | Converts days since `1970-01-01` to a `Date`, or `null` on calendar overflow. |
@@ -10375,7 +10375,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Date.eq` | fn | `pub fn Date.eq(self: &Self, other: &Date): bool` | Equality check between two dates. |
 | `Date.compare` | fn | `pub fn Date.compare(self: &Self, other: &Self): ops::Ordering` | Chronological ordering comparison between two dates. |
 | `Date.hash` | fn | `pub fn Date.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds `Date` fields into `state`. |
-| `TimeOfDay` | struct | `pub struct TimeOfDay impl ops::Eq, ops::Order, hash::Hash, Parse` | A wall-clock time of day (`00:00:00` ..= `23:59:59.999999999`) with nanosecond precision. |
+| `TimeOfDay` | struct | `pub struct TimeOfDay impl ops::Eq, ops::Order, hash::Hash, Parse, Copy` | A wall-clock time of day (`00:00:00` ..= `23:59:59.999999999`) with nanosecond precision. |
 | `TimeOfDay.new` | fn | `pub fn TimeOfDay.new(hour: u8, minute: u8, second: u8, nanosecond: u32): TimeOfDay?` | Constructs a validated `TimeOfDay`, or `null` if any field is out of range. |
 | `TimeOfDay.from_hms` | fn | `pub fn TimeOfDay.from_hms(hour: u8, minute: u8, second: u8): TimeOfDay?` | Constructs a `TimeOfDay` with zero nanoseconds, or `null` if any field is out of range. |
 | `TimeOfDay.midnight` | fn | `pub fn TimeOfDay.midnight(): TimeOfDay` | Returns midnight (`00:00:00.000000000`). |
@@ -10395,7 +10395,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TimeOfDay.eq` | fn | `pub fn TimeOfDay.eq(self: &Self, other: &TimeOfDay): bool` | Equality check between two times of day. |
 | `TimeOfDay.compare` | fn | `pub fn TimeOfDay.compare(self: &Self, other: &Self): ops::Ordering` | Chronological ordering comparison within a day. |
 | `TimeOfDay.hash` | fn | `pub fn TimeOfDay.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds `TimeOfDay` fields into `state`. |
-| `LocalDateTime` | struct | `pub struct LocalDateTime impl ops::Eq, ops::Order, hash::Hash, Parse` | A civil date and time of day without a UTC offset or time zone. |
+| `LocalDateTime` | struct | `pub struct LocalDateTime impl ops::Eq, ops::Order, hash::Hash, Parse, Copy` | A civil date and time of day without a UTC offset or time zone. |
 | `LocalDateTime.new` | fn | `pub fn LocalDateTime.new(date: Date, time: TimeOfDay): LocalDateTime` | Combines `date` and `time` into a `LocalDateTime`. |
 | `LocalDateTime.from_ymd_hms` | fn | `pub fn LocalDateTime.from_ymd_hms(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8, nanosecond: u32): LocalDateTime?` | Constructs a validated `LocalDateTime`, or `null` if any field is out of range. |
 | `LocalDateTime.date` | fn | `pub fn LocalDateTime.date(self: &Self): Date` | Civil date component. |
@@ -10431,7 +10431,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Clock` | interface | `pub interface Clock` | Source of monotonic (`Instant`) and wall-clock (`SystemTime`) readings. |
-| `SystemClock` | struct | `pub struct SystemClock impl Clock` | Live operating-system clock delegating to `Instant.now()` and `SystemTime.now()`. |
+| `SystemClock` | struct | `pub struct SystemClock impl Clock, Copy` | Live operating-system clock delegating to `Instant.now()` and `SystemTime.now()`. |
 | `SystemClock.new` | fn | `pub fn SystemClock.new(): SystemClock` | Creates a `SystemClock`. |
 | `SystemClock.now_instant` | fn | `pub fn SystemClock.now_instant(self: &Self): Instant` | Returns `Instant.now()`. |
 | `SystemClock.now_system` | fn | `pub fn SystemClock.now_system(self: &Self): SystemTime` | Returns `SystemTime.now()`. |
@@ -10452,7 +10452,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Duration` | struct | `pub struct Duration impl ops::Eq, ops::Order, ops::Add, ops::Sub` | A span of time: whole seconds plus `nanos` (always below one second). |
+| `Duration` | struct | `pub struct Duration impl ops::Eq, ops::Order, ops::Add, ops::Sub, Copy` | A span of time: whole seconds plus `nanos` (always below one second). |
 | `Duration.from_secs` | fn | `pub fn Duration.from_secs(secs: u64): Duration` | `secs` seconds. |
 | `Duration.from_millis` | fn | `pub fn Duration.from_millis(millis: u64): Duration` | `millis` milliseconds. |
 | `Duration.from_micros` | fn | `pub fn Duration.from_micros(micros: u64): Duration` | `micros` microseconds. |
@@ -10474,7 +10474,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Duration.add` | fn | `pub fn Duration.add(self: Duration, rhs: Duration): Duration` | Adds two durations (`self + rhs`), panicking on overflow. |
 | `Duration.sub` | fn | `pub fn Duration.sub(self: Duration, rhs: Duration): Duration` | Subtracts `rhs` from `self` (`self - rhs`), panicking on underflow. |
 | `MAX_DURATION_TEXT:` | const | `pub const MAX_DURATION_TEXT: usize = 128` | Longest text (in bytes) `Duration.parse` accepts; longer input fails `too_long` before any scanning, so untrusted input (config values, headers) costs bounded work. |
-| `DurationParseError` | enum | `pub enum DurationParseError impl ops::Eq, fmt::Describe` | Why `Duration.parse` rejected its input. |
+| `DurationParseError` | enum | `pub enum DurationParseError impl ops::Eq, fmt::Describe, Copy` | Why `Duration.parse` rejected its input. |
 | `DurationParseError.eq` | fn | `pub fn DurationParseError.eq(self: &Self, other: &Self): bool` | Equality check between two `DurationParseError` values. |
 | `DurationParseError.description` | fn | `pub fn DurationParseError.description(self: &Self): StringView` | Human-readable error message for `fmt::Describe`. |
 | `Duration.parse` | fn | `pub fn Duration.parse(text: StringView): Duration fails DurationParseError` | Parses Go-style duration text such as `"1m30s"` into an exact `Duration`. |
@@ -10483,7 +10483,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Instant` | struct | `pub struct Instant impl ops::Eq, ops::Order, hash::Hash` | A measurement of a monotonically non-decreasing clock, useful for elapsed intervals and benchmarks. |
+| `Instant` | struct | `pub struct Instant impl ops::Eq, ops::Order, hash::Hash, Copy, Plain` | A measurement of a monotonically non-decreasing clock, useful for elapsed intervals and benchmarks. |
 | `Instant.now` | fn | `pub fn Instant.now(): Instant` | Returns an `Instant` corresponding to "now". |
 | `Instant.elapsed` | fn | `pub fn Instant.elapsed(self: &Self): Duration` | Returns the elapsed `Duration` since `self` was captured. |
 | `Instant.duration_since` | fn | `pub fn Instant.duration_since(self: &Self, earlier: Instant): Duration` | Returns the `Duration` elapsed from `earlier` to `self`, saturating at zero if `self < earlier`. |
@@ -10504,7 +10504,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Weekday` | re-export | `pub import std::time::civil::Weekday` |  |
 | `days_in_month` | re-export | `pub import std::time::civil::days_in_month` |  |
 | `is_leap_year` | re-export | `pub import std::time::civil::is_leap_year` |  |
-| `SystemTime` | struct | `pub struct SystemTime impl ops::Eq, ops::Order, hash::Hash` | A measurement of the system wall clock, relative to the Unix epoch (`1970-01-01T00:00:00Z`). |
+| `SystemTime` | struct | `pub struct SystemTime impl ops::Eq, ops::Order, hash::Hash, Copy` | A measurement of the system wall clock, relative to the Unix epoch (`1970-01-01T00:00:00Z`). |
 | `SystemTime.unix_epoch` | fn | `pub fn SystemTime.unix_epoch(): SystemTime` | Returns the `SystemTime` corresponding to the Unix epoch (`1970-01-01T00:00:00Z`). |
 | `SystemTime.now` | fn | `pub fn SystemTime.now(): SystemTime` | Returns the `SystemTime` corresponding to "now". |
 | `SystemTime.from_unix_secs` | fn | `pub fn SystemTime.from_unix_secs(secs: i64, nanos: u32): SystemTime` | Constructs a `SystemTime` from signed Unix seconds and subsecond nanoseconds (normalized). |
@@ -10520,7 +10520,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SystemTime.eq` | fn | `pub fn SystemTime.eq(self: &Self, other: &SystemTime): bool` | Equality check between two system timestamps. |
 | `SystemTime.compare` | fn | `pub fn SystemTime.compare(self: &Self, other: &Self): ops::Ordering` | Ordering comparison between two system timestamps. |
 | `SystemTime.hash` | fn | `pub fn SystemTime.hash(self: &Self, state: &mut hash::SipHash13)` | Feeds the system timestamp into `state`. |
-| `DateTime` | struct | `pub struct DateTime impl ops::Eq, ops::Order, hash::Hash` | A calendar date and wall-clock time together with a UTC offset in seconds. |
+| `DateTime` | struct | `pub struct DateTime impl ops::Eq, ops::Order, hash::Hash, Copy` | A calendar date and wall-clock time together with a UTC offset in seconds. |
 | `DateTime.now_utc` | fn | `pub fn DateTime.now_utc(): DateTime` | Returns the current wall-clock date and time in UTC. |
 | `DateTime.now_local` | fn | `pub fn DateTime.now_local(): DateTime` | Returns the current wall-clock date and time in the system's local timezone. |
 | `DateTime.from_unix_secs` | fn | `pub fn DateTime.from_unix_secs(secs: i64, nanos: u32): DateTime` | Converts Unix seconds and subsecond nanoseconds to a UTC `DateTime`. |
@@ -10579,10 +10579,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MAX_CHARS:` | const | `pub const MAX_CHARS: usize = 8192` | Maximum abbreviation string pool size in bytes. |
 | `MAX_LEAPS:` | const | `pub const MAX_LEAPS: usize = 256` | Maximum leap-second records accepted in a single TZif file. |
 | `MAX_POSIX_TZ_LEN:` | const | `pub const MAX_POSIX_TZ_LEN: usize = 256` | Maximum POSIX TZ footer string length in bytes. |
-| `ZonedError` | enum | `pub enum ZonedError impl ops::Eq, fmt::Describe` | Error returned by time-zone lookup, TZif parsing, civil disambiguation, and RFC 9557 parsing. |
+| `ZonedError` | enum | `pub enum ZonedError impl ops::Eq, fmt::Describe, Copy` | Error returned by time-zone lookup, TZif parsing, civil disambiguation, and RFC 9557 parsing. |
 | `ZonedError.eq` | fn | `pub fn ZonedError.eq(self: &Self, other: &Self): bool` | Equality check for `ZonedError`. |
 | `ZonedError.description` | fn | `pub fn ZonedError.description(self: &Self): StringView` | Human-readable description of a `ZonedError`. |
-| `Disambiguation` | enum | `pub enum Disambiguation impl ops::Eq, fmt::Describe` | Strategy for resolving ambiguous (fall-back) or nonexistent (spring-forward) local times. |
+| `Disambiguation` | enum | `pub enum Disambiguation impl ops::Eq, fmt::Describe, Copy` | Strategy for resolving ambiguous (fall-back) or nonexistent (spring-forward) local times. |
 | `Disambiguation.eq` | fn | `pub fn Disambiguation.eq(self: &Self, other: &Self): bool` | Equality check for `Disambiguation`. |
 | `Disambiguation.description` | fn | `pub fn Disambiguation.description(self: &Self): StringView` | Human-readable description of a `Disambiguation` mode. |
 
@@ -10663,16 +10663,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `UuidError` | enum | `pub enum UuidError impl ops::Eq, fmt::Describe` | Error returned when parsing, constructing from a slice, or generating a `Uuid` fails. |
+| `UuidError` | enum | `pub enum UuidError impl ops::Eq, fmt::Describe, Copy` | Error returned when parsing, constructing from a slice, or generating a `Uuid` fails. |
 | `UuidError.eq` | fn | `pub fn UuidError.eq(self: &Self, other: &Self): bool` | Equality check for `UuidError`. |
 | `UuidError.description` | fn | `pub fn UuidError.description(self: &Self): StringView` | Human-readable description of a `UuidError`. |
-| `Variant` | enum | `pub enum Variant impl ops::Eq, fmt::Describe` | RFC 9562 §4.1 UUID variant field (top bits of byte 8). |
+| `Variant` | enum | `pub enum Variant impl ops::Eq, fmt::Describe, Copy` | RFC 9562 §4.1 UUID variant field (top bits of byte 8). |
 | `Variant.eq` | fn | `pub fn Variant.eq(self: &Self, other: &Self): bool` | Equality check for `Variant`. |
 | `Variant.description` | fn | `pub fn Variant.description(self: &Self): StringView` | Human-readable description of a `Variant`. |
-| `Version` | enum | `pub enum Version impl ops::Eq, fmt::Describe` | RFC 9562 §4.2 UUID version field (high nibble of byte 6). |
+| `Version` | enum | `pub enum Version impl ops::Eq, fmt::Describe, Copy` | RFC 9562 §4.2 UUID version field (high nibble of byte 6). |
 | `Version.eq` | fn | `pub fn Version.eq(self: &Self, other: &Self): bool` | Equality check for `Version`. |
 | `Version.description` | fn | `pub fn Version.description(self: &Self): StringView` | Human-readable description of a `Version`. |
-| `Uuid` | struct | `pub struct Uuid impl ops::Eq, ops::Order, Hash, Parse` | A 128-bit UUID in RFC 9562 big-endian byte order. |
+| `Uuid` | struct | `pub struct Uuid impl ops::Eq, ops::Order, Hash, Parse, Copy, Plain` | A 128-bit UUID in RFC 9562 big-endian byte order. |
 | `Uuid.nil` | fn | `pub fn Uuid.nil(): Uuid` | The nil UUID (`00000000-0000-0000-0000-000000000000`). |
 | `Uuid.max` | fn | `pub fn Uuid.max(): Uuid` | The max UUID (`ffffffff-ffff-ffff-ffff-ffffffffffff`). |
 | `Uuid.from_bytes` | fn | `pub fn Uuid.from_bytes(bytes: u8[16]): Uuid` | Constructs a `Uuid` from 16 raw bytes in big-endian RFC 9562 order. |
@@ -10712,14 +10712,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Length` | struct | `pub struct Length` | Enforces minimum and maximum Unicode scalar length on a string field (`String`, `StringView`, `String?`, or `StringView?`). |
-| `TrimmedLength` | struct | `pub struct TrimmedLength` | Enforces minimum and maximum Unicode scalar length after trimming leading and trailing whitespace on a string field (`String`, `StringView`, `String?`, or `StringView?`). |
-| `NonBlank` | struct | `pub struct NonBlank` | Rejects empty or whitespace-only string fields (`String`, `StringView`, `String?`, or `StringView?`). |
-| `OneOf` | ref struct | `pub ref struct OneOf` | Requires a string field (`String`, `StringView`, `String?`, or `StringView?`) to match one of the pipe-separated (`\|`) candidate values in `values`. |
-| `Email` | struct | `pub struct Email` | Validates a pragmatic syntactic email address on a string field (`String`, `StringView`, `String?`, or `StringView?`). |
-| `Positive` | struct | `pub struct Positive` | Requires a numeric field (signed/unsigned integers, `f32`/`f64`, or optional variants) to be strictly greater than zero (rejecting `0`, `-0.0`, negatives, `NaN`, and `Inf`). |
-| `Range` | struct | `pub struct Range` | Enforces inclusive integer bounds `[min, max]` on signed or unsigned integer fields and optional variants. |
-| `FloatRange` | struct | `pub struct FloatRange` | Enforces finite inclusive floating-point bounds `[min, max]` on `f32`/`f64` fields (rejects NaN/Inf). |
+| `Length` | struct | `pub struct Length impl Copy` | Enforces minimum and maximum Unicode scalar length on a string field (`String`, `StringView`, `String?`, or `StringView?`). |
+| `TrimmedLength` | struct | `pub struct TrimmedLength impl Copy` | Enforces minimum and maximum Unicode scalar length after trimming leading and trailing whitespace on a string field (`String`, `StringView`, `String?`, or `StringView?`). |
+| `NonBlank` | struct | `pub struct NonBlank impl Copy` | Rejects empty or whitespace-only string fields (`String`, `StringView`, `String?`, or `StringView?`). |
+| `OneOf` | ref struct | `pub ref struct OneOf impl Copy` | Requires a string field (`String`, `StringView`, `String?`, or `StringView?`) to match one of the pipe-separated (`\|`) candidate values in `values`. |
+| `Email` | struct | `pub struct Email impl Copy` | Validates a pragmatic syntactic email address on a string field (`String`, `StringView`, `String?`, or `StringView?`). |
+| `Positive` | struct | `pub struct Positive impl Copy` | Requires a numeric field (signed/unsigned integers, `f32`/`f64`, or optional variants) to be strictly greater than zero (rejecting `0`, `-0.0`, negatives, `NaN`, and `Inf`). |
+| `Range` | struct | `pub struct Range impl Copy` | Enforces inclusive integer bounds `[min, max]` on signed or unsigned integer fields and optional variants. |
+| `FloatRange` | struct | `pub struct FloatRange impl Copy` | Enforces finite inclusive floating-point bounds `[min, max]` on `f32`/`f64` fields (rejects NaN/Inf). |
 | `ValidationIssue` | struct | `pub struct ValidationIssue impl Eq` | A single validation failure associated with a field or rule name. |
 | `ValidationIssue.eq` | fn | `pub fn ValidationIssue.eq(self: &Self, other: &Self): bool` | Equality check for `ValidationIssue`. |
 | `ValidationErrors` | struct | `pub struct ValidationErrors impl fmt::Describe` | Collection of validation failures accumulated for a struct. |

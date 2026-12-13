@@ -13,7 +13,7 @@ pub type free_func = extern C fn(void*?, void*?);
 pub c opaque internal_state;
 
 /// Binding of the C type `zng_stream_s`.
-pub c struct zng_stream_s {
+pub c struct zng_stream_s impl Copy {
     /// C field `next_in`.
     pub next_in: (const u8*)?;
     /// C field `avail_in`.

@@ -15,19 +15,28 @@ module std::arch::x86_64;
 
 /// `__m128`: four `f32` lanes.
 pub distinct M128: f32x4;
+M128 impl Copy, Plain;
 /// `__m128d`: two `f64` lanes.
 pub distinct M128d: f64x2;
+M128d impl Copy, Plain;
 /// `__m128i`: 128 integer bits (two `i64` lanes, clang's `__v2di`).
 pub distinct M128i: i64x2;
+M128i impl Copy, Plain;
 /// `__m256`: eight `f32` lanes (AVX).
 pub distinct M256: f32x8;
+M256 impl Copy, Plain;
 /// `__m256d`: four `f64` lanes (AVX).
 pub distinct M256d: f64x4;
+M256d impl Copy, Plain;
 /// `__m256i`: 256 integer bits (four `i64` lanes).
 pub distinct M256i: i64x4;
+M256i impl Copy, Plain;
 /// `__m512`: sixteen `f32` lanes (AVX-512).
 pub distinct M512: f32x16;
+M512 impl Copy, Plain;
 /// `__m512d`: eight `f64` lanes (AVX-512).
 pub distinct M512d: f64x8;
+M512d impl Copy, Plain;
 /// `__m512i`: 512 integer bits (eight `i64` lanes).
 pub distinct M512i: i64x8;
+M512i impl Copy, Plain;

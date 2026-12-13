@@ -539,7 +539,7 @@ pub(std) fn encode_base64_wrapped(out: &mut ArrayList<u8>, input: Slice<u8>) {
 
 /// Streaming RFC 5321 §4.5.2 DATA encoder: normalizes CR/LF to `\r\n`, doubles line-leading `.`
 /// across arbitrary chunk boundaries, and appends the `<CRLF>.<CRLF>` terminator cleanly.
-pub struct DotStuffer {
+pub struct DotStuffer impl Copy {
     line_start: bool;
     prev_cr: bool;
     wrote_any: bool;
@@ -842,7 +842,7 @@ pub fn parse_reply_lines(lines: Slice<StringView>): SmtpReply fails SmtpError {
 }
 
 /// ESMTP capabilities advertised in an `EHLO` response (discarded on STARTTLS upgrade).
-pub struct ServerCapabilities {
+pub struct ServerCapabilities impl Copy {
     /// Server advertised `STARTTLS` (RFC 3207).
     pub starttls: bool;
     /// Server advertised `8BITMIME` (RFC 6152).

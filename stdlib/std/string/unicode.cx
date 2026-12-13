@@ -23,7 +23,7 @@ import std::string::unicode_tables as tbl;
 import std::string::view::Text;
 
 /// A Unicode normalization form (UAX #15 section 1.2).
-pub enum Form {
+pub enum Form impl Copy {
     /// Canonical decomposition, then canonical composition.
     nfc,
     /// Canonical decomposition.
@@ -35,7 +35,7 @@ pub enum Form {
 }
 
 /// The answer of the quick-check algorithm (UAX #15 section 9).
-pub enum QuickCheck {
+pub enum QuickCheck impl Copy {
     /// The text is in the form.
     yes,
     /// The text is not in the form.

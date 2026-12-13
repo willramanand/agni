@@ -122,7 +122,7 @@ const CANCEL_CONNECT_MS: u64 = 5000;
 const IO_SCRATCH_BYTES: usize = 65536;
 
 /// PostgreSQL TLS verification mode (`sslmode`).
-pub enum SslMode: u8 {
+pub enum SslMode: u8 impl Copy {
     disable = 0,
     prefer = 1,
     require = 2,
@@ -131,7 +131,7 @@ pub enum SslMode: u8 {
 }
 
 /// PostgreSQL TLS negotiation style (`sslnegotiation`).
-pub enum SslNegotiation: u8 {
+pub enum SslNegotiation: u8 impl Copy {
     /// Send 8-byte `SSLRequest` first, then TLS handshake if server replies `'S'`.
     postgres = 0,
     /// Start TLS directly (PG 17+ ALPN `postgresql`).

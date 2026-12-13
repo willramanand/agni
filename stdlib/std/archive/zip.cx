@@ -55,7 +55,7 @@ const FLAG_DATA_DESC: u16 = 0x0008;
 const FLAG_UTF8: u16 = 0x0800;
 
 /// Compression method for a ZIP entry.
-pub enum CompressionMethod impl Eq, fmt::Describe {
+pub enum CompressionMethod impl Eq, fmt::Describe, Copy {
     /// Stored uncompressed (`method = 0`).
     stored,
     /// Raw RFC 1951 deflate (`method = 8`).

@@ -154,8 +154,6 @@ struct AsyncTdsTlsStream impl AsyncStream {
     inner: AsyncTlsStream<AsyncTcpStream>;
 }
 
-/// SAFETY: `AsyncTlsStream<AsyncTcpStream>` is `Transfer`.
-AsyncTdsTlsStream impl unsafe Transfer;
 
 fn AsyncTdsTlsStream.poll_read(
     self: &mut Self,
@@ -360,7 +358,7 @@ enum TimedSendOutcome {
 }
 
 /// SAFETY: owns `AsyncIoSendOp` and `DeadlineTimer` (`timer::Sleep`), both `Transfer`.
-struct TimedIoSendOp impl task::Operation, unsafe Transfer {
+struct TimedIoSendOp impl task::Operation {
     op: AsyncIoSendOp;
     timer: DeadlineTimer;
 }
@@ -389,7 +387,7 @@ enum TimedRecvOutcome {
 }
 
 /// SAFETY: owns `AsyncIoRecvOp` and `DeadlineTimer` (`timer::Sleep`), both `Transfer`.
-struct TimedIoRecvOp impl task::Operation, unsafe Transfer {
+struct TimedIoRecvOp impl task::Operation {
     op: AsyncIoRecvOp;
     timer: DeadlineTimer;
 }
@@ -423,7 +421,7 @@ fn secret_send_into_io(reply: TdsSecretSendReply): AsyncIoPair {
 }
 
 /// SAFETY: owns `io`, `bytes`, and `DeadlineTimer` exclusively (`Transfer`).
-struct TdsSecretSendOp impl task::Operation, unsafe Transfer {
+struct TdsSecretSendOp impl task::Operation {
     io: AsyncIoPair?;
     bytes: ArrayList<u8>;
     pos: usize;
@@ -581,7 +579,7 @@ fn tls8_reply_take_sess(hs: &mut TdsTls8HandshakeReply): TlsSession {
 }
 
 /// SAFETY: owns TCP socket, TLS session, and I/O buffers exclusively across polls (`Transfer`).
-struct TdsTls8HandshakeOp impl task::Operation, unsafe Transfer {
+struct TdsTls8HandshakeOp impl task::Operation {
     tcp: AsyncTcpStream?;
     sess: TlsSession?;
     out_buf: ArrayList<u8>;
@@ -1423,7 +1421,7 @@ struct ActiveStmt {
 ///
 /// SAFETY: owns its transport, buffers, statement cache, and active cursor exclusively;
 /// `ctl` and `wake_slot` are `AtomicShared` for cross-task cancellation.
-pub struct AsyncTdsConn impl AsyncDriver, ColReader, unsafe Transfer {
+pub struct AsyncTdsConn impl AsyncDriver, ColReader {
     config: TdsConfig;
     transport: AsyncTransport;
     ctl: AtomicShared<QueryControl>;

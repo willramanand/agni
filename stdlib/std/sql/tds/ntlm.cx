@@ -109,7 +109,7 @@ const MAX_TARGET_INFO_BYTES: usize = 65535;
 const UNIX_TO_FILETIME_SECS: u64 = 11644473600;
 
 /// Error returned by the `[MS-NLMP]` state machine.
-pub enum NtlmError impl fmt::Describe, Eq {
+pub enum NtlmError impl fmt::Describe, Eq, Copy {
     /// Truncated, oversized, or invalid NTLMSSP message or `AV_PAIR` encoding.
     malformed,
     /// Server rejected Unicode/NTLM or attempted an LM/NTLMv1 downgrade.

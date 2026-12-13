@@ -45,7 +45,7 @@ pub const MAX_SCRAM_ITERATIONS: u32 = 10000000;
 pub const CLIENT_NONCE_BYTES: usize = 24;
 
 /// Channel-binding mode for PostgreSQL SCRAM authentication (libpq `channel_binding`).
-pub enum ChannelBinding: u8 {
+pub enum ChannelBinding: u8 impl Copy {
     disable = 0,
     prefer = 1,
     require = 2,
@@ -66,7 +66,7 @@ pub fn ChannelBinding.parse(s: StringView): ChannelBinding fails SqlError {
 }
 
 /// Parsed `require_auth` policy bitmask (matches libpq `require_auth` comma-separated methods).
-pub struct AuthPolicy {
+pub struct AuthPolicy impl Copy {
     /// Whether authentication may complete without a password challenge.
     pub allow_trust: bool;
     /// Whether the server may request a cleartext password over TLS.

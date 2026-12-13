@@ -19,7 +19,7 @@ pub struct Cookie {
 }
 
 /// RFC 6265 `SameSite` cookie attribute values.
-pub enum SameSite: u8 {
+pub enum SameSite: u8 impl Copy {
     strict = 0,
     lax,
     none,

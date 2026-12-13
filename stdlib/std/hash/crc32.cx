@@ -2081,7 +2081,7 @@ const T7: u32[256] = [
 ];
 
 /// Incremental IEEE 802.3 CRC-32 hasher (`update` bytes, then `finish` without resetting).
-pub struct Crc32 impl Eq {
+pub struct Crc32 impl Eq, Copy, Plain {
     state: u32;
 }
 

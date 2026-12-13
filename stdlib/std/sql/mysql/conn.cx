@@ -113,7 +113,7 @@ const RESP_IN_ROWS: u8 = 3;
 const RESP_UNSYNCED: u8 = 4;
 
 /// TLS mode for native MySQL connections (`ssl-mode` URL parameter).
-pub enum MySqlSslMode impl Eq {
+pub enum MySqlSslMode impl Eq, Copy {
     /// Never negotiate TLS.
     disabled,
     /// Use TLS if the server supports it without certificate verification (loopback default).
@@ -151,7 +151,7 @@ pub fn MySqlSslMode.eq(self: &Self, other: &Self): bool {
 /// `compress::enable_zlib`) is advertised; if the server lacks that capability bit, the connection
 /// falls back to uncompressed wire framing. To keep A6 pay-for-what-you-use isolation, callers
 /// must opt into `std::sql::mysql::compress` (`enable_zlib`/`enable_zstd`) to attach the codec.
-pub enum MySqlCompressMode impl Eq {
+pub enum MySqlCompressMode impl Eq, Copy {
     /// No wire compression (default).
     off,
     /// RFC 1950 zlib compression (`CLIENT_COMPRESS`).
@@ -632,7 +632,7 @@ fn effective_ssl_mode(cfg: &MySqlConfig): MySqlSslMode {
 }
 
 /// TLS stream adapter implementing `WireStream` (only instantiated when TLS is negotiated: A6).
-struct TlsWireStream impl WireStream, unsafe Transfer {
+struct TlsWireStream impl WireStream {
     tls: TlsStream<TcpStream>;
 }
 
@@ -663,8 +663,6 @@ pub(std) struct MySqlConnector impl WireConnect {
 /// any `CompressCodecBox` template is guarded by `codec: Mutex<CompressCodecBox?>` so concurrent
 /// `connect()` calls clone it under mutual exclusion.
 MySqlConnector impl unsafe Share;
-/// SAFETY: `cfg` and `codec` (`Mutex<CompressCodecBox?>`) own their state exclusively (`Transfer`).
-MySqlConnector impl unsafe Transfer;
 
 /// Takes ownership of the configuration used for new MySQL connections.
 pub(std) fn MySqlConnector.of(cfg: MySqlConfig): MySqlConnector {
@@ -960,7 +958,7 @@ struct WakeBox {
 }
 
 /// Native synchronous MySQL connection (`WireDriver` + `ColReader`).
-pub struct MySqlConn impl WireDriver, ColReader, unsafe Transfer {
+pub struct MySqlConn impl WireDriver, ColReader {
     config: MySqlConfig;
     transport: Transport;
     raw_socket: usize?;

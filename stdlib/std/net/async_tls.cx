@@ -57,7 +57,7 @@ pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite> impl AsyncRead, AsyncWrite 
 
 /// Invariant: `sess` (`TlsSession`), output buffers, and shutdown error state are `Transfer`;
 /// transferring `AsyncTlsStream<S>` across threads is sound whenever `S` itself is `Transfer`.
-AsyncTlsStream<S: Transfer> impl unsafe Transfer;
+
 
 /// Wraps `stream` and `session` without running the handshake yet (call `handshake()` to drive it).
 pub fn AsyncTlsStream.unstarted(stream: S, session: tls::TlsSession): Self {

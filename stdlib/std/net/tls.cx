@@ -72,7 +72,7 @@ extern C fn CertEnumCertificatesInStore(store: usize, prev: WinCertContext*?): W
 extern C fn CertCloseStore(store: usize, flags: u32): c_int;
 
 /// TLS protocol version selection bounds.
-pub enum ProtocolVersion impl Eq {
+pub enum ProtocolVersion impl Eq, Copy {
     tls1_2,
     tls1_3,
 }
@@ -90,7 +90,7 @@ pub fn ProtocolVersion.eq(self: &Self, other: &Self): bool {
 }
 
 /// Portable TLS error categories.
-pub enum TlsErrorKind impl Eq {
+pub enum TlsErrorKind impl Eq, Copy {
     handshake_failed,
     certificate_invalid,
     hostname_mismatch,

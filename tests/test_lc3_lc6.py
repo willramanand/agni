@@ -171,14 +171,12 @@ class Lc3Lc6Tests(unittest.TestCase):
         )
         self.expect_error(async_share, "E0863", needle="opted out of Share at",
                           origin_role="opt-out")
-        # Strict mode enforces hard E0863/E0864 on shipped_std modules that still retain redundant markers.
+        # Shipped std modules (e.g. std::task) now compile cleanly with zero redundant markers.
         rc_std, data_std, _ = self.run_check(
             "module main;\nimport std::task;\nfn main() {}\n",
-            extra_env={"CLYNX_STRICT_CAPABILITY_PROMISES": "1"},
         )
-        self.assertEqual(rc_std, 1, data_std)
-        self.assertTrue(any(d["code"] in ("E0863", "E0864") for d in data_std["diagnostics"]),
-                        data_std["diagnostics"])
+        self.assertEqual(rc_std, 0, data_std)
+        self.assertEqual(data_std["diagnostics"], [], data_std["diagnostics"])
 
     def test_lc6_promises_validation_and_generics(self):
         # Valid pub Copy & Plain promises (list, statement, enum, conditional generics).
@@ -251,11 +249,10 @@ class Lc3Lc6Tests(unittest.TestCase):
             "fn need_copy<T: Copy>() {}\n"
             "fn main() { need_copy<Priv>(); need_copy<dep::PublicPlain>(); }\n"
         )
-        # Under strict mode: private struct infers Copy/Plain; unpromised pub fails.
+        # Unconditional strict enforcement: private struct infers Copy/Plain; unpromised pub fails by default.
         self.expect_error(
             user_unpromised_copy, "E0102",
             needle="public type without `impl Copy`",
-            extra_env={"CLYNX_STRICT_CAPABILITY_PROMISES": "1"},
             extra_files={"dep.cx": dep_src},
         )
         user_unpromised_plain = (
@@ -268,7 +265,6 @@ class Lc3Lc6Tests(unittest.TestCase):
         self.expect_error(
             user_unpromised_plain, "E0832",
             needle="public type without `impl Plain`",
-            extra_env={"CLYNX_STRICT_CAPABILITY_PROMISES": "1"},
             extra_files={"dep.cx": dep_src},
         )
         # Preview mode emits W0931 on eligible unpromised pub types.
@@ -372,6 +368,7 @@ class Lc3Lc6Tests(unittest.TestCase):
         swap_ok = (
             "module main;\n"
             "pub struct Inner<A, B> { pub x: A; pub y: B; }\n"
+            "Inner<A: Copy, B: Copy> impl Copy;\n"
             "pub struct Outer<P, Q> { pub inner: Inner<Q, P>; }\n"
             "Outer<P: Copy, Q: Copy> impl Copy;\n"
             "fn need<T: Copy>() {}\n"

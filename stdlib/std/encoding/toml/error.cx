@@ -20,7 +20,7 @@ pub const DEFAULT_MAX_STRING_BYTES: usize = 4194304;
 pub const DEFAULT_MAX_NUMBER_BYTES: usize = 4096;
 
 /// Trust-boundary bounds and options for TOML parsing.
-pub struct TomlOptions impl ops::Eq {
+pub struct TomlOptions impl ops::Eq, Copy {
     /// Maximum nesting depth of tables, dotted keys, arrays, and inline tables (default 128).
     pub max_depth: u32;
     /// Maximum total key-value entries and array elements created in a document (default 65,536).
@@ -55,7 +55,7 @@ pub fn TomlOptions.eq(self: &Self, other: &Self): bool {
 }
 
 /// Reason a TOML parse, serialization, or typed decode/encode failed.
-pub enum TomlErrorKind impl ops::Eq, fmt::Describe {
+pub enum TomlErrorKind impl ops::Eq, fmt::Describe, Copy {
     /// Underlying `std::io::Write` failure during serialization.
     io_error,
     /// Invalid `TomlOptions` (zero limit).
@@ -175,7 +175,7 @@ pub fn TomlErrorKind.description(self: &Self): StringView {
 }
 
 /// TOML error carrying kind, 1-based line/column, byte offset, and optional underlying I/O error.
-pub struct TomlError impl ops::Eq, fmt::Describe {
+pub struct TomlError impl ops::Eq, fmt::Describe, Copy {
     /// Classification of the failure.
     pub kind: TomlErrorKind;
     /// 1-based physical line number (`0` when not applicable).

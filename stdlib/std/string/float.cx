@@ -12,7 +12,7 @@ import std::string::ascii;
 import std::string::float_tables as tbl;
 
 /// Why decimal float parsing failed (`std::string::ParseFloatError`).
-pub enum ParseFloatError impl ops::Eq {
+pub enum ParseFloatError impl ops::Eq, Copy {
     /// Input text was empty.
     empty,
     /// Syntax was not a valid decimal float or exceeded the length cap.

@@ -11,7 +11,7 @@ import std::path::PathLike;
 import std::path::PathView;
 
 /// Level of process memory written by `std::crash` minidumps on Windows.
-pub enum DumpKind {
+pub enum DumpKind impl Copy {
     mini,
     full,
 }

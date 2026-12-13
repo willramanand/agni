@@ -21,7 +21,7 @@ const FRAME_CHUNK: usize = 65536;
 const LZ4_HEADER_MAX: usize = 19;
 
 /// Compression effort level for LZ4 block and linked-block streams.
-pub enum Level {
+pub enum Level impl Copy {
     fast { pub acceleration: u32 },
     high { pub level: u8 },
 }
@@ -37,7 +37,7 @@ pub fn Level.high_default(): Self {
 }
 
 /// Frame writer configuration. `FrameOptions.new()` enables content checksums and linked blocks.
-pub struct FrameOptions {
+pub struct FrameOptions impl Copy {
     /// Compression level passed to the frame compressor (0 selects the default).
     pub level: i32;
     /// Whether to append a checksum over the whole uncompressed content.

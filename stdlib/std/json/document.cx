@@ -23,7 +23,7 @@ import std::string::float;
 import std::string::view::Text;
 
 /// JSON value discriminator (`Value.kind()`).
-pub enum Kind impl ops::Eq {
+pub enum Kind impl ops::Eq, Copy {
     missing,
     null_value,
     boolean,
@@ -82,13 +82,13 @@ pub struct Document {
 }
 
 /// Borrowed cursor into a parsed `Document` (`Kind.missing` when lookup missed).
-pub ref struct Value {
+pub ref struct Value impl Copy {
     doc: &Document;
     index: usize;
 }
 
 /// One object member `{ key, value }` yielded by `Value.members()`.
-pub ref struct Member {
+pub ref struct Member impl Copy {
     /// Member key.
     pub key: StringView;
     /// Member value.
@@ -96,7 +96,7 @@ pub ref struct Member {
 }
 
 /// Iterator over an object value's members in source order (`Value.members()`).
-pub ref struct Members impl iter::Iterator {
+pub ref struct Members impl iter::Iterator, Copy {
     doc: &Document;
     cursor: usize;
     end_idx: usize;
@@ -130,7 +130,7 @@ pub fn Members.next(self: &mut Self): Member? from self.doc {
 }
 
 /// Iterator over an array value's elements in source order (`Value.items()`).
-pub ref struct Items impl iter::Iterator {
+pub ref struct Items impl iter::Iterator, Copy {
     doc: &Document;
     cursor: usize;
     end_idx: usize;

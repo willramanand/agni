@@ -34,7 +34,7 @@ pub interface Hasher {
 /// Keyed SipHash-1-3, 64-bit output (Rust `SipHasher13`). `with_keys` picks the 128-bit key as
 /// two little-endian halves; the same key and bytes always give the same hash, also across
 /// differently split `write` calls.
-pub struct SipHash13 impl Hasher {
+pub struct SipHash13 impl Hasher, Copy, Plain {
     v0: u64;
     v1: u64;
     v2: u64;

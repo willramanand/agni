@@ -101,7 +101,7 @@ pub fn TrustStore.system(): TrustStore fails X509Error {
 }
 
 /// Parameters controlling X.509 certificate chain verification.
-pub ref struct VerifyOptions {
+pub ref struct VerifyOptions impl Copy {
     /// Expected DNS hostname to match against SubjectAltName DNS entries (`null` skips DNS check).
     pub hostname: StringView?;
     /// Expected IP address to match against SubjectAltName IP entries (`null` skips IP check).

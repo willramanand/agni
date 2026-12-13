@@ -361,7 +361,7 @@ drop fn JoinHandle(self: &mut Self) {
 }
 
 /// A thread's identity: unique among live threads (the OS may reuse it after one ends).
-pub struct ThreadId impl Eq {
+pub struct ThreadId impl Eq, Copy {
     value: u64;
 }
 

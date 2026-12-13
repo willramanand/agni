@@ -32,26 +32,26 @@ import std::string::view::Text;
 
 /// Overrides the JSON member or variant wire name for a field or enum variant.
 @meta::annotation("field", "variant")
-pub ref struct Member {
+pub ref struct Member impl Copy {
     /// Wire name used in JSON.
     pub name: StringView;
 }
 
 /// Omits a struct field from JSON encoding and populates it with `Default` during decoding.
 @meta::annotation("field")
-pub struct Skip {}
+pub struct Skip impl Copy {}
 
 /// Omits a struct or enum-variant field from JSON encoding when its value encodes as `null` (such as an absent `T?`).
 @meta::annotation("field")
-pub struct SkipIfNull {}
+pub struct SkipIfNull impl Copy {}
 
 /// Marks a missing non-optional field to be populated with its `Decode.default_json` value.
 @meta::annotation("field")
-pub struct Default {}
+pub struct Default impl Copy {}
 
 /// Rejects unknown JSON object keys on the annotated struct with `ErrorKind.unknown_field`.
 @meta::annotation("struct")
-pub struct DenyUnknown {}
+pub struct DenyUnknown impl Copy {}
 
 type BytePtr = u8*;
 type FieldPtr<T> = T*;
@@ -1045,6 +1045,8 @@ pub enum Patch<T> {
     null_value,
     value { pub value: T, },
 }
+
+Patch<T: Copy> impl Copy;
 
 /// Returns `true` when the field was omitted (`absent`).
 pub fn Patch.is_absent(self: &Self): bool {

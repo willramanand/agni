@@ -521,6 +521,16 @@ template <typename Item> bool is_view_type(const Item& item) {
     }
 }
 
+template <typename Item> bool is_meta_descriptor(const Item& item) {
+    if constexpr (requires { item.fields; }) {
+        const auto* root = item.instance_of ? item.instance_of : &item;
+        const std::string_view n = root->type.name.str();
+        return n == "std.meta.Field" || n == "std.meta.Variant" || n == "std.meta.Type" ||
+               n == "std.meta.Method";
+    }
+    return false;
+}
+
 template <typename Item> const Item* root_decl(const Item& item) {
     return item.instance_of ? item.instance_of : &item;
 }
@@ -616,7 +626,8 @@ bool derive_linear_root(const Instance& instance, bool declared_linear) {
         if (instance.instance_of->closure || instance.instance_of->async_fn) {
             return declared_linear;
         }
-        if (instance.instance_of->ref_struct || instance.type.traits->never_drops) {
+        if (instance.instance_of->ref_struct || instance.type.traits->never_drops ||
+            is_meta_descriptor(*instance.instance_of)) {
             return declared_linear;
         }
     } else {
@@ -1912,7 +1923,8 @@ void build_template_formulas(
             if (item.linear) {
                 return CapFormulaGraph::kTrue;
             }
-            if (is_view_type(item) || traits_ptr->never_drops || is_closure || is_async) {
+            if (is_view_type(item) || is_meta_descriptor(item) || traits_ptr->never_drops ||
+                is_closure || is_async) {
                 return CapFormulaGraph::kFalse;
             } else {
                 uint32_t acc = CapFormulaGraph::kFalse;
@@ -1943,8 +1955,8 @@ void build_template_formulas(
                 return CapFormulaGraph::kFalse;
             }
             uint32_t acc = CapFormulaGraph::kTrue;
-            if (!item.linear && !is_view_type(item) && !traits_ptr->never_drops && !is_closure &&
-                !is_async) {
+            if (!item.linear && !is_view_type(item) && !is_meta_descriptor(item) &&
+                !traits_ptr->never_drops && !is_closure && !is_async) {
                 for (size_t i = 0; i < item.generics.size(); ++i) {
                     if (item.generics[i].linear) {
                         acc = graph->make_and(
@@ -2448,8 +2460,7 @@ bool marker_override_is_redundant(const Enumeration& item, CapProp prop) {
 }
 
 bool strict_capability_promises_enabled() {
-    const auto val = clynx_env("STRICT_CAPABILITY_PROMISES");
-    return val && (*val == "1" || *val == "on" || *val == "true");
+    return true;
 }
 
 bool preview_capability_promises_enabled() {

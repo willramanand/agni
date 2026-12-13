@@ -27327,14 +27327,19 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                 why = shown() + " is a public type without `impl Copy`";
                 return false;
             }
-            for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
-                if (root->generics[i].linear) {
-                    std::string inner;
-                    if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
-                                                  open, inner)) {
-                        cleanup_open();
-                        why = inner;
-                        return false;
+            if (!root->ref_struct && !program.is_lang_item(LangItem::Field, root) &&
+                !program.is_lang_item(LangItem::Variant, root) &&
+                !program.is_lang_item(LangItem::Type, root) &&
+                !program.is_lang_item(LangItem::Method, root)) {
+                for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
+                    if (root->generics[i].linear) {
+                        std::string inner;
+                        if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
+                                                      open, inner)) {
+                            cleanup_open();
+                            why = inner;
+                            return false;
+                        }
                     }
                 }
             }
@@ -27404,14 +27409,16 @@ bool verify_copy_promise_type(const Program& program, const Type& t,
                 why = shown() + " is a public type without `impl Copy`";
                 return false;
             }
-            for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
-                if (root->generics[i].linear) {
-                    std::string inner;
-                    if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
-                                                  open, inner)) {
-                        cleanup_open();
-                        why = inner;
-                        return false;
+            if (!root->ref_enum) {
+                for (size_t i = 0; i < root->generics.size() && i < inst.instance_args.size(); ++i) {
+                    if (root->generics[i].linear) {
+                        std::string inner;
+                        if (!verify_copy_promise_type(program, inst.instance_args[i], generics, needs,
+                                                      open, inner)) {
+                            cleanup_open();
+                            why = inner;
+                            return false;
+                        }
                     }
                 }
             }
@@ -27469,10 +27476,17 @@ std::string verify_copy_promise(const Program& program, const Structure& decl) {
     if (decl.linear) {
         return "`" + decl.name + "` is linear";
     }
-    for (const auto& p : decl.generics) {
-        if (p.linear && !param_assumed_copy(decl.generics, decl.copy_needs, p.name)) {
-            return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" +
-                   p.name + ": Copy`";
+    const bool ignore_linear_params =
+        decl.ref_struct || program.is_lang_item(LangItem::Field, &decl) ||
+        program.is_lang_item(LangItem::Variant, &decl) ||
+        program.is_lang_item(LangItem::Type, &decl) ||
+        program.is_lang_item(LangItem::Method, &decl);
+    if (!ignore_linear_params) {
+        for (const auto& p : decl.generics) {
+            if (p.linear && !param_assumed_copy(decl.generics, decl.copy_needs, p.name)) {
+                return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" +
+                       p.name + ": Copy`";
+            }
         }
     }
     if (decl.generics.empty()) {
@@ -27511,10 +27525,12 @@ std::string verify_copy_promise(const Program& program, const Enumeration& decl)
     if (decl.linear) {
         return "`" + decl.name + "` is linear";
     }
-    for (const auto& p : decl.generics) {
-        if (p.linear && !param_assumed_copy(decl.generics, decl.copy_needs, p.name)) {
-            return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" +
-                   p.name + ": Copy`";
+    if (!decl.ref_enum) {
+        for (const auto& p : decl.generics) {
+            if (p.linear && !param_assumed_copy(decl.generics, decl.copy_needs, p.name)) {
+                return "`" + decl.name + "` has linear parameter `" + p.name + "` without `" +
+                       p.name + ": Copy`";
+            }
         }
     }
     if (decl.generics.empty()) {
@@ -28080,34 +28096,19 @@ void preview_capability_promises(Program& program) {
                 s.c_opaque) {
                 continue;
             }
-            if (!s.promised_copy && !s.not_copy) {
-                const bool copy_ok = s.generics.empty()
-                                         ? s.type.copyable()
-                                         : verify_copy_promise(program, s).empty();
-                if (copy_ok) {
-                    emit_preview(s.name, s.span, "Copy");
-                }
+            if (!s.promised_copy && !s.not_copy && verify_copy_promise(program, s).empty()) {
+                emit_preview(s.name, s.span, "Copy");
             }
-            if (!s.promised_plain) {
-                const bool plain_ok = s.generics.empty()
-                                          ? s.type.caps().plain
-                                          : verify_plain_promise(program, s).empty();
-                if (plain_ok) {
-                    emit_preview(s.name, s.span, "Plain");
-                }
+            if (!s.promised_plain && verify_plain_promise(program, s).empty()) {
+                emit_preview(s.name, s.span, "Plain");
             }
         }
         for (const auto& e : unit->module.enumerations) {
             if (!e.public_symbol || e.snapshot_hydrated || e.poisoned) {
                 continue;
             }
-            if (!e.promised_copy && !e.not_copy) {
-                const bool copy_ok = e.generics.empty()
-                                         ? e.type.copyable()
-                                         : verify_copy_promise(program, e).empty();
-                if (copy_ok) {
-                    emit_preview(e.name, e.span, "Copy");
-                }
+            if (!e.promised_copy && !e.not_copy && verify_copy_promise(program, e).empty()) {
+                emit_preview(e.name, e.span, "Copy");
             }
         }
     }
@@ -34059,24 +34060,14 @@ class Phases {
                             }
                         }
                     }
-                    if (redundant && (program.strict_capability_promises ||
-                                      (!program.units.empty() && program.units[0]->shipped_std))) {
+                    if (redundant) {
                         const std::string msg = "`impl unsafe " + path + "` on '" + target +
                                                 "' is redundant: the type already satisfies `" +
                                                 path + "` structurally";
-                        if (program.strict_capability_promises) {
-                            each(*unit->source, decl, [&] {
-                                unit->source->fail(path == "ReloadSafe" ? "E0864" : "E0863", msg,
-                                                   decl.span);
-                            });
-                        } else {
-                            Diagnostic d;
-                            d.code = "W0930";
-                            d.message = msg;
-                            d.span = decl.span;
-                            d.location = unit->source->locate(decl.span);
-                            unit->source->warnings.push_back(std::move(d));
-                        }
+                        each(*unit->source, decl, [&] {
+                            unit->source->fail(path == "ReloadSafe" ? "E0864" : "E0863", msg,
+                                               decl.span);
+                        });
                     }
                 }
             }
@@ -34229,7 +34220,7 @@ class Phases {
                                                "' is not implemented",
                                            structure.span);
                     }
-                    if (!structure.type.traits->copyable) {
+                    if (!structure.fields[0].type.copyable()) {
                         unit->source->fail("E0901",
                                            "distinct type '" + structure.name + "' over " +
                                                display_type(structure.fields[0].type) +

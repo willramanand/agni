@@ -10,7 +10,7 @@ pub type nghttp2_ssize = c_ptrdiff;
 pub c opaque nghttp2_session;
 
 /// Binding of the C type `nghttp2_info`.
-pub c struct nghttp2_info {
+pub c struct nghttp2_info impl Copy {
     /// C field `age`.
     pub age: c_int;
     /// C field `version_num`.
@@ -66,6 +66,7 @@ pub c enum nghttp2_error: c_int {
     NGHTTP2_ERR_FLOODED = -904,
     NGHTTP2_ERR_TOO_MANY_CONTINUATIONS = -905
 }
+nghttp2_error impl Copy, Plain;
 
 /// Binding of the C type `nghttp2_nv_flag`.
 pub c enum nghttp2_nv_flag: c_uint {
@@ -74,9 +75,10 @@ pub c enum nghttp2_nv_flag: c_uint {
     NGHTTP2_NV_FLAG_NO_COPY_NAME = 2,
     NGHTTP2_NV_FLAG_NO_COPY_VALUE = 4
 }
+nghttp2_nv_flag impl Copy, Plain;
 
 /// Binding of the C type `nghttp2_nv`.
-pub c struct nghttp2_nv {
+pub c struct nghttp2_nv impl Copy {
     /// C field `name`.
     pub name: u8*?;
     /// C field `value`.
@@ -105,6 +107,7 @@ pub c enum nghttp2_frame_type: c_uint {
     NGHTTP2_ORIGIN = 12,
     NGHTTP2_PRIORITY_UPDATE = 16
 }
+nghttp2_frame_type impl Copy, Plain;
 
 /// Binding of the C type `nghttp2_flag`.
 pub c enum nghttp2_flag: c_uint {
@@ -115,6 +118,7 @@ pub c enum nghttp2_flag: c_uint {
     NGHTTP2_FLAG_PADDED = 8,
     NGHTTP2_FLAG_PRIORITY = 32
 }
+nghttp2_flag impl Copy, Plain;
 
 /// Binding of the C type `nghttp2_settings_id`.
 pub c enum nghttp2_settings_id: c_uint {
@@ -127,6 +131,7 @@ pub c enum nghttp2_settings_id: c_uint {
     NGHTTP2_SETTINGS_ENABLE_CONNECT_PROTOCOL = 8,
     NGHTTP2_SETTINGS_NO_RFC7540_PRIORITIES = 9
 }
+nghttp2_settings_id impl Copy, Plain;
 
 /// Binding of the C type `nghttp2_error_code`.
 pub c enum nghttp2_error_code: c_uint {
@@ -145,9 +150,10 @@ pub c enum nghttp2_error_code: c_uint {
     NGHTTP2_INADEQUATE_SECURITY = 12,
     NGHTTP2_HTTP_1_1_REQUIRED = 13
 }
+nghttp2_error_code impl Copy, Plain;
 
 /// Binding of the C type `nghttp2_frame_hd`.
-pub c struct nghttp2_frame_hd {
+pub c struct nghttp2_frame_hd impl Copy {
     /// C field `length`.
     pub length: c_size;
     /// C field `stream_id`.
@@ -161,7 +167,7 @@ pub c struct nghttp2_frame_hd {
 }
 
 /// Binding of the C type `nghttp2_data_source`.
-pub c union nghttp2_data_source {
+pub c union nghttp2_data_source impl Copy {
     /// C field `fd`.
     pub fd: c_int;
     /// C field `ptr`.
@@ -175,6 +181,7 @@ pub c enum nghttp2_data_flag: c_uint {
     NGHTTP2_DATA_FLAG_NO_END_STREAM = 2,
     NGHTTP2_DATA_FLAG_NO_COPY = 4
 }
+nghttp2_data_flag impl Copy, Plain;
 
 /// Binding of the C type `nghttp2_data_source_read_callback2`.
 pub type nghttp2_data_source_read_callback2 = extern C fn(
@@ -188,7 +195,7 @@ pub type nghttp2_data_source_read_callback2 = extern C fn(
 ): nghttp2_ssize;
 
 /// Binding of the C type `nghttp2_data_provider2`.
-pub c struct nghttp2_data_provider2 {
+pub c struct nghttp2_data_provider2 impl Copy {
     /// C field `source`.
     pub source: nghttp2_data_source;
     /// C field `read_callback`.
@@ -196,7 +203,7 @@ pub c struct nghttp2_data_provider2 {
 }
 
 /// Binding of the C type `nghttp2_data`.
-pub c struct nghttp2_data {
+pub c struct nghttp2_data impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `padlen`.
@@ -210,9 +217,10 @@ pub c enum nghttp2_headers_category: c_uint {
     NGHTTP2_HCAT_PUSH_RESPONSE = 2,
     NGHTTP2_HCAT_HEADERS = 3
 }
+nghttp2_headers_category impl Copy, Plain;
 
 /// Binding of the C type `nghttp2_priority_spec`.
-pub c struct nghttp2_priority_spec {
+pub c struct nghttp2_priority_spec impl Copy {
     /// C field `stream_id`.
     pub stream_id: i32;
     /// C field `weight`.
@@ -222,7 +230,7 @@ pub c struct nghttp2_priority_spec {
 }
 
 /// Binding of the C type `nghttp2_headers`.
-pub c struct nghttp2_headers {
+pub c struct nghttp2_headers impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `padlen`.
@@ -238,7 +246,7 @@ pub c struct nghttp2_headers {
 }
 
 /// Binding of the C type `nghttp2_priority`.
-pub c struct nghttp2_priority {
+pub c struct nghttp2_priority impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `pri_spec`.
@@ -246,7 +254,7 @@ pub c struct nghttp2_priority {
 }
 
 /// Binding of the C type `nghttp2_rst_stream`.
-pub c struct nghttp2_rst_stream {
+pub c struct nghttp2_rst_stream impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `error_code`.
@@ -254,7 +262,7 @@ pub c struct nghttp2_rst_stream {
 }
 
 /// Binding of the C type `nghttp2_settings_entry`.
-pub c struct nghttp2_settings_entry {
+pub c struct nghttp2_settings_entry impl Copy, Plain {
     /// C field `settings_id`.
     pub settings_id: i32;
     /// C field `value`.
@@ -262,7 +270,7 @@ pub c struct nghttp2_settings_entry {
 }
 
 /// Binding of the C type `nghttp2_settings`.
-pub c struct nghttp2_settings {
+pub c struct nghttp2_settings impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `niv`.
@@ -272,7 +280,7 @@ pub c struct nghttp2_settings {
 }
 
 /// Binding of the C type `nghttp2_push_promise`.
-pub c struct nghttp2_push_promise {
+pub c struct nghttp2_push_promise impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `padlen`.
@@ -288,7 +296,7 @@ pub c struct nghttp2_push_promise {
 }
 
 /// Binding of the C type `nghttp2_ping`.
-pub c struct nghttp2_ping {
+pub c struct nghttp2_ping impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `opaque_data`.
@@ -296,7 +304,7 @@ pub c struct nghttp2_ping {
 }
 
 /// Binding of the C type `nghttp2_goaway`.
-pub c struct nghttp2_goaway {
+pub c struct nghttp2_goaway impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `last_stream_id`.
@@ -312,7 +320,7 @@ pub c struct nghttp2_goaway {
 }
 
 /// Binding of the C type `nghttp2_window_update`.
-pub c struct nghttp2_window_update {
+pub c struct nghttp2_window_update impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `window_size_increment`.
@@ -322,7 +330,7 @@ pub c struct nghttp2_window_update {
 }
 
 /// Binding of the C type `nghttp2_extension`.
-pub c struct nghttp2_extension {
+pub c struct nghttp2_extension impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `payload`.
@@ -330,7 +338,7 @@ pub c struct nghttp2_extension {
 }
 
 /// Binding of the C type `nghttp2_frame`.
-pub c union nghttp2_frame {
+pub c union nghttp2_frame impl Copy {
     /// C field `hd`.
     pub hd: nghttp2_frame_hd;
     /// C field `data`.

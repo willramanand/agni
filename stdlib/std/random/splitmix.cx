@@ -7,7 +7,7 @@ import std::random::rng::Rng;
 const GAMMA: u64 = 0x9e3779b97f4a7c15;
 
 /// SplitMix64 generator (`next_u64`) and static bit-mixer (`SplitMix64.mix`).
-pub struct SplitMix64 impl Rng {
+pub struct SplitMix64 impl Rng, Copy, Plain {
     state: u64;
 }
 

@@ -24,7 +24,7 @@ pub interface Clock {
 }
 
 /// Live operating-system clock delegating to `Instant.now()` and `SystemTime.now()`.
-pub struct SystemClock impl Clock {}
+pub struct SystemClock impl Clock, Copy {}
 
 /// Creates a `SystemClock`.
 pub fn SystemClock.new(): SystemClock {

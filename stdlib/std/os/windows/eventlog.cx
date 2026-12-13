@@ -35,7 +35,7 @@ extern C fn DeregisterEventSource(hEventLog: c_size): c_int;
 extern C fn GetLastError(): u32;
 
 /// Windows Event Log entry severity (`EVENTLOG_ERROR_TYPE`, `EVENTLOG_WARNING_TYPE`, `EVENTLOG_INFORMATION_TYPE`).
-pub enum EventType: u16 impl Eq, fmt::Describe {
+pub enum EventType: u16 impl Eq, fmt::Describe, Copy {
     error = 1,
     warning = 2,
     information = 4,
@@ -79,7 +79,7 @@ fn encode_wide_nul(text: StringView, allow_empty: bool): ArrayList<u16> fails io
 }
 
 /// Owned handle to a registered Windows Event Log source (`DeregisterEventSource` on drop).
-pub struct EventLog impl unsafe Transfer {
+pub struct EventLog {
     handle: c_size;
 }
 

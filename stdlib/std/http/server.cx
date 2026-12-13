@@ -2515,7 +2515,7 @@ struct DoneConn {
 /// A shard's loop state, owned by one runner at a time.
 /// Invariant (unsafe Transfer): moved whole between runner threads (slot / spare queue); the
 /// poller and connections are only touched by the current owner.
-struct ShardCore impl unsafe Transfer {
+struct ShardCore {
     poller: poll::Poller;
     conns: ArrayList<(own H1Conn)?>;
     regs: ArrayList<usize>;
@@ -3178,7 +3178,7 @@ struct ReloadableTlsState {
 }
 
 /// Live-reloadable TLS server context holder shared across acceptors and worker threads.
-pub struct ReloadableTls impl unsafe Share, unsafe Transfer {
+pub struct ReloadableTls {
     inner: AtomicShared<ReloadableTlsState>;
 }
 

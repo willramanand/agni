@@ -30,7 +30,7 @@ pub interface Describe {
 }
 
 /// A write did not fit in a `Buffer`.
-pub enum FormatOverflow {
+pub enum FormatOverflow impl Copy {
     full,
 }
 

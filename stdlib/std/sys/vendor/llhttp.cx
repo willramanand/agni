@@ -4,7 +4,7 @@
 module std::sys::vendor::llhttp;
 
 /// Binding of the C type `llhttp__internal_s`.
-pub c struct llhttp__internal_s {
+pub c struct llhttp__internal_s impl Copy {
     /// C field `_index`.
     pub _index: i32;
     /// C field `_span_pos0`.
@@ -92,6 +92,7 @@ pub c enum llhttp_errno: c_uint {
     HPE_CB_CHUNK_EXTENSION_VALUE_COMPLETE = 35,
     HPE_CB_PROTOCOL_COMPLETE = 38
 }
+llhttp_errno impl Copy, Plain;
 
 /// Binding of the C type `llhttp_errno_t`.
 pub type llhttp_errno_t = llhttp_errno;
@@ -102,6 +103,7 @@ pub c enum llhttp_type: c_uint {
     HTTP_REQUEST = 1,
     HTTP_RESPONSE = 2
 }
+llhttp_type impl Copy, Plain;
 
 /// Binding of the C type `llhttp_type_t`.
 pub type llhttp_type_t = llhttp_type;
@@ -156,6 +158,7 @@ pub c enum llhttp_method: c_uint {
     HTTP_FLUSH = 45,
     HTTP_QUERY = 46
 }
+llhttp_method impl Copy, Plain;
 
 /// Binding of the C type `llhttp_method_t`.
 pub type llhttp_method_t = llhttp_method;
@@ -164,7 +167,7 @@ pub type llhttp_method_t = llhttp_method;
 pub type llhttp_t = llhttp__internal_t;
 
 /// Binding of the C type `llhttp_settings_s`.
-pub c struct llhttp_settings_s {
+pub c struct llhttp_settings_s impl Copy {
     /// C field `on_message_begin`.
     pub on_message_begin: (extern C fn(llhttp__internal_s*?): c_int)?;
     /// C field `on_protocol`.

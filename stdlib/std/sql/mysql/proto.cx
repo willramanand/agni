@@ -190,7 +190,7 @@ pub const MAX_AUTH_SWITCHES: usize = 3;
 pub const COLL_UTF8MB4_0900_AI_CI: u8 = 255;
 
 /// Why parsing or building a MySQL protocol message failed.
-pub enum ProtoError impl fmt::Describe, Eq {
+pub enum ProtoError impl fmt::Describe, Eq, Copy {
     /// Bytes did not match the expected wire structure.
     malformed,
     /// Message ended before all required fields were read.
@@ -371,7 +371,7 @@ pub struct HandshakeV10 {
 }
 
 /// Server `OK_Packet` (`0x00`, or `0xFE` with length >= 7 when `CLIENT_DEPRECATE_EOF`).
-pub struct OkPacket {
+pub struct OkPacket impl Copy {
     /// Number of rows affected by the statement.
     pub affected_rows: u64;
     /// Generated insert ID reported by the server.
@@ -393,7 +393,7 @@ pub struct ErrPacket {
 }
 
 /// Server `EOF_Packet` (`0xFE`, length < 9).
-pub struct EofPacket {
+pub struct EofPacket impl Copy, Plain {
     /// Warning count at the end of the result.
     pub warnings: u16;
     /// Server status bits at the end of the result.
@@ -440,7 +440,7 @@ pub fn ColumnDef.is_binary_blob(self: &Self): bool {
 }
 
 /// Byte span of one text-protocol cell inside a row packet payload.
-pub struct TextCellSpan {
+pub struct TextCellSpan impl Copy {
     /// Byte offset of the first value byte in the row packet.
     pub start: usize;
     /// Exclusive byte offset following the value.
@@ -480,7 +480,7 @@ pub enum RowOrDone {
 }
 
 /// Prepared statement metadata from `COM_STMT_PREPARE_OK`.
-pub struct StmtPrepareOk {
+pub struct StmtPrepareOk impl Copy {
     /// Server handle for subsequent execution and close commands.
     pub statement_id: u32;
     /// Number of result columns.
@@ -1780,7 +1780,7 @@ pub fn write_com_stmt_execute(
 // ---- Protocol State Tracker ----
 
 /// Pure sans-IO MySQL session state tracker (server status bits, negotiated caps, security caps).
-pub struct ProtoState {
+pub struct ProtoState impl Copy {
     /// Client and server capabilities negotiated at startup.
     pub capabilities: u32;
     /// Latest server status flags.

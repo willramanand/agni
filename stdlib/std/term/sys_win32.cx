@@ -33,7 +33,7 @@ struct CsbiBuf {
 }
 
 /// Saved Win32 console handle and original mode for `RawModeGuard`.
-pub(std) struct RawState {
+pub(std) struct RawState impl Copy {
     /// Win32 console handle.
     pub handle: usize;
     /// Original Win32 console mode captured before entering raw mode.

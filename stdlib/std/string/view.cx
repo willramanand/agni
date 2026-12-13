@@ -10,7 +10,7 @@ module std::string::view;
 /// It borrows the bytes it views (a ref struct): a literal's view borrows static text.
 /// Invariant: `data` is well-formed UTF-8 (`StringView.from_utf8_unchecked` is `unsafe`).
 @runtime::lang_item("StringView")
-pub ref struct StringView impl Text {
+pub ref struct StringView impl Text, Copy {
     data: Slice<u8>;
 }
 

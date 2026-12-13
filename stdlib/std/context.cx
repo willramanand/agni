@@ -34,7 +34,7 @@ import std::time::duration::Duration;
 import std::time::instant::Instant;
 
 /// Why a context is done.
-pub enum Reason impl Eq {
+pub enum Reason impl Eq, Copy {
     /// A `CancelSource` / `Canceller` fired (or a parent scope did).
     cancelled,
     /// The context's deadline passed.

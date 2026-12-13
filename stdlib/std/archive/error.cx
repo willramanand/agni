@@ -22,7 +22,7 @@ pub const DEFAULT_MAX_PATH_BYTES: usize = 4096;
 pub const DEFAULT_MAX_COMPRESSION_RATIO: u32 = 0;
 
 /// Resource bounds enforced while reading or extracting archives to prevent archive/zip bombs.
-pub struct ArchiveLimits impl Eq {
+pub struct ArchiveLimits impl Eq, Copy {
     /// Maximum number of archive entries processed.
     pub max_entries: usize;
     /// Maximum uncompressed byte size of any single entry.
@@ -60,7 +60,7 @@ pub fn ArchiveLimits.new(): Self {
 }
 
 /// Safe filesystem extraction options (`ExtractOptions.defaults()` refuses symlinks, hardlinks, and overwrites).
-pub struct ExtractOptions impl Eq {
+pub struct ExtractOptions impl Eq, Copy {
     /// Resource bounds applied while reading and extracting entries.
     pub limits: ArchiveLimits;
     /// Allow extracting symbolic links whose targets remain confined inside the destination root.
@@ -92,7 +92,7 @@ pub fn ExtractOptions.new(): Self {
 }
 
 /// Kind of an archive entry.
-pub enum EntryKind impl Eq, fmt::Describe {
+pub enum EntryKind impl Eq, fmt::Describe, Copy {
     /// Regular file.
     file,
     /// Directory.
@@ -136,7 +136,7 @@ pub fn EntryKind.description(self: &Self): StringView {
 }
 
 /// Reason an archive read, write, validation, or extraction operation failed.
-pub enum ArchiveErrorKind impl Eq, fmt::Describe {
+pub enum ArchiveErrorKind impl Eq, fmt::Describe, Copy {
     /// Underlying `std::io` failure.
     io_error,
     /// Invalid `ArchiveLimits` or `ExtractOptions` configuration.
@@ -215,7 +215,7 @@ pub fn ArchiveErrorKind.description(self: &Self): StringView {
 }
 
 /// Detailed error returned by `std::archive` operations.
-pub struct ArchiveError impl Eq, fmt::Describe {
+pub struct ArchiveError impl Eq, fmt::Describe, Copy {
     /// Classification of the failure.
     pub kind: ArchiveErrorKind;
     /// 0-based index of the archive entry being processed when the error occurred.

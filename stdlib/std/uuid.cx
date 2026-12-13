@@ -31,7 +31,7 @@ const MAX_V7_MS: u64 = 281474976710655; // 2^48 - 1
 static V7_STATE: Atomic<u64> = Atomic<u64>.new(0);
 
 /// Error returned when parsing, constructing from a slice, or generating a `Uuid` fails.
-pub enum UuidError impl ops::Eq, fmt::Describe {
+pub enum UuidError impl ops::Eq, fmt::Describe, Copy {
     /// Input text is empty.
     empty,
     /// Input length or delimiter placement does not match RFC 9562 hyphenated, simple, braced,
@@ -72,7 +72,7 @@ pub fn UuidError.description(self: &Self): StringView {
 }
 
 /// RFC 9562 §4.1 UUID variant field (top bits of byte 8).
-pub enum Variant impl ops::Eq, fmt::Describe {
+pub enum Variant impl ops::Eq, fmt::Describe, Copy {
     /// Reserved for NCS backward compatibility (`0xx`).
     ncs,
     /// Standard RFC 9562 / RFC 4122 layout (`10x`).
@@ -108,7 +108,7 @@ pub fn Variant.description(self: &Self): StringView {
 }
 
 /// RFC 9562 §4.2 UUID version field (high nibble of byte 6).
-pub enum Version impl ops::Eq, fmt::Describe {
+pub enum Version impl ops::Eq, fmt::Describe, Copy {
     /// Nil UUID (all zeros).
     nil,
     /// Version 1: Gregorian time-based.
@@ -172,7 +172,7 @@ pub fn Version.description(self: &Self): StringView {
 }
 
 /// A 128-bit UUID in RFC 9562 big-endian byte order.
-pub struct Uuid impl ops::Eq, ops::Order, Hash, Parse {
+pub struct Uuid impl ops::Eq, ops::Order, Hash, Parse, Copy, Plain {
     /// The 16 bytes, most significant first (as the hyphenated text reads).
     pub bytes: u8[16];
 }

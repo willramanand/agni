@@ -9,7 +9,7 @@ import std::string::String;
 import std::string::StringView;
 
 /// Categories of HTTP server connection, timeout, protocol, and saturation events.
-pub enum ServerEventKind: u8 impl Eq, fmt::Describe {
+pub enum ServerEventKind: u8 impl Eq, fmt::Describe, Copy {
     conn_opened = 0,
     conn_closed,
     tls_handshake_failed,

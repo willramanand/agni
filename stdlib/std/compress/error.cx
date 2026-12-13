@@ -8,7 +8,7 @@ import std::io;
 import std::string::StringView;
 
 /// Error returned by `std::compress` codecs when decoding or encoding fails.
-pub enum Error impl fmt::Describe {
+pub enum Error impl fmt::Describe, Copy {
     corrupt,
     output_too_small,
     limit_exceeded,
@@ -30,7 +30,7 @@ pub fn Error.description(self: &Self): StringView {
 }
 
 /// Resource bounds checked before allocation and during streaming decompression.
-pub struct Limits {
+pub struct Limits impl Copy {
     /// Maximum total decompressed output in bytes.
     pub max_output: u64;
     /// Maximum base-2 log of the decompression window size.

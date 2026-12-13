@@ -42,6 +42,7 @@ pub c enum ZSTD_ErrorCode: c_uint {
     ZSTD_error_externalSequences_invalid = 107,
     ZSTD_error_maxCode = 120
 }
+ZSTD_ErrorCode impl Copy, Plain;
 
 /// Binding of the C function `ZSTD_versionNumber`.
 @link::name("crux_zstd_1_5_ZSTD_versionNumber")
@@ -172,6 +173,7 @@ pub c enum ZSTD_cParameter: c_uint {
     ZSTD_c_experimentalParam19 = 1016,
     ZSTD_c_experimentalParam20 = 1017
 }
+ZSTD_cParameter impl Copy, Plain;
 
 /// Binding of the C function `ZSTD_CCtx_setParameter`.
 @link::name("crux_zstd_1_5_ZSTD_CCtx_setParameter")
@@ -188,6 +190,7 @@ pub c enum ZSTD_ResetDirective: c_uint {
     ZSTD_reset_parameters = 2,
     ZSTD_reset_session_and_parameters = 3
 }
+ZSTD_ResetDirective impl Copy, Plain;
 
 /// Binding of the C function `ZSTD_CCtx_reset`.
 @link::name("crux_zstd_1_5_ZSTD_CCtx_reset")
@@ -215,6 +218,7 @@ pub c enum ZSTD_dParameter: c_uint {
     ZSTD_d_experimentalParam5 = 1004,
     ZSTD_d_experimentalParam6 = 1005
 }
+ZSTD_dParameter impl Copy, Plain;
 
 /// Binding of the C function `ZSTD_DCtx_setParameter`.
 @link::name("crux_zstd_1_5_ZSTD_DCtx_setParameter")
@@ -231,7 +235,7 @@ pub extern C fn ZSTD_DCtx_setParameter(
 pub extern C fn ZSTD_DCtx_reset(dctx: ZSTD_DCtx*?, reset: ZSTD_ResetDirective): c_size;
 
 /// Binding of the C type `ZSTD_inBuffer_s`.
-pub c struct ZSTD_inBuffer_s {
+pub c struct ZSTD_inBuffer_s impl Copy {
     /// C field `src`.
     pub src: (const void*)?;
     /// C field `size`.
@@ -244,7 +248,7 @@ pub c struct ZSTD_inBuffer_s {
 pub type ZSTD_inBuffer = ZSTD_inBuffer_s;
 
 /// Binding of the C type `ZSTD_outBuffer_s`.
-pub c struct ZSTD_outBuffer_s {
+pub c struct ZSTD_outBuffer_s impl Copy {
     /// C field `dst`.
     pub dst: void*?;
     /// C field `size`.
@@ -262,6 +266,7 @@ pub c enum ZSTD_EndDirective: c_uint {
     ZSTD_e_flush = 1,
     ZSTD_e_end = 2
 }
+ZSTD_EndDirective impl Copy, Plain;
 
 /// Binding of the C function `ZSTD_compressStream2`.
 @link::name("crux_zstd_1_5_ZSTD_compressStream2")

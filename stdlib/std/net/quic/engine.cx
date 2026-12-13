@@ -207,7 +207,7 @@ struct SlotEntry {
 
 /// Heap-boxed inner state backing `Engine`.
 /// Transfer invariant: Only accessed exclusively via `&mut Engine`; heap address remains stable across moves of `Engine`.
-struct EngineState impl unsafe Transfer {
+struct EngineState {
     pub is_server: bool;
     // Shared by the shards of one `Engine.split` (an `SSL_CTX` is thread-safe once configured).
     pub tls: AtomicShared<TlsContext>;
@@ -243,7 +243,7 @@ drop fn EngineState(self: &mut EngineState) {
 }
 
 /// Sans-IO QUIC v1 state machine engine driving connections, streams, datagrams, and events.
-pub struct Engine impl unsafe Transfer {
+pub struct Engine {
     state: own EngineState;
 }
 
@@ -462,7 +462,7 @@ const SHARD_PREFIX_MIN: usize = 4;
 /// split) of the CID's random prefix, not a plaintext shard byte as in QUIC-LB: without the key
 /// a CID carries no readable routing field, so observers cannot link CIDs of one connection by
 /// shard. The tag also tells issued CIDs from ones a client chose (`first_flight_key`).
-pub struct ShardRouter {
+pub struct ShardRouter impl Copy {
     k0: u64;
     k1: u64;
     n: u32;

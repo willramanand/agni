@@ -11,7 +11,7 @@ import std::string::StringView;
 import std::string::view::Text;
 
 /// Portable SQL failure category; driver-specific details remain on `SqlError`.
-pub enum SqlErrorKind: u8 {
+pub enum SqlErrorKind: u8 impl Copy {
     /// Expected result column was absent from the row.
     missing_column = 0,
     /// Unexpected extra column while `@sql::DenyExtraColumns` is active.
@@ -91,7 +91,7 @@ pub fn SqlErrorKind.summary(self: &Self): StringView {
 /// Portable cause behind an engine error, classified from SQLite extended result codes or ODBC
 /// SQLSTATE + native error numbers. `other` when the engine error has no portable meaning (or
 /// the error did not come from an engine).
-pub enum SqlCause: u8 {
+pub enum SqlCause: u8 impl Copy {
     /// No portable classification.
     other = 0,
     /// UNIQUE or PRIMARY KEY constraint violated.

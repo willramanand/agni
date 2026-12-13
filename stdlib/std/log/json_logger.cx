@@ -21,7 +21,7 @@ import std::sys::posix as sys;
 import std::time::system::SystemTime;
 
 /// Log severity threshold (`debug` < `info` < `warn` < `error`).
-pub enum Level: u8 impl Eq, fmt::Describe {
+pub enum Level: u8 impl Eq, fmt::Describe, Copy {
     debug = 0,
     info = 1,
     warn = 2,
@@ -49,7 +49,7 @@ pub fn Level.description(self: &Self): StringView {
 }
 
 /// Key/value structured logging field attached to a `JsonLogger` record.
-pub ref struct Field {
+pub ref struct Field impl Copy {
     /// JSON field name inside `"fields"`.
     pub key: StringView;
     /// JSON string value inside `"fields"`.
@@ -255,7 +255,7 @@ enum LoggerSink {
 }
 
 /// Invariant: all mutable sink state is protected by `mu: Mutex<LoggerSink>` and `min_level` is immutable.
-struct LoggerInner impl unsafe Share, unsafe Transfer {
+struct LoggerInner {
     min_level: Level;
     mu: Mutex<LoggerSink>;
 }
@@ -264,7 +264,7 @@ struct LoggerInner impl unsafe Share, unsafe Transfer {
 ///
 /// Cloneable handle (`JsonLogger.clone()`) sharing the same synchronized output sink.
 /// Invariant: `AtomicShared<LoggerInner>` shares an immutable `min_level` and mutex-guarded sink.
-pub struct JsonLogger impl unsafe Share, unsafe Transfer {
+pub struct JsonLogger {
     inner: AtomicShared<LoggerInner>;
 }
 

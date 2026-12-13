@@ -31,7 +31,7 @@ const LIMB_BASE: u64 = 1000000000;
 const LIMB_BASE_U32: u32 = 1000000000;
 
 /// Error returned when parsing, converting, rounding, or performing arithmetic on `Decimal`.
-pub enum DecimalError impl ops::Eq, fmt::Describe {
+pub enum DecimalError impl ops::Eq, fmt::Describe, Copy {
     /// Input text is empty.
     empty,
     /// Input text is not valid decimal syntax or value is not an exact integer in `to_i64` / `to_i128`.
@@ -75,7 +75,7 @@ pub fn DecimalError.description(self: &Self): StringView {
 }
 
 /// Rounding strategy used by `Decimal.round`, `Decimal.rescale`, and `Decimal.div_with`.
-pub enum RoundingMode impl ops::Eq, fmt::Describe {
+pub enum RoundingMode impl ops::Eq, fmt::Describe, Copy {
     /// Round to nearest neighbor; exact `.5` ties round toward an even last kept digit.
     half_even,
     /// Round to nearest neighbor; exact `.5` ties round away from zero (`2.5 -> 3`, `-2.5 -> -3`).

@@ -50,7 +50,7 @@ import std::sys::windows as sys;
 import std::sys::posix as sys;
 
 /// Why a load or a lookup failed.
-pub enum DylibErrorKind {
+pub enum DylibErrorKind impl Copy {
     /// A path with a separator that is not absolute (`./x.so`, `lib/x.dll`, `C:x.dll`).
     relative_path,
     /// Linux: a bare name while `LD_LIBRARY_PATH` holds an empty or relative element.
@@ -105,7 +105,7 @@ pub unsafe fn Library.bind_host_runtime(self: &Self) {
 
 /// A symbol of a `Library`, typed `F` (an `extern C fn` pointer type or a raw pointer, E0872).
 /// It borrows the library, so the library stays loaded while the symbol is in use.
-pub ref struct Symbol<F> {
+pub ref struct Symbol<F> impl Copy {
     library: &Library;
     address: u8*;
 }

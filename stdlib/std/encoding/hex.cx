@@ -15,7 +15,7 @@ const HEX_LOWER: StringView = "0123456789abcdef";
 const HEX_UPPER: StringView = "0123456789ABCDEF";
 
 /// Error returned when encoding to a caller buffer or decoding hexadecimal text fails.
-pub enum HexError impl Eq, fmt::Describe {
+pub enum HexError impl Eq, fmt::Describe, Copy {
     /// Hexadecimal input length is odd (must be a multiple of 2).
     odd_length,
     /// Input contains a byte outside `0-9`, `a-f`, `A-F`.

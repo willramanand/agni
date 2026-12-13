@@ -12,7 +12,7 @@ import std::ops;
 
 /// A set of `E` variants.
 @runtime::lang_item("Flags")
-pub struct Flags<E> impl ops::BitOr, ops::BitAnd, ops::BitXor, ops::Eq {
+pub struct Flags<E> impl ops::BitOr, ops::BitAnd, ops::BitXor, ops::Eq, Copy, Plain {
     /// Bit `i` set = variant `i` of `E` (declaration order) is in the set.
     pub bits: u32;
 }

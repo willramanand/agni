@@ -11,7 +11,7 @@ type ElemPtr<linear T> = T*;
 type ConstElemPtr<linear T> = const T*;
 
 /// Error returned by fallible `InlineList` insertion when the buffer has reached capacity `N`.
-pub struct Full impl ops::Eq {}
+pub struct Full impl ops::Eq, Copy {}
 
 /// All `Full` values are identical.
 pub fn Full.eq(self: &Self, other: &Self): bool {

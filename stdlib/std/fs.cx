@@ -35,7 +35,7 @@ pub import std::fs::watch::WatchOutcome;
 pub import std::fs::watch::Watcher;
 
 /// How `File.open_with` opens a file (all false from `OpenOptions.new()`).
-pub struct OpenOptions {
+pub struct OpenOptions impl Copy {
     /// Read access.
     pub read: bool;
     /// Write access.
@@ -695,7 +695,7 @@ fn fs_remove_quiet(path: PathView): bool {
 // ---- Metadata and directories (R6a.4c) ----
 
 /// What a path or directory entry names.
-pub enum FileKind {
+pub enum FileKind impl Copy {
     file,
     directory,
     /// A symbolic link (Windows: any name-surrogate reparse point, junctions too), seen only
@@ -706,7 +706,7 @@ pub enum FileKind {
 }
 
 /// What `metadata` / `symlink_metadata` found.
-pub struct Metadata {
+pub struct Metadata impl Copy {
     /// The kind.
     pub kind: FileKind;
     /// Size in bytes (a directory's size means nothing portable).

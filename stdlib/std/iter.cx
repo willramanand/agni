@@ -22,7 +22,7 @@ pub interface DoubleEnded {
 }
 
 /// An iterator that immediately yields `null`.
-pub struct Empty<T> impl Iterator, DoubleEnded {}
+pub struct Empty<T> impl Iterator, DoubleEnded, Copy {}
 
 type Empty.Item = T;
 type Empty.BackItem = T;
@@ -46,6 +46,8 @@ pub fn empty<T>(): Empty<T> {
 pub struct Once<T> impl Iterator, DoubleEnded {
     value: T?;
 }
+
+Once<T: Copy> impl Copy;
 
 type Once.Item = T;
 type Once.BackItem = T;
@@ -83,7 +85,7 @@ pub fn repeat<T: Copy>(value: T): Repeat<T> {
 }
 
 /// Half-open ascending `usize` iterator (`start..end`) supporting both `Iterator` and `DoubleEnded`.
-pub struct RangeIter impl Iterator, DoubleEnded {
+pub struct RangeIter impl Iterator, DoubleEnded, Copy {
     cur: usize;
     end: usize;
 }

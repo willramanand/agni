@@ -21,7 +21,7 @@ import std::string::StringView;
 /// Enforces minimum and maximum Unicode scalar length on a string field (`String`, `StringView`,
 /// `String?`, or `StringView?`).
 @meta::annotation("field")
-pub struct Length {
+pub struct Length impl Copy {
     /// Minimum required scalar count (inclusive).
     pub min: usize;
     /// Maximum allowed scalar count (inclusive).
@@ -31,7 +31,7 @@ pub struct Length {
 /// Enforces minimum and maximum Unicode scalar length after trimming leading and trailing
 /// whitespace on a string field (`String`, `StringView`, `String?`, or `StringView?`).
 @meta::annotation("field")
-pub struct TrimmedLength {
+pub struct TrimmedLength impl Copy {
     /// Minimum required trimmed scalar count (inclusive).
     pub min: usize;
     /// Maximum allowed trimmed scalar count (inclusive).
@@ -40,12 +40,12 @@ pub struct TrimmedLength {
 
 /// Rejects empty or whitespace-only string fields (`String`, `StringView`, `String?`, or `StringView?`).
 @meta::annotation("field")
-pub struct NonBlank {}
+pub struct NonBlank impl Copy {}
 
 /// Requires a string field (`String`, `StringView`, `String?`, or `StringView?`) to match one of
 /// the pipe-separated (`|`) candidate values in `values`.
 @meta::annotation("field")
-pub ref struct OneOf {
+pub ref struct OneOf impl Copy {
     /// Pipe (`|`)-delimited allowed values (empty string rejects all values).
     pub values: StringView;
 }
@@ -53,16 +53,16 @@ pub ref struct OneOf {
 /// Validates a pragmatic syntactic email address on a string field (`String`, `StringView`,
 /// `String?`, or `StringView?`).
 @meta::annotation("field")
-pub struct Email {}
+pub struct Email impl Copy {}
 
 /// Requires a numeric field (signed/unsigned integers, `f32`/`f64`, or optional variants) to be
 /// strictly greater than zero (rejecting `0`, `-0.0`, negatives, `NaN`, and `Inf`).
 @meta::annotation("field")
-pub struct Positive {}
+pub struct Positive impl Copy {}
 
 /// Enforces inclusive integer bounds `[min, max]` on signed or unsigned integer fields and optional variants.
 @meta::annotation("field")
-pub struct Range {
+pub struct Range impl Copy {
     /// Inclusive lower bound.
     pub min: i64;
     /// Inclusive upper bound.
@@ -71,7 +71,7 @@ pub struct Range {
 
 /// Enforces finite inclusive floating-point bounds `[min, max]` on `f32`/`f64` fields (rejects NaN/Inf).
 @meta::annotation("field")
-pub struct FloatRange {
+pub struct FloatRange impl Copy {
     /// Inclusive finite lower bound.
     pub min: f64;
     /// Inclusive finite upper bound.

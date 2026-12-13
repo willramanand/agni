@@ -14,7 +14,7 @@ import std::string::StringView;
 import std::string::view::Text;
 
 /// Discriminant tag for `Value` and `OwnedValue`.
-pub enum ValueKind: u8 impl Eq, fmt::Describe {
+pub enum ValueKind: u8 impl Eq, fmt::Describe, Copy {
     /// Signed 64-bit integer attribute.
     i64 = 0,
     /// Unsigned 64-bit integer attribute.
@@ -46,7 +46,7 @@ pub fn ValueKind.description(self: &Self): StringView {
 /// Borrowed diagnostic attribute value (`i64`, `u64`, `f64`, `bool`, or `StringView`).
 ///
 /// Designed for zero-allocation stack `Slice<Tag>` instrumentation on hot paths.
-pub ref enum Value impl Eq {
+pub ref enum Value impl Eq, Copy {
     /// Signed 64-bit integer value.
     i64 {
         /// Integer payload.
@@ -151,7 +151,7 @@ pub fn Value.eq(self: &Self, other: &Self): bool {
 ///
 /// Stack arrays `[Tag.str("method", "GET"), Tag.i64("status", 200)]` pass as `Slice<Tag>` with
 /// zero heap allocations.
-pub ref struct Tag impl Eq {
+pub ref struct Tag impl Eq, Copy {
     /// Attribute key name.
     pub key: StringView;
     /// Attribute value.

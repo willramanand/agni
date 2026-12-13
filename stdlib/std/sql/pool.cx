@@ -47,7 +47,7 @@ import std::time::Duration;
 import std::time::Instant;
 
 /// Configuration options for `sql::Pool`.
-pub struct PoolConfig {
+pub struct PoolConfig impl Copy {
     /// Maximum number of simultaneous live connections managed by the pool (clamped to `>= 1`).
     pub max_size: usize;
     /// Maximum wait time in `Pool.acquire` before returning `SqlErrorKind.pool_timeout`.
@@ -83,7 +83,7 @@ pub fn PoolConfig.default(): PoolConfig {
 }
 
 /// Point-in-time snapshot of `Pool` utilization and lifecycle counters.
-pub struct PoolMetrics {
+pub struct PoolMetrics impl Copy, Plain {
     /// Number of connections currently checked out.
     pub active: usize;
     /// Number of connections currently sitting idle in the pool.
@@ -162,8 +162,6 @@ struct AsyncWaiterEntry {
     notified: bool;
 }
 
-/// SAFETY: `Waker` is `Share + Transfer` and `AsyncWaiterEntry` is only mutated under `PoolState` mutex.
-AsyncWaiterEntry impl unsafe Transfer;
 
 struct PoolState {
     idle: ArrayList<IdleConn>;
@@ -190,11 +188,11 @@ struct PoolInner {
 
 /// Invariant: all mutable queue fields (`idle`, `in_use`, `closed`) are synchronized by
 /// `state: Mutex<PoolState>` and `available: Condvar`, while `backend` and `cfg` are immutable.
-PoolInner impl unsafe Share, unsafe Transfer;
+PoolInner impl unsafe Share;
 
 /// Thread-safe, clonable handle to a bounded pool of SQL `Connection`s.
 /// Share across threads or HTTP route handlers via `pool.clone()`.
-pub struct Pool impl unsafe Share, unsafe Transfer {
+pub struct Pool {
     inner: AtomicShared<PoolInner>;
     max_connections: usize;
 }
@@ -833,8 +831,6 @@ struct AsyncLeaseCookie {
     created_at: Instant;
 }
 
-/// SAFETY: owns `AtomicShared<PoolInner>` (`Share + Transfer`) and value timestamp.
-AsyncLeaseCookie impl unsafe Transfer;
 
 fn take_lease_cookie(raw_cookie: u8*): AsyncLeaseCookie {
     var slot: AsyncLeaseCookie? = null;
@@ -890,8 +886,6 @@ struct SlotReservationGuard {
     count_evict: bool;
 }
 
-/// SAFETY: owns `AtomicShared<PoolInner>` (`Share + Transfer`) and POD counters only.
-SlotReservationGuard impl unsafe Transfer;
 
 drop fn SlotReservationGuard(self: &mut SlotReservationGuard) {
     if (!self.armed) {
@@ -982,7 +976,7 @@ fn release_timer_leader_locked(st: &mut PoolState, self_id: u64): task::Waker? {
 
 /// SAFETY: owns `AtomicShared<PoolInner>` (`Share + Transfer`) and `timer::Sleep?` (`Transfer`),
 /// and mutates shared state strictly under `PoolState` mutex.
-struct PoolAcquireWaitOp impl task::Operation, unsafe Transfer {
+struct PoolAcquireWaitOp impl task::Operation {
     inner: AtomicShared<PoolInner>;
     max_connections: usize;
     waiter_id: u64;

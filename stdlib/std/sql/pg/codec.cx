@@ -811,7 +811,7 @@ pub enum NumericValue {
 }
 
 /// Classification of a binary NUMERIC as finite, NaN or signed infinity.
-pub enum NumericKind {
+pub enum NumericKind impl Copy {
     finite,
     nan,
     pos_inf,
@@ -2840,6 +2840,8 @@ pub enum RangeBound<T> {
     exclusive { pub val: T },
 }
 
+RangeBound<T: Copy> impl Copy;
+
 /// Typed PostgreSQL range value (`empty`, `[)`, `()`, `(]`, `[]`, and unbounded bounds).
 pub struct PgRange<T> {
     /// Whether the range contains no values.
@@ -2849,6 +2851,8 @@ pub struct PgRange<T> {
     /// Inclusive, exclusive or unbounded upper endpoint.
     pub upper: RangeBound<T>;
 }
+
+PgRange<T: Copy> impl Copy;
 
 /// Returns an empty `PgRange<T>` (`"empty"`).
 pub fn PgRange.empty(): PgRange<T> {

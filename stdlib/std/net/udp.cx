@@ -25,7 +25,7 @@ import std::sys::posix;
 const EMPTY_BYTE: u8 = 0;
 
 /// IP Explicit Congestion Notification (RFC 3168) two-bit codepoint carried on UDP datagrams.
-pub enum Ecn impl Eq {
+pub enum Ecn impl Eq, Copy {
     not_ect,
     ect1,
     ect0,
@@ -58,7 +58,7 @@ pub fn Ecn.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Configuration options applied when binding a `UdpSocket`.
-pub struct UdpOptions {
+pub struct UdpOptions impl Copy {
     /// Accept both IPv4 and IPv6 on an IPv6 socket.
     pub dual_stack: bool;
     /// Set the do-not-fragment flag on outgoing datagrams.
@@ -86,7 +86,7 @@ pub fn UdpOptions.default(): Self {
 }
 
 /// Metadata and payload length returned by `UdpSocket.recv_from`.
-pub struct RecvPacket {
+pub struct RecvPacket impl Copy {
     /// Number of payload bytes written to the receive buffer.
     pub len: usize;
     /// Source address of the datagram.
@@ -99,7 +99,7 @@ pub struct RecvPacket {
 
 /// A contiguous batch buffer for UDP segmentation offload (GSO / USO).
 /// When `segment_size == 0` or `payload.len() <= segment_size`, sends as a single datagram.
-pub ref struct Batch {
+pub ref struct Batch impl Copy {
     /// Destination address.
     pub target: SocketAddr;
     /// Contiguous payload made of equal-sized segments.

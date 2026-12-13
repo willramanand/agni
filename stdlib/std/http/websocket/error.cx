@@ -27,7 +27,7 @@ pub const MAX_CLOSE_DRAIN_BYTES: usize = 262144;
 pub const MAX_CLOSE_DRAIN_FRAMES: usize = 64;
 
 /// Portable WebSocket error categories.
-pub enum WsErrorKind: u8 impl fmt::Describe, Eq {
+pub enum WsErrorKind: u8 impl fmt::Describe, Eq, Copy {
     io = 0,
     cancelled,
     timeout,
@@ -70,7 +70,7 @@ pub fn WsErrorKind.description(self: &Self): StringView {
 }
 
 /// TLS ALPN negotiation strategy for `wss://` WebSocket client connections.
-pub enum WsAlpnMode: u8 impl Eq {
+pub enum WsAlpnMode: u8 impl Eq, Copy {
     /// Advertise `h2` + `http/1.1`; use RFC 8441 over `h2` if server enables Extended CONNECT,
     /// otherwise fall back transparently to TLS `http/1.1`.
     auto = 0,

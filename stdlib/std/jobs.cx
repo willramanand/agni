@@ -167,7 +167,7 @@ pub struct Pool {
 Pool impl unsafe Share;
 
 /// Invariant: as above; the worker handles carry a plain `u8`.
-Pool impl unsafe Transfer;
+
 
 /// A pool with `workers` worker threads (0 is allowed: waiting threads then run every job).
 /// Panics when the OS cannot start a thread.
@@ -271,7 +271,7 @@ pub struct Scope {
 
 /// Invariant: `running` is atomic and `state` is the pool block (shared through its Mutex), so
 /// jobs of the scope may start further jobs through `&Scope` on any thread.
-Scope impl unsafe Share;
+
 
 /// A started job: `join` waits for it (running queued jobs meanwhile) and returns its result;
 /// dropping it lets the job finish on its own (its scope still waits for it, and drops an

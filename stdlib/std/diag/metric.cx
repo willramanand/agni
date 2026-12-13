@@ -15,7 +15,7 @@ import std::string::view::Text;
 import std::sync::arc::AtomicShared;
 
 /// Metric instrument kind reported in `InstrumentInfo`.
-pub enum InstrumentKind: u8 impl Eq, fmt::Describe {
+pub enum InstrumentKind: u8 impl Eq, fmt::Describe, Copy {
     /// Monotonic unsigned 64-bit integer counter.
     counter_u64 = 0,
     /// Monotonic 64-bit floating-point counter.
@@ -61,7 +61,7 @@ pub struct InstrumentInfo {
 }
 
 /// Measurement payload delivered to a `MetricListener`.
-pub enum MetricValue impl Eq {
+pub enum MetricValue impl Eq, Copy {
     /// Delta added to a `Counter`.
     counter_u64 {
         /// Non-negative integer increment.

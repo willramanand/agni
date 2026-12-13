@@ -220,7 +220,7 @@ fn proto_err(msg: StringView): TokenError {
 }
 
 /// Decoded 5-byte TDS SQL collation (`[MS-TDS]` 2.2.5.1.2).
-pub struct TdsCollation impl Eq {
+pub struct TdsCollation impl Eq, Copy {
     /// Locale identifier extracted from the collation.
     pub lcid: u32;
     /// Comparison and encoding flags.
@@ -277,7 +277,7 @@ pub fn parse_collation_bytes(b: Slice<u8>): TdsCollation fails TokenError {
 }
 
 /// Column or parameter `TYPE_INFO` metadata (`[MS-TDS]` 2.2.5.4).
-pub struct TdsTypeInfo {
+pub struct TdsTypeInfo impl Copy {
     /// Wire type code for this value.
     pub type_id: u8;
     /// Maximum encoded length reported by the type metadata.
@@ -323,7 +323,7 @@ pub fn clone_columns(src: Slice<ColumnMeta>): ArrayList<ColumnMeta> {
 }
 
 /// Raw slice coordinates of one cell in a `ROW` / `NBCROW`.
-pub struct CellSpan {
+pub struct CellSpan impl Copy {
     /// Whether this cell is SQL NULL.
     pub is_null: bool;
     /// Offset of the first value byte.

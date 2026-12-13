@@ -7,7 +7,7 @@ import std::ops;
 
 /// Inline dense bitset storing `BITS` bits directly in `(BITS + 63) / 64` `u64` words with
 /// zero heap allocation. Unused tail bits past `BITS` are kept zeroed by all operations.
-pub struct FixedBitSet<const BITS: usize> impl ops::Eq {
+pub struct FixedBitSet<const BITS: usize> impl ops::Eq, Copy, Plain {
     words: u64[(BITS + 63) / 64];
 }
 
@@ -264,7 +264,7 @@ pub fn FixedBitSet.iter(self: &Self): FixedBitSetIter from self {
 }
 
 /// Iterator yielding set bit indices in ascending order (`FixedBitSet.iter`).
-pub ref struct FixedBitSetIter impl iter::Iterator {
+pub ref struct FixedBitSetIter impl iter::Iterator, Copy {
     words: Slice<u64>;
     word_idx: usize;
     cur_word: u64;

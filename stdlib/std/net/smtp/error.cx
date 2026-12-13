@@ -45,7 +45,7 @@ pub const DEFAULT_COMMAND_TIMEOUT_SECS: u64 = 30;
 pub const DEFAULT_DATA_TIMEOUT_SECS: u64 = 120;
 
 /// Portable error categories returned by `std::net::smtp`.
-pub enum SmtpErrorKind: u8 impl Eq, fmt::Describe {
+pub enum SmtpErrorKind: u8 impl Eq, fmt::Describe, Copy {
     /// Underlying TCP or TLS transport I/O error or unexpected EOF.
     io = 0,
     /// Operation was cancelled via `std::context::Context`.

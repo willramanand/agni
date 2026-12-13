@@ -35,7 +35,7 @@ pub extern C fn LZ4_compress_fast(
 ): c_int;
 
 /// Binding of the C type `LZ4_stream_t_internal`.
-pub c struct LZ4_stream_t_internal {
+pub c struct LZ4_stream_t_internal impl Copy {
     /// C field `hashTable`.
     pub hashTable: c_uint[4096];
     /// C field `dictionary`.
@@ -51,7 +51,7 @@ pub c struct LZ4_stream_t_internal {
 }
 
 /// Binding of the C type `LZ4_stream_u`.
-pub c union LZ4_stream_u {
+pub c union LZ4_stream_u impl Copy {
     /// C field `minStateSize`.
     pub minStateSize: c_char[16416];
     /// C field `internal_donotuse`.
@@ -107,7 +107,7 @@ pub extern C fn LZ4_saveDict(
 ): c_int;
 
 /// Binding of the C type `LZ4_streamDecode_t_internal`.
-pub c struct LZ4_streamDecode_t_internal {
+pub c struct LZ4_streamDecode_t_internal impl Copy {
     /// C field `externalDict`.
     pub externalDict: (const c_uchar*)?;
     /// C field `prefixEnd`.
@@ -119,7 +119,7 @@ pub c struct LZ4_streamDecode_t_internal {
 }
 
 /// Binding of the C type `LZ4_streamDecode_u`.
-pub c union LZ4_streamDecode_u {
+pub c union LZ4_streamDecode_u impl Copy {
     /// C field `minStateSize`.
     pub minStateSize: c_char[32];
     /// C field `internal_donotuse`.
@@ -183,7 +183,7 @@ pub extern C fn LZ4_compress_HC(
 ): c_int;
 
 /// Binding of the C type `LZ4HC_CCtx_internal`.
-pub c struct LZ4HC_CCtx_internal {
+pub c struct LZ4HC_CCtx_internal impl Copy {
     /// C field `hashTable`.
     pub hashTable: LZ4_u32[32768];
     /// C field `chainTable`.
@@ -211,7 +211,7 @@ pub c struct LZ4HC_CCtx_internal {
 }
 
 /// Binding of the C type `LZ4_streamHC_u`.
-pub c union LZ4_streamHC_u {
+pub c union LZ4_streamHC_u impl Copy {
     /// C field `minStateSize`.
     pub minStateSize: c_char[262200];
     /// C field `internal_donotuse`.
@@ -286,33 +286,38 @@ pub c enum LZ4F_blockSizeID_t: c_uint {
     LZ4F_max1MB = 6,
     LZ4F_max4MB = 7
 }
+LZ4F_blockSizeID_t impl Copy, Plain;
 
 /// Binding of the C type `LZ4F_blockMode_t`.
 pub c enum LZ4F_blockMode_t: c_uint {
     LZ4F_blockLinked = 0,
     LZ4F_blockIndependent = 1
 }
+LZ4F_blockMode_t impl Copy, Plain;
 
 /// Binding of the C type `LZ4F_contentChecksum_t`.
 pub c enum LZ4F_contentChecksum_t: c_uint {
     LZ4F_noContentChecksum = 0,
     LZ4F_contentChecksumEnabled = 1
 }
+LZ4F_contentChecksum_t impl Copy, Plain;
 
 /// Binding of the C type `LZ4F_blockChecksum_t`.
 pub c enum LZ4F_blockChecksum_t: c_uint {
     LZ4F_noBlockChecksum = 0,
     LZ4F_blockChecksumEnabled = 1
 }
+LZ4F_blockChecksum_t impl Copy, Plain;
 
 /// Binding of the C type `LZ4F_frameType_t`.
 pub c enum LZ4F_frameType_t: c_uint {
     LZ4F_frame = 0,
     LZ4F_skippableFrame = 1
 }
+LZ4F_frameType_t impl Copy, Plain;
 
 /// Binding of the C type `LZ4F_frameInfo_t`.
-pub c struct LZ4F_frameInfo_t {
+pub c struct LZ4F_frameInfo_t impl Copy, Plain {
     /// C field `blockSizeID`.
     pub blockSizeID: LZ4F_blockSizeID_t;
     /// C field `blockMode`.
@@ -330,7 +335,7 @@ pub c struct LZ4F_frameInfo_t {
 }
 
 /// Binding of the C type `LZ4F_preferences_t`.
-pub c struct LZ4F_preferences_t {
+pub c struct LZ4F_preferences_t impl Copy, Plain {
     /// C field `frameInfo`.
     pub frameInfo: LZ4F_frameInfo_t;
     /// C field `compressionLevel`.
@@ -371,7 +376,7 @@ pub extern C fn LZ4F_compressionLevel_max(): c_int;
 pub c opaque LZ4F_cctx;
 
 /// Binding of the C type `LZ4F_compressOptions_t`.
-pub c struct LZ4F_compressOptions_t {
+pub c struct LZ4F_compressOptions_t impl Copy, Plain {
     /// C field `stableSrc`.
     pub stableSrc: c_uint;
     /// C field `reserved`.
@@ -439,7 +444,7 @@ pub extern C fn LZ4F_compressEnd(
 pub c opaque LZ4F_dctx;
 
 /// Binding of the C type `LZ4F_decompressOptions_t`.
-pub c struct LZ4F_decompressOptions_t {
+pub c struct LZ4F_decompressOptions_t impl Copy, Plain {
     /// C field `stableDst`.
     pub stableDst: c_uint;
     /// C field `skipChecksums`.

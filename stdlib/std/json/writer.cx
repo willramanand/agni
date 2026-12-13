@@ -21,7 +21,7 @@ import std::string::float;
 import std::string::view::Text;
 
 /// JSON serialization formatting options.
-pub struct Format {
+pub struct Format impl Copy {
     /// Spaces per nesting level (0 emits compact output).
     pub indent: u32;
     /// Indent with one tab per nesting level instead of spaces.
@@ -48,6 +48,8 @@ pub enum WriteError<E> impl fmt::Describe {
     non_finite,
     misuse,
 }
+
+WriteError<E: Copy> impl Copy;
 
 /// Readable description of a `WriteError`.
 pub fn WriteError.description(self: &Self): StringView {

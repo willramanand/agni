@@ -17,7 +17,7 @@ const EMPTY_BYTE: u8 = 0;
 const MAX_U64: u64 = 0xFFFFFFFFFFFFFFFF;
 
 /// Supported AEAD algorithms backed by AWS-LC.
-pub enum Algorithm impl Eq {
+pub enum Algorithm impl Eq, Copy {
     aes_128_gcm,
     aes_256_gcm,
     chacha20_poly1305,
