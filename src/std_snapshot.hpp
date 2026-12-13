@@ -349,6 +349,21 @@ bool hydrate_package_snapshot_units(
     const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states = {},
     bool require_surface_match = false, int64_t now_ns = std_snapshot_now_ns());
 
+SplitSurfaceHash compute_package_split_surface(const Program& program, std::string_view package_id);
+bool package_has_replace_bit(const Program& program, std::string_view package_id);
+std::vector<PackageSnapshotDep> compute_package_snapshot_deps(
+    const Program& program, std::string_view package_id,
+    const std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>>& upstream_states,
+    const std::unordered_map<std::string, Digest>& upstream_surface_keys);
+
+Program load_program_with_pkg_snapshots(
+    Source& entry, Module module, const std::filesystem::path& root, const SourcePlan* source_plan,
+    const BuildConfig& build, const BodySkips* skips = nullptr,
+    const StdSnapshot* std_snapshot = nullptr,
+    const std::unordered_map<std::string, const PackageSnapshot*>* pkg_snapshots = nullptr,
+    const std::unordered_map<std::string, std::filesystem::path>* pkg_roots = nullptr,
+    bool decl_only_std = false, std::string_view root_pkg_label_override = {});
+
 // L5.3 Part 1 internal frontend hooks (to be promoted into `crux.hpp` / `BuildConfig` in Part 2).
 Module parse_decl_only(Source& source, const std::vector<Token>& tokens,
                        SyntaxLayout* layout = nullptr);

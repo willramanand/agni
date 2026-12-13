@@ -20,12 +20,14 @@ temporary directory and exercises:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -902,6 +904,11 @@ pub fn main(): i32 {
                 for (const auto& fn : u->module.functions) {
                     live_ptrs.insert(&fn);
                 }
+                for (const auto& sm : u->module.synthesized_methods) {
+                    if (sm) {
+                        live_ptrs.insert(sm.get());
+                    }
+                }
                 for (const auto& iface : u->module.interfaces) {
                     live_ptrs.insert(&iface);
                 }
@@ -1172,6 +1179,320 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 timeout=120,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_end_to_end_multi_package_dag_early_cutoff_and_timings(self) -> None:
+        clynx = BUILD_DIR / f"clynx{EXE}"
+        clynxc = BUILD_DIR / f"clynxc{EXE}"
+        self.assertTrue(clynx.is_file(), f"missing {clynx}")
+        self.assertTrue(clynxc.is_file(), f"missing {clynxc}")
+
+        with tempfile.TemporaryDirectory(prefix="l4_9_e2e-") as tmp:
+            ws = Path(tmp)
+            dep_dir = ws / "dep"
+            mid_dir = ws / "mid"
+            app_dir = ws / "app"
+            cache_dir = ws / "cache"
+            std_cache = ws / "std_cache"
+            for d in (dep_dir / "src", mid_dir / "src", app_dir / "src"):
+                d.mkdir(parents=True)
+
+            (dep_dir / "clynx.toml").write_text(
+                '[package]\nname = "dep"\nversion = "0.1.0"\nedition = "2026"\n',
+                encoding="utf-8",
+            )
+            dep_lib = dep_dir / "src" / "lib.cx"
+            dep_lib.write_text(
+                "module lib;\n\n"
+                "pub fn dep_calc(v: i32): i32 {\n"
+                "    return v + 10;\n"
+                "}\n\n"
+                "@codegen::inline pub fn dep_fast(v: i32): i32 {\n"
+                "    return v * 2;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            (mid_dir / "clynx.toml").write_text(
+                '[package]\nname = "mid"\nversion = "0.1.0"\nedition = "2026"\n\n'
+                '[dependencies]\ndep = { path = "../dep" }\n',
+                encoding="utf-8",
+            )
+            (mid_dir / "src" / "lib.cx").write_text(
+                "module lib;\nimport dep::dep_calc;\n\n"
+                "pub fn mid_calc(v: i32): i32 {\n"
+                "    return dep_calc(v) + 1;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            (app_dir / "clynx.toml").write_text(
+                '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\n\n'
+                '[dependencies]\nmid = { path = "../mid" }\n',
+                encoding="utf-8",
+            )
+            (app_dir / "src" / "main.cx").write_text(
+                "module main;\nimport mid::mid_calc;\n\n"
+                "fn main(): i32 {\n"
+                "    return mid_calc(5);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+
+            env = {
+                **os.environ,
+                "CLYNX_DAEMON": "0",
+                "CLYNX_STD_CACHE": str(std_cache),
+                "CLYNX_STD_SNAPSHOT": "on",
+                "CLYNX_PKG_SNAPSHOT": "on",
+            }
+
+            fetch_res = subprocess.run(
+                [str(clynx), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            self.assertEqual(
+                fetch_res.returncode,
+                0,
+                f"fetch failed:\n{fetch_res.stdout}\n{fetch_res.stderr}",
+            )
+
+            def run_check(step: str) -> dict:
+                tim_path = ws / f"timings_{step}.json"
+                res = subprocess.run(
+                    [
+                        str(clynx),
+                        "check",
+                        "--manifest-path",
+                        str(app_dir / "clynx.toml"),
+                        "--offline",
+                        "--cache-dir",
+                        str(cache_dir),
+                        "--timings",
+                        str(tim_path),
+                    ],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(res.returncode, 0, f"{step} failed:\n{res.stdout}\n{res.stderr}")
+                self.assertTrue(tim_path.is_file(), f"missing {tim_path}")
+                return json.loads(tim_path.read_text(encoding="utf-8"))["counters"]
+
+            # Backdate initial sources slightly so snapshot stat freshness doesn't race with mtime.
+            old_ns = time.time_ns() - 5_000_000_000
+            for p in (dep_lib, mid_dir / "src" / "lib.cx", app_dir / "src" / "main.cx"):
+                os.utime(p, ns=(old_ns, old_ns))
+
+            # 1. Cold check: misses both dependency packages and writes two .cxpkgmod snapshots.
+            c1 = run_check("cold")
+            self.assertEqual(c1["pkg_snapshot_misses"], 2, c1)
+            self.assertEqual(c1["pkg_snapshot_hits"], 0, c1)
+            pkg_mods = list((cache_dir / "packages").glob("*.cxpkgmod"))
+            self.assertEqual(len(pkg_mods), 2, pkg_mods)
+
+            # 2. Warm check: hits both dep and mid and hydrates both from `.cxpkgmod`.
+            c2 = run_check("warm")
+            self.assertEqual(c2["pkg_snapshot_hits"], 2, c2)
+            self.assertEqual(c2["pkg_snapshot_misses"], 0, c2)
+            self.assertGreaterEqual(c2["pkg_snapshot_hydrated_modules"], 2, c2)
+
+            # 3. Body-only edit in leaf `dep::dep_calc` (non-inline, shifts line numbers too):
+            # `dep` misses and re-checks, while `mid` stays HIT via L4.4 early cutoff.
+            dep_lib.write_text(
+                "module lib;\n\n"
+                "pub fn dep_calc(v: i32): i32 {\n"
+                "    let shifted = v + 15;\n"
+                "    return shifted + 5;\n"
+                "}\n\n"
+                "@codegen::inline pub fn dep_fast(v: i32): i32 {\n"
+                "    return v * 2;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            os.utime(dep_lib, ns=(old_ns + 1_000_000_000, old_ns + 1_000_000_000))
+            c3 = run_check("body_cutoff")
+            self.assertEqual(c3["pkg_snapshot_misses"], 1, c3)
+            self.assertEqual(c3["pkg_snapshot_hits"], 1, c3)
+            self.assertGreaterEqual(c3["pkg_snapshot_hydrated_modules"], 1, c3)
+
+            # 4. Edit unused `@codegen::inline` fn in `dep` (`mid` does NOT consume Inline facet):
+            # `dep` misses, while `mid` STILL stays HIT.
+            dep_lib.write_text(
+                "module lib;\n\n"
+                "pub fn dep_calc(v: i32): i32 {\n"
+                "    let shifted = v + 15;\n"
+                "    return shifted + 5;\n"
+                "}\n\n"
+                "@codegen::inline pub fn dep_fast(v: i32): i32 {\n"
+                "    return v * 3 + 1;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            os.utime(dep_lib, ns=(old_ns + 2_000_000_000, old_ns + 2_000_000_000))
+            c4 = run_check("unused_inline_cutoff")
+            self.assertEqual(c4["pkg_snapshot_misses"], 1, c4)
+            self.assertEqual(c4["pkg_snapshot_hits"], 1, c4)
+
+            # 5. Exported interface addition in `dep` changes its Decl facet:
+            # BOTH `dep` and `mid` invalidate and miss.
+            dep_lib.write_text(
+                "module lib;\n\n"
+                "pub fn dep_calc(v: i32): i32 {\n"
+                "    let shifted = v + 15;\n"
+                "    return shifted + 5;\n"
+                "}\n\n"
+                "@codegen::inline pub fn dep_fast(v: i32): i32 {\n"
+                "    return v * 3 + 1;\n"
+                "}\n\n"
+                "pub fn dep_added(v: i32): i32 {\n"
+                "    return v;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            os.utime(dep_lib, ns=(old_ns + 3_000_000_000, old_ns + 3_000_000_000))
+            c5 = run_check("iface_invalidate")
+            self.assertEqual(c5["pkg_snapshot_misses"], 2, c5)
+            self.assertEqual(c5["pkg_snapshot_hits"], 0, c5)
+
+            # 6. Full `clynx build` reuses hydrated snapshots cleanly and produces working binary.
+            exe_out = ws / f"app{EXE}"
+            build_tim = ws / "timings_build.json"
+            build_res = subprocess.run(
+                [
+                    str(clynx),
+                    "build",
+                    "--manifest-path",
+                    str(app_dir / "clynx.toml"),
+                    "--offline",
+                    "--cache-dir",
+                    str(cache_dir),
+                    "--timings",
+                    str(build_tim),
+                    "-o",
+                    str(exe_out),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(build_res.returncode, 0, build_res.stderr)
+            cb = json.loads(build_tim.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(cb["pkg_snapshot_hits"], 2, cb)
+            run_app = subprocess.run([str(exe_out)], capture_output=True, timeout=30)
+            self.assertEqual(run_app.returncode, 26)  # mid_calc(5) = (5 + 15 + 5) + 1 = 26
+
+            # 7. Verify direct `clynxc check` with `--source-plan` + `--timings` hits both `.cxpkgmod`,
+            # and verify consumed `@codegen::inline` edit in `dep` DOES invalidate `mid` when used.
+            plan_path = ws / "direct_source_plan.toml"
+            plan_text = (
+                'schema_version = 2\n'
+                'entry_package = "p_app"\n'
+                'profiles = ["dev"]\n'
+                '[[packages]]\n'
+                'id = "p_dep"\n'
+                f'root = {json.dumps(dep_dir.as_posix())}\n'
+                'source_root = "src"\n'
+                'entry = "src/lib.cx"\n'
+                'name = "dep"\n'
+                'version = "0.1.0"\n'
+                '[[packages]]\n'
+                'id = "p_mid"\n'
+                f'root = {json.dumps(mid_dir.as_posix())}\n'
+                'source_root = "src"\n'
+                'entry = "src/lib.cx"\n'
+                'name = "mid"\n'
+                'version = "0.1.0"\n'
+                '[packages.dependencies]\n'
+                'dep = "p_dep"\n'
+                '[[packages]]\n'
+                'id = "p_app"\n'
+                f'root = {json.dumps(app_dir.as_posix())}\n'
+                'source_root = "src"\n'
+                'entry = "src/main.cx"\n'
+                'name = "app"\n'
+                'version = "0.1.0"\n'
+                '[packages.dependencies]\n'
+                'mid = "p_mid"\n'
+            )
+            plan_path.write_text(plan_text, encoding="utf-8")
+            clynxc_tim_cold = ws / "timings_clynxc_cold.json"
+            clynxc_cold = subprocess.run(
+                [
+                    str(clynxc),
+                    "check",
+                    str(app_dir / "src" / "main.cx"),
+                    "--source-plan",
+                    str(plan_path),
+                    "--cache-root",
+                    str(ws / "clynxc_cache"),
+                    "--timings",
+                    str(clynxc_tim_cold),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(clynxc_cold.returncode, 0, clynxc_cold.stderr)
+            cc_cold = json.loads(clynxc_tim_cold.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(cc_cold["pkg_snapshot_misses"], 2, cc_cold)
+            self.assertEqual(cc_cold["pkg_snapshot_hits"], 0, cc_cold)
+
+            clynxc_tim = ws / "timings_clynxc_warm.json"
+            clynxc_warm = subprocess.run(
+                [
+                    str(clynxc),
+                    "check",
+                    str(app_dir / "src" / "main.cx"),
+                    "--source-plan",
+                    str(plan_path),
+                    "--cache-root",
+                    str(ws / "clynxc_cache"),
+                    "--timings",
+                    str(clynxc_tim),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(clynxc_warm.returncode, 0, clynxc_warm.stderr)
+            c6 = json.loads(clynxc_tim.read_text(encoding="utf-8"))["counters"]
+            self.assertEqual(c6["pkg_snapshot_hits"], 2, c6)
+            self.assertEqual(c6["pkg_snapshot_misses"], 0, c6)
+            self.assertGreaterEqual(c6["pkg_snapshot_hydrated_modules"], 2, c6)
+
+            # Now make `mid` call `dep_fast` (`@codegen::inline`) -> consumes Inline facet.
+            (mid_dir / "src" / "lib.cx").write_text(
+                "module lib;\nimport dep::dep_calc;\nimport dep::dep_fast;\n\n"
+                "pub fn mid_calc(v: i32): i32 {\n"
+                "    return dep_calc(v) + dep_fast(v);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            c7 = run_check("mid_uses_inline")
+            self.assertEqual(c7["pkg_snapshot_hits"], 1, c7)
+            self.assertEqual(c7["pkg_snapshot_misses"], 1, c7)
+            dep_lib.write_text(
+                "module lib;\n\n"
+                "pub fn dep_calc(v: i32): i32 {\n"
+                "    let shifted = v + 15;\n"
+                "    return shifted + 5;\n"
+                "}\n\n"
+                "@codegen::inline pub fn dep_fast(v: i32): i32 {\n"
+                "    return v * 4;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            os.utime(dep_lib, ns=(old_ns + 4_000_000_000, old_ns + 4_000_000_000))
+            c8 = run_check("inline_used_invalidates")
+            self.assertEqual(c8["pkg_snapshot_misses"], 2, c8)
+            self.assertEqual(c8["pkg_snapshot_hits"], 0, c8)
 
 
 if __name__ == "__main__":

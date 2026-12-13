@@ -495,6 +495,87 @@ void write_borrow_facts(const std::string& path, const BorrowFacts& facts) {
     write_file(path, text);
 }
 
+bool pkg_snapshot_enabled() {
+    if (const auto val = clynx_env("PKG_SNAPSHOT")) {
+        std::string low = *val;
+        for (char& c : low) {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (low == "off" || low == "0" || low == "false") {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string format_timings_json(std::string json_text, size_t pkg_hits, size_t pkg_misses,
+                                size_t pkg_hydrated_modules) {
+    static constexpr std::string_view marker = "\"counters\":{";
+    if (const size_t pos = json_text.find(marker); pos != std::string::npos) {
+        std::string extra = "\"pkg_snapshot_hits\":" + std::to_string(pkg_hits) +
+                            ",\"pkg_snapshot_misses\":" + std::to_string(pkg_misses) +
+                            ",\"pkg_snapshot_hydrated_modules\":" +
+                            std::to_string(pkg_hydrated_modules) + ",";
+        json_text.insert(pos + marker.size(), extra);
+    }
+    return json_text;
+}
+
+std::vector<std::string> compute_pkg_topo_order(const SourcePlan& plan) {
+    std::vector<std::string> order;
+    std::unordered_map<std::string, uint8_t> state;
+    auto dfs = [&](auto& self, const std::string& pkg_id) -> void {
+        if (pkg_id == plan.entry_package || state[pkg_id] != 0) {
+            return;
+        }
+        const auto pit = plan.packages.find(pkg_id);
+        if (pit == plan.packages.end()) {
+            return;
+        }
+        state[pkg_id] = 1;
+        std::vector<std::string> dep_ids;
+        dep_ids.reserve(pit->second.dependencies.size());
+        for (const auto& [_, target_id] : pit->second.dependencies) {
+            dep_ids.push_back(target_id);
+        }
+        std::sort(dep_ids.begin(), dep_ids.end());
+        dep_ids.erase(std::unique(dep_ids.begin(), dep_ids.end()), dep_ids.end());
+        for (const auto& dep_id : dep_ids) {
+            self(self, dep_id);
+        }
+        state[pkg_id] = 2;
+        order.push_back(pkg_id);
+    };
+    for (const auto& [pkg_id, _] : plan.packages) {
+        if (pkg_id != plan.entry_package) {
+            dfs(dfs, pkg_id);
+        }
+    }
+    return order;
+}
+
+bool package_snapshot_replace_bit_from_bundle(const PackageSnapshot& snap,
+                                              const fs::path& canon_root) {
+    for (size_t i = 0; i < snap.bundle.units.size(); ++i) {
+        Source tmp_src;
+        Module tmp_mod;
+        std::vector<Span> tmp_inactive;
+        StdSnapshotUnitFixups tmp_fixups;
+        const fs::path full_path = canon_root / fs::path(snap.bundle.units[i].rel_path);
+        if (!snap.bundle.decode_unit(i, full_path, tmp_src, tmp_mod, tmp_inactive, tmp_fixups)) {
+            continue;
+        }
+        for (const auto& f : tmp_mod.functions) {
+            if (((f.public_symbol && !tmp_mod.is_pkg_only(f.name)) ||
+                 f.conformance_statement.has_value()) &&
+                std::ranges::any_of(f.replaces_parameters, [](bool b) { return b; })) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
 static int run_compiler(int argc, char** argv) {
     bool json = false, release = false, trace_resources = false, error_traces = false,
@@ -1437,7 +1518,7 @@ static int run_compiler(int argc, char** argv) {
             // D42: nothing ran, nothing is rewritten (metadata.json untouched, LLVM never
             // loaded); every check passed when the manifest was written and its inputs are equal.
             if (!timings_path.empty()) {
-                write_file(timings_path, timings.json(llvm_loaded()));
+                write_file(timings_path, format_timings_json(timings.json(llvm_loaded()), 0, 0, 0));
             }
             write_depfile(input_hit->output.string(), input_hit->dep_inputs);
             if (const auto record = environment_value("CRUX_INTERNAL_BUILD_RECORD");
@@ -1978,6 +2059,251 @@ static int run_compiler(int argc, char** argv) {
                 }
             }
         }
+        // L4.9 Part 2: Per-package `.cxpkgmod` snapshot loading & pre-checking in topological
+        // dependency DAG order under `<cache_root>/packages/`.
+        size_t pkg_snapshot_hits = 0;
+        size_t pkg_snapshot_misses = 0;
+        size_t pkg_snapshot_hydrated_modules = 0;
+        std::vector<std::string> pkg_topo_order;
+        std::unordered_map<std::string, PackageSnapshot> loaded_pkg_snapshots;
+        std::unordered_map<std::string, const PackageSnapshot*> active_pkg_snapshots;
+        std::unordered_map<std::string, fs::path> pkg_roots;
+        std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> pkg_upstream_states;
+        std::unordered_map<std::string, Digest> pkg_surface_keys;
+        const bool pkg_snapshot_want =
+            source_plan && source_plan->packages.size() > 1 && pkg_snapshot_enabled() &&
+            !used_warm_program && !no_incremental && !summaries_retry() && !syntax_failed &&
+            fault == IrFault::None && layout_path.empty() && !lint_check && !doc_check &&
+            !check_conventions && !doc_command && panic_gate.entries.empty() &&
+            panic_gate.allowlist_path.empty() && test_modules_path.empty() &&
+            !environment_value("CRUX_INTERNAL_BORROW_FACTS");
+        if (pkg_snapshot_want) {
+            StageScope load_scope("load_modules");
+            timings.measure("load_modules.pkg_snapshot", [&] {
+                const Digest sec = secret_value ? *secret_value : cache_secret();
+                secret_value = sec;
+                const fs::path pkg_cache_dir = fs::absolute(cache_root / "packages");
+                pkg_topo_order = compute_pkg_topo_order(*source_plan);
+                const int64_t now_ns = std_snapshot_now_ns();
+                const std::string std_root_str = std_root_canon.string();
+
+                std::string common_pkg_ctx =
+                    "crux-pkg-snapshot-2\n" + compiler_identity + "\n" +
+                    target_description_json(*selected) + "\ncpu=" + build.resolved_cpu +
+                    "\nfeatures=" + build.resolved_features +
+                    "\ntarget-config=" + target_config_key(build) +
+                    "\nconditions=" + build_conditions_key(build) +
+                    "\nerror-limit=" + std::to_string(error_limit()) + "\nprofiles=";
+                for (const auto& p : build.profiles) {
+                    common_pkg_ctx += p;
+                    common_pkg_ctx += ',';
+                }
+                common_pkg_ctx +=
+                    "\nunsafe=" + unsafe_checks_key + "\nrelease=" + (optimize ? "1" : "0") +
+                    "\nopt=" + option + "\nremap=" + std::to_string(remap_text.size()) + ':' +
+                    remap_text + "\nborrow-work-scale=" +
+                    std::to_string(request.borrow_work_scale) +
+                    "\nstd_root=" + std::to_string(std_root_str.size()) + ':' + std_root_str;
+                for (const auto* name :
+                     {"CRUX_INTERNAL_SOURCE_LIMIT", "CRUX_INTERNAL_METADATA_LIMIT",
+                      "CRUX_INTERNAL_EMBED_LIMIT", "CRUX_INTERNAL_LINK_RSP_THRESHOLD",
+                      "CRUX_INTERNAL_MANIFEST_ENTRY_LIMIT", "CRUX_INTERNAL_STACK_SIZE",
+                      "CRUX_INTERNAL_STACK_THREAD", "CRUX_INTERNAL_VENDOR_LINKS",
+                      "CRUX_INTERNAL_VENDOR_ROOT", "CRUX_INTERNAL_BORROW_SMALL"}) {
+                    const auto val = environment_value(name).value_or("\x01unset");
+                    common_pkg_ctx += '\n' + std::to_string(val.size()) + ':' + val;
+                }
+
+                auto make_pkg_ctx = [&](std::string_view pkg_id,
+                                        const CompilerPackage& pkg) -> std::string {
+                    std::string ctx = common_pkg_ctx;
+                    ctx += "\npkg_id=";
+                    ctx += pkg_id;
+                    ctx += "\npkg_features=";
+                    for (const auto& f : pkg.features) {
+                        ctx += f;
+                        ctx += ',';
+                    }
+                    ctx += "\npkg_declared=";
+                    for (const auto& f : pkg.declared_features) {
+                        ctx += f;
+                        ctx += ',';
+                    }
+                    ctx += "\npkg_deps=";
+                    for (const auto& [alias, target_id] : pkg.dependencies) {
+                        ctx += alias;
+                        ctx += '=';
+                        ctx += target_id;
+                        ctx += ',';
+                    }
+                    return ctx;
+                };
+
+                for (const auto& dep_id : pkg_topo_order) {
+                    const auto pit = source_plan->packages.find(dep_id);
+                    if (pit == source_plan->packages.end() || pit->second.entry.empty()) {
+                        continue;
+                    }
+                    const CompilerPackage& dep_pkg = pit->second;
+                    std::error_code rec;
+                    const fs::path dep_canon_root = fs::weakly_canonical(dep_pkg.root, rec);
+                    if (rec || dep_canon_root.empty() || !fs::is_directory(dep_canon_root, rec)) {
+                        continue;
+                    }
+                    pkg_roots[dep_id] = dep_canon_root;
+
+                    const std::string pkg_ctx = make_pkg_ctx(dep_id, dep_pkg);
+                    const Digest base_ctx_digest =
+                        package_snapshot_context_digest(pkg_ctx, dep_id, dep_canon_root, {});
+                    pkg_surface_keys[dep_id] = base_ctx_digest;
+                    const Digest slot_key = StdlibCache::summary_context_key(
+                        sec, std::string_view(reinterpret_cast<const char*>(base_ctx_digest.data()),
+                                              hash_size));
+                    const std::string slot_filename = to_hex(slot_key) + ".cxpkgmod";
+                    const fs::path slot_path = pkg_cache_dir / slot_filename;
+
+                    bool hit_ok = false;
+                    if (auto snap =
+                            read_package_snapshot(sec, dep_id, base_ctx_digest, slot_path);
+                        snap && !snap->bundle.units.empty() &&
+                        package_snapshot_deps_match(snap->upstream_deps, pkg_upstream_states)) {
+                        bool files_fresh = true;
+                        for (const auto& u_idx : snap->bundle.units) {
+                            const fs::path u_path = dep_canon_root / fs::path(u_idx.rel_path);
+                            FileStatMeta dummy{};
+                            if (!verify_std_snapshot_unit_fresh(u_idx, u_path, now_ns, dummy)) {
+                                files_fresh = false;
+                                break;
+                            }
+                        }
+                        if (files_fresh) {
+                            const bool rep_bit =
+                                package_snapshot_replace_bit_from_bundle(*snap, dep_canon_root);
+                            pkg_upstream_states[dep_id] = {snap->package_surface, rep_bit};
+                            auto [it, _] =
+                                loaded_pkg_snapshots.insert_or_assign(dep_id, std::move(*snap));
+                            active_pkg_snapshots[dep_id] = &it->second;
+                            ++pkg_snapshot_hits;
+                            hit_ok = true;
+                        }
+                    }
+                    if (hit_ok) {
+                        continue;
+                    }
+
+                    ++pkg_snapshot_misses;
+                    const fs::path dep_entry_canon = fs::weakly_canonical(dep_pkg.entry, rec);
+                    if (rec || dep_entry_canon.empty()) {
+                        continue;
+                    }
+                    const auto dep_read = read_bounded(dep_entry_canon, source_size_limit());
+                    if (dep_read.status != BoundedRead::Ok) {
+                        continue;
+                    }
+
+                    SourcePlan dep_plan;
+                    dep_plan.entry_package = dep_id;
+                    dep_plan.profiles = source_plan->profiles;
+                    dep_plan.packages = source_plan->packages;
+
+                    Source dep_source{dep_entry_canon.string(), dep_read.text, {}};
+                    try {
+                        dep_source.validate();
+                        auto dep_tokens = lex(dep_source);
+                        auto dep_mod = parse(dep_source, dep_tokens);
+                        if (!dep_source.diagnostics.empty()) {
+                            continue;
+                        }
+                        Program dep_program = load_program_with_pkg_snapshots(
+                            dep_source, std::move(dep_mod), dep_pkg.source_root, &dep_plan, build,
+                            nullptr, std_snapshot ? &*std_snapshot : nullptr,
+                            &active_pkg_snapshots, &pkg_roots, false, dep_pkg.label);
+                        bool dep_hydrate_ok = true;
+                        if (std_snapshot) {
+                            const bool any_std = std::ranges::any_of(
+                                dep_program.units,
+                                [](const auto& u) { return u && u->shipped_std && u->snapshot_hydrated; });
+                            const size_t std_h =
+                                hydrate_std_snapshot_program(dep_program, *std_snapshot);
+                            if (any_std && std_h == 0) {
+                                dep_hydrate_ok = false;
+                            }
+                        }
+                        if (dep_hydrate_ok) {
+                            for (const auto& up_id : pkg_topo_order) {
+                                if (up_id == dep_id) {
+                                    break;
+                                }
+                                const auto snap_it = active_pkg_snapshots.find(up_id);
+                                if (snap_it == active_pkg_snapshots.end()) {
+                                    continue;
+                                }
+                                const bool any_up = std::ranges::any_of(
+                                    dep_program.units, [&](const auto& u) {
+                                        return u && !u->shipped_std && u->package_id == up_id &&
+                                               u->snapshot_hydrated;
+                                    });
+                                if (any_up) {
+                                    const size_t up_h = hydrate_package_snapshot_program(
+                                        dep_program, *snap_it->second, pkg_upstream_states, true);
+                                    if (up_h == 0) {
+                                        dep_hydrate_ok = false;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (!dep_hydrate_ok) {
+                            dep_source.diagnostics.clear();
+                            dep_source.warnings.clear();
+                            auto fresh_tokens = lex(dep_source);
+                            auto fresh_mod = parse(dep_source, fresh_tokens);
+                            dep_program = load_program_with_pkg_snapshots(
+                                dep_source, std::move(fresh_mod), dep_pkg.source_root, &dep_plan,
+                                build, nullptr, nullptr, nullptr, nullptr, false, dep_pkg.label);
+                        }
+                        check(dep_program, false);
+                        check_borrows(dep_program, timings.counters.borrow_work);
+                        async_transform(dep_program);
+                        if (!dep_source.diagnostics.empty() || !dep_source.warnings.empty() ||
+                            !dep_program.phases_complete || !dep_program.borrows_checked) {
+                            continue;
+                        }
+                        // Opportunistically publish std.cxmod after checking the first leaf package
+                        // so subsequent packages in the same build reuse stdlib instantly.
+                        if (!std_snapshot && std_snapshot_want && !std_root_canon.empty() &&
+                            std_cache && std_cache->enabled()) {
+                            std_cache->publish_snapshot(std_snap_key, std_snap_ctx_digest,
+                                                        dep_program, std_root_canon);
+                            std_snapshot =
+                                std_cache->load_snapshot(std_snap_key, std_snap_ctx_digest);
+                        }
+                        const SplitSurfaceHash surf =
+                            compute_package_split_surface(dep_program, dep_id);
+                        const bool rep_bit = package_has_replace_bit(dep_program, dep_id);
+                        const auto deps = compute_package_snapshot_deps(
+                            dep_program, dep_id, pkg_upstream_states, pkg_surface_keys);
+                        if (auto bytes = serialize_package_snapshot(
+                                sec, base_ctx_digest, dep_id, dep_canon_root, surf, deps,
+                                dep_program)) {
+                            timings.measure("pkg_snapshot_write", [&] {
+                                return write_package_snapshot(pkg_cache_dir, slot_filename, *bytes);
+                            });
+                            if (auto parsed = parse_package_snapshot(
+                                    sec, dep_id, base_ctx_digest, std::move(*bytes))) {
+                                pkg_upstream_states[dep_id] = {surf, rep_bit};
+                                auto [it, _] = loaded_pkg_snapshots.insert_or_assign(
+                                    dep_id, std::move(*parsed));
+                                active_pkg_snapshots[dep_id] = &it->second;
+                            }
+                        }
+                    } catch (const Stop&) {
+                        continue;
+                    }
+                }
+            });
+        }
+
         // P2 b4 (src/summary.hpp): module summaries on builds that reach the CGU store; every
         // mode that reads checked bodies elsewhere (layout / lint / docs / header / emit-obj /
         // panic gate / borrow facts / O2's whole-program CGU) runs without them. P2 a4b
@@ -2045,6 +2371,7 @@ static int run_compiler(int argc, char** argv) {
         }
         Program program;
         size_t std_hydrated_units = 0;
+        size_t pkg_hydrated_units = 0;
         const bool decl_only_std =
             command == "check" && !doc_check && !doc_command && !check_conventions && !lint_check &&
             std_root.empty() && layout_path.empty() && panic_gate.entries.empty() &&
@@ -2054,42 +2381,87 @@ static int run_compiler(int argc, char** argv) {
             program = std::move(*warm_entry->program);
         } else {
             program = timings.measure("load_modules", [&] {
-                Program loaded = load_program(source, std::move(module), module_root,
-                                              source_plan ? &*source_plan : nullptr, build,
-                                              summaries ? &*summaries : nullptr,
-                                              std_snapshot ? &*std_snapshot : nullptr,
-                                              decl_only_std);
+                Program loaded = load_program_with_pkg_snapshots(
+                    source, std::move(module), module_root,
+                    source_plan ? &*source_plan : nullptr, build,
+                    summaries ? &*summaries : nullptr,
+                    std_snapshot ? &*std_snapshot : nullptr,
+                    active_pkg_snapshots.empty() ? nullptr : &active_pkg_snapshots,
+                    pkg_roots.empty() ? nullptr : &pkg_roots, decl_only_std);
+                bool std_hydrate_failed = false;
                 if (std_snapshot) {
                     const bool any_attempted = std::ranges::any_of(
-                        loaded.units, [](const auto& u) { return u && u->snapshot_hydrated; });
+                        loaded.units, [](const auto& u) { return u && u->shipped_std && u->snapshot_hydrated; });
                     {
                         StageScope hydrate_scope("load_modules.std_hydrate");
                         std_hydrated_units = hydrate_std_snapshot_program(loaded, *std_snapshot);
                     }
                     if (any_attempted && std_hydrated_units == 0) {
-                        // A stdlib file changed on disk or a fixup failed: reload cleanly from
-                        // disk so no partially-hydrated AST reaches `check()`. Clear cached
-                        // `Source*` keys before destroying `loaded` to prevent pointer-ABA reuse.
-                        if (summaries) {
-                            summaries->clear_source_keys();
-                        }
-                        std_snapshot.reset();
-                        auto fresh_tokens = lex(source);
-                        auto fresh_root = parse(source, fresh_tokens);
-                        for (size_t i = 0; i < test_modules.size(); ++i) {
-                            Import imp;
-                            imp.path = test_modules[i];
-                            imp.alias = "__crux_t" + std::to_string(i);
-                            fresh_root.imports.push_back(std::move(imp));
-                        }
-                        loaded = load_program(source, std::move(fresh_root), module_root,
-                                              source_plan ? &*source_plan : nullptr, build,
-                                              summaries ? &*summaries : nullptr, nullptr,
-                                              decl_only_std);
+                        std_hydrate_failed = true;
                     } else if (std_hydrated_units > 0) {
                         timings.counters.std_snapshot_hit = 1;
                     }
                 }
+                bool pkg_hydrate_failed = false;
+                if (!std_hydrate_failed && !active_pkg_snapshots.empty()) {
+                    StageScope hydrate_scope("load_modules.pkg_hydrate");
+                    for (const auto& dep_id : pkg_topo_order) {
+                        const auto sit = active_pkg_snapshots.find(dep_id);
+                        if (sit == active_pkg_snapshots.end()) {
+                            continue;
+                        }
+                        const bool any_pkg = std::ranges::any_of(loaded.units, [&](const auto& u) {
+                            return u && !u->shipped_std && u->package_id == dep_id &&
+                                   u->snapshot_hydrated;
+                        });
+                        if (!any_pkg) {
+                            continue;
+                        }
+                        const size_t hydrated_n = hydrate_package_snapshot_program(
+                            loaded, *sit->second, pkg_upstream_states, true);
+                        if (hydrated_n == 0) {
+                            pkg_hydrate_failed = true;
+                            break;
+                        }
+                        pkg_hydrated_units += hydrated_n;
+                    }
+                }
+                if (std_hydrate_failed || pkg_hydrate_failed) {
+                    if (summaries) {
+                        summaries->clear_source_keys();
+                    }
+                    if (std_hydrate_failed) {
+                        std_snapshot.reset();
+                        std_hydrated_units = 0;
+                        timings.counters.std_snapshot_hit = 0;
+                    }
+                    if (pkg_hydrate_failed) {
+                        active_pkg_snapshots.clear();
+                        pkg_hydrated_units = 0;
+                    }
+                    auto fresh_tokens = lex(source);
+                    auto fresh_root = parse(source, fresh_tokens);
+                    for (size_t i = 0; i < test_modules.size(); ++i) {
+                        Import imp;
+                        imp.path = test_modules[i];
+                        imp.alias = "__crux_t" + std::to_string(i);
+                        fresh_root.imports.push_back(std::move(imp));
+                    }
+                    loaded = load_program_with_pkg_snapshots(
+                        source, std::move(fresh_root), module_root,
+                        source_plan ? &*source_plan : nullptr, build,
+                        summaries ? &*summaries : nullptr,
+                        std_snapshot ? &*std_snapshot : nullptr,
+                        active_pkg_snapshots.empty() ? nullptr : &active_pkg_snapshots,
+                        pkg_roots.empty() ? nullptr : &pkg_roots, decl_only_std);
+                    if (std_snapshot && !std_hydrate_failed) {
+                        std_hydrated_units = hydrate_std_snapshot_program(loaded, *std_snapshot);
+                        if (std_hydrated_units > 0) {
+                            timings.counters.std_snapshot_hit = 1;
+                        }
+                    }
+                }
+                pkg_snapshot_hydrated_modules = pkg_hydrated_units;
                 return loaded;
             });
             if (explain_cache && std_snapshot_want && std_cache && std_cache->enabled()) {
@@ -2271,18 +2643,21 @@ static int run_compiler(int argc, char** argv) {
             try {
                 timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
             } catch (const Stop&) {
-                if (!(std_hydrated_units > 0 && program.snapshot_reclaim_failed)) {
+                if (!((std_hydrated_units > 0 || pkg_hydrated_units > 0) &&
+                      program.snapshot_reclaim_failed)) {
                     throw;
                 }
             }
-            // Phase 8A: if a non-hydrated unit triggered a parametric trait mismatch against a
-            // hydrated stdlib parametric instance, cleanly fall back to a full load + check!
-            if (std_hydrated_units > 0 && program.snapshot_reclaim_failed) {
+            if ((std_hydrated_units > 0 || pkg_hydrated_units > 0) &&
+                program.snapshot_reclaim_failed) {
                 source.diagnostics.clear();
                 source.warnings.clear();
                 std_hydrated_units = 0;
+                pkg_hydrated_units = 0;
+                pkg_snapshot_hydrated_modules = 0;
                 timings.counters.std_snapshot_hit = 0;
                 std_snapshot.reset();
+                active_pkg_snapshots.clear();
                 if (summaries) {
                     summaries->clear_source_keys();
                 }
@@ -2307,7 +2682,9 @@ static int run_compiler(int argc, char** argv) {
                 program.library_build = library;
                 timings.measure("resolve_and_typecheck", [&] { check(program, is_exec); });
             }
-            timings.counters.modules_checked = program.units.size() - std_hydrated_units;
+            const size_t total_hydrated = std_hydrated_units + pkg_hydrated_units;
+            timings.counters.modules_checked =
+                program.units.size() > total_hydrated ? (program.units.size() - total_hydrated) : 0;
             if (library && !syntax_failed) {
                 // RF2.a1 (D-C379): one root, one artifact kind; a library has no entry shim.
                 for (const auto& f : program.units[0]->module.functions) {
@@ -2485,7 +2862,9 @@ static int run_compiler(int argc, char** argv) {
                 }
             }
             if (!timings_path.empty()) {
-                write_file(timings_path, timings.json(llvm_loaded()));
+                write_file(timings_path,
+                           format_timings_json(timings.json(llvm_loaded()), pkg_snapshot_hits,
+                                               pkg_snapshot_misses, pkg_snapshot_hydrated_modules));
             }
             if (!emit_deps_path.empty()) {
                 write_depfile(emit_deps_path.string(), collect_program_deps());
@@ -2698,7 +3077,9 @@ static int run_compiler(int argc, char** argv) {
             }
             checks["code_generation"] = "passed";
             if (!timings_path.empty()) {
-                write_file(timings_path, timings.json(llvm_loaded()));
+                write_file(timings_path,
+                           format_timings_json(timings.json(llvm_loaded()), pkg_snapshot_hits,
+                                               pkg_snapshot_misses, pkg_snapshot_hydrated_modules));
             }
             if (!emit_deps_path.empty()) {
                 write_depfile(output.string(), collect_program_deps());
@@ -4947,7 +5328,9 @@ static int run_compiler(int argc, char** argv) {
         staging_scope.reset();
         output_lock.reset();
         if (!timings_path.empty()) {
-            write_file(timings_path, timings.json(llvm_loaded()));
+            write_file(timings_path,
+                       format_timings_json(timings.json(llvm_loaded()), pkg_snapshot_hits,
+                                           pkg_snapshot_misses, pkg_snapshot_hydrated_modules));
         }
         if (!emit_deps_path.empty()) {
             write_depfile(output.string(),

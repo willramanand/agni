@@ -3183,7 +3183,8 @@ int run_project(int argc, char** argv) {
             ((!path.empty() || has_git_url || has_git_rev || has_git_tag || has_git_branch ||
               has_git_version || has_git_subdir || has_git_package) &&
              report.command != "add") ||
-            ((!output.empty() || !timings.empty()) && !executable_command) ||
+            (!output.empty() && !executable_command) ||
+            (!timings.empty() && !executable_command && report.command != "check") ||
             (!build_dir.empty() && !build_dir_command) ||
             (!copy_to.empty() && !executable_command) ||
             ((!deny_panic_from.empty() || !panic_allowlist.empty()) && !executable_command &&
