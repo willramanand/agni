@@ -42013,6 +42013,21 @@ void collect_consumed_surfaces(const Program& program) {
         auto mark = [&](size_t target, uint8_t bits) {
             if (target != u && target < n && bits != 0) {
                 mask_map[target] |= bits;
+                if ((bits & m_inline) != 0) {
+                    std::vector<size_t> queue{target};
+                    std::vector<uint8_t> seen(n, 0);
+                    seen[target] = 1;
+                    for (size_t qi = 0; qi < queue.size(); ++qi) {
+                        for (const size_t dep : deep_import_order(program, queue[qi])) {
+                            if (dep < n && dep != u && !program.units[dep]->shipped_std &&
+                                !seen[dep]) {
+                                seen[dep] = 1;
+                                mask_map[dep] |= m_inline;
+                                queue.push_back(dep);
+                            }
+                        }
+                    }
+                }
             }
         };
 
@@ -42128,7 +42143,8 @@ void collect_consumed_surfaces(const Program& program) {
                 e.kind == Expr::ArrayRepeat ||
                 (e.kind == Expr::Integer && e.literal == Expr::Literal::Text &&
                  e.type.string_view() && e.link_name.empty()) ||
-                (e.kind == Expr::PointerMethod && e.text == "static_assert")) {
+                (e.kind == Expr::Call && e.text == "static_assert") ||
+                e.link_name == deferred_static_assert_mark) {
                 saw_folded_const = true;
             }
             if (!e.link_name.empty()) {

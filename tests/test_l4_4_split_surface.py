@@ -311,7 +311,7 @@ class L44SplitSurfaceTests(unittest.TestCase):
         cache_dir = proj / ".clynx"
         exe = self.root / f"facade{EXE}"
 
-        def write_facade(*, use_right: bool, count_val: int) -> None:
+        def write_facade(*, use_right: bool, count_val: int, leaf_bias: int = 0) -> None:
             target = "right::val" if use_right else "left::val"
             write_tree(
                 proj,
@@ -319,9 +319,14 @@ class L44SplitSurfaceTests(unittest.TestCase):
                     "left.cx": "module left;\npub fn val(): i32 { return 11; }\n",
                     "right.cx": "module right;\npub fn val(): i32 { return 29; }\n",
                     "facade.cx": f"module facade;\npub import {target};\n",
+                    "leaf_const.cx": (
+                        "module leaf_const;\n"
+                        f"pub const fn leaf_val(): usize {{ return {leaf_bias}; }}\n"
+                    ),
                     "consts.cx": (
                         "module consts;\n"
-                        f"pub const fn buf_len(): usize {{ return {count_val}; }}\n"
+                        "import leaf_const::leaf_val;\n"
+                        f"pub const fn buf_len(): usize {{ return {count_val} + leaf_val(); }}\n"
                     ),
                     "caller.cx": (
                         "module caller;\n"
@@ -340,14 +345,14 @@ class L44SplitSurfaceTests(unittest.TestCase):
                 },
             )
 
-        write_facade(use_right=False, count_val=4)
+        write_facade(use_right=False, count_val=4, leaf_bias=0)
         _, code0 = self._build_and_verify_parity(
             proj, cache_dir, exe, self.root / "fac0.json", "fac_cold"
         )
         self.assertEqual(code0, 15)
 
         # Rebinding `pub import` in facade must invalidate `caller` (`Decl` carries reexports).
-        write_facade(use_right=True, count_val=4)
+        write_facade(use_right=True, count_val=4, leaf_bias=0)
         c1, code1 = self._build_and_verify_parity(
             proj, cache_dir, exe, self.root / "fac1.json", "fac_rebind"
         )
@@ -355,12 +360,20 @@ class L44SplitSurfaceTests(unittest.TestCase):
         self.assertGreaterEqual(c1["split_surface_invalidations"], 1, c1)
 
         # Editing `const fn buf_len()` used inside `[1; buf_len()]` (`e.count`) must invalidate `caller`.
-        write_facade(use_right=True, count_val=7)
+        write_facade(use_right=True, count_val=7, leaf_bias=0)
         c2, code2 = self._build_and_verify_parity(
             proj, cache_dir, exe, self.root / "fac2.json", "fac_const_count"
         )
         self.assertEqual(code2, 36)
         self.assertGreaterEqual(c2["split_surface_invalidations"], 1, c2)
+
+        # Editing 2-hop `const fn leaf_val()` must propagate `Inline` and invalidate `consts` + `caller`.
+        write_facade(use_right=True, count_val=7, leaf_bias=3)
+        c3, code3 = self._build_and_verify_parity(
+            proj, cache_dir, exe, self.root / "fac3.json", "fac_2hop_const"
+        )
+        self.assertEqual(code3, 39)
+        self.assertGreaterEqual(c3["split_surface_invalidations"], 2, c3)
 
 
 if __name__ == "__main__":

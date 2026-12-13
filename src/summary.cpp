@@ -1357,13 +1357,17 @@ void verify_post_borrow_surfaces(const Program& program) {
         const Digest self_key = unit_self_ctx_key(summaries->secret, unit);
         const auto prev_it = loaded_by_self_key.find(digest_bytes(self_key));
         if (prev_it == loaded_by_self_key.end() || !prev_it->second) {
+            auto has_receiver_method = [](const Function& f) {
+                return f.receiver || f.inferred_receiver_view.active ||
+                       (!f.parameters.empty() && f.parameters[0].name == "self");
+            };
             for (const auto& f : unit.module.functions) {
-                if (f.inferred_receiver_view.active) {
+                if (has_receiver_method(f)) {
                     throw SummaryStale{};
                 }
             }
             for (const auto& fp : unit.module.synthesized_methods) {
-                if (fp && fp->inferred_receiver_view.active) {
+                if (fp && has_receiver_method(*fp)) {
                     throw SummaryStale{};
                 }
             }
