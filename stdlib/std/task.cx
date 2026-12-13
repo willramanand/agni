@@ -25,7 +25,7 @@ pub import std::task::waker::WakerVtable;
 
 /// One poll's outcome.
 @runtime::lang_item("Poll")
-pub enum Poll<T> {
+pub enum Poll<linear T> {
     /// The operation finished with `value`.
     ready { pub value: T },
     /// Not finished; the waker of the polling context fires when polling again can progress.
@@ -845,4 +845,26 @@ pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> from
         turn: 0,
         done: false,
     };
+}
+
+/// One-shot cooperative yield returning `Poll.pending` once after waking `cx.waker()`, then `Poll.ready`.
+pub struct YieldOnce impl Operation {
+    yielded: bool;
+}
+
+type YieldOnce.Output = bool;
+
+/// Polls once as pending (re-scheduling immediately via `cx.waker()`), then finishes.
+pub fn YieldOnce.poll(self: &mut Self, cx: &mut Cx): Poll<bool> {
+    if (!self.yielded) {
+        self.yielded = true;
+        cx.waker().wake();
+        return Poll<bool>.pending;
+    }
+    return Poll<bool>.ready { value: true };
+}
+
+/// Yields control back to the executor once before resuming.
+pub fn yield_now(): YieldOnce {
+    return YieldOnce { yielded: false };
 }

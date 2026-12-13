@@ -21,6 +21,8 @@ import std::memory::core as memory_core;
 import std::sync::mutex::Condvar;
 import std::sync::mutex::Mutex;
 import std::sync::once::Once;
+import std::task;
+import std::task::waker::Waker;
 import std::thread;
 
 /// The queued jobs (task block addresses, newest last) and the shutdown flag.
@@ -46,6 +48,7 @@ struct Packet<linear R> {
     refs: Atomic<u32>;
     done: Atomic<u32>;
     result: R?;
+    waker: Mutex<Waker?>;
 }
 
 type StatePtr = PoolState*;
@@ -276,14 +279,19 @@ pub struct Scope {
 /// A started job: `join` waits for it (running queued jobs meanwhile) and returns its result;
 /// dropping it lets the job finish on its own (its scope still waits for it, and drops an
 /// unclaimed result). A linear `R` makes the handle linear: only `join` ends it.
-pub struct Handle<linear R> {
+pub struct Handle<linear R> impl task::Operation {
     packet: Packet<R>*;
     state: usize;
 }
 
-/// Invariant: one handle, consumed by one `join` (or its drop) per packet; the packet's count
-/// is atomic and the result is read only after an acquire load of `done`.
+/// Invariant: `&Handle<R>` exposes no shared access (`join` consumes `self`, `poll` takes `&mut self`).
+Handle<R: Transfer> impl unsafe Share;
+/// Invariant: one handle, consumed by one `join` (or polled once via `Operation`, or dropped)
+/// per packet; the packet's count is atomic, the result is read only after an acquire load of
+/// `done`, and `waker` is protected by `Mutex`.
 Handle<R: Transfer> impl unsafe Transfer;
+
+type Handle.Output = R;
 
 /// Lets go of one reference; the last one drops an unclaimed result and frees the block.
 fn release<linear R>(packet: Packet<R>*) {
@@ -296,23 +304,34 @@ fn release<linear R>(packet: Packet<R>*) {
         // the packet is freed before the unclaimed result's destructor runs.
         var left = memory_core::Uninit<R?>.new();
         left.write((&raw mut (*packet).result).read());
+        var left_waker = memory_core::Uninit<Mutex<Waker?>>.new();
+        left_waker.write((&raw mut (*packet).waker).read());
         memory_core::free(
             memory_core::transmute<BytePtr>(packet),
             memory_core::size_of<Packet<R>>(),
             memory_core::align_of<Packet<R>>()
         );
         left.as_mut_ptr().drop_in_place();
+        left_waker.as_mut_ptr().drop_in_place();
     }
 }
 
-/// Stores the job's result, marks it done (waking a joiner) and lets go of the job's reference.
+/// Stores the job's result, marks it done (waking a joiner or async waker) and lets go of the job's reference.
 fn finish<linear R>(packet: Packet<R>*, value: R) {
+    var wake_target: Waker? = null;
     unsafe {
         (&raw mut (*packet).result).write(move value);
         let done = &(*packet).done;
         done.store_explicit(1, .release);
+        {
+            var guard = (*packet).waker.lock();
+            wake_target = memory_core::replace(guard.get_mut(), null);
+        }
         // The handle still holds its reference, so the word is live for the wake.
         sys::futex_wake_all(key(done));
+    }
+    if let wk = move wake_target {
+        wk.wake();
     }
     release(packet);
 }
@@ -330,7 +349,8 @@ pub fn Scope.start<linear R: Transfer, ref F: FnOnce(): R + Transfer>(self: &Sel
             Packet<R> {
                 refs: Atomic<u32>.new(2),
                 done: Atomic<u32>.new(0),
-                result: null
+                result: null,
+                waker: Mutex<Waker?>.new(null)
             }
         );
     }
@@ -399,4 +419,41 @@ pub fn Handle.join(self: Self): R {
 /// Lets the job finish on its own; its result is dropped when it ends.
 drop fn Handle(self: &mut Self) {
     release(self.packet);
+}
+
+fn take_handle_result<linear R>(packet: Packet<R>*): R {
+    var taken: R? = null;
+    unsafe {
+        taken = (&raw mut (*packet).result).read();
+        (&raw mut (*packet).result).write(null);
+    }
+    if let value = move taken {
+        return move value;
+    }
+    assert(false, "jobs::Handle: job completed with no result");
+    while (true) {}
+}
+
+/// Polls completion asynchronously (`Operation`), registering `cx.waker()` while pending.
+pub fn Handle.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<R> {
+    let packet = self.packet;
+    unsafe {
+        if ((*packet).done.load_explicit(.acquire) == 1) {
+            return task::Poll<R>.ready { value: take_handle_result(packet) };
+        }
+        var guard = (*packet).waker.lock();
+        if ((*packet).done.load_explicit(.acquire) == 1) {
+            return task::Poll<R>.ready { value: take_handle_result(packet) };
+        }
+        var replace_waker = true;
+        if let existing = guard.get() {
+            if (existing.will_wake(cx.waker())) {
+                replace_waker = false;
+            }
+        }
+        if (replace_waker) {
+            *guard.get_mut() = cx.waker().clone();
+        }
+    }
+    return task::Poll<R>.pending;
 }

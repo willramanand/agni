@@ -1,0 +1,421 @@
+/// Async multi-producer, single-consumer (MPSC) bounded and unbounded channels (`std::task::channel`, D6.10).
+///
+/// Mirrors `std::sync::mpsc` error shapes (`SendError`, `TrySendError`, `TryRecvError`) while
+/// providing non-blocking `Operation` leaves (`SendOp`, `RecvOp`) that wake registered wakers
+/// at most once per state transition outside internal locks.
+///
+/// Layer: os.
+module std::task::channel;
+
+import std::collection::array_list::ArrayList;
+import std::collection::deque::Deque;
+import std::memory::core as memory_core;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
+import std::task;
+import std::task::waker::Waker;
+
+struct SendWaiter {
+    id: u64;
+    waker: Waker?;
+    woken: bool;
+}
+
+struct ChannelState<T: Transfer> {
+    queue: Deque<T>;
+    capacity: usize; // 0 = unbounded, >0 = bounded capacity
+    senders: usize;
+    closed: bool;
+    recv_waker: Waker?;
+    send_waiters: ArrayList<SendWaiter>;
+    next_waiter_id: u64;
+}
+
+/// Sending end of an async MPSC channel; cloneable across tasks and threads.
+pub struct Sender<T: Transfer> {
+    state: AtomicShared<Mutex<ChannelState<T>>>;
+}
+
+/// Receiving end of an async MPSC channel.
+pub struct Receiver<T: Transfer> {
+    state: AtomicShared<Mutex<ChannelState<T>>>;
+}
+
+/// Paired channel ends returned by `bounded` / `channel` / `unbounded`.
+pub struct Channel<T: Transfer> {
+    /// Sending handle (clone for multiple producers).
+    pub sender: Sender<T>;
+    /// Single receiving handle.
+    pub receiver: Receiver<T>;
+}
+
+/// `send` / `try_send` found the receiver closed; returns the unsent value.
+pub struct SendError<T> {
+    /// Value that could not be delivered.
+    pub value: T;
+}
+
+SendError<T: Copy> impl Copy;
+
+/// `try_send` failed because the channel is full or closed.
+pub struct TrySendError<T> {
+    /// Value that was not sent.
+    pub value: T;
+    /// True when the receiver has closed/dropped; false when the bounded buffer is full.
+    pub disconnected: bool;
+}
+
+TrySendError<T: Copy> impl Copy;
+
+/// Non-blocking receive failure reason.
+pub enum TryRecvError impl Copy {
+    /// Channel is empty right now, but at least one `Sender` still exists.
+    empty,
+    /// Channel is empty and all `Sender`s have dropped.
+    disconnected,
+}
+
+/// Async send operation (`Operation<Output = SendError<T>?>`, `null` on success).
+pub struct SendOp<T: Transfer> impl task::Operation {
+    state: AtomicShared<Mutex<ChannelState<T>>>;
+    value: T?;
+    waiter_id: u64;
+    done: bool;
+}
+
+type SendOp.Output = SendError<T>?;
+
+/// Async receive operation (`Operation<Output = T?>`).
+pub struct RecvOp<T: Transfer> impl task::Operation {
+    state: AtomicShared<Mutex<ChannelState<T>>>;
+    done: bool;
+}
+
+type RecvOp.Output = T?;
+
+fn wake_one_sender<T: Transfer>(st: &mut ChannelState<T>): Waker? {
+    if (st.capacity == 0) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i < st.send_waiters.len()) {
+        if (!st.send_waiters[i].woken) {
+            st.send_waiters[i].woken = true;
+            return memory_core::replace(&mut st.send_waiters[i].waker, null);
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn new_channel<T: Transfer>(capacity: usize): Channel<T> {
+    let state = AtomicShared<Mutex<ChannelState<T>>>.new(
+        Mutex<ChannelState<T>>.new(
+            ChannelState<T> {
+                queue: Deque<T>.new(),
+                capacity: capacity,
+                senders: 1,
+                closed: false,
+                recv_waker: null,
+                send_waiters: ArrayList<SendWaiter>.new(),
+                next_waiter_id: 1,
+            }
+        )
+    );
+    let receiver = Receiver<T> { state: state.clone() };
+    return Channel<T> { sender: Sender<T> { state: move state }, receiver: move receiver };
+}
+
+/// Creates a bounded async MPSC channel holding at most `capacity` messages (`>= 1`).
+pub fn bounded<T: Transfer>(capacity: usize): Channel<T> {
+    assert(capacity > 0, "task::channel::bounded capacity must be at least 1");
+    return new_channel<T>(capacity);
+}
+
+/// Alias for `bounded(capacity)` matching `std::sync::mpsc::channel`.
+pub fn channel<T: Transfer>(capacity: usize): Channel<T> {
+    return bounded<T>(capacity);
+}
+
+/// Creates an unbounded async MPSC channel (`capacity == 0` internally).
+pub fn unbounded<T: Transfer>(): Channel<T> {
+    return new_channel<T>(0);
+}
+
+/// Attempts to enqueue `value` without suspending; wakes the receiver once if waiting.
+pub fn Sender.try_send(self: &Self, value: T) fails TrySendError<T> {
+    var wake_recv: Waker? = null;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if (st.closed) {
+            return err(TrySendError<T> { value: move value, disconnected: true });
+        }
+        if (st.capacity != 0 && st.queue.len() >= st.capacity) {
+            return err(TrySendError<T> { value: move value, disconnected: false });
+        }
+        st.queue.push_back(move value);
+        wake_recv = memory_core::replace(&mut st.recv_waker, null);
+    }
+    if let wk = move wake_recv {
+        wk.wake();
+    }
+    return ok();
+}
+
+/// Returns an `Operation` sending `value` asynchronously (waiting for buffer room if bounded).
+pub fn Sender.send(self: &Self, value: T): SendOp<T> {
+    return SendOp<T> {
+        state: self.state.clone(),
+        value: move value,
+        waiter_id: 0,
+        done: false,
+    };
+}
+
+/// Clones this sender handle, keeping the channel open while any clone remains live.
+pub fn Sender.clone(self: &Self): Self {
+    {
+        var guard = self.state.get().lock();
+        guard.get_mut().senders += 1;
+    }
+    return Sender<T> { state: self.state.clone() };
+}
+
+/// Decrements live sender count; wakes any waiting receiver when the last sender drops.
+drop fn Sender(self: &mut Sender<T>) {
+    var wake_recv: Waker? = null;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        st.senders -= 1;
+        if (st.senders == 0) {
+            wake_recv = memory_core::replace(&mut st.recv_waker, null);
+        }
+    }
+    if let wk = move wake_recv {
+        wk.wake();
+    }
+}
+
+/// Attempts to dequeue the oldest message without suspending.
+pub fn Receiver.try_recv(self: &Self): T fails TryRecvError {
+    var wake_send: Waker? = null;
+    var out: T? = null;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if let val = st.queue.pop_front() {
+            out = move val;
+            wake_send = wake_one_sender(st);
+        } else {
+            if (st.senders == 0) {
+                return err(.disconnected);
+            }
+            return err(.empty);
+        }
+    }
+    if let wk = move wake_send {
+        wk.wake();
+    }
+    if let v = move out {
+        return ok(move v);
+    }
+    return err(.empty);
+}
+
+/// Returns an `Operation` receiving the next message, or `null` once empty and disconnected.
+pub fn Receiver.recv(self: &Self): RecvOp<T> {
+    return RecvOp<T> {
+        state: self.state.clone(),
+        done: false,
+    };
+}
+
+/// Closes the receiving end, waking any blocked senders so they observe `SendError`.
+drop fn Receiver(self: &mut Receiver<T>) {
+    var to_wake = ArrayList<Waker>.new();
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        st.closed = true;
+        st.recv_waker = null;
+        while (true) {
+            if let _unused = st.queue.pop_front() {} else {
+                break;
+            }
+        }
+        var i: usize = 0;
+        while (i < st.send_waiters.len()) {
+            if (!st.send_waiters[i].woken) {
+                st.send_waiters[i].woken = true;
+                if let wk = memory_core::replace(&mut st.send_waiters[i].waker, null) {
+                    to_wake.push(move wk);
+                }
+            }
+            i += 1;
+        }
+    }
+    while (true) {
+        if let wk = to_wake.pop() {
+            wk.wake();
+        } else {
+            break;
+        }
+    }
+}
+
+fn remove_send_waiter<T: Transfer>(st: &mut ChannelState<T>, waiter_id: u64) {
+    if (waiter_id == 0) {
+        return;
+    }
+    var i: usize = 0;
+    while (i < st.send_waiters.len()) {
+        if (st.send_waiters[i].id == waiter_id) {
+            discard st.send_waiters.remove(i);
+            return;
+        }
+        i += 1;
+    }
+}
+
+/// Polls send readiness; wakes a waiting receiver once on enqueue.
+pub fn SendOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SendError<T>?> {
+    assert(!self.done, "task::channel::SendOp polled after completion");
+    var wake_recv: Waker? = null;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if (st.closed) {
+            remove_send_waiter(st, self.waiter_id);
+            self.waiter_id = 0;
+            self.done = true;
+            if let unsent = memory_core::replace(&mut self.value, null) {
+                return task::Poll<SendError<T>?>.ready {
+                    value: SendError<T> { value: move unsent },
+                };
+            }
+            assert(false, "task::channel::SendOp missing pending value");
+            while (true) {}
+        }
+        if (st.capacity == 0 || st.queue.len() < st.capacity) {
+            remove_send_waiter(st, self.waiter_id);
+            self.waiter_id = 0;
+            self.done = true;
+            if let val = memory_core::replace(&mut self.value, null) {
+                st.queue.push_back(move val);
+            }
+            wake_recv = memory_core::replace(&mut st.recv_waker, null);
+        } else {
+            if (self.waiter_id == 0) {
+                let id = st.next_waiter_id;
+                st.next_waiter_id += 1;
+                st.send_waiters.push(SendWaiter { id: id, waker: cx.waker().clone(), woken: false });
+                self.waiter_id = id;
+            } else {
+                var i: usize = 0;
+                while (i < st.send_waiters.len()) {
+                    if (st.send_waiters[i].id == self.waiter_id) {
+                        st.send_waiters[i].woken = false;
+                        var replace_waker = true;
+                        if let existing = &st.send_waiters[i].waker {
+                            if (existing.will_wake(cx.waker())) {
+                                replace_waker = false;
+                            }
+                        }
+                        if (replace_waker) {
+                            st.send_waiters[i].waker = cx.waker().clone();
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            return task::Poll<SendError<T>?>.pending;
+        }
+    }
+    if let wk = move wake_recv {
+        wk.wake();
+    }
+    return task::Poll<SendError<T>?>.ready { value: null };
+}
+
+/// Removes an unfinished send waiter and passes room notification if already woken.
+drop fn SendOp(self: &mut SendOp<T>) {
+    if (self.waiter_id == 0) {
+        return;
+    }
+    var wake_next: Waker? = null;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        var was_woken = false;
+        var i: usize = 0;
+        while (i < st.send_waiters.len()) {
+            if (st.send_waiters[i].id == self.waiter_id) {
+                let removed = st.send_waiters.remove(i);
+                was_woken = removed.woken;
+                break;
+            }
+            i += 1;
+        }
+        if (was_woken && st.queue.len() < st.capacity) {
+            wake_next = wake_one_sender(st);
+        }
+    }
+    self.waiter_id = 0;
+    if let wk = move wake_next {
+        wk.wake();
+    }
+}
+
+/// Polls receive readiness, returning `null` once empty and all senders are dropped.
+pub fn RecvOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<T?> {
+    assert(!self.done, "task::channel::RecvOp polled after completion");
+    var wake_send: Waker? = null;
+    var out: T? = null;
+    var has_value = false;
+    var disconnected = false;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if let val = st.queue.pop_front() {
+            out = move val;
+            has_value = true;
+            self.done = true;
+            wake_send = wake_one_sender(st);
+        } else if (st.senders == 0) {
+            self.done = true;
+            disconnected = true;
+        } else {
+            var replace_waker = true;
+            if let existing = &st.recv_waker {
+                if (existing.will_wake(cx.waker())) {
+                    replace_waker = false;
+                }
+            }
+            if (replace_waker) {
+                st.recv_waker = cx.waker().clone();
+            }
+            return task::Poll<T?>.pending;
+        }
+    }
+    if let wk = move wake_send {
+        wk.wake();
+    }
+    if (has_value) {
+        return task::Poll<T?>.ready { value: move out };
+    }
+    if (disconnected) {
+        return task::Poll<T?>.ready { value: null };
+    }
+    return task::Poll<T?>.pending;
+}
+
+/// Clears any registered receiver waker if dropped while pending.
+drop fn RecvOp(self: &mut RecvOp<T>) {
+    if (!self.done) {
+        var guard = self.state.get().lock();
+        guard.get_mut().recv_waker = null;
+    }
+}

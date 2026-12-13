@@ -17,6 +17,8 @@ import std::collection::array_list::ArrayList;
 import std::memory::core as memory_core;
 import std::memory::alloc_ref::AllocRef;
 import std::task;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
 
 /// One spawned operation, in caller storage: the operation, its output once ready, and the
 /// link to the executor entry driving it. Dropping a spawned task removes it from its
@@ -50,6 +52,7 @@ struct Entry {
 pub struct LocalExecutor {
     entries: ArrayList<Entry>;
     live: usize;
+    cursor: usize;
 }
 
 // A waker's data word: the entry address in the low 48 bits (user-space addresses on x86-64
@@ -111,7 +114,7 @@ pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self {
         );
         i += 1;
     }
-    return LocalExecutor { entries: move entries, live: 0 };
+    return LocalExecutor { entries: move entries, live: 0, cursor: 0 };
 }
 
 /// The most tasks spawned at once.
@@ -166,41 +169,135 @@ pub fn LocalExecutor.run_until_stalled_with(self: &mut Self, reactor: &mut task:
     return self.poll_woken(move reactor);
 }
 
+/// Polls woken tasks until idle or `budget` elapses; returns total polls executed.
+pub fn LocalExecutor.run_for(self: &mut Self, budget: Duration): usize {
+    if let n = budget.as_nanos() {
+        if (n == 0) {
+            return 0;
+        }
+    }
+    let deadline = Instant.now().checked_add(budget);
+    return self.poll_budgeted(null, 0, true, deadline);
+}
+
+/// Polls woken tasks with `reactor` until idle or `budget` elapses; returns total polls executed.
+pub fn LocalExecutor.run_for_with(
+    self: &mut Self,
+    budget: Duration,
+    reactor: &mut task::Reactor
+): usize {
+    if let n = budget.as_nanos() {
+        if (n == 0) {
+            return 0;
+        }
+    }
+    let deadline = Instant.now().checked_add(budget);
+    return self.poll_budgeted(move reactor, 0, true, deadline);
+}
+
+/// Polls at most `max_polls` woken tasks (stopping early if stalled); returns total polls executed.
+pub fn LocalExecutor.run_polls(self: &mut Self, max_polls: usize): usize {
+    if (max_polls == 0) {
+        return 0;
+    }
+    return self.poll_budgeted(null, max_polls, false, null);
+}
+
 fn LocalExecutor.poll_woken(self: &mut Self, var reactor: (&mut task::Reactor)?): usize {
-    var polls: usize = 0;
-    var i: usize = 0;
-    while (i < self.entries.len()) {
-        let entry = &self.entries[i];
-        if (entry.task != 0 && entry.woken.swap(0) != 0) {
-            let generation = (entry.generation.load() & GENERATION_MASK) as usize;
-            let data = (&raw *entry).expose_provenance() | generation << ADDRESS_BITS;
-            let task_address = entry.task;
-            let poll = entry.poll;
-            var done = false;
-            // SAFETY: the entry outlives the waker's wakes it can see (generation check);
-            // its vtable entry points are atomic flag stores, thread-safe. `task_address` is a
-            // spawned, unmoved `Task` (spawn_in contract), and `poll` is its operation's thunk.
-            unsafe {
-                let waker = task::Waker.from_raw(
-                    data,
-                    task::WakerVtable { wake: wake, clone: same, release: nothing }
-                );
-                if let r = &mut reactor {
-                    var cx = task::Cx.with_reactor(&waker, *r);
-                    done = poll(task_address, &mut cx);
-                } else {
-                    var cx = task::Cx.from_waker(&waker);
-                    done = poll(task_address, &mut cx);
+    return self.poll_run(move reactor, 0, false, null, true);
+}
+
+fn LocalExecutor.poll_budgeted(
+    self: &mut Self,
+    var reactor: (&mut task::Reactor)?,
+    max_polls: usize,
+    use_deadline: bool,
+    deadline: Instant?
+): usize {
+    return self.poll_run(move reactor, max_polls, use_deadline, deadline, false);
+}
+
+fn LocalExecutor.poll_run(
+    self: &mut Self,
+    var reactor: (&mut task::Reactor)?,
+    max_polls: usize,
+    use_deadline: bool,
+    deadline: Instant?,
+    single_pass: bool
+): usize {
+    let n = self.entries.len();
+    if (n == 0) {
+        return 0;
+    }
+    var total_polls: usize = 0;
+    while (self.live > 0 || single_pass) {
+        if (!single_pass && max_polls > 0 && total_polls >= max_polls) {
+            break;
+        }
+        if (!single_pass && use_deadline) {
+            if let dl = deadline {
+                if (Instant.now() >= dl) {
+                    break;
                 }
             }
-            polls += 1;
-            if (done) {
-                release_entry(self, i);
+        }
+        var pass_polls: usize = 0;
+        var checked: usize = 0;
+        var exhausted = false;
+        let start_idx: usize = if (single_pass) { 0 as usize } else { self.cursor % n };
+        while (checked < n) {
+            if (!single_pass && max_polls > 0 && total_polls >= max_polls) {
+                exhausted = true;
+                break;
+            }
+            if (!single_pass && use_deadline) {
+                if let dl = deadline {
+                    if (Instant.now() >= dl) {
+                        exhausted = true;
+                        break;
+                    }
+                }
+            }
+            let idx = (start_idx + checked) % n;
+            if (!single_pass) {
+                self.cursor = (idx + 1) % n;
+            }
+            checked += 1;
+            let entry = &self.entries[idx];
+            if (entry.task != 0 && entry.woken.swap(0) != 0) {
+                let generation = (entry.generation.load() & GENERATION_MASK) as usize;
+                let data = (&raw *entry).expose_provenance() | generation << ADDRESS_BITS;
+                let task_address = entry.task;
+                let poll = entry.poll;
+                var done = false;
+                // SAFETY: the entry outlives the waker's wakes it can see (generation check);
+                // its vtable entry points are atomic flag stores, thread-safe. `task_address` is a
+                // spawned, unmoved `Task` (spawn_in contract), and `poll` is its operation's thunk.
+                unsafe {
+                    let waker = task::Waker.from_raw(
+                        data,
+                        task::WakerVtable { wake: wake, clone: same, release: nothing }
+                    );
+                    if let r = &mut reactor {
+                        var cx = task::Cx.with_reactor(&waker, *r);
+                        done = poll(task_address, &mut cx);
+                    } else {
+                        var cx = task::Cx.from_waker(&waker);
+                        done = poll(task_address, &mut cx);
+                    }
+                }
+                pass_polls += 1;
+                total_polls += 1;
+                if (done) {
+                    release_entry(self, idx);
+                }
             }
         }
-        i += 1;
+        if (single_pass || exhausted || pass_polls == 0) {
+            break;
+        }
     }
-    return polls;
+    return total_polls;
 }
 
 /// Polls woken tasks until none is spawned (spinning while all are pending: leaves that wait

@@ -16,7 +16,9 @@ import std::net::addr::SocketAddr;
 import std::net::tcp;
 import std::string::String;
 import std::string::StringView;
+import std::sync::once::Once;
 import std::task;
+import std::task::blocking;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 
@@ -772,39 +774,80 @@ pub fn AsyncConnectAddrsOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<
     return task::Poll<Result<AsyncTcpStream, io_error::Error>>.ready { value: err(self.last_err) };
 }
 
-/// Operation leaf backing `AsyncTcpStream.connect_host(&ctx, host, port)`.
+type DnsOutcome = AsyncIoResult<ArrayList<SocketAddr>>;
+
+static DNS_POOL: Once<blocking::Pool> = Once.new();
+
+fn start_dns_lookup(pool: &blocking::Pool, host: StringView, port: u16): blocking::BlockingOp<DnsOutcome> {
+    let host_copy = String.from(host);
+    return pool.run(
+        fn [move host_copy, move port](): DnsOutcome {
+            match tcp::resolve_host(host_copy.view(), port) {
+                ok(addrs) => {
+                    return DnsOutcome.ok { value: move addrs };
+                },
+                err(e) => {
+                    return DnsOutcome.err { error: e };
+                },
+            }
+        }
+    );
+}
+
+/// Operation leaf backing `AsyncTcpStream.connect_host(&ctx, host, port)` and `connect_host_on`.
 pub struct AsyncConnectHostOp impl task::Operation {
     host: String;
     port: u16;
     resolved: bool;
+    dns_op: blocking::BlockingOp<DnsOutcome>?;
     inner: AsyncConnectAddrsOp;
 }
 
 type AsyncConnectHostOp.Output = Result<AsyncTcpStream, io_error::Error>;
 
-/// Resolves `host` (checking `ctx` before and after DNS) and drives `AsyncConnectAddrsOp`.
+/// Resolves `host` off the polling thread via `std::task::blocking::Pool` (checking `ctx` before
+/// and after DNS) and drives `AsyncConnectAddrsOp`.
 pub fn AsyncConnectHostOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<AsyncTcpStream, io_error::Error>> {
     if (!self.resolved) {
         if let r = self.inner.ctx.reason() {
+            self.dns_op = null;
             return task::Poll<Result<AsyncTcpStream, io_error::Error>>.ready {
                 value: err(r.to_io_error()),
             };
         }
-        match tcp::resolve_host(self.host.view(), self.port) {
-            ok(addrs) => {
-                if let r = self.inner.ctx.reason() {
-                    return task::Poll<Result<AsyncTcpStream, io_error::Error>>.ready {
-                        value: err(r.to_io_error()),
-                    };
+        if (self.dns_op == null) {
+            let pool = DNS_POOL.get_or_init(
+                fn(): blocking::Pool {
+                    return blocking::Pool.with_defaults();
                 }
-                self.inner.addrs = move addrs;
-                self.resolved = true;
-            },
-            err(e) => {
-                return task::Poll<Result<AsyncTcpStream, io_error::Error>>.ready {
-                    value: err(e),
-                };
-            },
+            );
+            self.dns_op = start_dns_lookup(pool, self.host.view(), self.port);
+        }
+        if let op = &mut self.dns_op {
+            match op.poll(cx) {
+                .pending => {
+                    return task::Poll<Result<AsyncTcpStream, io_error::Error>>.pending;
+                },
+                .ready { value } => {
+                    self.dns_op = null;
+                    if let r = self.inner.ctx.reason() {
+                        return task::Poll<Result<AsyncTcpStream, io_error::Error>>.ready {
+                            value: err(r.to_io_error()),
+                        };
+                    }
+                    match move value {
+                        .ok { value: addrs } => {
+                            self.inner.addrs = move addrs;
+                            self.resolved = true;
+                        },
+                        .err { error: e } => {
+                            return task::Poll<Result<AsyncTcpStream, io_error::Error>>.ready {
+                                value: err(e),
+                            };
+                        },
+                    }
+                },
+            }
         }
     }
     return self.inner.poll(cx);
@@ -872,6 +915,29 @@ pub fn AsyncTcpStream.connect_host(ctx: &Context, host: StringView, port: u16): 
         host: String.from(host),
         port: port,
         resolved: false,
+        dns_op: null,
+        inner: AsyncConnectAddrsOp {
+            ctx: ctx.clone(),
+            addrs: ArrayList<SocketAddr>.new(),
+            idx: 0,
+            last_err: io_error::Error { kind: .not_found, code: 0 },
+            current: null,
+        },
+    };
+}
+
+/// Variant of `connect_host` submitting DNS resolution immediately onto caller-owned `pool`.
+pub fn AsyncTcpStream.connect_host_on(
+    ctx: &Context,
+    pool: &blocking::Pool,
+    host: StringView,
+    port: u16
+): AsyncConnectHostOp {
+    return AsyncConnectHostOp {
+        host: String.from(host),
+        port: port,
+        resolved: false,
+        dns_op: start_dns_lookup(pool, host, port),
         inner: AsyncConnectAddrsOp {
             ctx: ctx.clone(),
             addrs: ArrayList<SocketAddr>.new(),
