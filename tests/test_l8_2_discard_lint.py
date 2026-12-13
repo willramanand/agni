@@ -108,6 +108,9 @@ def main(argv=None):
             "    discard side_effect();\n"
             "    discard opt_val(); // intentional: keep discard marker\n"
             "\n"
+            "    // Statement-form expression-if requires `discard` syntactically (no broken autofix):\n"
+            "    discard if (cell == 2) { plain_i32() } else { 0 };\n"
+            "\n"
             "    return ok(cb(cell));\n"
             "}\n",
             encoding="utf-8",

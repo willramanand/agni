@@ -1028,6 +1028,19 @@ struct Linter {
                 text[remove_end] == '\n')) {
             ++remove_end;
         }
+        const auto starts_with_kw = [&](std::string_view kw) {
+            if (remove_end + kw.size() > text.size()) {
+                return false;
+            }
+            const auto tail = text.substr(remove_end);
+            return tail.starts_with(kw) &&
+                   (tail.size() == kw.size() || !word_byte(tail[kw.size()]));
+        };
+        // `discard if (...) { v } else { w };` places `if` in expression position, where
+        // dropping `discard` changes grammar to statement-form `if` and breaks tail values.
+        if (starts_with_kw("if") || starts_with_kw("match")) {
+            return;
+        }
         std::optional<std::string> fix;
         Span span = {st.span.start, st.span.start + 7};
         if (remove_end == st.expr->span.start) {
