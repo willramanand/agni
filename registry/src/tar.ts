@@ -72,13 +72,21 @@ function isZeroBlock(block: Uint8Array, offset: number): boolean {
   return true;
 }
 
+function decodeUtf8Fatal(bytes: Uint8Array, context: string): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new HttpError(400, "invalid_archive", `Invalid UTF-8 sequence in ${context}`);
+  }
+}
+
 function readAsciiField(block: Uint8Array, start: number, len: number): string {
   let end = start;
   const max = start + len;
   while (end < max && block[end] !== 0) {
     end++;
   }
-  return new TextDecoder("utf-8", { fatal: true }).decode(block.subarray(start, end));
+  return decodeUtf8Fatal(block.subarray(start, end), "tar header");
 }
 
 function parseOctal(block: Uint8Array, start: number, len: number): number {
@@ -114,23 +122,37 @@ function verifyTarChecksum(block: Uint8Array, offset: number): void {
 }
 
 function parsePaxRecords(data: Uint8Array): { path?: string; size?: number } {
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(data);
   const out: { path?: string; size?: number } = {};
   let pos = 0;
-  while (pos < text.length) {
-    const sp = text.indexOf(" ", pos);
-    if (sp === -1) {
+  while (pos < data.byteLength) {
+    let sp = -1;
+    for (let i = pos; i < data.byteLength; i++) {
+      if (data[i] === 0x20) {
+        sp = i;
+        break;
+      }
+    }
+    if (sp === -1 || sp === pos) {
       throw new HttpError(400, "invalid_archive", "Malformed PAX record length");
     }
-    const recLen = Number(text.slice(pos, sp));
-    if (!Number.isInteger(recLen) || recLen < 4 || pos + recLen > text.length) {
+    let recLen = 0;
+    for (let i = pos; i < sp; i++) {
+      const digit = data[i]! - 0x30;
+      if (digit < 0 || digit > 9) {
+        throw new HttpError(400, "invalid_archive", "Malformed PAX record length");
+      }
+      recLen = recLen * 10 + digit;
+      if (!Number.isSafeInteger(recLen)) {
+        throw new HttpError(400, "invalid_archive", "Invalid PAX extended header length");
+      }
+    }
+    if (!Number.isInteger(recLen) || recLen < 4 || pos + recLen > data.byteLength) {
       throw new HttpError(400, "invalid_archive", "Invalid PAX extended header length");
     }
-    const record = text.slice(sp + 1, pos + recLen);
-    if (!record.endsWith("\n")) {
+    if (sp + 1 >= pos + recLen - 1 || data[pos + recLen - 1] !== 0x0a) {
       throw new HttpError(400, "invalid_archive", "PAX record missing trailing newline");
     }
-    const body = record.slice(0, -1);
+    const body = decodeUtf8Fatal(data.subarray(sp + 1, pos + recLen - 1), "PAX extended header");
     const eq = body.indexOf("=");
     if (eq > 0) {
       const k = body.slice(0, eq);
@@ -138,6 +160,9 @@ function parsePaxRecords(data: Uint8Array): { path?: string; size?: number } {
       if (k === "path") {
         out.path = v;
       } else if (k === "size") {
+        if (!/^\d+$/.test(v)) {
+          throw new HttpError(400, "invalid_archive", "Invalid PAX size override");
+        }
         const parsed = Number(v);
         if (!Number.isSafeInteger(parsed) || parsed < 0) {
           throw new HttpError(400, "invalid_archive", "Invalid PAX size override");
@@ -165,6 +190,11 @@ export function parseAndValidateTar(tarBytes: Uint8Array): TreeFileEntry[] {
     if (isZeroBlock(tarBytes, offset)) {
       if (paxNext !== null) {
         throw new HttpError(400, "invalid_archive", "Dangling PAX extended header at archive EOF");
+      }
+      for (let z = offset + 512; z < tarBytes.byteLength; z++) {
+        if (tarBytes[z] !== 0) {
+          throw new HttpError(400, "invalid_archive", "Unexpected trailing non-zero bytes after tar EOF");
+        }
       }
       break;
     }

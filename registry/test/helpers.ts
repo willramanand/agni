@@ -4,6 +4,7 @@ import { vi } from "vitest";
 
 export interface TarBuildEntry {
   name: string;
+  nameBytes?: Uint8Array;
   content?: Uint8Array | string;
   typeflag?: string; // '0' file, '5' dir, '2' symlink, '1' hardlink, 'x' pax, 'g' pax global
   sizeOverride?: number;
@@ -35,7 +36,9 @@ export function buildRawTar(entries: readonly TarBuildEntry[]): Uint8Array {
 
     const hdr = new Uint8Array(512);
     // Split ustar prefix if needed and <= 255
-    if (entry.name.length <= 100) {
+    if (entry.nameBytes) {
+      hdr.set(entry.nameBytes.subarray(0, 100), 0);
+    } else if (entry.name.length <= 100) {
       writeAscii(hdr, 0, 100, entry.name);
     } else {
       const slash = entry.name.lastIndexOf("/", 155);

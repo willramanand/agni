@@ -75,6 +75,11 @@ describe("registry yank, owners, search, rate limit, and CAS index updates", () 
     expect(search.status).toBe(200);
     expect(((await search.json()) as { packages: Array<{ name: string }> }).packages[0]!.name).toBe("loom");
 
+    // Backslash in search query must be escaped rather than escaping the trailing LIKE wildcard.
+    const slashSearch = await SELF.fetch("https://pkg.willram.dev/api/v1/packages?q=%5C");
+    expect(slashSearch.status).toBe(200);
+    expect(((await slashSearch.json()) as { packages: Array<{ name: string }> }).packages.length).toBe(0);
+
     const info = await SELF.fetch("https://pkg.willram.dev/api/v1/packages/loom");
     expect(info.status).toBe(200);
     const infoJson = (await info.json()) as { owners: string[]; versions: Array<{ version: string }> };
@@ -104,6 +109,25 @@ describe("registry yank, owners, search, rate limit, and CAS index updates", () 
 
     // Simulate one ETag mismatch on first put() attempt via wrapper Bucket: CAS retries cleanly!
     const origBucket = env.STATIC_BUCKET;
+    // Simulate concurrent cold ensureConfigJson race (head null -> put throws 412 after peer writes config.json).
+    let configHeads = 0;
+    const coldRaceBucket = {
+      head: async (k: string) => {
+        if (k === "config.json") {
+          configHeads++;
+          if (configHeads === 1) return null;
+        }
+        return origBucket.head(k);
+      },
+      put: async (k: string, val: unknown, opts?: R2PutOptions) => {
+        if (k === "config.json") {
+          throw new Error("PreconditionFailed: 412");
+        }
+        return origBucket.put(k, val as ReadableStream | ArrayBuffer | string, opts);
+      },
+    } as unknown as R2Bucket;
+    await writeSparseIndexCas({ ...env, STATIC_BUCKET: coldRaceBucket } as Env, "cas_pkg");
+
     let putCalls = 0;
     const racingBucket = {
       head: (k: string) => origBucket.head(k),

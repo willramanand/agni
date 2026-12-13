@@ -220,4 +220,39 @@ describe("registry authentication and scoped tokens", () => {
     });
     expect(afterRev.status).toBe(401);
   });
+
+  it("enforces 20/10m rate limits on /api/v1/auth/exchange and /api/v1/auth/device/poll", async () => {
+    const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-0123456789";
+    for (let i = 0; i < 20; i++) {
+      const r = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/exchange", {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.10" },
+        body: JSON.stringify({ code: `bad_${i}`, code_verifier: verifier, loopback_port: 45123 }),
+      });
+      expect(r.status).toBe(400);
+    }
+    const limitedEx = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/exchange", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.10" },
+      body: JSON.stringify({ code: "bad_20", code_verifier: verifier, loopback_port: 45123 }),
+    });
+    expect(limitedEx.status).toBe(429);
+    expect(limitedEx.headers.get("retry-after")).not.toBeNull();
+
+    for (let i = 0; i < 20; i++) {
+      const r = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/device/poll", {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.11" },
+        body: JSON.stringify({ flow_token: `missing_flow_token_${i}_aaaaaaaa` }),
+      });
+      expect(r.status).toBe(400);
+    }
+    const limitedPoll = await SELF.fetch("https://pkg.willram.dev/api/v1/auth/device/poll", {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.11" },
+      body: JSON.stringify({ flow_token: "missing_flow_token_20_aaaaaaaa" }),
+    });
+    expect(limitedPoll.status).toBe(429);
+    expect(limitedPoll.headers.get("retry-after")).not.toBeNull();
+  });
 });

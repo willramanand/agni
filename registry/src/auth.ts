@@ -478,6 +478,9 @@ export async function handleGitHubCallback(request: Request, env: Env): Promise<
 }
 
 export async function handleAuthExchange(request: Request, env: Env): Promise<Response> {
+  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
+  await enforceRateLimit(env.DB, `auth:exchange:${ipHash}`, 600, 20);
+
   const body = await parseJsonBodyBounded<{
     code?: unknown;
     code_verifier?: unknown;
@@ -534,7 +537,6 @@ export async function handleAuthExchange(request: Request, env: Env): Promise<Re
   const scopes = body.scopes !== undefined ? normalizeScopes(body.scopes) : (["publish", "yank", "owner"] as TokenScope[]);
   const ttlDays = typeof body.ttl_days === "number" && body.ttl_days > 0 ? Math.min(365, Math.floor(body.ttl_days)) : 90;
   const tokenName = typeof body.token_name === "string" ? body.token_name : "clynx-cli";
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
   const minted = await mintApiToken(env, row.user_id, tokenName, scopes, ttlDays, ipHash);
 
   return jsonResponse({
@@ -618,6 +620,9 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
   if (!env.GITHUB_CLIENT_ID) {
     throw new HttpError(500, "server_misconfigured", "GITHUB_CLIENT_ID is not configured");
   }
+  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
+  await enforceRateLimit(env.DB, `auth:device-poll:${ipHash}`, 600, 20);
+
   const body = await parseJsonBodyBounded<{ flow_token?: unknown }>(request);
   if (typeof body.flow_token !== "string" || body.flow_token.length < 16) {
     throw new HttpError(400, "invalid_request", "Missing flow_token");
@@ -675,7 +680,6 @@ export async function handleDevicePoll(request: Request, env: Env): Promise<Resp
   const ghUser = await fetchGitHubUser(ghJson.access_token);
   const user = await upsertGitHubUser(env, ghUser);
   const scopes = [...parseScopesCsv(row.scopes)];
-  const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
   const minted = await mintApiToken(env, user.id, row.token_name, scopes, 90, ipHash);
 
   return jsonResponse({

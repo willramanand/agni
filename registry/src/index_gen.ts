@@ -94,13 +94,26 @@ export async function ensureConfigJson(env: Env): Promise<void> {
     null,
     2,
   );
-  await env.STATIC_BUCKET.put("config.json", payload, {
-    httpMetadata: {
-      contentType: "application/json; charset=utf-8",
-      cacheControl: "public, max-age=300",
-    },
-    onlyIf: { etagDoesNotMatch: "*" },
-  });
+  try {
+    const putRes = await env.STATIC_BUCKET.put("config.json", payload, {
+      httpMetadata: {
+        contentType: "application/json; charset=utf-8",
+        cacheControl: "public, max-age=300",
+      },
+      onlyIf: { etagDoesNotMatch: "*" },
+    });
+    if (putRes !== null) {
+      return;
+    }
+  } catch (err) {
+    if ((await env.STATIC_BUCKET.head("config.json")) !== null) {
+      return;
+    }
+    throw err;
+  }
+  if ((await env.STATIC_BUCKET.head("config.json")) === null) {
+    throw new HttpError(500, "index_error", "Failed to initialize registry config.json");
+  }
 }
 
 /**

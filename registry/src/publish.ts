@@ -178,19 +178,19 @@ export async function handlePublish(
   try {
     await env.DB.batch(stmts);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("UNIQUE constraint failed") || msg.includes("PRIMARY KEY constraint failed")) {
-      throw new HttpError(409, "conflict", `Package or version '${name}@${version}' already exists`);
-    }
     if (existedArchive === null) {
       const committed = await env.DB.prepare(
-        "SELECT 1 AS ok FROM versions WHERE archive_sha256 = ?1",
+        "SELECT 1 AS ok FROM versions WHERE package_name = ?1 AND version = ?2 AND archive_sha256 = ?3",
       )
-        .bind(archiveSha256)
+        .bind(name, version, archiveSha256)
         .first<{ ok: number }>();
       if (committed === null) {
         await env.STATIC_BUCKET.delete(r2ArchiveKey).catch(() => {});
       }
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("UNIQUE constraint failed") || msg.includes("PRIMARY KEY constraint failed")) {
+      throw new HttpError(409, "conflict", `Package or version '${name}@${version}' already exists`);
     }
     throw err;
   }
@@ -349,17 +349,18 @@ export async function handleRemoveOwner(
     throw new HttpError(404, "not_found", `Owner '${targetLogin}' not found`);
   }
 
-  const countRow = await env.DB.prepare("SELECT COUNT(*) AS cnt FROM owners WHERE package_name = ?1")
-    .bind(name)
-    .first<{ cnt: number }>();
-  if (!countRow || countRow.cnt <= 1) {
-    throw new HttpError(400, "last_owner", "Cannot remove the last remaining owner of a package");
-  }
-
-  const del = await env.DB.prepare("DELETE FROM owners WHERE package_name = ?1 AND user_id = ?2")
+  const del = await env.DB.prepare(
+    `DELETE FROM owners
+     WHERE package_name = ?1
+       AND user_id = ?2
+       AND (SELECT COUNT(*) FROM owners WHERE package_name = ?1) > 1`,
+  )
     .bind(name, targetUser.id)
     .run();
   if ((del.meta.changes ?? 0) !== 1) {
+    if (await isPackageOwner(env.DB, name, targetUser.id)) {
+      throw new HttpError(400, "last_owner", "Cannot remove the last remaining owner of a package");
+    }
     throw new HttpError(404, "not_found", `User '${targetLogin}' is not an owner of '${name}'`);
   }
   await auditLogStatement(env.DB, {
@@ -382,7 +383,7 @@ export async function handleSearchPackages(request: Request, env: Env): Promise<
   const limit = Number.isInteger(limitRaw) && limitRaw >= 1 && limitRaw <= 100 ? limitRaw : 20;
   const offset = Number.isInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
 
-  const pattern = `%${q.replace(/[%_]/g, "\\$&")}%`;
+  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   const res = await env.DB.prepare(
     `SELECT name, description, license, repository, homepage, updated_at
      FROM packages

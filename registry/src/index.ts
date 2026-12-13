@@ -134,8 +134,8 @@ export default {
       if (err instanceof HttpError) {
         return jsonResponse({ error: err.code, message: err.message }, err.status, err.headers);
       }
-      const message = err instanceof Error ? err.message : "Internal server error";
-      return jsonResponse({ error: "internal_error", message }, 500);
+      console.error("unhandled_worker_error", err instanceof Error ? err.stack ?? err.message : String(err));
+      return jsonResponse({ error: "internal_error", message: "Internal server error" }, 500);
     }
   },
 } satisfies ExportedHandler<Env>;
