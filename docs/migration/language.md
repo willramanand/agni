@@ -495,12 +495,21 @@ struct Box<T> impl ops::Order { v: T; }
 Box<T: ops::Eq> impl ops::Eq;
 fn Box<T: ops::Eq>.eq(self: &Self, other: &Self): bool { return true; }
 fn Box.compare(self: &Self, other: &Self): ops::Ordering { return .equal; }
+fn need<T: ops::Order>() {}
+
+fn main() {
+    need<Box<P>>();
+    let a = Box<P> { v: P { n: 0 } };
+    let r = a < a;
+}
 ~~~
 
 If `P` supports same-type equality, add `P impl ops::Eq;` and
-`fn P.eq(self: &Self, other: &Self): bool`. If `Box<T>` is intended to bridge a
-specific cross-type equality operand, write that operand on both the condition
-and the method bound (`Box<T: ops::Eq<i32>> impl ops::Eq<i32>;`).
+`fn P.eq(self: &Self, other: &Self): bool`. If `Box<T>` also bridges a
+cross-type equality operand without breaking `Order`, keep
+`Box<T: ops::Eq> impl ops::Eq;` for `Order` and add a separate conditional
+specialization `Box<T: ops::Eq<i32>> impl ops::Eq<i32>;` with
+`fn Box<T: ops::Eq<i32>>.ops::Eq<i32>.eq(self: &Self, other: &i32): bool`.
 
 Run `cruxc check` and `cruxc build` with `CLYNX_STD_SNAPSHOT=on` and `off`, and
 exercise both `==` and `<` on the affected generic instances. See

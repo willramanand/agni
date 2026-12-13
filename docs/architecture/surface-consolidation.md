@@ -36,7 +36,7 @@ Four surface inconsistencies remain from pre-consolidation stages:
    `src/parser.cpp:5316-5324`).
 
 *(Note: removing redundant `ref` on `Fn` bounds is tracked separately under
-L-OWN.5 / L-OWN.6 in Phase 2.)*
+L7.10 in Phase 4 and L-OWN.6 in Phase 2.)*
 
 ## Approach
 
@@ -52,13 +52,15 @@ L-OWN.5 / L-OWN.6 in Phase 2.)*
   rejects `pub import` re-exports in `src/modules.cpp:1438-1449`.)
 - **Cleanup:** Remove `std_only`, `is_std_only`, `add_std_only`, and
   `refuse_std_only` from `src/crux.hpp`, `src/parser.cpp`, `src/modules.cpp`,
-  `src/checker.cpp`, and `src/lint.cpp`, and bump the std snapshot format
-  version in `src/std_snapshot.cpp` to drop `m.std_only` serialization.
+  `src/checker.cpp`, `src/lint.cpp`, and `src/main.cpp` (line 1811), and bump
+  the std snapshot format version in `src/std_snapshot.cpp` to drop
+  `m.std_only` serialization.
 
 ### 2. Unreserve `public`, `spawn`, and `tasks`
 
 - **Lexer/parser:** Remove `"public"`, `"spawn"`, and `"tasks"` from
-  `reserved_word` in `src/parser.cpp:25-34` so they are valid identifiers
+  `reserved_word` in `src/parser.cpp:25-34` (and `"public"` from `valid_alias`
+  in `src/project.cpp:3228`) so they are valid identifiers
   (`let public = 1;`, `fn spawn()`, `struct tasks`).
 - **Contextual `public` migration diagnostic:** Keep a lookahead check in
   `Parser::visibility` when `at("public")` is followed by a declaration starter
@@ -124,7 +126,7 @@ L-OWN.5 / L-OWN.6 in Phase 2.)*
 | --- | --- | --- |
 | Parser & AST | `src/parser.cpp`, `src/crux.hpp` | Unreserve 5 keywords, migration diagnostics for `pub(std)` / `public` / `inline` / `noinline`, remove `spawn` / `tasks` stubs, drop `std_only`, map `@codegen::inline`/`noinline` to `inline_hint`, record hidden `Iterator` / `std.memory.core` demand |
 | Annotations & registry | `src/annotations.cpp`, `src/diagnostic_rules.hpp`, `src/diagnostic_index.inc`, `src/lang_items.hpp`, `src/builtin_roles.hpp` | Add `@codegen::inline` / `@codegen::noinline`, register migration/conflict rules, add `$Iterator` alias if needed |
-| Module loading & checking | `src/modules.cpp`, `src/checker.cpp`, `src/lint.cpp`, `src/std_snapshot.cpp` | Remove `std_only` checks and serialization (bump snapshot version), auto-load `Iterator` and `std.memory.core` lang items, preserve shadowing |
+| Module loading, driver & checking | `src/modules.cpp`, `src/checker.cpp`, `src/lint.cpp`, `src/main.cpp`, `src/project.cpp`, `src/std_snapshot.cpp` | Remove `std_only` checks (`refuse_std_only` in `modules.cpp`/`main.cpp`) and serialization (bump snapshot version), unreserve `"public"` in `project.cpp` `valid_alias`, auto-load `Iterator` and `std.memory.core` lang items, preserve shadowing |
 | Formatter & LSP | `src/formatter.cpp`, `src/lsp/documents.cpp`, `src/lsp/features_completion.cpp`, `src/lsp/features_actions.cpp` | Remove `spawn` spacing rule, remove `refuse_std_only`, update keyword completion and code-action fix-its |
 | Standard library & tests | `stdlib/std/**/*.cx` (~816 `pub(std)` sites), `tests/test_compiler.py`, `tests/test_fmt_cx.py`, `tests/test_lsp.py`, `tests/test_diagnostic_parity.py`, `tests/test_features.py` | Sweep `pub(std)` → `pub(pkg)` and `inline`/`noinline` → `@codegen::*`, test unreserved identifiers, migration diagnostics, fix-its, and import-free `gen fn` / `size_of` / `align_of` / `offset_of` |
 | Docs, inventory & editors | `features.toml`, `docs/Crux_Language_Spec.md`, `docs/manual/*`, `docs/migration/language.md`, `editors/tree-sitter-crux/*`, `editors/vscode/*`, `editors/zed/*` | Update spec/manual/inventory/migration guide and syntax grammars/highlights |
