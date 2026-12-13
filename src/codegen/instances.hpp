@@ -7,6 +7,8 @@
 #include <memory>
 
 namespace crux {
+struct PartitionMemo;
+
 // Clones + substitutes every instance the CGUs' functions reach, appends each to every CGU that
 // uses it (after the CGU's own functions), records the CGU's providing units and marks the
 // non-generic functions of units declaring generics as exported (D116). Diagnostics: E0002 when
@@ -33,4 +35,11 @@ ReachablePlan plan_reachable_instances(const Program& program, Partition& result
 // providers, layout_types, and instance shards (or whole-program / copy placement).
 void finalize_reachable_instances(const Program& program, Partition& result, ReachablePlan& plan,
                                   const SummaryReachMap* summary_reach);
+
+// L4.2b: partition/placement memo support.
+bool instance_recheck_active();
+bool capture_partition_memo(const Program& program, const Partition& result,
+                            const ReachablePlan* plan, PartitionMemo& memo);
+bool materialize_partition_memo(const Program& program, const PartitionMemo& memo,
+                                Partition& result);
 } // namespace crux

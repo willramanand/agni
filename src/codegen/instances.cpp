@@ -7,6 +7,8 @@
 #include "codegen/instances.hpp"
 
 #include "associated_projection.hpp"
+#include "build_cache.hpp"
+#include "codegen/pool.hpp"
 #include "const_eval.hpp"
 #include "crux.hpp"
 #include "diagnostic_render.hpp"
@@ -16,6 +18,8 @@
 #include "work_counts.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <iostream>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -338,8 +342,18 @@ std::unordered_set<const Function*> expanding_generics(const Program& program) {
 
 class Instantiator {
   public:
-    Instantiator(const Program& program, Partition& result)
-        : program(program), result(result), expanding(expanding_generics(program)) {
+    struct MemoNeedsSerial {
+        const char* why = "";
+    };
+    Instantiator(const Program& program, Partition& result, bool memo_replay = false,
+                 bool memo_bail_on_write = false)
+        : program(program), result(result),
+          expanding(memo_replay ? std::unordered_set<const Function*>{}
+                                : expanding_generics(program)),
+          memo_replay(memo_replay), memo_bail_on_write(memo_bail_on_write) {
+        if (memo_replay) {
+            return;
+        }
         for (size_t u = 0; u < program.units.size(); ++u) {
             for (const auto& f : program.units[u]->module.functions) {
                 unit_of.emplace(&f, u);
@@ -357,7 +371,177 @@ class Instantiator {
             }
         }
     }
-    // The instance a concrete call names (created with its nested instances on first use).
+    void set_has_generic_frames(bool v) {
+        has_generic_frames = v;
+    }
+    struct ParamWarmSpec {
+        const Type* type = nullptr;
+        const void* owner_decl = nullptr;
+        int single_arg_idx = -1;
+    };
+    void prewarm_memo_types(const Function& g, const std::vector<Type>& args, size_t owner_unit,
+                            const std::vector<ParamWarmSpec>& specs,
+                            const std::vector<std::string>& encoded_args,
+                            std::unordered_map<const void*, std::unordered_set<std::string_view>>&
+                                warmed_single) {
+        if (specs.empty()) {
+            return;
+        }
+        bool ctx_set = false;
+        for (const auto& sw : specs) {
+            if (!sw.type) {
+                continue;
+            }
+            if (sw.owner_decl && sw.single_arg_idx >= 0) {
+                const size_t arg_idx = static_cast<size_t>(sw.single_arg_idx);
+                if (arg_idx < encoded_args.size() &&
+                    !warmed_single[sw.owner_decl].emplace(encoded_args[arg_idx]).second) {
+                    continue;
+                }
+            }
+            if (!ctx_set) {
+                generic = &g;
+                arguments = &args;
+                current = 0;
+                request_span = g.span;
+                request_unit = owner_unit;
+                root_request = {g.span, owner_unit};
+                current_depth = 1;
+                current_unit = owner_unit;
+                ctx_set = true;
+            }
+            (void)substitute(*sw.type);
+        }
+    }
+    const Structure* find_structure(const TypeName& name) const {
+        if (!program.structures) {
+            return nullptr;
+        }
+        const auto it = program.structures->find(name);
+        return it != program.structures->end() ? it->second : nullptr;
+    }
+    const Structure* find_structure_sv(std::string_view name) const {
+        if (!program.structures) {
+            return nullptr;
+        }
+        const auto it = program.structures->find(name);
+        return it != program.structures->end() ? it->second : nullptr;
+    }
+    const Enumeration* find_enumeration(const TypeName& name) const {
+        if (!program.enumerations) {
+            return nullptr;
+        }
+        const auto it = program.enumerations->find(name);
+        return it != program.enumerations->end() ? it->second : nullptr;
+    }
+    const Enumeration* find_enumeration_sv(std::string_view name) const {
+        if (!program.enumerations) {
+            return nullptr;
+        }
+        const auto it = program.enumerations->find(name);
+        return it != program.enumerations->end() ? it->second : nullptr;
+    }
+    std::optional<size_t> create_memoized(const Function* tmpl, std::vector<Type> args,
+                                          size_t owner_unit, std::string_view expected_link) {
+        auto call = std::make_shared<InstanceCall>();
+        call->generic = tmpl;
+        call->args = std::move(args);
+        unit_of[tmpl] = owner_unit;
+        const size_t idx = create({call, tmpl->span, owner_unit, 1});
+        if (idx >= result.instances.size() || result.instances[idx]->link_name != expected_link) {
+            return std::nullopt;
+        }
+        return idx;
+    }
+    std::unique_ptr<Function> create_memo_shell(const Function& g, const std::vector<Type>& args,
+                                                size_t owner_unit, std::string_view link_name) {
+        generic = &g;
+        arguments = &args;
+        current = 0;
+        request_span = g.span;
+        request_unit = owner_unit;
+        root_request = {g.span, owner_unit};
+        current_depth = 1;
+        current_unit = owner_unit;
+        auto f = std::make_unique<Function>();
+        f->name = g.name;
+        f->link_name = std::string(link_name);
+        f->inline_hint = g.inline_hint;
+        f->borrow_from = g.borrow_from;
+        f->borrow_source = g.borrow_source;
+        f->borrow_from_fields = g.borrow_from_fields;
+        f->borrow_from_more = g.borrow_from_more;
+        f->borrow_sources_more = g.borrow_sources_more;
+        f->borrow_field = g.borrow_field;
+        f->borrow_carried = g.borrow_carried;
+        f->store_into = g.store_into;
+        f->store_result = g.store_result;
+        f->receiver_view_written = g.receiver_view_written;
+        f->receiver_view_span = g.receiver_view_span;
+        f->receiver_view_entries = g.receiver_view_entries;
+        f->exported_receiver_view = g.exported_receiver_view;
+        f->inferred_receiver_view = g.inferred_receiver_view;
+        f->span = g.span;
+        f->receiver = g.receiver;
+        f->unsafe_function = g.unsafe_function;
+        f->user_annotations = g.user_annotations;
+        f->target_features = g.target_features;
+        f->c_abi = g.c_abi;
+        f->abi = g.abi;
+        f->never_result = g.never_result;
+        f->fresh_loan = g.fresh_loan;
+        f->carried_view = g.carried_view;
+        f->linear_consumer = g.linear_consumer;
+        f->scope_body = g.scope_body;
+        f->instance = true;
+        f->result = substitute(g.result);
+        f->parameters.reserve(g.parameters.size());
+        for (const auto& p : g.parameters) {
+            auto copy = p;
+            copy.type = substitute(p.type);
+            f->parameters.push_back(std::move(copy));
+        }
+        if (!f->linear_consumer && g.receiver && g.owner_generics && !f->parameters.empty()) {
+            const auto& self = f->parameters.front().type;
+            if (self.form == Type::Named && self.traits && self.traits->linear_root) {
+                if (const Structure* owner = find_structure(self.name);
+                    owner && owner->instance_of) {
+                    const auto& decl = *owner->instance_of;
+                    f->linear_consumer =
+                        !decl.linear && !decl.ref_struct &&
+                        decl.module_name == program.units[current_unit]->module.name;
+                }
+            }
+        }
+        if (f->receiver_view_written) {
+            resolve_receiver_view(*program.units[current_unit]->source, program, *f);
+        }
+        f->replaces_parameters = g.replaces_parameters;
+        f->replacement_spans = g.replacement_spans;
+        f->replacement_calls = g.replacement_calls;
+        f->partial_moves = g.partial_moves;
+        return f;
+    }
+    void clone_memo_body(Function& f, const Function& g, const std::vector<Type>& args,
+                         size_t owner_unit, int next_sym_val) {
+        generic = &g;
+        arguments = &args;
+        current = 0;
+        request_span = g.span;
+        request_unit = owner_unit;
+        root_request = {g.span, owner_unit};
+        current_depth = 1;
+        current_unit = owner_unit;
+        next_symbol = next_sym_val;
+        active_partial_moves = &f.partial_moves;
+        f.body = clone(*g.body);
+        active_partial_moves = nullptr;
+    }
+    void merge_storage(const Instantiator& other) {
+        for (const auto& [k, v] : other.structural_storage) {
+            structural_storage.try_emplace(k, v);
+        }
+    }
     size_t instance(const std::shared_ptr<const InstanceCall>& call, Span span, size_t span_unit) {
         const size_t index = create({call, span, span_unit, 1});
         while (!pending.empty()) {
@@ -442,7 +626,7 @@ class Instantiator {
         f->replacement_spans = g.replacement_spans;
         f->replacement_calls = g.replacement_calls;
         f->partial_moves = g.partial_moves;
-        next_symbol = max_symbol_in_fn(g) + 1;
+        next_symbol = cached_max_symbol(g) + 1;
         active_partial_moves = &f->partial_moves;
         f->body = clone(*g.body);
         active_partial_moves = nullptr;
@@ -469,8 +653,19 @@ class Instantiator {
     size_t request_unit = 0;
     std::pair<Span, size_t> root_request{};
     bool expanding_concrete = false;
+    bool memo_replay = false;
+    bool memo_bail_on_write = false;
     bool preserve_place = false;
     bool in_unsafe_block = false;
+    std::unordered_map<const Function*, int> max_sym_cache;
+    int cached_max_symbol(const Function& g) {
+        if (const auto it = max_sym_cache.find(&g); it != max_sym_cache.end()) {
+            return it->second;
+        }
+        const int val = max_symbol_in_fn(g);
+        max_sym_cache.emplace(&g, val);
+        return val;
+    }
     std::map<int, const Expr*> const_struct_bindings;
     // UA.2 / UA.5 / M3: active `const for` expansion scopes and per-iteration symbol remapping.
     struct MetaScope {
@@ -561,6 +756,9 @@ class Instantiator {
     }
     Type substitute_projection(const GenericParam& owner, const Type& argument, const Type& t,
                                const std::string& path) const {
+        if (memo_bail_on_write) {
+            throw MemoNeedsSerial{"proj"};
+        }
         const auto step = [&](const GenericParam& bound, const Type& receiver,
                               const std::string& member) {
             if (receiver.form == Type::Parameter) {
@@ -571,7 +769,8 @@ class Instantiator {
                                  : project_associated(program, bound, receiver,
                                                       projection_type(owner.type, member));
             // D1014: check template-dependent definitions at each concrete step.
-            if (const auto why = associated_bound_miss(program, bound, receiver, member, projected);
+            if (const auto why =
+                    associated_bound_miss(program, bound, receiver, member, projected);
                 !why.empty()) {
                 fail(request_unit, "E0414", why, request_span);
             }
@@ -628,6 +827,71 @@ class Instantiator {
             return t;
         }
         if (t.traits && t.traits->parametric) {
+            if (memo_bail_on_write) {
+                auto try_read_only = [&]() -> std::optional<Type> {
+                    const auto try_existing_args =
+                        [&](const std::vector<Type>& inst_args, std::string_view base,
+                            bool tuple) -> std::optional<Type> {
+                        if (tuple && inst_args.size() < 2) {
+                            return std::nullopt;
+                        }
+                        std::string name;
+                        if (tuple) {
+                            name = "(";
+                        } else {
+                            name = std::string(base) + "<";
+                        }
+                        for (size_t i = 0; i < inst_args.size(); ++i) {
+                            const Type c = substitute_in(inst_args[i], g, args, use_meta_scopes);
+                            if (type_mentions_any_parameter(c)) {
+                                return std::nullopt;
+                            }
+                            if (i > 0) {
+                                name += ", ";
+                            }
+                            name += c.name.str();
+                        }
+                        name += tuple ? ")" : ">";
+                        if (tuple) {
+                            if (const Structure* found = find_structure_sv(name);
+                                found && found->tuple) {
+                                return found->type;
+                            }
+                            return std::nullopt;
+                        }
+                        return Type{name};
+                    };
+                    if (const Structure* st = find_structure(t.name);
+                        st && (st->tuple || st->instance_of)) {
+                        const std::string_view base =
+                            st->instance_of ? std::string_view(st->instance_of->type.name.str())
+                                            : std::string_view{};
+                        if (const auto probe =
+                                try_existing_args(st->instance_args, base, st->tuple)) {
+                            if (st->tuple) {
+                                return *probe;
+                            }
+                            if (const Structure* found = find_structure(probe->name);
+                                found && atomic_instance_lock_free(program, found->type).empty()) {
+                                return found->type;
+                            }
+                        }
+                    } else if (const Enumeration* en = find_enumeration(t.name);
+                               en && en->instance_of) {
+                        if (const auto probe = try_existing_args(
+                                en->instance_args, en->instance_of->type.name.str(), false)) {
+                            if (const Enumeration* found = find_enumeration(probe->name)) {
+                                return found->type;
+                            }
+                        }
+                    }
+                    return std::nullopt;
+                };
+                if (const auto fast = try_read_only()) {
+                    return *fast;
+                }
+                throw MemoNeedsSerial{"param_miss"};
+            }
             // R4c c5 (D473): `Pair<T, u8>` -> the concrete instance (the checker makes it once;
             // partition runs on one thread before lowering reads the type maps).
             Type made =
@@ -648,6 +912,15 @@ class Instantiator {
         if (t.form == Type::Result) {
             Type made =
                 Type::result(std::move(element), substitute_in(*t.error, g, args, use_meta_scopes));
+            if (memo_bail_on_write) {
+                if (!type_mentions_any_parameter(made)) {
+                    if (const Enumeration* found = find_enumeration(made.name)) {
+                        return found->type;
+                    }
+                    throw MemoNeedsSerial{"res_miss"};
+                }
+                return made;
+            }
             if (!type_mentions_any_parameter(made)) {
                 made = instance_result_shape(const_cast<Program&>(program), request_unit, made);
             }
@@ -682,6 +955,9 @@ class Instantiator {
     }
     [[noreturn]] void fail(size_t unit, const std::string& code, const std::string& message,
                            Span span) const {
+        if (memo_bail_on_write) {
+            throw MemoNeedsSerial{};
+        }
         program.units[unit]->source->fail(code, message, span);
     }
     size_t create(const Request& request) {
@@ -732,13 +1008,16 @@ class Instantiator {
         // c4 slice 2 (D465): arguments with cleanup need no instance-side facts: lowering drops
         // and moves by the substituted types (runtime live / moved flags), and the generic body's
         // borrow check already treated each unbounded parameter as a move-only value.
+        const size_t owner_unit = unit_of.at(call.generic);
         const size_t index = result.instances.size();
-        by_name.emplace(link, index);
-        callees.emplace_back();
-        callee_units.emplace_back();
-        owners.push_back(unit_of.at(call.generic));
-        templates.push_back(call.generic);
-        args_of.push_back(call.args);
+        if (!memo_replay) {
+            by_name.emplace(link, index);
+            callees.emplace_back();
+            callee_units.emplace_back();
+            owners.push_back(owner_unit);
+            templates.push_back(call.generic);
+            args_of.push_back(call.args);
+        }
         generic = call.generic;
         arguments = &call.args;
         current = index;
@@ -746,7 +1025,7 @@ class Instantiator {
         request_unit = request.span_unit;
         root_request = request.root.value_or(std::pair{request.span, request.span_unit});
         current_depth = request.depth;
-        current_unit = owners.back();
+        current_unit = owner_unit;
         const auto& g = *call.generic;
         auto f = std::make_unique<Function>();
         f->name = g.name;
@@ -809,7 +1088,7 @@ class Instantiator {
         f->replacement_spans = g.replacement_spans;
         f->replacement_calls = g.replacement_calls;
         f->partial_moves = g.partial_moves;
-        next_symbol = max_symbol_in_fn(g) + 1;
+        next_symbol = cached_max_symbol(g) + 1;
         active_partial_moves = &f->partial_moves;
         instantiation_stack.push_back(g.name);
         struct StackPop {
@@ -831,14 +1110,16 @@ class Instantiator {
         if (async_poll) {
             // The poll is an instance of its own (lowering emits `<f>$op<A..>.poll` from the
             // instance body); placing either places both.
-            const size_t poll_index = result.instances.size();
-            by_name.emplace(async_poll->link_name, poll_index);
-            callees.push_back({index});
-            callees[index].push_back(poll_index);
-            callee_units.push_back(callee_units[index]);
-            owners.push_back(owners[index]);
-            templates.push_back(templates[index]);
-            args_of.push_back(call.args);
+            if (!memo_replay) {
+                const size_t poll_index = result.instances.size();
+                by_name.emplace(async_poll->link_name, poll_index);
+                callees.push_back({index});
+                callees[index].push_back(poll_index);
+                callee_units.push_back(callee_units[index]);
+                owners.push_back(owners[index]);
+                templates.push_back(templates[index]);
+                args_of.push_back(call.args);
+            }
             result.instances.push_back(std::move(async_poll));
             result.instance_units.push_back(current_unit);
             if (counts) {
@@ -895,7 +1176,7 @@ class Instantiator {
 
   private:
     void note_callee(const std::string& link) {
-        if (expanding_concrete) {
+        if (expanding_concrete || memo_replay) {
             return;
         }
         if (const auto found = unit_of_link.find(link); found != unit_of_link.end()) {
@@ -903,7 +1184,7 @@ class Instantiator {
         }
     }
     void queue_callee(const std::shared_ptr<const InstanceCall>& call, Span span) {
-        if (expanding_concrete) {
+        if (expanding_concrete || memo_replay) {
             return;
         }
         pending.emplace_back(current,
@@ -931,27 +1212,25 @@ class Instantiator {
             opt_args.push_back(*type.element);
             opt_args.push_back(*type.error);
             args = &opt_args;
-        } else if (const auto s = program.structures->find(type.name);
-                   s != program.structures->end() && s->second->instance_of) {
+        } else if (const Structure* s = find_structure(type.name); s && s->instance_of) {
             // R9 s5: a generic async fn's operation instance polls through its template's
             // poll (no declared `fn run$op.poll` to find), instantiated with the instance's args.
-            if (const Function* body = s->second->instance_of->async_fn;
+            if (const Function* body = s->instance_of->async_fn;
                 body && body->async_poll && !body->generator && e.text == "poll") {
                 auto call = std::make_shared<InstanceCall>();
                 call->generic = body->async_poll;
-                call->args = s->second->instance_args;
+                call->args = s->instance_args;
                 return call;
             }
-            module_name = s->second->instance_of->module_name;
-            qualified = s->second->instance_of->name + '.' + e.text;
-            key = s->second->instance_of->type.name.str();
-            args = &s->second->instance_args;
-        } else if (const auto en = program.enumerations->find(type.name);
-                   en != program.enumerations->end() && en->second->instance_of) {
-            module_name = en->second->instance_of->module_name;
-            qualified = en->second->instance_of->name + '.' + e.text;
-            key = en->second->instance_of->type.name.str();
-            args = &en->second->instance_args;
+            module_name = s->instance_of->module_name;
+            qualified = s->instance_of->name + '.' + e.text;
+            key = s->instance_of->type.name.str();
+            args = &s->instance_args;
+        } else if (const Enumeration* en = find_enumeration(type.name); en && en->instance_of) {
+            module_name = en->instance_of->module_name;
+            qualified = en->instance_of->name + '.' + e.text;
+            key = en->instance_of->type.name.str();
+            args = &en->instance_args;
         } else {
             return nullptr;
         }
@@ -1012,12 +1291,10 @@ class Instantiator {
         parameter.form = Type::Parameter;
         const Type self = substitute(parameter);
         std::string key = self.name.str();
-        if (auto s = program.structures->find(self.name);
-            s != program.structures->end() && s->second->instance_of) {
-            key = s->second->instance_of->type.name.str();
-        } else if (auto en = program.enumerations->find(self.name);
-                   en != program.enumerations->end() && en->second->instance_of) {
-            key = en->second->instance_of->type.name.str();
+        if (const Structure* s = find_structure(self.name); s && s->instance_of) {
+            key = s->instance_of->type.name.str();
+        } else if (const Enumeration* en = find_enumeration(self.name); en && en->instance_of) {
+            key = en->instance_of->type.name.str();
         }
         const auto table = program.associated_consts.find({c.bound_interface, key});
         const auto name = c.text.substr(dot + 1);
@@ -1051,16 +1328,12 @@ class Instantiator {
                 key = "Option";
             } else if (type.form == Type::Result) {
                 key = "Result";
-            } else if (auto s = program.structures->find(type.name);
-                       s != program.structures->end() && s->second->instance_of) {
-                key = s->second->instance_of->type.name.str();
-            } else if (auto en = program.enumerations->find(type.name);
-                       en != program.enumerations->end() && en->second->instance_of) {
-                key = en->second->instance_of->type.name.str();
+            } else if (const Structure* s = find_structure(type.name); s && s->instance_of) {
+                key = s->instance_of->type.name.str();
+            } else if (const Enumeration* en = find_enumeration(type.name); en && en->instance_of) {
+                key = en->instance_of->type.name.str();
             }
             auto met = program.conformance_methods.find({e.bound_interface, key, "", e.text});
-            // c7 slice 5 (D737): a bound with interface args (`T: ops::Mul<f32>`) reaches the
-            // conformance with exactly those args (a qualified `fn V.ops::Mul<f32>.mul`).
             if (met == program.conformance_methods.end() && !e.bound_interface->generics.empty()) {
                 static const std::vector<Type> none;
                 met = program.conformance_methods.find(
@@ -1074,19 +1347,18 @@ class Instantiator {
                 return met->second.first->link_name;
             }
         }
-        const auto structure = program.structures->find(type.name);
-        if (structure == program.structures->end()) {
+        const Structure* structure = find_structure(type.name);
+        if (!structure) {
             return impl_method(e, type);
         }
         // An impl written in the interface's module (foreign type, c2 slice 2) links under that
         // module; otherwise the method lives in the type's own module (inherent or impl).
         std::string link;
-        const auto* methods = structure->second->interface_methods.get();
+        const auto* methods = structure->interface_methods.get();
         if (methods && methods->contains(e.text)) {
             link = methods->at(e.text).first->link_name;
         } else {
-            link = "crux_fn_" + structure->second->module_name + '$' + structure->second->name +
-                   '.' + e.text;
+            link = "crux_fn_" + structure->module_name + '$' + structure->name + '.' + e.text;
         }
         if (!result.functions.contains(link)) {
             fail(current_unit, "E0901",
@@ -1623,6 +1895,9 @@ class Instantiator {
     // parameter, an interface call through a bound). A failure is reported at the concrete call
     // that started the chain.
     void check_deferred_assert(const Expr& e) {
+        if (memo_bail_on_write) {
+            throw MemoNeedsSerial{};
+        }
         const E condition = clone(*e.args[0]);
         const auto outcome = const_eval::expression(
             *condition, [](const Expr&) -> const Function* { return nullptr; });
@@ -1678,10 +1953,9 @@ class Instantiator {
         if (e.kind == Expr::PointerMethod &&
             (e.text == "meta_fn_annotation" || e.text == "meta_fn_has_annotation")) {
             const Type ann = substitute(e.cast_type);
-            const auto found_st = ann.form == Type::Named ? program.structures->find(ann.name)
-                                                          : program.structures->end();
-            if (!program.structures || found_st == program.structures->end() ||
-                found_st->second->meta_annotation_targets == 0) {
+            const Structure* found_st =
+                ann.form == Type::Named ? find_structure(ann.name) : nullptr;
+            if (!found_st || found_st->meta_annotation_targets == 0) {
                 fail(current_unit, "E0801",
                      "type " + display_diagnostic_type(program, ann) +
                          " is not a `@meta::annotation` struct",
@@ -1735,10 +2009,9 @@ class Instantiator {
             const Type target = substitute(e.cast_type);
             const Type opt_type = substitute(e.type);
             const Type& ann = *opt_type.element;
-            const auto found_st = ann.form == Type::Named ? program.structures->find(ann.name)
-                                                          : program.structures->end();
-            if (!program.structures || found_st == program.structures->end() ||
-                found_st->second->meta_annotation_targets == 0) {
+            const Structure* found_st =
+                ann.form == Type::Named ? find_structure(ann.name) : nullptr;
+            if (!found_st || found_st->meta_annotation_targets == 0) {
                 fail(current_unit, "E0801",
                      "type " + display_diagnostic_type(program, ann) +
                          " is not a `@meta::annotation` struct",
@@ -1795,10 +2068,10 @@ class Instantiator {
                     const std::string& method = e.instance_call->generic->name;
                     const Type recv_type = substitute(e.args[0]->type);
                     Type target = recv_type;
-                    if (recv_type.form == Type::Named && program.structures) {
-                        if (const auto st = program.structures->find(recv_type.name);
-                            st != program.structures->end() && !st->second->instance_args.empty()) {
-                            target = st->second->instance_args[0];
+                    if (recv_type.form == Type::Named) {
+                        if (const Structure* st = find_structure(recv_type.name);
+                            st && !st->instance_args.empty()) {
+                            target = st->instance_args[0];
                         }
                     }
                     if (method == "Type.name") {
@@ -1806,15 +2079,11 @@ class Instantiator {
                         s->kind = Expr::Integer;
                         s->literal = Expr::Literal::Text;
                         s->span = e.span;
-                        if (target.form == Type::Named && program.structures) {
-                            if (const auto st = program.structures->find(target.name);
-                                st != program.structures->end()) {
-                                s->text = st->second->name;
-                            } else if (program.enumerations) {
-                                if (const auto en = program.enumerations->find(target.name);
-                                    en != program.enumerations->end()) {
-                                    s->text = en->second->name;
-                                }
+                        if (target.form == Type::Named) {
+                            if (const Structure* st = find_structure(target.name)) {
+                                s->text = st->name;
+                            } else if (const Enumeration* en = find_enumeration(target.name)) {
+                                s->text = en->name;
                             }
                         }
                         if (s->text.empty()) {
@@ -1824,11 +2093,9 @@ class Instantiator {
                         return s;
                     }
                     const Type ann = substitute(e.instance_call->args[1]);
-                    const auto found_st = ann.form == Type::Named
-                                              ? program.structures->find(ann.name)
-                                              : program.structures->end();
-                    if (!program.structures || found_st == program.structures->end() ||
-                        found_st->second->meta_annotation_targets == 0) {
+                    const Structure* found_st =
+                        ann.form == Type::Named ? find_structure(ann.name) : nullptr;
+                    if (!found_st || found_st->meta_annotation_targets == 0) {
                         fail(current_unit, "E0801",
                              "type " + display_diagnostic_type(program, ann) +
                                  " is not a `@meta::annotation` struct",
@@ -1836,12 +2103,10 @@ class Instantiator {
                     }
                     const std::vector<UserAnnotation>* list = nullptr;
                     if (target.form == Type::Named) {
-                        if (const auto st = program.structures->find(target.name);
-                            st != program.structures->end()) {
-                            list = &st->second->user_annotations;
-                        } else if (const auto en = program.enumerations->find(target.name);
-                                   en != program.enumerations->end()) {
-                            list = &en->second->user_annotations;
+                        if (const Structure* st = find_structure(target.name)) {
+                            list = &st->user_annotations;
+                        } else if (const Enumeration* en = find_enumeration(target.name)) {
+                            list = &en->user_annotations;
                         }
                     }
                     const UserAnnotation* hit = nullptr;
@@ -1945,8 +2210,8 @@ class Instantiator {
                 if (t.form != Type::Named) {
                     return false;
                 }
-                const auto en = program.enumerations->find(t.name);
-                return en != program.enumerations->end() && en->second->has_backing_int();
+                const Enumeration* en = find_enumeration(t.name);
+                return en != nullptr && en->has_backing_int();
             }();
             if (scalar_receiver(*c) || backed_eq) {
                 static const std::map<std::string, std::string, std::less<>> operators = {
@@ -2023,26 +2288,26 @@ class Instantiator {
             c.dyn_interface = nullptr;
             return;
         }
-        const auto found = program.structures->find(target.name.str());
-        if (target.form != Type::Named || found == program.structures->end() ||
-            !found->second->closure) {
+        const Structure* found =
+            target.form == Type::Named ? find_structure_sv(target.name.str()) : nullptr;
+        if (!found || !found->closure) {
             fail(current_unit, "E0102",
                  "internal: a closure-bound call in a generic instance got " +
                      display_diagnostic_type(program, target),
                  span);
         }
-        const Function& closure = *found->second->closure;
+        const Function& closure = *found->closure;
         // `move f` on an Fn / FnMut closure type: its fn takes the env by reference, so the call
         // borrows `f` (dropped at its scope end as usual); an FnOnce env stays by value.
-        if (by_value && !found->second->closure_once) {
+        if (by_value && !found->closure_once) {
             c.args[0]->kind = Expr::Borrow;
-            c.args[0]->text = found->second->closure_mutable ? "&mut" : "&";
-            c.args[0]->type = found->second->closure_mutable
+            c.args[0]->text = found->closure_mutable ? "&mut" : "&";
+            c.args[0]->type = found->closure_mutable
                                   ? Type::compose(Type::MutableReference, target)
                                   : Type::compose(Type::SharedReference, target);
             // The FnOnce bound gave up `f` (owned here, its last use), so an FnMut env's
             // `&mut f` is fine on an immutable binding (`f: F`): the D115 recheck borrows it.
-            if (found->second->closure_mutable) {
+            if (found->closure_mutable) {
                 for (Expr* place = c.args[0]->args[0].get(); place;
                      place = place->kind == Expr::Member ? place->args[0].get() : nullptr) {
                     place->mutable_place = true;
@@ -2050,7 +2315,7 @@ class Instantiator {
             }
         }
         c.text = closure.name;
-        c.link_name = closure_link(*found->second, span, &c);
+        c.link_name = closure_link(*found, span, &c);
         c.dyn_slot = -1;
     }
     // d3 slice 7 (D755): the closure fn of a (substituted) env: a closure of a generic fn is
@@ -2106,9 +2371,9 @@ class Instantiator {
             deref->args.push_back(std::move(c->args[0]));
             return deref;
         }
-        const auto found = program.structures->find(concrete.name.str());
-        if (concrete.form != Type::Named || found == program.structures->end() ||
-            !found->second->closure) {
+        const Structure* found =
+            concrete.form == Type::Named ? find_structure_sv(concrete.name.str()) : nullptr;
+        if (!found || !found->closure) {
             fail(current_unit, "E0102",
                  "internal: a bounded `&F` as `&Fn` in a generic instance got " +
                      display_diagnostic_type(program, concrete),
@@ -2116,7 +2381,7 @@ class Instantiator {
         }
         c->link_name = "crux_vt$" + concrete.name.str() + '$' +
                        sig.name.str().substr(0, sig.name.str().find('('));
-        c->field_names = {closure_link(*found->second, c->span)};
+        c->field_names = {closure_link(*found, c->span)};
         return c;
     }
     static E clone_node(const Expr& e) {
@@ -2462,14 +2727,13 @@ class Instantiator {
                              " does not implement meta::Enum (expected an `enum`)",
                          s.span);
                 }
-                const auto found = program.enumerations->find(target.name);
-                if (found == program.enumerations->end()) {
+                const Enumeration* en = find_enumeration(target.name);
+                if (!en) {
                     fail(request_unit, "E0102",
                          "type " + display_diagnostic_type(program, target) +
                              " is not a concrete enum",
                          s.span);
                 }
-                const Enumeration* en = found->second;
                 for (size_t i = 0; i < en->variants.size(); ++i) {
                     if (en->variants[i].inactive) {
                         continue;
@@ -2654,14 +2918,13 @@ class Instantiator {
                          " does not implement meta::Record (expected a `struct` or `c struct`)",
                      s.span);
             }
-            const auto found = program.structures->find(target.name);
-            if (found == program.structures->end()) {
+            const Structure* st = find_structure(target.name);
+            if (!st) {
                 fail(request_unit, "E0102",
                      "type " + display_diagnostic_type(program, target) +
                          " is not a concrete struct",
                      s.span);
             }
-            const Structure* st = found->second;
             if (s.const_for->kind == Stmt::ConstForInfo::Kind::Methods) {
                 const auto methods = meta_collect_methods(program, *st, site_module);
                 for (size_t i = 0; i < methods.size(); ++i) {
@@ -4028,5 +4291,685 @@ void finalize_reachable_instances(const Program& program, Partition& result, Rea
     } else {
         with_merged_diagnostics(*program.units[0]->source, program.units, finalize);
     }
+}
+
+bool instance_recheck_active() {
+    return !recheck_mode().empty();
+}
+
+bool capture_partition_memo(const Program& program, const Partition& result,
+                            const ReachablePlan* plan, PartitionMemo& memo) {
+    memo.instances_owned = result.instances_owned;
+    memo.cross_unit_inline = result.cross_unit_inline;
+    memo.reachability_pruned = result.reachability_pruned;
+    memo.instances_placed = result.instances_placed;
+
+    memo.exported_fns.clear();
+    memo.exported_fns.reserve(result.exported.size());
+    for (const Function* fn : result.exported) {
+        if (fn && !fn->link_name.empty()) {
+            memo.exported_fns.emplace_back(fn->link_name);
+        }
+    }
+    std::sort(memo.exported_fns.begin(), memo.exported_fns.end());
+
+    memo.reached_extern_functions.clear();
+    memo.reached_extern_functions.reserve(result.reached_extern_functions.size());
+    for (const auto& [u, fn] : result.reached_extern_functions) {
+        if (!fn || fn->link_name.empty() || u >= program.units.size()) {
+            return false;
+        }
+        memo.reached_extern_functions.push_back({static_cast<uint32_t>(u), fn->link_name});
+    }
+
+    memo.reached_extern_globals.clear();
+    memo.reached_extern_globals.reserve(result.reached_extern_globals.size());
+    for (const auto& [u, g] : result.reached_extern_globals) {
+        if (!g || u >= program.units.size()) {
+            return false;
+        }
+        const std::string name = g->link_name.empty() ? g->name : g->link_name;
+        if (name.empty()) {
+            return false;
+        }
+        memo.reached_extern_globals.push_back({static_cast<uint32_t>(u), name});
+    }
+
+    memo.const_for_fns.clear();
+    if (plan) {
+        std::unordered_map<const Function*, size_t> expanded_unit_of;
+        for (size_t i = 0; i < result.expanded_functions.size(); ++i) {
+            if (i < result.expanded_units.size()) {
+                expanded_unit_of.emplace(result.expanded_functions[i].get(),
+                                         result.expanded_units[i]);
+            }
+        }
+        for (const auto& [orig, exp] : plan->reach.expanded_non_generic) {
+            if (!orig || !exp || orig->link_name.empty()) {
+                continue;
+            }
+            const auto uit = expanded_unit_of.find(exp);
+            if (uit == expanded_unit_of.end()) {
+                continue;
+            }
+            memo.const_for_fns.push_back(
+                {static_cast<uint32_t>(uit->second), orig->link_name});
+        }
+        std::sort(memo.const_for_fns.begin(), memo.const_for_fns.end(),
+                  [](const MemoFnRef& a, const MemoFnRef& b) {
+                      if (a.unit != b.unit) {
+                          return a.unit < b.unit;
+                      }
+                      return a.link_name < b.link_name;
+                  });
+    }
+
+    const Instantiator* inst = plan && plan->state ? plan->state->instantiator.get() : nullptr;
+    if (!result.instances.empty() && !inst) {
+        return false;
+    }
+
+    std::unordered_map<const Function*, uint32_t> inst_index_of;
+    inst_index_of.reserve(result.instances.size());
+    memo.instances.clear();
+    memo.instances.reserve(result.instances.size());
+    for (size_t i = 0; i < result.instances.size(); ++i) {
+        const auto& fn = result.instances[i];
+        if (!fn || i >= result.instance_units.size() || i >= inst->templates.size() ||
+            i >= inst->args_of.size() || !inst->templates[i]) {
+            return false;
+        }
+        inst_index_of.emplace(fn.get(), static_cast<uint32_t>(i));
+        MemoInstanceSpec spec;
+        spec.unit = static_cast<uint32_t>(result.instance_units[i]);
+        spec.is_async_poll = fn->async_body != nullptr;
+        spec.template_link_name = inst->templates[i]->link_name;
+        spec.link_name = fn->link_name;
+        spec.encoded_args.reserve(inst->args_of[i].size());
+        for (const auto& arg : inst->args_of[i]) {
+            auto enc = encode_memo_type(program, arg);
+            if (enc.empty()) {
+                return false;
+            }
+            spec.encoded_args.push_back(std::move(enc));
+        }
+        if (i < result.instance_layout_types.size()) {
+            spec.layout_types = result.instance_layout_types[i];
+        }
+        memo.instances.push_back(std::move(spec));
+    }
+
+    memo.cgus.clear();
+    memo.cgus.reserve(result.cgus.size());
+    for (const auto& cgu : result.cgus) {
+        MemoCguSpec mc;
+        mc.unit = static_cast<uint32_t>(cgu.unit);
+        mc.bucket = static_cast<uint32_t>(cgu.bucket);
+        mc.buckets = static_cast<uint32_t>(cgu.buckets);
+        mc.entry = cgu.entry;
+        mc.whole_program = cgu.whole_program;
+        mc.statics = cgu.statics;
+        mc.instances = cgu.instances;
+        mc.std_instances = cgu.std_instances;
+        for (const auto& cf : cgu.fns) {
+            if (!cf.function || cf.function->link_name.empty()) {
+                return false;
+            }
+            if (cf.function->instance) {
+                const auto it = inst_index_of.find(cf.function);
+                if (it == inst_index_of.end()) {
+                    return false;
+                }
+                mc.placed_instances.push_back(it->second);
+            } else {
+                mc.non_generic_fns.push_back(
+                    {static_cast<uint32_t>(cf.unit), cf.function->link_name});
+            }
+        }
+        mc.providers.reserve(cgu.providers.size());
+        for (const size_t pv : cgu.providers) {
+            mc.providers.push_back(static_cast<uint32_t>(pv));
+        }
+        mc.generic_providers.reserve(cgu.generic_providers.size());
+        for (const auto& [gu, tmpl] : cgu.generic_providers) {
+            if (!tmpl || tmpl->link_name.empty()) {
+                return false;
+            }
+            mc.generic_providers.push_back(
+                {static_cast<uint32_t>(gu), tmpl->link_name});
+        }
+        mc.layout_types = cgu.layout_types;
+        memo.cgus.push_back(std::move(mc));
+    }
+    return true;
+}
+
+bool materialize_partition_memo(const Program& program, const PartitionMemo& memo,
+                                Partition& result) {
+    const size_t n_units = program.units.size();
+    if (memo.unit_placements.size() != n_units ||
+        memo.instances_owned != result.instances_owned ||
+        memo.cross_unit_inline != result.cross_unit_inline) {
+        return false;
+    }
+
+    std::unordered_map<std::string_view, std::pair<size_t, const Function*>> tmpl_by_link;
+    tmpl_by_link.reserve(memo.instances.size() + 16);
+    std::vector<uint8_t> tmpl_unit_indexed(n_units, 0);
+    auto get_tmpl = [&](size_t u, std::string_view link_name) -> const Function* {
+        if (u >= n_units) {
+            return nullptr;
+        }
+        if (!tmpl_unit_indexed[u]) {
+            tmpl_unit_indexed[u] = 1;
+            const auto& mod = program.units[u]->module;
+            for (const auto& f : mod.functions) {
+                if (!f.generics.empty()) {
+                    tmpl_by_link.emplace(f.link_name, std::pair{u, &f});
+                }
+            }
+            for (const auto& fp : mod.synthesized_methods) {
+                if (!fp->generics.empty()) {
+                    tmpl_by_link.emplace(fp->link_name, std::pair{u, fp.get()});
+                }
+            }
+        }
+        const auto it = tmpl_by_link.find(link_name);
+        return (it != tmpl_by_link.end() && it->second.first == u) ? it->second.second : nullptr;
+    };
+
+    for (const auto& name : memo.exported_fns) {
+        const auto fit = result.functions.find(name);
+        if (fit == result.functions.end()) {
+            return false;
+        }
+        result.exported.insert(fit->second);
+    }
+
+    result.reached_extern_functions.reserve(memo.reached_extern_functions.size());
+    for (const auto& ref : memo.reached_extern_functions) {
+        if (ref.unit >= n_units) {
+            return false;
+        }
+        const Function* found = nullptr;
+        for (const auto& f : program.units[ref.unit]->module.functions) {
+            if (f.c_abi == Function::CAbi::Extern && f.link_name == ref.link_name) {
+                found = &f;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+        result.reached_extern_functions.emplace_back(ref.unit, found);
+    }
+
+    result.reached_extern_globals.reserve(memo.reached_extern_globals.size());
+    for (const auto& ref : memo.reached_extern_globals) {
+        if (ref.unit >= n_units) {
+            return false;
+        }
+        const GlobalDeclaration* found = nullptr;
+        for (const auto& g : program.units[ref.unit]->module.globals) {
+            if (g.c_extern && (g.link_name.empty() ? g.name : g.link_name) == ref.link_name) {
+                found = &g;
+                break;
+            }
+        }
+        if (!found) {
+            return false;
+        }
+        result.reached_extern_globals.emplace_back(ref.unit, found);
+    }
+
+    bool materialized = false;
+    auto run_materialize = [&] {
+        AstArenaScope arena_scope(ensure_arena(result).get());
+        Instantiator instantiator(program, result, true);
+        for (const auto& inst : memo.instances) {
+            if (inst.is_async_poll) {
+                instantiator.set_has_generic_frames(true);
+                break;
+            }
+        }
+
+        for (const auto& ref : memo.const_for_fns) {
+            if (ref.unit >= n_units) {
+                return;
+            }
+            const auto fit = result.functions.find(ref.link_name);
+            if (fit == result.functions.end() || !fit->second->body) {
+                return;
+            }
+            const Function* orig = fit->second;
+            const Function* exp = instantiator.expand_concrete(*orig, ref.unit);
+            if (result.exported.contains(orig)) {
+                result.exported.insert(exp);
+            }
+            result.functions[exp->link_name] = exp;
+            if (result.cross_unit_inline) {
+                result.function_units.emplace(exp, ref.unit);
+            }
+        }
+
+        const bool trace_mat = environment_value("CRUX_INTERNAL_TRACE_PARTITION_MEMO") == "1";
+        const size_t k = memo.instances.size();
+        const auto mt0 = trace_mat ? std::chrono::steady_clock::now()
+                                   : std::chrono::steady_clock::time_point{};
+        result.instances.reserve(k);
+        result.instance_units.reserve(k);
+        result.instance_layout_types.resize(k);
+        struct BodyJob {
+            size_t idx = 0;
+            const Function* tmpl = nullptr;
+            std::vector<Type> args;
+            size_t unit = 0;
+            std::string_view link_name;
+            int next_sym = 0;
+        };
+        std::vector<BodyJob> parallel_jobs;
+        std::vector<BodyJob> serial_jobs;
+        parallel_jobs.reserve(k);
+        struct TmplMeta {
+            int next_sym = 0;
+            bool safe = false;
+            std::vector<Instantiator::ParamWarmSpec> param_types;
+        };
+        auto analyze_tmpl = [&](const Function& tmpl) -> TmplMeta {
+            TmplMeta meta;
+            meta.next_sym = max_symbol_in_fn(tmpl) + 1;
+            if (!tmpl.body) {
+                return meta;
+            }
+            std::unordered_set<std::string_view> seen_types;
+            auto record_type = [&](const auto& self, const Type& t) -> void {
+                if (((t.traits && t.traits->parametric) || t.form == Type::Result) &&
+                    !t.name.empty() && seen_types.insert(t.name.str()).second) {
+                    Instantiator::ParamWarmSpec spec{&t, nullptr, -1};
+                    if (t.traits && t.traits->parametric) {
+                        const void* owner_decl = nullptr;
+                        const std::vector<Type>* inst_args = nullptr;
+                        if (const Structure* st = instantiator.find_structure(t.name);
+                            st && st->instance_of) {
+                            owner_decl = st->instance_of;
+                            inst_args = &st->instance_args;
+                        } else if (const Enumeration* en = instantiator.find_enumeration(t.name);
+                                   en && en->instance_of) {
+                            owner_decl = en->instance_of;
+                            inst_args = &en->instance_args;
+                        }
+                        if (owner_decl && inst_args && inst_args->size() == 1 &&
+                            (*inst_args)[0].form == Type::Parameter) {
+                            for (size_t gi = 0; gi < tmpl.generics.size(); ++gi) {
+                                if (tmpl.generics[gi].name == (*inst_args)[0].name) {
+                                    spec.owner_decl = owner_decl;
+                                    spec.single_arg_idx = static_cast<int>(gi);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    meta.param_types.push_back(spec);
+                }
+                if (t.element) {
+                    self(self, *t.element);
+                }
+                if (t.error) {
+                    self(self, *t.error);
+                }
+                if (t.params) {
+                    for (const auto& p : *t.params) {
+                        self(self, p);
+                    }
+                }
+            };
+            record_type(record_type, tmpl.result);
+            for (const auto& p : tmpl.parameters) {
+                record_type(record_type, p.type);
+            }
+            bool safe = true;
+            std::function<void(const Expr&)> inspect_e;
+            std::function<void(const Stmt&)> inspect_s;
+            inspect_e = [&](const Expr& e) {
+                if (e.kind == Expr::Boolean && e.link_name == deferred_static_assert_mark) {
+                    safe = false;
+                }
+                record_type(record_type, e.type);
+                record_type(record_type, e.cast_type);
+                for (const auto& a : e.args) {
+                    if (a) {
+                        inspect_e(*a);
+                    }
+                }
+                for (const auto& arm : e.arms) {
+                    if (arm) {
+                        if (arm->guard) {
+                            inspect_e(*arm->guard);
+                        }
+                        if (arm->expr) {
+                            inspect_e(*arm->expr);
+                        }
+                        if (arm->body) {
+                            inspect_s(*arm->body);
+                        }
+                    }
+                }
+            };
+            inspect_s = [&](const Stmt& st) {
+                if (st.kind == Stmt::ConstFor) {
+                    safe = false;
+                }
+                record_type(record_type, st.type);
+                if (st.destructure) {
+                    record_type(record_type, st.destructure->type);
+                }
+                if (st.init) {
+                    inspect_s(*st.init);
+                }
+                if (st.condition) {
+                    inspect_e(*st.condition);
+                }
+                if (st.place) {
+                    inspect_e(*st.place);
+                }
+                if (st.expr) {
+                    inspect_e(*st.expr);
+                }
+                if (st.increment) {
+                    inspect_s(*st.increment);
+                }
+                for (const auto& ch : st.statements) {
+                    if (ch) {
+                        inspect_s(*ch);
+                    }
+                }
+                if (st.body) {
+                    inspect_s(*st.body);
+                }
+                if (st.otherwise) {
+                    inspect_s(*st.otherwise);
+                }
+            };
+            inspect_s(*tmpl.body);
+            meta.safe = safe;
+            return meta;
+        };
+        std::unordered_map<const Function*, TmplMeta> tmpl_meta;
+        auto get_tmpl_meta = [&](const Function& tmpl) -> const TmplMeta& {
+            if (const auto it = tmpl_meta.find(&tmpl); it != tmpl_meta.end()) {
+                return it->second;
+            }
+            return tmpl_meta.emplace(&tmpl, analyze_tmpl(tmpl)).first->second;
+        };
+        std::unordered_map<const void*, std::unordered_set<std::string_view>> warmed_single;
+        std::unordered_map<std::string_view, Type> decoded_arg_cache;
+
+        size_t user_work = 0, std_work = 0;
+        double decode_ms = 0.0, create_ms = 0.0;
+        for (size_t i = 0; i < k; ++i) {
+            const auto& spec = memo.instances[i];
+            if (spec.unit >= n_units) {
+                return;
+            }
+            result.instance_layout_types[i] = spec.layout_types;
+            if (spec.is_async_poll) {
+                if (result.instances.size() <= i || !result.instances[i] ||
+                    result.instances[i]->link_name != spec.link_name) {
+                    return;
+                }
+                continue;
+            }
+            const auto dt0 = trace_mat ? std::chrono::steady_clock::now()
+                                       : std::chrono::steady_clock::time_point{};
+            const Function* tmpl = get_tmpl(spec.unit, spec.template_link_name);
+            if (!tmpl || tmpl->generics.size() != spec.encoded_args.size()) {
+                return;
+            }
+            std::vector<Type> args;
+            args.reserve(spec.encoded_args.size());
+            for (const auto& enc : spec.encoded_args) {
+                if (const auto cit = decoded_arg_cache.find(enc); cit != decoded_arg_cache.end()) {
+                    args.push_back(cit->second);
+                    continue;
+                }
+                auto decoded = decode_memo_type(program, enc);
+                if (!decoded) {
+                    return;
+                }
+                decoded_arg_cache.emplace(enc, *decoded);
+                args.push_back(std::move(*decoded));
+            }
+            const auto dt1 = trace_mat ? std::chrono::steady_clock::now()
+                                       : std::chrono::steady_clock::time_point{};
+            if (tmpl->async_function) {
+                const auto created =
+                    instantiator.create_memoized(tmpl, std::move(args), spec.unit, spec.link_name);
+                if (!created || *created != i) {
+                    return;
+                }
+            } else {
+                if (program.units[spec.unit]->shipped_std) {
+                    ++std_work;
+                } else {
+                    ++user_work;
+                }
+                const auto& meta = get_tmpl_meta(*tmpl);
+                if (meta.safe && !meta.param_types.empty()) {
+                    instantiator.prewarm_memo_types(*tmpl, args, spec.unit, meta.param_types,
+                                                      spec.encoded_args, warmed_single);
+                }
+                result.instances.push_back(nullptr);
+                result.instance_units.push_back(spec.unit);
+                auto& dst = meta.safe ? parallel_jobs : serial_jobs;
+                dst.push_back({i, tmpl, std::move(args), spec.unit, spec.link_name, meta.next_sym});
+            }
+            const auto dt2 = trace_mat ? std::chrono::steady_clock::now()
+                                       : std::chrono::steady_clock::time_point{};
+            if (trace_mat) {
+                decode_ms += std::chrono::duration<double, std::milli>(dt1 - dt0).count();
+                create_ms += std::chrono::duration<double, std::milli>(dt2 - dt1).count();
+            }
+        }
+        if (active_work) {
+            if (user_work > 0) {
+                auto& uc = active_work->for_unit(false);
+                uc.instances_requested += user_work;
+                uc.instances_created += user_work;
+            }
+            if (std_work > 0) {
+                auto& sc = active_work->for_unit(true);
+                sc.instances_requested += std_work;
+                sc.instances_created += std_work;
+            }
+        }
+        if (result.instances.size() != k) {
+            return;
+        }
+        const auto mt1 = trace_mat ? std::chrono::steady_clock::now()
+                                   : std::chrono::steady_clock::time_point{};
+        size_t par_workers = 0;
+        if (!parallel_jobs.empty()) {
+            const size_t max_w = std::max<size_t>(1, physical_cpus());
+            const size_t by_size = std::max<size_t>(1, parallel_jobs.size() / 256);
+            const size_t workers = parallel_jobs.size() < 256 ? 1 : std::min(max_w, by_size);
+            par_workers = workers;
+            if (workers == 1) {
+                for (const auto& job : parallel_jobs) {
+                    auto f = instantiator.create_memo_shell(*job.tmpl, job.args, job.unit,
+                                                            job.link_name);
+                    instantiator.clone_memo_body(*f, *job.tmpl, job.args, job.unit, job.next_sym);
+                    result.instances[job.idx] = std::move(f);
+                }
+            } else {
+                std::vector<std::shared_ptr<AstArena>> worker_arenas(workers);
+                std::vector<std::unique_ptr<Instantiator>> worker_insts(workers);
+                std::vector<uint8_t> needs_serial(parallel_jobs.size(), 0);
+                std::vector<const char*> bail_why(parallel_jobs.size(), nullptr);
+                const size_t total_jobs = parallel_jobs.size();
+                const auto escaped = run_pool(workers, workers, [&](size_t w) {
+                    const size_t lo = (total_jobs * w) / workers;
+                    const size_t hi = (total_jobs * (w + 1)) / workers;
+                    auto arena = std::make_shared<AstArena>();
+                    AstArenaScope scope(arena.get());
+                    auto w_inst = std::make_unique<Instantiator>(program, result, true, true);
+                    for (size_t j = lo; j < hi; ++j) {
+                        const auto& job = parallel_jobs[j];
+                        try {
+                            auto f = w_inst->create_memo_shell(*job.tmpl, job.args, job.unit,
+                                                               job.link_name);
+                            w_inst->clone_memo_body(*f, *job.tmpl, job.args, job.unit,
+                                                    job.next_sym);
+                            result.instances[job.idx] = std::move(f);
+                        } catch (const Instantiator::MemoNeedsSerial& ex) {
+                            needs_serial[j] = 1;
+                            bail_why[j] = ex.why;
+                        }
+                    }
+                    worker_arenas[w] = std::move(arena);
+                    worker_insts[w] = std::move(w_inst);
+                    return true;
+                });
+                for (const auto& error : escaped) {
+                    if (error) {
+                        std::rethrow_exception(error);
+                    }
+                }
+                for (size_t w = 0; w < workers; ++w) {
+                    if (worker_arenas[w]) {
+                        result.retained_arenas.push_back(std::move(worker_arenas[w]));
+                    }
+                    if (worker_insts[w]) {
+                        instantiator.merge_storage(*worker_insts[w]);
+                    }
+                }
+                for (size_t j = 0; j < total_jobs; ++j) {
+                    if (needs_serial[j]) {
+                        serial_jobs.push_back(std::move(parallel_jobs[j]));
+                    }
+                }
+                if (trace_mat) {
+                    std::unordered_map<std::string_view, size_t> why_counts;
+                    for (size_t j = 0; j < total_jobs; ++j) {
+                        if (needs_serial[j] && bail_why[j]) {
+                            ++why_counts[bail_why[j]];
+                        }
+                    }
+                    for (const auto& [rw, rc] : why_counts) {
+                        std::cerr << "  bail " << rw << "=" << rc << "\n";
+                    }
+                }
+            }
+        }
+        const auto mt_par = trace_mat ? std::chrono::steady_clock::now()
+                                        : std::chrono::steady_clock::time_point{};
+        for (const auto& job : serial_jobs) {
+            auto f = instantiator.create_memo_shell(*job.tmpl, job.args, job.unit, job.link_name);
+            instantiator.clone_memo_body(*f, *job.tmpl, job.args, job.unit, job.next_sym);
+            result.instances[job.idx] = std::move(f);
+        }
+        const auto mt_ser = trace_mat ? std::chrono::steady_clock::now()
+                                        : std::chrono::steady_clock::time_point{};
+        instantiator.finish_frame_layouts();
+        result.functions.reserve(result.functions.size() + result.instances.size());
+        for (const auto& f : result.instances) {
+            result.functions.emplace(f->link_name, f.get());
+        }
+        const auto mt2 = trace_mat ? std::chrono::steady_clock::now()
+                                   : std::chrono::steady_clock::time_point{};
+        if (trace_mat) {
+            create_ms += std::chrono::duration<double, std::milli>(mt2 - mt1).count();
+        }
+
+        if (result.cross_unit_inline) {
+            result.unit_buckets.assign(n_units, 1);
+            result.unit_origins.resize(n_units, CopyOrigin::root);
+            for (size_t u = 0; u < n_units; ++u) {
+                const auto& unit = *program.units[u];
+                result.unit_origins[u] = unit.shipped_std                        ? CopyOrigin::std
+                                         : same_package(unit, *program.units[0]) ? CopyOrigin::root
+                                                                                 : CopyOrigin::dep;
+            }
+            for (size_t i = 0; i < result.instances.size(); ++i) {
+                result.function_units.emplace(result.instances[i].get(), result.instance_units[i]);
+                result.instance_indices.emplace(result.instances[i].get(), i);
+            }
+        }
+
+        result.cgus.reserve(memo.cgus.size());
+        for (const auto& mc : memo.cgus) {
+            if (n_units > 0 && mc.unit >= n_units) {
+                return;
+            }
+            Cgu cgu;
+            cgu.unit = mc.unit;
+            cgu.bucket = mc.bucket;
+            cgu.buckets = mc.buckets;
+            cgu.entry = mc.entry;
+            cgu.whole_program = mc.whole_program;
+            cgu.statics = mc.statics;
+            cgu.instances = mc.instances;
+            cgu.std_instances = mc.std_instances;
+            if (result.cross_unit_inline && !cgu.instances && cgu.unit < result.unit_buckets.size()) {
+                result.unit_buckets[cgu.unit] = std::max<size_t>(1, mc.buckets);
+            }
+            cgu.fns.reserve(mc.non_generic_fns.size() + mc.placed_instances.size());
+            for (const auto& fn_ref : mc.non_generic_fns) {
+                if (fn_ref.unit >= n_units) {
+                    return;
+                }
+                const auto fit = result.functions.find(fn_ref.link_name);
+                if (fit == result.functions.end()) {
+                    return;
+                }
+                cgu.fns.push_back({fn_ref.unit, fit->second});
+            }
+            for (const uint32_t idx : mc.placed_instances) {
+                if (idx >= result.instances.size()) {
+                    return;
+                }
+                cgu.fns.push_back({result.instance_units[idx], result.instances[idx].get()});
+            }
+            cgu.providers.reserve(mc.providers.size());
+            for (const uint32_t p : mc.providers) {
+                if (p >= n_units) {
+                    return;
+                }
+                cgu.providers.push_back(p);
+            }
+            cgu.generic_providers.reserve(mc.generic_providers.size());
+            for (const auto& gp : mc.generic_providers) {
+                const Function* tmpl = get_tmpl(gp.unit, gp.link_name);
+                if (!tmpl) {
+                    return;
+                }
+                cgu.generic_providers.emplace_back(gp.unit, tmpl);
+            }
+            cgu.layout_types = mc.layout_types;
+            result.cgus.push_back(std::move(cgu));
+        }
+
+        result.instances_placed = static_cast<size_t>(memo.instances_placed);
+        result.reachability_pruned = memo.reachability_pruned;
+        const auto mt3 = trace_mat ? std::chrono::steady_clock::now()
+                                   : std::chrono::steady_clock::time_point{};
+        if (trace_mat) {
+            auto ms = [](auto a, auto b) {
+                return std::chrono::duration<double, std::milli>(b - a).count();
+            };
+            std::cerr << "[partition-memo-mat] init=" << ms(mt0, mt0) << " decode=" << decode_ms
+                      << " create=" << create_ms << " par_ms=" << ms(mt1, mt_par)
+                      << " ser_ms=" << ms(mt_par, mt_ser) << " fn_map=" << ms(mt_ser, mt2)
+                      << " cgus=" << ms(mt2, mt3) << " par=" << parallel_jobs.size()
+                      << " ser=" << serial_jobs.size() << " workers=" << par_workers << "\n";
+        }
+        materialized = true;
+    };
+
+    if (program.units.empty()) {
+        run_materialize();
+    } else {
+        with_merged_diagnostics(*program.units[0]->source, program.units, run_materialize);
+    }
+    return materialized;
 }
 } // namespace crux

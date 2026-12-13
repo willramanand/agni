@@ -1,10 +1,16 @@
 #include "codegen/cgu.hpp"
 
+#include "build_cache.hpp"
 #include "codegen/instances.hpp"
 #include "codegen/reachability.hpp"
 #include "crux.hpp"
+#include "hash.hpp"
+#include "summary.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <iostream>
 #include <optional>
 
 namespace crux {
@@ -106,64 +112,145 @@ Partition partition(const Program& program, int opt_level) {
 
 Partition partition(const Program& program, int opt_level, const ReachabilityOptions& reach_opts,
                     const SummaryReachMap* summary_reach) {
-    Partition result;
+    namespace fs = std::filesystem;
     const bool optimize = opt_level > 0;
     const bool whole_program = optimize && o2_cgus() == O2Cgus::whole;
-    // P2 b7 / R10: per-unit CGUs own instances (`O0`, `O1`, and `O2` per-module); `O2` still
-    // imports small bodies/instances as `internal` copies for cross-unit inlining, while `O1`
-    // skips cross-unit body copying for fast compile and clean early cutoff.
-    result.instances_owned = !whole_program && instance_placement() == InstancePlacement::owned;
     const bool cross_unit = opt_level >= 2 && o2_cgus() == O2Cgus::module;
-    result.cross_unit_inline = cross_unit;
-    result.cross_unit_budget = cross_unit_inline_budget();
-    size_t est_fns = 0, est_consts = 0, est_globals = 0;
-    for (const auto& unit : program.units) {
-        est_fns += unit->module.functions.size() + unit->module.synthesized_methods.size();
-        est_consts += unit->module.constants.size();
-        est_globals += unit->module.globals.size();
-    }
-    result.functions.reserve(est_fns);
-    if (cross_unit) {
-        result.function_units.reserve(est_fns);
-    }
-    result.constants.reserve(est_consts);
-    result.statics.reserve(est_globals);
-    for (size_t index = 0; index < program.units.size(); ++index) {
-        const auto& unit = program.units[index];
-        auto add_fn = [&](const Function& f) {
-            if (!f.generics.empty()) {
-                return; // D115: generic bodies lower per instance (R4c c4)
-            }
-            result.functions.emplace(f.link_name, &f);
-            if (cross_unit) {
-                result.function_units.emplace(&f, index);
-            }
-            if (f.async_poll) {
-                // R9 step 4: an async fn's state-machine poll lowers beside it.
-                result.functions.emplace(f.async_poll->link_name, f.async_poll);
-            }
-        };
-        for (const auto& f : unit->module.functions) {
-            add_fn(f);
+    auto init_base = [&](Partition& result) {
+        result.instances_owned = !whole_program && instance_placement() == InstancePlacement::owned;
+        result.cross_unit_inline = cross_unit;
+        result.cross_unit_budget = cross_unit_inline_budget();
+        size_t est_fns = 0, est_consts = 0, est_globals = 0;
+        for (const auto& unit : program.units) {
+            est_fns += unit->module.functions.size() + unit->module.synthesized_methods.size();
+            est_consts += unit->module.constants.size();
+            est_globals += unit->module.globals.size();
         }
-        for (const auto& fp : unit->module.synthesized_methods) {
-            add_fn(*fp);
+        result.functions.reserve(est_fns);
+        if (cross_unit) {
+            result.function_units.reserve(est_fns);
         }
-        for (const auto& c : unit->module.constants) {
-            result.constants.emplace(c.link_name, &c);
-        }
-        for (const auto& g : unit->module.globals) {
-            if (g.c_extern) {
-                result.foreign_globals.emplace(g.link_name.empty() ? g.name : g.link_name, &g);
+        result.constants.reserve(est_consts);
+        result.statics.reserve(est_globals);
+        for (size_t index = 0; index < program.units.size(); ++index) {
+            const auto& unit = program.units[index];
+            auto add_fn = [&](const Function& f) {
+                if (!f.generics.empty()) {
+                    return; // D115: generic bodies lower per instance (R4c c4)
+                }
+                result.functions.emplace(f.link_name, &f);
+                if (cross_unit) {
+                    result.function_units.emplace(&f, index);
+                }
+                if (f.async_poll) {
+                    // R9 step 4: an async fn's state-machine poll lowers beside it.
+                    result.functions.emplace(f.async_poll->link_name, f.async_poll);
+                }
+            };
+            for (const auto& f : unit->module.functions) {
+                add_fn(f);
             }
-            if (g.is_static) {
-                result.statics.emplace(g.link_name, &g);
+            for (const auto& fp : unit->module.synthesized_methods) {
+                add_fn(*fp);
+            }
+            for (const auto& c : unit->module.constants) {
+                result.constants.emplace(c.link_name, &c);
+            }
+            for (const auto& g : unit->module.globals) {
+                if (g.c_extern) {
+                    result.foreign_globals.emplace(g.link_name.empty() ? g.name : g.link_name, &g);
+                }
+                if (g.is_static) {
+                    result.statics.emplace(g.link_name, &g);
+                }
             }
         }
-    }
-    mark_conformance_exports(program, result);
+    };
+
+    Partition result;
+    init_base(result);
 
     const bool pruning = reachability_enabled(reach_opts);
+    const bool use_memo = !whole_program && pruning && partition_memo_enabled() &&
+                          (!program.body_summaries || program.body_summaries->read) &&
+                          !instance_recheck_active() && !program.units.empty();
+    const bool trace_memo = environment_value("CRUX_INTERNAL_TRACE_PARTITION_MEMO") == "1";
+    std::optional<fs::path> memo_dir;
+    std::optional<Digest> memo_secret;
+    if (use_memo) {
+        memo_dir = partition_memo_directory();
+        if (memo_dir) {
+            try {
+                const auto t0 = std::chrono::steady_clock::now();
+                memo_secret = program.body_summaries ? program.body_summaries->secret
+                                                     : cache_secret();
+                const Digest slot_key =
+                    compute_partition_slot_key(*memo_secret, program, opt_level, reach_opts);
+                const fs::path memo_file = *memo_dir / (to_hex(slot_key) + ".pmem");
+                const auto candidate = read_partition_memo(
+                    *memo_secret, memo_file, partition_memo_size_bound(program.units.size()));
+                const auto t1 = std::chrono::steady_clock::now();
+                if (!candidate) {
+                    if (trace_memo) {
+                        std::error_code ec;
+                        const bool existed = fs::exists(memo_file, ec) && !ec;
+                        std::cerr << (existed ? "[partition-memo] invalid_or_tampered\n"
+                                              : "[partition-memo] miss\n");
+                    }
+                } else {
+                    const auto key_info = compute_partition_memo_key(
+                        *memo_secret, program, opt_level, reach_opts, summary_reach, &*candidate);
+                    const auto t2 = std::chrono::steady_clock::now();
+                    if (digest_equal(candidate->program_digest, key_info.program_digest) &&
+                        materialize_partition_memo(program, *candidate, result)) {
+                        const auto t3 = std::chrono::steady_clock::now();
+                        populate_memory_names(program, result);
+                        const auto t4 = std::chrono::steady_clock::now();
+                        if (trace_memo) {
+                            auto ms = [](auto a, auto b) {
+                                return std::chrono::duration<double, std::milli>(b - a).count();
+                            };
+                            std::cerr << "[partition-memo] hit " << memo_file.string()
+                                      << " read=" << ms(t0, t1) << "ms key=" << ms(t1, t2)
+                                      << "ms mat=" << ms(t2, t3) << "ms mem=" << ms(t3, t4)
+                                      << "ms\n";
+                        }
+                        return result;
+                    }
+                    if (trace_memo) {
+                        size_t mismatch_u = SIZE_MAX;
+                        for (size_t u = 0;
+                             u < program.units.size() && u < candidate->unit_placements.size() &&
+                             u < key_info.unit_placements.size();
+                             ++u) {
+                            if (!digest_equal(candidate->unit_placements[u],
+                                              key_info.unit_placements[u])) {
+                                mismatch_u = u;
+                                break;
+                            }
+                        }
+                        if (mismatch_u < program.units.size()) {
+                            std::cerr << "[partition-memo] miss unit=" << mismatch_u << " ("
+                                      << program.units[mismatch_u]->module.name << ")\n";
+                        } else {
+                            std::cerr << "[partition-memo] miss\n";
+                        }
+                    }
+                    result = Partition{};
+                    init_base(result);
+                }
+            } catch (const std::exception&) {
+                if (trace_memo) {
+                    std::cerr << "[partition-memo] invalid_or_tampered\n";
+                }
+                result = Partition{};
+                init_base(result);
+            }
+        }
+    }
+
+    mark_conformance_exports(program, result);
+
     result.reachability_pruned = pruning;
     std::optional<ReachablePlan> plan;
     const Reachability* reach = nullptr;
@@ -368,6 +455,24 @@ Partition partition(const Program& program, int opt_level, const ReachabilityOpt
         }
     }
     populate_memory_names(program, result);
+    if (use_memo && memo_dir && memo_secret && plan) {
+        try {
+            auto key_info = compute_partition_memo_key(*memo_secret, program, opt_level, reach_opts,
+                                                       summary_reach, nullptr);
+            PartitionMemo out_memo;
+            out_memo.slot_key = key_info.slot_key;
+            out_memo.program_digest = key_info.program_digest;
+            out_memo.unit_inputs = std::move(key_info.unit_inputs);
+            out_memo.unit_placements = std::move(key_info.unit_placements);
+            if (capture_partition_memo(program, result, &*plan, out_memo) &&
+                write_partition_memo(*memo_secret, *memo_dir, out_memo) && trace_memo) {
+                std::cerr << "[partition-memo] written "
+                          << (*memo_dir / (to_hex(out_memo.slot_key) + ".pmem")).string() << "\n";
+            }
+        } catch (const std::exception&) {
+            // Best effort: never fail a build on partition memo write error.
+        }
+    }
     return result;
 }
 } // namespace crux

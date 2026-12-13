@@ -2,9 +2,11 @@
 
 #include "codegen/cgu.hpp"
 #include "codegen/pool.hpp"
+#include "codegen/reachability.hpp"
 #include "crux.hpp"
 #include "daemon_cache.hpp"
 #include "summary.hpp"
+#include "typed_walk.hpp"
 #include "work_counts.hpp"
 
 #include <algorithm>
@@ -698,6 +700,40 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
     field(base, cgus.cross_unit_inline ? "cross_unit=1" : "cross_unit=0");
     field(base, cgus.reachability_pruned ? "reach=1" : "reach=0");
     std::vector<std::optional<std::string>> provider_ctx_memo(program.units.size());
+    std::unordered_map<const Function*, std::string> generic_tmpl_memo;
+    std::unordered_map<std::string, std::pair<Digest, uint64_t>> layout_digest_memo;
+    auto hash_layout_types = [&](Hasher& hasher, const std::vector<std::string>& types) {
+        if (types.empty()) {
+            return;
+        }
+        std::string key;
+        for (const auto& t : types) {
+            key += std::to_string(t.size());
+            key.push_back(':');
+            key += t;
+        }
+        auto it = layout_digest_memo.find(key);
+        if (it == layout_digest_memo.end()) {
+            const auto layouts = layout_text(program, types);
+            it = layout_digest_memo.emplace(std::move(key),
+                                            std::pair{hash_bytes(layouts), layouts.size()})
+                     .first;
+        }
+        if (auto* counter = unit_input.bytes_hashed()) {
+            *counter += it->second.second;
+        }
+        field(hasher, "layouts");
+        field(hasher, it->second.first);
+    };
+    auto cached_generic_template_digest = [&](size_t u, const Function& tmpl) -> const std::string& {
+        auto it = generic_tmpl_memo.find(&tmpl);
+        if (it == generic_tmpl_memo.end()) {
+            it = generic_tmpl_memo
+                     .emplace(&tmpl, generic_template_digest(program, u, tmpl, unit_input))
+                     .first;
+        }
+        return it->second;
+    };
     auto provider_ctx = [&](size_t u) -> const std::string& {
         auto& slot = provider_ctx_memo.at(u);
         if (!slot) {
@@ -769,7 +805,7 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
                 std::sort(tmpls.begin(), tmpls.end(), canonical_generic_less);
                 field(hasher, "generic-templates=" + std::to_string(tmpls.size()));
                 for (const auto& [u, tmpl] : tmpls) {
-                    field(hasher, generic_template_digest(program, u, *tmpl, unit_input));
+                    field(hasher, cached_generic_template_digest(u, *tmpl));
                 }
             } else {
                 field(hasher, "unit");
@@ -797,18 +833,11 @@ std::vector<Digest> cgu_keys(const Digest& secret, const CguKeyContext& context,
                 std::sort(tmpls.begin(), tmpls.end(), canonical_generic_less);
                 field(hasher, "generic-templates=" + std::to_string(tmpls.size()));
                 for (const auto& [u, tmpl] : tmpls) {
-                    field(hasher, generic_template_digest(program, u, *tmpl, unit_input));
+                    field(hasher, cached_generic_template_digest(u, *tmpl));
                 }
             }
             // PF1.a (P-008): the transitive layout of the instances' type arguments.
-            if (!cgu.layout_types.empty()) {
-                const auto layouts = layout_text(program, cgu.layout_types);
-                if (auto* counter = unit_input.bytes_hashed()) {
-                    *counter += layouts.size();
-                }
-                field(hasher, "layouts");
-                field(hasher, hash_bytes(layouts));
-            }
+            hash_layout_types(hasher, cgu.layout_types);
             if (cgu.entry && !program.units.empty()) {
                 if (context.test_build || context.bench_build) {
                     const auto& root = *program.units[0];
@@ -2334,5 +2363,1469 @@ fs::path ObjectStore::put(const Digest& key, const fs::path& staged, const Diges
 #endif
     }
     return error ? staged : destination;
+}
+
+// --- L4.2b Partition & Instance Placement Memoization ---
+
+namespace {
+constexpr std::string_view partition_memo_header = "crux-partition-memo 1\n";
+constexpr std::string_view partition_memo_mac_domain = "crux-partition-memo-mac-1\n";
+
+Digest partition_memo_mac(const Digest& secret, std::string_view body) {
+    Hasher hasher(secret);
+    hasher.update(partition_memo_mac_domain).update(body);
+    return hasher.digest();
+}
+
+void append_len_prefixed(std::string& out, std::string_view bytes) {
+    char buf[32];
+    const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf) - 1, bytes.size());
+    size_t len = ec == std::errc{} ? static_cast<size_t>(ptr - buf) : 0;
+    buf[len++] = ':';
+    out.append(buf, len);
+    out.append(bytes);
+}
+
+std::optional<std::string_view> take_len_prefixed_sv(std::string_view& cur, size_t max_len) {
+    const size_t colon = cur.find(':');
+    if (colon == std::string_view::npos || colon == 0) {
+        return std::nullopt;
+    }
+    size_t len = 0;
+    const auto [ptr, ec] = std::from_chars(cur.data(), cur.data() + colon, len);
+    if (ec != std::errc{} || ptr != cur.data() + colon || len > max_len) {
+        return std::nullopt;
+    }
+    cur.remove_prefix(colon + 1);
+    if (len > cur.size()) {
+        return std::nullopt;
+    }
+    const std::string_view out = cur.substr(0, len);
+    cur.remove_prefix(len);
+    return out;
+}
+
+std::optional<uint64_t> take_len_u64_sv(std::string_view& cur) {
+    const auto sv = take_len_prefixed_sv(cur, 32);
+    if (!sv || sv->empty()) {
+        return std::nullopt;
+    }
+    uint64_t val = 0;
+    const auto [ptr, ec] = std::from_chars(sv->data(), sv->data() + sv->size(), val);
+    if (ec != std::errc{} || ptr != sv->data() + sv->size()) {
+        return std::nullopt;
+    }
+    return val;
+}
+
+bool valid_canonical_const_arg(std::string_view sv) {
+    if (sv.empty()) {
+        return false;
+    }
+    const bool negative = sv.front() == '-';
+    const std::string_view digits = negative ? sv.substr(1) : sv;
+    if (digits.empty() || (digits.size() > 1 && digits.front() == '0') ||
+        (negative && digits == "0")) {
+        return false;
+    }
+    using UnsignedWide = unsigned _BitInt(256);
+    constexpr UnsignedWide sign_bit = UnsignedWide{1} << 255;
+    const UnsignedWide limit = negative ? sign_bit : (sign_bit - 1);
+    UnsignedWide acc = 0;
+    for (const char ch : digits) {
+        if (ch < '0' || ch > '9') {
+            return false;
+        }
+        const UnsignedWide d = static_cast<UnsignedWide>(ch - '0');
+        if (acc > (limit - d) / 10) {
+            return false;
+        }
+        acc = acc * 10 + d;
+    }
+    return true;
+}
+
+bool encode_memo_type_into(const Program& program, const Type& type, std::string& out,
+                           size_t depth) {
+    if (depth > summary_effect_depth_limit) {
+        return false;
+    }
+    switch (type.form) {
+    case Type::Named: {
+        if (type.is_tuple_type()) {
+            out.push_back('T');
+            append_len_prefixed(out, type.name.str());
+            append_len_prefixed(out, std::to_string(type.params->size()));
+            for (const auto& elem : *type.params) {
+                if (!encode_memo_type_into(program, elem, out, depth + 1)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (type.simd()) {
+            out.push_back('S');
+            append_len_prefixed(out, std::to_string(type.length));
+            return encode_memo_type_into(program, *type.element, out, depth + 1);
+        }
+        if (program.structures) {
+            if (const auto s = program.structures->find(type.name);
+                s != program.structures->end() && s->second->instance_of) {
+                out.append("GS");
+                append_len_prefixed(out, type.name.str());
+                append_len_prefixed(out, s->second->instance_of->type.name.str());
+                append_len_prefixed(out, std::to_string(s->second->instance_args.size()));
+                for (const auto& arg : s->second->instance_args) {
+                    if (!encode_memo_type_into(program, arg, out, depth + 1)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        if (program.enumerations) {
+            if (const auto e = program.enumerations->find(type.name);
+                e != program.enumerations->end() && e->second->instance_of) {
+                out.append("GE");
+                append_len_prefixed(out, type.name.str());
+                append_len_prefixed(out, e->second->instance_of->type.name.str());
+                append_len_prefixed(out, std::to_string(e->second->instance_args.size()));
+                for (const auto& arg : e->second->instance_args) {
+                    if (!encode_memo_type_into(program, arg, out, depth + 1)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        out.push_back('N');
+        append_len_prefixed(out, type.name.str());
+        return true;
+    }
+    case Type::Tuple:
+        if (!type.params) {
+            return false;
+        }
+        out.push_back('u');
+        append_len_prefixed(out, std::to_string(type.params->size()));
+        for (const auto& elem : *type.params) {
+            if (!encode_memo_type_into(program, elem, out, depth + 1)) {
+                return false;
+            }
+        }
+        return true;
+    case Type::Optional:
+    case Type::SharedReference:
+    case Type::MutableReference:
+    case Type::Owner:
+    case Type::Pointer:
+    case Type::ConstPointer: {
+        if (!type.element) {
+            return false;
+        }
+        const char tag = type.form == Type::Optional           ? '?'
+                         : type.form == Type::SharedReference  ? '&'
+                         : type.form == Type::MutableReference ? 'M'
+                         : type.form == Type::Owner            ? 'O'
+                         : type.form == Type::Pointer          ? 'P'
+                                                               : 'C';
+        out.push_back(tag);
+        return encode_memo_type_into(program, *type.element, out, depth + 1);
+    }
+    case Type::Result:
+        if (!type.element || !type.error) {
+            return false;
+        }
+        out.push_back('R');
+        return encode_memo_type_into(program, *type.element, out, depth + 1) &&
+               encode_memo_type_into(program, *type.error, out, depth + 1);
+    case Type::Array:
+        if (!type.element || type.length_expr) {
+            return false;
+        }
+        out.push_back('A');
+        append_len_prefixed(out, std::to_string(type.length));
+        return encode_memo_type_into(program, *type.element, out, depth + 1);
+    case Type::FnPointer: {
+        if (!type.params || !type.element) {
+            return false;
+        }
+        const char* abi_str = abi_name(type.fn_abi());
+        if (!abi_str) {
+            return false;
+        }
+        out.push_back('F');
+        out.push_back(type.c_fn_pointer() ? '1' : '0');
+        out.push_back(type.c_variadic() ? '1' : '0');
+        append_len_prefixed(out, abi_str);
+        append_len_prefixed(out, std::to_string(type.params->size()));
+        for (const auto& param : *type.params) {
+            if (!encode_memo_type_into(program, param, out, depth + 1)) {
+                return false;
+            }
+        }
+        return encode_memo_type_into(program, *type.element, out, depth + 1);
+    }
+    case Type::Interface: {
+        const std::string_view full = type.name.str();
+        std::string_view kind;
+        if (full.starts_with("Fn(")) {
+            kind = "Fn";
+        } else if (full.starts_with("FnMut(")) {
+            kind = "FnMut";
+        } else if (full.starts_with("FnOnce(")) {
+            kind = "FnOnce";
+        }
+        if (!kind.empty() && type.params && type.element) {
+            out.push_back('f');
+            append_len_prefixed(out, kind);
+            append_len_prefixed(out, std::to_string(type.params->size()));
+            for (const auto& param : *type.params) {
+                if (!encode_memo_type_into(program, param, out, depth + 1)) {
+                    return false;
+                }
+            }
+            return encode_memo_type_into(program, *type.element, out, depth + 1);
+        }
+        out.push_back('I');
+        append_len_prefixed(out, full);
+        return true;
+    }
+    case Type::Parameter:
+        return false;
+    }
+    return false;
+}
+
+std::optional<Type> decode_memo_type_from(const Program& program, std::string_view& cur,
+                                          size_t depth) {
+    if (depth > summary_effect_depth_limit || cur.empty()) {
+        return std::nullopt;
+    }
+    const char tag = cur.front();
+    cur.remove_prefix(1);
+    auto decode_list = [&](size_t n) -> std::optional<std::vector<Type>> {
+        if (n > summary_effect_arg_limit) {
+            return std::nullopt;
+        }
+        std::vector<Type> items;
+        items.reserve(n);
+        for (size_t i = 0; i < n; ++i) {
+            auto item = decode_memo_type_from(program, cur, depth + 1);
+            if (!item) {
+                return std::nullopt;
+            }
+            items.push_back(std::move(*item));
+        }
+        return items;
+    };
+    switch (tag) {
+    case 'N': {
+        const auto sv = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        if (!sv || sv->empty()) {
+            return std::nullopt;
+        }
+        const TypeName tn{std::string(*sv)};
+        if (Type{tn}.bits() > 0 || *sv == "void" || *sv == "never") {
+            return canonical_type(tn);
+        }
+        if (const Type cand{tn}; const_argument(cand)) {
+            return valid_canonical_const_arg(*sv) ? std::optional<Type>(cand) : std::nullopt;
+        }
+        if (program.structures) {
+            if (const auto s = program.structures->find(*sv); s != program.structures->end()) {
+                if (s->second->poisoned || !s->second->generics.empty()) {
+                    return std::nullopt;
+                }
+                return s->second->type;
+            }
+        }
+        if (program.enumerations) {
+            if (const auto e = program.enumerations->find(*sv); e != program.enumerations->end()) {
+                if (e->second->poisoned || !e->second->generics.empty()) {
+                    return std::nullopt;
+                }
+                return e->second->type;
+            }
+        }
+        return std::nullopt;
+    }
+    case 'S': {
+        const auto lanes = take_len_u64_sv(cur);
+        auto lane = decode_memo_type_from(program, cur, depth + 1);
+        if (!lanes || *lanes == 0 || !lane) {
+            return std::nullopt;
+        }
+        return Type::simd_of(*lane, *lanes);
+    }
+    case 'T': {
+        const auto name = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        const auto count = take_len_u64_sv(cur);
+        if (!name || !count) {
+            return std::nullopt;
+        }
+        auto elems = decode_list(*count);
+        if (!elems || !program.structures) {
+            return std::nullopt;
+        }
+        const auto s = program.structures->find(*name);
+        if (s == program.structures->end() || s->second->poisoned || !s->second->tuple ||
+            s->second->instance_args.size() != elems->size()) {
+            return std::nullopt;
+        }
+        return s->second->type;
+    }
+    case 'u': {
+        const auto count = take_len_u64_sv(cur);
+        if (!count) {
+            return std::nullopt;
+        }
+        auto elems = decode_list(*count);
+        if (!elems || elems->size() < 2) {
+            return std::nullopt;
+        }
+        return Type::tuple(std::move(*elems));
+    }
+    case 'G': {
+        if (cur.empty()) {
+            return std::nullopt;
+        }
+        const char kind = cur.front();
+        cur.remove_prefix(1);
+        const auto concrete = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        const auto tpl_name = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        const auto count = take_len_u64_sv(cur);
+        if (!concrete || !tpl_name || !count) {
+            return std::nullopt;
+        }
+        auto args = decode_list(*count);
+        if (!args) {
+            return std::nullopt;
+        }
+        if (kind == 'S' && program.structures) {
+            const auto s = program.structures->find(*concrete);
+            if (s != program.structures->end() && !s->second->poisoned && s->second->instance_of &&
+                s->second->instance_of->type.name == *tpl_name &&
+                s->second->instance_args.size() == args->size()) {
+                return s->second->type;
+            }
+            return std::nullopt;
+        }
+        if (kind == 'E' && program.enumerations) {
+            const auto e = program.enumerations->find(*concrete);
+            if (e != program.enumerations->end() && !e->second->poisoned &&
+                e->second->instance_of && e->second->instance_of->type.name == *tpl_name &&
+                e->second->instance_args.size() == args->size()) {
+                return e->second->type;
+            }
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+    case '?':
+    case '&':
+    case 'M':
+    case 'O':
+    case 'P':
+    case 'C': {
+        auto elem = decode_memo_type_from(program, cur, depth + 1);
+        if (!elem) {
+            return std::nullopt;
+        }
+        const Type::Form form = tag == '?'   ? Type::Optional
+                                : tag == '&' ? Type::SharedReference
+                                : tag == 'M' ? Type::MutableReference
+                                : tag == 'O' ? Type::Owner
+                                : tag == 'P' ? Type::Pointer
+                                             : Type::ConstPointer;
+        return Type::compose(form, std::move(*elem));
+    }
+    case 'R': {
+        auto ok = decode_memo_type_from(program, cur, depth + 1);
+        auto err = decode_memo_type_from(program, cur, depth + 1);
+        if (!ok || !err) {
+            return std::nullopt;
+        }
+        return Type::result(std::move(*ok), std::move(*err));
+    }
+    case 'A': {
+        const auto len = take_len_u64_sv(cur);
+        auto elem = decode_memo_type_from(program, cur, depth + 1);
+        if (!len || !elem) {
+            return std::nullopt;
+        }
+        return Type::array(std::move(*elem), *len);
+    }
+    case 'F': {
+        if (cur.size() < 2) {
+            return std::nullopt;
+        }
+        const char c_abi_ch = cur[0];
+        const char var_ch = cur[1];
+        if ((c_abi_ch != '0' && c_abi_ch != '1') || (var_ch != '0' && var_ch != '1')) {
+            return std::nullopt;
+        }
+        cur.remove_prefix(2);
+        const auto abi_sv = take_len_prefixed_sv(cur, 64);
+        const auto abi = abi_sv ? parse_abi(*abi_sv) : std::nullopt;
+        const auto count = take_len_u64_sv(cur);
+        if (!abi || !count) {
+            return std::nullopt;
+        }
+        auto params = decode_list(*count);
+        auto res = decode_memo_type_from(program, cur, depth + 1);
+        if (!params || !res) {
+            return std::nullopt;
+        }
+        return Type::function_pointer(std::move(*params), std::move(*res), c_abi_ch == '1',
+                                      var_ch == '1', *abi);
+    }
+    case 'f': {
+        const auto kind_sv = take_len_prefixed_sv(cur, 32);
+        const auto count = take_len_u64_sv(cur);
+        if (!kind_sv || !count ||
+            (*kind_sv != "Fn" && *kind_sv != "FnMut" && *kind_sv != "FnOnce")) {
+            return std::nullopt;
+        }
+        auto params = decode_list(*count);
+        auto res = decode_memo_type_from(program, cur, depth + 1);
+        if (!params || !res) {
+            return std::nullopt;
+        }
+        return Type::fn_interface_type(std::string(*kind_sv), std::move(*params), std::move(*res));
+    }
+    case 'I': {
+        const auto iface_name = take_len_prefixed_sv(cur, summary_effect_str_limit);
+        if (!iface_name || iface_name->empty()) {
+            return std::nullopt;
+        }
+        bool known = false;
+        for (const auto& u : program.units) {
+            for (const auto& iface : u->module.interfaces) {
+                if (iface.module_name.size() + 1 + iface.name.size() == iface_name->size() &&
+                    iface_name->starts_with(iface.module_name) &&
+                    (*iface_name)[iface.module_name.size()] == '.' &&
+                    iface_name->ends_with(iface.name)) {
+                    known = true;
+                    break;
+                }
+            }
+            if (known) {
+                break;
+            }
+        }
+        if (!known) {
+            return std::nullopt;
+        }
+        Type referent{TypeName(std::string(*iface_name))};
+        referent.form = Type::Interface;
+        return referent;
+    }
+    default:
+        return std::nullopt;
+    }
+}
+
+std::string partition_compiler_fingerprint(const Program& program) {
+    if (program.body_summaries && !program.body_summaries->context.empty()) {
+        const std::string_view ctx = program.body_summaries->context;
+        const size_t nl = ctx.find('\n');
+        return std::string(nl == std::string_view::npos ? ctx : ctx.substr(0, nl));
+    }
+    static const std::string cached = [] {
+        const auto exe = executable_path();
+        if (exe.empty()) {
+            return std::string();
+        }
+        if (const auto st = query_file_stat(exe)) {
+            return exe.string() + ":" + std::to_string(st->size) + ":" +
+                   std::to_string(st->mtime_ns) + ":" + std::to_string(st->ctime_ns);
+        }
+        return exe.string();
+    }();
+    return cached;
+}
+
+std::string encode_recorded_effect_token(const RecordedEffect& fx) {
+    std::string out = "fx:";
+    out += std::to_string(static_cast<int>(fx.kind));
+    out.push_back(':');
+    append_len_prefixed(out, fx.primary);
+    append_len_prefixed(out, fx.member);
+    append_len_prefixed(out, std::to_string(fx.args.size()));
+    for (const auto& a : fx.args) {
+        append_len_prefixed(out, a);
+    }
+    return out;
+}
+
+template <class OnName>
+bool collect_memo_concrete_nominals(const Type& t, OnName&& on_name) {
+    if (t.form == Type::Named && !t.element && !t.error && !t.params) {
+        const std::string_view sv = t.name.str();
+        if (sv.empty() || (sv[0] != '(' && sv.find('.') == std::string_view::npos)) {
+            return false;
+        }
+        if (!(t.traits && t.traits->parametric)) {
+            on_name(sv);
+            return false;
+        }
+        return true;
+    }
+    bool parametric = t.form == Type::Parameter || (t.traits && t.traits->parametric) ||
+                      (t.form == Type::Array && t.length_expr != nullptr);
+    if (t.element && collect_memo_concrete_nominals(*t.element, on_name)) {
+        parametric = true;
+    }
+    if (t.error && collect_memo_concrete_nominals(*t.error, on_name)) {
+        parametric = true;
+    }
+    if (t.params) {
+        for (const auto& p : *t.params) {
+            if (collect_memo_concrete_nominals(p, on_name)) {
+                parametric = true;
+            }
+        }
+    }
+    if (!parametric && t.form == Type::Named && !t.name.empty() && t.name != "void") {
+        on_name(std::string_view(t.name.str()));
+    }
+    return parametric;
+}
+
+Digest unit_effect_multiset_digest(const Program& program, size_t index,
+                                   const SummaryReachMap* summary_reach) {
+    const auto& unit = *program.units.at(index);
+    std::vector<std::string> items;
+    auto add_type_nominals = [&](std::string_view tag, const Type& t) {
+        collect_memo_concrete_nominals(t, [&](std::string_view nom) {
+            std::string entry(tag);
+            entry.append(nom);
+            items.push_back(std::move(entry));
+        });
+    };
+    auto add_call = [&](std::string_view tag, const InstanceCall& call) {
+        std::string entry(tag);
+        append_len_prefixed(entry, call.generic->link_name);
+        append_len_prefixed(entry, std::to_string(call.args.size()));
+        for (const auto& a : call.args) {
+            std::string enc;
+            if (encode_memo_type_into(program, a, enc, 0)) {
+                append_len_prefixed(entry, enc);
+            } else {
+                append_len_prefixed(entry, "?");
+                append_len_prefixed(entry, a.name.str());
+            }
+        }
+        items.push_back(std::move(entry));
+    };
+
+    const bool skipped = program.body_summaries && program.body_summaries->skips(index);
+    const bool use_summary_fx = program.body_summaries && !unit.shipped_std &&
+                                !unit.snapshot_hydrated &&
+                                (skipped || index < program.body_summaries->recorded.size());
+    if (use_summary_fx) {
+        const auto& fxs = skipped ? program.body_summaries->used[index]->effects
+                                  : program.body_summaries->recorded[index];
+        for (const auto& fx : fxs) {
+            items.push_back(encode_recorded_effect_token(fx));
+        }
+    }
+    if (skipped && summary_reach && index < program.body_summaries->predict.size()) {
+        const auto& pred = program.body_summaries->predict[index];
+        const std::string key(reinterpret_cast<const char*>(pred.data()), pred.size());
+        if (const auto u_it = summary_reach->units.find(key); u_it != summary_reach->units.end()) {
+            for (const auto& [fn_name, sr] : u_it->second) {
+                items.push_back("sr:" + fn_name);
+                for (const auto& callee : sr.callees) {
+                    items.push_back("src:" + callee);
+                }
+                for (const auto& nom : sr.nominal_types) {
+                    items.push_back("srn:" + nom);
+                }
+            }
+        }
+    }
+
+    auto visit_non_generic = [&](const Function& f) {
+        if (!f.generics.empty()) {
+            return;
+        }
+        add_type_nominals("sig:", f.result);
+        for (const auto& p : f.parameters) {
+            add_type_nominals("sig:", p.type);
+        }
+        if (f.async_op) {
+            add_type_nominals("sig:", f.async_op->type);
+        }
+        if (f.summary_skipped || !f.body) {
+            return;
+        }
+        if (use_summary_fx && summary_plain_function(f)) {
+            items.push_back("sr:" + f.link_name);
+            std::vector<std::string> callees;
+            std::vector<std::string> nominals;
+            auto record_type = [&](const Type& root_type) {
+                collect_memo_concrete_nominals(
+                    root_type, [&](std::string_view nom) { nominals.emplace_back(nom); });
+            };
+            auto record_link = [&](std::string_view link) {
+                if (!link.empty()) {
+                    callees.emplace_back(link);
+                }
+            };
+            record_type(f.result);
+            for (const auto& p : f.parameters) {
+                record_type(p.type);
+            }
+            if (f.async_op) {
+                record_type(f.async_op->type);
+            }
+            if (f.async_poll) {
+                record_link(f.async_poll->link_name);
+            }
+            if (f.async_body) {
+                record_link(f.async_body->link_name);
+            }
+            std::function<void(const Expr&)> walk_plain = [&](const Expr& e) {
+                if (!e.link_name.empty() && e.kind != Expr::Cast) {
+                    record_link(e.link_name);
+                }
+                if (e.kind == Expr::Cast &&
+                    (e.dyn_interface || e.type.interface_reference() || e.type.owned_closure())) {
+                    for (const auto& slot : e.field_names) {
+                        record_link(slot);
+                    }
+                    if (e.dyn_interface && !e.args.empty() && e.args[0] && e.args[0]->type.element) {
+                        const Type& concrete = *e.args[0]->type.element;
+                        std::string_view key = concrete.name.str();
+                        if (program.structures) {
+                            if (const auto st = program.structures->find(concrete.name);
+                                st != program.structures->end() && st->second->instance_of) {
+                                key = st->second->instance_of->type.name.str();
+                            }
+                        }
+                        if (program.enumerations && key == concrete.name.str()) {
+                            if (const auto en = program.enumerations->find(concrete.name);
+                                en != program.enumerations->end() && en->second->instance_of) {
+                                key = en->second->instance_of->type.name.str();
+                            }
+                        }
+                        const std::string lookup_key(key);
+                        for (const auto& req : e.dyn_interface->requirements) {
+                            const auto met = program.conformance_methods.find(
+                                {e.dyn_interface, lookup_key, "", req.name});
+                            if (met != program.conformance_methods.end() && met->second.first &&
+                                met->second.first->generics.empty()) {
+                                record_link(met->second.first->link_name);
+                            }
+                        }
+                    }
+                }
+            };
+            typed_walk::walk_reach_stmt_impl(*f.body, walk_plain, record_type);
+            std::sort(callees.begin(), callees.end());
+            callees.erase(std::unique(callees.begin(), callees.end()), callees.end());
+            for (const auto& c : callees) {
+                items.push_back("src:" + c);
+            }
+            std::sort(nominals.begin(), nominals.end());
+            nominals.erase(std::unique(nominals.begin(), nominals.end()), nominals.end());
+            for (const auto& nom : nominals) {
+                items.push_back("srn:" + nom);
+            }
+            return;
+        }
+        std::function<void(const Expr&)> walk_expr;
+        auto on_type = [&](const Type& t) { add_type_nominals("nom:", t); };
+        walk_expr = [&](const Expr& e) {
+            if (e.instance_call && e.instance_call->generic &&
+                !e.instance_call->generic->builtin) {
+                add_call("inst:", *e.instance_call);
+            }
+            if (!e.link_name.empty() && e.kind != Expr::Cast) {
+                items.push_back("call:" + e.link_name.str());
+            }
+            if (e.kind == Expr::Cast &&
+                (e.dyn_interface || e.type.interface_reference() || e.type.owned_closure())) {
+                for (const auto& slot : e.field_names) {
+                    items.push_back("slot:" + slot);
+                }
+                if (e.dyn_slot_calls) {
+                    for (const auto& call : *e.dyn_slot_calls) {
+                        if (call && call->generic && !call->generic->builtin) {
+                            add_call("dyn:", *call);
+                        }
+                    }
+                }
+            }
+        };
+        typed_walk::walk_reach_stmt_impl(*f.body, walk_expr, on_type);
+    };
+    for (const auto& f : unit.module.functions) {
+        visit_non_generic(f);
+    }
+    for (const auto& fp : unit.module.synthesized_methods) {
+        visit_non_generic(*fp);
+    }
+    for (const auto& g : unit.module.globals) {
+        if (g.is_static) {
+            add_type_nominals("stat:", g.type);
+        }
+    }
+
+    std::sort(items.begin(), items.end());
+    Hasher hasher;
+    hasher.update("crux-unit-fx-multiset-1\n");
+    field(hasher, std::to_string(items.size()));
+    for (const auto& item : items) {
+        field(hasher, item);
+    }
+    return hasher.digest();
+}
+
+Digest unit_placement_digest(const Digest& secret, const Program& program, size_t index,
+                             const SummaryReachMap* summary_reach) {
+    const auto& unit = *program.units.at(index);
+    const auto& text = unit.source->text;
+    Hasher hasher(secret);
+    hasher.update("crux-unit-placement-1\n");
+    field(hasher, unit_provider_context_digest(program, index));
+    field(hasher, unit_effect_multiset_digest(program, index, summary_reach));
+
+    // Generic template body slices (unit_provider_context_digest masks generic bodies).
+    std::vector<const Function*> templates;
+    for (const auto& f : unit.module.functions) {
+        if (!f.generics.empty()) {
+            templates.push_back(&f);
+        }
+    }
+    for (const auto& fp : unit.module.synthesized_methods) {
+        if (!fp->generics.empty()) {
+            templates.push_back(fp.get());
+        }
+    }
+    field(hasher, "tpls=" + std::to_string(templates.size()));
+    for (const Function* tmpl : templates) {
+        field(hasher, tmpl->link_name);
+        const bool has_span = tmpl->span.start < tmpl->span.end && tmpl->span.end <= text.size();
+        const bool has_body = tmpl->body && tmpl->body->span.start < tmpl->body->span.end &&
+                              tmpl->body->span.end <= text.size();
+        if (!has_span || !has_body) {
+            field(hasher, "no-slice");
+        } else {
+            const auto [fn_line, fn_col] = unit.source->position(tmpl->span.start);
+            const auto [body_line, body_col] = unit.source->position(tmpl->body->span.start);
+            field(hasher, std::to_string(fn_line) + ':' + std::to_string(fn_col));
+            field(hasher, std::to_string(body_line) + ':' + std::to_string(body_col));
+            const size_t s0 = std::min(tmpl->span.start, tmpl->body->span.start);
+            const size_t s1 = std::max(tmpl->span.end, tmpl->body->span.end);
+            field(hasher, hash_bytes(std::string_view(text.data() + s0, s1 - s0)));
+        }
+    }
+
+    // D36 LPT bucket assignment weights when unit exceeds 64 KiB.
+    constexpr size_t bucket_bytes = 65536;
+    const size_t bytes = text.size();
+    const size_t buckets = std::max<size_t>(1, bytes == 0 ? 0 : (bytes - 1) / bucket_bytes + 1);
+    field(hasher, "buckets=" + std::to_string(buckets));
+    if (buckets > 1) {
+        auto hash_fn_weight = [&](const Function& f) {
+            if (!f.generics.empty()) {
+                return;
+            }
+            const size_t sw = f.span.end > f.span.start ? f.span.end - f.span.start : 0;
+            const size_t pw = f.async_poll && f.async_poll->span.end > f.async_poll->span.start
+                                  ? f.async_poll->span.end - f.async_poll->span.start
+                                  : 0;
+            field(hasher, f.link_name);
+            field(hasher, std::to_string(sw + 64 + pw));
+        };
+        for (const auto& f : unit.module.functions) {
+            hash_fn_weight(f);
+        }
+        for (const auto& fp : unit.module.synthesized_methods) {
+            hash_fn_weight(*fp);
+        }
+    }
+    return hasher.digest();
+}
+
+Digest digest_from_raw(std::string_view raw) {
+    Digest out{};
+    if (raw.size() == out.size()) {
+        std::memcpy(out.data(), raw.data(), out.size());
+    }
+    return out;
+}
+
+bool parse_u64_decimal(std::string_view sv, uint64_t& out) {
+    if (sv.empty()) {
+        return false;
+    }
+    const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
+    return ec == std::errc{} && ptr == sv.data() + sv.size();
+}
+} // namespace
+
+size_t partition_memo_size_bound(size_t units) {
+    const uint64_t floor = uint64_t{16} << 20;
+    const uint64_t scaled = floor + static_cast<uint64_t>(units) * 8192;
+    return static_cast<size_t>(std::min<uint64_t>(scaled, partition_memo_max_bytes));
+}
+
+bool partition_memo_enabled() {
+    if (const auto val = environment_value("CRUX_INTERNAL_PARTITION_MEMO")) {
+        if (*val == "off" || *val == "0" || *val == "false") {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::optional<fs::path> partition_memo_directory() {
+    if (const auto val = environment_value("CLYNX_PARTITION_CACHE"); val && !val->empty()) {
+        return fs::path(*val).lexically_normal();
+    }
+    const auto secret_path = cache_secret_path();
+    if (secret_path.empty() || secret_path.parent_path().empty()) {
+        return std::nullopt;
+    }
+    return (secret_path.parent_path() / "partition-memo").lexically_normal();
+}
+
+std::string encode_memo_type(const Program& program, const Type& type) {
+    std::string out;
+    if (!encode_memo_type_into(program, type, out, 0)) {
+        return {};
+    }
+    return out;
+}
+
+std::optional<Type> decode_memo_type(const Program& program, std::string_view encoded) {
+    if (encoded.empty()) {
+        return std::nullopt;
+    }
+    std::string_view cur = encoded;
+    auto t = decode_memo_type_from(program, cur, 0);
+    if (!t || !cur.empty()) {
+        return std::nullopt;
+    }
+    return t;
+}
+
+Digest compute_partition_slot_key(const Digest& secret, const Program& program, int opt_level,
+                                  const ReachabilityOptions& reach_opts) {
+    Hasher hasher(secret);
+    hasher.update("crux-partition-slot-1\n");
+    field(hasher, partition_compiler_fingerprint(program));
+    field(hasher, std::to_string(opt_level));
+    const auto o2_env = environment_value("CRUX_INTERNAL_O2_CGUS");
+    field(hasher, o2_env && *o2_env == "whole" ? "whole" : "module");
+    const auto inst_env = environment_value("CRUX_INTERNAL_INSTANCES");
+    field(hasher, inst_env && *inst_env == "copies" ? "copies" : "owned");
+    field(hasher, reach_opts.disabled ? "reach=0" : "reach=1");
+    field(hasher, reach_opts.is_exec ? "exec=1" : "exec=0");
+    field(hasher, reach_opts.library ? "lib=1" : "lib=0");
+    field(hasher, reach_opts.test_build ? "test=1" : "test=0");
+    field(hasher, reach_opts.bench_build ? "bench=1" : "bench=0");
+    field(hasher, reach_opts.whole_program ? "whole=1" : "whole=0");
+    field(hasher, reach_opts.fuzz_target);
+    field(hasher, program.target ? target_description_json(*program.target) : "");
+    if (!program.units.empty()) {
+        field(hasher, program.units[0]->source->path);
+        field(hasher, program.units[0]->package_id);
+    }
+    return hasher.digest();
+}
+
+PartitionMemoKeyInfo compute_partition_memo_key(const Digest& secret, const Program& program,
+                                                int opt_level,
+                                                const ReachabilityOptions& reach_opts,
+                                                const SummaryReachMap* summary_reach,
+                                                const PartitionMemo* candidate) {
+    PartitionMemoKeyInfo info;
+    info.slot_key = compute_partition_slot_key(secret, program, opt_level, reach_opts);
+    const size_t n = program.units.size();
+    info.unit_placements.resize(n);
+
+    std::vector<size_t> missing_units;
+    missing_units.reserve(n);
+    const bool can_reuse_placements = candidate && candidate->unit_inputs.size() == n &&
+                                      candidate->unit_placements.size() == n &&
+                                      digest_equal(candidate->slot_key, info.slot_key);
+    for (size_t u = 0; u < n; ++u) {
+        if (can_reuse_placements && program.body_summaries && program.body_summaries->skips(u) &&
+            program.body_summaries->used[u] &&
+            digest_equal(program.body_summaries->used[u]->input, candidate->unit_inputs[u])) {
+            info.unit_placements[u] = candidate->unit_placements[u];
+        } else {
+            missing_units.push_back(u);
+        }
+    }
+    if (!missing_units.empty()) {
+        precompute_interface_surfaces(program, default_workers(missing_units.size()));
+        const auto escaped = run_pool(
+            default_workers(missing_units.size()), missing_units.size(), [&](size_t idx) {
+                const size_t u = missing_units[idx];
+                info.unit_placements[u] = unit_placement_digest(secret, program, u, summary_reach);
+                return true;
+            });
+        for (const auto& error : escaped) {
+            if (error) {
+                std::rethrow_exception(error);
+            }
+        }
+    }
+
+    if (!candidate) {
+        info.unit_inputs.resize(n);
+        if (n > 0) {
+            const auto raw_inputs = unit_input_digests(program, default_workers(n));
+            for (size_t u = 0; u < n; ++u) {
+                info.unit_inputs[u] = digest_from_raw(raw_inputs[u]);
+            }
+        }
+    }
+
+    Hasher prog_hasher(secret);
+    prog_hasher.update("crux-partition-program-1\n");
+    field(prog_hasher, info.slot_key);
+    field(prog_hasher, std::to_string(program.order.size()));
+    for (const size_t u : program.order) {
+        const auto& unit = *program.units[u];
+        field(prog_hasher, std::to_string(u));
+        field(prog_hasher, unit.module.name);
+        field(prog_hasher, unit.package_id);
+        field(prog_hasher, unit.source->path);
+        field(prog_hasher, unit.shipped_std ? "std=1" : "std=0");
+        field(prog_hasher, info.unit_placements[u]);
+    }
+    info.program_digest = prog_hasher.digest();
+    return info;
+}
+
+std::optional<std::string> format_partition_memo(const Digest& secret, const PartitionMemo& memo) {
+    if (memo.unit_inputs.size() > partition_memo_unit_limit ||
+        memo.unit_placements.size() != memo.unit_inputs.size() ||
+        memo.instances.size() > partition_memo_instance_limit ||
+        memo.cgus.size() > partition_memo_cgu_limit) {
+        return std::nullopt;
+    }
+    std::string body;
+    body.reserve(4096 + memo.unit_inputs.size() * 140 + memo.instances.size() * 128 +
+                 memo.cgus.size() * 96);
+    body += "slot " + to_hex(memo.slot_key) + '\n';
+    body += "program " + to_hex(memo.program_digest) + '\n';
+    body += "flags " + std::string(memo.instances_owned ? "1 " : "0 ") +
+            (memo.cross_unit_inline ? "1 " : "0 ") + (memo.reachability_pruned ? "1 " : "0 ") +
+            std::to_string(memo.instances_placed) + '\n';
+
+    body += "units " + std::to_string(memo.unit_inputs.size()) + '\n';
+    for (size_t u = 0; u < memo.unit_inputs.size(); ++u) {
+        body += "u " + to_hex(memo.unit_inputs[u]) + ' ' + to_hex(memo.unit_placements[u]) + '\n';
+    }
+
+    auto put_len_str = [&](std::string_view sv) { append_len_prefixed(body, sv); };
+    body += "exports " + std::to_string(memo.exported_fns.size()) + '\n';
+    for (const auto& name : memo.exported_fns) {
+        body += "x ";
+        put_len_str(name);
+        body.push_back('\n');
+    }
+
+    auto write_refs = [&](std::string_view sec, std::string_view tag,
+                          const std::vector<MemoFnRef>& refs) {
+        body += std::string(sec) + ' ' + std::to_string(refs.size()) + '\n';
+        for (const auto& ref : refs) {
+            body += std::string(tag) + ' ' + std::to_string(ref.unit) + ' ';
+            put_len_str(ref.link_name);
+            body.push_back('\n');
+        }
+    };
+    write_refs("extfns", "ef", memo.reached_extern_functions);
+    write_refs("extglobs", "eg", memo.reached_extern_globals);
+    write_refs("constfor", "cf", memo.const_for_fns);
+
+    body += "instances " + std::to_string(memo.instances.size()) + '\n';
+    for (const auto& inst : memo.instances) {
+        body += "i " + std::to_string(inst.unit) + (inst.is_async_poll ? " 1 " : " 0 ");
+        put_len_str(inst.template_link_name);
+        body.push_back(' ');
+        put_len_str(inst.link_name);
+        body += ' ' + std::to_string(inst.encoded_args.size());
+        for (const auto& a : inst.encoded_args) {
+            body.push_back(' ');
+            put_len_str(a);
+        }
+        body += ' ' + std::to_string(inst.layout_types.size());
+        for (const auto& lt : inst.layout_types) {
+            body.push_back(' ');
+            put_len_str(lt);
+        }
+        body.push_back('\n');
+    }
+
+    body += "cgus " + std::to_string(memo.cgus.size()) + '\n';
+    for (const auto& cgu : memo.cgus) {
+        body += "c " + std::to_string(cgu.unit) + ' ' + std::to_string(cgu.bucket) + ' ' +
+                std::to_string(cgu.buckets) + (cgu.entry ? " 1" : " 0") +
+                (cgu.whole_program ? " 1" : " 0") + (cgu.statics ? " 1" : " 0") +
+                (cgu.instances ? " 1" : " 0") + (cgu.std_instances ? " 1 " : " 0 ") +
+                std::to_string(cgu.non_generic_fns.size()) + ' ' +
+                std::to_string(cgu.placed_instances.size()) + ' ' +
+                std::to_string(cgu.providers.size()) + ' ' +
+                std::to_string(cgu.generic_providers.size()) + ' ' +
+                std::to_string(cgu.layout_types.size()) + '\n';
+        for (const auto& fn : cgu.non_generic_fns) {
+            body += "fn " + std::to_string(fn.unit) + ' ';
+            put_len_str(fn.link_name);
+            body.push_back('\n');
+        }
+        for (const uint32_t idx : cgu.placed_instances) {
+            body += "ii " + std::to_string(idx) + '\n';
+        }
+        for (const uint32_t p : cgu.providers) {
+            body += "pv " + std::to_string(p) + '\n';
+        }
+        for (const auto& gp : cgu.generic_providers) {
+            body += "gp " + std::to_string(gp.unit) + ' ';
+            put_len_str(gp.link_name);
+            body.push_back('\n');
+        }
+        for (const auto& lt : cgu.layout_types) {
+            body += "lt ";
+            put_len_str(lt);
+            body.push_back('\n');
+        }
+    }
+
+    if (partition_memo_header.size() + 69 + body.size() > partition_memo_max_bytes) {
+        return std::nullopt;
+    }
+    return std::string(partition_memo_header) + "mac " +
+           to_hex(partition_memo_mac(secret, body)) + '\n' + body;
+}
+
+std::optional<PartitionMemo> parse_partition_memo(const Digest& secret, std::string_view bytes,
+                                                  size_t max_bytes) {
+    if (bytes.size() > max_bytes || !bytes.starts_with(partition_memo_header)) {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(partition_memo_header.size());
+    if (!bytes.starts_with("mac ")) {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(4);
+    const size_t mac_nl = bytes.find('\n');
+    if (mac_nl == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const auto recorded_mac = parse_hex(bytes.substr(0, mac_nl));
+    if (!recorded_mac) {
+        return std::nullopt;
+    }
+    bytes.remove_prefix(mac_nl + 1);
+    if (!digest_equal(*recorded_mac, partition_memo_mac(secret, bytes))) {
+        return std::nullopt;
+    }
+
+    auto next_line = [&]() -> std::optional<std::string_view> {
+        const size_t nl = bytes.find('\n');
+        if (nl == std::string_view::npos) {
+            return std::nullopt;
+        }
+        const std::string_view line = bytes.substr(0, nl);
+        bytes.remove_prefix(nl + 1);
+        return line;
+    };
+    auto next_token = [](std::string_view& line) -> std::optional<std::string_view> {
+        while (!line.empty() && line.front() == ' ') {
+            line.remove_prefix(1);
+        }
+        if (line.empty()) {
+            return std::nullopt;
+        }
+        const size_t sp = line.find(' ');
+        const std::string_view tok = line.substr(0, sp);
+        line.remove_prefix(sp == std::string_view::npos ? line.size() : sp + 1);
+        return tok;
+    };
+    auto parse_bool_tok = [](std::string_view tok, bool& out) -> bool {
+        if (tok == "0") {
+            out = false;
+            return true;
+        }
+        if (tok == "1") {
+            out = true;
+            return true;
+        }
+        return false;
+    };
+    auto parse_u32_tok = [](std::string_view tok, uint32_t& out) -> bool {
+        uint64_t val = 0;
+        if (!parse_u64_decimal(tok, val) || val > UINT32_MAX) {
+            return false;
+        }
+        out = static_cast<uint32_t>(val);
+        return true;
+    };
+    auto take_len_field = [](std::string_view& line, std::string& out) -> bool {
+        while (!line.empty() && line.front() == ' ') {
+            line.remove_prefix(1);
+        }
+        const auto sv = take_len_prefixed_sv(line, summary_effect_str_limit);
+        if (!sv) {
+            return false;
+        }
+        out.assign(*sv);
+        if (!line.empty() && line.front() == ' ') {
+            line.remove_prefix(1);
+        }
+        return true;
+    };
+
+    PartitionMemo memo;
+    auto l_slot = next_line();
+    auto l_prog = next_line();
+    auto l_flags = next_line();
+    if (!l_slot || !l_prog || !l_flags || !l_slot->starts_with("slot ") ||
+        !l_prog->starts_with("program ") || !l_flags->starts_with("flags ")) {
+        return std::nullopt;
+    }
+    const auto d_slot = parse_hex(l_slot->substr(5));
+    const auto d_prog = parse_hex(l_prog->substr(8));
+    if (!d_slot || !d_prog) {
+        return std::nullopt;
+    }
+    memo.slot_key = *d_slot;
+    memo.program_digest = *d_prog;
+
+    std::string_view fl = l_flags->substr(6);
+    auto t0 = next_token(fl), t1 = next_token(fl), t2 = next_token(fl), t3 = next_token(fl);
+    if (!t0 || !t1 || !t2 || !t3 || next_token(fl) || !parse_bool_tok(*t0, memo.instances_owned) ||
+        !parse_bool_tok(*t1, memo.cross_unit_inline) ||
+        !parse_bool_tok(*t2, memo.reachability_pruned) ||
+        !parse_u64_decimal(*t3, memo.instances_placed)) {
+        return std::nullopt;
+    }
+
+    auto l_units = next_line();
+    uint64_t unit_count = 0;
+    if (!l_units || !l_units->starts_with("units ") ||
+        !parse_u64_decimal(l_units->substr(6), unit_count) ||
+        unit_count > partition_memo_unit_limit) {
+        return std::nullopt;
+    }
+    memo.unit_inputs.reserve(static_cast<size_t>(unit_count));
+    memo.unit_placements.reserve(static_cast<size_t>(unit_count));
+    for (uint64_t u = 0; u < unit_count; ++u) {
+        auto lu = next_line();
+        if (!lu || !lu->starts_with("u ")) {
+            return std::nullopt;
+        }
+        std::string_view sv = lu->substr(2);
+        auto h0 = next_token(sv), h1 = next_token(sv);
+        if (!h0 || !h1 || next_token(sv)) {
+            return std::nullopt;
+        }
+        auto d0 = parse_hex(*h0), d1 = parse_hex(*h1);
+        if (!d0 || !d1) {
+            return std::nullopt;
+        }
+        memo.unit_inputs.push_back(*d0);
+        memo.unit_placements.push_back(*d1);
+    }
+
+    auto l_exp = next_line();
+    uint64_t exp_count = 0;
+    if (!l_exp || !l_exp->starts_with("exports ") ||
+        !parse_u64_decimal(l_exp->substr(8), exp_count) ||
+        exp_count > partition_memo_fn_limit) {
+        return std::nullopt;
+    }
+    memo.exported_fns.reserve(static_cast<size_t>(exp_count));
+    for (uint64_t i = 0; i < exp_count; ++i) {
+        auto lx = next_line();
+        if (!lx || !lx->starts_with("x ")) {
+            return std::nullopt;
+        }
+        std::string_view sv = lx->substr(2);
+        std::string name;
+        if (!take_len_field(sv, name) || !sv.empty()) {
+            return std::nullopt;
+        }
+        memo.exported_fns.push_back(std::move(name));
+    }
+
+    auto read_refs = [&](std::string_view sec, std::string_view tag,
+                         std::vector<MemoFnRef>& out) -> bool {
+        auto lh = next_line();
+        uint64_t cnt = 0;
+        if (!lh || !lh->starts_with(sec) || lh->size() <= sec.size() ||
+            (*lh)[sec.size()] != ' ' ||
+            !parse_u64_decimal(lh->substr(sec.size() + 1), cnt) ||
+            cnt > partition_memo_fn_limit) {
+            return false;
+        }
+        out.reserve(static_cast<size_t>(cnt));
+        for (uint64_t i = 0; i < cnt; ++i) {
+            auto lr = next_line();
+            if (!lr || !lr->starts_with(tag) || lr->size() <= tag.size() ||
+                (*lr)[tag.size()] != ' ') {
+                return false;
+            }
+            std::string_view sv = lr->substr(tag.size() + 1);
+            auto ut = next_token(sv);
+            MemoFnRef ref;
+            if (!ut || !parse_u32_tok(*ut, ref.unit) || ref.unit >= unit_count ||
+                !take_len_field(sv, ref.link_name) || ref.link_name.empty() || !sv.empty()) {
+                return false;
+            }
+            out.push_back(std::move(ref));
+        }
+        return true;
+    };
+    if (!read_refs("extfns", "ef", memo.reached_extern_functions) ||
+        !read_refs("extglobs", "eg", memo.reached_extern_globals) ||
+        !read_refs("constfor", "cf", memo.const_for_fns)) {
+        return std::nullopt;
+    }
+
+    auto l_insts = next_line();
+    uint64_t inst_count = 0;
+    if (!l_insts || !l_insts->starts_with("instances ") ||
+        !parse_u64_decimal(l_insts->substr(10), inst_count) ||
+        inst_count > partition_memo_instance_limit) {
+        return std::nullopt;
+    }
+    memo.instances.reserve(static_cast<size_t>(inst_count));
+    for (uint64_t i = 0; i < inst_count; ++i) {
+        auto li = next_line();
+        if (!li || !li->starts_with("i ")) {
+            return std::nullopt;
+        }
+        std::string_view sv = li->substr(2);
+        MemoInstanceSpec spec;
+        auto ut = next_token(sv), pt = next_token(sv);
+        if (!ut || !pt || !parse_u32_tok(*ut, spec.unit) || spec.unit >= unit_count ||
+            !parse_bool_tok(*pt, spec.is_async_poll) ||
+            !take_len_field(sv, spec.template_link_name) || spec.template_link_name.empty() ||
+            !take_len_field(sv, spec.link_name) || spec.link_name.empty()) {
+            return std::nullopt;
+        }
+        auto ac_tok = next_token(sv);
+        uint64_t argc = 0;
+        if (!ac_tok || !parse_u64_decimal(*ac_tok, argc) || argc > summary_effect_arg_limit) {
+            return std::nullopt;
+        }
+        spec.encoded_args.resize(static_cast<size_t>(argc));
+        for (uint64_t k = 0; k < argc; ++k) {
+            if (!take_len_field(sv, spec.encoded_args[static_cast<size_t>(k)])) {
+                return std::nullopt;
+            }
+        }
+        auto lc_tok = next_token(sv);
+        uint64_t layoutc = 0;
+        if (!lc_tok || !parse_u64_decimal(*lc_tok, layoutc) ||
+            layoutc > partition_memo_fn_limit) {
+            return std::nullopt;
+        }
+        spec.layout_types.resize(static_cast<size_t>(layoutc));
+        for (uint64_t k = 0; k < layoutc; ++k) {
+            if (!take_len_field(sv, spec.layout_types[static_cast<size_t>(k)])) {
+                return std::nullopt;
+            }
+        }
+        if (!sv.empty()) {
+            return std::nullopt;
+        }
+        memo.instances.push_back(std::move(spec));
+    }
+
+    auto l_cgus = next_line();
+    uint64_t cgu_count = 0;
+    if (!l_cgus || !l_cgus->starts_with("cgus ") ||
+        !parse_u64_decimal(l_cgus->substr(5), cgu_count) ||
+        cgu_count > partition_memo_cgu_limit) {
+        return std::nullopt;
+    }
+    memo.cgus.reserve(static_cast<size_t>(cgu_count));
+    for (uint64_t c = 0; c < cgu_count; ++c) {
+        auto lc = next_line();
+        if (!lc || !lc->starts_with("c ")) {
+            return std::nullopt;
+        }
+        std::string_view sv = lc->substr(2);
+        MemoCguSpec cgu;
+        auto tok_u = next_token(sv), tok_b = next_token(sv), tok_bs = next_token(sv);
+        auto tok_en = next_token(sv), tok_wh = next_token(sv), tok_st = next_token(sv);
+        auto tok_in = next_token(sv), tok_si = next_token(sv);
+        auto tok_ng = next_token(sv), tok_pi = next_token(sv), tok_pv = next_token(sv);
+        auto tok_gp = next_token(sv), tok_lt = next_token(sv);
+        uint64_t ngc = 0, pic = 0, pvc = 0, gpc = 0, ltc = 0;
+        if (!tok_u || !tok_b || !tok_bs || !tok_en || !tok_wh || !tok_st || !tok_in ||
+            !tok_si || !tok_ng || !tok_pi || !tok_pv || !tok_gp || !tok_lt || next_token(sv) ||
+            !parse_u32_tok(*tok_u, cgu.unit) || (unit_count > 0 && cgu.unit >= unit_count) ||
+            !parse_u32_tok(*tok_b, cgu.bucket) || !parse_u32_tok(*tok_bs, cgu.buckets) ||
+            !parse_bool_tok(*tok_en, cgu.entry) || !parse_bool_tok(*tok_wh, cgu.whole_program) ||
+            !parse_bool_tok(*tok_st, cgu.statics) || !parse_bool_tok(*tok_in, cgu.instances) ||
+            !parse_bool_tok(*tok_si, cgu.std_instances) || !parse_u64_decimal(*tok_ng, ngc) ||
+            !parse_u64_decimal(*tok_pi, pic) || !parse_u64_decimal(*tok_pv, pvc) ||
+            !parse_u64_decimal(*tok_gp, gpc) || !parse_u64_decimal(*tok_lt, ltc) ||
+            ngc > partition_memo_fn_limit || pic > partition_memo_instance_limit ||
+            pvc > partition_memo_unit_limit || gpc > partition_memo_fn_limit ||
+            ltc > partition_memo_fn_limit) {
+            return std::nullopt;
+        }
+        cgu.non_generic_fns.reserve(static_cast<size_t>(ngc));
+        for (uint64_t k = 0; k < ngc; ++k) {
+            auto lf = next_line();
+            if (!lf || !lf->starts_with("fn ")) {
+                return std::nullopt;
+            }
+            std::string_view fsv = lf->substr(3);
+            MemoFnRef ref;
+            auto u_tok = next_token(fsv);
+            if (!u_tok || !parse_u32_tok(*u_tok, ref.unit) || ref.unit >= unit_count ||
+                !take_len_field(fsv, ref.link_name) || ref.link_name.empty() || !fsv.empty()) {
+                return std::nullopt;
+            }
+            cgu.non_generic_fns.push_back(std::move(ref));
+        }
+        cgu.placed_instances.reserve(static_cast<size_t>(pic));
+        for (uint64_t k = 0; k < pic; ++k) {
+            auto li = next_line();
+            uint32_t idx = 0;
+            if (!li || !li->starts_with("ii ") || !parse_u32_tok(li->substr(3), idx) ||
+                idx >= inst_count) {
+                return std::nullopt;
+            }
+            cgu.placed_instances.push_back(idx);
+        }
+        cgu.providers.reserve(static_cast<size_t>(pvc));
+        for (uint64_t k = 0; k < pvc; ++k) {
+            auto lp = next_line();
+            uint32_t pv = 0;
+            if (!lp || !lp->starts_with("pv ") || !parse_u32_tok(lp->substr(3), pv) ||
+                pv >= unit_count) {
+                return std::nullopt;
+            }
+            cgu.providers.push_back(pv);
+        }
+        cgu.generic_providers.reserve(static_cast<size_t>(gpc));
+        for (uint64_t k = 0; k < gpc; ++k) {
+            auto lg = next_line();
+            if (!lg || !lg->starts_with("gp ")) {
+                return std::nullopt;
+            }
+            std::string_view gsv = lg->substr(3);
+            MemoFnRef ref;
+            auto u_tok = next_token(gsv);
+            if (!u_tok || !parse_u32_tok(*u_tok, ref.unit) || ref.unit >= unit_count ||
+                !take_len_field(gsv, ref.link_name) || ref.link_name.empty() || !gsv.empty()) {
+                return std::nullopt;
+            }
+            cgu.generic_providers.push_back(std::move(ref));
+        }
+        cgu.layout_types.reserve(static_cast<size_t>(ltc));
+        for (uint64_t k = 0; k < ltc; ++k) {
+            auto ll = next_line();
+            if (!ll || !ll->starts_with("lt ")) {
+                return std::nullopt;
+            }
+            std::string_view lsv = ll->substr(3);
+            std::string lt;
+            if (!take_len_field(lsv, lt) || lt.empty() || !lsv.empty()) {
+                return std::nullopt;
+            }
+            cgu.layout_types.push_back(std::move(lt));
+        }
+        memo.cgus.push_back(std::move(cgu));
+    }
+
+    if (!bytes.empty()) {
+        return std::nullopt;
+    }
+    return memo;
+}
+
+std::optional<PartitionMemo> read_partition_memo(const Digest& secret, const fs::path& file,
+                                                 size_t max_bytes) {
+    max_bytes = std::min(max_bytes, partition_memo_max_bytes);
+    try {
+        if (file.empty() || !file.parent_path().empty()) {
+            const fs::path parent = file.parent_path();
+            if (!parent.empty()) {
+                require_no_links(parent, file.filename(), "partition memo file");
+            }
+        }
+        const auto read = read_bounded(file, max_bytes);
+        if (read.status != BoundedRead::Ok) {
+            return std::nullopt;
+        }
+        return parse_partition_memo(secret, read.text, max_bytes);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+bool write_partition_memo(const Digest& secret, const fs::path& dir, const PartitionMemo& memo) {
+    try {
+        if (dir.empty()) {
+            return false;
+        }
+        std::error_code ec;
+        const fs::path norm = dir.lexically_normal();
+        if (!norm.parent_path().empty()) {
+            require_no_links(norm.parent_path(), norm.filename(), "partition memo directory");
+        }
+        if (!fs::exists(norm, ec)) {
+            fs::create_directories(norm, ec);
+            if (ec) {
+                return false;
+            }
+        }
+        const std::string name = to_hex(memo.slot_key) + ".pmem";
+        require_no_links(norm, name, "partition memo");
+        const auto formatted = format_partition_memo(secret, memo);
+        if (!formatted) {
+            return false;
+        }
+        const fs::path target = norm / name;
+        static std::atomic<uint64_t> write_seq{0};
+#ifdef _WIN32
+        const unsigned long pid = static_cast<unsigned long>(_getpid());
+#else
+        const unsigned long pid = static_cast<unsigned long>(::getpid());
+#endif
+        const fs::path staged =
+            norm / ("." + name + ".tmp-" + std::to_string(pid) + "-" + std::to_string(++write_seq));
+        stage_file(staged, *formatted, target);
+        for (int attempt = 0;; ++attempt) {
+            fs::rename(staged, target, ec);
+            if (!ec) {
+                return true;
+            }
+            if (attempt == 4) {
+                break;
+            }
+#ifdef _WIN32
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+#else
+            break;
+#endif
+        }
+        try {
+            publish_file(staged, target);
+            return true;
+        } catch (const std::exception&) {
+            std::error_code ignored;
+            fs::remove(staged, ignored);
+            return false;
+        }
+    } catch (const std::exception&) {
+        return false;
+    }
 }
 } // namespace crux
