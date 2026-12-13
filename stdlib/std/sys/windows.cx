@@ -2068,12 +2068,12 @@ extern C fn WakeByAddressAll(address: const u32*);
 const ERROR_TIMEOUT: u32 = 1460;
 
 /// `futex_wait`'s "no time limit".
-pub(pkg) const FUTEX_FOREVER: u64 = 18446744073709551615;
+pub const FUTEX_FOREVER: u64 = 18446744073709551615;
 
 /// Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit).
 /// Wakes may be spurious: the caller re-checks its condition. False only when the time ran out.
 /// The OS reads the word atomically; `word` must stay valid for the call.
-pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     var millis: u32 = INFINITE;
     if (nanos != FUTEX_FOREVER) {
         // Rounded up, so a short wait never becomes a busy loop; capped below INFINITE.
@@ -2100,7 +2100,7 @@ pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 
 /// Wakes one thread blocked in `futex_wait` on `word` (none waiting: no effect). The address
 /// is only a key: it may already be freed (a waiter that saw its condition may have returned).
-pub(pkg) fn futex_wake(word: const u32*) {
+pub fn futex_wake(word: const u32*) {
     /// SAFETY(ffi): `WakeByAddressSingle` uses `word` only as a wait key without dereferencing it.
     unsafe {
         WakeByAddressSingle(word);
@@ -2108,7 +2108,7 @@ pub(pkg) fn futex_wake(word: const u32*) {
 }
 
 /// Wakes every thread blocked in `futex_wait` on `word`.
-pub(pkg) fn futex_wake_all(word: const u32*) {
+pub fn futex_wake_all(word: const u32*) {
     /// SAFETY(ffi): `WakeByAddressAll` uses `word` only as a wait key without dereferencing it.
     unsafe {
         WakeByAddressAll(word);

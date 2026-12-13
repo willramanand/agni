@@ -36,7 +36,7 @@ def find_vendor_stage(clynxc):
         REPO / "build-release" / "vendor-stage",
         Path("C:/repos/cairn/build-release/vendor-stage"),
     ):
-        if (cand / "sqlite" / "DEPS").is_file() and (cand / "zstd" / "DEPS").is_file():
+        if (cand / "blake3" / "DEPS").is_file() and (cand / "zstd" / "DEPS").is_file():
             return cand
     return None
 
@@ -121,40 +121,40 @@ def main():
         assert ran.returncode == 0, f"sqluuid {pass_name} exit={ran.returncode}"
     print("ok   1. sqluuid builds & runs with empty vendor root, 0 archives, 0 notices (cold+warm)")
 
-    # 2. Unreached std::sys::vendor::sqlite function in dead helper triggers NO vendor demand;
-    # reached sqlite extern fails cleanly with E9002 when vendor root is missing.
-    dead_sql = work / "dead_sql.cx"
+    # 2. Unreached std::sys::vendor::blake3 function in dead helper triggers NO vendor demand;
+    # reached blake3 extern fails cleanly with E9002 when vendor root is missing.
+    dead_sql = work / "dead_b3.cx"
     dead_sql.write_text(
-        "module dead_sql;\n"
-        "import std::sys::vendor::sqlite;\n"
+        "module dead_b3;\n"
+        "import std::sys::vendor::blake3;\n"
         "fn never_called(): bool {\n"
-        "    unsafe { return sqlite::sqlite3_libversion() != null; }\n"
+        "    unsafe { return blake3::blake3_version() != null; }\n"
         "}\n"
         "fn main(): i32 { return 0; }\n",
         encoding="utf-8",
     )
-    dead_exe = work / f"dead_sql{EXE}"
-    dead_line = work / "dead_sql.link"
+    dead_exe = work / f"dead_b3{EXE}"
+    dead_line = work / "dead_b3.link"
     res = run_cruxc(
         clynxc,
-        ["build", str(dead_sql), "-o", str(dead_exe), "--cache-root", str(work / "cache-dead-sql")],
+        ["build", str(dead_sql), "-o", str(dead_exe), "--cache-root", str(work / "cache-dead-b3")],
         env_extra={
             "CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor),
             "CRUX_INTERNAL_LINK_LINE": str(dead_line),
         },
         cwd=work,
     )
-    assert res.returncode == 0, f"dead sqlite helper failed:\n{res.stdout}\n{res.stderr}"
-    assert "sqlite" not in dead_line.read_text(encoding="utf-8")
+    assert res.returncode == 0, f"dead b3 helper failed:\n{res.stdout}\n{res.stderr}"
+    assert "blake3" not in dead_line.read_text(encoding="utf-8")
     assert not (work / f"{dead_exe.name}.THIRD_PARTY_NOTICES.txt").exists()
 
-    live_sql = work / "live_sql.cx"
+    live_sql = work / "live_b3.cx"
     live_sql.write_text(
-        "module live_sql;\n"
-        "import std::sys::vendor::sqlite;\n"
+        "module live_b3;\n"
+        "import std::sys::vendor::blake3;\n"
         "fn main(): i32 {\n"
         "    unsafe {\n"
-        "        if (sqlite::sqlite3_libversion() != null) { return 0; }\n"
+        "        if (blake3::blake3_version() != null) { return 0; }\n"
         "    }\n"
         "    return 1;\n"
         "}\n",
@@ -162,22 +162,22 @@ def main():
     )
     res_missing = run_cruxc(
         clynxc,
-        ["build", str(live_sql), "-o", str(work / f"live_sql_missing{EXE}"),
-         "--cache-root", str(work / "cache-live-sql-missing")],
+        ["build", str(live_sql), "-o", str(work / f"live_b3_missing{EXE}"),
+         "--cache-root", str(work / "cache-live-b3-missing")],
         env_extra={"CRUX_INTERNAL_VENDOR_ROOT": str(empty_vendor)},
         cwd=work,
     )
-    assert res_missing.returncode != 0, "expected missing sqlite vendor lib to fail"
+    assert res_missing.returncode != 0, "expected missing blake3 vendor lib to fail"
     combined = res_missing.stdout + res_missing.stderr
-    assert "E9002" in combined and "sqlite" in combined, combined
+    assert "E9002" in combined and "blake3" in combined, combined
     print("ok   2. dead vendor extern skipped; live missing vendor extern fails E9002")
 
-    # 3. Real vendor archive demand: reached sqlite + reached zstd pull exact archives + notices.
+    # 3. Real vendor archive demand: reached blake3 + reached zstd pull exact archives + notices.
     vendor_stage = find_vendor_stage(clynxc)
     if vendor_stage is not None:
-        live_exe = work / f"live_sql{EXE}"
-        live_line = work / "live_sql.link"
-        live_cache = work / "cache-live-sql"
+        live_exe = work / f"live_b3{EXE}"
+        live_line = work / "live_b3.link"
+        live_cache = work / "cache-live-b3"
         for pass_name in ("cold", "warm"):
             res_ok = run_cruxc(
                 clynxc,
@@ -188,14 +188,14 @@ def main():
                 },
                 cwd=work,
             )
-            assert res_ok.returncode == 0, f"live sqlite {pass_name} failed:\n{res_ok.stdout}\n{res_ok.stderr}"
+            assert res_ok.returncode == 0, f"live blake3 {pass_name} failed:\n{res_ok.stdout}\n{res_ok.stderr}"
             if pass_name == "cold":
                 line_text = live_line.read_text(encoding="utf-8")
-                assert "sqlite-" in line_text and "zstd-" not in line_text, line_text
+                assert "blake3-" in line_text and "zstd-" not in line_text, line_text
             notices = work / f"{live_exe.name}.THIRD_PARTY_NOTICES.txt"
-            assert notices.is_file() and "==== sqlite ====" in notices.read_text(encoding="utf-8")
+            assert notices.is_file() and "==== blake3 ====" in notices.read_text(encoding="utf-8")
             ran = subprocess.run([str(live_exe)], capture_output=True, text=True, timeout=60)
-            assert ran.returncode == 0, f"live sqlite run {pass_name} exit={ran.returncode}"
+            assert ran.returncode == 0, f"live blake3 run {pass_name} exit={ran.returncode}"
 
         live_zstd = work / "live_zstd.cx"
         live_zstd.write_text(
@@ -222,8 +222,8 @@ def main():
         )
         assert res_z.returncode == 0, res_z.stdout + res_z.stderr
         zline = zstd_line.read_text(encoding="utf-8")
-        assert "zstd-" in zline and "sqlite-" not in zline, zline
-        print("ok   3. reached sqlite/zstd externs link exact archives & notices (cold+warm)")
+        assert "zstd-" in zline and "blake3-" not in zline, zline
+        print("ok   3. reached blake3/zstd externs link exact archives & notices (cold+warm)")
     else:
         print("skip 3. vendor-stage not found locally; skipping real-archive check")
 

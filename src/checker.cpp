@@ -29286,10 +29286,16 @@ class Phases {
             f.destructor_target.empty() && f.name.find_first_of(".$") == std::string::npos;
         const Unit* import_unit = f.c_abi == Function::CAbi::Extern ? &unit : nullptr;
         c_symbol_name(unit, f.link_name, f.span, plain, "function", import_unit,
-                      static_cast<size_t>(&f - unit.module.functions.data()));
+                      static_cast<size_t>(&f - unit.module.functions.data()),
+                      has_link_vendor(f.annotations));
         if (!f.generics.empty()) {
             unit.source->fail("E0609", "a C function cannot be generic", f.span);
         }
+    }
+    static bool has_link_vendor(const std::vector<BuiltinAnnotation>& annotations) {
+        return std::ranges::any_of(annotations, [](const BuiltinAnnotation& a) {
+            return a.space == "link" && a.name == "vendor";
+        });
     }
     // R6a.8: the `@link::name("sym")` text among `annotations`, else `name`.
     static std::string link_symbol(const std::vector<BuiltinAnnotation>& annotations,
@@ -29304,7 +29310,7 @@ class Phases {
     // R6a.7 slice 4: a function's or an `extern C let / var`'s C symbol (`what` names it).
     void c_symbol_name(Unit& unit, const std::string& name, Span span, bool plain,
                        const std::string& what, const Unit* import_unit = nullptr,
-                       size_t function = 0) {
+                       size_t function = 0, bool marked_vendor = false) {
         const bool identifier = !name.empty() &&
                                 !std::isdigit(static_cast<unsigned char>(name[0])) &&
                                 std::ranges::all_of(name, [](char c) {
@@ -29318,12 +29324,12 @@ class Phases {
                               span);
         }
         // R6a.3: std's own backends read runtime state through `crux_rt_*` (runtime/args.c).
-        // NC.1: shipped std vendor leaf modules (`std::sys::vendor::*`) import prefixed vendored C
-        // symbols (`crux_<lib>_...`) via `@link::name`.
+        // LC7 / L5.7: extern vendor bindings marked with `@link::vendor` import prefixed vendored C
+        // symbols (`crux_<lib>_...`) via `@link::name` without hardcoding `std.sys.vendor.*`.
         const bool runtime_hook = unit.shipped_std && name.starts_with("crux_rt_");
-        const bool vendor_hook = unit.shipped_std && import_unit != nullptr &&
-                                 unit.module.name.starts_with("std.sys.vendor.") &&
-                                 name.starts_with("crux_") && !name.starts_with("crux_fn_");
+        const bool vendor_hook = marked_vendor && import_unit != nullptr &&
+                                 name.starts_with("crux_") && !name.starts_with("crux_fn_") &&
+                                 !name.starts_with("crux_rt_");
         if (name == "main" || (name.starts_with("crux_") && !runtime_hook && !vendor_hook)) {
             unit.source->fail("E0611",
                               "C symbol '" + name +
@@ -29404,7 +29410,8 @@ class Phases {
     }
     void c_storage(Unit& unit, GlobalDeclaration& g) {
         g.link_name = link_symbol(g.annotations, g.name);
-        c_symbol_name(unit, g.link_name, g.span, true, "global");
+        c_symbol_name(unit, g.link_name, g.span, true, "global", nullptr, 0,
+                      has_link_vendor(g.annotations));
         const Type& spelled = *g.annotation;
         g.type = resolve_type(program, unit, spelled, g.span);
         if (!c_storage_fits(unit, g.type, spelled)) {
@@ -30314,14 +30321,15 @@ class Phases {
                         recover(source, [&] {
                             c_symbol_name(*unit, f.link_name, f.span, true, "function",
                                           f.c_abi == Function::CAbi::Extern ? unit.get() : nullptr,
-                                          fi);
+                                          fi, has_link_vendor(f.annotations));
                         });
                     }
                 }
                 for (const auto& g : unit->module.globals) {
                     if (g.c_extern && !g.link_name.empty()) {
                         recover(source, [&] {
-                            c_symbol_name(*unit, g.link_name, g.span, true, "global", nullptr, 0);
+                            c_symbol_name(*unit, g.link_name, g.span, true, "global", nullptr, 0,
+                                          has_link_vendor(g.annotations));
                         });
                     }
                 }
@@ -31310,14 +31318,22 @@ class Phases {
                             }
                         }
                     }
-                    // R8.3 (sealed by path): the scoped-thread entry points (S1-S2); R8.7: the
-                    // job scopes of std::jobs (`jobs::scope`, `Pool.scope`) follow the same rules.
+                    // R8.3 (sealed by path): `std::thread` scoped-thread entry points (S1-S2);
+                    // R8.7 / L5.7: `@runtime::scope("entry" | "spawn")` marks scoped job entries
+                    // (`scope` / `Pool.scope`) and spawn methods (`Scope.start`) in packages.
                     const bool threads = unit->shipped_std && unit->module.name == "std.thread";
-                    const bool jobs = unit->shipped_std && unit->module.name == "std.jobs";
-                    f.scoped_spawn = (threads || jobs) && f.receiver && f.name == "Scope.start";
+                    bool scope_entry_attr = false;
+                    bool scoped_spawn_attr = false;
+                    for (const auto& a : f.annotations) {
+                        if (a.space == "runtime" && a.name == "scope" && a.text) {
+                            scope_entry_attr = scope_entry_attr || *a.text == "entry";
+                            scoped_spawn_attr = scoped_spawn_attr || *a.text == "spawn";
+                        }
+                    }
+                    f.scoped_spawn = (threads && f.receiver && f.name == "Scope.start") ||
+                                     scoped_spawn_attr;
                     f.scope_entry = (threads && !f.receiver && f.name == "scope") ||
-                                    (jobs && ((!f.receiver && f.name == "scope") ||
-                                              (f.receiver && f.name == "Pool.scope")));
+                                    scope_entry_attr;
                     // SA.12 (D-C314): stores into `&mut T` parameters, by signature.
                     f.store_into = store_plan(program, f);
                     // R4-5 (D1018): the sealed audited arena store (spec 6, as D958's

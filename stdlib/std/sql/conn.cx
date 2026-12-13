@@ -67,7 +67,7 @@ pub fn Connection.from_wire(conn: WireConn): Connection {
 }
 
 /// Exposes `&mut WireConn` within `std` for driver-module downcasts (`as_pg`, `as_mysql`, `as_tds`, etc.).
-pub(pkg) fn Connection.wire_mut(self: &mut Self): &mut WireConn from self {
+pub fn Connection.wire_mut(self: &mut Self): &mut WireConn from self {
     return &mut self.conn;
 }
 

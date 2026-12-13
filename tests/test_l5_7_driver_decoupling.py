@@ -1,14 +1,15 @@
-"""L5.7 Part 1: Pre-split decoupling of std::sql core/pool/async_sql and std::http::message.
+"""L5.7 Part 2: Verify std::sql/std::http decoupling and extracted package isolation.
 
 Verifies:
-1. `import std::sql::pool`, `import std::sql::async_sql`, and `import std::sql::conn` check
-   with ZERO concrete driver dependencies (`pg`, `mysql`, `tds`, `sqlite`, `odbc`, `wire::conn`,
-   `async_sql::{pg,mysql,tds}`, `sys/vendor/sqlite`) in `--emit-deps`.
-2. `std::http::message::alt_svc_value` builds and runs cleanly with `CRUX_INTERNAL_VENDOR_ROOT`
-   pointing at an empty directory (zero `h3`, `quic`, `ngtcp2` in deps or link line), while
-   `std::http::h3::alt_svc_value` re-exports it cleanly.
-3. End-to-end SQLite via `WireDriver` (`sqlite::open_memory`, `sqlite::open_memory_pool`) and
-   generic `Pool.connect_with` / `Pool.connect_mysql` work through the driver-agnostic seams.
+1. All extracted driver/policy modules (`sql/{sqlite,odbc,table,pg,mysql,tds,...}`,
+   `net/{quic,smtp}`, `http/{h3,conditional}`, `sys/vendor/{sqlite,ngtcp2}`, `validate`,
+   `jobs`) are removed from `stdlib/std/`.
+2. `import std::sql`, `import std::sql::pool`, `import std::sql::async_sql`,
+   `import std::sql::conn`, `import std::http`, and `import std::http::message` check and build
+   with ZERO driver or `sqlite`/`ngtcp2` dependencies under an empty vendor root.
+3. Extracted packages (`sql-sqlite`, `sql-odbc`, `sql-wire`, `sql-table`, `quic`, `http3`, `smtp`,
+   `validate`, `jobs`, `http-conditional`) in `clynx-packages` check cleanly and run end-to-end
+   (`sql_sqlite::open_memory_pool` + `jobs::scope` S1-S2 borrow + `http_conditional` + `validate`).
 
 Usage:
   python -I tests/test_l5_7_driver_decoupling.py [<clynxc>] [<work_dir>]
@@ -125,6 +126,16 @@ def check_sql_deps(clynxc: Path, work: Path, label: str, code: str) -> int:
     return len(deps)
 
 
+def find_packages_root() -> Path | None:
+    for cand in (
+        Path("C:/repos/clynx-packages-wt/l5-7/packages"),
+        REPO.parent / "clynx-packages" / "packages",
+    ):
+        if (cand / "sql-sqlite" / "clynx.toml").is_file() and (cand / "http3" / "clynx.toml").is_file():
+            return cand
+    return None
+
+
 def main():
     clynxc = find_clynxc(sys.argv[1] if len(sys.argv) > 1 else None)
     work = (
@@ -135,7 +146,40 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
 
-    # 1. std::sql::{pool, async_sql, conn} check with ZERO concrete driver deps.
+    # 1b. Extracted modules must be absent from stdlib/std.
+    removed_paths = (
+        "sql/sqlite.cx",
+        "sql/odbc.cx",
+        "sql/table.cx",
+        "sql/pg/conn.cx",
+        "sql/mysql/conn.cx",
+        "sql/tds/conn.cx",
+        "sql/wire/conn.cx",
+        "sql/async_sql/pg.cx",
+        "sql/async_sql/mysql.cx",
+        "sql/async_sql/tds.cx",
+        "net/quic.cx",
+        "net/smtp.cx",
+        "http/h3.cx",
+        "http/conditional.cx",
+        "sys/vendor/sqlite.cx",
+        "sys/vendor/ngtcp2.cx",
+        "validate.cx",
+        "jobs.cx",
+    )
+    for rel in removed_paths:
+        assert not (REPO / "stdlib" / "std" / rel).exists(), f"extracted file still in std: {rel}"
+
+    # 1. std::sql::{..., pool, async_sql, conn} check with ZERO concrete driver deps.
+    sql_n = check_sql_deps(
+        clynxc,
+        work,
+        "sql_root",
+        "module app;\n"
+        "import std::sql;\n"
+        "fn touch(c: &sql::Connection) { discard c; }\n"
+        "fn main(): i32 { return 0; }\n",
+    )
     pool_n = check_sql_deps(
         clynxc,
         work,
@@ -236,62 +280,78 @@ def main():
     ran_http = subprocess.run([str(http_exe)], capture_output=True, text=True, timeout=60)
     assert ran_http.returncode == 0, f"http_altsvc runtime failed: exit={ran_http.returncode}"
 
-    # 3. Backwards-compatible re-export check for std::http::h3::alt_svc_value.
-    h3_src = work / "h3_reexport.cx"
-    h3_src.write_text(
+    # 3. Retained std::http builds cleanly without ngtcp2/h3/quic/conditional.
+    http_root_src = work / "http_root_check.cx"
+    http_root_src.write_text(
         "module app;\n"
-        "import std::http::h3;\n"
+        "import std::http;\n"
+        "import std::http::message::alt_svc_value;\n"
         "import std::time::duration::Duration;\n"
-        "fn check_call() {\n"
-        "    let s = h3::alt_svc_value(443, Duration.from_secs(60));\n"
-        "    discard move s;\n"
+        "fn check_call(s: &http::Server) {\n"
+        "    discard s;\n"
+        "    let alt = alt_svc_value(443, Duration.from_secs(60));\n"
+        "    discard move alt;\n"
         "}\n"
         "fn main(): i32 { return 0; }\n",
         encoding="utf-8",
     )
-    chk_h3 = run_clynxc(
+    http_root_dep = work / "http_root.d"
+    chk_h = run_clynxc(
         clynxc,
-        ["check", str(h3_src), "--std-root", str(REPO / "stdlib"), "--no-daemon"],
+        ["check", str(http_root_src), "--std-root", str(REPO / "stdlib"), "--emit-deps", str(http_root_dep), "--no-daemon"],
     )
-    assert chk_h3.returncode == 0, f"h3::alt_svc_value re-export check failed:\n{chk_h3.stdout}\n{chk_h3.stderr}"
+    assert chk_h.returncode == 0, f"std::http check failed:\n{chk_h.stdout}\n{chk_h.stderr}"
+    http_root_deps = parse_depfile(http_root_dep)
+    assert not any(
+        frag in p for p in http_root_deps for frag in ("/http/h3.cx", "/net/quic", "/sys/vendor/ngtcp2.cx", "/http/conditional.cx")
+    ), f"std::http unexpectedly pulled extracted deps:\n{http_root_deps}"
 
-    # 4. SQLite via WireDriver seam (`sqlite::open_memory`, `sqlite::open_memory_pool`) runtime test.
+    # 4. Extracted packages in clynx-packages: SQLite + jobs::scope + http_conditional + validate end-to-end.
+    pkgs_root = find_packages_root()
     vendor_stage = find_vendor_stage(clynxc)
-    if vendor_stage is not None:
-        sq_dir = work / "sqlite_wire_rt"
-        sq_dir.mkdir()
-        sq_src = sq_dir / "main.cx"
-        sq_exe = sq_dir / f"sqlite_wire_rt{EXE}"
-        sq_cache = sq_dir / "cache"
-        sq_src.write_text(
-            "module app;\n"
+    if pkgs_root is not None and vendor_stage is not None:
+        clynx_bin = clynxc.parent / f"clynx{EXE}"
+        assert clynx_bin.is_file(), f"expected clynx alongside {clynxc}"
+        app_dir = work / "pkg_consumer"
+        (app_dir / "src").mkdir(parents=True)
+        (app_dir / "clynx.toml").write_text(
+            "[package]\n"
+            "name = 'l57_consumer'\n"
+            "version = '0.1.0'\n"
+            "entry = 'src/main.cx'\n\n"
+            "[dependencies]\n"
+            f"sql_sqlite = {{ path = '{(pkgs_root / 'sql-sqlite').as_posix()}' }}\n"
+            f"jobs = {{ path = '{(pkgs_root / 'jobs').as_posix()}' }}\n"
+            f"http_conditional = {{ path = '{(pkgs_root / 'http-conditional').as_posix()}' }}\n"
+            f"validate = {{ path = '{(pkgs_root / 'validate').as_posix()}' }}\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        (app_dir / "src" / "main.cx").write_text(
+            "module main;\n"
+            "import http_conditional;\n"
+            "import jobs;\n"
+            "import sql_sqlite;\n"
             "import std::sql::conn::Connection;\n"
             "import std::sql::error::SqlError;\n"
             "import std::sql::pool::PoolConfig;\n"
-            "import std::sql::sqlite;\n"
             "import std::sql::value::SqlParam;\n"
             "import std::string::String;\n"
+            "import validate;\n"
             "\n"
             "struct Item { pub id: i64; pub name: String; }\n"
             "\n"
             "fn run_sqlite(): i32 fails SqlError {\n"
-            "    var pool = try sqlite::open_memory_pool(PoolConfig.default());\n"
+            "    var pool = try sql_sqlite::open_memory_pool(PoolConfig.default());\n"
             "    var lease = try pool.acquire();\n"
             "    let empty: SqlParam[0] = [];\n"
             "    discard try lease.exec_sv(\"CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", &empty);\n"
             "    let name_val = String.from(\"alpha\");\n"
             "    let rows_ins = try lease.exec_args(\"INSERT INTO items (name) VALUES (?)\", &name_val);\n"
             "    if (rows_ins != 1) { return ok(2); }\n"
-            "    let row_id = lease.conn().last_insert_rowid();\n"
-            "    if let rid = row_id {\n"
-            "        if (rid != 1) { return ok(3); }\n"
-            "    } else {\n"
-            "        return ok(3);\n"
-            "    }\n"
             "    var st = try lease.conn().prepare(\"SELECT id, name FROM items ORDER BY id\");\n"
             "    var cur = try st.cursor(&empty);\n"
             "    if let r = try cur.next_ref() {\n"
-            "        if (try r.text(1) != \"alpha\") { return ok(4); }\n"
             "        let item = try r.decode<Item>();\n"
             "        if (item.id != 1 || item.name != \"alpha\") { return ok(5); }\n"
             "    } else {\n"
@@ -301,33 +361,55 @@ def main():
             "}\n"
             "\n"
             "fn main(): i32 {\n"
+            "    let xs: i32[3] = [10, 20, 12];\n"
+            "    let s: Slice<i32> = xs[0..3];\n"
+            "    let job_sum = jobs::scope(fn(sc: &jobs::Scope): i32 {\n"
+            "        let h = sc.start(fn(): i32 { return s[0] + s[1] + s[2]; });\n"
+            "        return (move h).join();\n"
+            "    });\n"
+            "    if (job_sum != 42) { return 7; }\n"
+            "    let tag = http_conditional::etag_from_bytes(\"abc\".bytes());\n"
+            "    if (tag.is_empty()) { return 8; }\n"
+            "    let nl = validate::NonBlank {};\n"
+            "    discard nl;\n"
             "    match run_sqlite() {\n"
             "        ok(code) => { return code; },\n"
             "        err(_) => { return 99; },\n"
             "    }\n"
             "}\n",
             encoding="utf-8",
+            newline="\n",
         )
-        bld_sq = run_clynxc(
-            clynxc,
-            [
-                "build",
-                str(sq_src),
-                "-o",
-                str(sq_exe),
-                "--std-root",
-                str(REPO / "stdlib"),
-                "--cache-root",
-                str(sq_cache),
-            ],
-            env_extra={"CRUX_INTERNAL_VENDOR_ROOT": str(vendor_stage)},
-            cwd=sq_dir,
+        pkg_env = dict(
+            os.environ,
+            CLYNX_DAEMON="off",
+            CLYNX_STD_CACHE="off",
+            CLYNX_STDLIB_DIR=str(REPO / "stdlib"),
+            CRUX_INTERNAL_VENDOR_ROOT=str(vendor_stage),
         )
-        assert bld_sq.returncode == 0, f"sqlite_wire_rt build failed:\n{bld_sq.stdout}\n{bld_sq.stderr}"
-        ran_sq = subprocess.run([str(sq_exe)], capture_output=True, text=True, timeout=60)
-        assert ran_sq.returncode == 0, f"sqlite_wire_rt runtime failed: exit={ran_sq.returncode}"
+        f_res = subprocess.run(
+            [str(clynx_bin), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],
+            capture_output=True,
+            text=True,
+            env=pkg_env,
+            timeout=120,
+        )
+        assert f_res.returncode == 0, f"pkg consumer fetch failed:\n{f_res.stdout}\n{f_res.stderr}"
+        b_res = subprocess.run(
+            [str(clynx_bin), "build", "--manifest-path", str(app_dir / "clynx.toml")],
+            capture_output=True,
+            text=True,
+            env=pkg_env,
+            timeout=180,
+        )
+        assert b_res.returncode == 0, f"pkg consumer build failed:\n{b_res.stdout}\n{b_res.stderr}"
+        found = list(app_dir.rglob(f"l57_consumer{EXE}"))
+        assert found, f"consumer exe not found under {app_dir}"
+        out_exe = found[0]
+        ran_pkg = subprocess.run([str(out_exe)], capture_output=True, text=True, timeout=60)
+        assert ran_pkg.returncode == 0, f"pkg consumer run failed: exit={ran_pkg.returncode}\n{ran_pkg.stdout}\n{ran_pkg.stderr}"
 
-    print(f"L5.7 OK (deps: pool={pool_n}, async_sql={async_n}, conn={conn_n}, http_msg={len(http_deps)})")
+    print(f"L5.7 OK (deps: sql={sql_n}, pool={pool_n}, async_sql={async_n}, conn={conn_n}, http={len(http_root_deps)}, http_msg={len(http_deps)})")
 
 
 if __name__ == "__main__":

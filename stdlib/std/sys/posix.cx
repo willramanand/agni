@@ -1732,7 +1732,7 @@ const UL_COMPARE_AND_WAIT: u32 = 1;
 const ULF_WAKE_ALL: u32 = 256;
 
 /// `futex_wait`'s "no time limit".
-pub(pkg) const FUTEX_FOREVER: u64 = 18446744073709551615;
+pub const FUTEX_FOREVER: u64 = 18446744073709551615;
 
 @target::os("linux")
 @target::arch("x86_64")
@@ -1750,7 +1750,7 @@ fn futex_number(): c_long {
 /// Wakes may be spurious: the caller re-checks its condition. False only when the time ran out.
 /// The OS reads the word atomically; `word` must stay valid for the call.
 @target::os("linux")
-pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     var span = Timespec { seconds: 0, nanos: 0 };
     var timeout: (const Timespec*)? = null;
     if (nanos != FUTEX_FOREVER) {
@@ -1767,8 +1767,9 @@ pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     return result == 0 || errno() != 110;
 }
 
+/// Blocks while `*word == expected`, at most `nanos` nanoseconds (`FUTEX_FOREVER`: no limit).
 @target::os("macos")
-pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     // 0 = no limit; a limit rounds up to at least 1 us and is capped at ~71 minutes (the caller
     // re-checks, so a capped wait is a spurious wake).
     var micros: u32 = 0;
@@ -1792,22 +1793,23 @@ pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 // checkable as a root on every host (`cruxc doc`).
 /// Windows stub of `futex_wait` (never called).
 @target::os("windows")
-pub(pkg) fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
+pub fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
     return true;
 }
 
 /// Wakes one thread blocked in `futex_wait` on `word` (none waiting: no effect). The address
 /// is only a key: it may already be freed (a waiter that saw its condition may have returned).
 @target::os("linux")
-pub(pkg) fn futex_wake(word: const u32*) {
+pub fn futex_wake(word: const u32*) {
     /// SAFETY(ffi): `FUTEX_WAKE_PRIVATE` uses `word` only as a wait key without dereferencing it.
     unsafe {
         syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 1, null);
     }
 }
 
+/// Wakes one thread blocked in `futex_wait` on `word`.
 @target::os("macos")
-pub(pkg) fn futex_wake(word: const u32*) {
+pub fn futex_wake(word: const u32*) {
     /// SAFETY(ffi): `__ulock_wake` uses `word` only as a wait key without dereferencing it.
     unsafe {
         __ulock_wake(UL_COMPARE_AND_WAIT, word, 0);
@@ -1816,19 +1818,20 @@ pub(pkg) fn futex_wake(word: const u32*) {
 
 /// Windows stub of `futex_wake` (never called).
 @target::os("windows")
-pub(pkg) fn futex_wake(word: const u32*) {}
+pub fn futex_wake(word: const u32*) {}
 
 /// Wakes every thread blocked in `futex_wait` on `word`.
 @target::os("linux")
-pub(pkg) fn futex_wake_all(word: const u32*) {
+pub fn futex_wake_all(word: const u32*) {
     /// SAFETY(ffi): `FUTEX_WAKE_PRIVATE` uses `word` only as a wait key without dereferencing it.
     unsafe {
         syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 2147483647, null);
     }
 }
 
+/// Wakes every thread blocked in `futex_wait` on `word`.
 @target::os("macos")
-pub(pkg) fn futex_wake_all(word: const u32*) {
+pub fn futex_wake_all(word: const u32*) {
     /// SAFETY(ffi): `__ulock_wake` uses `word` only as a wait key without dereferencing it.
     unsafe {
         __ulock_wake(UL_COMPARE_AND_WAIT | ULF_WAKE_ALL, word, 0);
@@ -1837,7 +1840,7 @@ pub(pkg) fn futex_wake_all(word: const u32*) {
 
 /// Windows stub of `futex_wake_all` (never called).
 @target::os("windows")
-pub(pkg) fn futex_wake_all(word: const u32*) {}
+pub fn futex_wake_all(word: const u32*) {}
 
 // ---- Dynamic libraries (H9.2, std::dylib; D-C68) ----
 

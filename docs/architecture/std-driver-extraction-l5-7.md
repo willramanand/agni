@@ -1,6 +1,6 @@
 # Std Driver Extraction Plan & Live QUIC/H3 Measurement (L5.7)
 
-> Status — proposed. Reviewed at `930bfb95e`.
+> Status — implemented. Reviewed at `930bfb95e`.
 
 Pre-extraction live import-closure and link-demand measurements plus target package map for
 **L5.7** ([LD-038](language-decision-ledger.md#user-decisions-on-2026-12-12),
@@ -61,38 +61,50 @@ core abstractions in `stdlib/std`:
 - **HTTP h1/h2 & shared HTTP/WS types**: `stdlib/std/http.cx`, `stdlib/std/http/message.cx`,
   `stdlib/std/http/server.cx`, `stdlib/std/http/client.cx`, `stdlib/std/http/h2.cx`,
   `stdlib/std/http/websocket/*`, plus vendor leaves `sys/vendor/{awslc,llhttp,nghttp2}.cx`.
-- **SQL Core Interface & Pool Seam**: `stdlib/std/sql.cx`, `stdlib/std/sql/conn.cx`,
+- **SQL Core Interface & Pool/Wire SPI Seam**: `stdlib/std/sql.cx`, `stdlib/std/sql/conn.cx`,
   `stdlib/std/sql/value.cx`, `stdlib/std/sql/types.cx`, `stdlib/std/sql/error.cx`,
   `stdlib/std/sql/control.cx`, `stdlib/std/sql/dialect.cx`, `stdlib/std/sql/pool.cx` (refactored to
   driver-agnostic `Driver` / `PoolConfig` trait objects with zero `pg`/`mysql`/`tds`/`sqlite`
-  imports), `stdlib/std/sql/async_sql.cx`, `stdlib/std/sql/async_sql/driver.cx`, and
+  imports), `stdlib/std/sql/wire/{boxed,buf,driver,transport}.cx` (wire driver SPI seam),
+  `stdlib/std/sql/async_sql.cx`, `stdlib/std/sql/async_sql/driver.cx`, and
   `stdlib/std/sql/testing.cx`.
 
 ### Extracted to First-Party Packages (`clynx-packages/packages/`)
-| Target Package (Proposed) | Source Files Moved Out of `stdlib/std/` | Notes & Dependencies |
+| Target Package | Source Files Moved Out of `stdlib/std/` | Notes & Dependencies |
 |---|---|---|
-| `packages/sql-sqlite` | `sql/sqlite.cx`, `sys/vendor/sqlite.cx` | Depends on `std::sql` (`conn`, `pool` driver trait) + `@link::library("sqlite")`; isolates SQLite C CVE updates from compiler releases |
-| `packages/sql-odbc` | `sql/odbc.cx` | Depends on `std::sql` + OS ODBC sys bindings; keeps all `tests/sql_backends.py` & `benchmarks/sql_remote` parity |
-| `packages/sql-wire` (or `sql-{pg,mysql,tds}`) | `sql/pg/*`, `sql/mysql/*`, `sql/tds/*`, `sql/wire/*`, `sql/async_sql/{pg,mysql,tds}.cx` | Moves 28 driver files out of `std::sql`; `Pool` / `AsyncPool` connect via registered `Driver` factories |
-| `packages/sql-table` (or `weft` / query pkg) | `sql/table.cx` | Moves schema/table convenience DSL out of core SQL seam (per A5 §4) |
-| `packages/quic` / `packages/http3` | `net/quic.cx`, `net/quic/{endpoint,engine,error,tls}.cx`, `http/h3.cx`, `sys/vendor/ngtcp2.cx` | Depends on `std::net::{tls,udp}`, `std::http::message`; move pure `alt_svc_value` helper to `std::http::message` or `packages/http3` |
-| `packages/smtp` | `net/smtp.cx`, `net/smtp/{auth,client,error,mime,protocol}.cx` | Depends on `std::net::{tcp,tls}`, `std::io`, `std::encoding::base64`; eliminates 56-module/699 ms mail client from `std::net` |
-| `packages/validate` / policy helpers | `validate.cx`, `jobs.cx`, `http/conditional.cx`, rotating sink helper (`log/json_logger.cx` rotation extraction or `log-rotate`) | Keeps core `std::log` minimal (structured logger + sink interface) while moving validation rules, job scheduler (`jobs::Pool`/`Handle`), HTTP conditional caching policy, and file rotation policy into packages |
+| `packages/sql-sqlite` (`sql_sqlite`) | `sql/sqlite.cx`, `sys/vendor/sqlite.cx` | Depends on `std::sql` (`conn`, `pool` driver trait) + `@link::library("sqlite")` + `@link::vendor`; isolates SQLite C CVE updates from compiler releases |
+| `packages/sql-odbc` (`sql_odbc`) | `sql/odbc.cx` | Depends on `std::sql` + OS ODBC sys bindings |
+| `packages/sql-wire` (`sql_wire`) | `sql/pg/*`, `sql/mysql/*`, `sql/tds/*`, `sql/wire/{cache,conn,secret,sqltext,url}.cx`, `sql/async_sql/{pg,mysql,tds}.cx` | Depends on `std::sql` + `std::sql::wire::{boxed,buf,driver,transport}` SPI |
+| `packages/sql-table` (`sql_table`) | `sql/table.cx` | Moves schema/table convenience DSL out of core SQL seam (per A5 §4) |
+| `packages/quic` (`quic`) | `net/quic.cx`, `net/quic/{endpoint,engine,error,tls}.cx`, `sys/vendor/ngtcp2.cx` | Depends on `std::net::{tls,udp}`, `@link::library("ngtcp2")` + `@link::vendor` |
+| `packages/http3` (`http3`) | `http/h3.cx` | Depends on `packages/quic` + `std::http::{message,qpack,server,types}`; pure `alt_svc_value` retained in `std::http::message` |
+| `packages/smtp` (`smtp`) | `net/smtp.cx`, `net/smtp/{auth,client,error,mime,protocol}.cx` | Depends on `std::net::{tcp,tls}`, `std::io`, `std::encoding::base64` |
+| `packages/validate` (`validate`) | `validate.cx` | Standalone `@meta::annotation` / structural validation rules |
+| `packages/jobs` (`jobs`) | `jobs.cx` | Job pool (`Pool`, `Scope`, `Handle`) annotated with `@runtime::scope("entry" \| "spawn")` |
+| `packages/http-conditional` (`http_conditional`) | `http/conditional.cx` | HTTP ETag / `If-None-Match` / byte `Range` / safe-path policy helpers |
 
 ---
 
-## 3. Migration & Verification Plan
+## 3. Migration & Verification Notes
 
-1. **Pre-split `std::sql::pool` decoupling**: Introduce `Driver` / `PoolConnector` factory
-   interface in `std::sql::pool` and remove lines `22-37`'s direct imports of `MySqlConfig`,
-   `PgConfig`, `TdsConfig`, `SqliteOptions`, and `WireConnector`.
-2. **Facade deprecation window (`docs/migration/language.md`)**: Provide search/replace mappings
-   (`import std::sql::sqlite` -> `import sql_sqlite`, `import std::net::smtp` -> `import smtp`,
-   `import std::http::h3` -> `import http3`, etc.) and update `clynx.toml` manifests across
-   `clynx-packages/packages/{rhift,syn,veyl,weft}` and `examples/` / `tests/`.
-3. **Verification gates**:
-   - Re-measure `bare`, `http::server`, `http::client`, and `sql` core closure after extraction:
-     verify `std::sql` checks with zero driver imports and `std::http` builds without `ngtcp2`.
-   - Run all migrated driver targets (`sql_sqlite`, `sql_odbc`, `sql_wire`, `smtp`, `quic`, `http3`,
-     cross-target `windows-x64` / `linux-x64` checks) and `ctest` (`std-index`, `l5-1a-import-hygiene`,
-     `l5-1b-link-demand`, `l5-6-consolidation`).
+1. **`std::sql` SPI & visibility**: Driver SPI items in `std::sql::{conn,control,error,types,value,wire/{boxed,buf,driver,transport},async_sql/driver}`, `std::net::{tls,udp,wait}`, `std::context`, and `std::sys::{windows,posix}` expose `pub` seams needed by out-of-tree driver/runtime packages.
+2. **Compiler provenance updates (`checker.cpp` / `annotations.cpp`)**: `@link::vendor` replaces `"std.sys.vendor."` prefix checks for `crux_<lib>_*` symbol imports, and `@runtime::scope("entry" | "spawn")` replaces hardcoded `"std.jobs"` scope rules.
+3. **Facade updates**: `docs/migration/language.md` documents package import replacements (`import std::sql::sqlite` -> `import sql_sqlite`, `import std::net::smtp` -> `import smtp`, `import std::http::h3` -> `import http3`, etc.).
+
+---
+
+## 4. Post-Extraction Live `--emit-deps` Measurement
+
+Measured after extracting all 48 std files (`clynxc.exe`, `CLYNX_DAEMON=off`, `CLYNX_STD_CACHE=off`,
+empty vendor root, Windows x64):
+
+| Probe | Std Deps (`stdlib/std/*.cx`) | Cold Check (`modules_checked`, ms) | Reached `sys/vendor/*` Modules | Build / Link Outcome (`build -o probe.exe`) |
+|---|---:|---:|---|---|
+| `bare` (`main() -> 0`) | 0 | 1 (`3.4 ms`) | none | `exit 0` |
+| `http::client` (`&client::Client` arg) | 57 | 58 (`149.0 ms`) | `awslc`, `llhttp`, `nghttp2` | `exit 0` |
+| `http::server` (`&server::Server` arg) | 69 | 70 (`193.1 ms`) | `awslc`, `llhttp`, `nghttp2` | `exit 0` |
+| `http` (`&http::Server` arg) | 72 | 73 (`205.2 ms`) | `awslc`, `llhttp`, `nghttp2` | `exit 0` (no `ngtcp2`) |
+| `sql` (`&sql::Connection` arg) | 62 | 63 (`190.8 ms`) | none | `exit 0` |
+| `sql::pool` (`PoolConfig.default()`) | 61 | 62 (`201.0 ms`) | none | `exit 0` |
+| `sql::conn` (`&conn::Connection` arg) | 49 | 50 (`130.4 ms`) | none | `exit 0` |
+| `sql::async_sql` (`&async_sql::AsyncConnection` arg) | 58 | 59 (`180.9 ms`) | none | `exit 0` |

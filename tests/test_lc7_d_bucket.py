@@ -190,15 +190,15 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertIn("myvendor", r_live.stdout + r_live.stderr)
 
             # Stdlib vendor leaf triggers E9002 purely via `@link::vendor` without module-name special case.
-            std_sql = tmp / "std_sql.cx"
-            std_sql.write_text(
+            std_b3 = tmp / "std_blake3.cx"
+            std_b3.write_text(
                 "module main;\n"
-                "import std::sys::vendor::sqlite;\n"
-                "fn main(): i32 { unsafe { discard sqlite::sqlite3_libversion(); } return 0; }\n",
+                "import std::sys::vendor::blake3;\n"
+                "fn main(): i32 { unsafe { discard blake3::blake3_version(); } return 0; }\n",
                 encoding="utf-8",
             )
             r_std = subprocess.run(
-                [str(CLYNXC_EXE), "build", str(std_sql), "-o", str(tmp / f"stdsql{EXE}"), "--cache-root", str(tmp / "c3")],
+                [str(CLYNXC_EXE), "build", str(std_b3), "-o", str(tmp / f"std_b3{EXE}"), "--cache-root", str(tmp / "c3")],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -206,7 +206,7 @@ class Lc7DBucketTests(unittest.TestCase):
             )
             self.assertNotEqual(r_std.returncode, 0)
             self.assertIn("E9002", r_std.stdout + r_std.stderr)
-            self.assertIn("sqlite", r_std.stdout + r_std.stderr)
+            self.assertIn("blake3", r_std.stdout + r_std.stderr)
 
     def test_runtime_hook_in_capabilities_and_parser_validation(self):
         caps_proc = subprocess.run(

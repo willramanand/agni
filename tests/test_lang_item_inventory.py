@@ -87,9 +87,9 @@ class LangItemInventory(unittest.TestCase):
 
     def test_remaining_module_checks(self):
         # structural-capabilities.md §7. Retire each entry with the owning row.
-        contracts = ['std.memory.arena'] * 4 + ['std.dylib'] * 2 + ['std.thread', 'std.jobs']
+        contracts = ['std.memory.arena'] * 4 + ['std.dylib'] * 2 + ['std.thread']
         lc5 = [('checker.cpp', name) for name in contracts]
-        lc7 = [('checker.cpp', 'std.fmt'), ('checker.cpp', 'std.sys.vendor.')]
+        lc7 = [('checker.cpp', 'std.fmt')]
         # Literal imports avoid importing their own unit. Simd is a primitive.
         language = [('parser.cpp', 'std.string.view'), ('parser.cpp', 'std.ffi.cstr'),
                     ('checker.cpp', 'std.simd.Simd')]

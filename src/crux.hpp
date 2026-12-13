@@ -3026,7 +3026,7 @@ struct Unit {
 // D1106: `pub(pkg)` scope. The shipped std is one package of its own, apart from the package
 // being built (single-file builds give both an empty id).
 inline bool same_package(const Unit& a, const Unit& b) {
-    return a.shipped_std == b.shipped_std && a.package_id == b.package_id;
+    return a.shipped_std == b.shipped_std && (a.shipped_std || a.package_id == b.package_id);
 }
 struct CompilerPackage {
     std::filesystem::path root, source_root, entry;

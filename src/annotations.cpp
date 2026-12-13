@@ -31,6 +31,9 @@ constexpr std::array<std::string_view, 4> print_streams = {"stdout", "stdout_lin
 // LC7: `@runtime::hook` executable startup hook kinds.
 constexpr std::array<std::string_view, 4> hook_kinds = {"args", "ignore_sigpipe", "main_thread",
                                                         "executable"};
+// L5.7 / LC5: `@runtime::scope` marks scoped-spawn entry points (`entry`) and spawn methods
+// (`spawn`) checked under S1-S2 borrow scoping outside `shipped_std`.
+constexpr std::array<std::string_view, 2> scope_roles = {"entry", "spawn"};
 constexpr unsigned record = Struct | CStruct | CUnion;
 // Attachment table (history.md#layout-control, D-C52 [L]).
 // Layout rows not effective yet (D695) on a target are refused (E0901): align is effective on
@@ -38,7 +41,7 @@ constexpr unsigned record = Struct | CStruct | CUnion;
 // on struct since H3.2a, c struct since H3.2b, bits on c struct fields since H3.3a (native +
 // packed H3.3b, checker), gpu (std140 / std430 / scalar) + vec H3.4a, hlsl_cbuffer + cb_element
 // H3.4b.
-constexpr std::array<Entry, 32> table = {{
+constexpr std::array<Entry, 33> table = {{
     {"task", "local", Function, Argument::None, {}, "async fn declarations", Function},
     {"task", "no_share", Function, Argument::None, {}, "async fn declarations", Function},
     {"task",
@@ -150,6 +153,7 @@ constexpr std::array<Entry, 32> table = {{
      "fn declarations in shipped std", Function},
     {"runtime", "hook", Function, Argument::Choice, hook_kinds, "fn declarations in shipped std",
      Function},
+    {"runtime", "scope", Function, Argument::Choice, scope_roles, "fn declarations", Function},
     // H7.4 (spec 15 SIMD rule 7, D-H7.8): a fn compiled with these LLVM per-arch features
     // (names checked against the target's feature table, E0802); calls outside a context that
     // enables them need `unsafe` (E0851).

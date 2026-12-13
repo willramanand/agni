@@ -124,26 +124,14 @@ class SourceHygieneTests(unittest.TestCase):
         self.assertRegex(ctl_txt, r"fn\s+QueryControl\.is_bound_cancelled\b[\s\S]*?c\.reason\(\)\s*!=\s*null")
         self.assertRegex(ctl_txt, r"r\s*==\s*\.deadline_exceeded[\s\S]*?self\.timed_out\.store\(1\)")
 
-        sqlite_txt = (STD_DIR / "sql" / "sqlite.cx").read_text(encoding="utf-8")
-        self.assertRegex(sqlite_txt, r"drop\s+fn\s+SqliteConn\([^)]*\)\s*\{[\s\S]*?self\.clear_context\(\)")
-
         conn_files = [
-            STD_DIR / "sql" / "odbc.cx",
             STD_DIR / "sql" / "testing.cx",
-            STD_DIR / "sql" / "pg" / "conn.cx",
-            STD_DIR / "sql" / "mysql" / "conn.cx",
-            STD_DIR / "sql" / "tds" / "conn.cx",
-            STD_DIR / "sql" / "async_sql" / "pg.cx",
-            STD_DIR / "sql" / "async_sql" / "mysql.cx",
-            STD_DIR / "sql" / "async_sql" / "tds.cx",
         ]
         for path in conn_files:
             txt = path.read_text(encoding="utf-8")
             self.assertRegex(
                 txt,
-                r"drop\s+fn\s+\w*Conn\w*\([^)]*\)\s*\{[\s\S]*?QueryControl\.clear_context\("
-                if "testing.cx" not in path.name
-                else r"drop\s+fn\s+FakeDriver\([^)]*\)\s*\{[\s\S]*?QueryControl\.clear_context\(",
+                r"drop\s+fn\s+FakeDriver\([^)]*\)\s*\{[\s\S]*?QueryControl\.clear_context\(",
                 f"{path.relative_to(REPO)} drop fn missing QueryControl.clear_context",
             )
 

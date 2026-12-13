@@ -296,26 +296,26 @@ pub fn diagnostic_wake_signalled(ctx: &Context): bool fails io_error::IoError {
 /// new one (Windows: 2 sockets + bind / connect / getsockname, about 8 syscalls; can fail with
 /// `io::IoError` under handle exhaustion). The old Waiter reused one pair. Accepted: interrupts
 /// are rare, and this wrapper goes away with the sql split (phase 4).
-pub(pkg) struct Waiter {
+pub struct Waiter {
     cur: AtomicShared<Mutex<CancelSource>>;
 }
 
 /// Std-internal: wakes a `Waiter`'s current or next wait from any thread.
-pub(pkg) struct Interrupter {
+pub struct Interrupter {
     cur: AtomicShared<Mutex<CancelSource>>;
 }
 
 /// A waiter with its own wake object (created here, so a failure shows at once).
 ///
 /// @fails Returns `io::IoError` if the wake object cannot be created.
-pub(pkg) fn Waiter.new(): Waiter fails io_error::IoError {
+pub fn Waiter.new(): Waiter fails io_error::IoError {
     let src = CancelSource.new();
     discard try src.context().wake_socket();
     return ok(Waiter { cur: AtomicShared.new(Mutex<CancelSource>.new(move src)) });
 }
 
 /// An interrupter for this waiter (any thread).
-pub(pkg) fn Waiter.interrupter(self: &Self): Interrupter {
+pub fn Waiter.interrupter(self: &Self): Interrupter {
     return Interrupter { cur: self.cur.clone() };
 }
 
@@ -335,7 +335,7 @@ fn Waiter.consume(self: &Self): bool {
 }
 
 /// Whether an interrupt is pending; consumes it. Never blocks.
-pub(pkg) fn Waiter.take_interrupt(self: &Self): bool fails io_error::IoError {
+pub fn Waiter.take_interrupt(self: &Self): bool fails io_error::IoError {
     return ok(self.consume());
 }
 
@@ -343,7 +343,7 @@ pub(pkg) fn Waiter.take_interrupt(self: &Self): bool fails io_error::IoError {
 /// `Interrupter` fires (`cancelled`, consumed). A pending interrupt wins over readiness.
 ///
 /// @fails Returns `io::IoError` if the OS poll fails or a fresh wake object cannot be created.
-pub(pkg) fn Waiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::IoError {
+pub fn Waiter.wait(self: &Self, sock: usize, interest: Interest, deadline: Instant?): WaitOutcome fails io_error::IoError {
     var ctx = Context.none();
     {
         var guard = self.cur.get().lock();
@@ -360,13 +360,13 @@ pub(pkg) fn Waiter.wait(self: &Self, sock: usize, interest: Interest, deadline: 
 }
 
 /// Cancels the waiter's current scope: ends its running wait, or the next one (any thread).
-pub(pkg) fn Interrupter.interrupt(self: &Self) {
+pub fn Interrupter.interrupt(self: &Self) {
     var guard = self.cur.get().lock();
     guard.get().cancel();
 }
 
 /// Another interrupter for the same waiter.
-pub(pkg) fn Interrupter.clone(self: &Self): Interrupter {
+pub fn Interrupter.clone(self: &Self): Interrupter {
     return Interrupter { cur: self.cur.clone() };
 }
 

@@ -69,7 +69,7 @@ pub fn TxOptions.default(): TxOptions {
 }
 
 /// SQL keywords of `level` for `SET TRANSACTION ISOLATION LEVEL` (snapshot excluded).
-pub(pkg) fn IsolationLevel.sql_name(self: &Self): StringView {
+pub fn IsolationLevel.sql_name(self: &Self): StringView {
     return match *self {
         .read_uncommitted => "READ UNCOMMITTED",
         .read_committed => "READ COMMITTED",
@@ -686,13 +686,13 @@ static NEXT_HEADER_ID: Atomic<u64> = Atomic.new(1);
 
 /// Column names of one result set, built once per query and shared by every `Row` it yields
 /// (one atomic increment per row instead of one name copy per cell).
-pub(pkg) struct RowHeader {
+pub struct RowHeader {
     names: AtomicShared<ArrayList<String>>;
     gen_id: u64;
 }
 
 /// Wraps the column names of a result set.
-pub(pkg) fn RowHeader.new(names: ArrayList<String>): RowHeader {
+pub fn RowHeader.new(names: ArrayList<String>): RowHeader {
     return RowHeader {
         names: AtomicShared<ArrayList<String>>.new(move names),
         gen_id: NEXT_HEADER_ID.fetch_add_wrapping(1),
@@ -700,17 +700,17 @@ pub(pkg) fn RowHeader.new(names: ArrayList<String>): RowHeader {
 }
 
 /// Unique identity of this result-set header instance (changes across multi-result sets).
-pub(pkg) fn RowHeader.id(self: &Self): u64 {
+pub fn RowHeader.id(self: &Self): u64 {
     return self.gen_id;
 }
 
 /// Number of columns.
-pub(pkg) fn RowHeader.len(self: &Self): usize {
+pub fn RowHeader.len(self: &Self): usize {
     return self.names.get().len();
 }
 
 /// Name of column `index` (panics when out of range, like `Row.col_name`).
-pub(pkg) fn RowHeader.name(self: &Self, index: usize): StringView from self {
+pub fn RowHeader.name(self: &Self, index: usize): StringView from self {
     let names = self.names.get();
     assert(index < names.len(), "RowRef.name: index out of bounds");
     return names[index].view();
@@ -738,7 +738,7 @@ pub fn Row.new(): Row {
 }
 
 /// An empty row sharing `header`'s names, with room for every column's value.
-pub(pkg) fn Row.with_header(header: &RowHeader): Row {
+pub fn Row.with_header(header: &RowHeader): Row {
     return Row {
         names: RowNames.shared { h: header.names.clone() },
         vals: ArrayList<SqlValue>.with_capacity(header.len()),
@@ -746,18 +746,18 @@ pub(pkg) fn Row.with_header(header: &RowHeader): Row {
 }
 
 /// Appends the value of the next header column (rows built by `with_header`).
-pub(pkg) fn Row.push_value(self: &mut Self, val: SqlValue) {
+pub fn Row.push_value(self: &mut Self, val: SqlValue) {
     self.vals.push(move val);
 }
 
 /// Drops every value but keeps the names and the value buffer, so a cursor can refill the same
 /// row for the next result row (rows built by `with_header`).
-pub(pkg) fn Row.clear_values(self: &mut Self) {
+pub fn Row.clear_values(self: &mut Self) {
     self.vals.clear();
 }
 
 /// Deep copy of `val`.
-pub(pkg) fn SqlValue.copy(self: &Self): SqlValue {
+pub fn SqlValue.copy(self: &Self): SqlValue {
     match self {
         .null_val => {
             return SqlValue.null_val;
@@ -783,7 +783,7 @@ pub(pkg) fn SqlValue.copy(self: &Self): SqlValue {
 }
 
 /// Deep copy of the row (shares the header when the row has one).
-pub(pkg) fn Row.copy(self: &Self): Row {
+pub fn Row.copy(self: &Self): Row {
     var vals = ArrayList<SqlValue>.with_capacity(self.vals.len());
     var i: usize = 0;
     while (i < self.vals.len()) {
@@ -972,32 +972,32 @@ pub interface SqlDecode {
 
 /// Storage class of a backend cell (`ColReader.col_type`): SQLite's codes (1-5), then the typed
 /// cells only native wire drivers yield (they read them from the binary row, no text round trip).
-pub(pkg) const COL_INTEGER: i32 = 1;
+pub const COL_INTEGER: i32 = 1;
 /// Column storage tag for floating-point numbers.
-pub(pkg) const COL_FLOAT: i32 = 2;
+pub const COL_FLOAT: i32 = 2;
 /// Column storage tag for UTF-8 text.
-pub(pkg) const COL_TEXT: i32 = 3;
+pub const COL_TEXT: i32 = 3;
 /// Column storage tag for binary data.
-pub(pkg) const COL_BLOB: i32 = 4;
+pub const COL_BLOB: i32 = 4;
 /// Column storage tag for SQL NULL.
-pub(pkg) const COL_NULL: i32 = 5;
+pub const COL_NULL: i32 = 5;
 /// Column storage tag for Booleans.
-pub(pkg) const COL_BOOL: i32 = 6;
+pub const COL_BOOL: i32 = 6;
 /// Column storage tag for calendar dates.
-pub(pkg) const COL_DATE: i32 = 7;
+pub const COL_DATE: i32 = 7;
 /// Column storage tag for times of day.
-pub(pkg) const COL_TIME: i32 = 8;
+pub const COL_TIME: i32 = 8;
 /// Column storage tag for timestamps without a time zone.
-pub(pkg) const COL_TIMESTAMP: i32 = 9;
+pub const COL_TIMESTAMP: i32 = 9;
 /// Column storage tag for exact decimal numbers.
-pub(pkg) const COL_DECIMAL: i32 = 10;
+pub const COL_DECIMAL: i32 = 10;
 /// Column storage tag for UUIDs.
-pub(pkg) const COL_UUID: i32 = 11;
+pub const COL_UUID: i32 = 11;
 
 /// A backend result row read in place (SQLite statement on a row). Kept as an interface so this
 /// module never imports a vendored backend: an ODBC-only program links no SQLite.
 /// Implementations guarantee every `idx` below the column count is readable while they live.
-pub(pkg) interface ColReader {
+pub interface ColReader {
     /// Storage class of column `idx` (`COL_*`).
     fn col_type(self: &Self, idx: usize): i32;
     /// Column `idx` as `i64` (caller checked `COL_INTEGER`).
@@ -1068,7 +1068,7 @@ fn no_typed_cells() {
 /// Typed cell `idx` of `r` as the `SqlValue` ODBC yields for the same column, so both backends
 /// materialize identical rows: BOOL -> `bool_val`, DATE / TIME / TIMESTAMP / UUID -> their
 /// canonical text (`Date.to_text` ...), DECIMAL -> its text.
-pub(pkg) fn typed_cell_value(r: &ColReader, idx: usize): SqlValue {
+pub fn typed_cell_value(r: &ColReader, idx: usize): SqlValue {
     let ty = r.col_type(idx);
     if (ty == COL_BOOL) {
         return SqlValue.bool_val { v: r.col_bool(idx) };
@@ -1109,7 +1109,7 @@ pub fn SqlCol.of_value(v: &SqlValue): SqlCol from v {
 }
 
 /// Column `idx` of a backend row (`idx` below the reader's column count).
-pub(pkg) fn SqlCol.of_reader(src: &ColReader, idx: usize): SqlCol from src {
+pub fn SqlCol.of_reader(src: &ColReader, idx: usize): SqlCol from src {
     return SqlCol { src: src, idx: idx, val: null };
 }
 
@@ -1196,7 +1196,7 @@ pub interface SqlEncode {
 /// Kept as an interface so this module never imports a vendored backend. Only std implements it,
 /// and only on call-scoped paths (bind -> step -> reset inside the one call that borrows the
 /// arguments), which is what makes the borrowed `text` / `blob` binds sound.
-pub(pkg) interface ParamSink {
+pub interface ParamSink {
     /// Binds SQL NULL.
     fn null_value(self: &mut Self);
     /// Binds an INTEGER.
@@ -1874,7 +1874,7 @@ fn with_column(e: SqlError, col_name: StringView): SqlError {
 }
 
 /// Every field must be visible to SQL before a decoder can initialize the entire record.
-pub(pkg) fn require_visible_fields<T: meta::Record>() {
+pub fn require_visible_fields<T: meta::Record>() {
     static_assert(
         !meta::has_hidden<T>(),
         "SQL row decoding needs every field pub or @meta::fields(\"all\")"
@@ -1936,7 +1936,7 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
 
 /// `decode_row` for a row the caller discards afterwards: `String` and `SqlBytes` fields take the
 /// cell's buffer instead of copying it (decoded cells are left NULL). Same errors as `decode_row`.
-pub(pkg) fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
+pub fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
     require_visible_fields<T>();
     if (meta::has_hidden<T>()) {
         return err(SqlError.of(.missing_column));
@@ -2023,7 +2023,7 @@ pub(pkg) fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
 /// caches it across rows and executions. Fails only with `extra_column` (`@sql::DenyExtraColumns`)
 /// or `missing_column` for hidden fields, the checks `decode_row` makes before any field.
 /// @fails SqlError on a hidden field or a denied extra column.
-pub(pkg) fn build_col_map<T: meta::Record>(header: &RowHeader, out: &mut ArrayList<usize>) fails SqlError {
+pub fn build_col_map<T: meta::Record>(header: &RowHeader, out: &mut ArrayList<usize>) fails SqlError {
     out.clear();
     if (meta::has_hidden<T>()) {
         return err(SqlError.of(.missing_column));
@@ -2080,7 +2080,7 @@ pub(pkg) fn build_col_map<T: meta::Record>(header: &RowHeader, out: &mut ArrayLi
 /// intermediate `Row`. Same errors as `decode_row` on the copied row, in field order; a partial
 /// prefix is dropped on failure. Every `map` entry is `NO_COL` or below `rd`'s column count.
 /// @fails SqlError on a missing / mistyped / NULL column.
-pub(pkg) fn decode_reader_row<T: meta::Record>(rd: &ColReader, map: Slice<usize>): T fails SqlError {
+pub fn decode_reader_row<T: meta::Record>(rd: &ColReader, map: Slice<usize>): T fails SqlError {
     require_visible_fields<T>();
     var slot = memory::Uninit<T>.new();
     var init_count: usize = 0;

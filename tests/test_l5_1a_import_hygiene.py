@@ -86,7 +86,7 @@ def scan_stdlib_facades() -> tuple[dict[str, pathlib.Path], set[str], list[tuple
 class StdImportHygieneTests(unittest.TestCase):
     def test_zero_internal_facade_imports_in_stdlib(self) -> None:
         _, facades, violations = scan_stdlib_facades()
-        self.assertGreaterEqual(len(facades), 25, sorted(facades))
+        self.assertGreaterEqual(len(facades), 24, sorted(facades))
         self.assertIn("std::crypto::kdf", facades)
         self.assertEqual(violations, [], f"internal facade imports found in stdlib: {violations}")
 
@@ -176,7 +176,7 @@ class StdImportHygieneTests(unittest.TestCase):
             ]
 
             mod_to_file, _, _ = scan_stdlib_facades()
-            seen: set[str] = {"std::crypto::kdf::pbkdf2", "std::sql::pg::auth"}
+            seen: set[str] = {"std::crypto::kdf::pbkdf2", "std::sql::conn"}
             queue = list(seen)
             while queue:
                 m = queue.pop(0)
@@ -239,7 +239,7 @@ class StdImportHygieneTests(unittest.TestCase):
         for rel in (
             "stdlib/std/crypto/password.cx",
             "stdlib/std/crypto/kdf/pbkdf2.cx",
-            "stdlib/std/sql/pg/auth.cx",
+            "stdlib/std/sql/conn.cx",
             "stdlib/std/uuid.cx",
             "stdlib/std/time/system.cx",
         ):

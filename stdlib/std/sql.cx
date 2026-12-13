@@ -1,7 +1,8 @@
-/// Cross-platform SQL database access (native SQLite 3.54.1 + dynamic ODBC for SQL Server,
-/// PostgreSQL, and MySQL) and optional single-table helpers (`std::sql`, Design A).
+/// Core SQL client seam, shared value/error/control types, connection pool, and async SQL facade
+/// (`std::sql`, Design A). Backend drivers (`sql-sqlite`, `sql-odbc`, `sql-wire`) and table
+/// helpers (`sql-table`) live in first-party packages.
 ///
-/// Layer: os (facade over `sql::{error, value, sqlite, odbc, conn, table, pool}`).
+/// Layer: os (facade over `sql::{error, types, value, conn, pool, async_sql}`).
 module std::sql;
 
 pub import std::sql::error::SqlError;
@@ -37,27 +38,6 @@ pub import std::sql::value::decode_enum;
 pub import std::sql::value::decode_row;
 pub import std::sql::value::escape_like;
 pub import std::sql::value::escape_like_default;
-pub import std::sql::sqlite::SqliteConn;
-pub import std::sql::sqlite::SqliteOptions;
-pub import std::sql::sqlite::SqliteSync;
-pub import std::sql::sqlite::sqlite_version;
-pub import std::sql::odbc::OdbcConn;
-pub import std::sql::odbc::dialect_from_dbms_name;
-pub import std::sql::odbc::is_odbc_available;
-pub import std::sql::pg::auth::ChannelBinding;
-pub import std::sql::pg::conn::PgConfig;
-pub import std::sql::pg::conn::PgConn;
-pub import std::sql::pg::conn::PgCopyIn;
-pub import std::sql::pg::conn::PgCopyOut;
-pub import std::sql::pg::conn::PgNotification;
-pub import std::sql::pg::conn::SslMode;
-pub import std::sql::pg::conn::SslNegotiation;
-pub import std::sql::mysql::conn::MySqlConfig;
-pub import std::sql::mysql::conn::MySqlConn;
-pub import std::sql::mysql::conn::MySqlSslMode;
-pub import std::sql::tds::conn::TdsConn;
-pub import std::sql::tds::login::TdsConfig;
-pub import std::sql::tds::login::TdsEncrypt;
 pub import std::sql::async_sql::AsyncConnection;
 pub import std::sql::async_sql::AsyncOp;
 pub import std::sql::async_sql::AsyncPooledConn;
@@ -80,21 +60,3 @@ pub import std::sql::pool::Pool;
 pub import std::sql::pool::PoolConfig;
 pub import std::sql::pool::PoolMetrics;
 pub import std::sql::pool::PooledConn;
-pub import std::sql::table::DeleteQuery;
-pub import std::sql::table::SelectQuery;
-pub import std::sql::table::SortDir;
-pub import std::sql::table::UpdateQuery;
-pub import std::sql::table::delete_from;
-pub import std::sql::table::exec_delete;
-pub import std::sql::table::exec_delete_all;
-pub import std::sql::table::exec_update;
-pub import std::sql::table::exec_update_all;
-pub import std::sql::table::fetch_all;
-pub import std::sql::table::fetch_one;
-pub import std::sql::table::find;
-pub import std::sql::table::find_i64;
-pub import std::sql::table::insert;
-pub import std::sql::table::insert_auto;
-pub import std::sql::table::insert_sql;
-pub import std::sql::table::select;
-pub import std::sql::table::update;

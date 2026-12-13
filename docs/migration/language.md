@@ -852,3 +852,24 @@ fn example(path: StringView, m: &Mutex<i32>, val: i64): u8 fails io::IoError {
 Diagnostics after `L5.5`: callers referencing renamed symbols or bare `Error` types fail with `E0100` (unknown symbol/type); passing integer literals to `Duration` fields/params or failing to propagate `RandomError` from `os::try_fill` fails with `E0102` (type mismatch) or `E0120` (unhandled error).
 
 Verify with `tests/test_l5_5_naming.py`, `tests/test_ld035_bufwriter.py`, `tests/test_l5_6_consolidation.py`, `tests/test_l5_1a_import_hygiene.py`, and `docs/std-index.md` (`ctest -R std-index`).
+
+## L5.7 — Extracted SQL drivers, QUIC/H3, SMTP, and policy helpers to packages
+
+Concrete SQL backends, `std::net::quic`, `std::http::h3`, `std::net::smtp`, `std::validate`, `std::jobs`, and `std::http::conditional` moved from `stdlib/std` into standalone first-party packages in `clynx-packages/packages/` per [std-driver-extraction-l5-7.md](../architecture/std-driver-extraction-l5-7.md). Core `std::sql` (`conn`, `pool`, `async_sql`, `value`, `types`, `error`, `control`, `dialect`, `wire::{boxed,buf,driver,transport}`) and `std::http` (`client`, `server`, `h2`, `message`, `websocket`) remain in `std`.
+
+Add the needed package path(s) under `[dependencies]` in `clynx.toml` and update imports:
+
+| Previous `std` Import | Package (`clynx.toml`) | Replacement Import |
+|---|---|---|
+| `std::sql::sqlite` / `std::sys::vendor::sqlite` | `sql-sqlite` | `sql_sqlite` |
+| `std::sql::odbc` | `sql-odbc` | `sql_odbc` |
+| `std::sql::{pg,mysql,tds,wire::{cache,conn,secret,sqltext,url},async_sql::{pg,mysql,tds}}` | `sql-wire` | `sql_wire` (`sql_wire::pg`, `sql_wire::mysql`, `sql_wire::tds`, `sql_wire::wire::conn`, `sql_wire::async_sql`) |
+| `std::sql::table` | `sql-table` | `sql_table` |
+| `std::net::quic` / `std::sys::vendor::ngtcp2` | `quic` | `quic` |
+| `std::http::h3` | `http3` | `http3` (`alt_svc_value` also remains in `std::http::message`) |
+| `std::net::smtp` | `smtp` | `smtp` |
+| `std::validate` | `validate` | `validate` |
+| `std::jobs` | `jobs` | `jobs` |
+| `std::http::conditional` | `http-conditional` | `http_conditional` |
+
+Diagnostics after `L5.7`: code importing removed `std::*` driver/policy modules fails with `E0100` / missing module file until migrated to the package import. Verify with `tests/test_l5_7_driver_decoupling.py` and `ctest -R "std-index|l5-1a-import-hygiene|l5-1b-link-demand|l5-6-consolidation"`.

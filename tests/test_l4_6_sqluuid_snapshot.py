@@ -91,7 +91,7 @@ def test_sqluuid_cold_warm_and_facade(clynxc, work):
         if label == "sqluuid_symbol":
             assert c_cold["modules_checked"] <= 27, c_cold
         else:
-            assert c_cold["modules_checked"] >= 100, c_cold
+            assert 50 <= c_cold["modules_checked"] < 90, c_cold
 
         # Warm build from separate project cache hits all hydrated units.
         t_warm = case / "warm.json"

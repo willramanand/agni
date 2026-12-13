@@ -491,7 +491,7 @@ pub(pkg) unsafe fn Context.hook_raw(self: &Self, f: fn(usize), data: usize): Don
 }
 
 /// Std-internal seam (no alloc): wakes `w` once on cancel (right now when already cancelled).
-pub(pkg) fn Context.hook_waker(self: &Self, w: waker::Waker): DoneHook {
+pub fn Context.hook_waker(self: &Self, w: waker::Waker): DoneHook {
     return self.hook(Hook.waker { w: move w, reactor: null });
 }
 
