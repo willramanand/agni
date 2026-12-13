@@ -28,6 +28,9 @@ constexpr auto lang_items = [] {
 // SA.6 slice 2 (D-C295): `@runtime::print` stream kinds; the index is the `Handler.to` argument.
 constexpr std::array<std::string_view, 4> print_streams = {"stdout", "stdout_line", "stderr",
                                                            "stderr_line"};
+// LC7: `@runtime::hook` executable startup hook kinds.
+constexpr std::array<std::string_view, 4> hook_kinds = {"args", "ignore_sigpipe", "main_thread",
+                                                        "executable"};
 constexpr unsigned record = Struct | CStruct | CUnion;
 // Attachment table (history.md#layout-control, D-C52 [L]).
 // Layout rows not effective yet (D695) on a target are refused (E0901): align is effective on
@@ -35,7 +38,7 @@ constexpr unsigned record = Struct | CStruct | CUnion;
 // on struct since H3.2a, c struct since H3.2b, bits on c struct fields since H3.3a (native +
 // packed H3.3b, checker), gpu (std140 / std430 / scalar) + vec H3.4a, hlsl_cbuffer + cb_element
 // H3.4b.
-constexpr std::array<Entry, 30> table = {{
+constexpr std::array<Entry, 31> table = {{
     {"task", "local", Function, Argument::None, {}, "async fn declarations", Function},
     {"task", "no_share", Function, Argument::None, {}, "async fn declarations", Function},
     {"task",
@@ -136,6 +139,8 @@ constexpr std::array<Entry, 30> table = {{
     // the callee module's `fmt::Handler` type made by `Handler.to(k)`, k = the choice's index.
     {"runtime", "print", Function, Argument::Choice, print_streams,
      "fn declarations in shipped std", Function},
+    {"runtime", "hook", Function, Argument::Choice, hook_kinds, "fn declarations in shipped std",
+     Function},
     // H7.4 (spec 15 SIMD rule 7, D-H7.8): a fn compiled with these LLVM per-arch features
     // (names checked against the target's feature table, E0802); calls outside a context that
     // enables them need `unsafe` (E0851).

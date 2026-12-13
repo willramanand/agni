@@ -2690,14 +2690,7 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
         }
         return *resolved_vendor_dir;
     };
-    auto record_from_annotations = [&](size_t unit_idx,
-                                     const std::vector<BuiltinAnnotation>& anns) {
-        if (unit_idx >= program.units.size()) {
-            return;
-        }
-        const auto& unit = *program.units[unit_idx];
-        const bool is_std_vendor =
-            unit.shipped_std && std::string_view(unit.module.name).starts_with("std.sys.vendor.");
+    auto record_from_annotations = [&](const std::vector<BuiltinAnnotation>& anns) {
         std::vector<std::string_view> names;
         for (const auto& a : anns) {
             if (a.space != "link" || a.name != "library") {
@@ -2709,13 +2702,10 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
                 if (!valid_declared_link_library(name)) {
                     continue;
                 }
-                bool is_vendor = is_std_vendor;
-                if (!is_vendor) {
-                    std::error_code ec;
-                    const auto& vdir = vendor_dir();
-                    is_vendor =
-                        !vdir.empty() && fs::is_regular_file(vdir / name / "DEPS", ec);
-                }
+                std::error_code ec;
+                const auto& vdir = vendor_dir();
+                const bool is_vendor =
+                    !vdir.empty() && fs::is_regular_file(vdir / name / "DEPS", ec);
                 if (is_vendor) {
                     append_unique(out.vendor_needed, name);
                 } else {
@@ -2725,13 +2715,15 @@ ProgramLinkDemands collect_program_link_demands(const Program& program, const Pa
         }
     };
     for (const auto& [unit_idx, fn] : cgus.reached_extern_functions) {
+        (void)unit_idx;
         if (fn) {
-            record_from_annotations(unit_idx, fn->annotations);
+            record_from_annotations(fn->annotations);
         }
     }
     for (const auto& [unit_idx, gl] : cgus.reached_extern_globals) {
+        (void)unit_idx;
         if (gl) {
-            record_from_annotations(unit_idx, gl->annotations);
+            record_from_annotations(gl->annotations);
         }
     }
     if (const auto fixture = environment_value("CRUX_INTERNAL_VENDOR_LINKS");
