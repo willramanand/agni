@@ -2,7 +2,10 @@
 
 #include "crux.hpp"
 
+#include <array>
 #include <initializer_list>
+#include <string>
+#include <string_view>
 
 namespace crux::diagnostic_rules {
 // Rules describe a failing check. The code alone cannot establish its certainty.
@@ -247,5 +250,165 @@ struct LocalOrigin {
 [[noreturn]] inline void require_unsafe(Source& source, std::string message, Span span) {
     fail(source, missing_unsafe, span, std::move(message), "unsafe-operation",
          "Verify the operation's safety requirements before introducing an unsafe block.");
+}
+
+struct MigrationGuide {
+    const char* series;
+    const char* number;
+    const char* anchor;
+    const char* title;
+    std::string id() const {
+        return std::string(series) + number;
+    }
+    bool matches(std::string_view candidate) const {
+        const std::string_view s(series);
+        const std::string_view n(number);
+        return candidate.size() == s.size() + n.size() && candidate.starts_with(s) &&
+               candidate.ends_with(n);
+    }
+};
+
+enum class MigrationKey : size_t {
+    L2_3 = 0,
+    L0_4,
+    L1_3,
+    LC1,
+    LC2,
+    LC3,
+    LC6,
+    L3_3,
+    L3_4,
+    L3_7,
+    L7_12,
+    L10_0,
+    L10_0b,
+    L10_11a,
+    L_DX_2,
+    L_OWN_5,
+    L_OWN_6,
+    L_OWN_7,
+};
+
+inline constexpr std::array<MigrationGuide, 18> migration_catalog{{
+    {"L", "2.3", "l23--read-feature-records-in-capability-reports",
+     "Read feature records in capability reports"},
+    {"L", "0.4", "l04--remove-frontend-selection", "Remove frontend selection"},
+    {"L", "1.3", "l13--update-diagnostic-consumers", "Update diagnostic consumers"},
+    {"LC", "1", "lc1--settle-recursive-generic-instances-before-publishing-capabilities",
+     "Settle recursive generic instances before publishing capabilities"},
+    {"LC", "2", "lc2--rename-local-modules-under-std", "Rename local modules under std"},
+    {"LC", "3", "lc3--capability-opt-out-and-redundant-unsafe",
+     "Explicit capability opt-outs and redundant impl unsafe removal"},
+    {"LC", "6", "lc6--explicit-public-capability-promises",
+     "Explicit Copy and Plain capability promises on public types"},
+    {"L", "3.3", "l33--check-borrowed-results-of-capturing-closures",
+     "Borrowed results and source contracts"},
+    {"L", "3.4", "l34--check-each-methods-copy-bound", "Check each method's Copy bound"},
+    {"L", "3.7", "l37--expression-closure-results", "Language tightening and explicit bounds"},
+    {"L", "7.12", "l712--surface-keyword-consolidation",
+     "Consolidate pub(std), public, inline, and noinline spellings"},
+    {"L", "10.0", "l100--check-async-operation-handoffs", "Check async operation handoffs"},
+    {"L", "10.0b", "l100b--roll-back-linear-values-on-cancellation",
+     "Roll back linear values on cancellation"},
+    {"L", "10.11a", "l1011a--add-timers-and-wake-support-to-custom-reactors",
+     "Add timers and wake support to custom reactors"},
+    {"L-DX.", "2", "l-dx2--optional-moves-at-return", "Optional moves at return"},
+    {"L-OWN.", "5", "l33--check-borrowed-results-of-capturing-closures",
+     "Remove redundant explicit from contracts"},
+    {"L-OWN.", "6", "l-own6--ref-parameter-removal", "Replace <ref T> with T and Owned"},
+    {"L-OWN.", "7", "l-dx2--optional-moves-at-return", "Exclusive/move simplification"},
+}};
+
+inline const MigrationGuide* migration_guide_at(MigrationKey key) {
+    return &migration_catalog[static_cast<size_t>(key)];
+}
+
+inline const MigrationGuide* find_migration_guide(std::string_view id) {
+    for (const auto& entry : migration_catalog) {
+        if (entry.matches(id)) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+inline bool is_valid_migration_target(std::string_view target) {
+    return target == "all" || find_migration_guide(target) != nullptr;
+}
+
+inline std::string valid_migration_targets_list() {
+    std::string out;
+    for (size_t i = 0; i < migration_catalog.size(); ++i) {
+        if (i) {
+            out += ", ";
+        }
+        out += migration_catalog[i].id();
+    }
+    out += ", all";
+    return out;
+}
+
+inline const MigrationGuide* migration_guide_for(std::string_view rule, std::string_view code) {
+    if (rule == "visibility.pub-std" || rule == "visibility.public-keyword" ||
+        rule == "codegen.inline-keyword") {
+        return migration_guide_at(MigrationKey::L7_12);
+    }
+    if (rule == "capability.redundant-unsafe" || rule == "marker.missing-invariant" ||
+        rule == "marker.inferred") {
+        return migration_guide_at(MigrationKey::LC3);
+    }
+    if (rule == "capability.pub-promise") {
+        return migration_guide_at(MigrationKey::LC6);
+    }
+    if (rule == "borrow.redundant-from") {
+        return migration_guide_at(MigrationKey::L_OWN_5);
+    }
+    if (rule == "ownership.ref-type") {
+        return migration_guide_at(MigrationKey::L_OWN_6);
+    }
+    if (rule == "move.consuming-argument" || rule == "move.discard-owner") {
+        return migration_guide_at(MigrationKey::L_DX_2);
+    }
+    if (rule == "borrow.exclusive-while-shared" || rule == "borrow.access-while-exclusive" ||
+        rule == "borrow.possible-conflict" || rule == "borrow.exclusive-from-shared" ||
+        rule == "move.incoming-path" || rule == "move.field-incoming-path") {
+        return migration_guide_at(MigrationKey::L_OWN_7);
+    }
+    if (rule.starts_with("linear.")) {
+        return migration_guide_at(MigrationKey::L10_0b);
+    }
+    if (rule == "marker.transfer-bound" || rule == "marker.share-bound") {
+        return migration_guide_at(MigrationKey::L10_0);
+    }
+    if (rule.starts_with("borrow.") || rule.starts_with("storage.") ||
+        rule.starts_with("generic.")) {
+        return migration_guide_at(MigrationKey::L3_3);
+    }
+    if (rule == "result.constructor" || rule == "type.mismatch" || rule.starts_with("try.")) {
+        return migration_guide_at(MigrationKey::L3_7);
+    }
+    if (code == "E0116") {
+        return migration_guide_at(MigrationKey::LC2);
+    }
+    if (code == "E0205") {
+        return migration_guide_at(MigrationKey::L_DX_2);
+    }
+    if (code == "E0202" || code == "E0203") {
+        return migration_guide_at(MigrationKey::L_OWN_7);
+    }
+    if (code == "E0208") {
+        return migration_guide_at(MigrationKey::L10_0b);
+    }
+    if (code == "E0863" || code == "E0865") {
+        return migration_guide_at(MigrationKey::L10_0);
+    }
+    if (code == "E0204" || code == "E0207" || code == "E0209" || code == "E0212" ||
+        code == "E0213" || code == "E0902") {
+        return migration_guide_at(MigrationKey::L3_3);
+    }
+    if (code == "E0102" || code == "E0127" || code == "E0301" || code == "E0302") {
+        return migration_guide_at(MigrationKey::L3_7);
+    }
+    return nullptr;
 }
 } // namespace crux::diagnostic_rules

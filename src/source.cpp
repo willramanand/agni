@@ -926,6 +926,12 @@ void Source::report(bool json, const std::map<std::string, std::string>& checks,
         if (facts) {
             write_facts(out, *facts);
         }
+        if (structured) {
+            const std::string_view rule = facts ? std::string_view(facts->rule) : std::string_view{};
+            if (const auto* guide = diagnostic_rules::migration_guide_for(rule, d.code)) {
+                out << ",\"migration_id\":" << json_string(guide->id());
+            }
+        }
         out << '}';
     }
     out << "]}\n";

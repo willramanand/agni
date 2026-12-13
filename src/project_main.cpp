@@ -8,6 +8,7 @@
 #include "daemon.hpp"
 #include "diagnostic_index.hpp"
 #include "diagnostic_render.hpp"
+#include "diagnostic_rules.hpp"
 #include "feature_inventory.inc"
 #include "formatter.hpp"
 #include "hash.hpp"
@@ -498,6 +499,26 @@ struct BenchCaseResult {
     double median_ns = 0, p95_ns = 0, min_ns = 0, mad_ns = 0, cpu_wall_ratio = 1.0;
     std::optional<double> mb_per_sec, ratio_median{}, ratio_min{}, ratio_max{};
 };
+struct DeferredMigrationItem {
+    std::string file;
+    size_t line = 0;
+    size_t column = 0;
+    std::string code;
+    std::string rule;
+    std::string migration_id;
+    std::string guide;
+    std::string message;
+};
+struct MigrationSummary {
+    bool active = false;
+    std::string migrate_target;
+    bool dry_run = true;
+    bool verified_empty_second_diff = false;
+    size_t files_changed = 0;
+    size_t edits_applied = 0;
+    std::string unified_diff;
+    std::vector<DeferredMigrationItem> deferred;
+};
 struct Report {
     std::string command;
     bool json = false, locked = false, offline = false, color = false, quiet = false;
@@ -512,9 +533,13 @@ struct Report {
     std::vector<BenchCaseResult> bench_cases;
     bool bench_ran = false;
     std::vector<std::string> copied_artifacts;
+    MigrationSummary migration;
     void emit(int code, const std::string& diagnostic = {}, const std::string& message = {}) const {
         crux::progress::stop(); // the report never lands on the progress line
         if (!json) {
+            if (code == 0 && migration.active && !migration.unified_diff.empty()) {
+                relay(std::cout, migration.unified_diff);
+            }
             if (compiler) {
                 if (!quiet || code != 0) {
                     relay(std::cout, compiler->out);
@@ -658,6 +683,27 @@ struct Report {
             std::cout << ",\"warnings\":[";
             for (size_t i = 0; i < graph->warnings.size(); ++i) {
                 std::cout << (i ? "," : "") << crux::json_string(graph->warnings[i]);
+            }
+            std::cout << ']';
+        }
+        if (migration.active) {
+            std::cout << ",\"migrate_id\":" << crux::json_string(migration.migrate_target)
+                      << ",\"dry_run\":" << (migration.dry_run ? "true" : "false")
+                      << ",\"applied_files\":" << migration.files_changed
+                      << ",\"applied_fixes\":" << migration.edits_applied
+                      << ",\"verified_empty_second_diff\":"
+                      << (migration.verified_empty_second_diff ? "true" : "false")
+                      << ",\"diff\":" << crux::json_string(migration.unified_diff)
+                      << ",\"deferred\":[";
+            for (size_t i = 0; i < migration.deferred.size(); ++i) {
+                const auto& item = migration.deferred[i];
+                std::cout << (i ? "," : "") << "{\"file\":" << crux::json_string(item.file)
+                          << ",\"line\":" << item.line << ",\"column\":" << item.column
+                          << ",\"code\":" << crux::json_string(item.code)
+                          << ",\"rule\":" << crux::json_string(item.rule)
+                          << ",\"migration_id\":" << crux::json_string(item.migration_id)
+                          << ",\"guide\":" << crux::json_string(item.guide)
+                          << ",\"message\":" << crux::json_string(item.message) << '}';
             }
             std::cout << ']';
         }
@@ -1524,16 +1570,19 @@ struct FixEdit {
     std::string original_sha256;
     std::string code;
     std::string message;
+    std::string rule;
+    std::string migration_id;
+    size_t fix_id = 0;
+    size_t edit_index = 0;
 };
-int run_fix_command(const fs::path& root, const cp::Graph& graph,
-                    const cp::FeatureSets& feature_sets,
-                    const std::vector<std::string>& profile_chain,
-                    const fs::path& custom_cache_root, bool custom_cache,
-                    const crux::TargetDescription& selected, bool release, const std::string& cpu,
-                    const std::vector<std::string>& target_features, const std::string& error_limit,
-                    const std::string& borrow_scale, const std::string& priority_flag, bool dry_run,
-                    const std::vector<std::pair<std::string, std::string>>& diag_environment,
-                    Report& report) {
+crux::ProcessOutput invoke_fix_compiler_check(
+    const fs::path& root, const cp::Graph& graph, const cp::FeatureSets& feature_sets,
+    const std::vector<std::string>& profile_chain, const fs::path& custom_cache_root,
+    bool custom_cache, const crux::TargetDescription& selected, bool release,
+    const std::string& cpu, const std::vector<std::string>& target_features,
+    const std::string& error_limit, const std::string& borrow_scale,
+    const std::string& priority_flag, const char* diagnostics_version,
+    const std::vector<std::pair<std::string, std::string>>& diag_environment) {
     const auto compiler = find_compiler_binary();
     const auto& entry = graph.packages.at(graph.entry);
     const auto state_dir = cp::state_dir_name(root);
@@ -1542,10 +1591,20 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
     }
     const auto cache_root = custom_cache ? custom_cache_root : (root / state_dir / "compiler");
     PlanFile plan(cp::source_plan(graph, feature_sets, profile_chain));
-    std::vector<std::string> cmd{
-        compiler.string(),  "check",        entry.entry.string(), "--source-plan",
-        plan.path.string(), "--cache-root", cache_root.string(),  "--target",
-        selected.name,      "--lint",       "--format",           "json"};
+    std::vector<std::string> cmd{compiler.string(),
+                                 "check",
+                                 entry.entry.string(),
+                                 "--source-plan",
+                                 plan.path.string(),
+                                 "--cache-root",
+                                 cache_root.string(),
+                                 "--target",
+                                 selected.name,
+                                 "--lint",
+                                 "--format",
+                                 "json",
+                                 "--diagnostics-version",
+                                 diagnostics_version};
     if (release) {
         cmd.push_back("--release");
     }
@@ -1564,8 +1623,539 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
     if (!priority_flag.empty()) {
         cmd.push_back("--priority=" + priority_flag);
     }
-    const auto checked =
-        crux::capture_process(cmd, SIZE_MAX, false, 0, nullptr, nullptr, &diag_environment);
+    return crux::capture_process(cmd, SIZE_MAX, false, 0, nullptr, nullptr, &diag_environment);
+}
+std::optional<std::pair<fs::path, std::string>>
+resolve_fix_target_path(const fs::path& root, const fs::path& norm_root_raw,
+                        const fs::path& norm_root, const std::string& raw_file) {
+    const fs::path input_path(raw_file);
+    const fs::path raw_abs = fs::absolute(input_path).lexically_normal();
+    const fs::path raw_rel_raw = raw_abs.lexically_relative(norm_root_raw);
+    const fs::path raw_rel_canon = raw_abs.lexically_relative(norm_root);
+    if (!raw_rel_raw.empty() && *raw_rel_raw.begin() != "..") {
+        crux::require_no_links(root, raw_rel_raw, "fix target source");
+    } else if (!raw_rel_canon.empty() && *raw_rel_canon.begin() != "..") {
+        crux::require_no_links(root, raw_rel_canon, "fix target source");
+    }
+    std::error_code ec;
+    const auto abs_file = fs::weakly_canonical(input_path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    const auto rel = abs_file.lexically_relative(norm_root);
+    if (rel.empty() || *rel.begin() == "..") {
+        return std::nullopt;
+    }
+    crux::require_no_links(root, rel, "fix target source");
+    return std::pair<fs::path, std::string>{abs_file, rel.generic_string()};
+}
+void apply_empty_line_expansion(const std::string& text, std::vector<FixEdit>& kept) {
+    for (size_t i = 0; i < kept.size(); ++i) {
+        if (!kept[i].replacement.empty()) {
+            continue;
+        }
+        size_t line_start = kept[i].start;
+        while (line_start > 0 && text[line_start - 1] != '\n') {
+            --line_start;
+        }
+        bool blank_before = true;
+        for (size_t k = line_start; k < kept[i].start; ++k) {
+            if (text[k] != ' ' && text[k] != '\t') {
+                blank_before = false;
+                break;
+            }
+        }
+        size_t line_end_pos = kept[i].end;
+        while (line_end_pos < text.size() &&
+               (text[line_end_pos] == ' ' || text[line_end_pos] == '\t' ||
+                text[line_end_pos] == '\r')) {
+            ++line_end_pos;
+        }
+        const bool own_line_after = line_end_pos == text.size() || text[line_end_pos] == '\n';
+        if (blank_before && own_line_after) {
+            const size_t new_end =
+                line_end_pos == text.size() ? line_end_pos : line_end_pos + 1;
+            const bool ok_prev = i == 0 || line_start >= kept[i - 1].end;
+            const bool ok_next = i + 1 == kept.size() || new_end <= kept[i + 1].start;
+            if (ok_prev && ok_next) {
+                kept[i].start = line_start;
+                kept[i].end = new_end;
+            }
+        }
+    }
+}
+std::string apply_edits_in_memory(std::string updated, const std::vector<FixEdit>& kept) {
+    for (size_t i = kept.size(); i > 0; --i) {
+        const auto& e = kept[i - 1];
+        updated.replace(e.start, e.end - e.start, e.replacement);
+    }
+    return updated;
+}
+std::vector<std::pair<std::string_view, bool>> split_diff_lines(std::string_view text) {
+    std::vector<std::pair<std::string_view, bool>> lines;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        const size_t nl = text.find('\n', pos);
+        if (nl == std::string_view::npos) {
+            lines.emplace_back(text.substr(pos), false);
+            break;
+        }
+        std::string_view line = text.substr(pos, nl - pos);
+        if (!line.empty() && line.back() == '\r') {
+            line.remove_suffix(1);
+        }
+        lines.emplace_back(line, true);
+        pos = nl + 1;
+    }
+    return lines;
+}
+std::string build_unified_diff(std::string_view rel_path, std::string_view before,
+                               std::string_view after) {
+    if (before == after) {
+        return {};
+    }
+    const auto old_lines = split_diff_lines(before);
+    const auto new_lines = split_diff_lines(after);
+    const size_t old_n = old_lines.size();
+    const size_t new_n = new_lines.size();
+    size_t prefix = 0;
+    while (prefix < old_n && prefix < new_n && old_lines[prefix] == new_lines[prefix]) {
+        ++prefix;
+    }
+    size_t suffix = 0;
+    while (prefix + suffix < old_n && prefix + suffix < new_n &&
+           old_lines[old_n - 1 - suffix] == new_lines[new_n - 1 - suffix]) {
+        ++suffix;
+    }
+    struct DiffOp {
+        char kind; // ' ', '-', '+'
+        size_t old_idx;
+        size_t new_idx;
+    };
+    std::vector<DiffOp> ops;
+    ops.reserve(old_n + new_n);
+    for (size_t i = 0; i < prefix; ++i) {
+        ops.push_back({' ', i, i});
+    }
+    const size_t m = old_n - prefix - suffix;
+    const size_t n = new_n - prefix - suffix;
+    if (m > 0 || n > 0) {
+        if ((m + 1) * (n + 1) <= 250000) {
+            const size_t stride = n + 1;
+            std::vector<uint32_t> dp((m + 1) * stride, 0);
+            for (size_t i = m; i > 0; --i) {
+                for (size_t j = n; j > 0; --j) {
+                    if (old_lines[prefix + i - 1] == new_lines[prefix + j - 1]) {
+                        dp[(i - 1) * stride + (j - 1)] = dp[i * stride + j] + 1;
+                    } else {
+                        dp[(i - 1) * stride + (j - 1)] =
+                            std::max(dp[i * stride + (j - 1)], dp[(i - 1) * stride + j]);
+                    }
+                }
+            }
+            size_t i = 0, j = 0;
+            while (i < m && j < n) {
+                if (old_lines[prefix + i] == new_lines[prefix + j]) {
+                    ops.push_back({' ', prefix + i, prefix + j});
+                    ++i;
+                    ++j;
+                } else if (dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)]) {
+                    ops.push_back({'-', prefix + i, prefix + j});
+                    ++i;
+                } else {
+                    ops.push_back({'+', prefix + i, prefix + j});
+                    ++j;
+                }
+            }
+            while (i < m) {
+                ops.push_back({'-', prefix + i, prefix + j});
+                ++i;
+            }
+            while (j < n) {
+                ops.push_back({'+', prefix + i, prefix + j});
+                ++j;
+            }
+        } else {
+            for (size_t i = 0; i < m; ++i) {
+                ops.push_back({'-', prefix + i, prefix});
+            }
+            for (size_t j = 0; j < n; ++j) {
+                ops.push_back({'+', prefix + m, prefix + j});
+            }
+        }
+    }
+    for (size_t k = 0; k < suffix; ++k) {
+        ops.push_back({' ', old_n - suffix + k, new_n - suffix + k});
+    }
+    std::ostringstream out;
+    out << "--- a/" << rel_path << "\n+++ b/" << rel_path << '\n';
+    constexpr size_t context = 3;
+    size_t idx = 0;
+    while (idx < ops.size()) {
+        while (idx < ops.size() && ops[idx].kind == ' ') {
+            ++idx;
+        }
+        if (idx == ops.size()) {
+            break;
+        }
+        const size_t hunk_start = idx > context ? idx - context : 0;
+        size_t hunk_end = idx;
+        size_t tail_ctx = 0;
+        while (idx < ops.size()) {
+            if (ops[idx].kind != ' ') {
+                hunk_end = idx + 1;
+                tail_ctx = 0;
+            } else {
+                ++tail_ctx;
+                if (tail_ctx > context * 2) {
+                    break;
+                }
+                if (tail_ctx <= context) {
+                    hunk_end = idx + 1;
+                }
+            }
+            ++idx;
+        }
+        if (tail_ctx > context * 2 && hunk_end + context <= ops.size()) {
+            // Leave up to `context` trailing context lines on the hunk.
+            hunk_end = std::min(ops.size(), hunk_end + context);
+        }
+        size_t old_count = 0, new_count = 0;
+        for (size_t k = hunk_start; k < hunk_end; ++k) {
+            if (ops[k].kind != '+') {
+                ++old_count;
+            }
+            if (ops[k].kind != '-') {
+                ++new_count;
+            }
+        }
+        const size_t old_start = old_count == 0 ? ops[hunk_start].old_idx
+                                                : ops[hunk_start].old_idx + 1;
+        const size_t new_start = new_count == 0 ? ops[hunk_start].new_idx
+                                                : ops[hunk_start].new_idx + 1;
+        out << "@@ -" << old_start << ',' << old_count << " +" << new_start << ',' << new_count
+            << " @@\n";
+        for (size_t k = hunk_start; k < hunk_end; ++k) {
+            const auto& op = ops[k];
+            const auto line =
+                op.kind == '+' ? new_lines[op.new_idx] : old_lines[op.old_idx];
+            out << op.kind << line.first << '\n';
+            if (!line.second) {
+                out << "\\ No newline at end of file\n";
+            }
+        }
+    }
+    return out.str();
+}
+std::string edit_label(const FixEdit& e) {
+    std::string tag = !e.rule.empty() ? e.rule : e.code;
+    if (tag.empty()) {
+        tag = "fix";
+    }
+    return tag + "@" + std::to_string(e.start) + ".." + std::to_string(e.end);
+}
+struct ParsedMigrationDiagnostics {
+    std::map<fs::path, std::vector<FixEdit>> by_file;
+    std::map<fs::path, std::string> rel_names;
+    std::vector<DeferredMigrationItem> deferred;
+    size_t machine_fix_groups = 0;
+};
+ParsedMigrationDiagnostics collect_migration_diagnostics(const crux::lsp::Json& diagnostics,
+                                                       const fs::path& root,
+                                                       const fs::path& norm_root,
+                                                       const fs::path& norm_root_raw,
+                                                       std::string_view migrate_target) {
+    ParsedMigrationDiagnostics out;
+    size_t next_fix_id = 1;
+    std::set<std::tuple<std::string, size_t, size_t, std::string, std::string>> seen_deferred;
+    for (const auto& diag : diagnostics.items()) {
+        const auto code = diag.string_at("code") ? *diag.string_at("code") : std::string();
+        const auto severity =
+            diag.string_at("severity") ? *diag.string_at("severity") : std::string();
+        const auto msg = diag.string_at("message") ? *diag.string_at("message") : std::string();
+        const auto rule = diag.string_at("rule") ? *diag.string_at("rule") : std::string();
+        const auto* explicit_mig = diag.string_at("migration_id");
+        const auto* guide =
+            (explicit_mig && !explicit_mig->empty())
+                ? crux::diagnostic_rules::find_migration_guide(*explicit_mig)
+                : crux::diagnostic_rules::migration_guide_for(rule, code);
+        const std::string diag_mig_id =
+            (explicit_mig && !explicit_mig->empty()) ? *explicit_mig
+                                                     : (guide ? guide->id() : std::string());
+        if (migrate_target != "all" && diag_mig_id != migrate_target) {
+            continue;
+        }
+        const auto* primary_span = diag.get("primary_span");
+        const auto primary_file_raw =
+            (primary_span && primary_span->string_at("file")) ? *primary_span->string_at("file")
+                                                              : std::string();
+        const size_t primary_line = static_cast<size_t>(
+            primary_span ? primary_span->integer_at("start_line").value_or(0) : 0);
+        const size_t primary_col = static_cast<size_t>(
+            primary_span ? primary_span->integer_at("start_column").value_or(0) : 0);
+
+        const auto* fixes = diag.get("fixes");
+        bool has_any_fix = false;
+        bool has_review = false;
+        if (fixes && fixes->is_array()) {
+            for (const auto& fix : fixes->items()) {
+                has_any_fix = true;
+                const auto* applicability = fix.string_at("applicability");
+                if (applicability && *applicability == "requires_review") {
+                    has_review = true;
+                    continue;
+                }
+                if (applicability && *applicability != "machine_applicable") {
+                    continue;
+                }
+                const auto* edit_list = fix.get("edits");
+                if (!edit_list || !edit_list->is_array() || edit_list->items().empty()) {
+                    throw cp::Error("PKG0011",
+                                    "malformed machine_applicable fix without edits for " + code);
+                }
+                const size_t fix_id = next_fix_id++;
+                size_t edit_idx = 0;
+                bool touched_workspace = false;
+                for (const auto& edit : edit_list->items()) {
+                    const auto* file = edit.string_at("file");
+                    const auto* repl = edit.string_at("replacement");
+                    const auto* orig_sha = edit.string_at("original_sha256");
+                    const auto start = edit.integer_at("start_byte");
+                    const auto end = edit.integer_at("end_byte");
+                    if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
+                        throw cp::Error("PKG0011",
+                                        "malformed diagnostic edit payload for " + code);
+                    }
+                    const auto resolved =
+                        resolve_fix_target_path(root, norm_root_raw, norm_root, *file);
+                    if (!resolved) {
+                        continue;
+                    }
+                    touched_workspace = true;
+                    out.rel_names[resolved->first] = resolved->second;
+                    out.by_file[resolved->first].push_back(
+                        {static_cast<size_t>(*start), static_cast<size_t>(*end), primary_line,
+                         primary_col, *repl, orig_sha ? *orig_sha : std::string(), code, msg,
+                         rule, diag_mig_id, fix_id, edit_idx++});
+                }
+                if (touched_workspace) {
+                    ++out.machine_fix_groups;
+                }
+            }
+        }
+        const bool should_defer =
+            has_review || (!has_any_fix && (!diag_mig_id.empty() || severity == "error"));
+        if (should_defer) {
+            std::string display_file = primary_file_raw;
+            if (!primary_file_raw.empty()) {
+                std::error_code ec;
+                const auto abs_primary = fs::weakly_canonical(fs::path(primary_file_raw), ec);
+                if (!ec) {
+                    const auto rel_primary = abs_primary.lexically_relative(norm_root);
+                    if (!rel_primary.empty() && *rel_primary.begin() != "..") {
+                        display_file = rel_primary.generic_string();
+                    }
+                }
+            }
+            const auto key =
+                std::make_tuple(display_file, primary_line, primary_col, code, rule);
+            if (seen_deferred.insert(key).second) {
+                std::string guide_url = "docs/migration/language.md";
+                if (guide && guide->anchor && *guide->anchor) {
+                    guide_url += std::string("#") + guide->anchor;
+                }
+                out.deferred.push_back({std::move(display_file), primary_line, primary_col, code,
+                                        rule, diag_mig_id, std::move(guide_url), msg});
+            }
+        }
+    }
+    return out;
+}
+int run_migrate_fix_command(
+    const fs::path& root, const cp::Graph& graph, const cp::FeatureSets& feature_sets,
+    const std::vector<std::string>& profile_chain, const fs::path& custom_cache_root,
+    bool custom_cache, const crux::TargetDescription& selected, bool release, const std::string& cpu,
+    const std::vector<std::string>& target_features, const std::string& error_limit,
+    const std::string& borrow_scale, const std::string& priority_flag,
+    const std::string& migrate_target, bool dry_run, const fs::path& diagnostics_json_path,
+    const std::vector<std::pair<std::string, std::string>>& diag_environment, Report& report) {
+    crux::lsp::Json parsed;
+    if (!diagnostics_json_path.empty()) {
+        const auto abs_diag = fs::absolute(diagnostics_json_path).lexically_normal();
+        const auto read = crux::read_bounded(abs_diag, crux::source_size_limit());
+        if (read.status != crux::BoundedRead::Ok) {
+            throw cp::Error("PKG0002", "cannot read diagnostics json: " + abs_diag.string());
+        }
+        parsed = crux::lsp::parse_json(read.text);
+    } else {
+        auto checked = invoke_fix_compiler_check(
+            root, graph, feature_sets, profile_chain, custom_cache_root, custom_cache, selected,
+            release, cpu, target_features, error_limit, borrow_scale, priority_flag, "1.2",
+            diag_environment);
+        report.compiler = std::move(checked);
+        parsed = crux::lsp::parse_json(report.compiler->out);
+    }
+    const auto* diagnostics = parsed.get("diagnostics");
+    if (!diagnostics || !diagnostics->is_array()) {
+        if (!report.json) {
+            report.compiler.reset();
+        }
+        report.emit(1, "PKG0002", "invalid compiler diagnostics JSON output");
+        return 1;
+    }
+
+    const auto norm_root = fs::weakly_canonical(root);
+    const auto norm_root_raw = fs::absolute(root).lexically_normal();
+    auto plan = collect_migration_diagnostics(*diagnostics, root, norm_root, norm_root_raw,
+                                              migrate_target);
+
+    struct PlannedFile {
+        fs::path file_path;
+        std::string rel_path;
+        std::string updated;
+        std::string diff;
+        size_t edit_count = 0;
+    };
+    std::vector<PlannedFile> planned_files;
+    size_t total_edits = 0;
+    std::string combined_diff;
+
+    for (auto& [file_path, edits] : plan.by_file) {
+        const auto& rel_str = plan.rel_names[file_path];
+        const auto read = crux::read_bounded(file_path, crux::source_size_limit());
+        if (read.status != crux::BoundedRead::Ok) {
+            throw cp::Error("PKG0002", "cannot read fix target source: " + rel_str);
+        }
+        const std::string& text = read.text;
+        const std::string file_sha = crux::sha256_hex(text);
+
+        for (const auto& e : edits) {
+            if (e.original_sha256.empty() || e.original_sha256 != file_sha) {
+                throw cp::Error("PKG0011",
+                                "stale diagnostic edit for " + rel_str + ":" +
+                                    std::to_string(e.line) + ":" + std::to_string(e.column) +
+                                    " [" + edit_label(e) + "]: expected sha256 " +
+                                    (e.original_sha256.empty() ? std::string("<missing>")
+                                                               : e.original_sha256) +
+                                    ", found " + file_sha);
+            }
+            if (e.end > text.size() || e.start > e.end) {
+                throw cp::Error("PKG0011", "out-of-range diagnostic edit in " + rel_str + " [" +
+                                               edit_label(e) + "]");
+            }
+        }
+
+        std::sort(edits.begin(), edits.end(), [](const FixEdit& a, const FixEdit& b) {
+            return std::tie(a.start, a.end, a.fix_id, a.edit_index) <
+                   std::tie(b.start, b.end, b.fix_id, b.edit_index);
+        });
+        for (size_t i = 1; i < edits.size(); ++i) {
+            const auto& prev = edits[i - 1];
+            const auto& curr = edits[i];
+            const bool overlaps = curr.start < prev.end;
+            const bool same_insert =
+                prev.start == prev.end && curr.start == curr.end && prev.start == curr.start;
+            if (overlaps || same_insert) {
+                throw cp::Error("PKG0011", "overlapping edits in " + rel_str + ": " +
+                                               edit_label(prev) + " conflicts with " +
+                                               edit_label(curr));
+            }
+        }
+
+        auto expanded = edits;
+        apply_empty_line_expansion(text, expanded);
+        std::string updated = apply_edits_in_memory(text, expanded);
+        if (updated != text) {
+            std::string diff = build_unified_diff(rel_str, text, updated);
+            total_edits += expanded.size();
+            combined_diff += diff;
+            planned_files.push_back(
+                {file_path, rel_str, std::move(updated), std::move(diff), expanded.size()});
+        }
+    }
+
+    if (!dry_run) {
+        for (const auto& pf : planned_files) {
+            crux::replace_file(pf.file_path, pf.updated);
+        }
+        if (diagnostics_json_path.empty()) {
+            if (!planned_files.empty()) {
+                auto recheck = invoke_fix_compiler_check(
+                    root, graph, feature_sets, profile_chain, custom_cache_root, custom_cache,
+                    selected, release, cpu, target_features, error_limit, borrow_scale,
+                    priority_flag, "1.2", diag_environment);
+                const auto recheck_parsed = crux::lsp::parse_json(recheck.out);
+                const auto* recheck_diags = recheck_parsed.get("diagnostics");
+                if (!recheck_diags || !recheck_diags->is_array()) {
+                    throw cp::Error("PKG0011",
+                                    "post-apply verification failed: invalid compiler report");
+                }
+                const auto second_plan = collect_migration_diagnostics(
+                    *recheck_diags, root, norm_root, norm_root_raw, migrate_target);
+                if (!second_plan.by_file.empty()) {
+                    throw cp::Error("PKG0011",
+                                    "post-apply verification failed: " +
+                                        std::to_string(second_plan.machine_fix_groups) +
+                                        " mechanical fix(es) remain after apply");
+                }
+                plan.deferred = std::move(second_plan.deferred);
+            }
+            report.migration.verified_empty_second_diff = true;
+        }
+    }
+
+    report.migration.active = true;
+    report.migration.migrate_target = migrate_target;
+    report.migration.dry_run = dry_run;
+    report.migration.files_changed = planned_files.size();
+    report.migration.edits_applied = total_edits;
+    report.migration.unified_diff = std::move(combined_diff);
+    report.migration.deferred = std::move(plan.deferred);
+
+    if (!report.json) {
+        report.compiler.reset();
+        if (!report.quiet) {
+            const auto p = crux::ansi_palette(report.color);
+            if (dry_run) {
+                std::cerr << p.cyan_bold << "Dry run (--migrate " << migrate_target << "):"
+                          << p.reset << " would apply " << total_edits << " edit(s) in "
+                          << planned_files.size() << " file(s)\n";
+            } else if (total_edits > 0) {
+                std::cerr << p.green_bold << "Migrated (--migrate " << migrate_target << "):"
+                          << p.reset << " applied " << total_edits << " edit(s) in "
+                          << planned_files.size() << " file(s)\n";
+            } else {
+                std::cerr << "No mechanical migration fixes needed for " << migrate_target
+                          << '\n';
+            }
+            if (!report.migration.deferred.empty()) {
+                std::cerr << p.yellow_bold << "Deferred manual review items ("
+                          << report.migration.deferred.size() << "):" << p.reset << '\n';
+                for (const auto& item : report.migration.deferred) {
+                    const std::string tag =
+                        item.rule.empty() ? item.code : (item.code + "/" + item.rule);
+                    std::cerr << "  " << item.file << ':' << item.line << ':' << item.column
+                              << " [" << tag << "] -> see " << item.guide << '\n';
+                }
+            }
+        }
+    }
+    report.emit(0);
+    return 0;
+}
+int run_fix_command(const fs::path& root, const cp::Graph& graph,
+                    const cp::FeatureSets& feature_sets,
+                    const std::vector<std::string>& profile_chain,
+                    const fs::path& custom_cache_root, bool custom_cache,
+                    const crux::TargetDescription& selected, bool release, const std::string& cpu,
+                    const std::vector<std::string>& target_features, const std::string& error_limit,
+                    const std::string& borrow_scale, const std::string& priority_flag, bool dry_run,
+                    const std::vector<std::pair<std::string, std::string>>& diag_environment,
+                    Report& report) {
+    const auto checked = invoke_fix_compiler_check(
+        root, graph, feature_sets, profile_chain, custom_cache_root, custom_cache, selected,
+        release, cpu, target_features, error_limit, borrow_scale, priority_flag, "1.1",
+        diag_environment);
     report.compiler = checked;
 
     const auto parsed = crux::lsp::parse_json(checked.out);
@@ -1599,6 +2189,7 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
     }
 
     const auto norm_root = fs::weakly_canonical(root);
+    const auto norm_root_raw = fs::absolute(root).lexically_normal();
     std::map<fs::path, std::vector<FixEdit>> by_file;
     for (const auto& diag : diagnostics->items()) {
         const auto* fixes = diag.get("fixes");
@@ -1630,19 +2221,15 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
                 if (!file || !repl || !start || !end || *start < 0 || *end < *start) {
                     continue;
                 }
-                std::error_code ec;
-                const auto abs_file = fs::weakly_canonical(fs::path(*file), ec);
-                if (ec) {
+                const auto resolved = resolve_fix_target_path(root, norm_root_raw, norm_root, *file);
+                if (!resolved) {
                     continue;
                 }
-                const auto rel = abs_file.lexically_relative(norm_root);
-                if (rel.empty() || *rel.begin() == "..") {
-                    continue;
-                }
-                crux::require_no_links(root, rel, "fix target source");
-                by_file[abs_file].push_back({static_cast<size_t>(*start), static_cast<size_t>(*end),
-                                             primary_line, primary_col, *repl,
-                                             orig_sha ? *orig_sha : std::string(), code, msg});
+                by_file[resolved->first].push_back({static_cast<size_t>(*start),
+                                                    static_cast<size_t>(*end), primary_line,
+                                                    primary_col, *repl,
+                                                    orig_sha ? *orig_sha : std::string(), code,
+                                                    msg, {}, {}, 0, 0});
             }
         }
     }
@@ -1675,45 +2262,8 @@ int run_fix_command(const fs::path& root, const cp::Graph& graph,
         if (kept.empty()) {
             continue;
         }
-        for (size_t i = 0; i < kept.size(); ++i) {
-            if (!kept[i].replacement.empty()) {
-                continue;
-            }
-            size_t line_start = kept[i].start;
-            while (line_start > 0 && text[line_start - 1] != '\n') {
-                --line_start;
-            }
-            bool blank_before = true;
-            for (size_t k = line_start; k < kept[i].start; ++k) {
-                if (text[k] != ' ' && text[k] != '\t') {
-                    blank_before = false;
-                    break;
-                }
-            }
-            size_t line_end_pos = kept[i].end;
-            while (line_end_pos < text.size() &&
-                   (text[line_end_pos] == ' ' || text[line_end_pos] == '\t' ||
-                    text[line_end_pos] == '\r')) {
-                ++line_end_pos;
-            }
-            const bool own_line_after = line_end_pos == text.size() || text[line_end_pos] == '\n';
-            if (blank_before && own_line_after) {
-                const size_t new_end =
-                    line_end_pos == text.size() ? line_end_pos : line_end_pos + 1;
-                const bool ok_prev = i == 0 || line_start >= kept[i - 1].end;
-                const bool ok_next = i + 1 == kept.size() || new_end <= kept[i + 1].start;
-                if (ok_prev && ok_next) {
-                    kept[i].start = line_start;
-                    kept[i].end = new_end;
-                }
-            }
-        }
-
-        std::string updated = text;
-        for (size_t i = kept.size(); i > 0; --i) {
-            const auto& e = kept[i - 1];
-            updated.replace(e.start, e.end - e.start, e.replacement);
-        }
+        apply_empty_line_expansion(text, kept);
+        std::string updated = apply_edits_in_memory(text, kept);
         if (updated != text) {
             total_fixes += kept.size();
             ++modified_files;
@@ -1765,8 +2315,8 @@ void help() {
         << " fetch|check|build|run|test|plan [--manifest-path PATH] [--locked] [--offline]\n"
         << "  " << cli << " check [--lint] [--doc-check] [--test] [--deny-warnings]\n"
         << "  " << cli
-        << " fix [--dry-run] [--manifest-path PATH] [--profile NAME] [--features A,B] "
-           "[--release]\n"
+        << " fix [--dry-run] [--migrate <ID|all> [--apply]] [--manifest-path PATH] "
+           "[--profile NAME] [--features A,B] [--release]\n"
         << "  " << cli << " clean [--manifest-path PATH] [--build-dir PATH]\n"
         << "  " << cli
         << " build|run [--release] [-o PATH] [--timings PATH.json] [-j N]  (codegen "
@@ -2156,7 +2706,10 @@ int run_project(int argc, char** argv) {
         std::vector<std::string> positional, fuzz_arguments;
         bool release = false, library = false, open_site = false, passthrough = false;
         bool lint_check = false, doc_check = false, check_tests = false, deny_warnings = false,
-             dry_run = false, quiet = false, verbose = false;
+             dry_run = false, apply_flag = false, has_migrate = false, quiet = false,
+             verbose = false;
+        std::string migrate_target;
+        fs::path diagnostics_json_path;
         std::string color_flag, diagnostic_style_flag;
         std::optional<crux::DiagnosticVersion> diagnostics;
         // R6a.9e slice 3 (D792): `crux bind-c --vendor` generates every [c-import.*] of the
@@ -2470,6 +3023,14 @@ int run_project(int argc, char** argv) {
                 check_tests = true;
             } else if (arg == "--dry-run") {
                 dry_run = true;
+            } else if (arg == "--apply" || arg == "--no-dry-run") {
+                apply_flag = true;
+            } else if (arg == "--migrate" || arg.starts_with("--migrate=")) {
+                has_migrate = true;
+                migrate_target = arg == "--migrate" ? value() : arg.substr(10);
+            } else if (arg == "--diagnostics-json" || arg.starts_with("--diagnostics-json=")) {
+                diagnostics_json_path =
+                    arg == "--diagnostics-json" ? value() : arg.substr(19);
             } else if (arg == "-q" || arg == "--quiet") {
                 quiet = true;
             } else if (arg == "-v" || arg == "--verbose") {
@@ -2609,6 +3170,10 @@ int run_project(int argc, char** argv) {
             ((lint_check || doc_check || check_tests || deny_warnings) &&
              report.command != "check") ||
             (dry_run && report.command != "fix" && report.command != "migrate") ||
+            (dry_run && apply_flag) ||
+            ((has_migrate || apply_flag || !diagnostics_json_path.empty()) &&
+             report.command != "fix") ||
+            (!diagnostics_json_path.empty() && !has_migrate) ||
             (report.command == "migrate" &&
              (report.locked || report.offline || (!target.empty() && target != host) ||
               !error_limit.empty() || !borrow_scale.empty() || !jobs.empty() || no_incremental ||
@@ -4096,6 +4661,20 @@ int run_project(int argc, char** argv) {
                     root_pkg && found != package.target_features.end()) {
                     fix_target_features = found->second;
                 }
+            }
+            if (has_migrate) {
+                if (migrate_target.empty() ||
+                    !crux::diagnostic_rules::is_valid_migration_target(migrate_target)) {
+                    throw cp::Error("PKG0001",
+                                    "unknown migration id '" + migrate_target + "'; valid ids: " +
+                                        crux::diagnostic_rules::valid_migration_targets_list());
+                }
+                return run_migrate_fix_command(root, *report.graph, feature_sets, profile_chain,
+                                               custom_cache_root, custom_cache, *selected, release,
+                                               fix_cpu, fix_target_features, error_limit,
+                                               borrow_scale, priority_flag, migrate_target,
+                                               !apply_flag, diagnostics_json_path,
+                                               diag_environment, report);
             }
             return run_fix_command(root, *report.graph, feature_sets, profile_chain,
                                    custom_cache_root, custom_cache, *selected, release, fix_cpu,

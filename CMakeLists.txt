@@ -1250,6 +1250,12 @@ if(BUILD_TESTING)
   add_test(NAME clynx-migration COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_clynx_migration.py"
     "${CRUX_BIN}" "$<TARGET_FILE:clynx>" "${CRUXC_BIN}" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-clynx-migration-work")
   set_tests_properties(clynx-migration PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME migrate-fixit COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_migrate_fixit.py"
+    "$<TARGET_FILE:clynx>" "$<TARGET_FILE:clynxc>" "${CMAKE_CURRENT_BINARY_DIR}/test-migrate-fixit-work")
+  set_tests_properties(migrate-fixit PROPERTIES LABELS fast TIMEOUT 180)
+  add_test(NAME lc4a-containers COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lc4a_containers.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(lc4a-containers PROPERTIES LABELS fast TIMEOUT 180)
   # Benchmark project generator (docs/history.md#fast-builds step 1): 10 builds, so not "fast".
   # The C twin links with plain clang, so it gets the configured SDK paths ("|"-joined: a CMake
   # list would split into separate arguments; prefixed so an empty value is never dropped) and
