@@ -54,6 +54,9 @@ closure environment) across incremental invocations under `--cache-root` / daemo
 - Verify exact invalidation counts (`instances_invalidated == affected`, unchanged instances show
   `instances_reused > 0`) across plain generics, nested generics, closures, and `async fn`
   instances, with byte-identical diagnostics and codegen (`--verify-incremental`).
+- **Measured F27 verification (`5514bff1a`, `9c27d8fad`)**:
+  - `test_l4_3_instance_verdict_cache.py` runs default-on (`!recheck_disabled()`, partition memo enabled), achieving **0** cold-to-warm stdlib `impl` invalidations (`310/310` exact reuse), `.iver` `instance_verdict_hits > 0` on generic instantiation add, and `.pmem` `[partition-memo] hit` on body-only edits.
+  - Isolated cold Vortex A/B (`clynx build --shape vortex --seed 1 --timings`): `CRUX_INTERNAL_RECHECK_INSTANCES=off` recorded `borrow_runs = 124,189`, `borrow_work = 24,116,719`, `instance_verdict_hits = 0`, `instance_verdict_misses = 32,825`, `.pmem` written `2`; `default` (recheck-on & memo-on) recorded `borrow_runs = 157,014` (`+32,825` instance rechecks), `borrow_work = 24,116,719` (`+0.0000%`), `instance_verdict_hits = 0`, `instance_verdict_misses = 32,825`, `.pmem` written `2`.
 
 ---
 

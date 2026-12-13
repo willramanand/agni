@@ -10,7 +10,7 @@
   - **Linear obligations (`p11`, `p12`)**: unconsumed `linear` rejection (`E0208`) on fallthrough / success `return` / `break` / `continue` / `return sub()`, vs rollback destructor running on `try`-error, literal `return err(...)`, and `async fn` cancellation (`p11`, `check_frame_cancellation`).
   - **Panic termination & threads (`p13`, `p14`)**: panic aborts with non-zero exit without running destructors or `defer`; joined threads drop moved closure captures cleanly, while detached threads never run cleanup on main process exit.
   - **Callable cleanup & `Uninit<T>`/`forget` (`p15`)**: uncalled `own FnOnce` and `&mut FnOnce` closures drop owned captures once on scope exit; `Uninit<T>` and `memory::forget` skip `drop fn` (and `forget` rejects linear `E0102`); `defer` retains its loans until block end (`E0202`, `p16`).
-  - **Async cells (`async_op`, Phase 6 follow-ups documented)**: synchronous cancellation drop of live frame slots and `async fn` linear-without-destructor rejection (`E0208`) pass now; `defer await` and `@task::not_across_await` stay explicitly labeled as Phase 6 (`L10.*`) cells.
+  - **Async cells (`async_op`, Phase 6 follow-ups resolved in `f4c536ac0`)**: synchronous cancellation drop of live frame slots, `async fn` linear-without-destructor rejection (`E0208`), `defer await`, and `@task::not_across_await` (`E0923`) cells are all verified in `tests/test_l7_6_cleanup_and_hovers.py`.
 
 ## Manual Teaching Tables
 

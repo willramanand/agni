@@ -781,7 +781,11 @@ A plain type parameter `T` never holds a borrow: `id(&a)` with `fn id<T>(x: T): 
 says to declare `<ref T>`. A `ref` parameter admits references, views, ref structs and ref enums.
 Its values follow the [ref struct storage rules](#borrowed-structs-ref-struct).
 They move because a `&mut` may hide inside. A result typed `T` borrows from the `T` inputs
-like any returned borrow.
+like any returned borrow. For generic wrappers such as `ref struct Wrap<ref T> { t: T; }`,
+`Wrap<u32>` stays owned while `Wrap<&u32>` carries its instance's loans; an explicit-`ref` template
+keeps all concrete instances borrowed whenever it holds any raw-pointer field (such as
+`ref struct MixedView<ref T> { p: u8*; x: T; }`) or stores no `<ref>` parameter by value (such as
+`ErasedOp<T>`).
 
 ```crux run expect-exit=42
 module borrowing::ref_param;
