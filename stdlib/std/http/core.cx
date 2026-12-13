@@ -1,0 +1,24 @@
+/// Shared sans-IO HTTP/1.1 (`h1`), HTTP/2 (`h2`), and WebSocket (`ws`) protocol state machines
+/// for the G5.1 async-native server, blocking `Client`, and `AsyncClient`.
+///
+/// Layer: os.
+module std::http::core;
+
+pub import std::http::core::h1::H1ClientCore;
+pub import std::http::core::h1::H1ResponseHead;
+pub import std::http::core::h1::H1ServerCore;
+pub import std::http::core::h1::encode_chunk_end;
+pub import std::http::core::h1::encode_chunk_frame;
+pub import std::http::core::h1::encode_request_head;
+pub import std::http::core::h1::encode_response_head;
+pub import std::http::core::h2::H2ClosedEvent;
+pub import std::http::core::h2::H2Config;
+pub import std::http::core::h2::H2DataEvent;
+pub import std::http::core::h2::H2HeadEvent;
+pub import std::http::core::h2::H2Role;
+pub import std::http::core::h2::H2SessionCore;
+pub import std::http::core::h2::H2_DEFAULT_CONN_WINDOW;
+pub import std::http::core::h2::H2_DEFAULT_FLUSH_CAP;
+pub import std::http::core::h2::H2_DEFAULT_STREAM_WINDOW;
+pub import std::http::core::ws::WsConnCore;
+pub import std::http::core::ws::WsCoreEvent;

@@ -2241,3 +2241,239 @@ pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O> {
         done: false,
     };
 }
+
+// ---------- Local task spawning (spawn_local / LocalTask) ----------
+
+struct LocalBox<O: Operation> {
+    lock: Atomic<u32>;
+    op: O?;
+    out: memory_core::Uninit<O.Output>;
+    has_out: bool;
+    done: bool;
+    scope: Scope;
+    cancel: CancelScope;
+    waiter: Waker?;
+}
+
+fn lock_local_box<O: Operation>(bp: LocalBox<O>*) {
+    /// SAFETY(sync): `bp` points to a live pinned `LocalBox<O>` guarded by this atomic spinlock.
+    unsafe {
+        while (true) {
+            match (*bp).lock.compare_exchange_weak_explicit(0 as u32, 1 as u32, .acquire, .relaxed) {
+                ok(_) => {
+                    return;
+                },
+                err(_) => {},
+            }
+        }
+    }
+}
+
+fn unlock_local_box<O: Operation>(bp: LocalBox<O>*) {
+    /// SAFETY(sync): Caller currently holds `(*bp).lock == 1` on a live `LocalBox<O>`.
+    unsafe {
+        (*bp).lock.store_explicit(0 as u32, .release);
+    }
+}
+
+fn poll_local_box_inner<O: Operation>(bp: LocalBox<O>*, cx: &mut Cx): Poll<O.Output>? {
+    /// SAFETY(confined): Executor owns exclusive poll right to `(*bp).op` while `SpawnToken` is linked.
+    unsafe {
+        if let op = &mut (*bp).op {
+            return op.poll(cx);
+        }
+        return null;
+    }
+}
+
+fn poll_local_box<O: Operation>(box_addr: usize, cx: &mut Cx): bool {
+    /// SAFETY(confined): `box_addr` points to a live unmoved `LocalBox<O>` until `LocalTask` drops `SpawnToken`.
+    unsafe {
+        let bp = memory_core::with_exposed_provenance<LocalBox<O>>(box_addr);
+        if let res = poll_local_box_inner<O>(bp, cx) {
+            match move res {
+                .pending => {
+                    return false;
+                },
+                .ready { value } => {
+                    (*bp).op = null;
+                    lock_local_box<O>(bp);
+                    (*bp).out.as_mut_ptr().write(move value);
+                    (*bp).has_out = true;
+                    (*bp).done = true;
+                    let wake_target = memory_core::replace(&mut (*bp).waiter, null);
+                    unlock_local_box<O>(bp);
+                    if let w = move wake_target {
+                        w.wake();
+                    }
+                    return true;
+                },
+            }
+        }
+        return true;
+    }
+}
+
+fn free_local_box<O: Operation>(box_addr: usize) {
+    if (box_addr == 0) {
+        return;
+    }
+    /// SAFETY(alloc): Caller has already dropped `SpawnToken` (unlinking from executor) before destroying and freeing `LocalBox<O>`.
+    unsafe {
+        let bp = memory_core::with_exposed_provenance<LocalBox<O>>(box_addr);
+        if ((*bp).has_out) {
+            (*bp).has_out = false;
+            discard (*bp).out.assume_init();
+        }
+        bp.drop_in_place();
+        memory_core::free(
+            bp.cast<u8>(),
+            memory_core::size_of<LocalBox<O>>(),
+            memory_core::align_of<LocalBox<O>>()
+        );
+    }
+}
+
+/// Handle to a child operation spawned on the polling thread via `task::spawn_local`.
+///
+/// Awaiting `LocalTask<O>` joins the child and returns `O.Output`; dropping it before completion
+/// cancels the child scope and unlinks it cleanly (`not Transfer`).
+pub struct LocalTask<O: Operation> impl Operation, not Transfer {
+    box_addr: usize;
+    token: SpawnToken?;
+    inline_only: bool;
+    consumed: bool;
+}
+
+type LocalTask.Output = O.Output;
+
+/// Requests cancellation of the spawned local task's scope.
+pub fn LocalTask.cancel(self: &Self) {
+    if (self.box_addr != 0) {
+        /// SAFETY(confined): `self.box_addr` points to a live `LocalBox<O>` until `drop fn LocalTask`.
+        unsafe {
+            let bp = memory_core::with_exposed_provenance<LocalBox<O>>(self.box_addr);
+            (*bp).cancel.cancel();
+        }
+    }
+}
+
+drop fn LocalTask(self: &mut LocalTask<O>) {
+    if (self.box_addr != 0) {
+        self.cancel();
+        // Drop SpawnToken BEFORE destroying LocalBox so any concurrent or in-flight executor poll unlinks first.
+        self.token = null;
+        free_local_box<O>(self.box_addr);
+        self.box_addr = 0;
+    }
+}
+
+/// Polls until the spawned local child finishes and returns its output.
+pub fn LocalTask.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
+    assert(!self.consumed, "task::LocalTask polled after completion");
+    assert(self.box_addr != 0, "task::LocalTask polled without storage");
+    /// SAFETY(confined): `self.box_addr` is live until `self.consumed` frees it or `drop fn LocalTask`.
+    unsafe {
+        let bp = memory_core::with_exposed_provenance<LocalBox<O>>(self.box_addr);
+        if (self.inline_only) {
+            var child_scope = memory_core::replace(&mut (*bp).scope, Scope.none());
+            var prev_scope = cx.replace_scope(move child_scope);
+            let res = poll_local_box_inner<O>(bp, cx);
+            (*bp).scope = cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
+            if let r = move res {
+                match move r {
+                    .pending => {
+                        return Poll<O.Output>.pending;
+                    },
+                    .ready { value } => {
+                        (*bp).op = null;
+                        self.consumed = true;
+                        let addr = self.box_addr;
+                        self.box_addr = 0;
+                        free_local_box<O>(addr);
+                        return Poll<O.Output>.ready { value: move value };
+                    },
+                }
+            }
+        }
+        lock_local_box<O>(bp);
+        if ((*bp).done && (*bp).has_out) {
+            (*bp).has_out = false;
+            let out_val = (*bp).out.assume_init();
+            unlock_local_box<O>(bp);
+            self.token = null;
+            self.consumed = true;
+            let addr = self.box_addr;
+            self.box_addr = 0;
+            free_local_box<O>(addr);
+            return Poll<O.Output>.ready { value: move out_val };
+        }
+        (*bp).waiter = cx.waker().clone();
+        unlock_local_box<O>(bp);
+        return Poll<O.Output>.pending;
+    }
+}
+
+/// Operation that links `op` onto the current executor's `Cx.spawner` (or keeps it inline when
+/// no spawner is active) and yields a `LocalTask<O>` join handle.
+pub struct SpawnLocal<O: Operation> impl Operation, not Transfer {
+    op: O?;
+    done: bool;
+}
+
+type SpawnLocal.Output = LocalTask<O>;
+
+/// Links `op` onto `cx`'s executor spawner and immediately returns a `LocalTask<O>` join handle.
+pub fn SpawnLocal.poll(pin self: &mut Self, cx: &mut Cx): Poll<LocalTask<O>> {
+    assert(!self.done, "task::SpawnLocal polled after completion");
+    var moved_op: O? = null;
+    /// SAFETY(confined): `self.op` has never been polled in place and is moved once into pinned `LocalBox<O>`.
+    unsafe {
+        moved_op = memory_core::replace(&mut self.op, null);
+    }
+    let cancel = CancelScope.child_of(&cx.scope);
+    let child_scope = cancel.scope();
+    let sz = memory_core::size_of<LocalBox<O>>();
+    let al = memory_core::align_of<LocalBox<O>>();
+    let raw = memory_core::alloc(sz, al);
+    if let ptr = raw {
+        let addr = ptr.expose_provenance();
+        /// SAFETY(alloc): Freshly allocated `LocalBox<O>` is initialized once before linking to `cx`.
+        unsafe {
+            let bp = memory_core::with_exposed_provenance<LocalBox<O>>(addr);
+            bp.write(
+                LocalBox<O> {
+                    lock: Atomic.new(0 as u32),
+                    op: move moved_op,
+                    out: memory_core::Uninit<O.Output>.new(),
+                    has_out: false,
+                    done: false,
+                    scope: move child_scope,
+                    cancel: move cancel,
+                    waiter: null,
+                }
+            );
+            let scope_addr = (&raw mut (*bp).scope).expose_provenance();
+            var tok = cx.spawn_link(addr, poll_local_box<O>, scope_addr);
+            let inline_only = tok == null;
+            self.done = true;
+            return Poll<LocalTask<O>>.ready {
+                value: LocalTask<O> {
+                    box_addr: addr,
+                    token: move tok,
+                    inline_only: inline_only,
+                    consumed: false,
+                },
+            };
+        }
+    }
+    assert(false, "task::spawn_local: allocation failed");
+    self.done = true;
+    return Poll<LocalTask<O>>.pending;
+}
+
+/// Spawns `op` on the current shard / local executor (`Cx.spawner`) without requiring
+/// `Transfer` or `Share`, returning a `LocalTask<O>` that joins `O.Output` on `await`.
+pub fn spawn_local<O: Operation>(op: O): SpawnLocal<O> {
+    return SpawnLocal<O> { op: move op, done: false };
+}

@@ -1550,6 +1550,7 @@ pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
     write_timeout_us: Atomic<u64>;
     applied_write_us: Atomic<u64>;
     ctx: Context;
+    read_ctx: Context;
     abort_hook: DoneHook?;
     abort_state: AtomicShared<StreamAbort>?;
 }
@@ -1567,6 +1568,7 @@ pub struct TcpStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
     write_timeout_us: Atomic<u64>;
     applied_write_us: Atomic<u64>;
     ctx: Context;
+    read_ctx: Context;
     abort_hook: DoneHook?;
     abort_state: AtomicShared<StreamAbort>?;
 }
@@ -1592,6 +1594,7 @@ fn new_win_tcp_stream(
         write_timeout_us: Atomic<u64>.new(0),
         applied_write_us: Atomic<u64>.new(0),
         ctx: Context.none(),
+        read_ctx: Context.none(),
         abort_hook: null,
         abort_state: null,
     };
@@ -1614,6 +1617,7 @@ fn new_posix_tcp_stream(
         write_timeout_us: Atomic<u64>.new(0),
         applied_write_us: Atomic<u64>.new(0),
         ctx: Context.none(),
+        read_ctx: Context.none(),
         abort_hook: null,
         abort_state: null,
     };
@@ -2107,6 +2111,11 @@ fn TcpStream.sync_op_timeout(self: &Self, is_read: bool) fails io_error::IoError
 }
 
 fn TcpStream.translate_io_err(self: &Self, code: i32, is_read: bool): io_error::IoError {
+    if (is_read) {
+        if let r = self.read_ctx.reason() {
+            return r.to_io_error();
+        }
+    }
     if let r = self.ctx.reason() {
         return r.to_io_error();
     }
@@ -2183,6 +2192,61 @@ pub fn TcpStream.clear_context(self: &mut Self) {
     if (self.applied_write_us.load_explicit(.acquire) != w_us) {
         discard self.apply_timeout_os(false, us_to_duration(w_us));
         self.applied_write_us.store_explicit(w_us, .release);
+    }
+}
+
+/// Binds `ctx` for read-only cancellation (`read`, `peek`) without installing a destructive
+/// bidirectional `shutdown(2)` abort hook, preserving the write half cleanly (G3.5).
+///
+/// @fails Returns `io::IoError` (`cancelled` / `timed_out`) if `ctx` is already done.
+pub fn TcpStream.set_read_context(self: &mut Self, ctx: &Context) fails io_error::IoError {
+    self.clear_read_context();
+    try ctx.check();
+    self.read_ctx = ctx.clone();
+    return ok();
+}
+
+/// Detaches any context previously bound via `set_read_context`.
+pub fn TcpStream.clear_read_context(self: &mut Self) {
+    self.read_ctx = Context.none();
+}
+
+fn TcpStream.wait_read_ctx_ready(self: &Self) fails io_error::IoError {
+    if (self.read_ctx.never_done()) {
+        return ok();
+    }
+    try self.read_ctx.check();
+    if (self.nonblocking.load_explicit(.acquire)) {
+        return ok();
+    }
+    let user_us = self.read_timeout_us.load_explicit(.acquire);
+    let eff_us = min_timeout_us(user_us, self.ctx.remaining());
+    while (true) {
+        try self.ctx.check();
+        try self.read_ctx.check();
+        if (try stream_is_readable(self)) {
+            return ok();
+        }
+        var outcome = wait::WaitOutcome.ready;
+        if (eff_us > 0) {
+            let wait_ctx = self.read_ctx.with_timeout(Duration.from_micros(eff_us));
+            outcome = try net_wait::wait(self.raw_socket(), .readable, &wait_ctx);
+        } else {
+            outcome = try net_wait::wait(self.raw_socket(), .readable, &self.read_ctx);
+        }
+        match outcome {
+            .ready => {
+                continue;
+            },
+            .cancelled => {
+                return err(io_error::IoError { kind: .cancelled, code: 0 });
+            },
+            .timed_out => {
+                try self.read_ctx.check();
+                try self.ctx.check();
+                return err(io_error::IoError { kind: .timed_out, code: 0 });
+            },
+        }
     }
 }
 
@@ -2270,9 +2334,11 @@ pub fn TcpStream.read_ready(self: &Self): bool fails io_error::IoError {
 /// @fails Returns `io::IoError` if the OS receive call fails.
 pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     try self.ctx.check();
+    try self.read_ctx.check();
     if (buf.len() == 0) {
         return ok(0);
     }
+    try self.wait_read_ctx_ready();
     try self.sync_op_timeout(true);
     var count = buf.len();
     if (count > MAX_IO_CHUNK) {
@@ -2293,6 +2359,7 @@ pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io_error::IoE
         }
         if (n == 0) {
             try self.ctx.check();
+            try self.read_ctx.check();
         }
         return ok(n as usize); // ffi: range checked for C ABI / wire boundary
     }
@@ -2311,6 +2378,7 @@ pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io_error::IoE
             if (n >= 0) {
                 if (n == 0) {
                     try self.ctx.check();
+                    try self.read_ctx.check();
                 }
                 return ok(n as usize); // ffi: range checked for C ABI / wire boundary
             }
@@ -2319,6 +2387,7 @@ pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io_error::IoE
                 return err(self.translate_io_err(code, true));
             }
             try self.ctx.check();
+            try self.read_ctx.check();
         }
     }
 }
@@ -2329,9 +2398,11 @@ pub fn TcpStream.peek(self: &Self, buf: SliceMut<u8>): usize fails io_error::IoE
 /// or `ErrorKind.cancelled` / `.timed_out` when a bound `Context` ends the read.
 pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
     try self.ctx.check();
+    try self.read_ctx.check();
     if (buf.len() == 0) {
         return ok(0);
     }
+    try self.wait_read_ctx_ready();
     try self.sync_op_timeout(true);
     var count = buf.len();
     if (count > MAX_IO_CHUNK) {
@@ -2352,6 +2423,7 @@ pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error:
         }
         if (n == 0) {
             try self.ctx.check();
+            try self.read_ctx.check();
         }
         return ok(n as usize); // ffi: range checked for C ABI / wire boundary
     }
@@ -2365,6 +2437,7 @@ pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error:
             if (n >= 0) {
                 if (n == 0) {
                     try self.ctx.check();
+                    try self.read_ctx.check();
                 }
                 return ok(n as usize); // ffi: range checked for C ABI / wire boundary
             }
@@ -2373,6 +2446,7 @@ pub fn TcpStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error:
                 return err(self.translate_io_err(code, true));
             }
             try self.ctx.check();
+            try self.read_ctx.check();
         }
     }
 }

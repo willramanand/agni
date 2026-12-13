@@ -42,6 +42,12 @@ pub import std::task::ShieldFor;
 
 /// Re-exported cancellation checkpoint constructor from `std::task`.
 pub import std::task::checkpoint;
+/// Re-exported `LocalTask` local spawn join handle from `std::task`.
+pub import std::task::LocalTask;
+/// Re-exported `SpawnLocal` local spawn operation from `std::task`.
+pub import std::task::SpawnLocal;
+/// Re-exported `spawn_local` local spawner constructor from `std::task`.
+pub import std::task::spawn_local;
 /// Re-exported cooperative yield constructor from `std::task`.
 pub import std::task::yield_now;
 /// Re-exported fallible yield constructor from `std::task`.

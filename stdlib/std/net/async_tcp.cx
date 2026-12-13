@@ -346,6 +346,13 @@ pub fn AsyncTcpStream.AsyncRead.poll_read(
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
+    match cx.check() {
+        ok() => {},
+        err(e) => {
+            self.read_reg = null;
+            return task::Poll<Result<usize, io_error::IoError>>.ready { value: err(e) };
+        },
+    }
     if (buf.len() == 0) {
         self.read_reg = null;
         return task::Poll<Result<usize, io_error::IoError>>.ready { value: ok(0) };
@@ -396,6 +403,13 @@ pub fn AsyncTcpStream.AsyncWrite.poll_write(
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
+    match cx.check() {
+        ok() => {},
+        err(e) => {
+            self.write_reg = null;
+            return task::Poll<Result<usize, io_error::IoError>>.ready { value: err(e) };
+        },
+    }
     if (bytes.len() == 0) {
         self.write_reg = null;
         return task::Poll<Result<usize, io_error::IoError>>.ready { value: ok(0) };
@@ -436,7 +450,14 @@ pub fn AsyncTcpStream.AsyncWrite.poll_write(
 }
 
 /// Flushes kernel TCP socket (immediate no-op).
-pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::IoError?> {
+pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?> {
+    match cx.check() {
+        ok() => {},
+        err(e) => {
+            self.write_reg = null;
+            return task::Poll<io_error::IoError?>.ready { value: e };
+        },
+    }
     self.write_reg = null;
     match self.inner.flush() {
         ok() => {
@@ -449,7 +470,14 @@ pub fn AsyncTcpStream.AsyncWrite.poll_flush(self: &mut Self, _cx: &mut task::Cx)
 }
 
 /// Shuts down the write half of the TCP stream.
-pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, _cx: &mut task::Cx): task::Poll<io_error::IoError?> {
+pub fn AsyncTcpStream.AsyncWrite.poll_shutdown(self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?> {
+    match cx.check() {
+        ok() => {},
+        err(e) => {
+            self.write_reg = null;
+            return task::Poll<io_error::IoError?>.ready { value: e };
+        },
+    }
     self.write_reg = null;
     match self.inner.shutdown(.write) {
         ok() => {
@@ -1035,6 +1063,13 @@ fn AsyncTcpListener.clear_accept_reg(self: &mut Self) {
 
 /// Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`.
 pub fn AsyncTcpListener.poll_accept(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<(AsyncTcpStream, SocketAddr), io_error::IoError>> {
+    match cx.check() {
+        ok() => {},
+        err(e) => {
+            self.accept_reg = null;
+            return task::Poll<Result<(AsyncTcpStream, SocketAddr), io_error::IoError>>.ready { value: err(e) };
+        },
+    }
     while (true) {
         match self.inner.accept_nonblocking() {
             ok((stream, peer)) => {

@@ -235,14 +235,14 @@ fn H1TcpUpgradeStream.flush_upgraded(self: &mut Self) fails IoError {
 fn H1TcpUpgradeStream.set_upgrade_context(self: &mut Self, ctx: &Context) fails IoError {
     /// SAFETY(raw-rw): `self.stream` points to the live stack/conn `TcpStream` for the synchronous upgrade callback scope.
     unsafe {
-        return (*self.stream).set_context(ctx);
+        return (*self.stream).set_read_context(ctx);
     }
 }
 
 fn H1TcpUpgradeStream.clear_upgrade_context(self: &mut Self) {
     /// SAFETY(raw-rw): `self.stream` points to the live stack/conn `TcpStream` for the synchronous upgrade callback scope.
     unsafe {
-        (*self.stream).clear_context();
+        (*self.stream).clear_read_context();
     }
 }
 
@@ -301,14 +301,14 @@ fn H1TlsUpgradeStream.flush_upgraded(self: &mut Self) fails IoError {
 fn H1TlsUpgradeStream.set_upgrade_context(self: &mut Self, ctx: &Context) fails IoError {
     /// SAFETY(raw-rw): `self.tls` points to the live `TlsStream<TcpStream>` for the synchronous upgrade callback scope.
     unsafe {
-        return (*self.tls).get_mut().set_context(ctx);
+        return (*self.tls).get_mut().set_read_context(ctx);
     }
 }
 
 fn H1TlsUpgradeStream.clear_upgrade_context(self: &mut Self) {
     /// SAFETY(raw-rw): `self.tls` points to the live `TlsStream<TcpStream>` for the synchronous upgrade callback scope.
     unsafe {
-        (*self.tls).get_mut().clear_context();
+        (*self.tls).get_mut().clear_read_context();
     }
 }
 

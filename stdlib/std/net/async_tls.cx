@@ -607,6 +607,13 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
+    match cx.check() {
+        ok() => {},
+        err(e) => {
+            self.clear_watches();
+            return task::Poll<Result<usize, io_error::IoError>>.ready { value: err(e) };
+        },
+    }
     if (buf.len() == 0) {
         return task::Poll<Result<usize, io_error::IoError>>.ready { value: ok(0) };
     }
@@ -690,6 +697,13 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
+    match cx.check() {
+        ok() => {},
+        err(e) => {
+            self.clear_watches();
+            return task::Poll<Result<usize, io_error::IoError>>.ready { value: err(e) };
+        },
+    }
     if (bytes.len() == 0) {
         return task::Poll<Result<usize, io_error::IoError>>.ready { value: ok(0) };
     }

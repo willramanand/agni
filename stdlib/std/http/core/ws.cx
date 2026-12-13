@@ -1,0 +1,399 @@
+/// Sans-IO WebSocket protocol state machine (`WsConnCore`, RFC 6455 + RFC 8441 stream framing).
+///
+/// Reuses `std::http::websocket::frame` header decoding, word-XOR masking, and incremental UTF-8
+/// validation without owning any socket, mutex, or OS thread.
+///
+/// Layer: os.
+module std::http::core::ws;
+
+import std::collection::array_list::ArrayList;
+import std::http::websocket::error::DEFAULT_MAX_FRAGMENTS;
+import std::http::websocket::error::DEFAULT_MAX_FRAME_BYTES;
+import std::http::websocket::error::DEFAULT_MAX_MESSAGE_BYTES;
+import std::http::websocket::error::MAX_CONTROL_PAYLOAD;
+import std::http::websocket::error::WsError;
+import std::http::websocket::error::WsErrorKind;
+import std::http::websocket::error::is_valid_wire_close_code;
+import std::http::websocket::frame::FrameHeader;
+import std::http::websocket::frame::Opcode;
+import std::http::websocket::frame::Role;
+import std::http::websocket::frame::Utf8IncrementalChecker;
+import std::http::websocket::frame::decode_frame_header;
+import std::http::websocket::frame::encode_frame_header;
+import std::http::websocket::frame::validate_utf8;
+import std::http::websocket::frame::xor_mask_in_place;
+import std::memory::core as memory;
+import std::slice;
+import std::string::String;
+import std::string::StringView;
+
+const RX_COMPACT_THRESHOLD: usize = 32768;
+
+/// Decoded WebSocket message or control frame yielded by `WsConnCore.poll_event`.
+pub enum WsCoreEvent {
+    /// Complete UTF-8 validated text message.
+    text { pub text: String },
+    /// Complete binary message.
+    binary { pub data: ArrayList<u8> },
+    /// Incoming Ping control payload (`<= 125` bytes).
+    ping { pub payload: ArrayList<u8> },
+    /// Incoming Pong control payload (`<= 125` bytes).
+    pong { pub payload: ArrayList<u8> },
+    /// Close control frame (`code == null` when no status code was present).
+    close { pub code: u16?, pub reason: String },
+}
+
+/// Sans-IO RFC 6455 framing, reassembly, and wire encoder state machine.
+pub struct WsConnCore {
+    role: Role;
+    max_frame_bytes: usize;
+    max_message_bytes: usize;
+    max_fragments: usize;
+    rx_buf: ArrayList<u8>;
+    rx_off: usize;
+    frag_active: bool;
+    frag_is_text: bool;
+    frag_count: usize;
+    frag_buf: ArrayList<u8>;
+    utf8: Utf8IncrementalChecker;
+    close_sent: bool;
+    close_received: bool;
+}
+
+/// Creates a `WsConnCore` with hardened RFC 6455 default limits.
+pub fn WsConnCore.new(role: Role): Self {
+    return WsConnCore.with_limits(
+        role,
+        DEFAULT_MAX_FRAME_BYTES,
+        DEFAULT_MAX_MESSAGE_BYTES,
+        DEFAULT_MAX_FRAGMENTS
+    );
+}
+
+/// Creates a `WsConnCore` with explicit frame, message, and fragment caps.
+pub fn WsConnCore.with_limits(
+    role: Role,
+    max_frame_bytes: usize,
+    max_message_bytes: usize,
+    max_fragments: usize
+): Self {
+    return WsConnCore {
+        role: role,
+        max_frame_bytes: max_frame_bytes,
+        max_message_bytes: max_message_bytes,
+        max_fragments: max_fragments,
+        rx_buf: ArrayList<u8>.new(),
+        rx_off: 0,
+        frag_active: false,
+        frag_is_text: false,
+        frag_count: 0,
+        frag_buf: ArrayList<u8>.new(),
+        utf8: Utf8IncrementalChecker.new(),
+        close_sent: false,
+        close_received: false,
+    };
+}
+
+/// True once a wire Close frame has been encoded via `encode_close`.
+pub fn WsConnCore.is_close_sent(self: &Self): bool {
+    return self.close_sent;
+}
+
+/// True once an incoming Close frame has been decoded via `poll_event`.
+pub fn WsConnCore.is_close_received(self: &Self): bool {
+    return self.close_received;
+}
+
+/// Number of buffered unparsed wire bytes currently inside `WsConnCore`.
+pub fn WsConnCore.buffered_bytes(self: &Self): usize {
+    return self.rx_buf.len() - self.rx_off;
+}
+
+/// Appends incoming wire bytes for incremental frame decoding.
+pub fn WsConnCore.feed(self: &mut Self, bytes: Slice<u8>) {
+    if (self.rx_off >= self.rx_buf.len()) {
+        self.rx_buf.clear();
+        self.rx_off = 0;
+    }
+    if (bytes.len() > 0) {
+        self.rx_buf.extend_from_slice(bytes);
+    }
+}
+
+fn WsConnCore.consume_rx(self: &mut Self, n: usize) {
+    self.rx_off += n;
+    if (self.rx_off >= self.rx_buf.len()) {
+        self.rx_buf.clear();
+        self.rx_off = 0;
+    } else if (self.rx_off >= RX_COMPACT_THRESHOLD && self.rx_off * 2 >= self.rx_buf.len()) {
+        let rem = self.rx_buf.len() - self.rx_off;
+        let len = self.rx_buf.len();
+        slice::copy_within(self.rx_buf.as_mut_slice(), self.rx_off, len, 0);
+        self.rx_buf.truncate(rem);
+        self.rx_off = 0;
+    }
+}
+
+fn WsConnCore.reset_fragments(self: &mut Self) {
+    self.frag_active = false;
+    self.frag_is_text = false;
+    self.frag_count = 0;
+    self.frag_buf.clear();
+    self.utf8 = Utf8IncrementalChecker.new();
+}
+
+/// Attempts to decode one complete WebSocket control frame or reassembled message from fed bytes.
+/// Returns `null` when more wire bytes are needed.
+///
+/// @fails Returns `WsError` on protocol violations, RSV bits, masking errors, size limits, or invalid UTF-8.
+pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
+    while (true) {
+        let avail = self.rx_buf.len() - self.rx_off;
+        if (avail < 2) {
+            return ok(null);
+        }
+        let header_opt = try decode_frame_header(
+            self.rx_buf.as_slice()[self.rx_off..self.rx_buf.len()],
+            self.role,
+            self.max_frame_bytes
+        );
+        let hdr = if let h = header_opt {
+            h
+        } else {
+            return ok(null);
+        };
+        let need = hdr.header_len + (hdr.payload_len as usize);
+        if (avail < need) {
+            return ok(null);
+        }
+
+        let payload_start = self.rx_off + hdr.header_len;
+        let payload_end = self.rx_off + need;
+        if (hdr.masked && hdr.payload_len > 0) {
+            xor_mask_in_place(self.rx_buf.as_mut_slice()[payload_start..payload_end], hdr.mask_key);
+        }
+
+        if (hdr.opcode.is_control()) {
+            var ctrl = ArrayList<u8>.new();
+            ctrl.extend_from_slice(self.rx_buf.as_slice()[payload_start..payload_end]);
+            self.consume_rx(need);
+            if (hdr.opcode == .ping) {
+                return ok(WsCoreEvent.ping { payload: move ctrl });
+            }
+            if (hdr.opcode == .pong) {
+                return ok(WsCoreEvent.pong { payload: move ctrl });
+            }
+            // Close frame validation per RFC 6455 §5.5.1 & §7.4
+            let cbytes = ctrl.as_slice();
+            var code: u16? = null;
+            var reason = String.new();
+            if (cbytes.len() == 1) {
+                return err(WsError.with_detail(.protocol, "1-byte close payload invalid"));
+            }
+            if (cbytes.len() >= 2) {
+                let raw_code = ((cbytes[0] as u16) << 8) | (cbytes[1] as u16);
+                if (!is_valid_wire_close_code(raw_code)) {
+                    return err(WsError.with_detail(.protocol, "invalid wire WebSocket close code"));
+                }
+                code = raw_code;
+                if (!validate_utf8(cbytes[2..cbytes.len()])) {
+                    return err(WsError.of(.invalid_utf8));
+                }
+                var rbuf = ArrayList<u8>.new();
+                rbuf.extend_from_slice(cbytes[2..cbytes.len()]);
+                reason = match String.from_utf8(move rbuf) {
+                    ok(s) => move s,
+                    err(_) => {
+                        return err(WsError.of(.invalid_utf8));
+                    },
+                };
+            }
+            self.close_received = true;
+            return ok(WsCoreEvent.close { code: code, reason: move reason });
+        }
+
+        // Data or continuation frame.
+        let plen = hdr.payload_len as usize;
+        let payload = self.rx_buf.as_slice()[payload_start..payload_end];
+        if (hdr.opcode == .continuation) {
+            if (!self.frag_active) {
+                return err(WsError.with_detail(.protocol, "unexpected WebSocket continuation frame"));
+            }
+            self.frag_count += 1;
+            if (self.frag_count > self.max_fragments) {
+                return err(WsError.with_detail(.message_too_large, "WebSocket fragments exceed limit"));
+            }
+            if (plen > self.max_message_bytes || self.frag_buf.len() > self.max_message_bytes - plen) {
+                return err(WsError.of(.message_too_large));
+            }
+            if (self.frag_is_text) {
+                if (!self.utf8.feed(payload)) {
+                    return err(WsError.of(.invalid_utf8));
+                }
+                if (hdr.fin && !self.utf8.is_complete()) {
+                    return err(WsError.of(.invalid_utf8));
+                }
+            }
+            self.frag_buf.extend_from_slice(payload);
+            self.consume_rx(need);
+            if (!hdr.fin) {
+                continue;
+            }
+            var out_buf = ArrayList<u8>.new();
+            memory::swap(&mut out_buf, &mut self.frag_buf);
+            let is_text = self.frag_is_text;
+            self.reset_fragments();
+            if (is_text) {
+                let txt = match String.from_utf8(move out_buf) {
+                    ok(s) => move s,
+                    err(_) => {
+                        return err(WsError.of(.invalid_utf8));
+                    },
+                };
+                return ok(WsCoreEvent.text { text: move txt });
+            }
+            return ok(WsCoreEvent.binary { data: move out_buf });
+        }
+
+        // Initial text/binary frame.
+        if (self.frag_active) {
+            return err(WsError.with_detail(.protocol, "interleaved data frame inside fragmented message"));
+        }
+        let is_text = hdr.opcode == .text;
+        if (!hdr.fin) {
+            if (plen > self.max_message_bytes) {
+                return err(WsError.of(.message_too_large));
+            }
+            self.frag_active = true;
+            self.frag_is_text = is_text;
+            self.frag_count = 1;
+            self.utf8 = Utf8IncrementalChecker.new();
+            if (is_text) {
+                if (!self.utf8.feed(payload)) {
+                    return err(WsError.of(.invalid_utf8));
+                }
+            }
+            self.frag_buf.clear();
+            self.frag_buf.extend_from_slice(payload);
+            self.consume_rx(need);
+            continue;
+        }
+
+        // Fast-path unfragmented complete message.
+        if (plen > self.max_message_bytes) {
+            return err(WsError.of(.message_too_large));
+        }
+        var out_msg = ArrayList<u8>.new();
+        out_msg.extend_from_slice(payload);
+        self.consume_rx(need);
+        if (is_text) {
+            if (!validate_utf8(out_msg.as_slice())) {
+                return err(WsError.of(.invalid_utf8));
+            }
+            let txt = match String.from_utf8(move out_msg) {
+                ok(s) => move s,
+                err(_) => {
+                    return err(WsError.of(.invalid_utf8));
+                },
+            };
+            return ok(WsCoreEvent.text { text: move txt });
+        }
+        return ok(WsCoreEvent.binary { data: move out_msg });
+    }
+}
+
+fn WsConnCore.encode_raw_frame(
+    self: &Self,
+    dst: &mut ArrayList<u8>,
+    opcode: Opcode,
+    payload: Slice<u8>,
+    mask_key: u8[4]
+) fails WsError {
+    if (opcode.is_control() && payload.len() > MAX_CONTROL_PAYLOAD) {
+        return err(WsError.with_detail(.protocol, "WebSocket control payload exceeds 125 bytes"));
+    }
+    let masked = self.role == .client;
+    let mask_opt: u8[4]? = if (masked) { mask_key } else { null };
+    encode_frame_header(dst, true, opcode, payload.len(), mask_opt);
+    if (payload.len() > 0) {
+        let start = dst.len();
+        dst.extend_from_slice(payload);
+        if (masked) {
+            let end = dst.len();
+            xor_mask_in_place(dst.as_mut_slice()[start..end], mask_key);
+        }
+    }
+    return ok();
+}
+
+/// Encodes a complete UTF-8 text frame into `dst`.
+pub fn WsConnCore.encode_text(
+    self: &Self,
+    dst: &mut ArrayList<u8>,
+    text: StringView,
+    mask_key: u8[4]
+) fails WsError {
+    return self.encode_raw_frame(dst, .text, text.bytes(), mask_key);
+}
+
+/// Encodes a complete binary frame into `dst`.
+pub fn WsConnCore.encode_binary(
+    self: &Self,
+    dst: &mut ArrayList<u8>,
+    data: Slice<u8>,
+    mask_key: u8[4]
+) fails WsError {
+    return self.encode_raw_frame(dst, .binary, data, mask_key);
+}
+
+/// Encodes a Ping control frame into `dst` (fails if `data.len() > 125`).
+pub fn WsConnCore.encode_ping(
+    self: &Self,
+    dst: &mut ArrayList<u8>,
+    data: Slice<u8>,
+    mask_key: u8[4]
+) fails WsError {
+    return self.encode_raw_frame(dst, .ping, data, mask_key);
+}
+
+/// Encodes a Pong control frame into `dst` (fails if `data.len() > 125`).
+pub fn WsConnCore.encode_pong(
+    self: &Self,
+    dst: &mut ArrayList<u8>,
+    data: Slice<u8>,
+    mask_key: u8[4]
+) fails WsError {
+    return self.encode_raw_frame(dst, .pong, data, mask_key);
+}
+
+/// Encodes a Close control frame (`code` + UTF-8 `reason`) into `dst` and records `close_sent`.
+pub fn WsConnCore.encode_close(
+    self: &mut Self,
+    dst: &mut ArrayList<u8>,
+    code: u16?,
+    reason: StringView,
+    mask_key: u8[4]
+) fails WsError {
+    var payload = ArrayList<u8>.new();
+    if let c = code {
+        if (!is_valid_wire_close_code(c)) {
+            return err(WsError.with_detail(.protocol, "invalid wire WebSocket close code"));
+        }
+        payload.push(((c >> 8) & 255) as u8);
+        payload.push((c & 255) as u8);
+        if (reason.byte_len() > 0) {
+            if (2 + reason.byte_len() > MAX_CONTROL_PAYLOAD) {
+                return err(WsError.with_detail(.protocol, "WebSocket close reason exceeds 123 bytes"));
+            }
+            if (!validate_utf8(reason.bytes())) {
+                return err(WsError.of(.invalid_utf8));
+            }
+            payload.extend_from_slice(reason.bytes());
+        }
+    } else if (reason.byte_len() > 0) {
+        return err(WsError.with_detail(.protocol, "WebSocket close reason requires status code"));
+    }
+    try self.encode_raw_frame(dst, .close, payload.as_slice(), mask_key);
+    self.close_sent = true;
+    return ok();
+}
