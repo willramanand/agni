@@ -221,8 +221,8 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-13T16:57:19+00:00",
-   "reason": "HD-014: sync 48-key timings counters (Phase 3 + L4.9 pkg_snapshot) and LC6 impl Copy crux_digest",
+   "recorded_utc": "2026-12-13T19:03:27+00:00",
+   "reason": "F25 (L6.4): ignore host-core-dependent parallel_body_workers in counter comparison and refresh baseline at HEAD",
    "crux_version": "clynx 0.4.1-prototype"
   }
  },
@@ -601,6 +601,11 @@
    "platform": "windows-amd64",
    "recorded_utc": "2026-12-13T16:57:19+00:00",
    "reason": "HD-014: sync 48-key timings counters (Phase 3 + L4.9 pkg_snapshot) and LC6 impl Copy crux_digest"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-13T19:03:27+00:00",
+   "reason": "F25 (L6.4): ignore host-core-dependent parallel_body_workers in counter comparison and refresh baseline at HEAD"
   }
  ]
 }

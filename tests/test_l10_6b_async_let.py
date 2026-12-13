@@ -713,6 +713,58 @@ async fn bad(): i32 {
             "E0208",
         )
 
+    def test_zero_extra_allocs_async_let(self):
+        src = PRELUDE + """
+async fn child_work(base: &i32, delta: i32): i32 {
+    return await MultiPollOp {
+        step: 0,
+        polls_needed: 3,
+        value: *base + delta,
+        polls: null,
+        log: null,
+        digit: 0,
+        cancelled_seen: null,
+    };
+}
+
+async fn run_inline_children(): i32 {
+    let base: i32 = 10;
+    async let a = child_work(&base, 1);
+    async let b = child_work(&base, 2);
+    async let c = child_work(&base, 9);
+    return (await a) + (await b) + (await c);
+}
+
+fn main(): i32 {
+    let total = task::block_on(run_inline_children());
+    return if (total == 42) { 0 } else { 1 };
+}
+"""
+        src_path = self.root / "zero_allocs.cx"
+        src_path.write_text(src, encoding="utf-8")
+        for mode in ("debug", "release"):
+            exe = self.root / (
+                f"zero_allocs_{mode}.exe" if os.name == "nt" else f"zero_allocs_{mode}"
+            )
+            flags = [
+                "build",
+                str(src_path),
+                "-o",
+                str(exe),
+                "--trace-resources",
+                "--cache-root",
+                str(self.root / f"cache-zero-alloc-{mode}"),
+            ]
+            if mode == "release":
+                flags.append("--release")
+            res = self.invoke(*flags)
+            self.assertEqual(res.returncode, 0, (mode, res.stdout, res.stderr))
+            run = subprocess.run([str(exe)], cwd=self.root, capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 0, (mode, run.stdout, run.stderr))
+            allocs = [line for line in run.stderr.splitlines() if line.startswith("crux.alloc")]
+            self.assertEqual(allocs, [], (mode, run.stderr))
+            self.assertIn("crux.drop main.child_work$op", run.stderr, (mode, run.stderr))
+
     def test_formatter_preserves_async_let(self):
         src = self.root / "fmt_sample.cx"
         text = """module main;

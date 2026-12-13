@@ -60,6 +60,13 @@ class Verdict(unittest.TestCase):
     def test_compare_exact(self):
         expected = {"cold": dict(COUNTERS)}
         self.assertEqual(perf_gate.compare(expected, copy.deepcopy(expected)), [])
+        worker_drift = copy.deepcopy(expected)
+        worker_drift["cold"]["parallel_body_workers"] = 32
+        self.assertEqual(perf_gate.compare(expected, worker_drift), [])
+        task_drift = copy.deepcopy(expected)
+        task_drift["cold"]["parallel_body_tasks"] += 1
+        self.assertEqual(perf_gate.compare(expected, task_drift),
+                         ["cold.parallel_body_tasks: expected 0, got 1 (+1)"])
         drift = copy.deepcopy(expected)
         drift["cold"]["ir_instructions"] += 1
         self.assertEqual(perf_gate.compare(expected, drift), ["cold.ir_instructions: expected 100, got 101 (+1)"])

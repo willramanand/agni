@@ -5,28 +5,50 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STDLIB_ROOT = ROOT / "stdlib"
-BUILD_DIR = ROOT / "build-release"
 DOC_PATH = ROOT / "docs" / "architecture" / "decl-only-std-loading.md"
 EXE = ".exe" if os.name == "nt" else ""
 
 
 def find_clynxc() -> pathlib.Path:
-    for cand in (
-        BUILD_DIR / f"clynxc{EXE}",
-        ROOT / "build-debug" / f"clynxc{EXE}",
-        ROOT / "build" / f"clynxc{EXE}",
-    ):
+    candidates = []
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        arg_path = pathlib.Path(sys.argv[1])
+        if arg_path.is_file():
+            sys.argv.pop(1)
+            candidates.append(arg_path.resolve())
+    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+        if env := os.environ.get(key):
+            candidates.append(pathlib.Path(env))
+    candidates.extend(
+        (
+            ROOT / "build-release" / f"clynxc{EXE}",
+            ROOT / "build-debug" / f"clynxc{EXE}",
+            ROOT / "build" / f"clynxc{EXE}",
+        )
+    )
+    for cand in candidates:
         if cand.is_file():
             return cand
     raise RuntimeError("clynxc binary not found")
 
 
+def resolve_build_dir(compiler: pathlib.Path) -> pathlib.Path:
+    if env := os.environ.get("CRUX_BUILD_DIR"):
+        return pathlib.Path(env).resolve()
+    for cand in (compiler.parent, compiler.parent.parent):
+        if (cand / "CMakeCache.txt").is_file() or (cand / "generated").is_dir():
+            return cand
+    return compiler.parent
+
+
 CLYNXC = find_clynxc()
+BUILD_DIR = resolve_build_dir(CLYNXC)
 
 
 def cmake_cxx_compiler(build_dir: pathlib.Path) -> pathlib.Path | None:
@@ -107,7 +129,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             )
             self.assertEqual(check_res.returncode, 0, check_res.stderr or check_res.stdout)
             check_counters = json.loads(check_timings.read_text(encoding="utf-8"))["counters"]
-            self.assertEqual(check_counters["modules_checked"], 25)
+            self.assertEqual(check_counters["modules_checked"], 26)
             self.assertGreaterEqual(check_counters["bodies_unparsed"], 400, check_counters)
 
             build_timings = td_path / "build_cold.json"
@@ -130,7 +152,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             )
             self.assertEqual(build_res.returncode, 0, build_res.stderr or build_res.stdout)
             build_counters = json.loads(build_timings.read_text(encoding="utf-8"))["counters"]
-            self.assertEqual(build_counters["modules_checked"], 25)
+            self.assertEqual(build_counters["modules_checked"], 26)
             self.assertEqual(build_counters["bodies_unparsed"], 0, build_counters)
             self.assertLess(
                 check_counters["std_bodies_checked"],

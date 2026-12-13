@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -13,11 +14,23 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def find_clynxc() -> pathlib.Path:
-    for cand in (
-        ROOT / "build-release" / f"clynxc{EXE}",
-        ROOT / "build-debug" / f"clynxc{EXE}",
-        ROOT / "build" / f"clynxc{EXE}",
-    ):
+    candidates = []
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        arg_path = pathlib.Path(sys.argv[1])
+        if arg_path.is_file():
+            sys.argv.pop(1)
+            candidates.append(arg_path.resolve())
+    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+        if env := os.environ.get(key):
+            candidates.append(pathlib.Path(env))
+    candidates.extend(
+        (
+            ROOT / "build-release" / f"clynxc{EXE}",
+            ROOT / "build-debug" / f"clynxc{EXE}",
+            ROOT / "build" / f"clynxc{EXE}",
+        )
+    )
+    for cand in candidates:
         if cand.is_file():
             return cand
     raise RuntimeError("clynxc binary not found")
@@ -111,7 +124,10 @@ class ExportIndexTests(unittest.TestCase):
                 "fn main(): i32 { let u = sql::Uuid.nil(); return if u.is_nil() { 0 } else { 1 }; }\n",
                 "windows-x64",
             )
-            self.assertGreaterEqual(facade_n, 100, facade_n)
+            # Post-L5.7 decoupling (`std::sql` no longer bundles concrete drivers), `std::sql`
+            # drops from >=100 to ~65 modules while remaining much wider than `std::sql::Uuid`.
+            self.assertGreaterEqual(facade_n, 50, facade_n)
+            self.assertGreater(facade_n, sql_uuid_n + 20, (facade_n, sql_uuid_n))
 
     def test_sqluuid_warm_snapshot_union_merge_and_corruption_refusal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="l5_2_snap_") as td:

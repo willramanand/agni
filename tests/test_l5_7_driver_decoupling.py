@@ -40,24 +40,34 @@ FORBIDDEN_SQL_DRIVER_FRAGMENTS = (
 
 
 def find_clynxc(explicit=None):
+    cands: list[Path] = []
     if explicit:
-        return Path(explicit).resolve()
-    for cand in (
+        cands.append(Path(explicit).resolve())
+    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+        if raw := os.environ.get(key, "").strip():
+            cands.append(Path(raw).expanduser().resolve())
+    cands.extend((
         REPO / "build-release" / f"clynxc{EXE}",
         REPO / "build" / f"clynxc{EXE}",
         REPO / "build" / "Release" / f"clynxc{EXE}",
-    ):
+    ))
+    for cand in cands:
         if cand.is_file():
             return cand
     raise RuntimeError("clynxc binary not found")
 
 
 def find_vendor_stage(clynxc):
-    for cand in (
+    cands: list[Path] = []
+    if raw := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT", "").strip():
+        cands.append(Path(raw).expanduser().resolve())
+    cands.extend((
         clynxc.parent / "vendor-stage",
+        clynxc.parent.parent / "vendor-stage",
         REPO / "build-release" / "vendor-stage",
-        Path("C:/repos/cairn/build-release/vendor-stage"),
-    ):
+        REPO.parents[1] / "cairn" / "build-release" / "vendor-stage",
+    ))
+    for cand in cands:
         if (cand / "sqlite" / "DEPS").is_file():
             return cand
     return None
@@ -133,7 +143,10 @@ def find_packages_root() -> Path | None:
         raw = os.environ.get(key, "").strip()
         if raw:
             cands.append(Path(raw).expanduser().resolve())
-    cands.append(REPO.parent / "clynx-packages" / "packages")
+    cands.extend((
+        REPO.parent / "clynx-packages" / "packages",
+        REPO.parents[1] / "clynx-packages" / "packages",
+    ))
     for cand in cands:
         if (cand / "sql-sqlite" / "clynx.toml").is_file() and (cand / "http3" / "clynx.toml").is_file():
             return cand
@@ -310,12 +323,61 @@ def main():
         frag in p for p in http_root_deps for frag in ("/http/h3.cx", "/net/quic", "/sys/vendor/ngtcp2.cx", "/http/conditional.cx")
     ), f"std::http unexpectedly pulled extracted deps:\n{http_root_deps}"
 
-    # 4. Extracted packages in clynx-packages: SQLite + jobs::scope + http_conditional + validate end-to-end.
+    # 4. Extracted packages in clynx-packages: ALL 10 check on windows-x64 + linux-x64, plus SQLite/jobs/http_conditional/validate runtime.
+    EXTRACTED_PACKAGES = (
+        "sql-sqlite",
+        "sql-odbc",
+        "sql-wire",
+        "sql-table",
+        "quic",
+        "http3",
+        "smtp",
+        "validate",
+        "jobs",
+        "http-conditional",
+    )
     pkgs_root = find_packages_root()
     vendor_stage = find_vendor_stage(clynxc)
+    if pkgs_root is None or vendor_stage is None:
+        if os.environ.get("CLYNX_ALLOW_MISSING_PACKAGES") != "1":
+            raise AssertionError(
+                f"L5.7 requires sibling clynx-packages ({pkgs_root}) and vendor-stage ({vendor_stage}); "
+                "set CLYNX_ALLOW_MISSING_PACKAGES=1 only outside gate runs"
+            )
     if pkgs_root is not None and vendor_stage is not None:
         clynx_bin = clynxc.parent / f"clynx{EXE}"
         assert clynx_bin.is_file(), f"expected clynx alongside {clynxc}"
+        pkg_cache_dir = work / "pkg_check_cache"
+        pkg_env = dict(
+            os.environ,
+            CLYNX_DAEMON="off",
+            CLYNX_STD_CACHE="off",
+            CLYNX_STDLIB_DIR=str(REPO / "stdlib"),
+            CRUX_INTERNAL_VENDOR_ROOT=str(vendor_stage),
+        )
+        for pkg_name in EXTRACTED_PACKAGES:
+            pkg_toml = pkgs_root / pkg_name / "clynx.toml"
+            assert pkg_toml.is_file(), f"missing extracted package manifest: {pkg_toml}"
+            for target in ("windows-x64", "linux-x64"):
+                chk = subprocess.run(
+                    [
+                        str(clynx_bin),
+                        "check",
+                        "--manifest-path",
+                        str(pkg_toml),
+                        "--target",
+                        target,
+                        "--cache-dir",
+                        str(pkg_cache_dir),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    env=pkg_env,
+                    timeout=120,
+                )
+                assert chk.returncode == 0, (
+                    f"extracted pkg {pkg_name} ({target}) check failed:\n{chk.stdout}\n{chk.stderr}"
+                )
         app_dir = work / "pkg_consumer"
         (app_dir / "src").mkdir(parents=True)
         (app_dir / "clynx.toml").write_text(
@@ -383,13 +445,6 @@ def main():
             "}\n",
             encoding="utf-8",
             newline="\n",
-        )
-        pkg_env = dict(
-            os.environ,
-            CLYNX_DAEMON="off",
-            CLYNX_STD_CACHE="off",
-            CLYNX_STDLIB_DIR=str(REPO / "stdlib"),
-            CRUX_INTERNAL_VENDOR_ROOT=str(vendor_stage),
         )
         f_res = subprocess.run(
             [str(clynx_bin), "fetch", "--manifest-path", str(app_dir / "clynx.toml")],

@@ -1353,6 +1353,9 @@ if(BUILD_TESTING)
   add_test(NAME l7-3-closure-typing COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_3_closure_typing.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l7-3-closure-typing PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l7-4-l7-7-fnonce-defer COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_4_l7_7_fnonce_defer.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l7-4-l7-7-fnonce-defer PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l7-5-result-adapters COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_5_result_adapters.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l7-5-result-adapters PROPERTIES LABELS fast TIMEOUT 300)

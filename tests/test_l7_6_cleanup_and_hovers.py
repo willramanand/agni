@@ -352,8 +352,9 @@ class L76CleanupAndHoversTests(unittest.TestCase):
         self.assertNotIn("thread drop 99", run.stdout)
 
     def test_p15_p16_closures_uninit_forget_and_defer_loans(self):
-        # Design §8 rows: own FnOnce uncalled drops captures once; &mut FnMut/&mut FnOnce caller drops captures;
-        # Uninit<T> & memory::forget never drop; defer holds receiver loan (p16 E0202).
+        # Design §8 rows: own FnOnce uncalled drops captures once; &mut FnOnce / FnOnce value
+        # uncalled drops moved captures cleanly; Uninit<T> & memory::forget never drop;
+        # defer holds receiver loan / runs lazily (p16).
         src = (
             "module tests::l76_p15;\n"
             "import std::io::println;\n"
@@ -361,14 +362,18 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "struct Cap { id: i32; }\n"
             "drop fn Cap(self: &mut Cap) { discard println($\"drop {self.id}\"); }\n"
             "struct Boxed { c: own FnOnce(): i32; }\n"
-            "fn take_mut(f: &mut FnMut(): i32) { }\n"
+            "fn take_once_ref(f: &mut FnOnce(): i32) { }\n"
+            "fn take_once_val(f: FnOnce(): i32) { }\n"
             "fn main(): i32 {\n"
             "    {\n"
             "        let c1 = Cap { id: 51 };\n"
             "        let b = Boxed { c: new fn [move c1](): i32 => c1.id };\n"
             "        let c2 = Cap { id: 52 };\n"
-            "        var cls = fn(): i32 => c2.id;\n"
-            "        take_mut(&mut cls);\n"
+            "        var cls_ref = fn [move c2](): i32 => c2.id;\n"
+            "        take_once_ref(&mut cls_ref);\n"
+            "        let c4 = Cap { id: 54 };\n"
+            "        let cls_val = fn [move c4](): i32 => c4.id;\n"
+            "        take_once_val(move cls_val);\n"
             "        discard move b;\n"
             "    }\n"
             "    var un = memory::Uninit<Cap>.new();\n"
@@ -380,7 +385,7 @@ class L76CleanupAndHoversTests(unittest.TestCase):
         )
         run = self.build_and_run("p15_closures", src, expect_exit=0)
         lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
-        self.assertEqual(sorted(lines), ["drop 51", "drop 52"])
+        self.assertEqual(sorted(lines), ["drop 51", "drop 52", "drop 54"])
         p16_run = self.build_and_run(
             "p16_defer_loan",
             "module tests::l76_p16;\n"
@@ -406,10 +411,10 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "E0102",
         )
 
-    def test_async_cancellation_and_phase6_notes(self):
+    def test_async_cancellation_defer_await_and_not_across_await(self):
         # Design §8 rows: async cancellation drops live locals & linear rollback destructor;
-        # linear without destructor live across cancellable suspension -> E0208.
-        # NOTE (Phase 6 / L10.*): `defer await` and `@task::not_across_await` enforcement wait for Phase 6.
+        # linear without destructor live across cancellable suspension -> E0208;
+        # `defer await` cleanup runs on async return; `@task::not_across_await` rejects suspension (E0923).
         src = (
             "module tests::l76_async_cancel;\n"
             "import std::io::println;\n"
@@ -418,6 +423,16 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "drop fn LGuard(self: &mut LGuard) { discard println($\"cancel rollback {self.tag}\"); }\n"
             "fn LGuard.close(self: LGuard) { }\n"
             + PENDING_ONCE +
+            "async fn flush_async(id: i32): void {\n"
+            "    discard println($\"defer await {id}\");\n"
+            "}\n"
+            "async fn with_defer_await(): i32 {\n"
+            "    defer await flush_async(1);\n"
+            "    defer await flush_async(2);\n"
+            "    let g = LGuard { tag: 88 };\n"
+            "    (move g).close();\n"
+            "    return 9;\n"
+            "}\n"
             "async fn work(): i32 {\n"
             "    let g = LGuard { tag: 77 };\n"
             "    discard await PendingOnce { done: false };\n"
@@ -425,6 +440,8 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "    return 0;\n"
             "}\n"
             "fn main(): i32 {\n"
+            "    let out = task::block_on(with_defer_await());\n"
+            "    if (out != 9) { return 1; }\n"
             "    var op = work();\n"
             "    var w = task::Waker.noop();\n"
             "    var cx = task::Cx.from_waker(&w);\n"
@@ -433,7 +450,8 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "}\n"
         )
         run = self.build_and_run("async_cancel", src, expect_exit=0)
-        self.assertIn("cancel rollback 77", run.stdout)
+        lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+        self.assertEqual(lines, ["cancel rollback 88", "defer await 2", "defer await 1", "cancel rollback 77"])
         bad_async = (
             "module tests::l76_async_nodrop;\n"
             "import std::task;\n"
@@ -448,6 +466,20 @@ class L76CleanupAndHoversTests(unittest.TestCase):
             "fn main() {}\n"
         )
         self.check_reject("async_nodrop_lin", bad_async, "E0208")
+        bad_not_across = (
+            "module tests::l76_not_across_await;\n"
+            "import std::task;\n"
+            "@task::not_across_await\n"
+            "struct PinLock { id: i32; }\n"
+            + PENDING_ONCE +
+            "async fn bad(): i32 {\n"
+            "    let lk = PinLock { id: 3 };\n"
+            "    discard await PendingOnce { done: false };\n"
+            "    return lk.id;\n"
+            "}\n"
+            "fn main() {}\n"
+        )
+        self.check_reject("async_not_across_await", bad_not_across, "E0923")
 
     def test_bufwriter_short_write_no_implicit_retry(self):
         # LD-035 / #286: BufWriter.finish preserves unwritten tail on short/failing write without

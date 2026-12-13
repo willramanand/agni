@@ -18,6 +18,11 @@ def _resolve_compiler() -> Path:
         if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
             sys.argv.pop(1)
         return candidate
+    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+        if env := os.environ.get(key, "").strip():
+            candidate = Path(env).resolve()
+            if candidate.is_file():
+                return candidate
     for build_dir in ("build-release", "build", "build-debug"):
         exe = "clynxc.exe" if os.name == "nt" else "clynxc"
         candidate = ROOT / build_dir / exe
@@ -26,8 +31,25 @@ def _resolve_compiler() -> Path:
     raise RuntimeError("clynxc executable not found")
 
 
+def _find_vendor_stage(compiler: Path) -> Path | None:
+    candidates: list[Path] = []
+    if env := os.environ.get("CRUX_INTERNAL_VENDOR_ROOT", "").strip():
+        candidates.append(Path(env).expanduser().resolve())
+    candidates.extend([
+        compiler.parent / "vendor-stage",
+        compiler.parent.parent / "vendor-stage",
+        ROOT / "build-release" / "vendor-stage",
+        ROOT.parents[1] / "cairn" / "build-release" / "vendor-stage",
+    ])
+    for cand in candidates:
+        if (cand / "aws-lc" / "DEPS").is_file() or (cand / "aws-lc").is_dir():
+            return cand
+    return None
+
+
 COMPILER = _resolve_compiler()
-HAS_AWS_LC = (ROOT / "lib" / "crux" / "vendor" / "aws-lc").is_dir()
+VENDOR_STAGE = _find_vendor_stage(COMPILER)
+HAS_AWS_LC = VENDOR_STAGE is not None
 
 
 TLS_PRELUDE = """module main;
@@ -280,6 +302,8 @@ class L108TlsCloseNotifyTests(unittest.TestCase):
             CRUX_INTERNAL_SINK_CHECK="",
             CRUX_INTERNAL_BORROW_SMALL="",
         )
+        if VENDOR_STAGE is not None:
+            self.env["CRUX_INTERNAL_VENDOR_ROOT"] = str(VENDOR_STAGE)
         self.env.pop("CRUX_DAEMON", None)
 
     def invoke(self, *args):
@@ -529,7 +553,12 @@ fn main(): i32 {
 """
         self.check_targets("graceful_and_cancel_shielded", src)
         if HAS_AWS_LC:
+            print(f"[L10.8] running real aws-lc runtime test (vendor-stage={VENDOR_STAGE})")
             self.build_and_run("graceful_and_cancel_shielded", src, expected_exit=0)
+        elif os.environ.get("CAIRN_REQUIRE_VENDOR") == "1":
+            self.fail("CAIRN_REQUIRE_VENDOR=1 set, but aws-lc vendor-stage was not found")
+        else:
+            print("[L10.8] aws-lc vendor-stage absent; real aws-lc runtime skipped (loopback mock covers state machine)")
 
     def test_grace_timeout_and_abrupt_drop(self):
         src = TLS_PRELUDE + """
@@ -670,7 +699,12 @@ fn main(): i32 {
 """
         self.check_targets("grace_timeout_and_abrupt_drop", src)
         if HAS_AWS_LC:
+            print(f"[L10.8] running real aws-lc grace timeout runtime test (vendor-stage={VENDOR_STAGE})")
             self.build_and_run("grace_timeout_and_abrupt_drop", src, expected_exit=0)
+        elif os.environ.get("CAIRN_REQUIRE_VENDOR") == "1":
+            self.fail("CAIRN_REQUIRE_VENDOR=1 set, but aws-lc vendor-stage was not found")
+        else:
+            print("[L10.8] aws-lc vendor-stage absent; real aws-lc grace timeout runtime skipped (loopback mock covers state machine)")
 
     def test_loopback_shielded_close_state_machine_runtime(self):
         # Runnable in debug + release with zero external vendor libs: mirrors AsyncTlsStream's

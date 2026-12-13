@@ -48,3 +48,24 @@ Streak result: `20/20 PASS`.
 
 `ctest` suite on `build-release`:
 - `doc-links`, `doc-rationale`, `lsp-0`, `lsp-1`, `lsp-2`, `lsp-3`, `lsp-incremental`, `l1-4-emit-deps`, `perf-gate`, `perf-gate-tests`: `10/10 PASS`.
+
+## F25 Follow-up: Host-Independent `parallel_body_workers` & Refreshed HEAD Streak (`3cedff4a3`)
+
+- Excluded host-core-dependent `parallel_body_workers` from exact counter comparison (`IGNORED_COMPARE_COUNTERS` in `scripts/perf_gate.py`) while keeping full 48-key schema validation (`validate_counter_map`).
+- Added unit coverage in `tests/test_perf_gate.py` (`Verdict.test_compare_exact`) confirming `parallel_body_workers` variance passes while `parallel_body_tasks` drift fails.
+- Re-recorded `windows-amd64` baseline in `benchmarks/perf-gate/expected.json` at `3cedff4a3` and verified a `20/20 PASS` consecutive streak via `ctest --test-dir build-release -C Release -R "^perf-gate$" --output-on-failure`:
+
+| Run | Result | Duration | Run | Result | Duration |
+| --- | --- | --- | --- | --- | --- |
+| 1/20 | PASS | 2.20s | 11/20 | PASS | 1.58s |
+| 2/20 | PASS | 2.39s | 12/20 | PASS | 2.56s |
+| 3/20 | PASS | 2.09s | 13/20 | PASS | 1.84s |
+| 4/20 | PASS | 2.98s | 14/20 | PASS | 2.30s |
+| 5/20 | PASS | 1.51s | 15/20 | PASS | 1.86s |
+| 6/20 | PASS | 3.85s | 16/20 | PASS | 2.21s |
+| 7/20 | PASS | 1.77s | 17/20 | PASS | 1.58s |
+| 8/20 | PASS | 1.56s | 18/20 | PASS | 2.90s |
+| 9/20 | PASS | 2.15s | 19/20 | PASS | 2.39s |
+| 10/20 | PASS | 2.43s | 20/20 | PASS | 2.05s |
+
+Streak result: `20/20 PASS`.

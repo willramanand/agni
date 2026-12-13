@@ -81,6 +81,8 @@ COUNTERS = ("functions_lowered", "ir_instructions", "cgus_built", "cgus_reused",
 COUNTERS += tuple(prefix + name for name in ("bodies_checked", "borrow_runs", "instances_requested",
                                               "instances_created", "partition_keys_recomputed")
                   for prefix in ("", "user_", "std_"))
+# Host core count varies across machines (`parallel_body_workers`), so exclude it from exact counter comparison.
+IGNORED_COMPARE_COUNTERS = frozenset({"parallel_body_workers"})
 DEFAULT_EXPECTED = ROOT / "benchmarks" / "perf-gate" / "expected.json"
 EXE = benchmark_builds.EXE
 
@@ -198,6 +200,8 @@ def compare(expected, actual):
             problems.append(f"{scenario}: scenario {'missing from expected.json' if want is None else 'not measured'}")
             continue
         for name in sorted(set(want) | set(got)):
+            if name in IGNORED_COMPARE_COUNTERS:
+                continue
             if want.get(name) != got.get(name):
                 delta = ""
                 if isinstance(want.get(name), int) and isinstance(got.get(name), int):

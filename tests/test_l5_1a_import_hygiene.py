@@ -17,8 +17,14 @@ STD_DIR = STDLIB_ROOT / "std"
 def find_clynxc() -> pathlib.Path:
     exe = "clynxc.exe" if os.name == "nt" else "clynxc"
     candidates = []
-    if env := os.environ.get("CRUX_BIN"):
-        candidates.append(pathlib.Path(env))
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        arg_path = pathlib.Path(sys.argv[1])
+        if arg_path.is_file():
+            sys.argv.pop(1)
+            candidates.append(arg_path.resolve())
+    for key in ("CLYNX_COMPILER", "CRUX_BIN"):
+        if env := os.environ.get(key):
+            candidates.append(pathlib.Path(env))
     candidates.extend([
         ROOT / "build-release" / exe,
         ROOT / "build-debug" / exe,
@@ -266,7 +272,7 @@ class StdImportHygieneTests(unittest.TestCase):
             ]
             self.assertEqual(facade_hits, [], (rel, facade_hits))
 
-        # Synthetic std probe inside STD_DIR (required because E0116 reserves `module std::*` to CRUX_STDLIB_DIR).
+        # Synthetic std probe inside STD_DIR (unavoidable: E0116 & lint.cpp:1739 check CRUX_STDLIB_DIR).
         probe_name = f"__l5_1a_lint_probe_{os.getpid()}__"
         probe_path = STD_DIR / f"{probe_name}.cx"
         try:
