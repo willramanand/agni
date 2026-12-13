@@ -20,7 +20,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::atomic` (9 items, `stdlib/std/atomic.cx`)
 - `std::cell` (7 items, `stdlib/std/cell.cx`)
 - `std::collection` (71 items, `stdlib/std/collection.cx`)
-- `std::collection::array_list` (84 items, `stdlib/std/collection/array_list.cx`)
+- `std::collection::array_list` (87 items, `stdlib/std/collection/array_list.cx`)
 - `std::collection::binary_heap` (29 items, `stdlib/std/collection/binary_heap.cx`)
 - `std::collection::bit_set` (39 items, `stdlib/std/collection/bit_set.cx`)
 - `std::collection::deque` (52 items, `stdlib/std/collection/deque.cx`)
@@ -572,11 +572,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.swap_remove` | fn | `pub fn ArrayList.swap_remove(self: &mut Self, index: usize): T` | Removes and returns the element at `index`, moving the last element into its place (O(1), order not kept). |
 | `ArrayList.truncate` | fn | `pub fn ArrayList<T>.truncate(self: &mut Self, n: usize)` | Keeps the first `n` elements and drops the rest, first to last; the capacity is kept. |
 | `ArrayList.clear` | fn | `pub fn ArrayList<T>.clear(self: &mut Self)` | Drops every element (first to last); the capacity is kept. |
-| `ArrayList.retain` | fn | `pub fn ArrayList<T>.retain<F: Fn(&T): bool>(self: &mut Self, keep: F)` | Keeps only the elements matching `keep(&elem)`, preserving relative order (Rust `Vec::retain`). |
-| `ArrayList.retain_mut` | fn | `pub fn ArrayList<T>.retain_mut<F: Fn(&mut T): bool>(self: &mut Self, keep: F)` | Keeps only the elements matching `keep(&mut elem)`, allowing in-place mutation while retaining (Rust `Vec::retain_mut`). |
-| `ArrayList.dedup_by` | fn | `pub fn ArrayList<T>.dedup_by<F: Fn(&mut T, &mut T): bool>(self: &mut Self, same: F)` | Removes consecutive repeated elements according to `same(&mut cur, &mut prev)` (Rust `Vec::dedup_by`). |
+| `ArrayList.try_retain` | fn | `pub fn ArrayList<T>.try_retain<E, F: FnMut(&T): bool fails E>(self: &mut Self, var keep: F ): void fails E` | Keeps only the elements matching `keep(&elem)`, preserving relative order (Rust `Vec::retain`), stopping early on the first error returned by `keep`. |
+| `ArrayList.retain` | fn | `pub fn ArrayList<T>.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F)` | Keeps only the elements matching `keep(&elem)`, preserving relative order (Rust `Vec::retain`). |
+| `ArrayList.retain_mut` | fn | `pub fn ArrayList<T>.retain_mut<F: FnMut(&mut T): bool>(self: &mut Self, var keep: F)` | Keeps only the elements matching `keep(&mut elem)`, allowing in-place mutation while retaining (Rust `Vec::retain_mut`). |
+| `ArrayList.dedup_by` | fn | `pub fn ArrayList<T>.dedup_by<F: FnMut(&mut T, &mut T): bool>(self: &mut Self, var same: F)` | Removes consecutive repeated elements according to `same(&mut cur, &mut prev)` (Rust `Vec::dedup_by`). |
 | `ArrayList.dedup` | fn | `pub fn ArrayList<T: ops::Eq>.dedup(self: &mut Self)` | Removes consecutive duplicate elements under `ops::Eq` (Rust `Vec::dedup`). |
-| `ArrayList.dedup_by_key` | fn | `pub fn ArrayList<T>.dedup_by_key<K: ops::Eq, F: Fn(&mut T): K>(self: &mut Self, key: F)` | Removes consecutive elements producing equal keys under `key(&mut elem)` (Rust `Vec::dedup_by_key`). |
+| `ArrayList.dedup_by_key` | fn | `pub fn ArrayList<T>.dedup_by_key<K: ops::Eq, F: FnMut(&mut T): K>(self: &mut Self, var key: F)` | Removes consecutive elements producing equal keys under `key(&mut elem)` (Rust `Vec::dedup_by_key`). |
 | `ArrayList.try_split_off` | fn | `pub fn ArrayList<T>.try_split_off(self: &mut Self, at: usize): ArrayList<T> fails AllocError` | Splits the list at `at`: keeps `[0..at)` in `self` and returns `[at..len)` in a new list sharing the same allocator (Rust `Vec::split_off`, fallible). |
 | `ArrayList.split_off` | fn | `pub fn ArrayList<T>.split_off(self: &mut Self, at: usize): ArrayList<T>` | `try_split_off`; stops the program when the allocator fails (D830). |
 | `ArrayList.try_append` | fn | `pub fn ArrayList<T>.try_append(self: &mut Self, other: &mut ArrayList<T>) fails AllocError` | Moves every element of `other` onto the end of `self`, leaving `other` empty (Rust `Vec::append`, fallible). |
@@ -613,6 +614,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList.as_mut_slice` | fn | `pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T> from self` | A writable view of the elements, borrowing the list exclusively (any non-linear `T`). |
 | `ArrayList.get_two_mut` | fn | `pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T> from self` | Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and both are below `len()`. |
 | `ArrayList.checked_get_two_mut` | fn | `pub fn ArrayList<T>.checked_get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T>? from self` | Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or either index is out of bounds. |
+| `ArrayList.try_sort_by` | fn | `pub fn ArrayList<T>.try_sort_by<F: Fn(&T, &T): ops::Ordering>(self: &mut Self, compare: F ): void fails AllocError` | Stable sort using `compare(&a, &b)` and the list's allocator, returning `AllocError` on scratch allocation failure. |
+| `ArrayList.sort_by` | fn | `pub fn ArrayList<T>.sort_by<F: Fn(&T, &T): ops::Ordering>(self: &mut Self, compare: F)` | Stable sort using `compare(&a, &b)` and the list's allocator (panics on scratch allocation failure). |
 | `ArrayList.index` | fn | `pub fn ArrayList.index(self: &Self, i: usize): &T from self` | `list[i]`: panics (index out of bounds) unless `i < len()`. |
 | `ArrayList.index_mut` | fn | `pub fn ArrayList.index_mut(self: &mut Self, i: usize): &mut T from self` | `list[i] = v`, `&mut list[i]`: panics (index out of bounds) unless `i < len()`. |
 | `FrozenList` | struct | `pub struct FrozenList<T> impl ops::Index` | An immutable heap-allocated contiguous list built from `ArrayList.freeze`. |

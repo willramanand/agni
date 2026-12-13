@@ -1420,6 +1420,9 @@ if(BUILD_TESTING)
   add_test(NAME l7-9-ffi-callback COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_9_ffi_callback.py"
     "$<TARGET_FILE:clynxc>")
   set_tests_properties(l7-9-ffi-callback PROPERTIES LABELS fast TIMEOUT 300)
+  add_test(NAME l7-10-callable-fails COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l7_10_callable_fails.py"
+    "$<TARGET_FILE:clynxc>")
+  set_tests_properties(l7-10-callable-fails PROPERTIES LABELS fast TIMEOUT 300)
   add_test(NAME l4-10-body-result COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_l4_10_body_result.py")
   set_tests_properties(l4-10-body-result PROPERTIES LABELS fast TIMEOUT 300
     ENVIRONMENT "CRUX_BUILD_DIR=$<TARGET_FILE_DIR:clynxc>")

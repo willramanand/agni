@@ -454,14 +454,14 @@ class L76CleanupAndHoversTests(unittest.TestCase):
         # implicit retry; dropping or aborting discards without retrying writes.
         src = (
             "module tests::l76_bufwriter;\n"
-            "import std::io::{BufWriter, Error, ErrorKind, Write};\n"
+            "import std::io::{BufWriter, IoError, ErrorKind, Write};\n"
             "struct FailingSink impl Write { calls: i32; }\n"
-            "fn FailingSink.write(self: &mut FailingSink, bytes: Slice<u8>): usize fails Error {\n"
+            "fn FailingSink.write(self: &mut FailingSink, bytes: Slice<u8>): usize fails IoError {\n"
             "    self.calls += 1;\n"
             "    if (self.calls == 1 && bytes.len() >= 2) {\n"
             "        return ok(2);\n"
             "    }\n"
-            "    return err(Error { kind: ErrorKind.would_block, code: 0 });\n"
+            "    return err(IoError { kind: ErrorKind.would_block, code: 0 });\n"
             "}\n"
             "fn main(): i32 {\n"
             "    var bw = BufWriter<FailingSink>.new(FailingSink { calls: 0 });\n"
