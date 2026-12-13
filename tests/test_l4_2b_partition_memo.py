@@ -470,9 +470,12 @@ class L42bPartitionMemoTests(unittest.TestCase):
         valid = pmem.read_bytes()
 
         cases = []
-        # 1. Flip trailing MAC hex digit
+        # 1. Flip leading MAC hex digit
+        mac_pos = valid.find(b"\nmac ")
+        self.assertNotEqual(mac_pos, -1, valid[:128])
         mac_flipped = bytearray(valid)
-        mac_flipped[-2] = ord("0") if mac_flipped[-2] != ord("0") else ord("1")
+        mac_idx = mac_pos + 6
+        mac_flipped[mac_idx] = ord("0") if mac_flipped[mac_idx] != ord("0") else ord("1")
         cases.append(("mac_flip", bytes(mac_flipped)))
         # 2. Truncated mid-file
         cases.append(("truncated", valid[: max(16, len(valid) // 2)]))
@@ -484,7 +487,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         payload_flipped[mid] = ord("X") if payload_flipped[mid] != ord("X") else ord("Y")
         cases.append(("payload_flip", bytes(payload_flipped)))
         # 5. Oversized file exceeding bounded .pmem limit
-        cases.append(("oversized", b"CLYNX-PARTITION-MEMO-1\n" + b"A" * (17 * 1024 * 1024)))
+        cases.append(("oversized", b"crux-partition-memo 1\n" + b"A" * (17 * 1024 * 1024)))
 
         for step, (label, corrupted) in enumerate(cases, start=2):
             pmem.write_bytes(corrupted)
@@ -642,6 +645,105 @@ class L42bPartitionMemoTests(unittest.TestCase):
             d_off["counters"]["instances_requested"],
         )
         self.assertLess(part_memo, part_off, f"expected speedup: memo={part_memo}ms vs off={part_off}ms")
+
+    def test_async_generic_frame_parallel_workers_storage_parity(self) -> None:
+        leaf_count = 180
+        proj = self.root / "async_frame_proj"
+        cache_dir = proj / ".clynx"
+        pmem_dir = self.root / "async_frame_pmem"
+        exe = self.root / f"async_frame{EXE}"
+        t_path = self.root / "async_frame_timings.json"
+
+        tags = "".join(f"pub struct ATag{i:03d} impl Copy {{ pub v: i32; }}\n" for i in range(leaf_count))
+        files: dict[str, str] = {
+            "shared.cx": (
+                "module shared;\n"
+                "import std::task;\n"
+                + tags
+                + "pub async fn yield_tag<T: Copy>(x: T, add: i32): i32 {\n"
+                + "    return add + 1;\n"
+                + "}\n"
+                + "pub fn hold_opt<T: Copy>(x: T): i32 {\n"
+                + "    let opt: T? = x;\n"
+                + "    if (opt != null) { return 2; }\n"
+                + "    return 0;\n"
+                + "}\n"
+                + "pub fn box_sum<T: Copy>(x: T): i32 {\n"
+                + "    let pair: (T, i32) = (x, 3);\n"
+                + "    return pair.1;\n"
+                + "}\n"
+                + "pub fn pair_sum<T: Copy>(x: T): i32 {\n"
+                + "    let arr: i32[2] = [3, 4];\n"
+                + "    return arr[0] + arr[1] + box_sum<T>(x);\n"
+                + "}\n"
+            )
+        }
+        group_size = 45
+        group_count = (leaf_count + group_size - 1) // group_size
+        for i in range(leaf_count):
+            tag = f"shared::ATag{i:03d}"
+            files[f"au{i:03d}.cx"] = (
+                f"module au{i:03d};\n"
+                "import shared;\n"
+                f"pub fn run_{i:03d}(x: i32): i32 {{\n"
+                f"    let t = {tag} {{ v: x }};\n"
+                f"    return shared::hold_opt<{tag}>(t) + shared::pair_sum<{tag}>(t);\n"
+                "}\n"
+            )
+        for g in range(group_count):
+            s = g * group_size
+            e = min(leaf_count, s + group_size)
+            imps = "".join(f"import au{i:03d};\n" for i in range(s, e))
+            calls = " + ".join(f"au{i:03d}::run_{i:03d}(1)" for i in range(s, e))
+            files[f"ag{g}.cx"] = (
+                f"module ag{g};\n"
+                + imps
+                + f"pub fn sum_{g}(): i32 {{ return {calls}; }}\n"
+            )
+        rimps = "".join(f"import ag{g};\n" for g in range(group_count))
+        rcalls = " + ".join(f"ag{g}::sum_{g}()" for g in range(group_count))
+        files["main.cx"] = (
+            "module app;\n"
+            "import std::task;\n"
+            "import shared;\n"
+            + rimps
+            + "fn main(): i32 {\n"
+            + "    let a = task::block_on(shared::yield_tag<shared::ATag000>(shared::ATag000 { v: 1 }, 4));\n"
+            + f"    return ({rcalls} + a) % 97 + 1;\n"
+            + "}\n"
+        )
+        main_src = write_tree(proj, files)
+        env = {
+            "CLYNX_PARTITION_CACHE": str(pmem_dir),
+            "CRUX_INTERNAL_TRACE_PARTITION_MEMO": "1",
+        }
+        run_cmd(CLYNXC_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env)
+        base_exit = run_cmd(exe, expected=None).returncode
+
+        # >= 540 parallel jobs + async generic frame forces multi-worker run_pool + has_generic_frames.
+        files["main.cx"] = files["main.cx"].replace("+ 1;\n", "+ 5;\n")
+        write_tree(proj, files)
+        r_hit = run_cmd(
+            CLYNXC_EXE,
+            "build",
+            main_src,
+            "--verify-incremental",
+            "--cache-root",
+            cache_dir,
+            "-o",
+            exe,
+            "--timings",
+            t_path,
+            "--format",
+            "json",
+            env=env,
+        )
+        self.assertIn("[partition-memo] hit", r_hit.stderr)
+        self.assertIn("workers=2", r_hit.stderr)
+        self.assertIn("matches a clean build", r_hit.stderr)
+        counters = json.loads(t_path.read_text(encoding="utf-8"))["counters"]
+        self.assertGreaterEqual(counters["instances"], 540, counters)
+        self.assertEqual(run_cmd(exe, expected=None).returncode, base_exit + 4)
 
 
 if __name__ == "__main__":

@@ -19,9 +19,9 @@ A memo hits if and only if the top-level keyed BLAKE3 digest over all `unit_plac
 
 ## Bounded Serialization & Tamper Rejection
 
-- **Wire format**: `CLYNX-PARTITION-MEMO-1`, carrying ordered `unit_inputs`, `unit_placements`, `reached_extern_functions`, `reached_extern_globals`, `const_for_fns`, ordered `MemoInstanceSpec` rows (encoded canonical `Type` arguments + layout type names + `is_async_poll`), and ordered `MemoCguSpec` rows (owned non-generic functions, placed instance indices, providers, generic providers, and layout types).
+- **Wire format**: `crux-partition-memo 1\n` followed by leading `mac <hex64>\n` and body lines (`slot`, `program`, `flags`, ordered `unit_inputs`, `unit_placements`, `reached_extern_functions`, `reached_extern_globals`, `const_for_fns`, ordered `MemoInstanceSpec` rows with encoded canonical `Type` arguments + layout type names + `is_async_poll`, and ordered `MemoCguSpec` rows with owned non-generic functions, placed instance indices, providers, generic providers, and layout types).
 - **Strict limits**: `partition_memo_max_bytes` (64 MiB), `partition_memo_unit_limit`, `partition_memo_cgu_limit`, `partition_memo_instance_limit`, and `partition_memo_fn_limit` (enforced both during `parse_partition_memo` and `read_bounded`).
-- **Integrity**: Reads reject symlinks/reparse points (`require_no_links`) and verify a trailing keyed BLAKE3 MAC (`cache_secret`) via `constant_time_equal` over the exact body bytes. Any truncation, trailing garbage, MAC flip, unknown tag, decode error, or bound overflow cleanly rejects the `.pmem` file, logs `[partition-memo] invalid_or_tampered` under `CRUX_INTERNAL_TRACE_PARTITION_MEMO=1`, falls back to full `partition()`, and atomically republishes a valid `.pmem`.
+- **Integrity**: Reads reject symlinks/reparse points (`require_no_links`) and verify the leading keyed BLAKE3 MAC (`crux-partition-memo-mac-1\n` + body under `cache_secret`) via `constant_time_equal`. Any truncation, trailing garbage, MAC flip, unknown tag, decode error, or bound overflow cleanly rejects the `.pmem` file, logs `[partition-memo] invalid_or_tampered` under `CRUX_INTERNAL_TRACE_PARTITION_MEMO=1`, falls back to full `partition()`, and atomically republishes a valid `.pmem`.
 
 ## Materialization & `cgu_keys` Optimization
 

@@ -374,6 +374,9 @@ class Instantiator {
     void set_has_generic_frames(bool v) {
         has_generic_frames = v;
     }
+    bool get_has_generic_frames() const {
+        return has_generic_frames;
+    }
     struct ParamWarmSpec {
         const Type* type = nullptr;
         const void* owner_decl = nullptr;
@@ -514,6 +517,9 @@ class Instantiator {
             }
         }
         if (f->receiver_view_written) {
+            if (memo_bail_on_write) {
+                throw MemoNeedsSerial{"rcv"};
+            }
             resolve_receiver_view(*program.units[current_unit]->source, program, *f);
         }
         f->replaces_parameters = g.replaces_parameters;
@@ -927,19 +933,27 @@ class Instantiator {
             return made;
         }
         if (t.form == Type::Array) {
-            Type made = substitute_array_length(
-                program, std::move(element), t,
-                [&](std::string_view param_name) -> const Type* {
-                    if (g && args) {
-                        for (size_t i = 0; i < g->generics.size() && i < args->size(); ++i) {
-                            if (g->generics[i].name == param_name) {
-                                return &(*args)[i];
-                            }
-                        }
-                    }
-                    return nullptr;
-                },
-                program.units[request_unit]->source, request_span);
+            Type made = !t.length_expr
+                            ? Type::array(std::move(element), t.length, t.length_text)
+                            : [&] {
+                                  if (memo_bail_on_write) {
+                                      throw MemoNeedsSerial{"arr"};
+                                  }
+                                  return substitute_array_length(
+                                      program, std::move(element), t,
+                                      [&](std::string_view param_name) -> const Type* {
+                                          if (g && args) {
+                                              for (size_t i = 0;
+                                                   i < g->generics.size() && i < args->size(); ++i) {
+                                                  if (g->generics[i].name == param_name) {
+                                                      return &(*args)[i];
+                                                  }
+                                              }
+                                          }
+                                          return nullptr;
+                                      },
+                                      program.units[request_unit]->source, request_span);
+                              }();
             if (!made.length_expr && made.length != Type::unsized) {
                 check_storage(made, request_unit, request_span);
                 remember_storage(made);
@@ -1082,6 +1096,9 @@ class Instantiator {
             }
         }
         if (f->receiver_view_written) {
+            if (memo_bail_on_write) {
+                throw MemoNeedsSerial{"rcv"};
+            }
             resolve_receiver_view(*program.units[current_unit]->source, program, *f);
         }
         f->replaces_parameters = g.replaces_parameters;
@@ -2574,6 +2591,9 @@ class Instantiator {
                     std::any_of(c->args.begin() + 1, c->args.end(), [](const E& arg) {
                         return arg->type.contains_released_linear();
                     })) {
+                    if (memo_bail_on_write) {
+                        throw MemoNeedsSerial{"unsafe"};
+                    }
                     diagnostic_rules::require_unsafe(
                         *program.units[current_unit]->source,
                         "storing a value whose cleanup may release a Linear value in Uninit "
@@ -4812,6 +4832,7 @@ bool materialize_partition_memo(const Program& program, const PartitionMemo& mem
                     auto arena = std::make_shared<AstArena>();
                     AstArenaScope scope(arena.get());
                     auto w_inst = std::make_unique<Instantiator>(program, result, true, true);
+                    w_inst->set_has_generic_frames(instantiator.get_has_generic_frames());
                     for (size_t j = lo; j < hi; ++j) {
                         const auto& job = parallel_jobs[j];
                         try {
