@@ -945,6 +945,9 @@ class ForwardBuilder {
     }
 
     static bool has_early_exit(const Stmt& st) {
+        if (st.kind == Stmt::Defer) {
+            return false;
+        }
         if (has_early_exit(st.place) || has_early_exit(st.expr) || has_early_exit(st.condition)) {
             return true;
         }

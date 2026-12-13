@@ -4379,9 +4379,13 @@ fn statement_body(src: StringView, p: &mut Layout) {
         p.params_end = outer_params_end;
         return;
     }
-    if (eat(src, p, "discard") || eat(src, p, "defer")) {
+    if (eat(src, p, "discard")) {
         expression(src, p, 1, true, false);
         need(src, p, ";");
+        return;
+    }
+    if (eat(src, p, "defer")) {
+        statement_body(src, p);
         return;
     }
     if (p.generator_body && eat(src, p, "yield")) {

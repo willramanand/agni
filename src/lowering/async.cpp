@@ -111,6 +111,14 @@ void collect_defers_expr(const Expr& e, std::vector<const Stmt*>& out, size_t de
 const Type& Backend::lowered_result(const Function& f) {
     return f.async_op ? f.async_op->type : f.result;
 }
+bool Backend::is_async_defer(const Stmt& st) {
+    if (st.kind != Stmt::Defer || !st.body) {
+        return false;
+    }
+    const Stmt* inner = st.body.get();
+    return inner->kind != Stmt::Block && inner->expr && inner->expr->kind == Expr::Await &&
+           !inner->expr->yield_value;
+}
 void Backend::lower_async_constructor(const Function& f) {
     const auto& op = *f.async_op;
     auto out = result_slot ? result_slot : fn.stack_slot("%opslot", ir(op.type));
@@ -163,6 +171,18 @@ void Backend::lower_async_poll(const Function& p) {
     }
     frame.state = fn.field(base, 0);
     for (const auto& slot : op.async_slots) {
+        if (slot.symbol == -1) {
+            const auto& fname = op.fields[slot.value].name;
+            if (fname == "$defer_cont") {
+                frame.defer_cont = fn.field(base, slot.value);
+            } else if (fname == "$result") {
+                frame.result_buf = fn.field(base, slot.value);
+                if (slot.flag != SIZE_MAX) {
+                    frame.result_live = fn.field(base, slot.flag);
+                }
+            }
+            continue;
+        }
         if (slot.symbol <= -2 && slot.flag != SIZE_MAX) {
             const size_t idx = static_cast<size_t>(-2 - slot.symbol);
             if (idx < defers.size()) {
@@ -182,7 +202,8 @@ void Backend::lower_async_poll(const Function& p) {
     }
     frame.poll_slot = result_slot ? result_slot : fn.stack_slot("%pollslot", ir(p.result));
     const bool empty = f.generator || (f.result.form == Type::Named && f.result.name == "void");
-    result_slot = empty ? Addr{} : fn.field(frame.poll_slot, 1, 0);
+    frame.poll_payload = empty ? Addr{} : fn.field(frame.poll_slot, 1, 0);
+    result_slot = (!empty && frame.result_buf.ptr) ? frame.result_buf : frame.poll_payload;
     result_indirect = false;
     const auto start = label(), invalid = label();
     const auto finished = f.generator ? label() : std::string();
@@ -227,6 +248,7 @@ void Backend::lower_async_poll(const Function& p) {
     if (!fn.ended()) {
         finish_return(); // falling off a void body completes the operation
     }
+    emit_async_defers();
     // A resume state the body never reached (an await after a `return`) is dead.
     for (size_t k = 0; k < frame.resumes.size(); ++k) {
         if (!frame.begun[k]) {
@@ -263,8 +285,21 @@ void Backend::async_return() {
 }
 void Backend::async_complete() {
     auto& frame = *async_frame;
+    if (frame.result_live.ptr) {
+        fn.store(fn.boolean(true), frame.result_live);
+    }
     flush_temporaries();
     cleanup_from(0);
+    if (frame.result_buf.ptr && frame.poll_payload.ptr) {
+        if (memory(frame.body->result)) {
+            copy(frame.poll_payload, frame.result_buf);
+        } else {
+            fn.store(fn.load(frame.result_buf), frame.poll_payload);
+        }
+        if (frame.result_live.ptr) {
+            fn.store(fn.boolean(false), frame.result_live);
+        }
+    }
     if (frame.body->generator) {
         optional_none(frame.poll_slot, Type::compose(Type::Optional, frame.body->result));
     } else {
@@ -286,7 +321,7 @@ void Backend::async_return_statement(const Stmt& st) {
     }
     async_complete();
 }
-void Backend::await_binding(const Stmt& st) {
+void Backend::await_binding(const Stmt& st, bool shielded) {
     auto& frame = *async_frame;
     const auto& awaited = *st.expr;
     const auto& operand = *awaited.args[0];
@@ -329,6 +364,34 @@ void Backend::await_binding(const Stmt& st) {
     const auto& poll_fn = *partition.functions.at(awaited.link_name);
     const auto& callee = module.callee(awaited.link_name);
     const auto polled = scratch(poll_fn.result);
+    const Structure* cx_struct = shielded ? program.lang_struct(LangItem::Context) : nullptr;
+    size_t scope_idx = SIZE_MAX;
+    size_t shield_idx = SIZE_MAX;
+    Type scope_type;
+    if (cx_struct) {
+        for (size_t i = 0; i < cx_struct->fields.size(); ++i) {
+            if (cx_struct->fields[i].name == "scope") {
+                scope_idx = i;
+                scope_type = cx_struct->fields[i].type;
+            } else if (cx_struct->fields[i].name == "shielded_active") {
+                shield_idx = i;
+            }
+        }
+    }
+    const bool use_shield =
+        shielded && cx_struct && scope_idx != SIZE_MAX && shield_idx != SIZE_MAX;
+    Addr cx_scope, cx_shield, saved_scope;
+    Value prev_shield;
+    if (use_shield) {
+        const Addr cx_addr = Addr::assume(frame.cx, ir(cx_struct->type));
+        cx_scope = fn.field(cx_addr, scope_idx);
+        cx_shield = fn.field(cx_addr, shield_idx);
+        saved_scope = scratch(scope_type);
+        copy(saved_scope, cx_scope);
+        fn.memset0(cx_scope);
+        prev_shield = fn.load(cx_shield);
+        fn.store(fn.boolean(true), cx_shield);
+    }
     const auto value =
         fn.call(callee, {Arg(child.value(types)), Arg(frame.cx)}, callee.sret ? &polled : nullptr);
     if (!callee.sret && value) {
@@ -338,15 +401,27 @@ void Backend::await_binding(const Stmt& st) {
             fn.store(*value, polled);
         }
     }
+    if (use_shield) {
+        if (scope_type.needs_cleanup()) {
+            drop_at(scope_type, cx_scope);
+        }
+        copy(cx_scope, saved_scope);
+    }
     const auto pending =
         fn.icmp(Pred::Eq, fn.load(fn.field(polled, 0)), fn.integer(types.i32(), "1"));
     const auto suspend = label(), ready = label();
     fn.br(pending, suspend, ready);
     begin(suspend);
+    if (use_shield) {
+        fn.store(fn.boolean(true), cx_shield);
+    }
     fn.store(fn.integer(types.i32(), std::to_string(k)), frame.state);
     fn.store(fn.integer(types.i32(), "1"), fn.field(frame.poll_slot, 0));
     async_return();
     begin(ready);
+    if (use_shield) {
+        fn.store(prev_shield, cx_shield);
+    }
     const auto& local = locals.at(st.symbol);
     if (!(st.type.form == Type::Named && st.type.name == "void")) {
         const auto payload = fn.field(polled, 1, 0);
@@ -370,6 +445,47 @@ void Backend::await_binding(const Stmt& st) {
         scopes.back().push_back(local_resource(st.symbol, st.type));
     }
     flush_temporaries();
+}
+void Backend::emit_async_defers() {
+    auto& frame = *async_frame;
+    for (const auto& target : frame.async_defer_order) {
+        if (!target.defer_stmt || target.continuations.empty()) {
+            continue;
+        }
+        const Stmt& st = *target.defer_stmt;
+        const Stmt* inner = st.body.get();
+        if (!inner || inner->kind == Stmt::Block || !inner->expr ||
+            inner->expr->kind != Expr::Await) {
+            continue;
+        }
+        begin(target.entry_label);
+        fn.set_ended(false);
+        fn.store(fn.boolean(false), deferred_calls.at(&st).flag);
+        const auto saved_temps = std::move(owned_temporaries);
+        const auto saved_pending = std::move(pending_temporaries);
+        owned_temporaries.clear();
+        pending_temporaries.clear();
+        scopes.emplace_back();
+        await_binding(*inner, true);
+        if (!fn.ended()) {
+            cleanup_from(scopes.size() - 1);
+        } else {
+            fn.set_ended(false);
+        }
+        scopes.pop_back();
+        owned_temporaries = std::move(saved_temps);
+        pending_temporaries = std::move(saved_pending);
+        std::vector<std::pair<Value, std::string>> cases;
+        cases.reserve(target.continuations.size());
+        for (const auto& cont : target.continuations) {
+            cases.emplace_back(fn.integer(types.i32(), std::to_string(cont.id)), cont.cont_label);
+        }
+        const auto bad = label();
+        fn.switch_(fn.load(frame.defer_cont), bad, cases);
+        begin(bad);
+        fn.unreachable();
+    }
+    fn.set_ended(true);
 }
 // R9 step 8 (D652): `yield v;` (the transform made it `let $awaitN = yield v;`): `next` returns
 // Some(v) with the frame at resume state k, and the next call continues after the yield.
@@ -402,8 +518,14 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
         collect_defers_stmt(*op.async_fn->body, defers);
     }
     const bool has_defers =
-        !defers.empty() && std::any_of(op.async_slots.begin(), op.async_slots.end(),
-                                       [](const Structure::AsyncSlot& s) { return s.symbol <= -2; });
+        !defers.empty() &&
+        std::any_of(op.async_slots.begin(), op.async_slots.end(), [&](const Structure::AsyncSlot& s) {
+            if (s.symbol > -2 || s.flag == SIZE_MAX) {
+                return false;
+            }
+            const size_t idx = static_cast<size_t>(-2 - s.symbol);
+            return idx < defers.size() && !is_async_defer(*defers[idx]);
+        });
     if (has_defers) {
         const auto saved_frame = std::move(async_frame);
         const auto saved_locals = std::move(locals);
@@ -470,7 +592,7 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
                 }
             } else if (slot.symbol <= -2 && slot.flag != SIZE_MAX) {
                 const size_t idx = static_cast<size_t>(-2 - slot.symbol);
-                if (idx < defers.size()) {
+                if (idx < defers.size() && !is_async_defer(*defers[idx])) {
                     deferred_calls.emplace(defers[idx],
                                            DeferredSlot{fn.field(object, slot.flag), {}, {}});
                 }
@@ -481,7 +603,11 @@ void Backend::drop_async_frame(const Structure& op, const Addr& object) {
             if (slot.symbol <= -2 && slot.flag != SIZE_MAX) {
                 const size_t idx = static_cast<size_t>(-2 - slot.symbol);
                 if (idx < defers.size()) {
-                    cleanup_deferred(*defers[idx]);
+                    if (is_async_defer(*defers[idx])) {
+                        fn.store(fn.boolean(false), fn.field(object, slot.flag));
+                    } else {
+                        cleanup_deferred(*defers[idx]);
+                    }
                 }
                 continue;
             }

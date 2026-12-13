@@ -443,12 +443,27 @@ class Backend {
         };
         std::vector<Declared> declared;
         std::unordered_map<const Stmt*, Addr> defer_flags;
+        Addr defer_cont;
+        Addr result_buf, result_live, poll_payload;
+        struct AsyncDeferContinuation {
+            uint32_t id = 0;
+            std::string cont_label;
+        };
+        struct AsyncDeferTarget {
+            const Stmt* defer_stmt = nullptr;
+            std::string entry_label;
+            std::vector<AsyncDeferContinuation> continuations;
+        };
+        std::vector<AsyncDeferTarget> async_defer_order;
+        std::unordered_map<const Stmt*, size_t> async_defer_index;
+        uint32_t next_defer_cont = 1;
         size_t next_state = 0;
         bool done = false;
     };
     std::optional<AsyncFrame> async_frame;
     // The IR result of `f`: an async fn returns its operation.
     static const Type& lowered_result(const Function& f);
+    static bool is_async_defer(const Stmt& st);
     void lower_async_constructor(const Function& f);
     void lower_async_poll(const Function& p);
     // A body local the frame holds: binds locals[symbol] to its frame slot.
@@ -456,7 +471,8 @@ class Backend {
     void async_return();
     void async_complete();
     void async_return_statement(const Stmt& st);
-    void await_binding(const Stmt& st);
+    void await_binding(const Stmt& st, bool shielded = false);
+    void emit_async_defers();
     void yield_binding(size_t k, const Expr& operand);
     void drop_async_frame(const Structure& op, const Addr& object);
 

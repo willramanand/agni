@@ -38,6 +38,22 @@ bool arm_awaits(const MatchArm& arm) {
     return (arm.guard && expression_awaits(*arm.guard)) ||
            (arm.expr && expression_awaits(*arm.expr)) || (arm.body && statement_awaits(*arm.body));
 }
+
+// L10.8 (D6.7): `defer await expr;` (plus `defer discard await expr;`) is the only
+// await-bearing `defer` form; nested `await` inside its operand or multi-stmt `defer` blocks stay
+// refused.
+bool is_defer_await(const Stmt& st) {
+    if (st.kind != Stmt::Defer || !st.body) {
+        return false;
+    }
+    const Stmt* inner = st.body.get();
+    if ((inner->kind != Stmt::Expression && inner->kind != Stmt::Discard) || !inner->expr ||
+        inner->expr->kind != Expr::Await || inner->expr->yield_value || inner->expr->args.empty() ||
+        !inner->expr->args[0]) {
+        return false;
+    }
+    return !expression_awaits(*inner->expr->args[0]);
+}
 bool expression_awaits(const Expr& e) {
     if (e.kind == Expr::Await) {
         return true;
@@ -212,6 +228,8 @@ class Transform {
     Function& f;
     int next = 0;
     size_t awaits = 0;
+    size_t transform_defer_depth = 0;
+    bool has_defer_await = false;
 
     [[noreturn]] void refuse(const std::string& what, Span span) {
         source.fail("E0901",
@@ -528,6 +546,14 @@ class Transform {
             break;
         }
         case Stmt::Defer:
+            if (transform_defer_depth == 0 && is_defer_await(*st)) {
+                ++transform_defer_depth;
+                has_defer_await = true;
+                std::vector<S> inner_before;
+                suspension(*st->body, inner_before);
+                --transform_defer_depth;
+                break;
+            }
             if (statement_awaits(*st)) {
                 refuse("an `await` in a `defer`", st->span);
             }
@@ -1244,6 +1270,22 @@ class Transform {
                 }
             }
             op.async_slots.push_back(entry);
+        }
+        if (has_defer_await) {
+            Structure::AsyncSlot cont;
+            cont.symbol = -1;
+            cont.value = field("$defer_cont", Type{"u32"});
+            cont.flag = SIZE_MAX;
+            op.async_slots.push_back(cont);
+            if (!(f.result.form == Type::Named && f.result.name == "void")) {
+                Structure::AsyncSlot res;
+                res.symbol = -1;
+                res.value = field("$result", f.result);
+                if (f.result.needs_cleanup()) {
+                    res.flag = field("$result_live", Type{"bool"});
+                }
+                op.async_slots.push_back(res);
+            }
         }
         auto& poll = *f.async_poll;
         for (auto& parameter : poll.parameters) { // poll(self, cx); a gen fn's next(self)

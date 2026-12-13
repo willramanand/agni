@@ -167,6 +167,25 @@ void Backend::cleanup_from(size_t depth) {
 }
 void Backend::cleanup_deferred(const Stmt& st) {
     const auto& deferred = deferred_calls.at(&st);
+    if (async_frame && is_async_defer(st)) {
+        auto& frame = *async_frame;
+        auto [it, inserted] = frame.async_defer_index.emplace(&st, frame.async_defer_order.size());
+        if (inserted) {
+            frame.async_defer_order.push_back({&st, label(), {}});
+        }
+        auto& target = frame.async_defer_order[it->second];
+        const uint32_t cont_id = frame.next_defer_cont++;
+        const auto cont_bb = label();
+        target.continuations.push_back({cont_id, cont_bb});
+        const auto run_bb = label();
+        const auto active = fn.load(deferred.flag);
+        fn.br(active, run_bb, cont_bb);
+        begin(run_bb);
+        fn.store(fn.integer(types.i32(), std::to_string(cont_id)), frame.defer_cont);
+        jump(target.entry_label);
+        begin(cont_bb);
+        return;
+    }
     auto active = fn.load(deferred.flag);
     auto yes = label(), end = label();
     fn.br(active, yes, end);
