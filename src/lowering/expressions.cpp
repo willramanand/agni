@@ -2421,16 +2421,19 @@ const Backend::MatchSlot& Backend::match_slot(const Expr& e, const Enumeration& 
 // scope (the caller's scopes.back()), so the value sees their bindings and they drop with the
 // arm after the value is taken; a body without a value is a leaving block arm (D1068).
 void Backend::arm_statements(const MatchArm& arm) {
+    const auto saved_pending = std::move(pending_temporaries);
+    pending_temporaries.clear();
     if (!arm.expr) {
         statement(*arm.body);
-        return;
-    }
-    for (const auto& inner : arm.body->statements) {
-        if (fn.ended()) {
-            break;
+    } else {
+        for (const auto& inner : arm.body->statements) {
+            if (fn.ended()) {
+                break;
+            }
+            statement(*inner);
         }
-        statement(*inner);
     }
+    pending_temporaries = std::move(saved_pending);
 }
 // D1107: a value arm that calls a `never` fn (a panic) leaves like the `never` call statement.
 void Backend::never_arm(const Expr& value) {

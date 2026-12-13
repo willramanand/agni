@@ -83,7 +83,12 @@ fn take_string(s: String): bool {
     return s == "arg:42";
 }
 
+fn take_two_strings(a: String, b: String): bool {
+    return a == "first=12" && b == "second=abc";
+}
+
 fn main(): i32 {
+    let assert = 1;
     var s = String.new();
     let count: i32 = 12;
     let tag: StringView = "abc";
@@ -101,6 +106,7 @@ fn main(): i32 {
     let f3 = String.format("literal");
     let f4 = String.format(tag);
 
+    if (assert != 1) { return 99; }
     if (s != "n=12,tag=abc,raw;") { return 1; }
     if (holder.buf != "hex=2a|tail") { return 2; }
     if (f1 != "a=12,b=abc") { return 3; }
@@ -108,9 +114,32 @@ fn main(): i32 {
     if (f3 != "literal") { return 5; }
     if (f4 != "abc") { return 6; }
     if (!take_string(String.format($"arg:{count + 30}"))) { return 7; }
+    if (!take_two_strings(String.format($"first={count}"), String.format($"second={tag}"))) { return 8; }
     return 0;
 }
 """
+        )
+        self.check_err(
+            """module main;
+import std::string::String;
+fn main(): i32 {
+    let bad = String.format<i32>($"x={1}");
+    discard bad;
+    return 0;
+}
+""",
+            "E0",
+        )
+        self.check_err(
+            """module main;
+import std::string::String;
+fn main(): i32 {
+    var s = String.new();
+    s.write<i32>($"x={1}");
+    return 0;
+}
+""",
+            "E0",
         )
 
     def test_associated_type_copy_bound_in_struct(self):

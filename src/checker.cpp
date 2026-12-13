@@ -24310,6 +24310,9 @@ class Checker {
         // receiver); `String.format(..)` as a qualified Call on `std::string::String`.
         // The receiver probe runs on a copy; `e` is rewritten only once the target is confirmed,
         // so unrelated calls keep their original AST shape.
+        if (e->type_args && !e->type_args->empty()) {
+            return false;
+        }
         const auto dot = e->text.find_last_of('.');
         const bool dotted = e->kind == Expr::Call;
         if (dot == std::string::npos && dotted) {
@@ -24561,41 +24564,36 @@ class Checker {
             e = std::move(finish);
             return true;
         }
+        const auto make_builtin_assert = [&](bool holds, std::string link_msg) {
+            auto cond = make_expr();
+            cond->kind = Expr::Boolean;
+            cond->text = holds ? "true" : "false";
+            cond->span = span;
+            cond->type = Type{"bool"};
+            cond->constant = Wide{holds ? 1 : 0};
+            cond->prechecked = true;
+            auto check = make_expr();
+            check->kind = Expr::PointerMethod;
+            check->text = "assert";
+            check->link_name = std::move(link_msg);
+            check->span = span;
+            check->type = Type{"void"};
+            check->prechecked = true;
+            check->args.push_back(std::move(cond));
+            return check;
+        };
         const auto wrap_panic_on_err = [&](E attempt, const char* oom_msg) {
             auto ok_arm = make_match_arm();
             ok_arm->span = span;
             ok_arm->variant = ".ok";
             ok_arm->positional = true;
-            auto ok_cond = make_expr();
-            ok_cond->kind = Expr::Boolean;
-            ok_cond->text = "true";
-            ok_cond->span = Span{span.start, span.start};
-            auto ok_assert = make_expr();
-            ok_assert->kind = Expr::Call;
-            ok_assert->text = "assert";
-            ok_assert->span = span;
-            ok_assert->args.push_back(std::move(ok_cond));
-            ok_arm->expr = std::move(ok_assert);
+            ok_arm->expr = make_builtin_assert(true, oom_msg);
 
             auto err_arm = make_match_arm();
             err_arm->span = span;
             err_arm->wildcard = true;
-            auto err_cond = make_expr();
-            err_cond->kind = Expr::Boolean;
-            err_cond->text = "false";
-            err_cond->span = Span{span.start, span.start};
-            auto err_msg = make_expr();
-            err_msg->kind = Expr::Integer;
-            err_msg->literal = Expr::Literal::Text;
-            err_msg->text = oom_msg;
-            err_msg->span = span;
-            auto err_assert = make_expr();
-            err_assert->kind = Expr::Call;
-            err_assert->text = "assert";
-            err_assert->span = span;
-            err_assert->args.push_back(std::move(err_cond));
-            err_assert->args.push_back(std::move(err_msg));
-            err_arm->expr = std::move(err_assert);
+            err_arm->expr =
+                make_builtin_assert(false, std::string("P0009: assertion failed: ") + oom_msg);
 
             auto checked = make_expr();
             checked->kind = Expr::Match;
