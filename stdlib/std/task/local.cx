@@ -552,7 +552,7 @@ fn LocalExecutor.poll_run(
                 total_polls += 1;
                 if (done) {
                     discard move hook_to_store;
-                    release_entry_with_gen(core, idx, claimed_gen, false);
+                    release_entry_with_gen(core, idx, claimed_gen, true);
                 } else {
                     if let h = move hook_to_store {
                         let _hguard = core.acquire_lock();

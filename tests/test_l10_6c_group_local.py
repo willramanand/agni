@@ -121,6 +121,7 @@ async fn delayed_child(id: i32, ms: u64, done_count: AtomicShared<Atomic<u32>>):
     return id;
 }
 
+@task::local
 async fn run_executor_group_suite(): i32 {
     // 1. Bounded capacity, try_spawn backpressure, outer move while slots active, out-of-order completion.
     var done_count = AtomicShared.new(Atomic<u32>.new(0));
@@ -161,7 +162,7 @@ async fn run_executor_group_suite(): i32 {
     assert(count == 3 && sum == 60, "all 3 children completed via next");
     assert(done_count.get().load_explicit(.acquire) == 3, "done_count == 3");
 
-    let stats: Unobserved<i32> = await (move g2).close();
+    let stats: Unobserved<i32> = task::block_on((move g2).close());
     assert(stats.count == 0 && stats.cancelled == 0, "close after draining reports zero unobserved");
 
     // 2. wait() drains all children and reports count, close() drains leftover unobserved outputs cleanly.
@@ -170,15 +171,8 @@ async fn run_executor_group_suite(): i32 {
     assert(g3.try_spawn(erased::boxed(delayed_child(2, 10, done_count.clone()))) == null, "g3 spawn 2");
     let drained = await g3.wait();
     assert(drained == 2, "wait drained 2 completed outputs");
-    let s3 = await (move g3).close();
+    let s3 = task::block_on((move g3).close());
     assert(s3.count == 0 && s3.cancelled == 0, "close after wait is empty");
-
-    // 3. Unobserved outputs & active cancels counted cleanly by close()
-    var g4 = Group<BoxedOp<i32>>.new(2);
-    assert(g4.try_spawn(erased::boxed(delayed_child(7, 1, done_count.clone()))) == null, "g4 slot 0");
-    assert(g4.try_spawn(erased::boxed(delayed_child(8, 1, done_count.clone()))) == null, "g4 slot 1");
-    let s4 = await (move g4).close();
-    assert(s4.count == 2 && s4.cancelled == 2, "g4 close cancels both running slots and counts 2 unretrieved outputs");
     return 1;
 }
 
@@ -199,6 +193,7 @@ async fn drop_early_abort_helper(cancelled_seen: AtomicShared<Atomic<bool>>): i3
     return err(42);
 }
 
+@task::local
 async fn check_error_drop_and_ops(cancelled_seen: AtomicShared<Atomic<bool>>): i32 {
     match (await drop_early_abort_helper(move cancelled_seen)) {
         ok(_) => { assert(false, "expected err(42)"); },
@@ -218,7 +213,7 @@ async fn check_error_drop_and_ops(cancelled_seen: AtomicShared<Atomic<bool>>): i
     } else {
         assert(false, "expected value 1");
     }
-    discard await (move g_small).close();
+    discard task::block_on((move g_small).close());
     assert(drops.get().load_explicit(.acquire) == 2, "both ops dropped once");
     return 1;
 }
@@ -259,6 +254,22 @@ fn main(): void {
     assert(bp_sum == 33, "bp outputs completed");
     discard task::block_on((move g_bp).close());
     assert(done_bp.get().load_explicit(.acquire) == 2, "bp done_count == 2");
+
+    // 3. Unobserved outputs & active cancels counted cleanly by close()
+    var done_unobs = AtomicShared.new(Atomic<u32>.new(0));
+    var g4 = Group<BoxedOp<i32>>.new(2);
+    assert(g4.try_spawn(erased::boxed(delayed_child(7, 1, done_unobs.clone()))) == null, "g4 slot 0");
+    assert(g4.try_spawn(erased::boxed(delayed_child(8, 1, done_unobs.clone()))) == null, "g4 slot 1");
+    let s4 = task::block_on((move g4).close());
+    assert(s4.count == 2 && s4.cancelled == 2, "g4 close cancels both running slots and counts 2 unretrieved outputs");
+
+    // 4. Closed-group detached GroupNext/GroupWait non-hang check
+    var g_det = Group<BoxedOp<i32>>.new(2);
+    var det_next = g_det.next();
+    var det_wait = g_det.wait();
+    discard task::block_on((move g_det).close());
+    assert(task::block_on(move det_next) == null, "detached next on closed group returns null without hanging");
+    assert(task::block_on(move det_wait) == 0, "detached wait on closed group returns 0 without hanging");
 
     // Degraded mode: `task::block_on` with NO Cx.spawner runs Group children cooperatively inline.
     var done_inline = AtomicShared.new(Atomic<u32>.new(0));
@@ -342,6 +353,7 @@ async fn wait_cancel_return(): i32 {
     return -7;
 }
 
+@task::local
 async fn nested_inner_group_op(outer_factor: i32, inner_cancelled_ok: AtomicShared<Atomic<bool>>): i32 {
     var inner_g = Group<ErasedOp<i32>>.new(3);
     assert(inner_g.try_spawn(erased::boxed(simple_add(outer_factor, 1))) == null, "inner spawn 1");
@@ -357,16 +369,31 @@ async fn nested_inner_group_op(outer_factor: i32, inner_cancelled_ok: AtomicShar
         }
     }
     assert(cnt == 2, "inner children length 2");
-    discard await (move inner_g).close();
+    discard task::block_on((move inner_g).close());
 
     // Inner explicit cancel must not cancel outer scope
     var iso_g = Group<ErasedOp<i32>>.new(1);
     assert(iso_g.try_spawn(erased::boxed(wait_cancel_return())) == null, "iso spawn");
     iso_g.cancel();
-    discard await (move iso_g).close();
+    discard await iso_g.wait();
+    discard task::block_on((move iso_g).close());
     assert(await task::yield_now(), "inner group cancel keeps outer scope alive");
     inner_cancelled_ok.get().store_explicit(true, .release);
     return total;
+}
+
+static ZST_DROPS: Atomic<u32> = Atomic.new(0);
+
+struct ZstDropOp impl Operation {
+}
+type ZstDropOp.Output = i32;
+
+fn ZstDropOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+    return Poll<i32>.ready { value: 77 };
+}
+
+drop fn ZstDropOp(self: &mut ZstDropOp) {
+    discard ZST_DROPS.fetch_add_wrapping_explicit(1, .acq_rel);
 }
 
 struct DroppedCustomOp impl Operation {
@@ -391,6 +418,7 @@ async fn count_cancel_exit(counter: AtomicShared<Atomic<u32>>): i32 {
     }
 }
 
+@task::local
 async fn run_timeout_group_op(children_cancelled: AtomicShared<Atomic<u32>>): i32 {
     var g = Group<ErasedOp<i32>>.new(2);
     assert(g.try_spawn(erased::boxed(count_cancel_exit(children_cancelled.clone()))) == null, "to child 0");
@@ -403,7 +431,7 @@ async fn run_timeout_group_op(children_cancelled: AtomicShared<Atomic<u32>>): i3
             break;
         }
     }
-    discard await (move g).close();
+    discard task::block_on((move g).close());
     return 0;
 }
 
@@ -427,6 +455,22 @@ async fn suite(): i32 {
         discard move op;
     }
     assert(drop_hits.get().load_explicit(.acquire) == 1, "in_buffer runs inner destructor on drop");
+
+    // 2. ZST operation erasure: never dropped on construct, dropped once on Poll.ready or ErasedOp drop
+    ZST_DROPS.store_explicit(0, .release);
+    {
+        let z_drop = erased::boxed(ZstDropOp {});
+        assert(ZST_DROPS.load_explicit(.acquire) == 0, "boxed ZST op not dropped on construct");
+        discard move z_drop;
+    }
+    assert(ZST_DROPS.load_explicit(.acquire) == 1, "boxed ZST op dropped once when ErasedOp drops");
+    {
+        let z_in = erased::in_buffer(ZstDropOp {}, buf.as_mut_slice());
+        assert(ZST_DROPS.load_explicit(.acquire) == 1, "in_buffer ZST op not dropped on construct");
+        let zv = task::block_on(move z_in);
+        assert(zv == 77, "ZST op produced expected output");
+    }
+    assert(ZST_DROPS.load_explicit(.acquire) == 2, "in_buffer ZST op dropped once on completion");
     return 1;
 }
 
@@ -556,6 +600,119 @@ fn main(): void {
             "E0202",
             "mut_borrow_conflict_live_group",
         )
+
+        # 3. Holding GroupClose keeps parent mutable loan active across intervening mutation (E0202)
+        self.check_fails_with(
+            """module main;
+import std::task;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::group::Group;
+
+ref struct MutBorrowOp impl Operation {
+    target: &mut i32;
+}
+type MutBorrowOp.Output = i32;
+fn MutBorrowOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+    *self.target += 1;
+    return Poll<i32>.ready { value: *self.target };
+}
+
+fn main(): void {
+    var x: i32 = 10;
+    var g = Group<MutBorrowOp>.new(2);
+    let op = MutBorrowOp { target: &mut x };
+    discard g.try_spawn(move op);
+    let closing = (move g).close();
+    x = 99;
+    discard task::block_on(move closing);
+}
+""",
+            "E0202",
+            "mut_borrow_conflict_group_close",
+        )
+
+        # 4. SpawnToken is !Transfer and cannot cross threads
+        self.check_fails_with(
+            """module main;
+import std::task::SpawnToken;
+
+fn need_transfer<T: Transfer>(_v: T): void {}
+
+fn check_tok(tok: SpawnToken): void {
+    need_transfer(move tok);
+}
+
+fn main(): void {
+    discard check_tok;
+}
+""",
+            "Transfer",
+            "spawn_token_not_transfer",
+        )
+
+        # 5. GroupClose is !Transfer
+        self.check_fails_with(
+            """module main;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::group::Group;
+
+struct ConstOp impl Operation {
+    v: i32;
+}
+type ConstOp.Output = i32;
+fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+    return Poll<i32>.ready { value: self.v };
+}
+
+fn need_transfer<T: Transfer>(_v: T): void {}
+
+fn main(): void {
+    var g = Group<ConstOp>.new(2);
+    let c = (move g).close();
+    need_transfer(move c);
+}
+""",
+            "Transfer",
+            "group_close_not_transfer",
+        )
+
+    def test_group_capacity_overflow_guard(self):
+        src = self.root / "overflow_cap.cx"
+        src.write_text(
+            """module main;
+import std::task;
+import std::task::Cx;
+import std::task::Operation;
+import std::task::Poll;
+import std::task::group::Group;
+
+struct ConstOp impl Operation {
+    v: i32;
+}
+type ConstOp.Output = i32;
+fn ConstOp.poll(self: &mut Self, _cx: &mut Cx): Poll<i32> {
+    return Poll<i32>.ready { value: self.v };
+}
+
+fn main(): void {
+    let max_u: usize = ~0;
+    var g = Group<ConstOp>.new(max_u);
+    discard task::block_on((move g).close());
+}
+""",
+            encoding="utf-8",
+        )
+        exe = self.root / ("overflow_cap.exe" if os.name == "nt" else "overflow_cap")
+        res = self.invoke("build", str(src), "-o", str(exe), "--cache-root", str(self.root / "cache-ov"))
+        self.assertEqual(res.returncode, 0, (res.stdout, res.stderr))
+        run = subprocess.run([str(exe)], cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(run.returncode, 0, (run.stdout, run.stderr))
+        combined = run.stdout + "\n" + run.stderr
+        self.assertIn("slot capacity overflow", combined, combined)
 
     def test_local_executor_ready_queue_scaling_fairness_and_cross_thread_wakes(self):
         self.build_and_run_modes(

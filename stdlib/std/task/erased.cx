@@ -40,8 +40,21 @@ fn poll_erased<ref O: task::Operation>(addr: usize, cx: &mut task::Cx): task::Po
     }
 }
 
+fn forget_zst<ref O: task::Operation>(var op: O) {
+    /// SAFETY(pun): `size_of<O>() == 0` moves `op` into an unowned 0-byte sentinel without invoking `O` destructor.
+    unsafe {
+        let dst = memory_core::without_provenance<O>(memory_core::align_of<O>());
+        dst.write(move op);
+    }
+}
+
 fn drop_erased<ref O: task::Operation>(addr: usize) {
     if (memory_core::size_of<O>() == 0) {
+        /// SAFETY(raw-rw): `addr` is the aligned ZST sentinel; `drop_in_place` invokes `O`'s destructor cleanly once.
+        unsafe {
+            let p = memory_core::without_provenance<O>(memory_core::align_of<O>());
+            p.drop_in_place();
+        }
         return;
     }
     /// SAFETY(confined): `addr` points to an initialized `O` dropped at most once by `ErasedOp`.
@@ -92,7 +105,7 @@ pub type BoxedOp<T> = ErasedOp<T>;
 pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>): ErasedOp<O.Output> from op, buf {
     let vt = vtable_for<O>();
     if (vt.size == 0) {
-        discard move op;
+        forget_zst<O>(move op);
         return ErasedOp<O.Output> {
             vtable: vt,
             storage: vt.align,
@@ -131,7 +144,7 @@ pub fn ErasedOp.in_buffer<ref O: task::Operation>(var op: O, buf: SliceMut<u8>):
 pub fn ErasedOp.using<ref O: task::Operation>(var op: O, allocator: AllocRef): ErasedOp<O.Output> from op {
     let vt = vtable_for<O>();
     if (vt.size == 0) {
-        discard move op;
+        forget_zst<O>(move op);
         return ErasedOp<O.Output> {
             vtable: vt,
             storage: vt.align,

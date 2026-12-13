@@ -728,7 +728,7 @@ pub(pkg) fn WeakCanceller.cancel(self: &Self) {
 }
 
 /// RAII registration of a spawned task slot with an executor `Spawner`; dropping it unlinks the task.
-pub struct SpawnToken {
+pub struct SpawnToken impl not Transfer {
     owner: usize;
     index: usize;
     gen: u32;

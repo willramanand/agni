@@ -173,6 +173,11 @@ pub fn Group.new(cap: usize): Group<O> {
 /// Creates a structured `Group<O>` backed by `allocator` with one slot-table allocation for `cap` children (`cap >= 1`).
 pub fn Group.using(cap: usize, allocator: AllocRef): Group<O> {
     let effective_cap = if (cap == 0) { 1 as usize } else { cap };
+    let slot_size = memory_core::size_of<GroupSlot<O>>();
+    let slot_align = memory_core::align_of<GroupSlot<O>>();
+    let max_usize: usize = ~0;
+    assert(slot_size == 0 || effective_cap <= (max_usize / slot_size), "task::Group: slot capacity overflow");
+    let total_bytes = slot_size * effective_cap;
     let cs = task::CancelScope.new();
     let base_scope = cs.scope();
     var free = ArrayList<usize>.using(allocator.clone());
@@ -185,9 +190,6 @@ pub fn Group.using(cap: usize, allocator: AllocRef): Group<O> {
     let completed = Deque<usize>.with_capacity_in(effective_cap, allocator.clone());
     var tokens = ArrayList<task::SpawnToken?>.using(allocator.clone());
     tokens.reserve(effective_cap);
-    let slot_size = memory_core::size_of<GroupSlot<O>>();
-    let slot_align = memory_core::align_of<GroupSlot<O>>();
-    let total_bytes = slot_size * effective_cap;
     var buf_addr: usize = 0;
     if (total_bytes > 0) {
         match Layout.from_size_align(total_bytes, slot_align) {
@@ -270,7 +272,11 @@ fn core_active(c: &GroupCore): usize {
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
-        return view[0].running;
+        let gi = &view[0];
+        if (gi.closed) {
+            return 0;
+        }
+        return gi.running;
     }
 }
 
@@ -288,6 +294,9 @@ pub fn Group.len(self: &Self): usize {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         let gi = &view[0];
+        if (gi.closed) {
+            return 0;
+        }
         return self.cap - gi.free.len();
     }
 }
@@ -552,6 +561,9 @@ fn core_has_active_or_pending(c: &GroupCore): bool {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         let gi = &view[0];
+        if (gi.closed) {
+            return false;
+        }
         return gi.running > 0 || !gi.completed.is_empty();
     }
 }
@@ -562,7 +574,11 @@ fn core_has_running(c: &GroupCore): bool {
     unsafe {
         var anchor: u8 = 0;
         let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
-        return view[0].running > 0;
+        let gi = &view[0];
+        if (gi.closed) {
+            return false;
+        }
+        return gi.running > 0;
     }
 }
 
@@ -717,8 +733,9 @@ pub fn Group.wait(self: &mut Self): GroupWait<O> {
 
 /// Consuming shutdown operation for `Group`: cancels remaining unfinished children, awaits and
 /// drains all running tasks before exit, and releases slot storage cleanly (`await (move g).close()`).
-pub struct GroupClose<ref O: task::Operation> impl task::Operation {
+pub ref struct GroupClose<ref O: task::Operation> impl task::Operation {
     core: AtomicShared<GroupCore>;
+    loan_anchor: O?;
     unobserved: usize;
     cancelled: usize;
     done: bool;
@@ -744,6 +761,8 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
                 return;
             }
             gi.closed = true;
+            gi.running = 0;
+            gi.completed.clear();
             gi.cancel.cancel();
             gi.waiter = null;
             toks = memory_core::replace(&mut gi.tokens, ArrayList<task::SpawnToken?>.new());
@@ -819,11 +838,11 @@ drop fn GroupClose(self: &mut GroupClose<O>) {
 
 /// Consumes `self`, cancels any still-running children, awaits all remaining children cleanly, and
 /// returns `Unobserved<O.Output>`.
-pub fn Group.close(var self: Self): GroupClose<O> {
+pub fn Group.close(var self: Self): GroupClose<O> from self {
     let Group { core, cap: _, loan_anchor } = move self;
-    discard move loan_anchor;
     return GroupClose<O> {
         core: move core,
+        loan_anchor: move loan_anchor,
         unobserved: 0,
         cancelled: 0,
         done: false,
@@ -836,6 +855,7 @@ drop fn Group(self: &mut Group<O>) {
 
 /// Awaits all `Result<T, E>` erased children in `g`; cancels and drains all remaining children
 /// immediately upon the first `err(e)`, propagating that first error.
+@task::local
 pub async fn join_results<T, E>(var g: Group<ErasedOp<Result<T, E>>>): ArrayList<T> fails E {
     var results = ArrayList<T>.new();
     var first_err: E? = null;
@@ -867,6 +887,7 @@ pub async fn join_results<T, E>(var g: Group<ErasedOp<Result<T, E>>>): ArrayList
 }
 
 /// Awaits all infallible erased children in `g` and returns all outputs in completion order.
+@task::local
 pub async fn collect_all<T>(var g: Group<ErasedOp<T>>): ArrayList<T> {
     var results = ArrayList<T>.new();
     while (true) {
