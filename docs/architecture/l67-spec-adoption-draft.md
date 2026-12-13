@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `9d045aef7`.
 
-This document prepared **L6.7** ([LD-007](language-decision-ledger.md#user-decisions-on-2026-12-12))
+This document prepared **L6.7** ([LD-007](language-decision-ledger.md#proposed-details-and-remaining-recommendations))
 and is now **adopted** (user-approved 2026-12-12) in [the language specification](../Crux_Language_Spec.md)
 (Section 1 *Complexity and Inference Principle*, Section 1 *Feature-evaluation criteria (F1–F8)*, and
 Section 17 *Inference-Publication Rule*). The quiet-host F4 1% edit-budget rerun below remains

@@ -618,7 +618,7 @@ Before (bare callback lacking `Transfer` inside `ResponseBody`):
 
 ~~~cx
 let body = http::ResponseBody.stream {
-    produce: ChunkProducer.new(fn(buf: &mut ArrayList<u8>): ChunkPoll { return .done; }),
+    produce: new fn(buf: &mut ArrayList<u8>): ChunkPoll { return .done; },
 };
 ~~~
 
@@ -642,9 +642,9 @@ To migrate:
   `.into_callback()` when invoking or unwrapping `Transfer*` wrappers.
 
 Diagnostics: passing a non-`Transfer` closure to `TransferChunkProducer.new`
-or `TransferUpgradeCallback.new` fails with `E0414` / `E0864`; calling `ResponseBody.stream`
+or `TransferUpgradeCallback.new` fails with `E0414` / `E0863`; calling `ResponseBody.stream`
 with an unwrapped `ChunkProducer` fails type checking (`E0102`); external calls
-to `RawUpgradeAdapter.from_ref` fail visibility checks (`E0100` / visibility error).
+to `RawUpgradeAdapter.from_ref` fail visibility checks (`E0111`).
 
 Verify by checking and running HTTP/TLS/WebSocket streaming callers and
 `tests/test_lc4a_containers.py` under `cruxc check` and `cruxc build`.
